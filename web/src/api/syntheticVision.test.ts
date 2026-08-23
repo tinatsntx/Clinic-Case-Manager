@@ -103,7 +103,8 @@ function testerAdmissionEvidenceResponse() {
       fixtureSetVersion: receipt.fixtureSetVersion,
       assetManifestSha256: receipt.assetManifestSha256,
       receipt,
-      receiptSha256: "b".repeat(64)
+      receiptSha256: "b".repeat(64),
+      signatureHmacSha256: "c".repeat(64)
     }
   };
 }

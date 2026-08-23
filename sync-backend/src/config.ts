@@ -74,6 +74,10 @@ export interface AppConfig {
   caseProofSyntheticVisionDemoEnabled: boolean;
   caseProofSyntheticTesterHostEnabled: boolean;
   caseProofSyntheticTesterEnabled: boolean;
+  caseProofSyntheticTesterExpectedClientId?: string;
+  caseProofSyntheticTesterExpectedSubjectSha256?: string;
+  caseProofSyntheticTesterExpectedEmailSha256?: string;
+  caseProofSyntheticTesterAssetAcceptanceSigningKey?: string;
   caseProofSyntheticTesterAssetAcceptanceManifestSha256?: string;
   caseProofSyntheticTesterAssetAcceptanceReceiptSha256?: string;
   caseProofSyntheticTesterAssetAcceptanceEvidenceJson?: string;
@@ -535,6 +539,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     env.CASEPROOF_SYNTHETIC_TESTER_ENABLED,
     false
   );
+  const caseProofSyntheticTesterExpectedClientId =
+    env.CASEPROOF_SYNTHETIC_TESTER_EXPECTED_CLIENT_ID?.trim() || undefined;
+  const caseProofSyntheticTesterExpectedSubjectSha256 =
+    env.CASEPROOF_SYNTHETIC_TESTER_EXPECTED_SUBJECT_SHA256?.trim() || undefined;
+  const caseProofSyntheticTesterExpectedEmailSha256 =
+    env.CASEPROOF_SYNTHETIC_TESTER_EXPECTED_EMAIL_SHA256?.trim() || undefined;
+  const caseProofSyntheticTesterAssetAcceptanceSigningKey =
+    env.CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_SIGNING_KEY?.trim() || undefined;
   const caseProofSyntheticTesterAssetAcceptanceManifestSha256 =
     env.CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256?.trim() || undefined;
   const caseProofSyntheticTesterAssetAcceptanceReceiptSha256 =
@@ -598,6 +610,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     );
   }
   if (caseProofSyntheticTesterHostEnabled) {
+    if (
+      !caseProofSyntheticTesterExpectedClientId ||
+      !/^[A-Za-z0-9._~:@/+\-=]{3,200}$/u.test(caseProofSyntheticTesterExpectedClientId) ||
+      !/^[a-f0-9]{64}$/u.test(caseProofSyntheticTesterExpectedSubjectSha256 ?? "") ||
+      !/^[a-f0-9]{64}$/u.test(caseProofSyntheticTesterExpectedEmailSha256 ?? "")
+    ) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED requires one exact approved OIDC client plus SHA-256 commitments for one tester subject and email."
+      );
+    }
     if (
       oidcUserIdClaim !== "sub" ||
       oidcEmailClaim !== "email" ||
@@ -686,6 +708,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     ) {
       throw new Error(
         "CASEPROOF_SYNTHETIC_TESTER_ENABLED requires a dedicated synthetic-vision proxy bearer token with at least 32 characters."
+      );
+    }
+    if (
+      !caseProofSyntheticTesterAssetAcceptanceSigningKey ||
+      caseProofSyntheticTesterAssetAcceptanceSigningKey.length < 32
+    ) {
+      throw new Error(
+        "CASEPROOF_SYNTHETIC_TESTER_ENABLED requires an asset-acceptance signing key with at least 32 characters."
       );
     }
     if (
@@ -1120,6 +1150,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     caseProofSyntheticVisionDemoEnabled,
     caseProofSyntheticTesterHostEnabled,
     caseProofSyntheticTesterEnabled,
+    caseProofSyntheticTesterExpectedClientId,
+    caseProofSyntheticTesterExpectedSubjectSha256,
+    caseProofSyntheticTesterExpectedEmailSha256,
+    caseProofSyntheticTesterAssetAcceptanceSigningKey,
     caseProofSyntheticTesterAssetAcceptanceManifestSha256,
     caseProofSyntheticTesterAssetAcceptanceReceiptSha256,
     caseProofSyntheticTesterAssetAcceptanceEvidenceJson,
@@ -1192,6 +1226,10 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     caseProofSyntheticVisionDemoEnabled: false,
     caseProofSyntheticTesterHostEnabled: false,
     caseProofSyntheticTesterEnabled: false,
+    caseProofSyntheticTesterExpectedClientId: undefined,
+    caseProofSyntheticTesterExpectedSubjectSha256: undefined,
+    caseProofSyntheticTesterExpectedEmailSha256: undefined,
+    caseProofSyntheticTesterAssetAcceptanceSigningKey: undefined,
     caseProofSyntheticTesterAssetAcceptanceManifestSha256: undefined,
     caseProofSyntheticTesterAssetAcceptanceReceiptSha256: undefined,
     caseProofSyntheticTesterAssetAcceptanceEvidenceJson: undefined,

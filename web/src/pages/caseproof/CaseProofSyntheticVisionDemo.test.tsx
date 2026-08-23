@@ -447,10 +447,19 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(within(firstAssessment).getByRole("button", { name: "Acceptable" })).toBeDisabled();
     fireEvent.load(firstPreflightImage);
     expect(within(preflight).getByRole("group", { name: "Packet 1, source 1 image assessment" })).toBeInTheDocument();
+    expect(within(preflight).getByRole("list", { name: "Synthetic image review progress" }).querySelectorAll("button")).toHaveLength(20);
+    await user.click(within(preflight).getByRole("button", { name: "Inspect Packet 1, source 1 full size" }));
+    const inspector = screen.getByRole("dialog", { name: "Packet 1, source 1 full-size inspection" });
+    expect(within(inspector).getByRole("img", { name: "Packet 1, source 1, full-size synthetic image" })).toBeInTheDocument();
+    await user.click(within(inspector).getByRole("button", { name: "Zoom in" }));
+    expect(within(inspector).getByText("150%")).toBeInTheDocument();
+    await user.click(within(inspector).getByRole("button", { name: "Close full-size inspection" }));
+    expect(screen.queryByRole("dialog", { name: "Packet 1, source 1 full-size inspection" })).not.toBeInTheDocument();
 
     await user.click(within(handoff).getByRole("checkbox", { name: /I attest that this fixed context/u }));
     expect(startFacilitated).toBeDisabled();
     await user.click(within(firstAssessment).getByRole("button", { name: "Acceptable" }));
+    expect(within(preflight).getByRole("button", { name: "Image 1, packet 1, source 1, acceptable" })).toHaveAttribute("data-assessment", "acceptable");
     expect(within(preflight).getByText("Image 2 of 20")).toBeInTheDocument();
     expect(within(preflight).getByText("1 of 20 assessed")).toBeInTheDocument();
     expect(within(handoff).getByText("Step 2 of 4: 19 images remain. Review and record the synthetic asset set.")).toBeInTheDocument();
@@ -728,17 +737,21 @@ describe("CaseProofSyntheticVisionDemo", () => {
     await user.click(within(finding).getByRole("button", { name: "Inspect Source 2" }));
 
     const region = screen.getByLabelText("Selected finding evidence region 1");
-    expect(region).toHaveStyle({ left: "30%", top: "25%", width: "15%", height: "12%" });
+    expect(region).toHaveAttribute("x", "300");
+    expect(region).toHaveAttribute("y", "250");
+    expect(region).toHaveAttribute("width", "150");
+    expect(region).toHaveAttribute("height", "120");
     expect(screen.getByText("Selected finding evidence")).toBeInTheDocument();
     expect(screen.getByRole("status", { name: "Evidence region selection status" })).toHaveTextContent("1 selected finding evidence region shown on Source image 2");
     expect(screen.queryByLabelText("Source classification evidence region 1")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Open Source image 2 full size" }));
-    expect(within(screen.getByRole("dialog", { name: "Source image 2" })).getByLabelText("Selected finding evidence region 1")).toHaveStyle({ left: "30%", top: "25%" });
+    expect(within(screen.getByRole("dialog", { name: "Source image 2" })).getByLabelText("Selected finding evidence region 1")).toHaveAttribute("x", "300");
     await user.click(screen.getByRole("button", { name: "Close full-size source" }));
 
     await user.click(screen.getByRole("button", { name: "Source 2" }));
-    expect(screen.getByLabelText("Source classification evidence region 1")).toHaveStyle({ left: "12%", top: "14%" });
+    expect(screen.getByLabelText("Source classification evidence region 1")).toHaveAttribute("x", "120");
+    expect(screen.getByLabelText("Source classification evidence region 1")).toHaveAttribute("y", "140");
     expect(screen.getByText("Source classification evidence")).toBeInTheDocument();
   });
 
@@ -748,7 +761,8 @@ describe("CaseProofSyntheticVisionDemo", () => {
 
     const inspector = screen.getByRole("dialog", { name: "Source image 1" });
     expect(within(inspector).getByRole("img", { name: "Source image 1, full-size synthetic evidence" })).toBeInTheDocument();
-    expect(within(inspector).getByLabelText("Source classification evidence region 1")).toHaveStyle({ left: "12%", top: "14%" });
+    expect(within(inspector).getByLabelText("Source classification evidence region 1")).toHaveAttribute("x", "120");
+    expect(within(inspector).getByLabelText("Source classification evidence region 1")).toHaveAttribute("y", "140");
     expect(within(inspector).getByText("100%")).toBeInTheDocument();
     await user.click(within(inspector).getByRole("button", { name: "Zoom in" }));
     expect(within(inspector).getByText("150%")).toBeInTheDocument();

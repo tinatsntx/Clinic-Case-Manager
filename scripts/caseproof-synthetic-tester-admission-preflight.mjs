@@ -122,7 +122,7 @@ const BACKEND_FROM_SERVICE = Object.freeze({
     property: "hostport"
   })
 });
-const EXPECTED_WEB_BUILD_COMMAND = "npm ci && VITE_BUILD_COMMIT=$(git rev-parse HEAD 2>/dev/null || echo local) npm run build";
+const EXPECTED_WEB_BUILD_COMMAND = "npm ci && VITE_BUILD_COMMIT=$(git rev-parse HEAD 2>/dev/null || echo local) npm run build:caseproof-tester";
 const EXPECTED_PROXY_BUILD_COMMAND = "npm ci --omit=dev";
 const EXPECTED_PROXY_START_COMMAND = "npm start";
 const EXPECTED_WEB_HEADERS = Object.freeze({
@@ -141,6 +141,10 @@ const EXPECTED_WEB_HEADERS = Object.freeze({
 const BACKEND_PROTECTED_KEYS = Object.freeze([
   "OIDC_ISSUER",
   "OIDC_JWKS_URL",
+  "CASEPROOF_SYNTHETIC_TESTER_EXPECTED_CLIENT_ID",
+  "CASEPROOF_SYNTHETIC_TESTER_EXPECTED_SUBJECT_SHA256",
+  "CASEPROOF_SYNTHETIC_TESTER_EXPECTED_EMAIL_SHA256",
+  "CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_SIGNING_KEY",
   "CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN",
   "CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256",
   "CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256",
@@ -428,7 +432,8 @@ function exactEvidence(evidence, blueprintSource) {
 
 function exactAssetAcceptanceEvidence(assetAcceptance, mode) {
   if (!exactObjectKeys(assetAcceptance, [
-    "status", "fixtureSetVersion", "assetManifestSha256", "receipt", "receiptSha256"
+    "status", "fixtureSetVersion", "assetManifestSha256", "receipt", "receiptSha256",
+    "signatureHmacSha256"
   ])) return false;
   if (mode === "admitted") {
     const receipt = assetAcceptance.receipt;
@@ -462,13 +467,17 @@ function exactAssetAcceptanceEvidence(assetAcceptance, mode) {
         outcome: receipt.outcome,
         ownerAttested: receipt.ownerAttested,
         scope: receipt.scope
-      });
+      }) &&
+      typeof assetAcceptance.signatureHmacSha256 === "string" &&
+      /^[a-f0-9]{64}$/u.test(assetAcceptance.signatureHmacSha256) &&
+      assetAcceptance.signatureHmacSha256 !== assetAcceptance.receiptSha256;
   }
   return assetAcceptance.status === "not_recorded" &&
     assetAcceptance.fixtureSetVersion === ACCEPTED_FIXTURE_SET_VERSION &&
     assetAcceptance.assetManifestSha256 === null &&
     assetAcceptance.receipt === null &&
-    assetAcceptance.receiptSha256 === null;
+    assetAcceptance.receiptSha256 === null &&
+    assetAcceptance.signatureHmacSha256 === null;
 }
 
 function validRestrictedCidr(value) {

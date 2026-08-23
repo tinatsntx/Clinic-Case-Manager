@@ -2,6 +2,12 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import type { AppConfig } from "../config";
 import { roleRank, roles, type Actor, type Role } from "../types";
+import {
+  caseProofSyntheticTesterEmailSha256,
+  caseProofSyntheticTesterSubjectSha256,
+  matchesSha256,
+  normalizeCaseProofSyntheticTesterEmail
+} from "./caseProofSyntheticTesterIdentity";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -107,6 +113,18 @@ async function authenticateOidc(token: string, config: AppConfig): Promise<AuthR
       audience: config.oidcAudience
     });
     const claims = payload as Record<string, unknown>;
+    if (config.caseProofSyntheticTesterHostEnabled) {
+      const presentedClientClaims = [claims.azp, claims.client_id]
+        .filter((value) => value !== undefined && value !== null);
+      if (
+        presentedClientClaims.length === 0 ||
+        presentedClientClaims.some(
+          (value) => typeof value !== "string" || value !== config.caseProofSyntheticTesterExpectedClientId
+        )
+      ) {
+        return { actor: null, reason: "oidc_unapproved_client" };
+      }
+    }
     if (config.oidcMfaClaim && (!config.oidcRequiredMfaValue || !mfaMatches(claims[config.oidcMfaClaim], config.oidcRequiredMfaValue))) {
       return { actor: null, reason: "oidc_mfa_required" };
     }
@@ -129,11 +147,24 @@ async function authenticateOidc(token: string, config: AppConfig): Promise<AuthR
     if (config.caseProofSyntheticTesterHostEnabled && !email) {
       return { actor: null, reason: "oidc_missing_email" };
     }
+    if (config.caseProofSyntheticTesterHostEnabled) {
+      if (!matchesSha256(
+        caseProofSyntheticTesterSubjectSha256(id),
+        config.caseProofSyntheticTesterExpectedSubjectSha256
+      )) return { actor: null, reason: "oidc_unapproved_subject" };
+      if (!matchesSha256(
+        caseProofSyntheticTesterEmailSha256(email),
+        config.caseProofSyntheticTesterExpectedEmailSha256
+      )) return { actor: null, reason: "oidc_unapproved_email" };
+    }
+    const actorEmail = config.caseProofSyntheticTesterHostEnabled
+      ? normalizeCaseProofSyntheticTesterEmail(email)
+      : email;
     return {
       actor: {
         id,
         role,
-        email: email ?? undefined,
+        email: actorEmail ?? undefined,
         authMode: "oidc"
       }
     };

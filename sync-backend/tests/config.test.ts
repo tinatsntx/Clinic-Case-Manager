@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { loadConfig, testConfig } from "../src/config";
 import { caseProofSyntheticVisionAssetManifestSha256 } from "../src/platform/caseProofSyntheticDentalEvidenceRegistry";
@@ -66,6 +66,7 @@ function hostedSyntheticStagingEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.Pr
 }
 
 function testerAssetAcceptanceEvidence() {
+  const signingKey = "synthetic-test-asset-acceptance-signing-key-v1";
   const assetManifestSha256 = caseProofSyntheticVisionAssetManifestSha256();
   const receipt = {
     receiptId: "33333333-3333-4333-8333-333333333333",
@@ -79,18 +80,29 @@ function testerAssetAcceptanceEvidence() {
     scope: "synthetic_assets_only"
   };
   const receiptSha256 = createHash("sha256").update(JSON.stringify(receipt), "utf8").digest("hex");
+  const unsignedEvidence = {
+    status: "accepted",
+    fixtureSetVersion: receipt.fixtureSetVersion,
+    assetManifestSha256,
+    receipt,
+    receiptSha256
+  };
+  const evidence = {
+    ...unsignedEvidence,
+    signatureHmacSha256: createHmac("sha256", signingKey)
+      .update(JSON.stringify(unsignedEvidence), "utf8")
+      .digest("hex")
+  };
   return {
     assetManifestSha256,
     receiptSha256,
-    evidenceJson: JSON.stringify({
-      status: "accepted",
-      fixtureSetVersion: receipt.fixtureSetVersion,
-      assetManifestSha256,
-      receipt,
-      receiptSha256
-    })
+    signingKey,
+    evidenceJson: JSON.stringify(evidence)
   };
 }
+
+const testerSubjectSha256 = createHash("sha256").update("tester-subject-001", "utf8").digest("hex");
+const testerEmailSha256 = createHash("sha256").update("tester@example.invalid", "utf8").digest("hex");
 
 describe("app config", () => {
   it("defaults the CaseProof accounts runtime flag to disabled", () => {
@@ -191,6 +203,10 @@ describe("app config", () => {
       RENDER_GIT_COMMIT: "1".repeat(40),
       OIDC_AUDIENCE: "ccm-caseproof-synthetic-tester-api",
       CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED: "true",
+      CASEPROOF_SYNTHETIC_TESTER_EXPECTED_CLIENT_ID: "caseproof-synthetic-tester-client",
+      CASEPROOF_SYNTHETIC_TESTER_EXPECTED_SUBJECT_SHA256: testerSubjectSha256,
+      CASEPROOF_SYNTHETIC_TESTER_EXPECTED_EMAIL_SHA256: testerEmailSha256,
+      CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_SIGNING_KEY: assetAcceptance.signingKey,
       CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256: assetAcceptance.assetManifestSha256,
       CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256: assetAcceptance.receiptSha256,
       CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_EVIDENCE_JSON: assetAcceptance.evidenceJson,
@@ -206,6 +222,23 @@ describe("app config", () => {
     });
     expect(() => loadConfig({ CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true" }))
       .toThrow(/requires CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED=true/i);
+    for (const override of [
+      { CASEPROOF_SYNTHETIC_TESTER_EXPECTED_SUBJECT_SHA256: undefined },
+      { CASEPROOF_SYNTHETIC_TESTER_EXPECTED_SUBJECT_SHA256: "not-a-sha" },
+      { CASEPROOF_SYNTHETIC_TESTER_EXPECTED_EMAIL_SHA256: undefined },
+      { CASEPROOF_SYNTHETIC_TESTER_EXPECTED_EMAIL_SHA256: "A".repeat(64) },
+      { CASEPROOF_SYNTHETIC_TESTER_EXPECTED_CLIENT_ID: undefined },
+      { CASEPROOF_SYNTHETIC_TESTER_EXPECTED_CLIENT_ID: "unsafe client id" }
+    ]) {
+      expect(() => loadConfig({
+        ...testerHostOidc,
+        CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "false",
+        CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256: undefined,
+        CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256: undefined,
+        CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_EVIDENCE_JSON: undefined,
+        ...override
+      })).toThrow(/exact approved OIDC client.*SHA-256 commitments.*tester subject and email/i);
+    }
     expect(loadConfig({
       ...testerHostOidc,
       CASEPROOF_SYNTHETIC_VISION_DEMO_ENABLED: "false",
@@ -264,6 +297,11 @@ describe("app config", () => {
       CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true",
       CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN: "too-short"
     })).toThrow(/at least 32 characters/i);
+    expect(() => loadConfig({
+      ...testerHostOidc,
+      CASEPROOF_SYNTHETIC_TESTER_ENABLED: "true",
+      CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_SIGNING_KEY: "too-short"
+    })).toThrow(/asset-acceptance signing key.*at least 32 characters/i);
     for (const override of [
       { CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256: undefined },
       { CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256: "not-a-sha" },

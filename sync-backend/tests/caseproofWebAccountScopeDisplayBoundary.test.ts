@@ -210,7 +210,10 @@ describe("CaseProof web account-scope display hardening boundary", () => {
   });
 
   it("keeps runtime web source free of account-switching, persisted account choice, and account query parameters", () => {
-    const offenders = matchingFileTokens(webRuntimeFilesExcept(["web/src/domain/caseProofActiveAccountState.ts"]), [
+    const offenders = matchingFileTokens(webRuntimeFilesExcept([
+      "web/src/CaseProofTesterApp.tsx",
+      "web/src/domain/caseProofActiveAccountState.ts"
+    ]), [
       { label: "activeAccount token", pattern: /\bactiveAccount\b/u },
       { label: "selectedAccount token", pattern: /\bselectedAccount\b/u },
       { label: "switchAccount token", pattern: /\bswitchAccount\b/u },

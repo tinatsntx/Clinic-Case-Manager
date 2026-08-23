@@ -1,4 +1,5 @@
 import { createServer, type Server } from "node:http";
+import { createHash } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from "jose";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -34,6 +35,10 @@ function oidcApp(overrides = {}) {
     config: oidcConfig(overrides),
     store: new MemoryCaseStore(syntheticSeedCases)
   });
+}
+
+function sha256(value: string): string {
+  return createHash("sha256").update(value, "utf8").digest("hex");
 }
 
 function cloneCase(): CDLCaseSyncEnvelope {
@@ -198,15 +203,19 @@ describe("OIDC auth", () => {
   });
 
   it("admits only an exact scalar tester role on the isolated tester surface", async () => {
+    const expectedClientId = "caseproof-synthetic-tester-client";
     const app = oidcApp({
       caseProofSyntheticTesterHostEnabled: true,
       caseProofSyntheticTesterEnabled: true,
-      caseProofSyntheticVisionDemoEnabled: true
+      caseProofSyntheticVisionDemoEnabled: true,
+      caseProofSyntheticTesterExpectedClientId: expectedClientId,
+      caseProofSyntheticTesterExpectedSubjectSha256: sha256("staff-synthetic-001"),
+      caseProofSyntheticTesterExpectedEmailSha256: sha256("staff.synthetic@example.invalid")
     });
     const tester = await app.inject({
       method: "GET",
       url: "/v1/me",
-      headers: await authHeaders("caseproof_tester")
+      headers: await authHeaders({ azp: expectedClientId, ccm_role: "caseproof_tester" })
     });
     expect(tester.statusCode).toBe(200);
     expect(tester.json().role).toBe("caseproof_tester");
@@ -214,9 +223,44 @@ describe("OIDC auth", () => {
     const missingEmail = await app.inject({
       method: "GET",
       url: "/v1/me",
-      headers: await authHeaders({ ccm_role: "caseproof_tester", email: undefined })
+      headers: await authHeaders({ azp: expectedClientId, ccm_role: "caseproof_tester", email: undefined })
     });
     expect(missingEmail.statusCode).toBe(401);
+
+    const wrongSubject = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await authHeaders({
+        sub: "different-tester",
+        azp: expectedClientId,
+        email: "staff.synthetic@example.invalid",
+        ccm_role: "caseproof_tester"
+      })
+    });
+    expect(wrongSubject.statusCode).toBe(401);
+
+    const wrongEmail = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await authHeaders({
+        email: "other.tester@example.invalid",
+        azp: expectedClientId,
+        ccm_role: "caseproof_tester"
+      })
+    });
+    expect(wrongEmail.statusCode).toBe(401);
+
+    const canonicalEmail = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await authHeaders({
+        email: "STAFF.SYNTHETIC@EXAMPLE.INVALID",
+        azp: expectedClientId,
+        ccm_role: "caseproof_tester"
+      })
+    });
+    expect(canonicalEmail.statusCode).toBe(200);
+    expect(canonicalEmail.json().email).toBe("staff.synthetic@example.invalid");
 
     for (const roleClaim of [
       "viewer",
@@ -228,10 +272,29 @@ describe("OIDC auth", () => {
       const response = await app.inject({
         method: "GET",
         url: "/v1/me",
-        headers: await authHeaders({ ccm_role: roleClaim })
+        headers: await authHeaders({ azp: expectedClientId, ccm_role: roleClaim })
       });
       expect(response.statusCode).toBe(401);
     }
+    for (const clientClaims of [
+      {},
+      { azp: "different-client" },
+      { azp: [expectedClientId] },
+      { azp: expectedClientId, client_id: "different-client" }
+    ]) {
+      const response = await app.inject({
+        method: "GET",
+        url: "/v1/me",
+        headers: await authHeaders({ ...clientClaims, ccm_role: "caseproof_tester" })
+      });
+      expect(response.statusCode).toBe(401);
+    }
+    const providerNeutralClientClaim = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await authHeaders({ client_id: expectedClientId, ccm_role: "caseproof_tester" })
+    });
+    expect(providerNeutralClientClaim.statusCode).toBe(200);
     await app.close();
   });
 

@@ -1,8 +1,12 @@
 # Vision Goal Loop Status
 
+## Current Local Candidate (2026-08-22)
+
+The next guarded publication candidate isolates the tester web artifact at build time, narrows its network client to identity plus fixture-only vision routes, binds JWTs to the reviewed OIDC client and exact tester subject/email commitments, authenticates asset-acceptance evidence with a protected server HMAC, and removes inline evidence/zoom styles that the strict admitted CSP would block. Full backend, web, docs, and AI-proxy suites, both web builds, both Compose validations, and the 1440px/390px/320px four-packet browser proof are green. The isolated target itself remains dormant, deny-all, undeployed, and unadmitted; no human or provider evidence is claimed.
+
 ## Current Admission Handoff (2026-08-22)
 
-The owner Trial now produces the exact minimized tester-admission evidence from a current 20-of-20 accepted synthetic asset receipt, with no terminal reconstruction. Backend startup and route registration require that bounded JSON to parse, recompute to its canonical SHA-256, match the current fixture manifest, and equal both configured fingerprints. Arbitrary hashes, stale or expanded evidence, and contradictory counts fail closed. The health-only proof now compares full 40-character web/backend commits and requires fresh no-store health, exact security headers, provider-closed CSP, and route absence. The isolated target remains dormant; Tina acceptance, provider OIDC, restricted ingress, deployment, and unfamiliar-human usability remain open factual gates.
+The owner Trial now produces the exact minimized tester-admission evidence from a current 20-of-20 accepted synthetic asset receipt, with no terminal reconstruction. Backend startup and route registration require that bounded JSON to verify under the protected HMAC key, recompute to its canonical SHA-256, match the current fixture manifest, and equal both configured fingerprints. Arbitrary hashes, forged signatures, stale or expanded evidence, and contradictory counts fail closed. The health-only proof compares full 40-character web/backend commits and requires fresh no-store health, exact security headers, provider-closed CSP, and route absence. The isolated target remains dormant; Tina acceptance, provider OIDC, restricted ingress, deployment, and unfamiliar-human usability remain open factual gates.
 
 ## Current Handoff
 

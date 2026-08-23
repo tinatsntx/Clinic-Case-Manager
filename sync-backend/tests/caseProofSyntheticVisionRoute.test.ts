@@ -141,6 +141,7 @@ function observationConfig() {
     caseProofSyntheticVisionDemoEnabled: true,
     caseProofSyntheticTesterHostEnabled: false,
     caseProofSyntheticTesterEnabled: false,
+    caseProofSyntheticTesterAssetAcceptanceSigningKey: "synthetic-test-asset-acceptance-signing-key-v1",
     aiProxyUrl: "https://ai.example.invalid",
     caseProofSyntheticVisionProxyBearerToken: "vision-token"
   });
@@ -207,10 +208,14 @@ describe("facilitated synthetic vision observation receipt", () => {
     expect(response.statusCode).toBe(200);
     expect(response.headers["cache-control"]).toBe("no-store, private");
     expect(response.json()).toEqual({
-      assetAcceptance: buildCaseProofSyntheticTesterAssetAcceptanceEvidence(accepted)
+      assetAcceptance: buildCaseProofSyntheticTesterAssetAcceptanceEvidence(
+        accepted,
+        "synthetic-test-asset-acceptance-signing-key-v1"
+      )
     });
     expect(parseCaseProofSyntheticTesterAssetAcceptanceEvidence(
-      JSON.stringify(response.json().assetAcceptance)
+      JSON.stringify(response.json().assetAcceptance),
+      "synthetic-test-asset-acceptance-signing-key-v1"
     )).not.toBeNull();
     expect(response.body).not.toMatch(/email|actor|patient|caseId|notes/iu);
     expect(viewer.statusCode).toBe(403);
@@ -392,12 +397,14 @@ function enabledConfig() {
     ...assetAcceptanceInput(),
     assetManifestSha256: caseProofSyntheticVisionAssetManifestSha256()
   });
-  const evidence = buildCaseProofSyntheticTesterAssetAcceptanceEvidence(acceptedReceipt);
+  const signingKey = "synthetic-test-asset-acceptance-signing-key-v1";
+  const evidence = buildCaseProofSyntheticTesterAssetAcceptanceEvidence(acceptedReceipt, signingKey);
   if (!evidence) throw new Error("Expected valid synthetic tester asset evidence.");
   return testConfig({
     caseProofSyntheticVisionDemoEnabled: true,
     caseProofSyntheticTesterHostEnabled: true,
     caseProofSyntheticTesterEnabled: true,
+    caseProofSyntheticTesterAssetAcceptanceSigningKey: signingKey,
     caseProofSyntheticTesterAssetAcceptanceManifestSha256:
       caseProofSyntheticVisionAssetManifestSha256(),
     caseProofSyntheticTesterAssetAcceptanceReceiptSha256: evidence.receiptSha256,

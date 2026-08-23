@@ -4,6 +4,10 @@
 
 The repository contains a dormant, fixture-only CaseProof tester host candidate. It is not deployed or admitted. The committed Blueprint contains backend, web, and a dedicated private vision-proxy service. The two public ingress surfaces remain deny-all; the proxy has no public URL, automatic deployment is disabled, no database exists, extraction and provider evaluation are off, and provider OIDC plus dedicated vision credentials remain protected inputs.
 
+The web artifact is also isolated at build time. `npm run build:caseproof-tester` compiles `caseproof-tester.html` and `tester-main.tsx`, omits PWA/public assets, uses a narrow fixture-only client, and fails if emitted JavaScript contains ordinary CCM clinical, sync, import, improvement, account-scope, or lab-directory routes.
+
+Admission is bound to one reviewed OIDC client through exact scalar `azp` or `client_id`, one approved tester `sub`/email commitment pair, exact `caseproof_tester` role, and MFA. `CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_SIGNING_KEY` authenticates the minimized 20-image acceptance envelope with HMAC-SHA-256; the receipt SHA remains an integrity fingerprint and is never treated as authorization by itself. All keys and identity inputs are protected Blueprint values. A missing, malformed, mismatched, or forged value keeps vision routes absent.
+
 ## Immutable Host Boundary
 
 `CASEPROOF_SYNTHETIC_TESTER_HOST_ENABLED=true` selects the isolated process topology independently from runtime activation. That host can never fall back to the ordinary CCM route tree.

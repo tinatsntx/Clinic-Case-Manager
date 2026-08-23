@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import {
   CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION,
   caseProofSyntheticVisionAssetManifestSha256
@@ -23,6 +23,23 @@ export interface CaseProofSyntheticTesterAssetAcceptanceEvidence {
   assetManifestSha256: string;
   receipt: CaseProofSyntheticTesterAssetAcceptanceReceiptEvidence;
   receiptSha256: string;
+  signatureHmacSha256: string;
+}
+
+type UnsignedAcceptanceEvidence = Omit<
+  CaseProofSyntheticTesterAssetAcceptanceEvidence,
+  "signatureHmacSha256"
+>;
+
+function signEvidence(source: UnsignedAcceptanceEvidence, signingKey: string): string {
+  return createHmac("sha256", signingKey)
+    .update(JSON.stringify(source), "utf8")
+    .digest("hex");
+}
+
+function signatureMatches(actual: unknown, expected: string): boolean {
+  if (typeof actual !== "string" || !/^[0-9a-f]{64}$/u.test(actual)) return false;
+  return timingSafeEqual(Buffer.from(actual, "hex"), Buffer.from(expected, "hex"));
 }
 
 function exactKeys(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
@@ -35,9 +52,10 @@ function exactKeys(value: unknown, keys: readonly string[]): value is Record<str
 }
 
 export function parseCaseProofSyntheticTesterAssetAcceptanceEvidence(
-  value: string | undefined
+  value: string | undefined,
+  signingKey: string | undefined
 ): CaseProofSyntheticTesterAssetAcceptanceEvidence | null {
-  if (!value || value.length > 4096) return null;
+  if (!value || value.length > 4096 || !signingKey || signingKey.length < 32) return null;
   let source: unknown;
   try {
     source = JSON.parse(value);
@@ -45,7 +63,8 @@ export function parseCaseProofSyntheticTesterAssetAcceptanceEvidence(
     return null;
   }
   if (!exactKeys(source, [
-    "status", "fixtureSetVersion", "assetManifestSha256", "receipt", "receiptSha256"
+    "status", "fixtureSetVersion", "assetManifestSha256", "receipt", "receiptSha256",
+    "signatureHmacSha256"
   ])) return null;
   const receipt = source.receipt;
   if (!exactKeys(receipt, [
@@ -67,6 +86,13 @@ export function parseCaseProofSyntheticTesterAssetAcceptanceEvidence(
   const receiptSha256 = createHash("sha256")
     .update(JSON.stringify(canonicalReceipt), "utf8")
     .digest("hex");
+  const unsignedEvidence: UnsignedAcceptanceEvidence = {
+    status: "accepted",
+    fixtureSetVersion: canonicalReceipt.fixtureSetVersion,
+    assetManifestSha256: expectedManifest,
+    receipt: canonicalReceipt,
+    receiptSha256
+  };
   if (
     source.status !== "accepted" ||
     source.fixtureSetVersion !== CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION ||
@@ -81,19 +107,22 @@ export function parseCaseProofSyntheticTesterAssetAcceptanceEvidence(
     canonicalReceipt.outcome !== "accepted" ||
     canonicalReceipt.ownerAttested !== true ||
     canonicalReceipt.scope !== "synthetic_assets_only" ||
-    source.receiptSha256 !== receiptSha256
+    source.receiptSha256 !== receiptSha256 ||
+    !signatureMatches(source.signatureHmacSha256, signEvidence(unsignedEvidence, signingKey))
   ) return null;
   return {
     status: "accepted",
     fixtureSetVersion: canonicalReceipt.fixtureSetVersion,
     assetManifestSha256: expectedManifest,
     receipt: canonicalReceipt,
-    receiptSha256
+    receiptSha256,
+    signatureHmacSha256: String(source.signatureHmacSha256)
   };
 }
 
 export function buildCaseProofSyntheticTesterAssetAcceptanceEvidence(
-  source: CaseProofSyntheticVisionAssetAcceptanceReceipt
+  source: CaseProofSyntheticVisionAssetAcceptanceReceipt,
+  signingKey: string | undefined
 ): CaseProofSyntheticTesterAssetAcceptanceEvidence | null {
   const expectedManifest = caseProofSyntheticVisionAssetManifestSha256();
   if (
@@ -108,7 +137,9 @@ export function buildCaseProofSyntheticTesterAssetAcceptanceEvidence(
     source.assetManifestSha256 !== expectedManifest ||
     !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(source.receiptId) ||
     !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(source.recordedAt) ||
-    Number.isNaN(Date.parse(source.recordedAt))
+    Number.isNaN(Date.parse(source.recordedAt)) ||
+    !signingKey ||
+    signingKey.length < 32
   ) return null;
 
   const receipt: CaseProofSyntheticTesterAssetAcceptanceReceiptEvidence = {
@@ -122,11 +153,15 @@ export function buildCaseProofSyntheticTesterAssetAcceptanceEvidence(
     ownerAttested: true,
     scope: "synthetic_assets_only"
   };
-  return {
+  const unsignedEvidence: UnsignedAcceptanceEvidence = {
     status: "accepted",
     fixtureSetVersion: source.fixtureSetVersion,
     assetManifestSha256: source.assetManifestSha256,
     receipt,
     receiptSha256: createHash("sha256").update(JSON.stringify(receipt), "utf8").digest("hex")
+  };
+  return {
+    ...unsignedEvidence,
+    signatureHmacSha256: signEvidence(unsignedEvidence, signingKey)
   };
 }

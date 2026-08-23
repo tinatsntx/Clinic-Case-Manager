@@ -107,6 +107,7 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npm test -- --no-file-parallelism
       - run: npm run build
+      - run: npm run build:caseproof-tester
 
   synthetic-staging:
     runs-on: ubuntu-latest

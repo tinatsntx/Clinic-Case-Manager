@@ -5,6 +5,11 @@ import { describe, expect, it } from "vitest";
 import { APP_LOG_REDACTION_PATHS } from "../src/app";
 
 describe("CaseProof internal synthetic test logging boundaries", () => {
+  it("redacts the tester asset-acceptance signing key", () => {
+    expect(APP_LOG_REDACTION_PATHS).toContain("CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_SIGNING_KEY");
+    expect(APP_LOG_REDACTION_PATHS).toContain("caseProofSyntheticTesterAssetAcceptanceSigningKey");
+  });
+
   it("redacts claim codes across request, response, and nested logger shapes", () => {
     const appSource = readFileSync(resolve(process.cwd(), "src", "app.ts"), "utf8");
 

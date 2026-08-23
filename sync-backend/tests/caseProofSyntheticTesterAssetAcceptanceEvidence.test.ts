@@ -6,6 +6,8 @@ import {
 } from "../src/platform/caseProofSyntheticTesterAssetAcceptanceEvidence";
 import type { CaseProofSyntheticVisionAssetAcceptanceReceipt } from "../src/platform/caseProofSyntheticVisionObservationStore";
 
+const signingKey = "synthetic-test-asset-acceptance-signing-key-v1";
+
 function acceptedReceipt(): CaseProofSyntheticVisionAssetAcceptanceReceipt {
   return {
     receiptId: "33333333-3333-4333-8333-333333333333",
@@ -29,40 +31,45 @@ function acceptedReceipt(): CaseProofSyntheticVisionAssetAcceptanceReceipt {
 
 describe("CaseProof synthetic tester asset acceptance evidence", () => {
   it("builds and parses the exact minimized manifest-bound receipt", () => {
-    const evidence = buildCaseProofSyntheticTesterAssetAcceptanceEvidence(acceptedReceipt());
+    const evidence = buildCaseProofSyntheticTesterAssetAcceptanceEvidence(acceptedReceipt(), signingKey);
     expect(evidence).not.toBeNull();
-    expect(parseCaseProofSyntheticTesterAssetAcceptanceEvidence(JSON.stringify(evidence))).toEqual(evidence);
+    expect(parseCaseProofSyntheticTesterAssetAcceptanceEvidence(JSON.stringify(evidence), signingKey)).toEqual(evidence);
     expect(JSON.stringify(evidence)).not.toMatch(/schemaVersion|fixtureCount|needsRevision|notAssessed|actor|email|patient/iu);
   });
 
   it("canonicalizes receipt property order while preserving the exact semantic hash", () => {
-    const evidence = buildCaseProofSyntheticTesterAssetAcceptanceEvidence(acceptedReceipt());
+    const evidence = buildCaseProofSyntheticTesterAssetAcceptanceEvidence(acceptedReceipt(), signingKey);
     if (!evidence) throw new Error("Expected accepted evidence.");
     const reordered = {
       ...evidence,
       receipt: Object.fromEntries(Object.entries(evidence.receipt).reverse())
     };
-    expect(parseCaseProofSyntheticTesterAssetAcceptanceEvidence(JSON.stringify(reordered))).toEqual(evidence);
+    expect(parseCaseProofSyntheticTesterAssetAcceptanceEvidence(JSON.stringify(reordered), signingKey)).toEqual(evidence);
   });
 
   it("rejects arbitrary hashes, expanded objects, stale manifests, and nonaccepted counts", () => {
-    const evidence = buildCaseProofSyntheticTesterAssetAcceptanceEvidence(acceptedReceipt());
+    const evidence = buildCaseProofSyntheticTesterAssetAcceptanceEvidence(acceptedReceipt(), signingKey);
     if (!evidence) throw new Error("Expected accepted evidence.");
     expect(parseCaseProofSyntheticTesterAssetAcceptanceEvidence(JSON.stringify({
       ...evidence,
       receiptSha256: "4".repeat(64)
-    }))).toBeNull();
+    }), signingKey)).toBeNull();
     expect(parseCaseProofSyntheticTesterAssetAcceptanceEvidence(JSON.stringify({
       ...evidence,
       notes: "not allowed"
-    }))).toBeNull();
+    }), signingKey)).toBeNull();
     expect(parseCaseProofSyntheticTesterAssetAcceptanceEvidence(JSON.stringify({
       ...evidence,
       assetManifestSha256: "a".repeat(64)
-    }))).toBeNull();
+    }), signingKey)).toBeNull();
+    expect(parseCaseProofSyntheticTesterAssetAcceptanceEvidence(JSON.stringify({
+      ...evidence,
+      signatureHmacSha256: "4".repeat(64)
+    }), signingKey)).toBeNull();
+    expect(parseCaseProofSyntheticTesterAssetAcceptanceEvidence(JSON.stringify(evidence), "wrong-signing-key-with-at-least-32-characters")).toBeNull();
     expect(buildCaseProofSyntheticTesterAssetAcceptanceEvidence({
       ...acceptedReceipt(),
       assetAssessmentCounts: { acceptable: 19, needsRevision: 1, notAssessed: 0 }
-    })).toBeNull();
+    }, signingKey)).toBeNull();
   });
 });

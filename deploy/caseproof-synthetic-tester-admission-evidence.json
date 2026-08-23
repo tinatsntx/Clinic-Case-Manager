@@ -5,7 +5,7 @@
   "environmentLabel": "caseproof-synthetic-tester",
   "webOrigin": "https://caseproof-synthetic-tester-web.onrender.com",
   "backendOrigin": "https://caseproof-synthetic-tester-backend.onrender.com",
-  "blueprintSha256": "61aa98ce757711ec6278867f25af0fe769f791099674957cb4e602f187576e1e",
+  "blueprintSha256": "2d59e1819024727e8ee79c7b17b0826ed0596e77839f2f288798123b1618aec2",
   "provider": "render",
   "providerReady": false,
   "assetAcceptance": {
@@ -13,7 +13,8 @@
     "fixtureSetVersion": "caseproof.syntheticDentalEvidenceFixtures.v2.4",
     "assetManifestSha256": null,
     "receipt": null,
-    "receiptSha256": null
+    "receiptSha256": null,
+    "signatureHmacSha256": null
   },
   "ingress": {
     "control": "cidr_allowlist",

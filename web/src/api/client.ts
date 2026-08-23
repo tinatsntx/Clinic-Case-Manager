@@ -529,7 +529,8 @@ function parseCaseProofSyntheticVisionTesterAdmissionAssetEvidence(
   if (
     !envelope || !hasExactKeys(envelope, ["assetAcceptance"]) ||
     !source || !hasExactKeys(source, [
-      "status", "fixtureSetVersion", "assetManifestSha256", "receipt", "receiptSha256"
+      "status", "fixtureSetVersion", "assetManifestSha256", "receipt", "receiptSha256",
+      "signatureHmacSha256"
     ]) ||
     !receipt || !hasExactKeys(receipt, [
       "receiptId", "recordedAt", "fixtureSetVersion", "assetManifestSha256",
@@ -539,6 +540,8 @@ function parseCaseProofSyntheticVisionTesterAdmissionAssetEvidence(
     source.fixtureSetVersion !== "caseproof.syntheticDentalEvidenceFixtures.v2.4" ||
     typeof source.assetManifestSha256 !== "string" || !/^[a-f0-9]{64}$/u.test(source.assetManifestSha256) ||
     typeof source.receiptSha256 !== "string" || !/^[a-f0-9]{64}$/u.test(source.receiptSha256) ||
+    typeof source.signatureHmacSha256 !== "string" || !/^[a-f0-9]{64}$/u.test(source.signatureHmacSha256) ||
+    source.signatureHmacSha256 === source.receiptSha256 ||
     !isUuid(receipt.receiptId) || !isIsoDateTime(receipt.recordedAt) ||
     receipt.fixtureSetVersion !== source.fixtureSetVersion ||
     receipt.assetManifestSha256 !== source.assetManifestSha256 ||

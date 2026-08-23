@@ -519,9 +519,8 @@ function EvidenceBoard({
   useEffect(() => {
     if (!inspectorOpen) return;
     const appRoot = document.getElementById("root");
-    const previousOverflow = document.body.style.overflow;
     appRoot?.setAttribute("inert", "");
-    document.body.style.overflow = "hidden";
+    document.body.classList.add("caseproof-modal-open");
     closeInspectorButtonRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -551,7 +550,7 @@ function EvidenceBoard({
     return () => {
       document.removeEventListener("keydown", onKeyDown);
       appRoot?.removeAttribute("inert");
-      document.body.style.overflow = previousOverflow;
+      document.body.classList.remove("caseproof-modal-open");
       requestAnimationFrame(() => openInspectorButtonRef.current?.focus());
     };
   }, [inspectorOpen]);
@@ -569,14 +568,18 @@ function EvidenceBoard({
     setInspectorOpen(false);
   };
 
-  const evidenceRegions = (className = "caseproof-evidence-region") => regions.map((region, index) => (
-    <span
-      key={`${region.x}-${region.y}-${index}`}
-      className={className}
-      style={{ left: `${region.x / 10}%`, top: `${region.y / 10}%`, width: `${region.width / 10}%`, height: `${region.height / 10}%` }}
-      aria-label={`${regionLabel} ${index + 1}`}
-    />
-  ));
+  const evidenceRegions = (className = "caseproof-evidence-region") => regions.length ? (
+    <svg className={className} viewBox="0 0 1000 1000" preserveAspectRatio="none" role="img" aria-label={`${regionLabel} regions`}>
+      {regions.map((region, index) => <rect
+        key={`${region.x}-${region.y}-${index}`}
+        aria-label={`${regionLabel} ${index + 1}`}
+        x={region.x}
+        y={region.y}
+        width={region.width}
+        height={region.height}
+      />)}
+    </svg>
+  ) : null;
 
   return (
     <section ref={boardRef} className="caseproof-evidence-board" aria-label="Evidence board">
@@ -629,7 +632,7 @@ function EvidenceBoard({
         ) : <p>Select a source to inspect it before model review begins.</p>}
         {relatedItems.length ? <><h3>Evidence-linked findings</h3><ul>{relatedItems.map((item) => <li key={"itemKey" in item ? item.itemKey : item.fieldKey}>{item.label}: {"value" in item ? item.value : item.state.replaceAll("_", " ")}</li>)}</ul></> : null}
       </aside>
-      {inspectorOpen && selectedAssetAvailable ? createPortal(<div className="caseproof-evidence-inspector-backdrop"><section ref={inspectorRef} className="caseproof-evidence-inspector" role="dialog" aria-modal="true" aria-labelledby="caseproof-evidence-inspector-title"><header><div><span>Evidence inspector</span><h2 id="caseproof-evidence-inspector-title">{selectedAsset.sourceLabel}</h2></div><button ref={closeInspectorButtonRef} type="button" className="caseproof-vision-quiet-button" aria-label="Close full-size source" onClick={closeInspector}><X size={19} aria-hidden="true" /></button></header><div className="caseproof-evidence-inspector-toolbar" aria-label="Evidence image zoom controls"><button type="button" className="caseproof-vision-quiet-button" aria-label="Zoom out" disabled={inspectorZoom === 100} onClick={() => setInspectorZoom((value) => Math.max(100, value - 50))}><Minus size={17} aria-hidden="true" /></button><output aria-live="polite">{inspectorZoom}%</output><button type="button" className="caseproof-vision-quiet-button" aria-label="Zoom in" disabled={inspectorZoom === 200} onClick={() => setInspectorZoom((value) => Math.min(200, value + 50))}><Plus size={17} aria-hidden="true" /></button><span>{focusedRegions.length ? "Showing the selected finding" : sourceClassification ? "Showing classification evidence" : "No model region selected"}</span></div><div className="caseproof-evidence-inspector-viewport"><div className="caseproof-evidence-inspector-canvas" style={{ width: `${inspectorZoom}%` }}><img src={assetUrls[selectedAsset.assetId]} alt={`${selectedAsset.sourceLabel}, full-size synthetic evidence`} />{evidenceRegions("caseproof-evidence-region caseproof-evidence-region--inspector")}</div></div></section></div>, document.body) : null}
+      {inspectorOpen && selectedAssetAvailable ? createPortal(<div className="caseproof-evidence-inspector-backdrop"><section ref={inspectorRef} className="caseproof-evidence-inspector" role="dialog" aria-modal="true" aria-labelledby="caseproof-evidence-inspector-title"><header><div><span>Evidence inspector</span><h2 id="caseproof-evidence-inspector-title">{selectedAsset.sourceLabel}</h2></div><button ref={closeInspectorButtonRef} type="button" className="caseproof-vision-quiet-button" aria-label="Close full-size source" onClick={closeInspector}><X size={19} aria-hidden="true" /></button></header><div className="caseproof-evidence-inspector-toolbar" aria-label="Evidence image zoom controls"><button type="button" className="caseproof-vision-quiet-button" aria-label="Zoom out" disabled={inspectorZoom === 100} onClick={() => setInspectorZoom((value) => Math.max(100, value - 50))}><Minus size={17} aria-hidden="true" /></button><output aria-live="polite">{inspectorZoom}%</output><button type="button" className="caseproof-vision-quiet-button" aria-label="Zoom in" disabled={inspectorZoom === 200} onClick={() => setInspectorZoom((value) => Math.min(200, value + 50))}><Plus size={17} aria-hidden="true" /></button><span>{focusedRegions.length ? "Showing the selected finding" : sourceClassification ? "Showing classification evidence" : "No model region selected"}</span></div><div className="caseproof-evidence-inspector-viewport"><div className={`caseproof-evidence-inspector-canvas caseproof-evidence-inspector-canvas--zoom-${inspectorZoom}`}><img src={assetUrls[selectedAsset.assetId]} alt={`${selectedAsset.sourceLabel}, full-size synthetic evidence`} />{evidenceRegions("caseproof-evidence-region caseproof-evidence-region--inspector")}</div></div></section></div>, document.body) : null}
     </section>
   );
 }
@@ -717,6 +720,8 @@ function FacilitatedAssetReviewer({
   const [imageReady, setImageReady] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [expanded, setExpanded] = useState(false);
+  const [zoom, setZoom] = useState(1);
   const source = sources[sourceIndex];
   const assessmentKey = source ? assetAssessmentKey(source.fixture.fixtureId, source.asset.assetId) : "";
   const currentAssessment = assessmentKey ? assessments[assessmentKey] : undefined;
@@ -749,6 +754,20 @@ function FacilitatedAssetReviewer({
     };
   }, [client, reloadKey, source]);
 
+  useEffect(() => {
+    setExpanded(false);
+    setZoom(1);
+  }, [sourceIndex]);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setExpanded(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [expanded]);
+
   if (!source) return <p role="alert" className="caseproof-vision-error"><CircleAlert size={17} aria-hidden="true" />No synthetic images are available for acceptance review.</p>;
 
   const chooseAssessment = (assessment: AssetAssessment) => {
@@ -766,7 +785,7 @@ function FacilitatedAssetReviewer({
       <figure>
         <div className="caseproof-vision-asset-reviewer-image">
           {!imageUrl && !imageFailed ? <span role="status"><LoaderCircle className="caseproof-vision-spin" size={22} aria-hidden="true" /> Loading synthetic image</span> : null}
-          {imageUrl && !imageFailed ? <img src={imageUrl} alt={`${sourceName}, synthetic image under acceptance review`} onLoad={() => { setImageReady(true); setImageFailed(false); }} onError={() => { setImageReady(false); setImageFailed(true); }} /> : null}
+          {imageUrl && !imageFailed ? <button type="button" className="caseproof-vision-asset-expand" onClick={() => setExpanded(true)} aria-label={`Inspect ${sourceName} full size`}><img src={imageUrl} alt={`${sourceName}, synthetic image under acceptance review`} onLoad={() => { setImageReady(true); setImageFailed(false); }} onError={() => { setImageReady(false); setImageFailed(true); }} /><span><Maximize2 size={16} aria-hidden="true" /> Inspect full size</span></button> : null}
           {imageFailed ? <div role="alert"><CircleAlert size={22} aria-hidden="true" /><strong>Image unavailable</strong><span>Mark it not assessed or retry the authenticated synthetic source.</span><button type="button" className="caseproof-vision-quiet-button" onClick={() => setReloadKey((value) => value + 1)} disabled={saving}><RefreshCw size={16} aria-hidden="true" /> Retry image</button></div> : null}
         </div>
         <figcaption>Assess the visible synthetic image itself. The choice remains in this browser until the aggregate outcome is recorded.</figcaption>
@@ -783,6 +802,24 @@ function FacilitatedAssetReviewer({
         </div>
       </div>
     </div>
+    <ol className="caseproof-vision-asset-jump-list" aria-label="Synthetic image review progress">
+      {sources.map((candidate, index) => {
+        const key = assetAssessmentKey(candidate.fixture.fixtureId, candidate.asset.assetId);
+        const assessment = assessments[key];
+        const label = `Image ${index + 1}, packet ${candidate.fixtureIndex + 1}, source ${candidate.assetIndex + 1}`;
+        return <li key={key}><button type="button" aria-current={index === sourceIndex ? "step" : undefined} aria-label={`${label}${assessment ? `, ${assessment.replace("_", " ")}` : ", not reviewed"}`} data-assessment={assessment ?? "pending"} onClick={() => setSourceIndex(index)} disabled={saving}><span>{index + 1}</span><small>P{candidate.fixtureIndex + 1}</small></button></li>;
+      })}
+    </ol>
+    {expanded && imageUrl && imageReady ? createPortal(
+      <div className="caseproof-vision-asset-inspector-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setExpanded(false); }}>
+        <section className="caseproof-vision-asset-inspector" role="dialog" aria-modal="true" aria-label={`${sourceName} full-size inspection`}>
+          <header><div><strong>{sourceName}</strong><span>Image {sourceIndex + 1} of {sources.length}</span></div><div role="group" aria-label="Image zoom controls"><button type="button" aria-label="Zoom out" onClick={() => setZoom((value) => Math.max(1, value - 0.5))} disabled={zoom <= 1}><Minus size={18} aria-hidden="true" /></button><span>{Math.round(zoom * 100)}%</span><button type="button" aria-label="Zoom in" onClick={() => setZoom((value) => Math.min(3, value + 0.5))} disabled={zoom >= 3}><Plus size={18} aria-hidden="true" /></button><button type="button" aria-label="Close full-size inspection" onClick={() => setExpanded(false)}><X size={19} aria-hidden="true" /></button></div></header>
+          <div className="caseproof-vision-asset-inspector-canvas"><img className={`caseproof-vision-asset-zoom-${Math.round(zoom * 100)}`} src={imageUrl} alt={`${sourceName}, full-size synthetic image`} /></div>
+          <footer>Inspect the image closely, then close this view to record the fixed assessment.</footer>
+        </section>
+      </div>,
+      document.body
+    ) : null}
   </div>;
 }
 

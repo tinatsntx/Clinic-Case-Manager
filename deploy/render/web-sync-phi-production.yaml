@@ -98,6 +98,8 @@ services:
         value: https://clinic-case-manager-ai-proxy.onrender.com
       - key: CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN
         sync: false
+      - key: CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_SIGNING_KEY
+        sync: false
       - key: LOG_LEVEL
         value: info
       - key: REQUEST_BODY_LIMIT_BYTES

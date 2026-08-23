@@ -54,6 +54,14 @@ services:
         value: "false"
       - key: CASEPROOF_SYNTHETIC_TESTER_ENABLED
         value: "false"
+      - key: CASEPROOF_SYNTHETIC_TESTER_EXPECTED_CLIENT_ID
+        sync: false
+      - key: CASEPROOF_SYNTHETIC_TESTER_EXPECTED_SUBJECT_SHA256
+        sync: false
+      - key: CASEPROOF_SYNTHETIC_TESTER_EXPECTED_EMAIL_SHA256
+        sync: false
+      - key: CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_SIGNING_KEY
+        sync: false
       - key: CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256
         sync: false
       - key: CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256
@@ -183,7 +191,7 @@ services:
     region: oregon
     autoDeploy: false
     ipAllowList: []
-    buildCommand: npm ci && VITE_BUILD_COMMIT=$(git rev-parse HEAD 2>/dev/null || echo local) npm run build
+    buildCommand: npm ci && VITE_BUILD_COMMIT=$(git rev-parse HEAD 2>/dev/null || echo local) npm run build:caseproof-tester
     staticPublishPath: dist
     headers:
       - path: /*

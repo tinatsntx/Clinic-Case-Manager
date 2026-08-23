@@ -122,6 +122,8 @@ describe("CaseProof account-scopes endpoint static boundary", () => {
 
     expect(offenders.sort()).toEqual([
       "web/src/App.tsx",
+      "web/src/CaseProofTesterApp.tsx",
+      "web/src/api/caseProofTesterClient.ts",
       "web/src/api/client.ts",
       "web/src/auth/AuthContext.tsx",
       "web/src/components/CaseProofTesterShell.tsx",

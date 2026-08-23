@@ -131,7 +131,8 @@ function admittedEvidence(blueprintSource: string) {
       fixtureSetVersion: "caseproof.syntheticDentalEvidenceFixtures.v2.4",
       assetManifestSha256: acceptedAssetManifestSha256,
       receipt: assetAcceptanceReceipt,
-      receiptSha256: sha256(JSON.stringify(assetAcceptanceReceipt))
+      receiptSha256: sha256(JSON.stringify(assetAcceptanceReceipt)),
+      signatureHmacSha256: "c".repeat(64)
     }
   };
 }

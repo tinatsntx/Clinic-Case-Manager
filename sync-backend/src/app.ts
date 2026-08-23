@@ -92,6 +92,8 @@ export const APP_LOG_REDACTION_PATHS = Object.freeze([
   "aiProxyBearerToken",
   "CASEPROOF_SYNTHETIC_VISION_PROXY_BEARER_TOKEN",
   "caseProofSyntheticVisionProxyBearerToken",
+  "CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_SIGNING_KEY",
+  "caseProofSyntheticTesterAssetAcceptanceSigningKey",
   "IMPROVEMENT_HASH_SECRET",
   "improvementHashSecret"
 ]);

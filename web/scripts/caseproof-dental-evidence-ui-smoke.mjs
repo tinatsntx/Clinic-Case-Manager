@@ -501,7 +501,7 @@ async function verifyFacilitatedAssetPreflight(page, viewport, observationWrites
   const preflight = page.getByRole("group", { name: "Visual asset preflight" });
   await preflight.waitFor();
   const startButton = page.getByRole("button", { name: "Start facilitated session" });
-  await page.getByText("20 images remain. Review and record the synthetic asset set before starting.").waitFor();
+  await page.getByText("Step 2 of 4: 20 images remain. Review and record the synthetic asset set.").waitFor();
   if (await startButton.isEnabled()) throw new Error("Facilitated session started before visual preflight completion");
   if ((await startButton.getAttribute("aria-describedby")) !== "caseproof-facilitated-start-status") {
     throw new Error("Facilitated start action is not linked to its gate explanation");
@@ -541,11 +541,11 @@ async function verifyFacilitatedAssetPreflight(page, viewport, observationWrites
     }
     const assessment = preflight.getByRole("group", { name: `${sourceName} image assessment` });
     await assessment.getByRole("button", { name: "Acceptable" }).click();
-    if (index === 18) await page.getByText("1 image remains. Review and record the synthetic asset set before starting.").waitFor();
+    if (index === 18) await page.getByText("Step 2 of 4: 1 image remains. Review and record the synthetic asset set.").waitFor();
     if (index < 19) await preflight.getByText(`Image ${index + 2} of 20`).waitFor();
   }
   await preflight.getByText("20 of 20 assessed").waitFor();
-  await page.getByText("0 images remain. Review and record the synthetic asset set before starting.").waitFor();
+  await page.getByText("Step 2 of 4: 0 images remain. Review and record the synthetic asset set.").waitFor();
   if (await startButton.isEnabled()) throw new Error("Facilitated session started without recorded asset acceptance");
   await preflight.getByRole("button", { name: "Previous image" }).click();
   await preflight.getByText("Image 19 of 20").waitFor();
@@ -609,7 +609,7 @@ async function verifyFacilitatedAssetPreflight(page, viewport, observationWrites
 async function completeFacilitatedSession(page, viewport, observationWrites) {
   const attestation = page.getByRole("checkbox", { name: /I attest that this fixed context/u });
   await attestation.check();
-  await page.getByText("All 20 images are assessed and the owner attestation is confirmed. Ready to start.").waitFor();
+  await page.getByText("Step 4 of 4: the accepted asset set and owner attestation are ready. Launch the session.").waitFor();
   const startButton = page.getByRole("button", { name: "Start facilitated session" });
   if (!(await startButton.isEnabled())) throw new Error("Completed preflight did not unlock the facilitated session");
   await startButton.click();

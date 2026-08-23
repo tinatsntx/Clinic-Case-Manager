@@ -197,6 +197,7 @@ export interface SyntheticVisionTesterAssetAcceptanceEvidence {
     scope: "synthetic_assets_only";
   };
   receiptSha256: string;
+  signatureHmacSha256: string;
 }
 
 export interface CaseProofSyntheticVisionDemoClient {

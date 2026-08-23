@@ -809,7 +809,8 @@ export function registerCaseProofSyntheticVisionRoutes(
   let reviewInFlight = false;
   const configuredTesterAssetAcceptance =
     parseCaseProofSyntheticTesterAssetAcceptanceEvidence(
-      config.caseProofSyntheticTesterAssetAcceptanceEvidenceJson
+      config.caseProofSyntheticTesterAssetAcceptanceEvidenceJson,
+      config.caseProofSyntheticTesterAssetAcceptanceSigningKey
     );
   const testerAssetAcceptanceReady = !config.caseProofSyntheticTesterEnabled || Boolean(
     configuredTesterAssetAcceptance &&
@@ -897,7 +898,10 @@ export function registerCaseProofSyntheticVisionRoutes(
           const result = await options.observationStore!.getAssetAcceptanceForActor!(request.actor!.id);
           if (result.kind === "ready") {
             const evidence = result.receipt
-              ? buildCaseProofSyntheticTesterAssetAcceptanceEvidence(result.receipt)
+              ? buildCaseProofSyntheticTesterAssetAcceptanceEvidence(
+                  result.receipt,
+                  config.caseProofSyntheticTesterAssetAcceptanceSigningKey
+                )
               : null;
             if (!evidence) return reply.code(409).send({ error: "asset_acceptance_not_accepted" });
             reply.header("Cache-Control", "no-store, private");

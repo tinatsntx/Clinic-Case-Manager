@@ -77,7 +77,14 @@ const syntheticTesterControls = [
 const syntheticTesterAcceptanceControls = [
   "CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_EVIDENCE_JSON",
   "CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_MANIFEST_SHA256",
-  "CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256"
+  "CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_RECEIPT_SHA256",
+  "CASEPROOF_SYNTHETIC_TESTER_EXPECTED_CLIENT_ID",
+  "CASEPROOF_SYNTHETIC_TESTER_EXPECTED_EMAIL_SHA256",
+  "CASEPROOF_SYNTHETIC_TESTER_EXPECTED_SUBJECT_SHA256"
+];
+
+const syntheticTesterAcceptanceSigningControls = [
+  "CASEPROOF_SYNTHETIC_TESTER_ASSET_ACCEPTANCE_SIGNING_KEY"
 ];
 
 const syntheticVisionProxyControls = [
@@ -749,9 +756,12 @@ describe("CaseProof runtime gate planning docs", () => {
       const testerExpected = source.includes(syntheticTesterControls[0])
         ? [...expected, ...syntheticTesterControls]
         : expected;
-      const testerAcceptanceExpected = source.includes(syntheticTesterAcceptanceControls[0])
-        ? [...testerExpected, ...syntheticTesterAcceptanceControls]
+      const testerSigningExpected = source.includes(syntheticTesterAcceptanceSigningControls[0])
+        ? [...testerExpected, ...syntheticTesterAcceptanceSigningControls]
         : testerExpected;
+      const testerAcceptanceExpected = source.includes(syntheticTesterAcceptanceControls[0])
+        ? [...testerSigningExpected, ...syntheticTesterAcceptanceControls]
+        : testerSigningExpected;
       const proxyExpected = source.includes(syntheticVisionProxyControls[0])
         ? [...testerAcceptanceExpected, ...syntheticVisionProxyControls]
         : testerAcceptanceExpected;

@@ -86,6 +86,20 @@ its canonical SHA-256 digest. The local reviewer does not authenticate Tina,
 upload or commit the receipt, configure GitHub, call the provider, or weaken
 the separately protected workflow gate.
 
+After Tina creates the downloaded receipt, Codex can validate it without
+trusting its filename or location by running
+`node evaluation-only/caseproof-holdout/intake-receipt.mjs --check <explicit-path>`.
+Both modes require Tina's independently supplied receipt digest through the
+protected `CASEPROOF_HOLDOUT_ACCEPTANCE_RECEIPT_SHA256` environment value; the
+command never derives its own authority from the downloaded file. The separate
+`--install` mode revalidates the exact reviewer JSON, corpus, decision, reviewer,
+timestamps, boundaries, and canonical digest before atomically creating
+`receipts/tina-acceptance.v1.json`. It rejects symbolic links, oversized or
+malformed input, stale receipts, corpus drift, ambiguous command arguments, and
+any attempt to replace a different installed receipt. The command cannot create
+an acceptance decision and does not set GitHub secrets, dispatch evaluation, or
+call a provider.
+
 ## Closed Boundaries
 
 This contract does not add provider calls, real images, uploads, PHI, persistence of review content, sending, exchange, public links, production-case AI, diagnosis, treatment recommendations, automatic approval, deployment, or production enablement.

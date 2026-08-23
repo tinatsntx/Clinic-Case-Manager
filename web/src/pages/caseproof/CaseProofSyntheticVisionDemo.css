@@ -469,6 +469,102 @@ body.caseproof-modal-open { overflow: hidden; }
   border-radius: 6px;
 }
 
+.caseproof-ai-intake-brief {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid #93b7da;
+  border-left: 4px solid var(--ccm-primary-blue);
+  border-radius: 6px;
+  background: #f7fbff;
+}
+
+.caseproof-ai-intake-brief > header,
+.caseproof-ai-intake-brief > header > div,
+.caseproof-ai-intake-brief li,
+.caseproof-ai-intake-brief li > span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.caseproof-ai-intake-brief > header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.caseproof-ai-intake-brief > header > div > span,
+.caseproof-ai-intake-brief li > span {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 2px;
+}
+
+.caseproof-ai-intake-brief small,
+.caseproof-ai-intake-brief dt,
+.caseproof-ai-intake-brief p {
+  color: var(--ccm-secondary-text);
+  font-size: 0.8rem;
+}
+
+.caseproof-ai-intake-brief dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0;
+  background: var(--ccm-divider);
+}
+
+.caseproof-ai-intake-brief dl > div {
+  display: grid;
+  gap: 3px;
+  padding: 11px;
+  background: var(--ccm-surface, #fff);
+}
+
+.caseproof-ai-intake-brief dd {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.caseproof-ai-intake-brief h3,
+.caseproof-ai-intake-brief p {
+  margin: 0;
+}
+
+.caseproof-ai-intake-brief h3 {
+  font-size: 0.95rem;
+}
+
+.caseproof-ai-intake-brief > section {
+  display: grid;
+  gap: 8px;
+}
+
+.caseproof-ai-intake-brief ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.caseproof-ai-intake-brief li {
+  min-width: 0;
+  justify-content: space-between;
+  padding: 10px;
+  border: 1px solid var(--ccm-divider);
+  border-radius: 5px;
+  background: var(--ccm-surface, #fff);
+}
+
+@media (max-width: 720px) {
+  .caseproof-ai-intake-brief dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .caseproof-ai-intake-brief ul { grid-template-columns: 1fr; }
+}
+
 .caseproof-vision-case-context {
   display: flex;
   flex-wrap: wrap;

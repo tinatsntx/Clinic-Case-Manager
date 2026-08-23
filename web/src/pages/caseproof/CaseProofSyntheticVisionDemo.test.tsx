@@ -234,6 +234,23 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(screen.queryByText(/partial denture|complete denture|single crown|implant crown/i)).not.toBeInTheDocument();
   });
 
+  it("summarizes inferred case intelligence and keeps every result evidence-linked", async () => {
+    const { user } = await startAndReview();
+
+    const brief = screen.getByRole("region", { name: "AI intake brief" });
+    expect(within(brief).getByText("Case family")).toBeInTheDocument();
+    expect(within(brief).getByText("Sources recognized")).toBeInTheDocument();
+    expect(within(brief).getByText("Rx fields found")).toBeInTheDocument();
+    expect(within(brief).getByText("Possible blockers")).toBeInTheDocument();
+    expect(within(brief).getByRole("region", { name: "AI source inventory" })).toBeInTheDocument();
+    expect(within(brief).getByRole("region", { name: "AI blocker summary" })).toBeInTheDocument();
+    expect(within(brief).getAllByRole("button", { name: "View from brief" }).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Continue to inspect" })).toBeDisabled();
+
+    await user.click(within(brief).getAllByRole("button", { name: "View from brief" })[1]);
+    expect(screen.getByRole("button", { name: "Confirm case type" })).toBeEnabled();
+  });
+
   it("makes the recorded facilitated test the primary admin action and labels exploration as unrecorded", async () => {
     const user = userEvent.setup();
     render(<CaseProofSyntheticVisionDemo client={makeClient({ getAssetAcceptance: vi.fn().mockResolvedValue(null) })} />);

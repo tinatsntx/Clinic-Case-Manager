@@ -1,0 +1,80 @@
+name: CaseProof Holdout Provider Evaluation
+
+on:
+  workflow_dispatch:
+    inputs:
+      acknowledgement:
+        description: Type synthetic_holdout_only after Tina accepts the exact corpus.
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: caseproof-holdout-provider-evaluation
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    if: github.ref == 'refs/heads/main' && github.actor == 'tinatsntx' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: caseproof-holdout-provider-evaluation
+    timeout-minutes: 120
+    steps:
+      - name: Check out the dispatched commit
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify exact main SHA
+        shell: bash
+        run: |
+          test "$GITHUB_REF" = "refs/heads/main"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: ai-proxy/package-lock.json
+
+      - name: Install AI proxy dependencies
+        working-directory: ai-proxy
+        run: npm ci
+
+      - name: Verify frozen corpus and admission gates
+        run: node --test evaluation-only/caseproof-holdout/*.test.mjs
+
+      - name: Verify Tina-bound one-run preflight
+        env:
+          CASEPROOF_HOLDOUT_EVALUATION_ACK: ${{ inputs.acknowledgement }}
+          CASEPROOF_HOLDOUT_ACCEPTANCE_RECEIPT_SHA256: ${{ secrets.CASEPROOF_HOLDOUT_ACCEPTANCE_RECEIPT_SHA256 }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_BASE_URL: https://api.openai.com/v1
+          OPENAI_MODEL: ${{ vars.CASEPROOF_HOLDOUT_OPENAI_MODEL || 'gpt-5.6-sol' }}
+        run: node evaluation-only/caseproof-holdout/preflight-provider.mjs
+
+      - name: Consume this accepted receipt for one evaluation run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RECEIPT_SHA256: ${{ secrets.CASEPROOF_HOLDOUT_ACCEPTANCE_RECEIPT_SHA256 }}
+        run: |
+          [[ "$RECEIPT_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          gh api --method POST \
+            -H "Accept: application/vnd.github+json" \
+            "/repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f "ref=refs/tags/caseproof-holdout-evaluation/${RECEIPT_SHA256}" \
+            -f "sha=${GITHUB_SHA}"
+
+      - name: Run the fixed 48-call synthetic holdout evaluation
+        env:
+          CASEPROOF_HOLDOUT_EVALUATION_ACK: ${{ inputs.acknowledgement }}
+          CASEPROOF_HOLDOUT_ACCEPTANCE_RECEIPT_SHA256: ${{ secrets.CASEPROOF_HOLDOUT_ACCEPTANCE_RECEIPT_SHA256 }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_BASE_URL: https://api.openai.com/v1
+          OPENAI_MODEL: ${{ vars.CASEPROOF_HOLDOUT_OPENAI_MODEL || 'gpt-5.6-sol' }}
+        run: node evaluation-only/caseproof-holdout/evaluate-provider.mjs

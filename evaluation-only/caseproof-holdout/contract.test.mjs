@@ -248,6 +248,18 @@ test("requires unknown and near-neighbor fixtures to use the abstention profile"
   const value = corpus();
   value.truth.fixtures[8].fields = { shade: "shade_a2" };
   assert.throws(() => admitCaseProofSyntheticVisionHoldoutCorpus(value), /live case contract/u);
+
+  const invalidNearNeighbor = corpus();
+  invalidNearNeighbor.truth.fixtures[12].sources[4] = {
+    evidenceId: "evidence:source-05",
+    sourceType: "model",
+    arch: "lower"
+  };
+  assert.throws(() => admitCaseProofSyntheticVisionHoldoutCorpus(invalidNearNeighbor), /Near-neighbor/u);
+
+  const duplicateImpressionArch = corpus();
+  duplicateImpressionArch.truth.fixtures[12].sources[2].arch = "upper";
+  assert.throws(() => admitCaseProofSyntheticVisionHoldoutCorpus(duplicateImpressionArch), /Near-neighbor/u);
 });
 
 test("rejects extra keys and registry-truth drift", () => {
@@ -305,5 +317,5 @@ test("requires explicit blockers for supported packets and exact abstention for 
   prescriptionLeak.truth.fixtures[12].sources[0] = {
     evidenceId: "evidence:source-01", sourceType: "rx_document", arch: "not_applicable"
   };
-  assert.throws(() => admitCaseProofSyntheticVisionHoldoutCorpus(prescriptionLeak), /cannot contain a prescription/u);
+  assert.throws(() => admitCaseProofSyntheticVisionHoldoutCorpus(prescriptionLeak), /Near-neighbor/u);
 });

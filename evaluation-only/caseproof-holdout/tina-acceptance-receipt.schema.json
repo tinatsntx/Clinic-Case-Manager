@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "caseproof.syntheticDentalEvidenceHoldoutAcceptance.v1",
+  "title": "CaseProof holdout Tina acceptance receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "receiptVersion",
+    "fixtureSetVersion",
+    "registrySha256",
+    "truthSha256",
+    "assetManifestSha256",
+    "fixtureIds",
+    "assetSha256",
+    "decision",
+    "reviewerGitHubLogin",
+    "reviewedAt",
+    "expiresAt",
+    "syntheticOnly",
+    "boundaries"
+  ],
+  "properties": {
+    "receiptVersion": { "const": "caseproof.syntheticDentalEvidenceHoldoutAcceptance.v1" },
+    "fixtureSetVersion": { "const": "caseproof.syntheticDentalEvidenceHoldoutFixtures.v1" },
+    "registrySha256": { "$ref": "#/$defs/sha256" },
+    "truthSha256": { "$ref": "#/$defs/sha256" },
+    "assetManifestSha256": { "$ref": "#/$defs/sha256" },
+    "fixtureIds": {
+      "type": "array",
+      "minItems": 16,
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^holdout-(0[1-9]|1[0-6])-v1$" }
+    },
+    "assetSha256": {
+      "type": "array",
+      "minItems": 80,
+      "maxItems": 80,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/sha256" }
+    },
+    "decision": { "const": "accepted" },
+    "reviewerGitHubLogin": { "const": "tinatsntx" },
+    "reviewedAt": { "type": "string", "format": "date-time" },
+    "expiresAt": { "type": "string", "format": "date-time" },
+    "syntheticOnly": { "const": true },
+    "boundaries": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "providerEvaluation",
+        "production",
+        "phi",
+        "clinicalValidation",
+        "outsideLabValidation"
+      ],
+      "properties": {
+        "providerEvaluation": { "const": "separate_explicit_gate_required" },
+        "production": { "const": "closed" },
+        "phi": { "const": "excluded" },
+        "clinicalValidation": { "const": "not_claimed" },
+        "outsideLabValidation": { "const": "not_claimed" }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

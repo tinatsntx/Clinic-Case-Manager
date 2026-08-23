@@ -49,11 +49,15 @@ const SUPPORTED_SOURCE_COUNTS = Object.freeze({
   }),
   complete_denture: Object.freeze({ rx_document: 1, model: 3, bite_registration: 1 })
 });
+const NEAR_NEIGHBOR_SOURCE_TYPES = Object.freeze([
+  "model", "impression", "impression", "bite_registration", "unknown"
+]);
 const CALIBRATION_FIXTURE_IDS = new Set(Object.keys(CASEPROOF_SYNTHETIC_VISION_FIXTURES));
 const CALIBRATION_ASSET_HASHES = new Set(Object.values(CASEPROOF_SYNTHETIC_VISION_FIXTURES)
   .flatMap((fixture) => fixture.assets.map((asset) => asset.sha256)));
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_FIXTURE_IMAGE_BYTES = 16 * 1024 * 1024;
 const HASH = /^[0-9a-f]{64}$/u;
 const FIXTURE_ID = /^holdout-(0[1-9]|1[0-6])-v([1-9][0-9]*)$/u;
 const FIXTURE_VERSION = /^holdout-(0[1-9]|1[0-6])\.v([1-9][0-9]*)$/u;
@@ -169,6 +173,7 @@ function readAndVerifyAssets(assetsDirectory, registry) {
     throw new Error("Holdout asset directory does not exactly match the registry.");
   }
   for (const fixture of registry.fixtures) {
+    let fixtureBytes = 0;
     for (const asset of fixture.assets) {
       let bytes;
       try {
@@ -181,6 +186,10 @@ function readAndVerifyAssets(assetsDirectory, registry) {
           createHash("sha256").update(bytes).digest("hex") !== asset.sha256) {
         throw new Error("Holdout asset bytes do not match the registry.");
       }
+      fixtureBytes += bytes.length;
+    }
+    if (fixtureBytes > MAX_FIXTURE_IMAGE_BYTES) {
+      throw new Error("Holdout fixture image bytes exceed the provider request limit.");
     }
   }
 }
@@ -295,8 +304,9 @@ function validateTruth(truth, registry) {
       throw new Error("Generic unknown holdout sources must be fully abstaining.");
     }
     if (fixture.stratum === "near_neighbor_negative" &&
-        sources.some((source) => source.sourceType === "rx_document")) {
-      throw new Error("Near-neighbor holdout sources cannot contain a prescription.");
+        (sources.some((source, index) => source.sourceType !== NEAR_NEIGHBOR_SOURCE_TYPES[index]) ||
+         sources[1].arch === sources[2].arch)) {
+      throw new Error("Near-neighbor holdout sources are invalid.");
     }
 
     const fields = boundedFieldRecord(fixture.fields, "holdout fields");

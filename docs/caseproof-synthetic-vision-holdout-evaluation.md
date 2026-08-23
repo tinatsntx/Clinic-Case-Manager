@@ -1,6 +1,9 @@
 # CaseProof Synthetic Vision Holdout Evaluation
 
-Status: admission contract implemented and the first ten candidate images are generated under `evaluation-only/`; Tina acceptance, the remaining 70 images, frozen registry/truth, provider execution, and results are not yet complete or claimed.
+Status: the complete 16-packet, 80-image candidate corpus, frozen registry,
+truth oracle, acceptance contract, and dormant 48-call evaluator are implemented
+under `evaluation-only/`. Tina acceptance, provider execution, and holdout
+results are not yet complete or claimed.
 
 ## Purpose
 
@@ -43,12 +46,34 @@ Until those steps pass, the honest claim is limited to repeatable performance on
 
 ## Candidate Progress
 
-`candidate-batch-01.md` binds two five-source single-crown packet candidates to
-exact hashes and records an independent visual-coherence pass. Both packets remain
-`pending_tina_review`; they are not admitted fixtures and have never been used for
-provider scoring. The generated material colors are incidental. Future candidates
-must vary palettes across families and blocker types so color cannot function as a
-source, arch, family, or expected-finding label.
+`candidate-batch-01.md`, `candidate-batch-02.md`, and
+`candidate-batch-03.md` bind all 80 candidate images to exact hashes. The set
+contains eight supported-family packets, four non-dental unknown packets, and
+four dental near-neighbor negatives. Independent visual review rejected and
+replaced ambiguous candidates before freeze, but every packet remains
+`pending_tina_review`; independent engineering review is not Tina acceptance.
+
+`registry.v1.json` and `truth.v1.json` now validate against the real 80 PNGs.
+Their frozen canonical digests are registry
+`84f3af720849ca3d5df0912d2f53c218e27a447fc3d0a32f0a0f8dd114540a23`,
+truth `382c05500a67942e289547bc3b31e9cddc581961ca0ce377b3d4650c6ccf8808`,
+and asset manifest
+`1a97f770196509721d108204392972c36f96bc11ce92f3498401113f3f986598`.
+Any changed byte, filename, version, truth value, extra file, or omitted file
+invalidates admission.
+
+The provider evaluator is manual, `main`-only, protected-environment gated,
+and fixed at 16 packets by three runs. It cannot call the provider without an
+unexpired exact-corpus Tina acceptance receipt, an independently supplied
+receipt digest, the `synthetic_holdout_only` acknowledgement, and canonical
+provider credentials. Only the `tinatsntx` GitHub actor may dispatch the
+first-attempt job. Before any provider call, GitHub atomically creates a tag
+bound to the acceptance-receipt digest; reuse fails, and a rerun requires a new
+explicitly accepted receipt. Checkout and Node setup actions are pinned to full
+reviewed SHAs. The protected environment must have Tina as its required reviewer
+before the workflow is enabled. No accepted receipt is committed and no provider
+run has occurred. The evaluator retains no image bytes or raw model output and
+reports only bounded receipts.
 
 ## Closed Boundaries
 

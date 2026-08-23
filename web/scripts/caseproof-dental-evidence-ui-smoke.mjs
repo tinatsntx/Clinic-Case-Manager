@@ -381,6 +381,12 @@ async function completeReview(page, packetIndex, humanReviewScreenshotPath = nul
   if (!imageMetrics.length || imageMetrics.some((image) => image.naturalWidth < 1 || image.naturalHeight < 1)) {
     throw new Error(`Packet ${packetIndex + 1} did not render its evidence image`);
   }
+  const thumbnailFit = await page.locator(".caseproof-evidence-queue img").evaluateAll((images) =>
+    images.map((image) => getComputedStyle(image).objectFit)
+  );
+  if (thumbnailFit.length !== 5 || thumbnailFit.some((fit) => fit !== "contain")) {
+    throw new Error(`Packet ${packetIndex + 1} evidence thumbnails can crop source content`);
+  }
 
   if (packetIndex === 0) {
     await page.getByRole("button", { name: "Open Source image 1 full size" }).click();

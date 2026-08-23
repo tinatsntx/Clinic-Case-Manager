@@ -255,7 +255,7 @@
 
 .caseproof-evidence-queue { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .caseproof-evidence-queue button { padding: 6px; font-size: 0.75rem; }
-.caseproof-evidence-queue img { width: 100%; aspect-ratio: 1; object-fit: cover; background: #e8eef4; }
+.caseproof-evidence-queue img { width: 100%; aspect-ratio: 1; object-fit: contain; background: #e8eef4; }
 .caseproof-evidence-queue small { color: var(--ccm-secondary-text); }
 
 .caseproof-evidence-image {

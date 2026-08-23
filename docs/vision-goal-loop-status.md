@@ -2,7 +2,7 @@
 
 ## Current Local Candidate (2026-08-22)
 
-The next guarded publication candidate isolates the tester web artifact at build time, narrows its network client to identity plus fixture-only vision routes, binds JWTs to the reviewed OIDC client and exact tester subject/email commitments, authenticates asset-acceptance evidence with a protected server HMAC, and removes inline evidence/zoom styles that the strict admitted CSP would block. Full backend, web, docs, and AI-proxy suites, both web builds, both Compose validations, and the 1440px/390px/320px four-packet browser proof are green. The isolated target itself remains dormant, deny-all, undeployed, and unadmitted; no human or provider evidence is claimed.
+Published commit `acdea9f50aa5ad6a8c1524047b315c743517bd57` isolates the tester web artifact at build time, narrows its network client to identity plus fixture-only vision routes, binds JWTs to the reviewed OIDC client and exact tester subject/email commitments, authenticates asset-acceptance evidence with a protected server HMAC, and removes inline evidence/zoom styles that the strict admitted CSP would block. Exact-SHA Web Sync CI run `32617658923` passed security, backend, web plus the dedicated tester build, and the complete isolated synthetic-staging lifecycle. Full local backend, web, docs, and AI-proxy suites, both web builds, both Compose validations, and the 1440px/390px/320px four-packet browser proof were also green. The isolated target itself remains dormant, deny-all, undeployed, and unadmitted; no human or provider evidence is claimed.
 
 ## Current Admission Handoff (2026-08-22)
 

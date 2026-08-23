@@ -733,7 +733,12 @@ async function runNavigationOnlyAction(
   action,
   target,
   assertionLabel,
-  { allowedSessionStorageKey = null, expectedPathname = null } = {}
+  {
+    allowedSessionStorageKey = null,
+    expectedPathname = null,
+    diagnosticStage = null,
+    diagnosticPrefix = null
+  } = {}
 ) {
   const mutationRequests = [];
   const recordMutation = (request) => {
@@ -750,8 +755,22 @@ async function runNavigationOnlyAction(
   }));
   page.on("request", recordMutation);
   try {
-    await (await waitForEnabled(action)).click();
+    if (diagnosticStage && diagnosticPrefix) {
+      diagnosticStage.value = `${diagnosticPrefix} action ready`;
+    }
+    const enabledAction = await waitForEnabled(action);
+    await enabledAction.scrollIntoViewIfNeeded();
+    if (diagnosticStage && diagnosticPrefix) {
+      diagnosticStage.value = `${diagnosticPrefix} action click`;
+    }
+    await enabledAction.click();
+    if (diagnosticStage && diagnosticPrefix) {
+      diagnosticStage.value = `${diagnosticPrefix} destination visible`;
+    }
     await waitForVisible(target);
+    if (diagnosticStage && diagnosticPrefix) {
+      diagnosticStage.value = `${diagnosticPrefix} destination focused`;
+    }
     await waitForFocused(target);
   } finally {
     page.off("request", recordMutation);
@@ -1893,19 +1912,28 @@ async function inspectInternalSyntheticHandoffCheckpoint(page, stage, prefix, ne
 async function inspectInternalSyntheticReviewCheckpoint(page, stage, prefix, step) {
   const caseProofView = page.getByRole("group", { name: "CaseProof view", exact: true });
   const trialEntry = page.getByRole("region", { name: "CaseProof Trial Home", exact: true });
-  stage.value = `${prefix} inspect review surface ${step.inspectAction}`;
-  await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();
+  const diagnosticPrefix = `${prefix} inspect review surface ${step.inspectAction}`;
+  stage.value = `${diagnosticPrefix} Trial Home`;
+  const trialTab = await waitForVisible(
+    caseProofView.getByRole("button", { name: "Trial", exact: true })
+  );
+  await trialTab.click();
+  stage.value = `${diagnosticPrefix} continuation visible`;
   await waitForVisible(
     trialEntry.getByRole("heading", { name: step.inspectHeading, exact: true }),
     CROSS_MODULE_CONVERGENCE_TIMEOUT_MS
   );
-  await assertSingleTrialHomeAction(trialEntry, step.inspectAction);
+  const inspectAction = await assertSingleTrialHomeAction(trialEntry, step.inspectAction);
   await runNavigationOnlyAction(
     page,
-    trialEntry.getByRole("button", { name: step.inspectAction, exact: true }),
+    inspectAction,
     page.getByRole("region", { name: step.targetName, exact: true }),
     `${prefix} ${step.inspectAction}`,
-    { expectedPathname: "/caseproof/internal-test" }
+    {
+      expectedPathname: "/caseproof/internal-test",
+      diagnosticStage: stage,
+      diagnosticPrefix
+    }
   );
   stage.value = `${prefix} return after inspect ${step.inspectAction}`;
   await caseProofView.getByRole("button", { name: "Trial", exact: true }).click();

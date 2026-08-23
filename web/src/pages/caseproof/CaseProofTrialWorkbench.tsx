@@ -1314,7 +1314,7 @@ export function CaseProofPage({
     observer.observe(library, { childList: true, subtree: true });
     return () => observer.disconnect();
   }, [activeTrialSectionTarget, moduleView]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!pendingModuleSectionTarget) {
       return;
     }
@@ -1323,7 +1323,7 @@ export function CaseProofPage({
       return;
     }
     section.focus({ preventScroll: true });
-    section.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    section.scrollIntoView?.({ block: "start" });
     setPendingModuleSectionTarget(null);
   }, [activeModulePhase, activeTrialSectionTarget, moduleView, pendingModuleSectionTarget]);
   useEffect(() => {

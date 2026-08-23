@@ -16,6 +16,7 @@ on:
       - "docker-compose.web-sync.synthetic-staging.yml"
       - "deploy/render/**"
       - "scripts/**"
+      - "evaluation-only/caseproof-holdout/**"
       - "docs/web-sync/**"
       - ".codex/mastermind-packet.md"
       - "CHATGPT_CODEX_HANDOFF.md"
@@ -25,6 +26,7 @@ on:
       - "docs/vision-goal-loop-status.md"
       - "docs/bounded-continuous-improvement.md"
       - "docs/caseproof-synthetic-vision-demo.md"
+      - "docs/caseproof-synthetic-vision-holdout-evaluation.md"
       - "tmp/**"
       - ".github/workflows/caseproof-hosted-admission.yml"
       - ".github/workflows/caseproof-hosted-acceptance.yml"
@@ -45,6 +47,7 @@ on:
       - "docker-compose.web-sync.synthetic-staging.yml"
       - "deploy/render/**"
       - "scripts/**"
+      - "evaluation-only/caseproof-holdout/**"
       - "docs/web-sync/**"
       - ".codex/mastermind-packet.md"
       - "CHATGPT_CODEX_HANDOFF.md"
@@ -54,6 +57,7 @@ on:
       - "docs/vision-goal-loop-status.md"
       - "docs/bounded-continuous-improvement.md"
       - "docs/caseproof-synthetic-vision-demo.md"
+      - "docs/caseproof-synthetic-vision-holdout-evaluation.md"
       - "tmp/**"
       - ".github/workflows/caseproof-hosted-admission.yml"
       - ".github/workflows/caseproof-hosted-acceptance.yml"
@@ -267,6 +271,9 @@ jobs:
           node scripts/caseproof-oidc-admission-preflight.mjs --expect-dormant
           node scripts/caseproof-hosted-admission-preflight.mjs --expect-dormant
           node scripts/caseproof-synthetic-tester-admission-preflight.mjs --expect-dormant
+
+      - name: Prove CaseProof holdout isolation
+        run: node scripts/assert-caseproof-holdout-isolation.mjs
 
       - name: Validate Web Sync Compose configuration
         run: |

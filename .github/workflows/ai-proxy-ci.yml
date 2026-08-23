@@ -5,12 +5,18 @@ on:
     branches: [main]
     paths:
       - "ai-proxy/**"
+      - "evaluation-only/caseproof-holdout/**"
+      - "scripts/assert-caseproof-holdout-isolation.mjs"
+      - "docs/caseproof-synthetic-vision-holdout-evaluation.md"
       - "render.yaml"
       - ".github/workflows/ai-proxy-ci.yml"
       - ".github/workflows/caseproof-provider-evaluation.yml"
   pull_request:
     paths:
       - "ai-proxy/**"
+      - "evaluation-only/caseproof-holdout/**"
+      - "scripts/assert-caseproof-holdout-isolation.mjs"
+      - "docs/caseproof-synthetic-vision-holdout-evaluation.md"
       - "render.yaml"
       - ".github/workflows/ai-proxy-ci.yml"
       - ".github/workflows/caseproof-provider-evaluation.yml"
@@ -46,3 +52,9 @@ jobs:
       - name: Run tests
         run: npm test
         working-directory: ai-proxy
+
+      - name: Validate CaseProof holdout admission contract
+        run: node --test evaluation-only/caseproof-holdout/contract.test.mjs
+
+      - name: Prove CaseProof holdout isolation
+        run: node scripts/assert-caseproof-holdout-isolation.mjs

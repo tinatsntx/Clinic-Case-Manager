@@ -67,6 +67,12 @@ function admittedBlueprint() {
     );
 }
 
+function withReviewedCidrs(blueprintSource: string, cidrs: string[]) {
+  const exactBlock = "    ipAllowList:\n      - source: 192.0.2.44/32\n        description: Reviewed evaluator\n";
+  const replacement = `    ipAllowList:\n${cidrs.map((cidr) => `      - source: ${cidr}\n        description: Reviewed evaluator\n`).join("")}`;
+  return blueprintSource.replaceAll(exactBlock, replacement);
+}
+
 function admittedEvidence(blueprintSource: string) {
   const providerConfiguration = {
     issuer: `${admittedProviderOrigin}/tenant/v2.0`,
@@ -352,6 +358,62 @@ describe("isolated CaseProof synthetic tester admission", () => {
         }
       });
       expect(result.failures).toContain("ADMISSION_EVIDENCE");
+    }
+  });
+
+  it.each([
+    ["one broad range", ["192.0.2.0/24"]],
+    ["two ranges covering all IPv4", ["0.0.0.0/1", "128.0.0.0/1"]]
+  ])("rejects %s beyond the bounded operator address budget", (_label, cidrs) => {
+    for (const [blueprintSource, validate, record] of [
+      [withReviewedCidrs(admittedBlueprint(), cidrs), validateAdmittedSyntheticTesterAdmission, admittedEvidence],
+      [withReviewedCidrs(healthOnlyBlueprint(), cidrs), validateHealthOnlySyntheticTesterAdmission, healthOnlyEvidence]
+    ] as const) {
+      const evidenceRecord = record(blueprintSource);
+      const result = validate({
+        blueprintSource,
+        evidence: {
+          ...evidenceRecord,
+          ingress: { ...evidenceRecord.ingress, operatorCidrs: cidrs }
+        }
+      });
+      expect(result.failures).toContain("ADMISSION_EVIDENCE");
+    }
+  });
+
+  it("accepts exactly eight CIDRs and 32 reviewed addresses", () => {
+    const cidrs = Array.from({ length: 8 }, (_value, index) => `192.0.2.${index * 4}/30`);
+    for (const [blueprintSource, validate, record] of [
+      [withReviewedCidrs(admittedBlueprint(), cidrs), validateAdmittedSyntheticTesterAdmission, admittedEvidence],
+      [withReviewedCidrs(healthOnlyBlueprint(), cidrs), validateHealthOnlySyntheticTesterAdmission, healthOnlyEvidence]
+    ] as const) {
+      const evidenceRecord = record(blueprintSource);
+      expect(validate({
+        blueprintSource,
+        evidence: {
+          ...evidenceRecord,
+          ingress: { ...evidenceRecord.ingress, operatorCidrs: cidrs }
+        }
+      })).toEqual({ ok: true, mode: evidenceRecord.status, failures: [] });
+    }
+  });
+
+  it.each([
+    ["33 addresses", ["192.0.2.0/27", "198.51.100.1/32"]],
+    ["nine CIDRs", Array.from({ length: 9 }, (_value, index) => `192.0.2.${index}/32`)]
+  ])("rejects the reviewed ingress boundary at %s", (_label, cidrs) => {
+    for (const [blueprintSource, validate, record] of [
+      [withReviewedCidrs(admittedBlueprint(), cidrs), validateAdmittedSyntheticTesterAdmission, admittedEvidence],
+      [withReviewedCidrs(healthOnlyBlueprint(), cidrs), validateHealthOnlySyntheticTesterAdmission, healthOnlyEvidence]
+    ] as const) {
+      const evidenceRecord = record(blueprintSource);
+      expect(validate({
+        blueprintSource,
+        evidence: {
+          ...evidenceRecord,
+          ingress: { ...evidenceRecord.ingress, operatorCidrs: cidrs }
+        }
+      }).failures).toContain("ADMISSION_EVIDENCE");
     }
   });
 

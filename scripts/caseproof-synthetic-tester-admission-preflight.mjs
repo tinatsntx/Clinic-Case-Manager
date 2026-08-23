@@ -425,6 +425,18 @@ function validRestrictedCidr(value) {
   return !extra && family === 4 && Number.isInteger(prefix) && prefix > 0 && prefix <= 32;
 }
 
+function validRestrictedCidrs(values) {
+  if (!Array.isArray(values) || values.length === 0 || values.length > 8) return false;
+  let addressBudget = 0;
+  for (const value of values) {
+    if (!validRestrictedCidr(value)) return false;
+    const prefix = Number(value.split("/")[1]);
+    addressBudget += 2 ** (32 - prefix);
+    if (addressBudget > 32) return false;
+  }
+  return true;
+}
+
 function validHttpsOrigin(value) {
   if (typeof value !== "string" || value.includes("*")) return false;
   try {
@@ -503,7 +515,7 @@ function exactReviewedEvidence(evidence, blueprintSource, status) {
       Array.isArray(cidrs) &&
       cidrs.length > 0 &&
       new Set(cidrs).size === cidrs.length &&
-      cidrs.every(validRestrictedCidr) &&
+      validRestrictedCidrs(cidrs) &&
       validProviderCapability(providerCapability) &&
       typeof providerCapabilityHash === "string" &&
       providerCapabilityHash === canonicalHash(canonicalProviderCapability(providerCapability)) &&

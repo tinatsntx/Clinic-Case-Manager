@@ -39,6 +39,7 @@ const PROVIDER_EVALUATION_PROXY_HOST = "clinic-case-manager-ai-proxy.onrender.co
 const PROVIDER_EVALUATION_RESPONSE_LIMIT = 256 * 1024;
 const PROVIDER_EVALUATION_REQUEST_TIMEOUT_MS = 30 * 1000;
 const PROVIDER_EVALUATION_TOTAL_TIMEOUT_MS = providerEvaluationTiming.clientTotalTimeoutMs;
+const OFFICIAL_OPENAI_BASE_URL = "https://api.openai.com/v1";
 
 const FIXTURE_FILES = Object.freeze({
   "synthetic-evidence-case-01-v2": Object.freeze([
@@ -520,6 +521,10 @@ export function validateProviderEvaluationEnvironment(env = process.env) {
   if (env.CASEPROOF_PROVIDER_EVALUATION_ACK !== "synthetic_fixture_only") {
     return { ok: false, outcomeCode: "synthetic_fixture_ack_required" };
   }
+  const configuredProviderBaseUrl = String(env.OPENAI_BASE_URL ?? OFFICIAL_OPENAI_BASE_URL).trim();
+  if (configuredProviderBaseUrl !== OFFICIAL_OPENAI_BASE_URL) {
+    return { ok: false, outcomeCode: "provider_base_url_invalid" };
+  }
   const inGitHubActions = String(env.GITHUB_ACTIONS ?? "").toLowerCase() === "true";
   if (!inGitHubActions && typeof env.OPENAI_API_KEY === "string" && env.OPENAI_API_KEY.trim()) {
     return { ok: true, outcomeCode: "ready_direct" };
@@ -561,6 +566,9 @@ export async function runCaseProofProviderEvaluation({
     throw new Error("Synthetic fixture evaluation acknowledgement is required.");
   }
   if (!config.openAIApiKey) throw new Error("OPENAI_API_KEY is required for direct provider evaluation.");
+  if (config.openAIBaseUrl !== OFFICIAL_OPENAI_BASE_URL) {
+    throw new Error("Provider evaluation requires the canonical OpenAI API base URL.");
+  }
   const truthDocument = await loadTruthDocument(truthPath);
   const allFixtureIds = truthDocument.fixtures.map((fixture) => fixture.fixtureId);
   const selectedFixtureIds = fixtureIds === undefined ? allFixtureIds : [...fixtureIds];
@@ -645,6 +653,9 @@ export async function runCaseProofProviderEvaluation({
   const fieldsCorrect = runReceipts.reduce((total, receipt) => total + receipt.fieldsCorrect, 0);
   const fieldsTotal = runReceipts.reduce((total, receipt) => total + receipt.fieldsTotal, 0);
   const observedModels = [...new Set(runReceipts.map((receipt) => receipt.modelLabel).filter((label) => label !== "unavailable"))];
+  const modelIdentityStable = observedModels.length === 1 &&
+    observedModels[0] === config.openAIModel &&
+    runReceipts.every((receipt) => receipt.modelLabel === config.openAIModel);
   return {
     reportVersion: "caseproof.syntheticDentalEvidenceProviderEvaluation.v5",
     schemaVersion: CASEPROOF_SYNTHETIC_VISION_SCHEMA_VERSION,
@@ -658,7 +669,7 @@ export async function runCaseProofProviderEvaluation({
     rawProviderOutputRetained: false,
     imageBytesRetained: false,
     runCount: runReceipts.length,
-    passed: fixtureReports.every((fixture) => fixture.passed),
+    passed: fixtureReports.every((fixture) => fixture.passed) && modelIdentityStable,
     requirementCoverage: runReceipts.length === 0
       ? 0
       : runReceipts.filter((receipt) => receipt.requirementsComplete).length / runReceipts.length,
@@ -934,7 +945,10 @@ function validatedProxyReport(value) {
   const sourceAccuracy = value.runs.reduce((total, run) => total + run.sourceCorrect, 0) / sourceTotal;
   const fieldAccuracy = value.runs.reduce((total, run) => total + run.fieldsCorrect, 0) / fieldTotal;
   const requirementCoverage = value.runs.filter((run) => run.requirementsComplete).length / value.runs.length;
-  if (value.passed !== value.fixtures.every((fixture) => fixture.passed) ||
+  const modelIdentityStable = value.observedModels.length === 1 &&
+    value.observedModels[0] === value.requestedModel &&
+    value.runs.every((run) => run.modelLabel === value.requestedModel);
+  if (value.passed !== (value.fixtures.every((fixture) => fixture.passed) && modelIdentityStable) ||
       !sameAccuracy(value.requirementCoverage, requirementCoverage) ||
       !sameAccuracy(value.sourceAccuracy, sourceAccuracy) ||
       !sameAccuracy(value.fieldAccuracy, fieldAccuracy)) {

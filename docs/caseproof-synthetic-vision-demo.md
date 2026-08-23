@@ -77,7 +77,8 @@ Each fixture runs three times against the operator-side versioned truth manifest
 - no unsupported ready result or automatic approval;
 - at least 90% source and arch classification accuracy; and
 - at least 85% exact bounded-field accuracy;
-- exact complete per-family requirement coverage in every structured run.
+- exact complete per-family requirement coverage in every structured run; and
+- the canonical OpenAI provider origin plus one stable observed model that exactly matches the requested model across all twelve calls.
 
 M1 closes only after Tina and an unfamiliar dental tester complete all four live cases without narration and can explain the AI evidence, conflicts, human overrides, packet status, and next actions. Generated synthetic assets also require Tina's visual-quality acceptance.
 

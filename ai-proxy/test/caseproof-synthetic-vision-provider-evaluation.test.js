@@ -113,6 +113,7 @@ function config() {
   return {
     openAIApiKey: "synthetic-provider-test-key",
     openAIModel: "synthetic-provider-test-model",
+    openAIBaseUrl: "https://api.openai.com/v1",
     caseProofSyntheticVisionRequestDeadlineMs: 30_000
   };
 }
@@ -314,6 +315,18 @@ test("provider evaluation preflight requires acknowledgement and direct or fixed
     CASEPROOF_PROVIDER_EVALUATION_ACK: "synthetic_fixture_only",
     OPENAI_API_KEY: "test-key"
   }), { ok: true, outcomeCode: "ready_direct" });
+  for (const openAIBaseUrl of [
+    "https://example.com/v1",
+    "http://localhost:8787/v1",
+    "https://api.openai.com/v1?mode=test",
+    "https://user:pass@api.openai.com/v1"
+  ]) {
+    assert.deepEqual(validateProviderEvaluationEnvironment({
+      CASEPROOF_PROVIDER_EVALUATION_ACK: "synthetic_fixture_only",
+      OPENAI_API_KEY: "test-key",
+      OPENAI_BASE_URL: openAIBaseUrl
+    }), { ok: false, outcomeCode: "provider_base_url_invalid" });
+  }
   assert.deepEqual(validateProviderEvaluationEnvironment({
     CASEPROOF_PROVIDER_EVALUATION_ACK: "synthetic_fixture_only",
     CASEPROOF_PROVIDER_EVALUATION_PROXY_URL:
@@ -434,6 +447,39 @@ test("runs three blinded orders for all four fixtures and emits aggregate-only r
   assert.doesNotMatch(serialized, /imageBase64|provider response|synthetic-provider-test-key/i);
 });
 
+test("fails the aggregate gate when the observed provider model is mixed or differs from the request", async () => {
+  let callCount = 0;
+  const report = await runCaseProofProviderEvaluation({
+    acknowledgement: "synthetic_fixture_only",
+    config: config(),
+    reviewFn: async ({ payload }) => {
+      callCount += 1;
+      return {
+        model: callCount === 12 ? "synthetic-provider-other-model" : "synthetic-provider-test-model",
+        result: providerResult(payload)
+      };
+    },
+    orderFn: (items) => [...items].reverse()
+  });
+  assert.equal(report.fixtures.every((fixture) => fixture.passed), true);
+  assert.deepEqual(report.observedModels, [
+    "synthetic-provider-test-model",
+    "synthetic-provider-other-model"
+  ]);
+  assert.equal(report.passed, false);
+});
+
+test("rejects direct evaluation through a noncanonical provider base URL", async () => {
+  await assert.rejects(
+    runCaseProofProviderEvaluation({
+      acknowledgement: "synthetic_fixture_only",
+      config: { ...config(), openAIBaseUrl: "https://example.com/v1" },
+      reviewFn: () => assert.fail("provider request must not start")
+    }),
+    /canonical OpenAI API base URL/i
+  );
+});
+
 test("retrieves one fixed aggregate-only provider report using a short-lived GitHub OIDC token", async () => {
   const providerReport = await runCaseProofProviderEvaluation({
     acknowledgement: "synthetic_fixture_only",
@@ -504,6 +550,23 @@ test("retrieves one fixed aggregate-only provider report using a short-lived Git
         } })
     }),
     /invalid aggregate report/i
+  );
+
+  await assert.rejects(
+    runCaseProofProviderEvaluationViaProxy({
+      env,
+      fetchFn: async (url) => {
+        if (String(url).startsWith("https://pipelines.actions.githubusercontent.com/")) {
+          return new Response(JSON.stringify({ value: "signed-oidc-token" }), { status: 200 });
+        }
+        throw new Error(`unexpected fetch: ${url}`);
+      },
+      providerRequestFn: async () => ({ statusCode: 200, body: {
+        ...providerReport,
+        requestedModel: "synthetic-provider-other-model"
+      } })
+    }),
+    /inconsistent aggregate report/i
   );
 
   await assert.rejects(

@@ -11,6 +11,11 @@ on:
         options:
           - health_only
           - admitted
+      deployed_sha:
+        description: Exact reviewed deployed commit for health-only runtime proof
+        required: false
+        default: ""
+        type: string
 
 concurrency:
   group: caseproof-isolated-tester-admission
@@ -27,6 +32,7 @@ jobs:
     timeout-minutes: 5
     env:
       ADMISSION_MODE: ${{ inputs.mode }}
+      DEPLOYED_SHA: ${{ inputs.deployed_sha }}
       CASEPROOF_ISOLATED_TESTER_ADMISSION_APPROVED: ${{ vars.CASEPROOF_ISOLATED_TESTER_ADMISSION_APPROVED }}
       CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_SHA: ${{ vars.CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_SHA }}
       CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_RUNTIME_REVIEW: ${{ vars.CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_RUNTIME_REVIEW }}
@@ -54,10 +60,23 @@ jobs:
           test "${CASEPROOF_ISOLATED_TESTER_ADMISSION_APPROVED}" = "fixture-only-reviewed"
           case "${ADMISSION_MODE}" in
             health_only)
-              node scripts/caseproof-synthetic-tester-admission-preflight.mjs --expect-health-only
-              npm --prefix sync-backend run caseproof:tester-health-only-smoke -- --expected-commit "${GITHUB_SHA}"
+              [[ "${DEPLOYED_SHA}" =~ ^[0-9a-f]{40}$ ]]
+              git merge-base --is-ancestor "${DEPLOYED_SHA}" "${GITHUB_SHA}"
+              receipt_dir="$(mktemp -d)"
+              trap 'rm -rf "${receipt_dir}"' EXIT
+              git show "${DEPLOYED_SHA}:deploy/render/web-sync-caseproof-synthetic-tester.yaml" > "${receipt_dir}/blueprint.yaml"
+              git show "${DEPLOYED_SHA}:deploy/caseproof-synthetic-tester-admission-evidence.json" > "${receipt_dir}/evidence.json"
+              node scripts/caseproof-synthetic-tester-admission-preflight.mjs \
+                --expect-health-only \
+                --blueprint-path "${receipt_dir}/blueprint.yaml" \
+                --evidence-path "${receipt_dir}/evidence.json"
+              npm --prefix sync-backend run caseproof:tester-health-only-smoke -- \
+                --expected-commit "${DEPLOYED_SHA}" \
+                --blueprint-path "${receipt_dir}/blueprint.yaml" \
+                --evidence-path "${receipt_dir}/evidence.json"
               ;;
             admitted)
+              test -z "${DEPLOYED_SHA}"
               [[ "${CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_SHA}" =~ ^[0-9a-f]{40}$ ]]
               test "${CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_RUNTIME_REVIEW}" = "health-and-route-absence-reviewed:${CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_SHA}"
               test "${CASEPROOF_ISOLATED_TESTER_HEALTH_ONLY_SHA}" != "${GITHUB_SHA}"
@@ -96,4 +115,5 @@ jobs:
             "CASEPROOF_ISOLATED_TESTER_CONTRACT" \
             "MODE=${ADMISSION_MODE}" \
             "COMMIT=${GITHUB_SHA}" \
+            "DEPLOYED_COMMIT=$([[ "${ADMISSION_MODE}" = "health_only" ]] && printf '%s' "${DEPLOYED_SHA}" || printf 'NOT_APPLICABLE')" \
             "DECISION=PASS"

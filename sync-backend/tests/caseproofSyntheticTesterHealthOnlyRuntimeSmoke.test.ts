@@ -14,12 +14,12 @@ const webOrigin = "https://caseproof-synthetic-tester-web.onrender.com";
 const backendOrigin = "https://caseproof-synthetic-tester-backend.onrender.com";
 const providerOrigin = "https://login.identity.example";
 
-function runtimePlan() {
+function runtimePlan(commit = expectedCommit) {
   return {
     ok: true,
     mode: "hosted_synthetic",
     failures: [],
-    expectedCommit,
+    expectedCommit: commit,
     webUrl: new URL(webOrigin),
     backendUrl: new URL(backendOrigin),
     providerOrigin,
@@ -44,7 +44,7 @@ function webHeaders(contentType: string) {
   };
 }
 
-function healthyFetch(overrides: Record<string, Response> = {}) {
+function healthyFetch(overrides: Record<string, Response> = {}, buildCommit = expectedCommit) {
   const calls: Array<{ url: string; init?: RequestInit }> = [];
   const fetchImpl = vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
     const url = String(input);
@@ -65,7 +65,7 @@ function healthyFetch(overrides: Record<string, Response> = {}) {
     if (url === `${webOrigin}/version.json`) {
       return Response.json({
         buildId: "synthetic-build",
-        buildCommit: expectedCommit,
+        buildCommit,
         buildTimestamp: "2026-08-22T12:00:00.000Z",
         caseProofTesterHostEnabled: true,
         caseProofSyntheticVisionDemoEnabled: false
@@ -75,7 +75,7 @@ function healthyFetch(overrides: Record<string, Response> = {}) {
       return Response.json({
         ok: true,
         service: "caseproof-synthetic-tester-backend",
-        buildCommit: expectedCommit,
+        buildCommit,
         time: new Date().toISOString()
       }, { headers: { "cache-control": "no-store" } });
     }
@@ -121,6 +121,20 @@ describe("isolated CaseProof health-only runtime smoke", () => {
     expect(formatHealthOnlyRuntimeResult(result, expectedCommit)).not.toMatch(
       /https?:\/\/|login\.identity|not_found|synthetic-build/iu
     );
+  });
+
+  it("re-attests an ancestor deployment after main advances and rejects the later workflow SHA", async () => {
+    const laterWorkflowCommit = "2".repeat(40);
+    const { fetchImpl } = healthyFetch({}, expectedCommit);
+
+    expect(await runHealthOnlyRuntimeSmoke(runtimePlan(expectedCommit), fetchImpl)).toMatchObject({
+      ok: true,
+      decision: "PASS"
+    });
+    expect(await runHealthOnlyRuntimeSmoke(runtimePlan(laterWorkflowCommit), fetchImpl)).toMatchObject({
+      ok: false,
+      decision: "BLOCKED"
+    });
   });
 
   it.each([
@@ -187,5 +201,24 @@ describe("isolated CaseProof health-only runtime smoke", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(output.join("\n")).toContain("DECISION=BLOCKED");
     expect(output.join("\n")).not.toMatch(/onrender|identity|blueprint|origin/iu);
+  });
+
+  it("accepts explicit historical Blueprint and evidence paths", async () => {
+    const output: string[] = [];
+    const fetchImpl = vi.fn();
+    const code = await main([
+      "--expected-commit", expectedCommit,
+      "--blueprint-path", "reviewed-blueprint.yaml",
+      "--evidence-path", "reviewed-evidence.json"
+    ], {
+      readFile: async (path: string) => String(path).endsWith("blueprint.yaml")
+        ? readFileSync(resolve(repoRoot, "deploy/render/web-sync-caseproof-synthetic-tester.yaml"), "utf8")
+        : readFileSync(resolve(repoRoot, "deploy/caseproof-synthetic-tester-admission-evidence.json"), "utf8"),
+      fetchImpl,
+      write: (line: string) => output.push(line)
+    });
+    expect(code).toBe(1);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(output.join("\n")).toContain("DECISION=BLOCKED");
   });
 });

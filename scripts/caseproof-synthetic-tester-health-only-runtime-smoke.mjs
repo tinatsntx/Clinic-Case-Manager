@@ -246,20 +246,40 @@ export function formatHealthOnlyRuntimeResult(result, expectedCommit) {
   ].join("\n");
 }
 
+function parseArguments(argv) {
+  if (argv.length !== 2 && argv.length !== 6) return null;
+  if (argv[0] !== "--expected-commit") return null;
+  if (argv.length === 6 && (argv[2] !== "--blueprint-path" || argv[4] !== "--evidence-path")) {
+    return null;
+  }
+  return {
+    expectedCommit: argv[1],
+    blueprintPath: argv.length === 6 ? argv[3] : undefined,
+    evidencePath: argv.length === 6 ? argv[5] : undefined
+  };
+}
+
 export async function main(argv = process.argv.slice(2), options = {}) {
   const write = options.write ?? ((line) => process.stdout.write(`${line}\n`));
-  if (argv.length !== 2 || argv[0] !== "--expected-commit") {
+  const parsedArguments = parseArguments(argv);
+  if (!parsedArguments) {
     write(formatHealthOnlyRuntimeResult(
       { decision: "BLOCKED", checks: [], failures: ["arguments"] },
       argv[1]
     ));
     return 2;
   }
-  const expectedCommit = argv[1];
+  const { expectedCommit } = parsedArguments;
   try {
     const read = options.readFile ?? readFile;
-    const blueprintSource = await read(options.blueprintPath ?? TESTER_BLUEPRINT_PATH, "utf8");
-    const evidence = JSON.parse(await read(options.evidencePath ?? TESTER_EVIDENCE_PATH, "utf8"));
+    const blueprintSource = await read(
+      options.blueprintPath ?? parsedArguments.blueprintPath ?? TESTER_BLUEPRINT_PATH,
+      "utf8"
+    );
+    const evidence = JSON.parse(await read(
+      options.evidencePath ?? parsedArguments.evidencePath ?? TESTER_EVIDENCE_PATH,
+      "utf8"
+    ));
     const plan = buildHealthOnlyRuntimePlan({ blueprintSource, evidence, expectedCommit });
     if (!plan.ok) {
       const result = { decision: "BLOCKED", checks: [], failures: ["contract_preflight"] };

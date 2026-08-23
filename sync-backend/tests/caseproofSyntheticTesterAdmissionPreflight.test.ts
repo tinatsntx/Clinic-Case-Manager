@@ -657,6 +657,7 @@ describe("isolated CaseProof synthetic tester admission", () => {
       "utf8"
     );
     expect(workflow).toContain("workflow_dispatch:");
+    expect(workflow).toContain("deployed_sha:");
     expect(workflow).toContain("if: github.ref == 'refs/heads/main'");
     expect(workflow).toContain("environment: caseproof-isolated-tester-admission");
     expect(workflow).toContain("CASEPROOF_ISOLATED_TESTER_ADMISSION_APPROVED");
@@ -669,7 +670,12 @@ describe("isolated CaseProof synthetic tester admission", () => {
     expect(workflow).toContain("fixture-only-reviewed");
     expect(workflow).toContain("npm ci --prefix sync-backend --ignore-scripts");
     expect(workflow).toContain("--expect-health-only");
-    expect(workflow).toContain("caseproof:tester-health-only-smoke -- --expected-commit \"${GITHUB_SHA}\"");
+    expect(workflow).toContain("git merge-base --is-ancestor \"${DEPLOYED_SHA}\" \"${GITHUB_SHA}\"");
+    expect(workflow).toContain("git show \"${DEPLOYED_SHA}:deploy/render/web-sync-caseproof-synthetic-tester.yaml\"");
+    expect(workflow).toContain("--expected-commit \"${DEPLOYED_SHA}\"");
+    expect(workflow).toContain("--blueprint-path \"${receipt_dir}/blueprint.yaml\"");
+    expect(workflow).toContain("--evidence-path \"${receipt_dir}/evidence.json\"");
+    expect(workflow).not.toContain("--expected-commit \"${GITHUB_SHA}\"");
     expect(workflow).toContain("--expect-admitted");
     for (const protectedName of [
       "OIDC_ISSUER",

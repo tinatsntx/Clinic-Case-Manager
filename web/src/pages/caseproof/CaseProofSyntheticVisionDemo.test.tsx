@@ -420,10 +420,15 @@ describe("CaseProofSyntheticVisionDemo", () => {
     const continueButton = screen.getByRole("button", { name: "Continue to packet status" });
     expect(continueButton).toBeDisabled();
     expect(screen.getByRole("region", { name: "Fixed decision guide" })).toHaveTextContent("The evidence cannot support a reliable decision.");
+    const completionGate = screen.getByRole("status", { name: "Packet status requirements" });
+    expect(completionGate).toHaveTextContent("Human review is not finished");
+    expect(completionGate).toHaveTextContent("4 source images, 1 cited blocker");
+    expect(continueButton).toHaveAttribute("aria-describedby", "caseproof-packet-status-requirements");
 
     const sourceQueue = screen.getByRole("list", { name: "Packet source images" });
     for (let index = 2; index <= 5; index += 1) {
-      await user.click(within(sourceQueue).getByRole("button", { name: `Source ${index}` }));
+      await user.click(screen.getByRole("button", { name: "Review next source" }));
+      expect(within(sourceQueue).getByRole("button", { name: `Source ${index}` })).toHaveAttribute("aria-pressed", "true");
       expect(inspection).toHaveTextContent(`${index - 1} of 5 sources inspected`);
       fireEvent.load(screen.getByRole("img", { name: `Source image ${index}, synthetic evidence source` }));
       expect(inspection).toHaveTextContent(`${index} of 5 sources inspected`);
@@ -431,8 +436,10 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(inspection).toHaveTextContent("5 of 5 sources inspected");
     expect(continueButton).toBeDisabled();
 
-    await user.click(within(screen.getByRole("article", { name: /Impression defect/i })).getByRole("button", { name: "Inspect Source 2" }));
+    expect(completionGate).toHaveTextContent("1 cited blocker");
+    await user.click(screen.getByRole("button", { name: "Inspect next cited blocker" }));
     expect(inspection).toHaveTextContent("1 of 1 cited blockers inspected");
+    expect(completionGate).toHaveTextContent("Ready for packet status");
     expect(continueButton).toBeEnabled();
     await user.click(continueButton);
     expect(screen.getByRole("heading", { name: "Packet remains blocked" })).toBeInTheDocument();

@@ -76,6 +76,30 @@ struct AIExtractionResult {
     }
 }
 
+/// Keeps the OCR-assist request narrow while still making patient identity a
+/// verification task. A parser-shaped patient ID can be syntactically valid
+/// even when Vision misread one character, so identity must not be fill-only.
+enum AIExtractionPolicy {
+    static func requiredFields(
+        patientIDNeedsFallback: Bool,
+        doctorNeedsFallback: Bool,
+        productNeedsFallback: Bool,
+        caseTypeNeedsFallback: Bool,
+        toothNeedsFallback: Bool,
+        shadeNeedsFallback: Bool,
+        verifyPatientIdentity: Bool = true
+    ) -> [AIExtractionField] {
+        var requested: Set<AIExtractionField> = []
+        if verifyPatientIdentity || patientIDNeedsFallback { requested.insert(.patientID) }
+        if doctorNeedsFallback { requested.insert(.doctor) }
+        if productNeedsFallback { requested.insert(.product) }
+        if caseTypeNeedsFallback { requested.insert(.caseType) }
+        if toothNeedsFallback { requested.insert(.tooth) }
+        if shadeNeedsFallback { requested.insert(.shade) }
+        return AIExtractionField.allCases.filter { requested.contains($0) }
+    }
+}
+
 protocol AIExtractionService {
     func extractFields(
         ocrText: String,

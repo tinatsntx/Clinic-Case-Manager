@@ -110,6 +110,11 @@ struct LabView: View {
                 }
             }
             .clinicScreenSurface()
+            .safeAreaInset(edge: .bottom) {
+                Color.clear
+                    .frame(height: 56)
+                    .accessibilityHidden(true)
+            }
             .navigationTitle("In-House Lab")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
@@ -1021,9 +1026,13 @@ private struct QuickLogSection: View {
 
             guard result.patientResolution != nil || result.doctorName != nil else {
                 caseCardScanMessageIsError = true
-                caseCardScanMessage = caseCardScanMissingMessage(
-                    existingPatient: trimmedPatient,
-                    existingDoctor: trimmedDoctor
+                caseCardScanMessage = caseCardScanDetailedMessage(
+                    base: caseCardScanMissingMessage(
+                        existingPatient: trimmedPatient,
+                        existingDoctor: trimmedDoctor
+                    ),
+                    result,
+                    overwriteExisting: overwriteExisting
                 )
                 AppHaptics.error()
                 return
@@ -2467,9 +2476,13 @@ private struct LabWorkDetailView: View {
 
             guard result.patientResolution != nil || result.doctorName != nil else {
                 caseCardScanMessageIsError = true
-                caseCardScanMessage = caseCardScanMissingMessage(
-                    existingPatient: trimmedPatient,
-                    existingDoctor: trimmedDoctor
+                caseCardScanMessage = caseCardScanDetailedMessage(
+                    base: caseCardScanMissingMessage(
+                        existingPatient: trimmedPatient,
+                        existingDoctor: trimmedDoctor
+                    ),
+                    result,
+                    overwriteExisting: overwriteExisting
                 )
                 AppHaptics.error()
                 return

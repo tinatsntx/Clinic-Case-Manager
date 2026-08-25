@@ -50,6 +50,49 @@ enum ReceiveCameraScanSelector {
         }
         return nil
     }
+
+    /// Camera OCR is allowed to return only a case that is already open in the
+    /// receive list. This prevents a clean-looking DH/DC number, a truncated CN
+    /// number, or one wrong digit from dismissing the scanner as a failed lookup.
+    static func rankedKnownCandidates(
+        from rawValues: [String],
+        knownCaseNumbers: [String]
+    ) -> [ReceiveBarcodeCandidate] {
+        let knownValues = Set(
+            knownCaseNumbers.compactMap {
+                ReceiveBarcodeNormalizer.candidate(from: $0)?.value
+            }
+        )
+        guard !knownValues.isEmpty else { return [] }
+
+        var bestPriorityByValue: [String: Int] = [:]
+        for observed in rankedCandidates(from: rawValues) {
+            let resolved: (value: String, bonus: Int)?
+            if knownValues.contains(observed.value) {
+                resolved = (observed.value, 1_000)
+            } else if !observed.value.contains("-") {
+                let familyMatches = knownValues.filter { $0.hasPrefix(observed.value + "-") }
+                resolved = familyMatches.count == 1
+                    ? (familyMatches.first!, 800)
+                    : nil
+            } else {
+                resolved = nil
+            }
+
+            guard let resolved else { continue }
+            bestPriorityByValue[resolved.value] = max(
+                bestPriorityByValue[resolved.value] ?? Int.min,
+                observed.priority + resolved.bonus
+            )
+        }
+
+        return bestPriorityByValue
+            .map { ReceiveBarcodeCandidate(value: $0.key, priority: $0.value) }
+            .sorted { lhs, rhs in
+                if lhs.priority == rhs.priority { return lhs.value < rhs.value }
+                return lhs.priority > rhs.priority
+            }
+    }
 }
 
 enum ReceiveBarcodeNormalizer {

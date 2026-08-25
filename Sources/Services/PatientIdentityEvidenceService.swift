@@ -1,6 +1,26 @@
 import Foundation
 
 enum PatientIdentityEvidenceService {
+    static func aiConfirmedCanonicalPatientID(
+        from value: String?,
+        patientIdentityHint: PatientIdentityHint?,
+        metadata: AIExtractionFieldMetadata?,
+        minimumConfidence: Double = 0.85
+    ) -> String? {
+        guard metadata?.source == .ai,
+              let confidence = metadata?.confidence,
+              confidence >= minimumConfidence,
+              let canonical = PatientIdentityFormatter.canonicalPatientID(from: value),
+              let canonicalHint = PatientIdentityFormatter.hint(fromPatientID: canonical),
+              let patientIdentityHint,
+              canonicalHint.lastName == patientIdentityHint.lastName,
+              canonicalHint.firstInitial == patientIdentityHint.firstInitial,
+              canonicalHint.last4 == patientIdentityHint.last4 else {
+            return nil
+        }
+        return canonical
+    }
+
     static func evidenceBackedCanonicalPatientID(
         from value: String?,
         evidenceText: String,

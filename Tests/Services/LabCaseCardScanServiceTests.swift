@@ -623,6 +623,40 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertTrue(result.matchedKnownDoctor)
     }
 
+    func testScanResultUsesVARxPatientNameAndMaskedIdentifierFromReportedPhoto() {
+        let ocrText = """
+        U.S. Department of Veterans Affairs
+        CENTRAL DENTAL LABORATORY
+        Doctor Luis R Perez
+        Patient ******3345
+        Patient's Name (Last, First) HAMPTON, RAY
+        Dental Eligibility IV
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [],
+            knownDoctors: ["Luis R Perez"]
+        )
+
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "HAMPTON, R3345")
+        XCTAssertEqual(result.doctorName, "Luis R Perez")
+        XCTAssertTrue(result.matchedKnownDoctor)
+    }
+
+    func testAIAssistAuthenticationWarningPointsToTokenSetting() {
+        let warning = LabCaseCardScanService.aiAssistWarning(for: AIProxyClientError.authenticationFailed)
+
+        XCTAssertTrue(warning.localizedCaseInsensitiveContains("bearer token"))
+        XCTAssertTrue(warning.contains("Settings > AI OCR Assist"))
+    }
+
+    func testAIAssistTimeoutWarningStatesBoundedLimit() {
+        let warning = LabCaseCardScanService.aiAssistWarning(for: AIProxyClientError.requestTimedOut)
+
+        XCTAssertTrue(warning.contains("20-second limit"))
+    }
+
     func testScanResultUsesApplianceDescriptionSSNAsPartialPatientHintOnly() {
         let ocrText = """
         DENTAL LABORATORY CARD

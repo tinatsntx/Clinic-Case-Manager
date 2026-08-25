@@ -14,9 +14,10 @@ This service implements the backend endpoint used by the iOS app's AI fallback i
    - `cp .env.example .env`
 2. Set `OPENAI_API_KEY` in `.env`.
    - Set `AI_PROXY_BEARER_TOKEN` in `.env`; extraction fails closed when it is absent.
-   - Optional: set `OPENAI_MODEL` (default is `gpt-5.6-sol`).
-   - Optional: set `OPENAI_MODEL_FALLBACKS` as a comma-separated fallback list (default is `gpt-5.6-terra,gpt-5.5`).
-   - Optional: set `OPENAI_REASONING_EFFORT` to `minimal`, `low`, `medium`, or `high` (default is `low`). Card extraction is transcription rather than deliberation, so low effort returns sooner; any other value leaves the parameter off and uses the model's own default. If the provider rejects the parameter the request is retried without it.
+   - Optional: set `OPENAI_MODEL` (operational extraction default is `gpt-5.6-luna`).
+   - Optional: set `OPENAI_MODEL_FALLBACKS` as a comma-separated fallback list (default is `gpt-5.6-terra`).
+   - Optional: set `OPENAI_REASONING_EFFORT` to `none`, `minimal`, `low`, `medium`, or `high` (default is `none`). Card extraction is transcription rather than deliberation, so reasoning is disabled for the fastest normal path. If the provider rejects the parameter the request is retried once without that parameter, within the same request path.
+   - Extraction defaults to a 15-second provider deadline and zero transport retries; the iPhone has a 20-second absolute ceiling.
    - Optional limits: `MAX_IMAGE_BYTES` (default 8388608) and `MAX_BODY_BYTES` (default 16777216).
 3. Start:
    - `npm start`

@@ -6,6 +6,32 @@ import test from "node:test";
 
 import { getConfig } from "../src/config.js";
 
+test("uses the bounded fast-model policy for operational extraction", () => {
+  const keys = [
+    "OPENAI_MODEL",
+    "OPENAI_MODEL_FALLBACKS",
+    "OPENAI_REASONING_EFFORT",
+    "REQUEST_TIMEOUT_MS",
+    "MAX_RETRIES"
+  ];
+  const prior = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+
+  try {
+    for (const key of keys) delete process.env[key];
+    const config = getConfig();
+    assert.equal(config.openAIModel, "gpt-5.6-luna");
+    assert.deepEqual(config.openAIModelFallbacks, ["gpt-5.6-terra"]);
+    assert.equal(config.openAIReasoningEffort, "none");
+    assert.equal(config.requestTimeoutMs, 15_000);
+    assert.equal(config.maxRetries, 0);
+  } finally {
+    for (const key of keys) {
+      if (prior[key] === undefined) delete process.env[key];
+      else process.env[key] = prior[key];
+    }
+  }
+});
+
 test("loads the provider key from a runtime secret file without overriding a direct key", () => {
   const directory = mkdtempSync(join(tmpdir(), "caseproof-ai-config-"));
   const secretPath = join(directory, "provider-key");

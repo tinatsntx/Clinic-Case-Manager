@@ -157,15 +157,19 @@ private struct AIProxyErrorPayload: Decodable {
     var error: String?
 }
 
+enum AIProxyRequestPolicy {
+    /// The server has its own shorter provider deadline. This is the absolute
+    /// iPhone-side ceiling so a scan can never sit through stacked retries.
+    static let timeoutSeconds: TimeInterval = 20
+    static let maxAttempts = 1
+}
+
 final class AIProxyClient: NSObject, ObservableObject, AIExtractionService, URLSessionTaskDelegate {
     static let shared = AIProxyClient()
 
     private static let endpointURLKey = "AIImportProxyEndpointURL"
     private static let fallbackEnabledKey = "AIImportFallbackEnabled"
     private static let extractionEndpointPath = "/v1/cdl/extract-fields"
-    private static let timeoutSeconds: TimeInterval = 35
-    private static let maxAttempts = 3
-
     @Published var endpointURL: String
     @Published var fallbackEnabled: Bool
     @Published var bearerToken: String
@@ -186,10 +190,10 @@ final class AIProxyClient: NSObject, ObservableObject, AIExtractionService, URLS
         super.init()
 
         let configuration = URLSessionConfiguration.default
-        configuration.timeoutIntervalForRequest = Self.timeoutSeconds
-        configuration.timeoutIntervalForResource = Self.timeoutSeconds * 2
+        configuration.timeoutIntervalForRequest = AIProxyRequestPolicy.timeoutSeconds
+        configuration.timeoutIntervalForResource = AIProxyRequestPolicy.timeoutSeconds
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        configuration.waitsForConnectivity = true
+        configuration.waitsForConnectivity = false
         session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
     }
 
@@ -224,11 +228,14 @@ final class AIProxyClient: NSObject, ObservableObject, AIExtractionService, URLS
     func testConnectivity() async throws -> Int {
         let trimmedEndpoint = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedEndpoint.isEmpty else { throw AIProxyClientError.missingEndpoint }
+        guard !bearerToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw AIProxyClientError.authenticationFailed
+        }
         guard let url = validatedEndpointURL() else { throw AIProxyClientError.invalidEndpoint }
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = min(Self.timeoutSeconds, 15)
+        request.timeoutInterval = min(AIProxyRequestPolicy.timeoutSeconds, 10)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         applyAuthorizationHeader(to: &request)
         request.httpBody = Data("{}".utf8)
@@ -259,6 +266,9 @@ final class AIProxyClient: NSObject, ObservableObject, AIExtractionService, URLS
         guard fallbackEnabled else { throw AIProxyClientError.disabled }
         let trimmedEndpoint = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedEndpoint.isEmpty else { throw AIProxyClientError.missingEndpoint }
+        guard !bearerToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw AIProxyClientError.authenticationFailed
+        }
         guard let url = validatedEndpointURL() else { throw AIProxyClientError.invalidEndpoint }
         guard let imageData = ImageStorageService.shared.aiPayloadJPEGData(for: image) else {
             throw AIProxyClientError.invalidImage
@@ -276,14 +286,14 @@ final class AIProxyClient: NSObject, ObservableObject, AIExtractionService, URLS
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = Self.timeoutSeconds
+        request.timeoutInterval = AIProxyRequestPolicy.timeoutSeconds
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
         request.setValue("none", forHTTPHeaderField: "X-Data-Retention")
         applyAuthorizationHeader(to: &request)
         request.httpBody = try JSONEncoder().encode(payload)
 
-        let response = try await execute(request: request, attemptsRemaining: Self.maxAttempts)
+        let response = try await execute(request: request, attemptsRemaining: AIProxyRequestPolicy.maxAttempts)
         return mappedResult(from: response, ocrText: ocrText)
     }
 
@@ -428,10 +438,13 @@ final class AIProxyClient: NSObject, ObservableObject, AIExtractionService, URLS
                     requireInitialEvidence: true
                 ) {
                     values[field] = canonical
-                } else if let canonical = aiConfirmedPatientID(
+                } else if let canonical = PatientIdentityEvidenceService.aiConfirmedCanonicalPatientID(
                     from: trimmed,
                     patientIdentityHint: patientIdentityHint,
-                    confidence: payload.confidenceByField?[field.rawValue]
+                    metadata: AIExtractionFieldMetadata(
+                        source: metadataSource(for: field.rawValue),
+                        confidence: payload.confidenceByField?[field.rawValue]
+                    )
                 ) {
                     values[field] = canonical
                 } else {
@@ -469,27 +482,6 @@ final class AIProxyClient: NSObject, ObservableObject, AIExtractionService, URLS
             patientIdentityMetadata: patientIdentityMetadata,
             patientLast4Hint: normalizedPatientLast4(payload.patientLast4)
         )
-    }
-
-    private func aiConfirmedPatientID(
-        from value: String,
-        patientIdentityHint: PatientIdentityHint?,
-        confidence: Double?
-    ) -> String? {
-        guard let canonical = PatientIdentityFormatter.canonicalPatientID(from: value),
-              let canonicalHint = PatientIdentityFormatter.hint(fromPatientID: canonical),
-              let patientIdentityHint,
-              confidence.map({ $0 >= 0.85 }) ?? false else {
-            return nil
-        }
-
-        guard canonicalHint.lastName == patientIdentityHint.lastName,
-              canonicalHint.firstInitial == patientIdentityHint.firstInitial,
-              canonicalHint.last4 == patientIdentityHint.last4 else {
-            return nil
-        }
-
-        return canonical
     }
 
     private func normalizedPatientLast4(_ value: String?) -> String? {

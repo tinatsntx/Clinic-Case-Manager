@@ -83,8 +83,9 @@ Equipment and operational-system reminders:
    - `cp .env.example .env`
    - set `OPENAI_API_KEY=...`
    - set `AI_PROXY_BEARER_TOKEN=...`; extraction fails closed when it is absent
-   - optional `OPENAI_MODEL` override (default `gpt-5.6-sol`)
-   - optional `OPENAI_MODEL_FALLBACKS` comma-separated fallback list (default `gpt-5.6-terra,gpt-5.5`)
+   - optional `OPENAI_MODEL` override (operational extraction default `gpt-5.6-luna`)
+   - optional `OPENAI_MODEL_FALLBACKS` comma-separated fallback list (default `gpt-5.6-terra`)
+   - extraction uses `OPENAI_REASONING_EFFORT=none`, a 15-second provider deadline, and no retry by default
    - optional payload limits: `MAX_IMAGE_BYTES` (default `8388608`), `MAX_BODY_BYTES` (default `16777216`)
 3. Start service:
    - `npm start`

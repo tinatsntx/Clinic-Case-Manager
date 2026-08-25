@@ -2,6 +2,41 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class PatientIdentityEvidenceServiceTests: XCTestCase {
+    func testAcceptsAIConfirmedIdentityWhenNameAndLastFourAgree() {
+        let hint = PatientIdentityHint(lastName: "HAMPTON", firstInitial: "R", last4: "3345")
+        let metadata = AIExtractionFieldMetadata(source: .ai, confidence: 0.94)
+
+        XCTAssertEqual(
+            PatientIdentityEvidenceService.aiConfirmedCanonicalPatientID(
+                from: "HAMPTON, R3345",
+                patientIdentityHint: hint,
+                metadata: metadata,
+                minimumConfidence: 0.90
+            ),
+            "HAMPTON, R3345"
+        )
+    }
+
+    func testRejectsAIIdentityWhenHintDisagreesOrConfidenceIsLow() {
+        let mismatchedHint = PatientIdentityHint(lastName: "HAMPTON", firstInitial: "L", last4: "3345")
+
+        XCTAssertNil(
+            PatientIdentityEvidenceService.aiConfirmedCanonicalPatientID(
+                from: "HAMPTON, R3345",
+                patientIdentityHint: mismatchedHint,
+                metadata: AIExtractionFieldMetadata(source: .ai, confidence: 0.99)
+            )
+        )
+        XCTAssertNil(
+            PatientIdentityEvidenceService.aiConfirmedCanonicalPatientID(
+                from: "HAMPTON, R3345",
+                patientIdentityHint: PatientIdentityHint(lastName: "HAMPTON", firstInitial: "R", last4: "3345"),
+                metadata: AIExtractionFieldMetadata(source: .ai, confidence: 0.89),
+                minimumConfidence: 0.90
+            )
+        )
+    }
+
     func testAcceptsCanonicalPatientIDWhenNameInitialAndLast4AreVisible() {
         let ocrText = """
         DENTAL LABORATORY CARD

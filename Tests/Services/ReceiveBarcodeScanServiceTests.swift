@@ -162,4 +162,40 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
         XCTAssertEqual(ranked.map(\.value), ["CN870254-1"])
         XCTAssertEqual(ReceiveCameraScanSelector.preferredAutoCandidate(from: ranked), "CN870254-1")
     }
+
+    func testCameraSelectorReturnsOnlyKnownOpenCNCase() {
+        let ranked = ReceiveCameraScanSelector.rankedKnownCandidates(
+            from: ["DH935702-1", "DC935702-1", "CN935702-1", "CN111111-1"],
+            knownCaseNumbers: ["CN935702-1", "CN222222-1"]
+        )
+
+        XCTAssertEqual(ranked.map(\.value), ["CN935702-1"])
+    }
+
+    func testCameraSelectorResolvesMissingSuffixOnlyWhenKnownFamilyIsUnique() {
+        let ranked = ReceiveCameraScanSelector.rankedKnownCandidates(
+            from: ["CN935702"],
+            knownCaseNumbers: ["CN935702-1", "CN222222-1"]
+        )
+
+        XCTAssertEqual(ranked.map(\.value), ["CN935702-1"])
+    }
+
+    func testCameraSelectorRejectsAmbiguousMissingSuffix() {
+        let ranked = ReceiveCameraScanSelector.rankedKnownCandidates(
+            from: ["CN935702"],
+            knownCaseNumbers: ["CN935702-1", "CN935702-2"]
+        )
+
+        XCTAssertTrue(ranked.isEmpty)
+    }
+
+    func testCameraSelectorDoesNotRepairMissingOrWrongDigits() {
+        XCTAssertTrue(
+            ReceiveCameraScanSelector.rankedKnownCandidates(
+                from: ["CN93570", "CN935703-1"],
+                knownCaseNumbers: ["CN935702-1"]
+            ).isEmpty
+        )
+    }
 }

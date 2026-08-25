@@ -56,8 +56,8 @@ function parseIntSafe(input, fallback, { min, max } = {}) {
 // the right default; "" or "default" opts out and leaves the model's own
 // default in place.
 function parseReasoningEffort(input) {
-  const value = String(input ?? "low").trim().toLowerCase();
-  const allowed = ["minimal", "low", "medium", "high"];
+  const value = String(input ?? "none").trim().toLowerCase();
+  const allowed = ["none", "minimal", "low", "medium", "high"];
   return allowed.includes(value) ? value : undefined;
 }
 
@@ -84,17 +84,17 @@ export function getConfig() {
     ),
     renderGitCommit: (process.env.RENDER_GIT_COMMIT ?? "").trim().toLowerCase(),
     openAIApiKey: readRuntimeSecret(process.env.OPENAI_API_KEY, process.env.OPENAI_API_KEY_FILE),
-    openAIModel: (process.env.OPENAI_MODEL ?? "gpt-5.6-sol").trim(),
-    openAIModelFallbacks: parseModelList(process.env.OPENAI_MODEL_FALLBACKS ?? "gpt-5.6-terra,gpt-5.5"),
+    openAIModel: (process.env.OPENAI_MODEL ?? "gpt-5.6-luna").trim(),
+    openAIModelFallbacks: parseModelList(process.env.OPENAI_MODEL_FALLBACKS ?? "gpt-5.6-terra"),
     openAIReasoningEffort: parseReasoningEffort(process.env.OPENAI_REASONING_EFFORT),
     openAIBaseUrl: (process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1").trim(),
-    requestTimeoutMs: parseIntSafe(process.env.REQUEST_TIMEOUT_MS, 20_000, { min: 1_000, max: 120_000 }),
+    requestTimeoutMs: parseIntSafe(process.env.REQUEST_TIMEOUT_MS, 15_000, { min: 1_000, max: 120_000 }),
     caseProofSyntheticVisionRequestDeadlineMs: parseIntSafe(
       process.env.CASEPROOF_SYNTHETIC_VISION_REQUEST_DEADLINE_MS,
       90_000,
       { min: 5_000, max: 90_000 }
     ),
-    maxRetries: parseIntSafe(process.env.MAX_RETRIES, 2, { min: 0, max: 5 }),
+    maxRetries: parseIntSafe(process.env.MAX_RETRIES, 0, { min: 0, max: 5 }),
     maxImageBytes: parseIntSafe(process.env.MAX_IMAGE_BYTES, MAX_IMAGE_BYTES_DEFAULT, { min: 128 * 1024, max: 20 * 1024 * 1024 }),
     maxBodyBytes: parseIntSafe(process.env.MAX_BODY_BYTES, MAX_BODY_BYTES_DEFAULT, { min: 256 * 1024, max: 30 * 1024 * 1024 }),
     logLevel: (process.env.LOG_LEVEL ?? "info").trim().toLowerCase()

@@ -2,6 +2,37 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class AIExtractionServiceTests: XCTestCase {
+    func testPhoneRequestPolicyHasOneBoundedAttempt() {
+        XCTAssertEqual(AIProxyRequestPolicy.timeoutSeconds, 20)
+        XCTAssertEqual(AIProxyRequestPolicy.maxAttempts, 1)
+    }
+
+    func testPolicyAlwaysVerifiesPatientIdentityEvenWhenParserLooksComplete() {
+        let fields = AIExtractionPolicy.requiredFields(
+            patientIDNeedsFallback: false,
+            doctorNeedsFallback: false,
+            productNeedsFallback: false,
+            caseTypeNeedsFallback: false,
+            toothNeedsFallback: false,
+            shadeNeedsFallback: false
+        )
+
+        XCTAssertEqual(fields, [.patientID])
+    }
+
+    func testPolicyKeepsMissingFieldsInStableRequestOrder() {
+        let fields = AIExtractionPolicy.requiredFields(
+            patientIDNeedsFallback: true,
+            doctorNeedsFallback: true,
+            productNeedsFallback: false,
+            caseTypeNeedsFallback: true,
+            toothNeedsFallback: false,
+            shadeNeedsFallback: true
+        )
+
+        XCTAssertEqual(fields, [.patientID, .doctor, .caseType, .shade])
+    }
+
     func testFieldSourceNormalizesServerValues() {
         XCTAssertEqual(AIExtractionFieldSource(serverValue: " parser "), .parser)
         XCTAssertEqual(AIExtractionFieldSource(serverValue: "AI"), .ai)

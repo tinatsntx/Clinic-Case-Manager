@@ -14,13 +14,15 @@ services:
       - key: AI_IMPORT_FALLBACK_ENABLED
         value: "true"
       - key: OPENAI_MODEL
-        value: gpt-5.6-sol
+        value: gpt-5.6-luna
       - key: OPENAI_MODEL_FALLBACKS
-        value: gpt-5.6-terra,gpt-5.5
+        value: gpt-5.6-terra
+      - key: OPENAI_REASONING_EFFORT
+        value: none
       - key: REQUEST_TIMEOUT_MS
-        value: "90000"
+        value: "15000"
       - key: MAX_RETRIES
-        value: "2"
+        value: "0"
       - key: MAX_IMAGE_BYTES
         value: "8388608"
       - key: MAX_BODY_BYTES

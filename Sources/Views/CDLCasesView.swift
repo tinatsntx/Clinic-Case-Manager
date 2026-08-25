@@ -1500,10 +1500,10 @@ struct ImportPaperworkSheet: View {
             photoSection
 
             if let res = parseResult {
-                parsedSection(for: res)
                 if requiresPhotoForCurrentDraft {
                     casePhotoSection
                 }
+                parsedSection(for: res)
                 ocrPreviewSection(for: res)
 
                 Toggle("Keep importer open for next case", isOn: $keepImporterOpenAfterSave)
@@ -1516,6 +1516,22 @@ struct ImportPaperworkSheet: View {
             }
         }
         .clinicScreenSurface()
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) {
+            if parseResult != nil, missingRequiredPhoto {
+                Button {
+                    presentCamera(for: .casePhoto)
+                } label: {
+                    Label("Take required case photo", systemImage: "camera.fill")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+                .background(.ultraThinMaterial)
+                .accessibilityIdentifier("import.takeRequiredCasePhoto")
+            }
+        }
     }
 
     @ViewBuilder
@@ -1558,6 +1574,7 @@ struct ImportPaperworkSheet: View {
                     presentCamera(for: .casePhoto)
                 } label: {
                     Label("Take required case photo", systemImage: "camera")
+                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
             } else {
@@ -1773,13 +1790,8 @@ struct ImportPaperworkSheet: View {
             let duplicates = existingRows.filter { normalizedCaseKey($0.docCaseId) == incomingCaseID }
             if !duplicates.isEmpty {
                 let duplicateCaseNumber = docCaseID ?? incomingCaseID
-                if let onOpenReceiveForDuplicate {
-                    onOpenReceiveForDuplicate(duplicateCaseNumber)
-                    dismiss()
-                    return
-                }
                 duplicateCaseNumberForReceive = duplicateCaseNumber
-                saveAlertMessage = "This case number already exists. Open the existing case instead of creating a duplicate."
+                saveAlertMessage = "This case number already exists. Nothing was saved or received. Choose Open Receive Screen only if this is actually the returning case."
                 return
             }
         }
@@ -2227,8 +2239,6 @@ struct ImportPaperworkSheet: View {
     }
 
     private func fieldsNeedingAIFallback() -> [AIExtractionField] {
-        var fields: [AIExtractionField] = []
-
         let canonicalPatient = canonicalPatientId(cleanString(draftPatientId))
         let patientEvidenceText = currentPatientEvidenceText()
         let patientLooksWeak = canonicalPatient == nil
@@ -2240,36 +2250,23 @@ struct ImportPaperworkSheet: View {
                 in: patientEvidenceText,
                 requireInitialEvidence: true
             )
-        if patientLooksWeak {
-            fields.append(.patientID)
-        }
 
         let doctor = (cleanString(draftDoctor) ?? "").uppercased()
-        if doctor.isEmpty || doctor == "DR" || doctor == "UNKNOWN" {
-            fields.append(.doctor)
-        }
-
-        if cleanString(draftProduct) == nil {
-            fields.append(.product)
-        }
+        let doctorLooksWeak = doctor.isEmpty || doctor == "DR" || doctor == "UNKNOWN"
 
         let draftCaseTypeForFallback = CDLCaseClassificationService.reportableCaseMixLabel(
             product: cleanString(draftProduct),
             caseType: draftCaseType
         )
-        if draftCaseTypeForFallback == nil {
-            fields.append(.caseType)
-        }
 
-        if cleanString(draftTooth) == nil {
-            fields.append(.tooth)
-        }
-
-        if !isStrongShade(cleanString(draftShade)) {
-            fields.append(.shade)
-        }
-
-        return Array(Set(fields))
+        return AIExtractionPolicy.requiredFields(
+            patientIDNeedsFallback: patientLooksWeak,
+            doctorNeedsFallback: doctorLooksWeak,
+            productNeedsFallback: cleanString(draftProduct) == nil,
+            caseTypeNeedsFallback: draftCaseTypeForFallback == nil,
+            toothNeedsFallback: cleanString(draftTooth) == nil,
+            shadeNeedsFallback: !isStrongShade(cleanString(draftShade))
+        )
     }
 
     private func isStrongShade(_ value: String?) -> Bool {
@@ -2321,31 +2318,44 @@ struct ImportPaperworkSheet: View {
             let incomingHint =
                 PatientIdentityFormatter.hint(fromPatientID: $0, patientFirstName: parseResult?.patientFirstName)
                 ?? PatientIdentityFormatter.hint(fromLabel: $0, patientFirstName: parseResult?.patientFirstName)
-            let mergedHint = draftPatientIdentityHint?.merging(incomingHint) ?? incomingHint
-
-            guard let canonical = PatientIdentityEvidenceService.evidenceBackedCanonicalPatientID(
+            let aiHint = result.patientIdentityHint?.merging(incomingHint) ?? incomingHint
+            let minimumConfidence = canonicalPatientId(cleanString(draftPatientId)) == nil ? 0.85 : 0.90
+            let evidenceBacked = PatientIdentityEvidenceService.evidenceBackedCanonicalPatientID(
                 from: $0,
                 evidenceText: currentPatientEvidenceText(),
-                fallback: mergedHint,
+                fallback: aiHint,
                 patientFirstName: parseResult?.patientFirstName,
                 requireInitialEvidence: true
-            ) else {
+            )
+            let aiConfirmed = PatientIdentityEvidenceService.aiConfirmedCanonicalPatientID(
+                from: $0,
+                patientIdentityHint: result.patientIdentityHint,
+                metadata: result.metadata[.patientID],
+                minimumConfidence: minimumConfidence
+            )
+
+            guard let canonical = evidenceBacked ?? aiConfirmed else {
                 return false
             }
 
             draftPatientId = canonical
             draftPatientIdentityHint =
                 PatientIdentityFormatter.hint(fromPatientID: draftPatientId, patientFirstName: parseResult?.patientFirstName)
-                ?? mergedHint
+                ?? aiHint
                 ?? draftPatientIdentityHint
             appliedPatientID = true
             return true
         }
         if !appliedPatientID, let aiHint = result.patientIdentityHint {
             let mergedHint = draftPatientIdentityHint?.merging(aiHint) ?? aiHint
-            if let draftValue = mergedHint.draftFieldValue,
-               cleanString(draftPatientId) == nil || canonicalPatientId(cleanString(draftPatientId)) == nil {
-                draftPatientId = draftValue
+            let minimumConfidence = canonicalPatientId(cleanString(draftPatientId)) == nil ? 0.85 : 0.90
+            if let canonical = PatientIdentityEvidenceService.aiConfirmedCanonicalPatientID(
+                from: mergedHint.draftFieldValue,
+                patientIdentityHint: mergedHint,
+                metadata: result.patientIdentityMetadata,
+                minimumConfidence: minimumConfidence
+            ) {
+                draftPatientId = canonical
                 draftPatientIdentityHint = mergedHint
                 aiFieldMetadata[.patientID] = result.patientIdentityMetadata ?? AIExtractionFieldMetadata(source: .ai, confidence: nil)
                 aiSuggestedFieldValues[.patientID] = draftPatientId
@@ -2810,7 +2820,12 @@ struct ReceiveCDLCaseSheet: View {
                 presentBarcodeScanner()
             } label: {
                 Label("Scan case number", systemImage: "barcode.viewfinder")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 48)
             }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .accessibilityIdentifier("receive.scanCaseNumber")
             Text("Workflow: take photo, scan the top barcode or CN case number, then mark received.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
@@ -2988,7 +3003,7 @@ struct ReceiveCDLCaseSheet: View {
 
 #if canImport(VisionKit)
     private var receiveBarcodeScannerSheetView: some View {
-        CaseBarcodeScannerSheet { scannedValue in
+        CaseBarcodeScannerSheet(knownCaseNumbers: openRows.compactMap(\.docCaseId)) { scannedValue in
             enqueueRecognizedScan(value: scannedValue, source: "camera")
             showBarcodeScanner = false
         } onClose: {
@@ -3550,6 +3565,7 @@ private func firstMatchGroups(in text: String, pattern: String) -> [String]? {
 #if canImport(VisionKit)
 private struct CaseBarcodeScannerSheet: View {
     @Environment(\.dismiss) private var dismiss
+    let knownCaseNumbers: [String]
     var onScanned: (String) -> Void
     var onClose: () -> Void
     @State private var candidateValues: [String] = []
@@ -3558,6 +3574,7 @@ private struct CaseBarcodeScannerSheet: View {
         NavigationStack {
             ZStack {
                 CaseBarcodeScannerRepresentable(
+                    knownCaseNumbers: knownCaseNumbers,
                     onScanned: { value in
                         handleSelection(value)
                     },
@@ -3566,7 +3583,7 @@ private struct CaseBarcodeScannerSheet: View {
                     }
                 )
                 VStack(spacing: 14) {
-                    Text("Aim the top barcode or CN case number in the frame. It auto-selects quickly when unambiguous, or tap below.")
+                    Text("Aim at the CN case number. Only an exact or unique open-case match can be selected.")
                         .font(.caption.weight(.semibold))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 12)
@@ -3641,11 +3658,16 @@ private struct CaseBarcodeScannerSheet: View {
 }
 
 private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
+    let knownCaseNumbers: [String]
     var onScanned: (String) -> Void
 
     var onCandidatesChanged: ([String]) -> Void
     func makeCoordinator() -> Coordinator {
-        Coordinator(onScanned: onScanned, onCandidatesChanged: onCandidatesChanged)
+        Coordinator(
+            knownCaseNumbers: knownCaseNumbers,
+            onScanned: onScanned,
+            onCandidatesChanged: onCandidatesChanged
+        )
     }
 
     func makeUIViewController(context: Context) -> DataScannerViewController {
@@ -3655,7 +3677,7 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
         ]
         let controller = DataScannerViewController(
             recognizedDataTypes: recognizedTypes,
-            qualityLevel: .balanced,
+            qualityLevel: .accurate,
             recognizesMultipleItems: true,
             isHighFrameRateTrackingEnabled: true,
             isPinchToZoomEnabled: true,
@@ -3679,14 +3701,20 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
         private let onScanned: (String) -> Void
         private let onCandidatesChanged: ([String]) -> Void
+        private let knownCaseNumbers: [String]
         private var didEmitValue: Bool = false
         private var pendingAutoCandidate: String?
         private var pendingAutoCandidateHits: Int = 0
-        private let autoSelectHitThreshold: Int = 2
+        private let autoSelectHitThreshold: Int = 3
         private var hasStartedScanning: Bool = false
         private var startAttemptInFlight: Bool = false
 
-        init(onScanned: @escaping (String) -> Void, onCandidatesChanged: @escaping ([String]) -> Void) {
+        init(
+            knownCaseNumbers: [String],
+            onScanned: @escaping (String) -> Void,
+            onCandidatesChanged: @escaping ([String]) -> Void
+        ) {
+            self.knownCaseNumbers = knownCaseNumbers
             self.onScanned = onScanned
             self.onCandidatesChanged = onCandidatesChanged
         }
@@ -3728,8 +3756,10 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             guard let rawValue = recognizedValue(from: item) else {
                 return false
             }
-            guard let candidate = ReceiveBarcodeNormalizer.candidate(from: rawValue),
-                  !candidate.value.isEmpty else {
+            guard let candidate = ReceiveCameraScanSelector.rankedKnownCandidates(
+                from: [rawValue],
+                knownCaseNumbers: knownCaseNumbers
+            ).first else {
                 return false
             }
             didEmitValue = true
@@ -3740,7 +3770,10 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
         }
         private func publishCandidates(from items: [RecognizedItem]) {
             let rawValues = items.compactMap(recognizedValue(from:))
-            let candidates = ReceiveCameraScanSelector.rankedCandidates(from: rawValues)
+            let candidates = ReceiveCameraScanSelector.rankedKnownCandidates(
+                from: rawValues,
+                knownCaseNumbers: knownCaseNumbers
+            )
             let values = candidates.map(\.value)
             DispatchQueue.main.async {
                 self.onCandidatesChanged(values)

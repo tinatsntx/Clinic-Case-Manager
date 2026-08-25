@@ -169,7 +169,15 @@ struct SettingsView: View {
     }
 
     private var aiValidationMessage: String? {
-        aiProxy.endpointValidationMessage()
+        if let endpointMessage = aiProxy.endpointValidationMessage() {
+            return endpointMessage
+        }
+        let hasEndpoint = !aiProxy.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasToken = !aiProxy.bearerToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if aiProxy.fallbackEnabled, hasEndpoint, !hasToken {
+            return "A bearer token is required for the configured AI proxy."
+        }
+        return nil
     }
 
     private var dailyLabRecipientValidationMessage: String? {
@@ -440,7 +448,7 @@ struct SettingsView: View {
             TextField("AI Proxy URL or Endpoint", text: $aiProxy.endpointURL)
                 .textInputAutocapitalization(.never)
                 .keyboardType(.URL)
-            SecureField("Bearer token (optional)", text: $aiProxy.bearerToken)
+            SecureField("Bearer token (required)", text: $aiProxy.bearerToken)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             Toggle("Enable AI fallback for paperwork import and case-card scans", isOn: $aiProxy.fallbackEnabled)
@@ -468,7 +476,7 @@ struct SettingsView: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
 
-            Text("If your proxy requires authentication, this token is stored securely on-device and sent as an Authorization bearer token.")
+            Text("The token is stored securely on-device and sent only to the configured proxy as an Authorization bearer token.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
 
@@ -1323,9 +1331,15 @@ struct SettingsView: View {
     private func saveAIImportFallbackSettings() {
         do {
             try aiProxy.saveSettings()
-            aiConnectionIsError = false
-            aiConnectionMessage = "Saved AI proxy settings."
-            AppHaptics.success()
+            let hasEndpoint = !aiProxy.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if aiProxy.fallbackEnabled, hasEndpoint {
+                aiConnectionMessage = "Saved. Checking the AI connection..."
+                Task { await testAIConnection() }
+            } else {
+                aiConnectionIsError = false
+                aiConnectionMessage = "Saved parser-only settings."
+                AppHaptics.success()
+            }
         } catch {
             aiConnectionIsError = true
             aiConnectionMessage = "Could not save AI proxy settings: \(error.localizedDescription)"

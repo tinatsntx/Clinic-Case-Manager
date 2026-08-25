@@ -78,6 +78,12 @@ enum LabCaseCardScanService {
         let image: UIImage
     }
 
+    private struct AIEnhancedScanOutcome {
+        let patientResolution: LabPatientResolution?
+        let doctorResolution: DoctorResolution?
+        let warning: String?
+    }
+
     private struct PatientLast4Candidate: Equatable {
         let value: String
         let priority: Int
@@ -108,8 +114,7 @@ enum LabCaseCardScanService {
             knownDoctors: knownDoctors
         )
 
-        if structured.patientResolution != nil,
-           !LabPatientLinkService.isPartialIdentifierResolution(structured.patientResolution),
+        if hasReliableLocalPatientResolution(structured.patientResolution),
            structured.doctorName != nil {
             return LabCaseCardScanResult(
                 patientResolution: structured.patientResolution,
@@ -136,7 +141,7 @@ enum LabCaseCardScanService {
             await publishProgress(.checkingAIHandwriting, progress: progress)
         }
 
-        let fallback = await aiEnhancedScanResult(
+        let aiOutcome = await aiEnhancedScanResult(
             ocrText: local.ocrText,
             image: normalizedImage.cardImage,
             imageIsCardRectified: normalizedImage.metadata.rectangleDetected,
@@ -144,10 +149,12 @@ enum LabCaseCardScanService {
             knownDoctors: knownDoctors,
             localPatientResolution: local.patientResolution,
             localDoctorResolution: local.doctorResolution
-        ) ?? (
-            patientResolution: local.patientResolution,
-            doctorResolution: local.doctorResolution
         )
+        let fallback = (
+            patientResolution: aiOutcome?.patientResolution ?? local.patientResolution,
+            doctorResolution: aiOutcome?.doctorResolution ?? local.doctorResolution
+        )
+        let aiWarnings = aiOutcome?.warning.map { [$0] } ?? []
 
         if structured.patientResolution != nil || structured.doctorName != nil {
             let mergedPatientResolution = preferredPatientResolution([
@@ -173,7 +180,7 @@ enum LabCaseCardScanService {
                     structured.warnings,
                     hasPatient: mergedPatientResolution != nil,
                     hasDoctor: mergedDoctorResolution != nil
-                ),
+                ) + aiWarnings,
                 debugEvidence: structured.debugEvidence,
                 usedStructuredScan: true
             )
@@ -181,7 +188,8 @@ enum LabCaseCardScanService {
 
         return makeScanResult(
             patientResolution: fallback.patientResolution,
-            doctorResolution: fallback.doctorResolution
+            doctorResolution: fallback.doctorResolution,
+            warnings: aiWarnings
         )
     }
 
@@ -405,12 +413,14 @@ enum LabCaseCardScanService {
 
     private static func makeScanResult(
         patientResolution: LabPatientResolution?,
-        doctorResolution: DoctorResolution?
+        doctorResolution: DoctorResolution?,
+        warnings: [String] = []
     ) -> LabCaseCardScanResult {
         LabCaseCardScanResult(
             patientResolution: patientResolution,
             doctorName: doctorResolution?.fieldValue,
-            matchedKnownDoctor: doctorResolution?.matchedKnownDoctor ?? false
+            matchedKnownDoctor: doctorResolution?.matchedKnownDoctor ?? false,
+            warnings: warnings
         )
     }
 
@@ -453,7 +463,7 @@ enum LabCaseCardScanService {
         knownDoctors: [String],
         localPatientResolution: LabPatientResolution?,
         localDoctorResolution: DoctorResolution?
-    ) async -> (patientResolution: LabPatientResolution?, doctorResolution: DoctorResolution?)? {
+    ) async -> AIEnhancedScanOutcome? {
         let aiProxy = AIProxyClient.shared
         guard shouldAttemptAIEnhancement(
             localPatientResolution: localPatientResolution,
@@ -534,9 +544,37 @@ enum LabCaseCardScanService {
                 resolvedDoctorResolution = localDoctorResolution
             }
 
-            return (resolvedPatientResolution, resolvedDoctorResolution)
+            return AIEnhancedScanOutcome(
+                patientResolution: resolvedPatientResolution,
+                doctorResolution: resolvedDoctorResolution,
+                warning: nil
+            )
         } catch {
-            return nil
+            return AIEnhancedScanOutcome(
+                patientResolution: localPatientResolution,
+                doctorResolution: localDoctorResolution,
+                warning: aiAssistWarning(for: error)
+            )
+        }
+    }
+
+    static func aiAssistWarning(for error: Error) -> String {
+        guard let proxyError = error as? AIProxyClientError else {
+            return "AI handwriting assist was unavailable. Local OCR results are shown; retry or enter the fields manually."
+        }
+
+        switch proxyError {
+        case .authenticationFailed, .badStatus(401), .badStatus(403),
+             .badStatusWithMessage(401, _), .badStatusWithMessage(403, _):
+            return "AI handwriting assist could not run because the bearer token was rejected. Update it in Settings > AI OCR Assist; Save now checks the connection."
+        case .requestTimedOut:
+            return "AI handwriting assist stopped at the 20-second limit. Local OCR results are shown; retry or enter the fields manually."
+        case .missingEndpoint, .invalidEndpoint, .disabled:
+            return "AI handwriting assist is not configured. Update Settings > AI OCR Assist, or enter the fields manually."
+        case .networkUnavailable, .secureConnectionFailed, .insecureTransportBlocked:
+            return "AI handwriting assist could not connect. Local OCR results are shown; check the network and AI settings."
+        default:
+            return "AI handwriting assist was unavailable. Local OCR results are shown; retry or enter the fields manually."
         }
     }
 

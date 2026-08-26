@@ -1350,6 +1350,7 @@ struct ImportPaperworkSheet: View {
     @State private var aiEnhancementTask: Task<Void, Never>?
     @State private var aiEnhancementMessage: String?
     @State private var aiFailureMessage: String?
+    @State private var aiRetryAvailable: Bool = false
     @State private var aiFieldMetadata: [AIExtractionField: AIExtractionFieldMetadata] = [:]
     @State private var aiSuggestedFieldValues: [AIExtractionField: String] = [:]
     @State private var duplicateCaseNumberForReceive: String?
@@ -1623,9 +1624,18 @@ struct ImportPaperworkSheet: View {
                     .foregroundStyle(ClinicVAColor.statusCompleted)
             }
             if let aiFailureMessage {
-                Text(aiFailureMessage)
-                    .font(.caption)
-                    .foregroundStyle(ClinicVAColor.statusDueSoon)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(aiFailureMessage)
+                        .font(.caption)
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
+                    if aiRetryAvailable, !aiEnhancing {
+                        Button(action: retryAIEnhancement) {
+                            Label("Retry AI enhancement", systemImage: "arrow.clockwise")
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("import.retryAIEnhancement")
+                    }
+                }
             }
             if let blockingIssue = importSaveBlockedReason(for: result) {
                 Text(blockingIssue)
@@ -2423,6 +2433,7 @@ struct ImportPaperworkSheet: View {
     }
 
     private func enhanceWithAIIfNeeded(ocrText: String, image: UIImage) async {
+        aiRetryAvailable = false
         let requiredFields = fieldsNeedingAIFallback()
         guard !requiredFields.isEmpty else { return }
         let workflowRunId = UUID()
@@ -2464,8 +2475,20 @@ struct ImportPaperworkSheet: View {
         } catch {
             guard !Task.isCancelled else { return }
             ImportTelemetryService.increment(ImportTelemetryService.aiFailed, workflowRunId: workflowRunId)
+            aiRetryAvailable = AIProxyRequestPolicy.recommendsManualRetry(for: error)
             aiFailureMessage = "\(aiFailureText(for: error)) (after \(aiElapsedLabel(since: startedAt)))"
         }
+    }
+
+    private func retryAIEnhancement() {
+        let text = ocrText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, let image = aiReferenceImage(), !aiEnhancing else { return }
+        cancelPendingAIEnhancement()
+        let task = Task {
+            await enhanceWithAIIfNeeded(ocrText: text, image: image)
+            aiEnhancementTask = nil
+        }
+        aiEnhancementTask = task
     }
 
     /// Puts a number on "the AI takes too long" so slow runs can be diagnosed.
@@ -2506,7 +2529,7 @@ struct ImportPaperworkSheet: View {
                     detail = serverMessage
                 }
             case .requestTimedOut:
-                detail = "AI request timed out."
+                detail = "AI connection or photo upload timed out before a response."
             case .networkUnavailable:
                 detail = "No network route to AI proxy. Check endpoint host and phone access to /health."
             case .insecureTransportBlocked:
@@ -2558,6 +2581,7 @@ struct ImportPaperworkSheet: View {
         aiEnhancing = false
         aiEnhancementMessage = nil
         aiFailureMessage = nil
+        aiRetryAvailable = false
         aiFieldMetadata = [:]
         aiSuggestedFieldValues = [:]
         do {
@@ -2695,6 +2719,7 @@ struct ImportPaperworkSheet: View {
         aiEnhancing = false
         aiEnhancementMessage = nil
         aiFailureMessage = nil
+        aiRetryAvailable = false
         aiFieldMetadata = [:]
         aiSuggestedFieldValues = [:]
     }

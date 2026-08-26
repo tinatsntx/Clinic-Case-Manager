@@ -219,3 +219,58 @@ test("retries without reasoning effort when the provider rejects the parameter",
   assert.equal(sentBodies[0].reasoning_effort, "low");
   assert.equal(sentBodies[1].reasoning_effort, undefined);
 });
+
+test("sends a closed strict schema accepted by structured outputs", async (t) => {
+  const originalFetch = globalThis.fetch;
+  let schema;
+
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(String(options.body));
+    schema = body.response_format.json_schema.schema;
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify({ patient_name: "DOE, JOHN" }) } }]
+    }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" }
+    });
+  };
+
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  await extractFieldsViaOpenAI({
+    payload: makePayload(),
+    config: {
+      openAIApiKey: "test-key",
+      openAIBaseUrl: "https://api.openai.com/v1",
+      openAIModel: "gpt-5.6-luna",
+      openAIModelFallbacks: [],
+      openAIReasoningEffort: "none",
+      requestTimeoutMs: 20_000,
+      maxRetries: 0
+    },
+    logger: silentLogger,
+    requestId: "test-request"
+  });
+
+  assert.equal(schema.type, "object");
+  assert.equal(schema.additionalProperties, false);
+  assert.deepEqual(schema.required, Object.keys(schema.properties));
+
+  for (const metadataField of ["confidence_by_field", "source_by_field"]) {
+    const metadataSchema = schema.properties[metadataField];
+    assert.equal(metadataSchema.type, "object");
+    assert.equal(metadataSchema.additionalProperties, false);
+    assert.deepEqual(metadataSchema.required, Object.keys(metadataSchema.properties));
+  }
+
+  assert.deepEqual(
+    schema.properties.confidence_by_field.properties.patient_id.type,
+    ["number", "null"]
+  );
+  assert.deepEqual(
+    schema.properties.source_by_field.properties.patient_id.enum,
+    ["ai", "parser", "unknown", null]
+  );
+});

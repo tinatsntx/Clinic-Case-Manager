@@ -248,6 +248,9 @@ function normalizeConfidenceMap(input) {
     if (!OUTPUT_FIELD_NAMES.includes(field)) {
       continue;
     }
+    if (value === null || value === undefined) {
+      continue;
+    }
     const numeric = Number(value);
     if (!Number.isFinite(numeric)) {
       continue;
@@ -264,6 +267,9 @@ function normalizeSourceMap(input) {
   }
   for (const [field, value] of Object.entries(input)) {
     if (!OUTPUT_FIELD_NAMES.includes(field)) {
+      continue;
+    }
+    if (value === null || value === undefined) {
       continue;
     }
     const normalized = cleanString(String(value ?? ""))?.toLowerCase();

@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import XCTest
 @testable import ClinicCaseManagerAgent
 
@@ -56,6 +57,37 @@ final class ImageStorageServiceTests: XCTestCase {
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: externalFolder.appendingPathComponent(filename).path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: legacyFolder.appendingPathComponent(filename).path))
+    }
+
+    func testAIPayloadNormalizesScreenScaleAndBoundsUploadSize() throws {
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 3
+        format.opaque = true
+        let source = UIGraphicsImageRenderer(
+            size: CGSize(width: 1000, height: 800),
+            format: format
+        ).image { context in
+            context.cgContext.setFillColor(UIColor.white.cgColor)
+            context.cgContext.fill(CGRect(x: 0, y: 0, width: 1000, height: 800))
+            for row in 0..<20 {
+                for column in 0..<25 where (row + column).isMultiple(of: 2) {
+                    context.cgContext.setFillColor(UIColor(
+                        red: CGFloat(column) / 25,
+                        green: CGFloat(row) / 20,
+                        blue: 0.55,
+                        alpha: 1
+                    ).cgColor)
+                    context.cgContext.fill(CGRect(x: column * 40, y: row * 40, width: 40, height: 40))
+                }
+            }
+        }
+
+        XCTAssertEqual(source.cgImage?.width, 3000)
+        let data = try XCTUnwrap(ImageStorageService.shared.aiPayloadJPEGData(for: source))
+        let encodedImage = try XCTUnwrap(UIImage(data: data)?.cgImage)
+
+        XCTAssertLessThanOrEqual(max(encodedImage.width, encodedImage.height), 1600)
+        XCTAssertLessThanOrEqual(data.count, AIPayloadImagePolicy.maxBytes)
     }
 
     private func makeTemporaryFolder() throws -> URL {

@@ -98,3 +98,14 @@ test("drops unusable doctor placeholders", () => {
   });
   assert.equal(output.doctor, undefined);
 });
+
+test("drops nullable strict-schema metadata placeholders", () => {
+  const output = normalizeExtractionOutput({
+    patient_id: null,
+    confidence_by_field: { patient_id: null },
+    source_by_field: { patient_id: null }
+  });
+
+  assert.deepEqual(output.confidence_by_field, {});
+  assert.deepEqual(output.source_by_field, {});
+});

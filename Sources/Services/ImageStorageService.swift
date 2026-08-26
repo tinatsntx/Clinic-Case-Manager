@@ -52,6 +52,14 @@ enum ExternalPhotoStorageFolderError: LocalizedError {
     }
 }
 
+enum AIPayloadImagePolicy {
+    static let maxPixelDimension: CGFloat = 1600
+    static let minimumPixelDimension: CGFloat = 1200
+    static let pixelDimensionStep: CGFloat = 200
+    static let maxBytes = 1_000_000
+    static let compressionQualities: [CGFloat] = [0.60, 0.50, 0.42, 0.34]
+}
+
 final class ImageStorageService {
     static let shared = ImageStorageService()
 
@@ -69,9 +77,6 @@ final class ImageStorageService {
     // Vision models downscale an uploaded image before tiling it, so pixels past
     // this point cost upload time on the clinic's connection without reaching the
     // model. Archived case photos keep the larger dimension above.
-    private static let maxAIPayloadImageDimension: CGFloat = 1600
-    private static let aiPayloadCompressionQuality: CGFloat = 0.6
-
     private let logger = Logger(subsystem: "com.tinatsntx.cliniccasemanageragent", category: "ImageStorageService")
     private var activeExternalFolderURL: URL?
 
@@ -433,25 +438,37 @@ final class ImageStorageService {
         maxDimension: CGFloat = ImageStorageService.maxSavedImageDimension,
         compressionQuality: CGFloat = ImageStorageService.jpegCompressionQuality
     ) -> Data? {
+        preparedImage(for: image, maxPixelDimension: maxDimension)?
+            .jpegData(compressionQuality: compressionQuality)
+    }
+
+    private func preparedImage(for image: UIImage, maxPixelDimension: CGFloat) -> UIImage? {
         let originalSize = image.size
         guard originalSize.width > 0, originalSize.height > 0 else {
-            return image.jpegData(compressionQuality: compressionQuality)
+            return nil
         }
 
-        let longestSide = max(originalSize.width, originalSize.height)
-        guard longestSide > maxDimension else {
-            return image.jpegData(compressionQuality: compressionQuality)
+        let logicalLongestSide = max(originalSize.width, originalSize.height)
+        let sourcePixelLongestSide = logicalLongestSide * max(image.scale, 1)
+        if sourcePixelLongestSide <= maxPixelDimension, image.scale == 1 {
+            return image
         }
 
-        let scale = maxDimension / longestSide
-        let targetSize = CGSize(width: floor(originalSize.width * scale), height: floor(originalSize.height * scale))
+        let targetPixelLongestSide = min(sourcePixelLongestSide, maxPixelDimension)
+        let resizeScale = targetPixelLongestSide / logicalLongestSide
+        let targetSize = CGSize(
+            width: max(1, floor(originalSize.width * resizeScale)),
+            height: max(1, floor(originalSize.height * resizeScale))
+        )
         let format = UIGraphicsImageRendererFormat.default()
         format.opaque = true
+        // The default renderer uses the screen scale (3x on many iPhones),
+        // silently turning a 1600-point upload back into roughly 4800 pixels.
+        format.scale = 1
         let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
-        let rendered = renderer.image { _ in
+        return renderer.image { _ in
             image.draw(in: CGRect(origin: .zero, size: targetSize))
         }
-        return rendered.jpegData(compressionQuality: compressionQuality)
     }
 
     private func firstExistingLocation(for filename: String) -> CasePhotoStorageLocation? {
@@ -481,11 +498,22 @@ final class ImageStorageService {
     /// Encoding for images sent to the AI proxy, sized for upload speed rather
     /// than archival quality.
     func aiPayloadJPEGData(for image: UIImage) -> Data? {
-        preparedJPEGData(
-            for: image,
-            maxDimension: Self.maxAIPayloadImageDimension,
-            compressionQuality: Self.aiPayloadCompressionQuality
-        )
+        var dimension = AIPayloadImagePolicy.maxPixelDimension
+
+        while dimension >= AIPayloadImagePolicy.minimumPixelDimension {
+            guard let prepared = preparedImage(for: image, maxPixelDimension: dimension) else {
+                return nil
+            }
+            for quality in AIPayloadImagePolicy.compressionQualities {
+                guard let data = prepared.jpegData(compressionQuality: quality) else { continue }
+                if data.count <= AIPayloadImagePolicy.maxBytes {
+                    return data
+                }
+            }
+            dimension -= AIPayloadImagePolicy.pixelDimensionStep
+        }
+
+        return nil
     }
 
     func load(filename: String) -> UIImage? {

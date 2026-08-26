@@ -7,6 +7,17 @@ final class AIExtractionServiceTests: XCTestCase {
         XCTAssertEqual(AIProxyRequestPolicy.maxAttempts, 1)
     }
 
+    func testPhoneRequestPolicyOffersManualRetryOnlyForTransientFailures() {
+        XCTAssertTrue(AIProxyRequestPolicy.recommendsManualRetry(for: AIProxyClientError.requestTimedOut))
+        XCTAssertTrue(AIProxyRequestPolicy.recommendsManualRetry(for: AIProxyClientError.networkUnavailable))
+        XCTAssertTrue(AIProxyRequestPolicy.recommendsManualRetry(for: AIProxyClientError.badStatus(503)))
+        XCTAssertTrue(AIProxyRequestPolicy.recommendsManualRetry(for: AIProxyClientError.badStatusWithMessage(429, "Busy")))
+
+        XCTAssertFalse(AIProxyRequestPolicy.recommendsManualRetry(for: AIProxyClientError.authenticationFailed))
+        XCTAssertFalse(AIProxyRequestPolicy.recommendsManualRetry(for: AIProxyClientError.badStatus(401)))
+        XCTAssertFalse(AIProxyRequestPolicy.recommendsManualRetry(for: AIProxyClientError.invalidResponse))
+    }
+
     func testPolicyAlwaysVerifiesPatientIdentityEvenWhenParserLooksComplete() {
         let fields = AIExtractionPolicy.requiredFields(
             patientIDNeedsFallback: false,

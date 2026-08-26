@@ -162,6 +162,24 @@ enum AIProxyRequestPolicy {
     /// iPhone-side ceiling so a scan can never sit through stacked retries.
     static let timeoutSeconds: TimeInterval = 20
     static let maxAttempts = 1
+
+    static func recommendsManualRetry(for error: Error) -> Bool {
+        guard let proxyError = error as? AIProxyClientError else { return false }
+        switch proxyError {
+        case .requestTimedOut, .networkUnavailable, .secureConnectionFailed:
+            return true
+        case let .badStatus(status), let .badStatusWithMessage(status, _):
+            return [408, 429, 500, 502, 503, 504].contains(status)
+        case .disabled,
+             .missingEndpoint,
+             .invalidEndpoint,
+             .invalidImage,
+             .insecureTransportBlocked,
+             .invalidResponse,
+             .authenticationFailed:
+            return false
+        }
+    }
 }
 
 final class AIProxyClient: NSObject, ObservableObject, AIExtractionService, URLSessionTaskDelegate {

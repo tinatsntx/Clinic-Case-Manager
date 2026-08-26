@@ -5,6 +5,17 @@ import {
   validateSyntheticVisionReviewOutput
 } from "./caseproof-synthetic-vision.js";
 
+const EXTRACTION_FIELD_NAMES = [
+  "patient_id",
+  "patient_name",
+  "patient_last4",
+  "doctor",
+  "product",
+  "case_type",
+  "tooth",
+  "shade"
+];
+
 const RESPONSE_SCHEMA = {
   type: "object",
   additionalProperties: false,
@@ -19,20 +30,33 @@ const RESPONSE_SCHEMA = {
     shade: { type: ["string", "null"] },
     confidence_by_field: {
       type: "object",
-      additionalProperties: {
-        type: "number",
-        minimum: 0,
-        maximum: 1
-      }
+      additionalProperties: false,
+      properties: Object.fromEntries(
+        EXTRACTION_FIELD_NAMES.map((field) => [field, {
+          type: ["number", "null"],
+          minimum: 0,
+          maximum: 1
+        }])
+      ),
+      required: EXTRACTION_FIELD_NAMES
     },
     source_by_field: {
       type: "object",
-      additionalProperties: {
-        type: "string",
-        enum: ["ai", "parser", "unknown"]
-      }
+      additionalProperties: false,
+      properties: Object.fromEntries(
+        EXTRACTION_FIELD_NAMES.map((field) => [field, {
+          type: ["string", "null"],
+          enum: ["ai", "parser", "unknown", null]
+        }])
+      ),
+      required: EXTRACTION_FIELD_NAMES
     }
-  }
+  },
+  required: [
+    ...EXTRACTION_FIELD_NAMES,
+    "confidence_by_field",
+    "source_by_field"
+  ]
 };
 
 function openAIChatCompletionsURL(baseURL) {

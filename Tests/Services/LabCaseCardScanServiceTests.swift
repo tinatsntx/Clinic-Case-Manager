@@ -664,6 +664,68 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertTrue(warning.contains("20-second limit"))
     }
 
+    func testAIDraftPatientIDDropsPartialUnknownIdentifier() {
+        let partial = LabPatientLinkService.partialIdentifierResolution(last4: "4826")
+
+        XCTAssertNil(LabCaseCardScanService.aiDraftPatientID(from: partial))
+    }
+
+    func testAIDraftPatientIDKeepsCanonicalIdentifier() {
+        let resolution = LabPatientResolution(
+            patientRecordID: nil,
+            patientDisplayKey: "RIVERA A 4826",
+            canonicalPatientID: "RIVERA, A4826",
+            matchedExistingPatient: false
+        )
+
+        XCTAssertEqual(
+            LabCaseCardScanService.aiDraftPatientID(from: resolution),
+            "RIVERA, A4826"
+        )
+    }
+
+    func testAINameHintMergesWithLabeledLocalLastFour() {
+        let hint = LabCaseCardScanService.mergedAIPatientIdentityHint(
+            aiHint: PatientIdentityHint(lastName: "RIVERA", firstInitial: "A", last4: nil),
+            aiLast4: nil,
+            ocrText: "Patient Name\nSSN 4826\nLab Procedures"
+        )
+
+        XCTAssertEqual(hint?.lastName, "RIVERA")
+        XCTAssertEqual(hint?.firstInitial, "A")
+        XCTAssertEqual(hint?.last4, "4826")
+    }
+
+    func testAINameHintDoesNotMergeUnlabeledProcedureNumber() {
+        let hint = LabCaseCardScanService.mergedAIPatientIdentityHint(
+            aiHint: PatientIdentityHint(lastName: "RIVERA", firstInitial: "A", last4: nil),
+            aiLast4: nil,
+            ocrText: "Patient Name\nLab Procedures\n1344004826"
+        )
+
+        XCTAssertEqual(hint?.lastName, "RIVERA")
+        XCTAssertEqual(hint?.firstInitial, "A")
+        XCTAssertNil(hint?.last4)
+    }
+
+    func testScanResultCombinesReadableHandwrittenNameAndLabeledLastFour() {
+        let ocrText = """
+        DENTAL LABORATORY CARD Fixed Prosthodontics
+        Patient Name RIVERA, ANDREW
+        SSN 4826
+        Appliance Description Implant Denture
+        """
+
+        let result = LabCaseCardScanService.scanResult(
+            from: ocrText,
+            patients: [],
+            knownDoctors: []
+        )
+
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "RIVERA, A4826")
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "RIVERA A 4826")
+    }
+
     func testScanResultUsesApplianceDescriptionSSNAsPartialPatientHintOnly() {
         let ocrText = """
         DENTAL LABORATORY CARD

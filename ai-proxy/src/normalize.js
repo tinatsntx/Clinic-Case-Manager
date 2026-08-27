@@ -189,12 +189,29 @@ function normalizePatientName(value) {
   if (!input) {
     return null;
   }
-  const parts = input.split(",", 2);
-  if (parts.length !== 2) {
-    return null;
+
+  let lastValue;
+  let firstValue;
+  const commaParts = input.split(",", 2);
+  if (commaParts.length === 2) {
+    [lastValue, firstValue] = commaParts;
+  } else {
+    const tokens = input.split(/\s+/).filter(Boolean);
+    if (tokens.length < 2) {
+      return null;
+    }
+    const compoundPrefixes = new Set([
+      "MC", "MAC", "DE", "DEL", "VAN", "VON", "DA", "DI", "LA", "LE", "ST"
+    ]);
+    const compoundLastName = tokens.length >= 3
+      && compoundPrefixes.has(tokens[0].toUpperCase());
+    const lastTokenCount = compoundLastName ? 2 : 1;
+    lastValue = tokens.slice(0, lastTokenCount).join("");
+    firstValue = tokens.slice(lastTokenCount).join(" ");
   }
-  const last = cleanNamePart(parts[0]);
-  const first = cleanNamePart(parts[1]?.replace(/\b(?:FIRST|LAST)\b.*$/i, ""));
+
+  const last = cleanNamePart(lastValue);
+  const first = cleanNamePart(firstValue?.replace(/\b(?:FIRST|LAST)\b.*$/i, ""));
   if (!last || !first) {
     return null;
   }

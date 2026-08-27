@@ -334,13 +334,16 @@ function buildPrompt({ ocrText, draftFields, requiredFields, structuredOutput })
     "For in-house lab case cards, the image may be a composite with labeled panels: FULL PHOTO / CARD, CARD FOCUS CROP, PATIENT + SSN HEADER CROP, and CONTRAST-ENHANCED HEADER CROP. Use all panels to cross-check the same card, not as separate documents.",
     "Use the PATIENT + SSN HEADER CROP and CONTRAST-ENHANCED HEADER CROP first for the Patient Name and SSN/DoD/Last 4 rows.",
     "When OCR text includes CARD FOCUS OCR FROM FULL/CARD/HEADER PANELS, use it as extra evidence for the composite image panels.",
+    "The patient surname is usually the leftmost handwritten value in the Patient Name row. Inspect the far-left edge of the CARD FOCUS and header panels before declaring the name unreadable.",
     "For handwritten case cards, prioritize identifying the patient and doctor/provider lines even when the OCR text is imperfect.",
     "On in-house lab case cards, the patient name is the handwritten value in the row labeled Patient Name; the patient identifier is the SSN/DoD/Last 4 row or a clearly visible long handwritten patient identifier.",
     "Printed form words and product/procedure text are never patient identity: Dental Laboratory Card, Fixed - Prosthodontics, Complete Dentures, Partial Dentures, Appliance Description, Lab Procedures, Category, Color Code, Mold, Shade, Implant, Crown, Denture, Pontics, Metal Framework, Soldering.",
     "The doctor field may contain shorthand or initials such as 'BV'. Return the readable shorthand exactly when it is visible if the full name is not visible in the image.",
     "Never invent patient names, initials, or ID digits. If the patient name or patient ID digits are not directly visible, return null for patient_id.",
+    "UNKNOWN and question-mark values in draft_fields are placeholders, not evidence. Re-read the patient name and identifier from the image instead of copying them.",
     "Do not fill patient_id for a new/unknown patient unless the last name, first initial, and last 4 digits are all visible on the card.",
     "Return patient_name as LAST, FIRST when the visible patient name is readable, even if the last 4 digits are missing.",
+    "When required_fields includes patient_id, still return patient_name and patient_last4 independently whenever each is visible, even if patient_id must remain null.",
     "For RX worktickets, do not include printed label words such as Patient's Name, Last, or First in patient_name or patient_id; extract only the value beside or after those labels.",
     "Never return label-only placeholders such as LAST, FIRST, LAST, K????, or PATIENT'S NAME LAST, K???? as a patient field.",
     "Return patient_last4 only when four patient ID digits are directly visible in a patient identifier field.",
@@ -393,7 +396,7 @@ function buildRequestBody({ payload, model, structuredOutput, reasoningEffort })
             type: "image_url",
             image_url: {
               url: `data:image/jpeg;base64,${payload.imageBase64}`,
-              detail: "auto"
+              detail: "original"
             }
           }
         ]

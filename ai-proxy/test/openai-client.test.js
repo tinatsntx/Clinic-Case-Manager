@@ -128,8 +128,11 @@ test("prompt directs lab-card extraction to header crop panels", async (t) => {
   assert.match(capturedPrompt, /CONTRAST-ENHANCED HEADER CROP/);
   assert.match(capturedPrompt, /CARD FOCUS CROP/);
   assert.match(capturedPrompt, /CARD FOCUS OCR FROM FULL\/CARD\/HEADER PANELS/);
+  assert.match(capturedPrompt, /far-left edge/);
+  assert.match(capturedPrompt, /UNKNOWN and question-mark values/);
+  assert.match(capturedPrompt, /return patient_name and patient_last4 independently/);
   const imageInput = capturedRequestBody.messages[1].content.find((item) => item.type === "image_url");
-  assert.equal(imageInput.image_url.detail, "auto");
+  assert.equal(imageInput.image_url.detail, "original");
   assert.equal("temperature" in capturedRequestBody, false);
 });
 

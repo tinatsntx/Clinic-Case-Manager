@@ -7,10 +7,13 @@ enum LabCaseCardImagePrepService {
     private static let maxCellWidth: CGFloat = 980
     private static let maxCellHeight: CGFloat = 760
     private static let leftVisibleRatio: CGFloat = 0.72
-    private static let patientHeaderHeightRatio: CGFloat = 0.42
-    private static let sceneFocusHorizontalInsetRatio: CGFloat = 0.18
-    private static let sceneFocusTopRatio: CGFloat = 0.02
-    private static let sceneFocusHeightRatio: CGFloat = 0.60
+    private static let patientHeaderHeightRatio: CGFloat = 0.50
+    // Bench photos commonly place the card across the full image width. A
+    // large horizontal inset removes the left-aligned surname before either
+    // Vision or the AI handwriting assist can read it.
+    private static let sceneFocusHorizontalInsetRatio: CGFloat = 0.02
+    private static let sceneFocusTopRatio: CGFloat = 0.12
+    private static let sceneFocusHeightRatio: CGFloat = 0.64
     private static let labelHeight: CGFloat = 38
     private static let margin: CGFloat = 24
     private static let panelSpacing: CGFloat = 18

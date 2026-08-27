@@ -495,7 +495,7 @@ enum LabCaseCardScanService {
                 ocrText: aiOCRText,
                 image: aiAssistImage,
                 draftFields: AIExtractionDraftFields(
-                    patientID: localPatientResolution.flatMap(preferredPatientFieldValue(from:)),
+                    patientID: aiDraftPatientID(from: localPatientResolution),
                     doctor: localDoctorResolution?.fieldValue,
                     product: nil,
                     caseType: nil,
@@ -506,7 +506,14 @@ enum LabCaseCardScanService {
             )
 
             let resolvedPatientResolution: LabPatientResolution?
-            let aiLast4Resolution = LabPatientLinkService.partialIdentifierResolution(last4: result.patientLast4Hint)
+            let mergedPatientIdentityHint = mergedAIPatientIdentityHint(
+                aiHint: result.patientIdentityHint,
+                aiLast4: result.patientLast4Hint,
+                ocrText: aiOCRText
+            )
+            let aiLast4Resolution = LabPatientLinkService.partialIdentifierResolution(
+                last4: mergedPatientIdentityHint?.last4 ?? result.patientLast4Hint
+            )
             if let aiPatientID = normalizedAIValue(result.values[.patientID]) {
                 resolvedPatientResolution =
                     validatedAIPatientResolution(
@@ -514,11 +521,11 @@ enum LabCaseCardScanService {
                         ocrText: aiOCRText,
                         patients: patients,
                         metadata: result.metadata[.patientID],
-                        patientIdentityHint: result.patientIdentityHint
+                        patientIdentityHint: mergedPatientIdentityHint
                     )
                     ?? aiLast4Resolution
                     ?? localPatientResolution
-            } else if let aiPatientHint = result.patientIdentityHint {
+            } else if let aiPatientHint = mergedPatientIdentityHint {
                 resolvedPatientResolution =
                     aiHintedPatientResolution(
                         from: aiPatientHint,
@@ -598,6 +605,34 @@ enum LabCaseCardScanService {
             "CARD FOCUS OCR FROM FULL/CARD/HEADER PANELS:",
             trimmedAssistOCRText
         ].joined(separator: "\n")
+    }
+
+    /// A partial local value such as `UNKNOWN, ?1234` is evidence that AI is
+    /// needed, not a patient-ID draft. Sending that placeholder back to the
+    /// model anchors the response on UNKNOWN and can suppress a readable name.
+    static func aiDraftPatientID(from resolution: LabPatientResolution?) -> String? {
+        resolution?.canonicalPatientID
+    }
+
+    /// Vision often reads the labeled SSN/DoD last four while the vision model
+    /// reads the handwritten name. Merge those complementary signals only when
+    /// the local digits came from explicit patient-identifier context.
+    static func mergedAIPatientIdentityHint(
+        aiHint: PatientIdentityHint?,
+        aiLast4: String?,
+        ocrText: String
+    ) -> PatientIdentityHint? {
+        let normalizedAILast4 = String((aiLast4 ?? "").filter(\.isNumber).suffix(4))
+        let localCandidates = explicitPatientLast4Candidates(
+            from: ocrText,
+            includeUnlabeledLongIdentifiers: false
+        )
+        let localLast4 = localCandidates.count == 1 ? localCandidates.first : nil
+        let last4 = normalizedAILast4.count == 4 ? normalizedAILast4 : localLast4
+
+        guard let last4 else { return aiHint }
+        let last4Hint = PatientIdentityHint(lastName: nil, firstInitial: nil, last4: last4)
+        return last4Hint.merging(aiHint)
     }
 
     static func validatedAIPatientResolution(

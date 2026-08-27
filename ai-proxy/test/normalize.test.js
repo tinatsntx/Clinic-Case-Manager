@@ -72,6 +72,25 @@ test("preserves readable patient name and last4 hints", () => {
   assert.equal(output.source_by_field.patient_name, "ai");
 });
 
+test("normalizes comma-free last-first handwriting names", () => {
+  const output = normalizeExtractionOutput({
+    patient_name: "Rivera Andrew Jr",
+    patient_last4: "4826"
+  });
+
+  assert.equal(output.patient_name, "RIVERA, ANDREW JR");
+  assert.equal(output.patient_last4, "4826");
+});
+
+test("normalizes comma-free compound last names", () => {
+  const output = normalizeExtractionOutput({
+    patient_name: "Mc Combs Richard",
+    patient_last4: "5446"
+  });
+
+  assert.equal(output.patient_name, "MCCOMBS, RICHARD");
+});
+
 test("drops patient labels masquerading as patient identity", () => {
   const output = normalizeExtractionOutput({
     patient_id: "LAST, K????",

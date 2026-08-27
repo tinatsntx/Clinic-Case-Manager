@@ -273,8 +273,8 @@ final class AIProxyClient: NSObject, ObservableObject, AIExtractionService, URLS
     func testConnectivity() async throws -> Int {
         let trimmedEndpoint = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedEndpoint.isEmpty else { throw AIProxyClientError.missingEndpoint }
-        recoverSavedBearerTokenIfNeeded()
-        guard !bearerToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        let requestToken = resolvedBearerTokenForRequest()
+        guard !requestToken.isEmpty else {
             throw AIProxyClientError.missingBearerToken
         }
         guard let url = validatedEndpointURL() else { throw AIProxyClientError.invalidEndpoint }
@@ -283,7 +283,7 @@ final class AIProxyClient: NSObject, ObservableObject, AIExtractionService, URLS
         request.httpMethod = "POST"
         request.timeoutInterval = min(AIProxyRequestPolicy.timeoutSeconds, 10)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        applyAuthorizationHeader(to: &request)
+        applyAuthorizationHeader(to: &request, token: requestToken)
         request.httpBody = Data("{}".utf8)
 
         do {
@@ -312,8 +312,8 @@ final class AIProxyClient: NSObject, ObservableObject, AIExtractionService, URLS
         guard fallbackEnabled else { throw AIProxyClientError.disabled }
         let trimmedEndpoint = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedEndpoint.isEmpty else { throw AIProxyClientError.missingEndpoint }
-        recoverSavedBearerTokenIfNeeded()
-        guard !bearerToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        let requestToken = resolvedBearerTokenForRequest()
+        guard !requestToken.isEmpty else {
             throw AIProxyClientError.missingBearerToken
         }
         guard let url = validatedEndpointURL() else { throw AIProxyClientError.invalidEndpoint }
@@ -337,7 +337,7 @@ final class AIProxyClient: NSObject, ObservableObject, AIExtractionService, URLS
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
         request.setValue("none", forHTTPHeaderField: "X-Data-Retention")
-        applyAuthorizationHeader(to: &request)
+        applyAuthorizationHeader(to: &request, token: requestToken)
         request.httpBody = try JSONEncoder().encode(payload)
 
         let response = try await execute(request: request, attemptsRemaining: AIProxyRequestPolicy.maxAttempts)
@@ -366,27 +366,21 @@ final class AIProxyClient: NSObject, ObservableObject, AIExtractionService, URLS
         return components.string ?? trimmed
     }
 
-    private func applyAuthorizationHeader(to request: inout URLRequest) {
-        let token = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !token.isEmpty else { return }
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-    }
-
     /// A background launch can initialize the singleton while the WhenUnlocked
     /// Keychain item is unavailable. Retry the read when the user actually asks
-    /// for AI instead of keeping the in-memory token empty for the whole session.
-    private func recoverSavedBearerTokenIfNeeded() {
-        do {
-            let resolved = try AIProxyStoredTokenPolicy.resolvedToken(
-                currentToken: bearerToken,
-                loadStoredToken: AIProxyTokenStore.load
-            )
-            guard !resolved.isEmpty else { return }
-            bearerToken = resolved
-            tokenStorageMessage = nil
-        } catch {
-            tokenStorageMessage = "Saved AI proxy token is temporarily unavailable. Unlock this device and try again."
-        }
+    /// for AI. Keep the recovered credential request-local: `extractFields` can
+    /// execute away from the main actor, so it must not publish observable state.
+    private func resolvedBearerTokenForRequest() -> String {
+        (try? AIProxyStoredTokenPolicy.resolvedToken(
+            currentToken: bearerToken,
+            loadStoredToken: AIProxyTokenStore.load
+        )) ?? ""
+    }
+
+    private func applyAuthorizationHeader(to request: inout URLRequest, token: String) {
+        let normalizedToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalizedToken.isEmpty else { return }
+        request.setValue("Bearer \(normalizedToken)", forHTTPHeaderField: "Authorization")
     }
 
     func urlSession(

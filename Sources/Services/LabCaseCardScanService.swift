@@ -564,6 +564,8 @@ enum LabCaseCardScanService {
         }
 
         switch proxyError {
+        case .missingBearerToken:
+            return "AI handwriting assist could not read its saved token. Unlock the phone and retry; if it remains missing, enter it once in Settings > AI OCR Assist."
         case .authenticationFailed, .badStatus(401), .badStatus(403),
              .badStatusWithMessage(401, _), .badStatusWithMessage(403, _):
             return "AI handwriting assist could not run because the bearer token was rejected. Update it in Settings > AI OCR Assist; Save now checks the connection."

@@ -14,8 +14,31 @@ final class AIExtractionServiceTests: XCTestCase {
         XCTAssertTrue(AIProxyRequestPolicy.recommendsManualRetry(for: AIProxyClientError.badStatusWithMessage(429, "Busy")))
 
         XCTAssertFalse(AIProxyRequestPolicy.recommendsManualRetry(for: AIProxyClientError.authenticationFailed))
+        XCTAssertFalse(AIProxyRequestPolicy.recommendsManualRetry(for: AIProxyClientError.missingBearerToken))
         XCTAssertFalse(AIProxyRequestPolicy.recommendsManualRetry(for: AIProxyClientError.badStatus(401)))
         XCTAssertFalse(AIProxyRequestPolicy.recommendsManualRetry(for: AIProxyClientError.invalidResponse))
+    }
+
+    func testStoredTokenPolicyReloadsAfterAnInitiallyUnavailableKeychainRead() {
+        var loadCount = 0
+        let recovered = AIProxyStoredTokenPolicy.resolvedToken(currentToken: "") {
+            loadCount += 1
+            return "  saved-proxy-token  "
+        }
+
+        XCTAssertEqual(recovered, "saved-proxy-token")
+        XCTAssertEqual(loadCount, 1)
+    }
+
+    func testStoredTokenPolicyKeepsAnAvailableInMemoryToken() {
+        var loadCount = 0
+        let recovered = AIProxyStoredTokenPolicy.resolvedToken(currentToken: " current-token ") {
+            loadCount += 1
+            return "stored-token"
+        }
+
+        XCTAssertEqual(recovered, "current-token")
+        XCTAssertEqual(loadCount, 0)
     }
 
     func testPolicyAlwaysVerifiesPatientIdentityEvenWhenParserLooksComplete() {

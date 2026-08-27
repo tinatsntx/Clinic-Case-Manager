@@ -15,6 +15,7 @@ enum AIProxyClientError: LocalizedError {
     case insecureTransportBlocked
     case secureConnectionFailed
     case invalidResponse
+    case missingBearerToken
     case authenticationFailed
 
     var errorDescription: String? {
@@ -41,6 +42,8 @@ enum AIProxyClientError: LocalizedError {
             return "Secure connection to AI proxy failed."
         case .invalidResponse:
             return "AI proxy returned an invalid response."
+        case .missingBearerToken:
+            return "Saved AI proxy token is unavailable on this device."
         case .authenticationFailed:
             return "AI proxy authentication failed."
         }
@@ -55,6 +58,17 @@ private enum AIProxyTokenStoreError: LocalizedError {
         case let .unexpectedStatus(status):
             return "Secure token storage failed (OSStatus \(status))."
         }
+    }
+}
+
+enum AIProxyStoredTokenPolicy {
+    static func resolvedToken(
+        currentToken: String,
+        loadStoredToken: () throws -> String
+    ) rethrows -> String {
+        let current = currentToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard current.isEmpty else { return current }
+        return try loadStoredToken().trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
@@ -90,16 +104,28 @@ private enum AIProxyTokenStore {
 
     static func save(_ token: String) throws {
         let normalized = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        let deleteStatus = SecItemDelete(baseQuery as CFDictionary)
-        guard deleteStatus == errSecSuccess || deleteStatus == errSecItemNotFound else {
-            throw AIProxyTokenStoreError.unexpectedStatus(deleteStatus)
+        guard !normalized.isEmpty else {
+            let deleteStatus = SecItemDelete(baseQuery as CFDictionary)
+            guard deleteStatus == errSecSuccess || deleteStatus == errSecItemNotFound else {
+                throw AIProxyTokenStoreError.unexpectedStatus(deleteStatus)
+            }
+            return
         }
-        guard !normalized.isEmpty else { return }
+
+        let valueAttributes: [String: Any] = [
+            kSecValueData as String: Data(normalized.utf8)
+        ]
+        let updateStatus = SecItemUpdate(baseQuery as CFDictionary, valueAttributes as CFDictionary)
+        if updateStatus == errSecSuccess {
+            return
+        }
+        guard updateStatus == errSecItemNotFound else {
+            throw AIProxyTokenStoreError.unexpectedStatus(updateStatus)
+        }
 
         var item = baseQuery
-        item[kSecValueData as String] = Data(normalized.utf8)
+        valueAttributes.forEach { item[$0.key] = $0.value }
         item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-
         let addStatus = SecItemAdd(item as CFDictionary, nil)
         guard addStatus == errSecSuccess else {
             throw AIProxyTokenStoreError.unexpectedStatus(addStatus)
@@ -176,6 +202,7 @@ enum AIProxyRequestPolicy {
              .invalidImage,
              .insecureTransportBlocked,
              .invalidResponse,
+             .missingBearerToken,
              .authenticationFailed:
             return false
         }
@@ -246,8 +273,9 @@ final class AIProxyClient: NSObject, ObservableObject, AIExtractionService, URLS
     func testConnectivity() async throws -> Int {
         let trimmedEndpoint = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedEndpoint.isEmpty else { throw AIProxyClientError.missingEndpoint }
+        recoverSavedBearerTokenIfNeeded()
         guard !bearerToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw AIProxyClientError.authenticationFailed
+            throw AIProxyClientError.missingBearerToken
         }
         guard let url = validatedEndpointURL() else { throw AIProxyClientError.invalidEndpoint }
 
@@ -284,8 +312,9 @@ final class AIProxyClient: NSObject, ObservableObject, AIExtractionService, URLS
         guard fallbackEnabled else { throw AIProxyClientError.disabled }
         let trimmedEndpoint = endpointURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedEndpoint.isEmpty else { throw AIProxyClientError.missingEndpoint }
+        recoverSavedBearerTokenIfNeeded()
         guard !bearerToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw AIProxyClientError.authenticationFailed
+            throw AIProxyClientError.missingBearerToken
         }
         guard let url = validatedEndpointURL() else { throw AIProxyClientError.invalidEndpoint }
         guard let imageData = ImageStorageService.shared.aiPayloadJPEGData(for: image) else {
@@ -341,6 +370,23 @@ final class AIProxyClient: NSObject, ObservableObject, AIExtractionService, URLS
         let token = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty else { return }
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    }
+
+    /// A background launch can initialize the singleton while the WhenUnlocked
+    /// Keychain item is unavailable. Retry the read when the user actually asks
+    /// for AI instead of keeping the in-memory token empty for the whole session.
+    private func recoverSavedBearerTokenIfNeeded() {
+        do {
+            let resolved = try AIProxyStoredTokenPolicy.resolvedToken(
+                currentToken: bearerToken,
+                loadStoredToken: AIProxyTokenStore.load
+            )
+            guard !resolved.isEmpty else { return }
+            bearerToken = resolved
+            tokenStorageMessage = nil
+        } catch {
+            tokenStorageMessage = "Saved AI proxy token is temporarily unavailable. Unlock this device and try again."
+        }
     }
 
     func urlSession(

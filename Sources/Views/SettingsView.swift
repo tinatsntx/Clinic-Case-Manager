@@ -1313,9 +1313,15 @@ struct SettingsView: View {
             }
         } catch {
             aiConnectionIsError = true
-            if let proxyError = error as? AIProxyClientError,
-               case .authenticationFailed = proxyError {
-                aiConnectionMessage = "AI proxy rejected credentials. Update the bearer token and save again."
+            if let proxyError = error as? AIProxyClientError {
+                switch proxyError {
+                case .missingBearerToken:
+                    aiConnectionMessage = "The saved token is unavailable. Unlock the phone and test again; if it is still missing, enter it once and tap Save."
+                case .authenticationFailed:
+                    aiConnectionMessage = "AI proxy rejected credentials. Update the bearer token and save again."
+                default:
+                    aiConnectionMessage = "Connection test failed: \(error.localizedDescription)"
+                }
             } else {
                 aiConnectionMessage = "Connection test failed: \(error.localizedDescription)"
             }

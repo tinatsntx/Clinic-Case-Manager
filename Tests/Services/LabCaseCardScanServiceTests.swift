@@ -651,6 +651,13 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertTrue(warning.contains("Settings > AI OCR Assist"))
     }
 
+    func testAIAssistMissingStoredTokenWarningExplainsUnlockRecovery() {
+        let warning = LabCaseCardScanService.aiAssistWarning(for: AIProxyClientError.missingBearerToken)
+
+        XCTAssertTrue(warning.localizedCaseInsensitiveContains("unlock"))
+        XCTAssertTrue(warning.contains("Settings > AI OCR Assist"))
+    }
+
     func testAIAssistTimeoutWarningStatesBoundedLimit() {
         let warning = LabCaseCardScanService.aiAssistWarning(for: AIProxyClientError.requestTimedOut)
 

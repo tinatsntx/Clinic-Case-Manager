@@ -2538,6 +2538,8 @@ struct ImportPaperworkSheet: View {
                 detail = "Secure connection to AI proxy failed."
             case .invalidResponse:
                 detail = "AI proxy returned an invalid response."
+            case .missingBearerToken:
+                detail = "Saved AI proxy token is unavailable. Unlock the phone and try again; if it remains missing, re-enter it in Settings once."
             case .authenticationFailed:
                 detail = "AI proxy authentication failed. Update the bearer token in Settings."
             }

@@ -255,7 +255,7 @@ struct RootView: View {
     }
 
     private func scheduleStartupMaintenanceIfNeeded(delay: TimeInterval = 1.5) {
-        guard launchWarning == nil else { return }
+        guard launchWarning == nil, !AppUITestConfiguration.isEnabled else { return }
         startupMaintenanceTask?.cancel()
         startupMaintenanceTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))

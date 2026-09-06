@@ -266,8 +266,14 @@ struct CDLCasesView: View {
                     Button { showWalkoverSheet = true } label: { Image(systemName: "shippingbox") }
                         .disabled(listData.walkoverCandidates.isEmpty)
                     Button { showImportSheet = true } label: { Image(systemName: "doc.text.viewfinder") }
+                        .accessibilityLabel("Import paperwork")
+                        .accessibilityIdentifier("cases.import")
                     Button { showReceiveSheet = true } label: { Image(systemName: "tray.and.arrow.down") }
+                        .accessibilityLabel("Receive case")
+                        .accessibilityIdentifier("cases.receive")
                     Button { showAddSheet = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("New case")
+                        .accessibilityIdentifier("cases.add")
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -918,9 +924,9 @@ struct AddCDLCaseSheet: View {
     private var addCaseBaseView: some View {
         NavigationStack {
             addCaseForm
+                .navigationTitle("New Case")
+                .toolbar { addCaseToolbar }
         }
-        .navigationTitle("New Case")
-        .toolbar { addCaseToolbar }
     }
 
     @ViewBuilder
@@ -949,16 +955,19 @@ struct AddCDLCaseSheet: View {
             TextField("Provider", text: $provider)
             HStack {
                 TextField("Last name", text: $lastName)
+                    .accessibilityIdentifier("case.lastName")
                     .textInputAutocapitalization(.characters)
                     .onChange(of: lastName) { _, newValue in
                         lastName = newValue.uppercased()
                     }
                 TextField("First name", text: $firstName)
+                    .accessibilityIdentifier("case.firstInitial")
                     .textInputAutocapitalization(.characters)
                     .onChange(of: firstName) { _, newValue in
                         firstName = String(newValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
                     }
                 TextField("DoD last-4", text: $last4)
+                    .accessibilityIdentifier("case.last4")
                     .keyboardType(.numberPad)
                     .onChange(of: last4) { _, newValue in
                         last4 = String(newValue.filter(\.isNumber).prefix(4))
@@ -1074,6 +1083,7 @@ struct AddCDLCaseSheet: View {
             Button("Save") {
                 saveCase()
             }
+            .accessibilityIdentifier("case.save")
             .disabled(saveDisabled)
         }
     }
@@ -1389,9 +1399,9 @@ struct ImportPaperworkSheet: View {
     private var baseImporterView: some View {
         NavigationStack {
             importerForm
+                .navigationTitle("Import Paperwork")
+                .toolbar { importerToolbar }
         }
-        .navigationTitle("Import Paperwork")
-        .toolbar { importerToolbar }
     }
 
     private var cameraUnavailablePresented: Binding<Bool> {
@@ -2807,9 +2817,9 @@ struct ReceiveCDLCaseSheet: View {
     private var receiveBaseView: some View {
         NavigationStack {
             receiveForm
+                .navigationTitle("Receive Case")
+                .toolbar { receiveToolbar }
         }
-        .navigationTitle("Receive Case")
-        .toolbar { receiveToolbar }
         .onDisappear {
             pendingKeyboardFinalizeTask?.cancel()
             pendingKeyboardFinalizeTask = nil

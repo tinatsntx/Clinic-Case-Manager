@@ -6,6 +6,9 @@ on:
     paths:
       - "Sources/**"
       - "Tests/**"
+      - "UITests/**"
+      - "scripts/check-ios-readiness.py"
+      - "scripts/test-backup-staging.swift"
       - "Supporting/**"
       - "project.yml"
       - ".github/workflows/ios-tests.yml"
@@ -14,6 +17,9 @@ on:
     paths:
       - "Sources/**"
       - "Tests/**"
+      - "UITests/**"
+      - "scripts/check-ios-readiness.py"
+      - "scripts/test-backup-staging.swift"
       - "Supporting/**"
       - "project.yml"
       - ".github/workflows/ios-tests.yml"
@@ -58,6 +64,9 @@ jobs:
           fi
 
           xcodegen generate --spec project.yml
+
+      - name: Verify bundle configuration
+        run: python3 scripts/check-ios-readiness.py
 
       - name: Resolve test simulator
         id: simulator
@@ -151,6 +160,7 @@ jobs:
             -destination "platform=iOS Simulator,id=${TEST_SIMULATOR_UDID}" \
             -derivedDataPath build/DerivedData \
             -resultBundlePath build/test-logs/ClinicCaseManagerAgentTests.xcresult \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             test 2>&1 | tee build/test-logs/xcodebuild-test.log
           XCBUILD_EXIT=${PIPESTATUS[0]}
           set -e
@@ -161,6 +171,20 @@ jobs:
             tail -n 200 build/test-logs/xcodebuild-test.log || true
             exit "$XCBUILD_EXIT"
           fi
+
+      - name: Run UI smoke tests
+        env:
+          TEST_SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project ClinicCaseManagerAgent.xcodeproj \
+            -scheme ClinicCaseManagerAgentUITests \
+            -destination "platform=iOS Simulator,id=${TEST_SIMULATOR_UDID}" \
+            -derivedDataPath build/DerivedData \
+            -resultBundlePath build/test-logs/ClinicCaseManagerAgentUITests.xcresult \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            test 2>&1 | tee build/test-logs/xcodebuild-ui-test.log
 
       - name: Upload test logs
         if: failure()

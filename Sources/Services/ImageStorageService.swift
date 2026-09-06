@@ -583,6 +583,7 @@ final class ImageStorageService {
     @discardableResult
     func copyManagedFile(filename: String, to destinationDirectory: URL) -> Bool {
         guard let data = readData(filename: filename),
+              !data.isEmpty,
               let safeName = sanitizedFilename(filename) else { return false }
         do {
             try FileManager.default.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)

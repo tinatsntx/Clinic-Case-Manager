@@ -1,6 +1,8 @@
+import Combine
 import XCTest
 @testable import ClinicCaseManagerAgent
 
+@MainActor
 final class WebCDLSyncConnectionSettingsTests: XCTestCase {
     func testFeatureGateDefaultsOnForLiveSyncControls() {
         XCTAssertTrue(WebCDLSyncFeature.isEnabled)
@@ -466,17 +468,20 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
             syncFeatureEnabled: true
         )
 
-        let session = try await settings.completeOIDCDeviceCodeSignIn(
-            challenge: WebCDLSyncOIDCDeviceCodeChallenge(
-                userCode: "ABCD-EFGH",
-                deviceCode: "device-code",
-                verificationURL: URL(string: "https://microsoft.com/devicelogin")!,
-                expiresAt: Date(timeIntervalSince1970: 900),
-                interval: 5,
-                message: nil
-            )
+        let delivery = SettingsThreadDeliveryRecorder(settings: settings)
+        let challenge = WebCDLSyncOIDCDeviceCodeChallenge(
+            userCode: "ABCD-EFGH",
+            deviceCode: "device-code",
+            verificationURL: URL(string: "https://microsoft.com/devicelogin")!,
+            expiresAt: Date(timeIntervalSince1970: 900),
+            interval: 5,
+            message: nil
         )
+        let session = try await Task.detached {
+            try await settings.completeOIDCDeviceCodeSignIn(challenge: challenge)
+        }.value
 
+        delivery.assertPublishedOnMainThread()
         XCTAssertEqual(session.accessToken, "entra-access-token")
         XCTAssertEqual(settings.bearerToken, "entra-access-token")
         XCTAssertEqual(tokenStore.token, "entra-access-token")
@@ -857,8 +862,17 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
             forKey: WebCDLSyncForegroundAutoRunner.lastDetailDefaultsKey
         )
 
-        let recovered = await settings.recoverOIDCSyncScopeIfPossible()
+        let notifications: [Notification.Name] = [
+            .webCDLSyncForegroundAutoSyncEnabled,
+            .webCDLSyncBackgroundPullRefreshEnabled,
+            .webCDLSyncBackgroundUploadRetryEnabled
+        ]
+        let delivery = SettingsThreadDeliveryRecorder(settings: settings, notifications: notifications)
+        let recovered = await Task.detached {
+            await settings.recoverOIDCSyncScopeIfPossible()
+        }.value
 
+        delivery.assertPublishedOnMainThread(expectedNotifications: notifications)
         XCTAssertTrue(recovered)
         XCTAssertTrue(settings.completeSnapshotSyncApproved)
         XCTAssertEqual(settings.accountIdentifier, "verified-entra-subject")
@@ -892,8 +906,12 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
             syncFeatureEnabled: true
         )
 
-        let accessToken = try await settings.validAccessTokenForSync()
+        let delivery = SettingsThreadDeliveryRecorder(settings: settings)
+        let accessToken = try await Task.detached {
+            try await settings.validAccessTokenForSync()
+        }.value
 
+        delivery.assertPublishedOnMainThread()
         XCTAssertEqual(accessToken, "fresh-access-token")
         XCTAssertEqual(tokenStore.token, "fresh-access-token")
         XCTAssertEqual(settings.bearerToken, "fresh-access-token")
@@ -921,12 +939,16 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
             syncFeatureEnabled: true
         )
 
+        let delivery = SettingsThreadDeliveryRecorder(settings: settings)
         do {
-            _ = try await settings.validAccessTokenForSync()
+            _ = try await Task.detached {
+                try await settings.validAccessTokenForSync()
+            }.value
             XCTFail("Expected sessionExpiredRequiresSignIn to be rethrown")
         } catch let error as WebCDLSyncOIDCDeviceCodeAuthError {
             XCTAssertEqual(error, .sessionExpiredRequiresSignIn)
         }
+        delivery.assertPublishedOnMainThread()
         XCTAssertNil(sessionStore.session, "Session must be deleted on invalid_grant so re-login is required")
         XCTAssertEqual(tokenStore.token, "", "Bearer token must be cleared on invalid_grant")
         XCTAssertEqual(settings.bearerToken, "")
@@ -964,6 +986,37 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
                         "Session must be kept on transient network failure so next sync can retry")
         XCTAssertEqual(tokenStore.token, "synthetic-access-token-1",
                        "Bearer token must not be cleared on transient refresh failure")
+    }
+
+    func testUsableOIDCTokenPublishesOnMainThreadForBackgroundSyncAndImprovementUpload() async throws {
+        for improvementUpload in [false, true] {
+            let session = WebCDLSyncOIDCTokenSession(
+                accessToken: "usable-access-token",
+                refreshToken: nil,
+                expiresAt: Date(timeIntervalSince1970: 10_000),
+                tokenType: "Bearer",
+                scope: nil
+            )
+            let settings = WebCDLSyncConnectionSettings(
+                defaults: makeDefaults(),
+                tokenStore: MemoryWebCDLSyncTokenStore(initialToken: "old-access-token"),
+                oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(initialSession: session),
+                now: { Date(timeIntervalSince1970: 1_000) },
+                syncFeatureEnabled: true
+            )
+            let delivery = SettingsThreadDeliveryRecorder(settings: settings)
+
+            let token = try await Task.detached {
+                if improvementUpload {
+                    return try await settings.validOIDCAccessTokenForImprovementUpload()
+                }
+                return try await settings.validAccessTokenForSync()
+            }.value
+
+            delivery.assertPublishedOnMainThread()
+            XCTAssertEqual(token, session.accessToken)
+            XCTAssertEqual(settings.bearerToken, session.accessToken)
+        }
     }
 
     func testDisconnectClearsTokenAndScopedSyncState() throws {
@@ -1060,6 +1113,54 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
         return defaults
+    }
+}
+
+// Record delivery without dispatching it to the main queue: doing so would hide
+// the regression. The lock keeps the recorder safe when the tested code is wrong.
+private final class SettingsThreadDeliveryRecorder {
+    private let lock = NSLock()
+    private var publishedChanges = 0
+    private var receivedNotifications: Set<Notification.Name> = []
+    private var backgroundDeliveries = 0
+    private var subscriptions: Set<AnyCancellable> = []
+
+    init(settings: WebCDLSyncConnectionSettings, notifications: [Notification.Name] = []) {
+        settings.objectWillChange.sink { [weak self] _ in
+            self?.record(notification: nil)
+        }.store(in: &subscriptions)
+        for name in notifications {
+            NotificationCenter.default.publisher(for: name).sink { [weak self] notification in
+                self?.record(notification: notification.name)
+            }.store(in: &subscriptions)
+        }
+    }
+
+    private func record(notification: Notification.Name?) {
+        lock.lock()
+        defer { lock.unlock() }
+        if let notification {
+            receivedNotifications.insert(notification)
+        } else {
+            publishedChanges += 1
+        }
+        if !Thread.isMainThread { backgroundDeliveries += 1 }
+    }
+
+    @MainActor
+    func assertPublishedOnMainThread(
+        expectedNotifications: [Notification.Name] = [],
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        lock.lock()
+        let changes = publishedChanges
+        let notifications = receivedNotifications
+        let offMain = backgroundDeliveries
+        lock.unlock()
+        XCTAssertGreaterThan(changes, 0, "Expected observable settings to change", file: file, line: line)
+        XCTAssertEqual(notifications, Set(expectedNotifications), file: file, line: line)
+        XCTAssertEqual(offMain, 0, "Settings and UI notifications must publish on the main thread", file: file, line: line)
     }
 }
 

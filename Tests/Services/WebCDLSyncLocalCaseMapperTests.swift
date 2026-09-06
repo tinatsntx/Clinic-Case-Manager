@@ -212,5 +212,10 @@ private func makePulledCaseChange(
 }
 
 private func makeLocalCaseMapperDate(_ offset: TimeInterval) -> Date {
-    Date(timeIntervalSince1970: offset)
+    // Case keys use the local calendar day. Epoch seconds can fall on December
+    // 31 west of UTC, so anchor this fixture to the asserted January 1 locally.
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .current
+    let localDay = calendar.date(from: DateComponents(year: 1970, month: 1, day: 1, hour: 12))!
+    return localDay.addingTimeInterval(offset)
 }

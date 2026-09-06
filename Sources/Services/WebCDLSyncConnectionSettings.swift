@@ -327,6 +327,10 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         return try await oidcAuthenticator.requestDeviceCode()
     }
 
+    // These async operations publish observable settings and UI notifications.
+    // Stay on the main actor across network suspension points, even when sync
+    // or an upload requests a token from a background task.
+    @MainActor
     func completeOIDCDeviceCodeSignIn(
         challenge: WebCDLSyncOIDCDeviceCodeChallenge
     ) async throws -> WebCDLSyncOIDCTokenSession {
@@ -338,6 +342,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         return session
     }
 
+    @MainActor
     @discardableResult
     func verifyOIDCSessionWithBackend() async throws -> WebCDLSyncAuthenticatedActor {
         guard syncFeatureEnabled else {
@@ -366,6 +371,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         return actor
     }
 
+    @MainActor
     @discardableResult
     func recoverOIDCSyncScopeIfPossible() async -> Bool {
         let normalizedAccount = accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -384,6 +390,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         }
     }
 
+    @MainActor
     func validAccessTokenForSync() async throws -> String? {
         let rawFallbackToken = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let session = try oidcSessionStore.loadSession() else {
@@ -398,11 +405,13 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         return nil
     }
 
+    @MainActor
     func validOIDCAccessTokenForImprovementUpload() async throws -> String? {
         guard let session = try oidcSessionStore.loadSession() else { return nil }
         return try await validOIDCAccessToken(from: session)
     }
 
+    @MainActor
     private func validOIDCAccessToken(from session: WebCDLSyncOIDCTokenSession) async throws -> String? {
         if let accessToken = session.usableAccessToken(now: now()) {
             bearerToken = accessToken
@@ -537,6 +546,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         WebCDLSyncBackgroundRefreshScheduler.clearStatus(defaults: defaults)
     }
 
+    @MainActor
     private func saveOIDCSession(_ session: WebCDLSyncOIDCTokenSession) throws {
         let normalizedToken = session.accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalizedToken.isEmpty else {

@@ -90,6 +90,7 @@
 - Prefer focused, low-risk diffs; avoid broad refactors that change behavior without tests.
 
 ## Standing Codex Operating Preferences
+- Work directly on `main` unless Tina explicitly requests a branch or pull request. Do not open pull requests by default; merge existing pull requests when she instructs you to do so.
 - Do not use GPT-5.3-Codex-Spark unless Tina explicitly asks for Spark.
 - Use the standard Codex model for implementation work and smaller/faster models for routine edits.
 - Run local tests before any push.

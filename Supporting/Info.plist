@@ -36,5 +36,7 @@
   <string>Select work ticket photos to extract DoD ID last4.</string>
   <key>NSCameraUsageDescription</key>
   <string>Capture work ticket photos to extract DoD ID last4.</string>
+  <key>NSFaceIDUsageDescription</key>
+  <string>Use Face ID to unlock your clinic case records.</string>
 </dict>
 </plist>

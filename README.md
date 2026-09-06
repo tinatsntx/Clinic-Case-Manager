@@ -26,6 +26,8 @@ Checks:
 ## Run on macOS (Xcode)
 
 See `ClinicCaseManagerAgent/README.md`.
+For local signing, Simulator tests, and the current Mac setup checklist, see
+`docs/ios-mac-setup.md`.
 
 ## Run from Windows (no Mac)
 

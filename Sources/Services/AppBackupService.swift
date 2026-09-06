@@ -13,10 +13,45 @@ struct AppBackupSummary {
     let images: Int
 }
 
-enum AppBackupError: Error {
+enum AppBackupError: LocalizedError {
     case unsupportedSchema(Int)
     case invalidBackupPackage
     case duplicateLegacyImageFilename(String)
+    case imageUnavailable
+    case imageWriteFailed
+    case exportImageUnavailable
+    case unsavedChanges
+
+    var errorDescription: String? {
+        switch self {
+        case .unsupportedSchema(let version):
+            return "Unsupported backup schema v\(version)."
+        case .invalidBackupPackage:
+            return "The backup package is invalid."
+        case .duplicateLegacyImageFilename:
+            return "The backup contains duplicate image filenames."
+        case .imageUnavailable:
+            return "A required backup photo could not be read. Your existing records and photos have been kept."
+        case .imageWriteFailed:
+            return "A replacement photo could not be saved. Your existing records and photos have been kept."
+        case .exportImageUnavailable:
+            return "A case photo could not be copied. No incomplete backup was created. Check photo storage and try again."
+        case .unsavedChanges:
+            return "Save or cancel pending changes before restoring a backup."
+        }
+    }
+}
+
+struct AppBackupRestoreOperations {
+    var writeImage: (Data, String) -> Bool
+    var deleteImage: (String) -> Void
+    var save: (ModelContext) throws -> Void
+
+    static let live = AppBackupRestoreOperations(
+        writeImage: { ImageStorageService.shared.write(data: $0, filename: $1) },
+        deleteImage: { ImageStorageService.shared.delete(filename: $0) },
+        save: { try $0.save() }
+    )
 }
 
 enum AppBackupService {
@@ -37,15 +72,20 @@ enum AppBackupService {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let filename = "ClinicCaseManager-backup-\(formatter.string(from: .now)).\(packageExtension)"
+        let filename = "ClinicCaseManager-backup-\(formatter.string(from: .now))-\(UUID().uuidString).\(packageExtension)"
         let packageURL = FileManager.default.temporaryDirectory.appendingPathComponent(filename, isDirectory: true)
         let imagesDirectory = packageURL.appendingPathComponent(imagesDirectoryName, isDirectory: true)
 
         cleanupPreparedBackup(at: packageURL)
+        var completed = false
+        defer { if !completed { cleanupPreparedBackup(at: packageURL) } }
         try FileManager.default.createDirectory(at: imagesDirectory, withIntermediateDirectories: true)
 
-        let copiedImageFilenames = imageFilenames.sorted().filter { filename in
-            ImageStorageService.shared.copyManagedFile(filename: filename, to: imagesDirectory)
+        let copiedImageFilenames = imageFilenames.sorted()
+        for filename in copiedImageFilenames {
+            guard ImageStorageService.shared.copyManagedFile(filename: filename, to: imagesDirectory) else {
+                throw AppBackupError.exportImageUnavailable
+            }
         }
 
         let payload = try makePayload(
@@ -57,6 +97,7 @@ enum AppBackupService {
         let data = try encodedPayloadData(for: payload)
         let metadataURL = packageURL.appendingPathComponent(metadataFilename, isDirectory: false)
         try data.write(to: metadataURL, options: .atomic)
+        completed = true
         return packageURL
     }
 
@@ -83,12 +124,16 @@ enum AppBackupService {
     }
 
     @discardableResult
-    static func restoreBackup(from fileURL: URL, in context: ModelContext) throws -> AppBackupSummary {
+    static func restoreBackup(
+        from fileURL: URL,
+        in context: ModelContext,
+        operations: AppBackupRestoreOperations = .live
+    ) throws -> AppBackupSummary {
         let values = try fileURL.resourceValues(forKeys: [.isDirectoryKey])
         if values.isDirectory == true {
-            return try restoreBackupPackage(from: fileURL, in: context)
+            return try restoreBackupPackage(from: fileURL, in: context, operations: operations)
         }
-        return try restoreLegacyBackup(from: fileURL, in: context)
+        return try restoreLegacyBackup(from: fileURL, in: context, operations: operations)
     }
 
     static func savePreparedBackup(from preparedBackupURL: URL, to directoryURL: URL) throws -> URL {
@@ -183,11 +228,11 @@ enum AppBackupService {
         )
     }
 
-    private static func restoreLegacyBackup(from fileURL: URL, in context: ModelContext) throws -> AppBackupSummary {
+    private static func restoreLegacyBackup(from fileURL: URL, in context: ModelContext, operations: AppBackupRestoreOperations) throws -> AppBackupSummary {
         let data = try Data(contentsOf: fileURL)
         let payload = try decodedPayload(from: data)
         if ([packageSchemaVersion, 4, 3, 2].contains(payload.schemaVersion)), fileURL.lastPathComponent == metadataFilename {
-            return try restoreBackupPackage(from: fileURL.deletingLastPathComponent(), in: context)
+            return try restoreBackupPackage(from: fileURL.deletingLastPathComponent(), in: context, operations: operations)
         }
         guard payload.schemaVersion == legacySchemaVersion else {
             throw AppBackupError.unsupportedSchema(payload.schemaVersion)
@@ -195,7 +240,7 @@ enum AppBackupService {
 
         let legacyImages = try validatedLegacyImages(payload.images ?? [])
 
-        return try replaceLocalData(with: payload, in: context) { filename in
+        return try replaceLocalData(with: payload, in: context, operations: operations) { filename in
             legacyImages[filename]
         }
     }
@@ -210,7 +255,7 @@ enum AppBackupService {
         return lookup
     }
 
-    private static func restoreBackupPackage(from packageURL: URL, in context: ModelContext) throws -> AppBackupSummary {
+    private static func restoreBackupPackage(from packageURL: URL, in context: ModelContext, operations: AppBackupRestoreOperations) throws -> AppBackupSummary {
         let metadataURL = packageURL.appendingPathComponent(metadataFilename, isDirectory: false)
         guard FileManager.default.fileExists(atPath: metadataURL.path) else {
             throw AppBackupError.invalidBackupPackage
@@ -222,31 +267,94 @@ enum AppBackupService {
         }
 
         let imagesDirectory = packageURL.appendingPathComponent(imagesDirectoryName, isDirectory: true)
-        return try replaceLocalData(with: payload, in: context) { filename in
+        return try replaceLocalData(with: payload, in: context, operations: operations) { filename in
             let imageURL = imagesDirectory.appendingPathComponent(filename, isDirectory: false)
             return try? Data(contentsOf: imageURL)
         }
     }
 
     private static func replaceLocalData(
-        with payload: BackupPayload,
+        with originalPayload: BackupPayload,
         in context: ModelContext,
+        operations: AppBackupRestoreOperations,
         imageDataProvider: (String) -> Data?
     ) throws -> AppBackupSummary {
+        // Rollback must never discard unrelated edits, and autosave must not
+        // commit a partly replaced store while restoration is in progress.
+        guard !context.hasChanges else { throw AppBackupError.unsavedChanges }
+        let wasAutosaveEnabled = context.autosaveEnabled
+        context.autosaveEnabled = false
+        defer { context.autosaveEnabled = wasAutosaveEnabled }
 
-        // Remove existing case photos before replacing local data.
         let existingCDLCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
         let existingLabRows = try context.fetch(FetchDescriptor<LabWorkLog>())
         let existingImages = Set(
-            existingCDLCases.flatMap { row in
-                (row.attachments ?? []) + (row.handoffProofAttachments ?? [])
-            }
+            existingCDLCases.flatMap { ($0.attachments ?? []) + ($0.handoffProofAttachments ?? []) }
             + existingLabRows.compactMap(\.cardPhotoRelativePath)
         )
-        for filename in existingImages {
-            ImageStorageService.shared.delete(filename: filename)
-        }
+        // Validate both declared images and every record reference; older or
+        // incomplete exports can contain references absent from the manifest.
+        let imageFilenames = (originalPayload.imageFilenames ?? [])
+            + (originalPayload.images ?? []).map(\.filename)
+            + originalPayload.cdlCases.flatMap { ($0.attachments ?? []) + ($0.handoffProofAttachments ?? []) }
+            + (originalPayload.labWorkLogs ?? []).compactMap(\.cardPhotoRelativePath)
 
+        return try BackupRestoreImageStager.withStagedImages(
+            filenames: imageFilenames,
+            makeFilename: { _ in "restore-\(UUID().uuidString).jpg" },
+            read: { filename in
+                guard let data = imageDataProvider(filename), !data.isEmpty else {
+                    throw AppBackupError.imageUnavailable
+                }
+                return data
+            },
+            write: { data, filename in
+                guard operations.writeImage(data, filename) else {
+                    throw AppBackupError.imageWriteFailed
+                }
+            },
+            delete: operations.deleteImage
+        ) { mapping in
+            var payload = originalPayload
+            for index in payload.cdlCases.indices {
+                payload.cdlCases[index].attachments = payload.cdlCases[index].attachments?.map { mapping[$0]! }
+                payload.cdlCases[index].handoffProofAttachments = payload.cdlCases[index].handoffProofAttachments?.map { mapping[$0]! }
+            }
+            if var labRows = payload.labWorkLogs {
+                for index in labRows.indices {
+                    labRows[index].cardPhotoRelativePath = labRows[index].cardPhotoRelativePath.map { mapping[$0]! }
+                }
+                payload.labWorkLogs = labRows
+            }
+            do {
+                try replaceRecords(with: payload, in: context)
+                try operations.save(context)
+            } catch {
+                context.rollback()
+                throw error
+            }
+
+            // Only a successful durable save makes the originals obsolete.
+            // An interruption before cleanup can leave unused files, not broken
+            // references in the saved database.
+            existingImages.forEach(operations.deleteImage)
+            _ = PatientCaseLinker.backfillPatientsFromCases(in: context)
+            _ = CDLPrivacyService.purgeStoredPHI(in: context)
+            return AppBackupSummary(
+                patients: payload.patients.count,
+                cdlCases: payload.cdlCases.count,
+                labWorkLogs: payload.labWorkLogs?.count ?? 0,
+                tasks: payload.tasks.count,
+                caseRecords: payload.caseRecords.count,
+                notes: payload.notes.count,
+                appointments: payload.appointments.count,
+                operationalAssets: payload.operationalAssets?.count ?? 0,
+                images: mapping.count
+            )
+        }
+    }
+
+    private static func replaceRecords(with payload: BackupPayload, in context: ModelContext) throws {
         let existingPatients = try context.fetch(FetchDescriptor<Patient>())
         for row in existingPatients { context.delete(row) }
 
@@ -265,7 +373,7 @@ enum AppBackupService {
         let existingCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
         for row in existingCases { context.delete(row) }
 
-        for row in existingLabRows { context.delete(row) }
+        for row in try context.fetch(FetchDescriptor<LabWorkLog>()) { context.delete(row) }
 
         let existingDoctorContacts = try context.fetch(FetchDescriptor<DoctorContact>())
         for row in existingDoctorContacts { context.delete(row) }
@@ -307,31 +415,8 @@ enum AppBackupService {
             context.insert(record.model())
         }
 
-        let imageFilenames = payload.imageFilenames ?? (payload.images ?? []).map(\.filename)
-        var restoredImageCount = 0
-        for filename in imageFilenames {
-            guard let imageData = imageDataProvider(filename) else { continue }
-            if ImageStorageService.shared.write(data: imageData, filename: filename) {
-                restoredImageCount += 1
-            }
-        }
-
-        try context.save()
-        _ = PatientCaseLinker.backfillPatientsFromCases(in: context)
-        _ = CDLPrivacyService.purgeStoredPHI(in: context)
-
-        return AppBackupSummary(
-            patients: payload.patients.count,
-            cdlCases: payload.cdlCases.count,
-            labWorkLogs: payload.labWorkLogs?.count ?? 0,
-            tasks: payload.tasks.count,
-            caseRecords: payload.caseRecords.count,
-            notes: payload.notes.count,
-            appointments: payload.appointments.count,
-            operationalAssets: payload.operationalAssets?.count ?? 0,
-            images: restoredImageCount
-        )
     }
+
 }
 
 private struct WebImportMetadataPayload: Codable {

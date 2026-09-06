@@ -77,6 +77,10 @@ Use this checklist before shipping a release build.
 ## 9. Backup/Restore + Settings
 - Create a backup file and confirm a share action is available.
 - Restore from backup and verify summary message includes case/lab/equipment/patient/photo counts.
+- Using synthetic records, remove a referenced image from a copy of a backup and verify restore fails while existing records/photos stay intact.
+- Verify a successful restore preserves case, handoff-proof and lab photos even when incoming filenames match existing files.
+- Verify a backup with a missing source photo fails export instead of reporting an incomplete bundle as ready.
+- On a Face ID iPhone, enable App Lock and test unlock, cancel, passcode fallback and background/re-entry.
 - Change audit actor name and confirm subsequent audit entries use the new actor.
 - Open `Equipment & Systems Register`, install starter records, edit one item with a due date, and verify the reminder bucket updates.
 

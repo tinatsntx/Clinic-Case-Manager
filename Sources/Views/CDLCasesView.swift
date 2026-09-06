@@ -268,6 +268,8 @@ struct CDLCasesView: View {
                     Button { showImportSheet = true } label: { Image(systemName: "doc.text.viewfinder") }
                     Button { showReceiveSheet = true } label: { Image(systemName: "tray.and.arrow.down") }
                     Button { showAddSheet = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("New case")
+                        .accessibilityIdentifier("cases.add")
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -949,16 +951,19 @@ struct AddCDLCaseSheet: View {
             TextField("Provider", text: $provider)
             HStack {
                 TextField("Last name", text: $lastName)
+                    .accessibilityIdentifier("case.lastName")
                     .textInputAutocapitalization(.characters)
                     .onChange(of: lastName) { _, newValue in
                         lastName = newValue.uppercased()
                     }
                 TextField("First name", text: $firstName)
+                    .accessibilityIdentifier("case.firstInitial")
                     .textInputAutocapitalization(.characters)
                     .onChange(of: firstName) { _, newValue in
                         firstName = String(newValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
                     }
                 TextField("DoD last-4", text: $last4)
+                    .accessibilityIdentifier("case.last4")
                     .keyboardType(.numberPad)
                     .onChange(of: last4) { _, newValue in
                         last4 = String(newValue.filter(\.isNumber).prefix(4))
@@ -1074,6 +1079,7 @@ struct AddCDLCaseSheet: View {
             Button("Save") {
                 saveCase()
             }
+            .accessibilityIdentifier("case.save")
             .disabled(saveDisabled)
         }
     }

@@ -22,7 +22,18 @@ struct ClinicCaseManagerAgentApp: App {
 
 private enum AppContainerBootstrap {
     static func make() -> (container: ModelContainer, warning: String?) {
+        AppUITestConfiguration.prepare()
         do {
+            if AppUITestConfiguration.isEnabled {
+                let testContainer = try ModelContainer(
+                    for: Patient.self, CaseRecord.self, TaskItem.self,
+                    CaseNote.self, Appointment.self, CDLCaseLog.self,
+                    LabWorkLog.self, DoctorContact.self, DoctorDailyReportLog.self,
+                    OperationalAsset.self,
+                    configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+                )
+                return (testContainer, nil)
+            }
             let container = try ModelContainer(
                 for: Patient.self,
                 CaseRecord.self,

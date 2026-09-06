@@ -29,9 +29,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: com.tinatsntx.cliniccasemanageragent
         TARGETED_DEVICE_FAMILY: "1,2"
-        CODE_SIGNING_ALLOWED: NO
-        CODE_SIGNING_REQUIRED: NO
-        CODE_SIGN_IDENTITY: ""
+        CODE_SIGN_STYLE: Automatic
 
   ClinicCaseManagerAgentTests:
     type: bundle.unit-test
@@ -44,3 +42,42 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
+
+  ClinicCaseManagerAgentUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: 17.0
+    sources:
+      - path: UITests
+    dependencies:
+      - target: ClinicCaseManagerAgent
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: ClinicCaseManagerAgent
+
+schemes:
+  ClinicCaseManagerAgent:
+    build:
+      targets:
+        ClinicCaseManagerAgent: all
+    test:
+      targets:
+        - name: ClinicCaseManagerAgentTests
+  ClinicCaseManagerAgentTests:
+    build:
+      targets:
+        ClinicCaseManagerAgent: all
+        ClinicCaseManagerAgentTests: [test]
+    test:
+      targets:
+        - name: ClinicCaseManagerAgentTests
+  ClinicCaseManagerAgentUITests:
+    build:
+      targets:
+        ClinicCaseManagerAgent: all
+        ClinicCaseManagerAgentUITests: [test]
+    test:
+      config: Debug
+      targets:
+        - name: ClinicCaseManagerAgentUITests

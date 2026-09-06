@@ -4,6 +4,7 @@ ai-proxy/node_modules/
 ai-proxy/.env
 
 # iOS/local build artifacts
+ClinicCaseManagerAgent.xcodeproj/
 build/
 *.zip
 *.ipa

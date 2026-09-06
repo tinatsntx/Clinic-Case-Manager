@@ -1,0 +1,32 @@
+import Foundation
+
+enum AppUITestConfiguration {
+    static var isEnabled: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        return ProcessInfo.processInfo.arguments.contains("--caseproof-ui-tests")
+        #else
+        return false
+        #endif
+    }
+
+    static func prepare() {
+        guard isEnabled else { return }
+        // Process-only overrides: never overwrite a user's saved settings.
+        // Combined with the in-memory model container, UI tests use synthetic
+        // data and cannot send it to configured integrations.
+        UserDefaults.standard.setVolatileDomain([
+            "appLockEnabled": false,
+            "SheetsAutoPost": false,
+            "SheetsEndpointURL": "",
+            "AIImportProxyEndpointURL": "",
+            "WebCDLSyncBackendURL": "",
+            "WebCDLSyncAccountIdentifier": "",
+            "WebCDLSyncPaused": true,
+            "WebCDLSyncForegroundAutoSyncEnabled": false,
+            "WebCDLSyncBackgroundPullRefreshEnabled": false,
+            "WebCDLSyncBackgroundUploadRetryEnabled": false,
+            "WebCDLDeviceRecordPushEnabled": false,
+            "Seed.bannerDismissed.v1": true
+        ], forName: UserDefaults.argumentDomain)
+    }
+}

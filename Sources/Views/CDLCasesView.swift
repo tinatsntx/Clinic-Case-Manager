@@ -266,7 +266,11 @@ struct CDLCasesView: View {
                     Button { showWalkoverSheet = true } label: { Image(systemName: "shippingbox") }
                         .disabled(listData.walkoverCandidates.isEmpty)
                     Button { showImportSheet = true } label: { Image(systemName: "doc.text.viewfinder") }
+                        .accessibilityLabel("Import paperwork")
+                        .accessibilityIdentifier("cases.import")
                     Button { showReceiveSheet = true } label: { Image(systemName: "tray.and.arrow.down") }
+                        .accessibilityLabel("Receive case")
+                        .accessibilityIdentifier("cases.receive")
                     Button { showAddSheet = true } label: { Image(systemName: "plus") }
                         .accessibilityLabel("New case")
                         .accessibilityIdentifier("cases.add")
@@ -1395,9 +1399,9 @@ struct ImportPaperworkSheet: View {
     private var baseImporterView: some View {
         NavigationStack {
             importerForm
+                .navigationTitle("Import Paperwork")
+                .toolbar { importerToolbar }
         }
-        .navigationTitle("Import Paperwork")
-        .toolbar { importerToolbar }
     }
 
     private var cameraUnavailablePresented: Binding<Bool> {
@@ -2813,9 +2817,9 @@ struct ReceiveCDLCaseSheet: View {
     private var receiveBaseView: some View {
         NavigationStack {
             receiveForm
+                .navigationTitle("Receive Case")
+                .toolbar { receiveToolbar }
         }
-        .navigationTitle("Receive Case")
-        .toolbar { receiveToolbar }
         .onDisappear {
             pendingKeyboardFinalizeTask?.cancel()
             pendingKeyboardFinalizeTask = nil

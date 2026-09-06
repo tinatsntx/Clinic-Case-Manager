@@ -59,4 +59,19 @@ final class CaseProofSmokeUITests: XCTestCase {
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.staticTexts["No matching cases"].waitForExistence(timeout: 5))
     }
+
+    func testImportAndReceiveSheetsExposeToolbarControls() {
+        app.tabBars.buttons["Cases"].tap()
+        app.buttons["cases.import"].tap()
+        XCTAssertTrue(app.navigationBars["Import Paperwork"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Parse"].exists)
+        XCTAssertFalse(app.buttons["Parse"].isEnabled, "Parsing requires paperwork first")
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["cases.receive"].waitForExistence(timeout: 5))
+        app.buttons["cases.receive"].tap()
+        XCTAssertTrue(app.navigationBars["Receive Case"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Finish Receiving"].exists)
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["cases.add"].waitForExistence(timeout: 5))
+    }
 }

@@ -48,7 +48,7 @@ xcodebuild -project ClinicCaseManagerAgent.xcodeproj \
 
 The UI smoke suite uses a Debug/Simulator-only launch flag, an in-memory store,
 and process-only settings overrides that disable integrations. It checks primary
-navigation, digital case creation, and cancellation. It does not establish
+navigation, digital case creation, cancellation, and import/receive toolbar controls. It does not establish
 physical-device behavior or persistence across app launches. Run UI tests on a
 dedicated test Simulator.
 

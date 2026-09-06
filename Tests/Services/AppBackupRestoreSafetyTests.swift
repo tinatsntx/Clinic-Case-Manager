@@ -64,6 +64,26 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).first?.docCaseId, "UNSAVED")
     }
 
+    func testRestoreReplacesRecordWithTheSamePersistentIdentity() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let original = makeCase(number: "BACKED-UP", photo: nil)
+        let id = original.id
+        context.insert(original)
+        try context.save()
+        let package = try AppBackupService.exportBackup(in: context)
+        defer { AppBackupService.cleanupPreparedBackup(at: package) }
+        original.docCaseId = "EDITED-AFTER-BACKUP"
+        try context.save()
+
+        _ = try AppBackupService.restoreBackup(from: package, in: context)
+
+        let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.id, id)
+        XCTAssertEqual(rows.first?.docCaseId, "BACKED-UP")
+    }
+
     func testExportRejectsMissingReferencedPhoto() throws {
         let container = try makeContainer()
         let context = ModelContext(container)
@@ -75,6 +95,27 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
             }
         }
         XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).first?.docCaseId, "OLD")
+    }
+
+    func testExportRejectsEmptyReferencedPhoto() throws {
+        let filename = "empty-backup-test-\(UUID().uuidString).jpg"
+        let storage = ImageStorageService.shared
+        let previousLocation = storage.storageLocation
+        storage.storageLocation = .documents
+        defer {
+            storage.delete(filename: filename)
+            storage.storageLocation = previousLocation
+        }
+        XCTAssertTrue(storage.write(data: Data(), filename: filename))
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        context.insert(makeCase(number: "EMPTY", photo: filename))
+        try context.save()
+        XCTAssertThrowsError(try AppBackupService.exportBackup(in: context)) { error in
+            guard case AppBackupError.exportImageUnavailable = error else {
+                return XCTFail("Expected exportImageUnavailable, got \(error)")
+            }
+        }
     }
 
     private func checkFailure(mode: String) throws {

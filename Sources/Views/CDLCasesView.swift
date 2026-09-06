@@ -920,9 +920,9 @@ struct AddCDLCaseSheet: View {
     private var addCaseBaseView: some View {
         NavigationStack {
             addCaseForm
+                .navigationTitle("New Case")
+                .toolbar { addCaseToolbar }
         }
-        .navigationTitle("New Case")
-        .toolbar { addCaseToolbar }
     }
 
     @ViewBuilder

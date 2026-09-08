@@ -16,6 +16,11 @@ struct CDLPartialReturnRecord: Codable, Equatable {
     }
 }
 
+struct CDLCaseReceiveActivity {
+    let isReceivedToday: Bool
+    let sortDate: Date
+}
+
 enum CDLCaseComponentService {
     static let partialReturnStatus = "partial-return"
 
@@ -39,6 +44,24 @@ enum CDLCaseComponentService {
         (row.cdlPartialReturnRecords ?? [])
             .compactMap { record(fromStoredValue: $0) }
             .sorted { $0.receivedAt < $1.receivedAt }
+    }
+
+    /// Build once per list row; sorting must not repeatedly decode stored JSON.
+    static func receiveActivity(
+        for row: CDLCaseLog,
+        asOf referenceDate: Date,
+        calendar: Calendar = .current
+    ) -> CDLCaseReceiveActivity {
+        if let receivedAt = row.receivedFromCdlAt,
+           calendar.isDate(receivedAt, inSameDayAs: referenceDate) {
+            return CDLCaseReceiveActivity(isReceivedToday: true, sortDate: receivedAt)
+        }
+        let records = partialReturnRecords(for: row)
+        return CDLCaseReceiveActivity(
+            isReceivedToday: records.contains { calendar.isDate($0.receivedAt, inSameDayAs: referenceDate) },
+            // A full return keeps precedence over partial component dates.
+            sortDate: row.receivedFromCdlAt ?? records.last?.receivedAt ?? row.updatedAt
+        )
     }
 
     static func outstandingComponents(for row: CDLCaseLog) -> [CDLPartialReturnComponent] {

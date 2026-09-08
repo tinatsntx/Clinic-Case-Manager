@@ -9,6 +9,14 @@ enum AppUITestConfiguration {
         #endif
     }
 
+    static var usesPopulatedSyntheticData: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        return isEnabled && ProcessInfo.processInfo.arguments.contains("--caseproof-populated-ui-tests")
+        #else
+        return false
+        #endif
+    }
+
     static func prepare() {
         guard isEnabled else { return }
         // Process-only overrides: never overwrite a user's saved settings.
@@ -26,6 +34,8 @@ enum AppUITestConfiguration {
             "WebCDLSyncBackgroundPullRefreshEnabled": false,
             "WebCDLSyncBackgroundUploadRetryEnabled": false,
             "WebCDLDeviceRecordPushEnabled": false,
+            "CDLTurnaroundGlobalOverdueWorkdays": 11,
+            "CDLTurnaroundCaseTypeOverrides": Data(),
             "Seed.bannerDismissed.v1": true
         ], forName: UserDefaults.argumentDomain)
     }

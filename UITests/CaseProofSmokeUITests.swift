@@ -75,3 +75,129 @@ final class CaseProofSmokeUITests: XCTestCase {
         XCTAssertTrue(app.buttons["cases.add"].waitForExistence(timeout: 5))
     }
 }
+
+@MainActor
+final class CaseProofPopulatedUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["--caseproof-ui-tests", "--caseproof-populated-ui-tests"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 10))
+    }
+
+    override func tearDownWithError() throws {
+        app.terminate()
+        app = nil
+    }
+
+    func testPopulatedDashboardActionsRouteToCoreScreens() {
+        let casesMetric = app.buttons["dashboard.metric.cases"]
+        XCTAssertTrue(casesMetric.waitForExistence(timeout: 10))
+        XCTAssertTrue(
+            String(describing: casesMetric.value).contains("200"),
+            "Expected the populated fixture to expose 200 open cases; value was \(String(describing: casesMetric.value))"
+        )
+
+        assertDashboardAction("dashboard.metric.cases", opens: "Cases")
+        assertDashboardAction("dashboard.metric.reports", opens: "Reports")
+        assertDashboardAction("dashboard.metric.tasks", opens: "Tasks")
+        assertDashboardAction("dashboard.metric.patients", opens: "Patients")
+        assertDashboardAction("dashboard.metric.lab", opens: "In-House Lab")
+    }
+
+    func testPopulatedCasesAndReportsExposeExpectedControls() {
+        switchTab(named: "Cases", navigationTitle: "Cases")
+        XCTAssertTrue(app.buttons["cases.add"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["cases.import"].exists)
+        XCTAssertTrue(app.buttons["cases.receive"].exists)
+
+        switchTab(named: "Reports", navigationTitle: "Reports")
+        XCTAssertTrue(app.navigationBars["Reports"].exists)
+    }
+
+    func testReportsSectionPickerPreservesCoreActions() {
+        switchTab(named: "Reports", navigationTitle: "Reports")
+
+        let picker = app.segmentedControls["reports.sectionPicker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        XCTAssertTrue(element("reports.overview").waitForExistence(timeout: 5))
+
+        picker.buttons["Documents"].tap()
+        XCTAssertTrue(element("reports.documents").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["reports.executive.generate"].waitForExistence(timeout: 5))
+
+        picker.buttons["Follow-up"].tap()
+        XCTAssertTrue(element("reports.followUp").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["reports.followUp.generate"].waitForExistence(timeout: 5))
+    }
+
+    func testDashboardPrimaryActionsExposeReadableAccessibleControls() {
+        let expectations = [
+            ("dashboard.openCases", "Open cases"),
+            ("dashboard.metric.cases", "Cases open"),
+            ("dashboard.metric.review", "Review queue")
+        ]
+
+        for (identifier, expectedLabel) in expectations {
+            let action = app.buttons[identifier]
+            XCTAssertTrue(action.waitForExistence(timeout: 10), "Missing \(identifier)")
+            XCTAssertEqual(action.label, expectedLabel)
+            XCTAssertGreaterThanOrEqual(action.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(action.frame.height, 44)
+        }
+    }
+
+    func testRepeatedPopulatedTabSwitchingRemainsResponsive() {
+        let options = XCTMeasureOptions()
+        options.iterationCount = 3
+
+        measure(metrics: [XCTClockMetric()], options: options) {
+            for _ in 0..<4 {
+                switchTab(named: "Cases", navigationTitle: "Cases")
+                switchTab(named: "Reports", navigationTitle: "Reports")
+                switchTab(named: "Home", navigationTitle: "Home")
+            }
+        }
+    }
+
+    private func assertDashboardAction(_ identifier: String, opens navigationTitle: String) {
+        switchTab(named: "Home", navigationTitle: "Home")
+        scrollToDashboardAction(identifier)
+        app.buttons[identifier].tap()
+        XCTAssertTrue(
+            app.navigationBars[navigationTitle].waitForExistence(timeout: 10),
+            "Dashboard action \(identifier) did not open \(navigationTitle)"
+        )
+    }
+
+    private func scrollToDashboardAction(_ identifier: String) {
+        for _ in 0..<6 {
+            app.swipeDown()
+        }
+
+        let action = app.buttons[identifier]
+        for _ in 0..<10 where !(action.exists && action.isHittable) {
+            app.swipeUp()
+        }
+        XCTAssertTrue(action.exists, "Missing dashboard action \(identifier)")
+        XCTAssertTrue(action.isHittable, "Dashboard action \(identifier) is not hittable")
+    }
+
+    private func switchTab(named tabName: String, navigationTitle: String) {
+        let tab = app.tabBars.buttons[tabName]
+        XCTAssertTrue(tab.waitForExistence(timeout: 5), "Missing \(tabName) tab")
+        tab.tap()
+        XCTAssertTrue(
+            app.navigationBars[navigationTitle].waitForExistence(timeout: 10),
+            "\(tabName) did not present \(navigationTitle)"
+        )
+    }
+
+    private func element(_ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any)[identifier]
+    }
+}

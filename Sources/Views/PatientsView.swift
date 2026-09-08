@@ -78,7 +78,7 @@ struct PatientsView: View {
                                     .padding(.vertical, 7)
                                     .background(selectedRiskFilter == filter ? ClinicVAColor.selectedField : ClinicVAColor.divider.opacity(0.65))
                                     .clipShape(Capsule())
-                                    .foregroundStyle(selectedRiskFilter == filter ? ClinicVAColor.navy : ClinicVAColor.text)
+                                    .foregroundStyle(selectedRiskFilter == filter ? ClinicVAColor.primaryBlue : ClinicVAColor.text)
                                 }
                             }
                             .padding(.vertical, 2)

@@ -365,7 +365,7 @@ private struct DoctorCasesView: View {
                                 .padding(.vertical, 7)
                                 .background(selectedFilter == filter ? ClinicVAColor.selectedField : ClinicVAColor.divider.opacity(0.65))
                                 .clipShape(Capsule())
-                                .foregroundStyle(selectedFilter == filter ? ClinicVAColor.navy : ClinicVAColor.text)
+                                .foregroundStyle(selectedFilter == filter ? ClinicVAColor.primaryBlue : ClinicVAColor.text)
                             }
                         }
                         .padding(.vertical, 2)

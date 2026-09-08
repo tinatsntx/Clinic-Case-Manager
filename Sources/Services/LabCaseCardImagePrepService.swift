@@ -169,7 +169,7 @@ enum LabCaseCardImagePrepService {
                 let y = cellY + labelHeight + (maxCellHeight - panel.size.height) / 2
                 let imageRect = CGRect(x: x, y: y, width: panel.size.width, height: panel.size.height)
                 panel.image.draw(in: imageRect)
-        context.cgContext.setStrokeColor(ClinicVAColor.uiDivider.cgColor)
+        context.cgContext.setStrokeColor(ClinicVAPrintColor.divider.cgColor)
                 context.cgContext.setLineWidth(1)
                 context.cgContext.stroke(imageRect)
             }
@@ -185,7 +185,7 @@ enum LabCaseCardImagePrepService {
     private static func drawLabel(_ label: String, in rect: CGRect) {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: UIFont.boldSystemFont(ofSize: 22),
-            .foregroundColor: ClinicVAColor.uiText
+            .foregroundColor: ClinicVAPrintColor.text
         ]
         label.draw(
             in: rect.insetBy(dx: 0, dy: 4),

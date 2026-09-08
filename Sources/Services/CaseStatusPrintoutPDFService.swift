@@ -130,15 +130,15 @@ enum CaseStatusPrintoutPDFService {
         let bodyFont = UIFont.monospacedSystemFont(ofSize: 9.0, weight: .regular)
         let titleAttrs: [NSAttributedString.Key: Any] = [
             .font: titleFont,
-            .foregroundColor: ClinicVAColor.uiText
+            .foregroundColor: ClinicVAPrintColor.text
         ]
         let subtitleAttrs: [NSAttributedString.Key: Any] = [
             .font: subtitleFont,
-            .foregroundColor: ClinicVAColor.uiSecondaryText
+            .foregroundColor: ClinicVAPrintColor.secondaryText
         ]
         let bodyAttrs: [NSAttributedString.Key: Any] = [
             .font: bodyFont,
-            .foregroundColor: ClinicVAColor.uiText
+            .foregroundColor: ClinicVAPrintColor.text
         ]
 
         let contentWidth = pageRect.width - (margin * 2)
@@ -219,7 +219,7 @@ enum CaseStatusPrintoutPDFService {
         let rulePath = UIBezierPath()
         rulePath.move(to: CGPoint(x: margin, y: topY + 70))
         rulePath.addLine(to: CGPoint(x: margin + contentWidth, y: topY + 70))
-        ClinicVAColor.uiDivider.setStroke()
+        ClinicVAPrintColor.divider.setStroke()
         rulePath.lineWidth = 1
         rulePath.stroke()
         return topY + 82

@@ -3,32 +3,32 @@ import UIKit
 
 enum ClinicVAColor {
     static let navy = Color(hex: 0x162E51)
-    static let primaryBlue = Color(hex: 0x005EA2)
-    static let digitalBlue = Color(hex: 0x0076D6)
-    static let healthAccent = Color(hex: 0x3F57A6)
+    static let primaryBlue = Color(uiColor: uiPrimaryBlue)
+    static let digitalBlue = Color(uiColor: UIColor(light: 0x0076D6, dark: 0x80C7FF))
+    static let healthAccent = Color(uiColor: UIColor(light: 0x3F57A6, dark: 0xADBFFF))
 
-    static let background = Color(hex: 0xF0F0F0)
-    static let card = Color.white
-    static let text = Color(hex: 0x1B1B1B)
-    static let secondaryText = Color(hex: 0x565C65)
-    static let divider = Color(hex: 0xDFE1E2)
-    static let selectedField = Color(hex: 0xECF1F7)
+    static let background = Color(uiColor: uiBackground)
+    static let card = Color(uiColor: uiCard)
+    static let text = Color(uiColor: uiText)
+    static let secondaryText = Color(uiColor: uiSecondaryText)
+    static let divider = Color(uiColor: uiDivider)
+    static let selectedField = Color(uiColor: UIColor(light: 0xEAF2FA, dark: 0x1E334A))
     static let focus = Color(hex: 0xFACE00)
 
     static let statusReceived = primaryBlue
-    static let statusInHouseLab = navy
-    static let statusOutsourced = Color(hex: 0x00BDE3)
-    static let statusCompleted = Color(hex: 0x00A91C)
-    static let statusDueSoon = Color(hex: 0xE5A000)
-    static let statusLate = Color(hex: 0xD54309)
+    static let statusInHouseLab = healthAccent
+    static let statusOutsourced = Color(uiColor: UIColor(light: 0x007F95, dark: 0x6DD6E7))
+    static let statusCompleted = Color(uiColor: UIColor(light: 0x167D46, dark: 0x7BDCA2))
+    static let statusDueSoon = Color(uiColor: UIColor(light: 0x916400, dark: 0xF2C66D))
+    static let statusLate = Color(uiColor: UIColor(light: 0xB93815, dark: 0xFFAB90))
 
     static let uiNavy = UIColor(hex: 0x162E51)
-    static let uiPrimaryBlue = UIColor(hex: 0x005EA2)
-    static let uiBackground = UIColor(hex: 0xF0F0F0)
-    static let uiCard = UIColor.white
-    static let uiText = UIColor(hex: 0x1B1B1B)
-    static let uiSecondaryText = UIColor(hex: 0x565C65)
-    static let uiDivider = UIColor(hex: 0xDFE1E2)
+    static let uiPrimaryBlue = UIColor(light: 0x005EA2, dark: 0x80C7FF)
+    static let uiBackground = UIColor(light: 0xF3F5F9, dark: 0x10151D)
+    static let uiCard = UIColor(light: 0xFFFFFF, dark: 0x1B2430)
+    static let uiText = UIColor.label
+    static let uiSecondaryText = UIColor.secondaryLabel
+    static let uiDivider = UIColor.separator
 
     static func caseStatus(_ status: String) -> Color {
         switch status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
@@ -104,6 +104,12 @@ extension Color {
 }
 
 extension UIColor {
+    convenience init(light: UInt32, dark: UInt32) {
+        self.init { traits in
+            UIColor(hex: traits.userInterfaceStyle == .dark ? dark : light)
+        }
+    }
+
     convenience init(hex: UInt32, alpha: CGFloat = 1) {
         self.init(
             red: CGFloat((hex >> 16) & 0xFF) / 255.0,

@@ -62,7 +62,7 @@ struct RootView: View {
                         .tag(RootTab.cdlCases)
 
                     LabView()
-                        .tabItem { Label("Lab", image: "InHouseLabTabIcon") }
+                        .tabItem { Label("Lab", systemImage: "flask") }
                         .tag(RootTab.lab)
 
                     DailySummaryView()
@@ -183,27 +183,30 @@ struct RootView: View {
     }
 
     private static func configureAppAppearance() {
+        _ = configuredAppAppearance
+    }
+
+    // Configure the appearance proxies once, rather than on every root rebuild.
+    private static let configuredAppAppearance: Void = {
         configureNavigationAppearance()
         configureTabBarAppearance()
         configureListAppearance()
-    }
+    }()
 
     private static func configureNavigationAppearance() {
         let appearance = UINavigationBarAppearance()
-        appearance.configureWithOpaqueBackground()
-        appearance.backgroundColor = ClinicVAColor.uiNavy
-        appearance.shadowColor = ClinicVAColor.uiDivider
-        appearance.titleTextAttributes = [.foregroundColor: UIColor.white]
-        appearance.largeTitleTextAttributes = [.foregroundColor: UIColor.white]
+        appearance.configureWithDefaultBackground()
+        appearance.titleTextAttributes = [.foregroundColor: UIColor.label]
+        appearance.largeTitleTextAttributes = [.foregroundColor: UIColor.label]
 
         UINavigationBar.appearance().standardAppearance = appearance
         UINavigationBar.appearance().scrollEdgeAppearance = appearance
         UINavigationBar.appearance().compactAppearance = appearance
-        UINavigationBar.appearance().tintColor = .white
+        UINavigationBar.appearance().tintColor = ClinicVAColor.uiPrimaryBlue
     }
 
     private static func configureTabBarAppearance() {
-        let selectedColor = ClinicVAColor.uiNavy
+        let selectedColor = ClinicVAColor.uiPrimaryBlue
         let unselectedColor = ClinicVAColor.uiSecondaryText
         let appearance = UITabBarAppearance()
         appearance.configureWithOpaqueBackground()

@@ -171,15 +171,15 @@ enum DailyLabReportPDFService {
         let bodyFont = UIFont.monospacedSystemFont(ofSize: 9.0, weight: .regular)
         let titleAttrs: [NSAttributedString.Key: Any] = [
             .font: titleFont,
-            .foregroundColor: ClinicVAColor.uiText
+            .foregroundColor: ClinicVAPrintColor.text
         ]
         let subtitleAttrs: [NSAttributedString.Key: Any] = [
             .font: subtitleFont,
-            .foregroundColor: ClinicVAColor.uiSecondaryText
+            .foregroundColor: ClinicVAPrintColor.secondaryText
         ]
         let bodyAttrs: [NSAttributedString.Key: Any] = [
             .font: bodyFont,
-            .foregroundColor: ClinicVAColor.uiText
+            .foregroundColor: ClinicVAPrintColor.text
         ]
 
         let contentWidth = pageRect.width - (margin * 2)

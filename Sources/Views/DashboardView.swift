@@ -10,6 +10,7 @@ private struct DashboardCDLCaseSummary {
 
 struct DashboardView: View {
     @Binding var selectedTab: RootTab
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Query(sort: [SortDescriptor(\Patient.createdAt, order: .reverse)]) private var patients: [Patient]
     @Query(sort: [SortDescriptor(\TaskItem.updatedAt, order: .reverse)]) private var tasksAll: [TaskItem]
     @Query(sort: [SortDescriptor(\Appointment.startsAt)]) private var apptsAll: [Appointment]
@@ -95,255 +96,355 @@ struct DashboardView: View {
             .filter { !$0.missingMetadataFields.isEmpty }
     }
 
+    private var metricColumns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 12), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
+    }
+
     var body: some View {
         let cdlSummary = cdlCaseSummary
+        let currentOpenTasks = openTasks
+        let currentOverdueTasks = overdueTasks
+        let currentOpenLabRows = openLabRows
+        let currentOverdueLabRows = overdueLabRows
+        let currentUpcomingAppointments = upcomingAppointments
+        let dueNowCount = operationalDueNowCount
+        let dueSoonCount = operationalDueSoonCount
+        let missingMetadataCount = operationalMissingMetadataAssets.count
 
         NavigationStack {
-            List {
-                Section("Operations Snapshot") {
-                    HStack(spacing: 10) {
-                        Button {
-                            openTab(.patients)
-                        } label: {
-                            DashboardMetricCard(
-                                title: "Patients",
-                                value: patients.count,
-                                subtitle: "Active records",
-                                tint: ClinicVAColor.primaryBlue,
-                                symbol: "person.2.fill"
-                            )
-                        }
-                        .buttonStyle(.plain)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 28) {
+                    workspaceHeader
 
-                        Button {
-                            openTab(.tasks)
-                        } label: {
-                            DashboardMetricCard(
-                                title: "Open Tasks",
-                                value: openTasks.count,
-                                subtitle: "\(dueTodayTasks.count) due today",
-                                tint: ClinicVAColor.statusDueSoon,
-                                symbol: "checklist"
-                            )
+                    DashboardSection(title: "Today's workload", subtitle: "A live view of your clinic") {
+                        LazyVGrid(columns: metricColumns, spacing: 12) {
+                            metricButton("Cases open", id: "cases", value: cdlSummary.openCount,
+                                         subtitle: "\(cdlSummary.overdueCount) overdue", symbol: "shippingbox.fill",
+                                         tint: ClinicVAColor.primaryBlue, tab: .cdlCases)
+                            metricButton("Review queue", id: "review", value: cdlSummary.reviewCount,
+                                         subtitle: "Needs quality check", symbol: "checkmark.shield.fill",
+                                         tint: ClinicVAColor.healthAccent, tab: .cdlCases)
+                            metricButton("In-house lab", id: "lab", value: currentOpenLabRows.count,
+                                         subtitle: "\(currentOverdueLabRows.count) overdue", symbol: "flask.fill",
+                                         tint: ClinicVAColor.statusInHouseLab, tab: .lab)
+                            metricButton("Open tasks", id: "tasks", value: currentOpenTasks.count,
+                                         subtitle: "\(dueTodayTasks.count) due today", symbol: "checklist",
+                                         tint: ClinicVAColor.primaryBlue, tab: .tasks)
                         }
-                        .buttonStyle(.plain)
                     }
 
-                    HStack(spacing: 10) {
-                        Button {
-                            openTab(.cdlCases)
-                        } label: {
-                            DashboardMetricCard(
-                                title: "Cases Open",
-                                value: cdlSummary.openCount,
-                                subtitle: "\(cdlSummary.overdueCount) overdue",
-                                tint: ClinicVAColor.statusOutsourced,
-                                symbol: "shippingbox.fill"
-                            )
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            openTab(.cdlCases)
-                        } label: {
-                            DashboardMetricCard(
-                                title: "Review Queue",
-                                value: cdlSummary.reviewCount,
-                                subtitle: "Needs quality check",
-                                tint: ClinicVAColor.statusLate,
-                                symbol: "exclamationmark.triangle.fill"
-                            )
-                        }
-                        .buttonStyle(.plain)
+                    if !currentOverdueTasks.isEmpty || cdlSummary.overdueCount > 0 || dueNowCount > 0 {
+                        attentionSection(cdlSummary: cdlSummary, overdueTasks: currentOverdueTasks,
+                                         dueNowCount: dueNowCount, dueSoonCount: dueSoonCount,
+                                         missingMetadataCount: missingMetadataCount)
                     }
 
-                    HStack(spacing: 10) {
-                        Button {
-                            openTab(.lab)
-                        } label: {
-                            DashboardMetricCard(
-                                title: "In-House Lab",
-                                value: openLabRows.count,
-                                subtitle: "\(overdueLabRows.count) overdue",
-                                tint: ClinicVAColor.statusInHouseLab,
-                                icon: .asset("InHouseLabTabIcon")
-                            )
-                        }
-                        .buttonStyle(.plain)
+                    quickActions
 
-                        Button {
-                            openTab(.summary)
-                        } label: {
-                            DashboardMetricCard(
-                                title: "Reports",
-                                value: cdlSummary.overdueCount + overdueLabRows.count,
-                                subtitle: "Open reporting + risk view",
-                                tint: ClinicVAColor.healthAccent,
-                                symbol: "calendar.badge.clock"
-                            )
+                    DashboardSection(title: "Clinic overview") {
+                        LazyVGrid(columns: metricColumns, spacing: 12) {
+                            metricButton("Patients", id: "patients", value: patients.count,
+                                         subtitle: "Active records", symbol: "person.2.fill",
+                                         tint: ClinicVAColor.primaryBlue, tab: .patients)
+                            metricButton("Reporting risks", id: "reports", value: cdlSummary.overdueCount + currentOverdueLabRows.count,
+                                         subtitle: "Overdue cases & lab work", symbol: "chart.bar.xaxis",
+                                         tint: ClinicVAColor.healthAccent, tab: .summary)
+                            metricButton("Equipment due", id: "equipment", value: dueNowCount,
+                                         subtitle: "\(dueSoonCount) due soon", symbol: "wrench.and.screwdriver.fill",
+                                         tint: dueNowCount > 0 ? ClinicVAColor.statusLate : ClinicVAColor.primaryBlue,
+                                         tab: .settings)
+                            metricButton("Asset data", id: "assetData", value: missingMetadataCount,
+                                         subtitle: "Records missing fields", symbol: "list.bullet.clipboard.fill",
+                                         tint: ClinicVAColor.primaryBlue, tab: .settings)
                         }
-                        .buttonStyle(.plain)
                     }
 
-                    HStack(spacing: 10) {
-                        Button {
-                            openTab(.settings)
-                        } label: {
-                            DashboardMetricCard(
-                                title: "Equipment Due",
-                                value: operationalDueNowCount,
-                                subtitle: "\(operationalDueSoonCount) due soon",
-                                tint: operationalDueNowCount > 0 ? ClinicVAColor.statusLate : ClinicVAColor.statusDueSoon,
-                                symbol: "wrench.and.screwdriver.fill"
-                            )
-                        }
-                        .buttonStyle(.plain)
+                    reportsCard(cdlSummary: cdlSummary, openLabCount: currentOpenLabRows.count,
+                                openTaskCount: currentOpenTasks.count)
 
-                        Button {
-                            openTab(.settings)
-                        } label: {
-                            DashboardMetricCard(
-                                title: "Asset Data",
-                                value: operationalMissingMetadataAssets.count,
-                                subtitle: "Missing fields",
-                                tint: ClinicVAColor.primaryBlue,
-                                symbol: "list.bullet.clipboard.fill"
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-
-                Section("Quick Actions") {
-                    Button("Open Patients") { openTab(.patients) }
-                    Button("Open Cases") { openTab(.cdlCases) }
-                    Button("Open Lab") { openTab(.lab) }
-                    Button("Open Tasks") { openTab(.tasks) }
-                    Button("Open Reports") { openTab(.summary) }
-                    NavigationLink("Open Doctors") {
-                        DoctorsView()
-                    }
-                    Button("Open Agent") { openTab(.agent) }
-                }
-
-                Section("Reports") {
-                    Button {
-                        openTab(.summary)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Label("Reports and PDF", systemImage: "doc.richtext.fill")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(ClinicVAColor.navy)
-                            Text("Generate polished Week / Month / Quarter / Year reports and copy a shareable brief.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-
-                            HStack(spacing: 8) {
-                                SnapshotBadge(text: "\(cdlSummary.overdueCount) overdue", tint: ClinicVAColor.statusLate)
-                                SnapshotBadge(text: "\(openLabRows.count) lab open", tint: ClinicVAColor.statusInHouseLab)
-                                SnapshotBadge(text: "\(cdlSummary.reviewCount) review queue", tint: ClinicVAColor.statusDueSoon)
-                                SnapshotBadge(text: "\(openTasks.count) open tasks", tint: ClinicVAColor.primaryBlue)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14)
-                                .fill(
-                                    LinearGradient(
-                                        colors: [ClinicVAColor.selectedField, ClinicVAColor.card],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                if !overdueTasks.isEmpty || cdlSummary.overdueCount > 0 || operationalDueNowCount > 0 {
-                    Section("Attention Needed") {
-                        if !overdueTasks.isEmpty {
-                            Text("Overdue tasks")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                            ForEach(overdueTasks.prefix(5)) { task in
-                                TaskRow(task: task, patientLabel: patientLabel(for: task), showStatusMenu: false)
-                                    .onTapGesture { openTab(.tasks) }
-                            }
-                        }
-
-                        if !cdlSummary.overdueRows.isEmpty {
-                            Text("Overdue CDL cases")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                            ForEach(cdlSummary.overdueRows) { row in
-                                HStack(alignment: .top) {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(row.docCaseId ?? row.patientId)
-                                            .font(.subheadline.weight(.semibold))
-                                        Text("\(row.provider) • \(row.caseType)")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
+                    if !currentUpcomingAppointments.isEmpty {
+                        DashboardSection(title: "Upcoming appointments", subtitle: "The next 7 days") {
+                            VStack(spacing: 0) {
+                                ForEach(currentUpcomingAppointments) { appt in
+                                    AppointmentRow(appt: appt)
+                                        .padding(16)
+                                    if appt.id != currentUpcomingAppointments.last?.id {
+                                        Divider().padding(.leading, 16)
                                     }
-                                    Spacer()
-                                    Text("Overdue")
-                                        .font(.caption2.weight(.semibold))
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 5)
-                                        .background(ClinicVAColor.statusLate.opacity(0.15), in: Capsule())
-                                        .foregroundStyle(ClinicVAColor.statusLate)
-                                }
-                                .contentShape(Rectangle())
-                                .onTapGesture { openTab(.cdlCases) }
-                            }
-                        }
-
-                        if operationalDueNowCount > 0 {
-                            Text("Equipment and systems")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                            Button {
-                                openTab(.settings)
-                            } label: {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text("\(operationalDueNowCount) reminder\(operationalDueNowCount == 1 ? "" : "s") due now")
-                                            .font(.subheadline.weight(.semibold))
-                                        Text("\(operationalDueSoonCount) due soon | \(operationalMissingMetadataAssets.count) records missing metadata")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Text("Review")
-                                        .font(.caption2.weight(.semibold))
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 5)
-                                        .background(ClinicVAColor.statusLate.opacity(0.15), in: Capsule())
-                                        .foregroundStyle(ClinicVAColor.statusLate)
                                 }
                             }
-                            .buttonStyle(.plain)
+                            .dashboardCard()
                         }
                     }
-                }
 
-                if !upcomingAppointments.isEmpty {
-                    Section("Upcoming 7 Days") {
-                        ForEach(upcomingAppointments) { appt in
-                            AppointmentRow(appt: appt)
-                        }
-                    }
-                }
-
-                Section {
-                    NavigationLink("Manage App Lock") {
+                    NavigationLink {
                         AppLockSettingsView()
+                    } label: {
+                        DashboardActionLabel(title: "Manage app lock", subtitle: "Privacy and access",
+                                             symbol: "lock.shield", tint: ClinicVAColor.secondaryText)
                     }
+                    .buttonStyle(DashboardPressStyle())
+                    .dashboardCard()
+                    .accessibilityIdentifier("dashboard.appLock")
                 }
+                .frame(maxWidth: 760)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
+                .frame(maxWidth: .infinity)
             }
             .clinicScreenSurface()
-            .navigationTitle("Clinic Case Manager")
+            .navigationTitle("Home")
+        }
+    }
+
+    private var workspaceHeader: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(alignment: .top, spacing: 16) {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(Date.now, format: .dateTime.weekday(.wide).month(.abbreviated).day())
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.82))
+                    Text("Case workspace")
+                        .font(.title2.weight(.bold))
+                        .foregroundStyle(.white)
+                    Text("Keep every case moving forward.")
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.88))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                if !dynamicTypeSize.isAccessibilitySize {
+                    Image(systemName: "cross.case.fill")
+                        .font(.system(size: 30, weight: .medium))
+                        .foregroundStyle(.white)
+                        .frame(width: 64, height: 64)
+                        .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 19))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 19)
+                                .strokeBorder(.white.opacity(0.18), lineWidth: 1)
+                        }
+                        .accessibilityHidden(true)
+                }
+            }
+
+            Button {
+                openTab(.cdlCases)
+            } label: {
+                HStack(spacing: 10) {
+                    Text("Open cases")
+                    Spacer()
+                    Image(systemName: "arrow.right")
+                }
+                .font(.headline)
+                .foregroundStyle(Color(hex: 0x162E51))
+                .padding(.horizontal, 16)
+                .frame(minHeight: 50)
+                .background(.white, in: RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(DashboardPressStyle())
+            .accessibilityLabel("Open cases")
+            .accessibilityHint("Opens your case list")
+            .accessibilityIdentifier("dashboard.openCases")
+        }
+        .padding(20)
+        .background {
+            RoundedRectangle(cornerRadius: 24)
+                .fill(LinearGradient(colors: [Color(hex: 0x162E51), Color(hex: 0x005EA2)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+        }
+    }
+
+    private func metricButton(_ title: String, id: String, value: Int, subtitle: String, symbol: String,
+                              tint: Color, tab: RootTab) -> some View {
+        Button {
+            openTab(tab)
+        } label: {
+            DashboardMetricCard(title: title, value: value, subtitle: subtitle, tint: tint, symbol: symbol)
+        }
+        .buttonStyle(DashboardPressStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(title)
+        .accessibilityValue("\(value), \(subtitle)")
+        .accessibilityHint("Opens \(destinationName(for: tab))")
+        .accessibilityIdentifier("dashboard.metric.\(id)")
+    }
+
+    private var quickActions: some View {
+        DashboardSection(title: "Quick actions", subtitle: "Go straight to your next task") {
+            VStack(spacing: 0) {
+                quickAction("Patients", symbol: "person.2.fill", tab: .patients)
+                Divider().padding(.leading, 64)
+                quickAction("Cases", symbol: "shippingbox.fill", tab: .cdlCases)
+                Divider().padding(.leading, 64)
+                quickAction("In-house lab", symbol: "flask.fill", tab: .lab)
+                Divider().padding(.leading, 64)
+                quickAction("Tasks", symbol: "checklist", tab: .tasks)
+                Divider().padding(.leading, 64)
+                quickAction("Reports", symbol: "chart.bar.xaxis", tab: .summary)
+                Divider().padding(.leading, 64)
+                NavigationLink {
+                    DoctorsView()
+                } label: {
+                    DashboardActionLabel(title: "Doctors", symbol: "stethoscope")
+                }
+                .buttonStyle(DashboardPressStyle())
+                .accessibilityIdentifier("dashboard.quick.doctors")
+                Divider().padding(.leading, 64)
+                quickAction("Agent", symbol: "sparkles", tab: .agent)
+            }
+            .dashboardCard()
+        }
+    }
+
+    private func quickAction(_ title: String, symbol: String, tab: RootTab) -> some View {
+        Button {
+            openTab(tab)
+        } label: {
+            DashboardActionLabel(title: title, symbol: symbol)
+        }
+        .buttonStyle(DashboardPressStyle())
+        .accessibilityIdentifier("dashboard.quick.\(destinationName(for: tab))")
+    }
+
+    private func destinationName(for tab: RootTab) -> String {
+        switch tab {
+        case .home: return "home"
+        case .patients: return "patients"
+        case .tasks: return "tasks"
+        case .cdlCases: return "cases"
+        case .lab: return "lab"
+        case .summary: return "reports"
+        case .agent: return "agent"
+        case .settings: return "settings"
+        }
+    }
+
+    private func attentionSection(cdlSummary: DashboardCDLCaseSummary, overdueTasks: [TaskItem],
+                                  dueNowCount: Int, dueSoonCount: Int,
+                                  missingMetadataCount: Int) -> some View {
+        DashboardSection(title: "Needs attention", subtitle: "Follow-ups that need a closer look") {
+            VStack(alignment: .leading, spacing: 16) {
+                if !overdueTasks.isEmpty {
+                    Label("Overdue tasks", systemImage: "clock.badge.exclamationmark")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(ClinicVAColor.statusLate)
+                    ForEach(overdueTasks.prefix(5)) { task in
+                        TaskRow(task: task, patientLabel: patientLabel(for: task), showStatusMenu: false)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                            .onTapGesture { openTab(.tasks) }
+                            .accessibilityAction(named: Text("Open tasks")) { openTab(.tasks) }
+                            .accessibilityHint("Use Open tasks to view the task list")
+                    }
+                }
+
+                if !cdlSummary.overdueRows.isEmpty {
+                    if !overdueTasks.isEmpty { Divider() }
+                    Label("Overdue CDL cases", systemImage: "shippingbox")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(ClinicVAColor.statusLate)
+                    ForEach(cdlSummary.overdueRows) { row in
+                        Button {
+                            openTab(.cdlCases)
+                        } label: {
+                            HStack(alignment: .center, spacing: 12) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(row.docCaseId ?? row.patientId)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                    Text("\(row.provider) • \(row.caseType)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(DashboardPressStyle())
+                    }
+                }
+
+                if dueNowCount > 0 {
+                    if !overdueTasks.isEmpty || !cdlSummary.overdueRows.isEmpty { Divider() }
+                    Button {
+                        openTab(.settings)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label("Equipment & systems", systemImage: "wrench.and.screwdriver")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(ClinicVAColor.statusLate)
+                            Text("\(dueNowCount) reminder\(dueNowCount == 1 ? "" : "s") due now")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.primary)
+                            Text("\(dueSoonCount) due soon · \(missingMetadataCount) records missing fields")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Label("Review equipment", systemImage: "arrow.right")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(ClinicVAColor.primaryBlue)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(DashboardPressStyle())
+                }
+            }
+            .padding(16)
+            .dashboardCard()
+        }
+    }
+
+    private func reportsCard(cdlSummary: DashboardCDLCaseSummary, openLabCount: Int,
+                             openTaskCount: Int) -> some View {
+        DashboardSection(title: "Reports") {
+            Button {
+                openTab(.summary)
+            } label: {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 12) {
+                        DashboardSymbol(symbol: "doc.richtext.fill", tint: ClinicVAColor.healthAccent)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Ready for the bigger picture?")
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                            Text("Reports, PDFs, and shareable briefs")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Text("Review your week, month, quarter, or year in one place.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    LazyVGrid(columns: metricColumns, alignment: .leading, spacing: 10) {
+                        SnapshotBadge(text: "\(cdlSummary.overdueCount) overdue", tint: ClinicVAColor.statusLate)
+                        SnapshotBadge(text: "\(openLabCount) lab open", tint: ClinicVAColor.statusInHouseLab)
+                        SnapshotBadge(text: "\(cdlSummary.reviewCount) to review", tint: ClinicVAColor.healthAccent)
+                        SnapshotBadge(text: "\(openTaskCount) open tasks", tint: ClinicVAColor.primaryBlue)
+                    }
+                    HStack {
+                        Text("Open reports")
+                        Spacer()
+                        Image(systemName: "arrow.right")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(ClinicVAColor.primaryBlue)
+                    .frame(minHeight: 32)
+                }
+                .padding(18)
+                .dashboardCard()
+            }
+            .buttonStyle(DashboardPressStyle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel("Open reports")
+            .accessibilityHint("Reports, PDFs, and shareable briefs")
+            .accessibilityIdentifier("dashboard.reports")
         }
     }
 
@@ -358,17 +459,42 @@ struct DashboardView: View {
     }
 }
 
+private struct DashboardSection<Content: View>: View {
+    let title: String
+    var subtitle: String? = nil
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(.primary)
+                    .accessibilityAddTraits(.isHeader)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            content
+        }
+    }
+}
+
 private struct SnapshotBadge: View {
     let text: String
     let tint: Color
 
     var body: some View {
-        Text(text)
-            .font(.caption2.weight(.semibold))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(tint.opacity(0.18), in: Capsule())
-            .foregroundStyle(tint)
+        Label {
+            Text(text)
+                .foregroundStyle(.primary)
+        } icon: {
+            Circle().fill(tint).frame(width: 6, height: 6)
+        }
+        .font(.caption.weight(.medium))
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -377,83 +503,97 @@ private struct DashboardMetricCard: View {
     let value: Int
     let subtitle: String
     let tint: Color
-    let icon: DashboardMetricIcon
-
-    init(
-        title: String,
-        value: Int,
-        subtitle: String,
-        tint: Color,
-        symbol: String
-    ) {
-        self.title = title
-        self.value = value
-        self.subtitle = subtitle
-        self.tint = tint
-        self.icon = .system(symbol)
-    }
-
-    init(
-        title: String,
-        value: Int,
-        subtitle: String,
-        tint: Color,
-        icon: DashboardMetricIcon
-    ) {
-        self.title = title
-        self.value = value
-        self.subtitle = subtitle
-        self.tint = tint
-        self.icon = icon
-    }
+    let symbol: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                icon.image
-                Text(title)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                DashboardSymbol(symbol: symbol, tint: tint)
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.up.right")
                     .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
             }
-            .foregroundStyle(tint)
-
-            Text("\(value)")
-                .font(.title2.weight(.bold))
-                .foregroundStyle(.primary)
-
-            Text(subtitle)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(value, format: .number)
+                    .font(.largeTitle.weight(.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(.primary)
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 8)
-                .fill(ClinicVAColor.card)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(ClinicVAColor.divider, lineWidth: 1)
-        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(16)
+        .dashboardCard()
     }
 }
 
-private enum DashboardMetricIcon {
-    case system(String)
-    case asset(String)
+private struct DashboardSymbol: View {
+    let symbol: String
+    let tint: Color
 
-    @ViewBuilder
-    var image: some View {
-        switch self {
-        case .system(let name):
-            Image(systemName: name)
-        case .asset(let name):
-            Image(name)
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 17, height: 17)
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(tint)
+            .frame(width: 40, height: 40)
+            .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+            .accessibilityHidden(true)
+    }
+}
+
+private struct DashboardActionLabel: View {
+    let title: String
+    var subtitle: String? = nil
+    let symbol: String
+    var tint: Color = ClinicVAColor.primaryBlue
+
+    var body: some View {
+        HStack(spacing: 12) {
+            DashboardSymbol(symbol: symbol, tint: tint)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.primary)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(minHeight: 60)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct DashboardPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.72 : 1)
+    }
+}
+
+private extension View {
+    func dashboardCard() -> some View {
+        background(ClinicVAColor.card, in: RoundedRectangle(cornerRadius: 18))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18)
+                    .strokeBorder(ClinicVAColor.divider.opacity(0.65), lineWidth: 0.75)
+            }
     }
 }
 

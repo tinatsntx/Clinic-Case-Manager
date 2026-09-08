@@ -45,8 +45,23 @@ private enum DailyDoctorReportLaunch: Equatable {
     case review
 }
 
+private struct CDLLateRequestListData {
+    let lateDaysByID: [UUID: Int]
+    let requestRows: [CDLCaseLog]
+    let holdRows: [CDLCaseLog]
+}
+
+private enum ReportsPage: String, CaseIterable, Identifiable {
+    case overview = "Overview"
+    case documents = "Documents"
+    case followUp = "Follow-up"
+
+    var id: String { rawValue }
+}
+
 struct DailySummaryView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
     @Query(sort: [SortDescriptor(\CDLCaseLog.date)]) private var rows: [CDLCaseLog]
     @Query(sort: [SortDescriptor(\LabWorkLog.receivedAt, order: .reverse)]) private var labRows: [LabWorkLog]
@@ -57,6 +72,9 @@ struct DailySummaryView: View {
     @StateObject private var cdlLateCaseDelivery = CDLLateCaseRequestDeliveryService.shared
     @StateObject private var doctorReportDelivery = DoctorReportDeliverySettingsService.shared
     @StateObject private var turnaroundPolicy = CDLTurnaroundPolicyService.shared
+    @State private var selectedPage: ReportsPage = .overview
+    @State private var executivePreviewExpanded = false
+    @State private var weeklyPreviewExpanded = false
     @State private var selectedDay: Date = Calendar.current.startOfDay(for: Date())
     @State private var weekAnchor: Date = Date()
     @State private var reportPeriod: ExecutiveReportPeriod = .week
@@ -118,7 +136,9 @@ struct DailySummaryView: View {
     }
 
     private var dayRows: [CDLCaseLog] {
-        rows.filter { $0.date >= day && $0.date < nextDay }
+        let start = day
+        let end = nextDay
+        return rows.filter { $0.date >= start && $0.date < end }
     }
 
     private var operationalSnapshot: OperationalDailySnapshot {
@@ -142,7 +162,9 @@ struct DailySummaryView: View {
     private var newReworks: Int { dayRows.filter { $0.status.lowercased() == "rework" }.count }
 
     private var avgTurnaroundByCaseType: [(String, Double)] {
-        let completedToday = rows.filter { ($0.completedAt ?? .distantPast) >= day && ($0.completedAt ?? .distantPast) < nextDay }
+        let start = day
+        let end = nextDay
+        let completedToday = rows.filter { ($0.completedAt ?? .distantPast) >= start && ($0.completedAt ?? .distantPast) < end }
         let grouped = Dictionary(grouping: completedToday, by: { $0.caseType })
         return grouped.map { (k, arr) in
             let values = arr.compactMap { $0.turnaroundDays }
@@ -164,12 +186,17 @@ struct DailySummaryView: View {
     }
 
     private var weekRows: [CDLCaseLog] {
-        rows.filter { row in
-            isInSelectedWeek(row.date)
-                || isInSelectedWeek(row.sentToCdlAt)
-                || isInSelectedWeek(row.receivedFromCdlAt)
-                || isInSelectedWeek(row.completedAt)
-                || isInSelectedWeek(row.updatedAt)
+        let interval = weekInterval
+        func isInWeek(_ value: Date?) -> Bool {
+            guard let value else { return false }
+            return value >= interval.start && value < interval.end
+        }
+        return rows.filter { row in
+            isInWeek(row.date)
+                || isInWeek(row.sentToCdlAt)
+                || isInWeek(row.receivedFromCdlAt)
+                || isInWeek(row.completedAt)
+                || isInWeek(row.updatedAt)
         }
     }
 
@@ -219,13 +246,17 @@ struct DailySummaryView: View {
             ?? Date()
     }
 
-    private var cdlLateDaysByID: [UUID: Int] {
+    private var cdlLateListData: CDLLateRequestListData {
         let evaluationContext = turnaroundPolicy.evaluationContext(comparisonRows: rows)
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = DoctorDailyReportService.defaultTimeZone
         let asOf = cdlLateRequestAsOf
+        let candidates = rows.filter {
+            isAtCDL($0)
+                && $0.resolvedLabName.compare(CDLCaseLog.defaultLabName, options: .caseInsensitive) == .orderedSame
+        }
         var lateDaysByID: [UUID: Int] = [:]
-        for row in cdlLateCandidateRows {
+        for row in candidates {
             if let lateDays = turnaroundPolicy.lateBusinessDays(
                 for: row,
                 asOf: asOf,
@@ -235,42 +266,24 @@ struct DailySummaryView: View {
                 lateDaysByID[row.id] = lateDays
             }
         }
-        return lateDaysByID
-    }
-
-    private var cdlLateRequestRows: [CDLCaseLog] {
-        let lateDaysByID = cdlLateDaysByID
-        return cdlLateCandidateRows
-            .filter { row in
-                CDLLateCaseFollowUpService.shouldIncludeInLateRequest(
-                    row: row,
-                    lateBusinessDays: lateDaysByID[row.id],
-                    asOf: selectedDay
-                )
-            }
-            .sorted { sortLateRequestRows($0, $1, lateDaysByID: lateDaysByID) }
-    }
-
-    private var cdlLateFollowUpHoldRows: [CDLCaseLog] {
-        let lateDaysByID = cdlLateDaysByID
-        return cdlLateCandidateRows
-            .filter { row in
-                guard (lateDaysByID[row.id] ?? 0) > 0 else { return false }
-                return CDLLateCaseFollowUpService.isOnFollowUpHold(row: row, asOf: selectedDay)
-            }
-            .sorted(by: sortFollowUpHoldRows)
-    }
-
-    private var cdlLateCandidateRows: [CDLCaseLog] {
-        rows.filter {
-            isAtCDL($0)
-                && $0.resolvedLabName.compare(CDLCaseLog.defaultLabName, options: .caseInsensitive) == .orderedSame
-        }
+        let requestRows = candidates.filter { row in
+            CDLLateCaseFollowUpService.shouldIncludeInLateRequest(
+                row: row,
+                lateBusinessDays: lateDaysByID[row.id],
+                asOf: selectedDay
+            )
+        }.sorted { sortLateRequestRows($0, $1, lateDaysByID: lateDaysByID) }
+        let holdRows = candidates.filter { row in
+            guard (lateDaysByID[row.id] ?? 0) > 0 else { return false }
+            return CDLLateCaseFollowUpService.isOnFollowUpHold(row: row, asOf: selectedDay)
+        }.sorted(by: sortFollowUpHoldRows)
+        return CDLLateRequestListData(lateDaysByID: lateDaysByID, requestRows: requestRows, holdRows: holdRows)
     }
 
     private var cdlLateCases: [CDLLateCaseMailItem] {
-        let lateDaysByID = cdlLateDaysByID
-        return cdlLateRequestRows
+        let data = cdlLateListData
+        let lateDaysByID = data.lateDaysByID
+        return data.requestRows
             .map { row in
                 CDLLateCaseMailItem(
                     id: row.id,
@@ -291,365 +304,40 @@ struct DailySummaryView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section("Executive PDF report") {
-                    Picker("Period", selection: $reportPeriod) {
-                        ForEach(ExecutiveReportPeriod.allCases) { period in
-                            Text(period.rawValue).tag(period)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-
-                    DatePicker("Anchor date", selection: $reportAnchorDate, displayedComponents: .date)
-                    ControlGroup {
-                        Button("Previous") {
-                            shiftReportAnchor(by: -1)
-                        }
-                        Button("Today") {
-                            reportAnchorDate = Date()
-                        }
-                        Button("Next") {
-                            shiftReportAnchor(by: 1)
-                        }
-                    }
-                    .font(.caption)
-
-                    Text("Reporting range: \(reportPeriod.rangeLabel(anchorDate: reportAnchorDate))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    Button(exportingReport ? "Generating PDF..." : "Generate \(reportPeriod.rawValue) Executive PDF") {
-                        generateExecutiveReportPDF()
-                    }
-                    .disabled(exportingReport)
-
-                    Button(exportingReport ? "Generating PDF..." : "Generate & Email Monthly Executive Report") {
-                        generateAndEmailMonthlyExecutiveReport()
-                    }
-                    .disabled(exportingReport)
-
-                    Text("\(monthlyExecutiveReportRecipientCount) doctor/executive recipient\(monthlyExecutiveReportRecipientCount == 1 ? "" : "s") configured. Recipients are added as Bcc.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-
-                    if hasCurrentExecutiveReport, let reportURL {
-                        ShareLink(item: reportURL) {
-                            Label("Share latest report", systemImage: "square.and.arrow.up")
-                        }
-                        Text(reportURL.lastPathComponent)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    } else if reportURL != nil {
-                        Text("Period/date changed. Generate again to save/share the \(reportPeriod.rawValue.lowercased()) report.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Text("Executive brief preview")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    TextEditor(text: .constant(executiveBriefText))
-                        .frame(minHeight: 180)
-                        .font(.caption.monospaced())
-
-                    Button("Copy executive brief") {
-                        UIPasteboard.general.setValue(executiveBriefText, forPasteboardType: UTType.plainText.identifier)
+            VStack(spacing: 0) {
+                Picker("Report section", selection: $selectedPage) {
+                    ForEach(ReportsPage.allCases) { page in
+                        Text(page.rawValue).tag(page)
                     }
                 }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 12)
+                .accessibilityIdentifier("reports.sectionPicker")
 
-                Section("Weekly doctor update") {
-                    DatePicker("Week of", selection: $weekAnchor, displayedComponents: .date)
-                    Text("Range: \(weekInterval.start.formatted(date: .abbreviated, time: .omitted)) - \(Calendar.current.date(byAdding: .day, value: -1, to: weekInterval.end)!.formatted(date: .abbreviated, time: .omitted))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    if weeklyStats.isEmpty {
-                        Text("No weekly case activity.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(weeklyStats) { row in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(row.doctor).bold()
-                                Text("Out \(row.outgoing) | In \(row.incoming) | Open \(row.open) | Done \(row.completed)")
-                                    .font(.caption)
-                                Text("Overdue \(row.overdue) | Needs review \(row.needsReview) | Late returns \(row.lateReturns)")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 24) {
+                        switch selectedPage {
+                        case .overview:
+                            overviewPage
+                        case .documents:
+                            documentsPage
+                        case .followUp:
+                            followUpPage
                         }
                     }
-
-                    TextEditor(text: .constant(weeklyDoctorUpdateText()))
-                        .frame(minHeight: 180)
-                        .font(.caption.monospaced())
-
-                    Button("Copy weekly doctor update") {
-                        UIPasteboard.general.setValue(weeklyDoctorUpdateText(), forPasteboardType: UTType.plainText.identifier)
-                    }
+                    .frame(maxWidth: 760)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
+                    .frame(maxWidth: .infinity)
                 }
-
-                Section("Daily lab printout") {
-                    DatePicker("Report date", selection: $selectedDay, displayedComponents: .date)
-                    Text("Generate report, auto-attach to email, and keep a printed copy at the lab.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Text("Recipient: \(dailyLabDelivery.resolvedRecipientEmail())")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-
-                    Button(exportingDailyLabReport ? "Generating Daily Lab PDF..." : "Generate + Email Daily Lab Report") {
-                        generateAndEmailDailyLabReport()
-                    }
-                    .disabled(exportingDailyLabReport)
-
-                    if let dailyLabReportURL {
-                        ShareLink(item: dailyLabReportURL) {
-                            Label("Share / Print Daily Lab Report", systemImage: "printer.fill")
-                        }
-                        Button("Open Print Dialog") {
-                            printDailyLabReport()
-                        }
-                        Text(dailyLabReportURL.lastPathComponent)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Section("Doctor coverage printout") {
-                    Text("Moved here from Cases. Print the doctor-facing case list when you need coverage while the app is unavailable.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-
-                    Button(exportingCaseCoveragePrintout ? "Generating case list..." : "Generate doctor case list") {
-                        generateCaseCoveragePrintout()
-                    }
-                    .disabled(exportingCaseCoveragePrintout || rows.isEmpty)
-
-                    if let caseCoveragePrintoutURL {
-                        ShareLink(item: caseCoveragePrintoutURL) {
-                            Label("Share / Print doctor case list", systemImage: "square.and.arrow.up")
-                        }
-                        Button("Open Print Dialog") {
-                            printCaseCoveragePrintout()
-                        }
-                        Text(caseCoveragePrintoutURL.lastPathComponent)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Section("Daily doctor reports") {
-                    DatePicker("Report date", selection: $selectedDay, displayedComponents: .date)
-                    Text("Create one polished doctor-indexed report, addressed to you, Bcc'd to eligible doctors, and CC'd to configured assistants.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Button {
-                        launchDoctorReportDispatch(.combined)
-                    } label: {
-                        doctorReportLaunchLabel(
-                            "Send One Combined Morning Report",
-                            isLaunching: doctorReportLaunch == .combined
-                        )
-                    }
-                    .disabled(doctorReportLaunch != nil)
-                    Button {
-                        launchDoctorReportDispatch(.individual)
-                    } label: {
-                        doctorReportLaunchLabel(
-                            "Send Remaining Individual Reports",
-                            isLaunching: doctorReportLaunch == .individual
-                        )
-                    }
-                    .disabled(doctorReportLaunch != nil)
-                    Button {
-                        launchDoctorReportDispatch(.review)
-                    } label: {
-                        doctorReportLaunchLabel(
-                            "Review / Preview Daily Doctor Reports",
-                            isLaunching: doctorReportLaunch == .review
-                        )
-                    }
-                    .disabled(doctorReportLaunch != nil)
-                    Text("Review / Preview shows the combined report plus each individual doctor report for single-doctor resends.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-
-                Section("CDL late-case request") {
-                    DatePicker("As-of date", selection: $selectedDay, displayedComponents: .date)
-                    Text("Request now: \(cdlLateCases.count) | On CDL promise hold: \(cdlLateFollowUpHoldRows.count)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Text("To: \(cdlLateCaseDelivery.resolvedToRecipients().joined(separator: ", "))")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Text("CC: \(cdlLateCaseDelivery.resolvedCCRecipients().joined(separator: ", "))")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-
-                    Button {
-                        beginLateCaseRequestEmail()
-                    } label: {
-                        doctorReportLaunchLabel(
-                            "Generate + Email CDL Late Case Request",
-                            isLaunching: preparingLateCaseRequest
-                        )
-                    }
-                    .disabled(preparingLateCaseRequest)
-
-                    if !cdlLateRequestRows.isEmpty {
-                        ForEach(cdlLateRequestRows.prefix(6)) { row in
-                            VStack(alignment: .leading, spacing: 8) {
-                                NavigationLink {
-                                    CDLCaseDetailView(row: row)
-                                } label: {
-                                    lateCaseReportRow(row, asOf: cdlLateRequestAsOf)
-                                }
-                                Button {
-                                    lateFollowUpEditorRow = row
-                                } label: {
-                                    Label("Record CDL response / ETA", systemImage: "calendar")
-                                }
-                                .font(.caption.weight(.semibold))
-                                .buttonStyle(.bordered)
-                            }
-                        }
-                    }
-
-                    if !cdlLateFollowUpHoldRows.isEmpty {
-                        DisclosureGroup("Waiting on CDL responses") {
-                            ForEach(cdlLateFollowUpHoldRows.prefix(8)) { row in
-                                VStack(alignment: .leading, spacing: 8) {
-                                    NavigationLink {
-                                        CDLCaseDetailView(row: row)
-                                    } label: {
-                                        followUpHoldReportRow(row)
-                                    }
-                                    Button {
-                                        lateFollowUpEditorRow = row
-                                    } label: {
-                                        Label("Update CDL response / ETA", systemImage: "calendar")
-                                    }
-                                    .font(.caption.weight(.semibold))
-                                    .buttonStyle(.bordered)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Section("Daily summary") {
-                    DatePicker("Date", selection: $selectedDay, displayedComponents: .date)
-                    Picker("Source", selection: $selectedSourceFilter) {
-                        ForEach(OperationalSourceFilter.allCases) { filter in
-                            Text(filter.rawValue).tag(filter)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-
-                    HStack { Text("Total Open Work"); Spacer(); Text("\(operationalSnapshot.totalOpenWork)") }
-                    HStack { Text("Completed Today"); Spacer(); Text("\(operationalSnapshot.totalCompletedToday)") }
-                    HStack { Text("CDL Open"); Spacer(); Text("\(operationalSnapshot.cdlOpen)") }
-                    HStack { Text("Lab Open"); Spacer(); Text("\(operationalSnapshot.labOpen)") }
-                    HStack { Text("Due Today"); Spacer(); Text("\(operationalSnapshot.dueToday)") }
-                    HStack { Text("Overdue"); Spacer(); Text("\(operationalSnapshot.overdue)") }
-                    HStack { Text("Incoming"); Spacer(); Text("\(incoming)") }
-                    HStack { Text("Outgoing"); Spacer(); Text("\(outgoing)") }
-                    HStack { Text("New reworks"); Spacer(); Text("\(newReworks)") }
-                }
-
-                Section("Doctor workload") {
-                    if operationalSnapshot.doctorRows.isEmpty {
-                        Text("No doctor activity matched the current daily filter.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(operationalSnapshot.doctorRows) { row in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(row.doctorName)
-                                    .bold()
-                                Text("CDL \(row.cdlCount) | Lab \(row.labCount) | Combined \(row.combinedCount)")
-                                    .font(.caption)
-                                Text("Open \(row.openCount) | Completed today \(row.completedToday) | Overdue \(row.overdueCount)")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-
-                Section("Lab timing by task type") {
-                    Picker("Window", selection: $selectedLabTimingWindow) {
-                        ForEach(LabTimingWindow.allCases) { window in
-                            Text(window.rawValue).tag(window)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-
-                    if labTimingAnalytics.trackedCases == 0 {
-                        Text("No completed lab jobs with tracked lab time in this window yet.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        HStack {
-                            Text("Tracked completed jobs")
-                            Spacer()
-                            Text("\(labTimingAnalytics.trackedCases)")
-                        }
-                        HStack {
-                            Text("Completed without timing")
-                            Spacer()
-                            Text("\(labTimingAnalytics.untrackedCompletedCases)")
-                        }
-                        HStack {
-                            Text("Tracked work units")
-                            Spacer()
-                            Text("\(labTimingAnalytics.totalWorkUnits)")
-                        }
-                        HStack {
-                            Text("Avg time per case")
-                            Spacer()
-                            Text(minutesLabel(labTimingAnalytics.averageMinutesPerCase))
-                        }
-                        HStack {
-                            Text("Avg time per unit")
-                            Spacer()
-                            Text(minutesLabel(labTimingAnalytics.averageMinutesPerUnit))
-                        }
-
-                        ForEach(labTimingAnalytics.taskRows) { row in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(row.taskLabel)
-                                    .bold()
-                                Text("\(row.trackedCases) case\(row.trackedCases == 1 ? "" : "s") • \(row.totalWorkUnits) \(LabWorkLog.pluralizedWorkUnitLabel(row.workUnitLabel, count: row.totalWorkUnits))")
-                                    .font(.caption)
-                                Text("Avg \(minutesLabel(row.averageMinutesPerCase)) per case • \(minutesLabel(row.averageMinutesPerUnit)) per \(row.workUnitLabel)")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-
-                        if labTimingAnalytics.untrackedCompletedCases > 0 {
-                            Text("Timing averages use completed lab jobs with at least 1 minute of tracked lab time.")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        Text("Multi-part lab jobs split tracked time across selected task types using learned single-task averages when available, otherwise by work units.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Section("Avg turnaround by case type") {
-                    if avgTurnaroundByCaseType.isEmpty {
-                        Text("-").foregroundStyle(.secondary)
-                    } else {
-                        ForEach(avgTurnaroundByCaseType, id: \.0) { (t, avg) in
-                            HStack { Text(t); Spacer(); Text(String(format: "%.1f wd", avg)) }
-                        }
-                    }
-                }
+                .id(selectedPage)
             }
             .clinicScreenSurface()
             .navigationTitle("Reports")
+            .navigationBarTitleDisplayMode(.inline)
             .alert("Report action failed", isPresented: Binding(
                 get: { reportErrorMessage != nil },
                 set: { if !$0 { reportErrorMessage = nil } }
@@ -736,9 +424,519 @@ struct DailySummaryView: View {
         }
     }
 
+    private var reportColumns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 12), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
+    }
+
     @ViewBuilder
-    private func lateCaseReportRow(_ row: CDLCaseLog, asOf: Date) -> some View {
-        let lateDays = lateBusinessDays(for: row, asOf: asOf) ?? 0
+    private var overviewPage: some View {
+        let snapshot = operationalSnapshot
+        let selectedDayRows = dayRows
+        let incoming = selectedDayRows.filter { $0.direction.lowercased() == "incoming" }.count
+        let outgoing = selectedDayRows.filter { $0.direction.lowercased() == "outgoing" }.count
+        let reworks = selectedDayRows.filter { $0.status.lowercased() == "rework" }.count
+
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Clinic performance")
+                .font(.title2.weight(.bold))
+            Text("Workload, progress, and the details behind them.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("reports.overview")
+
+        ReportGroup(title: "Daily view", symbol: "calendar") {
+            DatePicker("Date", selection: $selectedDay, displayedComponents: .date)
+            reportDateNavigation(previous: { shiftSelectedDay(by: -1) },
+                                 today: { selectedDay = Calendar.current.startOfDay(for: Date()) },
+                                 next: { shiftSelectedDay(by: 1) })
+            Picker("Source", selection: $selectedSourceFilter) {
+                ForEach(OperationalSourceFilter.allCases) { filter in
+                    Text(filter.rawValue).tag(filter)
+                }
+            }
+            .pickerStyle(.segmented)
+        }
+
+        LazyVGrid(columns: reportColumns, spacing: 12) {
+            ReportMetric(title: "Open work", value: snapshot.totalOpenWork, symbol: "tray.full.fill", tint: ClinicVAColor.primaryBlue)
+            ReportMetric(title: "Completed today", value: snapshot.totalCompletedToday, symbol: "checkmark.circle.fill", tint: ClinicVAColor.primaryBlue)
+            ReportMetric(title: "CDL open", value: snapshot.cdlOpen, symbol: "shippingbox.fill", tint: ClinicVAColor.healthAccent)
+            ReportMetric(title: "Lab open", value: snapshot.labOpen, symbol: "flask.fill", tint: ClinicVAColor.statusInHouseLab)
+            ReportMetric(title: "Due today", value: snapshot.dueToday, symbol: "calendar.badge.clock", tint: ClinicVAColor.primaryBlue)
+            ReportMetric(title: "Overdue", value: snapshot.overdue, symbol: "clock.badge.exclamationmark.fill", tint: ClinicVAColor.statusLate)
+        }
+
+        ReportGroup(title: "CDL activity", symbol: "arrow.left.arrow.right") {
+            ReportValueRow(title: "Incoming", value: "\(incoming)")
+            ReportValueRow(title: "Outgoing", value: "\(outgoing)")
+            ReportValueRow(title: "New reworks", value: "\(reworks)")
+        }
+        ReportGroup(title: "Doctor workload", symbol: "stethoscope") {
+            if snapshot.doctorRows.isEmpty {
+                Text("No doctor activity matched the current daily filter.")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(snapshot.doctorRows) { row in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(row.doctorName)
+                            .font(.headline)
+                        Text("CDL \(row.cdlCount) | Lab \(row.labCount) | Combined \(row.combinedCount)")
+                            .font(.caption)
+                        Text("Open \(row.openCount) | Completed today \(row.completedToday) | Overdue \(row.overdueCount)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        labTimingSection
+        turnaroundSection
+    }
+
+    @ViewBuilder
+    private var labTimingSection: some View {
+        let labTimingAnalytics = self.labTimingAnalytics
+        ReportGroup(title: "Lab timing by task type", symbol: "stopwatch") {
+            Picker("Window", selection: $selectedLabTimingWindow) {
+                ForEach(LabTimingWindow.allCases) { window in
+                    Text(window.rawValue).tag(window)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            if labTimingAnalytics.trackedCases == 0 {
+                Text("No completed lab jobs with tracked lab time in this window yet.")
+                    .foregroundStyle(.secondary)
+            } else {
+                HStack {
+                    Text("Tracked completed jobs")
+                    Spacer()
+                    Text("\(labTimingAnalytics.trackedCases)")
+                }
+                HStack {
+                    Text("Completed without timing")
+                    Spacer()
+                    Text("\(labTimingAnalytics.untrackedCompletedCases)")
+                }
+                HStack {
+                    Text("Tracked work units")
+                    Spacer()
+                    Text("\(labTimingAnalytics.totalWorkUnits)")
+                }
+                HStack {
+                    Text("Avg time per case")
+                    Spacer()
+                    Text(minutesLabel(labTimingAnalytics.averageMinutesPerCase))
+                }
+                HStack {
+                    Text("Avg time per unit")
+                    Spacer()
+                    Text(minutesLabel(labTimingAnalytics.averageMinutesPerUnit))
+                }
+
+                ForEach(labTimingAnalytics.taskRows) { row in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(row.taskLabel)
+                            .font(.headline)
+                        Text("\(row.trackedCases) case\(row.trackedCases == 1 ? "" : "s") • \(row.totalWorkUnits) \(LabWorkLog.pluralizedWorkUnitLabel(row.workUnitLabel, count: row.totalWorkUnits))")
+                            .font(.caption)
+                        Text("Avg \(minutesLabel(row.averageMinutesPerCase)) per case • \(minutesLabel(row.averageMinutesPerUnit)) per \(row.workUnitLabel)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if labTimingAnalytics.untrackedCompletedCases > 0 {
+                    Text("Timing averages use completed lab jobs with at least 1 minute of tracked lab time.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Text("Multi-part lab jobs split tracked time across selected task types using learned single-task averages when available, otherwise by work units.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var turnaroundSection: some View {
+        let avgTurnaroundByCaseType = self.avgTurnaroundByCaseType
+        ReportGroup(title: "Average turnaround", symbol: "clock.arrow.circlepath") {
+            if avgTurnaroundByCaseType.isEmpty {
+                Text("No cases completed on this date.").foregroundStyle(.secondary)
+            } else {
+                ForEach(avgTurnaroundByCaseType, id: \.0) { (t, avg) in
+                    HStack { Text(t); Spacer(); Text(String(format: "%.1f wd", avg)) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var documentsPage: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Create & share")
+                .font(.title2.weight(.bold))
+            Text("Choose a report, then generate, email, or print.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("reports.documents")
+
+        executiveDocuments
+        doctorDocuments
+        labDocuments
+        coverageDocuments
+        weeklyDocuments
+    }
+
+    @ViewBuilder
+    private var executiveDocuments: some View {
+        let monthlyExecutiveReportRecipientCount = self.monthlyExecutiveReportRecipientCount
+        ReportGroup(title: "Executive PDF", symbol: "doc.richtext") {
+            Picker("Period", selection: $reportPeriod) {
+                ForEach(ExecutiveReportPeriod.allCases) { period in
+                    Text(period.rawValue).tag(period)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            DatePicker("Anchor date", selection: $reportAnchorDate, displayedComponents: .date)
+            reportDateNavigation(previous: { shiftReportAnchor(by: -1) },
+                                 today: { reportAnchorDate = Date() },
+                                 next: { shiftReportAnchor(by: 1) })
+
+            Text("Reporting range: \(reportPeriod.rangeLabel(anchorDate: reportAnchorDate))")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Button(exportingReport ? "Generating PDF..." : "Generate \(reportPeriod.rawValue) Executive PDF", systemImage: "doc.badge.plus") {
+                generateExecutiveReportPDF()
+            }
+            .buttonStyle(ReportPrimaryButtonStyle())
+            .accessibilityIdentifier("reports.executive.generate")
+            .disabled(exportingReport)
+
+            Button(exportingReport ? "Generating PDF..." : "Generate & Email Monthly Executive Report", systemImage: "envelope") {
+                generateAndEmailMonthlyExecutiveReport()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .disabled(exportingReport)
+
+            Text("\(monthlyExecutiveReportRecipientCount) doctor/executive recipient\(monthlyExecutiveReportRecipientCount == 1 ? "" : "s") configured. Recipients are added as Bcc.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            if hasCurrentExecutiveReport, let reportURL {
+                ShareLink(item: reportURL) {
+                    Label("Share latest report", systemImage: "square.and.arrow.up")
+                }
+                Text(reportURL.lastPathComponent)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else if reportURL != nil {
+                Text("Period/date changed. Generate again to save/share the \(reportPeriod.rawValue.lowercased()) report.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            DisclosureGroup("Executive brief preview", isExpanded: $executivePreviewExpanded) {
+                if executivePreviewExpanded {
+                    Text(executiveBriefText)
+                        .font(.subheadline.monospaced())
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 8)
+                }
+            }
+            .accessibilityIdentifier("reports.executive.preview")
+
+            Button("Copy executive brief", systemImage: "doc.on.doc") {
+                UIPasteboard.general.setValue(executiveBriefText, forPasteboardType: UTType.plainText.identifier)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+        }
+    }
+
+    private var doctorDocuments: some View {
+        ReportGroup(title: "Daily doctor reports", symbol: "stethoscope") {
+            DatePicker("Report date", selection: $selectedDay, displayedComponents: .date)
+            Text("Create one polished doctor-indexed report, addressed to you, Bcc'd to eligible doctors, and CC'd to configured assistants.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Button {
+                launchDoctorReportDispatch(.combined)
+            } label: {
+                doctorReportLaunchLabel(
+                    "Send One Combined Morning Report",
+                    isLaunching: doctorReportLaunch == .combined
+                )
+            }
+            .buttonStyle(ReportPrimaryButtonStyle())
+            .accessibilityIdentifier("reports.doctors.combined")
+            .disabled(doctorReportLaunch != nil)
+            Button {
+                launchDoctorReportDispatch(.individual)
+            } label: {
+                doctorReportLaunchLabel(
+                    "Send Remaining Individual Reports",
+                    isLaunching: doctorReportLaunch == .individual
+                )
+            }
+            .buttonStyle(.bordered)
+            .disabled(doctorReportLaunch != nil)
+            Button {
+                launchDoctorReportDispatch(.review)
+            } label: {
+                doctorReportLaunchLabel(
+                    "Review / Preview Daily Doctor Reports",
+                    isLaunching: doctorReportLaunch == .review
+                )
+            }
+            .buttonStyle(.bordered)
+            .disabled(doctorReportLaunch != nil)
+            Text("Review / Preview shows the combined report plus each individual doctor report for single-doctor resends.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var labDocuments: some View {
+        ReportGroup(title: "Daily lab printout", symbol: "printer") {
+            DatePicker("Report date", selection: $selectedDay, displayedComponents: .date)
+            Text("Generate report, auto-attach to email, and keep a printed copy at the lab.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text("Recipient: \(dailyLabDelivery.resolvedRecipientEmail())")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            Button(exportingDailyLabReport ? "Generating Daily Lab PDF..." : "Generate + Email Daily Lab Report", systemImage: "envelope.badge") {
+                generateAndEmailDailyLabReport()
+            }
+            .buttonStyle(ReportPrimaryButtonStyle())
+            .accessibilityIdentifier("reports.lab.generate")
+            .disabled(exportingDailyLabReport)
+
+            if let dailyLabReportURL {
+                ShareLink(item: dailyLabReportURL) {
+                    Label("Share / Print Daily Lab Report", systemImage: "printer.fill")
+                }
+                Button("Open Print Dialog", systemImage: "printer.fill") {
+                    printDailyLabReport()
+                }
+                Text(dailyLabReportURL.lastPathComponent)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var coverageDocuments: some View {
+        ReportGroup(title: "Doctor coverage", symbol: "person.2") {
+            Text("Print a doctor-facing case list for coverage when the app is unavailable.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            Button(exportingCaseCoveragePrintout ? "Generating case list..." : "Generate doctor case list", systemImage: "printer") {
+                generateCaseCoveragePrintout()
+            }
+            .buttonStyle(ReportPrimaryButtonStyle())
+            .accessibilityIdentifier("reports.coverage.generate")
+            .disabled(exportingCaseCoveragePrintout || rows.isEmpty)
+
+            if let caseCoveragePrintoutURL {
+                ShareLink(item: caseCoveragePrintoutURL) {
+                    Label("Share / Print doctor case list", systemImage: "square.and.arrow.up")
+                }
+                Button("Open Print Dialog", systemImage: "printer.fill") {
+                    printCaseCoveragePrintout()
+                }
+                Text(caseCoveragePrintoutURL.lastPathComponent)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var weeklyDocuments: some View {
+        ReportGroup(title: "Weekly doctor update", symbol: "calendar.badge.clock") {
+            DatePicker("Week of", selection: $weekAnchor, displayedComponents: .date)
+            Text("Range: \(weekInterval.start.formatted(date: .abbreviated, time: .omitted)) - \(Calendar.current.date(byAdding: .day, value: -1, to: weekInterval.end)!.formatted(date: .abbreviated, time: .omitted))")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            DisclosureGroup("Preview weekly doctor update", isExpanded: $weeklyPreviewExpanded) {
+                if weeklyPreviewExpanded {
+                    weeklyPreview
+                }
+            }
+            .accessibilityIdentifier("reports.weekly.preview")
+
+            Button("Copy weekly doctor update", systemImage: "doc.on.doc") {
+                UIPasteboard.general.setValue(weeklyDoctorUpdateText(stats: weeklyStats), forPasteboardType: UTType.plainText.identifier)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+        }
+    }
+
+    @ViewBuilder
+    private var weeklyPreview: some View {
+        let stats = weeklyStats
+        VStack(alignment: .leading, spacing: 16) {
+            if stats.isEmpty {
+                Text("No weekly case activity.")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(stats) { row in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(row.doctor).font(.headline)
+                        Text("Out \(row.outgoing) · In \(row.incoming) · Open \(row.open) · Done \(row.completed)")
+                            .font(.caption)
+                        Text("Overdue \(row.overdue) · Needs review \(row.needsReview) · Late returns \(row.lateReturns)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Text(weeklyDoctorUpdateText(stats: stats))
+                .font(.subheadline.monospaced())
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.top, 8)
+    }
+
+    @ViewBuilder
+    private var followUpPage: some View {
+        let lateData = cdlLateListData
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Keep cases on track")
+                .font(.title2.weight(.bold))
+            Text("Request updates and record return dates from CDL.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("reports.followUp")
+
+        LazyVGrid(columns: reportColumns, spacing: 12) {
+            ReportMetric(title: "Request now", value: lateData.requestRows.count,
+                         symbol: "envelope.badge", tint: ClinicVAColor.statusLate)
+            ReportMetric(title: "Promise hold", value: lateData.holdRows.count,
+                         symbol: "calendar.badge.clock", tint: ClinicVAColor.primaryBlue)
+        }
+        ReportGroup(title: "CDL late-case request", symbol: "shippingbox") {
+            DatePicker("As-of date", selection: $selectedDay, displayedComponents: .date)
+            Text("Request now: \(lateData.requestRows.count) | On CDL promise hold: \(lateData.holdRows.count)")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text("To: \(cdlLateCaseDelivery.resolvedToRecipients().joined(separator: ", "))")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Text("CC: \(cdlLateCaseDelivery.resolvedCCRecipients().joined(separator: ", "))")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            Button {
+                beginLateCaseRequestEmail()
+            } label: {
+                doctorReportLaunchLabel(
+                    "Generate + Email CDL Late Case Request",
+                    isLaunching: preparingLateCaseRequest
+                )
+            }
+            .buttonStyle(ReportPrimaryButtonStyle())
+            .accessibilityIdentifier("reports.followUp.generate")
+            .disabled(preparingLateCaseRequest)
+
+            if !lateData.requestRows.isEmpty {
+                ForEach(lateData.requestRows.prefix(6)) { row in
+                    VStack(alignment: .leading, spacing: 8) {
+                        NavigationLink {
+                            CDLCaseDetailView(row: row)
+                        } label: {
+                            lateCaseReportRow(row, lateDays: lateData.lateDaysByID[row.id] ?? 0)
+                        }
+                        Button {
+                            lateFollowUpEditorRow = row
+                        } label: {
+                            Label("Record CDL response / ETA", systemImage: "calendar")
+                        }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.bordered)
+                    }
+                }
+            }
+
+            if !lateData.holdRows.isEmpty {
+                DisclosureGroup("Waiting on CDL responses") {
+                    ForEach(lateData.holdRows.prefix(8)) { row in
+                        VStack(alignment: .leading, spacing: 8) {
+                            NavigationLink {
+                                CDLCaseDetailView(row: row)
+                            } label: {
+                                followUpHoldReportRow(row)
+                            }
+                            Button {
+                                lateFollowUpEditorRow = row
+                            } label: {
+                                Label("Update CDL response / ETA", systemImage: "calendar")
+                            }
+                            .font(.caption.weight(.semibold))
+                            .buttonStyle(.bordered)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func shiftSelectedDay(by days: Int) {
+        selectedDay = Calendar.current.date(byAdding: .day, value: days, to: selectedDay) ?? selectedDay
+    }
+
+    private func reportDateNavigation(previous: @escaping () -> Void,
+                                      today: @escaping () -> Void,
+                                      next: @escaping () -> Void) -> some View {
+        HStack(spacing: 8) {
+            Button(action: previous) {
+                if dynamicTypeSize.isAccessibilitySize {
+                    Image(systemName: "chevron.left")
+                        .frame(minWidth: 44, minHeight: 44)
+                } else {
+                    Label("Previous", systemImage: "chevron.left")
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                }
+            }
+            .accessibilityLabel("Previous")
+            Button(action: today) {
+                Text("Today")
+                    .frame(maxWidth: .infinity, minHeight: dynamicTypeSize.isAccessibilitySize ? 44 : 32)
+            }
+            Button(action: next) {
+                if dynamicTypeSize.isAccessibilitySize {
+                    Image(systemName: "chevron.right")
+                        .frame(minWidth: 44, minHeight: 44)
+                } else {
+                    Label("Next", systemImage: "chevron.right")
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                }
+            }
+            .accessibilityLabel("Next")
+        }
+        .font(.subheadline.weight(.semibold))
+        .buttonStyle(.bordered)
+    }
+
+    @ViewBuilder
+    private func lateCaseReportRow(_ row: CDLCaseLog, lateDays: Int) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("\(doctorCaseNumber(row)) - \(doctorPatientInfo(row))")
                 .font(.subheadline.weight(.semibold))
@@ -776,6 +974,10 @@ struct DailySummaryView: View {
                 ProgressView()
                     .controlSize(.mini)
             }
+            if !isLaunching {
+                Image(systemName: "envelope")
+                    .accessibilityHidden(true)
+            }
             Text(isLaunching ? "Opening..." : title)
         }
     }
@@ -804,11 +1006,11 @@ struct DailySummaryView: View {
         }
     }
 
-    private func weeklyDoctorUpdateText() -> String {
+    private func weeklyDoctorUpdateText(stats: [DoctorWeeklyStat]) -> String {
         let start = weekInterval.start.formatted(date: .abbreviated, time: .omitted)
         let end = Calendar.current.date(byAdding: .day, value: -1, to: weekInterval.end)!.formatted(date: .abbreviated, time: .omitted)
 
-        if weeklyStats.isEmpty {
+        if stats.isEmpty {
             return """
 Weekly CDL Update (\(start) - \(end))
 
@@ -820,7 +1022,7 @@ No case activity recorded this week.
         body.append("Weekly CDL Update (\(start) - \(end))")
         body.append("")
 
-        for stat in weeklyStats {
+        for stat in stats {
             body.append("\(stat.doctor)")
             body.append("- Outgoing: \(stat.outgoing), Incoming: \(stat.incoming), Open: \(stat.open), Completed: \(stat.completed)")
             body.append("- Overdue at CDL: \(stat.overdue), Needs review: \(stat.needsReview), Late returns: \(stat.lateReturns)")
@@ -842,11 +1044,6 @@ No case activity recorded this week.
     private func summarize(_ value: String, max: Int) -> String {
         if value.count <= max { return value }
         return String(value.prefix(max)) + "..."
-    }
-
-    private func isInSelectedWeek(_ value: Date?) -> Bool {
-        guard let value else { return false }
-        return value >= weekInterval.start && value < weekInterval.end
     }
 
     private func generateExecutiveReportPDF() {
@@ -1148,17 +1345,6 @@ No case activity recorded this week.
             return lhsEligible < rhsEligible
         }
         return doctorCaseNumber(lhs) < doctorCaseNumber(rhs)
-    }
-
-    private func lateBusinessDays(for row: CDLCaseLog, asOf: Date) -> Int? {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = DoctorDailyReportService.defaultTimeZone
-        return turnaroundPolicy.lateBusinessDays(
-            for: row,
-            asOf: asOf,
-            calendar: calendar,
-            comparisonRows: rows
-        )
     }
 
     private func shiftReportAnchor(by step: Int) {
@@ -1578,3 +1764,99 @@ private struct CDLLateCaseRequestMailComposeView: UIViewControllerRepresentable 
     }
 }
 
+private struct ReportGroup<Content: View>: View {
+    let title: String
+    let symbol: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(title, systemImage: symbol)
+                .font(.title3.weight(.bold))
+                .foregroundStyle(.primary)
+                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 16) {
+                content
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(18)
+            .reportCard()
+        }
+    }
+}
+
+private struct ReportMetric: View {
+    let title: String
+    let value: Int
+    let symbol: String
+    let tint: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Image(systemName: symbol)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(tint)
+                .frame(width: 38, height: 38)
+                .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 11))
+                .accessibilityHidden(true)
+            Text(value, format: .number)
+                .font(.largeTitle.weight(.bold))
+                .monospacedDigit()
+                .foregroundStyle(.primary)
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .padding(16)
+        .reportCard()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue("\(value)")
+    }
+}
+
+private struct ReportValueRow: View {
+    let title: String
+    let value: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(title).foregroundStyle(.secondary)
+            Spacer(minLength: 8)
+            Text(value)
+                .fontWeight(.semibold)
+                .monospacedDigit()
+                .multilineTextAlignment(.trailing)
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ReportPrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            .foregroundStyle(.white)
+            .background(Color(hex: 0x005EA2), in: RoundedRectangle(cornerRadius: 12))
+            .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
+    }
+}
+
+private extension View {
+    func reportCard() -> some View {
+        background(ClinicVAColor.card, in: RoundedRectangle(cornerRadius: 18))
+            .overlay {
+                RoundedRectangle(cornerRadius: 18)
+                    .strokeBorder(ClinicVAColor.divider.opacity(0.65), lineWidth: 0.75)
+            }
+    }
+}

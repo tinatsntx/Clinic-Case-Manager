@@ -21,6 +21,7 @@ struct ClinicCaseManagerAgentApp: App {
 }
 
 private enum AppContainerBootstrap {
+    @MainActor
     static func make() -> (container: ModelContainer, warning: String?) {
         AppUITestConfiguration.prepare()
         do {
@@ -32,6 +33,11 @@ private enum AppContainerBootstrap {
                     OperationalAsset.self,
                     configurations: ModelConfiguration(isStoredInMemoryOnly: true)
                 )
+                #if DEBUG && targetEnvironment(simulator)
+                if AppUITestConfiguration.usesPopulatedSyntheticData {
+                    try AppUITestSyntheticFixtures.populate(in: testContainer.mainContext)
+                }
+                #endif
                 return (testContainer, nil)
             }
             let container = try ModelContainer(

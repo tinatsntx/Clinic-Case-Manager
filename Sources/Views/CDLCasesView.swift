@@ -42,6 +42,7 @@ private struct CDLCaseListMetadata {
     let isOverdue: Bool
     let needsReview: Bool
     let isReceivedToday: Bool
+    let receivedSortDate: Date
     let sortPriority: Int
 }
 
@@ -58,6 +59,7 @@ private struct CDLCasesListData {
 
 struct CDLCasesView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ObservedObject private var syncSettings = WebCDLSyncConnectionSettings.shared
     @StateObject private var turnaroundPolicy = CDLTurnaroundPolicyService.shared
     @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
@@ -96,32 +98,66 @@ struct CDLCasesView: View {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 12) {
+                            Button { showImportSheet = true } label: {
+                                Label("Import", systemImage: "doc.text.viewfinder")
+                                    .frame(maxWidth: .infinity, minHeight: 32)
+                            }
+                            .accessibilityLabel("Import paperwork")
+                            .accessibilityIdentifier("cases.import")
+                            Button { showReceiveSheet = true } label: {
+                                Label("Receive", systemImage: "tray.and.arrow.down")
+                                    .frame(maxWidth: .infinity, minHeight: 32)
+                            }
+                            .accessibilityLabel("Receive case")
+                            .accessibilityIdentifier("cases.receive")
+                        }
+                        .buttonStyle(.bordered)
+                        .font(.subheadline.weight(.semibold))
+
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ForEach(CDLListFilter.allCases) { filter in
                                     Button(filter.rawValue) {
                                         AppHaptics.selection()
-                                        withAnimation(.easeInOut(duration: 0.15)) {
-                                            selectedFilter = filter
-                                        }
+                                        selectedFilter = filter
                                     }
                                     .font(.caption.weight(.semibold))
                                     .padding(.horizontal, 12)
-                                    .padding(.vertical, 7)
-                                    .background(selectedFilter == filter ? ClinicVAColor.selectedField : ClinicVAColor.divider.opacity(0.65))
+                                    .frame(minHeight: 44)
+                                    .background(selectedFilter == filter ? ClinicVAColor.navy : ClinicVAColor.background)
                                     .clipShape(Capsule())
-                                    .foregroundStyle(selectedFilter == filter ? ClinicVAColor.navy : ClinicVAColor.text)
+                                    .foregroundStyle(selectedFilter == filter ? .white : ClinicVAColor.text)
+                                    .buttonStyle(.plain)
+                                    .accessibilityAddTraits(selectedFilter == filter ? .isSelected : [])
                                 }
                             }
                             .padding(.vertical, 2)
                         }
 
-                        TextField("Search cases...", text: $search)
-                            .focused($searchFieldFocused)
-                            .submitLabel(.search)
-                            .onSubmit {
-                                searchFieldFocused = false
+                        HStack(spacing: 10) {
+                            Image(systemName: "magnifyingglass")
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                            TextField("Search cases...", text: $search)
+                                .focused($searchFieldFocused)
+                                .submitLabel(.search)
+                                .onSubmit { searchFieldFocused = false }
+                            if !search.isEmpty {
+                                Button { search = "" } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .frame(width: 44, height: 44)
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(.secondary)
+                                .accessibilityLabel("Clear search")
+                                .accessibilityIdentifier("cases.clearSearch")
                             }
+                        }
+                        .padding(.leading, 12)
+                        .padding(.trailing, search.isEmpty ? 12 : 0)
+                        .frame(minHeight: 48)
+                        .background(ClinicVAColor.background, in: RoundedRectangle(cornerRadius: 12))
 
                         Picker("Sort", selection: $selectedSortMode) {
                             ForEach(CDLCasesSortMode.allCases) { mode in
@@ -133,15 +169,13 @@ struct CDLCasesView: View {
                 }
 
                 Section("At a glance") {
-                    LazyVGrid(columns: [
-                        GridItem(.flexible(), spacing: 10),
-                        GridItem(.flexible(), spacing: 10)
-                    ], spacing: 10) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: dynamicTypeSize.isAccessibilitySize ? 1 : (dynamicTypeSize >= .xxLarge ? 2 : 3)), spacing: 10) {
                         statCardButton(filter: .open, title: "Open", value: listData.openCount, tint: ClinicVAColor.primaryBlue)
                         statCardButton(filter: .overdue, title: "Overdue", value: listData.overdueCount, tint: ClinicVAColor.statusLate)
                         statCardButton(filter: .review, title: "Review", value: listData.reviewQueueCount, tint: ClinicVAColor.statusDueSoon)
                         statCardButton(filter: .receivedToday, title: "Received Today", value: listData.receivedTodayCount, tint: ClinicVAColor.statusCompleted)
                         statCardButton(filter: .dueToday, title: "Due Today", value: listData.dueTodayCount, tint: ClinicVAColor.healthAccent)
+                        statCardButton(filter: .all, title: "All Cases", value: rows.count, tint: ClinicVAColor.secondaryText)
                     }
                     .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                 }
@@ -254,6 +288,7 @@ struct CDLCasesView: View {
             }
             .clinicScreenSurface()
             .navigationTitle("Cases")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     NavigationLink {
@@ -263,15 +298,15 @@ struct CDLCasesView: View {
                     }
                 }
                 ToolbarItemGroup(placement: .navigationBarTrailing) {
-                    Button { showWalkoverSheet = true } label: { Image(systemName: "shippingbox") }
+                    Menu {
+                        Button { showWalkoverSheet = true } label: {
+                            Label("Prepare walkover batch", systemImage: "shippingbox")
+                        }
                         .disabled(listData.walkoverCandidates.isEmpty)
-                    Button { showImportSheet = true } label: { Image(systemName: "doc.text.viewfinder") }
-                        .accessibilityLabel("Import paperwork")
-                        .accessibilityIdentifier("cases.import")
-                    Button { showReceiveSheet = true } label: { Image(systemName: "tray.and.arrow.down") }
-                        .accessibilityLabel("Receive case")
-                        .accessibilityIdentifier("cases.receive")
-                    Button { showAddSheet = true } label: { Image(systemName: "plus") }
+                    } label: {
+                        Label("More case actions", systemImage: "ellipsis")
+                    }
+                    Button { showAddSheet = true } label: { Label("New case", systemImage: "plus") }
                         .accessibilityLabel("New case")
                         .accessibilityIdentifier("cases.add")
                 }
@@ -539,16 +574,19 @@ struct CDLCasesView: View {
         metadataByID.reserveCapacity(rows.count)
 
         for row in rows {
-            let matchedPatient = needsPatientMetadata ? matchedPatient(for: row, patientLookup: patientLookup) : nil
+            // Parsing OCR identity text can be expensive; share its result
+            // across matching, sorting and search for this row.
+            let components = needsPatientMetadata ? PatientCaseLinker.components(from: row) : nil
+            let matchedPatient = matchedPatient(components: components, patientLookup: patientLookup)
             let patientLastName = needsPatientMetadata
-                ? resolvedPatientLastName(for: row, matchedPatient: matchedPatient)
+                ? resolvedPatientLastName(for: row, matchedPatient: matchedPatient, components: components)
                 : displayPatientIdentity(for: row)
             let patientFirstName = needsPatientMetadata
-                ? resolvedPatientFirstName(for: row, matchedPatient: matchedPatient)
+                ? resolvedPatientFirstName(for: row, matchedPatient: matchedPatient, components: components)
                 : row.patientId
             let haystack: String
             if includeSearchHaystack {
-                let patientSearchText = resolvedPatientSearchText(for: row, matchedPatient: matchedPatient)
+                let patientSearchText = resolvedPatientSearchText(matchedPatient: matchedPatient, components: components)
                 haystack = CDLCaseSearchService.searchHaystack(for: row, patientSearchText: patientSearchText)
             } else {
                 haystack = ""
@@ -560,7 +598,7 @@ struct CDLCasesView: View {
                 evaluationContext: turnaroundContext
             )
             let needsReview = row.needsReview || !CDLCaseQualityService.issues(for: row).isEmpty
-            let isReceivedToday = isReceivedToday(row, calendar: calendar)
+            let receiveActivity = CDLCaseComponentService.receiveActivity(for: row, asOf: referenceDate, calendar: calendar)
 
             metadataByID[row.id] = CDLCaseListMetadata(
                 searchHaystack: haystack,
@@ -568,7 +606,8 @@ struct CDLCasesView: View {
                 patientFirstName: patientFirstName,
                 isOverdue: isOverdue,
                 needsReview: needsReview,
-                isReceivedToday: isReceivedToday,
+                isReceivedToday: receiveActivity.isReceivedToday,
+                receivedSortDate: receiveActivity.sortDate,
                 sortPriority: sortPriority(for: row, isOverdue: isOverdue, needsReview: needsReview)
             )
         }
@@ -589,10 +628,10 @@ struct CDLCasesView: View {
     }
 
     private func matchedPatient(
-        for row: CDLCaseLog,
+        components: PatientCaseLinker.Components?,
         patientLookup: [CDLCasePatientLookupKey: Patient]
     ) -> Patient? {
-        guard let key = patientLookupKey(for: row) else { return nil }
+        guard let components, let key = patientLookupKey(for: components) else { return nil }
         return patientLookup[key]
     }
 
@@ -605,8 +644,7 @@ struct CDLCasesView: View {
         return CDLCasePatientLookupKey(lastName: lastName, firstInitial: firstInitial, last4: last4)
     }
 
-    private func patientLookupKey(for row: CDLCaseLog) -> CDLCasePatientLookupKey? {
-        guard let components = PatientCaseLinker.components(from: row) else { return nil }
+    private func patientLookupKey(for components: PatientCaseLinker.Components) -> CDLCasePatientLookupKey? {
         let lastName = components.lastName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let firstInitial = components.firstInitial.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let last4 = String(components.last4.filter(\.isNumber).prefix(4))
@@ -615,7 +653,7 @@ struct CDLCasesView: View {
         return CDLCasePatientLookupKey(lastName: lastName, firstInitial: firstInitial, last4: last4)
     }
 
-    private func resolvedPatientSearchText(for row: CDLCaseLog, matchedPatient: Patient?) -> String {
+    private func resolvedPatientSearchText(matchedPatient: Patient?, components: PatientCaseLinker.Components?) -> String {
         if let matchedPatient {
             return [
                 matchedPatient.fullName,
@@ -626,14 +664,14 @@ struct CDLCasesView: View {
             .joined(separator: " ")
         }
 
-        if let components = PatientCaseLinker.components(from: row) {
+        if let components {
             return [components.lastName, components.firstInitial, components.last4].joined(separator: " ")
         }
 
         return ""
     }
 
-    private func resolvedPatientLastName(for row: CDLCaseLog, matchedPatient: Patient?) -> String {
+    private func resolvedPatientLastName(for row: CDLCaseLog, matchedPatient: Patient?, components: PatientCaseLinker.Components?) -> String {
         if let matchedPatient {
             let lastName = matchedPatient.lastName.trimmingCharacters(in: .whitespacesAndNewlines)
             if !lastName.isEmpty {
@@ -641,7 +679,7 @@ struct CDLCasesView: View {
             }
         }
 
-        if let components = PatientCaseLinker.components(from: row) {
+        if let components {
             let lastName = components.lastName.trimmingCharacters(in: .whitespacesAndNewlines)
             if !lastName.isEmpty {
                 return lastName
@@ -651,7 +689,7 @@ struct CDLCasesView: View {
         return displayPatientIdentity(for: row)
     }
 
-    private func resolvedPatientFirstName(for row: CDLCaseLog, matchedPatient: Patient?) -> String {
+    private func resolvedPatientFirstName(for row: CDLCaseLog, matchedPatient: Patient?, components: PatientCaseLinker.Components?) -> String {
         if let matchedPatient {
             let firstName = matchedPatient.firstName.trimmingCharacters(in: .whitespacesAndNewlines)
             if !firstName.isEmpty {
@@ -659,7 +697,7 @@ struct CDLCasesView: View {
             }
         }
 
-        if let components = PatientCaseLinker.components(from: row) {
+        if let components {
             let firstInitial = components.firstInitial.trimmingCharacters(in: .whitespacesAndNewlines)
             if !firstInitial.isEmpty {
                 return firstInitial
@@ -675,8 +713,8 @@ struct CDLCasesView: View {
         metadataByID: [UUID: CDLCaseListMetadata]
     ) -> Bool {
         if selectedFilter == .receivedToday {
-            let leftReceivedAt = receivedSortDate(for: lhs)
-            let rightReceivedAt = receivedSortDate(for: rhs)
+            let leftReceivedAt = metadataByID[lhs.id]?.receivedSortDate ?? lhs.updatedAt
+            let rightReceivedAt = metadataByID[rhs.id]?.receivedSortDate ?? rhs.updatedAt
             if leftReceivedAt != rightReceivedAt {
                 return leftReceivedAt > rightReceivedAt
             }
@@ -727,21 +765,6 @@ struct CDLCasesView: View {
         case .all:
             return true
         }
-    }
-
-    private func isReceivedToday(_ row: CDLCaseLog, calendar: Calendar) -> Bool {
-        if let receivedAt = row.receivedFromCdlAt, calendar.isDateInToday(receivedAt) {
-            return true
-        }
-        return CDLCaseComponentService.partialReturnRecords(for: row)
-            .contains { calendar.isDateInToday($0.receivedAt) }
-    }
-
-    private func receivedSortDate(for row: CDLCaseLog) -> Date {
-        let componentReceivedAt = CDLCaseComponentService.partialReturnRecords(for: row)
-            .map(\.receivedAt)
-            .max()
-        return row.receivedFromCdlAt ?? componentReceivedAt ?? row.updatedAt
     }
 
     private func sortPriority(for row: CDLCaseLog, isOverdue: Bool, needsReview: Bool) -> Int {
@@ -828,9 +851,7 @@ struct CDLCasesView: View {
     private func statCardButton(filter: CDLListFilter, title: String, value: Int, tint: Color) -> some View {
         Button {
             AppHaptics.selection()
-            withAnimation(.easeInOut(duration: 0.15)) {
-                selectedFilter = filter
-            }
+            selectedFilter = filter
         } label: {
             SummaryStatCard(
                 title: title,

@@ -573,8 +573,8 @@ struct SettingsView: View {
                                 .font(.caption2.weight(.semibold))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
-                                .background((isBuiltIn ? ClinicVAColor.navy : ClinicVAColor.healthAccent).opacity(0.14), in: Capsule())
-                                .foregroundStyle(isBuiltIn ? ClinicVAColor.navy : ClinicVAColor.healthAccent)
+                                .background((isBuiltIn ? ClinicVAColor.primaryBlue : ClinicVAColor.healthAccent).opacity(0.14), in: Capsule())
+                                .foregroundStyle(isBuiltIn ? ClinicVAColor.primaryBlue : ClinicVAColor.healthAccent)
                             Spacer()
                         }
 

@@ -9,19 +9,33 @@ struct SummaryStatCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("\(value)")
-                .font(.title2.weight(.bold))
-                .foregroundStyle(tint)
+            HStack(alignment: .firstTextBaseline) {
+                Text("\(value)")
+                    .font(.title2.weight(.bold))
+                    .monospacedDigit()
+                Spacer(minLength: 0)
+                if isSelected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.caption)
+                        .accessibilityHidden(true)
+                }
+            }
+            .foregroundStyle(tint)
             Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(ClinicVAColor.text)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(isSelected ? ClinicVAColor.selectedField : ClinicVAColor.card, in: RoundedRectangle(cornerRadius: 8))
+        .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+        .padding(12)
+        .background(isSelected ? ClinicVAColor.selectedField : ClinicVAColor.card, in: RoundedRectangle(cornerRadius: 14))
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(isSelected ? tint : ClinicVAColor.divider, lineWidth: borderWidth)
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(isSelected ? tint : ClinicVAColor.divider.opacity(0.5), lineWidth: borderWidth)
         )
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(String(value))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

@@ -52,6 +52,25 @@ navigation, digital case creation, cancellation, and import/receive toolbar cont
 physical-device behavior or persistence across app launches. Run UI tests on a
 dedicated test Simulator.
 
+For a populated visual and responsiveness review, add both `--caseproof-ui-tests`
+and `--caseproof-populated-ui-tests` to the app scheme's launch arguments. This
+creates 250 synthetic CDL cases and supporting patients, tasks, lab work,
+appointments, and equipment in temporary memory. It never loads the saved clinic
+store and cannot activate in a Release build or on a physical phone. Relaunching
+resets the fixture; remove both arguments to use the normal app.
+
+The populated UI suite exercises dashboard buttons, the Reports Overview,
+Documents and Follow-up pages, and repeated Cases/Reports/Home switching. Its
+clock measurements include XCTest automation overhead, so they are not a direct
+measurement of touch-to-screen latency. The Reports calculation benchmark checks
+equivalent values and fresh model edits while comparing repeated aggregation with
+shared results; it does not claim an overall app speedup.
+
+Check the redesigned screens in light/dark appearance and at accessibility text
+sizes. Report previews load when expanded, and export actions still generate fresh
+data. PDF and contact-sheet drawing use a fixed paper palette so dark appearance
+cannot turn document labels white on a white page.
+
 The backup image staging failure scenarios also run without an iOS SDK:
 
 ```sh

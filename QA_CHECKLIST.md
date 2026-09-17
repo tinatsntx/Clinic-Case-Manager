@@ -103,3 +103,11 @@ Use this checklist before shipping a release build.
 - Re-generate report for a different period and verify a new filename is produced.
 - Copy the in-app executive brief preview and verify paste output includes highlights plus recommended actions.
 - In the web app, open `Executive Report`, select `Week`, `Month`, `Quarter`, and `Year`, and verify source labels, copy/download text controls, and snapshot-only in-house lab labels are visible.
+# Case photo and prescription regression checks
+
+- Photograph a white card in a metal pan and a pink pan containing red wax. Confirm the selected color refers to the pan; ambiguous photos should request a manual choice.
+- Change the selected pan color after scanning. Confirm the doctor mapping updates and the old detection message disappears.
+- Scan two different cards consecutively, including an unreadable second card. Confirm the previous patient's name is not retained, and typing during the scan is not overwritten by its late result.
+- Import a synthetic prescription with both `CN001234-1` and `DOC00987` barcodes. Confirm the CN goes into Case number and DOC into the separate Doctor number line, survives reopening, and the CN can be received.
+- Import `DOC00987` without a CN, and a caption with `CN001234-HO`. Confirm neither becomes a saved case number; an exact readable CN barcode may resolve the caption.
+- In Lab, open **Task units & default quantities**, set a task to **Arches**, quantity **2**, and save. Select it for a new quick log and confirm **Workload: 2 arches**. Reopen defaults and confirm persistence; existing case quantities should be unchanged.

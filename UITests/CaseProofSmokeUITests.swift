@@ -27,6 +27,27 @@ final class CaseProofSmokeUITests: XCTestCase {
         }
     }
 
+    func testLabTaskDefaultsApplyTwoArchesToNewWorkload() {
+        app.tabBars.buttons["Lab"].tap()
+        let defaults = app.buttons["lab.taskDefaults.open"]
+        for _ in 0..<8 where !defaults.isHittable { app.swipeUp() }
+        XCTAssertTrue(defaults.isHittable)
+        defaults.tap()
+        let arches = app.buttons["lab.taskDefaults.arch.scanImpressionSendOut"]
+        XCTAssertTrue(arches.waitForExistence(timeout: 5))
+        arches.tap()
+        let quantity = app.steppers["lab.taskDefaults.count.scanImpressionSendOut"]
+        quantity.buttons["Increment"].tap()
+        app.buttons["lab.taskDefaults.save"].tap()
+        let task = app.buttons["lab.task.scanImpressionSendOut"]
+        for _ in 0..<8 where !task.isHittable { app.swipeDown() }
+        XCTAssertTrue(task.isHittable)
+        task.tap()
+        let summary = app.staticTexts["lab.workload.summary"]
+        for _ in 0..<8 where !summary.isHittable { app.swipeUp() }
+        XCTAssertEqual(summary.label, "Workload: 2 arches")
+    }
+
     func testCreateDigitalCaseAndFindItInList() {
         app.tabBars.buttons["Cases"].tap()
         app.buttons["cases.add"].tap()

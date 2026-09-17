@@ -6,7 +6,7 @@ enum LabCaseCardImagePrepService {
     private static let maxIntermediateWidth: CGFloat = 1600
     private static let maxCellWidth: CGFloat = 980
     private static let maxCellHeight: CGFloat = 760
-    private static let leftVisibleRatio: CGFloat = 0.72
+    private static let leftVisibleRatio: CGFloat = 1.0
     private static let patientHeaderHeightRatio: CGFloat = 0.50
     // Bench photos commonly place the card across the full image width. A
     // large horizontal inset removes the left-aligned surname before either

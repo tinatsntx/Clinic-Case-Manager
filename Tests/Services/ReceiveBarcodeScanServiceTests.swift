@@ -2,6 +2,13 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class ReceiveBarcodeScanServiceTests: XCTestCase {
+    func testReceiveRejectsGuessedLetterSuffixAndDoctorNumber() {
+        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("CN001234-HO"), "")
+        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("CN001234-1O"), "")
+        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("DOC00987"), "")
+        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("CN001234-1"), "CN001234-1")
+    }
+
     func testDefaultCaptureThresholdsMatchHardwareScannerBehavior() {
         let config = ReceiveScanCaptureConfig()
 

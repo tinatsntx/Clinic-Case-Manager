@@ -13,6 +13,7 @@ struct CDLParseResult {
     var requestedReturnDate: Date?
     var digitalCase: Bool?
     var docCaseId: String?
+    var doctorNumber: String?
     var rxInstructionsRaw: String?
     var chartingNotesRaw: String?
     var ocrTextRaw: String?
@@ -40,7 +41,8 @@ enum CDLFreeTextParser {
             res.digitalCase = false
         }
 
-        res.docCaseId = extractDocCaseId(from: normalized)
+        res.docCaseId = CDLDocumentIdentifierService.caseNumber(in: normalized)
+        res.doctorNumber = CDLDocumentIdentifierService.doctorNumber(in: normalized)
 
         let last4 = extractLast4(from: normalized, lines: lines)
         if let (last, first) = extractPatientName(from: normalized, lines: lines) {
@@ -548,25 +550,6 @@ enum CDLFreeTextParser {
             if isLikelyProductLine(line), let cleaned = cleanProductLine(line) {
                 return cleaned
             }
-        }
-        return nil
-    }
-
-    private static func extractDocCaseId(from text: String) -> String? {
-        if let all = captureAll(text, pattern: #"(?i)\b(CN\d{4,}(?:\s*-\s*[A-Za-z0-9]{1,8})?)\b"#) {
-            let normalized = all.map { $0.uppercased().replacingOccurrences(of: " ", with: "") }
-            if let preferred = normalized.first(where: { $0.contains("-") }) {
-                return preferred
-            }
-            if let first = normalized.first {
-                return first
-            }
-        }
-        if let m = capture(text, pattern: #"(?i)\bDOC\s*(?:ID)?\s*[:#]?\s*([A-Za-z0-9]{4,}(?:\s*-\s*[A-Za-z0-9]{1,8})?)\b"#) {
-            return "DOC\(m[0].uppercased().replacingOccurrences(of: " ", with: ""))"
-        }
-        if let m = capture(text, pattern: #"(?i)\bDOC/CN\s*(?:ID)?\s*[:#\-]?\s*([A-Za-z0-9\-]{3,})\b"#) {
-            return m[0].uppercased().replacingOccurrences(of: " ", with: "")
         }
         return nil
     }

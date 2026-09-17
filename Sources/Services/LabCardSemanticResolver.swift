@@ -120,6 +120,9 @@ enum LabCardSemanticResolver {
                 return (nil, "Patient needs confirmation.", nil)
             }
 
+            let possibleNames = Set(names.filter { $0.canCreateUnknownPatient && isSafeUnknownPatientName($0, visibleLast4: visibleLast4, patients: patients) }
+                .map { "\($0.lastName)|\($0.firstInitial ?? "")" })
+            guard possibleNames.count == 1 else { return (nil, "Patient needs confirmation.", nil) }
             for name in names {
                 if name.canCreateUnknownPatient,
                    isSafeUnknownPatientName(name, visibleLast4: visibleLast4, patients: patients),
@@ -160,6 +163,8 @@ enum LabCardSemanticResolver {
         for name in names {
             guard isSafePatientLastName(name.lastName) else { continue }
             for patient in patients where normalizedNameToken(patient.lastName) == name.lastName {
+                if let firstInitial = name.firstInitial,
+                   normalizedFirstInitial(patient.firstName) != firstInitial { continue }
                 if let visibleLast4 {
                     guard String(patient.last4.filter(\.isNumber).prefix(4)) == visibleLast4 else {
                         continue

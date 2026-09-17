@@ -24,19 +24,22 @@ enum LabCardFieldExtractor {
         knownDoctors: [String]
     ) async -> [LabCardFieldEvidence] {
         var evidence: [LabCardFieldEvidence] = []
-        let fullCardWords = customWords(patients: patients, knownDoctors: knownDoctors)
+        let fullCardWords = doctorCustomWords(from: knownDoctors)
 
         if let fullLines = try? await OcrParser.recognizeStructuredText(
             in: normalizedImage.cardImage,
             customWords: fullCardWords,
-            usesLanguageCorrection: true,
+            usesLanguageCorrection: false,
             minimumTextHeight: 0.012
         ) {
             evidence += extractEvidence(from: fullLines)
             evidence.append(evidenceItem(field: .fullCard, rawText: joinedText(fullLines), lines: fullLines))
         }
 
-        for field in [LabCardField.patientName, .patientIdentifier, .dentist, .category] {
+        // Template coordinates are meaningful only after a card was found.
+        let templateFields: [LabCardField] = normalizedImage.metadata.rectangleDetected
+            ? [.patientName, .patientIdentifier, .dentist, .category] : []
+        for field in templateFields {
             if let fieldEvidence = await templateEvidence(
                 field: field,
                 image: normalizedImage.cardImage,
@@ -84,6 +87,10 @@ enum LabCardFieldExtractor {
 
         let deduped = dedupe(lines)
         guard !deduped.isEmpty else { return nil }
+        if field == .patientName || field == .patientIdentifier {
+            // A crop is context, not proof that every word in it is a name.
+            return extractEvidence(from: deduped).first { $0.field == field }
+        }
         let rawText = joinedText(deduped)
         if field == .category, rawText.range(of: #"[0-9]"#, options: .regularExpression) == nil {
             return nil
@@ -162,14 +169,14 @@ enum LabCardFieldExtractor {
         switch field {
         case .patientName:
             return (
-                CGRect(x: 0.05, y: 0.72, width: 0.42, height: 0.22),
-                patientNameCustomWords(from: patients),
-                true,
+                CGRect(x: 0.01, y: 0.64, width: 0.94, height: 0.33),
+                [],
+                false,
                 0.012
             )
         case .patientIdentifier:
             return (
-                CGRect(x: 0.04, y: 0.62, width: 0.18, height: 0.18),
+                CGRect(x: 0.01, y: 0.60, width: 0.60, height: 0.25),
                 [],
                 false,
                 0.009
@@ -239,7 +246,7 @@ enum LabCardFieldExtractor {
         lines: [OCRLine]
     ) -> LabCardFieldEvidence {
         let trimmed = rawText
-            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"[ \t]+"#, with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let confidence: Float
         if lines.isEmpty {

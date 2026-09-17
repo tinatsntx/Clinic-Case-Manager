@@ -19,6 +19,18 @@ enum OCRPass: Equatable {
 }
 
 enum OcrParser {
+    static func recognizeBarcodes(in image: UIImage) throws -> [String] {
+        guard let cgImage = image.cgImage else { return [] }
+        let request = VNDetectBarcodesRequest()
+        let handler = VNImageRequestHandler(
+            cgImage: cgImage,
+            orientation: CGImagePropertyOrientation(image.imageOrientation),
+            options: [:]
+        )
+        try handler.perform([request])
+        return (request.results ?? []).compactMap(\.payloadStringValue)
+    }
+
     static func recognizeText(in image: UIImage) async throws -> String {
         // Run two passes: one language-corrected and one raw for IDs/codes.
         var lines = try await recognizeStructuredText(

@@ -3,6 +3,25 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class LabCardSemanticResolverTests: XCTestCase {
+    func testConflictingNameReadingsDoNotPickFirstPlausiblePatient() {
+        let result = LabCardSemanticResolver.resolve(
+            evidence: [evidence(.patientName, "MORGAN, ELLIS\nNOLAN, ELLIS"), evidence(.patientIdentifier, "SSN 2468")],
+            patients: [], knownDoctors: []
+        )
+        XCTAssertNil(result.patientResolution)
+        XCTAssertTrue(result.warnings.contains("Patient needs confirmation."))
+    }
+
+    func testSavedPatientWithDifferentInitialDoesNotReplaceVisibleName() {
+        let patient = Patient(firstName: "Alice", lastName: "Morgan", last4: "2468")
+        let result = LabCardSemanticResolver.resolve(
+            evidence: [evidence(.patientName, "MORGAN, ELLIS"), evidence(.patientIdentifier, "SSN 2468")],
+            patients: [patient], knownDoctors: []
+        )
+        XCTAssertNil(result.patientResolution?.patientRecordID)
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "MORGAN, E2468")
+    }
+
     func testMccCombsCardKeepsCategoryAndDentistOutOfPatientIdentity() {
         let result = LabCardSemanticResolver.resolve(
             evidence: [

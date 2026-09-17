@@ -2,6 +2,22 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class LabCaseCardScanServiceTests: XCTestCase {
+    func testLabeledPatientOutranksUnrelatedCanonicalLookingFragment() {
+        let result = LabCaseCardScanService.patientResolution(
+            from: "Patient Name MORGAN ELLIS\nSSN 2468\nChart note: RD I2468",
+            patients: []
+        )
+        XCTAssertEqual(result?.canonicalPatientID, "MORGAN, E2468")
+    }
+
+    func testConflictingLabeledNamesNeedConfirmation() {
+        let result = LabCaseCardScanService.patientResolution(
+            from: "Patient Name MORGAN ELLIS\nPatient Name NOLAN ELLIS\nSSN 2468",
+            patients: []
+        )
+        XCTAssertNil(result)
+    }
+
     func testPatientResolutionMatchesExistingPatientFromCaseCardOCR() {
         let patient = Patient(firstName: "J", lastName: "SMITH", last4: "1234")
         let ocrText = """
@@ -670,7 +686,7 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertNil(LabCaseCardScanService.aiDraftPatientID(from: partial))
     }
 
-    func testAIDraftPatientIDKeepsCanonicalIdentifier() {
+    func testHandwritingVerificationIsNotAnchoredOnCanonicalOCRGuess() {
         let resolution = LabPatientResolution(
             patientRecordID: nil,
             patientDisplayKey: "RIVERA A 4826",
@@ -678,10 +694,7 @@ final class LabCaseCardScanServiceTests: XCTestCase {
             matchedExistingPatient: false
         )
 
-        XCTAssertEqual(
-            LabCaseCardScanService.aiDraftPatientID(from: resolution),
-            "RIVERA, A4826"
-        )
+        XCTAssertNil(LabCaseCardScanService.aiDraftPatientID(from: resolution))
     }
 
     func testAINameHintMergesWithLabeledLocalLastFour() {

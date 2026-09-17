@@ -1374,6 +1374,7 @@ struct ImportPaperworkSheet: View {
     @State private var draftTooth: String = ""
     @State private var draftShade: String = ""
     @State private var draftDocCaseId: String = ""
+    @State private var draftDoctorNumber: String = ""
     @State private var draftDigitalCase: Bool = false
     @State private var draftRequestedReturnEnabled: Bool = false
     @State private var draftRequestedReturnDate: Date = .now
@@ -1676,8 +1677,14 @@ struct ImportPaperworkSheet: View {
 
             TextField("Patient ID", text: $draftPatientId)
             aiBadge(.patientID)
-            TextField("Case #", text: $draftDocCaseId)
-                .textInputAutocapitalization(.characters)
+            LabeledContent("Case number (CN)") {
+                TextField("CN number", text: $draftDocCaseId)
+                    .textInputAutocapitalization(.characters)
+            }
+            LabeledContent("Doctor number (DOC)") {
+                TextField("Optional", text: $draftDoctorNumber)
+                    .textInputAutocapitalization(.characters)
+            }
             TextField("Doctor", text: $draftDoctor)
             aiBadge(.doctor)
             TextField("Lab", text: $draftLabName)
@@ -1801,7 +1808,7 @@ struct ImportPaperworkSheet: View {
         let labName = CDLCaseLog.normalizedLabName(draftLabName) ?? CDLCaseLog.defaultLabName
         let tooth = cleanString(draftTooth)
         let shade = cleanString(draftShade)
-        let docCaseID = cleanString(draftDocCaseId)
+        let docCaseID = CDLDocumentIdentifierService.normalizedCaseNumber(draftDocCaseId)
         let requestedReturn = draftRequestedReturnEnabled ? draftRequestedReturnDate : nil
         let outgoingDeliveryMode = resolvedDeliveryMode(
             existingValue: nil,
@@ -1871,6 +1878,9 @@ struct ImportPaperworkSheet: View {
                 existing.digitalCase = draftDigitalCase
                 existing.labName = labName
                 existing.docCaseId = docCaseID ?? existing.docCaseId
+                if !draftDoctorNumber.isEmpty {
+                    existing.notes = CDLDocumentIdentifierService.notes(existing.notes, settingDoctorNumber: draftDoctorNumber)
+                }
                 existing.product = resolvedProduct
                 existing.tooth = tooth ?? existing.tooth
                 existing.shade = shade ?? existing.shade
@@ -1948,7 +1958,7 @@ struct ImportPaperworkSheet: View {
             sentToCdlAt: isOutgoing && draftDigitalCase ? .now : nil,
             receivedFromCdlAt: receivedAt,
             completedAt: completedAt,
-            notes: nil,
+            notes: CDLDocumentIdentifierService.notes(nil, settingDoctorNumber: draftDoctorNumber),
             label: labelFromPatientId(patientId),
             digitalCase: draftDigitalCase,
             deliveryMode: outgoingDeliveryMode,
@@ -2031,7 +2041,11 @@ struct ImportPaperworkSheet: View {
     }
 
     private func importSaveBlockedReason(for result: CDLParseResult) -> String? {
-        cleanString(result.blockingIssue)
+        if let issue = cleanString(result.blockingIssue) { return issue }
+        guard CDLDocumentIdentifierService.normalizedCaseNumber(draftDocCaseId) != nil else {
+            return "Enter the CN case number from the prescription or barcode. Keep the DOC doctor number on its separate line; do not guess an unreadable suffix."
+        }
+        return nil
     }
 
     private func hasBlockedPatientToken(_ patientId: String?) -> Bool {
@@ -2241,6 +2255,7 @@ struct ImportPaperworkSheet: View {
         draftTooth = result.tooth?.joined(separator: ", ") ?? ""
         draftShade = result.shade ?? ""
         draftDocCaseId = result.docCaseId ?? ""
+        draftDoctorNumber = result.doctorNumber ?? ""
         draftDigitalCase = result.digitalCase ?? false
         if let date = result.requestedReturnDate {
             draftRequestedReturnEnabled = true
@@ -2619,7 +2634,9 @@ struct ImportPaperworkSheet: View {
         aiSuggestedFieldValues = [:]
         do {
             var ocrPages: [String] = []
+            var barcodes: [String] = []
             for image in images {
+                barcodes += (try? OcrParser.recognizeBarcodes(in: image)) ?? []
                 let pageText = try await OcrParser.recognizeText(in: image)
                 let trimmed = pageText.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty {
@@ -2628,7 +2645,10 @@ struct ImportPaperworkSheet: View {
             }
             let text = ocrPages.joined(separator: "\n\n--- PAGE BREAK ---\n\n")
             ocrText = text
-            let parsed = CDLFreeTextParser.parse(text: text)
+            var parsed = CDLFreeTextParser.parse(text: text)
+            parsed.docCaseId = CDLDocumentIdentifierService.caseNumber(ocrText: text, barcodes: barcodes)
+            parsed.doctorNumber = CDLDocumentIdentifierService.doctorNumber(in: barcodes.joined(separator: "\n"))
+                ?? parsed.doctorNumber
             parseResult = parsed
             applyDraft(from: parsed)
 

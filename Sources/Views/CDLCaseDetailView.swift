@@ -238,7 +238,17 @@ struct CDLCaseDetailView: View {
         Section("Identity") {
             TextField("Patient ID", text: $row.patientId)
             TextField("Provider", text: $row.provider)
-            TextField("DOC/CN ID", text: Binding($row.docCaseId, default: ""))
+            LabeledContent("Case number (CN)") {
+                TextField("CN number", text: Binding($row.docCaseId, default: ""))
+                    .textInputAutocapitalization(.characters)
+            }
+            LabeledContent("Doctor number (DOC)") {
+                TextField("Optional", text: Binding(
+                    get: { CDLDocumentIdentifierService.savedDoctorNumber(in: row.notes) ?? "" },
+                    set: { row.notes = CDLDocumentIdentifierService.notes(row.notes, settingDoctorNumber: $0) }
+                ))
+                .textInputAutocapitalization(.characters)
+            }
             Picker("Direction", selection: $row.direction) {
                 Text("Outgoing").tag("Outgoing")
                 Text("Incoming").tag("Incoming")

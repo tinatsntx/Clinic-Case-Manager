@@ -22,7 +22,7 @@ enum CDLPrivacyService {
         var changed = false
 
         if let notes = row.notes, looksLikeOCRDump(notes) {
-            row.notes = nil
+            row.notes = CDLDocumentIdentifierService.notes(nil, settingDoctorNumber: CDLDocumentIdentifierService.savedDoctorNumber(in: notes))
             changed = true
         }
 

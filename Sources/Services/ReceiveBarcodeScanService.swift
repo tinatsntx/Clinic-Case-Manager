@@ -105,16 +105,9 @@ enum ReceiveBarcodeNormalizer {
         guard !trimmed.isEmpty else { return nil }
         let upper = strippingAIMPrefix(from: trimmed).uppercased()
 
-        let prioritizedPatterns: [(pattern: String, priority: Int)] = [
-            (#"(?i)\b(CN\s*\d{4,}(?:\s*-\s*[A-Z0-9]{1,8})?)\b"#, 400)
-        ]
-
-        for entry in prioritizedPatterns {
-            if let groups = firstMatchGroups(in: upper, pattern: entry.pattern), let match = groups.first {
-                let compacted = compactCaseCode(match)
-                let hyphenBonus = compacted.contains("-") ? 15 : 0
-                return ReceiveBarcodeCandidate(value: compacted, priority: entry.priority + hyphenBonus)
-            }
+        if let caseNumber = CDLDocumentIdentifierService.caseNumber(in: upper) {
+            let hyphenBonus = caseNumber.contains("-") ? 15 : 0
+            return ReceiveBarcodeCandidate(value: caseNumber, priority: 400 + hyphenBonus)
         }
 
         // Receive lookup is CN-only; accepting bare numbers creates false case IDs.

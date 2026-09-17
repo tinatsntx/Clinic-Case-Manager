@@ -29,6 +29,14 @@ struct LabCardTextSelectionEvidence: Equatable {
 enum LabCardImageNormalizer {
     private static let ciContext = CIContext()
 
+    /// Top-left image coordinates, used to keep the paper out of pan sampling.
+    static func cardBounds(in image: UIImage) -> CGRect? {
+        guard let cgImage = image.normalizedUpOrientation().cgImage,
+              let rectangle = detectedCardRectangle(in: cgImage) else { return nil }
+        let box = rectangle.boundingBox
+        return CGRect(x: box.minX, y: 1 - box.maxY, width: box.width, height: box.height)
+    }
+
     static func normalize(_ image: UIImage) async -> LabCardNormalizedImage {
         let orientationFixedImage = image.normalizedUpOrientation()
         let originalSize = image.size

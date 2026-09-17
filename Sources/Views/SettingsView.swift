@@ -579,8 +579,22 @@ struct SettingsView: View {
                         }
 
                         TextField("Task name", text: $task.displayName)
-                        TextField("Work unit label", text: $task.defaultWorkUnitLabel)
-                            .textInputAutocapitalization(.never)
+                        LabeledContent("Count by") {
+                            TextField("unit, arch, tray...", text: $task.defaultWorkUnitLabel)
+                                .textInputAutocapitalization(.never)
+                        }
+                        HStack {
+                            ForEach(["unit", "arch", "tooth", "tray"], id: \.self) { unit in
+                                Button(unit == "arch" ? "Arches" : unit.capitalized) {
+                                    task.defaultWorkUnitLabel = unit
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                        }
+                        Stepper(value: $task.defaultWorkUnitCount, in: 1...24) {
+                            Text("Default quantity: \(task.defaultWorkUnitCount) \(LabWorkLog.pluralizedWorkUnitLabel(task.defaultWorkUnitLabel, count: task.defaultWorkUnitCount))")
+                        }
 
                         Stepper(value: $task.defaultTurnaroundDays, in: 1...10) {
                             Text("Default turnaround: \(task.defaultTurnaroundDays) business day\(task.defaultTurnaroundDays == 1 ? "" : "s")")
@@ -588,7 +602,7 @@ struct SettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
 
-                        Text("Examples: crowns, arches, trays, teeth.")
+                        Text("Applied when you select this workload for a new case. For two arches, choose Arches and set the quantity to 2.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }

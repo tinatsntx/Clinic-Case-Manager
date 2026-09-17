@@ -2,6 +2,15 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class PatientIdentityEvidenceServiceTests: XCTestCase {
+    func testSurnameFragmentInsideProcedureIsNotPatientEvidence() {
+        XCTAssertFalse(PatientIdentityEvidenceService.hasVisibleEvidence(
+            for: "RD, I2468", in: "Nightguard Instructions\nPatient 2468", requireInitialEvidence: false
+        ))
+        XCTAssertFalse(PatientIdentityEvidenceService.hasVisibleEvidence(
+            for: "TEN, N2468", in: "Patient Name TENNYSON N\nSSN 2468", requireInitialEvidence: false
+        ))
+    }
+
     func testAcceptsAIConfirmedIdentityWhenNameAndLastFourAgree() {
         let hint = PatientIdentityHint(lastName: "HAMPTON", firstInitial: "R", last4: "3345")
         let metadata = AIExtractionFieldMetadata(source: .ai, confidence: 0.94)

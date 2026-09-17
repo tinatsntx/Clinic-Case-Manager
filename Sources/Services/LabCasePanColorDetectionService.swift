@@ -43,7 +43,6 @@ enum LabCasePanColorDetectionService {
         let yEnd: Double
     }
 
-    private static let broadPanRegion = SamplingRegion(xStart: 0.06, xEnd: 0.94, yStart: 0.16, yEnd: 0.97)
     private static let outerPanRegions = [
         SamplingRegion(xStart: 0.03, xEnd: 0.30, yStart: 0.44, yEnd: 0.98),
         SamplingRegion(xStart: 0.70, xEnd: 0.97, yStart: 0.44, yEnd: 0.98),
@@ -52,11 +51,12 @@ enum LabCasePanColorDetectionService {
 
     static func detectPanColor(
         in image: UIImage,
-        configuredColorNames: [String]
+        configuredColorNames: [String],
+        cardBounds: CGRect? = nil
     ) -> LabCasePanColorDetectionResult? {
         let namesByFamily = configuredColorNamesByFamily(configuredColorNames)
         guard !namesByFamily.isEmpty,
-              let candidate = bestCandidate(from: image, configuredFamilies: Set(namesByFamily.keys)),
+              let candidate = bestCandidate(from: image, cardBounds: cardBounds ?? LabCardImageNormalizer.cardBounds(in: image)),
               candidate.confidence >= 0.58,
               let configuredNames = namesByFamily[candidate.family],
               configuredNames.count == 1,
@@ -71,8 +71,13 @@ enum LabCasePanColorDetectionService {
         )
     }
 
-    private static func bestCandidate(from image: UIImage, configuredFamilies: Set<ColorFamily>) -> Candidate? {
+    private static func bestCandidate(from image: UIImage, cardBounds: CGRect?) -> Candidate? {
         guard let bitmap = bitmapData(from: image) else { return nil }
+        // Classify all colors before matching the user's mappings. Otherwise an
+        // unconfigured pink tray can turn into a configured red or white doctor.
+        if let cardBounds {
+            return candidateAroundCard(bitmap: bitmap, cardBounds: cardBounds)
+        }
         let outerMetrics = metrics(
             from: bitmap.pixels,
             width: bitmap.width,
@@ -81,7 +86,6 @@ enum LabCasePanColorDetectionService {
         )
         if let outerColorCandidate = bestSaturatedColorCandidate(
             outerMetrics,
-            preferredFamilies: configuredFamilies,
             minimumCoverage: 0.12,
             minimumPurity: 0.34
         ) {
@@ -89,18 +93,38 @@ enum LabCasePanColorDetectionService {
         }
         if let outerNeutralCandidate = bestNeutralCandidate(
             outerMetrics,
-            preferredFamilies: configuredFamilies
+            preferredFamilies: [.metal]
         ) {
             return outerNeutralCandidate
         }
 
-        let broadMetrics = metrics(
-            from: bitmap.pixels,
-            width: bitmap.width,
-            height: bitmap.height,
-            regions: [broadPanRegion]
-        )
-        return bestNeutralCandidate(broadMetrics, preferredFamilies: configuredFamilies)
+        return nil
+    }
+
+    private static func candidateAroundCard(
+        bitmap: (pixels: [UInt8], width: Int, height: Int),
+        cardBounds: CGRect
+    ) -> Candidate? {
+        let x0 = Double(cardBounds.minX), x1 = Double(cardBounds.maxX)
+        let y0 = Double(cardBounds.minY), y1 = Double(cardBounds.maxY)
+        // Sample the holder/rim just outside the card. The inside of the card,
+        // wax, models and the towel below it cannot vote for the pan color.
+        let regions = [
+            SamplingRegion(xStart: x0 + 0.02, xEnd: (x0 + x1) / 2, yStart: max(0, y0 - 0.055), yEnd: y0 - 0.008),
+            SamplingRegion(xStart: (x0 + x1) / 2, xEnd: x1 - 0.02, yStart: max(0, y0 - 0.055), yEnd: y0 - 0.008),
+            SamplingRegion(xStart: max(0, x0 - 0.045), xEnd: x0 - 0.005, yStart: y0, yEnd: y1),
+            SamplingRegion(xStart: x1 + 0.005, xEnd: min(1, x1 + 0.045), yStart: y0, yEnd: y1)
+        ].filter { $0.xEnd > $0.xStart && $0.yEnd > $0.yStart }
+        let allFamilies = Set(ColorFamily.allCases)
+        let candidates = regions.compactMap { region -> Candidate? in
+            let sample = metrics(from: bitmap.pixels, width: bitmap.width, height: bitmap.height, regions: [region])
+            return bestSaturatedColorCandidate(sample, minimumCoverage: 0.22, minimumPurity: 0.60)
+                ?? bestNeutralCandidate(sample, preferredFamilies: allFamilies)
+        }
+        let groups = Dictionary(grouping: candidates, by: \.family)
+        let supported = groups.filter { $0.value.count >= 2 }
+        guard supported.count == 1, let match = supported.first else { return nil }
+        return Candidate(family: match.key, confidence: match.value.map(\.confidence).min() ?? 0)
     }
 
     private static func bestNeutralCandidate(
@@ -137,16 +161,13 @@ enum LabCasePanColorDetectionService {
 
     private static func bestSaturatedColorCandidate(
         _ metrics: PixelMetrics,
-        preferredFamilies: Set<ColorFamily> = [],
         minimumCoverage: Double = 0.035,
         minimumPurity: Double = 0.36
     ) -> Candidate? {
         guard metrics.saturatedCount > 0 else {
             return nil
         }
-        let eligibleCounts = preferredFamilies.isEmpty
-            ? metrics.colorCounts
-            : metrics.colorCounts.filter { preferredFamilies.contains($0.key) }
+        let eligibleCounts = metrics.colorCounts
         guard !eligibleCounts.isEmpty,
               let top = eligibleCounts.max(by: { $0.value < $1.value }) else {
             return nil
@@ -212,6 +233,12 @@ enum LabCasePanColorDetectionService {
 
                 if hsv.value < 0.16 {
                     metrics.blackCount += 1
+                } else if hsv.hue >= 330, hsv.saturation >= 0.15,
+                          hsv.saturation < 0.52, hsv.value > 0.58 {
+                    // Pale pink plastic is less saturated than the red wax it
+                    // carries. Count it before the neutral/gray thresholds.
+                    metrics.saturatedCount += 1
+                    metrics.colorCounts[.pink, default: 0] += 1
                 } else if hsv.saturation < 0.17, hsv.value > 0.80 {
                     metrics.whiteCount += 1
                 } else if hsv.saturation < 0.22, hsv.value >= 0.18, hsv.value <= 0.82 {
@@ -232,7 +259,7 @@ enum LabCasePanColorDetectionService {
 
     private static func saturatedFamily(forHue hue: Double, saturation: Double, value: Double) -> ColorFamily {
         if hue < 18 || hue >= 345 {
-            if value > 0.58, saturation < 0.72, hue >= 330 {
+            if value > 0.58, saturation < 0.52 {
                 return .pink
             }
             return .red

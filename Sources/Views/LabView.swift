@@ -521,6 +521,8 @@ private struct QuickLogSection: View {
     @State private var cameraAlertMessage: String?
     @State private var isSaving: Bool = false
     @State private var isScanningCaseCard: Bool = false
+    @State private var activeCaseCardScanID: UUID?
+    @State private var detectedPanColorName: String?
     @State private var caseCardScanMessage: String?
     @State private var caseCardScanMessageIsError: Bool = false
     @State private var casePanColorDetectionMessage: String?
@@ -763,6 +765,10 @@ private struct QuickLogSection: View {
             AppHaptics.selection()
         }
         .onChange(of: selectedPanColorName) { _, newValue in
+            if newValue != detectedPanColorName {
+                casePanColorDetectionMessage = nil
+                casePanColorDetectionIsWarning = false
+            }
             applyDoctorForPanColor(newValue)
         }
         .onChange(of: selectedTaskKeys) { _, _ in
@@ -770,6 +776,7 @@ private struct QuickLogSection: View {
             syncSuggestedDueDateIfNeeded()
         }
         .onChange(of: primaryTaskKey) { _, _ in
+            workUnitCount = primaryTaskKey.map { labSettings.defaultWorkUnitCount(forTaskKey: $0) } ?? 1
             syncSuggestedDueDateIfNeeded()
         }
         .onChange(of: workUnitCount) { _, _ in
@@ -887,6 +894,8 @@ private struct QuickLogSection: View {
     }
 
     private func resetAfterSave(keepDoctor: String) {
+        activeCaseCardScanID = nil
+        isScanningCaseCard = false
         doctorName = keepDoctor
         patientDisplayKey = ""
         selectedTaskKeys = []
@@ -967,6 +976,8 @@ private struct QuickLogSection: View {
     }
 
     private func detectAndApplyPanColor(from image: UIImage) {
+        doctorName = ""
+        detectedPanColorName = nil
         guard !labSettings.casePanColorOptions.isEmpty else {
             selectedPanColorName = ""
             casePanColorDetectionMessage = nil
@@ -984,6 +995,7 @@ private struct QuickLogSection: View {
             return
         }
 
+        detectedPanColorName = result.panColorName
         selectedPanColorName = result.panColorName
         let mappedDoctors = labSettings.doctorNames(forPanColorName: result.panColorName)
         let confidenceLabel = "\(Int((result.confidence * 100).rounded()))%"
@@ -1009,9 +1021,16 @@ private struct QuickLogSection: View {
         }
 
         isScanningCaseCard = true
+        let scanID = UUID()
+        activeCaseCardScanID = scanID
+        if overwriteExisting { patientDisplayKey = "" }
+        let patientAtScanStart = patientDisplayKey
+        let doctorAtScanStart = doctorName
         caseCardScanMessageIsError = false
         caseCardScanMessage = LabCaseCardScanProgress.readingText.message
-        defer { isScanningCaseCard = false }
+        defer {
+            if activeCaseCardScanID == scanID { isScanningCaseCard = false }
+        }
 
         do {
             let result = try await LabCaseCardScanService.scanResult(
@@ -1019,11 +1038,13 @@ private struct QuickLogSection: View {
                 patients: patients,
                 knownDoctors: doctorOptions,
                 progress: { progress in
+                    guard activeCaseCardScanID == scanID, selectedPhotoImage === image else { return }
                     caseCardScanMessageIsError = false
                     caseCardScanMessage = progress.message
                 }
             )
 
+            guard activeCaseCardScanID == scanID, selectedPhotoImage === image else { return }
             guard result.patientResolution != nil || result.doctorName != nil else {
                 caseCardScanMessageIsError = true
                 caseCardScanMessage = caseCardScanDetailedMessage(
@@ -1039,11 +1060,13 @@ private struct QuickLogSection: View {
             }
 
             if let patientResolution = result.patientResolution,
+               patientDisplayKey == patientAtScanStart,
                caseCardScanCanApplyValue(existingValue: trimmedPatient, overwriteExisting: overwriteExisting, result: result) {
                 patientDisplayKey = LabCaseCardScanService.preferredPatientFieldValue(from: patientResolution)
             }
             let doctorIsFilledFromPanColor = labSettings.doctorName(forPanColorName: selectedPanColorName) != nil
             if let scannedDoctorName = result.doctorName,
+               doctorName == doctorAtScanStart,
                !doctorIsFilledFromPanColor,
                caseCardScanCanApplyValue(existingValue: trimmedDoctor, overwriteExisting: overwriteExisting, result: result) {
                 doctorName = scannedDoctorName
@@ -1061,6 +1084,7 @@ private struct QuickLogSection: View {
             )
             AppHaptics.success()
         } catch {
+            guard activeCaseCardScanID == scanID, selectedPhotoImage === image else { return }
             caseCardScanMessageIsError = true
             caseCardScanMessage = "Case-card scan failed: \(error.localizedDescription)"
             AppHaptics.error()
@@ -2604,6 +2628,7 @@ private func caseCardScanMissingMessage(existingPatient: String, existingDoctor:
 
 private struct LabTaskTypeSelector: View {
     @StateObject private var labSettings = LabSettingsService.shared
+    @State private var showsTaskDefaults = false
     @Binding var selectedTaskKeys: Set<String>
     let taskPerformanceByKey: [String: LabTaskPerformanceMetrics]
 
@@ -2656,13 +2681,15 @@ private struct LabTaskTypeSelector: View {
                         .background(isSelected ? ClinicVAColor.selectedField : ClinicVAColor.divider.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("lab.task.\(task.key)")
                 }
             }
 
-            Text("Add or change lab task types in Settings -> In-House Lab Workflow.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            Button("Task units & default quantities") { showsTaskDefaults = true }
+                .font(.caption)
+                .accessibilityIdentifier("lab.taskDefaults.open")
         }
+        .sheet(isPresented: $showsTaskDefaults) { LabTaskDefaultsSheet() }
     }
 
     private func turnaroundText(for task: LabTaskCatalogItem) -> String {
@@ -2683,6 +2710,53 @@ private struct LabTaskTypeSelector: View {
             return "Avg \(labDurationLabel(averageMinutesPerCase)) per case"
         }
         return "Track by \(task.defaultWorkUnitLabel)"
+    }
+}
+
+private struct LabTaskDefaultsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var tasks = LabSettingsService.shared.taskCatalog
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Text("Choose how each task is counted. These defaults apply when selecting the workload for a new case; existing case quantities stay as entered.")
+                }
+                ForEach($tasks) { $task in
+                    Section(task.displayName) {
+                        LabeledContent("Count by") {
+                            TextField("unit, arch, tray...", text: $task.defaultWorkUnitLabel)
+                                .textInputAutocapitalization(.never)
+                        }
+                        HStack {
+                            Button("Units") { task.defaultWorkUnitLabel = "unit" }
+                            Button("Arches") { task.defaultWorkUnitLabel = "arch" }
+                                .accessibilityIdentifier("lab.taskDefaults.arch.\(task.key)")
+                        }
+                        .buttonStyle(.bordered)
+                        Stepper(value: $task.defaultWorkUnitCount, in: 1...24) {
+                            Text("Default: \(task.defaultWorkUnitCount) \(LabWorkLog.pluralizedWorkUnitLabel(task.defaultWorkUnitLabel, count: task.defaultWorkUnitCount))")
+                        }
+                        .accessibilityIdentifier("lab.taskDefaults.count.\(task.key)")
+                    }
+                }
+            }
+            .navigationTitle("Task defaults")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        LabSettingsService.shared.taskCatalog = tasks
+                        LabSettingsService.shared.saveSettings()
+                        dismiss()
+                    }
+                    .accessibilityIdentifier("lab.taskDefaults.save")
+                }
+            }
+        }
     }
 }
 
@@ -2708,6 +2782,7 @@ private struct LabWorkloadEditor: View {
                 Stepper(value: $workUnitCount, in: 1...24) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Workload: \(workUnitSummary)")
+                            .accessibilityIdentifier("lab.workload.summary")
                         Text("For multi-part cases, the timer is split across selected task types. This count applies to the selected workload type; other selected parts count as 1 unit.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
@@ -2733,8 +2808,7 @@ private struct LabWorkloadEditor: View {
     }
 
     private var workUnitSummary: String {
-        let unitLabel = selectedMetrics?.workUnitLabel
-            ?? labSettings.defaultWorkUnitLabel(forTaskKey: selectedPrimaryTaskKey.wrappedValue)
+        let unitLabel = labSettings.defaultWorkUnitLabel(forTaskKey: selectedPrimaryTaskKey.wrappedValue)
         return "\(workUnitCount) \(LabWorkLog.pluralizedWorkUnitLabel(unitLabel, count: workUnitCount))"
     }
 

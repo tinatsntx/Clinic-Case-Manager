@@ -82,6 +82,7 @@ enum LabCaseCardScanService {
         let patientResolution: LabPatientResolution?
         let doctorResolution: DoctorResolution?
         let warning: String?
+        var verifiedPatientIdentity: Bool = false
     }
 
     private struct PatientLast4Candidate: Equatable {
@@ -114,19 +115,6 @@ enum LabCaseCardScanService {
             knownDoctors: knownDoctors
         )
 
-        if hasReliableLocalPatientResolution(structured.patientResolution),
-           structured.doctorName != nil {
-            return LabCaseCardScanResult(
-                patientResolution: structured.patientResolution,
-                doctorName: structured.doctorName,
-                matchedKnownDoctor: structured.matchedKnownDoctor,
-                confidence: structured.confidence,
-                warnings: structured.warnings,
-                debugEvidence: structured.debugEvidence,
-                usedStructuredScan: true
-            )
-        }
-
         let local = try await bestLocalImageScan(
             from: normalizedImage.cardImage,
             imageIsCardRectified: normalizedImage.metadata.rectangleDetected,
@@ -157,10 +145,9 @@ enum LabCaseCardScanService {
         let aiWarnings = aiOutcome?.warning.map { [$0] } ?? []
 
         if structured.patientResolution != nil || structured.doctorName != nil {
-            let mergedPatientResolution = preferredPatientResolution([
-                structured.patientResolution,
-                fallback.patientResolution
-            ])
+            let mergedPatientResolution = aiOutcome?.verifiedPatientIdentity == true
+                ? aiOutcome?.patientResolution
+                : preferredPatientResolution([structured.patientResolution, fallback.patientResolution])
             let mergedDoctorResolution =
                 structuredDoctorResolution(
                     doctorName: structured.doctorName,
@@ -230,6 +217,8 @@ enum LabCaseCardScanService {
             )
         }
 
+        let identities = Set(scored.compactMap { $0.resolution.canonicalPatientID })
+        guard identities.count <= 1 else { return nil }
         if let bestResolution = scored
             .sorted(by: sortPatientCandidates)
             .first?
@@ -473,13 +462,10 @@ enum LabCaseCardScanService {
             return nil
         }
 
-        let needsPatient = !hasReliableLocalPatientResolution(localPatientResolution)
         let needsDoctor = localDoctorResolution?.matchedKnownDoctor != true
 
-        var requiredFields: [AIExtractionField] = []
-        if needsPatient {
-            requiredFields.append(.patientID)
-        }
+        // A saved-patient match is not proof that OCR read the right name.
+        var requiredFields: [AIExtractionField] = [.patientID]
         if needsDoctor {
             requiredFields.append(.doctor)
         }
@@ -505,7 +491,7 @@ enum LabCaseCardScanService {
                 requiredFields: requiredFields
             )
 
-            let resolvedPatientResolution: LabPatientResolution?
+            let verifiedPatientResolution: LabPatientResolution?
             let mergedPatientIdentityHint = mergedAIPatientIdentityHint(
                 aiHint: result.patientIdentityHint,
                 aiLast4: result.patientLast4Hint,
@@ -515,7 +501,7 @@ enum LabCaseCardScanService {
                 last4: mergedPatientIdentityHint?.last4 ?? result.patientLast4Hint
             )
             if let aiPatientID = normalizedAIValue(result.values[.patientID]) {
-                resolvedPatientResolution =
+                verifiedPatientResolution =
                     validatedAIPatientResolution(
                         from: aiPatientID,
                         ocrText: aiOCRText,
@@ -523,20 +509,17 @@ enum LabCaseCardScanService {
                         metadata: result.metadata[.patientID],
                         patientIdentityHint: mergedPatientIdentityHint
                     )
-                    ?? aiLast4Resolution
-                    ?? localPatientResolution
             } else if let aiPatientHint = mergedPatientIdentityHint {
-                resolvedPatientResolution =
+                verifiedPatientResolution =
                     aiHintedPatientResolution(
                         from: aiPatientHint,
                         patients: patients,
                         metadata: result.patientIdentityMetadata
                     )
-                    ?? aiLast4Resolution
-                    ?? localPatientResolution
             } else {
-                resolvedPatientResolution = aiLast4Resolution ?? localPatientResolution
+                verifiedPatientResolution = nil
             }
+            let resolvedPatientResolution = verifiedPatientResolution ?? localPatientResolution ?? aiLast4Resolution
 
             let resolvedDoctorResolution: DoctorResolution?
             if let aiDoctor = normalizedAIValue(result.values[.doctor]) {
@@ -554,7 +537,11 @@ enum LabCaseCardScanService {
             return AIEnhancedScanOutcome(
                 patientResolution: resolvedPatientResolution,
                 doctorResolution: resolvedDoctorResolution,
-                warning: nil
+                warning: verifiedPatientResolution?.canonicalPatientID != nil
+                    && localPatientResolution?.canonicalPatientID != nil
+                    && verifiedPatientResolution?.canonicalPatientID != localPatientResolution?.canonicalPatientID
+                    ? "Handwriting and local OCR read different patient details. Check the patient field against the card before saving." : nil,
+                verifiedPatientIdentity: verifiedPatientResolution?.canonicalPatientID != nil
             )
         } catch {
             return AIEnhancedScanOutcome(
@@ -607,11 +594,10 @@ enum LabCaseCardScanService {
         ].joined(separator: "\n")
     }
 
-    /// A partial local value such as `UNKNOWN, ?1234` is evidence that AI is
-    /// needed, not a patient-ID draft. Sending that placeholder back to the
-    /// model anchors the response on UNKNOWN and can suppress a readable name.
+    /// Re-read the image independently. Even a canonical local draft can be a
+    /// plausible OCR mistake and must not anchor the handwriting check.
     static func aiDraftPatientID(from resolution: LabPatientResolution?) -> String? {
-        resolution?.canonicalPatientID
+        nil
     }
 
     /// Vision often reads the labeled SSN/DoD last four while the vision model
@@ -679,9 +665,6 @@ enum LabCaseCardScanService {
         localDoctorResolution: DoctorResolution?,
         aiProxy: AIProxyClient = .shared
     ) -> Bool {
-        let needsPatient = !hasReliableLocalPatientResolution(localPatientResolution)
-        let needsDoctor = localDoctorResolution?.matchedKnownDoctor != true
-        guard needsPatient || needsDoctor else { return false }
         guard aiProxy.fallbackEnabled else { return false }
         guard aiProxy.endpointValidationMessage() == nil else { return false }
         return !aiProxy.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -728,9 +711,11 @@ enum LabCaseCardScanService {
     private static func preferredPatientResolution(
         _ candidates: [LabPatientResolution?]
     ) -> LabPatientResolution? {
-        candidates
+        let resolved = candidates
             .compactMap { $0 }
             .filter { !isBlockedPatientResolution($0) }
+        guard Set(resolved.compactMap(\.canonicalPatientID)).count <= 1 else { return nil }
+        return resolved
             .sorted(by: sortPatientResolutions)
             .first
     }
@@ -811,7 +796,7 @@ enum LabCaseCardScanService {
         patients: [Patient],
         metadata: AIExtractionFieldMetadata?
     ) -> LabPatientResolution? {
-        if let confidence = metadata?.confidence, confidence < 0.65 {
+        guard metadata?.source == .ai, let confidence = metadata?.confidence, confidence >= 0.85 else {
             return nil
         }
 
@@ -1469,22 +1454,18 @@ enum LabCaseCardScanService {
             append(candidate)
         }
 
+        // A name and ID from their labeled fields outrank incidental numeric
+        // text elsewhere on the card. Do not rescan substrings of that text.
+        if ordered.contains(where: { PatientIdentityFormatter.canonicalPatientID(from: $0) != nil }) {
+            return ordered
+        }
+
         for pattern in patientPatterns {
             for match in regexMatches(pattern: pattern, in: normalizedText) {
                 append(match)
             }
         }
 
-        for line in lines {
-            append(line)
-        }
-
-        for index in lines.indices {
-            guard index < lines.index(before: lines.endIndex) else { break }
-            append("\(lines[index]) \(lines[index + 1])")
-        }
-
-        append(lines.joined(separator: " "))
         return ordered
     }
 
@@ -1561,10 +1542,10 @@ enum LabCaseCardScanService {
 
     private static var patientPatterns: [String] {
         [
-            #"(?i)[A-Z][A-Z'\-]{1,}\s*,\s*[A-Z]\s*[0-9]{4}"#,
-            #"(?i)[A-Z][A-Z'\-]{1,}\s+[A-Z][0-9]{4}"#,
-            #"(?i)[A-Z][A-Z'\-]{1,}\s+([A-Z])\s+[0-9]{4}"#,
-            #"(?i)[A-Z][A-Z'\-]{1,}\s+[A-Z][A-Z'\-]{1,}\s+[0-9]{4}"#
+            #"(?im)^[ \t]*[A-Z][A-Z'\-]{1,}[ \t]*,[ \t]*[A-Z][ \t]*[0-9]{4}[ \t]*$"#,
+            #"(?im)^[ \t]*[A-Z][A-Z'\-]{1,}[ \t]+[A-Z][0-9]{4}[ \t]*$"#,
+            #"(?im)^[ \t]*[A-Z][A-Z'\-]{1,}[ \t]+[A-Z][ \t]+[0-9]{4}[ \t]*$"#,
+            #"(?im)^[ \t]*[A-Z][A-Z'\-]{1,}[ \t]+[A-Z][A-Z'\-]{1,}[ \t]+[0-9]{4}[ \t]*$"#
         ]
     }
 

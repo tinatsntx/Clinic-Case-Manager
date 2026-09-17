@@ -80,7 +80,7 @@ final class LabCaseCardImagePrepServiceTests: XCTestCase {
         XCTAssertEqual(focused?.size.height ?? 0, 960, accuracy: 1)
     }
 
-    func testRectifiedCardFocusKeepsLeftIdentityFields() {
+    func testRectifiedCardFocusKeepsEntireNameIncludingRightHandFirstName() {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 1000, height: 600)).image { _ in }
 
         let focused = LabCaseCardImagePrepService.focusedCardCrop(
@@ -88,7 +88,7 @@ final class LabCaseCardImagePrepServiceTests: XCTestCase {
             imageIsCardRectified: true
         )
 
-        XCTAssertEqual(focused?.size.width ?? 0, 720, accuracy: 1)
+        XCTAssertEqual(focused?.size.width ?? 0, 1000, accuracy: 1)
         XCTAssertEqual(focused?.size.height ?? 0, 600, accuracy: 1)
     }
 }

@@ -101,33 +101,15 @@ enum LabPatientLinkService {
             String(patient.last4.filter(\.isNumber).prefix(4)) == last4
         }
 
-        if let expectedLastName = normalizedLastName(hint.lastName) {
-            let surnameMatches = last4Matches.filter {
-                normalizedLastName($0.lastName) == expectedLastName
-            }
-            if surnameMatches.count == 1 {
-                return surnameMatches.first
-            }
-        }
-
-        guard let firstInitial = hint.firstInitial?.uppercased() else {
+        guard let expectedLastName = normalizedLastName(hint.lastName),
+              let firstInitial = hint.firstInitial?.uppercased() else {
             return nil
         }
-
-        let primaryCandidates = last4Matches.filter { patient in
-            String(patient.firstName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased() == firstInitial
-        }
-
-        if primaryCandidates.count == 1 {
-            return primaryCandidates.first
-        }
-
-        guard let expectedLastName = normalizedLastName(hint.lastName) else {
-            return nil
-        }
-
-        let narrowedSurnameMatches = primaryCandidates.filter {
+        // Last-four digits are not unique. A mismatched name must never be
+        // silently replaced with somebody already in the patient list.
+        let narrowedSurnameMatches = last4Matches.filter {
             normalizedLastName($0.lastName) == expectedLastName
+                && String($0.firstName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased() == firstInitial
         }
 
         guard narrowedSurnameMatches.count == 1 else { return nil }

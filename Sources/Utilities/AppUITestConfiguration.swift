@@ -36,7 +36,8 @@ enum AppUITestConfiguration {
             "WebCDLDeviceRecordPushEnabled": false,
             "CDLTurnaroundGlobalOverdueWorkdays": 11,
             "CDLTurnaroundCaseTypeOverrides": Data(),
-            "Seed.bannerDismissed.v1": true
+            "Seed.bannerDismissed.v1": true,
+            "LabTaskCatalog": Data()
         ], forName: UserDefaults.argumentDomain)
     }
 }

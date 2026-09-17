@@ -16,7 +16,7 @@ final class LabPatientLinkServiceTests: XCTestCase {
         XCTAssertEqual(resolution?.matchedExistingPatient, true)
     }
 
-    func testResolveCorrectsMisspelledLastNameWhenInitialAndLast4UniquelyMatch() {
+    func testResolveDoesNotSilentlyReplaceVisibleSurnameFromInitialAndLastFour() {
         let patient = Patient(firstName: "J", lastName: "JOFFRION", last4: "1980")
 
         let resolution = LabPatientLinkService.resolve(
@@ -24,12 +24,12 @@ final class LabPatientLinkServiceTests: XCTestCase {
             patients: [patient]
         )
 
-        XCTAssertEqual(resolution?.patientRecordID, patient.id)
-        XCTAssertEqual(resolution?.patientDisplayKey, patient.displayLabel)
-        XCTAssertEqual(resolution?.matchedExistingPatient, true)
+        XCTAssertNil(resolution?.patientRecordID)
+        XCTAssertEqual(resolution?.canonicalPatientID, "JOFRION, J1980")
+        XCTAssertEqual(resolution?.matchedExistingPatient, false)
     }
 
-    func testResolveFallsBackToUniqueLastNameAndLast4WhenFirstInitialIsMisread() {
+    func testResolveDoesNotSilentlyReplaceConflictingFirstInitial() {
         let patient = Patient(firstName: "Riley", lastName: "SMITH", last4: "1234")
 
         let resolution = LabPatientLinkService.resolve(
@@ -37,10 +37,9 @@ final class LabPatientLinkServiceTests: XCTestCase {
             patients: [patient]
         )
 
-        XCTAssertEqual(resolution?.patientRecordID, patient.id)
-        XCTAssertEqual(resolution?.patientDisplayKey, patient.displayLabel)
-        XCTAssertEqual(resolution?.canonicalPatientID, "SMITH, R1234")
-        XCTAssertEqual(resolution?.matchedExistingPatient, true)
+        XCTAssertNil(resolution?.patientRecordID)
+        XCTAssertEqual(resolution?.canonicalPatientID, "SMITH, I1234")
+        XCTAssertEqual(resolution?.matchedExistingPatient, false)
     }
 
     func testResolvePreservesPartialLast4HintWithoutCanonicalPatientID() {

@@ -3,6 +3,56 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class LabCasePanColorDetectionServiceTests: XCTestCase {
+    func testWhiteCardDoesNotOverrideMetalHolder() {
+        let image = makeCardAndPan(pan: UIColor(white: 0.52, alpha: 1), card: .white)
+        let result = LabCasePanColorDetectionService.detectPanColor(
+            in: image, configuredColorNames: ["White", "Metal"],
+            cardBounds: CGRect(x: 0.16, y: 0.30, width: 0.68, height: 0.55)
+        )
+        XCTAssertEqual(result?.detectedFamilyName, "Metal")
+    }
+
+    func testPinkPanIsNotRedWaxOrWhiteCard() {
+        let image = makeCardAndPan(pan: UIColor(red: 0.86, green: 0.65, blue: 0.70, alpha: 1), card: .white, wax: true)
+        let result = LabCasePanColorDetectionService.detectPanColor(
+            in: image, configuredColorNames: ["White", "Pink", "Red", "Metal"],
+            cardBounds: CGRect(x: 0.16, y: 0.30, width: 0.68, height: 0.55)
+        )
+        XCTAssertEqual(result?.detectedFamilyName, "Pink")
+    }
+
+    func testUnconfiguredPanColorDoesNotBecomeADifferentConfiguredColor() {
+        let image = makeCardAndPan(pan: .green, card: .white)
+        XCTAssertNil(LabCasePanColorDetectionService.detectPanColor(
+            in: image, configuredColorNames: ["White", "Metal"],
+            cardBounds: CGRect(x: 0.16, y: 0.30, width: 0.68, height: 0.55)
+        ))
+    }
+
+    func testWhitePaperAloneIsNotEnoughToIdentifyAWhitePan() {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 260, height: 340)).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 260, height: 340))
+        }
+        XCTAssertNil(LabCasePanColorDetectionService.detectPanColor(in: image, configuredColorNames: ["White"]))
+    }
+
+    private func makeCardAndPan(pan: UIColor, card: UIColor, wax: Bool = false) -> UIImage {
+        let size = CGSize(width: 400, height: 500)
+        return UIGraphicsImageRenderer(size: size).image { context in
+            UIColor.darkGray.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            pan.setFill()
+            context.fill(CGRect(x: 32, y: 80, width: 336, height: 400))
+            card.setFill()
+            context.fill(CGRect(x: 64, y: 150, width: 272, height: 275))
+            if wax {
+                UIColor(red: 0.70, green: 0.15, blue: 0.12, alpha: 1).setFill()
+                context.fill(CGRect(x: 64, y: 440, width: 272, height: 30))
+            }
+        }
+    }
+
     func testDetectsConfiguredRedPlasticPan() {
         let image = makePanImage(panColor: UIColor(red: 0.90, green: 0.05, blue: 0.04, alpha: 1))
 

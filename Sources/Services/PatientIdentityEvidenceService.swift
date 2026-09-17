@@ -113,9 +113,10 @@ enum PatientIdentityEvidenceService {
         if regexContains(#"\b\#(NSRegularExpression.escapedPattern(for: name))\b"#, in: normalizedText) {
             return true
         }
-        return normalizedText
-            .replacingOccurrences(of: " ", with: "")
-            .contains(name)
+        // Allow a split surname (MC COMBS), never a fragment inside another
+        // word (RD inside GUARD or TEN inside a longer name).
+        let splitName = name.map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: " *")
+        return regexContains(#"\b\#(splitName)\b"#, in: normalizedText)
     }
 
     private static func containsInitialEvidence(

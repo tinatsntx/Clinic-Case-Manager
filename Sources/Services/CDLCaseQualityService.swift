@@ -63,8 +63,8 @@ enum CDLCaseQualityService {
         if normalized(provider).isEmpty || normalized(provider) == "DR" {
             out.append("Missing doctor/provider")
         }
-        if normalized(docCaseId).isEmpty {
-            out.append("Missing case number (CN/DOC)")
+        if CDLDocumentIdentifierService.normalizedCaseNumber(docCaseId) == nil {
+            out.append("Missing or invalid CN case number; DOC belongs in Doctor number")
         }
         if normalized(product).isEmpty && normalized(caseType).isEmpty {
             out.append("Missing product/case type")

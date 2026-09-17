@@ -5,6 +5,7 @@ struct LabTaskCatalogItem: Identifiable, Codable, Hashable {
     var displayName: String
     var defaultTurnaroundDays: Int
     var defaultWorkUnitLabel: String
+    var defaultWorkUnitCount: Int
     var isBuiltIn: Bool
 
     var id: String { key }
@@ -14,6 +15,7 @@ struct LabTaskCatalogItem: Identifiable, Codable, Hashable {
         case displayName
         case defaultTurnaroundDays
         case defaultWorkUnitLabel
+        case defaultWorkUnitCount
         case isBuiltIn
     }
 
@@ -22,12 +24,14 @@ struct LabTaskCatalogItem: Identifiable, Codable, Hashable {
         displayName: String,
         defaultTurnaroundDays: Int,
         defaultWorkUnitLabel: String,
-        isBuiltIn: Bool
+        isBuiltIn: Bool,
+        defaultWorkUnitCount: Int = 1
     ) {
         self.key = key
         self.displayName = displayName
         self.defaultTurnaroundDays = defaultTurnaroundDays
         self.defaultWorkUnitLabel = defaultWorkUnitLabel
+        self.defaultWorkUnitCount = max(1, min(24, defaultWorkUnitCount))
         self.isBuiltIn = isBuiltIn
     }
 
@@ -45,7 +49,8 @@ struct LabTaskCatalogItem: Identifiable, Codable, Hashable {
             displayName: displayName,
             defaultTurnaroundDays: defaultTurnaroundDays,
             defaultWorkUnitLabel: defaultWorkUnitLabel,
-            isBuiltIn: isBuiltIn
+            isBuiltIn: isBuiltIn,
+            defaultWorkUnitCount: try container.decodeIfPresent(Int.self, forKey: .defaultWorkUnitCount) ?? 1
         ).sanitized()
     }
 
@@ -55,6 +60,7 @@ struct LabTaskCatalogItem: Identifiable, Codable, Hashable {
         try container.encode(displayName, forKey: .displayName)
         try container.encode(defaultTurnaroundDays, forKey: .defaultTurnaroundDays)
         try container.encode(defaultWorkUnitLabel, forKey: .defaultWorkUnitLabel)
+        try container.encode(defaultWorkUnitCount, forKey: .defaultWorkUnitCount)
         try container.encode(isBuiltIn, forKey: .isBuiltIn)
     }
 
@@ -82,7 +88,8 @@ struct LabTaskCatalogItem: Identifiable, Codable, Hashable {
             displayName: trimmedName.isEmpty ? fallbackName : trimmedName,
             defaultTurnaroundDays: max(1, defaultTurnaroundDays),
             defaultWorkUnitLabel: trimmedWorkUnitLabel.isEmpty ? fallbackWorkUnitLabel : trimmedWorkUnitLabel,
-            isBuiltIn: isBuiltIn
+            isBuiltIn: isBuiltIn,
+            defaultWorkUnitCount: defaultWorkUnitCount
         )
     }
 
@@ -107,9 +114,11 @@ struct LabTaskCatalogItem: Identifiable, Codable, Hashable {
     }
 
     private static func normalizedWorkUnitLabel(_ value: String) -> String {
-        value
+        let normalized = value
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
+        let singular = ["units": "unit", "arches": "arch", "teeth": "tooth", "trays": "tray", "crowns": "crown", "cases": "case"]
+        return singular[normalized] ?? normalized
     }
 }
 
@@ -336,6 +345,11 @@ final class LabSettingsService: ObservableObject {
         return LabWorkTaskType(rawValue: trimmedKey)?.defaultWorkUnitLabel ?? "unit"
     }
 
+    func defaultWorkUnitCount(forTaskKey key: String) -> Int {
+        let item = taskCatalog.first { $0.key == key.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return max(1, min(24, item?.defaultWorkUnitCount ?? 1))
+    }
+
     func addCustomTask() {
         taskCatalog.append(.custom())
     }
@@ -431,7 +445,8 @@ final class LabSettingsService: ObservableObject {
                     displayName: sanitized.displayName,
                     defaultTurnaroundDays: sanitized.defaultTurnaroundDays,
                     defaultWorkUnitLabel: sanitized.defaultWorkUnitLabel,
-                    isBuiltIn: true
+                    isBuiltIn: true,
+                    defaultWorkUnitCount: sanitized.defaultWorkUnitCount
                 )
                 continue
             }
@@ -443,7 +458,8 @@ final class LabSettingsService: ObservableObject {
                     displayName: sanitized.displayName,
                     defaultTurnaroundDays: sanitized.defaultTurnaroundDays,
                     defaultWorkUnitLabel: sanitized.defaultWorkUnitLabel,
-                    isBuiltIn: false
+                    isBuiltIn: false,
+                    defaultWorkUnitCount: sanitized.defaultWorkUnitCount
                 )
             )
         }

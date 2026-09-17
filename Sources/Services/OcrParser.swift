@@ -21,14 +21,21 @@ enum OCRPass: Equatable {
 enum OcrParser {
     static func recognizeBarcodes(in image: UIImage) throws -> [String] {
         guard let cgImage = image.cgImage else { return [] }
-        let request = VNDetectBarcodesRequest()
         let handler = VNImageRequestHandler(
             cgImage: cgImage,
             orientation: CGImagePropertyOrientation(image.imageOrientation),
             options: [:]
         )
+        let request = VNDetectBarcodesRequest()
         try handler.perform([request])
-        return (request.results ?? []).compactMap(\.payloadStringValue)
+        let values = (request.results ?? []).compactMap(\.payloadStringValue)
+        if !values.isEmpty { return values }
+        // Retain a compatibility pass for linear barcodes when the current
+        // detector returns no payload (including on some simulator runtimes).
+        let compatibilityRequest = VNDetectBarcodesRequest()
+        compatibilityRequest.revision = VNDetectBarcodesRequestRevision1
+        try handler.perform([compatibilityRequest])
+        return (compatibilityRequest.results ?? []).compactMap(\.payloadStringValue)
     }
 
     static func recognizeText(in image: UIImage) async throws -> String {

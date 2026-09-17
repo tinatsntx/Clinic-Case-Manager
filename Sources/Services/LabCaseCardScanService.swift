@@ -848,7 +848,7 @@ enum LabCaseCardScanService {
     }
 
     private static func existingPatientResolution(from ocrText: String, patients: [Patient]) -> LabPatientResolution? {
-        let normalizedText = normalizedPatientSearchText(ocrText)
+        let normalizedText = patientNameSearchText(from: ocrText)
         guard !normalizedText.isEmpty else { return nil }
 
         let scored = patients.compactMap { patient -> (patient: Patient, score: Int)? in
@@ -885,6 +885,33 @@ enum LabCaseCardScanService {
                 explicitLast4s: explicitLast4s
             )
         )
+    }
+
+    private static func patientNameSearchText(from ocrText: String) -> String {
+        let lines = ocrText.components(separatedBy: .newlines)
+            .map { normalizedCandidate($0) }.filter { !$0.isEmpty }
+        var labeledNames: [String] = []
+        var hasNameLabel = false
+        for index in lines.indices {
+            if let name = patientNameFromLabeledLine(lines[index]) {
+                hasNameLabel = true
+                if normalizedPatientNameField(name) != nil { labeledNames.append(name) }
+            } else if isPatientNameLabel(lines[index]) {
+                hasNameLabel = true
+                if index + 1 < lines.count, normalizedPatientNameField(lines[index + 1]) != nil {
+                    labeledNames.append(lines[index + 1])
+                }
+            }
+        }
+        if hasNameLabel { return normalizedPatientSearchText(labeledNames.joined(separator: "\n")) }
+        // Unlabeled full-name fallback is limited to standalone name/ID lines.
+        // A doctor's name elsewhere on the card cannot select a saved patient.
+        let names = lines.enumerated().compactMap { index, line -> String? in
+            if index > 0, ["DOCTOR", "DENTIST", "PROVIDER"].contains(normalizedPatientSearchText(lines[index - 1])) { return nil }
+            let isID = patientPatterns.contains { !regexMatches(pattern: $0, in: line).isEmpty }
+            return genericPatientNameFromCaseCardLine(line) != nil || isID ? line : nil
+        }
+        return normalizedPatientSearchText(names.joined(separator: "\n"))
     }
 
     private static func hasVisibleStoredIdentifierEvidence(
@@ -1009,19 +1036,22 @@ enum LabCaseCardScanService {
         let firstInitial = String(patient.firstName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
         let last4 = patient.last4.filter(\.isNumber)
 
-        if !displayLabel.isEmpty, normalizedText.contains(displayLabel) {
+        func containsWords(_ value: String) -> Bool {
+            !value.isEmpty && (" " + normalizedText + " ").contains(" " + value + " ")
+        }
+        if containsWords(displayLabel) {
             return 170
         }
-        if !fullName.isEmpty, normalizedText.contains(fullName) {
+        if containsWords(fullName) {
             return 130
         }
-        if !reversedFullName.isEmpty, normalizedText.contains(reversedFullName) {
+        if containsWords(reversedFullName) {
             return 125
         }
-        if !lastName.isEmpty, !last4.isEmpty, normalizedText.contains("\(lastName) \(last4)") {
+        if !lastName.isEmpty, !last4.isEmpty, containsWords("\(lastName) \(last4)") {
             return 110
         }
-        if !lastName.isEmpty, !firstInitial.isEmpty, normalizedText.contains("\(lastName) \(firstInitial)") {
+        if !lastName.isEmpty, !firstInitial.isEmpty, containsWords("\(lastName) \(firstInitial)") {
             return 90
         }
         return 0
@@ -1504,7 +1534,11 @@ enum LabCaseCardScanService {
 
         for index in lines.indices {
             let line = lines[index]
-            let addedLabeledName = appendName(patientNameFromLabeledLine(line), priority: 40)
+            let labeledName = patientNameFromLabeledLine(line)
+            if let labeledName, PatientIdentityFormatter.canonicalPatientID(from: labeledName) != nil {
+                append(labeledName)
+            }
+            let addedLabeledName = appendName(labeledName, priority: 40)
             if !addedLabeledName {
                 if isPatientNameLabel(line), index < lines.index(before: lines.endIndex) {
                     appendName(lines[index + 1], priority: 40)

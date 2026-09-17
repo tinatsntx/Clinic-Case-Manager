@@ -182,7 +182,7 @@ final class LabCardSemanticResolverTests: XCTestCase {
         XCTAssertEqual(result.doctorName, "PHU TRAN")
     }
 
-    func testExistingPatientMatchUsesStoredInitialWhenOcrInitialIsMisread() {
+    func testVisibleInitialDoesNotGetReplacedByStoredInitial() {
         let patient = Patient(firstName: "Riley", lastName: "Smith", last4: "1234")
         let result = LabCardSemanticResolver.resolve(
             evidence: [
@@ -193,10 +193,9 @@ final class LabCardSemanticResolverTests: XCTestCase {
             knownDoctors: []
         )
 
-        XCTAssertEqual(result.patientResolution?.patientRecordID, patient.id)
-        XCTAssertEqual(result.patientResolution?.patientDisplayKey, patient.displayLabel)
-        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "SMITH, R1234")
-        XCTAssertTrue(result.patientResolution?.matchedExistingPatient == true)
+        XCTAssertNil(result.patientResolution?.patientRecordID)
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "SMITH, I1234")
+        XCTAssertFalse(result.patientResolution?.matchedExistingPatient == true)
     }
 
     func testVisibleLast4ConflictDoesNotSubstituteStoredPatientIdentifier() {

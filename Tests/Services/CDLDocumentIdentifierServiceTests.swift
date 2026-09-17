@@ -16,14 +16,18 @@ final class CDLDocumentIdentifierServiceTests: XCTestCase {
         let cn = try barcode("CN001234-1")
         let doc = try barcode("DOC00987")
         let photo = UIGraphicsImageRenderer(size: CGSize(width: 700, height: 320)).image { context in
+            context.cgContext.interpolationQuality = .none
             UIColor.white.setFill()
             context.fill(CGRect(x: 0, y: 0, width: 700, height: 320))
             cn.draw(in: CGRect(x: 50, y: 30, width: 600, height: 100))
             doc.draw(in: CGRect(x: 50, y: 180, width: 600, height: 100))
         }
+        let attachment = XCTAttachment(image: photo)
+        attachment.lifetime = .keepAlways
+        add(attachment)
         let barcodes = try OcrParser.recognizeBarcodes(in: photo)
-        XCTAssertTrue(barcodes.contains("CN001234-1"))
-        XCTAssertTrue(barcodes.contains("DOC00987"))
+        XCTAssertTrue(barcodes.contains("CN001234-1"), "Decoded: \(barcodes)")
+        XCTAssertTrue(barcodes.contains("DOC00987"), "Decoded: \(barcodes)")
         XCTAssertEqual(CDLDocumentIdentifierService.caseNumber(ocrText: "CN001234-HO", barcodes: barcodes), "CN001234-1")
     }
 

@@ -2,6 +2,26 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class LabCaseCardScanServiceTests: XCTestCase {
+    func testDoctorNameCannotSelectSavedPatientOverLabeledPatient() {
+        let patient = Patient(firstName: "Ellis", lastName: "Morgan", last4: "2468")
+        let result = LabCaseCardScanService.patientResolution(
+            from: "Patient Name NOLAN AVERY\nSSN 2468\nDentist Ellis Morgan",
+            patients: [patient]
+        )
+        XCTAssertNil(result?.patientRecordID)
+        XCTAssertEqual(result?.canonicalPatientID, "NOLAN, A2468")
+    }
+
+    func testSubstringOfVisibleSurnameDoesNotSelectSavedPatient() {
+        let patient = Patient(firstName: "Ellis", lastName: "Morgan", last4: "2468")
+        let result = LabCaseCardScanService.patientResolution(
+            from: "Patient Name DEMORGAN ELLIS\nSSN 2468",
+            patients: [patient]
+        )
+        XCTAssertNil(result?.patientRecordID)
+        XCTAssertEqual(result?.canonicalPatientID, "DEMORGAN, E2468")
+    }
+
     func testLabeledPatientOutranksUnrelatedCanonicalLookingFragment() {
         let result = LabCaseCardScanService.patientResolution(
             from: "Patient Name MORGAN ELLIS\nSSN 2468\nChart note: RD I2468",
@@ -327,7 +347,7 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertTrue(result.patientResolution?.matchedExistingPatient == true)
     }
 
-    func testScanResultMatchesExistingPatientWhenFirstInitialIsMisreadButLast4IsCorrect() {
+    func testScanResultPreservesVisibleInitialWhenSavedPatientConflicts() {
         let patient = Patient(firstName: "Riley", lastName: "Smith", last4: "1234")
         let ocrText = """
         DENTAL LABORATORY CARD
@@ -340,10 +360,9 @@ final class LabCaseCardScanServiceTests: XCTestCase {
             knownDoctors: []
         )
 
-        XCTAssertEqual(result.patientResolution?.patientRecordID, patient.id)
-        XCTAssertEqual(result.patientResolution?.patientDisplayKey, patient.displayLabel)
-        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "SMITH, R1234")
-        XCTAssertTrue(result.patientResolution?.matchedExistingPatient == true)
+        XCTAssertNil(result.patientResolution?.patientRecordID)
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "SMITH, I1234")
+        XCTAssertFalse(result.patientResolution?.matchedExistingPatient == true)
     }
 
     func testScanResultSelectsKnownDoctorWhenDoctorIsRecognized() {

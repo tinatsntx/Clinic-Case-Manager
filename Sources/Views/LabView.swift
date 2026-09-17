@@ -2793,6 +2793,7 @@ private struct LabWorkloadEditor: View {
                         }
                     }
                 }
+                .accessibilityIdentifier("lab.workload.count")
             }
             .onChange(of: primaryTaskKey) { _, _ in
                 AppHaptics.selection()

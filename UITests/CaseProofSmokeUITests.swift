@@ -37,15 +37,15 @@ final class CaseProofSmokeUITests: XCTestCase {
         XCTAssertTrue(arches.waitForExistence(timeout: 5))
         arches.tap()
         let quantity = app.steppers["lab.taskDefaults.count.scanImpressionSendOut"]
-        quantity.buttons["Increment"].tap()
+        quantity.buttons["lab.taskDefaults.count.scanImpressionSendOut-Increment"].tap()
         app.buttons["lab.taskDefaults.save"].tap()
         let task = app.buttons["lab.task.scanImpressionSendOut"]
         for _ in 0..<8 where !task.isHittable { app.swipeDown() }
         XCTAssertTrue(task.isHittable)
         task.tap()
-        let summary = app.staticTexts["lab.workload.summary"]
+        let summary = app.steppers["lab.workload.count"]
         for _ in 0..<8 where !summary.isHittable { app.swipeUp() }
-        XCTAssertEqual(summary.label, "Workload: 2 arches")
+        XCTAssertTrue(summary.label.contains("Workload: 2 arches"), summary.label)
     }
 
     func testCreateDigitalCaseAndFindItInList() {

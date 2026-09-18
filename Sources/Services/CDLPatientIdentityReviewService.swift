@@ -20,6 +20,9 @@ enum CDLPatientIdentityReviewService {
         guard !parsed.patientNameConflict else {
             return Review(warning: "Patient-name readings disagree. Enter the name and last four digits from the script.")
         }
+        guard !parsed.patientIdentifierConflict else {
+            return Review(warning: "Patient identifier readings disagree. Check the last four digits against the script before saving.")
+        }
 
         let local = localHint(from: parsed)
         var ai = result.patientIdentityHint
@@ -55,7 +58,7 @@ enum CDLPatientIdentityReviewService {
               let first = result.patientFirstName ?? canonical?.firstInitial,
               CDLPatientNameParser.isPlausible(last: last, first: first) else { return nil }
         return PatientIdentityHint(lastName: last.uppercased(), firstInitial: String(first.prefix(1)).uppercased(),
-                                   last4: result.patientLast4 ?? canonical?.last4)
+                                   last4: result.patientIdentifierConflict ? nil : (result.patientLast4 ?? canonical?.last4))
     }
 
     static func reviewWarning(for patient: String, conflict: String?) -> String? {

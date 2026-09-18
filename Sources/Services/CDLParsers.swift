@@ -6,6 +6,7 @@ struct CDLParseResult {
     var patientFirstName: String?
     var patientLast4: String?
     var patientNameConflict: Bool = false
+    var patientIdentifierConflict: Bool = false
     var label: String?
     var doctor: String?
     var caseType: String?
@@ -47,7 +48,9 @@ enum CDLFreeTextParser {
         res.doctorNumber = CDLDocumentIdentifierService.doctorNumber(in: normalized)
 
         let identifierEvidence = normalized + "\n" + CDLPatientNameParser.identifierRows(in: ocrPages)
-        let last4 = extractPatientLast4(from: identifierEvidence)
+        let identifiers = extractPatientLast4Values(from: identifierEvidence)
+        let last4 = identifiers.count == 1 ? identifiers.first : nil
+        res.patientIdentifierConflict = identifiers.count > 1
         res.patientLast4 = last4
         let patientName = CDLPatientNameParser.resolve(text: normalized, ocrPages: ocrPages)
         res.patientNameConflict = patientName.hasConflict
@@ -60,7 +63,7 @@ enum CDLFreeTextParser {
                 res.patientId = "\(cleanLast), \(cleanFirst.prefix(1).uppercased())\(last4)"
                 res.label = LabelBuilder.panLabel(lastName: cleanLast, firstName: cleanFirst, last4: last4)
             }
-        } else if !patientName.hasExplicitLabel,
+        } else if !patientName.hasExplicitLabel, !res.patientIdentifierConflict,
                   let identity = extractPatientIdentityFallback(from: normalized, lines: lines) {
             res.patientLastName = identity.last
             res.patientLast4 = identity.last4
@@ -166,7 +169,7 @@ enum CDLFreeTextParser {
         capture(text, pattern: #"(?i)\bdraft\b"#) != nil
     }
 
-    static func extractPatientLast4(from text: String) -> String? {
+    private static func extractPatientLast4Values(from text: String) -> Set<String> {
         let text = text.replacingOccurrences(of: "\u{2019}", with: "'")
         let patterns = [
             // Only the labeled patient identifier row, including spaced masks.
@@ -183,8 +186,7 @@ enum CDLFreeTextParser {
                 if [4, 9, 10].contains(digits.count) { values.insert(String(digits.suffix(4))) }
             }
         }
-        // Conflicting patient identifiers need review; never choose the first.
-        return values.count == 1 ? values.first : nil
+        return values
     }
 
     private static func extractPatientIdentityFallback(from text: String, lines: [String]) -> (last: String, firstInitial: String, last4: String)? {

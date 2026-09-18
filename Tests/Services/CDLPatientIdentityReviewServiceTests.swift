@@ -28,6 +28,14 @@ final class CDLPatientIdentityReviewServiceTests: XCTestCase {
         XCTAssertNotNil(result.warning)
     }
 
+    func testAIConfidenceCannotHideConflictingOCRIdentifiers() {
+        let parsed = CDLFreeTextParser.parse(text: "Patient ****2468\nPatient ****1357\nPatient Name: MORGAN,ELLIS")
+        XCTAssertTrue(parsed.patientIdentifierConflict)
+        let result = review(aiName(last4: "2468"), parsed: parsed)
+        XCTAssertNil(result.hint)
+        XCTAssertNotNil(result.warning)
+    }
+
     func testAIEnclosuresNameAndLowConfidenceNameAreRejected() {
         var enclosures = aiName(last4: "2468")
         enclosures.patientIdentityHint = PatientIdentityHint(lastName: "DIGITAL STL FILE", firstInitial: "P", last4: "2468")

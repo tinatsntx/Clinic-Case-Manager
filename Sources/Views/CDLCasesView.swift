@@ -2245,7 +2245,9 @@ struct ImportPaperworkSheet: View {
         draftPatientId = patientHint?.draftFieldValue ?? ""
         patientIdentityConflictMessage = result.patientNameConflict
             ? "Patient-name readings disagree. Enter the name and last four digits from the script."
-            : nil
+            : (result.patientIdentifierConflict
+                ? "Patient identifier readings disagree. Check the last four digits against the script before saving."
+                : nil)
         draftDoctor = result.doctor ?? ""
         draftProduct = result.product ?? ""
         draftCaseType = CDLCaseClassificationService.reportableCaseMixLabel(product: result.product, caseType: result.caseType)

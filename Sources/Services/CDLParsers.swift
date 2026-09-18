@@ -4,6 +4,8 @@ struct CDLParseResult {
     var patientId: String?
     var patientLastName: String?
     var patientFirstName: String?
+    var patientLast4: String?
+    var patientNameConflict: Bool = false
     var label: String?
     var doctor: String?
     var caseType: String?
@@ -25,7 +27,7 @@ struct CDLParseResult {
 
 enum CDLFreeTextParser {
 
-    static func parse(text: String) -> CDLParseResult {
+    static func parse(text: String, ocrPages: [[OCRLine]] = []) -> CDLParseResult {
         var res = CDLParseResult()
         let normalized = normalizeWhitespace(text)
         let lower = normalized.lowercased()
@@ -44,18 +46,24 @@ enum CDLFreeTextParser {
         res.docCaseId = CDLDocumentIdentifierService.caseNumber(in: normalized)
         res.doctorNumber = CDLDocumentIdentifierService.doctorNumber(in: normalized)
 
-        let last4 = extractLast4(from: normalized, lines: lines)
-        if let (last, first) = extractPatientName(from: normalized, lines: lines) {
-            let cleanLast = sanitizeName(last, forceUppercase: true)
-            let cleanFirst = sanitizeName(first, forceUppercase: false)
+        let identifierEvidence = normalized + "\n" + CDLPatientNameParser.identifierRows(in: ocrPages)
+        let last4 = extractPatientLast4(from: identifierEvidence)
+        res.patientLast4 = last4
+        let patientName = CDLPatientNameParser.resolve(text: normalized, ocrPages: ocrPages)
+        res.patientNameConflict = patientName.hasConflict
+        if let name = patientName.name {
+            let cleanLast = name.last
+            let cleanFirst = name.first
             res.patientLastName = cleanLast
             res.patientFirstName = cleanFirst
             if let last4 {
                 res.patientId = "\(cleanLast), \(cleanFirst.prefix(1).uppercased())\(last4)"
                 res.label = LabelBuilder.panLabel(lastName: cleanLast, firstName: cleanFirst, last4: last4)
             }
-        } else if let identity = extractPatientIdentityFallback(from: normalized, lines: lines) {
+        } else if !patientName.hasExplicitLabel,
+                  let identity = extractPatientIdentityFallback(from: normalized, lines: lines) {
             res.patientLastName = identity.last
+            res.patientLast4 = identity.last4
             res.patientId = "\(identity.last), \(identity.firstInitial)\(identity.last4)"
             res.label = LabelBuilder.panLabel(lastName: identity.last, firstName: identity.firstInitial, last4: identity.last4)
         }
@@ -158,158 +166,25 @@ enum CDLFreeTextParser {
         capture(text, pattern: #"(?i)\bdraft\b"#) != nil
     }
 
-    private static func extractLast4(from text: String, lines: [String]) -> String? {
+    static func extractPatientLast4(from text: String) -> String? {
+        let text = text.replacingOccurrences(of: "\u{2019}", with: "'")
         let patterns = [
-            #"(?:\*{2,})(\d{4})"#,
-            #"(?i)\b(?:DoD|EDIPI|Patient(?:\s*ID)?)\s*(?:No\.?|Number|#)?\s*[:\-]?\s*(?:\*{0,12}|X{0,12})?(\d{4})\b"#,
-            #"(?i)\b(?:DoD|Patient(?:\s*ID)?)\s*(?:No\.?|Number|#)?\s*[:\-]?\s*(?:\*{0,12})?(\d{4})\b"#,
-            #"(?i)\b(?:last\s*4|last4)\s*[:\-]?\s*(\d{4})\b"#,
-            #"(?is)Patient'?s?\s+Nam[e]?\s*\(\s*Last\s*,\s*[A-Za-z][A-Za-z'\-]{1,}\s*,\s*[A-Za-z][A-Za-z'\-]{1,}\s+([0-9]{4})\s*First"#,
-            #"(?im)^\s*Patient'?s?\s+Nam[e]?[^\n\r]*\n+\s*[A-Za-z0-9'\-]{2,}\s*,\s*[A-Za-z0-9'\-]{1,}(?:\s+[A-Za-z0-9'\-]{1,})*\s+([0-9]{4})\s*$"#
+            // Only the labeled patient identifier row, including spaced masks.
+            #"(?im)^\s*(?:Patient(?:\s*ID)?|DoD(?:\s*ID)?|EDIPI|SSN|last\s*4)\s*(?:No\.?|Number|#)?\s*[:\-]?\s*(?:[*Xx\u2022\u25CF][ \t]*)*([0-9]{4,10})(?![0-9])(?=[ \t]*(?:\n|$))"#,
+            #"(?is)Patient'?s?\s+Nam[e]?\s*\(\s*Last\s*,\s*[A-Za-z][A-Za-z'\-]{1,}\s*,\s*[A-Za-z][A-Za-z'\-]{1,}(?:[ \t]+[A-Za-z][A-Za-z'\-]{1,})*[ \t]+([0-9]{4})[ \t]+First"#,
+            #"(?im)^\s*Patient'?s?\s+Nam[e]?[^\n\r]*\n+\s*[A-Za-z][A-Za-z'\-]{1,}\s*,\s*[A-Za-z][A-Za-z'\-]*(?:[ \t]+[A-Za-z][A-Za-z'\-]*)*[ \t]+([0-9]{4})[ \t]*$"#
         ]
+        var values = Set<String>()
         for pattern in patterns {
-            if let m = capture(text, pattern: pattern) {
-                return m[0]
+            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
+            let ns = text as NSString
+            for match in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+                let digits = ns.substring(with: match.range(at: 1))
+                if [4, 9, 10].contains(digits.count) { values.insert(String(digits.suffix(4))) }
             }
         }
-
-        if let dodLast4 = DodIdParser.extractLast4(from: text) {
-            return dodLast4
-        }
-
-        for i in lines.indices {
-            let lower = lines[i].lowercased()
-            let hasExplicitNameLabel =
-                lower.contains("patient name")
-                || lower.contains("patient nam")
-                || lower.contains("patient's name")
-                || lower.contains("patient's nam")
-            guard hasExplicitNameLabel else { continue }
-
-            let upper = min(i + 3, lines.count - 1)
-            guard upper > i else { continue }
-            for j in (i + 1)...upper {
-                let candidate = lines[j]
-                if capture(
-                    candidate,
-                    pattern: #"(?i)^\s*[A-Za-z0-9'\-]{2,}\s*,\s*[A-Za-z0-9'\-]{1,}(?:\s+[A-Za-z0-9'\-]{1,})*\s+([0-9]{4})\s*$"#
-                ) != nil,
-                   let m = capture(candidate, pattern: #"(?i)\b([0-9]{4})\b"#), m.count >= 1 {
-                    return m[0]
-                }
-            }
-        }
-
-        return nil
-    }
-
-    private static func extractPatientName(from text: String, lines: [String]) -> (last: String, first: String)? {
-        // Explicit OCR form example:
-        // "Patient's Name (Last, Olivas, Sergio 4926 First)"
-        if let m = capture(
-            text,
-            pattern: #"(?is)Patient'?s?\s+Nam[e]?\s*\(\s*Last\s*,\s*([A-Za-z][A-Za-z'\-]{1,})\s*,\s*([A-Za-z][A-Za-z'\-]{1,}(?:\s+[A-Za-z][A-Za-z'\-]{1,})*)(?:\s+\d{2,})?\s*First"#
-        ), m.count >= 2 {
-            let last = m[0]
-            let first = m[1]
-            if isLikelyPatientName(last: last, first: first) {
-                return (last, first)
-            }
-        }
-
-        // Common table format where the value is on the next line:
-        // Patient's Name (Last, First)
-        // OLIVAS, SERGIO
-        if let m = capture(
-            text,
-            pattern: #"(?is)Patient'?s?\s+Nam[e]?[^\n\r]*\n+\s*([A-Za-z0-9'\-]{2,})\s*,\s*([A-Za-z0-9'\-]{1,})(?:\s+[A-Za-z0-9'\-]{1,})*"#
-        ), m.count >= 2 {
-            let last = m[0]
-            let first = m[1]
-            if isLikelyPatientName(last: last, first: first) {
-                return (last, first)
-            }
-        }
-
-        // Prefer explicit patient-name fields to avoid address fallback like "Dallas, TX".
-        let patterns = [
-            #"(?im)Patient'?s?\s+Nam[e]?(?:\s*\(.*?\))?\s*[:\-]?\s*(?:Last,?\s*)?([A-Za-z0-9][A-Za-z0-9'\-]{1,})\s*,\s*(?:First,?\s*)?([A-Za-z0-9][A-Za-z0-9'\-]{1,})"#,
-            #"(?im)^\s*Patient\s*[:\-]?\s*([A-Za-z0-9][A-Za-z0-9'\-]{1,})\s*,\s*([A-Za-z0-9][A-Za-z0-9'\-]{1,})"#
-        ]
-
-        for pattern in patterns {
-            if let m = capture(text, pattern: pattern), m.count >= 2 {
-                let last = m[0]
-                let first = m[1]
-                if isLikelyPatientName(last: last, first: first) {
-                    return (last, first)
-                }
-            }
-        }
-
-        for line in lines {
-            if line.lowercased().contains("patient") && line.contains(",") {
-                if let parsed = parsePatientNameLine(line) {
-                    return parsed
-                }
-            }
-        }
-
-        // OCR sometimes splits "Patient" and the actual name across adjacent lines.
-        for i in lines.indices {
-            let line = lines[i].lowercased()
-            let isGenericPatientLabel = line == "patient" || line.hasPrefix("patient:")
-            let hasExplicitNameLabel =
-                line.contains("patient name")
-                || line.contains("patient nam")
-                || line.contains("patient's name")
-                || line.contains("patient's nam")
-            let looksLikePatientLabel = isGenericPatientLabel || hasExplicitNameLabel
-            guard looksLikePatientLabel else { continue }
-
-            let upper = min(i + 3, lines.count - 1)
-            if upper <= i { continue }
-            for j in (i + 1)...upper {
-                let candidate = lines[j]
-                if let parsed = parsePatientNameLine(candidate) {
-                    return parsed
-                }
-                // Only allow "Last First" fallback when label explicitly says patient name.
-                if hasExplicitNameLabel,
-                   let m = capture(
-                    candidate,
-                    pattern: #"(?i)^\s*([A-Za-z0-9][A-Za-z0-9'\-]{1,})\s+([A-Za-z0-9][A-Za-z0-9'\-]{1,})\b"#
-                   ), m.count >= 2 {
-                    let last = m[0]
-                    let first = m[1]
-                    if isLikelyPatientName(last: last, first: first) {
-                        return (last, first)
-                    }
-                }
-            }
-        }
-        if let fallback = fallbackPatientNameCandidate(from: text) {
-            return fallback
-        }
-        return nil
-    }
-
-    private static func parsePatientNameLine(_ line: String) -> (last: String, first: String)? {
-        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.contains(",") else { return nil }
-        let parts = trimmed.split(separator: ",", maxSplits: 1, omittingEmptySubsequences: true)
-        guard parts.count == 2 else { return nil }
-        let rawLast = String(parts[0])
-        let rawRight = String(parts[1])
-        let cleanedRight = sanitizeName(rawRight, forceUppercase: false)
-        let first = cleanedRight
-            .split(separator: " ")
-            .map(String.init)
-            .first ?? ""
-        let last = sanitizeName(rawLast, forceUppercase: true)
-        guard !first.isEmpty, !last.isEmpty else { return nil }
-        guard isLikelyPatientName(last: last, first: first) else { return nil }
-        return (last, first)
+        // Conflicting patient identifiers need review; never choose the first.
+        return values.count == 1 ? values.first : nil
     }
 
     private static func extractPatientIdentityFallback(from text: String, lines: [String]) -> (last: String, firstInitial: String, last4: String)? {
@@ -594,6 +469,7 @@ enum CDLFreeTextParser {
     }
 
     private static func isLikelyPatientName(last: String, first: String) -> Bool {
+        guard CDLPatientNameParser.isPlausible(last: last, first: first) else { return false }
         guard isLikelyNamePart(last), isLikelyInitialOrNamePart(first) else { return false }
         guard !isNameLabelToken(last), !isNameLabelToken(first) else { return false }
         guard !containsPatientNameLabelText(last), !containsPatientNameLabelText(first) else { return false }
@@ -1013,46 +889,6 @@ enum CDLFreeTextParser {
             }
             if isLikelyDoctorName(candidate) {
                 return candidate
-            }
-        }
-        return nil
-    }
-
-    private static func fallbackPatientNameCandidate(from text: String) -> (last: String, first: String)? {
-        guard let re = try? NSRegularExpression(pattern: #"(?i)\b([A-Za-z0-9][A-Za-z0-9'\-]{1,})\s*,\s*([A-Za-z0-9][A-Za-z0-9'\-]{1,})\b"#) else {
-            return nil
-        }
-        let ns = text as NSString
-        let matches = re.matches(in: text, options: [], range: NSRange(location: 0, length: ns.length))
-
-        let stateCodes: Set<String> = [
-            "AL","AK","AZ","AR","CA","CO","CT","DE","FL","GA","HI","ID","IL","IN","IA","KS","KY","LA","ME",
-            "MD","MA","MI","MN","MS","MO","MT","NE","NV","NH","NJ","NM","NY","NC","ND","OH","OK","OR","PA",
-            "RI","SC","SD","TN","TX","UT","VT","VA","WA","WV","WI","WY","DC","PR"
-        ]
-
-        for match in matches {
-            guard match.numberOfRanges >= 3 else { continue }
-            let rawLast = ns.substring(with: match.range(at: 1))
-            let rawFirst = ns.substring(with: match.range(at: 2))
-            let last = sanitizeName(rawLast, forceUppercase: true)
-            let first = sanitizeName(rawFirst, forceUppercase: false)
-
-            guard isLikelyPatientName(last: last, first: first) else {
-                continue
-            }
-            let firstUpper = first.uppercased()
-            if stateCodes.contains(firstUpper) {
-                continue
-            }
-
-            let contextStart = max(0, match.range.location - 120)
-            let contextLen = min(ns.length - contextStart, 240)
-            let context = ns.substring(with: NSRange(location: contextStart, length: contextLen)).lowercased()
-            let nearPatientLabel = context.contains("patient") || context.contains("last, first") || context.contains("patient's nam") || context.contains("patient name")
-
-            if nearPatientLabel {
-                return (last, first)
             }
         }
         return nil

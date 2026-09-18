@@ -39,6 +39,10 @@ enum OcrParser {
     }
 
     static func recognizeText(in image: UIImage) async throws -> String {
+        try await recognizeDocument(in: image).text
+    }
+
+    static func recognizeDocument(in image: UIImage) async throws -> (text: String, lines: [OCRLine]) {
         // Run two passes: one language-corrected and one raw for IDs/codes.
         var lines = try await recognizeStructuredText(
             in: image,
@@ -56,7 +60,7 @@ enum OcrParser {
 
         let deduped = dedupeLines(lines)
 
-        return deduped.joined(separator: "\n")
+        return (deduped.joined(separator: "\n"), lines)
     }
 
     static func recognizeStructuredText(

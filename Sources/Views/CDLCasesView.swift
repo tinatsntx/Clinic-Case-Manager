@@ -1390,6 +1390,7 @@ struct ImportPaperworkSheet: View {
     @State private var importedIncomingDisposition: CDLReceiveDisposition = .completed
     @State private var importedIncomingNote: String = ""
     @State private var draftPatientIdentityHint: PatientIdentityHint?
+    @State private var patientIdentityConflictMessage: String?
 
     private struct RedoDetection {
         let isRedo: Bool
@@ -1653,7 +1654,7 @@ struct ImportPaperworkSheet: View {
             if let aiEnhancementMessage {
                 Text(aiEnhancementMessage)
                     .font(.caption)
-                    .foregroundStyle(ClinicVAColor.statusCompleted)
+                    .foregroundStyle(patientReviewWarning == nil ? ClinicVAColor.statusCompleted : ClinicVAColor.statusDueSoon)
             }
             if let aiFailureMessage {
                 VStack(alignment: .leading, spacing: 8) {
@@ -1675,8 +1676,22 @@ struct ImportPaperworkSheet: View {
                     .foregroundStyle(ClinicVAColor.statusLate)
             }
 
-            TextField("Patient ID", text: $draftPatientId)
+            TextField("Patient ID", text: Binding(
+                get: { draftPatientId },
+                set: { draftPatientId = $0; patientIdentityConflictMessage = nil }
+            ))
             aiBadge(.patientID)
+            if let patientReviewWarning {
+                Text(patientReviewWarning)
+                    .font(.caption)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
+                    .accessibilityIdentifier("import.patientReviewWarning")
+                if patientIdentityConflictMessage != nil, canonicalPatientId(draftPatientId) != nil {
+                    Button("I checked this patient ID against the script") {
+                        patientIdentityConflictMessage = nil
+                    }
+                }
+            }
             LabeledContent("Case number (CN)") {
                 TextField("CN number", text: $draftDocCaseId)
                     .textInputAutocapitalization(.characters)
@@ -1791,6 +1806,10 @@ struct ImportPaperworkSheet: View {
             saveAlertMessage = blockingIssue
             return
         }
+        if let patientReviewWarning {
+            saveAlertMessage = patientReviewWarning
+            return
+        }
         // Saving takes the fields as they stand now; a late AI reply must not
         // rewrite a draft that has already been committed.
         cancelPendingAIEnhancement()
@@ -1798,7 +1817,7 @@ struct ImportPaperworkSheet: View {
         let requiresPhotoBeforeSave = !isOutgoing || (isOutgoing && !draftDigitalCase)
         let incomingDisposition = importedIncomingDisposition
         let incomingNote = cleanString(importedIncomingNote)
-        let patientId = canonicalPatientId(cleanString(draftPatientId)) ?? canonicalPatientIdFromLabel(result.label)
+        let patientId = canonicalPatientId(cleanString(draftPatientId))
         let doctor = cleanString(draftDoctor) ?? "Dr"
         let product = cleanString(draftProduct)
         let importedRxInstructions = cleanString(result.rxInstructionsRaw) ?? cleanString(result.ocrTextRaw)
@@ -2221,33 +2240,12 @@ struct ImportPaperworkSheet: View {
     private func applyDraft(from result: CDLParseResult) {
         aiFieldMetadata = [:]
         aiSuggestedFieldValues = [:]
-        let patientEvidenceText = currentPatientEvidenceText(for: result)
-        let patientHint =
-            PatientIdentityFormatter.hint(fromPatientID: result.patientId, patientFirstName: result.patientFirstName)
-            ?? PatientIdentityFormatter.hint(fromLabel: result.label, patientFirstName: result.patientFirstName)
-            ?? patientNameHint(from: result)
+        let patientHint = CDLPatientIdentityReviewService.localHint(from: result)
         draftPatientIdentityHint = patientHint
-        draftPatientId =
-            PatientIdentityEvidenceService.evidenceBackedCanonicalPatientID(
-                from: result.patientId,
-                evidenceText: patientEvidenceText,
-                fallback: patientHint,
-                patientFirstName: result.patientFirstName,
-                requireInitialEvidence: true
-            )
-            ?? PatientIdentityEvidenceService.evidenceBackedCanonicalPatientID(
-                from: result.label,
-                evidenceText: patientEvidenceText,
-                fallback: patientHint,
-                patientFirstName: result.patientFirstName,
-                requireInitialEvidence: true
-            )
-            ?? PatientIdentityFormatter.draftPatientID(
-                from: result.patientId ?? result.label,
-                fallback: patientHint,
-                patientFirstName: result.patientFirstName
-            )
-            ?? ""
+        draftPatientId = patientHint?.draftFieldValue ?? ""
+        patientIdentityConflictMessage = result.patientNameConflict
+            ? "Patient-name readings disagree. Enter the name and last four digits from the script."
+            : nil
         draftDoctor = result.doctor ?? ""
         draftProduct = result.product ?? ""
         draftCaseType = CDLCaseClassificationService.reportableCaseMixLabel(product: result.product, caseType: result.caseType)
@@ -2265,13 +2263,10 @@ struct ImportPaperworkSheet: View {
         }
     }
 
-    private func patientNameHint(from result: CDLParseResult) -> PatientIdentityHint? {
-        guard let lastName = cleanString(result.patientLastName),
-              let firstName = cleanString(result.patientFirstName),
-              let firstInitial = firstName.first.map({ String($0).uppercased() }) else {
-            return nil
-        }
-        return PatientIdentityHint(lastName: lastName.uppercased(), firstInitial: firstInitial, last4: nil)
+    private var patientReviewWarning: String? {
+        CDLPatientIdentityReviewService.reviewWarning(
+            for: draftPatientId, conflict: patientIdentityConflictMessage
+        )
     }
 
     @ViewBuilder
@@ -2357,9 +2352,8 @@ struct ImportPaperworkSheet: View {
         )
     }
 
-    private func applyAIResult(_ result: AIExtractionResult) -> Int {
+    private func applyAIResult(_ result: AIExtractionResult, patientAtRequest: String) -> Int {
         var applied = 0
-        var appliedPatientID = false
 
         func apply(_ field: AIExtractionField, assign: (String) -> Bool) {
             guard let value = result.values[field]?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -2370,51 +2364,18 @@ struct ImportPaperworkSheet: View {
             applied += 1
         }
 
-        apply(.patientID) {
-            let incomingHint =
-                PatientIdentityFormatter.hint(fromPatientID: $0, patientFirstName: parseResult?.patientFirstName)
-                ?? PatientIdentityFormatter.hint(fromLabel: $0, patientFirstName: parseResult?.patientFirstName)
-            let aiHint = result.patientIdentityHint?.merging(incomingHint) ?? incomingHint
-            let minimumConfidence = canonicalPatientId(cleanString(draftPatientId)) == nil ? 0.85 : 0.90
-            let evidenceBacked = PatientIdentityEvidenceService.evidenceBackedCanonicalPatientID(
-                from: $0,
-                evidenceText: currentPatientEvidenceText(),
-                fallback: aiHint,
-                patientFirstName: parseResult?.patientFirstName,
-                requireInitialEvidence: true
+        if let parsed = parseResult {
+            let review = CDLPatientIdentityReviewService.review(
+                result, parsed: parsed, patientAtRequest: patientAtRequest, currentPatient: draftPatientId
             )
-            let aiConfirmed = PatientIdentityEvidenceService.aiConfirmedCanonicalPatientID(
-                from: $0,
-                patientIdentityHint: result.patientIdentityHint,
-                metadata: result.metadata[.patientID],
-                minimumConfidence: minimumConfidence
-            )
-
-            guard let canonical = evidenceBacked ?? aiConfirmed else {
-                return false
+            if let warning = review.warning {
+                patientIdentityConflictMessage = warning
             }
-
-            draftPatientId = canonical
-            draftPatientIdentityHint =
-                PatientIdentityFormatter.hint(fromPatientID: draftPatientId, patientFirstName: parseResult?.patientFirstName)
-                ?? aiHint
-                ?? draftPatientIdentityHint
-            appliedPatientID = true
-            return true
-        }
-        if !appliedPatientID, let aiHint = result.patientIdentityHint {
-            let mergedHint = draftPatientIdentityHint?.merging(aiHint) ?? aiHint
-            let minimumConfidence = canonicalPatientId(cleanString(draftPatientId)) == nil ? 0.85 : 0.90
-            if let canonical = PatientIdentityEvidenceService.aiConfirmedCanonicalPatientID(
-                from: mergedHint.draftFieldValue,
-                patientIdentityHint: mergedHint,
-                metadata: result.patientIdentityMetadata,
-                minimumConfidence: minimumConfidence
-            ) {
-                draftPatientId = canonical
-                draftPatientIdentityHint = mergedHint
-                aiFieldMetadata[.patientID] = result.patientIdentityMetadata ?? AIExtractionFieldMetadata(source: .ai, confidence: nil)
-                aiSuggestedFieldValues[.patientID] = draftPatientId
+            if let hint = review.hint, let value = hint.draftFieldValue {
+                draftPatientId = value
+                draftPatientIdentityHint = hint
+                aiFieldMetadata[.patientID] = review.metadata
+                aiSuggestedFieldValues[.patientID] = value
                 applied += 1
             }
         }
@@ -2496,6 +2457,7 @@ struct ImportPaperworkSheet: View {
         defer { aiEnhancing = false }
 
         let startedAt = Date()
+        let patientAtRequest = draftPatientId
         do {
             let result = try await aiProxy.extractFields(
                 ocrText: ocrText,
@@ -2511,7 +2473,7 @@ struct ImportPaperworkSheet: View {
                 return
             }
 
-            let appliedCount = applyAIResult(result)
+            let appliedCount = applyAIResult(result, patientAtRequest: patientAtRequest)
             if appliedCount > 0 {
                 ImportTelemetryService.increment(ImportTelemetryService.aiFieldsApplied, by: appliedCount, workflowRunId: workflowRunId)
                 aiEnhancementMessage = "AI enhanced \(appliedCount) field\(appliedCount == 1 ? "" : "s") in \(elapsed)."
@@ -2635,17 +2597,19 @@ struct ImportPaperworkSheet: View {
         do {
             var ocrPages: [String] = []
             var barcodes: [String] = []
+            var structuredPages: [[OCRLine]] = []
             for image in images {
                 barcodes += (try? OcrParser.recognizeBarcodes(in: image)) ?? []
-                let pageText = try await OcrParser.recognizeText(in: image)
-                let trimmed = pageText.trimmingCharacters(in: .whitespacesAndNewlines)
+                let document = try await OcrParser.recognizeDocument(in: image)
+                structuredPages.append(document.lines)
+                let trimmed = document.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty {
                     ocrPages.append(trimmed)
                 }
             }
             let text = ocrPages.joined(separator: "\n\n--- PAGE BREAK ---\n\n")
             ocrText = text
-            var parsed = CDLFreeTextParser.parse(text: text)
+            var parsed = CDLFreeTextParser.parse(text: text, ocrPages: structuredPages)
             parsed.docCaseId = CDLDocumentIdentifierService.caseNumber(ocrText: text, barcodes: barcodes)
             parsed.doctorNumber = CDLDocumentIdentifierService.doctorNumber(in: barcodes.joined(separator: "\n"))
                 ?? parsed.doctorNumber
@@ -2756,6 +2720,7 @@ struct ImportPaperworkSheet: View {
         ocrText = ""
         draftPatientId = ""
         draftPatientIdentityHint = nil
+        patientIdentityConflictMessage = nil
         draftDoctor = ""
         draftCaseType = ""
         draftProduct = ""

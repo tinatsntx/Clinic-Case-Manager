@@ -1692,14 +1692,12 @@ struct ImportPaperworkSheet: View {
                     }
                 }
             }
-            LabeledContent("Case number (CN)") {
-                TextField("CN number", text: $draftDocCaseId)
-                    .textInputAutocapitalization(.characters)
-            }
-            LabeledContent("Doctor number (DOC)") {
-                TextField("Optional", text: $draftDoctorNumber)
-                    .textInputAutocapitalization(.characters)
-            }
+            TextField("CN number", text: $draftDocCaseId)
+                .textInputAutocapitalization(.characters)
+                .accessibilityLabel("Case number (CN)")
+            TextField("DOC number (optional)", text: $draftDoctorNumber)
+                .textInputAutocapitalization(.characters)
+                .accessibilityLabel("Doctor number (DOC)")
             TextField("Doctor", text: $draftDoctor)
             aiBadge(.doctor)
             TextField("Lab", text: $draftLabName)

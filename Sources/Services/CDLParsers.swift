@@ -49,7 +49,7 @@ enum CDLFreeTextParser {
 
         let patientName = CDLPatientNameParser.resolve(text: normalized, ocrPages: ocrPages)
         let identifierEvidence = normalized + "\n" + CDLPatientNameParser.identifierRows(in: ocrPages)
-        let identifiers = extractPatientLast4Values(from: identifierEvidence).union(patientName.last4Values)
+        let identifiers = extractDoDLast4Values(from: identifierEvidence)
         let last4 = identifiers.count == 1 ? identifiers.first : nil
         res.patientIdentifierConflict = identifiers.count > 1
         res.patientLast4 = last4
@@ -63,12 +63,12 @@ enum CDLFreeTextParser {
                 res.patientId = "\(cleanLast), \(cleanFirst.prefix(1).uppercased())\(last4)"
                 res.label = LabelBuilder.panLabel(lastName: cleanLast, firstName: cleanFirst, last4: last4)
             }
-        } else if !patientName.hasExplicitLabel, !res.patientIdentifierConflict,
-                  let identity = extractPatientIdentityFallback(from: normalized, lines: lines) {
+        } else if !patientName.hasExplicitLabel, let last4,
+                  let identity = extractPatientNameFallback(from: normalized, lines: lines) {
             res.patientLastName = identity.last
-            res.patientLast4 = identity.last4
-            res.patientId = "\(identity.last), \(identity.firstInitial)\(identity.last4)"
-            res.label = LabelBuilder.panLabel(lastName: identity.last, firstName: identity.firstInitial, last4: identity.last4)
+            res.patientFirstName = identity.firstInitial
+            res.patientId = "\(identity.last), \(identity.firstInitial)\(last4)"
+            res.label = LabelBuilder.panLabel(lastName: identity.last, firstName: identity.firstInitial, last4: last4)
         }
 
         if let doctor = extractDoctor(from: normalized, lines: lines) {
@@ -169,27 +169,27 @@ enum CDLFreeTextParser {
         capture(text, pattern: #"(?i)\bdraft\b"#) != nil
     }
 
-    private static func extractPatientLast4Values(from text: String) -> Set<String> {
-        let text = text.replacingOccurrences(of: "\u{2019}", with: "'")
+    private static func extractDoDLast4Values(from text: String) -> Set<String> {
         let patterns = [
-            // Only the labeled patient identifier row, including spaced masks.
-            #"(?im)^\s*(?:Patient(?:\s*ID)?|DoD(?:\s*ID)?|EDIPI|SSN|last\s*4)\s*(?:No\.?|Number|#)?\s*[:\-]?\s*(?:[*Xx\u2022\u25CF][ \t]*)*([0-9]{4,10})(?![0-9])(?=[ \t]*(?:\n|$))"#,
-            #"(?is)Patient'?s?\s+Nam[e]?\s*\(\s*Last\s*,\s*[A-Za-z][A-Za-z'\-]{1,}\s*,\s*[A-Za-z][A-Za-z'\-]{1,}(?:[ \t]+[A-Za-z][A-Za-z'\-]{1,})*[ \t]+([0-9]{4})[ \t]+First"#,
-            #"(?im)^\s*Patient'?s?\s+Nam[e]?[^\n\r]*\n+\s*[A-Za-z][A-Za-z'\-]{1,}\s*,\s*[A-Za-z][A-Za-z'\-]*(?:[ \t]+[A-Za-z][A-Za-z'\-]*)*[ \t]+([0-9]{4})[ \t]*$"#
+            // Explicit DoD/EDIPI fields may contain the full number or its last four.
+            #"(?im)^[ \t]*(?:DoD|EDIPI)(?:[ \t]*ID)?[ \t]*(?:No\.?|Number|#)?[ \t]*[:\-]?\s*(?:[*Xx\u2022\u25CF][ \t]*)*([0-9](?:[ \t-]*[0-9]){3,9})[ \t]*$"#,
+            // On these prescriptions the masked Patient row is the DoD field.
+            // A name-row number, SSN or unqualified Patient ID is not DoD evidence.
+            #"(?im)^[ \t]*Patient(?:[ \t]*ID)?[ \t]*(?:No\.?|Number|#)?[ \t]*[:\-]?\s*(?:[*Xx\u2022\u25CF][ \t]*)+([0-9]{4})[ \t]*$"#
         ]
         var values = Set<String>()
         for pattern in patterns {
             guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
             let ns = text as NSString
             for match in regex.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
-                let digits = ns.substring(with: match.range(at: 1))
-                if [4, 9, 10].contains(digits.count) { values.insert(String(digits.suffix(4))) }
+                let digits = ns.substring(with: match.range(at: 1)).filter(\.isNumber)
+                if [4, 10].contains(digits.count) { values.insert(String(digits.suffix(4))) }
             }
         }
         return values
     }
 
-    private static func extractPatientIdentityFallback(from text: String, lines: [String]) -> (last: String, firstInitial: String, last4: String)? {
+    private static func extractPatientNameFallback(from text: String, lines: [String]) -> (last: String, firstInitial: String)? {
         let prioritizedPatterns = [
             #"(?im)\b(?:Patient(?:\s*(?:ID|Label))?|Pt\.?\s*ID)\s*[:\-]?\s*([A-Za-z][A-Za-z'\-]{1,})\s*,\s*([A-Za-z])\s*([0-9]{4})\b"#,
             #"(?im)\b([A-Za-z][A-Za-z'\-]{1,})\s*,\s*([A-Za-z])\s*([0-9]{4})\b"#
@@ -199,10 +199,8 @@ enum CDLFreeTextParser {
             if let m = capture(text, pattern: pattern), m.count >= 3 {
                 let last = sanitizeName(m[0], forceUppercase: true)
                 let first = sanitizeName(m[1], forceUppercase: false)
-                let digits = String(m[2].filter(\.isNumber).prefix(4))
-                guard digits.count == 4 else { continue }
                 guard isLikelyPatientName(last: last, first: first) else { continue }
-                return (last: last, firstInitial: String(first.prefix(1)).uppercased(), last4: digits)
+                return (last: last, firstInitial: String(first.prefix(1)).uppercased())
             }
         }
 
@@ -211,10 +209,8 @@ enum CDLFreeTextParser {
             if let m = capture(line, pattern: #"(?i)\b([A-Za-z][A-Za-z'\-]{1,})\s*,\s*([A-Za-z])\s*([0-9]{4})\b"#), m.count >= 3 {
                 let last = sanitizeName(m[0], forceUppercase: true)
                 let first = sanitizeName(m[1], forceUppercase: false)
-                let digits = String(m[2].filter(\.isNumber).prefix(4))
-                guard digits.count == 4 else { continue }
                 guard isLikelyPatientName(last: last, first: first) else { continue }
-                return (last: last, firstInitial: String(first.prefix(1)).uppercased(), last4: digits)
+                return (last: last, firstInitial: String(first.prefix(1)).uppercased())
             }
         }
         return nil

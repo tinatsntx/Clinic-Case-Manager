@@ -3,7 +3,7 @@ import UIKit
 @testable import ClinicCaseManagerAgent
 
 final class CDLPaperworkOCRTests: XCTestCase {
-    func testNameRowDigitsSurviveDifferentFlattenedReadingOrders() {
+    func testDoDWinsOverNameDigitsRegardlessOfFlattenedReadingOrder() {
         let lines = [
             line("Patient", x: 0.12, y: 0.68, width: 0.09),
             line("******2468", x: 0.29, y: 0.68, width: 0.14),
@@ -16,24 +16,27 @@ final class CDLPaperworkOCRTests: XCTestCase {
             XCTAssertEqual(parsed.patientLastName, "MORGAN")
             XCTAssertEqual(parsed.patientFirstName, "ELLIS")
             XCTAssertFalse(parsed.patientNameConflict)
-            XCTAssertTrue(parsed.patientIdentifierConflict)
-            XCTAssertNil(parsed.patientLast4)
-            XCTAssertEqual(CDLPatientIdentityReviewService.localHint(from: parsed)?.draftFieldValue, "MORGAN, E????")
+            XCTAssertFalse(parsed.patientIdentifierConflict)
+            XCTAssertEqual(parsed.patientLast4, "2468")
+            XCTAssertEqual(CDLPatientIdentityReviewService.localHint(from: parsed)?.draftFieldValue, "MORGAN, E2468")
         }
     }
 
-    func testNameRowProvidesDigitsWhenValuePrecedesLabel() {
+    func testNameRowCannotSupplyDigitsWhenValuePrecedesLabel() {
         let lines = [
             line("MORGAN, E 1357", x: 0.29, y: 0.485, width: 0.20),
             line("Patient's Name (Last,", x: 0.12, y: 0.475, width: 0.16),
             line("First)", x: 0.12, y: 0.450, width: 0.05)
         ]
         let parsed = CDLFreeTextParser.parse(text: lines.map(\.text).joined(separator: "\n"), ocrPages: [lines])
-        XCTAssertEqual(parsed.patientId, "MORGAN, E1357")
+        XCTAssertNil(parsed.patientId)
+        XCTAssertNil(parsed.patientLast4)
+        XCTAssertEqual(parsed.patientLastName, "MORGAN")
+        XCTAssertEqual(parsed.patientFirstName, "E")
         XCTAssertFalse(parsed.patientIdentifierConflict)
     }
 
-    func testDifferentDigitsInSameNameRowAreIdentifierConflictNotNameConflict() {
+    func testDifferentDigitsInSameNameRowAreNotIdentifierEvidence() {
         let lines = [
             line("Patient Name:", x: 0.12, y: 0.5, width: 0.15),
             line("MORGAN, ELLIS 1357", x: 0.29, y: 0.5, width: 0.20)
@@ -44,8 +47,30 @@ final class CDLPaperworkOCRTests: XCTestCase {
         }
         let parsed = CDLFreeTextParser.parse(text: "", ocrPages: [lines + otherPass])
         XCTAssertFalse(parsed.patientNameConflict)
-        XCTAssertTrue(parsed.patientIdentifierConflict)
+        XCTAssertFalse(parsed.patientIdentifierConflict)
+        XCTAssertNil(parsed.patientLast4)
         XCTAssertNil(parsed.patientId)
+    }
+
+    func testGeometryPreservesDoDSourceAndRejectsOtherIdentifierRows() {
+        for (label, value, expected) in [
+            ("DoD ID:", "123 456 2468", "2468"),
+            ("EDIPI", "1234562468", "2468"),
+            ("Patient", "******2468", "2468"),
+            ("SSN", "******2468", nil),
+            ("Patient ID", "2468", nil),
+            ("Last 4", "2468", nil)
+        ] as [(String, String, String?)] {
+            let lines = [
+                line(label, x: 0.12, y: 0.68, width: 0.09),
+                line(value, x: 0.29, y: 0.68, width: 0.16),
+                line("Patient Name:", x: 0.12, y: 0.5, width: 0.15),
+                line("MORGAN, ELLIS 1357", x: 0.29, y: 0.5, width: 0.20)
+            ]
+            let parsed = CDLFreeTextParser.parse(text: "", ocrPages: [lines])
+            XCTAssertEqual(parsed.patientLast4, expected, label)
+            XCTAssertFalse(parsed.patientIdentifierConflict, label)
+        }
     }
 
     func testGeometryRecoversLabeledNameAndIdentifierDespiteInterleavedColumns() {
@@ -92,15 +117,15 @@ final class CDLPaperworkOCRTests: XCTestCase {
     }
 
     @MainActor
-    func testVisionKeepsDifferentPrintedPatientNumbersForReview() async throws {
+    func testVisionUsesDoDWhenPrintedNameDigitsDiffer() async throws {
         let document = try await OcrParser.recognizeDocument(
             in: prescriptionImage(angle: 0.015, nameValue: "MORGAN,E 1357")
         )
         let parsed = CDLFreeTextParser.parse(text: document.text, ocrPages: [document.lines])
         XCTAssertEqual(parsed.patientLastName, "MORGAN", document.text)
         XCTAssertFalse(parsed.patientNameConflict, document.text)
-        XCTAssertTrue(parsed.patientIdentifierConflict, document.text)
-        XCTAssertNil(parsed.patientId, document.text)
+        XCTAssertFalse(parsed.patientIdentifierConflict, document.text)
+        XCTAssertEqual(parsed.patientId, "MORGAN, E2468", document.text)
     }
 
     private func line(_ text: String, x: CGFloat, y: CGFloat, width: CGFloat) -> OCRLine {

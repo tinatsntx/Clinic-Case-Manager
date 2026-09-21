@@ -8,8 +8,8 @@ final class CDLPatientIdentityReviewServiceTests: XCTestCase {
         XCTAssertNotNil(CDLPatientIdentityReviewService.reviewWarning(for: review.hint!.draftFieldValue!, conflict: nil))
     }
 
-    func testAINameCombinesWithIndependentlyLabeledMaskedIdentifier() {
-        let parsed = CDLFreeTextParser.parse(text: "Patient: ****** 2468\nPatient Name:\n[unreadable]")
+    func testAINameCombinesWithConfirmedDoDIdentifier() {
+        let parsed = CDLParseResult(patientLastName: "MORGAN", patientFirstName: "ELLIS", patientLast4: "2468")
         let result = review(aiName(last4: nil), parsed: parsed)
         XCTAssertEqual(result.hint?.draftFieldValue, "MORGAN, E2468")
     }
@@ -21,16 +21,19 @@ final class CDLPatientIdentityReviewServiceTests: XCTestCase {
         XCTAssertNotNil(result.warning)
     }
 
-    func testConflictingLastFourNeedReview() {
-        let parsed = CDLFreeTextParser.parse(text: "Patient ****1357\nPatient Name: MORGAN,ELLIS")
-        let result = review(aiName(last4: "2468"), parsed: parsed)
-        XCTAssertNil(result.hint)
-        XCTAssertNotNil(result.warning)
+    func testAIDigitsCannotOverrideConfirmedDoDLastFour() {
+        let parsed = CDLParseResult(patientLastName: "MORGAN", patientFirstName: "ELLIS", patientLast4: "2468")
+        let result = review(aiName(last4: "1357"), parsed: parsed)
+        XCTAssertEqual(result.hint?.draftFieldValue, "MORGAN, E2468")
+        XCTAssertNil(result.warning)
     }
 
-    func testAIConfidenceCannotHideConflictingOCRIdentifiers() {
-        let parsed = CDLFreeTextParser.parse(text: "Patient ****2468\nPatient ****1357\nPatient Name: MORGAN,ELLIS")
-        XCTAssertTrue(parsed.patientIdentifierConflict)
+    func testConflictingDoDReadsNeedReview() {
+        let parsed = CDLParseResult(
+            patientLastName: "MORGAN",
+            patientFirstName: "ELLIS",
+            patientIdentifierConflict: true
+        )
         let result = review(aiName(last4: "2468"), parsed: parsed)
         XCTAssertNil(result.hint)
         XCTAssertNotNil(result.warning)
@@ -68,6 +71,22 @@ final class CDLPatientIdentityReviewServiceTests: XCTestCase {
     func testLocalDraftRejectsProcedureTextEvenIfGivenByLegacyParser() {
         let parsed = CDLParseResult(patientLastName: "DIGITAL STL FILE", patientFirstName: "Photos")
         XCTAssertNil(CDLPatientIdentityReviewService.localHint(from: parsed))
+    }
+
+    func testAILastFourCannotFillIdentityWithoutConfirmedDoD() {
+        let parsed = CDLParseResult(patientLastName: "MORGAN", patientFirstName: "ELLIS")
+        let result = review(aiName(last4: "2468"), parsed: parsed)
+        XCTAssertEqual(result.hint?.draftFieldValue, "MORGAN, E????")
+        XCTAssertNotNil(CDLPatientIdentityReviewService.reviewWarning(for: result.hint?.draftFieldValue ?? "", conflict: nil))
+    }
+
+    func testLocalHintDoesNotBorrowDigitsFromLegacyCanonicalPatientID() {
+        let parsed = CDLParseResult(
+            patientId: "MORGAN, E2468",
+            patientLastName: "MORGAN",
+            patientFirstName: "ELLIS"
+        )
+        XCTAssertEqual(CDLPatientIdentityReviewService.localHint(from: parsed)?.draftFieldValue, "MORGAN, E????")
     }
 
     private func aiName(last4: String?) -> AIExtractionResult {

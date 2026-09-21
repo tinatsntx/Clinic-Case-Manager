@@ -42,12 +42,9 @@ enum CDLPatientIdentityReviewService {
         if let local, local.lastName != ai.lastName || local.firstInitial != ai.firstInitial {
             return Review(warning: "OCR and AI read different patient names. Check the patient ID against the script before saving.")
         }
-        let aiLast4 = ai.last4 ?? result.patientLast4Hint
-        let identifiers = [ai.last4, result.patientLast4Hint, parsed.patientLast4].compactMap { $0 }
-        guard Set(identifiers).count <= 1 else {
-            return Review(warning: "Patient identifier readings disagree. Check the last four digits against the script before saving.")
-        }
-        let hint = PatientIdentityHint(lastName: last, firstInitial: initial, last4: aiLast4 ?? parsed.patientLast4)
+        // The AI result has no identifier provenance. It can clarify the name,
+        // but only the parser's confirmed DoD value may supply patient digits.
+        let hint = PatientIdentityHint(lastName: last, firstInitial: initial, last4: parsed.patientLast4)
         return Review(hint: hint, metadata: metadata)
     }
 
@@ -58,7 +55,7 @@ enum CDLPatientIdentityReviewService {
               let first = result.patientFirstName ?? canonical?.firstInitial,
               CDLPatientNameParser.isPlausible(last: last, first: first) else { return nil }
         return PatientIdentityHint(lastName: last.uppercased(), firstInitial: String(first.prefix(1)).uppercased(),
-                                   last4: result.patientIdentifierConflict ? nil : (result.patientLast4 ?? canonical?.last4))
+                                   last4: result.patientIdentifierConflict ? nil : result.patientLast4)
     }
 
     static func reviewWarning(for patient: String, conflict: String?) -> String? {

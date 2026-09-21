@@ -6,14 +6,12 @@ enum CDLPatientNameParser {
     struct Name: Equatable {
         let last: String
         let first: String
-        var last4: String? = nil
     }
 
     struct Resolution {
         let name: Name?
         let hasExplicitLabel: Bool
         let hasConflict: Bool
-        let last4Values: Set<String>
     }
 
     static func resolve(text: String, ocrPages: [[OCRLine]] = []) -> Resolution {
@@ -69,15 +67,15 @@ enum CDLPatientNameParser {
     static func identifierRows(in pages: [[OCRLine]]) -> String {
         pages.flatMap { lines in
             lines.flatMap { label -> [String] in
-                guard matches(#"(?i)^\s*(?:Patient(?: ID)?|DoD(?: ID)?|SSN|EDIPI)\s*[:#]?\s*$"#, label.text) else { return [] }
+                guard matches(#"(?i)^\s*(?:Patient|DoD|EDIPI)(?:[ \t]*ID)?[ \t]*(?:No\.?|Number|#)?[ \t]*[:\-]?\s*$"#, label.text) else { return [] }
                 return lines.filter {
                     $0.pass == label.pass && $0 != label
                         && $0.boundingBox.minX >= label.boundingBox.maxX - 0.02
                         && $0.boundingBox.minX - label.boundingBox.maxX < 0.30
                         && abs($0.boundingBox.midY - label.boundingBox.midY)
                             < max(label.boundingBox.height, $0.boundingBox.height) * 1.2
-                        && matches(#"^\s*(?:[*Xx\u2022\u25CF]\s*)*[0-9]{4,10}\s*$"#, $0.text)
-                }.map { "Patient: \($0.text)" }
+                        && matches(#"^\s*(?:[*Xx\u2022\u25CF][ \t]*)*[0-9](?:[ \t-]*[0-9]){3,9}\s*$"#, $0.text)
+                }.map { "\(label.text) \($0.text)" }
             }
         }.joined(separator: "\n")
     }
@@ -89,8 +87,7 @@ enum CDLPatientNameParser {
             }
         }
         return Resolution(name: unique.count == 1 ? unique[0] : nil,
-                          hasExplicitLabel: explicit, hasConflict: unique.count > 1,
-                          last4Values: Set(names.compactMap(\.last4)))
+                          hasExplicitLabel: explicit, hasConflict: unique.count > 1)
     }
 
     private static func namesOnLabeledRows(_ lines: [OCRLine]) -> [Name] {
@@ -134,10 +131,9 @@ enum CDLPatientNameParser {
         let word = #"[A-Za-z][A-Za-z'\-]*"#
         let pattern = "^(\(word)(?: \(word))*)\\s*,\\s*(\(word)(?: \(word))*)(?:\\s*[0-9]{4})?$"
         if let parts = groups(pattern, candidate), isPlausible(last: parts[0], first: parts[1]) {
-            // Keep digits attached to the labeled name even when OCR places
-            // the value before its label in the flattened text.
-            let last4 = groups(#"([0-9]{4})$"#, candidate)?.first
-            return Name(last: parts[0].uppercased(), first: parts[1].uppercased(), last4: last4)
+            // Ignore digits beside the name; only the separate DoD field
+            // supplies the patient identifier.
+            return Name(last: parts[0].uppercased(), first: parts[1].uppercased())
         }
         if allowSpaceSeparated,
            let parts = groups("^(\(word)) (\(word)(?: \(word))*)$", candidate),

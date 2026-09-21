@@ -14,13 +14,12 @@ enum CDLDocumentIdentifierScanService {
 
     static func resolve(_ pages: [CDLDocumentIdentifierEvidence]) -> Identifiers {
         let barcodes = pages.flatMap(\.barcodes)
-        // A corrected caption can fill a missing raw reading, but must never
-        // override an unreadable or conflicting raw number. Barcode precedence
-        // (including conflicts) is enforced by the shared identifier service.
-        let caseText = pages.map { page in
-            page.ocrText.range(of: #"(?i)\bC[ \t]*N(?=$|[\s0-9])"#, options: .regularExpression) == nil
-                ? page.ocrText + "\n" + page.fallbackOCRText : page.ocrText
-        }.joined(separator: "\n")
+        // A corrected header read may provide a complete numeric suffix when
+        // raw OCR saw only the same base or a nonnumeric glyph smear. It never
+        // repairs a suffix: the complete numeric value must be independently
+        // visible in the fallback read. Competing complete readings require
+        // review; decoded barcode precedence is enforced by the shared service.
+        let caseText = pages.map { caseText(for: $0) }.joined(separator: "\n")
         let doctorText = pages.map { page in
             page.ocrText.range(of: #"(?i)\bD[ \t]*[O0][ \t]*C(?=$|[\s0-9])"#, options: .regularExpression) == nil
                 ? page.ocrText + "\n" + page.fallbackOCRText : page.ocrText
@@ -59,13 +58,110 @@ enum CDLDocumentIdentifierScanService {
             evidence.barcodes += (try? OcrParser.recognizeBarcodes(
                 in: UIImage(cgImage: numberArea, scale: header.scale, orientation: .up)
             )) ?? []
+            let numberAreaLines = (try? await OcrParser.recognizeStructuredText(
+                in: UIImage(cgImage: numberArea, scale: header.scale, orientation: .up),
+                customWords: ["CN", "DOC"], preservedShortTokens: ["CN"],
+                usesLanguageCorrection: false, minimumTextHeight: 0.002, pass: .accurateRaw
+            )) ?? []
+            evidence.ocrText += "\n" + numberAreaLines.map(\.text).joined(separator: "\n")
         }
         let headerLines = (try? await OcrParser.recognizeStructuredText(
-            in: header, customWords: ["CN", "DOC"], usesLanguageCorrection: false,
+            in: header, customWords: ["CN", "DOC"], preservedShortTokens: ["CN"], usesLanguageCorrection: false,
             minimumTextHeight: 0.002, pass: .accurateRaw
         )) ?? []
         evidence.ocrText += "\n" + headerLines.map(\.text).joined(separator: "\n")
         return evidence
+    }
+
+    private static func caseText(for page: CDLDocumentIdentifierEvidence) -> String {
+        let raw = page.ocrText
+        let fallback = page.fallbackOCRText
+        guard !fallback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return raw }
+
+        let rawNumber = CDLDocumentIdentifierService.caseNumber(in: raw)
+        let fallbackNumbers = completeNumericCaseNumbers(in: fallback)
+        if let rawNumber, rawNumber.contains("-") {
+            // Raw and corrected complete values must agree. Keep both when
+            // they differ so the shared parser fails closed; barcode conflicts
+            // remain absolute in CDLDocumentIdentifierService.
+            return fallbackNumbers.isEmpty || fallbackNumbers == Set([rawNumber])
+                ? raw : raw + "\n" + fallback
+        }
+        let rawBases = caseBases(in: raw)
+        if rawBases.isEmpty {
+            // A bare CN label (or no raw number at all) should not suppress a
+            // complete corrected header read. A short/partial numeric value is
+            // still considered unreadable and remains blocked below.
+            return hasCasePrefixWithDigit(in: raw) ? raw : raw + "\n" + fallback
+        }
+        if fallbackNumbers.count > 1 {
+            return raw + "\n" + fallback
+        }
+
+        // Recover a raw base or suffix smear only from exactly one complete
+        // numeric fallback CN. Every raw occurrence must describe that same
+        // base and may contain only a bounded, entirely nonnumeric suffix.
+        guard fallbackNumbers.count == 1,
+              let fallbackNumber = fallbackNumbers.first,
+              rawCaseEvidenceIsCompatible(with: caseBase(of: fallbackNumber), in: raw) else {
+            return raw
+        }
+        return raw + "\n" + fallback
+    }
+
+    private static func completeNumericCaseNumbers(in text: String) -> Set<String> {
+        let pattern = #"(?i)\b(C[ \t]*N\s*[0-9]{4,}\s*-\s*[0-9]{1,8})(?![A-Z0-9]|[ \t]*-|\s*-\s*(?:[0-9]|[A-Z0-9]{1,3}(?![A-Z0-9])))\b"#
+        return identifierMatches(in: text, pattern: pattern)
+    }
+
+    private static func caseBases(in text: String) -> Set<String> {
+        let pattern = #"(?i)\b(C[ \t]*N\s*[0-9]{4,})\b"#
+        return identifierMatches(in: text, pattern: pattern)
+    }
+
+    private static func rawCaseEvidenceIsCompatible(with base: String, in text: String) -> Bool {
+        let normalized = normalizedDashes(text)
+        let pattern = #"(?i)\b(C[ \t]*N\s*[0-9]+)([^\s-]*)(?:\s*-\s*(\S*))?"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return false }
+        let source = normalized as NSString
+        let matches = regex.matches(in: normalized, range: NSRange(location: 0, length: source.length))
+        guard !matches.isEmpty else { return false }
+        return matches.allSatisfy { match in
+            guard compactIdentifier(source.substring(with: match.range(at: 1))) == base else { return false }
+            guard match.range(at: 2).length == 0 else { return false }
+            guard match.range(at: 3).location != NSNotFound else { return true }
+            let suffix = source.substring(with: match.range(at: 3))
+            return !suffix.isEmpty
+                && suffix.count <= 8
+                && !suffix.contains(where: \.isNumber)
+        }
+    }
+
+    private static func hasCasePrefixWithDigit(in text: String) -> Bool {
+        normalizedDashes(text).range(of: #"(?i)\bC[ \t]*N\s*[0-9]"#, options: .regularExpression) != nil
+    }
+
+    private static func identifierMatches(in text: String, pattern: String) -> Set<String> {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        let normalized = normalizedDashes(text)
+        let source = normalized as NSString
+        return Set(regex.matches(in: normalized, range: NSRange(location: 0, length: source.length)).map {
+            compactIdentifier(source.substring(with: $0.range(at: 1)))
+        })
+    }
+
+    private static func caseBase(of number: String) -> String {
+        String(number.split(separator: "-", maxSplits: 1).first ?? "")
+    }
+
+    private static func compactIdentifier(_ value: String) -> String {
+        normalizedDashes(value)
+            .uppercased()
+            .replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression)
+    }
+
+    private static func normalizedDashes(_ value: String) -> String {
+        value.replacingOccurrences(of: #"[‐‑‒–—−]"#, with: "-", options: .regularExpression)
     }
 
     private static func headerImage(from image: UIImage) -> UIImage? {

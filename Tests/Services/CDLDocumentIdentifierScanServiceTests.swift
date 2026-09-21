@@ -4,18 +4,118 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class CDLDocumentIdentifierScanServiceTests: XCTestCase {
-    func testCorrectedCaptionFillsMissingRawNumberWithoutReplacingRawValues() {
+    func testCorrectedCaptionFillsMissingRawNumberAndConflictingFullReadsNeedReview() {
         let fallback = "CN001234-1\nDOC00987"
         let missing = CDLDocumentIdentifierScanService.resolve([
             CDLDocumentIdentifierEvidence(ocrText: "Doctor: Avery Nolan", barcodes: [], fallbackOCRText: fallback)
         ])
         XCTAssertEqual(missing.caseNumber, "CN001234-1")
         XCTAssertEqual(missing.doctorNumber, "DOC00987")
-        let partial = CDLDocumentIdentifierScanService.resolve([
+        let conflictingFullReads = CDLDocumentIdentifierScanService.resolve([
             CDLDocumentIdentifierEvidence(ocrText: "CN005678-2", barcodes: [], fallbackOCRText: fallback)
         ])
-        XCTAssertEqual(partial.caseNumber, "CN005678-2")
-        XCTAssertEqual(partial.doctorNumber, "DOC00987")
+        XCTAssertNil(conflictingFullReads.caseNumber)
+        XCTAssertEqual(conflictingFullReads.doctorNumber, "DOC00987")
+    }
+
+    func testRecoversSameBaseCompleteFallbackAfterGarbledRawSuffix() {
+        for raw in ["CN001234 -ŘÍIș", "CN001234 – ŘÍIș"] {
+            let result = CDLDocumentIdentifierScanService.resolve([
+                CDLDocumentIdentifierEvidence(
+                    ocrText: raw + "\nDOC00987",
+                    barcodes: [],
+                    fallbackOCRText: "CN001234 – 1\nDOC00987"
+                )
+            ])
+            XCTAssertEqual(result.caseNumber, "CN001234-1", raw)
+            XCTAssertEqual(result.doctorNumber, "DOC00987", raw)
+        }
+    }
+
+    func testRecoversCompleteFallbackWhenRawHasOnlyCNLabelOrBase() {
+        for raw in ["CN\nDOC00987", "CN001234\nDOC00987"] {
+            let result = CDLDocumentIdentifierScanService.resolve([
+                CDLDocumentIdentifierEvidence(
+                    ocrText: raw,
+                    barcodes: [],
+                    fallbackOCRText: "CN001234 - 1\nDOC00987"
+                )
+            ])
+            XCTAssertEqual(result.caseNumber, "CN001234-1", raw)
+            XCTAssertEqual(result.doctorNumber, "DOC00987", raw)
+        }
+    }
+
+    func testDoesNotUseFallbackForMalformedNumericSuffixOrDifferentGarbledBase() {
+        let malformedNumeric = CDLDocumentIdentifierScanService.resolve([
+            CDLDocumentIdentifierEvidence(
+                ocrText: "CN001234-1O",
+                barcodes: [],
+                fallbackOCRText: "CN001234-1"
+            )
+        ])
+        XCTAssertNil(malformedNumeric.caseNumber)
+
+        let differentBase = CDLDocumentIdentifierScanService.resolve([
+            CDLDocumentIdentifierEvidence(
+                ocrText: "CN001234-ŘÍIș",
+                barcodes: [],
+                fallbackOCRText: "CN005678-1"
+            )
+        ])
+        XCTAssertNil(differentBase.caseNumber)
+
+        let conflictingSuffixes = CDLDocumentIdentifierScanService.resolve([
+            CDLDocumentIdentifierEvidence(
+                ocrText: "CN001234",
+                barcodes: [],
+                fallbackOCRText: "CN001234-1\nCN001234-2"
+            )
+        ])
+        XCTAssertNil(conflictingSuffixes.caseNumber)
+
+        let multipleRawBases = CDLDocumentIdentifierScanService.resolve([
+            CDLDocumentIdentifierEvidence(
+                ocrText: "CN001234-X\nCN005678-Y",
+                barcodes: [],
+                fallbackOCRText: "CN001234-1"
+            )
+        ])
+        XCTAssertNil(multipleRawBases.caseNumber)
+
+        let mixedRawSuffixes = CDLDocumentIdentifierScanService.resolve([
+            CDLDocumentIdentifierEvidence(
+                ocrText: "CN001234-X\nCN001234-1O",
+                barcodes: [],
+                fallbackOCRText: "CN001234-1"
+            )
+        ])
+        XCTAssertNil(mixedRawSuffixes.caseNumber)
+
+        let suffixlessFallback = CDLDocumentIdentifierScanService.resolve([
+            CDLDocumentIdentifierEvidence(ocrText: "CN", barcodes: [], fallbackOCRText: "CN001234")
+        ])
+        XCTAssertEqual(suffixlessFallback.caseNumber, "CN001234")
+    }
+
+    func testEveryRawCandidateMustBeCompatibleBeforeUsingFallback() {
+        for raw in [
+            "CN001234-X\nCN123",
+            "CN001234A-X",
+            "CN001234-X\nCN001234-\u{0661}",
+            "CN001234-",
+            "CN001234-ABCDEFGHI"
+        ] {
+            let result = CDLDocumentIdentifierScanService.resolve([
+                CDLDocumentIdentifierEvidence(ocrText: raw, barcodes: [], fallbackOCRText: "CN001234-1")
+            ])
+            XCTAssertNil(result.caseNumber, raw)
+        }
+        let barcode = CDLDocumentIdentifierScanService.resolve([
+            CDLDocumentIdentifierEvidence(ocrText: "CN001234-X", barcodes: ["CN005678-2"],
+                                          fallbackOCRText: "CN001234-1")
+        ])
+        XCTAssertEqual(barcode.caseNumber, "CN005678-2")
     }
 
     func testCorrectedCaptionCannotBypassUnreadableOrConflictingRawNumbers() {

@@ -70,6 +70,7 @@ Use this checklist before shipping a release build.
 - Verify an AI-readable name remains visible when the last four digits are missing, with a patient-review warning even when other fields were enhanced. Conflicting names or identifiers must require correction or explicit review before saving.
 - Correct Patient ID while AI enhancement is running and verify the delayed response preserves the correction.
 - Import a full-page prescription with small CN/DOC header captions and two barcodes. Verify both numbers populate separately, including when the first barcode read finds only DOC or one OCR pass misses the CN suffix. A complete observed suffix must survive a duplicate reading of the base number; different numeric suffixes must still require review.
+- Verify a complete CN reading survives a duplicate with the same numeric base and a short, entirely nonnumeric suffix. A damaged suffix containing digits, different numeric bases, or competing complete numeric suffixes must still require review. Focused identifier OCR must retain a separately read `CN` prefix.
 - Temporarily simulate proxy failure/unavailable endpoint and verify non-blocking AI failure message appears while manual save flow still works.
 
 ## 8. Receive Case Sheet

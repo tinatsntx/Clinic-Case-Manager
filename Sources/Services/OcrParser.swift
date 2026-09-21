@@ -66,6 +66,7 @@ enum OcrParser {
         in image: UIImage,
         regionOfInterest: CGRect? = nil,
         customWords: [String] = [],
+        preservedShortTokens: Set<String> = [],
         usesLanguageCorrection: Bool,
         minimumTextHeight: Float,
         pass: OCRPass? = nil
@@ -96,7 +97,7 @@ enum OcrParser {
         return observations.compactMap { observation in
             guard let candidate = observation.topCandidates(1).first else { return nil }
             let normalizedText = normalizedOCRLine(candidate.string)
-            guard isUsefulOCRLine(normalizedText) else { return nil }
+            guard isUsefulOCRLine(normalizedText, preservingShortTokens: preservedShortTokens) else { return nil }
             return OCRLine(
                 text: candidate.string,
                 normalizedText: normalizedText,
@@ -178,8 +179,11 @@ enum OcrParser {
             .replacingOccurrences(of: #"[^\p{L}\p{N}]"#, with: "", options: .regularExpression)
     }
 
-    private static func isUsefulOCRLine(_ line: String) -> Bool {
+    static func isUsefulOCRLine(_ line: String, preservingShortTokens: Set<String> = []) -> Bool {
         guard !line.isEmpty else { return false }
+        // Focused identifier OCR must keep a separately recognized CN prefix.
+        // Other scans retain the existing short-fragment noise filter.
+        if preservingShortTokens.contains(line.uppercased()) { return true }
         if line.count == 1 {
             return line.contains(where: \.isNumber)
         }

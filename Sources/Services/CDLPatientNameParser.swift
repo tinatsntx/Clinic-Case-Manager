@@ -6,12 +6,14 @@ enum CDLPatientNameParser {
     struct Name: Equatable {
         let last: String
         let first: String
+        var last4: String? = nil
     }
 
     struct Resolution {
         let name: Name?
         let hasExplicitLabel: Bool
         let hasConflict: Bool
+        let last4Values: Set<String>
     }
 
     static func resolve(text: String, ocrPages: [[OCRLine]] = []) -> Resolution {
@@ -82,10 +84,13 @@ enum CDLPatientNameParser {
 
     private static func resolution(_ names: [Name], explicit: Bool) -> Resolution {
         let unique = names.reduce(into: [Name]()) { result, name in
-            if !result.contains(name) { result.append(name) }
+            if !result.contains(where: { $0.last == name.last && $0.first == name.first }) {
+                result.append(name)
+            }
         }
         return Resolution(name: unique.count == 1 ? unique[0] : nil,
-                          hasExplicitLabel: explicit, hasConflict: unique.count > 1)
+                          hasExplicitLabel: explicit, hasConflict: unique.count > 1,
+                          last4Values: Set(names.compactMap(\.last4)))
     }
 
     private static func namesOnLabeledRows(_ lines: [OCRLine]) -> [Name] {
@@ -129,7 +134,10 @@ enum CDLPatientNameParser {
         let word = #"[A-Za-z][A-Za-z'\-]*"#
         let pattern = "^(\(word)(?: \(word))*)\\s*,\\s*(\(word)(?: \(word))*)(?:\\s*[0-9]{4})?$"
         if let parts = groups(pattern, candidate), isPlausible(last: parts[0], first: parts[1]) {
-            return Name(last: parts[0].uppercased(), first: parts[1].uppercased())
+            // Keep digits attached to the labeled name even when OCR places
+            // the value before its label in the flattened text.
+            let last4 = groups(#"([0-9]{4})$"#, candidate)?.first
+            return Name(last: parts[0].uppercased(), first: parts[1].uppercased(), last4: last4)
         }
         if allowSpaceSeparated,
            let parts = groups("^(\(word)) (\(word)(?: \(word))*)$", candidate),

@@ -3,6 +3,51 @@ import UIKit
 @testable import ClinicCaseManagerAgent
 
 final class CDLPaperworkOCRTests: XCTestCase {
+    func testNameRowDigitsSurviveDifferentFlattenedReadingOrders() {
+        let lines = [
+            line("Patient", x: 0.12, y: 0.68, width: 0.09),
+            line("******2468", x: 0.29, y: 0.68, width: 0.14),
+            line("MORGAN, ELLIS 1357", x: 0.29, y: 0.485, width: 0.20),
+            line("Patient's Name (Last,", x: 0.12, y: 0.475, width: 0.16),
+            line("First)", x: 0.12, y: 0.450, width: 0.05)
+        ]
+        for ordering in [lines, Array(lines.reversed())] {
+            let parsed = CDLFreeTextParser.parse(text: ordering.map(\.text).joined(separator: "\n"), ocrPages: [ordering])
+            XCTAssertEqual(parsed.patientLastName, "MORGAN")
+            XCTAssertEqual(parsed.patientFirstName, "ELLIS")
+            XCTAssertFalse(parsed.patientNameConflict)
+            XCTAssertTrue(parsed.patientIdentifierConflict)
+            XCTAssertNil(parsed.patientLast4)
+            XCTAssertEqual(CDLPatientIdentityReviewService.localHint(from: parsed)?.draftFieldValue, "MORGAN, E????")
+        }
+    }
+
+    func testNameRowProvidesDigitsWhenValuePrecedesLabel() {
+        let lines = [
+            line("MORGAN, E 1357", x: 0.29, y: 0.485, width: 0.20),
+            line("Patient's Name (Last,", x: 0.12, y: 0.475, width: 0.16),
+            line("First)", x: 0.12, y: 0.450, width: 0.05)
+        ]
+        let parsed = CDLFreeTextParser.parse(text: lines.map(\.text).joined(separator: "\n"), ocrPages: [lines])
+        XCTAssertEqual(parsed.patientId, "MORGAN, E1357")
+        XCTAssertFalse(parsed.patientIdentifierConflict)
+    }
+
+    func testDifferentDigitsInSameNameRowAreIdentifierConflictNotNameConflict() {
+        let lines = [
+            line("Patient Name:", x: 0.12, y: 0.5, width: 0.15),
+            line("MORGAN, ELLIS 1357", x: 0.29, y: 0.5, width: 0.20)
+        ]
+        let otherPass = lines.map {
+            OCRLine(text: $0.text.replacingOccurrences(of: "1357", with: "2468"), normalizedText: $0.normalizedText,
+                    boundingBox: $0.boundingBox, confidence: 0.99, pass: .accurateLanguageCorrected, sourceRegion: nil)
+        }
+        let parsed = CDLFreeTextParser.parse(text: "", ocrPages: [lines + otherPass])
+        XCTAssertFalse(parsed.patientNameConflict)
+        XCTAssertTrue(parsed.patientIdentifierConflict)
+        XCTAssertNil(parsed.patientId)
+    }
+
     func testGeometryRecoversLabeledNameAndIdentifierDespiteInterleavedColumns() {
         let lines = [
             line("Patient", x: 0.12, y: 0.68, width: 0.09),
@@ -46,13 +91,25 @@ final class CDLPaperworkOCRTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testVisionKeepsDifferentPrintedPatientNumbersForReview() async throws {
+        let document = try await OcrParser.recognizeDocument(
+            in: prescriptionImage(angle: 0.015, nameValue: "MORGAN,E 1357")
+        )
+        let parsed = CDLFreeTextParser.parse(text: document.text, ocrPages: [document.lines])
+        XCTAssertEqual(parsed.patientLastName, "MORGAN", document.text)
+        XCTAssertFalse(parsed.patientNameConflict, document.text)
+        XCTAssertTrue(parsed.patientIdentifierConflict, document.text)
+        XCTAssertNil(parsed.patientId, document.text)
+    }
+
     private func line(_ text: String, x: CGFloat, y: CGFloat, width: CGFloat) -> OCRLine {
         OCRLine(text: text, normalizedText: text, boundingBox: CGRect(x: x, y: y, width: width, height: 0.018),
                 confidence: 0.99, pass: .accurateRaw, sourceRegion: nil)
     }
 
     @MainActor
-    private func prescriptionImage(angle: CGFloat) -> UIImage {
+    private func prescriptionImage(angle: CGFloat, nameValue: String = "MORGAN,ELLIS") -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         return UIGraphicsImageRenderer(size: CGSize(width: 1400, height: 1900), format: format).image { context in
@@ -88,7 +145,7 @@ final class CDLPaperworkOCRTests: XCTestCase {
             text("October 07 2026", 395, 730)
             text("Patient's Name (Last,", 150, 810)
             text("First)", 150, 846)
-            text("MORGAN,ELLIS", 450, 813)
+            text(nameValue, 450, 813)
             text("Dental Eligibility", 150, 910)
             text("IV", 395, 910)
             text("Class", 150, 946)

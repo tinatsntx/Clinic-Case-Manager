@@ -1356,7 +1356,13 @@ struct ImportPaperworkSheet: View {
     @State private var uiImage: UIImage?
     @State private var supplementalImages: [UIImage] = []
     @State private var casePhotoImage: UIImage?
+    @State private var suppressNextEmptyPickedSelection = false
     @State private var parsing: Bool = false
+    @State private var importWorkGate = ImportWorkRevisionGate()
+    @State private var importLoadTask: Task<Void, Never>?
+    @State private var importParseTask: Task<Void, Never>?
+    @State private var casePhotoLoadRevision = UUID()
+    @State private var casePhotoLoadTask: Task<Void, Never>?
     @State private var parseResult: CDLParseResult?
     @State private var ocrText: String = ""
     @State private var recordDirection: String = "Outgoing"
@@ -1379,6 +1385,7 @@ struct ImportPaperworkSheet: View {
     @State private var draftRequestedReturnEnabled: Bool = false
     @State private var draftRequestedReturnDate: Date = .now
     @State private var aiEnhancing: Bool = false
+    @State private var aiRequestRevision = UUID()
     @State private var aiEnhancementTask: Task<Void, Never>?
     @State private var aiEnhancementMessage: String?
     @State private var aiFailureMessage: String?
@@ -1425,6 +1432,9 @@ struct ImportPaperworkSheet: View {
                 .navigationTitle("Import Paperwork")
                 .toolbar { importerToolbar }
         }
+        .onDisappear {
+            invalidateImportWork()
+        }
     }
 
     private var cameraUnavailablePresented: Binding<Bool> {
@@ -1454,11 +1464,22 @@ struct ImportPaperworkSheet: View {
     }
 
     private func withPickedImageHandler<Content: View>(on content: Content) -> some View {
-        content.onChange(of: pickedItems) { _, _ in
-            Task { await loadSelectedImages() }
+        content.onChange(of: pickedItems) { _, items in
+            if items.isEmpty {
+                if suppressNextEmptyPickedSelection {
+                    suppressNextEmptyPickedSelection = false
+                } else {
+                    // A user-cleared picker selection must not let its already-running
+                    // transfer overwrite the current draft. Camera capture clears this
+                    // binding programmatically and is handled by the guarded branch above.
+                    invalidateImportWork()
+                }
+            } else {
+                beginSelectedImageLoad(items: items)
+            }
         }
         .onChange(of: pickedCasePhotoItem) { _, _ in
-            Task { await loadSelectedCasePhoto() }
+            beginSelectedCasePhotoLoad(item: pickedCasePhotoItem)
         }
     }
 
@@ -1482,11 +1503,15 @@ struct ImportPaperworkSheet: View {
                     uiImage = combinedImages.first
                     supplementalImages = Array(combinedImages.dropFirst())
                 }
-                pickedItems = []
+                if !pickedItems.isEmpty {
+                    suppressNextEmptyPickedSelection = true
+                    pickedItems = []
+                }
                 parseResult = nil
                 ocrText = ""
-                Task { await parse() }
+                beginParse(images: allImportImages())
             case .casePhoto:
+                invalidateCasePhotoLoad()
                 casePhotoImage = image
                 pickedCasePhotoItem = nil
             }
@@ -1546,7 +1571,7 @@ struct ImportPaperworkSheet: View {
                 Button("Save case") {
                     saveParsedCase(result: res)
                 }
-                .disabled(missingRequiredPhoto || importSaveBlockedReason(for: res) != nil)
+                .disabled(parsing || missingRequiredPhoto || importSaveBlockedReason(for: res) != nil)
             }
         }
         .clinicScreenSurface()
@@ -1781,12 +1806,15 @@ struct ImportPaperworkSheet: View {
                 .disabled(parsing || missingRequiredPhoto || importSaveBlockedReason(for: result) != nil)
             }
             Button(parsing ? "Parsing..." : (aiEnhancing ? "AI checking..." : "Parse")) {
-                Task { await parse() }
+                beginParse(images: allImportImages())
             }
             .disabled(uiImage == nil || parsing || aiEnhancing)
         }
         ToolbarItem(placement: .cancellationAction) {
-            Button("Close") { dismiss() }
+            Button("Close") {
+                invalidateImportWork()
+                dismiss()
+            }
         }
     }
 
@@ -1810,7 +1838,7 @@ struct ImportPaperworkSheet: View {
         }
         // Saving takes the fields as they stand now; a late AI reply must not
         // rewrite a draft that has already been committed.
-        cancelPendingAIEnhancement()
+        invalidateImportWork()
         let isOutgoing = recordDirection == "Outgoing"
         let requiresPhotoBeforeSave = !isOutgoing || (isOutgoing && !draftDigitalCase)
         let incomingDisposition = importedIncomingDisposition
@@ -2352,7 +2380,11 @@ struct ImportPaperworkSheet: View {
         )
     }
 
-    private func applyAIResult(_ result: AIExtractionResult, patientAtRequest: String) -> Int {
+    private func applyAIResult(
+        _ result: AIExtractionResult,
+        patientAtRequest: String,
+        parsedAtRequest: CDLParseResult
+    ) -> Int {
         var applied = 0
 
         func apply(_ field: AIExtractionField, assign: (String) -> Bool) {
@@ -2364,20 +2396,18 @@ struct ImportPaperworkSheet: View {
             applied += 1
         }
 
-        if let parsed = parseResult {
-            let review = CDLPatientIdentityReviewService.review(
-                result, parsed: parsed, patientAtRequest: patientAtRequest, currentPatient: draftPatientId
-            )
-            if let warning = review.warning {
-                patientIdentityConflictMessage = warning
-            }
-            if let hint = review.hint, let value = hint.draftFieldValue {
-                draftPatientId = value
-                draftPatientIdentityHint = hint
-                aiFieldMetadata[.patientID] = review.metadata
-                aiSuggestedFieldValues[.patientID] = value
-                applied += 1
-            }
+        let review = CDLPatientIdentityReviewService.review(
+            result, parsed: parsedAtRequest, patientAtRequest: patientAtRequest, currentPatient: draftPatientId
+        )
+        if let warning = review.warning {
+            patientIdentityConflictMessage = warning
+        }
+        if let hint = review.hint, let value = hint.draftFieldValue {
+            draftPatientId = value
+            draftPatientIdentityHint = hint
+            aiFieldMetadata[.patientID] = review.metadata
+            aiSuggestedFieldValues[.patientID] = value
+            applied += 1
         }
         apply(.doctor) { draftDoctor = $0; return true }
         apply(.product) { draftProduct = $0; return true }
@@ -2439,41 +2469,87 @@ struct ImportPaperworkSheet: View {
         return trimmed.uppercased()
     }
 
-    private func enhanceWithAIIfNeeded(ocrText: String, image: UIImage) async {
-        aiRetryAvailable = false
+    private func startAIEnhancement(
+        ocrText: String,
+        image: UIImage,
+        parsed: CDLParseResult,
+        importRevision: UUID
+    ) {
+        guard isCurrentImport(importRevision) else { return }
+        cancelPendingAIEnhancement()
         let requiredFields = fieldsNeedingAIFallback()
         guard !requiredFields.isEmpty else { return }
+        let requestRevision = UUID()
+        aiRequestRevision = requestRevision
+        let draftFields = buildAIDraftFields()
+        let patientAtRequest = draftPatientId
+        let task = Task {
+            await enhanceWithAIIfNeeded(
+                ocrText: ocrText,
+                image: image,
+                parsed: parsed,
+                draftFields: draftFields,
+                requiredFields: requiredFields,
+                patientAtRequest: patientAtRequest,
+                importRevision: importRevision,
+                requestRevision: requestRevision
+            )
+        }
+        aiEnhancementTask = task
+    }
+
+    private func enhanceWithAIIfNeeded(
+        ocrText: String,
+        image: UIImage,
+        parsed: CDLParseResult,
+        draftFields: AIExtractionDraftFields,
+        requiredFields: [AIExtractionField],
+        patientAtRequest: String,
+        importRevision: UUID,
+        requestRevision: UUID
+    ) async {
+        guard isCurrentAIRequest(importRevision: importRevision, requestRevision: requestRevision) else { return }
+        aiRetryAvailable = false
         let workflowRunId = UUID()
         ImportTelemetryService.increment(ImportTelemetryService.parserMissingFields, by: requiredFields.count, workflowRunId: workflowRunId)
 
         guard aiProxy.fallbackEnabled else { return }
         guard aiProxy.endpointValidationMessage() == nil else { return }
         guard !aiProxy.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard isCurrentAIRequest(importRevision: importRevision, requestRevision: requestRevision) else { return }
 
         aiEnhancing = true
         aiEnhancementMessage = nil
         aiFailureMessage = nil
         ImportTelemetryService.increment(ImportTelemetryService.aiFallbackInvoked, workflowRunId: workflowRunId)
-        defer { aiEnhancing = false }
+        defer {
+            if isCurrentAIRequest(importRevision: importRevision, requestRevision: requestRevision) {
+                aiEnhancing = false
+                aiEnhancementTask = nil
+            }
+        }
 
         let startedAt = Date()
-        let patientAtRequest = draftPatientId
         do {
             let result = try await aiProxy.extractFields(
                 ocrText: ocrText,
                 image: image,
-                draftFields: buildAIDraftFields(),
+                draftFields: draftFields,
                 requiredFields: requiredFields
             )
-            // The case may already be saved; a late reply must not edit the draft.
-            guard !Task.isCancelled else { return }
+            // A late response from a different image/import must not edit this draft.
+            guard isCurrentAIRequest(importRevision: importRevision, requestRevision: requestRevision) else { return }
             let elapsed = aiElapsedLabel(since: startedAt)
             guard !result.isEmpty else {
                 aiEnhancementMessage = "AI checked the image in \(elapsed) and returned no additional field updates."
                 return
             }
 
-            let appliedCount = applyAIResult(result, patientAtRequest: patientAtRequest)
+            let appliedCount = applyAIResult(
+                result,
+                patientAtRequest: patientAtRequest,
+                parsedAtRequest: parsed
+            )
             if appliedCount > 0 {
                 ImportTelemetryService.increment(ImportTelemetryService.aiFieldsApplied, by: appliedCount, workflowRunId: workflowRunId)
                 aiEnhancementMessage = "AI enhanced \(appliedCount) field\(appliedCount == 1 ? "" : "s") in \(elapsed)."
@@ -2481,7 +2557,7 @@ struct ImportPaperworkSheet: View {
                 aiEnhancementMessage = "AI responded in \(elapsed), but no usable values were returned."
             }
         } catch {
-            guard !Task.isCancelled else { return }
+            guard isCurrentAIRequest(importRevision: importRevision, requestRevision: requestRevision) else { return }
             ImportTelemetryService.increment(ImportTelemetryService.aiFailed, workflowRunId: workflowRunId)
             aiRetryAvailable = AIProxyRequestPolicy.recommendsManualRetry(for: error)
             aiFailureMessage = "\(aiFailureText(for: error)) (after \(aiElapsedLabel(since: startedAt)))"
@@ -2490,13 +2566,17 @@ struct ImportPaperworkSheet: View {
 
     private func retryAIEnhancement() {
         let text = ocrText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, let image = aiReferenceImage(), !aiEnhancing else { return }
-        cancelPendingAIEnhancement()
-        let task = Task {
-            await enhanceWithAIIfNeeded(ocrText: text, image: image)
-            aiEnhancementTask = nil
-        }
-        aiEnhancementTask = task
+        let images = allImportImages()
+        guard !text.isEmpty,
+              let image = aiReferenceImage(from: images),
+              let parsed = parseResult,
+              !aiEnhancing else { return }
+        startAIEnhancement(
+            ocrText: text,
+            image: image,
+            parsed: parsed,
+            importRevision: importWorkGate.current
+        )
     }
 
     /// Puts a number on "the AI takes too long" so slow runs can be diagnosed.
@@ -2557,50 +2637,108 @@ struct ImportPaperworkSheet: View {
         return "\(detail) You can still edit fields manually."
     }
 
-    private func loadSelectedImages() async {
-        guard !pickedItems.isEmpty else { return }
+    private func beginSelectedImageLoad(items: [PhotosPickerItem]) {
+        guard !items.isEmpty else { return }
+        suppressNextEmptyPickedSelection = false
+        let revision = invalidateImportWork()
+        parseResult = nil
+        ocrText = ""
+        parsing = true
+        let task = Task {
+            await loadSelectedImages(items: items, revision: revision)
+        }
+        importLoadTask = task
+    }
+
+    private func loadSelectedImages(items: [PhotosPickerItem], revision: UUID) async {
+        guard !items.isEmpty else { return }
+        defer {
+            if isCurrentImport(revision) {
+                parsing = false
+                importLoadTask = nil
+            }
+        }
         var images: [UIImage] = []
-        for item in pickedItems {
+        for item in items {
             if let data = try? await item.loadTransferable(type: Data.self),
                let image = UIImage(data: data) {
                 images.append(image)
             }
+            guard isCurrentImport(revision) else { return }
         }
-        guard !images.isEmpty else { return }
+        guard isCurrentImport(revision), !images.isEmpty else { return }
         uiImage = images.first
         supplementalImages = Array(images.dropFirst())
         parseResult = nil
         ocrText = ""
-        await parse()
+        beginParse(images: images)
     }
 
-    private func loadSelectedCasePhoto() async {
-        guard let pickedCasePhotoItem else { return }
-        if let data = try? await pickedCasePhotoItem.loadTransferable(type: Data.self),
-           let image = UIImage(data: data) {
+    private func beginSelectedCasePhotoLoad(item: PhotosPickerItem?) {
+        casePhotoLoadRevision = UUID()
+        casePhotoLoadTask?.cancel()
+        guard let item else { return }
+        let importRevision = importWorkGate.current
+        let photoRevision = casePhotoLoadRevision
+        let task = Task {
+            await loadSelectedCasePhoto(
+                item: item,
+                importRevision: importRevision,
+                photoRevision: photoRevision
+            )
+        }
+        casePhotoLoadTask = task
+    }
+
+    private func loadSelectedCasePhoto(
+        item: PhotosPickerItem,
+        importRevision: UUID,
+        photoRevision: UUID
+    ) async {
+        if let data = try? await item.loadTransferable(type: Data.self),
+           let image = UIImage(data: data),
+           !Task.isCancelled,
+           importWorkGate.isCurrent(importRevision),
+           casePhotoLoadRevision == photoRevision {
             casePhotoImage = image
+            casePhotoLoadTask = nil
         }
     }
 
-    private func parse() async {
-        let images = allImportImages()
+    private func beginParse(images: [UIImage]) {
         guard !images.isEmpty else { return }
-        cancelPendingAIEnhancement()
+        let revision = invalidateImportWork()
         parsing = true
-        defer { parsing = false }
+        let task = Task {
+            await parse(images: images, revision: revision)
+        }
+        importParseTask = task
+    }
+
+    private func parse(images: [UIImage], revision: UUID) async {
+        guard isCurrentImport(revision) else { return }
+        parsing = true
         aiEnhancing = false
         aiEnhancementMessage = nil
         aiFailureMessage = nil
         aiRetryAvailable = false
         aiFieldMetadata = [:]
         aiSuggestedFieldValues = [:]
+        defer {
+            if isCurrentImport(revision) {
+                parsing = false
+                importParseTask = nil
+            }
+        }
         do {
             var ocrPages: [String] = []
             var identifierPages: [CDLDocumentIdentifierEvidence] = []
             var structuredPages: [[OCRLine]] = []
             for image in images {
                 let document = try await OcrParser.recognizeDocument(in: image)
+                guard isCurrentImport(revision) else { return }
                 identifierPages.append(await CDLDocumentIdentifierScanService.read(in: image, documentLines: document.lines))
+                guard isCurrentImport(revision) else { return }
                 structuredPages.append(document.lines)
                 let trimmed = document.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty {
@@ -2608,11 +2746,13 @@ struct ImportPaperworkSheet: View {
                 }
             }
             let text = ocrPages.joined(separator: "\n\n--- PAGE BREAK ---\n\n")
+            guard isCurrentImport(revision) else { return }
             ocrText = text
             var parsed = CDLFreeTextParser.parse(text: text, ocrPages: structuredPages)
             let identifiers = CDLDocumentIdentifierScanService.resolve(identifierPages)
             parsed.docCaseId = identifiers.caseNumber
             parsed.doctorNumber = identifiers.doctorNumber
+            guard isCurrentImport(revision) else { return }
             parseResult = parsed
             applyDraft(from: parsed)
 
@@ -2621,21 +2761,50 @@ struct ImportPaperworkSheet: View {
             // saving a case.
             parsing = false
 
-            if let aiImage = aiReferenceImage() {
-                let task = Task {
-                    await enhanceWithAIIfNeeded(ocrText: text, image: aiImage)
-                }
-                aiEnhancementTask = task
-                await task.value
-                aiEnhancementTask = nil
+            if let aiImage = aiReferenceImage(from: images) {
+                startAIEnhancement(
+                    ocrText: text,
+                    image: aiImage,
+                    parsed: parsed,
+                    importRevision: revision
+                )
             }
         } catch {
+            guard isCurrentImport(revision) else { return }
             parseResult = CDLParseResult(warning: "OCR failed: \(error.localizedDescription)")
         }
     }
 
+    @discardableResult
+    private func invalidateImportWork() -> UUID {
+        let revision = importWorkGate.beginNewRevision()
+        importLoadTask?.cancel()
+        importLoadTask = nil
+        importParseTask?.cancel()
+        importParseTask = nil
+        invalidateCasePhotoLoad()
+        parsing = false
+        cancelPendingAIEnhancement()
+        return revision
+    }
+
+    private func invalidateCasePhotoLoad() {
+        casePhotoLoadRevision = UUID()
+        casePhotoLoadTask?.cancel()
+        casePhotoLoadTask = nil
+    }
+
+    private func isCurrentImport(_ revision: UUID) -> Bool {
+        !Task.isCancelled && importWorkGate.isCurrent(revision)
+    }
+
+    private func isCurrentAIRequest(importRevision: UUID, requestRevision: UUID) -> Bool {
+        isCurrentImport(importRevision) && aiRequestRevision == requestRevision
+    }
+
     /// Stops an in-flight AI pass, used when the case is saved or reparsed first.
     private func cancelPendingAIEnhancement() {
+        aiRequestRevision = UUID()
         aiEnhancementTask?.cancel()
         aiEnhancementTask = nil
         aiEnhancing = false
@@ -2655,8 +2824,7 @@ struct ImportPaperworkSheet: View {
         return ImageStorageService.shared.save(image: casePhotoImage, for: rowID)
     }
 
-    private func aiReferenceImage() -> UIImage? {
-        let images = allImportImages()
+    private func aiReferenceImage(from images: [UIImage]) -> UIImage? {
         guard !images.isEmpty else { return nil }
         if images.count == 1 {
             return images[0]
@@ -2711,6 +2879,7 @@ struct ImportPaperworkSheet: View {
     }
 
     private func resetImportDraft() {
+        invalidateImportWork()
         pickedItems = []
         pickedCasePhotoItem = nil
         uiImage = nil
@@ -2722,6 +2891,7 @@ struct ImportPaperworkSheet: View {
         draftPatientIdentityHint = nil
         patientIdentityConflictMessage = nil
         draftDoctor = ""
+        draftDoctorNumber = ""
         draftCaseType = ""
         draftProduct = ""
         draftLabName = CDLCaseLog.defaultLabName

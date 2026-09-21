@@ -47,12 +47,12 @@ enum CDLFreeTextParser {
         res.docCaseId = CDLDocumentIdentifierService.caseNumber(in: normalized)
         res.doctorNumber = CDLDocumentIdentifierService.doctorNumber(in: normalized)
 
+        let patientName = CDLPatientNameParser.resolve(text: normalized, ocrPages: ocrPages)
         let identifierEvidence = normalized + "\n" + CDLPatientNameParser.identifierRows(in: ocrPages)
-        let identifiers = extractPatientLast4Values(from: identifierEvidence)
+        let identifiers = extractPatientLast4Values(from: identifierEvidence).union(patientName.last4Values)
         let last4 = identifiers.count == 1 ? identifiers.first : nil
         res.patientIdentifierConflict = identifiers.count > 1
         res.patientLast4 = last4
-        let patientName = CDLPatientNameParser.resolve(text: normalized, ocrPages: ocrPages)
         res.patientNameConflict = patientName.hasConflict
         if let name = patientName.name {
             let cleanLast = name.last

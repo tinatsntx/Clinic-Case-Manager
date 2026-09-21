@@ -19,7 +19,7 @@ enum CDLDocumentIdentifierScanService {
         // repairs a suffix: the complete numeric value must be independently
         // visible in the fallback read. Competing complete readings require
         // review; decoded barcode precedence is enforced by the shared service.
-        let caseText = pages.map { caseText(for: $0) }.joined(separator: "\n")
+        let caseText = pages.map { Self.caseText(for: $0) }.joined(separator: "\n")
         let doctorText = pages.map { page in
             page.ocrText.range(of: #"(?i)\bD[ \t]*[O0][ \t]*C(?=$|[\s0-9])"#, options: .regularExpression) == nil
                 ? page.ocrText + "\n" + page.fallbackOCRText : page.ocrText

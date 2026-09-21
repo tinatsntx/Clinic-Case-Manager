@@ -35,6 +35,19 @@ enum CDLDocumentIdentifierScanService {
         // Header captions/barcodes are small in full-page photos. A separate
         // native-resolution crop increases their size relative to the image.
         evidence.barcodes += (try? OcrParser.recognizeBarcodes(in: header)) ?? []
+        let headerDecoded = resolve([CDLDocumentIdentifierEvidence(ocrText: "", barcodes: evidence.barcodes)])
+        if headerDecoded.caseNumber == nil || headerDecoded.doctorNumber == nil,
+           let cgImage = header.cgImage,
+           let numberArea = cgImage.cropping(to: CGRect(
+               x: CGFloat(cgImage.width) * 0.4, y: 0,
+               width: CGFloat(cgImage.width) * 0.6, height: CGFloat(cgImage.height) * 0.7
+           ).integral) {
+            // Full-page detection can lose one of two short, closely spaced
+            // bars. Retry the upper-right number area at a larger relative size.
+            evidence.barcodes += (try? OcrParser.recognizeBarcodes(
+                in: UIImage(cgImage: numberArea, scale: header.scale, orientation: .up)
+            )) ?? []
+        }
         let headerLines = (try? await OcrParser.recognizeStructuredText(
             in: header, customWords: ["CN", "DOC"], usesLanguageCorrection: false,
             minimumTextHeight: 0.002, pass: .accurateRaw

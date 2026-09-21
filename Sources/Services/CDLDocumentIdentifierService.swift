@@ -4,11 +4,14 @@ import Foundation
 /// suffix by guessing: an unreadable CN must remain available for review.
 enum CDLDocumentIdentifierService {
     static func caseNumber(in text: String) -> String? {
-        uniqueMatch(in: text, pattern: #"(?i)\b(CN[ \t]*[0-9]{4,}(?:[ \t]*[-–—][ \t]*[0-9]{1,8})?)(?![A-Z0-9]|[ \t]*[-–—])\b"#)
+        let values = matches(in: normalizedDashes(text), pattern: #"(?i)\b(C[ \t]*N\s*[0-9]{4,}(?:\s*-\s*[0-9]{1,8})?)(?![A-Z0-9]|[ \t]*-)\b"#)
+        return uniqueCaseNumber(values)
     }
 
     static func doctorNumber(in text: String) -> String? {
-        uniqueMatch(in: text, pattern: #"(?i)\b(DOC[ \t]*[0-9]{3,})\b"#)
+        let values = matches(in: text, pattern: #"(?i)\b(D[ \t]*[O0][ \t]*C\s*[0-9]{3,})(?![A-Z0-9])\b"#)
+            .map { $0.replacingOccurrences(of: "D0C", with: "DOC") }
+        return unique(Set(values))
     }
 
     static func normalizedCaseNumber(_ value: String?) -> String? {
@@ -24,6 +27,15 @@ enum CDLDocumentIdentifierService {
         if numbers.count == 1 { return numbers.first }
         if numbers.count > 1 { return nil }
         return caseNumber(in: ocrText)
+    }
+
+    static func doctorNumber(ocrText: String, barcodes: [String]) -> String? {
+        let numbers = Set(barcodes.compactMap { value -> String? in
+            guard let number = doctorNumber(in: value), number == compact(value) else { return nil }
+            return number
+        })
+        if !numbers.isEmpty { return unique(numbers) }
+        return doctorNumber(in: ocrText)
     }
 
     // A labeled note survives existing backups and web sync without changing
@@ -44,19 +56,35 @@ enum CDLDocumentIdentifierService {
         return result.isEmpty ? nil : result
     }
 
-    private static func uniqueMatch(in text: String, pattern: String) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+    private static func matches(in text: String, pattern: String) -> Set<String> {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
         let source = text as NSString
-        let values = Set(regex.matches(in: text, range: NSRange(location: 0, length: source.length)).map {
+        return Set(regex.matches(in: text, range: NSRange(location: 0, length: source.length)).map {
             compact(source.substring(with: $0.range(at: 1)))
         })
+    }
+
+    private static func unique(_ values: Set<String>) -> String? {
         return values.count == 1 ? values.first : nil
     }
 
+    private static func uniqueCaseNumber(_ values: Set<String>) -> String? {
+        if values.count <= 1 { return unique(values) }
+        // OCR may read the same caption once with its suffix and once without.
+        // Keep the complete, visibly read value only when every base agrees.
+        let complete = values.filter { $0.contains("-") }
+        guard complete.count == 1, let number = complete.first,
+              let base = number.split(separator: "-").first.map(String.init),
+              values.allSatisfy({ $0 == base || $0 == number }) else { return nil }
+        return number
+    }
+
+    private static func normalizedDashes(_ value: String) -> String {
+        value.replacingOccurrences(of: #"[‐‑‒–—−]"#, with: "-", options: .regularExpression)
+    }
+
     private static func compact(_ value: String) -> String {
-        value.uppercased()
-            .replacingOccurrences(of: "–", with: "-")
-            .replacingOccurrences(of: "—", with: "-")
+        normalizedDashes(value).uppercased()
             .replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression)
     }
 }

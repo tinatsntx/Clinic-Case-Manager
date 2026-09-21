@@ -2598,11 +2598,11 @@ struct ImportPaperworkSheet: View {
         aiSuggestedFieldValues = [:]
         do {
             var ocrPages: [String] = []
-            var barcodes: [String] = []
+            var identifierPages: [CDLDocumentIdentifierEvidence] = []
             var structuredPages: [[OCRLine]] = []
             for image in images {
-                barcodes += (try? OcrParser.recognizeBarcodes(in: image)) ?? []
                 let document = try await OcrParser.recognizeDocument(in: image)
+                identifierPages.append(await CDLDocumentIdentifierScanService.read(in: image, documentLines: document.lines))
                 structuredPages.append(document.lines)
                 let trimmed = document.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty {
@@ -2612,9 +2612,9 @@ struct ImportPaperworkSheet: View {
             let text = ocrPages.joined(separator: "\n\n--- PAGE BREAK ---\n\n")
             ocrText = text
             var parsed = CDLFreeTextParser.parse(text: text, ocrPages: structuredPages)
-            parsed.docCaseId = CDLDocumentIdentifierService.caseNumber(ocrText: text, barcodes: barcodes)
-            parsed.doctorNumber = CDLDocumentIdentifierService.doctorNumber(in: barcodes.joined(separator: "\n"))
-                ?? parsed.doctorNumber
+            let identifiers = CDLDocumentIdentifierScanService.resolve(identifierPages)
+            parsed.docCaseId = identifiers.caseNumber
+            parsed.doctorNumber = identifiers.doctorNumber
             parseResult = parsed
             applyDraft(from: parsed)
 

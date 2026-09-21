@@ -29,13 +29,12 @@ enum OcrParser {
         let request = VNDetectBarcodesRequest()
         try handler.perform([request])
         let values = (request.results ?? []).compactMap(\.payloadStringValue)
-        if !values.isEmpty { return values }
-        // Retain a compatibility pass for linear barcodes when the current
-        // detector returns no payload (including on some simulator runtimes).
+        // One successful barcode (often DOC) does not mean the CN was found.
+        // Combine both detectors instead of stopping after the first payload.
         let compatibilityRequest = VNDetectBarcodesRequest()
         compatibilityRequest.revision = VNDetectBarcodesRequestRevision1
-        try handler.perform([compatibilityRequest])
-        return (compatibilityRequest.results ?? []).compactMap(\.payloadStringValue)
+        try? handler.perform([compatibilityRequest])
+        return Array(Set(values + (compatibilityRequest.results ?? []).compactMap(\.payloadStringValue))).sorted()
     }
 
     static func recognizeText(in image: UIImage) async throws -> String {

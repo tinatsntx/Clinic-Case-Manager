@@ -4,6 +4,38 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class CDLDocumentIdentifierServiceTests: XCTestCase {
+    func testFullCNReadIsNotDiscardedBecauseAnotherPassMissedSuffix() {
+        XCTAssertEqual(CDLDocumentIdentifierService.caseNumber(in: "CN001234\nCN001234 - 1"), "CN001234-1")
+        XCTAssertEqual(CDLDocumentIdentifierService.caseNumber(in: "CN001234 - 1\nCN001234"), "CN001234-1")
+        XCTAssertNil(CDLDocumentIdentifierService.caseNumber(in: "CN001234-1\nCN001234-2"))
+        XCTAssertNil(CDLDocumentIdentifierService.caseNumber(in: "CN001234-1\nCN009876"))
+    }
+
+    func testReadsSplitPrefixesWrappedSuffixesAndPrintedDashVariants() {
+        for caption in ["C N 001234 - 1", "CN\n001234 - 1", "CN001234\n- 1", "CN001234 -\n1", "CN001234−1", "CN001234‑1"] {
+            XCTAssertEqual(CDLDocumentIdentifierService.caseNumber(in: caption), "CN001234-1", caption)
+        }
+        for caption in ["D O C 00987", "DOC\n00987", "D0C00987"] {
+            XCTAssertEqual(CDLDocumentIdentifierService.doctorNumber(in: caption), "DOC00987", caption)
+            XCTAssertNil(CDLDocumentIdentifierService.caseNumber(in: caption), caption)
+        }
+    }
+
+    func testDoesNotGuessLettersInIdentifierDigitsOrSuffixes() {
+        for caption in ["CN001234-l", "CN001234-I", "CN00I234-1", "CN001234-HO"] {
+            XCTAssertNil(CDLDocumentIdentifierService.caseNumber(in: caption), caption)
+        }
+        for caption in ["DOC00I87", "DOC00987A", "Documents Attached"] {
+            XCTAssertNil(CDLDocumentIdentifierService.doctorNumber(in: caption), caption)
+        }
+    }
+
+    func testDoctorBarcodeOverridesCaptionWithoutEnteringCaseField() {
+        XCTAssertEqual(CDLDocumentIdentifierService.doctorNumber(ocrText: "DOC00123", barcodes: ["CN001234-1", "DOC00987"]), "DOC00987")
+        XCTAssertNil(CDLDocumentIdentifierService.doctorNumber(ocrText: "DOC00123", barcodes: ["DOC00123", "DOC00987"]))
+        XCTAssertNil(CDLDocumentIdentifierService.caseNumber(ocrText: "", barcodes: ["DOC00987"]))
+    }
+
     func testReadsSeparateCNAndDOCBarcodesFromOneSyntheticPhoto() throws {
         func barcode(_ value: String) throws -> UIImage {
             let filter = try XCTUnwrap(CIFilter(name: "CICode128BarcodeGenerator"))

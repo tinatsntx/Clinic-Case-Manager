@@ -3,6 +3,7 @@ import UIKit
 struct CDLDocumentIdentifierEvidence {
     var ocrText: String
     var barcodes: [String]
+    var fallbackOCRText: String = ""
 }
 
 enum CDLDocumentIdentifierScanService {
@@ -12,11 +13,21 @@ enum CDLDocumentIdentifierScanService {
     }
 
     static func resolve(_ pages: [CDLDocumentIdentifierEvidence]) -> Identifiers {
-        let text = pages.map(\.ocrText).joined(separator: "\n")
         let barcodes = pages.flatMap(\.barcodes)
+        // A corrected caption can fill a missing raw reading, but must never
+        // override an unreadable or conflicting raw number. Barcode precedence
+        // (including conflicts) is enforced by the shared identifier service.
+        let caseText = pages.map { page in
+            page.ocrText.range(of: #"(?i)\bC[ \t]*N(?=$|[\s0-9])"#, options: .regularExpression) == nil
+                ? page.ocrText + "\n" + page.fallbackOCRText : page.ocrText
+        }.joined(separator: "\n")
+        let doctorText = pages.map { page in
+            page.ocrText.range(of: #"(?i)\bD[ \t]*[O0][ \t]*C(?=$|[\s0-9])"#, options: .regularExpression) == nil
+                ? page.ocrText + "\n" + page.fallbackOCRText : page.ocrText
+        }.joined(separator: "\n")
         return Identifiers(
-            caseNumber: CDLDocumentIdentifierService.caseNumber(ocrText: text, barcodes: barcodes),
-            doctorNumber: CDLDocumentIdentifierService.doctorNumber(ocrText: text, barcodes: barcodes)
+            caseNumber: CDLDocumentIdentifierService.caseNumber(ocrText: caseText, barcodes: barcodes),
+            doctorNumber: CDLDocumentIdentifierService.doctorNumber(ocrText: doctorText, barcodes: barcodes)
         )
     }
 
@@ -25,8 +36,9 @@ enum CDLDocumentIdentifierScanService {
         // digits in identifier captions. Keep raw code readings independent.
         let raw = documentLines.filter { $0.pass != .accurateLanguageCorrected }
         var evidence = CDLDocumentIdentifierEvidence(
-            ocrText: (raw.isEmpty ? documentLines : raw).map(\.text).joined(separator: "\n"),
-            barcodes: (try? OcrParser.recognizeBarcodes(in: image)) ?? []
+            ocrText: raw.map(\.text).joined(separator: "\n"),
+            barcodes: (try? OcrParser.recognizeBarcodes(in: image)) ?? [],
+            fallbackOCRText: documentLines.filter { $0.pass == .accurateLanguageCorrected }.map(\.text).joined(separator: "\n")
         )
         let decoded = resolve([CDLDocumentIdentifierEvidence(ocrText: "", barcodes: evidence.barcodes)])
         guard decoded.caseNumber == nil || decoded.doctorNumber == nil,

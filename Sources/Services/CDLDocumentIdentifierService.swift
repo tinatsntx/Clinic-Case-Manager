@@ -4,7 +4,11 @@ import Foundation
 /// suffix by guessing: an unreadable CN must remain available for review.
 enum CDLDocumentIdentifierService {
     static func caseNumber(in text: String) -> String? {
-        let values = matches(in: normalizedDashes(text), pattern: #"(?i)\b(C[ \t]*N\s*[0-9]{4,}(?:\s*-\s*[0-9]{1,8})?)(?![A-Z0-9]|[ \t]*-)\b"#)
+        // A valid numeric suffix may wrap to the next OCR line. If that
+        // continuation is malformed, do not quietly fall back to the bare
+        // base CN. Short letter/number fragments are OCR of a suffix; a
+        // longer word (for example, a following "- HOME" heading) is not.
+        let values = matches(in: normalizedDashes(text), pattern: #"(?i)\b(C[ \t]*N\s*[0-9]{4,}(?:\s*-\s*[0-9]{1,8})?)(?![A-Z0-9]|[ \t]*-|\s*-\s*(?:[0-9]|[A-Z0-9]{1,3}(?![A-Z0-9])))\b"#)
         return uniqueCaseNumber(values)
     }
 

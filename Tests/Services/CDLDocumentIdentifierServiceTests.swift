@@ -87,7 +87,10 @@ final class CDLDocumentIdentifierServiceTests: XCTestCase {
         XCTAssertEqual(CDLDocumentIdentifierService.caseNumber(in: "CN001234 - 02"), "CN001234-02")
         XCTAssertEqual(CDLDocumentIdentifierService.caseNumber(in: "CN001234"), "CN001234")
         XCTAssertEqual(CDLDocumentIdentifierService.caseNumber(in: "CN001234\n- HOME"), "CN001234")
-        for text in ["CN001234-HO", "CN001234-1O", "CN001234-", "CN001234-123456789"] {
+        for text in [
+            "CN001234-HO", "CN001234-1O", "CN001234-", "CN001234-123456789",
+            "CN001234\n- I", "CN001234\n- HO", "CN001234\n- 1O", "CN001234\n- 123456789"
+        ] {
             XCTAssertNil(CDLDocumentIdentifierService.caseNumber(in: text), text)
         }
     }

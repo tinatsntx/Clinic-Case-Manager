@@ -4,6 +4,42 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class CDLDocumentIdentifierScanServiceTests: XCTestCase {
+    func testCorrectedCaptionFillsMissingRawNumberWithoutReplacingRawValues() {
+        let fallback = "CN001234-1\nDOC00987"
+        let missing = CDLDocumentIdentifierScanService.resolve([
+            CDLDocumentIdentifierEvidence(ocrText: "Doctor: Avery Nolan", barcodes: [], fallbackOCRText: fallback)
+        ])
+        XCTAssertEqual(missing.caseNumber, "CN001234-1")
+        XCTAssertEqual(missing.doctorNumber, "DOC00987")
+        let partial = CDLDocumentIdentifierScanService.resolve([
+            CDLDocumentIdentifierEvidence(ocrText: "CN005678-2", barcodes: [], fallbackOCRText: fallback)
+        ])
+        XCTAssertEqual(partial.caseNumber, "CN005678-2")
+        XCTAssertEqual(partial.doctorNumber, "DOC00987")
+    }
+
+    func testCorrectedCaptionCannotBypassUnreadableOrConflictingRawNumbers() {
+        for raw in ["CN001234-1O\nDOC00987A", "CN001234-1\nCN005678-2\nDOC00987\nDOC00123"] {
+            let result = CDLDocumentIdentifierScanService.resolve([
+                CDLDocumentIdentifierEvidence(ocrText: raw, barcodes: [], fallbackOCRText: "CN001234-1\nDOC00987")
+            ])
+            XCTAssertNil(result.caseNumber, raw)
+            XCTAssertNil(result.doctorNumber, raw)
+        }
+        let conflictingBarcodes = CDLDocumentIdentifierScanService.resolve([
+            CDLDocumentIdentifierEvidence(ocrText: "", barcodes: ["CN001234-1", "CN005678-2", "DOC00987", "DOC00123"],
+                                          fallbackOCRText: "CN001234-1\nDOC00987")
+        ])
+        XCTAssertNil(conflictingBarcodes.caseNumber)
+        XCTAssertNil(conflictingBarcodes.doctorNumber)
+        let conflictingPages = CDLDocumentIdentifierScanService.resolve([
+            CDLDocumentIdentifierEvidence(ocrText: "CN001234-1\nDOC00987", barcodes: []),
+            CDLDocumentIdentifierEvidence(ocrText: "", barcodes: [], fallbackOCRText: "CN005678-2\nDOC00123")
+        ])
+        XCTAssertNil(conflictingPages.caseNumber)
+        XCTAssertNil(conflictingPages.doctorNumber)
+    }
+
     func testCombinesPartialOCRWithCompleteHeaderReadAndKeepsDOCSeparate() {
         let result = CDLDocumentIdentifierScanService.resolve([
             CDLDocumentIdentifierEvidence(ocrText: "CN001234\nCN001234 -\n1\nD O C 00987", barcodes: ["DOC00987"])

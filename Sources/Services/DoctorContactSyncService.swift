@@ -14,6 +14,12 @@ enum DoctorContactSyncService {
                 let normalized = DoctorDailyReportService.doctorIdentityKey(provider)
                 guard !normalized.isEmpty else { continue }
                 guard !existing.contains(normalized) else { continue }
+                // Reports already route this spelling (e.g. "Tran") to an existing
+                // doctor. A new email-less contact would match it exactly, take the
+                // cases, and drop them from the emailed report.
+                guard !contacts.contains(where: {
+                    DoctorDailyReportService.caseMatchesDoctor(providerName: provider, doctor: $0, allDoctors: contacts)
+                }) else { continue }
 
                 let contact = DoctorContact(
                     name: provider,

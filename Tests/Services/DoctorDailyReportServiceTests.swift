@@ -347,13 +347,11 @@ final class DoctorDailyReportServiceTests: XCTestCase {
             resendOverride: false
         )
 
-        XCTExpectFailure("Proof run: backfill currently mints email-less variant contacts that pull cases out of the report") {
-            XCTAssertEqual(created, 0)
-            XCTAssertEqual(doctors.map(\.name), ["Dr Phu Tran"])
-            XCTAssertEqual(report?.snapshots.map(\.doctor.name), ["Dr Phu Tran"])
-            XCTAssertEqual(Set(report?.snapshots.first?.atCDL.map(\.caseNumber) ?? []), ["CN-SYN-1", "CN-SYN-2"])
-            XCTAssertEqual(report?.bccRecipients, ["tran@example.com"])
-        }
+        XCTAssertEqual(created, 0)
+        XCTAssertEqual(doctors.map(\.name), ["Dr Phu Tran"])
+        XCTAssertEqual(report?.snapshots.map(\.doctor.name), ["Dr Phu Tran"])
+        XCTAssertEqual(Set(report?.snapshots.first?.atCDL.map(\.caseNumber) ?? []), ["CN-SYN-1", "CN-SYN-2"])
+        XCTAssertEqual(report?.bccRecipients, ["tran@example.com"])
     }
 
     func testGatingSkipsAlreadySentUnlessOverride() {

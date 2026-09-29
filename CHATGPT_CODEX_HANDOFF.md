@@ -3,6 +3,12 @@
 This file is the local coordination log for the autonomous Codex/ChatGPT Pro loop.
 It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw logs, or real account identifiers.
 
+## Doctor Contact Backfill Stops Splitting Provider Spellings (2026-09-29)
+
+`DoctorContactSyncService.backfillFromCases` no longer creates an email-less contact for a provider spelling that `DoctorDailyReportService.caseMatchesDoctor` already routes to a contact that existed before the run. Before this fix, a `Tran` contact would score an exact match, take the case from `Dr Phu Tran`, and drop it from the combined report. The one-tap morning flow showed no warning. This was proven on CI before the fix with a strict `XCTExpectFailure` (iOS Tests run `36596025479`). Brand-new providers and tied surnames still get contacts. Who receives reports does not otherwise change.
+
+Legacy email-less duplicates are not auto-deleted and are not yet surfaced. `DoctorContactDedupeService.suggestions` scores `Tran`/`Phu T Tran` against `Phu Tran` at 0.5/0.8, below its 0.86 threshold. Recommended follow-up: add a suggestion rule for when an email-less contact's name, with that contact removed, resolves through `caseMatchesDoctor` uniquely to an emailed contact. Keep merging tap-only. QA checklist section 13 covers manual cleanup.
+
 ## Case Photos In The Morning Doctor Report (2026-09-29)
 
 Owner-requested iOS feature, built in slices on `main` with no PR. Goal: attach one in-memory PDF of newly recorded receive/send case photos to the combined morning doctor report email, behind a settings toggle that ships off. Who receives the report and its sections do not change; photos ride along only for doctors already in that send.

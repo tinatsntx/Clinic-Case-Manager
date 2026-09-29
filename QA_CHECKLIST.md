@@ -123,6 +123,15 @@ Use a synthetic doctor whose email is your own government address and photos of 
 - Delete one photo's file through a synthetic setup and verify the send stops with `Send With Readable Photos` / `Send Without Photos`; unsent photos stay waiting.
 - Try 10, 30 and 60 photos and note preparation time and PDF size (normal days should stay under about 5 MB).
 - Back up and restore, then verify sent photos stay sent and waiting photos stay waiting.
+
+## 13. Doctor Contact Backfill Keeps Provider Spellings With Their Doctor
+Use synthetic cases and a synthetic doctor whose report email is your own address.
+- Create doctor contact `Dr Synthetic Tran` with a report email. Log one open case with provider `Tran` and one with `Synthetic T Tran`.
+- Open `Daily Doctor Reports` (and separately use the post-receive `Send Morning Doctor Report?` > `Send One Combined Report`). Verify no `Added ... doctor contact` message appears and Settings shows no new `Tran` or `Synthetic T Tran` contact.
+- Verify the combined report lists both cases under `Dr Synthetic Tran` and Bcc's that doctor.
+- Log a case for a new provider (for example `Dr Synthetic Beta`) and reopen the screen. Verify exactly one email-less contact is added for it.
+- Older builds may already have created an email-less `Tran`-style contact. Verify opening the report screen does not delete it. It still holds those cases, and the merge suggestions don't flag it yet. Delete it in Settings > Doctor contacts, then verify the case moves back under `Dr Synthetic Tran` in the combined report.
+
 # Case photo and prescription regression checks
 
 - Photograph a white card in a metal pan and a pink pan containing red wax. Confirm the selected color refers to the pan; ambiguous photos should request a manual choice.

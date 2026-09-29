@@ -93,6 +93,7 @@ The sample above uses synthetic values only.
 | `handoffBoxCount` | `handoffBoxCount` | integer/null | Operational | Walkover proof field. |
 | `handoffNote` | `handoffNote` | string/null | PHI risk | Free text. Redact from logs. |
 | `handoffProofAttachments` | `handoffProofAttachments` | string array/null | PHI risk | Store only file references in v1. |
+| `photoRecords` | Not synced | string array/null | PHI risk | iPhone-only JSON records for receive/send photos in `attachments`: filename, `received`/`outgoing` kind, recorded time, and doctor-report sent/skipped times. Never sent to the backend, web, or Sheets. |
 | `createdAt` | `createdAt` | ISO 8601 string | Operational | Existing model timestamp. |
 | `updatedAt` | `updatedAt` | ISO 8601 string | Operational | Existing model timestamp. |
 
@@ -108,7 +109,7 @@ The first field-parity expansion syncs these safe scalar `CDLCaseLog` fields end
 
 These now join the existing synced CDL fields: stable ID, case date, direction, status, provider name, patient identifier, case type, priority, lab name, doctor case ID, product, tooth, shade, requested return date, sent/received/completed dates, and `needsReview`.
 
-The API still excludes or leaves iPhone-only: `label`, free-text `notes`, raw OCR/charting fields, attachments/images, handoff notes/proof attachments, report/PDF payloads, AI prompts/responses, Google Sheets state, audit log records, and unrelated app entities. Adding those requires separate PHI, logging, audit, and UI review.
+The API still excludes or leaves iPhone-only: `label`, free-text `notes`, raw OCR/charting fields, attachments/images, case photo records, handoff notes/proof attachments, report/PDF payloads, AI prompts/responses, Google Sheets state, audit log records, and unrelated app entities. Adding those requires separate PHI, logging, audit, and UI review.
 
 ## Sync Status And Activity Visibility
 

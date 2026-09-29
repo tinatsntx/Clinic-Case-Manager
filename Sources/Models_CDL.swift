@@ -44,6 +44,7 @@ final class CDLCaseLog: Identifiable {
     var handoffBoxCount: Int?
     var handoffNote: String?
     var handoffProofAttachments: [String]?
+    var photoRecords: [String]?
     var createdAt: Date
     var updatedAt: Date
 
@@ -87,6 +88,7 @@ final class CDLCaseLog: Identifiable {
          handoffBoxCount: Int? = nil,
          handoffNote: String? = nil,
          handoffProofAttachments: [String]? = nil,
+         photoRecords: [String]? = nil,
          createdAt: Date = .now,
          updatedAt: Date = .now) {
 
@@ -130,6 +132,7 @@ final class CDLCaseLog: Identifiable {
         self.handoffBoxCount = handoffBoxCount
         self.handoffNote = CDLCaseLog.trimmedValue(handoffNote)
         self.handoffProofAttachments = handoffProofAttachments
+        self.photoRecords = photoRecords
         self.createdAt = createdAt
         self.updatedAt = updatedAt
 

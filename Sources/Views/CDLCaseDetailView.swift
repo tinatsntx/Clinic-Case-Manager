@@ -627,6 +627,7 @@ struct CDLCaseDetailView: View {
         var attachments = row.attachments ?? []
         attachments.removeAll { $0 == filename }
         row.attachments = attachments.isEmpty ? nil : attachments
+        CDLCasePhotoRecordService.pruneRecord(filename: filename, from: row)
         row.updatedAt = .now
         guard persistContext("Failed to delete photo attachment") else { return }
         CDLCaseAuditService.log(action: "attachment-deleted", row: row, details: "Deleted case photo \(filename)")

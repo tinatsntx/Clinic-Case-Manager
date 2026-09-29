@@ -319,6 +319,10 @@ enum AppBackupService {
             for index in payload.cdlCases.indices {
                 payload.cdlCases[index].attachments = payload.cdlCases[index].attachments?.map { mapping[$0]! }
                 payload.cdlCases[index].handoffProofAttachments = payload.cdlCases[index].handoffProofAttachments?.map { mapping[$0]! }
+                payload.cdlCases[index].photoRecords = CDLCasePhotoRecordService.remappedStoredValues(
+                    payload.cdlCases[index].photoRecords,
+                    mapping: mapping
+                )
             }
             if var labRows = payload.labWorkLogs {
                 for index in labRows.indices {
@@ -675,6 +679,7 @@ private struct BackupPayload: Codable {
         var handoffBoxCount: Int?
         var handoffNote: String?
         var handoffProofAttachments: [String]?
+        var photoRecords: [String]?
         var createdAt: Date
         var updatedAt: Date
 
@@ -720,6 +725,7 @@ private struct BackupPayload: Codable {
             handoffBoxCount = model.handoffBoxCount
             handoffNote = model.handoffNote
             handoffProofAttachments = model.handoffProofAttachments
+            photoRecords = model.photoRecords
             createdAt = model.createdAt
             updatedAt = model.updatedAt
         }
@@ -766,6 +772,7 @@ private struct BackupPayload: Codable {
                 handoffBoxCount: handoffBoxCount,
                 handoffNote: handoffNote,
                 handoffProofAttachments: handoffProofAttachments,
+                photoRecords: photoRecords,
                 createdAt: createdAt,
                 updatedAt: updatedAt
             )

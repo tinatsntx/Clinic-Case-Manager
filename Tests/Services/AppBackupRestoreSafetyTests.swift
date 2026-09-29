@@ -44,6 +44,8 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         XCTAssertEqual(row.docCaseId, "NEW")
         XCTAssertNotEqual(filename, "shared.jpg")
         XCTAssertEqual(row.handoffProofAttachments, [filename])
+        XCTAssertEqual(CDLCasePhotoRecordService.records(for: row).map(\.filename), [filename])
+        XCTAssertEqual(CDLCasePhotoRecordService.records(for: row).first?.photoKind, .received)
         XCTAssertEqual(try context.fetch(FetchDescriptor<LabWorkLog>()).first?.cardPhotoRelativePath, filename)
         XCTAssertEqual(files, [filename: Data("replacement".utf8)])
         XCTAssertEqual(summary.images, 1)
@@ -144,6 +146,7 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         XCTAssertEqual(rows.count, 1)
         XCTAssertEqual(rows.first?.docCaseId, "OLD")
         XCTAssertEqual(rows.first?.attachments, ["shared.jpg"])
+        XCTAssertEqual(rows.first.map { CDLCasePhotoRecordService.records(for: $0).map(\.filename) }, ["shared.jpg"])
         XCTAssertFalse(context.hasChanges)
     }
 
@@ -159,6 +162,17 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         var cases = try XCTUnwrap(payload["cdlCases"] as? [[String: Any]])
         cases[0]["attachments"] = ["shared.jpg"]
         cases[0]["handoffProofAttachments"] = ["shared.jpg"]
+        // Include a record for the photo plus one whose file is not in the
+        // backup; restore must rename the first and drop the second.
+        let recordSource = makeCase(number: "RECORDS", photo: "shared.jpg")
+        recordSource.attachments = ["shared.jpg", "not-backed-up.jpg"]
+        CDLCasePhotoRecordService.appendRecord(
+            filename: "not-backed-up.jpg",
+            kind: .outgoing,
+            recordedAt: Date(timeIntervalSince1970: 1_790_000_000),
+            to: recordSource
+        )
+        cases[0]["photoRecords"] = recordSource.photoRecords ?? []
         payload["cdlCases"] = cases
         var labRows = try XCTUnwrap(payload["labWorkLogs"] as? [[String: Any]])
         labRows[0]["cardPhotoRelativePath"] = "shared.jpg"
@@ -173,10 +187,19 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
     }
 
     private func makeCase(number: String, photo: String?) -> CDLCaseLog {
-        CDLCaseLog(date: .now, direction: "Outgoing", status: "at-CDL",
-                   provider: "Synthetic Doctor", patientId: "SYNTHETIC, A9999",
-                   caseType: "Crown", priority: "routine", docCaseId: number,
-                   attachments: photo.map { [$0] })
+        let row = CDLCaseLog(date: .now, direction: "Outgoing", status: "at-CDL",
+                             provider: "Synthetic Doctor", patientId: "SYNTHETIC, A9999",
+                             caseType: "Crown", priority: "routine", docCaseId: number,
+                             attachments: photo.map { [$0] })
+        if let photo {
+            CDLCasePhotoRecordService.appendRecord(
+                filename: photo,
+                kind: .received,
+                recordedAt: Date(timeIntervalSince1970: 1_790_000_000),
+                to: row
+            )
+        }
+        return row
     }
 
     private func makeContainer() throws -> ModelContainer {

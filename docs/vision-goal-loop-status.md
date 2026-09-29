@@ -1,5 +1,9 @@
 # Vision Goal Loop Status
 
+## Case Photos In The Morning Doctor Report (2026-09-29)
+
+Owner-requested iOS slice series: attach newly recorded receive/send case photos as one in-memory PDF to the combined morning doctor report, behind a toggle that ships off. Slice 1 records each receive/send photo's kind and time in iPhone-only `CDLCaseLog.photoRecords`, carried and renamed through backup/restore without a schema bump and excluded from sync, web import and Sheets. Slice 2 (planner and PDF builder) and Slice 3 (dispatch wiring) follow. Enabling it remains owner-gated on the mail-gateway test, a synthetic pilot and Tina's recipient-visibility decision.
+
 ## Current Local Candidate (2026-08-23)
 
 Published asset commit `c55a6b4325db5af359a8c9b9ea8269ecf7acc105` replaces the partial and implant packet's impression-like bite sources with visually distinct interocclusal records, bumps their exact fixture/asset bindings, and updates the dormant accepted-manifest fingerprint. Owner-approved provider evaluation `32621980537` passed all 12 calls with complete requirement coverage, valid grounding, 100% source/arch and exact bounded-field accuracy, and zero unsupported-ready violations. The temporary evaluation route is disabled again and returned three verified `404` responses. The current local continuation makes every source thumbnail contain-fit and pins that behavior in the 1440px/390px/320px browser proof. Tina's prior manifest receipt cannot authorize these changed pixels; the exact revised 20-image set still requires her performed review.

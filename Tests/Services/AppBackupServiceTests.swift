@@ -152,6 +152,7 @@ final class AppBackupServiceTests: XCTestCase {
             handoffBoxCount: 1,
             handoffNote: "excluded handoff",
             handoffProofAttachments: ["excluded-proof.jpg"],
+            photoRecords: ["excluded-photo-record"],
             createdAt: makeDate(year: 2026, month: 5, day: 28, hour: 8, minute: 0),
             updatedAt: makeDate(year: 2026, month: 5, day: 28, hour: 12, minute: 0)
         )
@@ -183,6 +184,7 @@ final class AppBackupServiceTests: XCTestCase {
         XCTAssertNil(exported["attachments"])
         XCTAssertNil(exported["handoffNote"])
         XCTAssertNil(exported["handoffProofAttachments"])
+        XCTAssertNil(exported["photoRecords"])
         XCTAssertNotNil(exported["cdlLastStatusRequestSentAt"])
         XCTAssertEqual(exported["cdlFollowUpResponseSummary"] as? String, "CDL response preserved for web follow-up hold")
         XCTAssertNotNil(exported["cdlPromisedReturnDate"])
@@ -231,6 +233,7 @@ final class AppBackupServiceTests: XCTestCase {
         XCTAssertEqual(restored.cdlPromisedReturnDate, makeDate(year: 2026, month: 5, day: 29, hour: 9, minute: 0))
         XCTAssertEqual(restored.cdlFollowUpAfterDate, makeDate(year: 2026, month: 6, day: 1, hour: 9, minute: 0))
         XCTAssertEqual(restored.cdlFollowUpRecordedAt, makeDate(year: 2026, month: 5, day: 27, hour: 13, minute: 0))
+        XCTAssertNil(restored.photoRecords)
     }
 
     func testBackupRoundTripsPausedLabTimingFields() throws {

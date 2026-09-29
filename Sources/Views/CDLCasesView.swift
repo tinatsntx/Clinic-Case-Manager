@@ -1265,6 +1265,16 @@ struct AddCDLCaseSheet: View {
         if !attachmentFilenames.isEmpty {
             row.attachments = attachmentFilenames
         }
+        let photoKind: CDLCasePhotoKind = direction == "Incoming" ? .received : .outgoing
+        let photoRecordedAt = Date()
+        for filename in attachmentFilenames {
+            CDLCasePhotoRecordService.appendRecord(
+                filename: filename,
+                kind: photoKind,
+                recordedAt: photoRecordedAt,
+                to: row
+            )
+        }
 
         CDLCaseQualityService.applyReviewFlag(to: row)
         _ = CDLPrivacyService.sanitizeCaseStorage(row)
@@ -1283,8 +1293,9 @@ struct AddCDLCaseSheet: View {
         }
         WebCDLSyncChangeTracker.recordUpsert(row: row)
 
+        let photoAuditLabel = photoKind == .received ? "receive" : "send"
         for filename in attachmentFilenames {
-            CDLCaseAuditService.log(action: "attachment", row: row, details: "Added send photo \(filename)")
+            CDLCaseAuditService.log(action: "attachment", row: row, details: "Added \(photoAuditLabel) photo \(filename)")
         }
         CDLCaseAuditService.log(
             action: "created",
@@ -1933,17 +1944,25 @@ struct ImportPaperworkSheet: View {
                 existing.rxInstructionsRaw = importedRxInstructions ?? existing.rxInstructionsRaw
                 existing.chartingNotesRaw = importedChartingNotes ?? existing.chartingNotesRaw
                 let previousAttachments = existing.attachments
+                let previousPhotoRecords = existing.photoRecords
                 let savedCasePhoto = saveCasePhoto(for: existing.id)
                 if let savedCasePhoto {
                     var attachments = existing.attachments ?? []
                     attachments.append(savedCasePhoto)
                     existing.attachments = attachments
+                    CDLCasePhotoRecordService.appendRecord(
+                        filename: savedCasePhoto,
+                        kind: .received,
+                        recordedAt: Date(),
+                        to: existing
+                    )
                 }
                 _ = CDLPrivacyService.sanitizeCaseStorage(existing)
                 CDLCaseQualityService.applyReviewFlag(to: existing)
                 _ = PatientCaseLinker.ensurePatientExists(for: existing, firstNameHint: result.patientFirstName, in: modelContext)
                 guard persistContext(or: "Failed to update matching case") else {
                     existing.attachments = previousAttachments
+                    existing.photoRecords = previousPhotoRecords
                     if let savedCasePhoto {
                         ImageStorageService.shared.delete(filename: savedCasePhoto)
                     }
@@ -2032,6 +2051,12 @@ struct ImportPaperworkSheet: View {
         let savedCasePhoto = saveCasePhoto(for: row.id)
         if let savedCasePhoto {
             row.attachments = [savedCasePhoto]
+            CDLCasePhotoRecordService.appendRecord(
+                filename: savedCasePhoto,
+                kind: isOutgoing ? .outgoing : .received,
+                recordedAt: Date(),
+                to: row
+            )
         }
         _ = CDLPrivacyService.sanitizeCaseStorage(row)
 
@@ -3520,6 +3545,12 @@ struct ReceiveCDLCaseSheet: View {
             var attachments = row.attachments ?? []
             attachments.append(filename)
             row.attachments = attachments
+            CDLCasePhotoRecordService.appendRecord(
+                filename: filename,
+                kind: .received,
+                recordedAt: Date(),
+                to: row
+            )
             CDLCaseAuditService.log(action: "attachment", row: row, details: "Added receive photo \(filename)")
         }
         _ = CDLPrivacyService.sanitizeCaseStorage(row)

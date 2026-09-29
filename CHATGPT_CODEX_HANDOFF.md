@@ -3,6 +3,14 @@
 This file is the local coordination log for the autonomous Codex/ChatGPT Pro loop.
 It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw logs, or real account identifiers.
 
+## Case Photos In The Morning Doctor Report (2026-09-29)
+
+Owner-requested iOS feature, built in slices on `main` with no PR. Goal: attach one in-memory PDF of newly recorded receive/send case photos to the combined morning doctor report email, behind a settings toggle that ships off. Who receives the report and its sections do not change; photos ride along only for doctors already in that send.
+
+Slice 1 adds `CDLCaseLog.photoRecords`: iPhone-only JSON records (filename, `received`/`outgoing`, recorded time, report sent/skipped times) managed by `CDLCasePhotoRecordService`. Manual entry, paperwork import and the Receive sheet write them. Case-detail ad hoc photos get none, and deleting a photo prunes its record. Backup/restore carries and renames them with the photo files; the backup schema stays 5. They are not synced, not in the web import export, not in Sheets, and not in `WebCDLSyncLocalOnlyProjection`. An on-disk store test proves an older store opens with the new field.
+
+Next: Slice 2 pure photo planner and PDF builder with no call sites; Slice 3 dispatch wiring behind the off-by-default toggle. Marking photos reported must never touch `updatedAt` or record sync changes. Owner gates stay open: the government mail-gateway size test, a synthetic pilot before enabling, and Tina's decision that every Bcc/CC recipient sees every doctor's photos.
+
 ## Current Dental Evidence Intelligence Handoff
 
 Current published asset release: `c55a6b4325db5af359a8c9b9ea8269ecf7acc105` replaces the partial and implant packet's impression-like bite sources with visually distinct interocclusal records and updates every exact hash, fixture version, provider map, and admission-manifest binding. Owner-approved provider evaluation `32621980537` passed all 12 prompt-v7 calls with complete requirement coverage, valid grounding, 100% source/arch and exact bounded-field accuracy, and zero unsupported-ready violations. The provider route is disabled again and verified hidden by three `404` responses. The current local follow-up keeps wide sources uncropped in queue thumbnails and pins contain-fit behavior in the responsive browser proof.

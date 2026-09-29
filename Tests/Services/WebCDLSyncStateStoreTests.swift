@@ -204,6 +204,46 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
         )
     }
 
+    func testPhotoRecordsDoNotChangeLocalOnlyProjection() {
+        let photographed = CDLCaseLog(
+            direction: "Incoming",
+            status: "completed",
+            provider: "Synthetic Provider",
+            patientId: "SYNTHETIC, S0000",
+            caseType: "Crown",
+            attachments: ["synthetic-receive.jpg"]
+        )
+        let recorded = CDLCaseLog(
+            direction: "Incoming",
+            status: "completed",
+            provider: "Synthetic Provider",
+            patientId: "SYNTHETIC, S0000",
+            caseType: "Crown",
+            attachments: ["synthetic-receive.jpg"]
+        )
+        CDLCasePhotoRecordService.appendRecord(
+            filename: "synthetic-receive.jpg",
+            kind: .received,
+            recordedAt: Date(timeIntervalSince1970: 1_790_000_000),
+            to: recorded
+        )
+        CDLCasePhotoRecordService.stampReported(
+            filenames: ["synthetic-receive.jpg"],
+            at: Date(timeIntervalSince1970: 1_790_003_600),
+            on: recorded
+        )
+
+        XCTAssertNotNil(recorded.photoRecords)
+        XCTAssertEqual(
+            WebCDLSyncLocalOnlyProjection.hasValues(for: photographed),
+            WebCDLSyncLocalOnlyProjection.hasValues(for: recorded)
+        )
+        XCTAssertEqual(
+            WebCDLSyncLocalOnlyProjection.fingerprint(for: photographed),
+            WebCDLSyncLocalOnlyProjection.fingerprint(for: recorded)
+        )
+    }
+
     func testChangeLedgerEntryDecodesLegacyEntryWithoutRetryMetadata() throws {
         let data = Data("""
         {

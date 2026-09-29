@@ -76,6 +76,26 @@ final class DoctorReportDeliverySettingsServiceTests: XCTestCase {
         XCTAssertNil(service.resolvedSelfRecipientAddress())
     }
 
+    func testIncludeCasePhotos_DefaultsOffWithNoEnabledDate() {
+        let service = DoctorReportDeliverySettingsService(userDefaults: userDefaults)
+
+        XCTAssertFalse(service.includeCasePhotos)
+        XCTAssertNil(service.casePhotosFirstEnabledAt)
+    }
+
+    func testIncludeCasePhotos_KeepsFirstEnabledDateAcrossToggles() {
+        let firstEnabled = Date(timeIntervalSince1970: 1_790_000_000)
+        let service = DoctorReportDeliverySettingsService(userDefaults: userDefaults)
+
+        service.setIncludeCasePhotos(true, now: firstEnabled)
+        service.setIncludeCasePhotos(false, now: firstEnabled.addingTimeInterval(3_600))
+        service.setIncludeCasePhotos(true, now: firstEnabled.addingTimeInterval(86_400))
+
+        let reloaded = DoctorReportDeliverySettingsService(userDefaults: userDefaults)
+        XCTAssertTrue(reloaded.includeCasePhotos)
+        XCTAssertEqual(reloaded.casePhotosFirstEnabledAt, firstEnabled)
+    }
+
     func testResolvedSelfRecipientAddress_WithInvalidEmail_ReturnsNil() {
         let service = DoctorReportDeliverySettingsService(userDefaults: userDefaults)
         service.fromAddress = "not-an-email"

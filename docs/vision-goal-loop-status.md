@@ -2,7 +2,7 @@
 
 ## Case Photos In The Morning Doctor Report (2026-09-29)
 
-Owner-requested iOS slice series: attach newly recorded receive/send case photos as one in-memory PDF to the combined morning doctor report, behind a toggle that ships off. Slice 1 records each receive/send photo's kind and time in iPhone-only `CDLCaseLog.photoRecords`, carried and renamed through backup/restore without a schema bump and excluded from sync, web import and Sheets. Slice 2 (planner and PDF builder) and Slice 3 (dispatch wiring) follow. Enabling it remains owner-gated on the mail-gateway test, a synthetic pilot and Tina's recipient-visibility decision.
+Owner-requested iOS slice series: attach newly recorded receive/send case photos as one in-memory PDF to the combined morning doctor report, behind a toggle that ships off. Slice 1 records each receive/send photo's kind and time in iPhone-only `CDLCaseLog.photoRecords`, carried and renamed through backup/restore without a schema bump and excluded from sync, web import and Sheets. Slice 2 adds the pure photo planner and PDF builder; Slice 3 wires them into the combined dispatch behind the off-by-default toggle, stamping photos only on Mail `.sent`. Tina's mail-gateway test delivered 5.1 MB and 9.5 MB PDFs (the larger after an extra check), so the PDF targets 4.8 MB with a 10 MiB cap. Enabling it for real doctors remains owner-gated on a synthetic pilot and Tina's recipient-visibility decision.
 
 ## Current Local Candidate (2026-08-23)
 

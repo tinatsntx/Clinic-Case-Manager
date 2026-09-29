@@ -70,6 +70,26 @@ private struct PreparedConsolidatedDispatch: Identifiable {
     let subject: String
     let htmlBody: String
     let htmlAttachmentFileName: String
+    /// Frozen when prepared; only these photos are marked sent on `.sent`.
+    let photoAttachment: CasePhotoReportAttachment?
+}
+
+private struct ConsolidatedRecipients {
+    let selfRecipient: String
+    let bccRecipients: [String]
+    let ccRecipients: [String]
+}
+
+/// Choices the user made after a case-photo problem stopped a combined send.
+private struct ConsolidatedPhotoOptions: Equatable {
+    var photoLimit: Int?
+    var leaveOutUnreadable = false
+    var withoutPhotos = false
+}
+
+private enum ConsolidatedPhotoProblem: Equatable {
+    case unreadable(caseNumbers: [String], count: Int)
+    case overCap(total: Int, fitCount: Int)
 }
 
 struct DoctorDailyReportDispatchView: View {
@@ -96,6 +116,11 @@ struct DoctorDailyReportDispatchView: View {
     @State private var failedCount: Int = 0
     @State private var didAutoStart: Bool = false
     @State private var dispatchMode: DoctorDailyReportDispatchMode = .batch
+    @State private var isPreparingPhotos: Bool = false
+    @State private var photoOptions = ConsolidatedPhotoOptions()
+    @State private var photoProblem: ConsolidatedPhotoProblem?
+    @State private var photoPlanSummary: CasePhotoReportPlan?
+    @State private var photoBuildTask: Task<Void, Never>?
 
     let reportDate: Date
     let autoStartOnAppear: Bool
@@ -205,18 +230,33 @@ struct DoctorDailyReportDispatchView: View {
     }
 
     private var isDispatchBusy: Bool {
-        preparation != nil || activeDraft != nil || activeConsolidatedDispatch != nil
+        preparation != nil || activeDraft != nil || activeConsolidatedDispatch != nil || isPreparingPhotos
     }
 
     @ViewBuilder
-    private func dispatchButtonLabel(_ title: String, isPreparing: Bool) -> some View {
+    private func dispatchButtonLabel(
+        _ title: String,
+        isPreparing: Bool,
+        busyTitle: String = "Preparing..."
+    ) -> some View {
         HStack(spacing: 6) {
             if isPreparing {
                 ProgressView()
                     .controlSize(.mini)
             }
-            Text(isPreparing ? "Preparing..." : title)
+            Text(isPreparing ? busyTitle : title)
         }
+    }
+
+    private var includeCasePhotosBinding: Binding<Bool> {
+        Binding(
+            get: { deliverySettings.includeCasePhotos },
+            set: { enabled in
+                deliverySettings.setIncludeCasePhotos(enabled)
+                photoProblem = nil
+                refreshPhotoPlanSummary()
+            }
+        )
     }
 
     var body: some View {
@@ -227,6 +267,19 @@ struct DoctorDailyReportDispatchView: View {
                 Section("One combined report") {
                     Toggle("Resend even if already sent today", isOn: $resendAnyway)
 
+                    Toggle("Attach new case photos (PDF)", isOn: includeCasePhotosBinding)
+                        .disabled(isDispatchBusy)
+                        .accessibilityIdentifier("doctorReports.photos.toggle")
+                    Text(DoctorReportDeliverySettingsService.casePhotosPrivacyNote)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    if deliverySettings.includeCasePhotos, let photoPlanSummary {
+                        Text(photoPlanSummary.statusText)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("doctorReports.photos.status")
+                    }
+
                     Text("Report date (America/Chicago): \(reportDateLabel)")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -235,6 +288,10 @@ struct DoctorDailyReportDispatchView: View {
                         Text(dispatchMessage)
                             .font(.caption)
                             .foregroundStyle(dispatchMessageIsError ? ClinicVAColor.statusDueSoon : ClinicVAColor.statusCompleted)
+                    }
+
+                    if let photoProblem {
+                        photoProblemActions(photoProblem)
                     }
 
                     if let previewableReport = model.previewableConsolidatedReport {
@@ -248,7 +305,8 @@ struct DoctorDailyReportDispatchView: View {
                             } label: {
                                 dispatchButtonLabel(
                                     "Send One Combined Morning Report",
-                                    isPreparing: preparation == .combined
+                                    isPreparing: preparation == .combined || isPreparingPhotos,
+                                    busyTitle: isPreparingPhotos ? "Preparing photos..." : "Preparing..."
                                 )
                             }
                             .buttonStyle(.borderedProminent)
@@ -376,7 +434,7 @@ struct DoctorDailyReportDispatchView: View {
                     dispatch: dispatch,
                     preferredFromAddress: deliverySettings.resolvedFromAddress()
                 ) { result, error in
-                    handleConsolidatedComposerResult(result: result, error: error, report: dispatch.report)
+                    handleConsolidatedComposerResult(result: result, error: error, dispatch: dispatch)
                 }
             }
             .sheet(item: $previewDraft) { draft in
@@ -391,6 +449,7 @@ struct DoctorDailyReportDispatchView: View {
                     dispatchMessageIsError = false
                     dispatchMessage = "Added \(created) doctor contact\(created == 1 ? "" : "s") from case history."
                 }
+                refreshPhotoPlanSummary()
                 if autoStartOnAppear, !didAutoStart {
                     didAutoStart = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
@@ -403,6 +462,12 @@ struct DoctorDailyReportDispatchView: View {
                     }
                 }
             }
+            .onChange(of: resendAnyway) { _, _ in
+                refreshPhotoPlanSummary()
+            }
+            .onDisappear {
+                photoBuildTask?.cancel()
+            }
         }
     }
 
@@ -414,7 +479,7 @@ struct DoctorDailyReportDispatchView: View {
         _ action: DoctorDailyReportPreparation,
         work: @escaping () -> Void
     ) {
-        guard preparation == nil, activeDraft == nil, activeConsolidatedDispatch == nil else { return }
+        guard !isDispatchBusy else { return }
         preparation = action
         dispatchMessage = nil
         dispatchMessageIsError = false
@@ -425,8 +490,10 @@ struct DoctorDailyReportDispatchView: View {
         }
     }
 
-    private func prepareConsolidatedDispatch() {
+    private func prepareConsolidatedDispatch(options: ConsolidatedPhotoOptions = ConsolidatedPhotoOptions()) {
         beginPreparation(.combined) {
+            photoOptions = options
+            photoProblem = nil
             startConsolidatedDispatch()
         }
     }
@@ -490,17 +557,179 @@ struct DoctorDailyReportDispatchView: View {
         let doctorCcRecipients = consolidatedReport.ccRecipients.filter {
             !usedRecipientKeys.contains(DoctorDailyReportService.emailRecipientKey($0))
         }
+        let recipients = ConsolidatedRecipients(
+            selfRecipient: selfRecipient,
+            bccRecipients: doctorBccRecipients,
+            ccRecipients: doctorCcRecipients
+        )
 
+        guard deliverySettings.includeCasePhotos,
+              !photoOptions.withoutPhotos,
+              let enabledSince = deliverySettings.casePhotosFirstEnabledAt else {
+            presentConsolidatedDispatch(consolidatedReport, recipients: recipients, photoAttachment: nil)
+            return
+        }
+        startCasePhotoPreparation(for: consolidatedReport, recipients: recipients, enabledSince: enabledSince)
+    }
+
+    /// Chooses photos and reads their files on the main thread, then resizes
+    /// and draws the PDF in the background while the button stays busy.
+    private func startCasePhotoPreparation(
+        for report: ConsolidatedDoctorDailyReport,
+        recipients: ConsolidatedRecipients,
+        enabledSince: Date
+    ) {
+        let plan = CasePhotoReportPlanner.plan(
+            cases: rows,
+            reportDoctors: report.snapshots.map(\.doctor),
+            allDoctors: doctors,
+            reportDate: report.reportDate,
+            enabledSince: enabledSince,
+            includeReportedOnReportDay: resendAnyway
+        )
+        photoPlanSummary = plan
+        var items = plan.included
+        if let photoLimit = photoOptions.photoLimit {
+            items = CasePhotoReportPlanner.oldestItems(items, limit: photoLimit)
+        }
+        guard !items.isEmpty else {
+            presentConsolidatedDispatch(report, recipients: recipients, photoAttachment: nil)
+            return
+        }
+        guard items.count <= CasePhotoReportPolicy.maxPhotoCount else {
+            showPhotoProblem(.overCap(total: items.count, fitCount: CasePhotoReportPolicy.maxPhotoCount))
+            return
+        }
+
+        var storedData: [String: Data] = [:]
+        for item in items {
+            storedData[item.filename] = ImageStorageService.shared.readData(filename: item.filename)
+        }
+        let photoItems = items
+        let photoData = storedData
+        let leaveOutUnreadable = photoOptions.leaveOutUnreadable
+        isPreparingPhotos = true
+        photoBuildTask = Task { @MainActor in
+            let outcome = await CasePhotoReportPDFService.buildInBackground(
+                items: photoItems,
+                storedData: photoData,
+                reportDate: report.reportDate,
+                leaveOutUnreadable: leaveOutUnreadable
+            )
+            defer {
+                isPreparingPhotos = false
+                photoBuildTask = nil
+            }
+            guard !Task.isCancelled else { return }
+            finishCasePhotoPreparation(outcome, report: report, recipients: recipients, plannedCount: photoItems.count)
+        }
+    }
+
+    private func finishCasePhotoPreparation(
+        _ outcome: CasePhotoReportBuildOutcome,
+        report: ConsolidatedDoctorDailyReport,
+        recipients: ConsolidatedRecipients,
+        plannedCount: Int
+    ) {
+        switch outcome {
+        case .nothingToAttach:
+            presentConsolidatedDispatch(report, recipients: recipients, photoAttachment: nil)
+        case let .built(attachment):
+            presentConsolidatedDispatch(report, recipients: recipients, photoAttachment: attachment)
+        case let .unreadable(items):
+            var caseNumbers: [String] = []
+            for item in items where !caseNumbers.contains(item.caseNumber) {
+                caseNumbers.append(item.caseNumber)
+            }
+            showPhotoProblem(.unreadable(caseNumbers: caseNumbers, count: items.count))
+        case let .overCap(fitCount):
+            showPhotoProblem(.overCap(total: plannedCount, fitCount: fitCount))
+        }
+    }
+
+    /// Stops the automatic flow on this screen until the user picks how to send.
+    private func showPhotoProblem(_ problem: ConsolidatedPhotoProblem) {
+        photoProblem = problem
+        dispatchMessageIsError = true
+        switch problem {
+        case let .unreadable(caseNumbers, count):
+            let listed = caseNumbers.prefix(5).joined(separator: ", ")
+            let more = caseNumbers.count > 5 ? ", and more" : ""
+            dispatchMessage = "\(count) case photo\(count == 1 ? "" : "s") could not be read (\(listed)\(more)). Send with the readable photos or without photos; unsent photos stay waiting. Delete or retake a broken photo from its case."
+        case let .overCap(total, fitCount):
+            dispatchMessage = fitCount > 0
+                ? "\(total) case photos are too many for one email. Send the oldest \(fitCount) now and the rest with the next report, or send without photos."
+                : "The case photos are too large for one email. Send without photos; they stay waiting."
+        }
+    }
+
+    private func presentConsolidatedDispatch(
+        _ report: ConsolidatedDoctorDailyReport,
+        recipients: ConsolidatedRecipients,
+        photoAttachment: CasePhotoReportAttachment?
+    ) {
+        var finalReport = report
+        finalReport.casePhotoCount = photoAttachment?.items.count ?? 0
+        finalReport.casePhotoFileName = photoAttachment?.fileName
         // Render the email body here, while the button still shows its busy state,
         // so the mail sheet opens immediately instead of stalling mid-presentation.
         activeConsolidatedDispatch = PreparedConsolidatedDispatch(
-            report: consolidatedReport,
-            selfRecipient: selfRecipient,
-            bccRecipients: doctorBccRecipients,
-            ccRecipients: doctorCcRecipients,
-            subject: consolidatedReport.subject,
-            htmlBody: consolidatedReport.htmlBody,
-            htmlAttachmentFileName: consolidatedReport.htmlAttachmentFileName
+            report: finalReport,
+            selfRecipient: recipients.selfRecipient,
+            bccRecipients: recipients.bccRecipients,
+            ccRecipients: recipients.ccRecipients,
+            subject: finalReport.subject,
+            htmlBody: finalReport.htmlBody,
+            htmlAttachmentFileName: finalReport.htmlAttachmentFileName,
+            photoAttachment: photoAttachment
+        )
+    }
+
+    @ViewBuilder
+    private func photoProblemActions(_ problem: ConsolidatedPhotoProblem) -> some View {
+        switch problem {
+        case .unreadable:
+            Button("Send With Readable Photos") {
+                var options = photoOptions
+                options.leaveOutUnreadable = true
+                prepareConsolidatedDispatch(options: options)
+            }
+            .disabled(isDispatchBusy)
+            .accessibilityIdentifier("doctorReports.photos.sendReadable")
+        case let .overCap(total, fitCount):
+            if fitCount > 0 {
+                Button("Send Oldest \(fitCount) Photos (\(total - fitCount) Wait)") {
+                    var options = photoOptions
+                    options.photoLimit = fitCount
+                    prepareConsolidatedDispatch(options: options)
+                }
+                .disabled(isDispatchBusy)
+                .accessibilityIdentifier("doctorReports.photos.sendOldest")
+            }
+        }
+        Button("Send Without Photos") {
+            var options = photoOptions
+            options.withoutPhotos = true
+            prepareConsolidatedDispatch(options: options)
+        }
+        .disabled(isDispatchBusy)
+        .accessibilityIdentifier("doctorReports.photos.sendWithout")
+    }
+
+    private func refreshPhotoPlanSummary() {
+        guard deliverySettings.includeCasePhotos,
+              let enabledSince = deliverySettings.casePhotosFirstEnabledAt else {
+            photoPlanSummary = nil
+            return
+        }
+        let report = currentModel.consolidatedReport
+        photoPlanSummary = CasePhotoReportPlanner.plan(
+            cases: rows,
+            reportDoctors: report?.snapshots.map(\.doctor) ?? [],
+            allDoctors: doctors,
+            reportDate: report?.reportDate ?? reportDate,
+            enabledSince: enabledSince,
+            includeReportedOnReportDay: resendAnyway
         )
     }
 
@@ -543,8 +772,9 @@ struct DoctorDailyReportDispatchView: View {
     private func handleConsolidatedComposerResult(
         result: MFMailComposeResult,
         error: Error?,
-        report: ConsolidatedDoctorDailyReport
+        dispatch: PreparedConsolidatedDispatch
     ) {
+        let report = dispatch.report
         let status: String
         let errorMessage: String?
         switch result {
@@ -577,6 +807,11 @@ struct DoctorDailyReportDispatchView: View {
             )
             modelContext.insert(log)
         }
+        // Only a sent message marks its photos, in the same save as the logs.
+        // Cancel, draft and failure leave every photo waiting.
+        if result == .sent, let photoAttachment = dispatch.photoAttachment {
+            CasePhotoReportPlanner.stampReported(photoAttachment.items, in: rows, at: .now)
+        }
 
         do {
             try modelContext.save()
@@ -586,11 +821,14 @@ struct DoctorDailyReportDispatchView: View {
             activeConsolidatedDispatch = nil
             return
         }
+        refreshPhotoPlanSummary()
 
         switch result {
         case .sent:
+            let photoCount = dispatch.photoAttachment?.items.count ?? 0
+            let photoNote = photoCount > 0 ? ", with \(photoCount) case photo\(photoCount == 1 ? "" : "s") attached" : ""
             dispatchMessageIsError = false
-            dispatchMessage = "Combined doctor report sent to \(report.snapshots.count) doctor section\(report.snapshots.count == 1 ? "" : "s") in one Bcc email."
+            dispatchMessage = "Combined doctor report sent to \(report.snapshots.count) doctor section\(report.snapshots.count == 1 ? "" : "s") in one Bcc email\(photoNote)."
             if dismissWhenFinished {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     dismiss()
@@ -789,6 +1027,13 @@ private struct ConsolidatedDoctorDailyReportMailComposeView: UIViewControllerRep
             mimeType: "text/html",
             fileName: dispatch.htmlAttachmentFileName
         )
+        if let photoAttachment = dispatch.photoAttachment {
+            controller.addAttachmentData(
+                photoAttachment.pdfData,
+                mimeType: "application/pdf",
+                fileName: photoAttachment.fileName
+            )
+        }
         return controller
     }
 

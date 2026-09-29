@@ -165,8 +165,17 @@ Send flow:
 - Duplicate guard uses `DoctorDailyReportLog`; already-sent doctors are skipped unless `Resend even if already sent today` is enabled.
 - Audit logs are stored with `sent` / `failed` status and error text.
 
+Case photos (off by default):
+- Turn on `Attach new case photos` in `Settings` -> `Doctor daily report delivery` or on the Daily Doctor Reports screen.
+- The combined email then also attaches `CCM-Case-Photos-<date>.pdf`: receive and send photos saved by manual entry, paperwork import, or the Receive sheet after the setting was first turned on, for doctors who have a section in that email. Photos are grouped by doctor and case, two captioned photos per page.
+- Photos are marked sent only when Mail reports the message sent; cancel, draft, and failure leave them waiting. `Resend even if already sent today` re-attaches that day's photos.
+- Photos for doctors outside that email wait, and the screen shows how many and why. Unsent photos older than 14 days are no longer offered.
+- The PDF aims to stay under about 4.8 MB and never exceeds 10 MiB. Unreadable or too many photos stop the send on the dispatch screen with explicit choices.
+- Photos added later from case detail, walkover proof photos, and in-house lab card photos are never attached. Individual doctor emails never carry photos.
+
 Privacy:
 - Doctor report emails include patient identifiers because doctors use them to reconcile daily case status. Verify recipients before sending from iOS Mail.
+- With case photos on, every Bcc'd doctor and CC'd assistant receives every doctor's photos, which can show more than the report's patient identifier.
 
 ### Doctor case transfers
 

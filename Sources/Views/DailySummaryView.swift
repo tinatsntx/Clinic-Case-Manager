@@ -699,6 +699,7 @@ struct DailySummaryView: View {
                 )
             }
             .buttonStyle(.bordered)
+            .accessibilityIdentifier("reports.doctors.review")
             .disabled(doctorReportLaunch != nil)
             Text("Review / Preview shows the combined report plus each individual doctor report for single-doctor resends.")
                 .font(.caption2)

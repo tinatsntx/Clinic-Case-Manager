@@ -689,6 +689,18 @@ struct SettingsView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
+
+            Toggle(
+                "Attach new case photos to the combined report",
+                isOn: Binding(
+                    get: { doctorReportDelivery.includeCasePhotos },
+                    set: { doctorReportDelivery.setIncludeCasePhotos($0) }
+                )
+            )
+            .accessibilityIdentifier("settings.doctorReports.casePhotos")
+            Text(DoctorReportDeliverySettingsService.casePhotosPrivacyNote)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
         }
     }
 

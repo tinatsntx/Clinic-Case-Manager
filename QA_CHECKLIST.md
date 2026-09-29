@@ -111,6 +111,18 @@ Use this checklist before shipping a release build.
 - Re-generate report for a different period and verify a new filename is produced.
 - Copy the in-app executive brief preview and verify paste output includes highlights plus recommended actions.
 - In the web app, open `Executive Report`, select `Week`, `Month`, `Quarter`, and `Year`, and verify source labels, copy/download text controls, and snapshot-only in-house lab labels are visible.
+
+## 12. Case Photos In The Combined Doctor Report
+Use a synthetic doctor whose email is your own government address and photos of non-patient objects until the owner turns this on for real doctors.
+- With the toggle off (default), send the combined report and verify Mail shows only the HTML attachment and the email body has no `Case Photos` line.
+- Turn on `Attach new case photos` (Settings or the Daily Doctor Reports screen). Receive a synthetic case with a photo, then send the combined report from the post-receive prompt. The button must show `Preparing photos...` at once, and Mail must open with `CCM-Case-Photos-<date>.pdf` and no image-scaling or Mail Drop prompt.
+- Open the PDF on the government workstation: two upright, captioned photos per page, a new page per doctor, captions with patient identifier, case number, Received/Outgoing and recorded time.
+- Cancel in Mail and verify the status line still counts the photos as ready. Send, reopen the screen, and verify they no longer appear; with `Resend even if already sent today` on, they attach again.
+- Take an outgoing photo on a Friday afternoon and verify Monday's report includes it.
+- Send individual reports first and verify the combined screen reports the photos as waiting (doctor not in this report).
+- Delete one photo's file through a synthetic setup and verify the send stops with `Send With Readable Photos` / `Send Without Photos`; unsent photos stay waiting.
+- Try 10, 30 and 60 photos and note preparation time and PDF size (normal days should stay under about 5 MB).
+- Back up and restore, then verify sent photos stay sent and waiting photos stay waiting.
 # Case photo and prescription regression checks
 
 - Photograph a white card in a metal pan and a pink pan containing red wax. Confirm the selected color refers to the pan; ambiguous photos should request a manual choice.

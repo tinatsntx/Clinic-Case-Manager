@@ -127,6 +127,9 @@ struct ConsolidatedDoctorDailyReport: Identifiable {
     let reportDate: Date
     let timeZone: TimeZone
     let snapshots: [DoctorDailyReportSnapshot]
+    /// Photos in the attached case-photo PDF; zero when none is attached.
+    var casePhotoCount: Int = 0
+    var casePhotoFileName: String?
 
     var dateLabel: String {
         DoctorDailyReportService.dayLabel(reportDate, timeZone: timeZone)
@@ -994,6 +997,14 @@ enum DoctorDailyReportService {
         let doctorSections = anchoredSnapshots
             .map { htmlConsolidatedDoctorSection(snapshot: $0.snapshot, anchor: $0.anchor) }
             .joined(separator: "\n")
+        let casePhotoLine: String
+        if report.casePhotoCount > 0 {
+            let photoNoun = report.casePhotoCount == 1 ? "photo" : "photos"
+            let fileLabel = report.casePhotoFileName.map { " (\(htmlEscaped($0)))" } ?? ""
+            casePhotoLine = "<p><strong>Case Photos:</strong> \(report.casePhotoCount) \(photoNoun) in the attached PDF\(fileLabel).</p>"
+        } else {
+            casePhotoLine = ""
+        }
 
         return """
         <html>
@@ -1065,6 +1076,7 @@ enum DoctorDailyReportService {
                 <p><strong>Report Date:</strong> \(htmlEscaped(report.dateLabel)) (\(htmlEscaped(report.timeZone.identifier)))</p>
                 <p><strong>Doctors Included:</strong> \(report.snapshots.count)</p>
                 <p><strong>Generated:</strong> \(htmlEscaped(generatedLabel))</p>
+                \(casePhotoLine)
               </div>
 
               <table class="summary" role="presentation">

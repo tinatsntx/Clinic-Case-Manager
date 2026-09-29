@@ -458,6 +458,40 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         XCTAssertTrue(html.contains("JONES, K5678"))
     }
 
+    func testConsolidatedHTMLMentionsCasePhotosOnlyWhenAttached() throws {
+        let timeZone = TimeZone(identifier: "America/Chicago")!
+        let reportDate = makeDate(year: 2026, month: 9, day: 29, hour: 8, minute: 0, timeZone: timeZone)
+        let doctor = DoctorContact(name: "Dr Photo", emailTo: "photo@example.com", preferredTimezone: "America/Chicago")
+        let row = CDLCaseLog(
+            date: reportDate,
+            direction: "Incoming",
+            status: "completed",
+            provider: "Dr Photo",
+            patientId: "SYNTHETIC, P0001",
+            caseType: "Crown",
+            sentToCdlAt: makeDate(year: 2026, month: 9, day: 22, hour: 9, minute: 0, timeZone: timeZone),
+            receivedFromCdlAt: makeDate(year: 2026, month: 9, day: 29, hour: 7, minute: 30, timeZone: timeZone),
+            docCaseId: "CN700"
+        )
+        var report = try XCTUnwrap(
+            DoctorDailyReportService.buildConsolidatedReport(
+                doctors: [doctor],
+                cases: [row],
+                logs: [],
+                reportDate: reportDate,
+                resendOverride: false
+            )
+        )
+
+        XCTAssertFalse(report.htmlBody.contains("Case Photos:"))
+
+        report.casePhotoCount = 3
+        report.casePhotoFileName = "CCM-Case-Photos-2026-09-29.pdf"
+        XCTAssertTrue(
+            report.htmlBody.contains("<strong>Case Photos:</strong> 3 photos in the attached PDF (CCM-Case-Photos-2026-09-29.pdf).")
+        )
+    }
+
     // The dispatch screen builds sendable snapshots once and feeds them to the
     // snapshots overload instead of rebuilding them per render, so the two paths
     // have to stay interchangeable.

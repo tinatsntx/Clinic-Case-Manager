@@ -185,6 +185,27 @@ final class CaseProofPopulatedUITests: XCTestCase {
         }
     }
 
+    func testDoctorReportCasePhotoToggleStartsOff() {
+        switchTab(named: "Reports", navigationTitle: "Reports")
+        let picker = app.segmentedControls["reports.sectionPicker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 10))
+        picker.buttons["Documents"].tap()
+
+        let review = app.buttons["reports.doctors.review"]
+        for _ in 0..<10 where !(review.exists && review.isHittable) {
+            app.swipeUp()
+        }
+        XCTAssertTrue(review.isHittable, "Doctor report review button is not reachable")
+        review.tap()
+
+        let dispatchScreen = app.navigationBars["Daily Doctor Reports"]
+        XCTAssertTrue(dispatchScreen.waitForExistence(timeout: 15))
+        let toggle = app.switches["doctorReports.photos.toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "0")
+        dispatchScreen.buttons["Close"].tap()
+    }
+
     private func assertDashboardAction(_ identifier: String, opens navigationTitle: String) {
         switchTab(named: "Home", navigationTitle: "Home")
         scrollToDashboardAction(identifier)

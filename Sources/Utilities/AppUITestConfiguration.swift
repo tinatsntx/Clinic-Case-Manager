@@ -34,6 +34,7 @@ enum AppUITestConfiguration {
             "WebCDLSyncBackgroundPullRefreshEnabled": false,
             "WebCDLSyncBackgroundUploadRetryEnabled": false,
             "WebCDLDeviceRecordPushEnabled": false,
+            "DoctorDailyReportIncludeCasePhotos": false,
             "CDLTurnaroundGlobalOverdueWorkdays": 11,
             "CDLTurnaroundCaseTypeOverrides": Data(),
             "Seed.bannerDismissed.v1": true,

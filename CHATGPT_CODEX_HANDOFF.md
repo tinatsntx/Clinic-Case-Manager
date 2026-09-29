@@ -9,7 +9,11 @@ Owner-requested iOS feature, built in slices on `main` with no PR. Goal: attach 
 
 Slice 1 adds `CDLCaseLog.photoRecords`: iPhone-only JSON records (filename, `received`/`outgoing`, recorded time, report sent/skipped times) managed by `CDLCasePhotoRecordService`. Manual entry, paperwork import and the Receive sheet write them. Case-detail ad hoc photos get none, and deleting a photo prunes its record. Backup/restore carries and renames them with the photo files; the backup schema stays 5. They are not synced, not in the web import export, not in Sheets, and not in `WebCDLSyncLocalOnlyProjection`. An on-disk store test proves an older store opens with the new field.
 
-Next: Slice 2 pure photo planner and PDF builder with no call sites; Slice 3 dispatch wiring behind the off-by-default toggle. Marking photos reported must never touch `updatedAt` or record sync changes. Owner gates stay open: the government mail-gateway size test, a synthetic pilot before enabling, and Tina's decision that every Bcc/CC recipient sees every doctor's photos.
+Slice 2 adds `CasePhotoReportPlanner` (eligibility, waiting reasons, 14-day expiry, resend, stamping, status text) and `CasePhotoReportPDFService` (upright JPEG re-encode within a per-photo budget, two captioned photos per US Letter page, JPEG bytes embedded directly).
+
+Slice 3 wires the combined dispatch behind `DoctorReportDeliverySettingsService.includeCasePhotos` (default off; `casePhotosFirstEnabledAt` set once). Toggle off keeps today's email exactly. Toggle on reads photo files on the main thread, builds the PDF in the background under a "Preparing photos..." busy state, attaches `CCM-Case-Photos-<date>.pdf`, and adds one HTML header line. Photos are stamped only on Mail `.sent`, in the same save as the report logs. Unreadable or too many photos stop the auto-start flow on the dispatch screen with explicit choices. UI tests force the setting off through the argument domain.
+
+Tina's mail-gateway test (2026-09-29): 5.1 MB and 9.5 MB PDFs both reached her government address; the larger passed an extra, slower check. So the budget targets 4.8 MB and hard-caps at 10 MiB. Marking photos reported must never touch `updatedAt` or record sync changes. Owner gates stay open: a synthetic pilot before enabling (QA checklist section 12) and Tina's decision that every Bcc/CC recipient sees every doctor's photos.
 
 ## Current Dental Evidence Intelligence Handoff
 

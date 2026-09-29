@@ -1,3 +1,4 @@
+import SwiftData
 import XCTest
 @testable import ClinicCaseManagerAgent
 
@@ -294,6 +295,65 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         )
 
         XCTAssertEqual(snapshot.atCDL.map(\.caseNumber), ["CN889906-1"])
+    }
+
+    // Contact backfill runs each time the doctor report screen opens. Reports route
+    // a case to the single best fuzzy-matching doctor, so an email-less contact
+    // minted for a provider spelling like "Tran" would score an exact match, pull
+    // the case away from the emailed doctor, and drop it from the combined report.
+    func testBackfillKeepsProviderVariantsInExistingDoctorsCombinedReport() throws {
+        let timeZone = TimeZone(identifier: "America/Chicago")!
+        let reportDate = makeDate(year: 2026, month: 9, day: 29, hour: 8, minute: 0, timeZone: timeZone)
+        let container = try makeInMemoryContainer()
+        let context = ModelContext(container)
+
+        context.insert(DoctorContact(name: "Dr Phu Tran", emailTo: "tran@example.com", preferredTimezone: "America/Chicago"))
+        context.insert(
+            CDLCaseLog(
+                date: reportDate,
+                direction: "Outgoing",
+                status: "at-CDL",
+                provider: "Tran",
+                patientId: "SYNTHETIC, S0001",
+                caseType: "Crown",
+                sentToCdlAt: makeDate(year: 2026, month: 9, day: 28, hour: 10, minute: 0, timeZone: timeZone),
+                docCaseId: "CN-SYN-1",
+                requestedReturnDate: makeDate(year: 2026, month: 10, day: 6, hour: 0, minute: 0, timeZone: timeZone)
+            )
+        )
+        context.insert(
+            CDLCaseLog(
+                date: reportDate,
+                direction: "Outgoing",
+                status: "at-CDL",
+                provider: "Phu T Tran",
+                patientId: "SYNTHETIC, S0002",
+                caseType: "Bridge",
+                sentToCdlAt: makeDate(year: 2026, month: 9, day: 28, hour: 11, minute: 0, timeZone: timeZone),
+                docCaseId: "CN-SYN-2",
+                requestedReturnDate: makeDate(year: 2026, month: 10, day: 6, hour: 0, minute: 0, timeZone: timeZone)
+            )
+        )
+        try context.save()
+
+        let created = DoctorContactSyncService.backfillFromCases(in: context)
+        let doctors = try context.fetch(FetchDescriptor<DoctorContact>())
+        let cases = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        let report = DoctorDailyReportService.buildConsolidatedReport(
+            doctors: doctors,
+            cases: cases,
+            logs: [],
+            reportDate: reportDate,
+            resendOverride: false
+        )
+
+        XCTExpectFailure("Proof run: backfill currently mints email-less variant contacts that pull cases out of the report") {
+            XCTAssertEqual(created, 0)
+            XCTAssertEqual(doctors.map(\.name), ["Dr Phu Tran"])
+            XCTAssertEqual(report?.snapshots.map(\.doctor.name), ["Dr Phu Tran"])
+            XCTAssertEqual(Set(report?.snapshots.first?.atCDL.map(\.caseNumber) ?? []), ["CN-SYN-1", "CN-SYN-2"])
+            XCTAssertEqual(report?.bccRecipients, ["tran@example.com"])
+        }
     }
 
     func testGatingSkipsAlreadySentUnlessOverride() {
@@ -619,6 +679,22 @@ final class DoctorDailyReportServiceTests: XCTestCase {
 
         // Case insensitivity
         XCTAssertEqual(DoctorDailyReportService.parseEmailList("USER@DOMAIN.COM, lower@example.org"), ["USER@DOMAIN.COM", "lower@example.org"])
+    }
+
+    private func makeInMemoryContainer() throws -> ModelContainer {
+        try ModelContainer(
+            for: Patient.self,
+            CaseRecord.self,
+            TaskItem.self,
+            CaseNote.self,
+            Appointment.self,
+            CDLCaseLog.self,
+            LabWorkLog.self,
+            DoctorContact.self,
+            DoctorDailyReportLog.self,
+            OperationalAsset.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
     }
 
     private func makeDate(

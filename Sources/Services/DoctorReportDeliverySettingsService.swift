@@ -5,16 +5,12 @@ final class DoctorReportDeliverySettingsService: ObservableObject {
 
     private static let fromAddressKey = "DoctorDailyReportFromAddress"
     static let includeCasePhotosKey = "DoctorDailyReportIncludeCasePhotos"
-    private static let casePhotosFirstEnabledAtKey = "DoctorDailyReportCasePhotosFirstEnabledAt"
     static let defaultFromAddress = "noreply-clinic-case-manager@example.local"
-    static let casePhotosPrivacyNote = "Attaches receive and send photos saved after this was first turned on, for doctors in that combined email. Every Bcc'd doctor and CC'd assistant receives every doctor's photos."
+    static let casePhotosPrivacyNote = "Attaches unsent receive and send photos from the last 14 days for doctors in that combined email. Every Bcc'd doctor and CC'd assistant receives every doctor's photos. Turn off to send reports without photos."
 
     @Published var fromAddress: String
-    /// Attach new case photos to the combined report. Off until the owner turns it on.
+    /// Attach case photos to the combined report. On unless the user turns it off.
     @Published private(set) var includeCasePhotos: Bool
-    /// When photos were first turned on. Photos recorded before that day are
-    /// never sent, and turning the setting off and on again does not move it.
-    @Published private(set) var casePhotosFirstEnabledAt: Date?
     private let userDefaults: UserDefaults
 
     init(userDefaults: UserDefaults = .standard) {
@@ -22,17 +18,12 @@ final class DoctorReportDeliverySettingsService: ObservableObject {
         let stored = userDefaults.string(forKey: Self.fromAddressKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         fromAddress = stored.isEmpty ? Self.defaultFromAddress : stored
-        includeCasePhotos = userDefaults.bool(forKey: Self.includeCasePhotosKey)
-        casePhotosFirstEnabledAt = userDefaults.object(forKey: Self.casePhotosFirstEnabledAtKey) as? Date
+        includeCasePhotos = userDefaults.object(forKey: Self.includeCasePhotosKey) as? Bool ?? true
     }
 
-    func setIncludeCasePhotos(_ enabled: Bool, now: Date = .now) {
+    func setIncludeCasePhotos(_ enabled: Bool) {
         includeCasePhotos = enabled
         userDefaults.set(enabled, forKey: Self.includeCasePhotosKey)
-        if enabled, casePhotosFirstEnabledAt == nil {
-            casePhotosFirstEnabledAt = now
-            userDefaults.set(now, forKey: Self.casePhotosFirstEnabledAtKey)
-        }
     }
 
     func saveSettings() {

@@ -15,7 +15,8 @@ enum CasePhotoReportPolicy {
     static let minPhotoBytes = 120_000
     static let maxPhotoBytes = 600_000
     /// Unsent photos older than this many calendar days before the report day
-    /// stop being offered and are counted as expired instead.
+    /// stop being offered. For another window they are counted as expired so
+    /// the dispatch screen can say so; after that they are no longer mentioned.
     static let windowDays = 14
 
     static var maxPhotoCount: Int {
@@ -78,7 +79,8 @@ struct CasePhotoWaitingItem: Equatable {
 struct CasePhotoReportPlan: Equatable {
     let included: [CasePhotoReportItem]
     let waiting: [CasePhotoWaitingItem]
-    /// Unsent photos that aged past `CasePhotoReportPolicy.windowDays`.
+    /// Unsent photos that aged past `CasePhotoReportPolicy.windowDays` within
+    /// the last window.
     let expiredCount: Int
 
     /// One-line status for the dispatch screen, so nothing is left out silently.
@@ -101,7 +103,8 @@ struct CasePhotoReportPlan: Equatable {
             parts.append("\(waiting.count) waiting: \(detail).")
         }
         if expiredCount > 0 {
-            parts.append("\(expiredCount) older than \(CasePhotoReportPolicy.windowDays) days will not be sent.")
+            let expiredNoun = expiredCount == 1 ? "photo" : "photos"
+            parts.append("\(expiredCount) unsent \(expiredNoun) passed the \(CasePhotoReportPolicy.windowDays)-day limit and will not be sent.")
         }
         return parts.joined(separator: " ")
     }
@@ -116,8 +119,6 @@ enum CasePhotoReportPlanner {
     ///   - reportDoctors: The doctors whose sections are in this send.
     ///   - allDoctors: Every doctor contact, used for case matching exactly as
     ///     the report does.
-    ///   - enabledSince: When photo attachments were first turned on. Photos
-    ///     recorded before that day are never offered.
     ///   - includeReportedOnReportDay: Re-offers photos already sent on the
     ///     report day, for resends after a bounced or incomplete email.
     static func plan(
@@ -125,12 +126,10 @@ enum CasePhotoReportPlanner {
         reportDoctors: [DoctorContact],
         allDoctors: [DoctorContact],
         reportDate: Date,
-        enabledSince: Date,
         includeReportedOnReportDay: Bool,
         timeZone: TimeZone = DoctorDailyReportService.defaultTimeZone
     ) -> CasePhotoReportPlan {
         let reportDay = DoctorDailyReportService.dayInterval(for: reportDate, timeZone: timeZone)
-        let firstEligibleDay = DoctorDailyReportService.dayInterval(for: enabledSince, timeZone: timeZone).start
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let windowStart = calendar.date(
@@ -138,6 +137,11 @@ enum CasePhotoReportPlanner {
             value: -CasePhotoReportPolicy.windowDays,
             to: reportDay.start
         ) ?? reportDay.start
+        let expiredReportingStart = calendar.date(
+            byAdding: .day,
+            value: -CasePhotoReportPolicy.windowDays,
+            to: windowStart
+        ) ?? windowStart
 
         let comparisonDoctors = allDoctors.isEmpty ? reportDoctors : allDoctors
         let reportDoctorOrder = Dictionary(
@@ -164,7 +168,6 @@ enum CasePhotoReportPlanner {
                 guard let kind = record.photoKind,
                       attachedFilenames.contains(record.filename),
                       record.skippedAt == nil,
-                      record.recordedAt >= firstEligibleDay,
                       record.recordedAt < reportDay.end else { continue }
                 if let reportedAt = record.reportedAt {
                     guard includeReportedOnReportDay,
@@ -172,7 +175,7 @@ enum CasePhotoReportPlanner {
                           reportedAt < reportDay.end else { continue }
                 }
                 guard record.recordedAt >= windowStart else {
-                    if record.reportedAt == nil {
+                    if record.reportedAt == nil, record.recordedAt >= expiredReportingStart {
                         expiredCount += 1
                     }
                     continue

@@ -76,24 +76,20 @@ final class DoctorReportDeliverySettingsServiceTests: XCTestCase {
         XCTAssertNil(service.resolvedSelfRecipientAddress())
     }
 
-    func testIncludeCasePhotos_DefaultsOffWithNoEnabledDate() {
+    func testIncludeCasePhotos_DefaultsOn() {
         let service = DoctorReportDeliverySettingsService(userDefaults: userDefaults)
 
-        XCTAssertFalse(service.includeCasePhotos)
-        XCTAssertNil(service.casePhotosFirstEnabledAt)
+        XCTAssertTrue(service.includeCasePhotos)
     }
 
-    func testIncludeCasePhotos_KeepsFirstEnabledDateAcrossToggles() {
-        let firstEnabled = Date(timeIntervalSince1970: 1_790_000_000)
+    func testIncludeCasePhotos_RemembersExplicitChoice() {
         let service = DoctorReportDeliverySettingsService(userDefaults: userDefaults)
 
-        service.setIncludeCasePhotos(true, now: firstEnabled)
-        service.setIncludeCasePhotos(false, now: firstEnabled.addingTimeInterval(3_600))
-        service.setIncludeCasePhotos(true, now: firstEnabled.addingTimeInterval(86_400))
+        service.setIncludeCasePhotos(false)
+        XCTAssertFalse(DoctorReportDeliverySettingsService(userDefaults: userDefaults).includeCasePhotos)
 
-        let reloaded = DoctorReportDeliverySettingsService(userDefaults: userDefaults)
-        XCTAssertTrue(reloaded.includeCasePhotos)
-        XCTAssertEqual(reloaded.casePhotosFirstEnabledAt, firstEnabled)
+        service.setIncludeCasePhotos(true)
+        XCTAssertTrue(DoctorReportDeliverySettingsService(userDefaults: userDefaults).includeCasePhotos)
     }
 
     func testResolvedSelfRecipientAddress_WithInvalidEmail_ReturnsNil() {

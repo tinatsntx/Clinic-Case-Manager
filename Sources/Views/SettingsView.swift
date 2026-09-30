@@ -691,7 +691,7 @@ struct SettingsView: View {
             }
 
             Toggle(
-                "Attach new case photos to the combined report",
+                "Attach case photos to the combined report",
                 isOn: Binding(
                     get: { doctorReportDelivery.includeCasePhotos },
                     set: { doctorReportDelivery.setIncludeCasePhotos($0) }

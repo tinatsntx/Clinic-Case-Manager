@@ -4,7 +4,6 @@ import XCTest
 final class CasePhotoReportPlannerTests: XCTestCase {
     private let timeZone = TimeZone(identifier: "America/Chicago")!
     private lazy var reportDate: Date = makeDate(2026, 9, 29, 8, 0)
-    private lazy var enabledSince: Date = makeDate(2026, 9, 20, 10, 0)
 
     private let alpha = DoctorContact(name: "Dr Alpha", emailTo: "alpha@example.com")
     private let bravo = DoctorContact(name: "Dr Bravo", emailTo: "bravo@example.com")
@@ -80,15 +79,15 @@ final class CasePhotoReportPlannerTests: XCTestCase {
         XCTAssertEqual(makePlan(cases: [row], resend: true).included.map(\.filename), ["today.jpg"])
     }
 
-    func testIgnoresPhotosRecordedBeforeTheDayPhotosWereEnabled() {
+    func testStopsMentioningPhotosThatExpiredLongAgo() {
         let row = makeCase(provider: "Dr Alpha", caseNumber: "CN103")
-        addPhoto("before.jpg", .received, at: makeDate(2026, 9, 19, 16, 0), to: row)
-        addPhoto("same-day.jpg", .received, at: makeDate(2026, 9, 20, 7, 0), to: row)
+        addPhoto("recently-expired.jpg", .received, at: makeDate(2026, 9, 1, 16, 0), to: row)
+        addPhoto("long-expired.jpg", .received, at: makeDate(2026, 8, 31, 23, 0), to: row)
 
         let plan = makePlan(cases: [row])
 
-        XCTAssertEqual(plan.included.map(\.filename), ["same-day.jpg"])
-        XCTAssertEqual(plan.expiredCount, 0)
+        XCTAssertTrue(plan.included.isEmpty)
+        XCTAssertEqual(plan.expiredCount, 1)
     }
 
     func testCountsUnsentPhotosOlderThanTheWindowAsExpired() {
@@ -98,7 +97,7 @@ final class CasePhotoReportPlannerTests: XCTestCase {
         addPhoto("old-but-sent.jpg", .received, at: makeDate(2026, 9, 10, 9, 0), to: row)
         CDLCasePhotoRecordService.stampReported(filenames: ["old-but-sent.jpg"], at: makeDate(2026, 9, 11, 7, 0), on: row)
 
-        let plan = makePlan(cases: [row], enabledSince: makeDate(2026, 9, 1, 8, 0))
+        let plan = makePlan(cases: [row])
 
         XCTAssertEqual(plan.included.map(\.filename), ["in-window.jpg"])
         XCTAssertEqual(plan.expiredCount, 1)
@@ -112,8 +111,7 @@ final class CasePhotoReportPlannerTests: XCTestCase {
 
         let plan = makePlan(
             cases: [row],
-            reportDate: makeDate(2026, 11, 10, 8, 0),
-            enabledSince: makeDate(2026, 10, 1, 8, 0)
+            reportDate: makeDate(2026, 11, 10, 8, 0)
         )
 
         XCTAssertEqual(plan.included.map(\.filename), ["first-hour.jpg"])
@@ -151,7 +149,6 @@ final class CasePhotoReportPlannerTests: XCTestCase {
             reportDoctors: [jane, john],
             allDoctors: [jane, john],
             reportDate: reportDate,
-            enabledSince: enabledSince,
             includeReportedOnReportDay: false,
             timeZone: timeZone
         )
@@ -170,7 +167,6 @@ final class CasePhotoReportPlannerTests: XCTestCase {
             reportDoctors: [alpha],
             allDoctors: [duplicateWithoutEmail, alpha],
             reportDate: reportDate,
-            enabledSince: enabledSince,
             includeReportedOnReportDay: false,
             timeZone: timeZone
         )
@@ -235,11 +231,11 @@ final class CasePhotoReportPlannerTests: XCTestCase {
         addPhoto("bravo-2.jpg", .outgoing, at: makeDate(2026, 9, 28, 9, 2), to: bravoTwo)
         addPhoto("charlie.jpg", .received, at: makeDate(2026, 9, 28, 9, 3), to: charlieCase)
 
-        let plan = makePlan(cases: [ready, bravoOne, bravoTwo, charlieCase], enabledSince: makeDate(2026, 9, 1, 8, 0))
+        let plan = makePlan(cases: [ready, bravoOne, bravoTwo, charlieCase])
 
         XCTAssertEqual(
             plan.statusText,
-            "Case photos: 1 photo ready for this combined report. 3 waiting: 2 doctor not in this report, 1 doctor has no report email. 1 older than 14 days will not be sent."
+            "Case photos: 1 photo ready for this combined report. 3 waiting: 2 doctor not in this report, 1 doctor has no report email. 1 unsent photo passed the 14-day limit and will not be sent."
         )
         XCTAssertEqual(
             CasePhotoReportPlan(included: [], waiting: [], expiredCount: 0).statusText,
@@ -284,7 +280,6 @@ final class CasePhotoReportPlannerTests: XCTestCase {
         cases: [CDLCaseLog],
         reportDoctors: [DoctorContact]? = nil,
         reportDate: Date? = nil,
-        enabledSince: Date? = nil,
         resend: Bool = false
     ) -> CasePhotoReportPlan {
         CasePhotoReportPlanner.plan(
@@ -292,7 +287,6 @@ final class CasePhotoReportPlannerTests: XCTestCase {
             reportDoctors: reportDoctors ?? [alpha],
             allDoctors: [alpha, bravo, charlie, delta],
             reportDate: reportDate ?? self.reportDate,
-            enabledSince: enabledSince ?? self.enabledSince,
             includeReportedOnReportDay: resend,
             timeZone: timeZone
         )

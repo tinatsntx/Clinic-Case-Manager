@@ -267,7 +267,7 @@ struct DoctorDailyReportDispatchView: View {
                 Section("One combined report") {
                     Toggle("Resend even if already sent today", isOn: $resendAnyway)
 
-                    Toggle("Attach new case photos (PDF)", isOn: includeCasePhotosBinding)
+                    Toggle("Attach case photos (PDF)", isOn: includeCasePhotosBinding)
                         .disabled(isDispatchBusy)
                         .accessibilityIdentifier("doctorReports.photos.toggle")
                     Text(DoctorReportDeliverySettingsService.casePhotosPrivacyNote)
@@ -563,28 +563,24 @@ struct DoctorDailyReportDispatchView: View {
             ccRecipients: doctorCcRecipients
         )
 
-        guard deliverySettings.includeCasePhotos,
-              !photoOptions.withoutPhotos,
-              let enabledSince = deliverySettings.casePhotosFirstEnabledAt else {
+        guard deliverySettings.includeCasePhotos, !photoOptions.withoutPhotos else {
             presentConsolidatedDispatch(consolidatedReport, recipients: recipients, photoAttachment: nil)
             return
         }
-        startCasePhotoPreparation(for: consolidatedReport, recipients: recipients, enabledSince: enabledSince)
+        startCasePhotoPreparation(for: consolidatedReport, recipients: recipients)
     }
 
     /// Chooses photos and reads their files on the main thread, then resizes
     /// and draws the PDF in the background while the button stays busy.
     private func startCasePhotoPreparation(
         for report: ConsolidatedDoctorDailyReport,
-        recipients: ConsolidatedRecipients,
-        enabledSince: Date
+        recipients: ConsolidatedRecipients
     ) {
         let plan = CasePhotoReportPlanner.plan(
             cases: rows,
             reportDoctors: report.snapshots.map(\.doctor),
             allDoctors: doctors,
             reportDate: report.reportDate,
-            enabledSince: enabledSince,
             includeReportedOnReportDay: resendAnyway
         )
         photoPlanSummary = plan
@@ -717,8 +713,7 @@ struct DoctorDailyReportDispatchView: View {
     }
 
     private func refreshPhotoPlanSummary() {
-        guard deliverySettings.includeCasePhotos,
-              let enabledSince = deliverySettings.casePhotosFirstEnabledAt else {
+        guard deliverySettings.includeCasePhotos else {
             photoPlanSummary = nil
             return
         }
@@ -728,7 +723,6 @@ struct DoctorDailyReportDispatchView: View {
             reportDoctors: report?.snapshots.map(\.doctor) ?? [],
             allDoctors: doctors,
             reportDate: report?.reportDate ?? reportDate,
-            enabledSince: enabledSince,
             includeReportedOnReportDay: resendAnyway
         )
     }

@@ -38,6 +38,7 @@ Use this checklist before shipping a release build.
 - Confirm Save blocks invalid patient ID formats and accepts `LAST, I####`.
 - Verify direction/status changes normalize dependent dates (e.g., `at-CDL` clears completion fields).
 - Add and delete case photos; verify audit trail updates.
+- Delete a synthetic case that has photos, then run `Settings` -> `Clean up unreferenced photo files`: it must find nothing to remove for that case.
 - Confirm quality issues section updates after Save.
 - Verify displayed turnaround uses workdays (weekends + U.S. federal holidays excluded).
 
@@ -124,6 +125,7 @@ Photos are on by default. On the first morning with a new build, tap the PDF in 
 - Delete one photo's file through a synthetic setup and verify the send stops with `Send With Readable Photos` / `Send Without Photos`; unsent photos stay waiting.
 - Try 10, 30 and 60 photos and note preparation time and PDF size (normal days should stay under about 5 MB).
 - Back up and restore, then verify sent photos stay sent and waiting photos stay waiting.
+- Add a synthetic contact named with only the surname of an emailed doctor (for example `Tran` beside `Dr Phu Tran`), with no email, and a case filed under that surname. Open Daily Doctor Reports from the post-receive prompt: the automatic send must stop at `Fix before sending`. Tap the merge button and verify the case appears under the emailed doctor and the doctor's `Send daily report` setting is unchanged.
 
 ## 13. Doctor Contact Backfill Keeps Provider Spellings With Their Doctor
 Use synthetic cases and a synthetic doctor whose report email is your own address.

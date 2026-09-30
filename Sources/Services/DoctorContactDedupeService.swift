@@ -9,17 +9,61 @@ struct DoctorDuplicateSuggestion: Identifiable {
     var id: String { "\(primary.id.uuidString)-\(duplicate.id.uuidString)" }
 }
 
+/// An email-less contact that holds cases reports would otherwise route to an
+/// emailed doctor, so those cases drop out of the combined email.
+struct StrayDoctorContact: Identifiable {
+    let stray: DoctorContact
+    let doctor: DoctorContact
+
+    var id: UUID { stray.id }
+}
+
 enum DoctorContactDedupeService {
+    /// Older builds created a contact with no email for every provider spelling
+    /// ("Tran" beside "Dr Phu Tran"). Reports give each case to the single best
+    /// name match, and the exact spelling wins, so those cases leave the
+    /// emailed doctor's section. A contact counts as stray when, without it,
+    /// its own name would route to exactly one doctor who has an email.
+    static func strayContacts(in contacts: [DoctorContact]) -> [StrayDoctorContact] {
+        contacts.compactMap { candidate in
+            guard DoctorDailyReportService.parseEmailList(candidate.emailTo).isEmpty,
+                  DoctorDailyReportService.parseEmailList(candidate.emailCC).isEmpty else { return nil }
+            let others = contacts.filter { $0.id != candidate.id }
+            guard let doctor = others.first(where: {
+                DoctorDailyReportService.caseMatchesDoctor(providerName: candidate.name, doctor: $0, allDoctors: others)
+            }), !DoctorDailyReportService.parseEmailList(doctor.emailTo).isEmpty else { return nil }
+            return StrayDoctorContact(stray: candidate, doctor: doctor)
+        }
+    }
+
+    /// Merges every stray contact into its doctor. Merging one stray can make
+    /// another one's routing unambiguous, so this repeats until none are left.
+    /// The doctor's own "Send daily report" choice is kept.
+    @discardableResult
+    static func mergeStrayContacts(in context: ModelContext) throws -> Int {
+        var merged = 0
+        while merged < 200 {
+            let contacts = try context.fetch(FetchDescriptor<DoctorContact>())
+            guard let next = strayContacts(in: contacts).first else { break }
+            try merge(primary: next.doctor, duplicate: next.stray, in: context, combineDailyReportSetting: false)
+            merged += 1
+        }
+        return merged
+    }
+
     static func suggestions(from contacts: [DoctorContact]) -> [DoctorDuplicateSuggestion] {
         guard contacts.count > 1 else { return [] }
 
-        var results: [DoctorDuplicateSuggestion] = []
+        var results: [DoctorDuplicateSuggestion] = strayContacts(in: contacts).map {
+            DoctorDuplicateSuggestion(primary: $0.doctor, duplicate: $0.stray, confidence: 1.0)
+        }
+        var suggestedPairs = Set(results.map { Set([$0.primary.id, $0.duplicate.id]) })
         for i in 0..<(contacts.count - 1) {
             for j in (i + 1)..<contacts.count {
                 let lhs = contacts[i]
                 let rhs = contacts[j]
                 let score = similarityScore(lhs.name, rhs.name)
-                guard score >= 0.86 else { continue }
+                guard score >= 0.86, suggestedPairs.insert(Set([lhs.id, rhs.id])).inserted else { continue }
                 let pair = orderedPair(lhs, rhs)
                 results.append(
                     DoctorDuplicateSuggestion(
@@ -42,7 +86,8 @@ enum DoctorContactDedupeService {
     static func merge(
         primary: DoctorContact,
         duplicate: DoctorContact,
-        in context: ModelContext
+        in context: ModelContext,
+        combineDailyReportSetting: Bool = true
     ) throws {
         let mergedTo = mergeEmailLists(primary.emailTo, duplicate.emailTo)
         let mergedCC = mergeEmailLists(primary.emailCC, duplicate.emailCC)
@@ -53,7 +98,9 @@ enum DoctorContactDedupeService {
         primary.emailCC = mergedCC.isEmpty ? nil : mergedCC
         primary.phone = mergedPhone
         primary.preferredTimezone = mergedTimezone
-        primary.sendDailyReport = primary.sendDailyReport || duplicate.sendDailyReport
+        if combineDailyReportSetting {
+            primary.sendDailyReport = primary.sendDailyReport || duplicate.sendDailyReport
+        }
         primary.updatedAt = .now
 
         let logs = try context.fetch(FetchDescriptor<DoctorDailyReportLog>())

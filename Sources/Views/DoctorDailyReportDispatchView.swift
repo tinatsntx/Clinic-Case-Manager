@@ -129,6 +129,7 @@ struct DoctorDailyReportDispatchView: View {
     @State private var photoBuildTask: Task<Void, Never>?
     @State private var isPreparingPhotoPreview: Bool = false
     @State private var casePhotoPreview: CasePhotoPreview?
+    @State private var strayContacts: [StrayDoctorContact] = []
 
     let reportDate: Date
     let autoStartOnAppear: Bool
@@ -276,6 +277,22 @@ struct DoctorDailyReportDispatchView: View {
 
         NavigationStack {
             List {
+                if !strayContacts.isEmpty {
+                    Section("Fix before sending") {
+                        ForEach(strayContacts) { item in
+                            Text("Cases under \"\(item.stray.name)\" are left out because that doctor contact has no email. They belong with \(item.doctor.name).")
+                                .font(.caption)
+                                .foregroundStyle(ClinicVAColor.statusDueSoon)
+                        }
+                        Button(mergeStrayContactsTitle) {
+                            mergeStrayContacts()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(isDispatchBusy)
+                        .accessibilityIdentifier("doctorReports.strayContacts.merge")
+                    }
+                }
+
                 Section("One combined report") {
                     Toggle("Resend even if already sent today", isOn: $resendAnyway)
 
@@ -476,9 +493,16 @@ struct DoctorDailyReportDispatchView: View {
                     dispatchMessageIsError = false
                     dispatchMessage = "Added \(created) doctor contact\(created == 1 ? "" : "s") from case history."
                 }
+                refreshStrayContacts()
                 refreshPhotoPlanSummary()
                 if autoStartOnAppear, !didAutoStart {
                     didAutoStart = true
+                    // Sending now would silently leave those doctors' cases out.
+                    guard strayContacts.isEmpty else {
+                        dispatchMessageIsError = true
+                        dispatchMessage = "Some cases are filed under a doctor contact with no email and would be left out of this report. Merge them below, then send."
+                        return
+                    }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                         switch autoStartMode {
                         case .consolidated:
@@ -735,6 +759,37 @@ struct DoctorDailyReportDispatchView: View {
         }
         .disabled(isDispatchBusy)
         .accessibilityIdentifier("doctorReports.photos.sendWithout")
+    }
+
+    private var mergeStrayContactsTitle: String {
+        guard strayContacts.count == 1, let only = strayContacts.first else {
+            return "Merge All \(strayContacts.count) Into Their Doctors"
+        }
+        return "Merge Into \(only.doctor.name)"
+    }
+
+    /// Reads contacts from the context so contacts the backfill just saved count.
+    private func refreshStrayContacts() {
+        let contacts = (try? modelContext.fetch(FetchDescriptor<DoctorContact>())) ?? doctors
+        strayContacts = DoctorContactDedupeService.strayContacts(in: contacts)
+    }
+
+    private func mergeStrayContacts() {
+        do {
+            let merged = try DoctorContactDedupeService.mergeStrayContacts(in: modelContext)
+            dispatchMessageIsError = false
+            dispatchMessage = "Merged \(merged) doctor contact\(merged == 1 ? "" : "s"). Their cases are back in the report."
+            AppHaptics.success()
+        } catch {
+            dispatchMessageIsError = true
+            dispatchMessage = "Could not merge doctor contacts: \(error.localizedDescription)"
+            AppHaptics.error()
+        }
+        refreshStrayContacts()
+        // Let the contact query pick up the merge before re-planning photos.
+        DispatchQueue.main.async {
+            refreshPhotoPlanSummary()
+        }
     }
 
     /// Builds the same PDF a send would attach and shows it without opening Mail.

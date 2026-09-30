@@ -111,10 +111,12 @@ struct CDLCaseDetailView: View {
         .confirmationDialog("Delete this case?", isPresented: $showDeleteConfirm) {
             Button("Delete Case", role: .destructive) {
                 let stableId = row.id
+                let photoFiles = CasePhotoFileCleanupService.photoFilenames(of: row)
                 CDLCaseAuditService.log(action: "deleted", row: row, details: "Deleted case from detail screen")
                 modelContext.delete(row)
                 if persistContext("Failed to delete case") {
                     WebCDLSyncChangeTracker.recordArchive(stableId: stableId)
+                    CasePhotoFileCleanupService.deleteFilesNoLongerReferenced(photoFiles, in: modelContext)
                     dismiss()
                 }
             }
@@ -589,11 +591,18 @@ struct CDLCaseDetailView: View {
             photoErrorMessage = "Image could not be stored. Please try another photo."
             return
         }
+        let previousAttachments = row.attachments
+        let previousUpdatedAt = row.updatedAt
         var attachments = row.attachments ?? []
         attachments.append(filename)
         row.attachments = attachments
         row.updatedAt = .now
-        guard persistContext("Failed to save photo attachment") else { return }
+        guard persistContext("Failed to save photo attachment") else {
+            row.attachments = previousAttachments
+            row.updatedAt = previousUpdatedAt
+            ImageStorageService.shared.delete(filename: filename)
+            return
+        }
         CDLCaseAuditService.log(action: "attachment", row: row, details: "Added case photo \(filename)")
         refreshAuditEvents()
     }
@@ -623,13 +632,22 @@ struct CDLCaseDetailView: View {
     }
 
     private func deletePhotoAttachment(filename: String) {
-        ImageStorageService.shared.delete(filename: filename)
+        let previousAttachments = row.attachments
+        let previousPhotoRecords = row.photoRecords
+        let previousUpdatedAt = row.updatedAt
         var attachments = row.attachments ?? []
         attachments.removeAll { $0 == filename }
         row.attachments = attachments.isEmpty ? nil : attachments
         CDLCasePhotoRecordService.pruneRecord(filename: filename, from: row)
         row.updatedAt = .now
-        guard persistContext("Failed to delete photo attachment") else { return }
+        // Remove the file only once the case no longer points at it.
+        guard persistContext("Failed to delete photo attachment") else {
+            row.attachments = previousAttachments
+            row.photoRecords = previousPhotoRecords
+            row.updatedAt = previousUpdatedAt
+            return
+        }
+        CasePhotoFileCleanupService.deleteFilesNoLongerReferenced([filename], in: modelContext)
         CDLCaseAuditService.log(action: "attachment-deleted", row: row, details: "Deleted case photo \(filename)")
         refreshAuditEvents()
     }

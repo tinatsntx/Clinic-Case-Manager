@@ -452,9 +452,11 @@ struct CDLCasesView: View {
     private func delete(at offsets: IndexSet) {
         let rowsToDelete = filtered
         var archivedStableIds: [UUID] = []
+        var photoFiles: [String] = []
         for index in offsets {
             let row = rowsToDelete[index]
             archivedStableIds.append(row.id)
+            photoFiles += CasePhotoFileCleanupService.photoFilenames(of: row)
             CDLCaseAuditService.log(action: "deleted", row: row, details: "Deleted case from list")
             modelContext.delete(row)
         }
@@ -463,6 +465,7 @@ struct CDLCasesView: View {
             for stableId in archivedStableIds {
                 WebCDLSyncChangeTracker.recordArchive(stableId: stableId)
             }
+            CasePhotoFileCleanupService.deleteFilesNoLongerReferenced(photoFiles, in: modelContext)
         } catch {
             listAlertMessage = "Failed to delete case: \(error.localizedDescription)"
         }
@@ -470,11 +473,13 @@ struct CDLCasesView: View {
 
     private func delete(_ row: CDLCaseLog) {
         let stableId = row.id
+        let photoFiles = CasePhotoFileCleanupService.photoFilenames(of: row)
         CDLCaseAuditService.log(action: "deleted", row: row, details: "Deleted case from list")
         modelContext.delete(row)
         do {
             try modelContext.save()
             WebCDLSyncChangeTracker.recordArchive(stableId: stableId)
+            CasePhotoFileCleanupService.deleteFilesNoLongerReferenced(photoFiles, in: modelContext)
         } catch {
             listAlertMessage = "Failed to delete case: \(error.localizedDescription)"
         }
@@ -3540,6 +3545,9 @@ struct ReceiveCDLCaseSheet: View {
         if let requested = row.requestedReturnDate, receivedAt > requested {
             row.needsReview = true
         }
+        let previousAttachments = row.attachments
+        let previousPhotoRecords = row.photoRecords
+        var savedPhoto: String?
         if let image = proofImage,
            let filename = ImageStorageService.shared.save(image: image, for: row.id) {
             var attachments = row.attachments ?? []
@@ -3551,7 +3559,7 @@ struct ReceiveCDLCaseSheet: View {
                 recordedAt: Date(),
                 to: row
             )
-            CDLCaseAuditService.log(action: "attachment", row: row, details: "Added receive photo \(filename)")
+            savedPhoto = filename
         }
         _ = CDLPrivacyService.sanitizeCaseStorage(row)
         CDLCaseQualityService.applyReviewFlag(to: row)
@@ -3559,10 +3567,20 @@ struct ReceiveCDLCaseSheet: View {
         do {
             try modelContext.save()
         } catch {
+            // Keep the photo on screen for a retry, but leave no file or
+            // reference behind that a later save could keep half-done.
+            if let savedPhoto {
+                row.attachments = previousAttachments
+                row.photoRecords = previousPhotoRecords
+                ImageStorageService.shared.delete(filename: savedPhoto)
+            }
             AppHaptics.error()
             receiveAlertMessage = "Failed to mark case received: \(error.localizedDescription)"
             restoreScannerFocus()
             return
+        }
+        if let savedPhoto {
+            CDLCaseAuditService.log(action: "attachment", row: row, details: "Added receive photo \(savedPhoto)")
         }
         CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: row.status)
         WebCDLSyncChangeTracker.recordUpsert(row: row)

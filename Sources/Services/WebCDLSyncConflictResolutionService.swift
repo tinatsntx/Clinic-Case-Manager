@@ -583,7 +583,9 @@ struct WebCDLSyncConflictResolutionService {
         }
 
         if response.tombstones.contains(where: { $0.stableId == stableId }) {
+            var deletedPhotoFiles: [String] = []
             if let existing = localRows[key] {
+                deletedPhotoFiles = CasePhotoFileCleanupService.photoFilenames(of: existing)
                 context.delete(existing)
             }
             removeSidecar(for: stableId, state: &state)
@@ -599,6 +601,7 @@ struct WebCDLSyncConflictResolutionService {
                 pulledTombstones: 1
             )
             try persist(context: context, state: state)
+            CasePhotoFileCleanupService.deleteFilesNoLongerReferenced(deletedPhotoFiles, in: context)
             return WebCDLSyncConflictResolutionResult(
                 outcome: .resolvedUsingWeb,
                 message: "Conflict resolved. Sync again to verify both sides match.",

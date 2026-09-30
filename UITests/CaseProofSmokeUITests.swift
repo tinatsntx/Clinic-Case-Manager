@@ -273,13 +273,13 @@ extension CaseProofSmokeUITests {
         XCTAssertTrue(app.tabBars.buttons["Lab"].waitForExistence(timeout: 15))
         app.tabBars.buttons["Lab"].tap()
         app.buttons["Completed"].tap()
-        let patient = app.staticTexts["UITEST0, S0000"].firstMatch
-        for _ in 0..<10 where !patient.isHittable { app.swipeUp() }
-        XCTAssertTrue(patient.isHittable)
-        patient.tap()
+        XCTAssertTrue(app.buttons["Completed"].isSelected)
+        let completedRow = app.descendants(matching: .any)["lab.completed.row.00000000-0000-0000-0005-000000000000"].firstMatch
+        scrollLabControlIntoView(completedRow, scrollUp: true)
+        completedRow.tap()
+        XCTAssertTrue(app.navigationBars["UITEST0, S0000"].waitForExistence(timeout: 5))
         let email = app.buttons["lab.emailDoctor"]
-        for _ in 0..<18 where !email.isHittable { app.swipeUp() }
-        XCTAssertTrue(email.isHittable)
+        scrollLabControlIntoView(email, scrollUp: true)
         email.tap()
         XCTAssertTrue(app.alerts["Email doctor"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.alerts.staticTexts["Mail is not configured on this device."].exists)

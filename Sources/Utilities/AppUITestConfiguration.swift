@@ -38,7 +38,8 @@ enum AppUITestConfiguration {
             "CDLTurnaroundGlobalOverdueWorkdays": 11,
             "CDLTurnaroundCaseTypeOverrides": Data(),
             "Seed.bannerDismissed.v1": true,
-            "LabTaskCatalog": Data()
+            "LabTaskCatalog": Data(),
+            "LabQueueAgingReminderEnabled": false
         ], forName: UserDefaults.argumentDomain)
     }
 }

@@ -4,7 +4,7 @@
 
 Completed lab cases now offer tap-only Email doctor / Email again in Details and a trailing swipe action. Email uses exact doctor identity first, then the existing fuzzy matcher, ignores the daily-report toggle, prefers a valid email among same-key duplicates, and explicitly handles missing/ambiguous contacts. The plain-text draft includes patient, named tasks, completion/technician and an optional CDL case number; notes/photos are omitted. The presenter immediately shows a busy state, checks Mail availability, holds queue reminders during presentation, and opens Add/Edit contact when needed. Only Mail `.sent` stamps the current completion, saves it and writes `doctor-emailed`; cancel/draft/failure do not. Reopening makes the next completion fresh. Notification fields are optional, backed up, and checked against the legacy migration fixture.
 
-Validation: local Swift syntax parsing/diff checks pass; recipient, draft, completion-cycle, backup and simulator Mail-alert smoke tests were added. iOS CI and physical Mail Send/Cancel checks remain pending until this slice is published.
+Validation: iOS Tests `36787906168` compiled and passed all unit tests, including recipient, draft, completion-cycle, backup and migration checks. The new UI smoke failed while targeting a patient text label instead of the completed-row navigation control. Completed rows now have stable accessibility identifiers; the smoke taps that control and verifies the destination before emailing. Synthetic UI-test launches disable queue reminders through the process-only argument domain, preserving user settings. CI is being rerun. Physical Mail Send/Cancel checks remain pending.
 
 ## Internal lab card intake — Slice B (2026-09-30)
 

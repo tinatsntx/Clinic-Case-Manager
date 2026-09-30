@@ -1485,6 +1485,7 @@ private struct CompletedSection: View {
                     } label: {
                         LabWorkRowView(row: row)
                     }
+                    .accessibilityIdentifier("lab.completed.row.\(row.id.uuidString)")
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         if row.status == .completed {
                             Button(emailPresenter.isPreparing ? "Preparing email..." : (LabCaseDoctorEmailService.isNotifiedForCurrentCompletion(row) ? "Email again" : "Email doctor")) {

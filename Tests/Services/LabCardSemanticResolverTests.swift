@@ -434,3 +434,74 @@ final class LabCardSemanticResolverTests: XCTestCase {
         )
     }
 }
+
+
+extension LabCardSemanticResolverTests {
+    func testNameOnlyLabeledPatientFillsUnlinkedNameAndAsksForLast4() {
+        let result = LabCardSemanticResolver.resolve(evidence: [evidence(.patientName, "SYNTHETIC, SAM")], patients: [], knownDoctors: [])
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "SYNTHETIC S")
+        XCTAssertNil(result.patientResolution?.canonicalPatientID)
+        XCTAssertNil(result.patientResolution?.patientRecordID)
+        XCTAssertTrue(result.warnings.contains("Patient name filled; confirm the last 4 digits."))
+        XCTAssertTrue(result.patientReasonCodes.contains(LabCardPatientReason.last4Missing))
+    }
+
+    func testNameOnlyInferredLastFirstFillsLikeLast4Path() {
+        let result = LabCardSemanticResolver.resolve(evidence: [evidence(.patientName, "SYNTHETIC SAM")], patients: [], knownDoctors: [])
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "SYNTHETIC S")
+        XCTAssertNil(result.patientResolution?.canonicalPatientID)
+    }
+
+    func testNameOnlyWithTwoStoredMatchesStaysUnlinked() {
+        let patients = [Patient(firstName: "Sam", lastName: "Synthetic", last4: "0000"), Patient(firstName: "Sam", lastName: "Synthetic", last4: "0001")]
+        let result = LabCardSemanticResolver.resolve(evidence: [evidence(.patientName, "SYNTHETIC, SAM")], patients: patients, knownDoctors: [])
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "SYNTHETIC S")
+        XCTAssertNil(result.patientResolution?.patientRecordID)
+        XCTAssertNil(result.patientResolution?.canonicalPatientID)
+        XCTAssertTrue(result.patientReasonCodes.contains(LabCardPatientReason.storedMatchAmbiguous))
+    }
+
+    func testNameOnlyFormWordsAreNotAPatient() {
+        for text in ["UPPER POUR", "DENTAL LABORATORY", "CUSTOM TRAY", "PATIENT NAME LAST FIRST MIDDLE"] {
+            let result = LabCardSemanticResolver.resolve(evidence: [evidence(.patientName, text)], patients: [], knownDoctors: [])
+            XCTAssertNil(result.patientResolution, text)
+        }
+    }
+
+    func testDentistFieldNeverBecomesPatient() {
+        let result = LabCardSemanticResolver.resolve(evidence: [evidence(.dentist, "SAMPLE ALPHA")], patients: [], knownDoctors: ["Sample Alpha"])
+        XCTAssertNil(result.patientResolution)
+        XCTAssertEqual(result.doctorName, "Sample Alpha")
+    }
+
+    func testLabeledIdentifierWithoutNameYieldsUnknownPartial() {
+        let result = LabCardSemanticResolver.resolve(evidence: [evidence(.patientIdentifier, "SSN ****0000")], patients: [], knownDoctors: [])
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "UNKNOWN, ?0000")
+        XCTAssertTrue(result.patientReasonCodes.contains(LabCardPatientReason.nameMissing))
+    }
+
+    func testUnlabeledFourDigitsWithoutNameYieldNothing() {
+        let result = LabCardSemanticResolver.resolve(evidence: [evidence(.patientIdentifier, "0000")], patients: [], knownDoctors: [])
+        XCTAssertNil(result.patientResolution)
+    }
+
+    func testTwoLabeledNamesReportConflictNamingBoth() {
+        let result = LabCardSemanticResolver.resolve(evidence: [evidence(.patientName, "SYNTHETIC, SAM\nSAMPLE, SAM")], patients: [], knownDoctors: [])
+        XCTAssertNil(result.patientResolution)
+        XCTAssertEqual(result.conflictingPatientReadings, ["SAMPLE, S????", "SYNTHETIC, S????"])
+        XCTAssertTrue(result.warnings.joined().contains("SYNTHETIC"))
+        XCTAssertTrue(result.warnings.joined().contains("SAMPLE"))
+    }
+
+    func testUnlabeledNameInNameRegionIsUsedOnlyAsDraft() throws {
+        let item = try XCTUnwrap(LabCardFieldExtractor.unlabeledPatientNameEvidence(from: [line("SYNTHETIC SAM", x: 0.1, y: 0.7)]))
+        XCTAssertEqual(item.source, .unlabeledRegion)
+        let patient = Patient(firstName: "Sam", lastName: "Synthetic", last4: "0000")
+        let result = LabCardSemanticResolver.resolve(evidence: [item, evidence(.patientIdentifier, "0000")], patients: [patient], knownDoctors: [])
+        XCTAssertEqual(result.patientResolution?.patientDisplayKey, "SYNTHETIC S")
+        XCTAssertNil(result.patientResolution?.patientRecordID)
+        XCTAssertNil(result.patientResolution?.canonicalPatientID)
+        XCTAssertTrue(result.warnings.contains("Patient name read without its label; check it."))
+        XCTAssertNil(LabCardFieldExtractor.unlabeledPatientNameEvidence(from: [line("UPPER POUR", x: 0.1, y: 0.7)]))
+    }
+}

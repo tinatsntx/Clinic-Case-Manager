@@ -1,5 +1,11 @@
 # ChatGPT Codex Handoff
 
+## Internal lab card intake — Slice A (2026-09-30)
+
+Readable last-first names now fill an editable `SYNTHETIC, S????` draft even without readable identifier digits. The draft saves as an unlinked display key and never borrows a stored identifier. Names from a rectified name region are tagged and warned; form words and dentist fields remain blocked. Pipeline disagreements keep the best reading with caller priority on ties, expose both readings, and still reject different saved patient records. AI name-only readings cannot replace complete local identities. Quick Log retains typed values on a blank result and clears only a prior scan-owned value; Edit also rejects stale results. Targeted text-only resolver, scan, and link tests were added.
+
+Validation: local whitespace checks and Swift parser comparison are available on Linux; Apple compile, unit/UI tests, and unsigned archive require CI. Photo accuracy remains unproven until synthetic real-card photos are supplied. Next slices: independent pan detection/persistence, manual doctor email, scan diagnostics/fixture workflow.
+
 This file is the local coordination log for the autonomous Codex/ChatGPT Pro loop.
 It must not contain secrets, tokens, PHI, credentialed URLs, screenshots, raw logs, or real account identifiers.
 

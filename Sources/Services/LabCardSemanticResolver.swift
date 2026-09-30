@@ -7,6 +7,8 @@ struct LabCardStructuredScanResult {
     let confidence: Float
     let warnings: [String]
     let debugEvidence: [LabCardFieldEvidence]
+    var patientReasonCodes: [String] = []
+    var conflictingPatientReadings: [String] = []
 }
 
 enum LabCardSemanticResolver {
@@ -29,6 +31,7 @@ enum LabCardSemanticResolver {
     private struct IdentifierResolution {
         let last4: String?
         let ambiguous: Bool
+        var score: Int = 0
     }
 
     private struct IdentifierCandidate {
@@ -63,8 +66,10 @@ enum LabCardSemanticResolver {
         )
 
         var warnings: [String] = []
-        if patient.resolution == nil {
-            warnings.append(patient.warning ?? "Patient needs confirmation.")
+        if let warning = patient.warning { warnings.append(warning) }
+        if patient.resolution == nil, patient.warning == nil { warnings.append("Patient needs confirmation.") }
+        if patientEvidence.contains(where: { $0.source == .unlabeledRegion }) {
+            warnings.append("Patient name read without its label; check it.")
         }
         if let ambiguousAlias = doctor.ambiguousAlias {
             warnings.append("Doctor needs confirmation: \(ambiguousAlias) matches more than one saved doctor.")
@@ -83,73 +88,73 @@ enum LabCardSemanticResolver {
             matchedKnownDoctor: doctor.matchedKnownDoctor,
             confidence: confidence,
             warnings: uniqueWarnings(warnings),
-            debugEvidence: evidence
+            debugEvidence: evidence,
+            patientReasonCodes: patient.reasons,
+            conflictingPatientReadings: patient.readings
         )
+    }
+
+    private struct PatientOutcome {
+        let resolution: LabPatientResolution?
+        var warning: String? = nil
+        var confidence: Float? = nil
+        var reasons: [String] = []
+        var readings: [String] = []
     }
 
     private static func resolvePatient(
         patientNameEvidence: [LabCardFieldEvidence],
         patientIdentifierEvidence: [LabCardFieldEvidence],
         patients: [Patient]
-    ) -> (resolution: LabPatientResolution?, warning: String?, confidence: Float?) {
-        let names = patientNameEvidence
-            .flatMap { parsedPatientNames(from: $0.rawText) }
+    ) -> PatientOutcome {
+        let names = patientNameEvidence.flatMap { parsedPatientNames(from: $0.rawText) }
         let identifier = patientIdentifierLast4(from: patientIdentifierEvidence)
-
+        let unlabeled = patientNameEvidence.contains { $0.source == .unlabeledRegion }
         if identifier.ambiguous {
-            return (nil, "Patient needs confirmation.", nil)
+            return PatientOutcome(resolution: nil, warning: "Patient needs confirmation.", reasons: [LabCardPatientReason.identifierAmbiguous])
         }
-
         guard !names.isEmpty else {
-            return (nil, "Patient needs confirmation.", nil)
+            let partial = identifier.score >= 50 ? LabPatientLinkService.partialIdentifierResolution(last4: identifier.last4) : nil
+            return PatientOutcome(resolution: partial, warning: "Patient needs confirmation.", reasons: [patientNameEvidence.isEmpty ? LabCardPatientReason.nameMissing : LabCardPatientReason.nameBlocked])
         }
-
-        if let visibleLast4 = identifier.last4 {
-            let storedMatches = storedPatientMatches(
-                for: names,
-                visibleLast4: visibleLast4,
-                patients: patients
-            )
+        // A name region without its printed label can combine only with an
+        // explicitly labeled or masked identifier, never a bare number.
+        if let visibleLast4 = identifier.last4, !unlabeled || identifier.score >= 50 {
+            let storedMatches = storedPatientMatches(for: names, visibleLast4: visibleLast4, patients: patients)
             if storedMatches.count == 1, let patient = storedMatches.first {
-                return (
-                    matchedPatientResolution(for: patient, includeStoredIdentifier: true),
-                    nil,
-                    averageConfidence(patientNameEvidence + patientIdentifierEvidence)
-                )
+                return PatientOutcome(resolution: matchedPatientResolution(for: patient, includeStoredIdentifier: true), confidence: averageConfidence(patientNameEvidence + patientIdentifierEvidence))
             } else if storedMatches.count > 1 {
-                return (nil, "Patient needs confirmation.", nil)
+                return PatientOutcome(resolution: nil, warning: "Patient needs confirmation.", reasons: [LabCardPatientReason.storedMatchAmbiguous])
             }
-
             let possibleNames = Set(names.filter { $0.canCreateUnknownPatient && isSafeUnknownPatientName($0, visibleLast4: visibleLast4, patients: patients) }
                 .map { "\($0.lastName)|\($0.firstInitial ?? "")" })
-            guard possibleNames.count == 1 else { return (nil, "Patient needs confirmation.", nil) }
-            for name in names {
-                if name.canCreateUnknownPatient,
-                   isSafeUnknownPatientName(name, visibleLast4: visibleLast4, patients: patients),
-                   let firstInitial = name.firstInitial {
-                    return (
-                        unknownPatientResolution(lastName: name.lastName, firstInitial: firstInitial, last4: visibleLast4),
-                        nil,
-                        averageConfidence(patientNameEvidence + patientIdentifierEvidence)
-                    )
+            guard possibleNames.count == 1 else {
+                return PatientOutcome(resolution: nil, warning: "Patient needs confirmation.", reasons: [LabCardPatientReason.nameConflict])
+            }
+            for name in names where name.canCreateUnknownPatient && isSafeUnknownPatientName(name, visibleLast4: visibleLast4, patients: patients) {
+                if let initial = name.firstInitial {
+                    return PatientOutcome(resolution: unknownPatientResolution(lastName: name.lastName, firstInitial: initial, last4: visibleLast4), confidence: averageConfidence(patientNameEvidence + patientIdentifierEvidence))
                 }
             }
-
-            return (nil, "Patient needs confirmation.", nil)
+            return PatientOutcome(resolution: nil, warning: "Patient needs confirmation.", reasons: [LabCardPatientReason.nameOrderAmbiguous])
         }
-
-        let storedMatches = storedPatientMatches(for: names, visibleLast4: nil, patients: patients)
+        let storedMatches = unlabeled ? [] : storedPatientMatches(for: names, visibleLast4: nil, patients: patients)
         if storedMatches.count == 1, let patient = storedMatches.first {
-            return (
-                matchedPatientResolution(for: patient, includeStoredIdentifier: false),
-                "Patient ID still needs confirmation.",
-                averageConfidence(patientNameEvidence)
-            )
-        } else if storedMatches.count > 1 {
-            return (nil, "Patient needs confirmation.", nil)
+            return PatientOutcome(resolution: matchedPatientResolution(for: patient, includeStoredIdentifier: false), warning: "Patient ID still needs confirmation.", confidence: averageConfidence(patientNameEvidence), reasons: [LabCardPatientReason.last4Missing])
         }
-
-        return (nil, "Patient needs confirmation.", nil)
+        let eligible = names.filter { $0.canCreateUnknownPatient && isSafePatientLastName($0.lastName) && $0.firstInitial != nil }
+        let readings = Array(Set(eligible.map { "\($0.lastName), \($0.firstInitial!)????" })).sorted()
+        if readings.count > 1 {
+            return PatientOutcome(resolution: nil, warning: "Two different patient readings: \(readings.joined(separator: " and ")). Check the card before saving.", reasons: [LabCardPatientReason.nameConflict], readings: readings)
+        }
+        guard readings.count == 1, let name = eligible.first, let initial = name.firstInitial else {
+            return PatientOutcome(resolution: nil, warning: "Patient needs confirmation.", reasons: [LabCardPatientReason.nameBlocked])
+        }
+        return PatientOutcome(
+            resolution: LabPatientLinkService.nameOnlyResolution(lastName: name.lastName, firstInitial: initial),
+            warning: "Patient name filled; confirm the last 4 digits.", confidence: averageConfidence(patientNameEvidence),
+            reasons: [LabCardPatientReason.last4Missing] + (storedMatches.count > 1 ? [LabCardPatientReason.storedMatchAmbiguous] : [])
+        )
     }
 
     private static func storedPatientMatches(
@@ -190,7 +195,12 @@ enum LabCardSemanticResolver {
         var candidates: [IdentifierCandidate] = []
 
         for item in evidence {
-            candidates += patientIdentifierCandidates(from: item.rawText)
+            let hasIdentifierLabel = item.lines.contains { line in
+                line.text.range(of: #"(?i)\b(?:SSN|DOD(?:\s+ID)?|DODID|EDIPI|LAST\s*4|PATIENT)\b"#, options: .regularExpression) != nil
+            }
+            candidates += patientIdentifierCandidates(from: item.rawText).map {
+                IdentifierCandidate(last4: $0.last4, score: hasIdentifierLabel ? max(50, $0.score) : $0.score)
+            }
         }
 
         guard let bestScore = candidates.map(\.score).max() else {
@@ -200,7 +210,7 @@ enum LabCardSemanticResolver {
         guard best.count == 1 else {
             return IdentifierResolution(last4: nil, ambiguous: true)
         }
-        return IdentifierResolution(last4: best.first, ambiguous: false)
+        return IdentifierResolution(last4: best.first, ambiguous: false, score: bestScore)
     }
 
     private static func patientIdentifierCandidates(from rawText: String) -> [IdentifierCandidate] {
@@ -422,7 +432,7 @@ enum LabCardSemanticResolver {
     }
 
     private static func isSafePatientLastName(_ value: String) -> Bool {
-        guard value.count >= 3, !blockedPatientLastNameTokens.contains(value) else { return false }
+        guard value.count >= 3, !blockedPatientNameWords.contains(value) else { return false }
         return !resemblesBlockedLastNameToken(value)
     }
 
@@ -470,6 +480,10 @@ enum LabCardSemanticResolver {
             longerIndex += 1
         }
         return true
+    }
+
+    static var blockedPatientNameWords: Set<String> {
+        blockedPatientLastNameTokens.union(["NAME", "FIRST", "LAST", "MIDDLE", "MI", "SSN", "DOD", "ID", "DR", "DOCTOR", "UPPER", "LOWER", "POUR", "UP", "WAX", "RIM", "RIMS", "SET", "FINISHING", "POLISHING", "ACRYLIC"])
     }
 
     private static var blockedPatientLastNameTokens: Set<String> {

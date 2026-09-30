@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 import UIKit
 
-enum LabCardField: Hashable {
+enum LabCardField: String, Hashable, Codable {
     case patientName
     case patientIdentifier
     case dentist
@@ -15,6 +15,9 @@ struct LabCardFieldEvidence: Equatable {
     let rawText: String
     let lines: [OCRLine]
     let confidence: Float
+    var source: Source = .labeled
+
+    enum Source: String, Codable { case labeled, unlabeledRegion }
 }
 
 enum LabCardFieldExtractor {
@@ -45,7 +48,8 @@ enum LabCardFieldExtractor {
                 image: normalizedImage.cardImage,
                 enhancedImage: normalizedImage.enhancedImage,
                 patients: patients,
-                knownDoctors: knownDoctors
+                knownDoctors: knownDoctors,
+                allowUnlabeledName: !evidence.contains { $0.field == .patientName }
             ) {
                 evidence.append(fieldEvidence)
             }
@@ -59,7 +63,8 @@ enum LabCardFieldExtractor {
         image: UIImage,
         enhancedImage: UIImage,
         patients: [Patient],
-        knownDoctors: [String]
+        knownDoctors: [String],
+        allowUnlabeledName: Bool
     ) async -> LabCardFieldEvidence? {
         let config = ocrConfig(for: field, patients: patients, knownDoctors: knownDoctors)
         var lines: [OCRLine] = []
@@ -88,14 +93,33 @@ enum LabCardFieldExtractor {
         let deduped = dedupe(lines)
         guard !deduped.isEmpty else { return nil }
         if field == .patientName || field == .patientIdentifier {
-            // A crop is context, not proof that every word in it is a name.
-            return extractEvidence(from: deduped).first { $0.field == field }
+            if let labeled = extractEvidence(from: deduped).first(where: { $0.field == field }) {
+                return labeled
+            }
+            return field == .patientName && allowUnlabeledName
+                ? unlabeledPatientNameEvidence(from: deduped) : nil
         }
         let rawText = joinedText(deduped)
         if field == .category, rawText.range(of: #"[0-9]"#, options: .regularExpression) == nil {
             return nil
         }
         return evidenceItem(field: field, rawText: rawText, lines: deduped)
+    }
+
+    /// Only the rectified name region may supply an unlabeled name. It cannot
+    /// borrow an identifier or a saved patient from unrelated card text.
+    static func unlabeledPatientNameEvidence(from lines: [OCRLine]) -> LabCardFieldEvidence? {
+        let candidates = dedupe(lines).filter { line in
+            let text = line.normalizedText.uppercased()
+            let tokens = text.split(whereSeparator: { !$0.isLetter }).map(String.init)
+            return !text.contains(where: \.isNumber)
+                && (tokens.count >= 2 || text.contains(","))
+                && tokens.allSatisfy { !LabCardSemanticResolver.blockedPatientNameWords.contains($0) }
+        }
+        guard candidates.count == 1, let line = candidates.first else { return nil }
+        var item = evidenceItem(field: .patientName, rawText: line.normalizedText, lines: [line.withSourceRegion(.patientName)])
+        item.source = .unlabeledRegion
+        return item
     }
 
     static func extractEvidence(from lines: [OCRLine]) -> [LabCardFieldEvidence] {

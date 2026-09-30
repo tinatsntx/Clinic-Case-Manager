@@ -66,3 +66,16 @@ final class LabPatientLinkServiceTests: XCTestCase {
         XCTAssertTrue(LabPatientLinkService.matches(row, patient: patient))
     }
 }
+
+
+extension LabPatientLinkServiceTests {
+    func testNameOnlyDraftRoundTripsToUnlinkedDisplayKey() throws {
+        let patient = Patient(firstName: "Sam", lastName: "Synthetic", last4: "0000")
+        let draft = try XCTUnwrap(LabPatientLinkService.resolve(input: "SYNTHETIC, S????", patients: [patient]))
+        XCTAssertEqual(draft.patientDisplayKey, "SYNTHETIC S")
+        XCTAssertNil(draft.patientRecordID)
+        XCTAssertNil(draft.canonicalPatientID)
+        XCTAssertFalse(draft.matchedExistingPatient)
+        XCTAssertEqual(LabPatientLinkService.resolve(input: "SYNTHETIC, S0000", patients: [patient])?.patientRecordID, patient.id)
+    }
+}

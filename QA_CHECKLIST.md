@@ -143,3 +143,9 @@ Use synthetic cases and a synthetic doctor whose report email is your own addres
 - Import a synthetic prescription with both `CN001234-1` and `DOC00987` barcodes. Confirm the CN goes into Case number and DOC into the separate Doctor number line, survives reopening, and the CN can be received.
 - Import `DOC00987` without a CN, and a caption with `CN001234-HO`. Confirm neither becomes a saved case number; an exact readable CN barcode may resolve the caption.
 - In Lab, open **Task units & default quantities**, set a task to **Arches**, quantity **2**, and save. Select it for a new quick log and confirm **Workload: 2 arches**. Reopen defaults and confirm persistence; existing case quantities should be unchanged.
+
+## Internal lab card names (Slice A)
+
+- Photograph a synthetic card with `SYNTHETIC, SAM` and no readable identifier. Verify `SYNTHETIC, S????`, the replace-digits message, and an unlinked editable saved row. A saved patient with that name must not supply missing digits.
+- Scan two cards; make the second unreadable. Verify the previous scan-filled patient clears, while a manually typed patient survives. Type during an in-flight scan and replace its photo; late results must not overwrite current edits in Quick Log or Edit.
+- Verify dentist names, category numbers, form headers and `UPPER POUR` cannot become a patient. Conflicting readable patient names must name both readings for review.

@@ -522,6 +522,7 @@ private struct QuickLogSection: View {
     @State private var isSaving: Bool = false
     @State private var isScanningCaseCard: Bool = false
     @State private var activeCaseCardScanID: UUID?
+    @State private var scanFilledPatientValue: String?
     @State private var detectedPanColorName: String?
     @State private var caseCardScanMessage: String?
     @State private var caseCardScanMessageIsError: Bool = false
@@ -895,6 +896,7 @@ private struct QuickLogSection: View {
 
     private func resetAfterSave(keepDoctor: String) {
         activeCaseCardScanID = nil
+        scanFilledPatientValue = nil
         isScanningCaseCard = false
         doctorName = keepDoctor
         patientDisplayKey = ""
@@ -1023,7 +1025,6 @@ private struct QuickLogSection: View {
         isScanningCaseCard = true
         let scanID = UUID()
         activeCaseCardScanID = scanID
-        if overwriteExisting { patientDisplayKey = "" }
         let patientAtScanStart = patientDisplayKey
         let doctorAtScanStart = doctorName
         caseCardScanMessageIsError = false
@@ -1045,6 +1046,11 @@ private struct QuickLogSection: View {
             )
 
             guard activeCaseCardScanID == scanID, selectedPhotoImage === image else { return }
+            if result.patientResolution == nil, overwriteExisting,
+               let scanFilledPatientValue, patientDisplayKey == scanFilledPatientValue {
+                patientDisplayKey = ""
+                self.scanFilledPatientValue = nil
+            }
             guard result.patientResolution != nil || result.doctorName != nil else {
                 caseCardScanMessageIsError = true
                 caseCardScanMessage = caseCardScanDetailedMessage(
@@ -1063,6 +1069,7 @@ private struct QuickLogSection: View {
                patientDisplayKey == patientAtScanStart,
                caseCardScanCanApplyValue(existingValue: trimmedPatient, overwriteExisting: overwriteExisting, result: result) {
                 patientDisplayKey = LabCaseCardScanService.preferredPatientFieldValue(from: patientResolution)
+                scanFilledPatientValue = patientDisplayKey
             }
             let doctorIsFilledFromPanColor = labSettings.doctorName(forPanColorName: selectedPanColorName) != nil
             if let scannedDoctorName = result.doctorName,
@@ -1091,31 +1098,7 @@ private struct QuickLogSection: View {
         }
     }
 
-    private func caseCardScanSuccessMessage(
-        _ result: LabCaseCardScanResult,
-        existingPatient: String,
-        existingDoctor: String
-    ) -> String {
-        var parts: [String] = []
 
-        if let patientResolution = result.patientResolution {
-            parts.append(caseCardScanPatientSuccessMessage(patientResolution))
-        } else if existingPatient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            parts.append("Patient ID still needs confirmation.")
-        }
-
-        if result.doctorName != nil {
-            parts.append(
-                result.matchedKnownDoctor
-                    ? (result.usedStructuredScan ? "Doctor matched from Dentist field." : "Doctor selected from your saved list.")
-                    : "Doctor filled from the case card."
-            )
-        } else if existingDoctor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            parts.append("Doctor still needs confirmation.")
-        }
-
-        return parts.isEmpty ? "Case card scanned." : parts.joined(separator: " ")
-    }
 }
 
 private struct QueueSection: View {
@@ -1664,6 +1647,8 @@ private struct LabWorkDetailView: View {
     @State private var cameraAlertMessage: String?
     @State private var auditEvents: [LabWorkAuditEvent] = []
     @State private var isScanningCaseCard: Bool = false
+    @State private var activeCaseCardScanID: UUID?
+    @State private var scanFilledPatientValue: String?
     @State private var caseCardScanMessage: String?
     @State private var caseCardScanMessageIsError: Bool = false
     @State private var usesSuggestedDueDate: Bool = false
@@ -2483,9 +2468,14 @@ private struct LabWorkDetailView: View {
         }
 
         isScanningCaseCard = true
+        let scanID = UUID()
+        activeCaseCardScanID = scanID
+        if selectedPhotoImage == nil { selectedPhotoImage = image }
+        let patientAtScanStart = patientDisplayKey
+        let doctorAtScanStart = doctorName
         caseCardScanMessageIsError = false
         caseCardScanMessage = LabCaseCardScanProgress.readingText.message
-        defer { isScanningCaseCard = false }
+        defer { if activeCaseCardScanID == scanID { isScanningCaseCard = false } }
 
         do {
             let result = try await LabCaseCardScanService.scanResult(
@@ -2493,11 +2483,18 @@ private struct LabWorkDetailView: View {
                 patients: patients,
                 knownDoctors: doctorOptions,
                 progress: { progress in
+                    guard activeCaseCardScanID == scanID, selectedPhotoImage === image else { return }
                     caseCardScanMessageIsError = false
                     caseCardScanMessage = progress.message
                 }
             )
 
+            guard activeCaseCardScanID == scanID, selectedPhotoImage === image else { return }
+            if result.patientResolution == nil, overwriteExisting,
+               let scanFilledPatientValue, patientDisplayKey == scanFilledPatientValue {
+                patientDisplayKey = ""
+                self.scanFilledPatientValue = nil
+            }
             guard result.patientResolution != nil || result.doctorName != nil else {
                 caseCardScanMessageIsError = true
                 caseCardScanMessage = caseCardScanDetailedMessage(
@@ -2513,10 +2510,13 @@ private struct LabWorkDetailView: View {
             }
 
             if let patientResolution = result.patientResolution,
+               patientDisplayKey == patientAtScanStart,
                caseCardScanCanApplyValue(existingValue: trimmedPatient, overwriteExisting: overwriteExisting, result: result) {
                 patientDisplayKey = LabCaseCardScanService.preferredPatientFieldValue(from: patientResolution)
+                scanFilledPatientValue = patientDisplayKey
             }
             if let scannedDoctorName = result.doctorName,
+               doctorName == doctorAtScanStart,
                caseCardScanCanApplyValue(existingValue: trimmedDoctor, overwriteExisting: overwriteExisting, result: result) {
                 doctorName = scannedDoctorName
             }
@@ -2533,40 +2533,46 @@ private struct LabWorkDetailView: View {
             )
             AppHaptics.success()
         } catch {
+            guard activeCaseCardScanID == scanID, selectedPhotoImage === image else { return }
             caseCardScanMessageIsError = true
             caseCardScanMessage = "Case-card scan failed: \(error.localizedDescription)"
             AppHaptics.error()
         }
     }
 
-    private func caseCardScanSuccessMessage(
-        _ result: LabCaseCardScanResult,
-        existingPatient: String,
-        existingDoctor: String
-    ) -> String {
-        var parts: [String] = []
 
-        if let patientResolution = result.patientResolution {
-            parts.append(caseCardScanPatientSuccessMessage(patientResolution))
-        } else if existingPatient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            parts.append("Patient ID still needs confirmation.")
-        }
+}
 
-        if result.doctorName != nil {
-            parts.append(
-                result.matchedKnownDoctor
-                    ? (result.usedStructuredScan ? "Doctor matched from Dentist field." : "Doctor selected from your saved list.")
-                    : "Doctor filled from the case card."
-            )
-        } else if existingDoctor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            parts.append("Doctor still needs confirmation.")
-        }
+private func caseCardScanSuccessMessage(
+    _ result: LabCaseCardScanResult,
+    existingPatient: String,
+    existingDoctor: String
+) -> String {
+    var parts: [String] = []
 
-        return parts.isEmpty ? "Case card scanned." : parts.joined(separator: " ")
+    if let patientResolution = result.patientResolution {
+        parts.append(caseCardScanPatientSuccessMessage(patientResolution))
+    } else if existingPatient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        parts.append("Patient ID still needs confirmation.")
     }
+
+    if result.doctorName != nil {
+        parts.append(
+            result.matchedKnownDoctor
+                ? (result.usedStructuredScan ? "Doctor matched from Dentist field." : "Doctor selected from your saved list.")
+                : "Doctor filled from the case card."
+        )
+    } else if existingDoctor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        parts.append("Doctor still needs confirmation.")
+    }
+
+    return parts.isEmpty ? "Case card scanned." : parts.joined(separator: " ")
 }
 
 private func caseCardScanPatientSuccessMessage(_ patientResolution: LabPatientResolution) -> String {
+    if LabCaseCardScanService.nameOnlyDraft(from: patientResolution) != nil {
+        return "Patient name filled; replace ???? with the last 4 digits from the card."
+    }
     if LabPatientLinkService.isPartialIdentifierResolution(patientResolution) {
         return "Patient last 4 filled; patient name still needs confirmation."
     }

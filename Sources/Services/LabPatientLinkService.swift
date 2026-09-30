@@ -8,6 +8,15 @@ struct LabPatientResolution: Equatable {
 }
 
 enum LabPatientLinkService {
+    static func nameOnlyResolution(lastName: String, firstInitial: String) -> LabPatientResolution {
+        LabPatientResolution(
+            patientRecordID: nil,
+            patientDisplayKey: "\(lastName.uppercased()) \(firstInitial.prefix(1).uppercased())",
+            canonicalPatientID: nil,
+            matchedExistingPatient: false
+        )
+    }
+
     static func resolve(input: String, patients: [Patient]) -> LabPatientResolution? {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }

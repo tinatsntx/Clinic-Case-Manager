@@ -853,3 +853,55 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertTrue(result.matchedKnownDoctor)
     }
 }
+
+
+extension LabCaseCardScanServiceTests {
+    func testPlainTextLabeledNameOnlyFillsDraft() throws {
+        let result = try XCTUnwrap(LabCaseCardScanService.patientResolution(from: "Patient Name SYNTHETIC SAM", patients: []))
+        XCTAssertEqual(LabCaseCardScanService.preferredPatientFieldValue(from: result), "SYNTHETIC, S????")
+        XCTAssertNil(result.patientRecordID)
+        XCTAssertNil(result.canonicalPatientID)
+    }
+
+    func testPlainTextNameOnlyIgnoresDoctorNameAsSavedPatient() throws {
+        let saved = Patient(firstName: "Sample", lastName: "Alpha", last4: "0000")
+        let result = try XCTUnwrap(LabCaseCardScanService.patientResolution(from: "Patient Name SYNTHETIC SAM\nDentist ALPHA SAMPLE", patients: [saved]))
+        XCTAssertEqual(result.patientDisplayKey, "SYNTHETIC S")
+        XCTAssertNil(result.patientRecordID)
+        XCTAssertNil(LabCaseCardScanService.patientResolution(from: "Dentist\nALPHA SAMPLE", patients: [saved]))
+    }
+
+    func testTwoWordLabDescriptorLineIsNotANameOnlyPatient() {
+        for text in ["UPPER POUR", "LOWER POUR", "CUSTOM TRAY", "WAX RIM"] {
+            XCTAssertNil(LabCaseCardScanService.patientResolution(from: text, patients: []), text)
+        }
+    }
+
+    func testConflictingPipelineReadingsKeepLabeledReadingAndWarn() {
+        let labeled = LabPatientLinkService.resolve(input: "SYNTHETIC, S0000", patients: [])!
+        let other = LabPatientLinkService.resolve(input: "SAMPLE, S0000", patients: [])!
+        XCTAssertEqual(LabCaseCardScanService.preferredPatientResolution([labeled, other]), labeled)
+        XCTAssertEqual(LabCaseCardScanService.patientReadingConflict([labeled, other]), ["SYNTHETIC, S0000", "SAMPLE, S0000"])
+        let result = LabCaseCardScanService.scanResult(from: "Patient Name SYNTHETIC SAM\nPatient Name SAMPLE SAM", patients: [], knownDoctors: [])
+        XCTAssertTrue(result.warnings.joined().contains("Two different patient readings"))
+        XCTAssertNil(result.patientResolution)
+    }
+
+    func testAIHintedNameWithoutLast4YieldsUnlinkedDraft() throws {
+        let result = try XCTUnwrap(LabCaseCardScanService.aiHintedPatientResolution(from: PatientIdentityHint(lastName: "SYNTHETIC", firstInitial: "S", last4: nil), patients: [Patient(firstName: "Sam", lastName: "Synthetic", last4: "0000")], metadata: AIExtractionFieldMetadata(source: .ai, confidence: 0.9)))
+        XCTAssertEqual(result.patientDisplayKey, "SYNTHETIC S")
+        XCTAssertNil(result.patientRecordID)
+        XCTAssertNil(result.canonicalPatientID)
+    }
+
+    func testAINameOnlyDoesNotOverrideLocalCanonical() {
+        let local = LabPatientLinkService.resolve(input: "SYNTHETIC, S0000", patients: [])!
+        let ai = LabPatientLinkService.nameOnlyResolution(lastName: "SYNTHETIC", firstInitial: "S")
+        XCTAssertEqual(LabCaseCardScanService.mergedAIPatientResolution(verified: ai, local: local, aiLast4: nil), local)
+        XCTAssertTrue(LabCaseCardScanService.patientReadingConflict([local, ai]).isEmpty)
+    }
+
+    func testPreferredPatientFieldValueRendersNameOnlyDraft() {
+        XCTAssertEqual(LabCaseCardScanService.preferredPatientFieldValue(from: LabPatientLinkService.nameOnlyResolution(lastName: "SYNTHETIC", firstInitial: "S")), "SYNTHETIC, S????")
+    }
+}

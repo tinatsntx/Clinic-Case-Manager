@@ -254,7 +254,7 @@ final class LabSettingsService: ObservableObject {
     }
 
     var casePanColorOptions: [String] {
-        Self.panColorOptions(from: doctorPanColorMappings)
+        Self.panColorPickerOptions(from: doctorPanColorMappings)
     }
 
     var taskDisplayNames: [String] {
@@ -491,6 +491,17 @@ final class LabSettingsService: ObservableObject {
         }
 
         return doctorKeyOrder.compactMap { mappingsByDoctorKey[$0] }
+    }
+
+    static func panColorPickerOptions(from mappings: [LabDoctorPanColorMapping]) -> [String] {
+        let configured = panColorOptions(from: mappings)
+        var output: [String] = []
+        for family in LabCasePanColorFamily.allCases {
+            let aliases = configured.filter { LabCasePanColorDetectionService.configuredFamily(for: $0) == family }
+            output += aliases.isEmpty ? [family.rawValue] : aliases
+        }
+        output += configured.filter { LabCasePanColorDetectionService.configuredFamily(for: $0) == nil }
+        return output
     }
 
     static func panColorOptions(from mappings: [LabDoctorPanColorMapping]) -> [String] {

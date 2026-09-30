@@ -63,3 +63,12 @@ final class LabSettingsServiceTests: XCTestCase {
         XCTAssertEqual(doctors, ["Dr Cao", "Dr Tran"])
     }
 }
+
+
+extension LabSettingsServiceTests {
+    func testPanColorPickerOptionsMergeStandardPaletteWithAliases() {
+        let mappings = [LabDoctorPanColorMapping(doctorName: "Sample Alpha", panColorName: "Silver"), LabDoctorPanColorMapping(doctorName: "Sample Beta", panColorName: "Aqua"), LabDoctorPanColorMapping(doctorName: "Sample Gamma", panColorName: "Blue"), LabDoctorPanColorMapping(doctorName: "Sample Delta", panColorName: "Custom pan")]
+        XCTAssertEqual(LabSettingsService.panColorPickerOptions(from: []), LabCasePanColorFamily.allCases.map(\.rawValue))
+        XCTAssertEqual(LabSettingsService.panColorPickerOptions(from: mappings), ["Silver", "Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Pink", "Black", "White", "Custom pan"])
+    }
+}

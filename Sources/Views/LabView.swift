@@ -524,6 +524,10 @@ private struct QuickLogSection: View {
     @State private var activeCaseCardScanID: UUID?
     @State private var scanFilledPatientValue: String?
     @State private var detectedPanColorName: String?
+    @State private var activePanDetectionID: UUID?
+    @State private var isDetectingPanColor = false
+    @State private var doctorFieldSource: LabDoctorFieldSource = .empty
+    @State private var lastProgrammaticDoctorValue: String?
     @State private var caseCardScanMessage: String?
     @State private var caseCardScanMessageIsError: Bool = false
     @State private var casePanColorDetectionMessage: String?
@@ -578,6 +582,8 @@ private struct QuickLogSection: View {
                             selectedPhotoImage = nil
                             caseCardScanMessage = nil
                             selectedPanColorName = ""
+                            activePanDetectionID = nil
+                            isDetectingPanColor = false
                             casePanColorDetectionMessage = nil
                             casePanColorDetectionIsWarning = false
                         }
@@ -616,6 +622,7 @@ private struct QuickLogSection: View {
                     HStack(spacing: 8) {
                         ForEach(doctorOptions, id: \.self) { option in
                             Button(option) {
+                                doctorFieldSource = .user
                                 doctorName = option
                                 AppHaptics.selection()
                             }
@@ -628,33 +635,7 @@ private struct QuickLogSection: View {
                 .listRowInsets(EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14))
             }
 
-            if !labSettings.casePanColorOptions.isEmpty {
-                Picker("Case pan color", selection: $selectedPanColorName) {
-                    Text("None").tag("")
-                    ForEach(labSettings.casePanColorOptions, id: \.self) { colorName in
-                        Text(colorName).tag(colorName)
-                    }
-                }
-
-                if !selectedPanColorName.isEmpty {
-                    let mappedDoctors = labSettings.doctorNames(forPanColorName: selectedPanColorName)
-                    if mappedDoctors.count == 1 {
-                        Text("Pan color maps to \(mappedDoctors[0]).")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    } else if mappedDoctors.count > 1 {
-                        Text("This pan color is assigned to more than one doctor. Choose the doctor manually.")
-                            .font(.caption2)
-                            .foregroundStyle(ClinicVAColor.statusDueSoon)
-                    }
-                }
-
-                if let casePanColorDetectionMessage {
-                    Text(casePanColorDetectionMessage)
-                        .font(.caption2)
-                        .foregroundStyle(casePanColorDetectionIsWarning ? ClinicVAColor.statusDueSoon : .secondary)
-                }
-            }
+            LabPanColorPicker(selection: $selectedPanColorName, message: casePanColorDetectionMessage, isWarning: casePanColorDetectionIsWarning, isDetecting: isDetectingPanColor)
 
             TextField("Doctor", text: $doctorName)
             TextField("Patient ID", text: $patientDisplayKey)
@@ -765,6 +746,9 @@ private struct QuickLogSection: View {
         .onChange(of: selectedStatus) { _, _ in
             AppHaptics.selection()
         }
+        .onChange(of: doctorName) { _, value in
+            if value != lastProgrammaticDoctorValue { doctorFieldSource = value.isEmpty ? .empty : .user }
+        }
         .onChange(of: selectedPanColorName) { _, newValue in
             if newValue != detectedPanColorName {
                 casePanColorDetectionMessage = nil
@@ -861,7 +845,8 @@ private struct QuickLogSection: View {
             completedByTech: nil,
             sourceKey: WorkSource.inHouseLab.rawValue,
             cardPhotoRelativePath: photoFilename,
-            isArchived: false
+            isArchived: false,
+            panColorName: LabWorkLog.trimmedValue(selectedPanColorName)
         )
         row.updateStatus(selectedStatus, actorName: technicianName, timestamp: receivedAt)
         if row.status == .inProgress,
@@ -896,6 +881,10 @@ private struct QuickLogSection: View {
 
     private func resetAfterSave(keepDoctor: String) {
         activeCaseCardScanID = nil
+        activePanDetectionID = nil
+        isDetectingPanColor = false
+        doctorFieldSource = .empty
+        lastProgrammaticDoctorValue = nil
         scanFilledPatientValue = nil
         isScanningCaseCard = false
         doctorName = keepDoctor
@@ -962,55 +951,44 @@ private struct QuickLogSection: View {
         dueDate = suggestedDueDateForSelection
     }
 
+    private func setProgrammaticDoctor(_ value: String, source: LabDoctorFieldSource) {
+        lastProgrammaticDoctorValue = value
+        doctorFieldSource = source
+        doctorName = value
+    }
+
     private func applyDoctorForPanColor(_ panColorName: String) {
-        guard !panColorName.isEmpty else {
-            casePanColorDetectionMessage = nil
-            casePanColorDetectionIsWarning = false
-            return
-        }
         guard let mappedDoctor = labSettings.doctorName(forPanColorName: panColorName) else { return }
-        doctorName = mappedDoctor
-        if casePanColorDetectionIsWarning {
-            casePanColorDetectionMessage = nil
-            casePanColorDetectionIsWarning = false
+        if doctorFieldSource != .user {
+            setProgrammaticDoctor(mappedDoctor, source: .panColor)
+        } else if let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: mappedDoctor, scannedDoctor: doctorName) {
+            casePanColorDetectionMessage = conflict
+            casePanColorDetectionIsWarning = true
         }
-        AppHaptics.selection()
     }
 
     private func detectAndApplyPanColor(from image: UIImage) {
-        doctorName = ""
+        let detectionID = UUID()
+        activePanDetectionID = detectionID
+        isDetectingPanColor = true
         detectedPanColorName = nil
-        guard !labSettings.casePanColorOptions.isEmpty else {
-            selectedPanColorName = ""
-            casePanColorDetectionMessage = nil
-            casePanColorDetectionIsWarning = false
-            return
-        }
-
-        guard let result = LabCasePanColorDetectionService.detectPanColor(
-            in: image,
-            configuredColorNames: labSettings.casePanColorOptions
-        ) else {
-            selectedPanColorName = ""
-            casePanColorDetectionMessage = "Pan color was not clear enough from the photo. Choose it manually if needed."
-            casePanColorDetectionIsWarning = true
-            return
-        }
-
-        detectedPanColorName = result.panColorName
-        selectedPanColorName = result.panColorName
-        let mappedDoctors = labSettings.doctorNames(forPanColorName: result.panColorName)
-        let confidenceLabel = "\(Int((result.confidence * 100).rounded()))%"
-        if mappedDoctors.count == 1 {
-            doctorName = mappedDoctors[0]
-            casePanColorDetectionMessage = "Detected \(result.detectedFamilyName) pan (\(confidenceLabel)); doctor filled from your settings."
-            casePanColorDetectionIsWarning = false
-        } else if mappedDoctors.count > 1 {
-            casePanColorDetectionMessage = "Detected \(result.detectedFamilyName) pan (\(confidenceLabel)), but that color is assigned to more than one doctor."
-            casePanColorDetectionIsWarning = true
-        } else {
-            casePanColorDetectionMessage = "Detected \(result.detectedFamilyName) pan (\(confidenceLabel)); choose the doctor manually."
-            casePanColorDetectionIsWarning = true
+        Task { @MainActor in
+            let observation = await LabCardPanColorIntake.observe(image: image)
+            guard activePanDetectionID == detectionID, selectedPhotoImage === image else { return }
+            isDetectingPanColor = false
+            let outcome = LabCardPanColorIntake.outcome(observation: observation, mappings: labSettings.doctorPanColorMappings)
+            detectedPanColorName = outcome.selectedPanColorName
+            selectedPanColorName = outcome.selectedPanColorName ?? ""
+            casePanColorDetectionMessage = outcome.message
+            casePanColorDetectionIsWarning = outcome.isWarning
+            if let mappedDoctor = outcome.mappedDoctor {
+                if doctorFieldSource == .empty || doctorFieldSource == .panColor {
+                    setProgrammaticDoctor(mappedDoctor, source: .panColor)
+                } else if let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: mappedDoctor, scannedDoctor: doctorName) {
+                    casePanColorDetectionMessage = outcome.message + " " + conflict
+                    casePanColorDetectionIsWarning = true
+                }
+            }
         }
     }
 
@@ -1071,12 +1049,16 @@ private struct QuickLogSection: View {
                 patientDisplayKey = LabCaseCardScanService.preferredPatientFieldValue(from: patientResolution)
                 scanFilledPatientValue = patientDisplayKey
             }
-            let doctorIsFilledFromPanColor = labSettings.doctorName(forPanColorName: selectedPanColorName) != nil
+            let panDoctor = labSettings.doctorName(forPanColorName: selectedPanColorName)
+            let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: panDoctor, scannedDoctor: result.doctorName)
             if let scannedDoctorName = result.doctorName,
-               doctorName == doctorAtScanStart,
-               !doctorIsFilledFromPanColor,
+               doctorName == doctorAtScanStart, doctorFieldSource != .user, panDoctor == nil,
                caseCardScanCanApplyValue(existingValue: trimmedDoctor, overwriteExisting: overwriteExisting, result: result) {
-                doctorName = scannedDoctorName
+                setProgrammaticDoctor(scannedDoctorName, source: .scan)
+            }
+            if let conflict {
+                casePanColorDetectionMessage = conflict
+                casePanColorDetectionIsWarning = true
             }
 
             caseCardScanMessageIsError = false
@@ -1627,6 +1609,11 @@ private struct LabWorkDetailView: View {
     let row: LabWorkLog
     let onUpdated: (String, Bool) -> Void
 
+    @State private var selectedPanColorName: String
+    @State private var activePanDetectionID: UUID?
+    @State private var isDetectingPanColor = false
+    @State private var casePanColorDetectionMessage: String?
+    @State private var casePanColorDetectionIsWarning = false
     @State private var doctorName: String
     @State private var patientDisplayKey: String
     @State private var selectedTaskKeys: Set<String>
@@ -1680,6 +1667,7 @@ private struct LabWorkDetailView: View {
         self.row = row
         self.onUpdated = onUpdated
         _doctorName = State(initialValue: row.doctorName)
+        _selectedPanColorName = State(initialValue: row.panColorName ?? "")
         _patientDisplayKey = State(initialValue: row.patientDisplayKey)
         _selectedTaskKeys = State(initialValue: Set(row.taskTypeKeys))
         _primaryTaskKey = State(initialValue: row.primaryTaskTypeKey ?? row.taskTypeKeys.first)
@@ -1724,6 +1712,8 @@ private struct LabWorkDetailView: View {
                         Button("Remove photo", role: .destructive) {
                             selectedPhotoImage = nil
                             selectedPhotoItem = nil
+                            activePanDetectionID = nil
+                            isDetectingPanColor = false
                             markPhotoForRemoval = true
                             caseCardScanMessage = nil
                         }
@@ -1733,6 +1723,8 @@ private struct LabWorkDetailView: View {
                 Button(isScanningCaseCard ? "Scanning case card..." : "Scan card to fill patient and doctor") {
                     guard let currentCardImage else { return }
                     Task {
+                        selectedPhotoImage = currentCardImage
+                        detectAndApplyPanColor(from: currentCardImage)
                         await scanCaseCard(using: currentCardImage, overwriteExisting: true)
                     }
                 }
@@ -1758,6 +1750,7 @@ private struct LabWorkDetailView: View {
             }
 
             Section("Details") {
+                LabPanColorPicker(selection: $selectedPanColorName, message: casePanColorDetectionMessage, isWarning: casePanColorDetectionIsWarning, isDetecting: isDetectingPanColor)
                 TextField("Doctor", text: $doctorName)
                 TextField("Patient ID", text: $patientDisplayKey)
                     .textInputAutocapitalization(.characters)
@@ -2042,6 +2035,7 @@ private struct LabWorkDetailView: View {
         .fullScreenCover(isPresented: $showCamera) {
             CameraImagePicker { image in
                 selectedPhotoImage = image
+                detectAndApplyPanColor(from: image)
                 markPhotoForRemoval = false
                 showCamera = false
                 Task {
@@ -2093,6 +2087,14 @@ private struct LabWorkDetailView: View {
         }
         .onChange(of: isScanningCaseCard) { _, _ in
             syncCaptureState()
+        }
+        .onChange(of: selectedPanColorName) { _, value in
+            guard let mappedDoctor = labSettings.doctorName(forPanColorName: value) else { return }
+            if doctorName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { doctorName = mappedDoctor }
+            else if let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: mappedDoctor, scannedDoctor: doctorName) {
+                casePanColorDetectionMessage = conflict
+                casePanColorDetectionIsWarning = true
+            }
         }
         .onChange(of: selectedStatus) { _, _ in
             AppHaptics.selection()
@@ -2148,6 +2150,7 @@ private struct LabWorkDetailView: View {
             replacementFilename = ImageStorageService.shared.save(image: selectedPhotoImage, for: row.id)
         }
 
+        row.panColorName = LabWorkLog.trimmedValue(selectedPanColorName)
         row.doctorName = trimmedDoctor
         row.patientDisplayKey = patientResolution.patientDisplayKey
         row.patientRecordID = patientResolution.patientRecordID
@@ -2364,6 +2367,7 @@ private struct LabWorkDetailView: View {
         if let data = try? await selectedPhotoItem.loadTransferable(type: Data.self),
            let image = UIImage(data: data) {
             selectedPhotoImage = image
+            detectAndApplyPanColor(from: image)
             markPhotoForRemoval = false
             await scanCaseCard(using: image, overwriteExisting: false)
         }
@@ -2459,6 +2463,28 @@ private struct LabWorkDetailView: View {
         }
     }
 
+    private func detectAndApplyPanColor(from image: UIImage) {
+        let detectionID = UUID()
+        activePanDetectionID = detectionID
+        isDetectingPanColor = true
+        Task { @MainActor in
+            let observation = await LabCardPanColorIntake.observe(image: image)
+            guard activePanDetectionID == detectionID, selectedPhotoImage === image else { return }
+            isDetectingPanColor = false
+            let outcome = LabCardPanColorIntake.outcome(observation: observation, mappings: labSettings.doctorPanColorMappings)
+            selectedPanColorName = outcome.selectedPanColorName ?? ""
+            casePanColorDetectionMessage = outcome.message
+            casePanColorDetectionIsWarning = outcome.isWarning
+            if let mappedDoctor = outcome.mappedDoctor {
+                if doctorName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { doctorName = mappedDoctor }
+                else if let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: mappedDoctor, scannedDoctor: doctorName) {
+                    casePanColorDetectionMessage = outcome.message + " " + conflict
+                    casePanColorDetectionIsWarning = true
+                }
+            }
+        }
+    }
+
     @MainActor
     private func scanCaseCard(using image: UIImage, overwriteExisting: Bool) async {
         let trimmedPatient = patientDisplayKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2516,9 +2542,14 @@ private struct LabWorkDetailView: View {
                 scanFilledPatientValue = patientDisplayKey
             }
             if let scannedDoctorName = result.doctorName,
-               doctorName == doctorAtScanStart,
+               doctorName == doctorAtScanStart, trimmedDoctor.isEmpty,
                caseCardScanCanApplyValue(existingValue: trimmedDoctor, overwriteExisting: overwriteExisting, result: result) {
                 doctorName = scannedDoctorName
+            }
+
+            if let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: labSettings.doctorName(forPanColorName: selectedPanColorName), scannedDoctor: result.doctorName) {
+                casePanColorDetectionMessage = conflict
+                casePanColorDetectionIsWarning = true
             }
 
             caseCardScanMessageIsError = false
@@ -2823,5 +2854,37 @@ private struct LabWorkloadEditor: View {
         let key = selectedPrimaryTaskKey.wrappedValue
         guard !key.isEmpty else { return nil }
         return taskPerformanceByKey[key]
+    }
+}
+
+
+private enum LabDoctorFieldSource { case empty, user, panColor, scan }
+
+private struct LabPanColorPicker: View {
+    @StateObject private var settings = LabSettingsService.shared
+    @Binding var selection: String
+    let message: String?
+    let isWarning: Bool
+    let isDetecting: Bool
+
+    private var options: [String] {
+        let palette = settings.casePanColorOptions
+        return selection.isEmpty || palette.contains(selection) ? palette : palette + [selection]
+    }
+
+    var body: some View {
+        Picker("Case pan color", selection: $selection) {
+            Text("None").tag("")
+            ForEach(options, id: \.self) { Text($0).tag($0) }
+        }
+        if isDetecting {
+            HStack { ProgressView().controlSize(.small); Text("Detecting pan color...") }.font(.caption2)
+        } else if let message {
+            Text(message).font(.caption2).foregroundStyle(isWarning ? ClinicVAColor.statusDueSoon : .secondary)
+        } else if !selection.isEmpty {
+            let doctors = settings.doctorNames(forPanColorName: selection)
+            Text(doctors.count == 1 ? "Pan color maps to \(doctors[0])." : "Choose the doctor manually; this color has no unique doctor mapping.")
+                .font(.caption2).foregroundStyle(.secondary)
+        }
     }
 }

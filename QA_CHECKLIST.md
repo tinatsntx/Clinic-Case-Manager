@@ -149,3 +149,10 @@ Use synthetic cases and a synthetic doctor whose report email is your own addres
 - Photograph a synthetic card with `SYNTHETIC, SAM` and no readable identifier. Verify `SYNTHETIC, S????`, the replace-digits message, and an unlinked editable saved row. A saved patient with that name must not supply missing digits.
 - Scan two cards; make the second unreadable. Verify the previous scan-filled patient clears, while a manually typed patient survives. Type during an in-flight scan and replace its photo; late results must not overwrite current edits in Quick Log or Edit.
 - Verify dentist names, category numbers, form headers and `UPPER POUR` cannot become a patient. Conflicting readable patient names must name both readings for review.
+
+## Internal lab pan colors (Slice B)
+
+- Remove all doctor pan mappings. Confirm the full pan-color picker remains visible, a colored-pan photo reports its family, and unmapped colors explain where to add a mapping.
+- Map one doctor to Green; scan a synthetic card in a green pan and verify doctor fill. Select a different doctor manually, replace the photo and verify it survives. A different OCR doctor must produce a conflict message.
+- Verify Edit shows the saved pan color and preserves the saved doctor after photo replacement/rescan. Back up/restore and verify colors plus doctor mappings survive; an older backup without mappings must leave existing mappings intact.
+- Use metal, pink with red wax, tilted, mixed-color and dim-light photos. Uncertain observations require a manual choice; compare Scan details once Slice C lands.

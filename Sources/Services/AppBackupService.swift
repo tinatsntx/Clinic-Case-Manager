@@ -127,13 +127,14 @@ enum AppBackupService {
     static func restoreBackup(
         from fileURL: URL,
         in context: ModelContext,
-        operations: AppBackupRestoreOperations = .live
+        operations: AppBackupRestoreOperations = .live,
+        restoreLabSettings: Bool = true
     ) throws -> AppBackupSummary {
         let values = try fileURL.resourceValues(forKeys: [.isDirectoryKey])
         if values.isDirectory == true {
-            return try restoreBackupPackage(from: fileURL, in: context, operations: operations)
+            return try restoreBackupPackage(from: fileURL, in: context, operations: operations, restoreLabSettings: restoreLabSettings)
         }
-        return try restoreLegacyBackup(from: fileURL, in: context, operations: operations)
+        return try restoreLegacyBackup(from: fileURL, in: context, operations: operations, restoreLabSettings: restoreLabSettings)
     }
 
     static func savePreparedBackup(from preparedBackupURL: URL, to directoryURL: URL) throws -> URL {
@@ -220,6 +221,7 @@ enum AppBackupService {
             appointments: appointments.map(BackupPayload.AppointmentRecord.init),
             cdlCases: cdlCases.map(BackupPayload.CDLCaseRecord.init),
             labWorkLogs: labWorkLogs.map(BackupPayload.LabWorkRecord.init),
+            labDoctorPanColorMappings: LabSettingsService.shared.doctorPanColorMappings,
             doctorContacts: doctorContacts.map(BackupPayload.DoctorContactRecord.init),
             doctorReportLogs: doctorReportLogs.map(BackupPayload.DoctorReportLogRecord.init),
             operationalAssets: operationalAssets.map(BackupPayload.OperationalAssetRecord.init),
@@ -228,11 +230,11 @@ enum AppBackupService {
         )
     }
 
-    private static func restoreLegacyBackup(from fileURL: URL, in context: ModelContext, operations: AppBackupRestoreOperations) throws -> AppBackupSummary {
+    private static func restoreLegacyBackup(from fileURL: URL, in context: ModelContext, operations: AppBackupRestoreOperations, restoreLabSettings: Bool) throws -> AppBackupSummary {
         let data = try Data(contentsOf: fileURL)
         let payload = try decodedPayload(from: data)
         if ([packageSchemaVersion, 4, 3, 2].contains(payload.schemaVersion)), fileURL.lastPathComponent == metadataFilename {
-            return try restoreBackupPackage(from: fileURL.deletingLastPathComponent(), in: context, operations: operations)
+            return try restoreBackupPackage(from: fileURL.deletingLastPathComponent(), in: context, operations: operations, restoreLabSettings: restoreLabSettings)
         }
         guard payload.schemaVersion == legacySchemaVersion else {
             throw AppBackupError.unsupportedSchema(payload.schemaVersion)
@@ -240,7 +242,7 @@ enum AppBackupService {
 
         let legacyImages = try validatedLegacyImages(payload.images ?? [])
 
-        return try replaceLocalData(with: payload, in: context, operations: operations) { filename in
+        return try replaceLocalData(with: payload, in: context, operations: operations, restoreLabSettings: restoreLabSettings) { filename in
             legacyImages[filename]
         }
     }
@@ -255,7 +257,7 @@ enum AppBackupService {
         return lookup
     }
 
-    private static func restoreBackupPackage(from packageURL: URL, in context: ModelContext, operations: AppBackupRestoreOperations) throws -> AppBackupSummary {
+    private static func restoreBackupPackage(from packageURL: URL, in context: ModelContext, operations: AppBackupRestoreOperations, restoreLabSettings: Bool) throws -> AppBackupSummary {
         let metadataURL = packageURL.appendingPathComponent(metadataFilename, isDirectory: false)
         guard FileManager.default.fileExists(atPath: metadataURL.path) else {
             throw AppBackupError.invalidBackupPackage
@@ -267,7 +269,7 @@ enum AppBackupService {
         }
 
         let imagesDirectory = packageURL.appendingPathComponent(imagesDirectoryName, isDirectory: true)
-        return try replaceLocalData(with: payload, in: context, operations: operations) { filename in
+        return try replaceLocalData(with: payload, in: context, operations: operations, restoreLabSettings: restoreLabSettings) { filename in
             let imageURL = imagesDirectory.appendingPathComponent(filename, isDirectory: false)
             return try? Data(contentsOf: imageURL)
         }
@@ -277,6 +279,7 @@ enum AppBackupService {
         with originalPayload: BackupPayload,
         in context: ModelContext,
         operations: AppBackupRestoreOperations,
+        restoreLabSettings: Bool,
         imageDataProvider: (String) -> Data?
     ) throws -> AppBackupSummary {
         // Rollback must never discard unrelated edits, and autosave must not
@@ -341,6 +344,11 @@ enum AppBackupService {
             // Only a successful durable save makes the originals obsolete.
             // An interruption before cleanup can leave unused files, not broken
             // references in the saved database.
+            if restoreLabSettings, let mappings = payload.labDoctorPanColorMappings, !mappings.isEmpty {
+                let settings = LabSettingsService.shared
+                settings.doctorPanColorMappings = LabSettingsService.sanitizedDoctorPanColorMappings(settings.doctorPanColorMappings + mappings)
+                settings.saveSettings()
+            }
             existingImages.forEach(operations.deleteImage)
             _ = PatientCaseLinker.backfillPatientsFromCases(in: context)
             _ = CDLPrivacyService.purgeStoredPHI(in: context)
@@ -798,6 +806,7 @@ private struct BackupPayload: Codable {
         var completedAt: Date?
         var dueAt: Date?
         var doctorName: String
+        var panColorName: String?
         var patientDisplayKey: String
         var patientRecordID: UUID?
         var taskTypeKeys: [String]
@@ -829,6 +838,7 @@ private struct BackupPayload: Codable {
             completedAt = model.completedAt
             dueAt = model.dueAt
             doctorName = model.doctorName
+            panColorName = model.panColorName
             patientDisplayKey = model.patientDisplayKey
             patientRecordID = model.patientRecordID
             taskTypeKeys = model.taskTypeKeys
@@ -874,7 +884,8 @@ private struct BackupPayload: Codable {
                 completedByTech: completedByTech,
                 sourceKey: sourceKey,
                 cardPhotoRelativePath: cardPhotoRelativePath,
-                isArchived: isArchived
+                isArchived: isArchived,
+                panColorName: panColorName
             )
         }
     }
@@ -1067,6 +1078,7 @@ private struct BackupPayload: Codable {
     var appointments: [AppointmentRecord]
     var cdlCases: [CDLCaseRecord]
     var labWorkLogs: [LabWorkRecord]?
+    var labDoctorPanColorMappings: [LabDoctorPanColorMapping]?
     var doctorContacts: [DoctorContactRecord]?
     var doctorReportLogs: [DoctorReportLogRecord]?
     var operationalAssets: [OperationalAssetRecord]?

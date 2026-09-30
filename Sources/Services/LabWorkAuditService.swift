@@ -20,6 +20,7 @@ struct LabWorkAuditEvent: Codable, Identifiable {
 
 struct LabWorkSnapshot {
     let doctorName: String
+    let panColorName: String?
     let patientDisplayKey: String
     let taskTypeKeys: [String]
     let primaryTaskTypeKey: String?
@@ -36,6 +37,7 @@ struct LabWorkSnapshot {
 
     init(row: LabWorkLog) {
         doctorName = row.doctorName
+        panColorName = row.panColorName
         patientDisplayKey = row.patientDisplayKey
         taskTypeKeys = row.taskTypeKeys
         primaryTaskTypeKey = row.primaryTaskTypeKey
@@ -103,6 +105,7 @@ enum LabWorkAuditService {
         }
 
         add("doctor", before.doctorName, after.doctorName)
+        add("panColor", before.panColorName ?? "-", after.panColorName ?? "-")
         add("patient", before.patientDisplayKey, after.patientDisplayKey)
         add("tasks", before.taskTypeKeys.joined(separator: ", "), after.taskTypeKeys.joined(separator: ", "))
         add("primaryTask", before.primaryTaskTypeKey ?? "-", after.primaryTaskTypeKey ?? "-")

@@ -38,7 +38,7 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
                 saved = true
             }
         )
-        let summary = try AppBackupService.restoreBackup(from: package, in: context, operations: operations)
+        let summary = try AppBackupService.restoreBackup(from: package, in: context, operations: operations, restoreLabSettings: false)
         let row = try XCTUnwrap(context.fetch(FetchDescriptor<CDLCaseLog>()).first)
         let filename = try XCTUnwrap(row.attachments?.first)
         XCTAssertEqual(row.docCaseId, "NEW")
@@ -57,7 +57,7 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         context.insert(makeCase(number: "UNSAVED", photo: nil))
         let package = try makePackage(includeImage: true)
         defer { AppBackupService.cleanupPreparedBackup(at: package) }
-        XCTAssertThrowsError(try AppBackupService.restoreBackup(from: package, in: context)) { error in
+        XCTAssertThrowsError(try AppBackupService.restoreBackup(from: package, in: context, restoreLabSettings: false)) { error in
             guard case AppBackupError.unsavedChanges = error else {
                 return XCTFail("Expected unsavedChanges, got \(error)")
             }
@@ -78,7 +78,7 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         original.docCaseId = "EDITED-AFTER-BACKUP"
         try context.save()
 
-        _ = try AppBackupService.restoreBackup(from: package, in: context)
+        _ = try AppBackupService.restoreBackup(from: package, in: context, restoreLabSettings: false)
 
         let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
         XCTAssertEqual(rows.count, 1)
@@ -133,7 +133,7 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
             deleteImage: { files.removeValue(forKey: $0) },
             save: { _ in throw Failure.save }
         )
-        XCTAssertThrowsError(try AppBackupService.restoreBackup(from: package, in: context, operations: operations)) { error in
+        XCTAssertThrowsError(try AppBackupService.restoreBackup(from: package, in: context, operations: operations, restoreLabSettings: false)) { error in
             switch (mode, error) {
             case ("missing", AppBackupError.imageUnavailable),
                  ("write", AppBackupError.imageWriteFailed),

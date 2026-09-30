@@ -26,7 +26,7 @@ final class AppBackupServiceTests: XCTestCase {
 
         let restoreContainer = try makeContainer()
         let restoreContext = ModelContext(restoreContainer)
-        let summary = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext)
+        let summary = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext, restoreLabSettings: false)
 
         XCTAssertEqual(summary.labWorkLogs, 1)
         let restoredRows = try restoreContext.fetch(FetchDescriptor<LabWorkLog>())
@@ -51,7 +51,7 @@ final class AppBackupServiceTests: XCTestCase {
         let restoreContainer = try makeContainer()
         let restoreContext = ModelContext(restoreContainer)
 
-        let summary = try AppBackupService.restoreBackup(from: metadataURL, in: restoreContext)
+        let summary = try AppBackupService.restoreBackup(from: metadataURL, in: restoreContext, restoreLabSettings: false)
 
         XCTAssertEqual(summary.patients, 1)
         let restoredPatients = try restoreContext.fetch(FetchDescriptor<Patient>())
@@ -69,7 +69,7 @@ final class AppBackupServiceTests: XCTestCase {
         let restoreContext = ModelContext(restoreContainer)
 
         XCTAssertThrowsError(
-            try AppBackupService.restoreBackup(from: packageURL, in: restoreContext)
+            try AppBackupService.restoreBackup(from: packageURL, in: restoreContext, restoreLabSettings: false)
         ) { error in
             guard case AppBackupError.invalidBackupPackage = error else {
                 return XCTFail("Expected invalidBackupPackage, got \(error)")
@@ -107,7 +107,7 @@ final class AppBackupServiceTests: XCTestCase {
         let restoreContext = ModelContext(restoreContainer)
 
         XCTAssertThrowsError(
-            try AppBackupService.restoreBackup(from: fileURL, in: restoreContext)
+            try AppBackupService.restoreBackup(from: fileURL, in: restoreContext, restoreLabSettings: false)
         ) { error in
             guard case let AppBackupError.duplicateLegacyImageFilename(filename) = error else {
                 return XCTFail("Expected duplicateLegacyImageFilename, got \(error)")
@@ -224,7 +224,7 @@ final class AppBackupServiceTests: XCTestCase {
 
         let restoreContainer = try makeContainer()
         let restoreContext = ModelContext(restoreContainer)
-        _ = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext)
+        _ = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext, restoreLabSettings: false)
         let restoredRows = try restoreContext.fetch(FetchDescriptor<CDLCaseLog>())
         let restored = try XCTUnwrap(restoredRows.first)
 
@@ -257,7 +257,7 @@ final class AppBackupServiceTests: XCTestCase {
 
         let restoreContainer = try makeContainer()
         let restoreContext = ModelContext(restoreContainer)
-        _ = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext)
+        _ = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext, restoreLabSettings: false)
         let restoredRows = try restoreContext.fetch(FetchDescriptor<LabWorkLog>())
 
         XCTAssertEqual(restoredRows.count, 1)
@@ -287,7 +287,7 @@ final class AppBackupServiceTests: XCTestCase {
 
         let restoreContainer = try makeContainer()
         let restoreContext = ModelContext(restoreContainer)
-        _ = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext)
+        _ = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext, restoreLabSettings: false)
         let restoredRows = try restoreContext.fetch(FetchDescriptor<LabWorkLog>())
 
         XCTAssertEqual(restoredRows.count, 1)
@@ -322,7 +322,7 @@ final class AppBackupServiceTests: XCTestCase {
 
         let restoreContainer = try makeContainer()
         let restoreContext = ModelContext(restoreContainer)
-        let summary = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext)
+        let summary = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext, restoreLabSettings: false)
         let restoredAssets = try restoreContext.fetch(FetchDescriptor<OperationalAsset>())
 
         XCTAssertEqual(summary.operationalAssets, 1)
@@ -371,7 +371,7 @@ final class AppBackupServiceTests: XCTestCase {
 
         let restoreContainer = try makeContainer()
         let restoreContext = ModelContext(restoreContainer)
-        _ = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext)
+        _ = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext, restoreLabSettings: false)
         let restoredRows = try restoreContext.fetch(FetchDescriptor<LabWorkLog>())
 
         XCTAssertEqual(restoredRows.first?.resolvedBatchWorkCount, 2)
@@ -401,5 +401,29 @@ final class AppBackupServiceTests: XCTestCase {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/Chicago") ?? .current
         return calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute)) ?? Date()
+    }
+}
+
+
+extension AppBackupServiceTests {
+    func testBackupRoundTripsLabWorkPanColorAndPanMappings() throws {
+        let source = ModelContext(try makeContainer())
+        source.insert(LabWorkLog(doctorName: "Sample Alpha", patientDisplayKey: "SYNTHETIC S 0000", taskTypeKeys: [LabWorkTaskType.customTray.rawValue], panColorName: "Green"))
+        try source.save()
+        let url = try AppBackupService.exportBackup(in: source)
+        defer { AppBackupService.cleanupPreparedBackup(at: url) }
+        let metadata = url.appendingPathComponent("metadata.json")
+        var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: metadata)) as? [String: Any])
+        XCTAssertNotNil(payload["labDoctorPanColorMappings"])
+        // Use a synthetic mapping in the package, and keep shared settings out
+        // of restore tests. Verify its Codable round trip independently.
+        let mapping = LabDoctorPanColorMapping(doctorName: "Sample Alpha", panColorName: "Green")
+        payload["labDoctorPanColorMappings"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode([mapping]))
+        try JSONSerialization.data(withJSONObject: payload).write(to: metadata)
+        let mappedJSON = try JSONSerialization.data(withJSONObject: payload["labDoctorPanColorMappings"]!)
+        XCTAssertEqual(try JSONDecoder().decode([LabDoctorPanColorMapping].self, from: mappedJSON), [mapping])
+        let destination = ModelContext(try makeContainer())
+        _ = try AppBackupService.restoreBackup(from: url, in: destination, restoreLabSettings: false)
+        XCTAssertEqual(try destination.fetch(FetchDescriptor<LabWorkLog>()).first?.panColorName, "Green")
     }
 }

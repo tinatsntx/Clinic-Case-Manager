@@ -1,0 +1,47 @@
+import XCTest
+@testable import ClinicCaseManagerAgent
+
+final class LabCardPanColorIntakeTests: XCTestCase {
+    private var observation: LabCasePanColorObservation { LabCasePanColorObservation(family: .green, confidence: 0.72, stripVotes: []) }
+
+    func testConfidentUniqueMappingProvidesDoctor() {
+        let result = LabCardPanColorIntake.outcome(observation: observation, mappings: [LabDoctorPanColorMapping(doctorName: "Sample Alpha", panColorName: "Green")])
+        XCTAssertEqual(result.selectedPanColorName, "Green")
+        XCTAssertEqual(result.mappedDoctor, "Sample Alpha")
+        XCTAssertFalse(result.isWarning)
+    }
+
+    func testConfidentUnmappedFamilyStaysVisible() {
+        let result = LabCardPanColorIntake.outcome(observation: observation, mappings: [])
+        XCTAssertEqual(result.selectedPanColorName, "Green")
+        XCTAssertNil(result.mappedDoctor)
+        XCTAssertEqual(result.message, "Detected Green pan (72%); no doctor is assigned to Green yet. Add it under Settings > Doctor contacts.")
+        XCTAssertTrue(result.isWarning)
+    }
+
+    func testConfidentSeveralDoctorsRequiresManualChoice() {
+        let result = LabCardPanColorIntake.outcome(observation: observation, mappings: [LabDoctorPanColorMapping(doctorName: "Sample Alpha", panColorName: "Green"), LabDoctorPanColorMapping(doctorName: "Sample Beta", panColorName: "Green")])
+        XCTAssertEqual(result.selectedPanColorName, "Green")
+        XCTAssertNil(result.mappedDoctor)
+        XCTAssertTrue(result.message.contains("more than one doctor"))
+    }
+
+    func testLowConfidenceDoesNotSelectColorOrDoctor() {
+        let result = LabCardPanColorIntake.outcome(observation: LabCasePanColorObservation(family: .green, confidence: 0.4, stripVotes: []), mappings: [])
+        XCTAssertNil(result.selectedPanColorName)
+        XCTAssertNil(result.mappedDoctor)
+        XCTAssertTrue(result.isWarning)
+    }
+
+    func testMissingObservationRequiresManualChoice() {
+        let result = LabCardPanColorIntake.outcome(observation: nil, mappings: [])
+        XCTAssertNil(result.selectedPanColorName)
+        XCTAssertTrue(result.isWarning)
+    }
+
+    func testDoctorConflictMessageUsesIdentityKey() {
+        XCTAssertNil(LabCardPanColorIntake.doctorConflictMessage(panDoctor: "Dr Sample Alpha", scannedDoctor: "Sample Alpha DDS"))
+        XCTAssertNil(LabCardPanColorIntake.doctorConflictMessage(panDoctor: "Dr Phu Tran", scannedDoctor: "Tran"))
+        XCTAssertNotNil(LabCardPanColorIntake.doctorConflictMessage(panDoctor: "Sample Alpha", scannedDoctor: "Sample Beta"))
+    }
+}

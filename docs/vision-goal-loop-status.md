@@ -1,5 +1,11 @@
 # Vision Goal Loop Status
 
+## Internal lab card intake — Slice B (2026-09-30)
+
+Pan observations now classify the fixed palette independently of doctor mappings and expose confidence, sampled regions and average RGB. The compatibility detector still requires confidence plus one configured alias. Quick Log and Edit always show a palette; background detection rejects stale photos, preserves manual/saved doctors and warns when OCR disagrees with the pan mapping. Selected pan colors persist on `LabWorkLog`, appear in change audits, and round-trip through backups. Backups also include pan mappings, with sanitized settings merge only after a successful restore; tests opt out of restoring shared settings. Added observation/intake/palette tests and a legacy on-disk SwiftData migration fixture.
+
+Validation: local Swift syntax parsing and diff checks pass; iOS unit/UI and archive checks will run after the preceding slice is green. No real-card photo accuracy is claimed yet.
+
 ## Internal lab card intake — Slice A (2026-09-30)
 
 Readable last-first names now fill an editable `SYNTHETIC, S????` draft even without readable identifier digits. The draft saves as an unlinked display key and never borrows a stored identifier. Names from a rectified name region are tagged and warned; form words and dentist fields remain blocked. Pipeline disagreements keep the best reading with caller priority on ties, expose both readings, and still reject different saved patient records. AI name-only readings cannot replace complete local identities. Quick Log retains typed values on a blank result and clears only a prior scan-owned value; Edit also rejects stale results. Targeted text-only resolver, scan, and link tests were added.

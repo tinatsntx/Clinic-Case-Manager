@@ -8,32 +8,55 @@ struct LabCasePanColorDetectionResult: Equatable {
     let confidence: Double
 }
 
-enum LabCasePanColorDetectionService {
-    private enum ColorFamily: String, CaseIterable {
-        case metal = "Metal"
-        case red = "Red"
-        case orange = "Orange"
-        case yellow = "Yellow"
-        case green = "Green"
-        case blue = "Blue"
-        case purple = "Purple"
-        case pink = "Pink"
-        case black = "Black"
-        case white = "White"
-    }
+enum LabCasePanColorFamily: String, CaseIterable, Codable {
+    case metal = "Metal"
+    case red = "Red"
+    case orange = "Orange"
+    case yellow = "Yellow"
+    case green = "Green"
+    case blue = "Blue"
+    case purple = "Purple"
+    case pink = "Pink"
+    case black = "Black"
+    case white = "White"
+}
 
+struct LabCasePanColorRGB: Equatable, Codable {
+    let red: Double
+    let green: Double
+    let blue: Double
+}
+
+struct LabCasePanColorStripVote: Equatable, Codable {
+    let region: CGRect
+    let family: LabCasePanColorFamily?
+    let confidence: Double
+    let averageRGB: LabCasePanColorRGB
+}
+
+struct LabCasePanColorObservation: Equatable, Codable {
+    let family: LabCasePanColorFamily
+    let confidence: Double
+    let stripVotes: [LabCasePanColorStripVote]
+    var isConfident: Bool { confidence >= 0.58 }
+}
+
+enum LabCasePanColorDetectionService {
     private struct Candidate {
-        let family: ColorFamily
+        let family: LabCasePanColorFamily
         let confidence: Double
     }
 
     private struct PixelMetrics {
         var sampledCount: Int = 0
+        var redTotal: Double = 0
+        var greenTotal: Double = 0
+        var blueTotal: Double = 0
         var saturatedCount: Int = 0
         var neutralMidCount: Int = 0
         var blackCount: Int = 0
         var whiteCount: Int = 0
-        var colorCounts: [ColorFamily: Int] = [:]
+        var colorCounts: [LabCasePanColorFamily: Int] = [:]
     }
 
     private struct SamplingRegion {
@@ -54,82 +77,75 @@ enum LabCasePanColorDetectionService {
         configuredColorNames: [String],
         cardBounds: CGRect? = nil
     ) -> LabCasePanColorDetectionResult? {
-        let namesByFamily = configuredColorNamesByFamily(configuredColorNames)
-        guard !namesByFamily.isEmpty,
-              let candidate = bestCandidate(from: image, cardBounds: cardBounds ?? LabCardImageNormalizer.cardBounds(in: image)),
-              candidate.confidence >= 0.58,
-              let configuredNames = namesByFamily[candidate.family],
-              configuredNames.count == 1,
-              let configuredName = configuredNames.first else {
-            return nil
-        }
-
-        return LabCasePanColorDetectionResult(
-            panColorName: configuredName,
-            detectedFamilyName: candidate.family.rawValue,
-            confidence: candidate.confidence
-        )
+        guard let observation = observePanColor(in: image, cardBounds: cardBounds ?? LabCardImageNormalizer.cardBounds(in: image)),
+              observation.isConfident,
+              let name = configuredName(forFamily: observation.family, configuredColorNames: configuredColorNames) else { return nil }
+        return LabCasePanColorDetectionResult(panColorName: name, detectedFamilyName: observation.family.rawValue, confidence: observation.confidence)
     }
 
-    private static func bestCandidate(from image: UIImage, cardBounds: CGRect?) -> Candidate? {
+    static func configuredName(forFamily family: LabCasePanColorFamily, configuredColorNames: [String]) -> String? {
+        let names = configuredColorNamesByFamily(configuredColorNames)[family] ?? []
+        return names.count == 1 ? names.first : nil
+    }
+
+    static func observePanColor(in image: UIImage, cardBounds: CGRect? = nil) -> LabCasePanColorObservation? {
         guard let bitmap = bitmapData(from: image) else { return nil }
-        // Classify all colors before matching the user's mappings. Otherwise an
-        // unconfigured pink tray can turn into a configured red or white doctor.
+        let regions: [SamplingRegion]
         if let cardBounds {
-            return candidateAroundCard(bitmap: bitmap, cardBounds: cardBounds)
+            let x0 = Double(cardBounds.minX), x1 = Double(cardBounds.maxX)
+            let y0 = Double(cardBounds.minY), y1 = Double(cardBounds.maxY)
+            regions = [
+                SamplingRegion(xStart: x0 + 0.02, xEnd: (x0 + x1) / 2, yStart: max(0, y0 - 0.055), yEnd: y0 - 0.008),
+                SamplingRegion(xStart: (x0 + x1) / 2, xEnd: x1 - 0.02, yStart: max(0, y0 - 0.055), yEnd: y0 - 0.008),
+                SamplingRegion(xStart: max(0, x0 - 0.045), xEnd: x0 - 0.005, yStart: y0, yEnd: y1),
+                SamplingRegion(xStart: x1 + 0.005, xEnd: min(1, x1 + 0.045), yStart: y0, yEnd: y1)
+            ].filter { $0.xEnd > $0.xStart && $0.yEnd > $0.yStart }
+        } else { regions = outerPanRegions }
+        let votes = regions.map { region -> LabCasePanColorStripVote in
+            let sample = metrics(from: bitmap.pixels, width: bitmap.width, height: bitmap.height, regions: [region])
+            let candidate = bestSaturatedColorCandidate(sample, minimumCoverage: 0.22, minimumPurity: 0.60)
+                ?? bestNeutralCandidate(sample, preferredFamilies: Set(LabCasePanColorFamily.allCases))
+                ?? weakCandidate(sample)
+            let count = Double(max(1, sample.sampledCount))
+            return LabCasePanColorStripVote(
+                region: CGRect(x: region.xStart, y: region.yStart, width: region.xEnd - region.xStart, height: region.yEnd - region.yStart),
+                family: candidate?.family, confidence: candidate?.confidence ?? 0,
+                averageRGB: LabCasePanColorRGB(red: sample.redTotal / count, green: sample.greenTotal / count, blue: sample.blueTotal / count)
+            )
         }
-        let outerMetrics = metrics(
-            from: bitmap.pixels,
-            width: bitmap.width,
-            height: bitmap.height,
-            regions: outerPanRegions
-        )
-        if let outerColorCandidate = bestSaturatedColorCandidate(
-            outerMetrics,
-            minimumCoverage: 0.12,
-            minimumPurity: 0.34
-        ) {
-            return outerColorCandidate
+        if cardBounds == nil {
+            let sample = metrics(from: bitmap.pixels, width: bitmap.width, height: bitmap.height, regions: regions)
+            guard let candidate = bestSaturatedColorCandidate(sample, minimumCoverage: 0.12, minimumPurity: 0.34)
+                ?? bestNeutralCandidate(sample, preferredFamilies: [.metal]) ?? weakCandidate(sample) else { return nil }
+            return LabCasePanColorObservation(family: candidate.family, confidence: candidate.confidence, stripVotes: votes)
         }
-        if let outerNeutralCandidate = bestNeutralCandidate(
-            outerMetrics,
-            preferredFamilies: [.metal]
-        ) {
-            return outerNeutralCandidate
+        let strongGroups = Dictionary(grouping: votes.filter { $0.family != nil && $0.confidence >= 0.58 }, by: { $0.family! })
+            .filter { $0.value.count >= 2 }
+        if strongGroups.count == 1, let group = strongGroups.first {
+            return LabCasePanColorObservation(family: group.key, confidence: group.value.map(\.confidence).min() ?? 0, stripVotes: votes)
         }
-
-        return nil
+        let groups = Dictionary(grouping: votes.filter { $0.family != nil }, by: { $0.family! })
+        let winner = LabCasePanColorFamily.allCases.compactMap { family -> (LabCasePanColorFamily, Double)? in
+            guard let familyVotes = groups[family] else { return nil }
+            return (family, familyVotes.map(\.confidence).reduce(0, +))
+        }.max { $0.1 < $1.1 }
+        guard let winner else { return nil }
+        return LabCasePanColorObservation(family: winner.0, confidence: min(0.57, winner.1 / Double(max(1, votes.count))), stripVotes: votes)
     }
 
-    private static func candidateAroundCard(
-        bitmap: (pixels: [UInt8], width: Int, height: Int),
-        cardBounds: CGRect
-    ) -> Candidate? {
-        let x0 = Double(cardBounds.minX), x1 = Double(cardBounds.maxX)
-        let y0 = Double(cardBounds.minY), y1 = Double(cardBounds.maxY)
-        // Sample the holder/rim just outside the card. The inside of the card,
-        // wax, models and the towel below it cannot vote for the pan color.
-        let regions = [
-            SamplingRegion(xStart: x0 + 0.02, xEnd: (x0 + x1) / 2, yStart: max(0, y0 - 0.055), yEnd: y0 - 0.008),
-            SamplingRegion(xStart: (x0 + x1) / 2, xEnd: x1 - 0.02, yStart: max(0, y0 - 0.055), yEnd: y0 - 0.008),
-            SamplingRegion(xStart: max(0, x0 - 0.045), xEnd: x0 - 0.005, yStart: y0, yEnd: y1),
-            SamplingRegion(xStart: x1 + 0.005, xEnd: min(1, x1 + 0.045), yStart: y0, yEnd: y1)
-        ].filter { $0.xEnd > $0.xStart && $0.yEnd > $0.yStart }
-        let allFamilies = Set(ColorFamily.allCases)
-        let candidates = regions.compactMap { region -> Candidate? in
-            let sample = metrics(from: bitmap.pixels, width: bitmap.width, height: bitmap.height, regions: [region])
-            return bestSaturatedColorCandidate(sample, minimumCoverage: 0.22, minimumPurity: 0.60)
-                ?? bestNeutralCandidate(sample, preferredFamilies: allFamilies)
-        }
-        let groups = Dictionary(grouping: candidates, by: \.family)
-        let supported = groups.filter { $0.value.count >= 2 }
-        guard supported.count == 1, let match = supported.first else { return nil }
-        return Candidate(family: match.key, confidence: match.value.map(\.confidence).min() ?? 0)
+    private static func weakCandidate(_ metrics: PixelMetrics) -> Candidate? {
+        guard metrics.sampledCount > 0 else { return nil }
+        var counts = metrics.colorCounts
+        counts[.metal] = metrics.neutralMidCount
+        counts[.black] = metrics.blackCount
+        counts[.white] = metrics.whiteCount
+        guard let top = LabCasePanColorFamily.allCases.max(by: { counts[$0, default: 0] < counts[$1, default: 0] }), counts[top, default: 0] > 0 else { return nil }
+        return Candidate(family: top, confidence: min(0.57, Double(counts[top, default: 0]) / Double(metrics.sampledCount) * 0.57))
     }
 
     private static func bestNeutralCandidate(
         _ metrics: PixelMetrics,
-        preferredFamilies: Set<ColorFamily>
+        preferredFamilies: Set<LabCasePanColorFamily>
     ) -> Candidate? {
         guard metrics.sampledCount > 0 else { return nil }
         let total = Double(metrics.sampledCount)
@@ -230,6 +246,9 @@ enum LabCasePanColorDetectionService {
                 let blue = Double(pixels[offset + 2]) / 255.0
                 let hsv = hsvComponents(red: red, green: green, blue: blue)
                 metrics.sampledCount += 1
+                metrics.redTotal += red
+                metrics.greenTotal += green
+                metrics.blueTotal += blue
 
                 if hsv.value < 0.16 {
                     metrics.blackCount += 1
@@ -257,7 +276,7 @@ enum LabCasePanColorDetectionService {
         return metrics
     }
 
-    private static func saturatedFamily(forHue hue: Double, saturation: Double, value: Double) -> ColorFamily {
+    private static func saturatedFamily(forHue hue: Double, saturation: Double, value: Double) -> LabCasePanColorFamily {
         if hue < 18 || hue >= 345 {
             if value > 0.58, saturation < 0.52 {
                 return .pink
@@ -273,9 +292,9 @@ enum LabCasePanColorDetectionService {
         return .red
     }
 
-    private static func configuredColorNamesByFamily(_ colorNames: [String]) -> [ColorFamily: [String]] {
-        var namesByFamily: [ColorFamily: [String]] = [:]
-        var seenKeysByFamily: [ColorFamily: Set<String>] = [:]
+    private static func configuredColorNamesByFamily(_ colorNames: [String]) -> [LabCasePanColorFamily: [String]] {
+        var namesByFamily: [LabCasePanColorFamily: [String]] = [:]
+        var seenKeysByFamily: [LabCasePanColorFamily: Set<String>] = [:]
 
         for colorName in colorNames {
             guard let family = configuredFamily(for: colorName) else { continue }
@@ -291,7 +310,7 @@ enum LabCasePanColorDetectionService {
         return namesByFamily
     }
 
-    private static func configuredFamily(for colorName: String) -> ColorFamily? {
+    static func configuredFamily(for colorName: String) -> LabCasePanColorFamily? {
         let key = LabDoctorPanColorMapping.panColorKey(colorName)
         guard !key.isEmpty else { return nil }
 

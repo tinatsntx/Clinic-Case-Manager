@@ -232,3 +232,35 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
         }
     }
 }
+
+
+extension LabCasePanColorDetectionServiceTests {
+    func testObservationReportsFamilyWithoutConfiguredNames() throws {
+        let observation = try XCTUnwrap(LabCasePanColorDetectionService.observePanColor(in: makeCardAndPan(pan: .green, card: .white), cardBounds: CGRect(x: 0.16, y: 0.30, width: 0.68, height: 0.55)))
+        XCTAssertEqual(observation.family, .green)
+        XCTAssertTrue(observation.isConfident)
+    }
+
+    func testObservationBelowThresholdIsNotConfident() throws {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 260, height: 340)).image { context in
+            UIColor.white.setFill(); context.fill(CGRect(x: 0, y: 0, width: 260, height: 340))
+        }
+        let observation = try XCTUnwrap(LabCasePanColorDetectionService.observePanColor(in: image))
+        XCTAssertEqual(observation.family, .white)
+        XCTAssertFalse(observation.isConfident)
+        XCTAssertNil(LabCasePanColorDetectionService.detectPanColor(in: image, configuredColorNames: ["White"]))
+    }
+
+    func testObservationExposesFourStripVotesAroundCard() throws {
+        let observation = try XCTUnwrap(LabCasePanColorDetectionService.observePanColor(in: makeCardAndPan(pan: .blue, card: .white), cardBounds: CGRect(x: 0.16, y: 0.30, width: 0.68, height: 0.55)))
+        XCTAssertEqual(observation.stripVotes.count, 4)
+        XCTAssertTrue(observation.stripVotes.allSatisfy { $0.family == .blue && $0.averageRGB.blue > $0.averageRGB.red })
+        XCTAssertTrue(observation.stripVotes.allSatisfy { !$0.region.isEmpty })
+    }
+
+    func testConfiguredNameForFamilyRequiresUniqueAlias() {
+        XCTAssertEqual(LabCasePanColorDetectionService.configuredName(forFamily: .blue, configuredColorNames: ["Aqua", "Red"]), "Aqua")
+        XCTAssertNil(LabCasePanColorDetectionService.configuredName(forFamily: .blue, configuredColorNames: ["Aqua", "Blue"]))
+        XCTAssertNil(LabCasePanColorDetectionService.configuredName(forFamily: .green, configuredColorNames: []))
+    }
+}

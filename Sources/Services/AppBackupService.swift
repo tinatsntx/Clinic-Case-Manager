@@ -807,6 +807,9 @@ private struct BackupPayload: Codable {
         var dueAt: Date?
         var doctorName: String
         var panColorName: String?
+        var doctorNotifiedAt: Date?
+        var doctorNotifiedRecipients: String?
+        var doctorNotifiedCompletionAt: Date?
         var patientDisplayKey: String
         var patientRecordID: UUID?
         var taskTypeKeys: [String]
@@ -839,6 +842,9 @@ private struct BackupPayload: Codable {
             dueAt = model.dueAt
             doctorName = model.doctorName
             panColorName = model.panColorName
+            doctorNotifiedAt = model.doctorNotifiedAt
+            doctorNotifiedRecipients = model.doctorNotifiedRecipients
+            doctorNotifiedCompletionAt = model.doctorNotifiedCompletionAt
             patientDisplayKey = model.patientDisplayKey
             patientRecordID = model.patientRecordID
             taskTypeKeys = model.taskTypeKeys
@@ -885,7 +891,10 @@ private struct BackupPayload: Codable {
                 sourceKey: sourceKey,
                 cardPhotoRelativePath: cardPhotoRelativePath,
                 isArchived: isArchived,
-                panColorName: panColorName
+                panColorName: panColorName,
+                doctorNotifiedAt: doctorNotifiedAt,
+                doctorNotifiedRecipients: doctorNotifiedRecipients,
+                doctorNotifiedCompletionAt: doctorNotifiedCompletionAt
             )
         }
     }

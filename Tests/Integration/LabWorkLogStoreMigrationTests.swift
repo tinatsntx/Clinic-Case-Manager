@@ -32,6 +32,9 @@ final class LabWorkLogStoreMigrationTests: XCTestCase {
         XCTAssertEqual(row.id, id)
         XCTAssertEqual(row.patientDisplayKey, "SYNTHETIC S 0000")
         XCTAssertNil(row.panColorName)
+        XCTAssertNil(row.doctorNotifiedAt)
+        XCTAssertNil(row.doctorNotifiedRecipients)
+        XCTAssertNil(row.doctorNotifiedCompletionAt)
         row.panColorName = "Green"
         try context.save()
         XCTAssertEqual(try ModelContext(container).fetch(FetchDescriptor<LabWorkLog>()).first?.panColorName, "Green")

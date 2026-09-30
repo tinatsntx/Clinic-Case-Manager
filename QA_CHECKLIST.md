@@ -2,6 +2,8 @@
 
 Use this checklist before shipping a release build.
 
+2026-09-30 automated evidence: name drafts passed iOS Tests `36780268576` and unsigned build `36781651853`; pan colors passed iOS Tests `36786235135`, unsigned build `36787473413`, and Web Sync CI `36786234885`. Physical card/pan/Mail checks below remain pending.
+
 ## 1. Dashboard
 - Open the app and verify the Dashboard cards load without delay.
 - Confirm each quick action routes to the correct tab (`Patients`, `CDL Cases`, `Tasks`, `Summary`, `Agent`).
@@ -157,3 +159,10 @@ Use synthetic cases and a synthetic doctor whose report email is your own addres
 - Map one doctor to Green; scan a synthetic card in a green pan and verify doctor fill. Select a different doctor manually, replace the photo and verify it survives. A different OCR doctor must produce a conflict message.
 - Verify Edit shows the saved pan color and preserves the saved doctor after photo replacement/rescan. Back up/restore and verify colors plus doctor mappings survive; an older backup without mappings must leave existing mappings intact.
 - Use metal, pink with red wax, tilted, mixed-color and dim-light photos. Uncertain observations require a manual choice; compare Scan details once Slice C lands.
+
+## Email doctor for completed internal lab work (Slice D)
+
+- Complete a synthetic lab row and tap **Email doctor** (also test the Completed trailing swipe). Confirm **Preparing email...** appears immediately, duplicate taps are blocked, and Mail opens with subject `Internal lab case ready`, correct To/CC, patient/tasks/completion/technician and optional linked CDL number. No note or photo should be included.
+- Cancel or save a draft: the row must remain unnotified. Send: verify **Email again**, the sent date/recipients caption and a `doctor-emailed` audit entry. Reopen and complete again: verify a fresh **Email doctor** action. The daily-report toggle must not affect manual email.
+- Test no saved contact, a contact without email, and an ambiguous surname: verify explicit guidance and Add/Edit contact where applicable. With Mail unavailable, verify `Mail is not configured on this device.` The queue reminder must wait while Mail/contact editor is open.
+- Back up/restore a notified synthetic row and verify the sent marker persists. Older stores must open with nil notification fields.

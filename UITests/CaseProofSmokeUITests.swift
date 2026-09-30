@@ -263,3 +263,27 @@ final class CaseProofPopulatedUITests: XCTestCase {
         app.descendants(matching: .any)[identifier]
     }
 }
+
+
+extension CaseProofSmokeUITests {
+    func testCompletedLabCaseEmailShowsMailConfigurationAlert() {
+        app.terminate()
+        app.launchArguments = ["--caseproof-ui-tests", "--caseproof-populated-ui-tests"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Lab"].waitForExistence(timeout: 15))
+        app.tabBars.buttons["Lab"].tap()
+        app.buttons["Completed"].tap()
+        let patient = app.staticTexts["UITEST0, S0000"].firstMatch
+        for _ in 0..<10 where !patient.isHittable { app.swipeUp() }
+        XCTAssertTrue(patient.isHittable)
+        patient.tap()
+        let email = app.buttons["lab.emailDoctor"]
+        for _ in 0..<18 where !email.isHittable { app.swipeUp() }
+        XCTAssertTrue(email.isHittable)
+        email.tap()
+        XCTAssertTrue(app.alerts["Email doctor"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts.staticTexts["Mail is not configured on this device."].exists)
+        app.alerts.buttons["OK"].tap()
+        XCTAssertEqual(email.label, "Email doctor")
+    }
+}

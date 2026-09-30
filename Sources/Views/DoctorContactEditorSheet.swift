@@ -19,10 +19,10 @@ struct DoctorContactEditorSheet: View {
     @State private var preferredTimezone: String
     @State private var validationMessage: String?
 
-    init(doctor: DoctorContact?, onSaved: (() -> Void)? = nil) {
+    init(doctor: DoctorContact?, initialName: String = "", onSaved: (() -> Void)? = nil) {
         self.doctor = doctor
         self.onSaved = onSaved
-        _name = State(initialValue: doctor?.name ?? "")
+        _name = State(initialValue: doctor?.name ?? initialName)
         _emailTo = State(initialValue: doctor?.emailTo ?? "")
         _emailCC = State(initialValue: doctor?.emailCC ?? "")
         _phone = State(initialValue: doctor?.phone ?? "")

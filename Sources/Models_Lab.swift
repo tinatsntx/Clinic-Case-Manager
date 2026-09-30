@@ -373,6 +373,9 @@ final class LabWorkLog: Identifiable {
     var dueAt: Date?
     var doctorName: String
     var panColorName: String?
+    var doctorNotifiedAt: Date?
+    var doctorNotifiedRecipients: String?
+    var doctorNotifiedCompletionAt: Date?
     var patientDisplayKey: String
     var patientRecordID: UUID?
     var taskTypeKeys: [String]
@@ -417,7 +420,10 @@ final class LabWorkLog: Identifiable {
         sourceKey: String = WorkSource.inHouseLab.rawValue,
         cardPhotoRelativePath: String? = nil,
         isArchived: Bool = false,
-        panColorName: String? = nil
+        panColorName: String? = nil,
+        doctorNotifiedAt: Date? = nil,
+        doctorNotifiedRecipients: String? = nil,
+        doctorNotifiedCompletionAt: Date? = nil
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -454,6 +460,9 @@ final class LabWorkLog: Identifiable {
         self.cardPhotoRelativePath = LabWorkLog.trimmedValue(cardPhotoRelativePath)
         self.isArchived = isArchived
         self.panColorName = LabWorkLog.trimmedValue(panColorName)
+        self.doctorNotifiedAt = doctorNotifiedAt
+        self.doctorNotifiedRecipients = doctorNotifiedRecipients
+        self.doctorNotifiedCompletionAt = doctorNotifiedCompletionAt
     }
 
     static func trimmedValue(_ value: String?) -> String? {

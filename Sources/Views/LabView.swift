@@ -1448,6 +1448,9 @@ private struct LabQueueTimerAction {
 }
 
 private struct CompletedSection: View {
+    @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
+    @StateObject private var labSettings = LabSettingsService.shared
+    @StateObject private var emailPresenter = LabCaseDoctorEmailPresenter()
     let rows: [LabWorkLog]
     let doctorOptions: [String]
     let taskOptions: [String]
@@ -1482,9 +1485,20 @@ private struct CompletedSection: View {
                     } label: {
                         LabWorkRowView(row: row)
                     }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        if row.status == .completed {
+                            Button(emailPresenter.isPreparing ? "Preparing email..." : (LabCaseDoctorEmailService.isNotifiedForCurrentCompletion(row) ? "Email again" : "Email doctor")) {
+                                emailPresenter.start(row: row, contacts: doctorContacts, taskLabel: { labSettings.displayName(forTaskKey: $0) }, technicianName: labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName) ?? "Lab technician")
+                            }
+                            .tint(.blue)
+                            .disabled(emailPresenter.isPreparing)
+                            .accessibilityIdentifier("lab.emailDoctor")
+                        }
+                    }
                 }
             }
         }
+        .labCaseDoctorEmailPresentation(emailPresenter)
         .onChange(of: selectedDoctorFilter) { _, _ in
             AppHaptics.selection()
         }
@@ -1605,6 +1619,7 @@ private struct LabWorkDetailView: View {
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
     @StateObject private var labSettings = LabSettingsService.shared
     @StateObject private var cardCaptureState = LabCardCaptureState.shared
+    @StateObject private var emailPresenter = LabCaseDoctorEmailPresenter()
 
     let row: LabWorkLog
     let onUpdated: (String, Bool) -> Void
@@ -1994,6 +2009,17 @@ private struct LabWorkDetailView: View {
             }
 
             Section("Actions") {
+                if row.status == .completed {
+                    Button(emailPresenter.isPreparing ? "Preparing email..." : (LabCaseDoctorEmailService.isNotifiedForCurrentCompletion(row) ? "Email again" : "Email doctor")) {
+                        emailPresenter.start(row: row, contacts: doctorContacts, taskLabel: { labSettings.displayName(forTaskKey: $0) }, technicianName: labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName) ?? "Lab technician", onSent: { refreshAuditEvents() })
+                    }
+                    .disabled(emailPresenter.isPreparing)
+                    .accessibilityIdentifier("lab.emailDoctor")
+                    if LabCaseDoctorEmailService.isNotifiedForCurrentCompletion(row), let sentAt = row.doctorNotifiedAt {
+                        Text("Emailed \(sentAt.formatted(date: .abbreviated, time: .shortened)) to \(row.doctorNotifiedRecipients ?? "")")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 Button("Save Changes") {
                     saveChanges()
                 }
@@ -2021,6 +2047,7 @@ private struct LabWorkDetailView: View {
                 }
             }
         }
+        .labCaseDoctorEmailPresentation(emailPresenter)
         .clinicScreenSurface()
         .navigationTitle(row.patientDisplayKey)
         .toolbar {

@@ -427,3 +427,24 @@ extension AppBackupServiceTests {
         XCTAssertEqual(try destination.fetch(FetchDescriptor<LabWorkLog>()).first?.panColorName, "Green")
     }
 }
+
+
+extension AppBackupServiceTests {
+    func testBackupRoundTripsLabWorkDoctorNotification() throws {
+        let source = ModelContext(try makeContainer())
+        let completion = Date(timeIntervalSince1970: 1_790_000_000)
+        let row = LabWorkLog(completedAt: completion, doctorName: "Sample Alpha", patientDisplayKey: "SYNTHETIC S 0000", taskTypeKeys: ["customTray"], statusKey: LabWorkStatus.completed.rawValue)
+        LabCaseDoctorEmailService.markNotified(row, recipients: ["alpha@example.test"], sentAt: completion.addingTimeInterval(60))
+        source.insert(row)
+        try source.save()
+        let url = try AppBackupService.exportBackup(in: source)
+        defer { AppBackupService.cleanupPreparedBackup(at: url) }
+        let destination = ModelContext(try makeContainer())
+        _ = try AppBackupService.restoreBackup(from: url, in: destination, restoreLabSettings: false)
+        let restored = try XCTUnwrap(destination.fetch(FetchDescriptor<LabWorkLog>()).first)
+        XCTAssertEqual(restored.doctorNotifiedAt, completion.addingTimeInterval(60))
+        XCTAssertEqual(restored.doctorNotifiedRecipients, "alpha@example.test")
+        XCTAssertEqual(restored.doctorNotifiedCompletionAt, completion)
+        XCTAssertTrue(LabCaseDoctorEmailService.isNotifiedForCurrentCompletion(restored))
+    }
+}

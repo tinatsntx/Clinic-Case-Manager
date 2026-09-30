@@ -31,11 +31,16 @@ enum LabCardPanColorIntake {
     }
 
     static func doctorConflictMessage(panDoctor: String?, scannedDoctor: String?) -> String? {
-        guard let panDoctor, let scannedDoctor,
-              !panDoctor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !scannedDoctor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              DoctorDailyReportService.doctorIdentityKey(panDoctor) != DoctorDailyReportService.doctorIdentityKey(scannedDoctor),
-              !DoctorDailyReportService.caseMatchesDoctor(providerName: scannedDoctor, doctor: DoctorContact(name: panDoctor, emailTo: ""), allDoctors: []) else { return nil }
+        guard let panDoctor, let scannedDoctor else { return nil }
+        let panKey = DoctorDailyReportService.doctorIdentityKey(panDoctor)
+        let scannedKey = DoctorDailyReportService.doctorIdentityKey(scannedDoctor)
+        guard !panKey.isEmpty, !scannedKey.isEmpty, panKey != scannedKey else { return nil }
+        let panTokens = panKey.split(separator: " ")
+        let scannedTokens = scannedKey.split(separator: " ")
+        // Titles share an identity key. A surname-only reading may be the
+        // same doctor, but different full names must still raise a conflict.
+        if (panTokens.count == 1 || scannedTokens.count == 1), panTokens.last == scannedTokens.last { return nil }
+
         return "Pan color maps to \(panDoctor), but the card reads \(scannedDoctor). Check the doctor before saving."
     }
 

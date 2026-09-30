@@ -2,7 +2,7 @@
 
 Use this checklist before shipping a release build.
 
-2026-09-30 automated evidence: name drafts passed iOS Tests `36780268576` and unsigned build `36781651853`; pan colors passed iOS Tests `36786235135`, unsigned build `36787473413`, and Web Sync CI `36786234885`. Physical card/pan/Mail checks below remain pending.
+2026-09-30 automated evidence: name drafts passed iOS Tests `36780268576` and unsigned build `36781651853`; pan colors passed iOS Tests `36786235135`, unsigned build `36787473413`, and Web Sync CI `36786234885`; manual doctor email passed iOS Tests `36789564801`, unsigned build `36790794732`, and Web Sync CI `36789564910`. Physical card/pan/Mail checks below remain pending.
 
 ## 1. Dashboard
 - Open the app and verify the Dashboard cards load without delay.
@@ -167,3 +167,10 @@ Use synthetic cases and a synthetic doctor whose report email is your own addres
 - Test no saved contact, a contact without email, and an ambiguous surname: verify explicit guidance and Add/Edit contact where applicable. With Mail unavailable, verify `Mail is not configured on this device.` The queue reminder must wait while Mail/contact editor is open.
 - Back up/restore a notified synthetic row and verify the sent marker persists. Older stores must open with nil notification fields.
 - The simulator smoke uses a stable completed-row navigation identifier and disables queue reminders in the process-only synthetic UI-test settings. On the phone, reminders retain their normal setting and must still wait during Mail/contact editing.
+
+## Lab card scan details and synthetic photo fixtures (Slice C)
+
+- In Quick Log and Edit, scan a synthetic card and expand **Scan details**. Verify rectified thumbnail, card found/confidence, per-field OCR text/confidence/pass, readable patient reasons, both conflicting readings, AI status, pan swatches and winning family. Replace/remove the photo and save a row; details must clear.
+- Save or update an Edit row while a scan/pan observation is running. Verify both busy indicators stop and late results cannot restore old scan details or change the saved fields.
+- Follow `Tests/Fixtures/LabCards/README.md` to supply JPEG/JSON pairs using physical cards/pens/pans and invented patient/doctor data. Run **Lab card scan diagnostics**, download its artifact and inspect `index.md`, the four field crops, pan strips and OCR. Without photos, expect explicit skipped tests and an index explaining why.
+- Keep uncertain fixtures as **probe**. An unexpected pass must fail CI until reviewed/promoted to **proven**; proven fixtures must pass all future scanning changes. Do not upload real patient cards or clinical background information.

@@ -1,0 +1,68 @@
+name: Lab card scan diagnostics
+
+# Runs only synthetic real-card fixtures, with AI disabled, and exports
+# crops/OCR/reasons for review without a local Xcode installation.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostics:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: |
+          set -euo pipefail
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Resolve test simulator
+        id: simulator
+        run: |
+          set -euo pipefail
+          uuid_pattern='[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}'
+          udid=$(xcrun simctl list devices available | grep -E "iPhone 16 \(" | grep -oE "$uuid_pattern" | head -1 || true)
+          if [[ -z "$udid" ]]; then
+            udid=$(xcrun simctl list devices available | grep -E "iPhone" | grep -oE "$uuid_pattern" | head -1)
+          fi
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      - name: Scan synthetic real-card fixtures
+        env:
+          TEST_RUNNER_CCM_SCAN_DIAGNOSTICS_DIR: ${{ github.workspace }}/build/lab-card-scan-diagnostics
+          TEST_SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/lab-card-scan-diagnostics
+          xcodebuild \
+            -project ClinicCaseManagerAgent.xcodeproj \
+            -scheme ClinicCaseManagerAgentTests \
+            -destination "platform=iOS Simulator,id=${TEST_SIMULATOR_UDID}" \
+            -derivedDataPath build/DerivedData \
+            -only-testing:ClinicCaseManagerAgentTests/LabCardFixtureScanTests \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            test
+          ls -la build/lab-card-scan-diagnostics
+
+      - name: Upload lab card scan diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-card-scan-diagnostics
+          path: build/lab-card-scan-diagnostics
+          if-no-files-found: error
+          retention-days: 7

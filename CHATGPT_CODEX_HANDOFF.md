@@ -1,10 +1,18 @@
 # ChatGPT Codex Handoff
 
+## Lab card feedback loop — Slice C (2026-09-30)
+
+Quick Log and Edit now show a collapsed read-only Scan details panel after scanning: bounded rectified thumbnail, card confidence, OCR lines/pass/confidence, patient reason sentences/conflicts, AI status, and pan strip swatches/family/confidence. Diagnostics remain transient, clear on photo change/save, and are excluded from app persistence, sync, audits and backups. Edit also invalidates in-flight scan/pan results when a row updates or saves, stopping its busy indicators and preventing cleared evidence from returning. Normalization carries its card bounds so diagnostics sample the original photo without detecting that rectangle again. Internal local-stage conflicts now survive selection; different visible last-four values remain conflicts, and verified AI cannot choose between distinct saved patient records.
+
+`Tests/Fixtures/LabCards/README.md` documents synthetic handwritten physical-card photos and paired probe/proven manifests. The fixture suite mimics managed-photo compression, disables AI, checks patient/doctor/pan readings and strictly expects probe failures. The manual Lab card scan diagnostics workflow exports card/enhanced/ROI crops, pan strips, OCR text, diagnostic JSON and `index.md`, including on failure. No JPEGs were supplied, so real-photo accuracy remains unproven and the suite must explicitly skip until photos arrive.
+
+Validation: local Swift syntax/diff checks pass; diagnostics Codable/thumbnail and fixture contract tests were added. Names, pan colors and manual email have passed their full iOS tests and unsigned archives (receipts below). This final diagnostics slice is being published for its CI gates. No JPEG fixtures were supplied; photo accuracy and physical phone/Mail checks remain unproven.
+
 ## Completed internal lab cases — Slice D (2026-09-30)
 
 Completed lab cases now offer tap-only Email doctor / Email again in Details and a trailing swipe action. Email uses exact doctor identity first, then the existing fuzzy matcher, ignores the daily-report toggle, prefers a valid email among same-key duplicates, and explicitly handles missing/ambiguous contacts. The plain-text draft includes patient, named tasks, completion/technician and an optional CDL case number; notes/photos are omitted. The presenter immediately shows a busy state, checks Mail availability, holds queue reminders during presentation, and opens Add/Edit contact when needed. Only Mail `.sent` stamps the current completion, saves it and writes `doctor-emailed`; cancel/draft/failure do not. Reopening makes the next completion fresh. Notification fields are optional, backed up, and checked against the legacy migration fixture.
 
-Validation: iOS Tests `36787906168` compiled and passed all unit tests, including recipient, draft, completion-cycle, backup and migration checks. The new UI smoke failed while targeting a patient text label instead of the completed-row navigation control. Completed rows now have stable accessibility identifiers; the smoke taps that control and verifies the destination before emailing. Synthetic UI-test launches disable queue reminders through the process-only argument domain, preserving user settings. CI is being rerun. Physical Mail Send/Cancel checks remain pending.
+Validation: commit `120e5012` passed iOS Tests `36789564801` (unit and UI), unsigned build `36790794732`, and Web Sync CI `36789564910`. The simulator smoke navigates through a stable completed-row identifier, taps Email doctor, checks the Mail-not-configured alert, and verifies the case stays unnotified. Synthetic UI-test launches suppress queue reminders only in the process argument domain; user settings are preserved. Physical Mail Send/Cancel/contact-editor checks remain open.
 
 ## Internal lab card intake — Slice B (2026-09-30)
 

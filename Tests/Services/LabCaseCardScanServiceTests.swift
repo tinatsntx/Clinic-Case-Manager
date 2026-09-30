@@ -905,3 +905,20 @@ extension LabCaseCardScanServiceTests {
         XCTAssertEqual(LabCaseCardScanService.preferredPatientFieldValue(from: LabPatientLinkService.nameOnlyResolution(lastName: "SYNTHETIC", firstInitial: "S")), "SYNTHETIC, S????")
     }
 }
+
+
+extension LabCaseCardScanServiceTests {
+    func testDifferentVisibleLast4ValuesAreReportedAsConflict() {
+        let first = LabPatientLinkService.resolve(input: "SYNTHETIC, S0000", patients: [])!
+        let second = LabPatientLinkService.resolve(input: "SYNTHETIC, S0001", patients: [])!
+        XCTAssertEqual(LabCaseCardScanService.patientReadingConflict([first, second]), ["SYNTHETIC, S0000", "SYNTHETIC, S0001"])
+    }
+
+    func testDifferentSavedPatientRecordsStayAmbiguousEvenWithVerifiedAI() {
+        let patients = [Patient(firstName: "Sam", lastName: "Synthetic", last4: "0000"), Patient(firstName: "Sam", lastName: "Sample", last4: "0001")]
+        let first = LabPatientLinkService.resolve(input: "SYNTHETIC, S0000", patients: patients)!
+        let second = LabPatientLinkService.resolve(input: "SAMPLE, S0001", patients: patients)!
+        XCTAssertNil(LabCaseCardScanService.preferredPatientResolution([first, second]))
+        XCTAssertNil(LabCaseCardScanService.mergedAIPatientResolution(verified: second, local: first, aiLast4: nil))
+    }
+}

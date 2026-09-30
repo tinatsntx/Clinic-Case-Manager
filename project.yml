@@ -37,6 +37,11 @@ targets:
     deploymentTarget: 17.0
     sources:
       - path: Tests
+        excludes:
+          - Fixtures/**
+      - path: Tests/Fixtures
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: ClinicCaseManagerAgent
     settings:

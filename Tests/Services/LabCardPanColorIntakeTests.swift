@@ -43,5 +43,6 @@ final class LabCardPanColorIntakeTests: XCTestCase {
         XCTAssertNil(LabCardPanColorIntake.doctorConflictMessage(panDoctor: "Dr Sample Alpha", scannedDoctor: "Sample Alpha DDS"))
         XCTAssertNil(LabCardPanColorIntake.doctorConflictMessage(panDoctor: "Dr Phu Tran", scannedDoctor: "Tran"))
         XCTAssertNotNil(LabCardPanColorIntake.doctorConflictMessage(panDoctor: "Sample Alpha", scannedDoctor: "Sample Beta"))
+        XCTAssertNotNil(LabCardPanColorIntake.doctorConflictMessage(panDoctor: "Sample Alpha", scannedDoctor: "Synthetic Alpha"))
     }
 }

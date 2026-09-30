@@ -185,7 +185,7 @@ enum LabCardFieldExtractor {
         ["CATEGORY"]
     }
 
-    private static func ocrConfig(
+    static func ocrConfig(
         for field: LabCardField,
         patients: [Patient],
         knownDoctors: [String]

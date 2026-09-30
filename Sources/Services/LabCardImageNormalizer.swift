@@ -8,6 +8,7 @@ struct LabCardNormalizationMetadata: Equatable {
     let rectangleConfidence: Float?
     let originalSize: CGSize
     let normalizedSize: CGSize
+    var cardBounds: CGRect? = nil
 }
 
 struct LabCardNormalizedImage {
@@ -67,7 +68,8 @@ enum LabCardImageNormalizer {
                 rectangleDetected: observation != nil,
                 rectangleConfidence: observation?.confidence,
                 originalSize: originalSize,
-                normalizedSize: rectifiedImage.size
+                normalizedSize: rectifiedImage.size,
+                cardBounds: observation.map { CGRect(x: $0.boundingBox.minX, y: 1 - $0.boundingBox.maxY, width: $0.boundingBox.width, height: $0.boundingBox.height) }
             )
         )
     }

@@ -298,7 +298,7 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertNil(result.patientResolution?.canonicalPatientID)
         XCTAssertEqual(
             result.patientResolution.map { LabCaseCardScanService.preferredPatientFieldValue(from: $0) },
-            "SMITH J"
+            "SMITH, J????"
         )
         XCTAssertEqual(result.patientResolution?.matchedExistingPatient, true)
     }
@@ -322,7 +322,7 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertNil(result.patientResolution?.canonicalPatientID)
         XCTAssertEqual(
             result.patientResolution.map { LabCaseCardScanService.preferredPatientFieldValue(from: $0) },
-            "CHALMERS O"
+            "CHALMERS, O????"
         )
         XCTAssertTrue(result.patientResolution?.matchedExistingPatient == true)
     }

@@ -102,6 +102,7 @@ enum LabCaseCardScanService {
     private struct PatientNameCandidate: Equatable {
         let value: String
         let priority: Int
+        var allowsNameOnly: Bool = true
     }
 
     static func scanResult(
@@ -213,8 +214,8 @@ enum LabCaseCardScanService {
         let conflict = patientReadingConflict([structured.patientResolution, local.patientResolution])
         let ambiguous = structured.patientReasonCodes.contains(LabCardPatientReason.nameConflict)
             || structured.patientReasonCodes.contains(LabCardPatientReason.storedMatchAmbiguous) && structured.patientResolution == nil
-        let patient = ambiguous ? nil : preferredPatientResolution([structured.patientResolution, local.patientResolution])
-        let doctor = structuredDoctorResolution(doctorName: structured.doctorName, matchedKnownDoctor: structured.matchedKnownDoctor) ?? local.doctorResolution
+        let patient = ambiguous ? nil : local.patientResolution
+        let doctor = local.doctorResolution
         return LabCaseCardScanResult(
             patientResolution: patient, doctorName: doctor?.fieldValue, matchedKnownDoctor: doctor?.matchedKnownDoctor ?? false,
             warnings: resolvedStructuredWarnings(structured.warnings, hasPatient: patient != nil, hasDoctor: doctor != nil) + conflictWarning(conflict),
@@ -1580,7 +1581,7 @@ enum LabCaseCardScanService {
             guard let value else { return false }
             let normalized = normalizedPatientNameField(value)
             guard let normalized else { return false }
-            let candidate = PatientNameCandidate(value: normalized, priority: priority)
+            let candidate = PatientNameCandidate(value: normalized, priority: priority, allowsNameOnly: !value.contains(where: \.isNumber))
             guard !nameCandidates.contains(candidate) else { return false }
             nameCandidates.append(candidate)
             append(normalized)
@@ -1631,7 +1632,7 @@ enum LabCaseCardScanService {
 
         if last4Candidates.isEmpty {
             let canonical = ordered.filter { PatientIdentityFormatter.canonicalPatientID(from: $0) != nil }
-            return canonical + nameCandidates.compactMap { candidate in
+            return canonical + nameCandidates.filter(\.allowsNameOnly).compactMap { candidate in
                 PatientIdentityFormatter.hint(fromLabel: candidate.value + " ????")?.draftFieldValue
             }
         }

@@ -2719,6 +2719,7 @@ private struct LabTaskTypeSelector: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("lab.task.\(task.key)")
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
             }
 

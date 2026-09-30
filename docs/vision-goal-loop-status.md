@@ -4,7 +4,7 @@
 
 Pan observations now classify the fixed palette independently of doctor mappings and expose confidence, sampled regions and average RGB. The compatibility detector still requires confidence plus one configured alias. Quick Log and Edit always show a palette; background detection rejects stale photos, preserves manual/saved doctors and warns when OCR disagrees with the pan mapping. Selected pan colors persist on `LabWorkLog`, appear in change audits, and round-trip through backups. Backups also include pan mappings, with sanitized settings merge only after a successful restore; tests opt out of restoring shared settings. Added observation/intake/palette tests and a legacy on-disk SwiftData migration fixture.
 
-Validation: local Swift syntax parsing and diff checks pass; iOS unit/UI and archive checks will run after the preceding slice is green. No real-card photo accuracy is claimed yet.
+Validation: iOS Tests `36782197383` compiled and passed all unit tests, including pan detection, backups and legacy-store migration. Its existing task-default UI smoke could not find the workload control after scrolling. The smoke now centers controls with short drags, checks that the task is selected, and locates the workload by accessibility identifier across element types; the two-arches assertion remains. Task buttons expose their selection to accessibility. CI is being rerun. Slice A passed iOS Tests `36780268576` and unsigned build `36781651853`. Real-card photo accuracy remains unproven.
 
 ## Internal lab card intake — Slice A (2026-09-30)
 

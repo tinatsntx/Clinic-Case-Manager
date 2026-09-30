@@ -40,12 +40,29 @@ final class CaseProofSmokeUITests: XCTestCase {
         quantity.buttons["lab.taskDefaults.count.scanImpressionSendOut-Increment"].tap()
         app.buttons["lab.taskDefaults.save"].tap()
         let task = app.buttons["lab.task.scanImpressionSendOut"]
-        for _ in 0..<8 where !task.isHittable { app.swipeDown() }
-        XCTAssertTrue(task.isHittable)
+        scrollLabControlIntoView(task, scrollUp: false)
         task.tap()
-        let summary = app.steppers["lab.workload.count"]
-        for _ in 0..<8 where !summary.isHittable { app.swipeUp() }
+        XCTAssertTrue(task.isSelected, "The scan-impression workload must be selected")
+        let summary = app.descendants(matching: .any)["lab.workload.count"].firstMatch
+        scrollLabControlIntoView(summary, scrollUp: true)
         XCTAssertTrue(summary.label.contains("Workload: 2 arches"), summary.label)
+    }
+
+    private func scrollLabControlIntoView(_ control: XCUIElement, scrollUp: Bool) {
+        for _ in 0..<12 {
+            let top = app.navigationBars.firstMatch.frame.maxY + 12
+            let bottom = app.tabBars.firstMatch.frame.minY - 12
+            if control.exists && control.isHittable,
+               control.frame.minY >= top, control.frame.maxY <= bottom {
+                return
+            }
+            let shouldScrollUp = control.exists ? control.frame.maxY > bottom : scrollUp
+            // Short drags keep the target from jumping past the visible form.
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: shouldScrollUp ? 0.7 : 0.35))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: shouldScrollUp ? 0.35 : 0.7))
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+        XCTAssertTrue(control.exists && control.isHittable, "Lab control is not reachable: \(control.identifier)\n\(app.debugDescription)")
     }
 
     func testCreateDigitalCaseAndFindItInList() {

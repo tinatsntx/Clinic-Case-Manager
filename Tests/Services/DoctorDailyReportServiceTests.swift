@@ -542,12 +542,17 @@ final class DoctorDailyReportServiceTests: XCTestCase {
         )
 
         XCTAssertFalse(report.htmlBody.contains("Case Photos:"))
+        XCTAssertFalse(report.htmlBody.contains("class=\"photo-ref\""))
 
         report.casePhotoCount = 3
         report.casePhotoFileName = "CCM-Case-Photos-2026-09-29.pdf"
+        report.casePhotoPages = [row.id: 2]
+        let html = report.htmlBody
         XCTAssertTrue(
-            report.htmlBody.contains("<strong>Case Photos:</strong> 3 photos in the attached PDF (CCM-Case-Photos-2026-09-29.pdf).")
+            html.contains("<strong>Case Photos:</strong> 3 photos in the attached PDF (CCM-Case-Photos-2026-09-29.pdf).")
         )
+        XCTAssertTrue(html.contains("CN700<br><span class=\"photo-ref\">Photos: PDF p. 2</span>"))
+        XCTAssertTrue(html.contains("show where each case's photos start"))
     }
 
     // The dispatch screen builds sendable snapshots once and feeds them to the

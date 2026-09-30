@@ -130,6 +130,8 @@ struct ConsolidatedDoctorDailyReport: Identifiable {
     /// Photos in the attached case-photo PDF; zero when none is attached.
     var casePhotoCount: Int = 0
     var casePhotoFileName: String?
+    /// First page in the photo PDF for each case ID that has photos.
+    var casePhotoPages: [UUID: Int] = [:]
 
     var dateLabel: String {
         DoctorDailyReportService.dayLabel(reportDate, timeZone: timeZone)
@@ -995,13 +997,16 @@ enum DoctorDailyReportService {
         let anchoredSnapshots = anchoredSnapshots(for: report.snapshots)
         let doctorIndex = htmlConsolidatedDoctorIndex(anchoredSnapshots)
         let doctorSections = anchoredSnapshots
-            .map { htmlConsolidatedDoctorSection(snapshot: $0.snapshot, anchor: $0.anchor) }
+            .map { htmlConsolidatedDoctorSection(snapshot: $0.snapshot, anchor: $0.anchor, photoPages: report.casePhotoPages) }
             .joined(separator: "\n")
         let casePhotoLine: String
         if report.casePhotoCount > 0 {
             let photoNoun = report.casePhotoCount == 1 ? "photo" : "photos"
             let fileLabel = report.casePhotoFileName.map { " (\(htmlEscaped($0)))" } ?? ""
-            casePhotoLine = "<p><strong>Case Photos:</strong> \(report.casePhotoCount) \(photoNoun) in the attached PDF\(fileLabel).</p>"
+            let pageHint = report.casePhotoPages.isEmpty
+                ? ""
+                : " Case numbers marked &quot;Photos: PDF p.&quot; show where each case's photos start."
+            casePhotoLine = "<p><strong>Case Photos:</strong> \(report.casePhotoCount) \(photoNoun) in the attached PDF\(fileLabel).\(pageHint)</p>"
         } else {
             casePhotoLine = ""
         }
@@ -1032,6 +1037,7 @@ enum DoctorDailyReportService {
               .eyebrow { margin: 0 0 2px 0; font-size: 11px; color: #565C65; text-transform: uppercase; letter-spacing: 0; font-weight: 700; }
               .empty-line { margin: 10px 0; padding: 10px 12px; background: #F8F9FA; border: 1px solid #DFE1E2; border-radius: 8px; color: #565C65; font-size: 13px; }
               .backlink { margin: 14px 0 0 0; font-size: 12px; }
+              .photo-ref { display: inline-block; margin-top: 3px; font-size: 11px; font-weight: 700; color: #005EA8; white-space: nowrap; }
               table.data { width: 100%; border-collapse: collapse; font-size: 13px; }
               table.data th { text-align: left; background: #ECF1F7; border-bottom: 1px solid #DFE1E2; padding: 9px; }
               table.data td { border-bottom: 1px solid #DFE1E2; padding: 8px 9px; vertical-align: top; }
@@ -1143,26 +1149,30 @@ enum DoctorDailyReportService {
 
     private static func htmlConsolidatedDoctorSection(
         snapshot: DoctorDailyReportSnapshot,
-        anchor: String
+        anchor: String,
+        photoPages: [UUID: Int]
     ) -> String {
         let cdlSections = [
             htmlConsolidatedCDLSection(
                 title: "Received Today",
                 subtitle: "Cases returned from CDL today.",
                 items: snapshot.receivedToday,
-                timeZone: snapshot.timeZone
+                timeZone: snapshot.timeZone,
+                photoPages: photoPages
             ),
             htmlConsolidatedCDLSection(
                 title: "Currently at CDL",
                 subtitle: "Open cases currently out at CDL.",
                 items: snapshot.atCDL,
-                timeZone: snapshot.timeZone
+                timeZone: snapshot.timeZone,
+                photoPages: photoPages
             ),
             htmlConsolidatedCDLSection(
                 title: "Over CDL Standard",
                 subtitle: "Open cases past the dynamic CDL turnaround standard. This is separate from the requested Due date.",
                 items: snapshot.lateCases,
-                timeZone: snapshot.timeZone
+                timeZone: snapshot.timeZone,
+                photoPages: photoPages
             ),
             htmlConsolidatedLabSection(snapshot: snapshot)
         ].compactMap { $0 }
@@ -1224,7 +1234,8 @@ enum DoctorDailyReportService {
         title: String,
         subtitle: String,
         items: [DoctorReportCaseItem],
-        timeZone: TimeZone
+        timeZone: TimeZone,
+        photoPages: [UUID: Int]
     ) -> String? {
         guard !items.isEmpty else { return nil }
         let rows = items.enumerated().map { index, item in
@@ -1233,9 +1244,10 @@ enum DoctorDailyReportService {
             let lateBadge = late
                 ? "<span class=\"badge badge-late\">\(htmlEscaped(lateLabel(item)))</span>"
                 : "<span class=\"badge badge-ok\">Within standard</span>"
+            let photoRef = photoPages[item.id].map { "<br><span class=\"photo-ref\">Photos: PDF p. \($0)</span>" } ?? ""
             return """
             <tr style="background: \(background);">
-              <td data-label="Case #">\(htmlEscaped(item.caseNumber))</td>
+              <td data-label="Case #">\(htmlEscaped(item.caseNumber))\(photoRef)</td>
               <td data-label="Patient">\(htmlEscaped(item.patientInfo))</td>
               <td data-label="Work">\(htmlEscaped(item.workSummary))</td>
               <td data-label="Status">\(htmlEscaped(item.status))</td>

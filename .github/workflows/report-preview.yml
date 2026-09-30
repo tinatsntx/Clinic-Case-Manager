@@ -1,0 +1,68 @@
+name: Report Preview
+
+# Renders a synthetic combined doctor report and its case-photo PDF with the
+# real app code, for people reviewing the output from Windows. Synthetic data
+# only; nothing is sent anywhere.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: |
+          set -euo pipefail
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Resolve test simulator
+        id: simulator
+        run: |
+          set -euo pipefail
+          uuid_pattern='[0-9A-F]{8}-([0-9A-F]{4}-){3}[0-9A-F]{12}'
+          udid=$(xcrun simctl list devices available | grep -E "iPhone 16 \(" | grep -oE "$uuid_pattern" | head -1 || true)
+          if [[ -z "$udid" ]]; then
+            udid=$(xcrun simctl list devices available | grep -E "iPhone" | grep -oE "$uuid_pattern" | head -1)
+          fi
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      - name: Render synthetic report preview
+        env:
+          TEST_RUNNER_CCM_REPORT_PREVIEW_DIR: ${{ github.workspace }}/build/report-preview
+          TEST_SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          set -euo pipefail
+          mkdir -p build/report-preview
+          xcodebuild \
+            -project ClinicCaseManagerAgent.xcodeproj \
+            -scheme ClinicCaseManagerAgentTests \
+            -destination "platform=iOS Simulator,id=${TEST_SIMULATOR_UDID}" \
+            -derivedDataPath build/DerivedData \
+            -only-testing:ClinicCaseManagerAgentTests/DoctorReportPreviewExportTests \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            test
+          ls -la build/report-preview
+
+      - name: Upload report preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-preview
+          path: build/report-preview
+          if-no-files-found: error
+          retention-days: 7

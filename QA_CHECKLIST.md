@@ -115,7 +115,8 @@ Use this checklist before shipping a release build.
 ## 12. Case Photos In The Combined Doctor Report
 Photos are on by default. On the first morning with a new build, tap the PDF in the Mail draft to preview it before sending.
 - Turn off `Attach case photos` (Settings or the Daily Doctor Reports screen), send the combined report, and verify Mail shows only the HTML attachment and the email body has no `Case Photos` line. Turn it back on.
-- Receive a synthetic case with a photo, then send the combined report from the post-receive prompt. The button must show `Preparing photos...` at once, and Mail must open with `CCM-Case-Photos-<date>.pdf` and no image-scaling or Mail Drop prompt.
+- Receive a synthetic case with a photo, open Daily Doctor Reports, and tap `Preview case photos`: the PDF must show the photo with its caption, and the status line must count it as ready.
+- Send the combined report from the post-receive prompt; in the email, that case number must show `Photos: PDF p. 1`. The button must show `Preparing photos...` at once, and Mail must open with `CCM-Case-Photos-<date>.pdf` and no image-scaling or Mail Drop prompt.
 - Open the PDF on the government workstation: two upright, captioned photos per page, a new page per doctor, captions with patient identifier, case number, Received/Outgoing and recorded time.
 - Cancel in Mail and verify the status line still counts the photos as ready. Send, reopen the screen, and verify they no longer appear; with `Resend even if already sent today` on, they attach again.
 - Take an outgoing photo on a Friday afternoon and verify Monday's report includes it.

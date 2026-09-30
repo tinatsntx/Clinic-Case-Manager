@@ -49,8 +49,23 @@ final class CasePhotoReportPDFServiceTests: XCTestCase {
         XCTAssertEqual(attachment.items.map(\.filename), ["a.jpg", "b.jpg"])
         XCTAssertTrue(attachment.leftOut.isEmpty)
         XCTAssertEqual(attachment.fileName, "CCM-Case-Photos-2026-09-29.pdf")
+        XCTAssertEqual(Set(attachment.casePages.values), [1])
         XCTAssertLessThanOrEqual(attachment.pdfData.count, CasePhotoReportPolicy.preferredAttachmentBytes)
         XCTAssertEqual(try XCTUnwrap(CGPDFDocument(CGDataProvider(data: attachment.pdfData as CFData)!)).numberOfPages, 1)
+    }
+
+    func testCasePagesPointAtEachCaseFirstPhotoPage() {
+        let caseA = UUID()
+        let caseB = UUID()
+        let caseC = UUID()
+        let photos = [
+            CasePhotoReportPreparedPhoto(item: makeItem(filename: "a1.jpg", doctor: "Dr Alpha", caseID: caseA), jpegData: Data()),
+            CasePhotoReportPreparedPhoto(item: makeItem(filename: "a2.jpg", doctor: "Dr Alpha", caseID: caseA), jpegData: Data()),
+            CasePhotoReportPreparedPhoto(item: makeItem(filename: "b1.jpg", doctor: "Dr Alpha", caseID: caseB), jpegData: Data()),
+            CasePhotoReportPreparedPhoto(item: makeItem(filename: "c1.jpg", doctor: "Dr Bravo", caseID: caseC), jpegData: Data())
+        ]
+
+        XCTAssertEqual(CasePhotoReportPDFService.firstPageByCase(for: photos), [caseA: 1, caseB: 2, caseC: 3])
     }
 
     func testUnreadablePhotoStopsTheBuildUnlessLeftOutOnPurpose() {
@@ -133,9 +148,9 @@ final class CasePhotoReportPDFServiceTests: XCTestCase {
         XCTAssertNil(CasePhotoReportImageEncoder.jpegData(fromStored: Data("not an image".utf8), maxBytes: 200_000))
     }
 
-    private func makeItem(filename: String, doctor: String) -> CasePhotoReportItem {
+    private func makeItem(filename: String, doctor: String, caseID: UUID = UUID()) -> CasePhotoReportItem {
         CasePhotoReportItem(
-            caseID: UUID(),
+            caseID: caseID,
             filename: filename,
             kind: .received,
             recordedAt: reportDate.addingTimeInterval(-3_600),

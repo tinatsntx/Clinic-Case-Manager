@@ -70,6 +70,20 @@ struct CasePhotoReportAttachment {
     let items: [CasePhotoReportItem]
     /// Photos that could not be read and were left out at the user's request.
     let leftOut: [CasePhotoReportItem]
+    /// First PDF page showing each case's photos, for the email's case rows.
+    let casePages: [UUID: Int]
+}
+
+extension ConsolidatedDoctorDailyReport {
+    /// The report as sent with `attachment`, so the email names the PDF and
+    /// points each case row at its photo page.
+    func withCasePhotos(_ attachment: CasePhotoReportAttachment?) -> ConsolidatedDoctorDailyReport {
+        var report = self
+        report.casePhotoCount = attachment?.items.count ?? 0
+        report.casePhotoFileName = attachment?.fileName
+        report.casePhotoPages = attachment?.casePages ?? [:]
+        return report
+    }
 }
 
 enum CasePhotoReportBuildOutcome {
@@ -141,7 +155,8 @@ enum CasePhotoReportPDFService {
                 fileName: fileName(reportDate: reportDate, timeZone: timeZone),
                 pdfData: pdfData,
                 items: prepared.map(\.item),
-                leftOut: unreadable
+                leftOut: unreadable,
+                casePages: firstPageByCase(for: prepared)
             )
         )
     }
@@ -201,6 +216,17 @@ enum CasePhotoReportPDFService {
                 }
             }
         }
+    }
+
+    /// Page numbers match `renderPDF`, which draws the same layout.
+    static func firstPageByCase(for photos: [CasePhotoReportPreparedPhoto]) -> [UUID: Int] {
+        var pages: [UUID: Int] = [:]
+        for (pageIndex, page) in layoutPages(for: photos).enumerated() {
+            for photo in page.photos where pages[photo.item.caseID] == nil {
+                pages[photo.item.caseID] = pageIndex + 1
+            }
+        }
+        return pages
     }
 
     private struct Page {

@@ -167,7 +167,11 @@ Send flow:
 
 Case photos (on by default):
 - The combined email also attaches `CCM-Case-Photos-<date>.pdf`: unsent receive and send photos saved by manual entry, paperwork import, or the Receive sheet, for doctors who have a section in that email. Photos are grouped by doctor and case, two captioned photos per page.
+- Each case row with photos in the email shows `Photos: PDF p. N`, the PDF page where that case's photos start. Email clients cannot link into an attachment, so this is a page reference, not a link.
+- `Preview case photos` on the Daily Doctor Reports screen builds and shows the same PDF without opening Mail. `Preview combined report` shows only the email text.
+- Only photos saved by builds that record receive/send photos (2026-09-29 onward) can be attached; older photos stay on their cases.
 - To send reports without photos, turn off `Attach case photos` in `Settings` -> `Doctor daily report delivery` or on the Daily Doctor Reports screen.
+- `Actions` -> `Report Preview` -> `Run workflow` renders a synthetic combined email and photo PDF from the real app code for review without an iPhone.
 - Photos are marked sent only when Mail reports the message sent; cancel, draft, and failure leave them waiting. `Resend even if already sent today` re-attaches that day's photos.
 - Photos for doctors outside that email wait, and the screen shows how many and why. Unsent photos older than 14 days are no longer offered, and the screen counts them for another 14 days.
 - The PDF aims to stay under about 4.8 MB and never exceeds 10 MiB. Unreadable or too many photos stop the send on the dispatch screen with explicit choices.

@@ -1,5 +1,6 @@
 import Foundation
 import MessageUI
+import PDFKit
 import SwiftData
 import SwiftUI
 import WebKit
@@ -92,6 +93,11 @@ private enum ConsolidatedPhotoProblem: Equatable {
     case overCap(total: Int, fitCount: Int)
 }
 
+private struct CasePhotoPreview: Identifiable {
+    let id = UUID()
+    let attachment: CasePhotoReportAttachment
+}
+
 struct DoctorDailyReportDispatchView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -121,6 +127,8 @@ struct DoctorDailyReportDispatchView: View {
     @State private var photoProblem: ConsolidatedPhotoProblem?
     @State private var photoPlanSummary: CasePhotoReportPlan?
     @State private var photoBuildTask: Task<Void, Never>?
+    @State private var isPreparingPhotoPreview: Bool = false
+    @State private var casePhotoPreview: CasePhotoPreview?
 
     let reportDate: Date
     let autoStartOnAppear: Bool
@@ -230,7 +238,11 @@ struct DoctorDailyReportDispatchView: View {
     }
 
     private var isDispatchBusy: Bool {
-        preparation != nil || activeDraft != nil || activeConsolidatedDispatch != nil || isPreparingPhotos
+        preparation != nil
+            || activeDraft != nil
+            || activeConsolidatedDispatch != nil
+            || isPreparingPhotos
+            || isPreparingPhotoPreview
     }
 
     @ViewBuilder
@@ -278,6 +290,18 @@ struct DoctorDailyReportDispatchView: View {
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .accessibilityIdentifier("doctorReports.photos.status")
+                        Button {
+                            previewCasePhotos(photoPlanSummary.included)
+                        } label: {
+                            dispatchButtonLabel(
+                                "Preview case photos",
+                                isPreparing: isPreparingPhotoPreview,
+                                busyTitle: "Preparing photos..."
+                            )
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(isDispatchBusy || photoPlanSummary.included.isEmpty)
+                        .accessibilityIdentifier("doctorReports.photos.preview")
                     }
 
                     Text("Report date (America/Chicago): \(reportDateLabel)")
@@ -442,6 +466,9 @@ struct DoctorDailyReportDispatchView: View {
             }
             .sheet(item: $previewConsolidatedReport) { report in
                 ConsolidatedDoctorDailyReportPreviewSheet(report: report)
+            }
+            .sheet(item: $casePhotoPreview) { preview in
+                CasePhotoPreviewSheet(preview: preview)
             }
             .onAppear {
                 let created = DoctorContactSyncService.backfillFromCases(in: modelContext)
@@ -664,9 +691,7 @@ struct DoctorDailyReportDispatchView: View {
         recipients: ConsolidatedRecipients,
         photoAttachment: CasePhotoReportAttachment?
     ) {
-        var finalReport = report
-        finalReport.casePhotoCount = photoAttachment?.items.count ?? 0
-        finalReport.casePhotoFileName = photoAttachment?.fileName
+        let finalReport = report.withCasePhotos(photoAttachment)
         // Render the email body here, while the button still shows its busy state,
         // so the mail sheet opens immediately instead of stalling mid-presentation.
         activeConsolidatedDispatch = PreparedConsolidatedDispatch(
@@ -710,6 +735,47 @@ struct DoctorDailyReportDispatchView: View {
         }
         .disabled(isDispatchBusy)
         .accessibilityIdentifier("doctorReports.photos.sendWithout")
+    }
+
+    /// Builds the same PDF a send would attach and shows it without opening Mail.
+    private func previewCasePhotos(_ plannedItems: [CasePhotoReportItem]) {
+        guard !isDispatchBusy, !plannedItems.isEmpty else { return }
+        isPreparingPhotoPreview = true
+        dispatchMessage = nil
+        dispatchMessageIsError = false
+        let items = CasePhotoReportPlanner.oldestItems(plannedItems, limit: CasePhotoReportPolicy.maxPhotoCount)
+        let previewDate = reportDate
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            var storedData: [String: Data] = [:]
+            for item in items {
+                storedData[item.filename] = ImageStorageService.shared.readData(filename: item.filename)
+            }
+            let photoData = storedData
+            photoBuildTask = Task { @MainActor in
+                let outcome = await CasePhotoReportPDFService.buildInBackground(
+                    items: items,
+                    storedData: photoData,
+                    reportDate: previewDate,
+                    leaveOutUnreadable: true
+                )
+                defer {
+                    isPreparingPhotoPreview = false
+                    photoBuildTask = nil
+                }
+                guard !Task.isCancelled else { return }
+                switch outcome {
+                case let .built(attachment):
+                    casePhotoPreview = CasePhotoPreview(attachment: attachment)
+                case .unreadable:
+                    dispatchMessageIsError = true
+                    dispatchMessage = "None of the ready case photos could be read."
+                case .overCap, .nothingToAttach:
+                    dispatchMessageIsError = true
+                    dispatchMessage = "The case photos could not be previewed."
+                }
+            }
+        }
     }
 
     private func refreshPhotoPlanSummary() {
@@ -947,6 +1013,57 @@ private struct DoctorDailyReportPreviewSheet: View {
             }
         }
     }
+}
+
+private struct CasePhotoPreviewSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let preview: CasePhotoPreview
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                CasePhotoPDFView(data: preview.attachment.pdfData)
+                Text(summary)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+            }
+            .navigationTitle("Case Photos Preview")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private var summary: String {
+        let attachment = preview.attachment
+        let size = ByteCountFormatter.string(fromByteCount: Int64(attachment.pdfData.count), countStyle: .file)
+        let photoNoun = attachment.items.count == 1 ? "photo" : "photos"
+        var text = "\(attachment.fileName): \(attachment.items.count) \(photoNoun), \(size). Sending the combined report attaches this PDF."
+        if !attachment.leftOut.isEmpty {
+            text += " \(attachment.leftOut.count) unreadable photo\(attachment.leftOut.count == 1 ? " was" : "s were") left out."
+        }
+        return text
+    }
+}
+
+private struct CasePhotoPDFView: UIViewRepresentable {
+    let data: Data
+
+    func makeUIView(context _: Context) -> PDFView {
+        let view = PDFView()
+        view.autoScales = true
+        view.displayMode = .singlePageContinuous
+        view.displayDirection = .vertical
+        view.document = PDFDocument(data: data)
+        return view
+    }
+
+    func updateUIView(_: PDFView, context _: Context) {}
 }
 
 private struct ConsolidatedDoctorDailyReportPreviewSheet: View {

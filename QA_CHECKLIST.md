@@ -143,7 +143,7 @@ Use synthetic cases and a synthetic doctor whose report email is your own addres
 - Import a synthetic prescription with both `CN001234-1` and `DOC00987` barcodes. Confirm the CN goes into Case number and DOC into the separate Doctor number line, survives reopening, and the CN can be received.
 - Import `DOC00987` without a CN, and a caption with `CN001234-HO`. Confirm neither becomes a saved case number; an exact readable CN barcode may resolve the caption.
 - In Lab, open **Task units & default quantities**, set a task to **Arches**, quantity **2**, and save. Select it for a new quick log and confirm **Workload: 2 arches**. Reopen defaults and confirm persistence; existing case quantities should be unchanged.
-- Confirm task buttons expose their selected state to VoiceOver, and the workload remains reachable below the always-visible pan picker. The UI smoke centers controls before selecting the task and still requires **Workload: 2 arches**.
+- Confirm task buttons expose their selected state to VoiceOver, and the workload increment/decrement buttons remain reachable below the always-visible pan picker. The UI smoke scrolls to the increment button (the Stepper container itself is not tappable) and still requires **Workload: 2 arches**.
 
 ## Internal lab card names (Slice A)
 

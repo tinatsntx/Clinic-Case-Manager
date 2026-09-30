@@ -43,15 +43,16 @@ final class CaseProofSmokeUITests: XCTestCase {
         scrollLabControlIntoView(task, scrollUp: false)
         task.tap()
         XCTAssertTrue(task.isSelected, "The scan-impression workload must be selected")
-        let summary = app.descendants(matching: .any)["lab.workload.count"].firstMatch
-        scrollLabControlIntoView(summary, scrollUp: true)
+        let summary = app.steppers["lab.workload.count"]
+        scrollLabControlIntoView(summary.buttons["lab.workload.count-Increment"], scrollUp: true)
         XCTAssertTrue(summary.label.contains("Workload: 2 arches"), summary.label)
     }
 
     private func scrollLabControlIntoView(_ control: XCUIElement, scrollUp: Bool) {
         for _ in 0..<12 {
             let top = app.navigationBars.firstMatch.frame.maxY + 12
-            let bottom = app.tabBars.firstMatch.frame.minY - 12
+            // Lab reserves 56 points above the tab bar for its bottom inset.
+            let bottom = app.tabBars.firstMatch.frame.minY - 56 - 12
             if control.exists && control.isHittable,
                control.frame.minY >= top, control.frame.maxY <= bottom {
                 return

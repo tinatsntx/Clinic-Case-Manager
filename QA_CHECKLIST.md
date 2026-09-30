@@ -2,7 +2,7 @@
 
 Use this checklist before shipping a release build.
 
-2026-09-30 automated evidence: name drafts passed iOS Tests `36780268576` and unsigned build `36781651853`; pan colors passed iOS Tests `36786235135`, unsigned build `36787473413`, and Web Sync CI `36786234885`; manual doctor email passed iOS Tests `36789564801`, unsigned build `36790794732`, and Web Sync CI `36789564910`. Physical card/pan/Mail checks below remain pending.
+2026-09-30 automated evidence: name drafts passed iOS Tests `36780268576` and unsigned build `36781651853`; pan colors passed iOS Tests `36786235135`, unsigned build `36787473413`, and Web Sync CI `36786234885`; manual doctor email passed iOS Tests `36789564801`, unsigned build `36790794732`, and Web Sync CI `36789564910`. Scan details at `f62d0066` passed iOS Tests `36791363359` (908 unit tests, two explicit missing-photo-fixture skips, zero failures; all 12 UI tests passed), unsigned build `36792576008`, and Web Sync CI `36791363493`. Physical card/pan/Mail checks below remain pending; the manual diagnostics workflow awaits synthetic JPEG fixtures.
 
 ## 1. Dashboard
 - Open the app and verify the Dashboard cards load without delay.
@@ -158,7 +158,7 @@ Use synthetic cases and a synthetic doctor whose report email is your own addres
 - Remove all doctor pan mappings. Confirm the full pan-color picker remains visible, a colored-pan photo reports its family, and unmapped colors explain where to add a mapping.
 - Map one doctor to Green; scan a synthetic card in a green pan and verify doctor fill. Select a different doctor manually, replace the photo and verify it survives. A different OCR doctor must produce a conflict message.
 - Verify Edit shows the saved pan color and preserves the saved doctor after photo replacement/rescan. Back up/restore and verify colors plus doctor mappings survive; an older backup without mappings must leave existing mappings intact.
-- Use metal, pink with red wax, tilted, mixed-color and dim-light photos. Uncertain observations require a manual choice; compare Scan details once Slice C lands.
+- Use metal, pink with red wax, tilted, mixed-color and dim-light photos. Uncertain observations require a manual choice; compare Scan details with the photographed pan.
 
 ## Email doctor for completed internal lab work (Slice D)
 

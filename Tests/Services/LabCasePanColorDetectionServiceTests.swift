@@ -21,6 +21,17 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
         XCTAssertEqual(result?.detectedFamilyName, "Pink")
     }
 
+    func testYellowOuterPerimeterWinsWhenDetectedRectangleIsInsidePaper() {
+        let image = makeCardAndPan(pan: .yellow, card: .white)
+        let observation = LabCasePanColorDetectionService.observePanColor(
+            in: image,
+            cardBounds: CGRect(x: 0.24, y: 0.38, width: 0.52, height: 0.30)
+        )
+
+        XCTAssertEqual(observation?.family, .yellow)
+        XCTAssertTrue(observation?.isConfident == true)
+    }
+
     func testUnconfiguredPanColorDoesNotBecomeADifferentConfiguredColor() {
         let image = makeCardAndPan(pan: .green, card: .white)
         XCTAssertNil(LabCasePanColorDetectionService.detectPanColor(

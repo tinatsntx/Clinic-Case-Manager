@@ -695,6 +695,17 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertTrue(result.matchedKnownDoctor)
     }
 
+    func testScanResultDoesNotTurnKnownDoctorFirstNameIntoPatient() {
+        let result = LabCaseCardScanService.scanResult(
+            from: "Patient Name LUIS R\nSSN 0973\nDoctor Luis R Perez",
+            patients: [],
+            knownDoctors: ["Luis R Perez"]
+        )
+
+        XCTAssertNil(result.patientResolution)
+        XCTAssertEqual(result.doctorName, "Luis R Perez")
+    }
+
     func testAIAssistAuthenticationWarningPointsToTokenSetting() {
         let warning = LabCaseCardScanService.aiAssistWarning(for: AIProxyClientError.authenticationFailed)
 

@@ -177,9 +177,13 @@ enum LabCaseCardScanService {
             + (storedConflict ? [LabCardPatientReason.storedMatchAmbiguous] : [])
 
         if structured.patientResolution != nil || structured.doctorName != nil {
-            let mergedPatientResolution = storedConflict ? nil : aiOutcome?.verifiedPatientIdentity == true
+            let candidatePatientResolution = storedConflict ? nil : aiOutcome?.verifiedPatientIdentity == true
                 ? aiOutcome?.patientResolution
                 : preferredPatientResolution([structured.patientResolution, fallback.patientResolution])
+            let mergedPatientResolution = patientResolutionAvoidingKnownDoctor(
+                candidatePatientResolution,
+                knownDoctors: knownDoctors
+            )
             let mergedDoctorResolution =
                 structuredDoctorResolution(
                     doctorName: structured.doctorName,
@@ -209,9 +213,16 @@ enum LabCaseCardScanService {
         }
 
         return withDiagnostics(makeScanResult(
-            patientResolution: storedConflict ? nil : fallback.patientResolution,
+            patientResolution: patientResolutionAvoidingKnownDoctor(
+                storedConflict ? nil : fallback.patientResolution,
+                knownDoctors: knownDoctors
+            ),
             doctorResolution: fallback.doctorResolution,
-            warnings: resolvedStructuredWarnings(structured.warnings, hasPatient: fallback.patientResolution != nil, hasDoctor: fallback.doctorResolution != nil) + aiWarnings,
+            warnings: resolvedStructuredWarnings(
+                structured.warnings,
+                hasPatient: patientResolutionAvoidingKnownDoctor(fallback.patientResolution, knownDoctors: knownDoctors) != nil,
+                hasDoctor: fallback.doctorResolution != nil
+            ) + aiWarnings,
             debugEvidence: structured.debugEvidence,
             patientReasonCodes: reasons,
             conflictingPatientReadings: structured.conflictingPatientReadings + conflict
@@ -232,7 +243,10 @@ enum LabCaseCardScanService {
         let conflict = Array(Set(local.conflictingReadings + patientReadingConflict([structured.patientResolution, local.patientResolution]))).sorted()
         let ambiguous = structured.patientReasonCodes.contains(LabCardPatientReason.nameConflict)
             || structured.patientReasonCodes.contains(LabCardPatientReason.storedMatchAmbiguous) && structured.patientResolution == nil
-        let patient = ambiguous ? nil : local.patientResolution
+        let patient = patientResolutionAvoidingKnownDoctor(
+            ambiguous ? nil : local.patientResolution,
+            knownDoctors: knownDoctors
+        )
         let doctor = local.doctorResolution
         return LabCaseCardScanResult(
             patientResolution: patient, doctorName: doctor?.fieldValue, matchedKnownDoctor: doctor?.matchedKnownDoctor ?? false,
@@ -294,6 +308,37 @@ enum LabCaseCardScanService {
 
     static func preferredPatientFieldValue(from resolution: LabPatientResolution) -> String {
         resolution.canonicalPatientID ?? nameOnlyDraft(from: resolution) ?? resolution.patientDisplayKey
+    }
+
+    /// A doctor line can be pulled into the adjacent patient-name region by
+    /// OCR. Never create an unlinked patient from a known provider's name.
+    /// A saved patient match remains valid because it has independent record
+    /// evidence and may legitimately share a provider's name.
+    static func patientResolutionAvoidingKnownDoctor(
+        _ resolution: LabPatientResolution?,
+        knownDoctors: [String]
+    ) -> LabPatientResolution? {
+        guard let resolution, !resolution.matchedExistingPatient else { return resolution }
+        let value = preferredPatientFieldValue(from: resolution).uppercased()
+        guard let match = firstMatchGroups(
+            in: value,
+            pattern: #"^([A-Z][A-Z'\-]+),?\s+([A-Z])"#
+        ), match.count == 2 else { return resolution }
+        let patientLast = match[0]
+        let patientInitial = match[1]
+
+        for doctor in knownDoctors {
+            let tokens = doctor.uppercased()
+                .replacingOccurrences(of: #"[^A-Z'\-\s]"#, with: " ", options: .regularExpression)
+                .split(whereSeparator: \.isWhitespace)
+                .map(String.init)
+                .filter { !["DR", "DDS", "DMD", "MD"].contains($0) }
+            guard tokens.count >= 2 else { continue }
+            let firstNameShape = patientLast == tokens[0] && patientInitial == String(tokens[1].prefix(1))
+            let lastNameShape = patientLast == tokens[tokens.count - 1] && patientInitial == String(tokens[0].prefix(1))
+            if firstNameShape || lastNameShape { return nil }
+        }
+        return resolution
     }
 
     static func nameOnlyDraft(from resolution: LabPatientResolution) -> String? {

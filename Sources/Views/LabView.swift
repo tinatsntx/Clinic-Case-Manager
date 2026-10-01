@@ -1041,6 +1041,9 @@ private struct QuickLogSection: View {
                 self.scanFilledPatientValue = nil
             }
             scanDiagnostics = result.diagnostics
+            if let observation = result.diagnostics?.panColor {
+                applyScanPanColorObservation(observation)
+            }
             guard result.patientResolution != nil || result.doctorName != nil else {
                 caseCardScanMessageIsError = true
                 caseCardScanMessage = caseCardScanDetailedMessage(
@@ -1089,6 +1092,22 @@ private struct QuickLogSection: View {
             caseCardScanMessageIsError = true
             caseCardScanMessage = "Case-card scan failed: \(error.localizedDescription)"
             AppHaptics.error()
+        }
+    }
+
+    private func applyScanPanColorObservation(_ observation: LabCasePanColorObservation) {
+        let outcome = LabCardPanColorIntake.outcome(
+            observation: observation,
+            mappings: labSettings.doctorPanColorMappings
+        )
+        guard outcome.selectedPanColorName != nil || detectedPanColorName == nil else { return }
+        detectedPanColorName = outcome.selectedPanColorName
+        selectedPanColorName = outcome.selectedPanColorName ?? ""
+        casePanColorDetectionMessage = outcome.message
+        casePanColorDetectionIsWarning = outcome.isWarning
+        if let mappedDoctor = outcome.mappedDoctor,
+           doctorFieldSource == .empty || doctorFieldSource == .panColor {
+            setProgrammaticDoctor(mappedDoctor, source: .panColor)
         }
     }
 
@@ -2585,6 +2604,21 @@ private struct LabWorkDetailView: View {
                 self.scanFilledPatientValue = nil
             }
             scanDiagnostics = result.diagnostics
+            if let observation = result.diagnostics?.panColor {
+                let outcome = LabCardPanColorIntake.outcome(
+                    observation: observation,
+                    mappings: labSettings.doctorPanColorMappings
+                )
+                if let panColorName = outcome.selectedPanColorName {
+                    selectedPanColorName = panColorName
+                }
+                casePanColorDetectionMessage = outcome.message
+                casePanColorDetectionIsWarning = outcome.isWarning
+                if let mappedDoctor = outcome.mappedDoctor,
+                   doctorName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    doctorName = mappedDoctor
+                }
+            }
             guard result.patientResolution != nil || result.doctorName != nil else {
                 caseCardScanMessageIsError = true
                 caseCardScanMessage = caseCardScanDetailedMessage(

@@ -94,12 +94,18 @@ enum LabCasePanColorDetectionService {
         if let cardBounds {
             let x0 = Double(cardBounds.minX), x1 = Double(cardBounds.maxX)
             let y0 = Double(cardBounds.minY), y1 = Double(cardBounds.maxY)
-            regions = [
+            let cardEdgeRegions = [
                 SamplingRegion(xStart: x0 + 0.02, xEnd: (x0 + x1) / 2, yStart: max(0, y0 - 0.055), yEnd: y0 - 0.008),
                 SamplingRegion(xStart: (x0 + x1) / 2, xEnd: x1 - 0.02, yStart: max(0, y0 - 0.055), yEnd: y0 - 0.008),
                 SamplingRegion(xStart: max(0, x0 - 0.045), xEnd: x0 - 0.005, yStart: y0, yEnd: y1),
                 SamplingRegion(xStart: x1 + 0.005, xEnd: min(1, x1 + 0.045), yStart: y0, yEnd: y1)
             ].filter { $0.xEnd > $0.xStart && $0.yEnd > $0.yStart }
+            // Rectangle detection sometimes locks onto a sheet sitting in the
+            // pan rather than the case card itself. Keep sampling immediately
+            // around that rectangle, but also vote from the visible outer
+            // perimeter so a large plastic pan cannot disappear from the
+            // decision just because the paper edges were found incorrectly.
+            regions = cardEdgeRegions + outerPanRegions
         } else { regions = outerPanRegions }
         let votes = regions.map { region -> LabCasePanColorStripVote in
             let sample = metrics(from: bitmap.pixels, width: bitmap.width, height: bitmap.height, regions: [region])
@@ -123,6 +129,19 @@ enum LabCasePanColorDetectionService {
             .filter { $0.value.count >= 2 }
         if strongGroups.count == 1, let group = strongGroups.first {
             return LabCasePanColorObservation(family: group.key, confidence: group.value.map(\.confidence).min() ?? 0, stripVotes: votes)
+        }
+        if strongGroups.count > 1 {
+            let ranked = strongGroups.map { entry in
+                (entry.key, entry.value.reduce(0) { $0 + $1.confidence })
+            }.sorted { $0.1 > $1.1 }
+            if ranked.count >= 2, ranked[0].1 >= ranked[1].1 * 1.35 {
+                let winningVotes = strongGroups[ranked[0].0] ?? []
+                return LabCasePanColorObservation(
+                    family: ranked[0].0,
+                    confidence: winningVotes.map(\.confidence).min() ?? 0,
+                    stripVotes: votes
+                )
+            }
         }
         let groups = Dictionary(grouping: votes.filter { $0.family != nil }, by: { $0.family! })
         let winner = LabCasePanColorFamily.allCases.compactMap { family -> (LabCasePanColorFamily, Double)? in

@@ -30,6 +30,30 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
 
         XCTAssertEqual(observation?.family, .yellow)
         XCTAssertTrue(observation?.isConfident == true)
+        XCTAssertEqual(LabCasePanColorDetectionService.detectPanColor(
+            in: image, configuredColorNames: ["White", "Yellow"],
+            cardBounds: CGRect(x: 0.24, y: 0.38, width: 0.52, height: 0.30)
+        )?.panColorName, "Yellow")
+    }
+
+    func testConflictingPerimeterColorsStayUnconfirmedWhenRectangleIsInsidePaper() throws {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 500)).image { context in
+            UIColor.darkGray.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 400, height: 500))
+            UIColor.yellow.setFill()
+            context.fill(CGRect(x: 32, y: 80, width: 168, height: 400))
+            UIColor.blue.setFill()
+            context.fill(CGRect(x: 200, y: 80, width: 168, height: 400))
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 64, y: 150, width: 272, height: 275))
+        }
+        let cardBounds = CGRect(x: 0.24, y: 0.38, width: 0.52, height: 0.30)
+        let observation = try XCTUnwrap(LabCasePanColorDetectionService.observePanColor(in: image, cardBounds: cardBounds))
+
+        XCTAssertFalse(observation.isConfident)
+        XCTAssertNil(LabCasePanColorDetectionService.detectPanColor(
+            in: image, configuredColorNames: ["White", "Yellow", "Blue"], cardBounds: cardBounds
+        ))
     }
 
     func testUnconfiguredPanColorDoesNotBecomeADifferentConfiguredColor() {
@@ -262,9 +286,9 @@ extension LabCasePanColorDetectionServiceTests {
         XCTAssertNil(LabCasePanColorDetectionService.detectPanColor(in: image, configuredColorNames: ["White"]))
     }
 
-    func testObservationExposesFourStripVotesAroundCard() throws {
+    func testObservationExposesCardEdgeAndOuterPerimeterVotes() throws {
         let observation = try XCTUnwrap(LabCasePanColorDetectionService.observePanColor(in: makeCardAndPan(pan: .blue, card: .white), cardBounds: CGRect(x: 0.16, y: 0.30, width: 0.68, height: 0.55)))
-        XCTAssertEqual(observation.stripVotes.count, 4)
+        XCTAssertEqual(observation.stripVotes.count, 7)
         XCTAssertTrue(observation.stripVotes.allSatisfy { $0.family == .blue && $0.averageRGB.blue > $0.averageRGB.red })
         XCTAssertTrue(observation.stripVotes.allSatisfy { !$0.region.isEmpty })
     }

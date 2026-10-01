@@ -125,6 +125,25 @@ enum LabCasePanColorDetectionService {
                 ?? bestNeutralCandidate(sample, preferredFamilies: [.metal]) ?? weakCandidate(sample) else { return nil }
             return LabCasePanColorObservation(family: candidate.family, confidence: candidate.confidence, stripVotes: votes)
         }
+        let coloredFamilies: Set<LabCasePanColorFamily> = [.red, .orange, .yellow, .green, .blue, .purple, .pink]
+        let strongColorVotes = votes.filter {
+            $0.confidence >= 0.58 && $0.family.map { coloredFamilies.contains($0) } == true
+        }
+        let perimeterColorVotes = votes.suffix(outerPanRegions.count).filter {
+            $0.confidence >= 0.58 && $0.family.map { coloredFamilies.contains($0) } == true
+        }
+        if perimeterColorVotes.count >= 2, let perimeterFamily = perimeterColorVotes.first?.family {
+            // A rectangle inside white paper supplies more neutral votes than
+            // the three outer strips. Agreement across the colored perimeter
+            // is physical pan evidence; competing strong colors need review.
+            let colorsAgree = strongColorVotes.allSatisfy { $0.family == perimeterFamily }
+            let confidence = perimeterColorVotes.map(\.confidence).min() ?? 0
+            return LabCasePanColorObservation(
+                family: perimeterFamily,
+                confidence: colorsAgree ? confidence : min(0.57, confidence),
+                stripVotes: votes
+            )
+        }
         let strongGroups = Dictionary(grouping: votes.filter { $0.family != nil && $0.confidence >= 0.58 }, by: { $0.family! })
             .filter { $0.value.count >= 2 }
         if strongGroups.count == 1, let group = strongGroups.first {

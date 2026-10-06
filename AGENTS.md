@@ -1,5 +1,16 @@
 # AGENTS.md
 
+## Binding rules for the shared plan
+- Before writes, inspect status/worktrees and fetch; preserve/park dirty work first, then require clean `main` before claiming.
+- Claim in `CHATGPT_CODEX_HANDOFF.md` with one line naming writer/model, task/scope, UTC and state; one main writer includes Codex, Claude Code, Hermes/Grok and every other tool.
+- Preserve existing changes, branches and worktrees; this plan creates no branch/PR/worktree, discards/deletes none, and performs no unsolicited merge.
+- Finish by authorized commit or verified local park with a recovery reference; release the claim and stop affected writes for competing claims or changing files.
+- Permissions: Commit/push require verified scope; deployment has no grant in AGENTS; use synthetic data and require explicit Tina authorization for PHI production; this reconciliation is local/park only.
+- Report `local`, `pushed` (exact-SHA CI result), or `deployed` (verified live version); iOS `CI-verified` does not mean device-verified.
+- Review the exact diff read-only: Astra writer -> `gpt-6.1-sol`; Sol writer -> `gpt-6-astra`; unknown model IDs require a named fallback with independence unverified.
+- Before any pilot, complete CCM reconciliation and record every dirty-file/worktree/PR disposition; assess `054fc6e1` on synthetic patient/doctor/card fixtures under the patient-matching rule before proposing fixes.
+- Measure only acceptance checks passed and corrections Tina had to make; these AGENTS rules bind, while the shared DOCX and historical handoffs are reference.
+
 ## Repository Scope
 - iOS app source lives in `Sources/` and `Supporting/`.
 - Build configuration is defined in `project.yml` (XcodeGen).

@@ -1,5 +1,7 @@
 # ChatGPT Codex Handoff
 
+Writer: Codex (GPT-6; exact model ID unavailable) | task: shared-plan reconciliation/rules | scope: AGENTS.md, CHATGPT_CODEX_HANDOFF.md | UTC: 2026-10-01T19:40:00Z | state: parked/released at 2026-10-01T19:53:31Z; local review copy retained | recovery: C:\Users\mstin\Documents\Codex\2026-10-01\task\engineering-ccm-docs-park-receipt.json
+
 ## Lab card feedback loop — Slice C (2026-09-30)
 
 Quick Log and Edit now show a collapsed read-only Scan details panel after scanning: bounded rectified thumbnail, card confidence, OCR lines/pass/confidence, patient reason sentences/conflicts, AI status, and pan strip swatches/family/confidence. Diagnostics remain transient, clear on photo change/save, and are excluded from app persistence, sync, audits and backups. Edit also invalidates in-flight scan/pan results when a row updates or saves, stopping its busy indicators and preventing cleared evidence from returning. Normalization carries its card bounds so diagnostics sample the original photo without detecting that rectangle again. Internal local-stage conflicts now survive selection; different visible last-four values remain conflicts, and verified AI cannot choose between distinct saved patient records.

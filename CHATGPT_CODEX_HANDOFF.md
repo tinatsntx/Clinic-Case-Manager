@@ -1,5 +1,7 @@
 # ChatGPT Codex Handoff
 
+Writer: Claude Code (claude-opus-5-5) | task: CaseProof forward plan phases 0-2 (dependency audit fix, production-protection checklist doc, admin internal-test routing fix, readiness case-type labels) | scope: sync-backend and web lockfiles/package.json, docs/caseproof-production-protection-checklist.md, web/src/pages/caseproof, sync-backend/src/platform/casePacketReadiness.ts and their tests; no ai-proxy, render.yaml, iOS, deploy, or production change | UTC: 2026-10-08T18:02:40Z | state: active
+
 Writer: Claude Code (claude-opus-5-5) | task: CaseProof inventory/review + isolated local hard-test bench | scope: docs/caseproof-current-implementation-inventory.md, docs/caseproof-local-hard-test-guide.md, CHATGPT_CODEX_HANDOFF.md; local Docker project ccm-caseproof-synthetic-staging only; no iOS, runtime, schema, Render, or production change | UTC: 2026-10-06T19:54:00Z | state: released at 2026-10-06T20:02:31Z; docs-only, pushed to main; exact-SHA Web Sync CI result reported to Tina in session; local bench left running on loopback ports 5174/8789 with synthetic data, stop with npm run caseproof:demo:stop; no branch, stash, or worktree deleted or merged
 
 Writer: Codex (GPT-6; exact model ID unavailable) | task: shared-plan reconciliation/rules | scope: AGENTS.md, CHATGPT_CODEX_HANDOFF.md | UTC: 2026-10-01T19:40:00Z | state: parked/released at 2026-10-01T19:53:31Z; local review copy retained | recovery: C:\Users\mstin\Documents\Codex\2026-10-01\task\engineering-ccm-docs-park-receipt.json

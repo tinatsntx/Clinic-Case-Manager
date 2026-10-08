@@ -199,4 +199,82 @@ describe("CaseProof packet readiness evaluator", () => {
     expect(resolveCaseProofTemplateKey({ caseType: "Complete Partial Denture", product: null })).toBeNull();
     expect(resolveCaseProofTemplateKey({ caseType: "Veneer", product: "Porcelain" })).toBeNull();
   });
+
+  it("classifies the canonical case-type labels the iPhone app stores", () => {
+    const resolve = (caseType: string, product: string | null = null) =>
+      resolveCaseProofTemplateKey({ caseType, product });
+
+    expect(resolve("Crown", "Zirconia crown")).toBe("single_crown");
+    expect(resolve("Bridge", "Three-unit bridge")).toBe("bridge");
+    expect(resolve("RPD")).toBe("partial_denture");
+    expect(resolve("RPD", "Partial denture")).toBe("partial_denture");
+    expect(resolve("Denture")).toBe("complete_denture");
+    expect(resolve("Denture", "Complete denture")).toBe("complete_denture");
+    expect(resolve("Implant")).toBe("implant_crown");
+    expect(resolve("Implant", "Implant crown")).toBe("implant_crown");
+  });
+
+  it("keeps ambiguous and not-yet-supported iPhone labels unsupported", () => {
+    const resolve = (caseType: string, product: string | null = null) =>
+      resolveCaseProofTemplateKey({ caseType, product });
+
+    expect(resolve("Denture + RPD Combo")).toBeNull();
+    expect(resolve("Denture + RPD Combo", "Complete denture over partial")).toBeNull();
+    expect(resolve("Implant", "Implant overdenture")).toBeNull();
+    expect(resolve("Implant", "Implant bar")).toBeNull();
+    expect(resolve("Implant Denture")).toBeNull();
+    for (const label of ["C/C", "Night Guard", "Flipper", "Retainer", "Model", "Unspecified"]) {
+      expect(resolve(label)).toBeNull();
+    }
+  });
+
+  it("matches a canonical label only as the exact case type with a neutral product", () => {
+    const resolve = (caseType: string, product: string | null = null) =>
+      resolveCaseProofTemplateKey({ caseType, product });
+
+    // A service or unknown product word keeps the case unsupported.
+    expect(resolve("Denture", "Reline")).toBeNull();
+    expect(resolve("Denture", "Repair")).toBeNull();
+    expect(resolve("Denture", "Flipper")).toBeNull();
+    expect(resolve("RPD", "Repair")).toBeNull();
+    expect(resolve("Implant", "All-on-4")).toBeNull();
+    expect(resolve("Implant", "Custom abutment")).toBeNull();
+    expect(resolve("Implant", "Surgical guide")).toBeNull();
+    expect(resolve("Implant", "Dentures")).toBeNull();
+    // The label must be the whole case type, not one word in it.
+    expect(resolve("Immediate denture")).toBeNull();
+    expect(resolve("Denture repair")).toBeNull();
+    // Neutral descriptors are accepted.
+    expect(resolve("Denture", "Upper and lower")).toBe("complete_denture");
+    expect(resolve("RPD", "Cast metal framework")).toBe("partial_denture");
+    expect(resolve("Implant", "Implant")).toBe("implant_crown");
+    // "Implant" is an umbrella label, so material or retention words are not enough.
+    expect(resolve("Implant", "Screw retained")).toBeNull();
+    expect(resolve("Implant", "Zirconia")).toBeNull();
+    expect(resolve("Implant", "Full arch")).toBeNull();
+    expect(resolve("Denture", "Acrylic setup")).toBeNull();
+    expect(resolve("RPD", "Full")).toBeNull();
+    // Case, spacing and punctuation of the label are normalised.
+    expect(resolve(" Denture ", "  ")).toBe("complete_denture");
+    expect(resolve("rpd", "")).toBe("partial_denture");
+    // An ambiguous complete-plus-partial product is never resolved by a label.
+    expect(resolve("Denture", "Complete partial")).toBeNull();
+    // A label word in the product alone is not a case type.
+    expect(resolveCaseProofTemplateKey({ caseType: null as unknown as string, product: "Denture" })).toBeNull();
+  });
+
+  it("never lets a canonical label override an existing restoration rule", () => {
+    const resolve = (caseType: string, product: string | null = null) =>
+      resolveCaseProofTemplateKey({ caseType, product });
+
+    expect(resolve("Crown", "Under existing denture")).toBe("single_crown");
+    expect(resolve("Crown", "Survey crown for RPD")).toBe("single_crown");
+    expect(resolve("Crown", "Combo pack")).toBe("single_crown");
+    expect(resolve("Bridge", "Opposing denture")).toBe("bridge");
+    expect(resolve("Bridge", "Combo")).toBe("bridge");
+    expect(resolve("RPD", "Complete denture")).toBe("complete_denture");
+    expect(resolve("Implant", "Implant bridge")).toBe("bridge");
+    expect(resolve("Denture", "Partial")).toBe("partial_denture");
+    expect(resolve("Implant", "Complete denture")).toBe("complete_denture");
+  });
 });

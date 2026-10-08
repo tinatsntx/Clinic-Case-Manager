@@ -264,6 +264,67 @@ describe("CaseProof module states", () => {
     }
   );
 
+  it("keeps the Internal Synthetic Test on its workspace flow for an admin when the vision review is also enabled", async () => {
+    const checkReadiness = vi.fn().mockRejectedValue(new Error("vision runtime unavailable"));
+    const syntheticVisionClient = {
+      checkReadiness,
+      listFixtures: vi.fn(),
+      reviewFixture: vi.fn(),
+      loadAsset: vi.fn()
+    };
+    renderModule({
+      actorRole: "admin",
+      view: "internal-test",
+      runtimePosture: postureWithGates({
+        packetReadinessEnabled: true,
+        syntheticTrialWorkspaceEnabled: true
+      }),
+      syntheticVisionDemoEnabled: true,
+      syntheticVisionClient,
+      canManageTrialWorkspace: true,
+      trialWorkspaceActorKey: "admin-user",
+      trialWorkspaceAccess: { actorKey: "admin-user", status: "none" },
+      trialWorkspaceClient: trialClient(null)
+    });
+
+    expect(
+      await screen.findByRole("heading", { name: "Prepare an Internal Synthetic Test" })
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Vision runtime unavailable" })
+    ).not.toBeInTheDocument();
+    expect(checkReadiness).not.toHaveBeenCalled();
+  });
+
+  it("lets an admin leave the Trial vision review when its runtime is unavailable", async () => {
+    const onNavigate = vi.fn();
+    renderModule({
+      actorRole: "admin",
+      view: "trial",
+      onNavigate,
+      runtimePosture: postureWithGates({
+        packetReadinessEnabled: true,
+        syntheticTrialWorkspaceEnabled: true
+      }),
+      syntheticVisionDemoEnabled: true,
+      syntheticVisionClient: {
+        checkReadiness: vi.fn().mockRejectedValue(new Error("vision runtime unavailable")),
+        listFixtures: vi.fn(),
+        reviewFixture: vi.fn(),
+        loadAsset: vi.fn()
+      },
+      trialWorkspaceActorKey: "admin-user",
+      trialWorkspaceAccess: { actorKey: "admin-user", status: "none" },
+      trialWorkspaceClient: trialClient(null)
+    });
+
+    expect(
+      await screen.findByRole("heading", { name: "Vision runtime unavailable" })
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Back to CaseProof" }));
+    expect(onNavigate).toHaveBeenCalledWith("home");
+  });
+
   it("opens the dedicated Internal Synthetic Test from the CaseProof home", async () => {
     const onNavigate = vi.fn();
     renderModule({

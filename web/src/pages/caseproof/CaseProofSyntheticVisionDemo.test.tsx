@@ -218,6 +218,7 @@ describe("CaseProofSyntheticVisionDemo", () => {
     expect(await screen.findByRole("heading", { name: "Vision runtime unavailable" })).toBeInTheDocument();
     expect(screen.getByText("The fixed synthetic review cannot start right now. No images were sent to AI.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry vision runtime" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Back to CaseProof" })).not.toBeInTheDocument();
     expect(client.listFixtures).not.toHaveBeenCalled();
     expect(client.loadAsset).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Run facilitated tester session" })).not.toBeInTheDocument();

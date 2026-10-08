@@ -106,16 +106,71 @@ export function evaluateCasePacketReadiness(
   };
 }
 
-export function resolveCaseProofTemplateKey(
-  record: Pick<CDLCaseRecord, "caseType" | "product">
-): CaseProofTemplateKey | null {
-  const words = `${record.caseType ?? ""} ${record.product ?? ""}`
+function caseTypeWords(value: string | null | undefined): string[] {
+  return (value ?? "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/gu, " ")
     .trim()
     .split(/\s+/u)
     .filter(Boolean);
-  const tokens = new Set(words);
+}
+
+// Canonical case-type labels the iPhone app stores (CDLCaseClassificationService).
+// They carry no restoration word the rules below recognise, so they are matched
+// only as an exact case type, and only when the product adds nothing beyond
+// neutral descriptors. Any other product word (repair, reline, overdenture, bar,
+// abutment, ...) keeps the case unsupported rather than showing a wrong checklist.
+const CANONICAL_CASE_TYPE_LABELS: ReadonlyArray<{
+  caseType: string;
+  templateKey: CaseProofTemplateKey;
+  neutralProductWords: ReadonlySet<string>;
+}> = [
+  {
+    caseType: "rpd",
+    templateKey: "partial_denture",
+    neutralProductWords: new Set([
+      "rpd", "removable", "cast", "metal", "framework", "frame", "acrylic", "flexible",
+      "upper", "lower", "maxillary", "mandibular"
+    ])
+  },
+  {
+    caseType: "denture",
+    templateKey: "complete_denture",
+    neutralProductWords: new Set(["denture", "upper", "lower", "and", "maxillary", "mandibular"])
+  },
+  {
+    caseType: "implant",
+    templateKey: "implant_crown",
+    // "Implant" is an umbrella label on the iPhone (crown, bridge, bar, overdenture,
+    // abutment), so only a blank product or the label itself is accepted.
+    neutralProductWords: new Set(["implant"])
+  }
+];
+
+function resolveCanonicalCaseTypeLabel(
+  record: Pick<CDLCaseRecord, "caseType" | "product">
+): CaseProofTemplateKey | null {
+  const caseType = caseTypeWords(record.caseType).join(" ");
+  const label = CANONICAL_CASE_TYPE_LABELS.find((entry) => entry.caseType === caseType);
+  if (!label) {
+    return null;
+  }
+  const productWords = caseTypeWords(record.product);
+  return productWords.every((word) => label.neutralProductWords.has(word))
+    ? label.templateKey
+    : null;
+}
+
+export function resolveCaseProofTemplateKey(
+  record: Pick<CDLCaseRecord, "caseType" | "product">
+): CaseProofTemplateKey | null {
+  return resolveFromRestorationWords(record) ?? resolveCanonicalCaseTypeLabel(record);
+}
+
+function resolveFromRestorationWords(
+  record: Pick<CDLCaseRecord, "caseType" | "product">
+): CaseProofTemplateKey | null {
+  const tokens = new Set([...caseTypeWords(record.caseType), ...caseTypeWords(record.product)]);
 
   if (tokens.has("implant") && tokens.has("crown")) {
     return "implant_crown";

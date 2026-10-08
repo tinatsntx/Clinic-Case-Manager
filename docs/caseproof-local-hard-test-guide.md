@@ -98,6 +98,10 @@ This is the one place CaseProof reads a CCM case today.
 | Implant crown | Synthetic Implant Crown | requested return | Implant checklist |
 | Partial | Synthetic Cast Partial | requested return | Partial denture checklist |
 | Full denture | Synthetic Complete Denture | nothing | Complete denture checklist |
+| RPD | (blank) | nothing | iPhone label; partial denture checklist |
+| Denture | (blank) | nothing | iPhone label; complete denture checklist |
+| Implant | (blank) | nothing | iPhone label; implant checklist |
+| Denture | Reline | nothing | Expect "Unsupported case type" |
 | Night Guard | Synthetic Night Guard | nothing | Expect "Unsupported case type" |
 | the exact words your lab uses | the exact product names your lab uses | vary | Does it pick the right checklist? |
 
@@ -116,7 +120,7 @@ cd sync-backend
 npm run caseproof:local-trial
 ```
 
-Say as little as possible while they work. Write down where they hesitate, ask a question, or click the wrong thing. An admin cannot open this test while the AI review is enabled; use the operator role.
+Say as little as possible while they work. Write down where they hesitate, ask a question, or click the wrong thing. Operator and admin can both open this test. For an admin, **Trial** opens the AI evidence review and **Run Internal Synthetic Test** on the CaseProof home opens this test.
 
 ## Findings log
 

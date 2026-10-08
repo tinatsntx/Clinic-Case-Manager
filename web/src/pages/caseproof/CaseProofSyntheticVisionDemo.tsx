@@ -49,6 +49,8 @@ interface CaseProofSyntheticVisionDemoProps {
   client: CaseProofSyntheticVisionDemoClient;
   onImprovementEvent?: (event: ImprovementEventDraft) => void;
   sessionMode?: "admin_facilitated" | "tester_controlled";
+  /** Leaves the review when its runtime is unavailable. Omitted on the tester host. */
+  onExit?: () => void;
 }
 
 type DemoStage = "start" | "capture" | "classify" | "inspect" | "cross_check" | "human_review" | "packet_status";
@@ -932,7 +934,8 @@ function FacilitatedSessionChecklist({
 
 export function CaseProofSyntheticVisionDemo({
   client,
-  sessionMode = "admin_facilitated"
+  sessionMode = "admin_facilitated",
+  onExit
 }: CaseProofSyntheticVisionDemoProps) {
   const [fixtures, setFixtures] = useState<SyntheticVisionFixture[]>([]);
   const [fixtureError, setFixtureError] = useState<string | null>(null);
@@ -1556,7 +1559,7 @@ export function CaseProofSyntheticVisionDemo({
       {runtimeReadiness === "ready" ? <p className="caseproof-vision-entry-note"><ShieldCheck size={16} aria-hidden="true" /> Vision runtime configured for this fixed synthetic review. This check did not send images or call AI.</p> : null}
       {runtimeReadiness !== "ready" ? <section className="caseproof-vision-handoff" aria-label="Synthetic vision runtime readiness" aria-live="polite">
         <div>{runtimeReadiness === "checking" ? <LoaderCircle className="caseproof-vision-spin" size={28} aria-hidden="true" /> : <CircleAlert size={28} aria-hidden="true" />}<span className="eyebrow-label">Synthetic-only runtime check</span><h2>{runtimeReadiness === "checking" ? "Checking vision runtime" : "Vision runtime unavailable"}</h2><p>{runtimeReadiness === "checking" ? "Verifying the authenticated backend-to-proxy path before any synthetic images are loaded." : "The fixed synthetic review cannot start right now. No images were sent to AI."}</p></div>
-        <div className="caseproof-vision-actions"><button type="button" onClick={() => void initializeEntry()} disabled={runtimeReadiness === "checking"}>{runtimeReadiness === "checking" ? <LoaderCircle className="caseproof-vision-spin" size={17} aria-hidden="true" /> : <RefreshCw size={17} aria-hidden="true" />}{runtimeReadiness === "checking" ? "Checking vision runtime" : "Retry vision runtime"}</button></div>
+        <div className="caseproof-vision-actions"><button type="button" onClick={() => void initializeEntry()} disabled={runtimeReadiness === "checking"}>{runtimeReadiness === "checking" ? <LoaderCircle className="caseproof-vision-spin" size={17} aria-hidden="true" /> : <RefreshCw size={17} aria-hidden="true" />}{runtimeReadiness === "checking" ? "Checking vision runtime" : "Retry vision runtime"}</button>{runtimeReadiness !== "checking" && onExit ? <button type="button" className="caseproof-vision-quiet-button" onClick={onExit}>Back to CaseProof</button> : null}</div>
       </section> : sessionMode === "admin_facilitated" && facilitatedSessionState === "handoff" ? <section className="caseproof-vision-handoff" aria-label="Facilitated usability session preparation">
         <div><ClipboardCheck size={28} aria-hidden="true" /><span className="eyebrow-label">Owner-facilitated session</span><h2>Synthetic usability test</h2><p>Tina keeps control of this admin browser while the tester directs each action without coaching.</p></div>
         <ul><li>Four fixed synthetic dental packets and 20 images</li><li>Existing in-app guidance only</li><li>Fixed image and comprehension checks stay in browser memory</li><li>Only aggregate counts and safety boundaries are saved; no tester identity, notes, free text, per-item answers, images, or AI output</li></ul>

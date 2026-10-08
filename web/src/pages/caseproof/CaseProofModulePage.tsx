@@ -162,8 +162,20 @@ export function CaseProofModulePage({
         />
       );
     }
-    if (syntheticVisionAvailable && syntheticVisionClient) {
-      return <CaseProofSyntheticVisionDemo client={syntheticVisionClient} onImprovementEvent={onImprovementEvent} />;
+    // The AI evidence review owns the Trial view. The Internal Synthetic Test
+    // keeps its own workspace flow whenever that runtime is on, so an admin is
+    // never routed into the vision screen (and its provider dependency) from
+    // the "Run Internal Synthetic Test" entry.
+    const openSyntheticVision =
+      syntheticVisionAvailable && (view === "trial" || !trialAvailable);
+    if (openSyntheticVision && syntheticVisionClient) {
+      return (
+        <CaseProofSyntheticVisionDemo
+          client={syntheticVisionClient}
+          onImprovementEvent={onImprovementEvent}
+          onExit={() => onNavigate("home")}
+        />
+      );
     }
     return (
       <CaseProofTrialPage

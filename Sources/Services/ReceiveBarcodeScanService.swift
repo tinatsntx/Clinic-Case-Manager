@@ -29,26 +29,9 @@ enum ReceiveCameraScanSelector {
     }
 
     static func preferredAutoCandidate(from ranked: [ReceiveBarcodeCandidate]) -> String? {
-        let pool: [ReceiveBarcodeCandidate]
-        if ranked.contains(where: { $0.value.hasPrefix("CN") }) {
-            // When a CN case barcode is visible, prefer only CN candidates for auto-select.
-            pool = ranked.filter { $0.value.hasPrefix("CN") }
-        } else {
-            pool = ranked
-        }
-
-        guard let best = pool.first else { return nil }
-        guard pool.count > 1 else { return best.value }
-
-        let second = pool[1]
-        // Auto-select only when confidence is meaningfully higher than the next candidate.
-        if best.priority >= 350, best.priority > second.priority {
-            return best.value
-        }
-        if best.priority - second.priority >= 120 {
-            return best.value
-        }
-        return nil
+        // Formatting bonuses are not evidence that one of two cases is correct.
+        let values = Set(ranked.map(\.value))
+        return values.count == 1 ? values.first : nil
     }
 
     /// Camera OCR is allowed to return only a case that is already open in the
@@ -58,44 +41,16 @@ enum ReceiveCameraScanSelector {
         from rawValues: [String],
         knownCaseNumbers: [String]
     ) -> [ReceiveBarcodeCandidate] {
-        let knownValues = Set(
-            knownCaseNumbers.compactMap {
-                ReceiveBarcodeNormalizer.candidate(from: $0)?.value
-            }
-        )
-        guard !knownValues.isEmpty else { return [] }
-
-        var bestPriorityByValue: [String: Int] = [:]
-        for observed in rankedCandidates(from: rawValues) {
-            let resolved: (value: String, bonus: Int)?
-            if knownValues.contains(observed.value) {
-                resolved = (observed.value, 1_000)
-            } else if !observed.value.contains("-") {
-                let familyMatches = knownValues.filter { $0.hasPrefix(observed.value + "-") }
-                resolved = familyMatches.count == 1
-                    ? (familyMatches.first!, 800)
-                    : nil
-            } else {
-                resolved = nil
-            }
-
-            guard let resolved else { continue }
-            bestPriorityByValue[resolved.value] = max(
-                bestPriorityByValue[resolved.value] ?? Int.min,
-                observed.priority + resolved.bonus
-            )
-        }
-
-        return bestPriorityByValue
-            .map { ReceiveBarcodeCandidate(value: $0.key, priority: $0.value) }
-            .sorted { lhs, rhs in
-                if lhs.priority == rhs.priority { return lhs.value < rhs.value }
-                return lhs.priority > rhs.priority
-            }
+        ReceiveCameraCaseIndex(knownCaseNumbers: knownCaseNumbers)
+            .snapshot(rawValues: rawValues).candidates
     }
 }
 
 enum ReceiveBarcodeNormalizer {
+    static func caseNumbers(in raw: String) -> Set<String> {
+        CDLDocumentIdentifierService.caseNumbers(in: strippingAIMPrefix(from: raw.trimmingCharacters(in: .whitespacesAndNewlines)))
+    }
+
     static func normalizedScannedInput(_ raw: String, allowNumericFallback: Bool = false) -> String {
         candidate(from: raw, allowNumericFallback: allowNumericFallback)?.value ?? ""
     }

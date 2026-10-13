@@ -2,6 +2,30 @@ import Foundation
 import SwiftData
 import UIKit
 
+struct CDLWalkoverBatchSaveResult {
+    let batchCode: String
+    let caseCount: Int
+}
+
+struct CDLWalkoverBatchOperations {
+    var writeImage: (Data, String) -> Bool
+    var deleteImage: (String) -> Void
+    var save: (ModelContext) throws -> Void
+    var didSave: (CDLCaseLog, Int) -> Void
+
+    static let live = CDLWalkoverBatchOperations(
+        writeImage: { ImageStorageService.shared.write(data: $0, filename: $1) },
+        deleteImage: { ImageStorageService.shared.delete(filename: $0) },
+        save: { try $0.save() },
+        didSave: { row, caseCount in
+            var details = CDLWalkoverBatchService.proofSummary(for: row) ?? "Walkover proof captured."
+            details += " Cases in batch: \(caseCount)."
+            CDLCaseAuditService.log(action: "walkover-proof", row: row, details: details)
+            SheetsService.shared.autoPostIfEnabled(row: row)
+        }
+    )
+}
+
 enum CDLWalkoverBatchError: LocalizedError {
     case noCasesSelected
     case missingRecipient
@@ -176,8 +200,9 @@ enum CDLWalkoverBatchService {
         handoffAt: Date,
         note: String?,
         proofImage: UIImage?,
-        in context: ModelContext
-    ) throws {
+        in context: ModelContext,
+        operations: CDLWalkoverBatchOperations = .live
+    ) throws -> CDLWalkoverBatchSaveResult {
         guard !rows.isEmpty else {
             throw CDLWalkoverBatchError.noCasesSelected
         }
@@ -202,7 +227,7 @@ enum CDLWalkoverBatchService {
             for row in rows {
                 snapshots[row.id] = Snapshot(row: row)
                 let filename = "\(row.id.uuidString)_\(UUID().uuidString).jpg"
-                guard ImageStorageService.shared.write(data: proofData, filename: filename) else {
+                guard operations.writeImage(proofData, filename) else {
                     throw CDLWalkoverBatchError.proofPhotoSaveFailed
                 }
                 savedProofFiles.append(filename)
@@ -225,13 +250,13 @@ enum CDLWalkoverBatchService {
                 CDLCaseQualityService.applyReviewFlag(to: row)
             }
 
-            try context.save()
+            try operations.save(context)
         } catch {
             for row in rows {
                 snapshots[row.id]?.restore(on: row)
             }
             for filename in savedProofFiles {
-                ImageStorageService.shared.delete(filename: filename)
+                operations.deleteImage(filename)
             }
             if let walkoverError = error as? CDLWalkoverBatchError {
                 throw walkoverError
@@ -240,11 +265,11 @@ enum CDLWalkoverBatchService {
         }
 
         for row in rows {
-            var details = proofSummary(for: row) ?? "Walkover proof captured."
-            details += " Cases in batch: \(rows.count)."
-            CDLCaseAuditService.log(action: "walkover-proof", row: row, details: details)
-            SheetsService.shared.autoPostIfEnabled(row: row)
+            operations.didSave(row, rows.count)
         }
+        // Saving changes eligibility, so the UI must use this committed batch
+        // snapshot rather than recomputing its now-empty selection.
+        return CDLWalkoverBatchSaveResult(batchCode: resolvedBatchCode, caseCount: rows.count)
     }
 
     private static func trimmed(_ value: String?) -> String? {

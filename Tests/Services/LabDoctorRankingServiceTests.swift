@@ -1,7 +1,52 @@
 import XCTest
+import SwiftData
 @testable import ClinicCaseManagerAgent
 
 final class LabDoctorRankingServiceTests: XCTestCase {
+    func testSearchPreservesRankingAndCanonicalNameWithCaseDiacriticsAndWhitespace() {
+        let names = ["Dr Synthetic Béta", "Dr Synthetic Alpha", "Dr Other Alpha"]
+        XCTAssertEqual(LabDoctorRankingService.matchingDoctorNames(in: names, searchText: " \n "), names)
+        XCTAssertEqual(LabDoctorRankingService.matchingDoctorNames(in: names, searchText: "BETA synthetic"), [names[0]])
+        XCTAssertEqual(LabDoctorRankingService.matchingDoctorNames(in: names, searchText: "alpha"), Array(names.suffix(2)))
+        XCTAssertEqual(LabDoctorRankingService.matchingDoctorNames(in: names, searchText: "missing"), [])
+        XCTAssertEqual(LabDoctorRankingService.matchingDoctorNames(in: [], searchText: ""), [])
+    }
+
+    func testRosterIncludesContactsWithoutEmailOrDailyReportsAndDeduplicatesPresets() {
+        let ranked = LabDoctorRankingService.rankedDoctorNames(
+            doctorContacts: [DoctorContact(name: "Dr Synthetic Alpha", emailTo: "", sendDailyReport: false)],
+            labRows: [], cdlRows: [], presets: ["Synthetic Alpha", "  ", "Dr Synthetic Preset"]
+        )
+        XCTAssertEqual(ranked, ["Dr Synthetic Alpha", "Dr Synthetic Preset"])
+    }
+
+    @MainActor
+    func testRosterReloadsFromSuppliedStoreWithoutRetainingAnotherStoresDoctors() throws {
+        let first = try ModelContainer(for: DoctorContact.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let second = try ModelContainer(for: DoctorContact.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let firstDoctor = DoctorContact(name: "Dr Synthetic Clinic A", emailTo: "")
+        first.mainContext.insert(firstDoctor)
+        second.mainContext.insert(DoctorContact(name: "Dr Synthetic Clinic B", emailTo: ""))
+        try first.mainContext.save()
+        try second.mainContext.save()
+
+        func roster(_ container: ModelContainer) throws -> [String] {
+            LabDoctorRankingService.rankedDoctorNames(
+                doctorContacts: try container.mainContext.fetch(FetchDescriptor<DoctorContact>()),
+                labRows: [], cdlRows: [], presets: []
+            )
+        }
+        XCTAssertEqual(try roster(first), ["Dr Synthetic Clinic A"])
+        XCTAssertEqual(try roster(second), ["Dr Synthetic Clinic B"])
+        firstDoctor.name = "Dr Synthetic Renamed"
+        try first.mainContext.save()
+        XCTAssertEqual(try roster(first), ["Dr Synthetic Renamed"])
+        first.mainContext.delete(firstDoctor)
+        try first.mainContext.save()
+        XCTAssertEqual(try roster(first), [])
+        XCTAssertEqual(try roster(second), ["Dr Synthetic Clinic B"])
+    }
+
     func testRankedDoctorNamesPrioritizesDoctorsWithMostCombinedCases() {
         let doctorContacts = [
             DoctorContact(name: "Dr Alice Smith", emailTo: ""),

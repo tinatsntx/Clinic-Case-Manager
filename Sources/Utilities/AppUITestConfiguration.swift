@@ -39,7 +39,13 @@ enum AppUITestConfiguration {
             "CDLTurnaroundCaseTypeOverrides": Data(),
             "Seed.bannerDismissed.v1": true,
             "LabTaskCatalog": Data(),
+            "LabDoctorPresets": usesLabDoctorPickerData ? "Dr Synthetic Preset" : "",
+            "LabDoctorPanColorMappings": Data(),
             "LabQueueAgingReminderEnabled": false
         ], forName: UserDefaults.argumentDomain)
+    }
+
+    static var usesLabDoctorPickerData: Bool {
+        isEnabled && ProcessInfo.processInfo.arguments.contains("--lab-doctor-picker-ui-tests")
     }
 }

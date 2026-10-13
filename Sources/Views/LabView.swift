@@ -503,6 +503,7 @@ private struct QuickLogSection: View {
     @StateObject private var labSettings = LabSettingsService.shared
     @StateObject private var cardCaptureState = LabCardCaptureState.shared
     @State private var doctorName: String = ""
+    @State private var showDoctorPicker = false
     @State private var selectedPanColorName: String = ""
     @State private var patientDisplayKey: String = ""
     @State private var selectedTaskKeys: Set<String> = []
@@ -621,29 +622,28 @@ private struct QuickLogSection: View {
 
             if let scanDiagnostics { LabCaseCardScanDetailsView(diagnostics: scanDiagnostics) }
 
-            if !doctorOptions.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(doctorOptions, id: \.self) { option in
-                            Button(option) {
-                                doctorFieldSource = .user
-                                doctorName = option
-                                AppHaptics.selection()
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                        }
-                    }
-                    .padding(.vertical, 2)
-                }
-                .listRowInsets(EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14))
-            }
-
             LabPanColorPicker(selection: $selectedPanColorName, message: casePanColorDetectionMessage, isWarning: casePanColorDetectionIsWarning, isDetecting: isDetectingPanColor)
 
+            Button {
+                showDoctorPicker = true
+            } label: {
+                Label("Choose doctor", systemImage: "person.crop.circle.badge.checkmark")
+            }
+            .accessibilityIdentifier("lab.doctor.choose")
+            .sheet(isPresented: $showDoctorPicker) {
+                LabDoctorPickerSheet(doctorOptions: doctorOptions, selectedDoctor: doctorName) { option in
+                    // Explicit confirmation must also protect an unchanged OCR/pan value.
+                    lastProgrammaticDoctorValue = nil
+                    doctorFieldSource = .user
+                    doctorName = option
+                    AppHaptics.selection()
+                }
+            }
             TextField("Doctor", text: $doctorName)
+                .accessibilityIdentifier("lab.doctor.name")
             TextField("Patient ID", text: $patientDisplayKey)
                 .textInputAutocapitalization(.characters)
+                .accessibilityIdentifier("lab.patient")
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Task types")
@@ -705,6 +705,7 @@ private struct QuickLogSection: View {
                 saveQuickLog()
             }
             .disabled(isSaving)
+            .accessibilityIdentifier("lab.quickLog.save")
         }
         .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItem, matching: .images)
         .fullScreenCover(isPresented: $showCamera) {
@@ -740,6 +741,9 @@ private struct QuickLogSection: View {
             syncCaptureState(isActive: false)
         }
         .onChange(of: showPhotoPicker) { _, _ in
+            syncCaptureState()
+        }
+        .onChange(of: showDoctorPicker) { _, _ in
             syncCaptureState()
         }
         .onChange(of: showCamera) { _, _ in
@@ -790,7 +794,7 @@ private struct QuickLogSection: View {
     /// Keeps the shared capture flag in step with this screen's picker/scan state
     /// so the queue reminder alert cannot dismiss an open picker.
     private func syncCaptureState(isActive: Bool? = nil) {
-        let active = isActive ?? (showPhotoPicker || showCamera || isScanningCaseCard)
+        let active = isActive ?? (showDoctorPicker || showPhotoPicker || showCamera || isScanningCaseCard)
         guard active != hasActiveCapture else { return }
         hasActiveCapture = active
         if active {
@@ -1162,6 +1166,7 @@ private struct QueueSection: View {
                         } label: {
                             LabWorkRowView(row: row)
                         }
+                        .accessibilityIdentifier("lab.queue.row.\(row.id.uuidString)")
 
                         if let action = LabQueueTimerAction(status: row.status) {
                             LabQueueTimerButton(action: action) {

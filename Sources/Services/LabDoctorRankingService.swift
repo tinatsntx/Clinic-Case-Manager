@@ -1,6 +1,14 @@
 import Foundation
 
 enum LabDoctorRankingService {
+    /// Preserve the roster's usage order and exact display values while searching.
+    static func matchingDoctorNames(in names: [String], searchText: String) -> [String] {
+        let terms = searchText.split(whereSeparator: { $0.isWhitespace })
+        return names.filter { name in
+            terms.allSatisfy { name.localizedStandardContains(String($0)) }
+        }
+    }
+
     private enum DisplaySource: Int {
         case preset = 0
         case cdl = 1

@@ -158,6 +158,26 @@ final class CaseProofPopulatedUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Reports"].exists)
     }
 
+    func testCancelWalkoverDoesNotConfirmAndReopeningStartsWithFreshSelection() {
+        switchTab(named: "Cases", navigationTitle: "Cases")
+        for _ in 0..<2 {
+            app.buttons["More case actions"].tap()
+            app.buttons["Prepare walkover batch"].tap()
+            let sheet = app.navigationBars["Walkover Batch"]
+            XCTAssertTrue(sheet.waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts["Selected cases: 0"].exists)
+            let selectAll = app.buttons["Select all shown"]
+            for _ in 0..<5 where !selectAll.isHittable { app.swipeUp() }
+            XCTAssertTrue(selectAll.isHittable)
+            selectAll.tap()
+            XCTAssertTrue(app.buttons["Clear"].isEnabled)
+            XCTAssertFalse(sheet.buttons["Save"].isEnabled, "Recipient and proof are still required")
+            sheet.buttons["Cancel"].tap()
+            XCTAssertTrue(app.navigationBars["Cases"].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.alerts["Cases"].exists, "Cancel must not report a saved batch")
+        }
+    }
+
     func testReportsSectionPickerPreservesCoreActions() {
         switchTab(named: "Reports", navigationTitle: "Reports")
 

@@ -367,7 +367,7 @@ struct CDLWalkoverBatchSheet: View {
 
     private func saveBatch() {
         do {
-            try CDLWalkoverBatchService.applyBatch(
+            let result = try CDLWalkoverBatchService.applyBatch(
                 batchCode: batchCode,
                 to: selectedRows,
                 handedTo: handedTo,
@@ -376,7 +376,7 @@ struct CDLWalkoverBatchSheet: View {
                 proofImage: proofImage,
                 in: modelContext
             )
-            onSaved(batchCode, selectedRows.count)
+            onSaved(result.batchCode, result.caseCount)
             dismiss()
         } catch {
             saveAlertMessage = error.localizedDescription

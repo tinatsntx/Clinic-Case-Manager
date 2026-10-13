@@ -42,7 +42,11 @@ final class LabDoctorPickerUITests: XCTestCase {
         app.searchFields.firstMatch.tap()
         app.searchFields.firstMatch.typeText("NoSuchSyntheticDoctor")
         XCTAssertTrue(app.staticTexts["No matching doctors"].waitForExistence(timeout: 5))
-        app.buttons["lab.doctor.cancel"].tap()
+        let cancel = app.buttons["lab.doctor.cancel"]
+        // iOS 26 replaces navigation-bar actions with a Close button during search.
+        if !cancel.exists { app.buttons["Close"].tap() }
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
         assertDoctor("Dr Synthetic Alpha")
 
         for _ in 0..<2 {
@@ -87,12 +91,13 @@ final class LabDoctorPickerUITests: XCTestCase {
         reveal(queue, scrollDown: false)
         queue.tap()
         for (patient, expectedDoctor) in [
-            ("SYNTHETIC, A0001", "Dr Synthetic Alpha"),
-            ("SYNTHETIC, B0002", "Dr Synthetic Beta"),
-            ("SYNTHETIC, C0003", "Dr Synthetic Manual")
+            ("SYNTHETIC A 0001", "Dr Synthetic Alpha"),
+            ("SYNTHETIC B 0002", "Dr Synthetic Beta"),
+            ("SYNTHETIC C 0003", "Dr Synthetic Manual")
         ] {
-            let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "lab.queue.row."))
-                .containing(NSPredicate(format: "label CONTAINS %@", patient)).firstMatch
+            let row = app.buttons.matching(NSPredicate(
+                format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "lab.queue.row.", patient
+            )).firstMatch
             reveal(row)
             row.tap()
             let savedDoctor = app.textFields["Doctor"]
@@ -141,6 +146,6 @@ final class LabDoctorPickerUITests: XCTestCase {
             let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: moveUp ? 0.35 : 0.7))
             start.press(forDuration: 0.05, thenDragTo: end)
         }
-        XCTAssertTrue(control.exists && control.isHittable, "Expected Lab control: \(control.identifier)")
+        XCTAssertTrue(control.exists && control.isHittable, app.debugDescription)
     }
 }

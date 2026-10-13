@@ -34,6 +34,11 @@ private enum AppContainerBootstrap {
                     configurations: ModelConfiguration(isStoredInMemoryOnly: true)
                 )
                 #if DEBUG && targetEnvironment(simulator)
+                if AppUITestConfiguration.usesLabDoctorPickerData {
+                    testContainer.mainContext.insert(DoctorContact(name: "Dr Synthetic Alpha", emailTo: ""))
+                    testContainer.mainContext.insert(DoctorContact(name: "Dr Synthetic Beta", emailTo: "", sendDailyReport: false))
+                    try testContainer.mainContext.save()
+                }
                 if AppUITestConfiguration.usesPopulatedSyntheticData {
                     try AppUITestSyntheticFixtures.populate(in: testContainer.mainContext)
                 }

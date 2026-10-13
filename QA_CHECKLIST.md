@@ -153,6 +153,13 @@ Use synthetic cases and a synthetic doctor whose report email is your own addres
 - Scan two cards; make the second unreadable. Verify the previous scan-filled patient clears, while a manually typed patient survives. Type during an in-flight scan and replace its photo; late results must not overwrite current edits in Quick Log or Edit.
 - Verify dentist names, category numbers, form headers and `UPPER POUR` cannot become a patient. Conflicting readable patient names must name both readings for review.
 
+## Quick Log doctor list
+
+- In Lab > Quick Log, open **Choose doctor**. Verify contacts (including those without email/daily reports), existing case doctors and Lab settings presets appear once in the existing usage order. Search by name, choose a doctor, change the choice, cancel/reopen and repeat. Cancel must leave the Doctor field unchanged; reopening must clear the search and mark the current choice.
+- With no saved doctors, verify the empty-state guidance and manual Doctor entry. Save synthetic cases with selected and typed names; inspect each saved row and repeat without leaving Quick Log. Saving must retain the doctor for the next case and preserve patient/task validation.
+- Confirm a selected doctor survives late OCR/pan results, including confirming the same name already suggested by a scan. Queue reminders must wait until the selector closes. Check large text, VoiceOver, long names and keyboard dismissal on an iPhone.
+- The native roster uses the current local SwiftData store and Lab settings; it has no doctor account-ID field. Verify separate local stores never share cached options. This does not prove isolation between web-sync accounts sharing one native store; no multi-account roster or account-switch behavior is introduced here.
+
 ## Internal lab pan colors (Slice B)
 
 - Remove all doctor pan mappings. Confirm the full pan-color picker remains visible, a colored-pan photo reports its family, and unmapped colors explain where to add a mapping.

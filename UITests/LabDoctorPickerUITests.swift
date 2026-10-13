@@ -106,7 +106,7 @@ final class LabDoctorPickerUITests: XCTestCase {
         let choose = app.buttons["lab.doctor.choose"]
         reveal(choose)
         choose.tap()
-        XCTAssertTrue(app.navigationBars["Choose doctor"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Choose doctor"].waitForExistence(timeout: 5), app.debugDescription)
     }
 
     private func assertDoctor(_ expected: String) {

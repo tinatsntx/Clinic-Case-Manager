@@ -630,6 +630,15 @@ private struct QuickLogSection: View {
                 Label("Choose doctor", systemImage: "person.crop.circle.badge.checkmark")
             }
             .accessibilityIdentifier("lab.doctor.choose")
+            .sheet(isPresented: $showDoctorPicker) {
+                LabDoctorPickerSheet(doctorOptions: doctorOptions, selectedDoctor: doctorName) { option in
+                    // Explicit confirmation must also protect an unchanged OCR/pan value.
+                    lastProgrammaticDoctorValue = nil
+                    doctorFieldSource = .user
+                    doctorName = option
+                    AppHaptics.selection()
+                }
+            }
             TextField("Doctor", text: $doctorName)
                 .accessibilityIdentifier("lab.doctor.name")
             TextField("Patient ID", text: $patientDisplayKey)
@@ -697,15 +706,6 @@ private struct QuickLogSection: View {
             }
             .disabled(isSaving)
             .accessibilityIdentifier("lab.quickLog.save")
-        }
-        .sheet(isPresented: $showDoctorPicker) {
-            LabDoctorPickerSheet(doctorOptions: doctorOptions, selectedDoctor: doctorName) { option in
-                // Explicit confirmation must also protect an unchanged OCR/pan value.
-                lastProgrammaticDoctorValue = nil
-                doctorFieldSource = .user
-                doctorName = option
-                AppHaptics.selection()
-            }
         }
         .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItem, matching: .images)
         .fullScreenCover(isPresented: $showCamera) {

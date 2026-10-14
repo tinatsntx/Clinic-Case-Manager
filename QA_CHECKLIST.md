@@ -83,10 +83,6 @@ Use this checklist before shipping a release build.
 - Mark a case as received and confirm status becomes `completed`.
 - Verify optional note appends to case notes.
 - Confirm completed rows no longer appear in receive matches.
-- Physical iPhone capture (synthetic records/labels only): record model, iOS version and installed app build. Scan printed `CN001234-1`, its Code 128 barcode, and both together at ordinary working distances. Keep the label stationary after detection; verify selection does not require moving it to generate callbacks. Try small print, glare, low light and pinch-to-zoom; record outcomes/corrections, not inferred performance numbers.
-- Keep a second case outside the guide, then inside it. Outside labels must not select; two different CNs inside (including one unknown case, or different suffixes) must not auto-select. A single exact CN or unique open family may select; wrong digits, DOC/DH/DC and bare numbers must not. Confirm a grouped text block containing two CNs also requires a choice.
-- Rotate between portrait and landscape: the guide and active region must agree. Move a detected label out of the guide before it settles; no stale selection is allowed. Cancel immediately after detection, swipe closed, background during scanning, and reopen. Repeat for several cases; no previous case or delayed callback may be received. Verify denied/unavailable camera recovery and native tap/zoom behavior on the device.
-- Preserve receiving guards: required photo absent, duplicate open rows, combo case with outstanding components, and a return disposition requiring a note must still stop automatic receipt. Scanning a received case again must not receive another case. These are device acceptance checks, not completed by simulator CI.
 
 ## 9. Backup/Restore + Settings
 - Create a backup file and confirm a share action is available.

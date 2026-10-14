@@ -4,17 +4,12 @@ import Foundation
 /// suffix by guessing: an unreadable CN must remain available for review.
 enum CDLDocumentIdentifierService {
     static func caseNumber(in text: String) -> String? {
-        uniqueCaseNumber(caseNumbers(in: text))
-    }
-
-    /// All strictly read CN values, so the live scanner can retain ambiguity
-    /// even when Vision groups two labels into a single text observation.
-    static func caseNumbers(in text: String) -> Set<String> {
         // A valid numeric suffix may wrap to the next OCR line. If that
         // continuation is malformed, do not quietly fall back to the bare
         // base CN. Short letter/number fragments are OCR of a suffix; a
         // longer word (for example, a following "- HOME" heading) is not.
-        matches(in: normalizedDashes(text), pattern: #"(?i)\b(C[ \t]*N\s*[0-9]{4,}(?:\s*-\s*[0-9]{1,8})?)(?![A-Z0-9]|[ \t]*-|\s*-\s*(?:[0-9]|[A-Z0-9]{1,3}(?![A-Z0-9])))\b"#)
+        let values = matches(in: normalizedDashes(text), pattern: #"(?i)\b(C[ \t]*N\s*[0-9]{4,}(?:\s*-\s*[0-9]{1,8})?)(?![A-Z0-9]|[ \t]*-|\s*-\s*(?:[0-9]|[A-Z0-9]{1,3}(?![A-Z0-9])))\b"#)
+        return uniqueCaseNumber(values)
     }
 
     static func doctorNumber(in text: String) -> String? {

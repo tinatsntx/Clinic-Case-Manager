@@ -29,3 +29,7 @@ Windows has no Xcode/Swift runtime in this environment. Local diff and portable 
 Essential device follow-up: iPhone model, iOS version, installed app build, confirmation of the screen used, and whether difficulty occurs for printed CN, barcode, or both. With synthetic labels and an installed candidate, run QA section 8 in the same lighting/distance range and compare with the installed baseline. Record observed outcomes/corrections only. Physical focus, minimum distance, glare, motion and actual scan latency remain unverified.
 
 Apple references: [Data Scanner camera behavior, quality and callback semantics](https://developer.apple.com/videos/play/wwdc2022/10025/), [scanning data with the camera](https://developer.apple.com/documentation/visionkit/scanning-data-with-the-camera). These support API semantics, not device performance claims.
+
+## Reverted 2026-10-14
+
+Tina reported that after this change the receive camera no longer picks up case numbers at all. The source, tests and QA steps from `5ea3bc47` were reverted to the pre-change `a5e8ebda` scanner, which she reported had worked well. Likely causes: VisionKit `regionOfInterest` narrowed to the guide strip plus a filter requiring all four item corners inside it, which drops CN text lines that extend past the guide; and any unresolved CN in view blocking auto-selection. Retry any speed tuning in small, device-tested steps and keep full-preview recognition.

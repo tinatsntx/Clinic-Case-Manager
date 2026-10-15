@@ -3,11 +3,29 @@ import SwiftData
 
 enum PatientCaseLinker {
     private static let backfillBatchSize = 200
+    // Like the existing doctor-number note, this survives backups and sync
+    // without changing the stored model. It contains no rejected identity.
+    static let identityReviewNote = "Patient identity review required. Verify identity before removing this note."
+
+    static func identityReviewRequired(for row: CDLCaseLog) -> Bool {
+        (row.notes ?? "").components(separatedBy: .newlines).contains {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(identityReviewNote) == .orderedSame
+        }
+    }
+
+    private static func flagIdentityReview(_ row: CDLCaseLog) {
+        if !identityReviewRequired(for: row) {
+            let notes = (row.notes ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            row.notes = notes.isEmpty ? identityReviewNote : notes + "\n" + identityReviewNote
+        }
+        row.needsReview = true
+    }
 
     struct Components {
         let lastName: String
         let firstInitial: String
         let last4: String
+        var hasKnownInitial: Bool = true
     }
 
     static func components(from row: CDLCaseLog) -> Components? {
@@ -24,7 +42,7 @@ enum PatientCaseLinker {
     }
 
     static func matches(_ row: CDLCaseLog, patient: Patient) -> Bool {
-        guard let c = components(from: row) else { return false }
+        guard !identityReviewRequired(for: row), let c = components(from: row), c.hasKnownInitial else { return false }
         let patientInitial = String(patient.firstName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1))
         return normalized(patient.lastName) == normalized(c.lastName)
             && normalized(patientInitial) == normalized(c.firstInitial)
@@ -48,7 +66,8 @@ enum PatientCaseLinker {
             guard !rows.isEmpty else { break }
 
             for row in rows {
-                if ensurePatientExists(for: row, in: context, patients: &patients) != nil {
+                // Existing records are not migrated or marked by this maintenance pass.
+                if ensurePatientExists(for: row, in: context, patients: &patients, flagReview: false) != nil {
                     touched += 1
                 }
             }
@@ -74,9 +93,21 @@ enum PatientCaseLinker {
         for row: CDLCaseLog,
         firstNameHint: String? = nil,
         in context: ModelContext,
-        patients: inout [Patient]
+        patients: inout [Patient],
+        flagReview: Bool = true
     ) -> Patient? {
+        guard !identityReviewRequired(for: row) else {
+            if flagReview { row.needsReview = true }
+            return nil
+        }
         guard let c = components(from: row) else { return nil }
+        let initial = c.firstInitial.prefix(1).uppercased()
+        let hint = (firstNameHint ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard c.hasKnownInitial,
+              hint.isEmpty || hint.prefix(1).uppercased() == initial else {
+            if flagReview { flagIdentityReview(row) }
+            return nil
+        }
 
         let matches = patients.filter { patient in
             normalized(patient.lastName) == normalized(c.lastName)
@@ -85,21 +116,22 @@ enum PatientCaseLinker {
 
         if matches.count > 1 {
             // Multiple patients map to the same identity key; skip auto-link to avoid bad merges.
+            if flagReview { flagIdentityReview(row) }
             return nil
         }
 
         if let existing = matches.first {
-            let initial = c.firstInitial.prefix(1).uppercased()
             let existingInitial = String(existing.firstName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
+            guard existingInitial == initial else {
+                if flagReview { flagIdentityReview(row) }
+                return nil
+            }
             var changed = false
             if let resolvedFirstName = resolvedFirstName(firstNameHint, expectedInitial: initial) {
                 if existing.firstName != resolvedFirstName {
                     existing.firstName = resolvedFirstName
                     changed = true
                 }
-            } else if existingInitial != initial {
-                existing.firstName = initial
-                changed = true
             }
             if existing.lastName != c.lastName { existing.lastName = c.lastName; changed = true }
             if existing.last4 != c.last4 { existing.last4 = c.last4; changed = true }
@@ -164,7 +196,8 @@ enum PatientCaseLinker {
             return Components(
                 lastName: lastName,
                 firstInitial: "X",
-                last4: normalizedDigits(m[1])
+                last4: normalizedDigits(m[1]),
+                hasKnownInitial: false
             )
         }
         return nil
@@ -192,7 +225,7 @@ enum PatientCaseLinker {
         if let m = capture(text, pattern: lastOnlyPattern), m.count >= 1 {
             let lastName = m[0].uppercased()
             if isMeaningfulLastName(lastName), let last4 {
-                return Components(lastName: lastName, firstInitial: "X", last4: last4)
+                return Components(lastName: lastName, firstInitial: "X", last4: last4, hasKnownInitial: false)
             }
         }
 

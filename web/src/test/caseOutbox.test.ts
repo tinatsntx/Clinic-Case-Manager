@@ -3,12 +3,8 @@
  *
  * Unit tests for the offline case outbox.
  *
- * Since jsdom ships without a real IndexedDB implementation, these tests
- * exercise the no-op path via feature detection (window.indexedDB is absent
- * in jsdom) — exactly the guard the module provides.
- *
- * Separate tests verify that the module's logic is correct via a lightweight
- * in-memory shim injected into the test scope.
+ * Controlled request and transaction events prove that a successful request
+ * alone is never treated as a durable save.
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import type { CDLCaseSyncEnvelope } from "../types";
@@ -73,8 +69,16 @@ interface FakeStore {
   nextId: number;
 }
 
-function makeFakeIndexedDB() {
+type TransactionControl = {
+  requestSucceeded: boolean;
+  complete: () => void;
+  abort: () => void;
+  fail: () => void;
+};
+
+function makeFakeIndexedDB(outcome: "complete" | "manual" | "abort" | "error" = "complete") {
   const databases = new Map<string, FakeStore>();
+  const transactions: TransactionControl[] = [];
 
   function getOrCreateStore(name: string): FakeStore {
     if (!databases.has(name)) {
@@ -83,35 +87,38 @@ function makeFakeIndexedDB() {
     return databases.get(name)!;
   }
 
-  function makeFakeRequest<T>(result: T): IDBRequest<T> {
+  function makeFakeRequest<T>(result: T, succeeded: () => void): IDBRequest<T> {
     const callbacks: { onsuccess?: ((ev: Event) => void) | null; onerror?: ((ev: Event) => void) | null } = {};
     const req = {
       result,
       error: null,
       get onsuccess() { return callbacks.onsuccess ?? null; },
-      set onsuccess(fn) { callbacks.onsuccess = fn; Promise.resolve().then(() => fn?.({ target: req } as unknown as Event)); },
+      set onsuccess(fn) {
+        callbacks.onsuccess = fn;
+        Promise.resolve().then(() => { fn?.({ target: req } as unknown as Event); succeeded(); });
+      },
       get onerror() { return callbacks.onerror ?? null; },
       set onerror(_fn) { /* not fired for success path */ }
     } as unknown as IDBRequest<T>;
     return req;
   }
 
-  function makeObjectStore(store: FakeStore): IDBObjectStore {
+  function makeObjectStore(store: FakeStore, succeeded: () => void): IDBObjectStore {
     return {
       add(value: unknown) {
         const id = store.nextId++;
         store.records.set(id, { ...(value as object), id });
-        return makeFakeRequest<IDBValidKey>(id);
+        return makeFakeRequest<IDBValidKey>(id, succeeded);
       },
       getAll() {
-        return makeFakeRequest(Array.from(store.records.values()));
+        return makeFakeRequest(Array.from(store.records.values()), succeeded);
       },
       delete(key: unknown) {
         store.records.delete(key as number);
-        return makeFakeRequest<undefined>(undefined);
+        return makeFakeRequest<undefined>(undefined, succeeded);
       },
       count() {
-        return makeFakeRequest(store.records.size);
+        return makeFakeRequest(store.records.size, succeeded);
       }
     } as unknown as IDBObjectStore;
   }
@@ -121,11 +128,32 @@ function makeFakeIndexedDB() {
     return {
       close() { /* no-op */ },
       transaction(_storeName: string, _mode: string): IDBTransaction {
-        return {
+        const pending = { records: new Map(store.records), nextId: store.nextId };
+        const tx = {
+          oncomplete: null,
+          onabort: null,
+          onerror: null,
           objectStore(_name: string): IDBObjectStore {
-            return makeObjectStore(store);
+            return makeObjectStore(pending, () => {
+              control.requestSucceeded = true;
+              if (outcome === "complete") queueMicrotask(control.complete);
+              if (outcome === "abort") queueMicrotask(control.abort);
+              if (outcome === "error") queueMicrotask(control.fail);
+            });
           }
         } as unknown as IDBTransaction;
+        const control: TransactionControl = {
+          requestSucceeded: false,
+          complete() {
+            store.records = pending.records;
+            store.nextId = pending.nextId;
+            tx.oncomplete?.call(tx, new Event("complete"));
+          },
+          abort() { tx.onabort?.call(tx, new Event("abort")); },
+          fail() { tx.onerror?.call(tx, new Event("error")); }
+        };
+        transactions.push(control);
+        return tx;
       },
       objectStoreNames: {
         contains: (_name: string) => true
@@ -157,28 +185,24 @@ function makeFakeIndexedDB() {
   }
 
   return {
+    transactions,
     open(name: string, _version?: number): IDBOpenDBRequest {
       return makeOpenRequest(name);
     }
-  } as unknown as IDBFactory;
+  } as unknown as IDBFactory & { transactions: TransactionControl[] };
 }
 
 // ── Tests: no-op path (jsdom without IndexedDB) ───────────────────────────
 
-describe("caseOutbox – no-op path (no indexedDB)", () => {
-  it("enqueue returns 0 and listQueued returns empty array", async () => {
-    // jsdom has no indexedDB, so openOutbox returns the no-op implementation.
+describe("caseOutbox - unavailable storage", () => {
+  it("rejects every operation instead of pretending data was saved or the queue is empty", async () => {
     const { openOutbox } = await import("../offline/caseOutbox");
     const outbox = openOutbox("synthetic-scope");
 
-    const id = await outbox.enqueue(syntheticEnvelope);
-    expect(id).toBe(0);
-
-    const items = await outbox.listQueued();
-    expect(items).toHaveLength(0);
-
-    const c = await outbox.count();
-    expect(c).toBe(0);
+    await expect(outbox.enqueue(syntheticEnvelope)).rejects.toThrow("unavailable");
+    await expect(outbox.listQueued()).rejects.toThrow("unavailable");
+    await expect(outbox.remove(1)).rejects.toThrow("unavailable");
+    await expect(outbox.count()).rejects.toThrow("unavailable");
   });
 });
 
@@ -253,5 +277,60 @@ describe("caseOutbox – in-memory shim path", () => {
     await outboxA.enqueue(syntheticEnvelope);
     expect(await outboxA.count()).toBe(1);
     expect(await outboxB.count()).toBe(0);
+  });
+
+  it("waits for transaction completion after both add and delete requests succeed", async () => {
+    const db = makeFakeIndexedDB("manual");
+    Object.defineProperty(window, "indexedDB", { configurable: true, value: db });
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = openOutbox("commit-scope");
+    const saved = vi.fn();
+    const writing = outbox.enqueue(syntheticEnvelope).then(saved);
+    await vi.waitFor(() => expect(db.transactions[0]?.requestSucceeded).toBe(true));
+    expect(saved).not.toHaveBeenCalled();
+    db.transactions[0]!.complete();
+    await writing;
+    expect(saved).toHaveBeenCalledWith(1);
+
+    const removed = vi.fn();
+    const deleting = outbox.remove(1).then(removed);
+    await vi.waitFor(() => expect(db.transactions[1]?.requestSucceeded).toBe(true));
+    expect(removed).not.toHaveBeenCalled();
+    db.transactions[1]!.complete();
+    await deleting;
+    expect(removed).toHaveBeenCalledOnce();
+  });
+
+  it.each(["abort", "error"] as const)("rejects a transaction %s after request success", async (outcome) => {
+    const db = makeFakeIndexedDB(outcome);
+    Object.defineProperty(window, "indexedDB", { configurable: true, value: db });
+    const { openOutbox } = await import("../offline/caseOutbox");
+    await expect(openOutbox("failure-scope").enqueue(syntheticEnvelope)).rejects.toThrow("transaction");
+    expect(db.transactions[0]?.requestSucceeded).toBe(true);
+  });
+
+  it("keeps a queued item when its delete transaction aborts", async () => {
+    const db = makeFakeIndexedDB("manual");
+    Object.defineProperty(window, "indexedDB", { configurable: true, value: db });
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = openOutbox("delete-abort-scope");
+    const writing = outbox.enqueue(syntheticEnvelope);
+    await vi.waitFor(() => expect(db.transactions[0]?.requestSucceeded).toBe(true));
+    db.transactions[0]!.complete();
+    const id = await writing;
+    const rejection = expect(outbox.remove(id)).rejects.toThrow("aborted");
+    await vi.waitFor(() => expect(db.transactions[1]?.requestSucceeded).toBe(true));
+    db.transactions[1]!.abort();
+    await rejection;
+    const reading = outbox.listQueued();
+    await vi.waitFor(() => expect(db.transactions[2]?.requestSucceeded).toBe(true));
+    db.transactions[2]!.complete();
+    expect(await reading).toHaveLength(1);
+  });
+
+  it("rejects when opening storage throws", async () => {
+    Object.defineProperty(window, "indexedDB", { configurable: true, value: { open() { throw new Error("storage denied"); } } });
+    const { openOutbox } = await import("../offline/caseOutbox");
+    await expect(openOutbox("denied-scope").enqueue(syntheticEnvelope)).rejects.toThrow("storage denied");
   });
 });

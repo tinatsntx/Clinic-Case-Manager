@@ -2,7 +2,7 @@ import Foundation
 
 enum CDLCaseQualityService {
     static func issues(for row: CDLCaseLog) -> [String] {
-        issues(
+        var result = issues(
             direction: row.direction,
             label: row.label,
             patientId: row.patientId,
@@ -20,6 +20,10 @@ enum CDLCaseQualityService {
             handoffDeliveredTo: row.handoffDeliveredTo,
             handoffProofAttachments: row.handoffProofAttachments
         )
+        if PatientCaseLinker.identityReviewRequired(for: row) {
+            result.append("Patient identity requires review (see Notes)")
+        }
+        return result
     }
 
     static func issues(

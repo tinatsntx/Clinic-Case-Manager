@@ -97,6 +97,12 @@ struct PatientsView: View {
                     .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                 }
 
+                Section("Identity review") {
+                    NavigationLink("Review differing case initials") {
+                        PatientInitialReviewView()
+                    }
+                }
+
                 if filtered.isEmpty {
                     Section {
                         ContentUnavailableView(

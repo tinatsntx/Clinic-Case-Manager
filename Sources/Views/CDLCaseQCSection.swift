@@ -1,17 +1,19 @@
 import SwiftUI
 
-/// Edits a draft only. The case detail screen's validated Save owns persistence.
+/// Edits a draft only; a separate QC Save keeps operational integrations idle.
 struct CDLCaseQCSection: View {
     @Bindable var row: CDLCaseLog
     @Binding var values: [String]?
+    var onSave: () -> Void
     @State private var phase: CDLQCPhase = .outgoing
     @State private var selection: CDLQCItem?
     @State private var expanded = false
 
     var body: some View {
+        let evidence = CDLCaseQCCheckService.photoDigests(for: CDLCaseQCCheckService.photos(for: phase, row: row))
         Section("CaseProof QC") {
             DisclosureGroup(isExpanded: $expanded) {
-                Text("Manual checks recorded by you. Save the case to keep changes. Photos support observations; hands-on inspection is recorded separately.")
+                Text("Manual checks recorded by you. Save QC checks below to keep them locally. Save case edits first. Photos support observations; hands-on inspection is recorded separately.")
                     .font(.caption).foregroundStyle(.secondary)
                 Picker("Review", selection: $phase) {
                     ForEach(CDLQCPhase.allCases) { Text($0.title).tag($0) }
@@ -39,7 +41,7 @@ struct CDLCaseQCSection: View {
                 }
                 photoReference(phase)
                 ForEach(CDLCaseQCCheckService.items(for: phase)) { item in
-                    let check = CDLCaseQCCheckService.assessment(itemKey: item.id, phase: phase, values: values, row: row)
+                    let check = CDLCaseQCCheckService.assessment(itemKey: item.id, phase: phase, values: values, row: row, evidence: evidence)
                     Button { selection = item } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.title).foregroundStyle(.primary)
@@ -56,10 +58,13 @@ struct CDLCaseQCSection: View {
                     }
                     .accessibilityIdentifier("qc.\(phase.rawValue).\(item.id)")
                 }
+                Button("Save QC checks", action: onSave)
+                    .disabled(values == row.qcChecks)
+                    .accessibilityIdentifier("qc.save")
             } label: {
                 VStack(alignment: .leading) {
                     Text("\(phase.title) checks")
-                    Text(CDLCaseQCCheckService.summary(phase: phase, values: values, row: row))
+                    Text(CDLCaseQCCheckService.summary(phase: phase, values: values, row: row, evidence: evidence))
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -105,6 +110,7 @@ private struct CDLQCEditor: View {
     @State private var note: String
     @State private var photos: Set<String>
     private let openingFingerprint: String
+    private let openingPhotoDigests: [String: String]
 
     init(row: CDLCaseLog, item: CDLQCItem, phase: CDLQCPhase, values: Binding<[String]?>) {
         self.row = row
@@ -117,10 +123,12 @@ private struct CDLQCEditor: View {
         let available = Set(CDLCaseQCCheckService.photos(for: phase, row: row))
         self._photos = State(initialValue: Set(check.recorded?.photoFilenames ?? []).intersection(available))
         self.openingFingerprint = CDLCaseQCCheckService.fingerprint(for: phase, row: row)
+        self.openingPhotoDigests = CDLCaseQCCheckService.photoDigests(for: Array(available))
     }
 
     private var evidenceChanged: Bool {
         openingFingerprint != CDLCaseQCCheckService.fingerprint(for: phase, row: row)
+            || openingPhotoDigests != CDLCaseQCCheckService.photoDigests(for: CDLCaseQCCheckService.photos(for: phase, row: row))
     }
 
     private var canRecord: Bool {
@@ -160,6 +168,21 @@ private struct CDLQCEditor: View {
                     if photos.isEmpty {
                         Text("No photo evidence selected. The result will be recorded as your manual observation.")
                             .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                let history = CDLCaseQCCheckService.records(from: values)
+                    .filter { $0.itemKey == item.id && $0.phase == phase }
+                if !history.isEmpty {
+                    Section("Recorded observations") {
+                        ForEach(Array(history.enumerated()), id: \.offset) { _, record in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(record.state.title + (record.supersededAt == nil ? "" : " · superseded"))
+                                Text("\(record.checkedBy) · \(record.checkedAt.formatted(date: .abbreviated, time: .shortened))")
+                                if !record.note.isEmpty { Text(record.note) }
+                                Text("\(record.photoFilenames.count) historical photo reference(s)")
+                            }
+                            .font(.caption)
+                        }
                     }
                 }
             }

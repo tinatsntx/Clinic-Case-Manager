@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import SwiftData
 
 enum CDLQCPhase: String, Codable, CaseIterable, Identifiable {
     case outgoing, incoming
@@ -36,6 +37,8 @@ struct CDLQCCheck: Codable, Equatable {
     var note: String
     var checkedAt: Date
     var checkedBy: String
+    var supersededAt: Date? = nil
+    var photoDigests: [String: String]? = nil
 }
 
 struct CDLQCAssessment {
@@ -45,7 +48,7 @@ struct CDLQCAssessment {
 }
 
 /// Manual observations only. This service never changes workflow/needsReview,
-/// reads image bytes, infers identity, calls AI, or grants clinical approval.
+/// infers identity, calls AI, or grants clinical approval.
 enum CDLCaseQCCheckService {
     static let enabledKey = "caseproof.localQC.enabled"
 
@@ -78,19 +81,26 @@ enum CDLCaseQCCheckService {
         (values ?? []).compactMap(decode)
     }
 
-    static func assessment(itemKey: String, phase: CDLQCPhase, values: [String]?, row: CDLCaseLog) -> CDLQCAssessment {
-        let matches = records(from: values).filter { $0.itemKey == itemKey && $0.phase == phase }
+    static func assessment(itemKey: String, phase: CDLQCPhase, values: [String]?, row: CDLCaseLog,
+                           evidence: [String: String]? = nil) -> CDLQCAssessment {
+        let matches = records(from: values).filter { $0.itemKey == itemKey && $0.phase == phase && $0.supersededAt == nil }
         guard matches.count == 1, let record = matches.first else {
             return CDLQCAssessment(recorded: nil, stale: false)
         }
         let available = Set(photos(for: phase, row: row))
+        let actualDigests = evidence ?? photoDigests(for: record.photoFilenames)
         let stale = record.evidenceFingerprint != fingerprint(for: phase, row: row)
             || !Set(record.photoFilenames).isSubset(of: available)
+            || record.photoFilenames.contains { filename in
+                guard let digest = actualDigests[filename] else { return true }
+                return record.photoDigests?[filename] != digest
+            }
         return CDLQCAssessment(recorded: record, stale: stale)
     }
 
-    static func summary(phase: CDLQCPhase, values: [String]?, row: CDLCaseLog) -> String {
-        let states = items(for: phase).map { assessment(itemKey: $0.id, phase: phase, values: values, row: row).state }
+    static func summary(phase: CDLQCPhase, values: [String]?, row: CDLCaseLog, evidence: [String: String]? = nil) -> String {
+        let digests = evidence ?? photoDigests(for: photos(for: phase, row: row))
+        let states = items(for: phase).map { assessment(itemKey: $0.id, phase: phase, values: values, row: row, evidence: digests).state }
         return "\(states.filter { $0 == .pass }.count) pass · \(states.filter { $0 == .fail }.count) fail · \(states.filter { $0 == .unassessed }.count) unassessed · \(states.filter { $0 == .notApplicable }.count) N/A"
     }
 
@@ -105,10 +115,11 @@ enum CDLCaseQCCheckService {
         }
     }
 
-    /// Returns a draft; caller persists it with the case's normal validated Save.
+    /// Returns a draft; the separate QC store persists it without operational side effects.
     static func setting(
         itemKey: String, phase: CDLQCPhase, state: CDLQCState, photos: [String], note: String,
-        actor: String, at date: Date = .now, values: [String]?, row: CDLCaseLog
+        actor: String, at date: Date = .now, values: [String]?, row: CDLCaseLog,
+        readPhoto: (String) -> Data? = { ImageStorageService.shared.readData(filename: $0) }
     ) -> [String]? {
         guard let item = items(for: phase).first(where: { $0.id == itemKey }),
               Set(photos).isSubset(of: Set(self.photos(for: phase, row: row))) else { return nil }
@@ -116,18 +127,32 @@ enum CDLCaseQCCheckService {
         guard !(item.handsOn && state == .pass && trimmedNote.isEmpty),
               !(state == .notApplicable && trimmedNote.isEmpty),
               !actor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        var kept = (values ?? []).filter { value in
-            guard let record = decode(value) else { return true }
-            return record.itemKey != itemKey || record.phase != phase
+        let digests = photoDigests(for: photos, readPhoto: readPhoto)
+        guard digests.count == Set(photos).count else { return nil }
+        var kept = (values ?? []).map { value in
+            guard var record = decode(value), record.itemKey == itemKey, record.phase == phase,
+                  record.supersededAt == nil else { return value }
+            record.supersededAt = date
+            return encode(record) ?? value
         }
         let record = CDLQCCheck(
             itemKey: itemKey, phase: phase, state: state, photoFilenames: Array(Set(photos)).sorted(),
             evidenceFingerprint: fingerprint(for: phase, row: row), note: trimmedNote,
-            checkedAt: date, checkedBy: actor.trimmingCharacters(in: .whitespacesAndNewlines)
+            checkedAt: date, checkedBy: actor.trimmingCharacters(in: .whitespacesAndNewlines),
+            photoDigests: digests
         )
         guard let encoded = encode(record) else { return nil }
         kept.append(encoded)
         return kept
+    }
+
+    static func photoDigests(for filenames: [String], readPhoto: (String) -> Data? = { ImageStorageService.shared.readData(filename: $0) }) -> [String: String] {
+        var result: [String: String] = [:]
+        for filename in Set(filenames) {
+            guard let data = readPhoto(filename), !data.isEmpty else { continue }
+            result[filename] = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        }
+        return result
     }
 
     /// Preserve history, remap links, and require reassessment after restore.
@@ -137,6 +162,7 @@ enum CDLCaseQCCheckService {
             entries.map { value in
                 guard var record = decode(value) else { return value }
                 record.photoFilenames = record.photoFilenames.compactMap { mapping[$0] }.sorted()
+                record.photoDigests = nil
                 record.evidenceFingerprint = ""
                 return encode(record) ?? value
             }
@@ -177,5 +203,31 @@ enum CDLCaseQCCheckService {
         encoder.outputFormatting = [.sortedKeys]
         guard let data = try? encoder.encode(record) else { return nil }
         return String(data: data, encoding: .utf8)
+    }
+}
+
+enum CDLQCStoreError: LocalizedError {
+    case caseChanged, checksChanged
+    var errorDescription: String? {
+        switch self {
+        case .caseChanged: return "Save case changes first, then reassess and save the QC checks."
+        case .checksChanged: return "Saved QC checks changed. Reopen the case before saving these checks."
+        }
+    }
+}
+
+/// Separate context: QC Save never commits the case form or invokes sync/Sheets.
+enum CDLCaseQCStore {
+    static func save(values: [String]?, expected: [String]?, source: CDLCaseLog, container: ModelContainer) throws {
+        let context = ModelContext(container)
+        let caseID = source.id
+        let request = FetchDescriptor<CDLCaseLog>(predicate: #Predicate { $0.id == caseID })
+        guard let persisted = try context.fetch(request).first,
+              CDLQCPhase.allCases.allSatisfy({
+                  CDLCaseQCCheckService.fingerprint(for: $0, row: persisted) == CDLCaseQCCheckService.fingerprint(for: $0, row: source)
+              }) else { throw CDLQCStoreError.caseChanged }
+        guard persisted.qcChecks == expected else { throw CDLQCStoreError.checksChanged }
+        persisted.qcChecks = values
+        try context.save()
     }
 }

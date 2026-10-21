@@ -179,7 +179,8 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         cases[0]["photoRecords"] = recordSource.photoRecords ?? []
         cases[0]["qcChecks"] = try XCTUnwrap(CDLCaseQCCheckService.setting(
             itemKey: "doctor_case_id", phase: .incoming, state: .fail, photos: ["shared.jpg"],
-            note: "Synthetic mismatch", actor: "Synthetic Tech", values: nil, row: recordSource
+            note: "Synthetic mismatch", actor: "Synthetic Tech", values: nil, row: recordSource,
+            readPhoto: { _ in Data("replacement".utf8) }
         ))
         payload["cdlCases"] = cases
         var labRows = try XCTUnwrap(payload["labWorkLogs"] as? [[String: Any]])

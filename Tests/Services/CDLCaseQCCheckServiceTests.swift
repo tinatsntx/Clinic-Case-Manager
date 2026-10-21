@@ -1,8 +1,71 @@
 import Foundation
+import SwiftData
 import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class CDLCaseQCCheckServiceTests: XCTestCase {
+    private func evidence(_ row: CDLCaseLog) -> [String: String] {
+        CDLCaseQCCheckService.photoDigests(for: row.attachments ?? [], readPhoto: { Data($0.utf8) })
+    }
+
+    private func assessment(itemKey: String, phase: CDLQCPhase, values: [String]?, row: CDLCaseLog) -> CDLQCAssessment {
+        CDLCaseQCCheckService.assessment(itemKey: itemKey, phase: phase, values: values, row: row, evidence: evidence(row))
+    }
+
+    func testReassessmentKeepsPriorObservationAndSelectsOnlyCurrentRecord() throws {
+        let row = makeCase()
+        row.qcChecks = try record(row, state: .fail, note: "Original mismatch")
+        row.tooth = "9"
+        row.qcChecks = try record(row, note: "Corrected and inspected")
+        let records = CDLCaseQCCheckService.records(from: row.qcChecks)
+        XCTAssertEqual(records.count, 2)
+        XCTAssertEqual(records[0].state, .fail)
+        XCTAssertEqual(records[0].note, "Original mismatch")
+        XCTAssertNotNil(records[0].supersededAt)
+        XCTAssertNil(records[1].supersededAt)
+        XCTAssertEqual(assessment(itemKey: "doctor_case_id", phase: .outgoing, values: row.qcChecks, row: row).state, .pass)
+    }
+
+    func testMissingOrReplacedPhotoBytesInvalidatePassAndCannotBeSelectedWhenMissing() throws {
+        let row = makeCase()
+        let values = try record(row)
+        for data in [nil, Data("replaced-photo".utf8)] as [Data?] {
+            let changed = CDLCaseQCCheckService.photoDigests(for: ["send.jpg"], readPhoto: { _ in data })
+            let result = CDLCaseQCCheckService.assessment(itemKey: "doctor_case_id", phase: .outgoing,
+                                                         values: values, row: row, evidence: changed)
+            XCTAssertTrue(result.stale)
+            XCTAssertEqual(result.state, .unassessed)
+            XCTAssertEqual(result.recorded?.state, .pass)
+        }
+        XCTAssertNil(CDLCaseQCCheckService.setting(itemKey: "doctor_case_id", phase: .outgoing, state: .pass,
+                                                  photos: ["send.jpg"], note: "", actor: "Tech", values: nil,
+                                                  row: row, readPhoto: { _ in nil }))
+    }
+
+    func testQCSaveDoesNotCommitUnsavedCaseFactsOrChangeWorkflowTimestamp() throws {
+        let container = try ModelContainer(for: CDLCaseLog.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = ModelContext(container)
+        context.autosaveEnabled = false
+        let row = makeCase()
+        context.insert(row)
+        try context.save()
+        let updatedAt = row.updatedAt
+        let values = try record(row, photos: [])
+        row.tooth = "9"
+        XCTAssertThrowsError(try CDLCaseQCStore.save(values: values, expected: nil, source: row, container: container))
+        let persisted = try XCTUnwrap(ModelContext(container).fetch(FetchDescriptor<CDLCaseLog>()).first)
+        XCTAssertEqual(persisted.tooth, "8")
+        XCTAssertNil(persisted.qcChecks)
+        row.tooth = "8"
+        try CDLCaseQCStore.save(values: values, expected: nil, source: row, container: container)
+        let saved = try XCTUnwrap(ModelContext(container).fetch(FetchDescriptor<CDLCaseLog>()).first)
+        XCTAssertEqual(saved.qcChecks, values)
+        XCTAssertEqual(saved.updatedAt, updatedAt)
+        XCTAssertEqual(saved.status, "at-CDL")
+        XCTAssertFalse(saved.needsReview)
+        XCTAssertThrowsError(try CDLCaseQCStore.save(values: nil, expected: nil, source: row, container: container))
+    }
+
     private func makeCase() -> CDLCaseLog {
         let row = CDLCaseLog(direction: "Outgoing", status: "at-CDL", provider: "Synthetic Doctor",
                              patientId: "SYNTHETIC, S0001", caseType: "Crown", docCaseId: "SYN-1",
@@ -16,18 +79,18 @@ final class CDLCaseQCCheckServiceTests: XCTestCase {
                         item: String = "doctor_case_id", photos: [String] = ["send.jpg"], note: String = "") throws -> [String] {
         try XCTUnwrap(CDLCaseQCCheckService.setting(itemKey: item, phase: phase, state: state, photos: photos,
                                                   note: note, actor: "Synthetic Tech", at: Date(timeIntervalSince1970: 500),
-                                                  values: row.qcChecks, row: row))
+                                                  values: row.qcChecks, row: row, readPhoto: { Data($0.utf8) }))
     }
 
     func testNewCaseIsUnassessedAndSettingOnlyReturnsDraft() throws {
         let row = makeCase()
-        XCTAssertEqual(CDLCaseQCCheckService.assessment(itemKey: "doctor_case_id", phase: .outgoing, values: nil, row: row).state, .unassessed)
+        XCTAssertEqual(assessment(itemKey: "doctor_case_id", phase: .outgoing, values: nil, row: row).state, .unassessed)
         let values = try record(row)
         XCTAssertNil(row.qcChecks)
-        XCTAssertEqual(CDLCaseQCCheckService.assessment(itemKey: "doctor_case_id", phase: .outgoing, values: values, row: row).state, .pass)
+        XCTAssertEqual(assessment(itemKey: "doctor_case_id", phase: .outgoing, values: values, row: row).state, .pass)
         XCTAssertFalse(row.needsReview)
         XCTAssertEqual(row.status, "at-CDL")
-        XCTAssertTrue(CDLCaseQCCheckService.summary(phase: .outgoing, values: values, row: row).contains("7 unassessed"))
+        XCTAssertTrue(CDLCaseQCCheckService.summary(phase: .outgoing, values: values, row: row, evidence: evidence(row)).contains("7 unassessed"))
     }
 
     func testKnownEntryUpdatesWithoutDiscardingUnknownEntriesOrOtherPhase() throws {
@@ -36,10 +99,10 @@ final class CDLCaseQCCheckServiceTests: XCTestCase {
         row.qcChecks = try record(row)
         row.qcChecks = try record(row, phase: .incoming, photos: ["receive.jpg"])
         row.qcChecks = try record(row, state: .fail)
-        XCTAssertEqual(row.qcChecks?.count, 3)
+        XCTAssertEqual(row.qcChecks?.count, 4)
         XCTAssertEqual(row.qcChecks?.first, "future-record")
-        XCTAssertEqual(CDLCaseQCCheckService.assessment(itemKey: "doctor_case_id", phase: .outgoing, values: row.qcChecks, row: row).state, .fail)
-        XCTAssertEqual(CDLCaseQCCheckService.assessment(itemKey: "doctor_case_id", phase: .incoming, values: row.qcChecks, row: row).state, .pass)
+        XCTAssertEqual(assessment(itemKey: "doctor_case_id", phase: .outgoing, values: row.qcChecks, row: row).state, .fail)
+        XCTAssertEqual(assessment(itemKey: "doctor_case_id", phase: .incoming, values: row.qcChecks, row: row).state, .pass)
     }
 
     func testInvalidPhotoAndOppositePhasePhotoAreRejected() {
@@ -65,13 +128,13 @@ final class CDLCaseQCCheckServiceTests: XCTestCase {
         let row = makeCase()
         let values = try record(row)
         row.tooth = "9"
-        var assessment = CDLCaseQCCheckService.assessment(itemKey: "doctor_case_id", phase: .outgoing, values: values, row: row)
+        var assessment = assessment(itemKey: "doctor_case_id", phase: .outgoing, values: values, row: row)
         XCTAssertTrue(assessment.stale)
         XCTAssertEqual(assessment.state, .unassessed)
         XCTAssertEqual(assessment.recorded?.state, .pass)
         row.tooth = "8"
         row.rxInstructionsRaw = "Synthetic changed prescription"
-        assessment = CDLCaseQCCheckService.assessment(itemKey: "doctor_case_id", phase: .outgoing, values: values, row: row)
+        assessment = assessment(itemKey: "doctor_case_id", phase: .outgoing, values: values, row: row)
         XCTAssertTrue(assessment.stale)
     }
 
@@ -79,9 +142,9 @@ final class CDLCaseQCCheckServiceTests: XCTestCase {
         let row = makeCase()
         let values = try record(row)
         row.attachments?.append("detail.jpg")
-        XCTAssertTrue(CDLCaseQCCheckService.assessment(itemKey: "doctor_case_id", phase: .outgoing, values: values, row: row).stale)
+        XCTAssertTrue(assessment(itemKey: "doctor_case_id", phase: .outgoing, values: values, row: row).stale)
         row.attachments = ["receive.jpg"]
-        XCTAssertEqual(CDLCaseQCCheckService.assessment(itemKey: "doctor_case_id", phase: .outgoing, values: values, row: row).state, .unassessed)
+        XCTAssertEqual(assessment(itemKey: "doctor_case_id", phase: .outgoing, values: values, row: row).state, .unassessed)
     }
 
     func testReportStampDoesNotInvalidateQCAndKindsDoNotFollowCaseDirection() throws {
@@ -90,14 +153,14 @@ final class CDLCaseQCCheckServiceTests: XCTestCase {
         row.direction = "Incoming"
         CDLCasePhotoRecordService.stampReported(filenames: ["send.jpg"], at: .now, on: row)
         XCTAssertEqual(CDLCaseQCCheckService.photos(for: .outgoing, row: row), ["send.jpg"])
-        XCTAssertFalse(CDLCaseQCCheckService.assessment(itemKey: "doctor_case_id", phase: .outgoing, values: values, row: row).stale)
+        XCTAssertFalse(assessment(itemKey: "doctor_case_id", phase: .outgoing, values: values, row: row).stale)
     }
 
     func testPartialReturnChangeInvalidatesIncomingReview() throws {
         let row = makeCase()
         let values = try record(row, phase: .incoming, photos: ["receive.jpg"])
         row.cdlPartialReturnRecords = ["synthetic-changed-return"]
-        XCTAssertTrue(CDLCaseQCCheckService.assessment(itemKey: "doctor_case_id", phase: .incoming, values: values, row: row).stale)
+        XCTAssertTrue(assessment(itemKey: "doctor_case_id", phase: .incoming, values: values, row: row).stale)
     }
 
     func testRestoreRemapsReferencesAndRequiresReassessment() throws {
@@ -110,13 +173,13 @@ final class CDLCaseQCCheckServiceTests: XCTestCase {
         XCTAssertEqual(check.state, .pass)
         XCTAssertEqual(check.checkedBy, "Synthetic Tech")
         XCTAssertEqual(check.evidenceFingerprint, "")
-        XCTAssertTrue(CDLCaseQCCheckService.assessment(itemKey: "doctor_case_id", phase: .outgoing, values: restored, row: row).stale)
+        XCTAssertTrue(assessment(itemKey: "doctor_case_id", phase: .outgoing, values: restored, row: row).stale)
     }
 
     func testDuplicateOrFutureVersionRecordCannotYieldPass() throws {
         let row = makeCase()
         let values = try record(row)
-        XCTAssertEqual(CDLCaseQCCheckService.assessment(itemKey: "doctor_case_id", phase: .outgoing, values: values + values, row: row).state, .unassessed)
+        XCTAssertEqual(assessment(itemKey: "doctor_case_id", phase: .outgoing, values: values + values, row: row).state, .unassessed)
         var future = try XCTUnwrap(CDLCaseQCCheckService.records(from: values).first)
         future.version = 2
         let encoded = String(decoding: try JSONEncoder().encode(future), as: UTF8.self)

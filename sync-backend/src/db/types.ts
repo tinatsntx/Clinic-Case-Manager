@@ -43,6 +43,12 @@ export interface CaseStore {
   getCase(stableId: string): Promise<CDLCaseSyncEnvelope | null>;
   saveCase(envelope: CDLCaseSyncEnvelope, options?: SaveCaseOptions): Promise<CDLCaseSyncEnvelope | null>;
   casesSince(since?: string): Promise<CDLCaseSyncEnvelope[]>;
+  /**
+   * Server-assigned time of the last write to each case, keyed by stableId.
+   * The iPhone pull feed orders by this so a write carrying an older
+   * client/backup `sync.updatedAt` is still delivered past existing cursors.
+   */
+  listCaseSyncChangeTimes?(): Promise<Map<string, string>>;
   addAuditEvent(event: AuditEvent): Promise<void>;
   listAuditEvents(recordId?: string): Promise<AuditEvent[]>;
   getIPhoneDashboardSnapshot(): Promise<StoredIPhoneDashboardSnapshot | null>;

@@ -1,0 +1,113 @@
+import { describe, expect, it } from "vitest";
+import { buildApp } from "../src/app";
+import { testConfig } from "../src/config";
+import { MemoryCaseStore } from "../src/db/memoryStore";
+import { syntheticSeedCases } from "../src/db/seedData";
+
+// Regression: cases written with a sync.updatedAt older than a device's pull
+// cursor (iPhone backup import keeps the backup's historical timestamps) were
+// never returned by cursor pulls, so they only reached the iPhone after a later
+// edit bumped their timestamp. Synthetic data only.
+
+const viewerHeaders = { "x-dev-user": "synthetic-viewer", "x-dev-role": "viewer" };
+const adminHeaders = { "x-dev-user": "synthetic-admin", "x-dev-role": "admin" };
+
+function syntheticBackupCase(n: number) {
+  const id = `00000000-0000-0000-0000-00000000${(9000 + n).toString()}`;
+  return {
+    id,
+    date: "2026-04-01T14:00:00Z",
+    direction: "Outgoing",
+    status: "at-CDL",
+    provider: "Synthetic Provider Historical",
+    patientId: `SYNTHETIC, H${(1000 + n).toString()}`,
+    caseType: "Crown",
+    priority: "routine",
+    sentToCdlAt: "2026-04-01T15:00:00Z",
+    receivedFromCdlAt: null,
+    completedAt: null,
+    labName: "CDL",
+    docCaseId: `CN90${(1000 + n).toString()}-1`,
+    digitalCase: false,
+    deliveryMode: "walk-over",
+    needsReview: false,
+    createdAt: "2026-04-01T14:05:00Z",
+    // Older than every synthetic seed case, i.e. behind the device cursor.
+    updatedAt: "2026-04-01T14:10:00Z"
+  };
+}
+
+async function pullAll(app: ReturnType<typeof buildApp>, sinceCursor?: string) {
+  let cursor = sinceCursor;
+  let cases = 0;
+  for (let page = 0; page < 50; page += 1) {
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/pull",
+      headers: viewerHeaders,
+      payload: { clientId: "synthetic-iphone", ...(cursor ? { sinceCursor: cursor } : {}) }
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    cases += body.cases.length;
+    cursor = body.nextCursor ?? cursor;
+    if (!body.hasMore) break;
+  }
+  return { cases, cursor };
+}
+
+describe("iPhone pull feed after writes with historical timestamps", () => {
+  it("delivers backup-imported cases whose updatedAt is older than the device cursor", async () => {
+    const app = buildApp({
+      config: testConfig({ iphoneBidirectionalSyncEnabled: true, iphoneBackupImportEnabled: true }),
+      store: new MemoryCaseStore(syntheticSeedCases)
+    });
+
+    const initial = await pullAll(app);
+    expect(initial.cases).toBe(syntheticSeedCases.length);
+
+    const imported = Array.from({ length: 5 }, (_, i) => syntheticBackupCase(i + 1));
+    const commit = await app.inject({
+      method: "POST",
+      url: "/v1/imports/iphone-backup/commit",
+      headers: adminHeaders,
+      payload: { schemaVersion: 5, cdlCases: imported }
+    });
+    expect(commit.statusCode).toBe(200);
+    expect(commit.json()).toMatchObject({ newCases: 5, committed: true });
+
+    const incremental = await pullAll(app, initial.cursor);
+    expect(incremental.cases).toBe(5);
+
+    // Cursor advanced past them: a further pull is empty, no duplicates.
+    const again = await pullAll(app, incremental.cursor);
+    expect(again.cases).toBe(0);
+    await app.close();
+  });
+
+  it("delivers a web-created case that carries an old client updatedAt", async () => {
+    const app = buildApp({
+      config: testConfig({ iphoneBidirectionalSyncEnabled: true }),
+      store: new MemoryCaseStore(syntheticSeedCases)
+    });
+    const initial = await pullAll(app);
+    const template = structuredClone(syntheticSeedCases[0]);
+    const id = "00000000-0000-0000-0000-000000009101";
+    template.record.id = id;
+    template.record.doctorCaseId = "CN909101-1";
+    template.sync.stableId = id;
+    template.sync.createdAt = "2026-04-01T00:00:00.000Z";
+    template.sync.updatedAt = "2026-04-01T00:00:00.000Z";
+    const created = await app.inject({
+      method: "POST",
+      url: "/v1/cdl-cases",
+      headers: { "x-dev-user": "synthetic-operator", "x-dev-role": "operator" },
+      payload: template
+    });
+    expect(created.statusCode).toBeLessThan(300);
+
+    const incremental = await pullAll(app, initial.cursor);
+    expect(incremental.cases).toBe(1);
+    await app.close();
+  });
+});

@@ -141,10 +141,17 @@ function invalidCaseErrorCode(error: z.ZodError): string {
   return path ? `invalid_case_${path}` : "invalid_case";
 }
 
-function changeTime(envelope: CDLCaseSyncEnvelope): string {
+// Pull-feed position. Includes the server-assigned write time when the store
+// tracks it, so a write whose sync.updatedAt is older than a device cursor
+// (backup import, web client timestamps) is not skipped by that cursor.
+const serverChangedAtKey = Symbol("serverChangedAt");
+type FeedEnvelope = CDLCaseSyncEnvelope & { [serverChangedAtKey]?: string };
+
+function changeTime(envelope: FeedEnvelope): string {
   const updatedAt = Date.parse(envelope.sync.updatedAt);
   const deletedAt = envelope.sync.deletedAt ? Date.parse(envelope.sync.deletedAt) : 0;
-  return new Date(Math.max(updatedAt, deletedAt)).toISOString();
+  const serverChangedAt = envelope[serverChangedAtKey] ? Date.parse(envelope[serverChangedAtKey]) : 0;
+  return new Date(Math.max(updatedAt, deletedAt, serverChangedAt)).toISOString();
 }
 
 function compareChangePosition(a: { changedAt: string; stableId: string }, b: { changedAt: string; stableId: string }): number {
@@ -528,8 +535,16 @@ export class CDLCaseSyncService {
     }
   }
 
-  private async sortedCases(): Promise<CDLCaseSyncEnvelope[]> {
-    return (await this.store.listCases(true)).sort((a, b) =>
+  private async sortedCases(): Promise<FeedEnvelope[]> {
+    const cases: FeedEnvelope[] = await this.store.listCases(true);
+    const serverTimes = this.store.listCaseSyncChangeTimes ? await this.store.listCaseSyncChangeTimes() : null;
+    if (serverTimes) {
+      for (const item of cases) {
+        const changedAt = serverTimes.get(item.sync.stableId);
+        if (changedAt) item[serverChangedAtKey] = changedAt;
+      }
+    }
+    return cases.sort((a, b) =>
       compareChangePosition(
         { changedAt: changeTime(a), stableId: a.sync.stableId },
         { changedAt: changeTime(b), stableId: b.sync.stableId }

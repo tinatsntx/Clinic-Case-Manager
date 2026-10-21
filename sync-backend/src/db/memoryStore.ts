@@ -59,6 +59,20 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
     return item ? clone(item) : null;
   }
 
+  private readonly caseSyncChangeTimes = new Map<string, string>();
+  private lastCaseSyncChangeMs = 0;
+
+  async listCaseSyncChangeTimes(): Promise<Map<string, string>> {
+    return new Map(this.caseSyncChangeTimes);
+  }
+
+  private recordCaseSyncChange(stableId: string): void {
+    // Strictly increasing so two writes in the same millisecond keep order.
+    const nowMs = Math.max(Date.now(), this.lastCaseSyncChangeMs + 1);
+    this.lastCaseSyncChangeMs = nowMs;
+    this.caseSyncChangeTimes.set(stableId, new Date(nowMs).toISOString());
+  }
+
   async saveCase(envelope: CDLCaseSyncEnvelope, options: SaveCaseOptions = {}): Promise<CDLCaseSyncEnvelope | null> {
     const existing = this.cases.get(envelope.sync.stableId);
     if (options.expectedSyncVersion !== undefined && options.expectedSyncVersion !== null) {
@@ -71,6 +85,7 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
 
     const copy = clone(envelope);
     this.cases.set(copy.sync.stableId, copy);
+    this.recordCaseSyncChange(copy.sync.stableId);
     return clone(copy);
   }
 

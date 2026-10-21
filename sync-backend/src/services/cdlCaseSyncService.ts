@@ -536,8 +536,11 @@ export class CDLCaseSyncService {
   }
 
   private async sortedCases(): Promise<FeedEnvelope[]> {
-    const cases: FeedEnvelope[] = await this.store.listCases(true);
+    // Read write times BEFORE the cases. If a write lands between the two
+    // reads, the newer case content is paired with its older position, so
+    // the worst case is a re-delivery on the next pull, never a skipped edit.
     const serverTimes = this.store.listCaseSyncChangeTimes ? await this.store.listCaseSyncChangeTimes() : null;
+    const cases: FeedEnvelope[] = await this.store.listCases(true);
     if (serverTimes) {
       for (const item of cases) {
         const changedAt = serverTimes.get(item.sync.stableId);

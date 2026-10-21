@@ -166,14 +166,14 @@ final class CDLCaseQCCheckServiceTests: XCTestCase {
         let row = makeCase()
         let values = try record(row)
         row.tooth = "9"
-        var assessment = assessment(itemKey: "doctor_case_id", phase: .outgoing, values: values, row: row)
-        XCTAssertTrue(assessment.stale)
-        XCTAssertEqual(assessment.state, .unassessed)
-        XCTAssertEqual(assessment.recorded?.state, .pass)
+        var result = assessment(itemKey: "doctor_case_id", phase: .outgoing, values: values, row: row)
+        XCTAssertTrue(result.stale)
+        XCTAssertEqual(result.state, .unassessed)
+        XCTAssertEqual(result.recorded?.state, .pass)
         row.tooth = "8"
         row.rxInstructionsRaw = "Synthetic changed prescription"
-        assessment = assessment(itemKey: "doctor_case_id", phase: .outgoing, values: values, row: row)
-        XCTAssertTrue(assessment.stale)
+        result = assessment(itemKey: "doctor_case_id", phase: .outgoing, values: values, row: row)
+        XCTAssertTrue(result.stale)
     }
 
     func testAddedOrDeletedRelevantPhotoInvalidatesReview() throws {

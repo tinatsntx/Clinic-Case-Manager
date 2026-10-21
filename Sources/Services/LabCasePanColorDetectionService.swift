@@ -107,9 +107,29 @@ enum LabCasePanColorDetectionService {
             // decision just because the paper edges were found incorrectly.
             regions = cardEdgeRegions + outerPanRegions
         } else { regions = outerPanRegions }
-        let votes = regions.map { region -> LabCasePanColorStripVote in
-            let sample = metrics(from: bitmap.pixels, width: bitmap.width, height: bitmap.height, regions: [region])
-            let candidate = bestSaturatedColorCandidate(sample, minimumCoverage: 0.22, minimumPurity: 0.60)
+        // The fixed outer strips can fall on the card itself when the card
+        // fills the lower frame, which made a colored card vote as the pan.
+        // Never count pixels inside the detected card as pan evidence.
+        let cardExclusion = cardBounds.map { $0.insetBy(dx: -0.01, dy: -0.01) }
+        let excludedVotes = stripVotes(bitmap: bitmap, regions: regions, excluding: cardExclusion)
+        // If the card covers so much of the frame that fewer than two strips
+        // still see the pan, keep the previous whole-strip behavior rather
+        // than deciding from almost nothing.
+        let votes = cardExclusion != nil && excludedVotes.filter({ $0.family != nil }).count < 2
+            ? stripVotes(bitmap: bitmap, regions: regions, excluding: nil)
+            : excludedVotes
+        return decide(votes: votes, bitmap: bitmap, regions: regions, cardBounds: cardBounds)
+    }
+
+    private static func stripVotes(
+        bitmap: (pixels: [UInt8], width: Int, height: Int),
+        regions: [SamplingRegion],
+        excluding cardExclusion: CGRect?
+    ) -> [LabCasePanColorStripVote] {
+        regions.map { region -> LabCasePanColorStripVote in
+            let sample = metrics(from: bitmap.pixels, width: bitmap.width, height: bitmap.height, regions: [region], excluding: cardExclusion)
+            let hasEnoughPanPixels = sample.sampledCount >= minimumPanSamplesPerRegion
+            let candidate = !hasEnoughPanPixels ? nil : bestSaturatedColorCandidate(sample, minimumCoverage: 0.22, minimumPurity: 0.60)
                 ?? bestNeutralCandidate(sample, preferredFamilies: Set(LabCasePanColorFamily.allCases))
                 ?? weakCandidate(sample)
             let count = Double(max(1, sample.sampledCount))
@@ -119,6 +139,14 @@ enum LabCasePanColorDetectionService {
                 averageRGB: LabCasePanColorRGB(red: sample.redTotal / count, green: sample.greenTotal / count, blue: sample.blueTotal / count)
             )
         }
+    }
+
+    private static func decide(
+        votes: [LabCasePanColorStripVote],
+        bitmap: (pixels: [UInt8], width: Int, height: Int),
+        regions: [SamplingRegion],
+        cardBounds: CGRect?
+    ) -> LabCasePanColorObservation? {
         if cardBounds == nil {
             let sample = metrics(from: bitmap.pixels, width: bitmap.width, height: bitmap.height, regions: regions)
             guard let candidate = bestSaturatedColorCandidate(sample, minimumCoverage: 0.12, minimumPurity: 0.34)
@@ -244,11 +272,16 @@ enum LabCasePanColorDetectionService {
         return Candidate(family: top.key, confidence: confidence)
     }
 
+    /// A strip that is almost entirely covered by the card carries no pan
+    /// evidence; it abstains instead of voting from a few edge pixels.
+    static let minimumPanSamplesPerRegion = 24
+
     private static func metrics(
         from pixels: [UInt8],
         width: Int,
         height: Int,
-        regions: [SamplingRegion]
+        regions: [SamplingRegion],
+        excluding exclusion: CGRect? = nil
     ) -> PixelMetrics {
         var metrics = PixelMetrics()
         guard !regions.isEmpty else { return metrics }
@@ -264,6 +297,12 @@ enum LabCasePanColorDetectionService {
                     normalizedX >= $0.xStart && normalizedX < $0.xEnd
                         && normalizedY >= $0.yStart && normalizedY < $0.yEnd
                 }) else {
+                    x += step
+                    continue
+                }
+                if let exclusion,
+                   normalizedX >= Double(exclusion.minX), normalizedX < Double(exclusion.maxX),
+                   normalizedY >= Double(exclusion.minY), normalizedY < Double(exclusion.maxY) {
                     x += step
                     continue
                 }

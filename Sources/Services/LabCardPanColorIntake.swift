@@ -7,6 +7,9 @@ enum LabCardPanColorIntake {
         let mappedDoctor: String?
         let message: String
         let isWarning: Bool
+        /// Best guess shown for confirmation when confidence is low. It is
+        /// never applied without the user tapping it.
+        var suggestedPanColorName: String? = nil
     }
 
     static func outcome(observation: LabCasePanColorObservation?, mappings: [LabDoctorPanColorMapping]) -> Outcome {
@@ -15,10 +18,17 @@ enum LabCardPanColorIntake {
         }
         let family = observation.family.rawValue
         let confidence = "\(Int((observation.confidence * 100).rounded()))%"
-        guard observation.isConfident else {
-            return Outcome(selectedPanColorName: nil, mappedDoctor: nil, message: "Possible \(family) pan (\(confidence)); choose the color manually to confirm.", isWarning: true)
-        }
         let cleanMappings = LabSettingsService.sanitizedDoctorPanColorMappings(mappings)
+        guard observation.isConfident else {
+            let guess = LabCasePanColorDetectionService.configuredName(forFamily: observation.family, configuredColorNames: cleanMappings.map(\.panColorName)) ?? family
+            return Outcome(
+                selectedPanColorName: nil,
+                mappedDoctor: nil,
+                message: "Possible \(family) pan (\(confidence)). Confirm the best guess or choose the color manually.",
+                isWarning: true,
+                suggestedPanColorName: guess
+            )
+        }
         let name = LabCasePanColorDetectionService.configuredName(forFamily: observation.family, configuredColorNames: cleanMappings.map(\.panColorName)) ?? family
         let doctors = cleanMappings.filter { LabCasePanColorDetectionService.configuredFamily(for: $0.panColorName) == observation.family }.map(\.doctorName)
         if doctors.count == 1 {

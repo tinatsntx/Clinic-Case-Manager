@@ -547,7 +547,9 @@ struct CDLCasesView: View {
                 walkoverCandidates.append(row)
             }
 
-            let textOK = normalizedSearch.isEmpty || metadata.searchHaystack.contains(normalizedSearch)
+            let textOK = normalizedSearch.isEmpty ||
+                metadata.searchHaystack.contains(normalizedSearch) ||
+                CDLCaseSearchService.caseNumberMatches(query: search, docCaseId: row.docCaseId)
             if textOK && matchesFilter(row, metadata: metadata) {
                 filteredRows.append(row)
             }
@@ -2988,8 +2990,8 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     private var matches: [CDLCaseLog] {
-        guard receiveInputHasCNPrefix(caseNumber) else { return [] }
-        let key = normalizedCaseKey(caseNumber)
+        guard receiveTypedInputIsCaseNumber(caseNumber) else { return [] }
+        let key = normalizedCaseKey(CDLCaseSearchService.caseNumberSearchKey(caseNumber) ?? caseNumber)
         let candidates = openRows.filter { row in
             guard let caseID = normalizedCaseKey(row.docCaseId), !caseID.isEmpty else { return false }
             guard let key, !key.isEmpty else { return false }
@@ -3134,10 +3136,10 @@ struct ReceiveCDLCaseSheet: View {
             if caseNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text("Enter a case number to find and mark received.")
                     .foregroundStyle(.secondary)
-            } else if !receiveInputHasCNPrefix(caseNumber) {
-                Text("Case number must start with CN.")
+            } else if !receiveTypedInputIsCaseNumber(caseNumber) {
+                Text("Enter a CN case number (the CN prefix is optional).")
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
-            } else if !receivedExactMatches(for: caseNumber).isEmpty {
+            } else if !receivedExactMatches(for: CDLCaseSearchService.caseNumberSearchKey(caseNumber) ?? caseNumber).isEmpty {
                 Text("Case already received.")
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
             } else if matches.isEmpty {
@@ -3759,6 +3761,12 @@ private func normalizedScannedCaseInput(_ raw: String, allowNumericFallback: Boo
 
 private func receiveInputHasCNPrefix(_ value: String) -> Bool {
     compactCaseCode(value).hasPrefix("CN")
+}
+
+// Typed lookup only: a bare number ("12345") is treated as "CN12345" to find
+// existing cases. Scanner input stays CN-only (see ReceiveBarcodeNormalizer).
+private func receiveTypedInputIsCaseNumber(_ value: String) -> Bool {
+    receiveInputHasCNPrefix(value) || CDLCaseSearchService.caseNumberSearchKey(value) != nil
 }
 
 private func resolvedDeliveryMode(existingValue: String?, direction: String, digitalCase: Bool) -> String? {

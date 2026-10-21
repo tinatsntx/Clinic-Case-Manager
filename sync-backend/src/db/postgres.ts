@@ -572,6 +572,13 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     return result.rows.map(rowToEnvelope);
   }
 
+  async listCaseSyncChangeTimes(): Promise<Map<string, string>> {
+    const result = await this.pool.query("SELECT stable_id, sync_changed_at FROM cdl_cases");
+    return new Map(
+      result.rows.map((row) => [row.stable_id as string, new Date(row.sync_changed_at as string).toISOString()])
+    );
+  }
+
   async getCase(stableId: string): Promise<CDLCaseSyncEnvelope | null> {
     const result = await this.pool.query("SELECT * FROM cdl_cases WHERE stable_id = $1", [stableId]);
     return result.rows[0] ? rowToEnvelope(result.rows[0]) : null;
@@ -662,7 +669,8 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
           update_source = $36,
           source_device_id = $37,
           updated_by_user_id = $38,
-          conflict_metadata = $39
+          conflict_metadata = $39,
+          sync_changed_at = clock_timestamp()
         WHERE stable_id = $1 AND sync_version = $40
         RETURNING *`,
         [...values, options.expectedSyncVersion]
@@ -709,7 +717,8 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
         update_source = EXCLUDED.update_source,
         source_device_id = EXCLUDED.source_device_id,
         updated_by_user_id = EXCLUDED.updated_by_user_id,
-        conflict_metadata = EXCLUDED.conflict_metadata`
+        conflict_metadata = EXCLUDED.conflict_metadata,
+        sync_changed_at = clock_timestamp()`
       : "ON CONFLICT (stable_id) DO NOTHING";
 
     const result = await this.pool.query(

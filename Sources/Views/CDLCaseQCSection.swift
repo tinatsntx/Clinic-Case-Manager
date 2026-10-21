@@ -1,7 +1,10 @@
 import SwiftUI
 
 /// Edits a draft only; a separate QC Save keeps operational integrations idle.
+@MainActor
 struct CDLCaseQCSection: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var evidence = CDLQCPhotoEvidence()
     @Bindable var row: CDLCaseLog
     @Binding var values: [String]?
     var onSave: () -> Void
@@ -10,7 +13,6 @@ struct CDLCaseQCSection: View {
     @State private var expanded = false
 
     var body: some View {
-        let evidence = CDLCaseQCCheckService.photoDigests(for: CDLCaseQCCheckService.photos(for: phase, row: row))
         Section("CaseProof QC") {
             DisclosureGroup(isExpanded: $expanded) {
                 Text("Manual checks recorded by you. Save QC checks below to keep them locally. Save case edits first. Photos support observations; hands-on inspection is recorded separately.")
@@ -19,6 +21,15 @@ struct CDLCaseQCSection: View {
                     ForEach(CDLQCPhase.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                if evidence.isLoading { ProgressView("Reading photo evidence…") }
+                Button("Refresh photo evidence") {
+                    Task { await evidence.refresh(filenames: row.attachments ?? []) }
+                }
+                .disabled(evidence.isLoading)
+                if let checkedAt = evidence.checkedAt {
+                    Text("Photo evidence checked \(checkedAt.formatted(date: .omitted, time: .shortened)). Refresh to check for file changes.")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
                 LabeledContent("Patient", value: row.patientId)
                 LabeledContent("Doctor", value: row.provider)
                 LabeledContent("Case number", value: row.docCaseId ?? "Not recorded")
@@ -41,7 +52,7 @@ struct CDLCaseQCSection: View {
                 }
                 photoReference(phase)
                 ForEach(CDLCaseQCCheckService.items(for: phase)) { item in
-                    let check = CDLCaseQCCheckService.assessment(itemKey: item.id, phase: phase, values: values, row: row, evidence: evidence)
+                    let check = CDLCaseQCCheckService.assessment(itemKey: item.id, phase: phase, values: values, row: row, evidence: evidence.digests)
                     Button { selection = item } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(item.title).foregroundStyle(.primary)
@@ -57,20 +68,30 @@ struct CDLCaseQCSection: View {
                         }
                     }
                     .accessibilityIdentifier("qc.\(phase.rawValue).\(item.id)")
+                    .disabled(evidence.isLoading)
                 }
-                Button("Save QC checks", action: onSave)
-                    .disabled(values == row.qcChecks)
+                Button("Save QC checks") {
+                    Task {
+                        guard await evidence.refresh(filenames: row.attachments ?? []) else { return }
+                        onSave()
+                    }
+                }
+                    .disabled(values == row.qcChecks || evidence.isLoading)
                     .accessibilityIdentifier("qc.save")
             } label: {
                 VStack(alignment: .leading) {
                     Text("\(phase.title) checks")
-                    Text(CDLCaseQCCheckService.summary(phase: phase, values: values, row: row, evidence: evidence))
+                    Text(evidence.isLoading ? "Checking photo evidence…" : CDLCaseQCCheckService.summary(phase: phase, values: values, row: row, evidence: evidence.digests))
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
         .sheet(item: $selection) { item in
-            CDLQCEditor(row: row, item: item, phase: phase, values: $values)
+            CDLQCEditor(row: row, item: item, phase: phase, values: $values, evidence: evidence)
+        }
+        .task(id: row.attachments ?? []) { _ = await evidence.refresh(filenames: row.attachments ?? []) }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await evidence.refresh(filenames: row.attachments ?? []) } }
         }
     }
 
@@ -81,10 +102,9 @@ struct CDLCaseQCSection: View {
             Text("No \(phase.title.lowercased()) photo references.").font(.caption).foregroundStyle(.secondary)
         } else {
             ForEach(Array(names.enumerated()), id: \.element) { index, filename in
-                if let image = ImageStorageService.shared.load(filename: filename) {
+                if let image = evidence.previews[filename] {
                     NavigationLink {
-                        ScrollView { Image(uiImage: image).resizable().scaledToFit() }
-                            .navigationTitle("\(phase.title) photo \(index + 1)")
+                        CDLQCPhotoPreview(filename: filename, title: "\(phase.title) photo \(index + 1)")
                     } label: {
                         Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 140)
                     }
@@ -100,39 +120,43 @@ struct CDLCaseQCSection: View {
     }
 }
 
+@MainActor
 private struct CDLQCEditor: View {
     @Environment(\.dismiss) private var dismiss
     @Bindable var row: CDLCaseLog
     let item: CDLQCItem
     let phase: CDLQCPhase
     @Binding var values: [String]?
+    @ObservedObject var evidence: CDLQCPhotoEvidence
     @State private var state: CDLQCState
     @State private var note: String
     @State private var photos: Set<String>
-    private let openingFingerprint: String
-    private let openingPhotoDigests: [String: String]
+    @State private var openingFingerprint: String
+    @State private var openingPhotoDigests: [String: String]
+    @State private var errorMessage: String?
 
-    init(row: CDLCaseLog, item: CDLQCItem, phase: CDLQCPhase, values: Binding<[String]?>) {
+    init(row: CDLCaseLog, item: CDLQCItem, phase: CDLQCPhase, values: Binding<[String]?>, evidence: CDLQCPhotoEvidence) {
         self.row = row
         self.item = item
         self.phase = phase
         self._values = values
-        let check = CDLCaseQCCheckService.assessment(itemKey: item.id, phase: phase, values: values.wrappedValue, row: row)
+        self.evidence = evidence
+        let check = CDLCaseQCCheckService.assessment(itemKey: item.id, phase: phase, values: values.wrappedValue, row: row, evidence: evidence.digests)
         self._state = State(initialValue: check.state)
         self._note = State(initialValue: check.recorded?.note ?? "")
-        let available = Set(CDLCaseQCCheckService.photos(for: phase, row: row))
+        let available = Set(CDLCaseQCCheckService.photos(for: phase, row: row)).intersection(evidence.digests.keys)
         self._photos = State(initialValue: Set(check.recorded?.photoFilenames ?? []).intersection(available))
-        self.openingFingerprint = CDLCaseQCCheckService.fingerprint(for: phase, row: row)
-        self.openingPhotoDigests = CDLCaseQCCheckService.photoDigests(for: Array(available))
+        self._openingFingerprint = State(initialValue: CDLCaseQCCheckService.fingerprint(for: phase, row: row))
+        self._openingPhotoDigests = State(initialValue: evidence.digests)
     }
 
     private var evidenceChanged: Bool {
         openingFingerprint != CDLCaseQCCheckService.fingerprint(for: phase, row: row)
-            || openingPhotoDigests != CDLCaseQCCheckService.photoDigests(for: CDLCaseQCCheckService.photos(for: phase, row: row))
+            || openingPhotoDigests != evidence.digests
     }
 
     private var canRecord: Bool {
-        !evidenceChanged && !((item.handsOn && state == .pass || state == .notApplicable)
+        state != .unassessed && !evidence.isLoading && !evidenceChanged && !((item.handsOn && state == .pass || state == .notApplicable)
                             && note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
@@ -141,13 +165,15 @@ private struct CDLQCEditor: View {
             Form {
                 Section(item.title) {
                     Picker("Result", selection: $state) {
-                        ForEach(CDLQCState.allCases) { Text($0.title).tag($0) }
+                        ForEach(CDLQCState.allCases) { Text($0 == .unassessed ? "Choose a result" : $0.title).tag($0) }
                     }
                     if item.handsOn {
                         Text("Record the inspection you performed. A photo alone cannot establish this result.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     TextField("Inspection note / reason for N/A", text: $note, axis: .vertical)
+                    if evidence.isLoading { ProgressView("Checking photo evidence…") }
+                    if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
                     if evidenceChanged {
                         Text("Case facts or photos changed. Close this check and review the updated evidence.")
                             .foregroundStyle(.red)
@@ -155,7 +181,7 @@ private struct CDLQCEditor: View {
                 }
                 Section("Photos used for this check") {
                     ForEach(Array(CDLCaseQCCheckService.photos(for: phase, row: row).enumerated()), id: \.element) { index, filename in
-                        if let image = ImageStorageService.shared.load(filename: filename) {
+                        if let image = evidence.previews[filename] {
                             Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 240)
                             Toggle("Use photo \(index + 1)", isOn: Binding(
                                 get: { photos.contains(filename) },
@@ -163,6 +189,11 @@ private struct CDLQCEditor: View {
                             ))
                         } else {
                             Text("Photo \(index + 1) unavailable")
+                            Toggle("Use unavailable photo \(index + 1)", isOn: Binding(
+                                get: { photos.contains(filename) },
+                                set: { if !$0 { photos.remove(filename) } }
+                            ))
+                            .disabled(!photos.contains(filename))
                         }
                     }
                     if photos.isEmpty {
@@ -191,13 +222,22 @@ private struct CDLQCEditor: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Use check") {
-                        guard !evidenceChanged,
-                              let next = CDLCaseQCCheckService.setting(
+                        Task {
+                            guard await evidence.refresh(filenames: row.attachments ?? []) else { return }
+                            guard !evidenceChanged else {
+                                errorMessage = "Photo evidence changed. Cancel and reopen this check to review it."
+                                return
+                            }
+                            guard let next = CDLCaseQCCheckService.setting(
                                 itemKey: item.id, phase: phase, state: state, photos: Array(photos), note: note,
-                                actor: CDLCaseAuditService.actorName, values: values, row: row
-                              ) else { return }
-                        values = next
-                        dismiss()
+                                actor: CDLCaseAuditService.actorName, values: values, row: row, evidence: evidence.digests
+                            ) else {
+                                errorMessage = "Choose a result, add any required note, and remove unavailable photo references."
+                                return
+                            }
+                            values = next
+                            dismiss()
+                        }
                     }
                     .disabled(!canRecord)
                 }

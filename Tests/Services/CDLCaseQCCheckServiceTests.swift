@@ -4,6 +4,44 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class CDLCaseQCCheckServiceTests: XCTestCase {
+    func testRoutineReceiveNotesAndCompletionDoNotInvalidateEvidence() throws {
+        let row = makeCase()
+        row.qcChecks = try record(row)
+        CDLCaseWorkflowService.applyReceive(to: row, disposition: .completed,
+                                            receivedAt: Date(timeIntervalSince1970: 1_000), note: "Routine receiving note")
+        XCTAssertFalse(assessment(itemKey: "doctor_case_id", phase: .outgoing, values: row.qcChecks, row: row).stale)
+        let received = try record(row, phase: .incoming, photos: ["receive.jpg"])
+        row.status = "rework"
+        row.notes = "A routine status note"
+        XCTAssertFalse(assessment(itemKey: "doctor_case_id", phase: .incoming, values: received, row: row).stale)
+        row.notes = "Doctor number: DOC-CHANGED"
+        XCTAssertTrue(assessment(itemKey: "doctor_case_id", phase: .incoming, values: received, row: row).stale)
+    }
+
+    func testUnassessedCannotCreateAnObservation() {
+        let row = makeCase()
+        XCTAssertNil(CDLCaseQCCheckService.setting(itemKey: "doctor_case_id", phase: .outgoing, state: .unassessed,
+                                                  photos: [], note: "", actor: "Tech", values: nil, row: row))
+    }
+
+    func testQCSaveThenOrdinaryCaseSaveKeepsChecks() throws {
+        let container = try ModelContainer(for: CDLCaseLog.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = ModelContext(container)
+        let row = makeCase()
+        context.insert(row)
+        try context.save()
+        let values = try record(row, photos: [])
+        try CDLCaseQCStore.save(values: values, expected: nil, source: row, container: container)
+        // Mirror the detail screen's refresh after the independent context saves.
+        row.qcChecks = values
+        row.notes = "Normal case edit after QC"
+        row.updatedAt = .now
+        try context.save()
+        let persisted = try XCTUnwrap(ModelContext(container).fetch(FetchDescriptor<CDLCaseLog>()).first)
+        XCTAssertEqual(persisted.qcChecks, values)
+        XCTAssertEqual(persisted.notes, "Normal case edit after QC")
+    }
+
     private func evidence(_ row: CDLCaseLog) -> [String: String] {
         CDLCaseQCCheckService.photoDigests(for: row.attachments ?? [], readPhoto: { Data($0.utf8) })
     }

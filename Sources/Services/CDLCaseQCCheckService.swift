@@ -119,15 +119,17 @@ enum CDLCaseQCCheckService {
     static func setting(
         itemKey: String, phase: CDLQCPhase, state: CDLQCState, photos: [String], note: String,
         actor: String, at date: Date = .now, values: [String]?, row: CDLCaseLog,
+        evidence: [String: String]? = nil,
         readPhoto: (String) -> Data? = { ImageStorageService.shared.readData(filename: $0) }
     ) -> [String]? {
-        guard let item = items(for: phase).first(where: { $0.id == itemKey }),
+        guard state != .unassessed, let item = items(for: phase).first(where: { $0.id == itemKey }),
               Set(photos).isSubset(of: Set(self.photos(for: phase, row: row))) else { return nil }
         let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !(item.handsOn && state == .pass && trimmedNote.isEmpty),
               !(state == .notApplicable && trimmedNote.isEmpty),
               !actor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        let digests = photoDigests(for: photos, readPhoto: readPhoto)
+        let availableDigests = evidence ?? photoDigests(for: photos, readPhoto: readPhoto)
+        let digests = availableDigests.filter { Set(photos).contains($0.key) }
         guard digests.count == Set(photos).count else { return nil }
         var kept = (values ?? []).map { value in
             guard var record = decode(value), record.itemKey == itemKey, record.phase == phase,
@@ -174,11 +176,12 @@ enum CDLCaseQCCheckService {
         var facts: [String?] = [
             "qc.v1", phase.rawValue, row.id.uuidString, row.patientId, row.provider, row.docCaseId,
             row.caseType, row.product, row.tooth, row.shade, row.labName, row.deliveryMode,
-            row.digitalCase.map(String.init), row.rxInstructionsRaw, row.chartingNotesRaw, row.notes,
+            row.digitalCase.map(String.init), row.rxInstructionsRaw, row.chartingNotesRaw,
+            CDLDocumentIdentifierService.savedDoctorNumber(in: row.notes),
             row.requestedReturnDate.map { String($0.timeIntervalSince1970) }
         ]
         if phase == .incoming {
-            facts += [row.status, row.receivedFromCdlAt.map { String($0.timeIntervalSince1970) }]
+            facts += [row.receivedFromCdlAt.map { String($0.timeIntervalSince1970) }]
             facts += (row.cdlPartialReturnRecords ?? []).sorted().map { Optional($0) }
         }
         let photoRecords = CDLCasePhotoRecordService.records(for: row)

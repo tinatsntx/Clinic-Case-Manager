@@ -31,6 +31,9 @@ struct CDLCaseDetailView: View {
     @State private var qcDraftChecks: [String]?
     @State private var initialQCChecks: [String]?
     @State private var qcDraftLoaded = false
+    @State private var showQCLeaveConfirm = false
+
+    private var hasQCDraft: Bool { qcDraftLoaded && qcDraftChecks != row.qcChecks }
 
     private var caseTitle: String {
         let doc = (row.docCaseId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -63,7 +66,7 @@ struct CDLCaseDetailView: View {
             webSyncStatusSection
             casePhotosSection
             if qcEnabled {
-                CDLCaseQCSection(row: row, values: $qcDraftChecks, onSave: saveQCChecks)
+                CDLCaseQCSection(row: row, values: $qcDraftChecks, onSave: { _ = saveQCChecks() })
             }
             deliveryProofSection
             notesSection
@@ -73,7 +76,14 @@ struct CDLCaseDetailView: View {
         }
         .clinicScreenSurface()
         .navigationTitle(caseTitle)
+        .navigationBarBackButtonHidden(hasQCDraft)
+        .interactiveDismissDisabled(hasQCDraft)
         .toolbar {
+            if hasQCDraft {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Back") { showQCLeaveConfirm = true }
+                }
+            }
             ToolbarItem(placement: .navigationBarLeading) {
                 Button(role: .destructive) {
                     showDeleteConfirm = true
@@ -136,6 +146,14 @@ struct CDLCaseDetailView: View {
             Button("Cancel", role: .cancel) {
                 pendingDeletePhotoFilename = nil
             }
+        }
+        .confirmationDialog("Unsaved QC checks", isPresented: $showQCLeaveConfirm) {
+            Button("Save QC and leave") { if saveQCChecks() { dismiss() } }
+            Button("Discard QC draft and leave", role: .destructive) {
+                qcDraftChecks = row.qcChecks
+                dismiss()
+            }
+            Button("Keep editing", role: .cancel) {}
         }
         .onAppear {
             if normalizeCaseDatesForStatus() {
@@ -241,7 +259,8 @@ struct CDLCaseDetailView: View {
         auditEvents = CDLCaseAuditService.events(for: row.id)
     }
 
-    private func saveQCChecks() {
+    @discardableResult
+    private func saveQCChecks() -> Bool {
         do {
             try CDLCaseQCStore.save(values: qcDraftChecks, expected: initialQCChecks, source: row, container: modelContext.container)
             row.qcChecks = qcDraftChecks
@@ -249,8 +268,10 @@ struct CDLCaseDetailView: View {
             CDLCaseAuditService.log(action: "qc", row: row, details: "Saved manual outgoing/received QC observations; no automatic approval")
             refreshAuditEvents()
             showSaveToast("Saved QC checks locally")
+            return true
         } catch {
             persistErrorMessage = error.localizedDescription
+            return false
         }
     }
 

@@ -175,6 +175,15 @@ Use synthetic cases and a synthetic doctor whose report email is your own addres
 - Back up/restore a notified synthetic row and verify the sent marker persists. Older stores must open with nil notification fields.
 - The simulator smoke uses a stable completed-row navigation identifier and disables queue reminders in the process-only synthetic UI-test settings. On the phone, reminders retain their normal setting and must still wait during Mail/contact editing.
 
+## Optional local CaseProof QC
+
+- With a synthetic case, confirm QC is hidden by default. Enable **Settings > CDL Rules > Show local QC checks**, open case details, and expand **CaseProof QC**. Check both Outgoing and Received views against the case facts and saved photos; unclassified detail photos must say their kind was not recorded.
+- Set Pass, Fail and N/A results, choose supporting photos, and cancel an editor. Hands-on Pass and N/A require a note. Every untouched item stays Unassessed; the summary must never claim the case is correct or clinically approved.
+- Navigate to a reference photo and back before saving: draft checks must remain. Tap the case's **Save**; reopen and confirm results, reviewer/time and a QC audit entry. Cancelled editors and failed case saves must not commit a QC change.
+- Change the tooth, prescription or relevant photo set: old checks must show **Needs reassessment** with the prior result retained. Report-delivery stamps alone must not invalidate a review. Partial-return changes must invalidate received checks.
+- Back up/restore a synthetic reviewed case: photo links remap, prior observations survive and require reassessment. Web import export, Sheets and sync payloads contain no QC notes/results/photo references. A remote archive must preserve a case holding local QC.
+- Disable QC and verify saved checks remain when re-enabled. Run the existing receive-camera synthetic smoke: CN capture, receiving and existing needs-review flags must behave as before. CI passing does not establish physical-device verification.
+
 ## Lab card scan details and synthetic photo fixtures (Slice C)
 
 - In Quick Log and Edit, scan a synthetic card and expand **Scan details**. Verify rectified thumbnail, card found/confidence, per-field OCR text/confidence/pass, readable patient reasons, both conflicting readings, AI status, pan swatches and winning family. Replace/remove the photo and save a row; details must clear.

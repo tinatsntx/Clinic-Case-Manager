@@ -326,6 +326,9 @@ enum AppBackupService {
                     payload.cdlCases[index].photoRecords,
                     mapping: mapping
                 )
+                payload.cdlCases[index].qcChecks = CDLCaseQCCheckService.restoredValues(
+                    payload.cdlCases[index].qcChecks, mapping: mapping
+                )
             }
             if var labRows = payload.labWorkLogs {
                 for index in labRows.indices {
@@ -688,6 +691,7 @@ private struct BackupPayload: Codable {
         var handoffNote: String?
         var handoffProofAttachments: [String]?
         var photoRecords: [String]?
+        var qcChecks: [String]?
         var createdAt: Date
         var updatedAt: Date
 
@@ -734,6 +738,7 @@ private struct BackupPayload: Codable {
             handoffNote = model.handoffNote
             handoffProofAttachments = model.handoffProofAttachments
             photoRecords = model.photoRecords
+            qcChecks = model.qcChecks
             createdAt = model.createdAt
             updatedAt = model.updatedAt
         }
@@ -781,6 +786,7 @@ private struct BackupPayload: Codable {
                 handoffNote: handoffNote,
                 handoffProofAttachments: handoffProofAttachments,
                 photoRecords: photoRecords,
+                qcChecks: qcChecks,
                 createdAt: createdAt,
                 updatedAt: updatedAt
             )

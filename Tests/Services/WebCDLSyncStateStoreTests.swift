@@ -3,6 +3,16 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class WebCDLSyncStateStoreTests: XCTestCase {
+    func testQCOnlyCaseIsProtectedAsLocalData() {
+        let row = CDLCaseLog(direction: "Outgoing", status: "at-CDL", provider: "Synthetic Doctor",
+                             patientId: "SYNTHETIC, S0001", caseType: "Crown")
+        let before = WebCDLSyncLocalOnlyProjection.fingerprint(for: row)
+        XCTAssertFalse(WebCDLSyncLocalOnlyProjection.hasValues(for: row))
+        row.qcChecks = ["synthetic-local-qc"]
+        XCTAssertTrue(WebCDLSyncLocalOnlyProjection.hasValues(for: row))
+        XCTAssertNotEqual(WebCDLSyncLocalOnlyProjection.fingerprint(for: row), before)
+    }
+
     func testSaveLoadAndClearState() throws {
         let suiteName = "WebCDLSyncStateStoreTests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))

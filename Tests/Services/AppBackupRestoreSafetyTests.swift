@@ -46,6 +46,10 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         XCTAssertEqual(row.handoffProofAttachments, [filename])
         XCTAssertEqual(CDLCasePhotoRecordService.records(for: row).map(\.filename), [filename])
         XCTAssertEqual(CDLCasePhotoRecordService.records(for: row).first?.photoKind, .received)
+        let qc = try XCTUnwrap(CDLCaseQCCheckService.records(from: row.qcChecks).first)
+        XCTAssertEqual(qc.photoFilenames, [filename])
+        XCTAssertEqual(qc.evidenceFingerprint, "")
+        XCTAssertEqual(qc.state, .fail)
         XCTAssertEqual(try context.fetch(FetchDescriptor<LabWorkLog>()).first?.cardPhotoRelativePath, filename)
         XCTAssertEqual(files, [filename: Data("replacement".utf8)])
         XCTAssertEqual(summary.images, 1)
@@ -173,6 +177,10 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
             to: recordSource
         )
         cases[0]["photoRecords"] = recordSource.photoRecords ?? []
+        cases[0]["qcChecks"] = try XCTUnwrap(CDLCaseQCCheckService.setting(
+            itemKey: "doctor_case_id", phase: .incoming, state: .fail, photos: ["shared.jpg"],
+            note: "Synthetic mismatch", actor: "Synthetic Tech", values: nil, row: recordSource
+        ))
         payload["cdlCases"] = cases
         var labRows = try XCTUnwrap(payload["labWorkLogs"] as? [[String: Any]])
         labRows[0]["cardPhotoRelativePath"] = "shared.jpg"

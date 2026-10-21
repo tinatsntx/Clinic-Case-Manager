@@ -91,6 +91,7 @@ private enum SettingsRoute: String, CaseIterable, Hashable {
 }
 
 struct SettingsView: View {
+    @AppStorage(CDLCaseQCCheckService.enabledKey) private var qcEnabled = false
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var cdlRows: [CDLCaseLog]
@@ -406,6 +407,11 @@ struct SettingsView: View {
             dailyLabReportSection
             executiveReportDeliverySection
         case .cdlRules:
+            Section("CaseProof QC") {
+                Toggle("Show local QC checks", isOn: $qcEnabled)
+                Text("Adds manual outgoing and received checks to case details. Photos and checks stay with local data and backups. Turning this off keeps saved checks.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             cdlTurnaroundRulesSection
             cdlLateCaseRequestDeliverySection
         case .doctors:

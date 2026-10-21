@@ -168,6 +168,7 @@ enum WebCDLSyncLocalOnlyProjection {
         var handoffBoxCount: Int?
         var handoffNote: String?
         var handoffProofAttachments: [String]?
+        var qcChecks: [String]?
 
         init(row: CDLCaseLog) {
             notes = row.notes
@@ -181,6 +182,7 @@ enum WebCDLSyncLocalOnlyProjection {
             handoffBoxCount = row.handoffBoxCount
             handoffNote = row.handoffNote
             handoffProofAttachments = row.handoffProofAttachments
+            qcChecks = row.qcChecks
         }
 
         var hasValues: Bool {
@@ -194,7 +196,8 @@ enum WebCDLSyncLocalOnlyProjection {
                 hasText(handoffDeliveredTo) ||
                 handoffBoxCount != nil ||
                 hasText(handoffNote) ||
-                !(handoffProofAttachments ?? []).isEmpty
+                !(handoffProofAttachments ?? []).isEmpty ||
+                !(qcChecks ?? []).isEmpty
         }
 
         private func hasText(_ value: String?) -> Bool {

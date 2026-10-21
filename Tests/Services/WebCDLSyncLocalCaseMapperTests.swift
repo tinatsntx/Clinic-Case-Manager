@@ -46,6 +46,7 @@ final class WebCDLSyncLocalCaseMapperTests: XCTestCase {
         XCTAssertNil(row.handoffNote)
         XCTAssertNil(row.handoffProofAttachments)
         XCTAssertNil(row.photoRecords)
+        XCTAssertNil(row.qcChecks)
     }
 
     func testApplyUpdatesContractFieldsAndPreservesLocalOnlyFields() throws {
@@ -77,6 +78,7 @@ final class WebCDLSyncLocalCaseMapperTests: XCTestCase {
             handoffNote: "Do not erase handoff note.",
             handoffProofAttachments: ["handoff.jpg"],
             photoRecords: ["synthetic-photo-record"],
+            qcChecks: ["synthetic-local-qc"],
             createdAt: makeLocalCaseMapperDate(10),
             updatedAt: makeLocalCaseMapperDate(11)
         )
@@ -126,6 +128,7 @@ final class WebCDLSyncLocalCaseMapperTests: XCTestCase {
         XCTAssertEqual(original.handoffNote, "Do not erase handoff note.")
         XCTAssertEqual(original.handoffProofAttachments, ["handoff.jpg"])
         XCTAssertEqual(original.photoRecords, ["synthetic-photo-record"])
+        XCTAssertEqual(original.qcChecks, ["synthetic-local-qc"])
     }
 
     func testApplyRejectsStableIdMismatch() {

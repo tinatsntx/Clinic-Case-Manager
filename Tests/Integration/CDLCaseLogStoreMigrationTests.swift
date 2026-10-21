@@ -65,6 +65,12 @@ final class CDLCaseLogStoreMigrationTests: XCTestCase {
         XCTAssertEqual(row.patientId, "SYNTHETIC, S0001")
         XCTAssertEqual(row.attachments, ["legacy-photo.jpg"])
         XCTAssertNil(row.photoRecords)
+        XCTAssertNil(row.qcChecks)
+        row.qcChecks = CDLCaseQCCheckService.setting(
+            itemKey: "doctor_case_id", phase: .incoming, state: .pass, photos: [], note: "Checked directly",
+            actor: "Synthetic Tech", values: nil, row: row
+        )
+        XCTAssertNotNil(row.qcChecks)
 
         XCTAssertTrue(
             CDLCasePhotoRecordService.appendRecord(
@@ -77,6 +83,7 @@ final class CDLCaseLogStoreMigrationTests: XCTestCase {
         try context.save()
         let reread = try ModelContext(container).fetch(FetchDescriptor<CDLCaseLog>())
         XCTAssertEqual(reread.first.map { CDLCasePhotoRecordService.records(for: $0).map(\.filename) }, ["legacy-photo.jpg"])
+        XCTAssertEqual(reread.first?.qcChecks, row.qcChecks)
     }
 }
 

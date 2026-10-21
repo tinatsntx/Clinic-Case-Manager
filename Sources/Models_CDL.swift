@@ -45,6 +45,8 @@ final class CDLCaseLog: Identifiable {
     var handoffNote: String?
     var handoffProofAttachments: [String]?
     var photoRecords: [String]?
+    /// Local manual QC only; excluded from operational sync and web exports.
+    var qcChecks: [String]?
     var createdAt: Date
     var updatedAt: Date
 
@@ -89,6 +91,7 @@ final class CDLCaseLog: Identifiable {
          handoffNote: String? = nil,
          handoffProofAttachments: [String]? = nil,
          photoRecords: [String]? = nil,
+         qcChecks: [String]? = nil,
          createdAt: Date = .now,
          updatedAt: Date = .now) {
 
@@ -133,6 +136,7 @@ final class CDLCaseLog: Identifiable {
         self.handoffNote = CDLCaseLog.trimmedValue(handoffNote)
         self.handoffProofAttachments = handoffProofAttachments
         self.photoRecords = photoRecords
+        self.qcChecks = qcChecks
         self.createdAt = createdAt
         self.updatedAt = updatedAt
 

@@ -3,6 +3,31 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class AppBackupServiceTests: XCTestCase {
+    func testBackupRoundTripsQCAsHistoryRequiringReassessment() throws {
+        let sourceContainer = try makeContainer()
+        let source = ModelContext(sourceContainer)
+        let row = CDLCaseLog(direction: "Outgoing", status: "at-CDL", provider: "Synthetic Doctor",
+                             patientId: "SYNTHETIC, S0001", caseType: "Crown")
+        row.qcChecks = try XCTUnwrap(CDLCaseQCCheckService.setting(
+            itemKey: "doctor_case_id", phase: .outgoing, state: .fail, photos: [], note: "Synthetic mismatch",
+            actor: "Synthetic Tech", values: nil, row: row
+        ))
+        source.insert(row)
+        try source.save()
+        let url = try AppBackupService.exportBackup(in: source)
+        defer { AppBackupService.cleanupPreparedBackup(at: url) }
+        let targetContainer = try makeContainer()
+        let target = ModelContext(targetContainer)
+        _ = try AppBackupService.restoreBackup(from: url, in: target, restoreLabSettings: false)
+        let restored = try XCTUnwrap(target.fetch(FetchDescriptor<CDLCaseLog>()).first)
+        let record = try XCTUnwrap(CDLCaseQCCheckService.records(from: restored.qcChecks).first)
+        XCTAssertEqual(record.note, "Synthetic mismatch")
+        XCTAssertEqual(record.state, .fail)
+        XCTAssertEqual(record.checkedBy, "Synthetic Tech")
+        XCTAssertTrue(CDLCaseQCCheckService.assessment(itemKey: "doctor_case_id", phase: .outgoing,
+                                                     values: restored.qcChecks, row: restored).stale)
+    }
+
     func testBackupRoundTripsLabWorkLogs() throws {
         let sourceContainer = try makeContainer()
         let sourceContext = ModelContext(sourceContainer)
@@ -153,6 +178,7 @@ final class AppBackupServiceTests: XCTestCase {
             handoffNote: "excluded handoff",
             handoffProofAttachments: ["excluded-proof.jpg"],
             photoRecords: ["excluded-photo-record"],
+            qcChecks: ["excluded-local-qc"],
             createdAt: makeDate(year: 2026, month: 5, day: 28, hour: 8, minute: 0),
             updatedAt: makeDate(year: 2026, month: 5, day: 28, hour: 12, minute: 0)
         )
@@ -185,6 +211,7 @@ final class AppBackupServiceTests: XCTestCase {
         XCTAssertNil(exported["handoffNote"])
         XCTAssertNil(exported["handoffProofAttachments"])
         XCTAssertNil(exported["photoRecords"])
+        XCTAssertNil(exported["qcChecks"])
         XCTAssertNotNil(exported["cdlLastStatusRequestSentAt"])
         XCTAssertEqual(exported["cdlFollowUpResponseSummary"] as? String, "CDL response preserved for web follow-up hold")
         XCTAssertNotNil(exported["cdlPromisedReturnDate"])
@@ -234,6 +261,7 @@ final class AppBackupServiceTests: XCTestCase {
         XCTAssertEqual(restored.cdlFollowUpAfterDate, makeDate(year: 2026, month: 6, day: 1, hour: 9, minute: 0))
         XCTAssertEqual(restored.cdlFollowUpRecordedAt, makeDate(year: 2026, month: 5, day: 27, hour: 13, minute: 0))
         XCTAssertNil(restored.photoRecords)
+        XCTAssertNil(restored.qcChecks)
     }
 
     func testBackupRoundTripsPausedLabTimingFields() throws {

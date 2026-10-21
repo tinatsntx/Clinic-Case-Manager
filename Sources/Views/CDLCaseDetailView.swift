@@ -27,6 +27,10 @@ struct CDLCaseDetailView: View {
     @State private var persistErrorMessage: String?
     @State private var photoErrorMessage: String?
     @State private var syncStatusRefreshToken: Int = 0
+    @AppStorage(CDLCaseQCCheckService.enabledKey) private var qcEnabled = false
+    @State private var qcDraftChecks: [String]?
+    @State private var initialQCChecks: [String]?
+    @State private var qcDraftLoaded = false
 
     private var caseTitle: String {
         let doc = (row.docCaseId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -58,6 +62,9 @@ struct CDLCaseDetailView: View {
             privacySection
             webSyncStatusSection
             casePhotosSection
+            if qcEnabled {
+                CDLCaseQCSection(row: row, values: $qcDraftChecks)
+            }
             deliveryProofSection
             notesSection
             qualityChecksSection
@@ -77,6 +84,10 @@ struct CDLCaseDetailView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
                     let before = initialSnapshot ?? CDLCaseSnapshot(row: row)
+                    guard row.qcChecks == initialQCChecks else {
+                        persistErrorMessage = "QC records changed while this case was open. Reopen the case before saving."
+                        return
+                    }
                     normalizeEditableFields()
                     guard let canonicalID = canonicalPatientId(row.patientId) else {
                         persistErrorMessage = "Patient ID must be in LAST, X1234 format."
@@ -90,7 +101,16 @@ struct CDLCaseDetailView: View {
                     _ = CDLPrivacyService.sanitizeCaseStorage(row)
                     CDLCaseQualityService.applyReviewFlag(to: row)
                     _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
-                    guard persistContext("Failed to save case") else { return }
+                    let previousQCChecks = row.qcChecks
+                    row.qcChecks = qcDraftChecks
+                    guard persistContext("Failed to save case") else {
+                        row.qcChecks = previousQCChecks
+                        return
+                    }
+                    if previousQCChecks != row.qcChecks {
+                        CDLCaseAuditService.log(action: "qc", row: row, details: "Saved manual outgoing/received QC observations; no automatic approval")
+                    }
+                    initialQCChecks = row.qcChecks
                     CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: row.status)
                     WebCDLSyncChangeTracker.recordUpsert(row: row)
                     let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
@@ -143,6 +163,11 @@ struct CDLCaseDetailView: View {
             }
             CDLCaseQualityService.applyReviewFlag(to: row)
             initialSnapshot = CDLCaseSnapshot(row: row)
+            if !qcDraftLoaded {
+                qcDraftChecks = row.qcChecks
+                initialQCChecks = row.qcChecks
+                qcDraftLoaded = true
+            }
             refreshAuditEvents()
         }
         .onChange(of: selectedItem) { _ in

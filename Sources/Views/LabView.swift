@@ -534,6 +534,7 @@ private struct QuickLogSection: View {
     @State private var caseCardScanMessageIsError: Bool = false
     @State private var casePanColorDetectionMessage: String?
     @State private var casePanColorDetectionIsWarning: Bool = false
+    @State private var suggestedPanColorName: String?
     @State private var usesSuggestedDueDate: Bool = true
     @State private var taskPerformanceMemo = LabTaskPerformanceMemo()
 
@@ -590,6 +591,7 @@ private struct QuickLogSection: View {
                             isDetectingPanColor = false
                             casePanColorDetectionMessage = nil
                             casePanColorDetectionIsWarning = false
+                            suggestedPanColorName = nil
                         }
                     }
                 }
@@ -623,7 +625,7 @@ private struct QuickLogSection: View {
 
             if let scanDiagnostics { LabCaseCardScanDetailsView(diagnostics: scanDiagnostics) }
 
-            LabPanColorPicker(selection: $selectedPanColorName, message: casePanColorDetectionMessage, isWarning: casePanColorDetectionIsWarning, isDetecting: isDetectingPanColor)
+            LabPanColorPicker(selection: $selectedPanColorName, message: casePanColorDetectionMessage, isWarning: casePanColorDetectionIsWarning, isDetecting: isDetectingPanColor, suggestion: suggestedPanColorName)
 
             Button {
                 showDoctorPicker = true
@@ -919,6 +921,7 @@ private struct QuickLogSection: View {
         selectedPanColorName = ""
         casePanColorDetectionMessage = nil
         casePanColorDetectionIsWarning = false
+        suggestedPanColorName = nil
     }
 
     @MainActor
@@ -996,6 +999,7 @@ private struct QuickLogSection: View {
             detectedPanColorName = outcome.selectedPanColorName
             selectedPanColorName = outcome.selectedPanColorName ?? ""
             casePanColorDetectionMessage = outcome.message
+            suggestedPanColorName = outcome.suggestedPanColorName
             casePanColorDetectionIsWarning = outcome.isWarning
             if let mappedDoctor = outcome.mappedDoctor {
                 if doctorFieldSource == .empty || doctorFieldSource == .panColor {
@@ -1109,6 +1113,7 @@ private struct QuickLogSection: View {
         detectedPanColorName = outcome.selectedPanColorName
         selectedPanColorName = outcome.selectedPanColorName ?? ""
         casePanColorDetectionMessage = outcome.message
+        suggestedPanColorName = outcome.suggestedPanColorName
         casePanColorDetectionIsWarning = outcome.isWarning
         if let mappedDoctor = outcome.mappedDoctor,
            doctorFieldSource == .empty || doctorFieldSource == .panColor {
@@ -1667,6 +1672,7 @@ private struct LabWorkDetailView: View {
     @State private var isDetectingPanColor = false
     @State private var casePanColorDetectionMessage: String?
     @State private var casePanColorDetectionIsWarning = false
+    @State private var suggestedPanColorName: String?
     @State private var doctorName: String
     @State private var patientDisplayKey: String
     @State private var selectedTaskKeys: Set<String>
@@ -1808,7 +1814,7 @@ private struct LabWorkDetailView: View {
             if let scanDiagnostics { LabCaseCardScanDetailsView(diagnostics: scanDiagnostics) }
 
             Section("Details") {
-                LabPanColorPicker(selection: $selectedPanColorName, message: casePanColorDetectionMessage, isWarning: casePanColorDetectionIsWarning, isDetecting: isDetectingPanColor)
+                LabPanColorPicker(selection: $selectedPanColorName, message: casePanColorDetectionMessage, isWarning: casePanColorDetectionIsWarning, isDetecting: isDetectingPanColor, suggestion: suggestedPanColorName)
                 TextField("Doctor", text: $doctorName)
                 TextField("Patient ID", text: $patientDisplayKey)
                     .textInputAutocapitalization(.characters)
@@ -2563,6 +2569,7 @@ private struct LabWorkDetailView: View {
             let outcome = LabCardPanColorIntake.outcome(observation: observation, mappings: labSettings.doctorPanColorMappings)
             selectedPanColorName = outcome.selectedPanColorName ?? ""
             casePanColorDetectionMessage = outcome.message
+            suggestedPanColorName = outcome.suggestedPanColorName
             casePanColorDetectionIsWarning = outcome.isWarning
             if let mappedDoctor = outcome.mappedDoctor {
                 if doctorName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { doctorName = mappedDoctor }
@@ -2620,6 +2627,7 @@ private struct LabWorkDetailView: View {
                     selectedPanColorName = panColorName
                 }
                 casePanColorDetectionMessage = outcome.message
+                suggestedPanColorName = outcome.suggestedPanColorName
                 casePanColorDetectionIsWarning = outcome.isWarning
                 if let mappedDoctor = outcome.mappedDoctor,
                    doctorName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -3000,6 +3008,9 @@ private struct LabPanColorPicker: View {
     let message: String?
     let isWarning: Bool
     let isDetecting: Bool
+    /// Low-confidence best guess. Shown for the user to confirm; never
+    /// selected automatically.
+    var suggestion: String? = nil
 
     private var options: [String] {
         let palette = settings.casePanColorOptions
@@ -3010,6 +3021,15 @@ private struct LabPanColorPicker: View {
         Picker("Case pan color", selection: $selection) {
             Text("None").tag("")
             ForEach(options, id: \.self) { Text($0).tag($0) }
+        }
+        if !isDetecting, selection.isEmpty, let suggestion {
+            Button {
+                selection = suggestion
+            } label: {
+                Label("Best guess: \(suggestion). Tap to confirm.", systemImage: "questionmark.circle")
+            }
+            .font(.caption)
+            .accessibilityIdentifier("lab.panColor.confirmSuggestion")
         }
         if isDetecting {
             HStack { ProgressView().controlSize(.small); Text("Detecting pan color...") }.font(.caption2)

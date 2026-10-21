@@ -31,11 +31,29 @@ final class LabCardPanColorIntakeTests: XCTestCase {
         XCTAssertNil(result.selectedPanColorName)
         XCTAssertNil(result.mappedDoctor)
         XCTAssertTrue(result.isWarning)
+        XCTAssertEqual(result.suggestedPanColorName, "Green")
+        XCTAssertTrue(result.message.contains("Confirm the best guess"))
+    }
+
+    func testLowConfidenceSuggestionUsesConfiguredColorName() {
+        let result = LabCardPanColorIntake.outcome(
+            observation: LabCasePanColorObservation(family: .green, confidence: 0.45, stripVotes: []),
+            mappings: [LabDoctorPanColorMapping(doctorName: "Sample Alpha", panColorName: "Lime green")]
+        )
+        XCTAssertNil(result.selectedPanColorName)
+        XCTAssertNil(result.mappedDoctor)
+        XCTAssertEqual(result.suggestedPanColorName, "Lime green")
+    }
+
+    func testConfidentOutcomeHasNoSuggestionToConfirm() {
+        let result = LabCardPanColorIntake.outcome(observation: observation, mappings: [])
+        XCTAssertNil(result.suggestedPanColorName)
     }
 
     func testMissingObservationRequiresManualChoice() {
         let result = LabCardPanColorIntake.outcome(observation: nil, mappings: [])
         XCTAssertNil(result.selectedPanColorName)
+        XCTAssertNil(result.suggestedPanColorName)
         XCTAssertTrue(result.isWarning)
     }
 

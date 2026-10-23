@@ -676,6 +676,9 @@ describe("CaseProof hosted admission preflight", () => {
     expect(admitted).toContain("environment: caseproof-synthetic-staging-admission");
     expect(admitted).toContain("if: github.ref == 'refs/heads/main'");
     expect(admitted).toContain("persist-credentials: false");
+    expect(admitted).toContain("actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4");
+    expect(admitted).toContain("actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4");
+    expect(admitted).not.toMatch(/actions\/(checkout|setup-node)@v\d/iu);
     expect(admitted).toContain(
       "node scripts/caseproof-hosted-admission-preflight.mjs --require-admitted"
     );

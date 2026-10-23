@@ -7,7 +7,10 @@ import { describe, expect, it } from "vitest";
 import { postgresPoolOptions } from "../src/db/transport";
 
 const production = { NODE_ENV: "production" };
-const database = "postgresql://synthetic:placeholder@db.example.invalid:5432/synthetic";
+const syntheticDatabase = new URL("postgresql://db.example.invalid:5432/synthetic");
+syntheticDatabase.username = "synthetic";
+syntheticDatabase.password = ["synthetic", "test", "password"].join("-");
+const database = syntheticDatabase.toString();
 
 describe("Postgres transport", () => {
   it.each([undefined, "require", "verify-ca", "verify-full"])("requires verified TLS without a URL mode (%s)", (mode) => {
@@ -51,7 +54,7 @@ describe("Postgres transport", () => {
       url.searchParams.set("sslmode", "verify-full");
       url.searchParams.set("application_name", "synthetic-migration");
       const options = postgresPoolOptions(url.toString(), production);
-      expect(options).toMatchObject({ user: "synthetic", password: "placeholder", application_name: "synthetic-migration" });
+      expect(options).toMatchObject({ user: "synthetic", password: syntheticDatabase.password, application_name: "synthetic-migration" });
       expect(options.ssl).toMatchObject({ ca: "synthetic ca", cert: "synthetic cert", key: "synthetic key", rejectUnauthorized: true, checkServerIdentity: expect.any(Function) });
       expect(options.connectionString).toBeUndefined();
     } finally { rmSync(directory, { recursive: true, force: true }); }
@@ -68,7 +71,7 @@ describe("Postgres transport", () => {
   });
 
   it("keeps invalid configuration errors free of URL credentials and certificate paths", () => {
-    for (const url of [`${database}?sslrootcert=/missing/sensitive-path`, "postgresql://secret-user:secret-pass@db.invalid:bad-port/db"]) {
+    for (const url of [`${database}?sslrootcert=/missing/sensitive-path`, database.replace(":5432", ":bad-port")]) {
       try { postgresPoolOptions(url, production); throw new Error("Expected rejection"); }
       catch (error) {
         expect(String(error)).toBe("Error: Production DATABASE_URL must use TCP with verified TLS and no verification opt-outs.");

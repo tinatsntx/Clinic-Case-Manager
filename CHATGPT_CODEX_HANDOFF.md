@@ -50,6 +50,8 @@ Writer: Codex (GPT-6, exact runtime model unavailable) | scope: sync feed and sy
 
 # ChatGPT Codex Handoff
 
+Writer: Codex (GPT-6; exact model ID unavailable) | task: CCM photo-selection AI disclosure | scope: isolated codex/photo-ai-explicit-consent worktree, web photo aid and synthetic regressions; remaining audit groups handled separately | UTC: 2026-10-23T00:00:00Z | state: released; photo patch locally verified (895 web tests, standard and tester builds, independent read-only review, focused retest); recovery: codex/photo-ai-explicit-consent; original and QC worktrees preserved; no PHI, provider calls, push, merges or deployments
+
 Writer: Claude Code (claude-opus-5-5) | task: restore iPhone receive camera scanning | scope: revert source/tests/QA of 5ea3bc47 (receiving capture rewrite) to the pre-change a5e8ebda scanner; keep Lab doctor selector and investigation doc | UTC: 2026-10-14T13:14:56Z | state: released after commit; Tina reported the camera no longer picks up case numbers after 5ea3bc47; native proof via macOS CI; no deploy/PHI
 
 Writer: Codex (GPT-6; exact model ID unavailable) | task: integrate approved PR140 and PR141 and prepare one unsigned iPhone build | scope: current doctor-selector worktree, normal GitHub merges, shared handoff resolution, combined CI/artifact verification; excludes unrelated work and clinical data | UTC: 2026-10-13T17:44:00Z | state: source claim released for read-only review and combined CI; PR141 merged as 4540d9f6; both handoff records retained, executable changes remain identical to approved heads; TinaUltra99 executor is Windows and available (only Desktop Commander offline); PR139 preserved; no signing-security changes or App Store submission

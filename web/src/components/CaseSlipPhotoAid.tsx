@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ApiError } from "../api/client";
 import type { ExtractCasePayload, ExtractResponse, ExtractableField } from "../types";
 
@@ -254,6 +254,17 @@ export function CaseSlipPhotoAid({
   const [scanError, setScanError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const currentUrlRef = useRef<string | null>(null);
+  const scanGenerationRef = useRef(0);
+  const scanningRef = useRef(false);
+  const onExtractedRef = useRef(onExtracted);
+  onExtractedRef.current = onExtracted;
+  const disclosureId = useId();
+
+  function invalidateScan() {
+    scanGenerationRef.current += 1;
+    scanningRef.current = false;
+    setScanning(false);
+  }
 
   // Revoke the current object URL if we have one.
   function revokeCurrentUrl() {
@@ -266,6 +277,7 @@ export function CaseSlipPhotoAid({
   // Reset when the parent form resets (resetKey changes).
   useEffect(() => {
     if (resetKey === undefined) return;
+    invalidateScan();
     revokeCurrentUrl();
     setPreviewUrl(null);
     setSelectedFile(null);
@@ -279,13 +291,19 @@ export function CaseSlipPhotoAid({
   // Revoke on unmount.
   useEffect(() => {
     return () => {
+      scanGenerationRef.current += 1;
       revokeCurrentUrl();
     };
   }, []);
 
+  useEffect(() => {
+    if (!extractAvailable) invalidateScan();
+  }, [extractAvailable]);
+
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     if (!file) return;
+    invalidateScan();
 
     // Revoke any prior URL before creating a new one.
     revokeCurrentUrl();
@@ -296,14 +314,11 @@ export function CaseSlipPhotoAid({
     setSelectedFile(file);
     setScanError(null);
 
-    // Mirror the iPhone: scanning starts the moment a photo is chosen -
-    // no extra tap required. The button remains as a manual re-scan.
-    if (extractAvailable && onExtract && onExtracted) {
-      void scanFile(file);
-    }
+    // Selection is local reference only. Sending requires the disclosed AI action.
   }
 
   function handleRemove() {
+    invalidateScan();
     revokeCurrentUrl();
     setPreviewUrl(null);
     setSelectedFile(null);
@@ -319,12 +334,16 @@ export function CaseSlipPhotoAid({
   }
 
   async function scanFile(file: File) {
-    if (!onExtract || !onExtracted || scanning) return;
+    if (!extractAvailable || !onExtract || !onExtracted || scanningRef.current) return;
+    const generation = scanGenerationRef.current;
+    const isCurrent = () => generation === scanGenerationRef.current;
+    scanningRef.current = true;
     setScanning(true);
     setScanError(null);
     let lastFailureElapsedMs = 0;
     try {
       const base64 = await downscaleImageToBase64(file);
+      if (!isCurrent()) return;
       const payload: ExtractCasePayload = {
         image_base64: base64,
         required_fields: EXTRACTABLE_FIELDS,
@@ -338,6 +357,7 @@ export function CaseSlipPhotoAid({
       try {
         result = await onExtract(payload);
       } catch (error) {
+        if (!isCurrent()) return;
         const elapsedMs = nowMs() - attemptStarted;
         lastFailureElapsedMs = elapsedMs;
         if (!shouldRetryScanError(error, elapsedMs)) {
@@ -345,6 +365,7 @@ export function CaseSlipPhotoAid({
         }
         setScanError("Scan service warming up — retrying…");
         await new Promise((resolve) => setTimeout(resolve, RETRY_NOTICE_DELAY_MS));
+        if (!isCurrent()) return;
         attemptStarted = nowMs();
         try {
           result = await onExtract(payload);
@@ -353,16 +374,20 @@ export function CaseSlipPhotoAid({
           throw retryError;
         }
       }
+      if (!isCurrent()) return;
       if (result === null) {
         setScanError("Scan unavailable — enter manually.");
       } else {
         setScanError(null);
-        onExtracted(result.values, result.confidence_by_field);
+        onExtractedRef.current?.(result.values, result.confidence_by_field);
       }
     } catch (error) {
-      setScanError(scanFailureMessage(error, lastFailureElapsedMs));
+      if (isCurrent()) setScanError(scanFailureMessage(error, lastFailureElapsedMs));
     } finally {
-      setScanning(false);
+      if (isCurrent()) {
+        scanningRef.current = false;
+        setScanning(false);
+      }
     }
   }
 
@@ -424,9 +449,10 @@ export function CaseSlipPhotoAid({
                   type="button"
                   className="case-slip-scan-btn"
                   onClick={handleScanAndFill}
-                  aria-label="Scan photo and fill form fields"
+                  aria-label="Scan photo and fill form fields with AI"
+                  aria-describedby={disclosureId}
                 >
-                  Re-scan photo
+                  Scan &amp; fill with AI
                 </button>
               )}
               {scanError ? (
@@ -437,8 +463,10 @@ export function CaseSlipPhotoAid({
         </div>
       )}
 
-      <p className="case-slip-photo-aid-caption">
-        Reference only &ndash; not uploaded or saved.
+      <p id={disclosureId} className="case-slip-photo-aid-caption">
+        {extractAvailable && onExtract && onExtracted
+          ? "Adding or replacing a photo creates a local preview; the photo is not saved with the case. Scan & fill with AI sends the photo and current form values through the clinic server to OpenAI for extraction. Review the results before saving."
+          : "Reference only – not uploaded or saved with the case."}
       </p>
     </div>
   );

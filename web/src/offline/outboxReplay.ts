@@ -19,13 +19,15 @@ export interface ReplayResult {
 
 export async function replayQueued(
   apiClient: ApiClient,
-  outbox: CaseOutbox
+  outbox: CaseOutbox,
+  isAuthorized: () => boolean = () => true
 ): Promise<ReplayResult> {
   const items = await outbox.listQueued();
   let sent = 0;
   let conflicts = 0;
 
   for (const item of items) {
+    if (!isAuthorized()) break;
     if (item.id === undefined) continue;
     try {
       await apiClient.createCase(item.envelope);

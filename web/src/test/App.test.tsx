@@ -3407,6 +3407,27 @@ describe("Clinic Case Manager web app", () => {
     expect(within(selectedDoctor as HTMLElement).queryByText("SYNTHETIC, S0000")).not.toBeInTheDocument();
   });
 
+  it("stops a bulk transfer after logout while preserving the confirmed first result", async () => {
+    let finishFirst!: (value: CDLCaseSyncEnvelope) => void;
+    const updateCase = vi.fn().mockImplementation(() => new Promise((resolve) => { finishFirst = resolve; }));
+    const api = makeApi({ listCases: vi.fn().mockResolvedValue(doctorCaseTransferCases()),
+      listDoctorContacts: vi.fn().mockResolvedValue(doctorCaseTransferContacts()), updateCase });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    fireEvent.click(screen.getByRole("button", { name: /Doctors/i }));
+    await screen.findByRole("heading", { name: "Doctors" });
+    fireEvent.click(screen.getByRole("button", { name: "Transfer active cases" }));
+    fireEvent.change(screen.getByLabelText("New doctor for all active cases"), { target: { value: "Dr Rodriguez" } });
+    fireEvent.click(screen.getByRole("button", { name: "Transfer 2 active cases" }));
+    await waitFor(() => expect(updateCase).toHaveBeenCalledTimes(1));
+    // Simulate another tab signing out while the transfer dialog is busy.
+    localStorage.setItem("clinic-case-manager-web-token-session-logout-generation", "synthetic-new-logout");
+    act(() => window.dispatchEvent(new StorageEvent("storage", { key: "clinic-case-manager-web-token-session-logout-generation" })));
+    await act(async () => { finishFirst(updateCase.mock.calls[0][1]); });
+    expect(updateCase).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("heading", { name: "Doctors" })).not.toBeInTheDocument();
+  });
+
   it("transfers active doctor cases sequentially, preserves completed history, and reports partial conflicts", async () => {
     const transferCases = [...doctorCaseTransferCases(), cases[1]];
     const updateCase = vi

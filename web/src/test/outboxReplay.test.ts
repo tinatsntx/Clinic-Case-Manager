@@ -86,6 +86,28 @@ function makeFakeOutbox(initialItems: QueuedEnvelope[]): CaseOutbox {
   };
 }
 
+describe("replay authentication lifecycle", () => {
+  it("does not transmit if authorization ends while reading queued items", async () => {
+    let authorized = true;
+    const outbox = makeFakeOutbox([makeQueuedItem(1, "synthetic-1")]);
+    outbox.listQueued = vi.fn().mockImplementation(async () => { authorized = false; return [makeQueuedItem(1, "synthetic-1")]; });
+    const createCase = vi.fn();
+    const result = await replayQueued({ createCase } as never, outbox, () => authorized);
+    expect(createCase).not.toHaveBeenCalled();
+    expect(result.remaining).toBe(1);
+  });
+
+  it("removes a confirmed successful in-flight save but keeps the remaining unsent work after logout", async () => {
+    let authorized = true;
+    const outbox = makeFakeOutbox([makeQueuedItem(1, "synthetic-1"), makeQueuedItem(2, "synthetic-2")]);
+    const createCase = vi.fn().mockImplementation(async () => { authorized = false; });
+    const result = await replayQueued({ createCase } as never, outbox, () => authorized);
+    expect(createCase).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ sent: 1, conflicts: 0, remaining: 1 });
+    expect((await outbox.listQueued())[0].id).toBe(2);
+  });
+});
+
 function makeFakeApiClient(createCase: (envelope: CDLCaseSyncEnvelope) => Promise<CDLCaseSyncEnvelope>) {
   return {
     health: vi.fn(),

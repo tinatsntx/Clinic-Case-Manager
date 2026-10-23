@@ -6,7 +6,7 @@
  *      and shows the queued message
  *   2. "online" event triggers replay; success summary shown and case list refreshed
  */
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
@@ -219,6 +219,41 @@ describe("App offline outbox", () => {
     cleanup();
     vi.clearAllTimers();
     vi.useRealTimers();
+  });
+
+  it("does not start a new enqueue when an outstanding create fails after logout", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    let reject!: (reason: unknown) => void;
+    const createCase = vi.fn().mockImplementation(() => new Promise((_resolve, fail) => { reject = fail; }));
+    render(<App apiClient={makeApi({ createCase })} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    fireEvent.click(screen.getByRole("button", { name: /New Case/i }));
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "Synthetic Doctor" } });
+    fireEvent.change(screen.getByLabelText("Patient identifier"), { target: { value: "SYNTHETIC, S0000" } });
+    fireEvent.change(screen.getByLabelText("Case type"), { target: { value: "Crown" } });
+    fireEvent.click(screen.getByRole("button", { name: /Save/i }));
+    await waitFor(() => expect(createCase).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await act(async () => { reject(new TypeError("synthetic offline failure")); });
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = (openOutbox as ReturnType<typeof vi.fn>).mock.results[0].value;
+    expect(outbox.enqueue).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Saved to offline outbox/i)).not.toBeInTheDocument();
+  });
+
+  it("does not replay queued work for a viewer or after sign-out", async () => {
+    const api = makeApi();
+    render(<App apiClient={api} initialSession={{ ...operatorSession, role: "viewer" }} />);
+    await screen.findByText("CDL Dashboard");
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = (openOutbox as ReturnType<typeof vi.fn>).mock.results[0].value;
+    await outbox.enqueue(syntheticCase);
+    await act(async () => window.dispatchEvent(new Event("online")));
+    expect(api.createCase).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await act(async () => window.dispatchEvent(new Event("online")));
+    expect(api.createCase).not.toHaveBeenCalled();
+    expect(await outbox.count()).toBe(1);
   });
 
   it("enqueues a new case when createCase throws TypeError and browser is offline", async () => {

@@ -150,6 +150,87 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         XCTAssertFalse(context.hasChanges)
     }
 
+    func testOversizedMetadataAndLegacyKeepExistingRecordsBeforeAnyWrite() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        context.insert(makeCase(number: "ORIGINAL", photo: nil))
+        try context.save()
+        let package = try makePackage(includeImage: true)
+        defer { AppBackupService.cleanupPreparedBackup(at: package) }
+        let metadata = AppBackupService.metadataURL(in: package)
+        let handle = try FileHandle(forWritingTo: metadata)
+        try handle.truncate(atOffset: UInt64(BackupInputSafety.metadataBytes + 1))
+        try handle.close()
+        let legacy = package.appendingPathComponent("legacy.json")
+        try FileManager.default.copyItem(at: metadata, to: legacy)
+        let operations = AppBackupRestoreOperations(
+            writeImage: { _, _ in XCTFail("Read limit must precede photo writes"); return false },
+            deleteImage: { _ in XCTFail("Read limit must preserve originals") },
+            save: { _ in XCTFail("Read limit must precede record changes") }
+        )
+        for source in [package, metadata, legacy] {
+            XCTAssertThrowsError(try AppBackupService.restoreBackup(from: source, in: context, operations: operations)) {
+                XCTAssertEqual($0 as? BackupInputError, .fileTooLarge(BackupInputSafety.metadataBytes))
+            }
+            XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).first?.docCaseId, "ORIGINAL")
+            XCTAssertFalse(context.hasChanges)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+        }
+    }
+
+    func testOversizedLaterPhotoCleansStagedFilesAndKeepsOriginals() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        context.insert(makeCase(number: "ORIGINAL", photo: "original.jpg"))
+        try context.save()
+        let package = try makePackage(includeImage: true)
+        defer { AppBackupService.cleanupPreparedBackup(at: package) }
+        let metadata = AppBackupService.metadataURL(in: package)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: metadata)) as? [String: Any])
+        object["imageFilenames"] = ["aaa.jpg", "zzz.jpg"]
+        try JSONSerialization.data(withJSONObject: object).write(to: metadata)
+        try Data("first".utf8).write(to: package.appendingPathComponent("images/aaa.jpg"))
+        let largePhoto = package.appendingPathComponent("images/zzz.jpg")
+        try Data().write(to: largePhoto)
+        let handle = try FileHandle(forWritingTo: largePhoto)
+        try handle.truncate(atOffset: UInt64(BackupInputSafety.photoBytes + 1))
+        try handle.close()
+        var files = ["original.jpg": Data("original".utf8)]
+        var writes = 0
+        let operations = AppBackupRestoreOperations(
+            writeImage: { files[$1] = $0; writes += 1; return true },
+            deleteImage: { files.removeValue(forKey: $0) },
+            save: { _ in XCTFail("Oversized photo must precede record mutation") }
+        )
+        XCTAssertThrowsError(try AppBackupService.restoreBackup(from: package, in: context, operations: operations)) {
+            XCTAssertEqual($0 as? BackupInputError, .fileTooLarge(BackupInputSafety.photoBytes))
+        }
+        XCTAssertGreaterThan(writes, 0)
+        XCTAssertEqual(files, ["original.jpg": Data("original".utf8)])
+        XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).first?.docCaseId, "ORIGINAL")
+        XCTAssertFalse(context.hasChanges)
+    }
+
+    func testPackageSchemasAndLegacyMetadataNameRemainSupported() throws {
+        for schema in 1...5 {
+            let package = try makePackage(includeImage: true)
+            defer { AppBackupService.cleanupPreparedBackup(at: package) }
+            let metadata = AppBackupService.metadataURL(in: package)
+            var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: metadata)) as? [String: Any])
+            object["schemaVersion"] = schema
+            if schema == 1 {
+                object["images"] = [["filename": "shared.jpg", "data": Data("replacement".utf8).base64EncodedString()]]
+            }
+            try JSONSerialization.data(withJSONObject: object).write(to: metadata)
+            let context = ModelContext(try makeContainer())
+            let operations = AppBackupRestoreOperations(writeImage: { _, _ in true }, deleteImage: { _ in }, save: { try $0.save() })
+            let summary = try AppBackupService.restoreBackup(from: metadata, in: context, operations: operations, restoreLabSettings: false)
+            XCTAssertEqual(summary.cdlCases, 1)
+            XCTAssertEqual(summary.images, 1)
+            XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).first?.docCaseId, "NEW")
+        }
+    }
+
     private func makePackage(includeImage: Bool) throws -> URL {
         let container = try makeContainer()
         let context = ModelContext(container)

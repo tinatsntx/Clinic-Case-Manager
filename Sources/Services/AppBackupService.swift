@@ -83,7 +83,7 @@ enum AppBackupService {
 
         let copiedImageFilenames = imageFilenames.sorted()
         for filename in copiedImageFilenames {
-            guard ImageStorageService.shared.copyManagedFile(filename: filename, to: imagesDirectory) else {
+            guard try ImageStorageService.shared.copyManagedFile(filename: filename, to: imagesDirectory) else {
                 throw AppBackupError.exportImageUnavailable
             }
         }
@@ -95,6 +95,7 @@ enum AppBackupService {
             embeddedImages: nil
         )
         let data = try encodedPayloadData(for: payload)
+        try BackupInputSafety.validateMetadata(data)
         let metadataURL = packageURL.appendingPathComponent(metadataFilename, isDirectory: false)
         try data.write(to: metadataURL, options: .atomic)
         completed = true
@@ -189,6 +190,7 @@ enum AppBackupService {
     }
 
     private static func decodedPayload(from data: Data) throws -> BackupPayload {
+        try BackupInputSafety.validateMetadata(data)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return try decoder.decode(BackupPayload.self, from: data)
@@ -231,10 +233,10 @@ enum AppBackupService {
     }
 
     private static func restoreLegacyBackup(from fileURL: URL, in context: ModelContext, operations: AppBackupRestoreOperations, restoreLabSettings: Bool) throws -> AppBackupSummary {
-        let data = try Data(contentsOf: fileURL)
+        let data = try BackupInputSafety.read(fileURL, maximumBytes: BackupInputSafety.metadataBytes)
         let payload = try decodedPayload(from: data)
         if ([packageSchemaVersion, 4, 3, 2].contains(payload.schemaVersion)), fileURL.lastPathComponent == metadataFilename {
-            return try restoreBackupPackage(from: fileURL.deletingLastPathComponent(), in: context, operations: operations, restoreLabSettings: restoreLabSettings)
+            return try restoreBackupPackage(from: fileURL.deletingLastPathComponent(), in: context, operations: operations, restoreLabSettings: restoreLabSettings, decodedPayload: payload)
         }
         guard payload.schemaVersion == legacySchemaVersion else {
             throw AppBackupError.unsupportedSchema(payload.schemaVersion)
@@ -250,6 +252,9 @@ enum AppBackupService {
     private static func validatedLegacyImages(_ images: [BackupPayload.ImageBlob]) throws -> [String: Data] {
         var lookup: [String: Data] = [:]
         for image in images {
+            guard image.data.count <= BackupInputSafety.photoBytes else {
+                throw BackupInputError.fileTooLarge(BackupInputSafety.photoBytes)
+            }
             if lookup.updateValue(image.data, forKey: image.filename) != nil {
                 throw AppBackupError.duplicateLegacyImageFilename(image.filename)
             }
@@ -257,13 +262,13 @@ enum AppBackupService {
         return lookup
     }
 
-    private static func restoreBackupPackage(from packageURL: URL, in context: ModelContext, operations: AppBackupRestoreOperations, restoreLabSettings: Bool) throws -> AppBackupSummary {
+    private static func restoreBackupPackage(from packageURL: URL, in context: ModelContext, operations: AppBackupRestoreOperations, restoreLabSettings: Bool, decodedPayload existingPayload: BackupPayload? = nil) throws -> AppBackupSummary {
         let metadataURL = packageURL.appendingPathComponent(metadataFilename, isDirectory: false)
         guard FileManager.default.fileExists(atPath: metadataURL.path) else {
             throw AppBackupError.invalidBackupPackage
         }
 
-        let payload = try decodedPayload(from: Data(contentsOf: metadataURL))
+        let payload = try existingPayload ?? decodedPayload(from: BackupInputSafety.read(metadataURL, maximumBytes: BackupInputSafety.metadataBytes))
         guard [packageSchemaVersion, 4, 3, 2].contains(payload.schemaVersion) else {
             throw AppBackupError.unsupportedSchema(payload.schemaVersion)
         }
@@ -271,7 +276,13 @@ enum AppBackupService {
         let imagesDirectory = packageURL.appendingPathComponent(imagesDirectoryName, isDirectory: true)
         return try replaceLocalData(with: payload, in: context, operations: operations, restoreLabSettings: restoreLabSettings) { filename in
             let imageURL = imagesDirectory.appendingPathComponent(filename, isDirectory: false)
-            return try? Data(contentsOf: imageURL)
+            do {
+                return try BackupInputSafety.read(imageURL, maximumBytes: BackupInputSafety.photoBytes)
+            } catch let error as BackupInputError {
+                throw error
+            } catch {
+                return nil
+            }
         }
     }
 
@@ -280,7 +291,7 @@ enum AppBackupService {
         in context: ModelContext,
         operations: AppBackupRestoreOperations,
         restoreLabSettings: Bool,
-        imageDataProvider: (String) -> Data?
+        imageDataProvider: (String) throws -> Data?
     ) throws -> AppBackupSummary {
         // Rollback must never discard unrelated edits, and autosave must not
         // commit a partly replaced store while restoration is in progress.
@@ -306,7 +317,7 @@ enum AppBackupService {
             filenames: imageFilenames,
             makeFilename: { _ in "restore-\(UUID().uuidString).jpg" },
             read: { filename in
-                guard let data = imageDataProvider(filename), !data.isEmpty else {
+                guard let data = try imageDataProvider(filename), !data.isEmpty else {
                     throw AppBackupError.imageUnavailable
                 }
                 return data

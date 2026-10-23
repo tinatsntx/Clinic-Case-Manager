@@ -641,8 +641,8 @@ final class ImageStorageService {
     }
 
     @discardableResult
-    func copyManagedFile(filename: String, to destinationDirectory: URL) -> Bool {
-        guard let data = readData(filename: filename),
+    func copyManagedFile(filename: String, to destinationDirectory: URL) throws -> Bool {
+        guard let data = try readBackupData(filename: filename),
               !data.isEmpty,
               let safeName = sanitizedFilename(filename) else { return false }
         do {
@@ -655,6 +655,38 @@ final class ImageStorageService {
             logger.error("Error copying managed image \(filename, privacy: .public): \(error, privacy: .public)")
             return false
         }
+    }
+
+    private func readBackupData(filename: String) throws -> Data? {
+        guard sanitizedFilename(filename) != nil else { return nil }
+        for location in allConfiguredLocations {
+            var limitError: BackupInputError?
+            let data: Data? = withResolvedDirectory(for: location) { directory -> Data? in
+                guard let url = fileURL(for: filename, in: directory) else { return nil }
+                func read(_ source: URL) -> Data? {
+                    do {
+                        return try BackupInputSafety.read(source, maximumBytes: BackupInputSafety.photoBytes)
+                    } catch let error as BackupInputError {
+                        limitError = error
+                        return nil
+                    } catch {
+                        return nil
+                    }
+                }
+                guard location == .externalFolder else { return read(url) }
+                var coordinationError: NSError?
+                var result: Data?
+                NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordinationError) {
+                    result = read($0)
+                }
+                return coordinationError == nil ? result : nil
+            }
+            // An oversized preferred photo must fail the whole export, rather
+            // than silently exporting an older fallback copy of the same name.
+            if let limitError { throw limitError }
+            if let data { return data }
+        }
+        return nil
     }
 
     func localStorageUsageBytesAsync() async -> Int64 {

@@ -109,6 +109,48 @@ async function createSession(app: ReturnType<typeof buildApp>) {
 }
 
 describe("iPhone backup import sessions", () => {
+  it("rechecks session cancellation after early authorization and before import", async () => {
+    const store = new MemoryCaseStore();
+    const app = appWithStore(store);
+    app.addHook("preParsing", async (request, _reply, stream) => {
+      if (request.url.endsWith("/dry-run-upload")) {
+        const id = request.url.split("/").at(-2)!;
+        await store.updateImportSession(id, { status: "cancelled" });
+      }
+      return stream;
+    });
+    const { session, uploadCode } = await createSession(app);
+    const response = await app.inject({ method: "POST", url: `/v1/imports/iphone-backup/sessions/${session.id}/dry-run-upload`,
+      headers: { "content-type": "application/json", "x-import-session-code": uploadCode }, payload: backupPayload() });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({ error: "session_not_available" });
+    await app.close();
+  });
+
+  it.each(["dry-run-upload", "commit-upload"])("authenticates %s before parsing JSON or multipart", async (action) => {
+    const app = appWithStore();
+    const { session, uploadCode } = await createSession(app);
+    for (const contentType of ["application/json", "multipart/form-data; boundary=synthetic"]) {
+      const unauthorized = await app.inject({ method: "POST", url: `/v1/imports/iphone-backup/sessions/${session.id}/${action}`,
+        headers: { "content-type": contentType, "x-import-session-code": "wrong" }, payload: "{" });
+      expect(unauthorized.statusCode).toBe(401);
+      expect(unauthorized.json()).toEqual({ error: "invalid_import_session" });
+    }
+    // Early authorization must not consume the one-time code.
+    const valid = await app.inject({ method: "POST", url: `/v1/imports/iphone-backup/sessions/${session.id}/dry-run-upload`,
+      headers: { "content-type": "application/json", "x-import-session-code": uploadCode }, payload: backupPayload() });
+    expect(valid.statusCode).toBe(200);
+    await app.close();
+  });
+
+  it.each(["dry-run-upload", "commit-upload"])("hides disabled %s before parsing JSON", async (action) => {
+    const app = appWithStore(new MemoryCaseStore(), { iphoneImportSessionEnabled: false });
+    const response = await app.inject({ method: "POST", url: `/v1/imports/iphone-backup/sessions/00000000-0000-4000-8000-000000000001/${action}`,
+      headers: { "content-type": "application/json" }, payload: "{" });
+    expect(response.statusCode).toBe(404);
+    await app.close();
+  });
+
   it("keeps session endpoints disabled by default", async () => {
     const app = buildApp({ config: testConfig({ iphoneBackupImportEnabled: true }), store: new MemoryCaseStore() });
 

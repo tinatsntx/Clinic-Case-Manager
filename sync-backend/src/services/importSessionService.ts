@@ -157,6 +157,11 @@ export class IPhoneImportSessionService {
     return publicSession(updated);
   }
 
+  /** Header-only check before the HTTP layer reads or parses an upload body. */
+  async authorizeUpload(id: string, code: string | undefined): Promise<void> {
+    await this.requireAvailableSession(id, code);
+  }
+
   async dryRunUpload(
     id: string,
     code: string | undefined,

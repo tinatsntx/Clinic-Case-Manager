@@ -210,7 +210,18 @@ export function registerImportRoutes(
     return Array.isArray(value) ? value[0] : value;
   }
 
-  app.post("/v1/imports/iphone-backup/sessions/:id/dry-run-upload", async (request, reply) => {
+  async function authorizeSessionUpload(request: FastifyRequest, reply: FastifyReply) {
+    const disabledResponse = sessionsDisabled(reply);
+    if (disabledResponse) return disabledResponse;
+    try {
+      const { id } = idParamsSchema.parse(request.params);
+      await importSessionService!.authorizeUpload(id, uploadCode(request));
+    } catch (error) {
+      return handleImportError(error, reply);
+    }
+  }
+
+  app.post("/v1/imports/iphone-backup/sessions/:id/dry-run-upload", { onRequest: authorizeSessionUpload }, async (request, reply) => {
     const disabledResponse = sessionsDisabled(reply);
     if (disabledResponse) return disabledResponse;
     try {
@@ -222,7 +233,7 @@ export function registerImportRoutes(
     }
   });
 
-  app.post("/v1/imports/iphone-backup/sessions/:id/commit-upload", async (request, reply) => {
+  app.post("/v1/imports/iphone-backup/sessions/:id/commit-upload", { onRequest: authorizeSessionUpload }, async (request, reply) => {
     const disabledResponse = sessionsDisabled(reply);
     if (disabledResponse) return disabledResponse;
     try {

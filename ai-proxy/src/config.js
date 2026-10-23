@@ -95,6 +95,8 @@ export function getConfig() {
       { min: 5_000, max: 90_000 }
     ),
     maxRetries: parseIntSafe(process.env.MAX_RETRIES, 0, { min: 0, max: 5 }),
+    clinicalExtractMaxConcurrent: parseIntSafe(process.env.CLINICAL_EXTRACT_MAX_CONCURRENT, 4, { min: 1, max: 16 }),
+    clinicalExtractRequestsPerMinute: parseIntSafe(process.env.CLINICAL_EXTRACT_REQUESTS_PER_MINUTE, 60, { min: 1, max: 600 }),
     maxImageBytes: parseIntSafe(process.env.MAX_IMAGE_BYTES, MAX_IMAGE_BYTES_DEFAULT, { min: 128 * 1024, max: 20 * 1024 * 1024 }),
     maxBodyBytes: parseIntSafe(process.env.MAX_BODY_BYTES, MAX_BODY_BYTES_DEFAULT, { min: 256 * 1024, max: 30 * 1024 * 1024 }),
     logLevel: (process.env.LOG_LEVEL ?? "info").trim().toLowerCase()

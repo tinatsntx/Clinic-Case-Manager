@@ -4939,6 +4939,7 @@ async function runGuardedJourney(browser, viewport, journey, stage) {
   let consoleErrors = 0;
   let pageErrors = 0;
   let serverErrors = 0;
+  let page;
   const expectedClientResponseChecks = [];
   try {
     await context.route("**/*", async (route) => {
@@ -4954,7 +4955,7 @@ async function runGuardedJourney(browser, viewport, journey, stage) {
       }
       await route.continue();
     });
-    const page = await context.newPage();
+    page = await context.newPage();
     page.setDefaultTimeout(ACTION_TIMEOUT_MS);
     page.setDefaultNavigationTimeout(ACTION_TIMEOUT_MS);
     page.on("pageerror", () => {
@@ -4996,6 +4997,37 @@ async function runGuardedJourney(browser, viewport, journey, stage) {
     stage.value = "browser server-response safety assertion";
     assert.equal(serverErrors, 0, "Browser received an unexpected server error response.");
     return journeyResult;
+  } catch (error) {
+    // Report only fixed labels, booleans and bounded counts. Raw DOM, errors,
+    // URLs, storage, response bodies and identifiers must remain suppressed.
+    const checkpoint = await page?.evaluate(() => {
+      const visible = (element) => Boolean(element && element.getClientRects().length);
+      const headings = [
+        "Inspect missing information", "Record the missing-information review checkpoint",
+        "CaseProof", "CaseProof reference", "Sign in"
+      ];
+      const headingElements = [...document.querySelectorAll("h1,h2,h3,[role=heading]")];
+      const allowedPaths = ["/caseproof", "/caseproof/trial", "/caseproof/internal-test", "/caseproof/reference"];
+      return {
+        route: allowedPaths.includes(location.pathname) ? location.pathname : "other",
+        trialButtons: [...document.querySelectorAll('[role=group][aria-label="CaseProof view"] button')]
+          .filter((button) => button.textContent?.trim() === "Trial")
+          .slice(0, 8)
+          .map((button) => ({ visible: visible(button), pressed: button.getAttribute("aria-pressed") === "true" })),
+        fixedHeadingsVisible: headings.map((label) => headingElements.some((element) => element.textContent?.trim() === label && visible(element))),
+        trialHomeVisible: visible(document.querySelector('[role=region][aria-label="CaseProof Trial Home"]'))
+      };
+    }).catch(() => null);
+    process.stderr.write(`[caseproof-browser-checkpoint] ${JSON.stringify({
+      checkpoint,
+      blockedRequests: Math.min(blockedRequests, 100),
+      blockedMutations: Math.min(blockedMutations, 100),
+      clientErrors: Math.min(clientErrors.length, 100),
+      consoleErrors: Math.min(consoleErrors, 100),
+      pageErrors: Math.min(pageErrors, 100),
+      serverErrors: Math.min(serverErrors, 100)
+    })}\n`);
+    throw error;
   } finally {
     await context.close();
   }

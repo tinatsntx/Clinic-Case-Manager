@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { Pool } from "pg";
+import { postgresPoolOptions, type PostgresTransportEnvironment } from "./transport";
 import { loadConfig } from "../config";
 
 interface MigrationQueryResult {
@@ -20,6 +21,7 @@ interface MigrationPool {
 }
 
 interface MigrationRunnerOptions {
+  environment?: PostgresTransportEnvironment;
   migrationsDir?: string;
   createPool?: (databaseUrl: string) => MigrationPool;
 }
@@ -350,7 +352,7 @@ export async function runMigrations(
 ): Promise<void> {
   const migrationsDir = options.migrationsDir ?? path.join(__dirname, "migrations");
   const migrations = loadMigrationFiles(migrationsDir);
-  const pool = options.createPool?.(databaseUrl) ?? new Pool({ connectionString: databaseUrl });
+  const pool = options.createPool?.(databaseUrl) ?? new Pool(postgresPoolOptions(databaseUrl, options.environment));
 
   let client: MigrationClient | undefined;
   let lockAcquired = false;
@@ -449,7 +451,7 @@ if (require.main === module) {
   if (!config.databaseUrl) {
     throw new Error("DATABASE_URL is required to run migrations.");
   }
-  runMigrations(config.databaseUrl).catch((error) => {
+  runMigrations(config.databaseUrl, { environment: { NODE_ENV: config.nodeEnv, PGSSLMODE: process.env.PGSSLMODE } }).catch((error) => {
     console.error(error instanceof Error ? error.message : "Migration failed.");
     process.exit(1);
   });

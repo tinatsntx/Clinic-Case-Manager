@@ -556,6 +556,23 @@ private struct QuickLogSection: View {
         selectedTaskPerformance?.suggestedDueDate(from: Date())
     }
 
+    @ViewBuilder
+    private var caseCardSuggestions: some View {
+        if let suggestion = suggestedDoctor {
+                Button("Best guess: \(suggestion). Tap to confirm.") {
+                    doctorName = suggestion
+                    suggestedDoctor = nil
+                }
+            }
+            if let suggestion = suggestedPatient {
+                Button("Best guess: \(suggestion). Tap to confirm.") {
+                    patientDisplayKey = suggestion
+                    scanFilledPatientValue = nil
+                    suggestedPatient = nil
+                }
+            }
+    }
+
     var body: some View {
         Section("Quick Log") {
             VStack(alignment: .leading, spacing: 8) {
@@ -648,19 +665,7 @@ private struct QuickLogSection: View {
                     AppHaptics.selection()
                 }
             }
-            if let suggestion = suggestedDoctor {
-                Button("Best guess: \(suggestion). Tap to confirm.") {
-                    doctorName = suggestion
-                    suggestedDoctor = nil
-                }
-            }
-            if let suggestion = suggestedPatient {
-                Button("Best guess: \(suggestion). Tap to confirm.") {
-                    patientDisplayKey = suggestion
-                    scanFilledPatientValue = nil
-                    suggestedPatient = nil
-                }
-            }
+            caseCardSuggestions
             TextField("Doctor", text: $doctorName)
                 .accessibilityIdentifier("lab.doctor.name")
             TextField("Patient ID", text: $patientDisplayKey)
@@ -1776,6 +1781,23 @@ private struct LabWorkDetailView: View {
         _instructionNote = State(initialValue: row.instructionNote ?? "")
     }
 
+    @ViewBuilder
+    private var caseCardSuggestions: some View {
+        if let suggestion = suggestedDoctor {
+                    Button("Best guess: \(suggestion). Tap to confirm.") {
+                        doctorName = suggestion
+                        suggestedDoctor = nil
+                    }
+                }
+                if let suggestion = suggestedPatient {
+                    Button("Best guess: \(suggestion). Tap to confirm.") {
+                        patientDisplayKey = suggestion
+                        scanFilledPatientValue = nil
+                        suggestedPatient = nil
+                    }
+                }
+    }
+
     var body: some View {
         Form {
             Section("Case card") {
@@ -1852,19 +1874,7 @@ private struct LabWorkDetailView: View {
 
             Section("Details") {
                 LabPanColorPicker(selection: $selectedPanColorName, message: casePanColorDetectionMessage, isWarning: casePanColorDetectionIsWarning, isDetecting: isDetectingPanColor, suggestion: suggestedPanColorName)
-                if let suggestion = suggestedDoctor {
-                    Button("Best guess: \(suggestion). Tap to confirm.") {
-                        doctorName = suggestion
-                        suggestedDoctor = nil
-                    }
-                }
-                if let suggestion = suggestedPatient {
-                    Button("Best guess: \(suggestion). Tap to confirm.") {
-                        patientDisplayKey = suggestion
-                        scanFilledPatientValue = nil
-                        suggestedPatient = nil
-                    }
-                }
+                caseCardSuggestions
                 TextField("Doctor", text: $doctorName)
                 TextField("Patient ID", text: $patientDisplayKey)
                     .textInputAutocapitalization(.characters)

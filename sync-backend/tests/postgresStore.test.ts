@@ -1032,6 +1032,7 @@ describe("case sync database watermark", () => {
     expect(pool.queries[0].values).toEqual([30000]);
     expect(pool.queries[0].text).toContain("statement_timestamp()");
     expect(pool.queries[0].text).toContain("min(xact_start)");
+    expect(pool.queries[0].text).toContain("state = 'disabled'");
   });
 
   it.each([

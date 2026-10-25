@@ -49,10 +49,22 @@ async function run() {
     assert.equal(after.hasMore, false);
     const again = await settled.pull({ clientId: 'synthetic-late-commit', sinceCursor: after.nextCursor }, actor);
     assert.equal(again.cases.length, 0);
+    // The synthetic staging role owns this disposable DB and can disable its
+    // own activity tracking. An unobservable writer must fail closed.
+    await client.query('SET track_activities = off');
+    await client.query('SELECT 1');
+    await assert.rejects(store.caseSyncSafeBefore(30000), /requires visible database transactions/);
+    await client.query('SET track_activities = on');
+    await client.query('SELECT 1');
+    console.log('PASS: disabled activity tracking refuses cursor advancement.');
     console.log('PASS: real PostgreSQL writer held over 30s; cursor withheld; both out-of-order commits delivered once despite future/historical client times.');
   } finally {
-    if (!committed) await client.query('ROLLBACK');
-    client.release();
+    try {
+      if (!committed) await client.query('ROLLBACK');
+      await client.query('SET track_activities = on');
+    } finally {
+      client.release();
+    }
     await pool.query('DELETE FROM cdl_cases WHERE stable_id = ANY($1::uuid[])', [fixtureIDs]);
   }
 }

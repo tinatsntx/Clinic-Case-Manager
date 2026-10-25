@@ -580,7 +580,7 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
       LEAST(statement_timestamp() - ($1::double precision * interval '1 millisecond'),
         COALESCE(min(xact_start) FILTER (WHERE pid <> pg_backend_pid()) - interval '1 millisecond',
           statement_timestamp())) AS safe_before,
-      count(*) FILTER (WHERE pid <> pg_backend_pid() AND state IS NULL) AS hidden_sessions,
+      count(*) FILTER (WHERE pid <> pg_backend_pid() AND (state IS NULL OR state = 'disabled')) AS hidden_sessions,
       (SELECT count(*) FROM pg_prepared_xacts WHERE database = current_database()) AS prepared_transactions
       FROM pg_stat_activity WHERE datname = current_database()`, [settleMs]);
     const row = result.rows[0];

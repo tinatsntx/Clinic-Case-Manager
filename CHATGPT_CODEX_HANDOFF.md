@@ -1,3 +1,5 @@
+Writer: Codex (GPT-6, exact runtime model unavailable) | scope: typed Return lookup and scanner regressions | UTC: 2026-10-25 | state: released for draft PR and exact-head CI; local non-billable checks attempted, read-only gpt-6.1-sol fallback review addressed (model independence unverified); no merge/deploy/paid calls
+
 # ChatGPT Codex Handoff
 
 Writer: Claude Code (claude-opus-5-5) | task: restore iPhone receive camera scanning | scope: revert source/tests/QA of 5ea3bc47 (receiving capture rewrite) to the pre-change a5e8ebda scanner; keep Lab doctor selector and investigation doc | UTC: 2026-10-14T13:14:56Z | state: released after commit; Tina reported the camera no longer picks up case numbers after 5ea3bc47; native proof via macOS CI; no deploy/PHI

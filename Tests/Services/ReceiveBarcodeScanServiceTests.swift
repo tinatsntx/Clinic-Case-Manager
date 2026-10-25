@@ -17,6 +17,34 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
         XCTAssertEqual(config.duplicateWindow, 0.75, accuracy: 0.001)
     }
 
+    func testSlowTypedReturnKeepsBareNumberForLookup() {
+        var engine = ReceiveKeyboardScanCapture()
+        var text = ""
+        for (index, character) in "870254".enumerated() {
+            let old = text
+            text.append(character)
+            _ = engine.handleTextChange(previous: old, current: text, now: Double(index) * 0.35)
+        }
+        XCTAssertEqual(engine.finalizeAfterIdle(current: text, now: 2.8), .none)
+        XCTAssertEqual(engine.handleSubmit(current: text, now: 3), .typedSubmit(value: text))
+    }
+
+    func testFastBareNumberBurstStillFailsCNValidation() {
+        var engine = ReceiveKeyboardScanCapture()
+        _ = engine.handleTextChange(previous: "", current: "870254", now: 1)
+        guard case .unknownBarcode = engine.handleSubmit(current: "870254", now: 1.01) else {
+            return XCTFail("Numeric scanner bursts must remain CN-only")
+        }
+    }
+
+    func testFastCNSubmitStillRecognizesScan() {
+        var engine = ReceiveKeyboardScanCapture()
+        _ = engine.handleTextChange(previous: "", current: "CN870254-1", now: 1)
+        guard case .recognized = engine.handleSubmit(current: "CN870254-1", now: 1.01) else {
+            return XCTFail("CN scanner submit must remain recognized")
+        }
+    }
+
     func testNormalizerCompactsCaseCode() {
         let normalized = ReceiveBarcodeNormalizer.normalizedScannedInput(" cn 870254 - 1 ")
         XCTAssertEqual(normalized, "CN870254-1")

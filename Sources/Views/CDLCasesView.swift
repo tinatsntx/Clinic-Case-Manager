@@ -3333,6 +3333,15 @@ struct ReceiveCDLCaseSheet: View {
         switch event {
         case .none, .pending:
             return
+        case let .typedSubmit(value):
+            caseNumber = value
+            let found = matches
+            if found.count == 1, let row = found.first {
+                caseNumber = row.docCaseId ?? value
+            } else if found.isEmpty {
+                receiveAlertMessage = "No open case matches this number"
+            }
+            restoreScannerFocus()
         case let .recognized(value, diagnostics):
             logScanDiagnostics("recognized", diagnostics: diagnostics)
             enqueueRecognizedScan(value: value, source: "keyboard-\(diagnostics.reason)")

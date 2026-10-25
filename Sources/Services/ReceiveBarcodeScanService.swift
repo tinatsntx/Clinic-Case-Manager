@@ -162,6 +162,7 @@ struct ReceiveScanDiagnostics: Equatable {
 enum ReceiveScanCaptureEvent: Equatable {
     case none
     case pending
+    case typedSubmit(value: String)
     case recognized(value: String, diagnostics: ReceiveScanDiagnostics)
     case duplicate(value: String, diagnostics: ReceiveScanDiagnostics)
     case unknownBarcode(diagnostics: ReceiveScanDiagnostics)
@@ -170,6 +171,7 @@ enum ReceiveScanCaptureEvent: Equatable {
 struct ReceiveKeyboardScanCapture {
     var config: ReceiveScanCaptureConfig = .init()
 
+    private var manualInputObserved = false
     private var lastKeyAt: TimeInterval?
     private var interKeySamples: [TimeInterval] = []
     private var burstCharacterCount: Int = 0
@@ -179,6 +181,7 @@ struct ReceiveKeyboardScanCapture {
     private var lastProcessedAt: TimeInterval = .leastNormalMagnitude
 
     mutating func reset() {
+        manualInputObserved = false
         lastKeyAt = nil
         interKeySamples = []
         burstCharacterCount = 0
@@ -225,11 +228,19 @@ struct ReceiveKeyboardScanCapture {
 
         self.lastKeyAt = now
         self.lastObservedText = currentSanitized
+        manualInputObserved = !looksLikeScanBurst(textLength: currentSanitized.count)
         return .pending
     }
 
     mutating func handleSubmit(current: String, now: TimeInterval) -> ReceiveScanCaptureEvent {
-        processDetection(for: sanitizeRawText(current), reason: "submit", now: now)
+        let text = sanitizeRawText(current)
+        // A CN-only submit without observed keystrokes also covers scanner suffix callbacks.
+        if looksLikeScanBurst(textLength: text.count)
+            || (!manualInputObserved && lastKeyAt == nil && !ReceiveBarcodeNormalizer.normalizedScannedInput(text).isEmpty) {
+            return processDetection(for: text, reason: "submit", now: now)
+        }
+        reset()
+        return .typedSubmit(value: text)
     }
 
     mutating func finalizeAfterIdle(current: String, now: TimeInterval) -> ReceiveScanCaptureEvent {
@@ -244,6 +255,7 @@ struct ReceiveKeyboardScanCapture {
         guard sanitized == lastObservedText else { return .none }
         guard looksLikeScanBurst(textLength: sanitized.count) else {
             reset()
+            manualInputObserved = true
             return .none
         }
         return processDetection(for: sanitized, reason: "timing", now: now)

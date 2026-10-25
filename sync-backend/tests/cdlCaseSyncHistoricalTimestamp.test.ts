@@ -176,3 +176,14 @@ it("does not move a memory-store fallback boundary after a delayed watermark rea
   expect((await pullAll(app)).cases).toBe(0);
   await app.close();
 });
+
+
+it("recovers a legacy cursor poisoned by a future client timestamp once", async () => {
+  const app = buildApp({config: testConfig({iphoneBidirectionalSyncEnabled: true}), store: new MemoryCaseStore(syntheticSeedCases)});
+  const legacy = Buffer.from(JSON.stringify({v: 1, changedAt: "2099-01-01T00:00:00.000Z", stableId: syntheticSeedCases[0].sync.stableId})).toString("base64url");
+  const recovery = await pullAll(app, legacy);
+  expect(recovery.cases).toBe(syntheticSeedCases.length);
+  expect(JSON.parse(Buffer.from(recovery.cursor!, "base64url").toString("utf8")).v).toBe(2);
+  expect((await pullAll(app, recovery.cursor)).cases).toBe(0);
+  await app.close();
+});

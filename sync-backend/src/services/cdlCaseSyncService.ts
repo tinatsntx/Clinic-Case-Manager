@@ -42,7 +42,7 @@ const pushChangeBaseSchema = z
 
 const cursorSchema = z
   .object({
-    v: z.literal(1),
+    v: z.union([z.literal(1), z.literal(2)]),
     changedAt: isoDateTime,
     stableId: z.string().guid()
   })
@@ -335,14 +335,14 @@ export class CDLCaseSyncService {
     const all = await this.sortedCases();
     const filtered = requestedStableIds
       ? all.filter((item) => requestedStableIds.has(item.sync.stableId))
-      : cursor
+      : cursor?.v === 2
         ? all.filter((item) => compareChangePosition({ changedAt: changeTime(item), stableId: item.sync.stableId }, cursor) > 0)
         : all;
     const page = filtered.slice(0, limit);
     const nextCursor = requestedStableIds
       ? (input.sinceCursor ?? null)
       : page.length
-        ? encodeCursor({ v: 1, changedAt: changeTime(page[page.length - 1]), stableId: page[page.length - 1].sync.stableId })
+        ? encodeCursor({ v: 2, changedAt: changeTime(page[page.length - 1]), stableId: page[page.length - 1].sync.stableId })
         : (input.sinceCursor ?? null);
     const activeCases = page.filter((item) => !item.sync.deletedAt);
     const tombstones = page.filter((item) => item.sync.deletedAt).map(tombstoneFor);
@@ -560,7 +560,7 @@ export class CDLCaseSyncService {
   private async currentHighWaterCursor(): Promise<string | null> {
     const all = await this.sortedCases();
     const last = all[all.length - 1];
-    return last ? encodeCursor({ v: 1, changedAt: changeTime(last), stableId: last.sync.stableId }) : null;
+    return last ? encodeCursor({ v: 2, changedAt: changeTime(last), stableId: last.sync.stableId }) : null;
   }
 
   private async requireKnownCursor(value: string): Promise<SyncCursor> {

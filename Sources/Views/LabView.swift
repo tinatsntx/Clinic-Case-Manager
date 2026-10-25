@@ -1798,7 +1798,7 @@ private struct LabWorkDetailView: View {
                 }
     }
 
-    var body: some View {
+    private var detailForm: some View {
         Form {
             Section("Case card") {
                 if let selectedPhotoImage {
@@ -2167,6 +2167,10 @@ private struct LabWorkDetailView: View {
                 }
             }
         }
+    }
+
+    private var detailPresentation: some View {
+        detailForm
         .photosPicker(isPresented: $showPhotoPicker, selection: $selectedPhotoItem, matching: .images)
         .fullScreenCover(isPresented: $showCamera) {
             CameraImagePicker { image in
@@ -2208,6 +2212,10 @@ private struct LabWorkDetailView: View {
         .task(id: selectedPhotoItem) {
             await loadSelectedPhoto()
         }
+    }
+
+    var body: some View {
+        detailPresentation
         .onAppear {
             syncPrimaryTaskSelection()
             syncSuggestedDueDatePreference()

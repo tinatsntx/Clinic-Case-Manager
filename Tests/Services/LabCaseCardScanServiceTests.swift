@@ -569,7 +569,8 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         )
 
         XCTAssertNil(result.patientResolution)
-        XCTAssertEqual(result.doctorName, "Dr Tran")
+        XCTAssertNil(result.doctorName)
+        XCTAssertEqual(result.suggestedDoctor, "Dr Tran")
     }
 
     func testPaperworkFallbackUsesDoDWhenInlineNameDigitsDiffer() {
@@ -586,7 +587,8 @@ final class LabCaseCardScanServiceTests: XCTestCase {
 
         XCTAssertEqual(result.patientResolution?.canonicalPatientID, "MORGAN, E2468")
         XCTAssertEqual(result.patientResolution?.patientDisplayKey, "MORGAN E 2468")
-        XCTAssertEqual(result.doctorName, "Dr Tran")
+        XCTAssertNil(result.doctorName)
+        XCTAssertEqual(result.suggestedDoctor, "Dr Tran")
     }
 
     func testScanResultMatchesKnownDoctorFromDentistInitialsInEmbeddedField() {

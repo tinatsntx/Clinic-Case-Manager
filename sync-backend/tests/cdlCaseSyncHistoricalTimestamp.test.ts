@@ -161,3 +161,18 @@ describe("settled server pull positions", () => {
     await app.close();
   });
 });
+
+
+it("does not move a memory-store fallback boundary after a delayed watermark read", async () => {
+  vi.useFakeTimers({toFake: ["Date"]});
+  vi.setSystemTime(new Date("2026-10-25T12:00:40Z"));
+  const store = new MemoryCaseStore(syntheticSeedCases) as MemoryCaseStore & {caseSyncSafeBefore: () => Promise<string | null>};
+  store.caseSyncSafeBefore = async () => {
+    vi.setSystemTime(new Date("2026-10-25T12:02:00Z"));
+    return null;
+  };
+  vi.setSystemTime(new Date("2026-10-25T12:01:00Z"));
+  const app = buildApp({config: testConfig({iphoneBidirectionalSyncEnabled: true, syncPullSettleMs: 30000}), store});
+  expect((await pullAll(app)).cases).toBe(0);
+  await app.close();
+});

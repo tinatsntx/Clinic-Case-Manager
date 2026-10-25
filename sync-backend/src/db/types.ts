@@ -48,7 +48,7 @@ export interface CaseStore {
    * The iPhone pull feed orders by this so a write carrying an older
    * client/backup `sync.updatedAt` is still delivered past existing cursors.
    */
-  caseSyncSafeBefore?(): Promise<string | null>;
+  caseSyncSafeBefore?(settleMs: number): Promise<string | null>;
   listCaseSyncChangeTimes?(): Promise<Map<string, string>>;
   addAuditEvent(event: AuditEvent): Promise<void>;
   listAuditEvents(recordId?: string): Promise<AuditEvent[]>;

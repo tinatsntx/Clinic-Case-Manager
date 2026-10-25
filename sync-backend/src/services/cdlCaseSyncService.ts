@@ -538,9 +538,9 @@ export class CDLCaseSyncService {
     // Read write times BEFORE the cases. If a write lands between the two
     // reads, the newer case content is paired with its older position, so
     // the worst case is a re-delivery on the next pull, never a skipped edit.
-    const activeTransactionStart = await this.store.caseSyncSafeBefore?.();
-    const safeBefore = Math.min(this.pullSettleMs === 0 ? Infinity : Date.now() - this.pullSettleMs,
-      activeTransactionStart ? Date.parse(activeTransactionStart) - 1 : Infinity);
+    const localBoundary = this.pullSettleMs === 0 ? Infinity : Date.now() - this.pullSettleMs;
+    const databaseBoundary = await this.store.caseSyncSafeBefore?.(this.pullSettleMs);
+    const safeBefore = databaseBoundary ? Date.parse(databaseBoundary) : localBoundary;
     const serverTimes = this.store.listCaseSyncChangeTimes ? await this.store.listCaseSyncChangeTimes() : null;
     const cases: FeedEnvelope[] = await this.store.listCases(true);
     if (serverTimes) {

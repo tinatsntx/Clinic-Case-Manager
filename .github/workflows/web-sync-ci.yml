@@ -155,6 +155,12 @@ jobs:
             fi
           done
 
+      - name: Prove settled case pull across a long PostgreSQL transaction
+        shell: bash
+        run: |
+          docker compose -p ccm-caseproof-synthetic-staging -f docker-compose.web-sync.synthetic-staging.yml \
+            exec -T caseproof-synthetic-staging-backend node < scripts/test-case-sync-late-commit.cjs
+
       - name: Capture initial synthetic staging logs
         if: always()
         shell: bash

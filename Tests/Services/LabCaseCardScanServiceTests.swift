@@ -2,6 +2,34 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class LabCaseCardScanServiceTests: XCTestCase {
+    func testUnknownDoctorIsSuggestionOnly() {
+        let result = LabCaseCardScanResult(patientResolution: nil, doctorName: "Synthetic Doctor", matchedKnownDoctor: false)
+        XCTAssertNil(result.doctorName)
+        XCTAssertEqual(result.suggestedDoctor, "Synthetic Doctor")
+    }
+
+    func testLowConfidencePatientIsSuggestion() {
+        XCTAssertEqual(LabCaseCardScanService.aiPatientSuggestion(value: "SYNTHETIC, S0000",
+            ocrText: "Patient SYNTHETIC, S0000", patients: [],
+            metadata: AIExtractionFieldMetadata(source: .ai, confidence: 0.6)), "SYNTHETIC, S0000")
+    }
+
+    func testVerifiedPatientHasNoSuggestion() {
+        XCTAssertNil(LabCaseCardScanService.aiPatientSuggestion(value: "SYNTHETIC, S0000",
+            ocrText: "Patient SYNTHETIC, S0000", patients: [],
+            metadata: AIExtractionFieldMetadata(source: .ai, confidence: 0.9)))
+    }
+
+    func testPatientWithoutEvidenceIsSuggestionOnly() {
+        XCTAssertNotNil(LabCaseCardScanService.aiPatientSuggestion(value: "SYNTHETIC, S0000",
+            ocrText: "Blank card", patients: [],
+            metadata: AIExtractionFieldMetadata(source: .ai, confidence: 0.9)))
+    }
+
+    func testNoPatientResultHasNoSuggestion() {
+        XCTAssertNil(LabCaseCardScanService.aiPatientSuggestion(value: nil, ocrText: "", patients: [], metadata: nil))
+    }
+
     func testDoctorNameCannotSelectSavedPatientOverLabeledPatient() {
         let patient = Patient(firstName: "Ellis", lastName: "Morgan", last4: "2468")
         let result = LabCaseCardScanService.patientResolution(

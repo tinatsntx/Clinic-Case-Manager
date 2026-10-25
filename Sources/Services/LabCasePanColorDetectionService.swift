@@ -112,12 +112,9 @@ enum LabCasePanColorDetectionService {
         // Never count pixels inside the detected card as pan evidence.
         let cardExclusion = cardBounds.map { $0.insetBy(dx: -0.01, dy: -0.01) }
         let excludedVotes = stripVotes(bitmap: bitmap, regions: regions, excluding: cardExclusion)
-        // If the card covers so much of the frame that fewer than two strips
-        // still see the pan, keep the previous whole-strip behavior rather
-        // than deciding from almost nothing.
-        let votes = cardExclusion != nil && excludedVotes.filter({ $0.family != nil }).count < 2
-            ? stripVotes(bitmap: bitmap, regions: regions, excluding: nil)
-            : excludedVotes
+        // Too little exposed pan evidence must abstain; never sample the card.
+        guard cardExclusion == nil || excludedVotes.filter({ $0.family != nil }).count >= 2 else { return nil }
+        let votes = excludedVotes
         return decide(votes: votes, bitmap: bitmap, regions: regions, cardBounds: cardBounds)
     }
 

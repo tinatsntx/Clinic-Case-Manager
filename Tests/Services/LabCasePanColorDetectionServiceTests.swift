@@ -3,6 +3,15 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class LabCasePanColorDetectionServiceTests: XCTestCase {
+    func testCardFillingFrameCannotSupplyPanColor() {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 500)).image { context in
+            UIColor.yellow.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 400, height: 500))
+        }
+        XCTAssertNil(LabCasePanColorDetectionService.observePanColor(in: image,
+            cardBounds: CGRect(x: 0, y: 0, width: 1, height: 1)))
+    }
+
     func testWhiteCardDoesNotOverrideMetalHolder() {
         let image = makeCardAndPan(pan: UIColor(white: 0.52, alpha: 1), card: .white)
         let result = LabCasePanColorDetectionService.detectPanColor(

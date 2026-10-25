@@ -1,0 +1,23 @@
+[
+  {
+    "id": "synthetic-1",
+    "image": "card-1.svg",
+    "synthetic": true,
+    "expectedPatientID": "SYNTHETIC, S0000",
+    "expectedDoctor": "Dr Synthetic Alpha"
+  },
+  {
+    "id": "synthetic-2",
+    "image": "card-2.svg",
+    "synthetic": true,
+    "expectedPatientID": "EXAMPLE, E1111",
+    "expectedDoctor": "Dr Synthetic Beta"
+  },
+  {
+    "id": "synthetic-3",
+    "image": "card-3.svg",
+    "synthetic": true,
+    "expectedPatientID": "SAMPLE, S2222",
+    "expectedDoctor": "Dr Synthetic Gamma"
+  }
+]

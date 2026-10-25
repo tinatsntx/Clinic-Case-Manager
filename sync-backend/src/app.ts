@@ -396,7 +396,8 @@ export function buildApp({
   const syncService = new CDLCaseSyncService(
     caseStore,
     config.iphoneBidirectionalSyncMaxBatch,
-    config.iphoneBidirectionalSyncMaxBytes
+    config.iphoneBidirectionalSyncMaxBytes,
+    config.syncPullSettleMs
   );
   const importService = new IPhoneBackupImportService(caseStore, config.iphoneBackupImportMaxBytes);
   const importSessionService = new IPhoneImportSessionService(

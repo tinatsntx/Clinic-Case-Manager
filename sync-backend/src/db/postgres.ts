@@ -572,6 +572,16 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     return result.rows.map(rowToEnvelope);
   }
 
+  async caseSyncSafeBefore(): Promise<string | null> {
+    // clock_timestamp is assigned before commit. Do not advance past any live
+    // transaction: even an import held open longer than the settle window can
+    // still publish rows behind the cursor. Include idle-in-transaction writers.
+    const result = await this.pool.query(`SELECT min(xact_start) AS oldest
+      FROM pg_stat_activity WHERE datname = current_database()
+      AND pid <> pg_backend_pid() AND xact_start IS NOT NULL`);
+    return result.rows[0]?.oldest ? new Date(result.rows[0].oldest as string).toISOString() : null;
+  }
+
   async listCaseSyncChangeTimes(): Promise<Map<string, string>> {
     const result = await this.pool.query("SELECT stable_id, sync_changed_at FROM cdl_cases");
     return new Map(

@@ -42,8 +42,9 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
   private readonly operationalAssets = new Map<string, OperationalAssetEnvelope>();
 
   constructor(seed: CDLCaseSyncEnvelope[] = []) {
-    for (const item of seed) {
+    for (const item of [...seed].sort((a, b) => a.sync.stableId.localeCompare(b.sync.stableId))) {
       this.cases.set(item.sync.stableId, clone(item));
+      this.recordCaseSyncChange(item.sync.stableId);
     }
   }
 

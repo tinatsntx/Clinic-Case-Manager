@@ -148,10 +148,8 @@ const serverChangedAtKey = Symbol("serverChangedAt");
 type FeedEnvelope = CDLCaseSyncEnvelope & { [serverChangedAtKey]?: string };
 
 function changeTime(envelope: FeedEnvelope): string {
-  const updatedAt = Date.parse(envelope.sync.updatedAt);
-  const deletedAt = envelope.sync.deletedAt ? Date.parse(envelope.sync.deletedAt) : 0;
-  const serverChangedAt = envelope[serverChangedAtKey] ? Date.parse(envelope[serverChangedAtKey]) : 0;
-  return new Date(Math.max(updatedAt, deletedAt, serverChangedAt)).toISOString();
+  // Client timestamps never move the pull cursor, including future dates.
+  return envelope[serverChangedAtKey]!;
 }
 
 function compareChangePosition(a: { changedAt: string; stableId: string }, b: { changedAt: string; stableId: string }): number {
@@ -299,7 +297,8 @@ export class CDLCaseSyncService {
   constructor(
     private readonly store: CaseStore,
     private readonly maxBatch: number,
-    private readonly maxBytes: number
+    private readonly maxBytes: number,
+    private readonly pullSettleMs = 30_000
   ) {
     this.caseService = new CDLCaseService(store);
   }
@@ -539,6 +538,9 @@ export class CDLCaseSyncService {
     // Read write times BEFORE the cases. If a write lands between the two
     // reads, the newer case content is paired with its older position, so
     // the worst case is a re-delivery on the next pull, never a skipped edit.
+    const activeTransactionStart = await this.store.caseSyncSafeBefore?.();
+    const safeBefore = Math.min(this.pullSettleMs === 0 ? Infinity : Date.now() - this.pullSettleMs,
+      activeTransactionStart ? Date.parse(activeTransactionStart) - 1 : Infinity);
     const serverTimes = this.store.listCaseSyncChangeTimes ? await this.store.listCaseSyncChangeTimes() : null;
     const cases: FeedEnvelope[] = await this.store.listCases(true);
     if (serverTimes) {
@@ -547,7 +549,7 @@ export class CDLCaseSyncService {
         if (changedAt) item[serverChangedAtKey] = changedAt;
       }
     }
-    return cases.sort((a, b) =>
+    return cases.filter(item => item[serverChangedAtKey] && Date.parse(changeTime(item)) <= safeBefore).sort((a, b) =>
       compareChangePosition(
         { changedAt: changeTime(a), stableId: a.sync.stableId },
         { changedAt: changeTime(b), stableId: b.sync.stableId }

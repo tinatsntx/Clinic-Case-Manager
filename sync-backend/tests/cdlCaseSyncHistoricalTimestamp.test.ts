@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app";
 import { testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
@@ -56,6 +56,8 @@ async function pullAll(app: ReturnType<typeof buildApp>, sinceCursor?: string) {
   return { cases, cursor };
 }
 
+afterEach(() => vi.useRealTimers());
+
 describe("iPhone pull feed after writes with historical timestamps", () => {
   it("delivers backup-imported cases whose updatedAt is older than the device cursor", async () => {
     const app = buildApp({
@@ -108,6 +110,54 @@ describe("iPhone pull feed after writes with historical timestamps", () => {
 
     const incremental = await pullAll(app, initial.cursor);
     expect(incremental.cases).toBe(1);
+    await app.close();
+  });
+});
+
+
+describe("settled server pull positions", () => {
+  it("ignores future client timestamps when advancing the cursor", async () => {
+    const store = new MemoryCaseStore(syntheticSeedCases);
+    const app = buildApp({config: testConfig({iphoneBidirectionalSyncEnabled: true}), store});
+    const initial = await pullAll(app);
+    const row = structuredClone(syntheticSeedCases[0]);
+    row.sync.updatedAt = "2099-01-01T00:00:00.000Z";
+    await store.saveCase(row, {allowIdempotentUpsert: true});
+    const future = await pullAll(app, initial.cursor);
+    expect(future.cases).toBe(1);
+    row.sync.updatedAt = "2020-01-01T00:00:00.000Z";
+    await store.saveCase(row, {allowIdempotentUpsert: true});
+    expect((await pullAll(app, future.cursor)).cases).toBe(1);
+    await app.close();
+  });
+
+  it("withholds recent positions and delivers them after the settle window", async () => {
+    vi.useFakeTimers({toFake: ["Date"]});
+    vi.setSystemTime(new Date("2026-10-25T12:00:00Z"));
+    const store = new MemoryCaseStore(syntheticSeedCases);
+    const app = buildApp({config: testConfig({iphoneBidirectionalSyncEnabled: true, syncPullSettleMs: 30000}), store});
+    expect((await pullAll(app)).cases).toBe(0);
+    vi.setSystemTime(new Date("2026-10-25T12:00:31Z"));
+    expect((await pullAll(app)).cases).toBe(syntheticSeedCases.length);
+    await app.close();
+  });
+
+  it("does not advance past a transaction committing later than 30 seconds", async () => {
+    vi.useFakeTimers({toFake: ["Date"]});
+    vi.setSystemTime(new Date("2026-10-25T12:00:00Z"));
+    const store = new MemoryCaseStore([]) as MemoryCaseStore & {caseSyncSafeBefore: () => Promise<string | null>};
+    let active: string | null = "2026-10-25T11:59:00Z";
+    store.caseSyncSafeBefore = async () => active;
+    const app = buildApp({config: testConfig({iphoneBidirectionalSyncEnabled: true, syncPullSettleMs: 30000}), store});
+    await store.saveCase(syntheticSeedCases[0]);
+    vi.setSystemTime(new Date("2026-10-25T12:01:00Z"));
+    expect((await pullAll(app)).cases).toBe(0);
+    // The old write becomes visible only on commit; a newer committed row must
+    // not have moved the cursor beyond it while the transaction was active.
+    active = null;
+    const committed = await pullAll(app);
+    expect(committed.cases).toBe(1);
+    expect((await pullAll(app, committed.cursor)).cases).toBe(0);
     await app.close();
   });
 });

@@ -521,12 +521,12 @@ extension LabCardSemanticResolverTests {
 extension LabCardSemanticResolverTests {
     func testEmbeddedNewlinePreservesFieldSourceObservationAndFinalField() throws {
         let nameAndID = OCRLine(text: "Patient Name SYNTHETIC SAM\nSSN 0000", normalizedText: "Patient Name SYNTHETIC SAM\nSSN 0000", boundingBox: CGRect(x: 0.1, y: 0.7, width: 0.7, height: 0.12), confidence: 0.93, pass: .accurateRaw, sourceRegion: nil)
-        let doctor = OCRLine(text: "Dentist FICTIONAL PROVIDER", normalizedText: "Dentist FICTIONAL PROVIDER", boundingBox: CGRect(x: 0.1, y: 0.4, width: 0.7, height: 0.08), confidence: 0.84, pass: .enhancedRaw, sourceRegion: nil)
+        let doctor = OCRLine(text: "Dentist FICTIONAL CLINICIAN", normalizedText: "Dentist FICTIONAL CLINICIAN", boundingBox: CGRect(x: 0.1, y: 0.4, width: 0.7, height: 0.08), confidence: 0.84, pass: .enhancedRaw, sourceRegion: nil)
         let category = OCRLine(text: "Category 1234", normalizedText: "Category 1234", boundingBox: CGRect(x: 0.1, y: 0.2, width: 0.7, height: 0.08), confidence: 0.75, pass: .accurateRaw, sourceRegion: nil)
         let items = LabCardFieldExtractor.extractEvidence(from: [category, nameAndID, doctor])
         let expected: [(LabCardField, String, OCRLine)] = [
             (.patientName, "SYNTHETIC SAM", nameAndID), (.patientIdentifier, "0000", nameAndID),
-            (.dentist, "FICTIONAL PROVIDER", doctor), (.category, "1234", category)
+            (.dentist, "FICTIONAL CLINICIAN", doctor), (.category, "1234", category)
         ]
         for (field, text, original) in expected {
             let item = try XCTUnwrap(items.first { $0.field == field })
@@ -536,18 +536,18 @@ extension LabCardSemanticResolverTests {
             XCTAssertEqual(item.lines.first?.pass, original.pass)
             XCTAssertEqual(item.lines.first?.sourceRegion, field)
         }
-        let result = LabCardSemanticResolver.resolve(evidence: items, patients: [], knownDoctors: ["FICTIONAL PROVIDER"])
+        let result = LabCardSemanticResolver.resolve(evidence: items, patients: [], knownDoctors: ["FICTIONAL CLINICIAN"])
         XCTAssertEqual(result.patientResolution?.canonicalPatientID, "SYNTHETIC, S0000")
-        XCTAssertEqual(result.doctorName, "FICTIONAL PROVIDER")
+        XCTAssertEqual(result.doctorName, "FICTIONAL CLINICIAN")
     }
 
     func testMultilineLabelsAndTreatmentKeepPositiveFieldsAndIgnoreTreatmentIdentity() {
-        let text = "Patient Name\nSYNTHETIC SAM\nSSN\n0000\nTreatment\nSAMPLE S9876\nDentist\nFICTIONAL PROVIDER\nCategory 1234"
+        let text = "Patient Name\nSYNTHETIC SAM\nSSN\n0000\nTreatment\nSAMPLE S9876\nDentist\nFICTIONAL CLINICIAN\nCategory 1234"
         let observation = OCRLine(text: text, normalizedText: text, boundingBox: CGRect(x: 0.1, y: 0.1, width: 0.8, height: 0.8), confidence: 1, pass: .accurateRaw, sourceRegion: nil)
         let items = LabCardFieldExtractor.extractEvidence(from: [observation])
         XCTAssertEqual(items.first { $0.field == .patientName }?.rawText, "SYNTHETIC SAM")
         XCTAssertEqual(items.first { $0.field == .patientIdentifier }?.rawText, "0000")
-        XCTAssertEqual(items.first { $0.field == .dentist }?.rawText, "FICTIONAL PROVIDER")
+        XCTAssertEqual(items.first { $0.field == .dentist }?.rawText, "FICTIONAL CLINICIAN")
         XCTAssertEqual(items.first { $0.field == .category }?.rawText, "1234")
         XCTAssertFalse(items.contains { $0.rawText.contains("9876") })
         XCTAssertTrue(items.allSatisfy { $0.lines.first?.boundingBox == observation.boundingBox })

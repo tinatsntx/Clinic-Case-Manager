@@ -2974,6 +2974,7 @@ struct ReceiveCDLCaseSheet: View {
     @State private var cameraAlertMessage: String?
     @State private var receiveAlertMessage: String?
     @State private var scanDebugLine: String?
+    @State private var typedLookupAssignment: String?
     @State private var keyboardScanCapture = ReceiveKeyboardScanCapture()
     @State private var pendingKeyboardFinalizeTask: Task<Void, Never>?
     @State private var scannerFocusToken: Int = 0
@@ -3293,7 +3294,9 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     private func handleCaseNumberTextChange(oldValue: String, newValue: String) {
-        let event = keyboardScanCapture.handleTextChange(previous: oldValue, current: newValue, now: Date().timeIntervalSinceReferenceDate)
+        let isTypedSelection = typedLookupAssignment == newValue
+        typedLookupAssignment = nil
+        let event = keyboardScanCapture.handleTextChange(previous: oldValue, current: newValue, now: Date().timeIntervalSinceReferenceDate, typedLookupSelection: isTypedSelection)
         handleKeyboardCaptureEvent(event)
         if case .pending = event {
             scheduleKeyboardFinalize()
@@ -3337,7 +3340,9 @@ struct ReceiveCDLCaseSheet: View {
             caseNumber = value
             let found = matches
             if found.count == 1, let row = found.first {
-                caseNumber = row.docCaseId ?? value
+                let selected = row.docCaseId ?? value
+                if selected != caseNumber { typedLookupAssignment = selected }
+                caseNumber = selected
             } else if found.isEmpty {
                 receiveAlertMessage = "No open case matches this number"
             }

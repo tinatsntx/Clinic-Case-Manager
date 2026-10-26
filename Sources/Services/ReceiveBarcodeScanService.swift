@@ -189,7 +189,12 @@ struct ReceiveKeyboardScanCapture {
         lastObservedText = ""
     }
 
-    mutating func handleTextChange(previous: String, current: String, now: TimeInterval) -> ReceiveScanCaptureEvent {
+    mutating func handleTextChange(previous: String, current: String, now: TimeInterval, typedLookupSelection: Bool = false) -> ReceiveScanCaptureEvent {
+        if typedLookupSelection {
+            reset()
+            manualInputObserved = true
+            return .none
+        }
         let previousSanitized = sanitizeRawText(previous)
         let currentSanitized = sanitizeRawText(current)
         let hasSuffix = hasSubmitSuffix(in: current)
@@ -240,6 +245,7 @@ struct ReceiveKeyboardScanCapture {
             return processDetection(for: text, reason: "submit", now: now)
         }
         reset()
+        manualInputObserved = true
         return .typedSubmit(value: text)
     }
 

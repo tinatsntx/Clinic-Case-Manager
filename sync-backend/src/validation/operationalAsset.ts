@@ -51,7 +51,7 @@ const nonNegativeInt = z.number().int().min(0).max(2_147_483_647);
 
 export const operationalAssetRecordSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.string().guid(),
     templateKey: nullableBoundedText(120),
     name: boundedText(200),
     categoryKey: z.enum([
@@ -91,7 +91,7 @@ export const operationalAssetRecordSchema = z
 
 export const operationalAssetSyncSchema = z
   .object({
-    stableId: z.string().uuid(),
+    stableId: z.string().guid(),
     syncVersion: z.number().int().min(0).max(2_147_483_647),
     createdAt: isoDateTime,
     updatedAt: isoDateTime,

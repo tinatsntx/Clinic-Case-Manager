@@ -15,11 +15,11 @@ import { taskItemBatchSchema, taskItemEnvelopeSchema } from "../validation/taskI
 
 const acknowledgeBodySchema = z
   .object({
-    stableIds: z.array(z.string().uuid()).min(1).max(50)
+    stableIds: z.array(z.string().guid()).min(1).max(50)
   })
   .strict();
 
-const stableIdParamsSchema = z.object({ stableId: z.string().uuid() }).strict();
+const stableIdParamsSchema = z.object({ stableId: z.string().guid() }).strict();
 
 async function disabled(_request: FastifyRequest, reply: FastifyReply) {
   return reply.code(404).send({ error: "not_found" });

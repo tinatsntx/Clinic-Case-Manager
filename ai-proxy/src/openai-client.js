@@ -248,18 +248,15 @@ function mapProviderFailureMessage({ statusCode, providerMessage, model }) {
     return "AI provider authentication failed. Check OPENAI_API_KEY.";
   }
   if ((statusCode === 400 || statusCode === 404) && lowered.includes("model")) {
-    return `AI model '${model}' is unavailable or invalid. Update OPENAI_MODEL.`;
+    return "AI model is unavailable or invalid. Update OPENAI_MODEL.";
   }
   if (statusCode === 429) {
     return "AI provider rate-limited the request. Retry shortly.";
   }
   if (statusCode === 400 && (lowered.includes("response_format") || lowered.includes("json_schema"))) {
-    return `AI model '${model}' does not support the configured structured output.`;
+    return "AI model does not support the configured structured output.";
   }
-  if (providerMessage) {
-    return `AI provider error (${statusCode}): ${providerMessage}`;
-  }
-  return `AI provider error (${statusCode}).`;
+  return "AI provider request failed.";
 }
 
 function isStructuredOutputUnsupportedError(error) {
@@ -510,9 +507,8 @@ async function runExtractionWithMode({
 
   logger.error("openai.failure", {
     requestId,
-    message: String(lastError?.message ?? "Unknown OpenAI error"),
+    message: "AI provider request failed.",
     providerStatusCode: lastError?.providerStatusCode,
-    providerMessage: lastError?.providerMessage,
     structuredOutput
   });
 
@@ -541,7 +537,8 @@ export async function extractFieldsViaOpenAI({ payload, config, logger, requestI
         logger.warn("openai.structured_output_fallback", {
           requestId,
           model: config.openAIModel,
-          message: String(error.message ?? "Structured output unsupported")
+          providerStatusCode: error.providerStatusCode,
+          failureCode: "structured_output_unsupported"
         });
         return runExtractionWithMode({
           payload,
@@ -564,7 +561,8 @@ export async function extractFieldsViaOpenAI({ payload, config, logger, requestI
         requestId,
         model: config.openAIModel,
         reasoningEffort,
-        message: String(error.message ?? "reasoning_effort unsupported")
+        providerStatusCode: error.providerStatusCode,
+        failureCode: "reasoning_effort_unsupported"
       });
       return runWithFallbacks(undefined);
     }

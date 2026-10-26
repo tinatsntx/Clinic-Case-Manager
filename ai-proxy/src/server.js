@@ -150,7 +150,9 @@ async function handleExtract(req, res, requestId, config, logger) {
       statusCode,
       message: "Extraction failed."
     });
-    errorResponse(res, statusCode, error?.message ?? "Internal server error.", requestId);
+    errorResponse(res, statusCode, statusCode >= 500
+      ? "Extraction failed. Please retry later."
+      : error?.message ?? "Invalid extraction request.", requestId);
   }
 }
 

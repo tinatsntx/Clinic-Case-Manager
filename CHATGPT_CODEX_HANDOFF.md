@@ -24,6 +24,8 @@ Writer: Codex (GPT-6, exact runtime unavailable) | scope: approved sync late-com
 
 Writer: Codex (GPT-6, exact runtime model unavailable) | scope: sync feed and synthetic regressions | UTC: 2026-10-25 | state: released for draft PR and exact-head CI; local non-billable checks attempted, read-only gpt-6.1-sol fallback review addressed (model independence unverified); no merge/deploy/paid calls
 
+Writer: Codex (exact runtime unavailable; named review fallback gpt-6.1-sol, independence unverified) | scope: approved provider response/log redaction across server.js/openai-client.js and synthetic regressions | UTC: 2026-10-26 | state: released after 83 synthetic proxy tests and read-only gpt-6.1-sol fallback review; original server and client negative controls fail as expected; formal GitHub review still required; no model calls/production/merge/deploy
+
 Writer: Codex (exact runtime unavailable) | scope: approved extract.failure log redaction only | UTC: 2026-10-26 | state: released for exact-head CI and formal review; local checks and read-only quality review completed; no model/production actions
 
 Writer: Codex (GPT-6 exact runtime unavailable) | scope: Riley approved review corrections | UTC: 2026-10-26 | state: released for independent Codex review and exact-head CI; no merge/deploy/paid calls

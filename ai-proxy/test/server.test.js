@@ -145,32 +145,54 @@ test("health response does not disclose secret-bearing deployment state", async 
 });
 
 
-test("extract.failure never logs raw provider error text", async (t) => {
-  const originalFetch = globalThis.fetch;
-  const marker = "SYNTHETIC-PATIENT-ERROR-CONTENT-99151";
-  const events = [];
-  const logger = { ...silentLogger, error(event, fields) { events.push({event, fields}); } };
-  globalThis.fetch = async (url, options) => {
-    if (String(url).startsWith("https://synthetic-provider.invalid/")) {
-      return new Response(JSON.stringify({error: {message: marker}}), {status: 500});
-    }
-    return originalFetch(url, options);
-  };
-  const server = createServer({config: makeConfig({aiProxyBearerToken: "synthetic-test-token",
-    openAIBaseUrl: "https://synthetic-provider.invalid/v1", openAIModelFallbacks: []}), logger});
-  t.after(async () => { globalThis.fetch = originalFetch; await closeServer(server); });
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  const response = await originalFetch(`http://127.0.0.1:${server.address().port}/v1/cdl/extract-fields`, {
-    method: "POST", headers: {"Content-Type": "application/json", Authorization: "Bearer synthetic-test-token"},
-    body: JSON.stringify({ocr_text: "SYNTHETIC ONLY", image_base64: Buffer.from("synthetic-image").toString("base64"), draft_fields: {}, required_fields: ["patient_id"]})
-  });
-  assert.equal(response.status, 502);
-  const failure = events.find(row => row.event === "extract.failure");
-  assert.ok(failure);
-  assert.equal(failure.fields.message, "Extraction failed.");
-  assert.equal(failure.fields.statusCode, 502);
-  assert.equal(typeof failure.fields.durationMs, "number");
-  assert.equal(typeof failure.fields.requestId, "string");
-  assert.ok(!JSON.stringify(failure).includes(marker));
-  assert.deepEqual(Object.keys(failure.fields).sort(), ["durationMs", "message", "requestId", "statusCode"]);
+test("provider errors never expose request content in responses or any log event", async (t) => {
+  const cases = [
+    [401, "authentication"], [403, "authorization"], [404, "model unavailable"],
+    [429, "rate limit"], [400, "response_format json_schema unsupported"],
+    [400, "reasoning_effort unsupported"], [418, "unmapped status"],
+    [500, "provider failure"], [418, "plain body", true], [null, "transport failure"]
+  ];
+  for (const [providerStatus, detail, plainBody] of cases) {
+    await t.test(`${providerStatus ?? "transport"}: ${detail}`, async (t) => {
+      const originalFetch = globalThis.fetch;
+      const marker = "SYNTHETIC-PRIVATE-REQUEST-MARKER-99151";
+      const events = [];
+      const logger = Object.fromEntries(["error", "warn", "info", "debug"].map(level =>
+        [level, (event, fields) => events.push({level, event, fields})]));
+      globalThis.fetch = async (url, options) => {
+        assert.ok(String(url).startsWith("https://synthetic-provider.invalid/"));
+        if (providerStatus === null) throw new Error(`${marker} ${detail}`);
+        return new Response(plainBody ? `${marker} ${detail}` :
+          JSON.stringify({error: {message: `${marker} ${detail}`}}), {status: providerStatus});
+      };
+      const server = createServer({config: makeConfig({aiProxyBearerToken: "synthetic-test-token",
+        openAIBaseUrl: "https://synthetic-provider.invalid/v1", openAIModelFallbacks: [],
+        openAIReasoningEffort: "low"}), logger});
+      t.after(async () => { globalThis.fetch = originalFetch; await closeServer(server); });
+      await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+      const response = await originalFetch(`http://127.0.0.1:${server.address().port}/v1/cdl/extract-fields`, {
+        method: "POST", headers: {"Content-Type": "application/json", Authorization: "Bearer synthetic-test-token"},
+        body: JSON.stringify({ocr_text: "SYNTHETIC ONLY", image_base64: Buffer.from("synthetic-image").toString("base64"), draft_fields: {}, required_fields: ["patient_id"]})
+      });
+      const body = await response.text();
+      assert.equal(response.status, 502);
+      assert.equal(JSON.parse(body).error, "Extraction failed. Please retry later.");
+      assert.ok(!body.includes(marker), "response must not contain provider text");
+      assert.ok(!JSON.stringify(events).includes(marker), "all log levels must exclude provider text");
+      assert.ok(events.some(row => row.event === "openai.failure"));
+      for (const row of events.filter(row => row.event === "openai.failure")) {
+        assert.equal(row.fields.message, "AI provider request failed.");
+        assert.equal(row.fields.providerStatusCode, providerStatus ?? undefined);
+        assert.equal("providerMessage" in row.fields, false);
+      }
+      const failure = events.find(row => row.event === "extract.failure");
+      assert.ok(failure);
+      assert.equal(failure.fields.message, "Extraction failed.");
+      assert.equal(failure.fields.statusCode, 502);
+      assert.equal(typeof failure.fields.durationMs, "number");
+      assert.equal(typeof failure.fields.requestId, "string");
+      if (detail.includes("response_format")) assert.ok(events.some(row => row.event === "openai.structured_output_fallback"));
+      if (detail.includes("reasoning_effort")) assert.ok(events.some(row => row.event === "openai.reasoning_effort_fallback"));
+    });
+  }
 });

@@ -27,7 +27,7 @@ function handleImportError(error: unknown, reply: FastifyReply) {
   throw error;
 }
 
-const idParamsSchema = z.object({ id: z.string().uuid() }).strict();
+const idParamsSchema = z.object({ id: z.string().guid() }).strict();
 
 interface MultipartFilePart {
   type: "file";

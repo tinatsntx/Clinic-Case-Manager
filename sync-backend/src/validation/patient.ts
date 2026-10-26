@@ -37,7 +37,7 @@ const displayKeySchema = z
 
 export const patientRecordSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.string().guid(),
     last4: boundedText(10),
     riskLevel: z.enum(["low", "medium", "high"]),
     displayKey: displayKeySchema,
@@ -49,7 +49,7 @@ export const patientRecordSchema = z
 // Sync schema -- identical shape to doctorContact/labWorkLog sync envelope.
 export const patientSyncSchema = z
   .object({
-    stableId: z.string().uuid(),
+    stableId: z.string().guid(),
     syncVersion: z.number().int().min(0).max(2_147_483_647),
     createdAt: isoDateTime,
     updatedAt: isoDateTime,

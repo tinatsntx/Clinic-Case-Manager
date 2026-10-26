@@ -43,6 +43,13 @@ struct LabCaseCardScanResult: Equatable {
         self.patientReasonCodes = patientReasonCodes
         self.diagnostics = diagnostics
     }
+
+    /// The final merged patient resolution takes precedence over a fallback
+    /// guess, regardless of which local/structured/AI path supplied it.
+    mutating func applySuggestions(doctor: String?, patient: String?) {
+        suggestedDoctor = doctor ?? suggestedDoctor
+        suggestedPatient = patientResolution == nil ? patient : nil
+    }
 }
 
 enum LabCaseCardScanProgress: Equatable {
@@ -170,8 +177,7 @@ enum LabCaseCardScanService {
         }.value
         func withDiagnostics(_ result: LabCaseCardScanResult) -> LabCaseCardScanResult {
             var result = result
-            result.suggestedDoctor = aiOutcome?.suggestedDoctor ?? result.suggestedDoctor
-            result.suggestedPatient = aiOutcome?.suggestedPatient
+            result.applySuggestions(doctor: aiOutcome?.suggestedDoctor, patient: aiOutcome?.suggestedPatient)
             result.diagnostics = LabCaseCardScanDiagnostics.make(normalized: normalizedImage, result: result, panColor: panObservation, aiAssist: aiOutcome?.assistStatus ?? "not configured")
             return result
         }

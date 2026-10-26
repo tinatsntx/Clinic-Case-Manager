@@ -79,6 +79,28 @@ final class LabScanConfirmationTests: XCTestCase {
         XCTAssertEqual(edited.value, "EDIT, P3000")
     }
 
+    func testAcceptedPatientSuppressesCompetingSuggestionInBothForms() {
+        // Quick Log and detail consume the same transition, for first scans and rescans.
+        for overwrite in [false, true] {
+            let update = LabScanPatientUpdate(currentValue: "OLD, P1000", scanStartValue: "OLD, P1000",
+                previousScanValue: "OLD, P1000", overwrite: overwrite,
+                acceptedValue: "VERIFIED, P2000", suggestedValue: "GUESS, P3000")
+            var field = update.value
+            XCTAssertNil(update.suggestion)
+            XCTAssertFalse(update.suggestion?.confirm(&field) ?? false)
+            XCTAssertEqual(field, "VERIFIED, P2000")
+            XCTAssertEqual(update.scanFilledValue, field)
+        }
+    }
+
+    func testAcceptedAndSuggestedResultCannotOverwriteInterveningPatientEdit() {
+        let update = LabScanPatientUpdate(currentValue: "EDIT, P4000", scanStartValue: "OLD, P1000",
+            previousScanValue: "OLD, P1000", overwrite: true,
+            acceptedValue: "VERIFIED, P2000", suggestedValue: "GUESS, P3000")
+        XCTAssertEqual(update.value, "EDIT, P4000")
+        XCTAssertNil(update.suggestion)
+    }
+
     func testPanMappingRetainsUnknownDoctorGuessAndConflict() {
         XCTAssertTrue(LabScanFieldSuggestion.canOffer(currentValue: "Pan doctor", scanStartValue: "",
             programmaticValue: "Pan doctor"))

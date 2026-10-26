@@ -2,6 +2,33 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class LabCaseCardScanServiceTests: XCTestCase {
+    func testMergedAcceptedPatientSuppressesAIHintForLocalAndStructuredResults() throws {
+        let accepted = try XCTUnwrap(LabPatientLinkService.resolve(input: "SYNTHETIC, S0000", patients: []))
+        for structured in [false, true] {
+            var result = LabCaseCardScanResult(patientResolution: accepted, doctorName: nil,
+                matchedKnownDoctor: false, usedStructuredScan: structured)
+            result.suggestedPatient = "STALE, S0001"
+            result.applySuggestions(doctor: "Synthetic Doctor", patient: "GUESS, G0002")
+            XCTAssertEqual(result.patientResolution, accepted)
+            XCTAssertNil(result.suggestedPatient)
+            XCTAssertEqual(result.suggestedDoctor, "Synthetic Doctor")
+        }
+    }
+
+    func testUnresolvedPatientSuggestionLifecycleStillRequiresConfirmation() {
+        var result = LabCaseCardScanResult(patientResolution: nil, doctorName: nil, matchedKnownDoctor: false)
+        result.applySuggestions(doctor: nil, patient: "GUESS, G0002")
+        XCTAssertNil(result.patientResolution)
+        let update = LabScanPatientUpdate(currentValue: "", scanStartValue: "", previousScanValue: nil,
+            overwrite: false, acceptedValue: nil, suggestedValue: result.suggestedPatient)
+        var field = update.value
+        XCTAssertEqual(field, "")
+        XCTAssertTrue(update.suggestion?.confirm(&field) ?? false)
+        XCTAssertEqual(field, "GUESS, G0002")
+        result.applySuggestions(doctor: nil, patient: nil)
+        XCTAssertNil(result.suggestedPatient)
+    }
+
     func testUnknownDoctorIsSuggestionOnly() {
         let result = LabCaseCardScanResult(patientResolution: nil, doctorName: "Synthetic Doctor", matchedKnownDoctor: false)
         XCTAssertNil(result.doctorName)

@@ -50,7 +50,7 @@ struct LabScanPatientUpdate {
             value = currentValue
             scanFilledValue = previousScanValue
         }
-        if unchanged, let suggestedValue {
+        if unchanged, acceptedValue == nil, let suggestedValue {
             suggestion = LabScanFieldSuggestion(value: suggestedValue, fieldValue: value)
         } else {
             suggestion = nil

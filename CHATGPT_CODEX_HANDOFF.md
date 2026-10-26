@@ -24,6 +24,8 @@ Writer: Codex (GPT-6, exact runtime unavailable) | scope: approved sync late-com
 
 Writer: Codex (GPT-6, exact runtime model unavailable) | scope: sync feed and synthetic regressions | UTC: 2026-10-25 | state: released for draft PR and exact-head CI; local non-billable checks attempted, read-only gpt-6.1-sol fallback review addressed (model independence unverified); no merge/deploy/paid calls
 
+Writer: Codex (GPT-6 exact runtime unavailable) | scope: Riley approved review corrections | UTC: 2026-10-26 | state: released for independent Codex review and exact-head CI; no merge/deploy/paid calls
+
 Writer: Codex (GPT-6, exact runtime model unavailable) | scope: Quick Log suggestions, deployment proposal and offline harness | UTC: 2026-10-25 | state: released for draft PR and exact-head CI; local non-billable checks attempted, read-only gpt-6.1-sol fallback review addressed (model independence unverified); no merge/deploy/paid calls
 
 # ChatGPT Codex Handoff

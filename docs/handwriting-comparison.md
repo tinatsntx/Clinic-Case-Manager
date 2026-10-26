@@ -6,4 +6,6 @@ After separate paid-run authorization, collect JSON rows with synthetic=true, mo
 
 Official model documentation checked 2026-10-25: https://developers.openai.com/api/docs/models/gpt-5.6-sol , https://developers.openai.com/api/docs/models/gpt-5.6-luna , https://developers.openai.com/api/docs/models/gpt-5.6-terra . All list image input, Responses and reasoning effort none. Account-specific access remains unverified.
 
-render.yaml proposes sol with luna,terra fallbacks. autoDeploy is enabled: merging this change can switch the production clinical proxy model. Tina must approve any merge separately. Real-card quality, 15-second latency and incremental cost remain unverified; this is not deployment authorization. ai-proxy config.js and server.js remain untouched to preserve PR146 security work.
+A separate parked model-switch draft proposes sol with luna,terra fallbacks; Quick Log render.yaml remains identical to main. autoDeploy is enabled: merging this change can switch the production clinical proxy model. Tina must approve any merge separately. Real-card quality, 15-second latency and incremental cost remain unverified; this is not deployment authorization. ai-proxy config.js and server.js remain untouched to preserve PR146 security work.
+
+Provider error-log redaction and retention/BAA review remain unresolved prerequisites. No changes to ai-proxy config.js or server.js are proposed here; any such change needs separately reported scope and review.

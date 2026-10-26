@@ -1026,7 +1026,7 @@ describe("PostgresCaseStore operational-asset store seam", () => {
 
 describe("case sync database watermark", () => {
   it("uses the server statement boundary and includes long transactions", async () => {
-    const pool = new ScriptedPool([[{safe_before: "2026-10-25T12:00:00Z", hidden_sessions: "0", prepared_transactions: "0"}]]);
+    const pool = new ScriptedPool([[{safe_before: "2026-10-25T12:00:00Z", hidden_sessions: "0", prepared_transactions: "0", full_visibility: true}]]);
     const store = new PostgresCaseStore("postgresql://synthetic.invalid/synthetic", pool);
     expect(await store.caseSyncSafeBefore(30000)).toBe("2026-10-25T12:00:00.000Z");
     expect(pool.queries[0].values).toEqual([30000]);
@@ -1036,8 +1036,9 @@ describe("case sync database watermark", () => {
   });
 
   it.each([
-    {safe_before: "2026-10-25T12:00:00Z", hidden_sessions: "1", prepared_transactions: "0"},
-    {safe_before: "2026-10-25T12:00:00Z", hidden_sessions: "0", prepared_transactions: "1"},
+    {safe_before: "2026-10-25T12:00:00Z", hidden_sessions: "1", prepared_transactions: "0", full_visibility: true},
+    {safe_before: "2026-10-25T12:00:00Z", hidden_sessions: "0", prepared_transactions: "1", full_visibility: true},
+    {safe_before: "2026-10-25T12:00:00Z", hidden_sessions: "0", prepared_transactions: "0", full_visibility: false},
     {}
   ])("refuses an unbounded transaction snapshot", async row => {
     const store = new PostgresCaseStore("postgresql://synthetic.invalid/synthetic", new ScriptedPool([[row]]));

@@ -8,6 +8,8 @@ Writer: Codex (GPT-6 exact runtime unavailable) | scope: Riley approved review c
 
 Writer: Codex (GPT-6, exact runtime model unavailable) | scope: typed Return lookup and scanner regressions | UTC: 2026-10-25 | state: released for draft PR and exact-head CI; local non-billable checks attempted, read-only gpt-6.1-sol fallback review addressed (model independence unverified); no merge/deploy/paid calls
 Writer: Codex (exact runtime unavailable) | scope: approved minimal audit patches and Zod compatibility | UTC: 2026-10-26 | state: released for exact-head CI and formal review; local checks and read-only quality review completed; no model/production actions
+Writer: Codex (GPT-6 exact runtime unavailable) | scope: Riley approved review corrections | UTC: 2026-10-26 | state: released for independent Codex review and exact-head CI; no merge/deploy/paid calls
+
 Writer: Codex (GPT-6, exact runtime unavailable) | scope: approved sync late-commit boundary and synthetic PostgreSQL CI regression | UTC: 2026-10-25 | state: released for exact-head synthetic CI; 65 targeted tests/build passed; read-only fallback review addressed, independence unverified; no merge/deploy/paid calls
 
 Writer: Codex (GPT-6, exact runtime model unavailable) | scope: sync feed and synthetic regressions | UTC: 2026-10-25 | state: released for draft PR and exact-head CI; local non-billable checks attempted, read-only gpt-6.1-sol fallback review addressed (model independence unverified); no merge/deploy/paid calls

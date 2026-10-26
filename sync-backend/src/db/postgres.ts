@@ -578,15 +578,16 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     // activity snapshot. Use the DB clock for both writes and this boundary.
     const result = await this.pool.query(`SELECT
       LEAST(statement_timestamp() - ($1::double precision * interval '1 millisecond'),
-        COALESCE(min(xact_start) FILTER (WHERE pid <> pg_backend_pid()) - interval '1 millisecond',
+        COALESCE(min(xact_start) FILTER (WHERE pid <> pg_backend_pid() AND backend_type = 'client backend' AND backend_xid IS NOT NULL) - interval '1 millisecond',
           statement_timestamp())) AS safe_before,
-      count(*) FILTER (WHERE pid <> pg_backend_pid() AND (state IS NULL OR state = 'disabled')) AS hidden_sessions,
+      count(*) FILTER (WHERE pid <> pg_backend_pid() AND backend_type = 'client backend' AND (state IS NULL OR state = 'disabled')) AS hidden_sessions,
+      ((SELECT rolsuper FROM pg_roles WHERE rolname = current_user) OR pg_has_role(current_user, 'pg_read_all_stats', 'USAGE')) AS full_visibility,
       (SELECT count(*) FROM pg_prepared_xacts WHERE database = current_database()) AS prepared_transactions
       FROM pg_stat_activity WHERE datname = current_database()`, [settleMs]);
     const row = result.rows[0];
     // An invisible writer or detached prepared transaction cannot be bounded
     // from this activity snapshot. Fail closed rather than advance past it.
-    if (!row?.safe_before || Number(row.hidden_sessions) > 0 || Number(row.prepared_transactions) > 0) {
+    if (!row?.safe_before || row.full_visibility !== true || Number(row.hidden_sessions) > 0 || Number(row.prepared_transactions) > 0) {
       throw new Error("Case sync watermark requires visible database transactions and no prepared transactions.");
     }
     return new Date(row.safe_before as string).toISOString();

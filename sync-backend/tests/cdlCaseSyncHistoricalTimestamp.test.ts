@@ -187,3 +187,29 @@ it("recovers a legacy cursor poisoned by a future client timestamp once", async 
   expect((await pullAll(app, recovery.cursor)).cases).toBe(0);
   await app.close();
 });
+
+
+it("pages same-millisecond ties, holds recent rows and pages legacy replay without gaps", async () => {
+  vi.useFakeTimers({toFake: ["Date"]});
+  vi.setSystemTime(new Date("2026-10-25T12:02:00Z"));
+  const store = new MemoryCaseStore(syntheticSeedCases);
+  store.listCaseSyncChangeTimes = async () => new Map(syntheticSeedCases.map((row, i) => [row.sync.stableId,
+    i === 1 ? "2026-10-25T12:01:59.000Z" : "2026-10-25T12:00:00.000Z"]));
+  const app = buildApp({config: testConfig({iphoneBidirectionalSyncEnabled: true, syncPullSettleMs: 30000}), store});
+  let cursor = Buffer.from(JSON.stringify({v: 1, changedAt: "2099-01-01T00:00:00.000Z", stableId: syntheticSeedCases[0].sync.stableId})).toString("base64url");
+  const seen: string[] = [];
+  for (let i = 0; i < 2; i++) {
+    const response = await app.inject({method: "POST", url: "/v1/sync/cdl-cases/pull", headers: viewerHeaders,
+      payload: {clientId: "synthetic-paged", sinceCursor: cursor, limit: 1}});
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    seen.push(...body.cases.map((row: {sync: {stableId: string}}) => row.sync.stableId));
+    cursor = body.nextCursor;
+    expect(body.hasMore).toBe(i === 0);
+  }
+  expect(seen).toEqual([syntheticSeedCases[0].sync.stableId, syntheticSeedCases[2].sync.stableId]);
+  expect((await pullAll(app, cursor)).cases).toBe(0);
+  vi.setSystemTime(new Date("2026-10-25T12:02:31Z"));
+  expect((await pullAll(app, cursor)).cases).toBe(1);
+  await app.close();
+});

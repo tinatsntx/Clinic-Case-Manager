@@ -1,3 +1,5 @@
+Writer: Codex (runtime ID unavailable) | scope: separately authorized GPT6.1 Terra render proposal and mocked compatibility test only | UTC: 2026-10-26 | state: active; no paid calls/activation/merge/deploy
+
 # ChatGPT Codex Handoff
 
 Writer: Claude Code (claude-opus-5-5) | task: restore iPhone receive camera scanning | scope: revert source/tests/QA of 5ea3bc47 (receiving capture rewrite) to the pre-change a5e8ebda scanner; keep Lab doctor selector and investigation doc | UTC: 2026-10-14T13:14:56Z | state: released after commit; Tina reported the camera no longer picks up case numbers after 5ea3bc47; native proof via macOS CI; no deploy/PHI

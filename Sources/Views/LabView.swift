@@ -534,9 +534,7 @@ private struct QuickLogSection: View {
     @State private var caseCardScanMessageIsError: Bool = false
     @State private var casePanColorDetectionMessage: String?
     @State private var casePanColorDetectionIsWarning: Bool = false
-    @State private var suggestedPanColorName: String?
-    @State private var suggestedDoctor: String?
-    @State private var suggestedPatient: String?
+    @State private var scanSuggestions = LabScanSuggestions()
     @State private var usesSuggestedDueDate: Bool = true
     @State private var taskPerformanceMemo = LabTaskPerformanceMemo()
 
@@ -558,17 +556,18 @@ private struct QuickLogSection: View {
 
     @ViewBuilder
     private var caseCardSuggestions: some View {
-        if let suggestion = suggestedDoctor {
-                Button("Best guess: \(suggestion). Tap to confirm.") {
-                    doctorName = suggestion
-                    suggestedDoctor = nil
+        if let suggestion = scanSuggestions.doctor, suggestion.confirmedValue(currentValue: doctorName) != nil {
+                Button("Best guess: \(suggestion.value). Tap to confirm.") {
+                    guard suggestion.confirm(&doctorName) else { return }
+                    doctorFieldSource = .user
+                    scanSuggestions.doctor = nil
                 }
             }
-            if let suggestion = suggestedPatient {
-                Button("Best guess: \(suggestion). Tap to confirm.") {
-                    patientDisplayKey = suggestion
+            if let suggestion = scanSuggestions.patient, suggestion.confirmedValue(currentValue: patientDisplayKey) != nil {
+                Button("Best guess: \(suggestion.value). Tap to confirm.") {
+                    guard suggestion.confirm(&patientDisplayKey) else { return }
                     scanFilledPatientValue = nil
-                    suggestedPatient = nil
+                    scanSuggestions.patient = nil
                 }
             }
     }
@@ -603,8 +602,7 @@ private struct QuickLogSection: View {
                         Button("Remove photo", role: .destructive) {
                             selectedPhotoItem = nil
                             scanDiagnostics = nil
-                            suggestedDoctor = nil
-                            suggestedPatient = nil
+                            scanSuggestions.clear()
                             selectedPhotoImage = nil
                             caseCardScanMessage = nil
                             selectedPanColorName = ""
@@ -612,9 +610,7 @@ private struct QuickLogSection: View {
                             isDetectingPanColor = false
                             casePanColorDetectionMessage = nil
                             casePanColorDetectionIsWarning = false
-                            suggestedPanColorName = nil
-                            suggestedDoctor = nil
-                            suggestedPatient = nil
+                            scanSuggestions.clear()
                         }
                     }
                 }
@@ -648,7 +644,7 @@ private struct QuickLogSection: View {
 
             if let scanDiagnostics { LabCaseCardScanDetailsView(diagnostics: scanDiagnostics) }
 
-            LabPanColorPicker(selection: $selectedPanColorName, message: casePanColorDetectionMessage, isWarning: casePanColorDetectionIsWarning, isDetecting: isDetectingPanColor, suggestion: suggestedPanColorName)
+            LabPanColorPicker(selection: $selectedPanColorName, message: casePanColorDetectionMessage, isWarning: casePanColorDetectionIsWarning, isDetecting: isDetectingPanColor, suggestion: scanSuggestions.panColor)
 
             Button {
                 showDoctorPicker = true
@@ -738,8 +734,7 @@ private struct QuickLogSection: View {
         .fullScreenCover(isPresented: $showCamera) {
             CameraImagePicker { image in
                 scanDiagnostics = nil
-                suggestedDoctor = nil
-                suggestedPatient = nil
+                scanSuggestions.clear()
                 selectedPhotoImage = image
                 detectAndApplyPanColor(from: image)
                 showCamera = false
@@ -782,14 +777,14 @@ private struct QuickLogSection: View {
             syncCaptureState()
         }
         .onChange(of: patientDisplayKey) { _, value in
-            suggestedPatient = nil
+            if scanSuggestions.patient?.confirmedValue(currentValue: value) == nil { scanSuggestions.patient = nil }
             if value != scanFilledPatientValue { scanFilledPatientValue = nil }
         }
         .onChange(of: selectedStatus) { _, _ in
             AppHaptics.selection()
         }
         .onChange(of: doctorName) { _, value in
-            suggestedDoctor = nil
+            if scanSuggestions.doctor?.confirmedValue(currentValue: value) == nil { scanSuggestions.doctor = nil }
             if value != lastProgrammaticDoctorValue { doctorFieldSource = value.isEmpty ? .empty : .user }
         }
         .onChange(of: selectedPanColorName) { _, newValue in
@@ -943,17 +938,14 @@ private struct QuickLogSection: View {
         instructionNote = ""
         selectedPhotoItem = nil
         scanDiagnostics = nil
-        suggestedDoctor = nil
-        suggestedPatient = nil
+        scanSuggestions.clear()
         selectedPhotoImage = nil
         caseCardScanMessage = nil
         caseCardScanMessageIsError = false
         selectedPanColorName = ""
         casePanColorDetectionMessage = nil
         casePanColorDetectionIsWarning = false
-        suggestedPanColorName = nil
-        suggestedDoctor = nil
-        suggestedPatient = nil
+        scanSuggestions.clear()
     }
 
     @MainActor
@@ -963,8 +955,7 @@ private struct QuickLogSection: View {
            let image = UIImage(data: data) {
             guard self.selectedPhotoItem == selectedPhotoItem else { return }
             scanDiagnostics = nil
-            suggestedDoctor = nil
-            suggestedPatient = nil
+            scanSuggestions.clear()
             selectedPhotoImage = image
             detectAndApplyPanColor(from: image)
             await scanCaseCard(using: image, overwriteExisting: true)
@@ -1005,6 +996,7 @@ private struct QuickLogSection: View {
     }
 
     private func setProgrammaticDoctor(_ value: String, source: LabDoctorFieldSource) {
+        scanSuggestions.doctor = scanSuggestions.doctor?.rebased(from: doctorName, to: value)
         lastProgrammaticDoctorValue = value
         doctorFieldSource = source
         doctorName = value
@@ -1014,7 +1006,9 @@ private struct QuickLogSection: View {
         guard let mappedDoctor = labSettings.doctorName(forPanColorName: panColorName) else { return }
         if doctorFieldSource != .user {
             setProgrammaticDoctor(mappedDoctor, source: .panColor)
-        } else if let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: mappedDoctor, scannedDoctor: doctorName) {
+        }
+        if let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: mappedDoctor,
+            scannedDoctor: scanSuggestions.doctor?.confirmedValue(currentValue: doctorName) ?? doctorName) {
             casePanColorDetectionMessage = conflict
             casePanColorDetectionIsWarning = true
         }
@@ -1033,15 +1027,20 @@ private struct QuickLogSection: View {
             detectedPanColorName = outcome.selectedPanColorName
             selectedPanColorName = outcome.selectedPanColorName ?? ""
             casePanColorDetectionMessage = outcome.message
-            suggestedPanColorName = outcome.suggestedPanColorName
+            scanSuggestions.panColor = outcome.suggestedPanColorName
             casePanColorDetectionIsWarning = outcome.isWarning
             if let mappedDoctor = outcome.mappedDoctor {
                 if doctorFieldSource == .empty || doctorFieldSource == .panColor {
                     setProgrammaticDoctor(mappedDoctor, source: .panColor)
-                } else if let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: mappedDoctor, scannedDoctor: doctorName) {
+                } else if let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: mappedDoctor, scannedDoctor: scanSuggestions.doctor?.confirmedValue(currentValue: doctorName) ?? doctorName) {
                     casePanColorDetectionMessage = outcome.message + " " + conflict
                     casePanColorDetectionIsWarning = true
                 }
+            }
+            if let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: outcome.mappedDoctor,
+                scannedDoctor: scanSuggestions.doctor?.confirmedValue(currentValue: doctorName) ?? doctorName) {
+                casePanColorDetectionMessage = outcome.message + " " + conflict
+                casePanColorDetectionIsWarning = true
             }
         }
     }
@@ -1056,8 +1055,7 @@ private struct QuickLogSection: View {
 
         isScanningCaseCard = true
         let scanID = UUID()
-        suggestedDoctor = nil
-        suggestedPatient = nil
+        scanSuggestions.clear()
         activeCaseCardScanID = scanID
         let patientAtScanStart = patientDisplayKey
         let doctorAtScanStart = doctorName
@@ -1080,13 +1078,19 @@ private struct QuickLogSection: View {
             )
 
             guard activeCaseCardScanID == scanID, selectedPhotoImage === image else { return }
-            if result.patientResolution == nil, overwriteExisting,
-               let scanFilledPatientValue, patientDisplayKey == scanFilledPatientValue {
-                patientDisplayKey = ""
-                self.scanFilledPatientValue = nil
+            let doctorUnchanged = LabScanFieldSuggestion.canOffer(currentValue: doctorName,
+                scanStartValue: doctorAtScanStart,
+                programmaticValue: doctorFieldSource == .panColor ? lastProgrammaticDoctorValue : nil)
+            let acceptedPatient = result.patientResolution.flatMap { resolution in
+                caseCardScanCanApplyValue(existingValue: trimmedPatient, overwriteExisting: overwriteExisting, result: result)
+                    ? LabCaseCardScanService.preferredPatientFieldValue(from: resolution) : nil
             }
-            suggestedDoctor = doctorName == doctorAtScanStart ? result.suggestedDoctor : nil
-            suggestedPatient = patientDisplayKey == patientAtScanStart ? result.suggestedPatient : nil
+            let patientUpdate = LabScanPatientUpdate(currentValue: patientDisplayKey,
+                scanStartValue: patientAtScanStart, previousScanValue: scanFilledPatientValue,
+                overwrite: overwriteExisting && result.patientResolution == nil, acceptedValue: acceptedPatient, suggestedValue: result.suggestedPatient)
+            patientDisplayKey = patientUpdate.value
+            scanFilledPatientValue = patientUpdate.scanFilledValue
+            scanSuggestions.patient = patientUpdate.suggestion
             scanDiagnostics = result.diagnostics
             if let observation = result.diagnostics?.panColor {
                 applyScanPanColorObservation(observation)
@@ -1105,14 +1109,8 @@ private struct QuickLogSection: View {
                 return
             }
 
-            if let patientResolution = result.patientResolution,
-               patientDisplayKey == patientAtScanStart,
-               caseCardScanCanApplyValue(existingValue: trimmedPatient, overwriteExisting: overwriteExisting, result: result) {
-                patientDisplayKey = LabCaseCardScanService.preferredPatientFieldValue(from: patientResolution)
-                scanFilledPatientValue = patientDisplayKey
-            }
             let panDoctor = labSettings.doctorName(forPanColorName: selectedPanColorName)
-            let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: panDoctor, scannedDoctor: result.doctorName)
+            let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: panDoctor, scannedDoctor: result.doctorName ?? result.suggestedDoctor)
             if let scannedDoctorName = result.doctorName,
                doctorName == doctorAtScanStart, doctorFieldSource != .user, panDoctor == nil,
                caseCardScanCanApplyValue(existingValue: trimmedDoctor, overwriteExisting: overwriteExisting, result: result) {
@@ -1123,6 +1121,9 @@ private struct QuickLogSection: View {
                 casePanColorDetectionIsWarning = true
             }
 
+            scanSuggestions.doctor = doctorUnchanged ? result.suggestedDoctor.map {
+                LabScanFieldSuggestion(value: $0, fieldValue: doctorName)
+            } : nil
             caseCardScanMessageIsError = false
             caseCardScanMessage = caseCardScanDetailedMessage(
                 base: caseCardScanSuccessMessage(
@@ -1151,7 +1152,7 @@ private struct QuickLogSection: View {
         detectedPanColorName = outcome.selectedPanColorName
         selectedPanColorName = outcome.selectedPanColorName ?? ""
         casePanColorDetectionMessage = outcome.message
-        suggestedPanColorName = outcome.suggestedPanColorName
+        scanSuggestions.panColor = outcome.suggestedPanColorName
         casePanColorDetectionIsWarning = outcome.isWarning
         if let mappedDoctor = outcome.mappedDoctor,
            doctorFieldSource == .empty || doctorFieldSource == .panColor {
@@ -1710,9 +1711,9 @@ private struct LabWorkDetailView: View {
     @State private var isDetectingPanColor = false
     @State private var casePanColorDetectionMessage: String?
     @State private var casePanColorDetectionIsWarning = false
-    @State private var suggestedPanColorName: String?
-    @State private var suggestedDoctor: String?
-    @State private var suggestedPatient: String?
+    @State private var scanSuggestions = LabScanSuggestions()
+    @State private var lastProgrammaticDoctorValue: String?
+    @State private var doctorEditRevision = 0
     @State private var doctorName: String
     @State private var patientDisplayKey: String
     @State private var selectedTaskKeys: Set<String>
@@ -1783,17 +1784,17 @@ private struct LabWorkDetailView: View {
 
     @ViewBuilder
     private var caseCardSuggestions: some View {
-        if let suggestion = suggestedDoctor {
-                    Button("Best guess: \(suggestion). Tap to confirm.") {
-                        doctorName = suggestion
-                        suggestedDoctor = nil
+        if let suggestion = scanSuggestions.doctor, suggestion.confirmedValue(currentValue: doctorName) != nil {
+                    Button("Best guess: \(suggestion.value). Tap to confirm.") {
+                        guard suggestion.confirm(&doctorName) else { return }
+                        scanSuggestions.doctor = nil
                     }
                 }
-                if let suggestion = suggestedPatient {
-                    Button("Best guess: \(suggestion). Tap to confirm.") {
-                        patientDisplayKey = suggestion
+                if let suggestion = scanSuggestions.patient, suggestion.confirmedValue(currentValue: patientDisplayKey) != nil {
+                    Button("Best guess: \(suggestion.value). Tap to confirm.") {
+                        guard suggestion.confirm(&patientDisplayKey) else { return }
                         scanFilledPatientValue = nil
-                        suggestedPatient = nil
+                        scanSuggestions.patient = nil
                     }
                 }
     }
@@ -1829,8 +1830,7 @@ private struct LabWorkDetailView: View {
                     if row.cardPhotoRelativePath != nil || selectedPhotoImage != nil {
                         Button("Remove photo", role: .destructive) {
                             scanDiagnostics = nil
-                            suggestedDoctor = nil
-                            suggestedPatient = nil
+                            scanSuggestions.clear()
                             selectedPhotoImage = nil
                             selectedPhotoItem = nil
                             activePanDetectionID = nil
@@ -1873,7 +1873,7 @@ private struct LabWorkDetailView: View {
             if let scanDiagnostics { LabCaseCardScanDetailsView(diagnostics: scanDiagnostics) }
 
             Section("Details") {
-                LabPanColorPicker(selection: $selectedPanColorName, message: casePanColorDetectionMessage, isWarning: casePanColorDetectionIsWarning, isDetecting: isDetectingPanColor, suggestion: suggestedPanColorName)
+                LabPanColorPicker(selection: $selectedPanColorName, message: casePanColorDetectionMessage, isWarning: casePanColorDetectionIsWarning, isDetecting: isDetectingPanColor, suggestion: scanSuggestions.panColor)
                 caseCardSuggestions
                 TextField("Doctor", text: $doctorName)
                 TextField("Patient ID", text: $patientDisplayKey)
@@ -2175,8 +2175,7 @@ private struct LabWorkDetailView: View {
         .fullScreenCover(isPresented: $showCamera) {
             CameraImagePicker { image in
                 scanDiagnostics = nil
-                suggestedDoctor = nil
-                suggestedPatient = nil
+                scanSuggestions.clear()
                 selectedPhotoImage = image
                 detectAndApplyPanColor(from: image)
                 markPhotoForRemoval = false
@@ -2237,16 +2236,23 @@ private struct LabWorkDetailView: View {
         }
         .onChange(of: selectedPanColorName) { _, value in
             guard let mappedDoctor = labSettings.doctorName(forPanColorName: value) else { return }
-            if doctorName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { doctorName = mappedDoctor }
-            else if let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: mappedDoctor, scannedDoctor: doctorName) {
+            if doctorName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    scanSuggestions.doctor = scanSuggestions.doctor?.rebased(from: doctorName, to: mappedDoctor)
+                    lastProgrammaticDoctorValue = mappedDoctor
+                    doctorName = mappedDoctor
+                }
+            else if let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: mappedDoctor, scannedDoctor: scanSuggestions.doctor?.confirmedValue(currentValue: doctorName) ?? doctorName) {
                 casePanColorDetectionMessage = conflict
                 casePanColorDetectionIsWarning = true
             }
         }
         .onChange(of: row.updatedAt) { _, _ in clearTransientScanState() }
-        .onChange(of: doctorName) { _, _ in suggestedDoctor = nil }
+        .onChange(of: doctorName) { _, value in
+            if value != lastProgrammaticDoctorValue { doctorEditRevision += 1 }
+            if scanSuggestions.doctor?.confirmedValue(currentValue: value) == nil { scanSuggestions.doctor = nil }
+        }
         .onChange(of: patientDisplayKey) { _, value in
-            suggestedPatient = nil
+            if scanSuggestions.patient?.confirmedValue(currentValue: value) == nil { scanSuggestions.patient = nil }
             if value != scanFilledPatientValue { scanFilledPatientValue = nil }
         }
         .onChange(of: selectedStatus) { _, _ in
@@ -2523,8 +2529,7 @@ private struct LabWorkDetailView: View {
            let image = UIImage(data: data) {
             guard self.selectedPhotoItem == selectedPhotoItem else { return }
             scanDiagnostics = nil
-            suggestedDoctor = nil
-            suggestedPatient = nil
+            scanSuggestions.clear()
             selectedPhotoImage = image
             detectAndApplyPanColor(from: image)
             markPhotoForRemoval = false
@@ -2538,8 +2543,7 @@ private struct LabWorkDetailView: View {
 
     private func clearTransientScanState() {
         scanDiagnostics = nil
-        suggestedDoctor = nil
-        suggestedPatient = nil
+        scanSuggestions.clear()
         activeCaseCardScanID = nil
         isScanningCaseCard = false
         activePanDetectionID = nil
@@ -2645,14 +2649,23 @@ private struct LabWorkDetailView: View {
             let outcome = LabCardPanColorIntake.outcome(observation: observation, mappings: labSettings.doctorPanColorMappings)
             selectedPanColorName = outcome.selectedPanColorName ?? ""
             casePanColorDetectionMessage = outcome.message
-            suggestedPanColorName = outcome.suggestedPanColorName
+            scanSuggestions.panColor = outcome.suggestedPanColorName
             casePanColorDetectionIsWarning = outcome.isWarning
             if let mappedDoctor = outcome.mappedDoctor {
-                if doctorName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { doctorName = mappedDoctor }
-                else if let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: mappedDoctor, scannedDoctor: doctorName) {
+                if doctorName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    scanSuggestions.doctor = scanSuggestions.doctor?.rebased(from: doctorName, to: mappedDoctor)
+                    lastProgrammaticDoctorValue = mappedDoctor
+                    doctorName = mappedDoctor
+                }
+                else if let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: mappedDoctor, scannedDoctor: scanSuggestions.doctor?.confirmedValue(currentValue: doctorName) ?? doctorName) {
                     casePanColorDetectionMessage = outcome.message + " " + conflict
                     casePanColorDetectionIsWarning = true
                 }
+            }
+            if let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: outcome.mappedDoctor,
+                scannedDoctor: scanSuggestions.doctor?.confirmedValue(currentValue: doctorName) ?? doctorName) {
+                casePanColorDetectionMessage = outcome.message + " " + conflict
+                casePanColorDetectionIsWarning = true
             }
         }
     }
@@ -2667,12 +2680,12 @@ private struct LabWorkDetailView: View {
 
         isScanningCaseCard = true
         let scanID = UUID()
-        suggestedDoctor = nil
-        suggestedPatient = nil
+        scanSuggestions.clear()
         activeCaseCardScanID = scanID
         if selectedPhotoImage == nil { selectedPhotoImage = image }
         let patientAtScanStart = patientDisplayKey
         let doctorAtScanStart = doctorName
+        let doctorRevisionAtScanStart = doctorEditRevision
         caseCardScanMessageIsError = false
         caseCardScanMessage = LabCaseCardScanProgress.readingText.message
         defer { if activeCaseCardScanID == scanID { isScanningCaseCard = false } }
@@ -2690,13 +2703,19 @@ private struct LabWorkDetailView: View {
             )
 
             guard activeCaseCardScanID == scanID, selectedPhotoImage === image else { return }
-            if result.patientResolution == nil, overwriteExisting,
-               let scanFilledPatientValue, patientDisplayKey == scanFilledPatientValue {
-                patientDisplayKey = ""
-                self.scanFilledPatientValue = nil
+            let doctorUnchanged = LabScanFieldSuggestion.canOffer(currentValue: doctorName,
+                scanStartValue: doctorAtScanStart, programmaticValue: lastProgrammaticDoctorValue,
+                userEdited: doctorEditRevision != doctorRevisionAtScanStart)
+            let acceptedPatient = result.patientResolution.flatMap { resolution in
+                caseCardScanCanApplyValue(existingValue: trimmedPatient, overwriteExisting: overwriteExisting, result: result)
+                    ? LabCaseCardScanService.preferredPatientFieldValue(from: resolution) : nil
             }
-            suggestedDoctor = doctorName == doctorAtScanStart ? result.suggestedDoctor : nil
-            suggestedPatient = patientDisplayKey == patientAtScanStart ? result.suggestedPatient : nil
+            let patientUpdate = LabScanPatientUpdate(currentValue: patientDisplayKey,
+                scanStartValue: patientAtScanStart, previousScanValue: scanFilledPatientValue,
+                overwrite: overwriteExisting && result.patientResolution == nil, acceptedValue: acceptedPatient, suggestedValue: result.suggestedPatient)
+            patientDisplayKey = patientUpdate.value
+            scanFilledPatientValue = patientUpdate.scanFilledValue
+            scanSuggestions.patient = patientUpdate.suggestion
             scanDiagnostics = result.diagnostics
             if let observation = result.diagnostics?.panColor {
                 let outcome = LabCardPanColorIntake.outcome(
@@ -2707,10 +2726,12 @@ private struct LabWorkDetailView: View {
                     selectedPanColorName = panColorName
                 }
                 casePanColorDetectionMessage = outcome.message
-                suggestedPanColorName = outcome.suggestedPanColorName
+                scanSuggestions.panColor = outcome.suggestedPanColorName
                 casePanColorDetectionIsWarning = outcome.isWarning
                 if let mappedDoctor = outcome.mappedDoctor,
                    doctorName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    scanSuggestions.doctor = scanSuggestions.doctor?.rebased(from: doctorName, to: mappedDoctor)
+                    lastProgrammaticDoctorValue = mappedDoctor
                     doctorName = mappedDoctor
                 }
             }
@@ -2728,23 +2749,20 @@ private struct LabWorkDetailView: View {
                 return
             }
 
-            if let patientResolution = result.patientResolution,
-               patientDisplayKey == patientAtScanStart,
-               caseCardScanCanApplyValue(existingValue: trimmedPatient, overwriteExisting: overwriteExisting, result: result) {
-                patientDisplayKey = LabCaseCardScanService.preferredPatientFieldValue(from: patientResolution)
-                scanFilledPatientValue = patientDisplayKey
-            }
             if let scannedDoctorName = result.doctorName,
                doctorName == doctorAtScanStart, trimmedDoctor.isEmpty,
                caseCardScanCanApplyValue(existingValue: trimmedDoctor, overwriteExisting: overwriteExisting, result: result) {
                 doctorName = scannedDoctorName
             }
 
-            if let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: labSettings.doctorName(forPanColorName: selectedPanColorName), scannedDoctor: result.doctorName) {
+            if let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: labSettings.doctorName(forPanColorName: selectedPanColorName), scannedDoctor: result.doctorName ?? result.suggestedDoctor) {
                 casePanColorDetectionMessage = conflict
                 casePanColorDetectionIsWarning = true
             }
 
+            scanSuggestions.doctor = doctorUnchanged ? result.suggestedDoctor.map {
+                LabScanFieldSuggestion(value: $0, fieldValue: doctorName)
+            } : nil
             caseCardScanMessageIsError = false
             caseCardScanMessage = caseCardScanDetailedMessage(
                 base: caseCardScanSuccessMessage(

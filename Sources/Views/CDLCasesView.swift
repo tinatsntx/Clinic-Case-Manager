@@ -2991,20 +2991,13 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     private var matches: [CDLCaseLog] {
-        guard receiveTypedInputIsCaseNumber(caseNumber) else { return [] }
-        let key = normalizedCaseKey(CDLCaseSearchService.caseNumberSearchKey(caseNumber) ?? caseNumber)
-        let candidates = openRows.filter { row in
-            guard let caseID = normalizedCaseKey(row.docCaseId), !caseID.isEmpty else { return false }
-            guard let key, !key.isEmpty else { return false }
-            return caseID.contains(key)
-        }
-        if candidates.isEmpty, let key, !key.isEmpty {
-            return openRows.filter { row in
-                let haystack = [row.patientId, row.docCaseId ?? ""].joined(separator: " ").uppercased()
-                return haystack.contains(key)
-            }
-        }
-        return candidates
+        CDLCaseSearchService.receiveLookupMatches(query: caseNumber, rows: openRows)
+    }
+
+    private var receivedTypedMatches: [CDLCaseLog] {
+        CDLCaseSearchService.receiveLookupMatches(
+            query: caseNumber, rows: rows.filter { $0.receivedFromCdlAt != nil }
+        )
     }
 
     var body: some View {
@@ -3140,7 +3133,7 @@ struct ReceiveCDLCaseSheet: View {
             } else if !receiveTypedInputIsCaseNumber(caseNumber) {
                 Text("Enter a CN case number (the CN prefix is optional).")
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
-            } else if !receivedExactMatches(for: CDLCaseSearchService.caseNumberSearchKey(caseNumber) ?? caseNumber).isEmpty {
+            } else if matches.isEmpty && !receivedTypedMatches.isEmpty {
                 Text("Case already received.")
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
             } else if matches.isEmpty {
@@ -3344,7 +3337,9 @@ struct ReceiveCDLCaseSheet: View {
                 if selected != caseNumber { typedLookupAssignment = selected }
                 caseNumber = selected
             } else if found.isEmpty {
-                receiveAlertMessage = "No open case matches this number"
+                receiveAlertMessage = receivedTypedMatches.isEmpty
+                    ? "No open case matches this number"
+                    : "Case already received."
             }
             restoreScannerFocus()
         case let .recognized(value, diagnostics):

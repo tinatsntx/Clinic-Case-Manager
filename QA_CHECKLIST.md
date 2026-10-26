@@ -79,6 +79,8 @@ Use this checklist before shipping a release build.
 - Temporarily simulate proxy failure/unavailable endpoint and verify non-blocking AI failure message appears while manual save flow still works.
 
 ## 8. Receive Case Sheet
+- With fictional received `CN870254-1`, type `870254` slowly and press Return twice: show "Case already received", with no scan log or receive mutation. Repeat with `CN 870254` and `870254-1`.
+- With fictional open suffixes `CN870254-1` and `CN870254-2`, bare `870254` must leave both selectable; explicit `870254-1` selects only that case. A received sibling must not hide an open suffix. `CN8702549-1` must not match bare `870254`.
 - Search for an open case by case number.
 - Mark a case as received and confirm status becomes `completed`.
 - Verify optional note appends to case notes.

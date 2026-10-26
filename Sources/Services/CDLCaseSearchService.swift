@@ -66,6 +66,32 @@ enum CDLCaseSearchService {
         return caseNumber.hasPrefix(key)
     }
 
+    /// Receive lookup prefers an exact number, then the explicitly suffixed
+    /// family. A bare number must not match a different, longer case number.
+    static func receiveLookupMatches(query: String, rows: [CDLCaseLog]) -> [CDLCaseLog] {
+        guard let key = receiveCaseNumber(query) else { return [] }
+        let exact = rows.filter { receiveCaseNumber($0.docCaseId) == key }
+        if !exact.isEmpty { return exact }
+        guard !key.contains("-") else { return [] }
+        return rows.filter { row in
+            guard let number = receiveCaseNumber(row.docCaseId) else { return false }
+            return number.hasPrefix(key + "-")
+        }
+    }
+
+    private static func receiveCaseNumber(_ value: String?) -> String? {
+        guard let value else { return nil }
+        var number = String(value.uppercased().filter {
+            !$0.isWhitespace && $0 != "#" && $0 != "_"
+        })
+        if number.hasPrefix("CN") {
+            number.removeFirst(2)
+            if number.hasPrefix("-") { number.removeFirst() }
+        }
+        guard number.range(of: #"^[0-9]{3,}(?:-[0-9]+)?$"#, options: .regularExpression) != nil else { return nil }
+        return "CN" + number
+    }
+
     private static func clipped(_ value: String?, limit: Int = 1200) -> String {
         let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }

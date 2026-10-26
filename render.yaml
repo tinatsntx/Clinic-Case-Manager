@@ -14,7 +14,7 @@ services:
       - key: AI_IMPORT_FALLBACK_ENABLED
         value: "true"
       - key: OPENAI_MODEL
-        value: gpt-5.6-luna
+        value: gpt-6.1-terra
       - key: OPENAI_MODEL_FALLBACKS
         value: gpt-5.6-terra
       - key: OPENAI_REASONING_EFFORT

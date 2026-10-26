@@ -66,7 +66,7 @@ export const pendingReviewReasonSchema = z.union([
 
 export const pendingReviewItemSchema = z
   .object({
-    stableId: z.string().uuid(),
+    stableId: z.string().guid(),
     conflictingFields: z
       .array(conflictingFieldName)
       .min(0)
@@ -125,7 +125,7 @@ export const pendingReviewResolutionRequestSchema = z
   .object({
     contractVersion: z.literal(1),
     recordType: z.literal("pendingReviewResolutionRequest"),
-    stableId: z.string().uuid(),
+    stableId: z.string().guid(),
     choice: resolutionChoiceSchema,
     requestedAt: isoDateTime,
     requestedByUserId: boundedText(160)

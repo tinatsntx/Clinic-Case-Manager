@@ -14,7 +14,7 @@ const nullableIsoDateTime = isoDateTime.nullable();
 
 // Stricter reading for patientId: must be a UUID string or null.
 // The contract says "UUID string/null", so we require valid UUID format when non-null.
-const nullableUuid = z.string().uuid().nullable();
+const nullableUuid = z.string().guid().nullable();
 
 // Task status enum per contract section 2.
 const taskStatusEnum = z.enum(["pending", "inProgress", "completed", "canceled"]);
@@ -25,7 +25,7 @@ const taskStatusEnum = z.enum(["pending", "inProgress", "completed", "canceled"]
 // causes a parse failure, satisfying the contract's "unknown fields must be rejected" rule.
 export const taskItemRecordSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.string().guid(),
     patientId: nullableUuid,
     dueDate: nullableIsoDateTime,
     status: taskStatusEnum,
@@ -36,7 +36,7 @@ export const taskItemRecordSchema = z
 
 export const taskItemSyncSchema = z
   .object({
-    stableId: z.string().uuid(),
+    stableId: z.string().guid(),
     syncVersion: z.number().int().min(0).max(2_147_483_647),
     createdAt: isoDateTime,
     updatedAt: isoDateTime,

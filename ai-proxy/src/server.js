@@ -148,7 +148,7 @@ async function handleExtract(req, res, requestId, config, logger) {
       requestId,
       durationMs: Date.now() - startedAt,
       statusCode,
-      message: String(error?.message ?? "Unknown error")
+      message: "Extraction failed."
     });
     errorResponse(res, statusCode, error?.message ?? "Internal server error.", requestId);
   }

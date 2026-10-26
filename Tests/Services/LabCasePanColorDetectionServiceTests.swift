@@ -341,3 +341,14 @@ extension LabCasePanColorDetectionServiceTests {
         XCTAssertNil(LabCasePanColorDetectionService.configuredName(forFamily: .green, configuredColorNames: []))
     }
 }
+
+extension LabCasePanColorDetectionServiceTests {
+    func testFlatColoredBackgroundCannotBeConfidentPan() throws {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 260, height: 340)).image { context in
+            UIColor.red.setFill(); context.fill(CGRect(x: 0, y: 0, width: 260, height: 340))
+        }
+        let observation = try XCTUnwrap(LabCasePanColorDetectionService.observePanColor(in: image))
+        XCTAssertEqual(observation.family, .red)
+        XCTAssertFalse(observation.isConfident)
+    }
+}

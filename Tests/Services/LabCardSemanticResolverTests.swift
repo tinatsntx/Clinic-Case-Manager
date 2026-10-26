@@ -505,3 +505,15 @@ extension LabCardSemanticResolverTests {
         XCTAssertNil(LabCardFieldExtractor.unlabeledPatientNameEvidence(from: [line("UPPER POUR", x: 0.1, y: 0.7)]))
     }
 }
+
+extension LabCardSemanticResolverTests {
+    func testTreatmentBoundaryLeavesLabeledIdentityEvidenceSeparate() {
+        let lines = ["Patient Name SYNTHETIC SAM Treatment SAMPLE S9876", "SSN 0000", "Dentist FICTIONAL PROVIDER"].enumerated().map { index, text in
+            OCRLine(text: text, normalizedText: text, boundingBox: CGRect(x: 0, y: 0.8 - Double(index) * 0.1, width: 1, height: 0.05), confidence: 1, pass: .accurateRaw, sourceRegion: nil)
+        }
+        let evidence = LabCardFieldExtractor.extractEvidence(from: lines)
+        XCTAssertEqual(evidence.first { $0.field == .patientName }?.rawText, "SYNTHETIC SAM")
+        XCTAssertEqual(evidence.first { $0.field == .patientIdentifier }?.rawText, "0000")
+        XCTAssertFalse(evidence.contains { $0.rawText.contains("9876") })
+    }
+}

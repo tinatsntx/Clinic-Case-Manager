@@ -45,7 +45,7 @@ const ianaTimezone = z
 
 export const doctorContactRecordSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.string().guid(),
     // Amended 2026-06-10: provider display names already sync on every CDL case
     // row (record.providerName, max 160), so projecting the same display name
     // here adds no new exposure class and enables contact-to-provider joining
@@ -62,7 +62,7 @@ export const doctorContactRecordSchema = z
 
 export const doctorContactSyncSchema = z
   .object({
-    stableId: z.string().uuid(),
+    stableId: z.string().guid(),
     syncVersion: z.number().int().min(0).max(2_147_483_647),
     createdAt: isoDateTime,
     updatedAt: isoDateTime,

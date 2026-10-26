@@ -22,7 +22,7 @@ const aiExtractBodySchema = z
     image_base64: z.string().max(MAX_IMAGE_BASE64_LENGTH),
     ocr_text: z.string().max(MAX_OCR_TEXT_LENGTH).optional(),
     draft_fields: z
-      .record(z.string().max(MAX_DRAFT_FIELD_VALUE_LENGTH))
+      .record(z.string(), z.string().max(MAX_DRAFT_FIELD_VALUE_LENGTH))
       .refine((obj) => Object.keys(obj).length <= MAX_DRAFT_FIELDS, {
         message: `draft_fields may have at most ${MAX_DRAFT_FIELDS} keys`
       })

@@ -5,7 +5,7 @@ import type { AppConfig } from "../config";
 import { CDLCaseService, NotFoundError, SyncConflictError } from "../services/cdlCaseService";
 import { batchSyncSchema, cdlCaseEnvelopeSchema, sinceQuerySchema } from "../validation/cdlCase";
 
-const idParamsSchema = z.object({ id: z.string().uuid() }).strict();
+const idParamsSchema = z.object({ id: z.string().guid() }).strict();
 
 const conflictAuditQuerySchema = z
   .object({ limit: z.coerce.number().int().min(1).max(100).default(50) })

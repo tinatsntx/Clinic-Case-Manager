@@ -5,7 +5,7 @@ import type { AppConfig } from "../config";
 import { evaluateCasePacketReadiness } from "../platform/casePacketReadiness";
 import { CDLCaseService, NotFoundError } from "../services/cdlCaseService";
 
-const paramsSchema = z.object({ caseId: z.string().uuid() }).strict();
+const paramsSchema = z.object({ caseId: z.string().guid() }).strict();
 
 function handleRouteError(error: unknown, reply: FastifyReply) {
   if (error instanceof z.ZodError) {

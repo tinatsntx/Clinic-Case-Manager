@@ -19,7 +19,7 @@ const pullRequestSchema = z
     clientId: clientIdSchema,
     sinceCursor: z.string().trim().min(1).nullable().optional(),
     limit: z.number().int().min(1).optional(),
-    stableIds: z.array(z.string().uuid()).min(1).max(100).optional()
+    stableIds: z.array(z.string().guid()).min(1).max(100).optional()
   })
   .strict();
 
@@ -33,7 +33,7 @@ const pushRequestSchema = z
 
 const pushChangeBaseSchema = z
   .object({
-    stableId: z.string().uuid(),
+    stableId: z.string().guid(),
     baseSyncVersion: z.number().int().min(0),
     clientUpdatedAt: isoDateTime,
     operation: z.enum(["upsert", "archive"])
@@ -44,7 +44,7 @@ const cursorSchema = z
   .object({
     v: z.literal(1),
     changedAt: isoDateTime,
-    stableId: z.string().uuid()
+    stableId: z.string().guid()
   })
   .strict();
 
@@ -118,7 +118,7 @@ function byteLength(value: unknown): number {
 }
 
 function safeStableId(value: unknown): string | null {
-  return typeof value === "string" && z.string().uuid().safeParse(value).success ? value : null;
+  return typeof value === "string" && z.string().guid().safeParse(value).success ? value : null;
 }
 
 function safeOperation(value: unknown): string | null {

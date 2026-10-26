@@ -67,7 +67,7 @@ export function registerSyncRoutes(
           return false;
         }
       }, "Expected an IANA time zone."),
-      caseStableIds: z.array(z.string().uuid().transform((stableId) => stableId.toLowerCase())).max(100_000)
+      caseStableIds: z.array(z.string().guid().transform((stableId) => stableId.toLowerCase())).max(100_000)
     }).strict()
   }).strict();
   const iphoneDashboardSnapshotSchema = z

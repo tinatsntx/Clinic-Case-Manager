@@ -72,7 +72,7 @@ export const labTaskStepTimingSchema = z
 
 export const labWorkLogRecordSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.string().guid(),
     source: z.literal("inHouseLab"),
     status: labWorkLogStatusSchema,
     doctorName: boundedText(160),
@@ -136,7 +136,7 @@ export const labWorkLogRecordSchema = z
 
 export const labWorkLogSyncSchema = z
   .object({
-    stableId: z.string().uuid(),
+    stableId: z.string().guid(),
     syncVersion: z.number().int().min(0).max(2_147_483_647),
     createdAt: isoDateTime,
     updatedAt: isoDateTime,

@@ -17,6 +17,63 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
         XCTAssertEqual(config.duplicateWindow, 0.75, accuracy: 0.001)
     }
 
+    func testSlowTypedReturnKeepsBareNumberForLookup() {
+        var engine = ReceiveKeyboardScanCapture()
+        var text = ""
+        for (index, character) in "870254".enumerated() {
+            let old = text
+            text.append(character)
+            _ = engine.handleTextChange(previous: old, current: text, now: Double(index) * 0.35)
+        }
+        XCTAssertEqual(engine.finalizeAfterIdle(current: text, now: 2.8), .none)
+        XCTAssertEqual(engine.handleSubmit(current: text, now: 3), .typedSubmit(value: text))
+    }
+
+    func testRepeatedTypedReturnNeverEmitsScannerEvent() {
+        var engine = ReceiveKeyboardScanCapture()
+        var value = ""
+        for (index, character) in "CN870254-1".enumerated() {
+            let previous = value
+            value.append(character)
+            _ = engine.handleTextChange(previous: previous, current: value, now: Double(index) * 0.35)
+        }
+        _ = engine.finalizeAfterIdle(current: value, now: 5)
+        // Only recognized/duplicate/unknownBarcode events enter scan logging or
+        // receiving in the sheet. Repeated Returns must stay in typed lookup.
+        for time in [6.0, 6.1, 8.0] {
+            XCTAssertEqual(engine.handleSubmit(current: value, now: time), .typedSubmit(value: value))
+        }
+        _ = engine.handleTextChange(previous: value, current: "", now: 9)
+        _ = engine.handleTextChange(previous: "", current: "CN870255-1", now: 10)
+        guard case .recognized = engine.handleSubmit(current: "CN870255-1", now: 10.01) else {
+            return XCTFail("A fresh real scanner burst must still be recognized")
+        }
+    }
+
+    func testTypedLookupCanonicalizationCannotBecomeScannerBurst() {
+        var engine = ReceiveKeyboardScanCapture()
+        XCTAssertEqual(engine.handleSubmit(current: "870254", now: 1), .typedSubmit(value: "870254"))
+        XCTAssertEqual(engine.handleTextChange(previous: "870254", current: "CN870254-1", now: 1.01, typedLookupSelection: true), .none)
+        XCTAssertEqual(engine.finalizeAfterIdle(current: "CN870254-1", now: 2), .none)
+        XCTAssertEqual(engine.handleSubmit(current: "CN870254-1", now: 3), .typedSubmit(value: "CN870254-1"))
+    }
+
+    func testFastBareNumberBurstStillFailsCNValidation() {
+        var engine = ReceiveKeyboardScanCapture()
+        _ = engine.handleTextChange(previous: "", current: "870254", now: 1)
+        guard case .unknownBarcode = engine.handleSubmit(current: "870254", now: 1.01) else {
+            return XCTFail("Numeric scanner bursts must remain CN-only")
+        }
+    }
+
+    func testFastCNSubmitStillRecognizesScan() {
+        var engine = ReceiveKeyboardScanCapture()
+        _ = engine.handleTextChange(previous: "", current: "CN870254-1", now: 1)
+        guard case .recognized = engine.handleSubmit(current: "CN870254-1", now: 1.01) else {
+            return XCTFail("CN scanner submit must remain recognized")
+        }
+    }
+
     func testNormalizerCompactsCaseCode() {
         let normalized = ReceiveBarcodeNormalizer.normalizedScannedInput(" cn 870254 - 1 ")
         XCTAssertEqual(normalized, "CN870254-1")

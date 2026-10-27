@@ -1,3 +1,10 @@
+Writer: Codex (GPT-6; exact runtime ID unavailable) | task: PR150 received suffixed typed lookup | scope: Receive matching, fictional regressions and QA only | UTC: 2026-10-26T21:20:00Z | state: released after gpt-6.1-sol read-only fallback review; suffix collision finding fixed, no remaining findings; independence unverified; diff check and two portable configuration tests pass; native tests pending macOS CI (Linux lacks Xcode/plutil); fresh formal/Riley review and performed manual Receive QA remain merge gates
+
+Writer: Codex (runtime ID unavailable) | scope: approved PR150 main refresh preserving typed Return/scanner regressions; exact-head verification and gated merge/unsigned artifact | UTC: 2026-10-26 | state: released after local checks and read-only fallback review; native/aggregate CI, branch unsigned IPA, formal/Riley and manual QA evidence required before gated merge; no review triggers/deploy/other-PR edits
+
+Writer: Codex (GPT-6 exact runtime unavailable) | scope: Riley approved review corrections | UTC: 2026-10-26 | state: released for independent Codex review and exact-head CI; no merge/deploy/paid calls
+
+Writer: Codex (GPT-6, exact runtime model unavailable) | scope: typed Return lookup and scanner regressions | UTC: 2026-10-25 | state: released for draft PR and exact-head CI; local non-billable checks attempted, read-only gpt-6.1-sol fallback review addressed (model independence unverified); no merge/deploy/paid calls
 Writer: Codex (exact runtime unavailable) | scope: approved minimal audit patches and Zod compatibility | UTC: 2026-10-26 | state: released for exact-head CI and formal review; local checks and read-only quality review completed; no model/production actions
 
 # ChatGPT Codex Handoff

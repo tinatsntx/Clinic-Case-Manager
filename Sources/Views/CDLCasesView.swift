@@ -547,7 +547,9 @@ struct CDLCasesView: View {
                 walkoverCandidates.append(row)
             }
 
-            let textOK = normalizedSearch.isEmpty || metadata.searchHaystack.contains(normalizedSearch)
+            let textOK = normalizedSearch.isEmpty ||
+                metadata.searchHaystack.contains(normalizedSearch) ||
+                CDLCaseSearchService.caseNumberMatches(query: search, docCaseId: row.docCaseId)
             if textOK && matchesFilter(row, metadata: metadata) {
                 filteredRows.append(row)
             }
@@ -2972,6 +2974,7 @@ struct ReceiveCDLCaseSheet: View {
     @State private var cameraAlertMessage: String?
     @State private var receiveAlertMessage: String?
     @State private var scanDebugLine: String?
+    @State private var typedLookupAssignment: String?
     @State private var keyboardScanCapture = ReceiveKeyboardScanCapture()
     @State private var pendingKeyboardFinalizeTask: Task<Void, Never>?
     @State private var scannerFocusToken: Int = 0
@@ -2988,20 +2991,13 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     private var matches: [CDLCaseLog] {
-        guard receiveInputHasCNPrefix(caseNumber) else { return [] }
-        let key = normalizedCaseKey(caseNumber)
-        let candidates = openRows.filter { row in
-            guard let caseID = normalizedCaseKey(row.docCaseId), !caseID.isEmpty else { return false }
-            guard let key, !key.isEmpty else { return false }
-            return caseID.contains(key)
-        }
-        if candidates.isEmpty, let key, !key.isEmpty {
-            return openRows.filter { row in
-                let haystack = [row.patientId, row.docCaseId ?? ""].joined(separator: " ").uppercased()
-                return haystack.contains(key)
-            }
-        }
-        return candidates
+        CDLCaseSearchService.receiveLookupMatches(query: caseNumber, rows: openRows)
+    }
+
+    private var receivedTypedMatches: [CDLCaseLog] {
+        CDLCaseSearchService.receiveLookupMatches(
+            query: caseNumber, rows: rows.filter { $0.receivedFromCdlAt != nil }
+        )
     }
 
     var body: some View {
@@ -3134,10 +3130,10 @@ struct ReceiveCDLCaseSheet: View {
             if caseNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text("Enter a case number to find and mark received.")
                     .foregroundStyle(.secondary)
-            } else if !receiveInputHasCNPrefix(caseNumber) {
-                Text("Case number must start with CN.")
+            } else if !receiveTypedInputIsCaseNumber(caseNumber) {
+                Text("Enter a CN case number (the CN prefix is optional).")
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
-            } else if !receivedExactMatches(for: caseNumber).isEmpty {
+            } else if matches.isEmpty && !receivedTypedMatches.isEmpty {
                 Text("Case already received.")
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
             } else if matches.isEmpty {
@@ -3291,7 +3287,9 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     private func handleCaseNumberTextChange(oldValue: String, newValue: String) {
-        let event = keyboardScanCapture.handleTextChange(previous: oldValue, current: newValue, now: Date().timeIntervalSinceReferenceDate)
+        let isTypedSelection = typedLookupAssignment == newValue
+        typedLookupAssignment = nil
+        let event = keyboardScanCapture.handleTextChange(previous: oldValue, current: newValue, now: Date().timeIntervalSinceReferenceDate, typedLookupSelection: isTypedSelection)
         handleKeyboardCaptureEvent(event)
         if case .pending = event {
             scheduleKeyboardFinalize()
@@ -3331,6 +3329,19 @@ struct ReceiveCDLCaseSheet: View {
         switch event {
         case .none, .pending:
             return
+        case let .typedSubmit(value):
+            caseNumber = value
+            let found = matches
+            if found.count == 1, let row = found.first {
+                let selected = row.docCaseId ?? value
+                if selected != caseNumber { typedLookupAssignment = selected }
+                caseNumber = selected
+            } else if found.isEmpty {
+                receiveAlertMessage = receivedTypedMatches.isEmpty
+                    ? "No open case matches this number"
+                    : "Case already received."
+            }
+            restoreScannerFocus()
         case let .recognized(value, diagnostics):
             logScanDiagnostics("recognized", diagnostics: diagnostics)
             enqueueRecognizedScan(value: value, source: "keyboard-\(diagnostics.reason)")
@@ -3759,6 +3770,12 @@ private func normalizedScannedCaseInput(_ raw: String, allowNumericFallback: Boo
 
 private func receiveInputHasCNPrefix(_ value: String) -> Bool {
     compactCaseCode(value).hasPrefix("CN")
+}
+
+// Typed lookup only: a bare number ("12345") is treated as "CN12345" to find
+// existing cases. Scanner input stays CN-only (see ReceiveBarcodeNormalizer).
+private func receiveTypedInputIsCaseNumber(_ value: String) -> Bool {
+    receiveInputHasCNPrefix(value) || CDLCaseSearchService.caseNumberSearchKey(value) != nil
 }
 
 private func resolvedDeliveryMode(existingValue: String?, direction: String, digitalCase: Bool) -> String? {

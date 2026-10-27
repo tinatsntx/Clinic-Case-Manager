@@ -30,6 +30,68 @@ enum CDLCaseSearchService {
         )
     }
 
+    /// Canonical CN case-number key for a typed query, or nil when the query is
+    /// not a case number. "12345", "CN12345", "cn 12345", "CN-12345" and
+    /// "#12345" all map to "CN12345". Requires at least 3 digits so short
+    /// numbers do not match every case.
+    static func caseNumberSearchKey(_ query: String) -> String? {
+        var compact = String(query.uppercased().filter { character in
+            !character.isWhitespace && character != "-" && character != "_" && character != "#"
+        })
+        if compact.hasPrefix("CN") {
+            compact.removeFirst(2)
+        }
+        guard compact.count >= 3,
+              compact.allSatisfy({ $0.isASCII && $0.isNumber }) else {
+            return nil
+        }
+        return "CN" + compact
+    }
+
+    /// Uppercased ASCII letters and digits only, e.g. "CN870254-1" -> "CN8702541".
+    static func compactCaseNumber(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let compact = String(value.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) })
+        return compact.isEmpty ? nil : compact
+    }
+
+    /// True when the query is a case number (CN prefix optional) and the case's
+    /// CN number starts with it.
+    static func caseNumberMatches(query: String, docCaseId: String?) -> Bool {
+        guard let key = caseNumberSearchKey(query),
+              let caseNumber = compactCaseNumber(docCaseId),
+              caseNumber.hasPrefix("CN") else {
+            return false
+        }
+        return caseNumber.hasPrefix(key)
+    }
+
+    /// Receive lookup prefers an exact number, then the explicitly suffixed
+    /// family. A bare number must not match a different, longer case number.
+    static func receiveLookupMatches(query: String, rows: [CDLCaseLog]) -> [CDLCaseLog] {
+        guard let key = receiveCaseNumber(query) else { return [] }
+        let exact = rows.filter { receiveCaseNumber($0.docCaseId) == key }
+        if !exact.isEmpty { return exact }
+        guard !key.contains("-") else { return [] }
+        return rows.filter { row in
+            guard let number = receiveCaseNumber(row.docCaseId) else { return false }
+            return number.hasPrefix(key + "-")
+        }
+    }
+
+    private static func receiveCaseNumber(_ value: String?) -> String? {
+        guard let value else { return nil }
+        var number = String(value.uppercased().filter {
+            !$0.isWhitespace && $0 != "#" && $0 != "_"
+        })
+        if number.hasPrefix("CN") {
+            number.removeFirst(2)
+            if number.hasPrefix("-") { number.removeFirst() }
+        }
+        guard number.range(of: #"^[0-9]{3,}(?:-[0-9]+)?$"#, options: .regularExpression) != nil else { return nil }
+        return "CN" + number
+    }
+
     private static func clipped(_ value: String?, limit: Int = 1200) -> String {
         let trimmed = (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }

@@ -152,7 +152,8 @@ final class RuleBasedAgentService: ObservableObject, AgentService {
             ]
             .map(normalize)
             .joined(separator: "|")
-            return haystack.contains(query)
+            return haystack.contains(query) ||
+                CDLCaseSearchService.caseNumberMatches(query: query, docCaseId: row.docCaseId)
         }
         .sorted { $0.updatedAt > $1.updatedAt }
         .prefix(5)

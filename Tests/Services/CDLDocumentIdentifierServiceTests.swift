@@ -116,4 +116,12 @@ final class CDLDocumentIdentifierServiceTests: XCTestCase {
         let typing = CDLDocumentIdentifierService.notes(original, settingDoctorNumber: "D")
         XCTAssertEqual(CDLDocumentIdentifierService.savedDoctorNumber(in: typing), "D")
     }
+
+    func testCaseNumbersListsEveryVisibleCN() {
+        XCTAssertEqual(
+            CDLDocumentIdentifierService.caseNumbers(in: "CN870254-1   CN870255-2"),
+            ["CN870254-1", "CN870255-2"]
+        )
+        XCTAssertNil(CDLDocumentIdentifierService.caseNumber(in: "CN870254-1   CN870255-2"))
+    }
 }

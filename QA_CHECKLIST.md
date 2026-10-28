@@ -80,6 +80,9 @@ Use this checklist before shipping a release build.
 
 ## 8. Receive Case Sheet
 - With fictional received `CN870254-1`, type `870254` slowly and press Return twice: show "Case already received", with no scan log or receive mutation. Repeat with `CN 870254` and `870254-1`.
+- With a receive photo taken and fictional open `CN870256-1`, type `870256-1` (no `CN`) and tap the keyboard check mark: the case is received, the field clears, and the next case can be typed. Without a photo, the check mark finds the case and asks for a photo instead.
+- Open the receive camera on a synthetic card whose open case was saved without `CN` (for example `870257-1`), and on one with two open case numbers in view. The first must auto-select; the second must show both as chips and not auto-select.
+- Hold the receive camera completely still over one synthetic open CN number: it must select within about a second without moving the phone. Pull it away before then and nothing is selected.
 - With fictional open suffixes `CN870254-1` and `CN870254-2`, bare `870254` must leave both selectable; explicit `870254-1` selects only that case. A received sibling must not hide an open suffix. `CN8702549-1` must not match bare `870254`.
 - Search for an open case by case number.
 - Mark a case as received and confirm status becomes `completed`.

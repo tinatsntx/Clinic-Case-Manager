@@ -3243,6 +3243,8 @@ struct ReceiveCDLCaseSheet: View {
 #if canImport(VisionKit)
     private var receiveBarcodeScannerSheetView: some View {
         CaseBarcodeScannerSheet(knownCaseNumbers: openRows.compactMap(\.docCaseId)) { scannedValue in
+            // A selection queued just before Close must not receive anything.
+            guard showBarcodeScanner else { return }
             enqueueRecognizedScan(value: scannedValue, source: "camera")
             showBarcodeScanner = false
         } onClose: {
@@ -3330,12 +3332,21 @@ struct ReceiveCDLCaseSheet: View {
         case .none, .pending:
             return
         case let .typedSubmit(value):
+            guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                restoreScannerFocus()
+                return
+            }
             caseNumber = value
             let found = matches
             if found.count == 1, let row = found.first {
                 let selected = row.docCaseId ?? value
                 if selected != caseNumber { typedLookupAssignment = selected }
                 caseNumber = selected
+                // The keyboard check mark receives one open match, the same way
+                // a camera scan does; a missing photo or combo choice stops here.
+                if receiveIfReady(row: row, label: selected) {
+                    typedLookupAssignment = nil
+                }
             } else if found.isEmpty {
                 receiveAlertMessage = receivedTypedMatches.isEmpty
                     ? "No open case matches this number"
@@ -3369,7 +3380,7 @@ struct ReceiveCDLCaseSheet: View {
     private func enqueueRecognizedScan(value: String, source: String) {
         pendingKeyboardFinalizeTask?.cancel()
         pendingKeyboardFinalizeTask = nil
-        let normalized = normalizedScannedCaseInput(value)
+        let normalized = receiveLookupValue(value, source: source)
         guard !normalized.isEmpty else {
             caseNumber = ""
             receiveAlertMessage = "Scan did not find a CN case number. Scan the CN label or type it manually."
@@ -3406,7 +3417,7 @@ struct ReceiveCDLCaseSheet: View {
         pendingKeyboardFinalizeTask?.cancel()
         pendingKeyboardFinalizeTask = nil
         keyboardScanCapture.reset()
-        let normalized = normalizedScannedCaseInput(rawValue)
+        let normalized = receiveLookupValue(rawValue, source: source)
         guard !normalized.isEmpty else {
             receiveAlertMessage = "Scan did not find a CN case number. Scan the CN label or type it manually."
             restoreScannerFocus()
@@ -3431,54 +3442,39 @@ struct ReceiveCDLCaseSheet: View {
             return false
         }
         guard let row = openMatches.first else { return false }
+        if scanDebugEnabled {
+            logger.debug("[ReceiveScan] source=\(source, privacy: .public) single-open-match")
+        }
+        return receiveIfReady(row: row, label: normalized)
+    }
+
+    /// Receives a single open match unless it still needs a photo or a combo
+    /// component choice. Shared by camera scans and the keyboard check mark.
+    @discardableResult
+    private func receiveIfReady(row: CDLCaseLog, label: String) -> Bool {
         if receivePhotoRequired(for: row), !hasReceivePhoto {
-            receiveAlertMessage = "Case found (\(normalized)). Add a receive photo, then mark received."
+            receiveAlertMessage = "Case found (\(label)). Add a receive photo, then mark received."
             return false
         }
         if CDLCaseComponentService.isComboCase(row),
            !CDLCaseComponentService.outstandingComponents(for: row).isEmpty {
-            receiveAlertMessage = "Combo case found (\(normalized)). Choose which component came back below, or use Receive + close only if both parts returned."
+            receiveAlertMessage = "Combo case found (\(label)). Choose which component came back below, or use Receive + close only if both parts returned."
             return false
-        }
-        if scanDebugEnabled {
-            logger.debug("[ReceiveScan] source=\(source, privacy: .public) auto-mark-received")
         }
         markReceived(row: row)
         return true
     }
 
-    private func openExactMatches(for value: String) -> [CDLCaseLog] {
-        guard let key = normalizedCaseKey(value), !key.isEmpty else { return [] }
-        return openRows.filter { row in
-            guard let rowKey = normalizedCaseKey(row.docCaseId), !rowKey.isEmpty else { return false }
-            return rowKey == key
-        }
-    }
-
+    // CN-optional so a case saved without "CN" (or a scanner payload without
+    // it) still resolves: exact number first, then a unique suffixed family.
     private func receivedExactMatches(for value: String) -> [CDLCaseLog] {
-        guard let key = normalizedCaseKey(value), !key.isEmpty else { return [] }
-        return rows.filter { row in
-            guard row.receivedFromCdlAt != nil else { return false }
-            guard let rowKey = normalizedCaseKey(row.docCaseId), !rowKey.isEmpty else { return false }
-            return rowKey == key
-        }
+        CDLCaseSearchService.receiveLookupMatches(
+            query: value, rows: rows.filter { $0.receivedFromCdlAt != nil }
+        )
     }
 
     private func openResolvedMatches(for value: String) -> [CDLCaseLog] {
-        let exact = openExactMatches(for: value)
-        if !exact.isEmpty { return exact }
-        return openCNFamilyMatches(for: value)
-    }
-
-    private func openCNFamilyMatches(for value: String) -> [CDLCaseLog] {
-        let compact = compactCaseCode(value)
-        guard !compact.isEmpty, compact.hasPrefix("CN"), !compact.contains("-") else { return [] }
-        let prefix = compact + "-"
-        return openRows.filter { row in
-            guard let docCaseId = row.docCaseId else { return false }
-            let rowCompact = compactCaseCode(docCaseId)
-            return rowCompact.hasPrefix(prefix)
-        }
+        CDLCaseSearchService.receiveLookupMatches(query: value, rows: openRows)
     }
 
     private func markReceived(row: CDLCaseLog) {
@@ -3768,6 +3764,15 @@ private func normalizedScannedCaseInput(_ raw: String, allowNumericFallback: Boo
     ReceiveBarcodeNormalizer.normalizedScannedInput(raw, allowNumericFallback: allowNumericFallback)
 }
 
+/// The camera only emits a stored open-case number, so keep it as saved (it
+/// may lack "CN"); hardware-scanner input stays CN-only.
+private func receiveLookupValue(_ raw: String, source: String) -> String {
+    if source == "camera" {
+        return raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    return normalizedScannedCaseInput(raw)
+}
+
 private func receiveInputHasCNPrefix(_ value: String) -> Bool {
     compactCaseCode(value).hasPrefix("CN")
 }
@@ -3985,6 +3990,11 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
         private var pendingAutoCandidate: String?
         private var pendingAutoCandidateHits: Int = 0
         private let autoSelectHitThreshold: Int = 3
+        // The scanner only reports an item again when it changes, so a phone
+        // held still over one case would never reach the hit threshold. The
+        // same open case staying the only pick this long also selects it.
+        private let autoSelectSteadyDelay: TimeInterval = 0.5
+        private var pendingAutoCandidateGeneration: Int = 0
         private var hasStartedScanning: Bool = false
         private var startAttemptInFlight: Bool = false
 
@@ -4015,6 +4025,8 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
         func resetScanningState() {
             hasStartedScanning = false
             startAttemptInFlight = false
+            pendingAutoCandidate = nil
+            pendingAutoCandidateGeneration += 1
         }
         func dataScanner(_ dataScanner: DataScannerViewController, didTapOn item: RecognizedItem) {
             _ = emitIfRecognized(item)
@@ -4035,15 +4047,19 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             guard let rawValue = recognizedValue(from: item) else {
                 return false
             }
-            guard let candidate = ReceiveCameraScanSelector.rankedKnownCandidates(
-                from: [rawValue],
-                knownCaseNumbers: knownCaseNumbers
-            ).first else {
+            // One tapped text item can hold two open cases; leave those to the
+            // candidate chips instead of picking the first.
+            guard let candidate = ReceiveCameraScanSelector.preferredKnownAutoCandidate(
+                from: ReceiveCameraScanSelector.rankedKnownCandidates(
+                    from: [rawValue],
+                    knownCaseNumbers: knownCaseNumbers
+                )
+            ) else {
                 return false
             }
             didEmitValue = true
             DispatchQueue.main.async {
-                self.onScanned(candidate.value)
+                self.onScanned(candidate)
             }
             return true
         }
@@ -4058,9 +4074,10 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
                 self.onCandidatesChanged(values)
             }
             guard !didEmitValue else { return }
-            guard let autoCandidate = ReceiveCameraScanSelector.preferredAutoCandidate(from: candidates) else {
+            guard let autoCandidate = ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: candidates) else {
                 pendingAutoCandidate = nil
                 pendingAutoCandidateHits = 0
+                pendingAutoCandidateGeneration += 1
                 return
             }
             if autoCandidate == pendingAutoCandidate {
@@ -4068,11 +4085,27 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             } else {
                 pendingAutoCandidate = autoCandidate
                 pendingAutoCandidateHits = 1
+                pendingAutoCandidateGeneration += 1
+                scheduleSteadyAutoSelect(autoCandidate, generation: pendingAutoCandidateGeneration)
             }
             guard pendingAutoCandidateHits >= autoSelectHitThreshold else { return }
+            emitAutoCandidate(autoCandidate)
+        }
+
+        private func scheduleSteadyAutoSelect(_ candidate: String, generation: Int) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + autoSelectSteadyDelay) { [weak self] in
+                guard let self,
+                      self.pendingAutoCandidateGeneration == generation,
+                      self.pendingAutoCandidate == candidate else { return }
+                self.emitAutoCandidate(candidate)
+            }
+        }
+
+        private func emitAutoCandidate(_ candidate: String) {
+            guard !didEmitValue else { return }
             didEmitValue = true
             DispatchQueue.main.async {
-                self.onScanned(autoCandidate)
+                self.onScanned(candidate)
             }
         }
         private func recognizedValue(from item: RecognizedItem) -> String? {

@@ -8,9 +8,10 @@ enum CDLDocumentIdentifierService {
         // continuation is malformed, do not quietly fall back to the bare
         // base CN. Short letter/number fragments are OCR of a suffix; a
         // longer word (for example, a following "- HOME" heading) is not.
-        let values = matches(in: normalizedDashes(text), pattern: #"(?i)\b(C[ \t]*N\s*[0-9]{4,}(?:\s*-\s*[0-9]{1,8})?)(?![A-Z0-9]|[ \t]*-|\s*-\s*(?:[0-9]|[A-Z0-9]{1,3}(?![A-Z0-9])))\b"#)
-        return uniqueCaseNumber(values)
+        return uniqueCaseNumber(caseNumbers(in: text))
     }
+
+    private static let caseNumberPattern = #"(?i)\b(C[ \t]*N\s*[0-9]{4,}(?:\s*-\s*[0-9]{1,8})?)(?![A-Z0-9]|[ \t]*-|\s*-\s*(?:[0-9]|[A-Z0-9]{1,3}(?![A-Z0-9])))\b"#
 
     static func doctorNumber(in text: String) -> String? {
         let values = matches(in: text, pattern: #"(?i)\b(D[ \t]*[O0][ \t]*C\s*[0-9]{3,})(?![A-Z0-9])\b"#)
@@ -23,6 +24,12 @@ enum CDLDocumentIdentifierService {
         let compact = compact(value)
         guard let number = caseNumber(in: value), number == compact else { return nil }
         return number
+    }
+
+    /// Every visible CN in one OCR block. Receive uses this with its open-case
+    /// gate, so two CNs side by side no longer hide both cases.
+    static func caseNumbers(in text: String) -> Set<String> {
+        matches(in: normalizedDashes(text), pattern: caseNumberPattern)
     }
 
     static func caseNumber(ocrText: String, barcodes: [String]) -> String? {

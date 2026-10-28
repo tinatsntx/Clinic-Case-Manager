@@ -262,4 +262,151 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
             ).isEmpty
         )
     }
+
+    func testCameraSelectorMatchesBareDigitsOnlyForKnownOpenCase() {
+        XCTAssertEqual(
+            ReceiveCameraScanSelector.rankedKnownCandidates(
+                from: ["Case #: 870254-1"],
+                knownCaseNumbers: ["CN870254-1", "CN222222-1"]
+            ).map(\.value),
+            ["CN870254-1"]
+        )
+        XCTAssertTrue(
+            ReceiveCameraScanSelector.rankedKnownCandidates(
+                from: ["555123", "870254-2", "8702541"],
+                knownCaseNumbers: ["CN870254-1"]
+            ).isEmpty
+        )
+    }
+
+    func testCameraSelectorFindsOpenCaseStoredWithoutCNPrefix() {
+        let ranked = ReceiveCameraScanSelector.rankedKnownCandidates(
+            from: ["CN870254-1"],
+            knownCaseNumbers: ["870254-1"]
+        )
+        XCTAssertEqual(ranked.map(\.value), ["870254-1"])
+        XCTAssertEqual(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: ranked), "870254-1")
+    }
+
+    func testCameraSelectorSeesBothCasesInOneTextBlockWithoutAutoSelecting() {
+        let ranked = ReceiveCameraScanSelector.rankedKnownCandidates(
+            from: ["CN870254-1   CN870255-1"],
+            knownCaseNumbers: ["CN870254-1", "CN870255-1"]
+        )
+        XCTAssertEqual(Set(ranked.map(\.value)), ["CN870254-1", "CN870255-1"])
+        XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: ranked))
+    }
+
+    func testCameraSelectorRanksLabeledCNFirstButLeavesTwoOpenCasesToChips() {
+        let ranked = ReceiveCameraScanSelector.rankedKnownCandidates(
+            from: ["CN870254-1", "870255-1"],
+            knownCaseNumbers: ["CN870254-1", "CN870255-1"]
+        )
+        XCTAssertEqual(ranked.first?.value, "CN870254-1")
+        XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: ranked))
+    }
+
+    func testCameraSelectorNeverAutoSelectsBetweenTwoLabeledOpenCases() {
+        let ranked = ReceiveCameraScanSelector.rankedKnownCandidates(
+            from: ["CN870254-1", "CN870255"],
+            knownCaseNumbers: ["CN870254-1", "CN870255"]
+        )
+        XCTAssertEqual(ranked.count, 2)
+        XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: ranked))
+    }
+
+    func testCameraSelectorKeepsSuffixWrappedOntoNextLine() {
+        XCTAssertTrue(
+            ReceiveCameraScanSelector.rankedKnownCandidates(
+                from: ["CN 935702\n-2"],
+                knownCaseNumbers: ["CN935702"]
+            ).isEmpty
+        )
+        XCTAssertEqual(
+            ReceiveCameraScanSelector.rankedKnownCandidates(
+                from: ["Case 935702\n-2"],
+                knownCaseNumbers: ["CN935702", "CN935702-2"]
+            ).map(\.value),
+            ["CN935702-2"]
+        )
+    }
+
+    func testCameraSelectorDoesNotFoldMisreadPunctuationIntoAnotherCase() {
+        XCTAssertTrue(
+            ReceiveCameraScanSelector.rankedKnownCandidates(
+                from: ["CN870254.1"],
+                knownCaseNumbers: ["CN8702541"]
+            ).isEmpty
+        )
+        XCTAssertEqual(
+            ReceiveCameraScanSelector.rankedKnownCandidates(
+                from: ["8702"],
+                knownCaseNumbers: ["CN8702"]
+            ).map(\.value),
+            ["CN8702"]
+        )
+    }
+
+    func testCameraSelectorDoesNotReadMisreadSuffixAsUnsuffixedCase() {
+        XCTAssertTrue(
+            ReceiveCameraScanSelector.rankedKnownCandidates(
+                from: ["870254.1", "CN870254.1", "CN 870254 / 1"],
+                knownCaseNumbers: ["CN870254"]
+            ).isEmpty
+        )
+    }
+
+    func testCameraSelectorIgnoresDigitsContinuingAnotherNumber() {
+        XCTAssertTrue(
+            ReceiveCameraScanSelector.rankedKnownCandidates(
+                from: ["CN870254 / 935702", "870254 - 935702"],
+                knownCaseNumbers: ["CN935702"]
+            ).isEmpty
+        )
+    }
+
+    func testCameraSelectorIgnoresSpacedDoctorLabels() {
+        XCTAssertTrue(
+            ReceiveCameraScanSelector.rankedKnownCandidates(
+                from: ["D O C 935702", "D H 935702-1", "D O C:       935702"],
+                knownCaseNumbers: ["CN935702", "CN935702-1"]
+            ).isEmpty
+        )
+    }
+
+    func testCameraSelectorIgnoresDigitsAttachedToOtherPrefixes() {
+        XCTAssertTrue(
+            ReceiveCameraScanSelector.rankedKnownCandidates(
+                from: ["DH935702-1", "DOC935702", "AB935702-1"],
+                knownCaseNumbers: ["CN935702-1"]
+            ).isEmpty
+        )
+    }
+
+    func testCameraSelectorIgnoresBareDigitsAfterOtherIdentifierLabels() {
+        XCTAssertTrue(
+            ReceiveCameraScanSelector.rankedKnownCandidates(
+                from: ["DOC: 935702", "ZIP 935702-1", "Phone 935702-1", "DOB 935702-1"],
+                knownCaseNumbers: ["CN935702-1"]
+            ).isEmpty
+        )
+    }
+
+    func testCameraSelectorBareDigitsDoNotCompleteMissingSuffix() {
+        XCTAssertTrue(
+            ReceiveCameraScanSelector.rankedKnownCandidates(
+                from: ["935702"],
+                knownCaseNumbers: ["CN935702-1"]
+            ).isEmpty
+        )
+    }
+
+    func testCameraSelectorKeepsMixedStoredFormatsAmbiguous() {
+        let ranked = ReceiveCameraScanSelector.rankedKnownCandidates(
+            from: ["CN870254-1   CN870255-1"],
+            knownCaseNumbers: ["870254-1", "CN870255-1"]
+        )
+        XCTAssertEqual(Set(ranked.map(\.value)), ["870254-1", "CN870255-1"])
+        XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: ranked))
+    }
 }

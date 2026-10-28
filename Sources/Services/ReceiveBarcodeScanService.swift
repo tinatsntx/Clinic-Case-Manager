@@ -28,6 +28,14 @@ enum ReceiveCameraScanSelector {
             }
     }
 
+    /// Auto-select among known open cases. Every candidate is already a
+    /// distinct open case, so two in view are always left to the chips: a
+    /// higher score is not proof of which card is being received.
+    static func preferredKnownAutoCandidate(from ranked: [ReceiveBarcodeCandidate]) -> String? {
+        guard ranked.count == 1 else { return nil }
+        return ranked.first?.value
+    }
+
     static func preferredAutoCandidate(from ranked: [ReceiveBarcodeCandidate]) -> String? {
         let pool: [ReceiveBarcodeCandidate]
         if ranked.contains(where: { $0.value.hasPrefix("CN") }) {
@@ -54,36 +62,42 @@ enum ReceiveCameraScanSelector {
     /// Camera OCR is allowed to return only a case that is already open in the
     /// receive list. This prevents a clean-looking DH/DC number, a truncated CN
     /// number, or one wrong digit from dismissing the scanner as a failed lookup.
+    /// Open cases are keyed the way typing matches them (CN prefix, spaces and
+    /// dashes ignored), so a case saved without "CN" or in an older format is
+    /// still found. The returned value is the stored case number.
     static func rankedKnownCandidates(
         from rawValues: [String],
         knownCaseNumbers: [String]
     ) -> [ReceiveBarcodeCandidate] {
-        let knownValues = Set(
-            knownCaseNumbers.compactMap {
-                ReceiveBarcodeNormalizer.candidate(from: $0)?.value
-            }
-        )
-        guard !knownValues.isEmpty else { return [] }
+        var knownByKey: [String: String] = [:]
+        for stored in knownCaseNumbers {
+            let trimmed = stored.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let key = ReceiveBarcodeNormalizer.caseKey(trimmed) else { continue }
+            knownByKey[key] = trimmed
+        }
+        guard !knownByKey.isEmpty else { return [] }
 
         var bestPriorityByValue: [String: Int] = [:]
-        for observed in rankedCandidates(from: rawValues) {
-            let resolved: (value: String, bonus: Int)?
-            if knownValues.contains(observed.value) {
-                resolved = (observed.value, 1_000)
-            } else if !observed.value.contains("-") {
-                let familyMatches = knownValues.filter { $0.hasPrefix(observed.value + "-") }
-                resolved = familyMatches.count == 1
-                    ? (familyMatches.first!, 800)
-                    : nil
-            } else {
-                resolved = nil
-            }
+        for raw in rawValues {
+            for observed in ReceiveBarcodeNormalizer.observedCaseKeys(in: raw) {
+                let resolved: (value: String, bonus: Int)?
+                if let stored = knownByKey[observed.key] {
+                    resolved = (stored, 1_000)
+                } else if observed.allowsFamilyMatch, !observed.key.contains("-") {
+                    let familyMatches = knownByKey.filter { $0.key.hasPrefix(observed.key + "-") }
+                    resolved = familyMatches.count == 1
+                        ? (familyMatches.first!.value, 800)
+                        : nil
+                } else {
+                    resolved = nil
+                }
 
-            guard let resolved else { continue }
-            bestPriorityByValue[resolved.value] = max(
-                bestPriorityByValue[resolved.value] ?? Int.min,
-                observed.priority + resolved.bonus
-            )
+                guard let resolved else { continue }
+                bestPriorityByValue[resolved.value] = max(
+                    bestPriorityByValue[resolved.value] ?? Int.min,
+                    observed.priority + resolved.bonus
+                )
+            }
         }
 
         return bestPriorityByValue
@@ -113,6 +127,65 @@ enum ReceiveBarcodeNormalizer {
         // Receive lookup is CN-only; accepting bare numbers creates false case IDs.
         return nil
     }
+
+    /// Case-number match key with the CN prefix, spaces and dash spacing
+    /// removed: "CN 870254 - 1" and "870254-1" both key as "870254-1".
+    static func caseKey(_ value: String) -> String? {
+        var key = compactCaseCode(value.replacingOccurrences(of: #"[‐‑‒–—−]"#, with: "-", options: .regularExpression))
+        if key.hasPrefix("CN") { key.removeFirst(2) }
+        while key.hasPrefix("-") { key.removeFirst() }
+        guard key.contains(where: { $0.isASCII && $0.isNumber }) else { return nil }
+        return key
+    }
+
+    /// Case-number keys visible in one camera item: every CN, plus bare
+    /// 5+ digit numbers (optionally with a numeric suffix) and the whole
+    /// payload. Callers must match these against known open cases only.
+    /// Only a labeled CN may complete a missing suffix; a bare number must
+    /// match an open case exactly and must not follow a DOC/DH/DC, ZIP,
+    /// phone, SSN or date label.
+    static func observedCaseKeys(in raw: String) -> [(key: String, priority: Int, allowsFamilyMatch: Bool)] {
+        let upper = strippingAIMPrefix(from: raw.trimmingCharacters(in: .whitespacesAndNewlines)).uppercased()
+        guard !upper.isEmpty else { return [] }
+        var keys: [(key: String, priority: Int, allowsFamilyMatch: Bool)] = []
+        for number in CDLDocumentIdentifierService.caseNumbers(in: upper) {
+            guard let key = caseKey(number) else { continue }
+            // "CN870254.1" is a misread suffix, not the unsuffixed case.
+            if !key.contains("-"),
+               upper.range(of: #"C\s*N\s*"# + key + #"\s*[.,:;/_]\s*[0-9]"#, options: .regularExpression) != nil {
+                continue
+            }
+            keys.append((key: key, priority: 400 + (key.contains("-") ? 15 : 0), allowsFamilyMatch: true))
+        }
+        let dashed = upper.replacingOccurrences(of: #"[‐‑‒–—−]"#, with: "-", options: .regularExpression)
+        let barePattern = #"(?<![A-Z0-9\-./,:;_])([0-9]{5,}(?:\s*-\s*[0-9]{1,8})?)(?![A-Z0-9]|\s*-|\s*[.,:;/_]\s*[0-9])"#
+        if let regex = try? NSRegularExpression(pattern: barePattern) {
+            let source = dashed as NSString
+            for match in regex.matches(in: dashed, range: NSRange(location: 0, length: source.length)) {
+                let range = match.range(at: 1)
+                let leadStart = max(0, range.location - 32)
+                let lead = source.substring(with: NSRange(location: leadStart, length: range.location - leadStart))
+                    .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+                // Skip other labeled numbers, and digits that continue another
+                // number after punctuation ("CN870254 / 935702").
+                guard lead.range(of: otherIdentifierLabelPattern, options: .regularExpression) == nil,
+                      lead.range(of: #"[0-9] ?[.,:;/_\-] ?$"#, options: .regularExpression) == nil,
+                      let key = caseKey(source.substring(with: range)) else { continue }
+                keys.append((key: key, priority: 330 + (key.contains("-") ? 15 : 0), allowsFamilyMatch: false))
+            }
+        }
+        // The whole payload counts only when it is itself a case number, so
+        // punctuation OCR misread ("CN870254.1") cannot fold into another case.
+        if upper.range(of: #"^(?:CN)?[ \t\-]*[0-9]{4,}(?:\s*[\-‐‑‒–—−]\s*[0-9]{1,8})?$"#, options: .regularExpression) != nil,
+           let whole = caseKey(upper) {
+            keys.append((key: whole, priority: 330, allowsFamilyMatch: false))
+        }
+        return keys
+    }
+
+    /// Labels of numbers on CDL paperwork that are not case numbers.
+    private static let otherIdentifierLabelPattern =
+        #"(?:\bD\s*[O0]\s*C|\bD\s*[HC]|\bZIP|\bPH(?:ONE)?|\bTEL|\bFAX|\bSSN|\bDOB|\bDOD|\bDATE|\bACCT|\bACCOUNT|\bINV(?:OICE)?)\W*$"#
 
     static func compactCaseCode(_ value: String) -> String {
         value

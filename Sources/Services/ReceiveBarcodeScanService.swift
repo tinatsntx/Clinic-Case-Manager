@@ -69,27 +69,29 @@ enum ReceiveCameraScanSelector {
         from rawValues: [String],
         knownCaseNumbers: [String]
     ) -> [ReceiveBarcodeCandidate] {
-        var knownByKey: [String: String] = [:]
-        for stored in knownCaseNumbers {
-            let trimmed = stored.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let key = ReceiveBarcodeNormalizer.caseKey(trimmed) else { continue }
-            knownByKey[key] = trimmed
-        }
-        guard !knownByKey.isEmpty else { return [] }
+        reading(from: rawValues, index: ReceiveKnownCaseIndex(knownCaseNumbers: knownCaseNumbers)).candidates
+    }
 
+    /// One pass over a camera update: the open cases it can select, and the
+    /// labeled CN numbers that match no open case. Those are reported only
+    /// when no open case is in view, so the scanner can say why it is waiting.
+    static func reading(from rawValues: [String], index: ReceiveKnownCaseIndex) -> ReceiveCameraScanReading {
         var bestPriorityByValue: [String: Int] = [:]
+        var unmatched: Set<String> = []
         for raw in rawValues {
             for observed in ReceiveBarcodeNormalizer.observedCaseKeys(in: raw) {
                 let resolved: (value: String, bonus: Int)?
-                if let stored = knownByKey[observed.key] {
+                if let stored = index.storedByKey[observed.key] {
                     resolved = (stored, 1_000)
                 } else if observed.allowsFamilyMatch, !observed.key.contains("-") {
-                    let familyMatches = knownByKey.filter { $0.key.hasPrefix(observed.key + "-") }
+                    let familyMatches = index.storedByKey.filter { $0.key.hasPrefix(observed.key + "-") }
                     resolved = familyMatches.count == 1
                         ? (familyMatches.first!.value, 800)
                         : nil
+                    if familyMatches.isEmpty { unmatched.insert("CN" + observed.key) }
                 } else {
                     resolved = nil
+                    if observed.allowsFamilyMatch { unmatched.insert("CN" + observed.key) }
                 }
 
                 guard let resolved else { continue }
@@ -100,13 +102,46 @@ enum ReceiveCameraScanSelector {
             }
         }
 
-        return bestPriorityByValue
+        let candidates = bestPriorityByValue
             .map { ReceiveBarcodeCandidate(value: $0.key, priority: $0.value) }
             .sorted { lhs, rhs in
                 if lhs.priority == rhs.priority { return lhs.value < rhs.value }
                 return lhs.priority > rhs.priority
             }
+        return ReceiveCameraScanReading(
+            candidates: candidates,
+            unmatchedCaseNumbers: candidates.isEmpty ? unmatched.sorted() : []
+        )
     }
+
+    /// An exact match of a labeled CN number (not a bare number or a suffix
+    /// family guess) can be selected on less repeated evidence.
+    static func isExactLabeledMatch(_ candidate: ReceiveBarcodeCandidate) -> Bool {
+        candidate.priority >= 1_400
+    }
+}
+
+/// Open cases keyed once per scanner session. Rebuilding this on every camera
+/// update ran several regexes per open case many times a second.
+struct ReceiveKnownCaseIndex {
+    let storedByKey: [String: String]
+
+    init(knownCaseNumbers: [String]) {
+        var storedByKey: [String: String] = [:]
+        for stored in knownCaseNumbers {
+            let trimmed = stored.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let key = ReceiveBarcodeNormalizer.caseKey(trimmed) else { continue }
+            storedByKey[key] = trimmed
+        }
+        self.storedByKey = storedByKey
+    }
+}
+
+struct ReceiveCameraScanReading: Equatable {
+    var candidates: [ReceiveBarcodeCandidate]
+    /// Labeled CN numbers in view that are not open (received, closed or
+    /// unknown); empty whenever an open case is in view.
+    var unmatchedCaseNumbers: [String]
 }
 
 enum ReceiveBarcodeNormalizer {
@@ -158,8 +193,7 @@ enum ReceiveBarcodeNormalizer {
             keys.append((key: key, priority: 400 + (key.contains("-") ? 15 : 0), allowsFamilyMatch: true))
         }
         let dashed = upper.replacingOccurrences(of: #"[‐‑‒–—−]"#, with: "-", options: .regularExpression)
-        let barePattern = #"(?<![A-Z0-9\-./,:;_])([0-9]{5,}(?:\s*-\s*[0-9]{1,8})?)(?![A-Z0-9]|\s*-|\s*[.,:;/_]\s*[0-9])"#
-        if let regex = try? NSRegularExpression(pattern: barePattern) {
+        if let regex = bareCaseNumberRegex {
             let source = dashed as NSString
             for match in regex.matches(in: dashed, range: NSRange(location: 0, length: source.length)) {
                 let range = match.range(at: 1)
@@ -182,6 +216,11 @@ enum ReceiveBarcodeNormalizer {
         }
         return keys
     }
+
+    // Compiled once; this runs on every camera update.
+    private static let bareCaseNumberRegex = try? NSRegularExpression(
+        pattern: #"(?<![A-Z0-9\-./,:;_])([0-9]{5,}(?:\s*-\s*[0-9]{1,8})?)(?![A-Z0-9]|\s*-|\s*[.,:;/_]\s*[0-9])"#
+    )
 
     /// Labels of numbers on CDL paperwork that are not case numbers.
     private static let otherIdentifierLabelPattern =

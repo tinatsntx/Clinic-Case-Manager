@@ -409,4 +409,52 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
         XCTAssertEqual(Set(ranked.map(\.value)), ["870254-1", "CN870255-1"])
         XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: ranked))
     }
+
+    private func reading(_ raw: [String], open: [String]) -> ReceiveCameraScanReading {
+        ReceiveCameraScanSelector.reading(from: raw, index: ReceiveKnownCaseIndex(knownCaseNumbers: open))
+    }
+
+    func testCameraReadingReportsLabeledCaseThatIsNotOpen() {
+        let result = reading(["CN555666"], open: ["CN100200"])
+        XCTAssertTrue(result.candidates.isEmpty)
+        XCTAssertEqual(result.unmatchedCaseNumbers, ["CN555666"])
+        XCTAssertEqual(reading(["CN 555666 - 2"], open: []).unmatchedCaseNumbers, ["CN555666-2"])
+    }
+
+    func testCameraReadingStaysQuietWhileAnOpenCaseIsInView() {
+        let result = reading(["CN100200", "CN555666"], open: ["CN100200"])
+        XCTAssertEqual(result.candidates.map(\.value), ["CN100200"])
+        XCTAssertTrue(result.unmatchedCaseNumbers.isEmpty)
+    }
+
+    func testCameraReadingDoesNotReportBareDigitsOrMisreadSuffixes() {
+        XCTAssertTrue(reading(["555666"], open: ["CN100200"]).unmatchedCaseNumbers.isEmpty)
+        XCTAssertTrue(reading(["CN555666.1"], open: ["CN100200"]).unmatchedCaseNumbers.isEmpty)
+        XCTAssertTrue(reading(["DOC 555666"], open: ["CN100200"]).unmatchedCaseNumbers.isEmpty)
+    }
+
+    func testCameraReadingTreatsOpenSuffixFamilyAsKnown() {
+        let single = reading(["CN100200"], open: ["CN100200-1"])
+        XCTAssertEqual(single.candidates.map(\.value), ["CN100200-1"])
+        XCTAssertTrue(single.unmatchedCaseNumbers.isEmpty)
+
+        // Two open suffixes are a choice to make, not a missing case.
+        let ambiguous = reading(["CN100200"], open: ["CN100200-1", "CN100200-2"])
+        XCTAssertTrue(ambiguous.candidates.isEmpty)
+        XCTAssertTrue(ambiguous.unmatchedCaseNumbers.isEmpty)
+    }
+
+    func testOnlyExactLabeledMatchesUseTheFastSelect() {
+        let labeled = reading(["CN100200"], open: ["CN100200"]).candidates
+        XCTAssertEqual(labeled.count, 1)
+        XCTAssertTrue(ReceiveCameraScanSelector.isExactLabeledMatch(labeled[0]))
+
+        let bare = reading(["100200"], open: ["CN100200"]).candidates
+        XCTAssertEqual(bare.count, 1)
+        XCTAssertFalse(ReceiveCameraScanSelector.isExactLabeledMatch(bare[0]))
+
+        let family = reading(["CN100200"], open: ["CN100200-1"]).candidates
+        XCTAssertEqual(family.count, 1)
+        XCTAssertFalse(ReceiveCameraScanSelector.isExactLabeledMatch(family[0]))
+    }
 }

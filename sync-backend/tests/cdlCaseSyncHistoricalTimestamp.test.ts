@@ -236,13 +236,13 @@ it("warns only once per unchanged waiting fence after five minutes, with wait ti
   vi.restoreAllMocks();
 });
 
-it("rejects unknown cursor versions and preserves xid8 precision", async () => {
+it.each([false, true])("rejects unknown cursor versions (targeted=%s) and preserves xid8 precision", async targeted => {
   const store = new MemoryCaseStore(syntheticSeedCases);
   const read = vi.spyOn(store, "readCaseSyncPage");
   const app = buildApp({config: testConfig({iphoneBidirectionalSyncEnabled: true}), store});
   const cursor = (v: number, xid: string) => Buffer.from(JSON.stringify({v, xid, stableId: syntheticSeedCases[0].sync.stableId})).toString("base64url");
   const bad = await app.inject({method: "POST", url: "/v1/sync/cdl-cases/pull", headers: viewerHeaders,
-    payload: {clientId: "synthetic", sinceCursor: cursor(4, "1")}});
+    payload: {clientId: "synthetic", sinceCursor: cursor(4, "1"), ...(targeted ? {stableIds: [syntheticSeedCases[0].sync.stableId]} : {})}});
   expect(bad.statusCode).toBe(400);
   expect(bad.json()).toEqual({error: "invalid_cursor"});
   await app.inject({method: "POST", url: "/v1/sync/cdl-cases/pull", headers: viewerHeaders,

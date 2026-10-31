@@ -319,11 +319,11 @@ export class CDLCaseSyncService {
     }
 
     const requestedStableIds = input.stableIds ? new Set(input.stableIds) : null;
-    const cursor = input.sinceCursor && !requestedStableIds ? decodeCursor(input.sinceCursor) : null;
+    const cursor = input.sinceCursor ? decodeCursor(input.sinceCursor) : null;
     const result = await this.store.readCaseSyncPage({
-      after: cursor?.v === 3 ? cursor : null,
+      after: !requestedStableIds && cursor?.v === 3 ? cursor : null,
       stableIds: input.stableIds,
-      cursorStableId: cursor && !(cursor.v === 3 && cursor.xid === "0" && cursor.stableId === metadataRecordId) ? cursor.stableId : undefined,
+      cursorStableId: !requestedStableIds && cursor && !(cursor.v === 3 && cursor.xid === "0" && cursor.stableId === metadataRecordId) ? cursor.stableId : undefined,
       limit: limit + 1
     });
     if (result.cursorKnown === false) throw new SyncApiError("unknown_cursor", "Sync cursor references an unknown position.");

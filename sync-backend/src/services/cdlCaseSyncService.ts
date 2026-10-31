@@ -327,7 +327,7 @@ export class CDLCaseSyncService {
       limit: limit + 1
     });
     if (result.cursorKnown === false) throw new SyncApiError("unknown_cursor", "Sync cursor references an unknown position.");
-    this.observeFence(result);
+    if (!requestedStableIds) this.observeFence(result);
     const page = result.rows.slice(0, limit);
     const last = page[page.length - 1];
     // Even an empty legacy replay upgrades once. xid 0 + minimum UUID keeps

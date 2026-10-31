@@ -1024,24 +1024,20 @@ describe("PostgresCaseStore operational-asset store seam", () => {
 });
 
 
-describe("case sync database watermark", () => {
-  it("uses the server statement boundary and includes long transactions", async () => {
-    const pool = new ScriptedPool([[{safe_before: "2026-10-25T12:00:00Z", hidden_sessions: "0", prepared_transactions: "0", full_visibility: true}]]);
+describe("case sync database snapshot page", () => {
+  it("reads fence, content and lexicographic page in one statement without monitoring privileges", async () => {
+    const pool = new ScriptedPool([[{fence_xid: "9007199254740995", has_waiting: true, cursor_known: true}]]);
     const store = new PostgresCaseStore("postgresql://synthetic.invalid/synthetic", pool);
-    expect(await store.caseSyncSafeBefore(30000)).toBe("2026-10-25T12:00:00.000Z");
-    expect(pool.queries[0].values).toEqual([30000]);
-    expect(pool.queries[0].text).toContain("statement_timestamp()");
-    expect(pool.queries[0].text).toContain("min(xact_start)");
-    expect(pool.queries[0].text).toContain("state = 'disabled'");
+    const after = {xid: "9007199254740993", stableId: uuid(1)};
+    expect(await store.readCaseSyncPage({after, limit: 3})).toEqual({rows: [], fenceXid: "9007199254740995", hasWaiting: true, cursorKnown: true});
+    expect(pool.queries).toHaveLength(1);
+    expect(pool.queries[0].values).toEqual([after.xid, after.stableId, 3, null, null]);
+    expect(pool.queries[0].text).toContain("pg_snapshot_xmin(pg_current_snapshot())");
+    expect(pool.queries[0].text).toContain("COALESCE(c.sync_xid, '0'::xid8) < f.xid");
+    expect(pool.queries[0].text).not.toMatch(/pg_stat_activity|pg_read_all_stats|clock_timestamp/);
   });
-
-  it.each([
-    {safe_before: "2026-10-25T12:00:00Z", hidden_sessions: "1", prepared_transactions: "0", full_visibility: true},
-    {safe_before: "2026-10-25T12:00:00Z", hidden_sessions: "0", prepared_transactions: "1", full_visibility: true},
-    {safe_before: "2026-10-25T12:00:00Z", hidden_sessions: "0", prepared_transactions: "0", full_visibility: false},
-    {}
-  ])("refuses an unbounded transaction snapshot", async row => {
-    const store = new PostgresCaseStore("postgresql://synthetic.invalid/synthetic", new ScriptedPool([[row]]));
-    await expect(store.caseSyncSafeBefore(30000)).rejects.toThrow("requires visible database transactions");
+  it("fails closed if no fence metadata is returned", async () => {
+    const store = new PostgresCaseStore("postgresql://synthetic.invalid/synthetic", new ScriptedPool([[]]));
+    await expect(store.readCaseSyncPage({limit: 1})).rejects.toThrow("snapshot fence is unavailable");
   });
 });

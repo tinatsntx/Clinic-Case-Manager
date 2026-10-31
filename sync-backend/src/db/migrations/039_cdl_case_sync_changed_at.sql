@@ -1,9 +1,11 @@
--- Server-assigned write time for the iPhone pull feed.
--- sync.updatedAt can carry a client- or backup-supplied timestamp that is
--- older than a device's pull cursor, which hid those cases from pull.
--- Existing rows get the migration time so every device re-pulls them once;
--- already-seen sync versions are no-ops on the iPhone apply planner.
-ALTER TABLE cdl_cases
-  ADD COLUMN IF NOT EXISTS sync_changed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp();
+-- Draft migration: existing rows stay NULL (replayed as xid 0), no table rewrite.
+-- The later default applies only to new rows. Store updates/upserts also stamp it.
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '30s';
 
-CREATE INDEX IF NOT EXISTS cdl_cases_sync_changed_at_idx ON cdl_cases (sync_changed_at, stable_id);
+ALTER TABLE cdl_cases ADD COLUMN IF NOT EXISTS sync_xid xid8;
+ALTER TABLE cdl_cases ALTER COLUMN sync_xid SET DEFAULT pg_current_xact_id();
+
+-- Transactional runner cannot use CONCURRENTLY. See migration-size/lock plan
+-- in docs/case-sync-late-commit-validation.md before any production execution.
+CREATE INDEX IF NOT EXISTS cdl_cases_sync_xid_idx ON cdl_cases (sync_xid, stable_id);

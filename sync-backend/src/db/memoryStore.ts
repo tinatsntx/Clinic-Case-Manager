@@ -7,6 +7,8 @@ import type { PendingReviewBatch, PendingReviewResolutionRequest } from "../vali
 import type { TaskItemEnvelope } from "../validation/taskItem";
 import type {
   CaseStore,
+  CaseSyncPage,
+  CaseSyncPageOptions,
   DoctorContactStore,
   ImportSessionUpdate,
   ImportSessionUpdateOptions,
@@ -60,18 +62,27 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
     return item ? clone(item) : null;
   }
 
-  private readonly caseSyncChangeTimes = new Map<string, string>();
-  private lastCaseSyncChangeMs = 0;
+  private readonly caseSyncXids = new Map<string, bigint>();
+  private lastCaseSyncXid = 0n;
 
-  async listCaseSyncChangeTimes(): Promise<Map<string, string>> {
-    return new Map(this.caseSyncChangeTimes);
+  async readCaseSyncPage(options: CaseSyncPageOptions): Promise<CaseSyncPage> {
+    // No await between content and positions: one atomic in-memory snapshot.
+    const rows = [...this.cases.values()].map(envelope => ({
+      envelope: clone(envelope),
+      position: { xid: this.caseSyncXids.get(envelope.sync.stableId)!.toString(), stableId: envelope.sync.stableId }
+    })).filter(({position}) =>
+      (!options.stableIds || options.stableIds.includes(position.stableId)) &&
+      (!options.after || BigInt(position.xid) > BigInt(options.after.xid) ||
+        (position.xid === options.after.xid && position.stableId > options.after.stableId))
+    ).sort((a, b) => {
+      const xidOrder = BigInt(a.position.xid) < BigInt(b.position.xid) ? -1 : BigInt(a.position.xid) > BigInt(b.position.xid) ? 1 : 0;
+      return (xidOrder || a.position.stableId.localeCompare(b.position.stableId)) * (options.descending ? -1 : 1);
+    });
+    return { rows: rows.slice(0, options.limit), cursorKnown: !options.cursorStableId || this.cases.has(options.cursorStableId), fenceXid: (this.lastCaseSyncXid + 1n).toString(), hasWaiting: false };
   }
 
   private recordCaseSyncChange(stableId: string): void {
-    // Strictly increasing so two writes in the same millisecond keep order.
-    const nowMs = Math.max(Date.now(), this.lastCaseSyncChangeMs + 1);
-    this.lastCaseSyncChangeMs = nowMs;
-    this.caseSyncChangeTimes.set(stableId, new Date(nowMs).toISOString());
+    this.caseSyncXids.set(stableId, ++this.lastCaseSyncXid);
   }
 
   async saveCase(envelope: CDLCaseSyncEnvelope, options: SaveCaseOptions = {}): Promise<CDLCaseSyncEnvelope | null> {

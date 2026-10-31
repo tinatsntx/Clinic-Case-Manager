@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app";
 import { testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
+import { CDLCaseSyncService } from "../src/services/cdlCaseSyncService";
 import { syntheticSeedCases } from "../src/db/seedData";
 
 // Regression: cases written with a sync.updatedAt older than a device's pull
@@ -56,7 +57,7 @@ async function pullAll(app: ReturnType<typeof buildApp>, sinceCursor?: string) {
   return { cases, cursor };
 }
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe("iPhone pull feed after writes with historical timestamps", () => {
   it("delivers backup-imported cases whose updatedAt is older than the device cursor", async () => {
@@ -131,72 +132,68 @@ describe("settled server pull positions", () => {
     await app.close();
   });
 
-  it("withholds recent positions and delivers them after the settle window", async () => {
+  it("uses a strictly increasing memory counter even when the wall clock moves backwards", async () => {
     vi.useFakeTimers({toFake: ["Date"]});
-    vi.setSystemTime(new Date("2026-10-25T12:00:00Z"));
     const store = new MemoryCaseStore(syntheticSeedCases);
-    const app = buildApp({config: testConfig({iphoneBidirectionalSyncEnabled: true, syncPullSettleMs: 30000}), store});
-    expect((await pullAll(app)).cases).toBe(0);
-    vi.setSystemTime(new Date("2026-10-25T12:00:31Z"));
-    expect((await pullAll(app)).cases).toBe(syntheticSeedCases.length);
+    const app = buildApp({config: testConfig({iphoneBidirectionalSyncEnabled: true}), store});
+    const initial = await pullAll(app);
+    vi.setSystemTime(new Date("2000-01-01T00:00:00Z"));
+    await store.saveCase(syntheticSeedCases[0], {allowIdempotentUpsert: true});
+    expect((await pullAll(app, initial.cursor)).cases).toBe(1);
     await app.close();
   });
 
-  it("does not advance past a transaction committing later than 30 seconds", async () => {
-    vi.useFakeTimers({toFake: ["Date"]});
-    vi.setSystemTime(new Date("2026-10-25T12:00:00Z"));
-    const store = new MemoryCaseStore([]) as MemoryCaseStore & {caseSyncSafeBefore: () => Promise<string | null>};
-    let active: string | null = "2026-10-25T11:59:00Z";
-    store.caseSyncSafeBefore = async () => active;
-    const app = buildApp({config: testConfig({iphoneBidirectionalSyncEnabled: true, syncPullSettleMs: 30000}), store});
-    await store.saveCase(syntheticSeedCases[0]);
-    vi.setSystemTime(new Date("2026-10-25T12:01:00Z"));
+  it("does not advance past an open writer and delivers each position once after release", async () => {
+    const store = new MemoryCaseStore(syntheticSeedCases);
+    const read = store.readCaseSyncPage.bind(store);
+    let held = true;
+    vi.spyOn(store, "readCaseSyncPage").mockImplementation(async options => {
+      const page = await read(options);
+      return held ? {...page, rows: [], fenceXid: "1", hasWaiting: true} : page;
+    });
+    const app = buildApp({config: testConfig({iphoneBidirectionalSyncEnabled: true}), store});
     expect((await pullAll(app)).cases).toBe(0);
-    // The old write becomes visible only on commit; a newer committed row must
-    // not have moved the cursor beyond it while the transaction was active.
-    active = null;
+    held = false;
     const committed = await pullAll(app);
-    expect(committed.cases).toBe(1);
+    expect(committed.cases).toBe(syntheticSeedCases.length);
     expect((await pullAll(app, committed.cursor)).cases).toBe(0);
     await app.close();
   });
 });
 
-
-it("does not move a memory-store fallback boundary after a delayed watermark read", async () => {
-  vi.useFakeTimers({toFake: ["Date"]});
-  vi.setSystemTime(new Date("2026-10-25T12:00:40Z"));
-  const store = new MemoryCaseStore(syntheticSeedCases) as MemoryCaseStore & {caseSyncSafeBefore: () => Promise<string | null>};
-  store.caseSyncSafeBefore = async () => {
-    vi.setSystemTime(new Date("2026-10-25T12:02:00Z"));
-    return null;
-  };
-  vi.setSystemTime(new Date("2026-10-25T12:01:00Z"));
-  const app = buildApp({config: testConfig({iphoneBidirectionalSyncEnabled: true, syncPullSettleMs: 30000}), store});
-  expect((await pullAll(app)).cases).toBe(0);
+it("never pairs content with a separately read position", async () => {
+  const store = new MemoryCaseStore(syntheticSeedCases);
+  vi.spyOn(store, "listCases").mockRejectedValue(new Error("separate read forbidden"));
+  vi.spyOn(store, "getCase").mockRejectedValue(new Error("separate cursor read forbidden"));
+  const app = buildApp({config: testConfig({iphoneBidirectionalSyncEnabled: true}), store});
+  const first = await pullAll(app);
+  expect(first.cases).toBe(syntheticSeedCases.length);
+  expect((await pullAll(app, first.cursor)).cases).toBe(0);
   await app.close();
 });
-
 
 it("recovers a legacy cursor poisoned by a future client timestamp once", async () => {
   const app = buildApp({config: testConfig({iphoneBidirectionalSyncEnabled: true}), store: new MemoryCaseStore(syntheticSeedCases)});
   const legacy = Buffer.from(JSON.stringify({v: 1, changedAt: "2099-01-01T00:00:00.000Z", stableId: syntheticSeedCases[0].sync.stableId})).toString("base64url");
   const recovery = await pullAll(app, legacy);
   expect(recovery.cases).toBe(syntheticSeedCases.length);
-  expect(JSON.parse(Buffer.from(recovery.cursor!, "base64url").toString("utf8")).v).toBe(2);
+  expect(JSON.parse(Buffer.from(recovery.cursor!, "base64url").toString("utf8")).v).toBe(3);
   expect((await pullAll(app, recovery.cursor)).cases).toBe(0);
   await app.close();
 });
 
 
-it("pages same-millisecond ties, holds recent rows and pages legacy replay without gaps", async () => {
-  vi.useFakeTimers({toFake: ["Date"]});
-  vi.setSystemTime(new Date("2026-10-25T12:02:00Z"));
+it.each([1, 2])("pages legacy v%s replay once, preserving order and withheld boundaries", async v => {
   const store = new MemoryCaseStore(syntheticSeedCases);
-  store.listCaseSyncChangeTimes = async () => new Map(syntheticSeedCases.map((row, i) => [row.sync.stableId,
-    i === 1 ? "2026-10-25T12:01:59.000Z" : "2026-10-25T12:00:00.000Z"]));
-  const app = buildApp({config: testConfig({iphoneBidirectionalSyncEnabled: true, syncPullSettleMs: 30000}), store});
-  let cursor = Buffer.from(JSON.stringify({v: 1, changedAt: "2099-01-01T00:00:00.000Z", stableId: syntheticSeedCases[0].sync.stableId})).toString("base64url");
+  const read = store.readCaseSyncPage.bind(store);
+  let held = true;
+  vi.spyOn(store, "readCaseSyncPage").mockImplementation(async options => {
+    const page = await read({...options, limit: 100});
+    const visible = held ? page.rows.filter(row => BigInt(row.position.xid) < 3n) : page.rows;
+    return {...page, rows: visible.slice(0, options.limit), fenceXid: held ? "3" : page.fenceXid, hasWaiting: held};
+  });
+  const app = buildApp({config: testConfig({iphoneBidirectionalSyncEnabled: true}), store});
+  let cursor = Buffer.from(JSON.stringify({v, changedAt: "2099-01-01T00:00:00.000Z", stableId: syntheticSeedCases[0].sync.stableId})).toString("base64url");
   const seen: string[] = [];
   for (let i = 0; i < 2; i++) {
     const response = await app.inject({method: "POST", url: "/v1/sync/cdl-cases/pull", headers: viewerHeaders,
@@ -207,9 +204,46 @@ it("pages same-millisecond ties, holds recent rows and pages legacy replay witho
     cursor = body.nextCursor;
     expect(body.hasMore).toBe(i === 0);
   }
-  expect(seen).toEqual([syntheticSeedCases[0].sync.stableId, syntheticSeedCases[2].sync.stableId]);
+  expect(seen).toEqual(syntheticSeedCases.slice(0, 2).map(row => row.sync.stableId));
   expect((await pullAll(app, cursor)).cases).toBe(0);
-  vi.setSystemTime(new Date("2026-10-25T12:02:31Z"));
-  expect((await pullAll(app, cursor)).cases).toBe(1);
+  held = false;
+  const final = await pullAll(app, cursor);
+  expect(final.cases).toBe(1);
+  expect((await pullAll(app, final.cursor)).cases).toBe(0);
+  await app.close();
+});
+
+it("warns only once per unchanged waiting fence after five minutes, with wait time only", async () => {
+  let now = 0;
+  vi.spyOn(performance, "now").mockImplementation(() => now);
+  const store = new MemoryCaseStore([]);
+  let fenceXid = "50";
+  let hasWaiting = true;
+  vi.spyOn(store, "readCaseSyncPage").mockImplementation(async () => ({rows: [], fenceXid, hasWaiting}));
+  const warning = vi.fn();
+  const service = new CDLCaseSyncService(store, 100, 1000000, 0, 300000, warning);
+  const pull = () => service.pull({clientId: "synthetic"}, {id: "synthetic-viewer", role: "viewer"});
+  await pull(); now = 299999; await pull(); expect(warning).not.toHaveBeenCalled();
+  now = 300000; await pull(); now = 900000; await pull();
+  expect(warning.mock.calls).toEqual([[300000]]);
+  fenceXid = "51"; await pull(); now += 300000; await pull();
+  expect(warning.mock.calls).toEqual([[300000], [300000]]);
+  hasWaiting = false; await pull(); now += 900000; await pull();
+  expect(warning).toHaveBeenCalledTimes(2);
+  vi.restoreAllMocks();
+});
+
+it("rejects unknown cursor versions and preserves xid8 precision", async () => {
+  const store = new MemoryCaseStore(syntheticSeedCases);
+  const read = vi.spyOn(store, "readCaseSyncPage");
+  const app = buildApp({config: testConfig({iphoneBidirectionalSyncEnabled: true}), store});
+  const cursor = (v: number, xid: string) => Buffer.from(JSON.stringify({v, xid, stableId: syntheticSeedCases[0].sync.stableId})).toString("base64url");
+  const bad = await app.inject({method: "POST", url: "/v1/sync/cdl-cases/pull", headers: viewerHeaders,
+    payload: {clientId: "synthetic", sinceCursor: cursor(4, "1")}});
+  expect(bad.statusCode).toBe(400);
+  expect(bad.json()).toEqual({error: "invalid_cursor"});
+  await app.inject({method: "POST", url: "/v1/sync/cdl-cases/pull", headers: viewerHeaders,
+    payload: {clientId: "synthetic", sinceCursor: cursor(3, "9007199254740993")}});
+  expect(read.mock.lastCall?.[0].after?.xid).toBe("9007199254740993");
   await app.close();
 });

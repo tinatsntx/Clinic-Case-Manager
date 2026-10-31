@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import type { CaseStore } from "../db/types";
+import type { CaseStore, CaseSyncPage } from "../db/types";
 import type { Actor, AuditEvent, CDLCaseRecord, CDLCaseSyncEnvelope, IPhoneDashboardSnapshot, StoredIPhoneDashboardSnapshot } from "../types";
 import { cdlCaseEnvelopeSchema } from "../validation/cdlCase";
 import { CDLCaseService, SyncConflictError } from "./cdlCaseService";
@@ -40,15 +40,16 @@ const pushChangeBaseSchema = z
   })
   .passthrough();
 
-const cursorSchema = z
-  .object({
-    v: z.union([z.literal(1), z.literal(2)]),
-    changedAt: isoDateTime,
-    stableId: z.string().guid()
-  })
-  .strict();
-
+const legacyCursorSchema = z.object({
+  v: z.union([z.literal(1), z.literal(2)]), changedAt: isoDateTime, stableId: z.string().guid()
+}).strict();
+const cursorSchema = z.object({
+  v: z.literal(3),
+  xid: z.string().regex(/^(0|[1-9][0-9]*)$/u).refine(value => BigInt(value) <= 18446744073709551615n),
+  stableId: z.string().guid()
+}).strict();
 type SyncCursor = z.infer<typeof cursorSchema>;
+type AnySyncCursor = SyncCursor | z.infer<typeof legacyCursorSchema>;
 type PullRequest = z.infer<typeof pullRequestSchema>;
 type PushRequest = z.infer<typeof pushRequestSchema>;
 type PushChangeBase = z.infer<typeof pushChangeBaseSchema>;
@@ -141,29 +142,13 @@ function invalidCaseErrorCode(error: z.ZodError): string {
   return path ? `invalid_case_${path}` : "invalid_case";
 }
 
-// Pull-feed position. Includes the server-assigned write time when the store
-// tracks it, so a write whose sync.updatedAt is older than a device cursor
-// (backup import, web client timestamps) is not skipped by that cursor.
-const serverChangedAtKey = Symbol("serverChangedAt");
-type FeedEnvelope = CDLCaseSyncEnvelope & { [serverChangedAtKey]?: string };
-
-function changeTime(envelope: FeedEnvelope): string {
-  // Client timestamps never move the pull cursor, including future dates.
-  return envelope[serverChangedAtKey]!;
-}
-
-function compareChangePosition(a: { changedAt: string; stableId: string }, b: { changedAt: string; stableId: string }): number {
-  const time = a.changedAt.localeCompare(b.changedAt);
-  return time !== 0 ? time : a.stableId.localeCompare(b.stableId);
-}
-
 function encodeCursor(cursor: SyncCursor): string {
   return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
 }
 
-function decodeCursor(value: string): SyncCursor {
+function decodeCursor(value: string): AnySyncCursor {
   try {
-    return cursorSchema.parse(JSON.parse(Buffer.from(value, "base64url").toString("utf8")));
+    return z.union([cursorSchema, legacyCursorSchema]).parse(JSON.parse(Buffer.from(value, "base64url").toString("utf8")));
   } catch {
     throw new SyncApiError("invalid_cursor", "Sync cursor is invalid.");
   }
@@ -293,12 +278,15 @@ function normalizeIncomingEnvelope(
 
 export class CDLCaseSyncService {
   private readonly caseService: CDLCaseService;
+  private fenceWait: { xid: string; since: number; warned: boolean } | null = null;
 
   constructor(
     private readonly store: CaseStore,
     private readonly maxBatch: number,
     private readonly maxBytes: number,
-    private readonly pullSettleMs = 30_000
+    _pullSettleMs = 0, // Deprecated compatibility option; XID correctness has no settle delay.
+    private readonly fenceLagWarnMs = 300_000,
+    private readonly warnFenceLag: (waitMs: number) => void = waitMs => console.warn("Case sync fence is waiting", { waitMs })
   ) {
     this.caseService = new CDLCaseService(store);
   }
@@ -331,22 +319,26 @@ export class CDLCaseSyncService {
     }
 
     const requestedStableIds = input.stableIds ? new Set(input.stableIds) : null;
-    const cursor = input.sinceCursor && !requestedStableIds ? await this.requireKnownCursor(input.sinceCursor) : null;
-    const all = await this.sortedCases();
-    const filtered = requestedStableIds
-      ? all.filter((item) => requestedStableIds.has(item.sync.stableId))
-      : cursor?.v === 2
-        ? all.filter((item) => compareChangePosition({ changedAt: changeTime(item), stableId: item.sync.stableId }, cursor) > 0)
-        : all;
-    const page = filtered.slice(0, limit);
-    const nextCursor = requestedStableIds
-      ? (input.sinceCursor ?? null)
-      : page.length
-        ? encodeCursor({ v: 2, changedAt: changeTime(page[page.length - 1]), stableId: page[page.length - 1].sync.stableId })
-        : (input.sinceCursor ?? null);
-    const activeCases = page.filter((item) => !item.sync.deletedAt);
-    const tombstones = page.filter((item) => item.sync.deletedAt).map(tombstoneFor);
-    const hasMore = filtered.length > page.length;
+    const cursor = input.sinceCursor && !requestedStableIds ? decodeCursor(input.sinceCursor) : null;
+    const result = await this.store.readCaseSyncPage({
+      after: cursor?.v === 3 ? cursor : null,
+      stableIds: input.stableIds,
+      cursorStableId: cursor && !(cursor.v === 3 && cursor.xid === "0" && cursor.stableId === metadataRecordId) ? cursor.stableId : undefined,
+      limit: limit + 1
+    });
+    if (result.cursorKnown === false) throw new SyncApiError("unknown_cursor", "Sync cursor references an unknown position.");
+    this.observeFence(result);
+    const page = result.rows.slice(0, limit);
+    const last = page[page.length - 1];
+    // Even an empty legacy replay upgrades once. xid 0 + minimum UUID keeps
+    // migration-era NULL rows eligible if the fence currently withholds them.
+    const nextCursor = requestedStableIds ? (input.sinceCursor ?? null)
+      : last ? encodeCursor({ v: 3, ...last.position })
+      : cursor && cursor.v !== 3 ? encodeCursor({ v: 3, xid: "0", stableId: metadataRecordId })
+      : (input.sinceCursor ?? null);
+    const activeCases = page.filter(item => !item.envelope.sync.deletedAt).map(item => item.envelope);
+    const tombstones = page.filter(item => item.envelope.sync.deletedAt).map(item => tombstoneFor(item.envelope));
+    const hasMore = result.rows.length > page.length;
 
     await this.store.addAuditEvent(
       auditEvent(actor, "iphone_sync_pull", metadataRecordId, countFields({
@@ -534,39 +526,29 @@ export class CDLCaseSyncService {
     }
   }
 
-  private async sortedCases(): Promise<FeedEnvelope[]> {
-    // Read write times BEFORE the cases. If a write lands between the two
-    // reads, the newer case content is paired with its older position, so
-    // the worst case is a re-delivery on the next pull, never a skipped edit.
-    const localBoundary = this.pullSettleMs === 0 ? Infinity : Date.now() - this.pullSettleMs;
-    const databaseBoundary = await this.store.caseSyncSafeBefore?.(this.pullSettleMs);
-    const safeBefore = databaseBoundary ? Date.parse(databaseBoundary) : localBoundary;
-    const serverTimes = this.store.listCaseSyncChangeTimes ? await this.store.listCaseSyncChangeTimes() : null;
-    const cases: FeedEnvelope[] = await this.store.listCases(true);
-    if (serverTimes) {
-      for (const item of cases) {
-        const changedAt = serverTimes.get(item.sync.stableId);
-        if (changedAt) item[serverChangedAtKey] = changedAt;
-      }
+  private observeFence(page: CaseSyncPage): void {
+    if (!page.hasWaiting) { this.fenceWait = null; return; }
+    const now = performance.now();
+    if (!this.fenceWait || this.fenceWait.xid !== page.fenceXid) {
+      this.fenceWait = { xid: page.fenceXid, since: now, warned: false };
     }
-    return cases.filter(item => item[serverChangedAtKey] && Date.parse(changeTime(item)) <= safeBefore).sort((a, b) =>
-      compareChangePosition(
-        { changedAt: changeTime(a), stableId: a.sync.stableId },
-        { changedAt: changeTime(b), stableId: b.sync.stableId }
-      )
-    );
+    const waitMs = Math.max(0, now - this.fenceWait.since);
+    if (!this.fenceWait.warned && waitMs >= this.fenceLagWarnMs) {
+      this.fenceWait.warned = true;
+      this.warnFenceLag(Math.floor(waitMs));
+    }
   }
 
   private async currentHighWaterCursor(): Promise<string | null> {
-    const all = await this.sortedCases();
-    const last = all[all.length - 1];
-    return last ? encodeCursor({ v: 2, changedAt: changeTime(last), stableId: last.sync.stableId }) : null;
+    const page = await this.store.readCaseSyncPage({ limit: 1, descending: true });
+    this.observeFence(page);
+    return page.rows[0] ? encodeCursor({ v: 3, ...page.rows[0].position }) : null;
   }
 
-  private async requireKnownCursor(value: string): Promise<SyncCursor> {
+  private async requireKnownCursor(value: string): Promise<AnySyncCursor> {
     const cursor = decodeCursor(value);
     const record = await this.store.getCase(cursor.stableId);
-    if (!record) {
+    if (!record && !(cursor.v === 3 && cursor.xid === "0" && cursor.stableId === metadataRecordId)) {
       throw new SyncApiError("unknown_cursor", "Sync cursor references an unknown position.");
     }
     return cursor;

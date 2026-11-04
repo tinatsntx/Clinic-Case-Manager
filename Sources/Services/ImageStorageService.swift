@@ -79,6 +79,17 @@ final class ImageStorageService {
     // model. Archived case photos keep the larger dimension above.
     private let logger = Logger(subsystem: "com.tinatsntx.cliniccasemanageragent", category: "ImageStorageService")
     private var activeExternalFolderURL: URL?
+    // Decoded photos from on-device storage only, which just this app writes;
+    // while an external folder is set up, nothing is cached (see `load`).
+    // Writes, deletes and storage changes bump the generation, and a load
+    // that started before a bump does not store what it read.
+    private let decodedImageCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 96 * 1024 * 1024
+        return cache
+    }()
+    private let decodedImageCacheLock = NSLock()
+    private var decodedImageCacheGeneration = 0
 
     private init() {}
 
@@ -89,7 +100,27 @@ final class ImageStorageService {
         }
         set {
             UserDefaults.standard.set(newValue.rawValue, forKey: Self.storageLocationKey)
+            invalidateDecodedImages()
         }
+    }
+
+    private func invalidateDecodedImages(filename: String? = nil) {
+        decodedImageCacheLock.lock()
+        decodedImageCacheGeneration += 1
+        if let filename {
+            if let key = sanitizedFilename(filename) {
+                decodedImageCache.removeObject(forKey: key as NSString)
+            }
+        } else {
+            decodedImageCache.removeAllObjects()
+        }
+        decodedImageCacheLock.unlock()
+    }
+
+    private func currentDecodedImageGeneration() -> Int {
+        decodedImageCacheLock.lock()
+        defer { decodedImageCacheLock.unlock() }
+        return decodedImageCacheGeneration
     }
 
     var hasExternalStorageFolder: Bool {
@@ -133,12 +164,14 @@ final class ImageStorageService {
         UserDefaults.standard.set(bookmarkData, forKey: Self.externalFolderBookmarkKey)
         UserDefaults.standard.set(url.path, forKey: Self.externalFolderDisplayPathKey)
         activeExternalFolderURL = url
+        invalidateDecodedImages()
     }
 
     func clearExternalStorageFolder() {
         activeExternalFolderURL = nil
         UserDefaults.standard.removeObject(forKey: Self.externalFolderBookmarkKey)
         UserDefaults.standard.removeObject(forKey: Self.externalFolderDisplayPathKey)
+        invalidateDecodedImages()
         if storageLocation == .externalFolder {
             storageLocation = .documents
         }
@@ -517,11 +550,34 @@ final class ImageStorageService {
     }
 
     func load(filename: String) -> UIImage? {
-        guard let data = readData(filename: filename) else { return nil }
-        return UIImage(data: data)
+        // Views call this from their bodies, which rerun on every keystroke;
+        // reading and decoding the photo each time made typing stall.
+        // Keyed by the name disk access resolves to, so every spelling of a
+        // filename shares one entry and one eviction.
+        guard let cacheKey = sanitizedFilename(filename) else { return nil }
+        let generation = currentDecodedImageGeneration()
+        if let cached = decodedImageCache.object(forKey: cacheKey as NSString) {
+            return cached
+        }
+        guard let found = readDataAndLocation(filename: filename),
+              let image = UIImage(data: found.data) else { return nil }
+        // With an external folder set up, a file there outranks the local copy
+        // and can change outside the app, so nothing is cached.
+        guard !hasExternalStorageFolder, found.location != .externalFolder else { return image }
+        let pixels = image.size.width * image.scale * image.size.height * image.scale
+        decodedImageCacheLock.lock()
+        if decodedImageCacheGeneration == generation {
+            decodedImageCache.setObject(image, forKey: cacheKey as NSString, cost: Int(pixels) * 4)
+        }
+        decodedImageCacheLock.unlock()
+        return image
     }
 
     func readData(filename: String) -> Data? {
+        readDataAndLocation(filename: filename)?.data
+    }
+
+    private func readDataAndLocation(filename: String) -> (data: Data, location: CasePhotoStorageLocation)? {
         guard sanitizedFilename(filename) != nil else { return nil }
         for location in allConfiguredLocations {
             let data: Data? = withResolvedDirectory(for: location) { directory -> Data? in
@@ -537,7 +593,7 @@ final class ImageStorageService {
                 return try? Data(contentsOf: fileURL)
             }
             if let data {
-                return data
+                return (data, location)
             }
         }
         return nil
@@ -545,6 +601,8 @@ final class ImageStorageService {
 
     @discardableResult
     func write(data: Data, filename: String) -> Bool {
+        invalidateDecodedImages(filename: filename)
+        defer { invalidateDecodedImages(filename: filename) }
         let location = storageLocation == .externalFolder && !hasExternalStorageFolder ? CasePhotoStorageLocation.documents : storageLocation
         if write(data: data, filename: filename, to: location) {
             return true
@@ -574,6 +632,8 @@ final class ImageStorageService {
     }
 
     func delete(filename: String) {
+        invalidateDecodedImages(filename: filename)
+        defer { invalidateDecodedImages(filename: filename) }
         guard sanitizedFilename(filename) != nil else { return }
         for location in allConfiguredLocations {
             deleteFromLocation(location, filename: filename)
@@ -639,6 +699,7 @@ final class ImageStorageService {
 
     @discardableResult
     func cleanupUnreferencedFiles(referencedFilenames: Set<String>) -> Int {
+        defer { invalidateDecodedImages() }
         let references = Set(referencedFilenames.compactMap(sanitizedFilename))
         var deletedCount = 0
 
@@ -679,6 +740,7 @@ final class ImageStorageService {
     }
 
     func migrateReferencedFiles(_ referencedFilenames: Set<String>, to destination: CasePhotoStorageLocation) -> (moved: Int, failed: Int) {
+        defer { invalidateDecodedImages() }
         guard destination != .externalFolder || hasExternalStorageFolder else {
             return (0, referencedFilenames.count)
         }

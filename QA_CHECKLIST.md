@@ -106,6 +106,8 @@ Use this checklist before shipping a release build.
 - Navigate all tabs and verify no empty white screens or broken navigation links.
 - Confirm data persists after app restart.
 - Validate overdue counts reflect the configured CDL turnaround rule, with the default at `> 11 workdays` since sent to CDL, not raw calendar days.
+- Typing stays smooth with a large synthetic data set: type quickly in Cases search, Lab queue and completed search, a case's notes, and a Lab case's Doctor, Patient and Note fields. Letters appear as typed, with no pause. Search results update about a quarter second after typing stops, and clearing the search shows the full list again at once.
+- Case and Lab card photos still show; replace a card photo and verify the new photo appears, not the old one.
 
 ## 11. Executive PDF Report
 - In `Summary`, generate each report type: `Week`, `Month`, `Quarter`, and `Year`.

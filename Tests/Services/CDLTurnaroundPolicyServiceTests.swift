@@ -109,6 +109,24 @@ final class CDLTurnaroundPolicyServiceTests: XCTestCase {
         XCTAssertTrue(CDLCaseComponentService.outstandingComponents(for: row).isEmpty)
     }
 
+    func testCachedTurnaroundCaseTypeMatchesClassification() {
+        let inputs: [(String?, String?)] = [
+            (nil, nil), (nil, ""), ("", nil), ("", ""), ("Complete Denture", nil),
+            (nil, "rpd"), ("Partial", "Complete Denture"), ("Night guard", "  "), (" ", "Retainer")
+        ]
+        for (product, caseType) in inputs {
+            let expected = CDLCaseClassificationService.reportableCaseMixLabel(product: product, caseType: caseType)
+                ?? CDLTurnaroundPolicyService.displayCaseType(caseType)
+            for _ in 0..<2 {
+                XCTAssertEqual(
+                    CDLTurnaroundPolicyService.turnaroundCaseType(product: product, caseType: caseType),
+                    expected,
+                    "\(String(describing: product)) / \(String(describing: caseType))"
+                )
+            }
+        }
+    }
+
     func testEvaluationContextMatchesPerCallOverduePolicy() {
         let policy = makePolicy()
         let completed = makeCase(

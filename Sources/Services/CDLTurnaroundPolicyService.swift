@@ -142,9 +142,23 @@ final class CDLTurnaroundPolicyService: ObservableObject {
     }
 
     static func turnaroundCaseType(product: String?, caseType: String?) -> String {
-        CDLCaseClassificationService.reportableCaseMixLabel(product: product, caseType: caseType)
+        // Pure on its two inputs; screens call it for every case on each
+        // keystroke, and the classification runs several regexes.
+        let cacheKey = "\(product ?? "\u{0}")\u{1F}\(caseType ?? "\u{0}")" as NSString
+        if let cached = turnaroundCaseTypeCache.object(forKey: cacheKey) {
+            return cached as String
+        }
+        let value = CDLCaseClassificationService.reportableCaseMixLabel(product: product, caseType: caseType)
             ?? displayCaseType(caseType)
+        turnaroundCaseTypeCache.setObject(value as NSString, forKey: cacheKey)
+        return value
     }
+
+    private static let turnaroundCaseTypeCache: NSCache<NSString, NSString> = {
+        let cache = NSCache<NSString, NSString>()
+        cache.countLimit = 2_000
+        return cache
+    }()
 
     func effectiveWorkdays(
         forCaseType caseType: String?,

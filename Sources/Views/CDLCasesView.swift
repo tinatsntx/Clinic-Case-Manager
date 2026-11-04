@@ -57,6 +57,62 @@ private struct CDLCasesListData {
     let walkoverCandidates: [CDLCaseLog]
 }
 
+/// Owns the typed search text so a keystroke redraws only this field. The
+/// case list, which rebuilds metadata for every case, updates once typing
+/// pauses.
+private struct CDLCaseSearchField: View {
+    @Binding var appliedSearch: String
+    var isFocused: FocusState<Bool>.Binding
+    @State private var text: String = ""
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("Search cases...", text: $text)
+                .focused(isFocused)
+                .submitLabel(.search)
+                .onSubmit {
+                    appliedSearch = text
+                    isFocused.wrappedValue = false
+                }
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                    appliedSearch = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Clear search")
+                .accessibilityIdentifier("cases.clearSearch")
+            }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, text.isEmpty ? 12 : 0)
+        .frame(minHeight: 48)
+        .background(ClinicVAColor.background, in: RoundedRectangle(cornerRadius: 12))
+        .onAppear {
+            if text != appliedSearch { text = appliedSearch }
+        }
+        // Leaving mid-pause keeps the last letters typed.
+        .onDisappear {
+            if text != appliedSearch { appliedSearch = text }
+        }
+        .task(id: text) {
+            guard text != appliedSearch else { return }
+            if !text.isEmpty {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return }
+            }
+            appliedSearch = text
+        }
+    }
+}
+
 struct CDLCasesView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -135,29 +191,7 @@ struct CDLCasesView: View {
                             .padding(.vertical, 2)
                         }
 
-                        HStack(spacing: 10) {
-                            Image(systemName: "magnifyingglass")
-                                .foregroundStyle(.secondary)
-                                .accessibilityHidden(true)
-                            TextField("Search cases...", text: $search)
-                                .focused($searchFieldFocused)
-                                .submitLabel(.search)
-                                .onSubmit { searchFieldFocused = false }
-                            if !search.isEmpty {
-                                Button { search = "" } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .frame(width: 44, height: 44)
-                                }
-                                .buttonStyle(.plain)
-                                .foregroundStyle(.secondary)
-                                .accessibilityLabel("Clear search")
-                                .accessibilityIdentifier("cases.clearSearch")
-                            }
-                        }
-                        .padding(.leading, 12)
-                        .padding(.trailing, search.isEmpty ? 12 : 0)
-                        .frame(minHeight: 48)
-                        .background(ClinicVAColor.background, in: RoundedRectangle(cornerRadius: 12))
+                        CDLCaseSearchField(appliedSearch: $search, isFocused: $searchFieldFocused)
 
                         Picker("Sort", selection: $selectedSortMode) {
                             ForEach(CDLCasesSortMode.allCases) { mode in

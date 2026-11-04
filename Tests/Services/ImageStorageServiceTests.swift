@@ -22,6 +22,52 @@ final class ImageStorageServiceTests: XCTestCase {
         super.tearDown()
     }
 
+    func testLoadCacheIsEvictedByWriteAndDelete() throws {
+        func solidImage(width: CGFloat) -> UIImage {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            return UIGraphicsImageRenderer(size: CGSize(width: width, height: 10), format: format).image { context in
+                UIColor.gray.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: width, height: 10))
+            }
+        }
+        let storage = ImageStorageService.shared
+        let filename = try XCTUnwrap(storage.save(image: solidImage(width: 20), for: UUID()))
+        defer { storage.delete(filename: filename) }
+
+        XCTAssertEqual(storage.load(filename: filename)?.size.width, 20)
+        // A cached decode must not hide new bytes written under the same name.
+        let replacement = try XCTUnwrap(solidImage(width: 30).jpegData(compressionQuality: 0.9))
+        XCTAssertTrue(storage.write(data: replacement, filename: filename))
+        XCTAssertEqual(storage.load(filename: filename)?.size.width, 30)
+
+        storage.delete(filename: filename)
+        XCTAssertNil(storage.load(filename: filename))
+    }
+
+    func testExternalFolderPhotosAreReadFreshEachTime() throws {
+        func jpeg(width: CGFloat) throws -> Data {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: 10), format: format).image { context in
+                UIColor.gray.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: width, height: 10))
+            }
+            return try XCTUnwrap(image.jpegData(compressionQuality: 0.9))
+        }
+        let folder = try makeTemporaryFolder()
+        try ImageStorageService.shared.setExternalStorageFolder(url: folder)
+        ImageStorageService.shared.storageLocation = .externalFolder
+        let filename = "external-\(UUID().uuidString).jpg"
+        let fileURL = folder.appendingPathComponent(filename, isDirectory: false)
+
+        try jpeg(width: 20).write(to: fileURL, options: .atomic)
+        XCTAssertEqual(ImageStorageService.shared.load(filename: filename)?.size.width, 20)
+        // Another device or the Files app can replace a file in that folder.
+        try jpeg(width: 30).write(to: fileURL, options: .atomic)
+        XCTAssertEqual(ImageStorageService.shared.load(filename: filename)?.size.width, 30)
+    }
+
     func testReadDataSearchesSelectedExternalFolderAndLegacyManagedChildFolder() throws {
         let externalFolder = try makeTemporaryFolder()
         let legacyFolder = externalFolder.appendingPathComponent("Clinic Case Manager Photos", isDirectory: true)

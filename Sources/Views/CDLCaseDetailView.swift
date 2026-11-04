@@ -4,6 +4,13 @@ import SwiftData
 import PhotosUI
 import UIKit
 
+/// Holds the decoded web-sync state between renders without causing one.
+private final class CDLCaseDetailSyncStateMemo {
+    var isLoaded = false
+    var data: Data?
+    var state: WebCDLSyncState = .empty
+}
+
 struct CDLCaseDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -27,6 +34,7 @@ struct CDLCaseDetailView: View {
     @State private var persistErrorMessage: String?
     @State private var photoErrorMessage: String?
     @State private var syncStatusRefreshToken: Int = 0
+    @State private var syncStateMemo = CDLCaseDetailSyncStateMemo()
 
     private var caseTitle: String {
         let doc = (row.docCaseId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -231,8 +239,16 @@ struct CDLCaseDetailView: View {
 
     private var currentSyncStatus: WebCDLSyncCaseStatus {
         _ = syncStatusRefreshToken
-        let syncState = WebCDLSyncStatusService.loadState(settings: syncSettings)
-        return WebCDLSyncStatusService.status(for: row, state: syncState)
+        // Typing reruns this body per keystroke; decoding the stored sync
+        // state each time stalled the keyboard. Decode only when its stored
+        // bytes change.
+        let data = WebCDLSyncStatusService.storedStateData(settings: syncSettings)
+        if !syncStateMemo.isLoaded || syncStateMemo.data != data {
+            syncStateMemo.state = WebCDLSyncStatusService.loadState(settings: syncSettings)
+            syncStateMemo.data = data
+            syncStateMemo.isLoaded = true
+        }
+        return WebCDLSyncStatusService.status(for: row, state: syncStateMemo.state)
     }
 
     @ViewBuilder

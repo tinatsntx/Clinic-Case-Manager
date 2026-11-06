@@ -3,6 +3,7 @@ import Foundation
 struct ReceiveBarcodeCandidate: Equatable {
     let value: String
     let priority: Int
+    var matchingRecordCount: Int = 1
 }
 
 enum ReceiveCameraScanSelector {
@@ -32,7 +33,7 @@ enum ReceiveCameraScanSelector {
     /// distinct open case, so two in view are always left to the chips: a
     /// higher score is not proof of which card is being received.
     static func preferredKnownAutoCandidate(from ranked: [ReceiveBarcodeCandidate]) -> String? {
-        guard ranked.count == 1 else { return nil }
+        guard ranked.count == 1, ranked[0].matchingRecordCount == 1 else { return nil }
         return ranked.first?.value
     }
 
@@ -62,9 +63,8 @@ enum ReceiveCameraScanSelector {
     /// Camera OCR is allowed to return only a case that is already open in the
     /// receive list. This prevents a clean-looking DH/DC number, a truncated CN
     /// number, or one wrong digit from dismissing the scanner as a failed lookup.
-    /// Open cases are keyed the way typing matches them (CN prefix, spaces and
-    /// dashes ignored), so a case saved without "CN" or in an older format is
-    /// still found. The returned value is the stored case number.
+    /// Uses the same six-digit lookup key as typing, retaining full stored IDs
+    /// and every matching open record for an explicit choice when ambiguous.
     static func rankedKnownCandidates(
         from rawValues: [String],
         knownCaseNumbers: [String]
@@ -77,33 +77,30 @@ enum ReceiveCameraScanSelector {
     /// when no open case is in view, so the scanner can say why it is waiting.
     static func reading(from rawValues: [String], index: ReceiveKnownCaseIndex) -> ReceiveCameraScanReading {
         var bestPriorityByValue: [String: Int] = [:]
+        var recordCountByValue: [String: Int] = [:]
         var unmatched: Set<String> = []
         for raw in rawValues {
             for observed in ReceiveBarcodeNormalizer.observedCaseKeys(in: raw) {
-                let resolved: (value: String, bonus: Int)?
-                if let stored = index.storedByKey[observed.key] {
-                    resolved = (stored, 1_000)
-                } else if observed.allowsFamilyMatch, !observed.key.contains("-") {
-                    let familyMatches = index.storedByKey.filter { $0.key.hasPrefix(observed.key + "-") }
-                    resolved = familyMatches.count == 1
-                        ? (familyMatches.first!.value, 800)
-                        : nil
-                    if familyMatches.isEmpty { unmatched.insert("CN" + observed.key) }
-                } else {
-                    resolved = nil
-                    if observed.allowsFamilyMatch { unmatched.insert("CN" + observed.key) }
+                guard let lookupKey = CDLCaseSearchService.receiveLookupKey(observed.key) else { continue }
+                var stored = index.storedByKey[lookupKey] ?? []
+                if stored.isEmpty, observed.isLabeled, !lookupKey.contains("-") {
+                    stored = index.storedByKey
+                        .filter { $0.key.hasPrefix(lookupKey + "-") }
+                        .flatMap(\.value)
                 }
-
-                guard let resolved else { continue }
-                bestPriorityByValue[resolved.value] = max(
-                    bestPriorityByValue[resolved.value] ?? Int.min,
-                    observed.priority + resolved.bonus
-                )
+                if stored.isEmpty, observed.isLabeled { unmatched.insert("CN" + observed.key) }
+                for value in Set(stored) {
+                    let bonus = ReceiveBarcodeNormalizer.caseKey(value) == observed.key ? 1_000 : 800
+                    bestPriorityByValue[value] = max(
+                        bestPriorityByValue[value] ?? Int.min, observed.priority + bonus
+                    )
+                    recordCountByValue[value] = stored.filter { $0 == value }.count
+                }
             }
         }
 
         let candidates = bestPriorityByValue
-            .map { ReceiveBarcodeCandidate(value: $0.key, priority: $0.value) }
+            .map { ReceiveBarcodeCandidate(value: $0.key, priority: $0.value, matchingRecordCount: recordCountByValue[$0.key] ?? 1) }
             .sorted { lhs, rhs in
                 if lhs.priority == rhs.priority { return lhs.value < rhs.value }
                 return lhs.priority > rhs.priority
@@ -124,14 +121,14 @@ enum ReceiveCameraScanSelector {
 /// Open cases keyed once per scanner session. Rebuilding this on every camera
 /// update ran several regexes per open case many times a second.
 struct ReceiveKnownCaseIndex {
-    let storedByKey: [String: String]
+    let storedByKey: [String: [String]]
 
     init(knownCaseNumbers: [String]) {
-        var storedByKey: [String: String] = [:]
+        var storedByKey: [String: [String]] = [:]
         for stored in knownCaseNumbers {
             let trimmed = stored.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let key = ReceiveBarcodeNormalizer.caseKey(trimmed) else { continue }
-            storedByKey[key] = trimmed
+            guard let key = CDLCaseSearchService.receiveLookupKey(trimmed) else { continue }
+            storedByKey[key, default: []].append(trimmed)
         }
         self.storedByKey = storedByKey
     }
@@ -163,26 +160,18 @@ enum ReceiveBarcodeNormalizer {
         return nil
     }
 
-    /// Case-number match key with the CN prefix, spaces and dash spacing
-    /// removed: "CN 870254 - 1" and "870254-1" both key as "870254-1".
+    /// Full, validated case number without CN, preserving its suffix for display
+    /// and evidence strength. Receive lookup uses receiveLookupKey instead.
     static func caseKey(_ value: String) -> String? {
-        var key = compactCaseCode(value.replacingOccurrences(of: #"[‐‑‒–—−]"#, with: "-", options: .regularExpression))
-        if key.hasPrefix("CN") { key.removeFirst(2) }
-        while key.hasPrefix("-") { key.removeFirst() }
-        guard key.contains(where: { $0.isASCII && $0.isNumber }) else { return nil }
-        return key
+        CDLCaseSearchService.receiveCaseNumber(value)
     }
 
-    /// Case-number keys visible in one camera item: every CN, plus bare
-    /// 5+ digit numbers (optionally with a numeric suffix) and the whole
-    /// payload. Callers must match these against known open cases only.
-    /// Only a labeled CN may complete a missing suffix; a bare number must
-    /// match an open case exactly and must not follow a DOC/DH/DC, ZIP,
-    /// phone, SSN or date label.
-    static func observedCaseKeys(in raw: String) -> [(key: String, priority: Int, allowsFamilyMatch: Bool)] {
+    /// CN numbers and eligible bare numbers in one camera item. Other identifier
+    /// labels, malformed suffixes and numeric continuations remain excluded.
+    static func observedCaseKeys(in raw: String) -> [(key: String, priority: Int, isLabeled: Bool)] {
         let upper = strippingAIMPrefix(from: raw.trimmingCharacters(in: .whitespacesAndNewlines)).uppercased()
         guard !upper.isEmpty else { return [] }
-        var keys: [(key: String, priority: Int, allowsFamilyMatch: Bool)] = []
+        var keys: [(key: String, priority: Int, isLabeled: Bool)] = []
         for number in CDLDocumentIdentifierService.caseNumbers(in: upper) {
             guard let key = caseKey(number) else { continue }
             // "CN870254.1" is a misread suffix, not the unsuffixed case.
@@ -190,7 +179,7 @@ enum ReceiveBarcodeNormalizer {
                upper.range(of: #"C\s*N\s*"# + key + #"\s*[.,:;/_]\s*[0-9]"#, options: .regularExpression) != nil {
                 continue
             }
-            keys.append((key: key, priority: 400 + (key.contains("-") ? 15 : 0), allowsFamilyMatch: true))
+            keys.append((key: key, priority: 400 + (key.contains("-") ? 15 : 0), isLabeled: true))
         }
         let dashed = upper.replacingOccurrences(of: #"[‐‑‒–—−]"#, with: "-", options: .regularExpression)
         if let regex = bareCaseNumberRegex {
@@ -205,14 +194,14 @@ enum ReceiveBarcodeNormalizer {
                 guard lead.range(of: otherIdentifierLabelPattern, options: .regularExpression) == nil,
                       lead.range(of: #"[0-9] ?[.,:;/_\-] ?$"#, options: .regularExpression) == nil,
                       let key = caseKey(source.substring(with: range)) else { continue }
-                keys.append((key: key, priority: 330 + (key.contains("-") ? 15 : 0), allowsFamilyMatch: false))
+                keys.append((key: key, priority: 330 + (key.contains("-") ? 15 : 0), isLabeled: false))
             }
         }
         // The whole payload counts only when it is itself a case number, so
         // punctuation OCR misread ("CN870254.1") cannot fold into another case.
         if upper.range(of: #"^(?:CN)?[ \t\-]*[0-9]{4,}(?:\s*[\-‐‑‒–—−]\s*[0-9]{1,8})?$"#, options: .regularExpression) != nil,
            let whole = caseKey(upper) {
-            keys.append((key: whole, priority: 330, allowsFamilyMatch: false))
+            keys.append((key: whole, priority: 330, isLabeled: false))
         }
         return keys
     }

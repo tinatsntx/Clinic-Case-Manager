@@ -26,21 +26,21 @@ final class CDLCaseSearchServiceTests: XCTestCase {
         }
     }
 
-    func testReceiveLookupPreservesAmbiguousSuffixesAndExactSelection() {
+    func testReceiveLookupKeepsAllSixDigitMatchesEvenWhenSuffixIsExact() {
         let first = receiveRow("CN870254-1")
         let second = receiveRow("CN870254-2")
         let longer = receiveRow("CN8702541-1")
         let rows = [first, second, longer]
         XCTAssertEqual(CDLCaseSearchService.receiveLookupMatches(query: "870254", rows: rows).map(\.id), [first.id, second.id])
-        XCTAssertEqual(CDLCaseSearchService.receiveLookupMatches(query: "870254-1", rows: rows).map(\.id), [first.id])
-        XCTAssertTrue(CDLCaseSearchService.receiveLookupMatches(query: "870254-3", rows: rows).isEmpty)
+        XCTAssertEqual(CDLCaseSearchService.receiveLookupMatches(query: "870254-1", rows: rows).map(\.id), [first.id, second.id])
+        XCTAssertEqual(CDLCaseSearchService.receiveLookupMatches(query: "870254-3", rows: rows).map(\.id), [first.id, second.id])
         XCTAssertTrue(CDLCaseSearchService.receiveLookupMatches(query: "S0001", rows: rows).isEmpty)
         let exact = receiveRow("CN870254")
-        XCTAssertEqual(CDLCaseSearchService.receiveLookupMatches(query: "CN 870254", rows: rows + [exact]).map(\.id), [exact.id])
+        XCTAssertEqual(CDLCaseSearchService.receiveLookupMatches(query: "CN 870254", rows: rows + [exact]).map(\.id), [first.id, second.id, exact.id])
         XCTAssertEqual(CDLCaseSearchService.receiveLookupMatches(query: "CN-870254", rows: rows).map(\.id), [first.id, second.id])
     }
 
-    func testExplicitSuffixNeverFallsBackToALongerFamilyOrBareNumber() {
+    func testSixDigitLookupDoesNotTruncateLongerNumbers() {
         let unrelated = [receiveRow("CN8702541-2"), receiveRow("CN8702541")]
         XCTAssertTrue(CDLCaseSearchService.receiveLookupMatches(query: "870254-1", rows: unrelated).isEmpty)
         let intended = receiveRow("CN870254-1")
@@ -60,6 +60,43 @@ final class CDLCaseSearchServiceTests: XCTestCase {
         XCTAssertEqual(CDLCaseSearchService.receiveLookupMatches(
             query: "870254", rows: rows.filter { $0.receivedFromCdlAt == nil }
         ).map(\.id), [open.id])
+    }
+
+    func testReceiveSixDigitSuffixAndPrefixMatrixPreservesStoredNumbers() {
+        let storedValues = ["870254", "CN870254", "CN870254-1", "870254-02", "CN 870254 – 3"]
+        for stored in storedValues {
+            let row = receiveRow(stored)
+            for query in ["870254", "CN870254-1", "870254-9", "cn 870254 - 02", "#870254", "CN-870254"] {
+                XCTAssertEqual(CDLCaseSearchService.receiveLookupMatches(query: query, rows: [row]).map(\.id), [row.id], "\(query) -> \(stored)")
+                XCTAssertEqual(row.docCaseId, stored)
+            }
+        }
+    }
+
+    func testReceiveLookupPreservesLeadingZerosAndRejectsMalformedOrOtherIdentifiers() {
+        let zero = receiveRow("CN001234-01")
+        let wrong = receiveRow("CN123400-1")
+        for query in ["001234", "CN001234-9", "001234–2"] {
+            XCTAssertEqual(CDLCaseSearchService.receiveLookupMatches(query: query, rows: [wrong, zero]).map(\.id), [zero.id])
+        }
+        for query in ["1234", "0001234", "0012341", "CN001234.1", "001234-", "001234--1", "001234-1A", "DOC001234", "DH001234", "１２３４５６", ""] {
+            XCTAssertTrue(CDLCaseSearchService.receiveLookupMatches(query: query, rows: [zero]).isEmpty, query)
+        }
+        XCTAssertNil(CDLCaseSearchService.receiveLookupKey(nil))
+        XCTAssertTrue(CDLCaseSearchService.receiveLookupMatches(query: "001234", rows: [receiveRow("CN0012341-1"), receiveRow("DOC001234")]).isEmpty)
+    }
+
+    func testReceiveLookupNoticeDistinguishesReceivedClosedUnknownAndOpenSibling() {
+        let received = receiveRow("CN870254", received: true)
+        let closed = receiveRow("CN870255-2")
+        closed.status = "completed"
+        let open = receiveRow("CN870254-2")
+        let rows = [received, closed]
+        XCTAssertEqual(CDLCaseSearchService.receiveLookupNotice(query: "CN870254-1", rows: rows), "CN870254-1 was already received.")
+        XCTAssertEqual(CDLCaseSearchService.receiveLookupNotice(query: "870255-1", rows: rows), "870255-1 is already closed.")
+        XCTAssertTrue(CDLCaseSearchService.receiveLookupNotice(query: "870256-1", rows: rows).contains("isn't in your case list"))
+        XCTAssertTrue(CDLCaseSearchService.receiveLookupNotice(query: "870254-1", rows: rows + [open]).contains("An open case matches"))
+        XCTAssertEqual(CDLCaseSearchService.receiveLookupMatches(query: "870254-1", rows: (rows + [open]).filter(CDLCaseWorkflowService.isAwaitingCDLReturn)).map(\.id), [open.id])
     }
 
     func testSearchHaystackIncludesRawCaseTextForPatientLookup() {

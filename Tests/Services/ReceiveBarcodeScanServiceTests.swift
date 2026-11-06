@@ -245,13 +245,14 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
         XCTAssertEqual(ranked.map(\.value), ["CN935702-1"])
     }
 
-    func testCameraSelectorRejectsAmbiguousMissingSuffix() {
+    func testCameraSelectorShowsAmbiguousSuffixChoices() {
         let ranked = ReceiveCameraScanSelector.rankedKnownCandidates(
             from: ["CN935702"],
             knownCaseNumbers: ["CN935702-1", "CN935702-2"]
         )
 
-        XCTAssertTrue(ranked.isEmpty)
+        XCTAssertEqual(Set(ranked.map(\.value)), ["CN935702-1", "CN935702-2"])
+        XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: ranked))
     }
 
     func testCameraSelectorDoesNotRepairMissingOrWrongDigits() {
@@ -273,7 +274,7 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
         )
         XCTAssertTrue(
             ReceiveCameraScanSelector.rankedKnownCandidates(
-                from: ["555123", "870254-2", "8702541"],
+                from: ["555123", "8702541"],
                 knownCaseNumbers: ["CN870254-1"]
             ).isEmpty
         )
@@ -316,18 +317,17 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
     }
 
     func testCameraSelectorKeepsSuffixWrappedOntoNextLine() {
-        XCTAssertTrue(
+        XCTAssertEqual(
             ReceiveCameraScanSelector.rankedKnownCandidates(
-                from: ["CN 935702\n-2"],
-                knownCaseNumbers: ["CN935702"]
-            ).isEmpty
+                from: ["CN 935702\n-2"], knownCaseNumbers: ["CN935702"]
+            ).map(\.value), ["CN935702"]
         )
         XCTAssertEqual(
             ReceiveCameraScanSelector.rankedKnownCandidates(
                 from: ["Case 935702\n-2"],
                 knownCaseNumbers: ["CN935702", "CN935702-2"]
             ).map(\.value),
-            ["CN935702-2"]
+            ["CN935702-2", "CN935702"]
         )
     }
 
@@ -392,12 +392,11 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
         )
     }
 
-    func testCameraSelectorBareDigitsDoNotCompleteMissingSuffix() {
-        XCTAssertTrue(
+    func testCameraSelectorBareDigitsUseTheSameSixDigitLookup() {
+        XCTAssertEqual(
             ReceiveCameraScanSelector.rankedKnownCandidates(
-                from: ["935702"],
-                knownCaseNumbers: ["CN935702-1"]
-            ).isEmpty
+                from: ["935702"], knownCaseNumbers: ["CN935702-1"]
+            ).map(\.value), ["CN935702-1"]
         )
     }
 
@@ -440,8 +439,39 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
 
         // Two open suffixes are a choice to make, not a missing case.
         let ambiguous = reading(["CN100200"], open: ["CN100200-1", "CN100200-2"])
-        XCTAssertTrue(ambiguous.candidates.isEmpty)
+        XCTAssertEqual(Set(ambiguous.candidates.map(\.value)), ["CN100200-1", "CN100200-2"])
+        XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: ambiguous.candidates))
         XCTAssertTrue(ambiguous.unmatchedCaseNumbers.isEmpty)
+    }
+
+    func testCameraSixDigitLookupMatchesSuffixesInBothDirections() {
+        for stored in ["CN001234", "001234-02", "CN 001234 – 3"] {
+            for observed in ["CN001234", "CN001234-1", "001234-9"] {
+                let result = reading([observed], open: [stored])
+                XCTAssertEqual(result.candidates.map(\.value), [stored], "\(observed) -> \(stored)")
+                XCTAssertEqual(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: result.candidates), stored)
+                XCTAssertTrue(result.unmatchedCaseNumbers.isEmpty)
+            }
+        }
+        XCTAssertTrue(reading(["CN0012341-1", "CN0001234", "CN001235"], open: ["CN001234"]).candidates.isEmpty)
+        XCTAssertTrue(reading(["CN001234-1"], open: ["CN0012341", "CN0001234-1"]).candidates.isEmpty)
+    }
+
+    func testCameraDoesNotPreferExactSuffixOverOtherOpenRecordsWithSameSixDigits() {
+        let open = ["CN870254", "CN870254-1", "CN870254-2", "870254-1"]
+        for observed in ["CN870254", "CN870254-1", "870254-9"] {
+            let result = reading([observed], open: open)
+            XCTAssertEqual(Set(result.candidates.map(\.value)), Set(open))
+            XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: result.candidates))
+            XCTAssertTrue(result.unmatchedCaseNumbers.isEmpty)
+        }
+    }
+
+    func testCameraNeverAutoSelectsDuplicateStoredIdentifiers() {
+        let result = reading(["CN870254-1"], open: ["CN870254-1", "CN870254-1"])
+        XCTAssertEqual(result.candidates.map(\.value), ["CN870254-1"])
+        XCTAssertEqual(result.candidates.first?.matchingRecordCount, 2)
+        XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: result.candidates))
     }
 
     func testOnlyExactLabeledMatchesUseTheFastSelect() {

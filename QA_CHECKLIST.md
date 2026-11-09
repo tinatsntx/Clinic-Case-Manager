@@ -82,7 +82,8 @@ Use this checklist before shipping a release build.
 - With fictional received `CN870254-1`, type `870254` slowly and press Return twice: show "Case already received", with no scan log or receive mutation. Repeat with `CN 870254` and `870254-1`.
 - With a receive photo taken and fictional open `CN870256-1`, type `870256-1` (no `CN`) and tap the keyboard check mark: the case is received, the field clears, and the next case can be typed. Without a photo, the check mark finds the case and asks for a photo instead.
 - Open the receive camera on a synthetic card whose open case was saved without `CN` (for example `870257-1`), and on one with two open case numbers in view. The first must auto-select; the second must show both as chips and not auto-select.
-- Hold the receive camera completely still over one synthetic open CN number: it must select within about a second without moving the phone. Pull it away before then and nothing is selected.
+- Hold the receive camera completely still over one synthetic open CN number: it must select in well under a second without moving the phone. Pull it away before then and nothing is selected.
+- Point the receive camera at a synthetic CN that was already received: within about a second it says that number was already received (with an error buzz) and stays open. Repeat with a completed synthetic case (says already closed) and a CN that is in no case (says it isn't in your case list). Then aim at an open case: the message clears and that case is selected.
 - With fictional open suffixes `CN870254-1` and `CN870254-2`, bare `870254` must leave both selectable; explicit `870254-1` selects only that case. A received sibling must not hide an open suffix. `CN8702549-1` must not match bare `870254`.
 - Search for an open case by case number.
 - Mark a case as received and confirm status becomes `completed`.
@@ -105,6 +106,8 @@ Use this checklist before shipping a release build.
 - Navigate all tabs and verify no empty white screens or broken navigation links.
 - Confirm data persists after app restart.
 - Validate overdue counts reflect the configured CDL turnaround rule, with the default at `> 11 workdays` since sent to CDL, not raw calendar days.
+- Typing stays smooth with a large synthetic data set: type quickly in Cases search, Lab queue and completed search, a case's notes, and a Lab case's Doctor, Patient and Note fields. Letters appear as typed, with no pause. Search results update about a quarter second after typing stops, and clearing the search shows the full list again at once.
+- Case and Lab card photos still show; replace a card photo and verify the new photo appears, not the old one.
 
 ## 11. Executive PDF Report
 - In `Summary`, generate each report type: `Week`, `Month`, `Quarter`, and `Year`.

@@ -182,3 +182,29 @@ enum LabTaskPerformanceService {
         )
     }
 }
+
+/// Reuses task metrics across the renders of one typing burst. Each keystroke
+/// in the Lab forms otherwise recomputed them over every lab row about five
+/// times. Any added, removed or saved row (its `updatedAt`) or task catalog
+/// change recomputes, and so does a couple of seconds passing.
+final class LabTaskPerformanceMemo {
+    private var key: Int?
+    private var value: [String: LabTaskPerformanceMetrics] = [:]
+
+    func metrics(labRows: [LabWorkLog], now: Date = Date()) -> [String: LabTaskPerformanceMetrics] {
+        var hasher = Hasher()
+        hasher.combine(Int(now.timeIntervalSince1970 / 2))
+        hasher.combine(LabSettingsService.shared.taskCatalog)
+        hasher.combine(labRows.count)
+        for row in labRows {
+            hasher.combine(row.id)
+            hasher.combine(row.updatedAt)
+        }
+        let key = hasher.finalize()
+        if key != self.key {
+            value = LabTaskPerformanceService.metricsByTask(labRows: labRows)
+            self.key = key
+        }
+        return value
+    }
+}

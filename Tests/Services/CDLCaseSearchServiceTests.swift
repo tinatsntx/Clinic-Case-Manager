@@ -137,4 +137,19 @@ final class CDLCaseSearchServiceTests: XCTestCase {
         XCTAssertFalse(haystack.contains(CDLCaseSearchService.normalizedSearchText("cn 12345")))
         XCTAssertTrue(CDLCaseSearchService.caseNumberMatches(query: "cn 12345", docCaseId: row.docCaseId))
     }
+
+    func testReceiveCaseNumberBodyMatchesTheOldPattern() {
+        let pattern = #"^[0-9]{3,}(?:-[0-9]+)?$"#
+        let samples = [
+            "123", "12", "870254", "870254-1", "870254-12", "870254-", "-1", "870254--1",
+            "870254-1-2", "87A254", "870254-1A", "", "١٢٣٤", "870254-١", "0000", "000-0"
+        ]
+        for sample in samples {
+            XCTAssertEqual(
+                CDLCaseSearchService.isReceiveCaseNumberBody(sample),
+                sample.range(of: pattern, options: .regularExpression) != nil,
+                sample
+            )
+        }
+    }
 }

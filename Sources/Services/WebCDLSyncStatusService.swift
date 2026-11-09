@@ -29,6 +29,20 @@ struct WebCDLSyncCaseStatus: Equatable {
 }
 
 enum WebCDLSyncStatusService {
+    /// The stored bytes behind `loadState`, so a view can skip decoding when
+    /// nothing changed.
+    static func storedStateData(
+        settings: WebCDLSyncConnectionSettings = .shared,
+        defaults: UserDefaults = .standard
+    ) -> Data? {
+        let account = settings.accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !account.isEmpty else { return nil }
+        return defaults.data(forKey: WebCDLSyncStateStore.storageKey(
+            backendIdentifier: settings.backendURL,
+            accountIdentifier: account
+        ))
+    }
+
     static func loadState(
         settings: WebCDLSyncConnectionSettings = .shared,
         defaults: UserDefaults = .standard

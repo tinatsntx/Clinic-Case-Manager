@@ -535,12 +535,13 @@ private struct QuickLogSection: View {
     @State private var casePanColorDetectionMessage: String?
     @State private var casePanColorDetectionIsWarning: Bool = false
     @State private var usesSuggestedDueDate: Bool = true
+    @State private var taskPerformanceMemo = LabTaskPerformanceMemo()
 
     let doctorOptions: [String]
     let onSaved: (String, Bool) -> Void
 
     private var taskPerformanceByKey: [String: LabTaskPerformanceMetrics] {
-        LabTaskPerformanceService.metricsByTask(labRows: labRows)
+        taskPerformanceMemo.metrics(labRows: labRows)
     }
 
     private var selectedTaskPerformance: LabTaskPerformanceMetrics? {
@@ -1147,7 +1148,7 @@ private struct QueueSection: View {
                     Text(option).tag(option)
                 }
             }
-            TextField("Search queue", text: $searchText)
+            LabDebouncedSearchField(title: "Search queue", appliedText: $searchText)
         }
 
         TechnicianDashboardSection(rows: dashboardRows) { row, status, message in
@@ -1507,7 +1508,7 @@ private struct CompletedSection: View {
                     Text(option).tag(option)
                 }
             }
-            TextField("Search completed", text: $searchText)
+            LabDebouncedSearchField(title: "Search completed", appliedText: $searchText)
         }
 
         Section("Completed") {
@@ -1693,6 +1694,7 @@ private struct LabWorkDetailView: View {
     @State private var caseCardScanMessageIsError: Bool = false
     @State private var usesSuggestedDueDate: Bool = false
     @State private var isChoosingNextStep: Bool = false
+    @State private var taskPerformanceMemo = LabTaskPerformanceMemo()
 
     private var doctorOptions: [String] {
         LabDoctorRankingService.rankedDoctorNames(
@@ -1704,7 +1706,7 @@ private struct LabWorkDetailView: View {
     }
 
     private var taskPerformanceByKey: [String: LabTaskPerformanceMetrics] {
-        LabTaskPerformanceService.metricsByTask(labRows: labRows)
+        taskPerformanceMemo.metrics(labRows: labRows)
     }
 
     private var selectedTaskPerformance: LabTaskPerformanceMetrics? {
@@ -2763,6 +2765,34 @@ private func caseCardScanMissingMessage(existingPatient: String, existingDoctor:
         return "Couldn't read a doctor from the case card. You can type it manually."
     case (true, true):
         return "Couldn't read new values from the case card."
+    }
+}
+
+/// Owns the typed text so a keystroke redraws only this field; the whole Lab
+/// screen, which re-filters and re-ranks every lab row, updates once typing
+/// pauses.
+private struct LabDebouncedSearchField: View {
+    let title: String
+    @Binding var appliedText: String
+    @State private var text: String = ""
+
+    var body: some View {
+        TextField(title, text: $text)
+            .onAppear {
+                if text != appliedText { text = appliedText }
+            }
+            // Leaving mid-pause keeps the last letters typed.
+            .onDisappear {
+                if text != appliedText { appliedText = text }
+            }
+            .task(id: text) {
+                guard text != appliedText else { return }
+                if !text.isEmpty {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    guard !Task.isCancelled else { return }
+                }
+                appliedText = text
+            }
     }
 }
 

@@ -88,8 +88,20 @@ enum CDLCaseSearchService {
             number.removeFirst(2)
             if number.hasPrefix("-") { number.removeFirst() }
         }
-        guard number.range(of: #"^[0-9]{3,}(?:-[0-9]+)?$"#, options: .regularExpression) != nil else { return nil }
+        guard isReceiveCaseNumberBody(number) else { return nil }
         return "CN" + number
+    }
+
+    /// `^[0-9]{3,}(?:-[0-9]+)?$` without a regex: Receive runs this for every
+    /// case on each keystroke.
+    static func isReceiveCaseNumberBody(_ value: String) -> Bool {
+        let parts = value.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 1 || parts.count == 2 else { return false }
+        func isASCIIDigits(_ part: Substring) -> Bool {
+            !part.isEmpty && part.unicodeScalars.allSatisfy { $0.value >= 48 && $0.value <= 57 }
+        }
+        guard parts[0].count >= 3, isASCIIDigits(parts[0]) else { return false }
+        return parts.count == 1 || isASCIIDigits(parts[1])
     }
 
     private static func clipped(_ value: String?, limit: Int = 1200) -> String {

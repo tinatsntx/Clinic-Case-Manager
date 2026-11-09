@@ -189,6 +189,37 @@ final class LabTaskPerformanceServiceTests: XCTestCase {
         )
     }
 
+    func testMemoRecomputesForRowChangesAndAfterItsWindow() {
+        let row = LabWorkLog(
+            receivedAt: makeDate(year: 2026, month: 4, day: 6, hour: 8, minute: 0),
+            startedAt: makeDate(year: 2026, month: 4, day: 8, hour: 8, minute: 0),
+            completedAt: makeDate(year: 2026, month: 4, day: 8, hour: 10, minute: 0),
+            doctorName: "Dr Lab",
+            patientDisplayKey: "SMITH, J1234",
+            taskTypeKeys: [LabWorkTaskType.customTray.rawValue],
+            primaryTaskTypeKey: LabWorkTaskType.customTray.rawValue,
+            workUnitCount: 2,
+            statusKey: LabWorkStatus.completed.rawValue
+        )
+        let memo = LabTaskPerformanceMemo()
+        let start = Date(timeIntervalSince1970: 1_000_000)
+
+        XCTAssertEqual(memo.metrics(labRows: [], now: start), LabTaskPerformanceService.metricsByTask(labRows: []))
+        // A new row is picked up at once, even inside the reuse window.
+        XCTAssertEqual(memo.metrics(labRows: [row], now: start), LabTaskPerformanceService.metricsByTask(labRows: [row]))
+
+        // A saved edit to an existing row is picked up inside the window too.
+        row.workUnitCount = 4
+        row.updatedAt = row.updatedAt.addingTimeInterval(1)
+        XCTAssertEqual(memo.metrics(labRows: [row], now: start), LabTaskPerformanceService.metricsByTask(labRows: [row]))
+
+        row.workUnitCount = 6
+        XCTAssertEqual(
+            memo.metrics(labRows: [row], now: start.addingTimeInterval(3)),
+            LabTaskPerformanceService.metricsByTask(labRows: [row])
+        )
+    }
+
     private func makeDate(year: Int, month: Int, day: Int, hour: Int, minute: Int) -> Date {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/Chicago") ?? .current

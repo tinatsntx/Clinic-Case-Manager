@@ -220,8 +220,19 @@ enum PatientCaseLinker {
         String(value.filter(\.isNumber).prefix(4))
     }
 
+    // Cases search runs this for every case on each keystroke; compiling the
+    // same few patterns every call was a large share of that cost.
+    private static let compiledPatterns = NSCache<NSString, NSRegularExpression>()
+
     private static func capture(_ s: String, pattern: String) -> [String]? {
-        guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let re: NSRegularExpression
+        if let cached = compiledPatterns.object(forKey: pattern as NSString) {
+            re = cached
+        } else {
+            guard let compiled = try? NSRegularExpression(pattern: pattern) else { return nil }
+            compiledPatterns.setObject(compiled, forKey: pattern as NSString)
+            re = compiled
+        }
         let ns = s as NSString
         guard let m = re.firstMatch(in: s, options: [], range: NSRange(location: 0, length: ns.length)) else {
             return nil

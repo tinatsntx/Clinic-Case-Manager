@@ -57,6 +57,62 @@ private struct CDLCasesListData {
     let walkoverCandidates: [CDLCaseLog]
 }
 
+/// Owns the typed search text so a keystroke redraws only this field. The
+/// case list, which rebuilds metadata for every case, updates once typing
+/// pauses.
+private struct CDLCaseSearchField: View {
+    @Binding var appliedSearch: String
+    var isFocused: FocusState<Bool>.Binding
+    @State private var text: String = ""
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("Search cases...", text: $text)
+                .focused(isFocused)
+                .submitLabel(.search)
+                .onSubmit {
+                    appliedSearch = text
+                    isFocused.wrappedValue = false
+                }
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                    appliedSearch = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Clear search")
+                .accessibilityIdentifier("cases.clearSearch")
+            }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, text.isEmpty ? 12 : 0)
+        .frame(minHeight: 48)
+        .background(ClinicVAColor.background, in: RoundedRectangle(cornerRadius: 12))
+        .onAppear {
+            if text != appliedSearch { text = appliedSearch }
+        }
+        // Leaving mid-pause keeps the last letters typed.
+        .onDisappear {
+            if text != appliedSearch { appliedSearch = text }
+        }
+        .task(id: text) {
+            guard text != appliedSearch else { return }
+            if !text.isEmpty {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return }
+            }
+            appliedSearch = text
+        }
+    }
+}
+
 struct CDLCasesView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -135,29 +191,7 @@ struct CDLCasesView: View {
                             .padding(.vertical, 2)
                         }
 
-                        HStack(spacing: 10) {
-                            Image(systemName: "magnifyingglass")
-                                .foregroundStyle(.secondary)
-                                .accessibilityHidden(true)
-                            TextField("Search cases...", text: $search)
-                                .focused($searchFieldFocused)
-                                .submitLabel(.search)
-                                .onSubmit { searchFieldFocused = false }
-                            if !search.isEmpty {
-                                Button { search = "" } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .frame(width: 44, height: 44)
-                                }
-                                .buttonStyle(.plain)
-                                .foregroundStyle(.secondary)
-                                .accessibilityLabel("Clear search")
-                                .accessibilityIdentifier("cases.clearSearch")
-                            }
-                        }
-                        .padding(.leading, 12)
-                        .padding(.trailing, search.isEmpty ? 12 : 0)
-                        .frame(minHeight: 48)
-                        .background(ClinicVAColor.background, in: RoundedRectangle(cornerRadius: 12))
+                        CDLCaseSearchField(appliedSearch: $search, isFocused: $searchFieldFocused)
 
                         Picker("Sort", selection: $selectedSortMode) {
                             ForEach(CDLCasesSortMode.allCases) { mode in
@@ -3242,7 +3276,10 @@ struct ReceiveCDLCaseSheet: View {
 
 #if canImport(VisionKit)
     private var receiveBarcodeScannerSheetView: some View {
-        CaseBarcodeScannerSheet(knownCaseNumbers: openRows.compactMap(\.docCaseId)) { scannedValue in
+        CaseBarcodeScannerSheet(
+            knownCaseNumbers: openRows.compactMap(\.docCaseId),
+            unmatchedNotice: cameraUnmatchedNotice(for:)
+        ) { scannedValue in
             // A selection queued just before Close must not receive anything.
             guard showBarcodeScanner else { return }
             enqueueRecognizedScan(value: scannedValue, source: "camera")
@@ -3475,6 +3512,33 @@ struct ReceiveCDLCaseSheet: View {
 
     private func openResolvedMatches(for value: String) -> [CDLCaseLog] {
         CDLCaseSearchService.receiveLookupMatches(query: value, rows: openRows)
+    }
+
+    /// Shown in the camera when it reads a CN that is not an open case, so the
+    /// scanner says why instead of sitting silent.
+    /// Matches with the camera's own case key so the reason given agrees with
+    /// what the camera could select.
+    private func cameraUnmatchedNotice(for caseNumber: String) -> String {
+        let key = ReceiveBarcodeNormalizer.caseKey(caseNumber)
+        let keyed = rows.compactMap { row in
+            row.docCaseId.flatMap(ReceiveBarcodeNormalizer.caseKey).map { (row: row, key: $0) }
+        }
+        // The exact case speaks for itself; suffixed siblings only when it is absent.
+        let exact = keyed.filter { $0.key == key }.map(\.row)
+        let found = !exact.isEmpty ? exact : keyed.filter { entry in
+            guard let key, !key.contains("-") else { return false }
+            return entry.key.hasPrefix(key + "-")
+        }.map(\.row)
+        if found.isEmpty {
+            return "\(caseNumber) isn't in your case list. If that's not the number on the card, keep aiming, or close and type it."
+        }
+        if found.contains(where: CDLCaseWorkflowService.isAwaitingCDLReturn) {
+            return "\(caseNumber) couldn't be matched to one open case. Close the scanner and type it."
+        }
+        if found.contains(where: { $0.receivedFromCdlAt != nil }) {
+            return "\(caseNumber) was already received."
+        }
+        return "\(caseNumber) is already closed."
     }
 
     private func markReceived(row: CDLCaseLog) {
@@ -3850,9 +3914,13 @@ private func firstMatchGroups(in text: String, pattern: String) -> [String]? {
 private struct CaseBarcodeScannerSheet: View {
     @Environment(\.dismiss) private var dismiss
     let knownCaseNumbers: [String]
+    /// Why a CN read by the camera is not an open case (received, closed or
+    /// not in the list).
+    var unmatchedNotice: (String) -> String
     var onScanned: (String) -> Void
     var onClose: () -> Void
     @State private var candidateValues: [String] = []
+    @State private var noticeText: String?
 
     var body: some View {
         NavigationStack {
@@ -3864,6 +3932,11 @@ private struct CaseBarcodeScannerSheet: View {
                     },
                     onCandidatesChanged: { values in
                         candidateValues = values
+                        if !values.isEmpty { noticeText = nil }
+                    },
+                    onUnmatchedCaseNumber: { number in
+                        noticeText = unmatchedNotice(number)
+                        AppHaptics.error()
                     }
                 )
                 VStack(spacing: 14) {
@@ -3893,6 +3966,20 @@ private struct CaseBarcodeScannerSheet: View {
                 .padding(.top, 18)
                 .padding(.bottom, 100)
                 .allowsHitTesting(false)
+                if let noticeText, candidateValues.isEmpty {
+                    VStack {
+                        Spacer()
+                        Label(noticeText, systemImage: "exclamationmark.triangle.fill")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(.orange)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 24)
+                            .accessibilityIdentifier("receive.scanner.notice")
+                    }
+                }
                 if !candidateValues.isEmpty {
                     VStack {
                         Spacer()
@@ -3946,11 +4033,13 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
     var onScanned: (String) -> Void
 
     var onCandidatesChanged: ([String]) -> Void
+    var onUnmatchedCaseNumber: (String) -> Void
     func makeCoordinator() -> Coordinator {
         Coordinator(
             knownCaseNumbers: knownCaseNumbers,
             onScanned: onScanned,
-            onCandidatesChanged: onCandidatesChanged
+            onCandidatesChanged: onCandidatesChanged,
+            onUnmatchedCaseNumber: onUnmatchedCaseNumber
         )
     }
 
@@ -3985,27 +4074,46 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
         private let onScanned: (String) -> Void
         private let onCandidatesChanged: ([String]) -> Void
-        private let knownCaseNumbers: [String]
+        private let onUnmatchedCaseNumber: (String) -> Void
+        private let knownCases: ReceiveKnownCaseIndex
         private var didEmitValue: Bool = false
         private var pendingAutoCandidate: String?
         private var pendingAutoCandidateHits: Int = 0
+        private var pendingAutoCandidateIsExactLabel: Bool = false
+        // Bare numbers and suffix guesses need more agreement than an exact
+        // labeled CN match.
         private let autoSelectHitThreshold: Int = 3
+        private let exactLabelHitThreshold: Int = 2
         // The scanner only reports an item again when it changes, so a phone
         // held still over one case would never reach the hit threshold. The
         // same open case staying the only pick this long also selects it.
         private let autoSelectSteadyDelay: TimeInterval = 0.5
+        private let exactLabelSteadyDelay: TimeInterval = 0.2
         private var pendingAutoCandidateGeneration: Int = 0
+        // A labeled CN that is not an open case is reported once it holds
+        // steady, so the scanner never sits silent on a received, closed or
+        // unknown case.
+        private let unmatchedNoticeDelay: TimeInterval = 0.8
+        private var pendingUnmatched: String?
+        private var pendingUnmatchedGeneration: Int = 0
+        private var reportedUnmatched: String?
+        // Unchanged text skips the matching work but still counts as a report.
+        private var lastRawValues: [String]?
+        private var lastReading = ReceiveCameraScanReading(candidates: [], unmatchedCaseNumbers: [])
+        private var publishedCandidateValues: [String] = []
         private var hasStartedScanning: Bool = false
         private var startAttemptInFlight: Bool = false
 
         init(
             knownCaseNumbers: [String],
             onScanned: @escaping (String) -> Void,
-            onCandidatesChanged: @escaping ([String]) -> Void
+            onCandidatesChanged: @escaping ([String]) -> Void,
+            onUnmatchedCaseNumber: @escaping (String) -> Void
         ) {
-            self.knownCaseNumbers = knownCaseNumbers
+            self.knownCases = ReceiveKnownCaseIndex(knownCaseNumbers: knownCaseNumbers)
             self.onScanned = onScanned
             self.onCandidatesChanged = onCandidatesChanged
+            self.onUnmatchedCaseNumber = onUnmatchedCaseNumber
         }
 
         func startScanningIfNeeded(_ dataScanner: DataScannerViewController) {
@@ -4027,6 +4135,8 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             startAttemptInFlight = false
             pendingAutoCandidate = nil
             pendingAutoCandidateGeneration += 1
+            pendingUnmatched = nil
+            pendingUnmatchedGeneration += 1
         }
         func dataScanner(_ dataScanner: DataScannerViewController, didTapOn item: RecognizedItem) {
             _ = emitIfRecognized(item)
@@ -4047,14 +4157,19 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             guard let rawValue = recognizedValue(from: item) else {
                 return false
             }
+            let reading = ReceiveCameraScanSelector.reading(from: [rawValue], index: knownCases)
             // One tapped text item can hold two open cases; leave those to the
             // candidate chips instead of picking the first.
             guard let candidate = ReceiveCameraScanSelector.preferredKnownAutoCandidate(
-                from: ReceiveCameraScanSelector.rankedKnownCandidates(
-                    from: [rawValue],
-                    knownCaseNumbers: knownCaseNumbers
-                )
+                from: reading.candidates
             ) else {
+                // A tapped CN that is not open says why instead of doing nothing.
+                if reading.unmatchedCaseNumbers.count == 1, let number = reading.unmatchedCaseNumbers.first {
+                    reportedUnmatched = number
+                    DispatchQueue.main.async {
+                        self.onUnmatchedCaseNumber(number)
+                    }
+                }
                 return false
             }
             didEmitValue = true
@@ -4065,35 +4180,72 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
         }
         private func publishCandidates(from items: [RecognizedItem]) {
             let rawValues = items.compactMap(recognizedValue(from:))
-            let candidates = ReceiveCameraScanSelector.rankedKnownCandidates(
-                from: rawValues,
-                knownCaseNumbers: knownCaseNumbers
-            )
+            if rawValues != lastRawValues {
+                lastRawValues = rawValues
+                lastReading = ReceiveCameraScanSelector.reading(from: rawValues, index: knownCases)
+            }
+            let candidates = lastReading.candidates
             let values = candidates.map(\.value)
-            DispatchQueue.main.async {
-                self.onCandidatesChanged(values)
+            // Redrawing the sheet on every camera frame slowed the scanner.
+            if values != publishedCandidateValues {
+                publishedCandidateValues = values
+                // The sheet hides the notice when an open case shows up, so a
+                // later sighting of the same number should explain itself again.
+                if !values.isEmpty { reportedUnmatched = nil }
+                DispatchQueue.main.async {
+                    self.onCandidatesChanged(values)
+                }
             }
             guard !didEmitValue else { return }
+            trackUnmatched(lastReading.unmatchedCaseNumbers)
             guard let autoCandidate = ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: candidates) else {
                 pendingAutoCandidate = nil
                 pendingAutoCandidateHits = 0
                 pendingAutoCandidateGeneration += 1
                 return
             }
-            if autoCandidate == pendingAutoCandidate {
+            let isExactLabel = candidates.first.map(ReceiveCameraScanSelector.isExactLabeledMatch) ?? false
+            // Weaker evidence for the same case restarts the count, so a fast
+            // exact-label timer never finishes on a bare or suffix-guess read.
+            if autoCandidate == pendingAutoCandidate, isExactLabel == pendingAutoCandidateIsExactLabel {
                 pendingAutoCandidateHits += 1
             } else {
                 pendingAutoCandidate = autoCandidate
+                pendingAutoCandidateIsExactLabel = isExactLabel
                 pendingAutoCandidateHits = 1
                 pendingAutoCandidateGeneration += 1
-                scheduleSteadyAutoSelect(autoCandidate, generation: pendingAutoCandidateGeneration)
+                scheduleSteadyAutoSelect(
+                    autoCandidate,
+                    generation: pendingAutoCandidateGeneration,
+                    delay: isExactLabel ? exactLabelSteadyDelay : autoSelectSteadyDelay
+                )
             }
-            guard pendingAutoCandidateHits >= autoSelectHitThreshold else { return }
+            guard pendingAutoCandidateHits >= (isExactLabel ? exactLabelHitThreshold : autoSelectHitThreshold) else { return }
             emitAutoCandidate(autoCandidate)
         }
 
-        private func scheduleSteadyAutoSelect(_ candidate: String, generation: Int) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + autoSelectSteadyDelay) { [weak self] in
+        private func trackUnmatched(_ numbers: [String]) {
+            guard numbers.count == 1, let number = numbers.first else {
+                pendingUnmatched = nil
+                pendingUnmatchedGeneration += 1
+                return
+            }
+            guard number != pendingUnmatched else { return }
+            pendingUnmatched = number
+            pendingUnmatchedGeneration += 1
+            let generation = pendingUnmatchedGeneration
+            DispatchQueue.main.asyncAfter(deadline: .now() + unmatchedNoticeDelay) { [weak self] in
+                guard let self, !self.didEmitValue,
+                      self.pendingUnmatchedGeneration == generation,
+                      self.pendingUnmatched == number,
+                      self.reportedUnmatched != number else { return }
+                self.reportedUnmatched = number
+                self.onUnmatchedCaseNumber(number)
+            }
+        }
+
+        private func scheduleSteadyAutoSelect(_ candidate: String, generation: Int, delay: TimeInterval) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 guard let self,
                       self.pendingAutoCandidateGeneration == generation,
                       self.pendingAutoCandidate == candidate else { return }

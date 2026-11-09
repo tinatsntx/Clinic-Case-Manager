@@ -326,10 +326,19 @@ enum DoctorDailyReportService {
             caseMatchesDoctor(providerName: $0.provider, doctor: doctor, allDoctors: comparisonDoctors)
         })
         let turnaroundContext = CDLTurnaroundPolicyService.shared.evaluationContext(comparisonRows: cases)
+        let comboIndex = CDLComboIndex(rows: cases)
 
         let wholeReceivedToday = doctorCases
             .filter { isInInterval($0.receivedFromCdlAt, interval: interval) }
-            .map { caseItem(from: $0, asOf: asOf, timeZone: timeZone, evaluationContext: turnaroundContext) }
+            .map {
+                caseItem(
+                    from: $0,
+                    asOf: asOf,
+                    timeZone: timeZone,
+                    evaluationContext: turnaroundContext,
+                    comboIndex: comboIndex
+                )
+            }
         let componentReceivedToday = doctorCases
             .flatMap {
                 componentReturnItems(
@@ -347,7 +356,15 @@ enum DoctorDailyReportService {
 
         let atCDLRows = doctorCases.filter { isAtCDL($0) }
         let atCDL = atCDLRows
-            .map { caseItem(from: $0, asOf: asOf, timeZone: timeZone, evaluationContext: turnaroundContext) }
+            .map {
+                caseItem(
+                    from: $0,
+                    asOf: asOf,
+                    timeZone: timeZone,
+                    evaluationContext: turnaroundContext,
+                    comboIndex: comboIndex
+                )
+            }
             .sorted { lhs, rhs in
                 if lhs.lateBusinessDays != rhs.lateBusinessDays {
                     return (lhs.lateBusinessDays ?? 0) > (rhs.lateBusinessDays ?? 0)
@@ -684,18 +701,23 @@ enum DoctorDailyReportService {
         from row: CDLCaseLog,
         asOf: Date,
         timeZone: TimeZone,
-        evaluationContext: CDLTurnaroundPolicyEvaluationContext
+        evaluationContext: CDLTurnaroundPolicyEvaluationContext,
+        comboIndex: CDLComboIndex
     ) -> DoctorReportCaseItem {
-        DoctorReportCaseItem(
+        // A linked combo part says where it stands so the doctor knows a
+        // received part waits in the cabinet for the rest of the case.
+        let combo = CDLComboCaseService.reportAnnotation(for: row, index: comboIndex, asOf: asOf)
+        let baseSummary = workSummary(for: row)
+        return DoctorReportCaseItem(
             id: row.id,
             source: .cdl,
             caseNumber: caseNumber(row),
             patientInfo: patientInfo(row),
-            workSummary: workSummary(for: row),
+            workSummary: combo.map { "\(baseSummary) - \($0.summary)" } ?? baseSummary,
             sentAt: row.sentToCdlAt,
             receivedAt: row.receivedFromCdlAt,
             dueAt: row.requestedReturnDate,
-            status: row.status.uppercased(),
+            status: combo?.status ?? row.status.uppercased(),
             lateBusinessDays: lateBusinessDays(for: row, asOf: asOf, timeZone: timeZone, evaluationContext: evaluationContext)
         )
     }

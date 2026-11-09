@@ -688,6 +688,7 @@ private struct BackupPayload: Codable {
         var handoffNote: String?
         var handoffProofAttachments: [String]?
         var photoRecords: [String]?
+        var comboGroupId: String?
         var createdAt: Date
         var updatedAt: Date
 
@@ -734,6 +735,7 @@ private struct BackupPayload: Codable {
             handoffNote = model.handoffNote
             handoffProofAttachments = model.handoffProofAttachments
             photoRecords = model.photoRecords
+            comboGroupId = model.comboGroupId
             createdAt = model.createdAt
             updatedAt = model.updatedAt
         }
@@ -781,6 +783,7 @@ private struct BackupPayload: Codable {
                 handoffNote: handoffNote,
                 handoffProofAttachments: handoffProofAttachments,
                 photoRecords: photoRecords,
+                comboGroupId: comboGroupId,
                 createdAt: createdAt,
                 updatedAt: updatedAt
             )

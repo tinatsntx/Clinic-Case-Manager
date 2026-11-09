@@ -45,6 +45,9 @@ final class CDLCaseLog: Identifiable {
     var handoffNote: String?
     var handoffProofAttachments: [String]?
     var photoRecords: [String]?
+    /// Shared by every separate case row that ships to the lab as one combo
+    /// (same patient, sent together). Nil when the case stands alone.
+    var comboGroupId: String?
     var createdAt: Date
     var updatedAt: Date
 
@@ -89,6 +92,7 @@ final class CDLCaseLog: Identifiable {
          handoffNote: String? = nil,
          handoffProofAttachments: [String]? = nil,
          photoRecords: [String]? = nil,
+         comboGroupId: String? = nil,
          createdAt: Date = .now,
          updatedAt: Date = .now) {
 
@@ -133,6 +137,7 @@ final class CDLCaseLog: Identifiable {
         self.handoffNote = CDLCaseLog.trimmedValue(handoffNote)
         self.handoffProofAttachments = handoffProofAttachments
         self.photoRecords = photoRecords
+        self.comboGroupId = CDLCaseLog.trimmedValue(comboGroupId)
         self.createdAt = createdAt
         self.updatedAt = updatedAt
 

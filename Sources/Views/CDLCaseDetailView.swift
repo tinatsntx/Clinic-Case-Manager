@@ -61,6 +61,7 @@ struct CDLCaseDetailView: View {
         Form {
             identitySection
             caseSection
+            comboSection
             datesSection
             cdlFollowUpSection
             privacySection
@@ -272,6 +273,73 @@ struct CDLCaseDetailView: View {
                 Text("Incoming").tag("Incoming")
             }
         }
+    }
+
+    @ViewBuilder
+    private var comboSection: some View {
+        let comboIndex = CDLComboIndex(rows: allCases + [row])
+        let partners = comboIndex.partners(of: row)
+        let holdState = CDLComboCaseService.holdState(for: row, index: comboIndex)
+        let candidates = CDLComboCaseService.manualLinkCandidates(for: row, in: allCases)
+        if holdState != nil || !candidates.isEmpty {
+            Section("Combo case") {
+                if let holdState {
+                    Text(holdState.detailText)
+                        .font(.subheadline)
+                    ForEach(partners) { partner in
+                        LabeledContent(CDLComboCaseService.caseLabel(partner)) {
+                            Text(partner.receivedFromCdlAt == nil ? "At lab" : "Received")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Button("Unlink from combo", role: .destructive) {
+                        unlinkCombo()
+                    }
+                } else {
+                    Text("Not linked. Link it when this case shipped together with another case for the same patient.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                if !candidates.isEmpty {
+                    Menu("Link another case") {
+                        ForEach(candidates) { candidate in
+                            Button(comboCandidateLabel(candidate)) {
+                                linkCombo(with: candidate)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func comboCandidateLabel(_ candidate: CDLCaseLog) -> String {
+        let number = CDLComboCaseService.caseLabel(candidate)
+        let work = CDLCaseLog.trimmedValue(candidate.product) ?? candidate.caseType
+        let state = candidate.receivedFromCdlAt == nil ? "at lab" : "received"
+        return "\(number) - \(work) (\(state))"
+    }
+
+    private func linkCombo(with candidate: CDLCaseLog) {
+        let changed = CDLComboCaseService.link([row, candidate], allRows: allCases)
+        guard !changed.isEmpty, persistContext("Failed to link combo case") else { return }
+        let members = CDLComboIndex(rows: allCases + [row]).members(of: row)
+        let caseNumbers = members.map(CDLComboCaseService.caseLabel).joined(separator: ", ")
+        for changedRow in changed {
+            CDLCaseAuditService.log(action: "combo-linked", row: changedRow, details: "Linked as a combo case with \(caseNumbers)")
+        }
+        refreshAuditEvents()
+        showSaveToast("Linked as combo")
+    }
+
+    private func unlinkCombo() {
+        let changed = CDLComboCaseService.unlink(row, allRows: allCases)
+        guard !changed.isEmpty, persistContext("Failed to unlink combo case") else { return }
+        for changedRow in changed {
+            CDLCaseAuditService.log(action: "combo-unlinked", row: changedRow, details: "Removed from combo case")
+        }
+        refreshAuditEvents()
+        showSaveToast("Unlinked from combo")
     }
 
     @ViewBuilder

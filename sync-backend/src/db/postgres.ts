@@ -583,22 +583,24 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
         SELECT pg_snapshot_xmin(pg_current_snapshot()) AS xid
       ), page AS (
         SELECT c.*, COALESCE(c.sync_xid, '0'::xid8) AS feed_xid
-        FROM cdl_cases c CROSS JOIN fence f
-        WHERE COALESCE(c.sync_xid, '0'::xid8) < f.xid
+        FROM cdl_cases c
+        WHERE COALESCE(c.sync_xid, '0'::xid8) < (SELECT xid FROM fence)
           AND ($1::xid8 IS NULL OR (COALESCE(c.sync_xid, '0'::xid8), c.stable_id) > ($1::xid8, $2::uuid))
           AND ($4::uuid[] IS NULL OR c.stable_id = ANY($4::uuid[]))
         ORDER BY COALESCE(c.sync_xid, '0'::xid8) ${order}, c.stable_id ${order}
         LIMIT $3
+      ), waiting AS MATERIALIZED (
+        SELECT (SELECT true FROM cdl_cases c
+          WHERE COALESCE(c.sync_xid, '0'::xid8) >= (SELECT xid FROM fence)
+            AND ($1::xid8 IS NULL OR (COALESCE(c.sync_xid, '0'::xid8), c.stable_id) > ($1::xid8, $2::uuid))
+            AND ($4::uuid[] IS NULL OR c.stable_id = ANY($4::uuid[]))
+          ORDER BY COALESCE(c.sync_xid, '0'::xid8) DESC, c.stable_id DESC
+          LIMIT 1) IS NOT NULL AS has_waiting
       )
-      SELECT f.xid::text AS fence_xid, EXISTS (
-        SELECT 1 FROM cdl_cases c
-        WHERE COALESCE(c.sync_xid, '0'::xid8) >= f.xid
-          AND ($1::xid8 IS NULL OR (COALESCE(c.sync_xid, '0'::xid8), c.stable_id) > ($1::xid8, $2::uuid))
-          AND ($4::uuid[] IS NULL OR c.stable_id = ANY($4::uuid[]))
-      ) AS has_waiting,
+      SELECT f.xid::text AS fence_xid, w.has_waiting,
       ($5::uuid IS NULL OR EXISTS (SELECT 1 FROM cdl_cases WHERE stable_id = $5::uuid)) AS cursor_known,
       p.*
-      FROM fence f LEFT JOIN page p ON true
+      FROM fence f CROSS JOIN waiting w LEFT JOIN page p ON true
       ORDER BY p.feed_xid ${order}, p.stable_id ${order}`,
       [options.after?.xid ?? null, options.after?.stableId ?? null, options.limit, options.stableIds ?? null, options.cursorStableId ?? null]);
     const metadata = result.rows[0];

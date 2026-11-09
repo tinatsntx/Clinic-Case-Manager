@@ -1033,7 +1033,10 @@ describe("case sync database snapshot page", () => {
     expect(pool.queries).toHaveLength(1);
     expect(pool.queries[0].values).toEqual([after.xid, after.stableId, 3, null, null]);
     expect(pool.queries[0].text).toContain("pg_snapshot_xmin(pg_current_snapshot())");
-    expect(pool.queries[0].text).toContain("COALESCE(c.sync_xid, '0'::xid8) < f.xid");
+    expect(pool.queries[0].text).toContain("COALESCE(c.sync_xid, '0'::xid8) < (SELECT xid FROM fence)");
+    expect(pool.queries[0].text).toContain("waiting AS MATERIALIZED");
+    expect(pool.queries[0].text).toContain("COALESCE(c.sync_xid, '0'::xid8) >= (SELECT xid FROM fence)");
+    expect(pool.queries[0].text).toContain("ORDER BY COALESCE(c.sync_xid, '0'::xid8) DESC, c.stable_id DESC");
     expect(pool.queries[0].text).not.toMatch(/pg_stat_activity|pg_read_all_stats|clock_timestamp/);
   });
   it("fails closed if no fence metadata is returned", async () => {

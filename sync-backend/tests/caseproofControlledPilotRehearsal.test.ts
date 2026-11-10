@@ -480,6 +480,13 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
     expect(calls.some((call) => call.input.includes("caseproof_invitation_accept_lost"))).toBe(true);
     expect(calls.some((call) => call.input.includes("caseproof_invitation_revoke_lost"))).toBe(true);
     expect(calls.at(-1)?.input).toContain("DROP DATABASE IF EXISTS caseproof_synthetic_upgrade_rehearsal");
+    const runnerCalls = calls.filter((call) => call.input.includes('require("./dist/db/migrate")'));
+    expect(runnerCalls).toHaveLength(4);
+    expect(runnerCalls.map((call) => JSON.parse(call.input.match(/const files = (\[[^\n]+\]);/u)![1])))
+      .toEqual([17, 36, 40, 40].map((count) => trackedMigrationFiles().sort().slice(0, count)));
+    for (const call of runnerCalls) {
+      expect(call.args.slice(-5)).toEqual(["exec", "-T", "caseproof-synthetic-staging-backend", "node", "-"]);
+    }
   });
 
   it("fails closed for a wrong container identity before creating a rehearsal database", async () => {
@@ -530,7 +537,7 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
         databaseCreated = true;
         return { code: 0, stdout: "", stderr: "" };
       }
-      if (databaseCreated && input.startsWith("BEGIN;") && !input.includes("DROP DATABASE")) {
+      if (databaseCreated && input.includes('require("./dist/db/migrate")') && !input.includes("DROP DATABASE")) {
         return { code: 3, stdout: "", stderr: "expected migration failure" };
       }
       return healthyExecutor(args, input);

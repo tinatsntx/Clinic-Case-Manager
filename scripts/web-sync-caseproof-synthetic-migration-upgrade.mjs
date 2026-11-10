@@ -13,6 +13,7 @@ export const CASEPROOF_MIGRATION_START = 18;
 
 const COMPOSE_PROJECT = "ccm-caseproof-synthetic-staging";
 const COMPOSE_SERVICE = "caseproof-synthetic-staging-postgres";
+const BACKEND_SERVICE = "caseproof-synthetic-staging-backend";
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const COMPOSE_FILE = resolve(REPO_ROOT, "docker-compose.web-sync.synthetic-staging.yml");
 const MIGRATIONS_DIR = resolve(REPO_ROOT, "sync-backend/src/db/migrations");
@@ -311,11 +312,46 @@ export function transactionalMigrationSql(sql) {
   return `BEGIN;\n${sql.trim()}\nCOMMIT;\n`;
 }
 
-async function executeMigrationFiles(executor, containerId, database, fileNames) {
-  for (const fileName of fileNames) {
-    const sql = await readFile(resolve(MIGRATIONS_DIR, fileName), "utf8");
-    await executeSql(executor, containerId, database, transactionalMigrationSql(sql));
+// Use the shipped runner for ordering, immutable receipts and transaction opt-out.
+// Every invocation includes the entire contiguous prefix, so replay verifies the
+// ledger and skips completed files instead of re-executing concurrent indexes.
+export function buildSyntheticMigrationRunnerScript(fileNames) {
+  if (!Array.isArray(fileNames) || fileNames.length === 0 || fileNames.some((fileName, index) =>
+    typeof fileName !== "string" || !MIGRATION_FILE_PATTERN.test(fileName) ||
+    migrationNumber(fileName) !== index + 1
+  )) {
+    throw new Error("migration_runner_file_sequence_invalid");
   }
+  return `
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const { runMigrations } = require("./dist/db/migrate");
+const files = ${JSON.stringify(fileNames)};
+const databaseUrl = "postgresql://${SYNTHETIC_MIGRATION_REHEARSAL_USER}@caseproof-synthetic-staging-postgres:5432/${SYNTHETIC_MIGRATION_REHEARSAL_DATABASE}";
+(async () => {
+  const migrationsDir = fs.mkdtempSync(path.join(os.tmpdir(), "ccm-pilot-migrations-"));
+  try {
+    for (const file of files) {
+      fs.copyFileSync(path.join("dist/db/migrations", file), path.join(migrationsDir, file));
+    }
+    await runMigrations(databaseUrl, { migrationsDir });
+  } finally {
+    fs.rmSync(migrationsDir, { recursive: true, force: true });
+  }
+})().catch(error => {
+  console.error(error instanceof Error ? error.message : "synthetic_migration_runner_failed");
+  process.exitCode = 1;
+});
+`;
+}
+
+async function executeMigrationFiles(executor, fileNames) {
+  await requireSuccessful(
+    executor,
+    composeArgs(["exec", "-T", BACKEND_SERVICE, "node", "-"]),
+    buildSyntheticMigrationRunnerScript(fileNames)
+  );
 }
 
 async function assertActiveMembershipMigrationAdoption(
@@ -1560,26 +1596,31 @@ export async function runSyntheticMigrationUpgradeRehearsal(options = {}) {
     cleanupRequired = true;
     await executeSql(executor, containerId, "postgres", recreateDatabaseSql());
 
-    await executeMigrationFiles(executor, containerId, SYNTHETIC_MIGRATION_REHEARSAL_DATABASE, plan.migrations.baseline);
+    await executeMigrationFiles(executor, plan.migrations.baseline);
     await assertNoCaseProofTables(executor, containerId);
     checks.push("pre_caseproof_baseline");
 
+    // Keep 037 absent for its existing ambiguous-membership failure proof.
+    // The runner requires a contiguous prefix, not a release with 037 omitted.
     await executeMigrationFiles(
       executor,
-      containerId,
-      SYNTHETIC_MIGRATION_REHEARSAL_DATABASE,
-      plan.migrations.upgrade.filter((fileName) => fileName !== activeMembershipMigrationFile)
+      plan.migrations.all.filter((fileName) =>
+        migrationNumber(fileName) < migrationNumber(activeMembershipMigrationFile)
+      )
     );
     await assertActiveMembershipMigrationAdoption(
       executor,
       containerId,
       activeMembershipMigrationFile
     );
+    // Adoption exercised 037 manually; the runner now applies its unchanged,
+    // idempotent SQL and records it before the remaining migrations (incl. 040).
+    await executeMigrationFiles(executor, plan.migrations.all);
     await assertCaseProofSchema(executor, containerId, expectedSchema, expectedFingerprints);
     checks.push("caseproof_upgrade");
     checks.push("handoff_rehearsal_schema_catalog");
 
-    await executeMigrationFiles(executor, containerId, SYNTHETIC_MIGRATION_REHEARSAL_DATABASE, plan.migrations.all);
+    await executeMigrationFiles(executor, plan.migrations.all);
     await assertCaseProofSchema(executor, containerId, expectedSchema, expectedFingerprints);
     checks.push("idempotent_replay");
 

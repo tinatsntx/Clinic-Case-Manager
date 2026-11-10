@@ -7,6 +7,8 @@ import type { PendingReviewBatch, PendingReviewResolutionRequest } from "../vali
 import type { TaskItemEnvelope } from "../validation/taskItem";
 import type {
   CaseStore,
+  CaseSyncPage,
+  CaseSyncPageOptions,
   DoctorContactStore,
   ImportSessionUpdate,
   ImportSessionUpdateOptions,
@@ -42,8 +44,9 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
   private readonly operationalAssets = new Map<string, OperationalAssetEnvelope>();
 
   constructor(seed: CDLCaseSyncEnvelope[] = []) {
-    for (const item of seed) {
+    for (const item of [...seed].sort((a, b) => a.sync.stableId.localeCompare(b.sync.stableId))) {
       this.cases.set(item.sync.stableId, clone(item));
+      this.recordCaseSyncChange(item.sync.stableId);
     }
   }
 
@@ -59,6 +62,29 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
     return item ? clone(item) : null;
   }
 
+  private readonly caseSyncXids = new Map<string, bigint>();
+  private lastCaseSyncXid = 0n;
+
+  async readCaseSyncPage(options: CaseSyncPageOptions): Promise<CaseSyncPage> {
+    // No await between content and positions: one atomic in-memory snapshot.
+    const rows = [...this.cases.values()].map(envelope => ({
+      envelope: clone(envelope),
+      position: { xid: this.caseSyncXids.get(envelope.sync.stableId)!.toString(), stableId: envelope.sync.stableId }
+    })).filter(({position}) =>
+      (!options.stableIds || options.stableIds.includes(position.stableId)) &&
+      (!options.after || BigInt(position.xid) > BigInt(options.after.xid) ||
+        (position.xid === options.after.xid && position.stableId > options.after.stableId))
+    ).sort((a, b) => {
+      const xidOrder = BigInt(a.position.xid) < BigInt(b.position.xid) ? -1 : BigInt(a.position.xid) > BigInt(b.position.xid) ? 1 : 0;
+      return (xidOrder || a.position.stableId.localeCompare(b.position.stableId)) * (options.descending ? -1 : 1);
+    });
+    return { rows: rows.slice(0, options.limit), cursorKnown: !options.cursorStableId || this.cases.has(options.cursorStableId), fenceXid: (this.lastCaseSyncXid + 1n).toString(), hasWaiting: false };
+  }
+
+  private recordCaseSyncChange(stableId: string): void {
+    this.caseSyncXids.set(stableId, ++this.lastCaseSyncXid);
+  }
+
   async saveCase(envelope: CDLCaseSyncEnvelope, options: SaveCaseOptions = {}): Promise<CDLCaseSyncEnvelope | null> {
     const existing = this.cases.get(envelope.sync.stableId);
     if (options.expectedSyncVersion !== undefined && options.expectedSyncVersion !== null) {
@@ -71,6 +97,7 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
 
     const copy = clone(envelope);
     this.cases.set(copy.sync.stableId, copy);
+    this.recordCaseSyncChange(copy.sync.stableId);
     return clone(copy);
   }
 

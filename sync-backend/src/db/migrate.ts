@@ -29,6 +29,7 @@ interface MigrationFile {
   filename: string;
   sql: string;
   checksum: string;
+  noTransaction: boolean;
 }
 
 interface MigrationLedgerRow {
@@ -163,6 +164,70 @@ function normalizedMigrationSql(source: string): string {
   return source.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n");
 }
 
+// Count top-level statements, not semicolons inside PostgreSQL literals/comments.
+// Fail closed on incomplete tokens and ambiguous legacy backslash strings.
+function hasSingleStatement(sql: string): boolean {
+  let statements = 0;
+  let hasContent = false;
+  const identifier = /[\p{L}\p{N}_$]/u;
+  for (let i = 0; i < sql.length;) {
+    if (/\s/u.test(sql[i])) { i++; continue; }
+    if (sql.startsWith("--", i)) {
+      const end = sql.indexOf("\n", i + 2);
+      i = end < 0 ? sql.length : end + 1;
+      continue;
+    }
+    if (sql.startsWith("/*", i)) {
+      let depth = 1;
+      i += 2;
+      while (i < sql.length && depth > 0) {
+        if (sql.startsWith("/*", i)) { depth++; i += 2; }
+        else if (sql.startsWith("*/", i)) { depth--; i += 2; }
+        else i++;
+      }
+      if (depth > 0) return false;
+      continue;
+    }
+    if (sql[i] === ";") {
+      if (hasContent) statements++;
+      hasContent = false;
+      i++;
+      continue;
+    }
+    hasContent = true;
+    const escapedString = /[eE]/u.test(sql[i]) && sql[i + 1] === "'" &&
+      (i === 0 || !identifier.test(sql[i - 1]));
+    if (escapedString) i++;
+    if (sql[i] === "'" || sql[i] === '"') {
+      const quote = sql[i++];
+      let closed = false;
+      while (i < sql.length) {
+        if (sql[i] === "\\" && quote === "'") {
+          if (!escapedString) return false;
+          i += 2;
+        } else if (sql[i] === quote) {
+          i++;
+          if (sql[i] === quote) i++;
+          else { closed = true; break; }
+        } else i++;
+      }
+      if (!closed) return false;
+      continue;
+    }
+    if (sql[i] === "$" && (i === 0 || !identifier.test(sql[i - 1]))) {
+      const delimiter = /^(?:\$\$|\$[\p{L}_][\p{L}\p{N}_]*\$)/u.exec(sql.slice(i))?.[0];
+      if (delimiter) {
+        const end = sql.indexOf(delimiter, i + delimiter.length);
+        if (end < 0) return false;
+        i = end + delimiter.length;
+        continue;
+      }
+    }
+    i++;
+  }
+  return statements + Number(hasContent) === 1;
+}
+
 function loadMigrationFiles(migrationsDir: string): MigrationFile[] {
   const versions = new Set<number>();
   const migrations = fs
@@ -179,10 +244,15 @@ function loadMigrationFiles(migrationsDir: string): MigrationFile[] {
       versions.add(version);
 
       const sql = normalizedMigrationSql(fs.readFileSync(path.join(migrationsDir, filename), "utf8"));
+      const noTransaction = sql.split("\n", 1)[0] === "-- ccm:no-transaction";
+      if (noTransaction && !hasSingleStatement(sql)) {
+        throw new Error(`Non-transactional migration ${filename} must contain exactly one SQL statement with unambiguous, complete quoting.`);
+      }
       return {
         version,
         filename,
         sql,
+        noTransaction,
         checksum: createHash("sha256").update(sql, "utf8").digest("hex")
       };
     })
@@ -331,16 +401,16 @@ export async function runMigrations(
       if (appliedVersions.has(migration.version)) continue;
 
       try {
-        await client.query("BEGIN");
+        if (!migration.noTransaction) await client.query("BEGIN");
         await client.query(migration.sql);
         await client.query(INSERT_MIGRATION_LEDGER_SQL, [
           migration.version,
           migration.filename,
           migration.checksum
         ]);
-        await client.query("COMMIT");
+        if (!migration.noTransaction) await client.query("COMMIT");
       } catch (error) {
-        await rollback(client);
+        if (!migration.noTransaction) await rollback(client);
         throw new Error(`Migration ${migration.filename} failed.`, { cause: error });
       }
     }

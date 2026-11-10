@@ -40,6 +40,8 @@ export interface AppConfig {
   iphoneImportSessionTtlMinutes: number;
   iphoneImportSessionCodeBytes: number;
   iphoneBidirectionalSyncEnabled: boolean;
+  syncPullSettleMs: number;
+  syncFenceLagWarnMs: number;
   iphoneBidirectionalSyncMaxBatch: number;
   iphoneBidirectionalSyncMaxBytes: number;
   labWorkLogSyncEnabled: boolean;
@@ -1116,6 +1118,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     iphoneImportSessionTtlMinutes,
     iphoneImportSessionCodeBytes,
     iphoneBidirectionalSyncEnabled,
+    syncPullSettleMs: Math.max(0, intEnv(env.SYNC_PULL_SETTLE_MS, 0)),
+    syncFenceLagWarnMs: Math.max(0, intEnv(env.SYNC_FENCE_LAG_WARN_MS, 300_000)),
     iphoneBidirectionalSyncMaxBatch,
     iphoneBidirectionalSyncMaxBytes,
     labWorkLogSyncEnabled,
@@ -1192,6 +1196,8 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     iphoneImportSessionTtlMinutes: 10,
     iphoneImportSessionCodeBytes: 16,
     iphoneBidirectionalSyncEnabled: false,
+    syncPullSettleMs: 0,
+    syncFenceLagWarnMs: 300_000,
     iphoneBidirectionalSyncMaxBatch: 100,
     iphoneBidirectionalSyncMaxBytes: 1_048_576,
     labWorkLogSyncEnabled: false,

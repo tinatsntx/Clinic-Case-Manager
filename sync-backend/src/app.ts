@@ -396,7 +396,10 @@ export function buildApp({
   const syncService = new CDLCaseSyncService(
     caseStore,
     config.iphoneBidirectionalSyncMaxBatch,
-    config.iphoneBidirectionalSyncMaxBytes
+    config.iphoneBidirectionalSyncMaxBytes,
+    config.syncPullSettleMs,
+    config.syncFenceLagWarnMs,
+    waitMs => app.log.warn({ waitMs }, "Case sync fence is waiting")
   );
   const importService = new IPhoneBackupImportService(caseStore, config.iphoneBackupImportMaxBytes);
   const importSessionService = new IPhoneImportSessionService(

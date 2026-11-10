@@ -14,6 +14,8 @@ import type { TaskItemEnvelope } from "../validation/taskItem";
 import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
 import type {
   CaseStore,
+  CaseSyncPage,
+  CaseSyncPageOptions,
   DoctorContactStore,
   ImportSessionUpdate,
   ImportSessionUpdateOptions,
@@ -572,6 +574,48 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     return result.rows.map(rowToEnvelope);
   }
 
+  async readCaseSyncPage(options: CaseSyncPageOptions): Promise<CaseSyncPage> {
+    const order = options.descending ? "DESC" : "ASC";
+    // Content, positions, fence and waiting diagnostic share ONE MVCC snapshot.
+    // xid8 is kept as decimal text in JS: transaction IDs exceed Number precision.
+    const result = await this.pool.query(`
+      WITH fence AS MATERIALIZED (
+        SELECT pg_snapshot_xmin(pg_current_snapshot()) AS xid
+      ), page AS (
+        SELECT c.*, COALESCE(c.sync_xid, '0'::xid8) AS feed_xid
+        FROM cdl_cases c
+        WHERE COALESCE(c.sync_xid, '0'::xid8) < (SELECT xid FROM fence)
+          AND ($1::xid8 IS NULL OR (COALESCE(c.sync_xid, '0'::xid8), c.stable_id) > ($1::xid8, $2::uuid))
+          AND ($4::uuid[] IS NULL OR c.stable_id = ANY($4::uuid[]))
+        ORDER BY COALESCE(c.sync_xid, '0'::xid8) ${order}, c.stable_id ${order}
+        LIMIT $3
+      ), waiting AS MATERIALIZED (
+        SELECT (SELECT true FROM cdl_cases c
+          WHERE COALESCE(c.sync_xid, '0'::xid8) >= (SELECT xid FROM fence)
+            AND ($1::xid8 IS NULL OR (COALESCE(c.sync_xid, '0'::xid8), c.stable_id) > ($1::xid8, $2::uuid))
+            AND ($4::uuid[] IS NULL OR c.stable_id = ANY($4::uuid[]))
+          ORDER BY COALESCE(c.sync_xid, '0'::xid8) DESC, c.stable_id DESC
+          LIMIT 1) IS NOT NULL AS has_waiting
+      )
+      SELECT f.xid::text AS fence_xid, w.has_waiting,
+      ($5::uuid IS NULL OR EXISTS (SELECT 1 FROM cdl_cases WHERE stable_id = $5::uuid)) AS cursor_known,
+      p.*
+      FROM fence f CROSS JOIN waiting w LEFT JOIN page p ON true
+      ORDER BY p.feed_xid ${order}, p.stable_id ${order}`,
+      [options.after?.xid ?? null, options.after?.stableId ?? null, options.limit, options.stableIds ?? null, options.cursorStableId ?? null]);
+    const metadata = result.rows[0];
+    if (!metadata?.fence_xid) throw new Error("Case sync snapshot fence is unavailable.");
+    return {
+      fenceXid: String(metadata.fence_xid),
+      cursorKnown: metadata.cursor_known === true,
+      hasWaiting: metadata.has_waiting === true,
+      rows: result.rows.filter(row => row.stable_id != null).map(row => ({
+        position: { xid: String(row.feed_xid), stableId: String(row.stable_id) },
+        envelope: rowToEnvelope(row)
+      }))
+    };
+  }
+
   async getCase(stableId: string): Promise<CDLCaseSyncEnvelope | null> {
     const result = await this.pool.query("SELECT * FROM cdl_cases WHERE stable_id = $1", [stableId]);
     return result.rows[0] ? rowToEnvelope(result.rows[0]) : null;
@@ -662,7 +706,8 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
           update_source = $36,
           source_device_id = $37,
           updated_by_user_id = $38,
-          conflict_metadata = $39
+          conflict_metadata = $39,
+          sync_xid = pg_current_xact_id()
         WHERE stable_id = $1 AND sync_version = $40
         RETURNING *`,
         [...values, options.expectedSyncVersion]
@@ -709,7 +754,8 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
         update_source = EXCLUDED.update_source,
         source_device_id = EXCLUDED.source_device_id,
         updated_by_user_id = EXCLUDED.updated_by_user_id,
-        conflict_metadata = EXCLUDED.conflict_metadata`
+        conflict_metadata = EXCLUDED.conflict_metadata,
+        sync_xid = pg_current_xact_id()`
       : "ON CONFLICT (stable_id) DO NOTHING";
 
     const result = await this.pool.query(
@@ -721,11 +767,11 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
         cdl_last_status_request_sent_at, cdl_follow_up_response_summary, cdl_promised_return_date,
         cdl_follow_up_after_date, cdl_follow_up_recorded_at, cdl_partial_return_records, needs_review, created_at, updated_at, deleted_at, last_synced_at,
         sync_version, base_sync_version, update_source, source_device_id,
-        updated_by_user_id, conflict_metadata
+        updated_by_user_id, conflict_metadata, sync_xid
       ) VALUES (
         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
         $19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,
-        $35,$36,$37,$38,$39
+        $35,$36,$37,$38,$39,pg_current_xact_id()
       )
       ${conflictClause}
       RETURNING *`,

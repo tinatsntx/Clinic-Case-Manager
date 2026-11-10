@@ -52,6 +52,125 @@ afterEach(() => {
 });
 
 describe("database migration runner", () => {
+  it("executes an opted-out migration outside a transaction and then writes its receipt", async () => {
+    const harness = migrationHarness();
+    const sql = "-- ccm:no-transaction\nCREATE INDEX CONCURRENTLY idx_sample ON sample (id);";
+    await runMigrations("postgresql://placeholder", {
+      createPool: harness.createPool,
+      migrationsDir: migrationDirectory({
+        "001_index.sql": sql,
+        "002_normal.sql": "SELECT 2;"
+      })
+    });
+    const calls = meaningfulCalls(harness.query);
+    expect(calls.slice(6).map(([query]) => query)).toEqual([
+      sql,
+      expect.stringContaining("INSERT INTO public.ccm_schema_migrations"),
+      "BEGIN",
+      "SELECT 2;",
+      expect.stringContaining("INSERT INTO public.ccm_schema_migrations"),
+      "COMMIT",
+      expect.stringContaining("pg_advisory_unlock")
+    ]);
+    expect(calls[7][1]).toEqual([1, "001_index.sql", checksum(sql)]);
+  });
+
+  it.each([
+    "",
+    "SELECT 1; SELECT 2;",
+    "SELECT 1; /* separator */ SELECT 2",
+    "SELECT ';'; SELECT 2;",
+    "SELECT $$;$$; SELECT 2;",
+    "SELECT E'escaped\\';still one'; SELECT 2;",
+    'SELECT "semi;colon"; SELECT 2;',
+    "SELECT identifier$tag$; SELECT 2; -- $tag$",
+    "-- comments only\n/* nested /* comment */ */",
+    "; ;",
+    "SELECT 'unterminated;",
+    'SELECT "unterminated;',
+    "SELECT $tag$unterminated;",
+    "SELECT 1; /* unterminated",
+    "SELECT 'ambiguous\\'; SELECT 2; -- '"
+  ])("rejects unsafe opted-out SQL before connecting: %s", async (body) => {
+    const harness = migrationHarness();
+    await expect(runMigrations("postgresql://placeholder", {
+      createPool: harness.createPool,
+      migrationsDir: migrationDirectory({ "001_invalid.sql": `-- ccm:no-transaction\n${body}` })
+    })).rejects.toThrow("must contain exactly one SQL statement");
+    expect(harness.createPool).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "SELECT 1",
+    "SELECT 1; -- trailing ; comment",
+    "/* nested /* ; */ ; */ SELECT 1; /* ; */",
+    "SELECT 'it''s; quoted';",
+    'SELECT "semi;colon", "doubled"";quote" FROM sample;',
+    "SELECT E'escaped\\';still one';",
+    "DO $$ BEGIN PERFORM 1; PERFORM 2; END $$;",
+    "DO $body$ BEGIN PERFORM $$nested;$$; END $body$;",
+    "SELECT $étiquette$literal;$étiquette$;",
+    "; SELECT 1; ;"
+  ])("accepts one statement despite quoted/comment semicolons: %s", async (body) => {
+    const harness = migrationHarness();
+    const sql = `-- ccm:no-transaction\n${body}`;
+    await runMigrations("postgresql://placeholder", {
+      createPool: harness.createPool,
+      migrationsDir: migrationDirectory({ "001_single.sql": sql })
+    });
+    expect(harness.query).toHaveBeenCalledWith(sql);
+    expect(meaningfulCalls(harness.query).filter(([query]) => query === "BEGIN")).toHaveLength(1);
+  });
+
+  it.each([
+    "\n-- ccm:no-transaction\n",
+    " -- ccm:no-transaction\n",
+    "-- ccm:no-transaction \n",
+    "-- ccm:no-transaction-extra\n"
+  ])("requires an exact first-line marker: %s", async (prefix) => {
+    const harness = migrationHarness();
+    await runMigrations("postgresql://placeholder", {
+      createPool: harness.createPool,
+      migrationsDir: migrationDirectory({ "001_normal.sql": `${prefix}SELECT 1; SELECT 2;` })
+    });
+    expect(meaningfulCalls(harness.query).filter(([query]) => query === "BEGIN")).toHaveLength(2);
+  });
+
+  it("recognizes the marker after existing BOM and line-ending normalization", async () => {
+    const harness = migrationHarness();
+    await runMigrations("postgresql://placeholder", {
+      createPool: harness.createPool,
+      migrationsDir: migrationDirectory({ "001_windows.sql": "\uFEFF-- ccm:no-transaction\r\nSELECT 1;\r\n" })
+    });
+    expect(harness.query).toHaveBeenCalledWith("-- ccm:no-transaction\nSELECT 1;\n");
+    expect(meaningfulCalls(harness.query).filter(([query]) => query === "BEGIN")).toHaveLength(1);
+  });
+
+  it.each(["statement", "receipt"])("stops on an opted-out %s failure without issuing rollback", async (failure) => {
+    const harness = migrationHarness();
+    const sql = "-- ccm:no-transaction\nSELECT 1;";
+    const original = harness.query.getMockImplementation()!;
+    harness.query.mockImplementation(async (query, values) => {
+      if (failure === "statement" ? query === sql : query.includes("INSERT INTO public.ccm_schema_migrations")) {
+        throw new Error("expected failure");
+      }
+      return original(query, values);
+    });
+    await expect(runMigrations("postgresql://placeholder", {
+      createPool: harness.createPool,
+      migrationsDir: migrationDirectory({ "001_fail.sql": sql, "002_never.sql": "SELECT 2;" })
+    })).rejects.toThrow("Migration 001_fail.sql failed.");
+    const calls = meaningfulCalls(harness.query).map(([query]) => query);
+    expect(calls).not.toContain("ROLLBACK");
+    expect(calls).not.toContain("SELECT 2;");
+    if (failure === "statement") {
+      expect(calls.some((query) => query.includes("INSERT INTO public.ccm_schema_migrations"))).toBe(false);
+    }
+    expect(calls.at(-1)).toContain("pg_advisory_unlock");
+    expect(harness.release).toHaveBeenCalledOnce();
+    expect(harness.end).toHaveBeenCalledOnce();
+  });
+
   it("acquires a session lock before inspection and records each migration transactionally", async () => {
     const harness = migrationHarness();
     const migrationsDir = migrationDirectory({

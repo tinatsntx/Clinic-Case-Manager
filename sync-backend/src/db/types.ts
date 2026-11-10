@@ -38,11 +38,32 @@ export interface ImportSessionUpdateOptions {
   expectedStatuses?: IPhoneImportSessionStatus[];
 }
 
+export interface CaseSyncPosition {
+  xid: string;
+  stableId: string;
+}
+
+export interface CaseSyncPageOptions {
+  after?: CaseSyncPosition | null;
+  limit: number;
+  stableIds?: string[];
+  descending?: boolean;
+  cursorStableId?: string;
+}
+
+export interface CaseSyncPage {
+  rows: { position: CaseSyncPosition; envelope: CDLCaseSyncEnvelope }[];
+  fenceXid: string;
+  cursorKnown?: boolean;
+  hasWaiting: boolean;
+}
+
 export interface CaseStore {
   listCases(includeDeleted?: boolean): Promise<CDLCaseSyncEnvelope[]>;
   getCase(stableId: string): Promise<CDLCaseSyncEnvelope | null>;
   saveCase(envelope: CDLCaseSyncEnvelope, options?: SaveCaseOptions): Promise<CDLCaseSyncEnvelope | null>;
   casesSince(since?: string): Promise<CDLCaseSyncEnvelope[]>;
+  readCaseSyncPage(options: CaseSyncPageOptions): Promise<CaseSyncPage>;
   addAuditEvent(event: AuditEvent): Promise<void>;
   listAuditEvents(recordId?: string): Promise<AuditEvent[]>;
   getIPhoneDashboardSnapshot(): Promise<StoredIPhoneDashboardSnapshot | null>;

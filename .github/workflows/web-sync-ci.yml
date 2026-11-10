@@ -140,7 +140,7 @@ jobs:
           ledger_count=$("${compose[@]}" exec -T caseproof-synthetic-staging-postgres \
             psql -U caseproof_synthetic_staging -d caseproof_synthetic_staging -Atc \
             "SELECT count(*) FROM public.ccm_schema_migrations")
-          test "$ledger_count" = "38"
+          test "$ledger_count" = "40"
           for mutation in \
             "UPDATE public.ccm_schema_migrations SET filename = filename WHERE version = 1" \
             "DELETE FROM public.ccm_schema_migrations WHERE version = 1" \
@@ -154,6 +154,12 @@ jobs:
               exit 1
             fi
           done
+
+      - name: Prove settled case pull across a long PostgreSQL transaction
+        shell: bash
+        run: |
+          docker compose -p ccm-caseproof-synthetic-staging -f docker-compose.web-sync.synthetic-staging.yml \
+            exec -T caseproof-synthetic-staging-backend node < scripts/test-case-sync-late-commit.cjs
 
       - name: Capture initial synthetic staging logs
         if: always()

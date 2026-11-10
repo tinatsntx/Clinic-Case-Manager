@@ -234,6 +234,9 @@ function successfulMigrationExecutor(contract: {
     ) {
       return { code: 0, stdout: `${catalogOutputs.constraints}\n`, stderr: "" };
     }
+    if (input.includes("AS sync_feed_index_verified")) {
+      return { code: 0, stdout: "t\n", stderr: "" };
+    }
     if (input.includes("indexdef")) {
       return { code: 0, stdout: `${catalogOutputs.indexes}\n`, stderr: "" };
     }
@@ -480,13 +483,14 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
     expect(calls.some((call) => call.input.includes("caseproof_invitation_accept_lost"))).toBe(true);
     expect(calls.some((call) => call.input.includes("caseproof_invitation_revoke_lost"))).toBe(true);
     expect(calls.at(-1)?.input).toContain("DROP DATABASE IF EXISTS caseproof_synthetic_upgrade_rehearsal");
-    const runnerCalls = calls.filter((call) => call.input.includes('require("./dist/db/migrate")'));
-    expect(runnerCalls).toHaveLength(4);
-    expect(runnerCalls.map((call) => JSON.parse(call.input.match(/const files = (\[[^\n]+\]);/u)![1])))
-      .toEqual([17, 36, 40, 40].map((count) => trackedMigrationFiles().sort().slice(0, count)));
-    for (const call of runnerCalls) {
-      expect(call.args.slice(-5)).toEqual(["exec", "-T", "caseproof-synthetic-staging-backend", "node", "-"]);
-    }
+    const concurrentCreates = calls.filter((call) => call.input.includes("CREATE INDEX CONCURRENTLY cdl_cases_sync_feed_idx"));
+    expect(concurrentCreates).toHaveLength(1);
+    expect(concurrentCreates[0].input).toMatch(/^-- ccm:no-transaction\n/u);
+    const replayChecks = calls.filter((call) => call.input.includes("AS sync_feed_index_verified"));
+    expect(replayChecks).toHaveLength(1);
+    expect(calls.indexOf(replayChecks[0])).toBeGreaterThan(calls.indexOf(concurrentCreates[0]));
+    const ordinarySql = readFileSync(resolve(process.cwd(), "src/db/migrations/039_cdl_case_sync_changed_at.sql"), "utf8").replace(/\r\n?/gu, "\n").trim();
+    expect(calls.filter((call) => call.input === `BEGIN;\n${ordinarySql}\nCOMMIT;\n`)).toHaveLength(2);
   });
 
   it("fails closed for a wrong container identity before creating a rehearsal database", async () => {
@@ -537,7 +541,7 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
         databaseCreated = true;
         return { code: 0, stdout: "", stderr: "" };
       }
-      if (databaseCreated && input.includes('require("./dist/db/migrate")') && !input.includes("DROP DATABASE")) {
+      if (databaseCreated && input.startsWith("BEGIN;") && !input.includes("DROP DATABASE")) {
         return { code: 3, stdout: "", stderr: "expected migration failure" };
       }
       return healthyExecutor(args, input);
@@ -554,6 +558,41 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
       checks: ["rehearsal_cleanup"],
       failure: "synthetic_migration_command_failed"
     });
+    expect(executor.mock.calls.at(-1)?.[1]).toContain(
+      "DROP DATABASE IF EXISTS caseproof_synthetic_upgrade_rehearsal"
+    );
+  });
+
+  it("fails closed and cleans up when the replay index verification fails", async () => {
+    const { caseProofSchemaContractFromMigrationSql, runSyntheticMigrationUpgradeRehearsal } =
+      await loadMigration();
+    const contract = caseProofSchemaContractFromMigrationSql(upgradeSqlSources());
+    const { executor: healthyExecutor } = successfulMigrationExecutor(contract);
+    const executor = vi.fn(async (args: string[], input = "") => {
+      if (input.includes("AS sync_feed_index_verified")) {
+        return { code: 0, stdout: "f\n", stderr: "" };
+      }
+      return healthyExecutor(args, input);
+    });
+
+    const result = await runSyntheticMigrationUpgradeRehearsal({
+      executor,
+      fileNames: trackedMigrationFiles(),
+      schemaFingerprints: catalogFingerprints
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      checks: [
+        "pre_caseproof_baseline",
+        "caseproof_upgrade",
+        "handoff_rehearsal_schema_catalog",
+        "rehearsal_cleanup"
+      ],
+      failure: "synthetic_migration_replay_index_mismatch:040_cdl_case_sync_feed_index.sql"
+    });
+    expect(result.checks).not.toContain("idempotent_replay");
+    expect(result.checks).not.toContain("failed_migration_rollback");
     expect(executor.mock.calls.at(-1)?.[1]).toContain(
       "DROP DATABASE IF EXISTS caseproof_synthetic_upgrade_rehearsal"
     );

@@ -586,7 +586,7 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         let ocrText = """
         RX Workticket
         Patient's Name (Last, JOFFRION, JOHN 1980 First)
-        Doctor: Dr Tran
+        Doctor: Dr Synthetic Vale
         """
 
         let result = LabCaseCardScanService.scanResult(
@@ -597,7 +597,7 @@ final class LabCaseCardScanServiceTests: XCTestCase {
 
         XCTAssertNil(result.patientResolution)
         XCTAssertNil(result.doctorName)
-        XCTAssertEqual(result.suggestedDoctor, "Dr Tran")
+        XCTAssertEqual(result.suggestedDoctor, "Dr Synthetic Vale")
     }
 
     func testPaperworkFallbackUsesDoDWhenInlineNameDigitsDiffer() {
@@ -606,7 +606,7 @@ final class LabCaseCardScanServiceTests: XCTestCase {
             RX Workticket
             Patient's Name (Last, MORGAN, ELLIS 1357 First)
             DoD ID: 1234562468
-            Doctor: Dr Tran
+            Doctor: Dr Synthetic Vale
             """,
             patients: [],
             knownDoctors: []
@@ -615,7 +615,7 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         XCTAssertEqual(result.patientResolution?.canonicalPatientID, "MORGAN, E2468")
         XCTAssertEqual(result.patientResolution?.patientDisplayKey, "MORGAN E 2468")
         XCTAssertNil(result.doctorName)
-        XCTAssertEqual(result.suggestedDoctor, "Dr Tran")
+        XCTAssertEqual(result.suggestedDoctor, "Dr Synthetic Vale")
     }
 
     func testScanResultMatchesKnownDoctorFromDentistInitialsInEmbeddedField() {

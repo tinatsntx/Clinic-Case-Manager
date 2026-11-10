@@ -12,6 +12,8 @@ struct LabCaseCardScanResult: Equatable {
     let patientNameEvidence: String?
     let conflictingPatientReadings: [String]
     let patientReasonCodes: [String]
+    var suggestedDoctor: String?
+    var suggestedPatient: String?
     var diagnostics: LabCaseCardScanDiagnostics?
 
     init(
@@ -28,7 +30,9 @@ struct LabCaseCardScanResult: Equatable {
         diagnostics: LabCaseCardScanDiagnostics? = nil
     ) {
         self.patientResolution = patientResolution
-        self.doctorName = doctorName
+        self.suggestedDoctor = matchedKnownDoctor ? nil : doctorName
+        self.suggestedPatient = nil
+        self.doctorName = matchedKnownDoctor ? doctorName : nil
         self.matchedKnownDoctor = matchedKnownDoctor
         self.confidence = confidence
         self.warnings = warnings
@@ -38,6 +42,13 @@ struct LabCaseCardScanResult: Equatable {
         self.conflictingPatientReadings = conflictingPatientReadings
         self.patientReasonCodes = patientReasonCodes
         self.diagnostics = diagnostics
+    }
+
+    /// The final merged patient resolution takes precedence over a fallback
+    /// guess, regardless of which local/structured/AI path supplied it.
+    mutating func applySuggestions(doctor: String?, patient: String?) {
+        suggestedDoctor = doctor ?? suggestedDoctor
+        suggestedPatient = patientResolution == nil ? patient : nil
     }
 }
 
@@ -99,6 +110,8 @@ enum LabCaseCardScanService {
         var verifiedPatientIdentity: Bool = false
         var assistStatus: String = "ok"
         var readAINameOnly: Bool = false
+        var suggestedDoctor: String? = nil
+        var suggestedPatient: String? = nil
     }
 
     private struct PatientLast4Candidate: Equatable {
@@ -164,6 +177,7 @@ enum LabCaseCardScanService {
         }.value
         func withDiagnostics(_ result: LabCaseCardScanResult) -> LabCaseCardScanResult {
             var result = result
+            result.applySuggestions(doctor: aiOutcome?.suggestedDoctor, patient: aiOutcome?.suggestedPatient)
             result.diagnostics = LabCaseCardScanDiagnostics.make(normalized: normalizedImage, result: result, panColor: panObservation, aiAssist: aiOutcome?.assistStatus ?? "not configured")
             return result
         }
@@ -662,7 +676,14 @@ enum LabCaseCardScanService {
                     && verifiedPatientResolution?.canonicalPatientID != localPatientResolution?.canonicalPatientID
                     ? "Handwriting and local OCR read different patient details. Check the patient field against the card before saving." : nil,
                 verifiedPatientIdentity: verifiedPatientResolution?.canonicalPatientID != nil,
-                readAINameOnly: verifiedPatientResolution.flatMap { nameOnlyDraft(from: $0) } != nil
+                readAINameOnly: verifiedPatientResolution.flatMap { nameOnlyDraft(from: $0) } != nil,
+                suggestedDoctor: normalizedAIValue(result.values[.doctor]).flatMap {
+                    doctorResolution(from: $0, knownDoctors: knownDoctors)?.matchedKnownDoctor == true ? nil : $0
+                },
+                suggestedPatient: aiPatientSuggestion(
+                    value: result.values[.patientID], ocrText: aiOCRText, patients: patients,
+                    metadata: result.metadata[.patientID], patientIdentityHint: mergedPatientIdentityHint
+                )
             )
         } catch {
             return AIEnhancedScanOutcome(
@@ -767,7 +788,7 @@ enum LabCaseCardScanService {
             && confidence >= 0.85
             && patientIdentityHintMatches(patientIdentityHint, canonicalPatientID: canonicalPatientID)
         if resolution.matchedExistingPatient {
-            return hasVisibleEvidence || hasConfirmedAIIdentity ? resolution : nil
+            return confidence >= 0.85 && (hasVisibleEvidence || hasConfirmedAIIdentity) ? resolution : nil
         }
 
         guard confidence >= 0.85,
@@ -775,6 +796,18 @@ enum LabCaseCardScanService {
             return nil
         }
         return resolution
+    }
+
+    static func aiPatientSuggestion(
+        value: String?, ocrText: String, patients: [Patient],
+        metadata: AIExtractionFieldMetadata?, patientIdentityHint: PatientIdentityHint? = nil
+    ) -> String? {
+        guard let value = normalizedAIValue(value),
+              let candidate = patientResolution(from: value, patients: patients),
+              candidate.canonicalPatientID != nil else { return nil }
+        guard validatedAIPatientResolution(from: value, ocrText: ocrText, patients: patients,
+            metadata: metadata, patientIdentityHint: patientIdentityHint) == nil else { return nil }
+        return preferredPatientFieldValue(from: candidate)
     }
 
     private static func hasReliableLocalPatientResolution(_ resolution: LabPatientResolution?) -> Bool {

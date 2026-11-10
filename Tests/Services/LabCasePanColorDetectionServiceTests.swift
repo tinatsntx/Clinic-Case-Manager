@@ -3,6 +3,15 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class LabCasePanColorDetectionServiceTests: XCTestCase {
+    func testCardFillingFrameCannotSupplyPanColor() {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 500)).image { context in
+            UIColor.yellow.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 400, height: 500))
+        }
+        XCTAssertNil(LabCasePanColorDetectionService.observePanColor(in: image,
+            cardBounds: CGRect(x: 0, y: 0, width: 1, height: 1)))
+    }
+
     func testWhiteCardDoesNotOverrideMetalHolder() {
         let image = makeCardAndPan(pan: UIColor(white: 0.52, alpha: 1), card: .white)
         let result = LabCasePanColorDetectionService.detectPanColor(
@@ -70,6 +79,39 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
             context.fill(CGRect(x: 0, y: 0, width: 260, height: 340))
         }
         XCTAssertNil(LabCasePanColorDetectionService.detectPanColor(in: image, configuredColorNames: ["White"]))
+    }
+
+    func testColoredCardFillingLowerFrameDoesNotVoteAsPan() throws {
+        // Synthetic: red pan, yellow case card covering most of the lower frame.
+        // The fixed outer strips used to land on the card and vote Yellow.
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 500)).image { context in
+            UIColor(red: 0.88, green: 0.08, blue: 0.07, alpha: 1).setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 400, height: 500))
+            UIColor(red: 0.96, green: 0.82, blue: 0.18, alpha: 1).setFill()
+            context.fill(CGRect(x: 20, y: 150, width: 360, height: 310))
+        }
+        let cardBounds = CGRect(x: 0.05, y: 0.30, width: 0.90, height: 0.62)
+        let observation = try XCTUnwrap(LabCasePanColorDetectionService.observePanColor(in: image, cardBounds: cardBounds))
+
+        XCTAssertEqual(observation.family, .red)
+        XCTAssertTrue(observation.isConfident)
+        XCTAssertEqual(LabCasePanColorDetectionService.detectPanColor(
+            in: image, configuredColorNames: ["Yellow", "Red"], cardBounds: cardBounds
+        )?.panColorName, "Red")
+    }
+
+    func testPinkCardOnBluePanReportsBluePan() throws {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 500)).image { context in
+            UIColor(red: 0.02, green: 0.40, blue: 0.85, alpha: 1).setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 400, height: 500))
+            UIColor(red: 0.96, green: 0.70, blue: 0.80, alpha: 1).setFill()
+            context.fill(CGRect(x: 24, y: 120, width: 352, height: 350))
+        }
+        let cardBounds = CGRect(x: 0.06, y: 0.24, width: 0.88, height: 0.70)
+        let observation = try XCTUnwrap(LabCasePanColorDetectionService.observePanColor(in: image, cardBounds: cardBounds))
+
+        XCTAssertEqual(observation.family, .blue)
+        XCTAssertNotEqual(observation.family, .pink)
     }
 
     private func makeCardAndPan(pan: UIColor, card: UIColor, wax: Bool = false) -> UIImage {

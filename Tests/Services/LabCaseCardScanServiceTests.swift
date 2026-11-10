@@ -2,6 +2,61 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class LabCaseCardScanServiceTests: XCTestCase {
+    func testMergedAcceptedPatientSuppressesAIHintForLocalAndStructuredResults() throws {
+        let accepted = try XCTUnwrap(LabPatientLinkService.resolve(input: "SYNTHETIC, S0000", patients: []))
+        for structured in [false, true] {
+            var result = LabCaseCardScanResult(patientResolution: accepted, doctorName: nil,
+                matchedKnownDoctor: false, usedStructuredScan: structured)
+            result.suggestedPatient = "STALE, S0001"
+            result.applySuggestions(doctor: "Synthetic Doctor", patient: "GUESS, G0002")
+            XCTAssertEqual(result.patientResolution, accepted)
+            XCTAssertNil(result.suggestedPatient)
+            XCTAssertEqual(result.suggestedDoctor, "Synthetic Doctor")
+        }
+    }
+
+    func testUnresolvedPatientSuggestionLifecycleStillRequiresConfirmation() {
+        var result = LabCaseCardScanResult(patientResolution: nil, doctorName: nil, matchedKnownDoctor: false)
+        result.applySuggestions(doctor: nil, patient: "GUESS, G0002")
+        XCTAssertNil(result.patientResolution)
+        let update = LabScanPatientUpdate(currentValue: "", scanStartValue: "", previousScanValue: nil,
+            overwrite: false, acceptedValue: nil, suggestedValue: result.suggestedPatient)
+        var field = update.value
+        XCTAssertEqual(field, "")
+        XCTAssertTrue(update.suggestion?.confirm(&field) ?? false)
+        XCTAssertEqual(field, "GUESS, G0002")
+        result.applySuggestions(doctor: nil, patient: nil)
+        XCTAssertNil(result.suggestedPatient)
+    }
+
+    func testUnknownDoctorIsSuggestionOnly() {
+        let result = LabCaseCardScanResult(patientResolution: nil, doctorName: "Synthetic Doctor", matchedKnownDoctor: false)
+        XCTAssertNil(result.doctorName)
+        XCTAssertEqual(result.suggestedDoctor, "Synthetic Doctor")
+    }
+
+    func testLowConfidencePatientIsSuggestion() {
+        XCTAssertEqual(LabCaseCardScanService.aiPatientSuggestion(value: "SYNTHETIC, S0000",
+            ocrText: "Patient SYNTHETIC, S0000", patients: [],
+            metadata: AIExtractionFieldMetadata(source: .ai, confidence: 0.6)), "SYNTHETIC, S0000")
+    }
+
+    func testVerifiedPatientHasNoSuggestion() {
+        XCTAssertNil(LabCaseCardScanService.aiPatientSuggestion(value: "SYNTHETIC, S0000",
+            ocrText: "Patient SYNTHETIC, S0000", patients: [],
+            metadata: AIExtractionFieldMetadata(source: .ai, confidence: 0.9)))
+    }
+
+    func testPatientWithoutEvidenceIsSuggestionOnly() {
+        XCTAssertNotNil(LabCaseCardScanService.aiPatientSuggestion(value: "SYNTHETIC, S0000",
+            ocrText: "Blank card", patients: [],
+            metadata: AIExtractionFieldMetadata(source: .ai, confidence: 0.9)))
+    }
+
+    func testNoPatientResultHasNoSuggestion() {
+        XCTAssertNil(LabCaseCardScanService.aiPatientSuggestion(value: nil, ocrText: "", patients: [], metadata: nil))
+    }
+
     func testDoctorNameCannotSelectSavedPatientOverLabeledPatient() {
         let patient = Patient(firstName: "Ellis", lastName: "Morgan", last4: "2468")
         let result = LabCaseCardScanService.patientResolution(
@@ -531,7 +586,7 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         let ocrText = """
         RX Workticket
         Patient's Name (Last, JOFFRION, JOHN 1980 First)
-        Doctor: Dr Tran
+        Doctor: Dr Synthetic Vale
         """
 
         let result = LabCaseCardScanService.scanResult(
@@ -541,7 +596,8 @@ final class LabCaseCardScanServiceTests: XCTestCase {
         )
 
         XCTAssertNil(result.patientResolution)
-        XCTAssertEqual(result.doctorName, "Dr Tran")
+        XCTAssertNil(result.doctorName)
+        XCTAssertEqual(result.suggestedDoctor, "Dr Synthetic Vale")
     }
 
     func testPaperworkFallbackUsesDoDWhenInlineNameDigitsDiffer() {
@@ -550,7 +606,7 @@ final class LabCaseCardScanServiceTests: XCTestCase {
             RX Workticket
             Patient's Name (Last, MORGAN, ELLIS 1357 First)
             DoD ID: 1234562468
-            Doctor: Dr Tran
+            Doctor: Dr Synthetic Vale
             """,
             patients: [],
             knownDoctors: []
@@ -558,7 +614,8 @@ final class LabCaseCardScanServiceTests: XCTestCase {
 
         XCTAssertEqual(result.patientResolution?.canonicalPatientID, "MORGAN, E2468")
         XCTAssertEqual(result.patientResolution?.patientDisplayKey, "MORGAN E 2468")
-        XCTAssertEqual(result.doctorName, "Dr Tran")
+        XCTAssertNil(result.doctorName)
+        XCTAssertEqual(result.suggestedDoctor, "Dr Synthetic Vale")
     }
 
     func testScanResultMatchesKnownDoctorFromDentistInitialsInEmbeddedField() {

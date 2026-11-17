@@ -88,7 +88,7 @@ final class CDLCaseSearchServiceTests: XCTestCase {
         XCTAssertEqual(CDLCaseSearchService.receiveLookupMatches(
             query: "CN123456-1", rows: [base, exact, sibling]
         ).map(\.id), [exact.id])
-        for rows in [[base, sibling], [base, receiveRow("123456")], [sibling]] {
+        for rows in [[base, sibling], [base, receiveRow("123456")], [base, receiveRow("CN123_456")], [sibling]] {
             XCTAssertTrue(CDLCaseSearchService.receiveLookupMatches(query: "CN123456-1", rows: rows).isEmpty)
         }
         let duplicateExact = receiveRow("123456-1")
@@ -102,7 +102,11 @@ final class CDLCaseSearchServiceTests: XCTestCase {
         let exactReceived = receiveRow("CN123456-1", received: true)
         let exactClosed = receiveRow("CN123456-1")
         exactClosed.status = "completed"
-        for blocker in [exactReceived, exactClosed, receiveRow("CN123456-2", received: true), receiveRow("CN123456", received: true)] {
+        for blocker in [
+            exactReceived, exactClosed, receiveRow("CN123456-2", received: true),
+            receiveRow("CN123456", received: true), receiveRow("CN123_456", received: true),
+            receiveRow("CN_123456", received: true), receiveRow("CN123_456-1", received: true)
+        ] {
             XCTAssertTrue(CDLCaseSearchService.receiveLookupMatches(
                 query: "CN123456-1", rows: [base], familyContext: [base, blocker]
             ).isEmpty)

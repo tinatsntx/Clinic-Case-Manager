@@ -413,7 +413,7 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
     }
 
     func testLabeledSuffixFindsSoleStoredBaseWithOrWithoutCN() {
-        for stored in ["123456", "CN123456", "cn 123456"] {
+        for stored in ["123456", "CN123456", "cn 123456", "CN123_456"] {
             for raw in ["Case #: CN 123456 - 1", "CN123456\n-1"] {
                 let result = reading([raw], open: [stored])
                 XCTAssertEqual(result.candidates.map(\.value), [stored])
@@ -437,6 +437,8 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
         for numbers in [
             ["123456", "CN123456-2"],
             ["123456", "CN123456"],
+            ["123456", "CN123_456"],
+            ["123456", "CN_123456"],
             ["123456", "123456"],
             ["CN123456-1", "123456-1"]
         ] {
@@ -451,8 +453,11 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
     func testAllCaseContextBlocksFallbackPastExactOrCompetingNonOpenRows() {
         for all in [
             ["123456", "CN123456-1"], // exact received/closed case
+            ["123456", "CN123_456-1"], // canonical exact with saved formatting
             ["123456", "CN123456-2"], // another family member, even if closed
-            ["123456", "CN123456"] // duplicate base across statuses
+            ["123456", "CN123456"], // duplicate base across statuses
+            ["123456", "CN123_456"],
+            ["123456", "CN_123456"]
         ] {
             let index = ReceiveKnownCaseIndex(knownCaseNumbers: ["123456"], allCaseNumbers: all)
             let result = ReceiveCameraScanSelector.reading(from: ["CN123456-1"], index: index)
@@ -479,7 +484,8 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
         for raw in [
             "123456-1", "DOC123456-1", "DH123456-1", "DC123456-1",
             "CN123456-1O", "CN123456-HO", "CN123456.1", "CN123456-1.2",
-            "CN 123456 – 1 / 2", "CN123456-1-2", "CN1234567-1"
+            "CN 123456 – 1 / 2", "CN123456-1-2", "CN1234567-1",
+            "CN123456_1", "CN123456-1_2"
         ] {
             XCTAssertTrue(reading([raw], open: ["123456"]).candidates.isEmpty, raw)
         }

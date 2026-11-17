@@ -217,8 +217,10 @@ enum ReceiveBarcodeNormalizer {
 
     /// Case-number match key with the CN prefix, spaces and dash spacing
     /// removed: "CN 870254 - 1" and "870254-1" both key as "870254-1".
+    /// Ignore saved underscores just as canonical Receive lookup does.
     static func caseKey(_ value: String) -> String? {
         var key = compactCaseCode(value.replacingOccurrences(of: #"[‐‑‒–—−]"#, with: "-", options: .regularExpression))
+            .replacingOccurrences(of: "_", with: "")
         if key.hasPrefix("CN") { key.removeFirst(2) }
         while key.hasPrefix("-") { key.removeFirst() }
         guard key.contains(where: { $0.isASCII && $0.isNumber }) else { return nil }

@@ -40,12 +40,19 @@ enum AppUITestConfiguration {
             "Seed.bannerDismissed.v1": true,
             "LabTaskCatalog": Data(),
             "LabDoctorPresets": usesLabDoctorPickerData ? "Dr Synthetic Preset" : "",
-            "LabDoctorPanColorMappings": Data(),
+            "LabDoctorPanColorMappings": usesLabDoctorPanData ? (try? JSONEncoder().encode([
+                LabDoctorPanColorMapping(doctorName: "Dr Synthetic Alpha", panColorName: "Black"),
+                LabDoctorPanColorMapping(doctorName: "Dr Synthetic Beta", panColorName: "Pink")
+            ])) ?? Data() : Data(),
             "LabQueueAgingReminderEnabled": false
         ], forName: UserDefaults.argumentDomain)
     }
 
     static var usesLabDoctorPickerData: Bool {
         isEnabled && ProcessInfo.processInfo.arguments.contains("--lab-doctor-picker-ui-tests")
+    }
+
+    static var usesLabDoctorPanData: Bool {
+        usesLabDoctorPickerData && ProcessInfo.processInfo.arguments.contains("--lab-doctor-pan-ui-tests")
     }
 }

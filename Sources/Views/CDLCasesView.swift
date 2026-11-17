@@ -3025,12 +3025,12 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     private var matches: [CDLCaseLog] {
-        CDLCaseSearchService.receiveLookupMatches(query: caseNumber, rows: openRows)
+        openResolvedMatches(for: caseNumber)
     }
 
     private var receivedTypedMatches: [CDLCaseLog] {
         CDLCaseSearchService.receiveLookupMatches(
-            query: caseNumber, rows: rows.filter { $0.receivedFromCdlAt != nil }
+            query: caseNumber, rows: rows.filter { $0.receivedFromCdlAt != nil }, familyContext: rows
         )
     }
 
@@ -3278,6 +3278,7 @@ struct ReceiveCDLCaseSheet: View {
     private var receiveBarcodeScannerSheetView: some View {
         CaseBarcodeScannerSheet(
             knownCaseNumbers: openRows.compactMap(\.docCaseId),
+            allCaseNumbers: rows.compactMap(\.docCaseId),
             unmatchedNotice: cameraUnmatchedNotice(for:)
         ) { scannedValue in
             // A selection queued just before Close must not receive anything.
@@ -3506,12 +3507,12 @@ struct ReceiveCDLCaseSheet: View {
     // it) still resolves: exact number first, then a unique suffixed family.
     private func receivedExactMatches(for value: String) -> [CDLCaseLog] {
         CDLCaseSearchService.receiveLookupMatches(
-            query: value, rows: rows.filter { $0.receivedFromCdlAt != nil }
+            query: value, rows: rows.filter { $0.receivedFromCdlAt != nil }, familyContext: rows
         )
     }
 
     private func openResolvedMatches(for value: String) -> [CDLCaseLog] {
-        CDLCaseSearchService.receiveLookupMatches(query: value, rows: openRows)
+        CDLCaseSearchService.receiveLookupMatches(query: value, rows: openRows, familyContext: rows)
     }
 
     /// Shown in the camera when it reads a CN that is not an open case, so the
@@ -3519,17 +3520,12 @@ struct ReceiveCDLCaseSheet: View {
     /// Matches with the camera's own case key so the reason given agrees with
     /// what the camera could select.
     private func cameraUnmatchedNotice(for caseNumber: String) -> String {
-        let key = ReceiveBarcodeNormalizer.caseKey(caseNumber)
-        let keyed = rows.compactMap { row in
-            row.docCaseId.flatMap(ReceiveBarcodeNormalizer.caseKey).map { (row: row, key: $0) }
-        }
-        // The exact case speaks for itself; suffixed siblings only when it is absent.
-        let exact = keyed.filter { $0.key == key }.map(\.row)
-        let found = !exact.isEmpty ? exact : keyed.filter { entry in
-            guard let key, !key.contains("-") else { return false }
-            return entry.key.hasPrefix(key + "-")
-        }.map(\.row)
+        let found = CDLCaseSearchService.receiveLookupMatches(query: caseNumber, rows: rows)
         if found.isEmpty {
+            let index = ReceiveKnownCaseIndex(knownCaseNumbers: rows.compactMap(\.docCaseId))
+            if let key = ReceiveBarcodeNormalizer.caseKey(caseNumber), index.containsBaseFamily(forSuffixKey: key) {
+                return "\(caseNumber) couldn't be matched to one open case. Close the scanner and select the case manually."
+            }
             return "\(caseNumber) isn't in your case list. If that's not the number on the card, keep aiming, or close and type it."
         }
         if found.contains(where: CDLCaseWorkflowService.isAwaitingCDLReturn) {
@@ -3914,6 +3910,7 @@ private func firstMatchGroups(in text: String, pattern: String) -> [String]? {
 private struct CaseBarcodeScannerSheet: View {
     @Environment(\.dismiss) private var dismiss
     let knownCaseNumbers: [String]
+    let allCaseNumbers: [String]
     /// Why a CN read by the camera is not an open case (received, closed or
     /// not in the list).
     var unmatchedNotice: (String) -> String
@@ -3927,6 +3924,7 @@ private struct CaseBarcodeScannerSheet: View {
             ZStack {
                 CaseBarcodeScannerRepresentable(
                     knownCaseNumbers: knownCaseNumbers,
+                    allCaseNumbers: allCaseNumbers,
                     onScanned: { value in
                         handleSelection(value)
                     },
@@ -4030,6 +4028,7 @@ private struct CaseBarcodeScannerSheet: View {
 
 private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
     let knownCaseNumbers: [String]
+    let allCaseNumbers: [String]
     var onScanned: (String) -> Void
 
     var onCandidatesChanged: ([String]) -> Void
@@ -4037,6 +4036,7 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
     func makeCoordinator() -> Coordinator {
         Coordinator(
             knownCaseNumbers: knownCaseNumbers,
+            allCaseNumbers: allCaseNumbers,
             onScanned: onScanned,
             onCandidatesChanged: onCandidatesChanged,
             onUnmatchedCaseNumber: onUnmatchedCaseNumber
@@ -4106,11 +4106,12 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
 
         init(
             knownCaseNumbers: [String],
+            allCaseNumbers: [String],
             onScanned: @escaping (String) -> Void,
             onCandidatesChanged: @escaping ([String]) -> Void,
             onUnmatchedCaseNumber: @escaping (String) -> Void
         ) {
-            self.knownCases = ReceiveKnownCaseIndex(knownCaseNumbers: knownCaseNumbers)
+            self.knownCases = ReceiveKnownCaseIndex(knownCaseNumbers: knownCaseNumbers, allCaseNumbers: allCaseNumbers)
             self.onScanned = onScanned
             self.onCandidatesChanged = onCandidatesChanged
             self.onUnmatchedCaseNumber = onUnmatchedCaseNumber

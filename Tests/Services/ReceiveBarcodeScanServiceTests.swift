@@ -410,6 +410,77 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
         XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: ranked))
     }
 
+    func testLabeledSuffixFindsSoleStoredBaseWithOrWithoutCN() {
+        for stored in ["123456", "CN123456", "cn 123456"] {
+            let result = reading(["Case #: CN 123456 - 1"], open: [stored])
+            XCTAssertEqual(result.candidates.map(\.value), [stored])
+            XCTAssertTrue(result.unmatchedCaseNumbers.isEmpty)
+            XCTAssertEqual(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: result.candidates), stored)
+            if let candidate = result.candidates.first {
+                XCTAssertFalse(ReceiveCameraScanSelector.isExactLabeledMatch(candidate))
+            }
+        }
+    }
+
+    func testExactLabeledSuffixWinsOverStoredBaseAndOtherSuffix() {
+        let result = reading(["CN123456-1"], open: ["123456", "CN123456-1", "CN123456-2"])
+        XCTAssertEqual(result.candidates.map(\.value), ["CN123456-1"])
+        XCTAssertTrue(ReceiveCameraScanSelector.isExactLabeledMatch(result.candidates[0]))
+        XCTAssertEqual(reading(["CN123456"], open: ["123456", "CN123456-1"]).candidates.map(\.value), ["123456"])
+    }
+
+    func testReverseFallbackRejectsCompetingSuffixAndDuplicateRows() {
+        for numbers in [
+            ["123456", "CN123456-2"],
+            ["123456", "CN123456"],
+            ["123456", "123456"],
+            ["CN123456-1", "123456-1"]
+        ] {
+            let result = reading(["CN123456-1"], open: numbers)
+            XCTAssertTrue(result.candidates.isEmpty, "Must require manual choice: \(numbers)")
+            XCTAssertEqual(result.unmatchedCaseNumbers, ["CN123456-1"])
+        }
+        // Duplicate rows cannot collapse into a unique original-direction family.
+        XCTAssertTrue(reading(["CN123456"], open: ["123456-1", "CN123456-1"]).candidates.isEmpty)
+    }
+
+    func testAllCaseContextBlocksFallbackPastExactOrCompetingNonOpenRows() {
+        for all in [
+            ["123456", "CN123456-1"], // exact received/closed case
+            ["123456", "CN123456-2"], // another family member, even if closed
+            ["123456", "CN123456"] // duplicate base across statuses
+        ] {
+            let index = ReceiveKnownCaseIndex(knownCaseNumbers: ["123456"], allCaseNumbers: all)
+            let result = ReceiveCameraScanSelector.reading(from: ["CN123456-1"], index: index)
+            XCTAssertTrue(result.candidates.isEmpty)
+            XCTAssertEqual(result.unmatchedCaseNumbers, ["CN123456-1"])
+        }
+        let originalDirection = ReceiveKnownCaseIndex(
+            knownCaseNumbers: ["CN123456-1"], allCaseNumbers: ["CN123456", "CN123456-1"]
+        )
+        XCTAssertTrue(ReceiveCameraScanSelector.reading(from: ["CN123456"], index: originalDirection).candidates.isEmpty)
+    }
+
+    func testReverseFallbackNeverSubstitutesDifferentSuffixOrLongerNumber() {
+        for stored in ["CN123456-2", "1234567", "CN1234567-1", "CN123457"] {
+            XCTAssertTrue(reading(["CN123456-1"], open: [stored]).candidates.isEmpty)
+        }
+        XCTAssertEqual(
+            reading(["CN123456-1"], open: ["123456", "CN1234567-1"]).candidates.map(\.value),
+            ["123456"]
+        )
+    }
+
+    func testReverseFallbackRequiresCompleteLabeledCN() {
+        for raw in [
+            "123456-1", "DOC123456-1", "DH123456-1", "DC123456-1",
+            "CN123456-1O", "CN123456-HO", "CN123456.1", "CN123456-1.2",
+            "CN 123456 – 1 / 2", "CN123456-1-2", "CN1234567-1"
+        ] {
+            XCTAssertTrue(reading([raw], open: ["123456"]).candidates.isEmpty, raw)
+        }
+    }
+
     private func reading(_ raw: [String], open: [String]) -> ReceiveCameraScanReading {
         ReceiveCameraScanSelector.reading(from: raw, index: ReceiveKnownCaseIndex(knownCaseNumbers: open))
     }

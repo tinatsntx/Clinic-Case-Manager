@@ -67,12 +67,30 @@ enum CDLCaseSearchService {
     }
 
     /// Receive lookup prefers an exact number, then the explicitly suffixed
-    /// family. A bare number must not match a different, longer case number.
-    static func receiveLookupMatches(query: String, rows: [CDLCaseLog]) -> [CDLCaseLog] {
+    /// family. A complete labeled suffix may also find a sole stored base.
+    /// A bare number must not match a different, longer case number.
+    static func receiveLookupMatches(
+        query: String, rows: [CDLCaseLog], familyContext: [CDLCaseLog]? = nil
+    ) -> [CDLCaseLog] {
         guard let key = receiveCaseNumber(query) else { return [] }
         let exact = rows.filter { receiveCaseNumber($0.docCaseId) == key }
         if !exact.isEmpty { return exact }
-        guard !key.contains("-") else { return [] }
+        // Receiving a filtered open list must still respect an exact closed
+        // or received row. The context is not used by general list search.
+        if let familyContext, familyContext.contains(where: { receiveCaseNumber($0.docCaseId) == key }) {
+            return []
+        }
+        if key.contains("-") {
+            guard CDLDocumentIdentifierService.normalizedCaseNumber(query) != nil,
+                  let suffixKey = ReceiveBarcodeNormalizer.caseKey(key) else { return [] }
+            let index = ReceiveKnownCaseIndex(
+                knownCaseNumbers: rows.compactMap(\.docCaseId),
+                allCaseNumbers: (familyContext ?? rows).compactMap(\.docCaseId)
+            )
+            guard let stored = index.uniqueStoredBase(forSuffixKey: suffixKey),
+                  let baseKey = receiveCaseNumber(stored) else { return [] }
+            return rows.filter { receiveCaseNumber($0.docCaseId) == baseKey }
+        }
         return rows.filter { row in
             guard let number = receiveCaseNumber(row.docCaseId) else { return false }
             return number.hasPrefix(key + "-")

@@ -62,6 +62,66 @@ final class CDLCaseSearchServiceTests: XCTestCase {
         ).map(\.id), [open.id])
     }
 
+    func testLabeledSuffixAndCameraStoredPayloadFindSameSoleBase() {
+        let base = receiveRow("123456")
+        let longer = receiveRow("CN1234567-1")
+        let rows = [base, longer]
+        let reading = ReceiveCameraScanSelector.reading(
+            from: ["CN123456-1"],
+            index: ReceiveKnownCaseIndex(knownCaseNumbers: rows.compactMap(\.docCaseId))
+        )
+        XCTAssertEqual(reading.candidates.map(\.value), ["123456"])
+        for query in ["CN123456-1", "123456"] + reading.candidates.map(\.value) {
+            let found = CDLCaseSearchService.receiveLookupMatches(query: query, rows: rows, familyContext: rows)
+            XCTAssertEqual(found.map(\.id), [base.id])
+        }
+        // Looking up the case only selects it; existing receive gates own mutation.
+        XCTAssertNil(base.receivedFromCdlAt)
+        XCTAssertEqual(base.status, "at-CDL")
+        XCTAssertTrue(CDLCaseSearchService.receiveLookupMatches(query: "123456-1", rows: rows).isEmpty)
+    }
+
+    func testReverseReceiveLookupPreservesExactPrecedenceAndAmbiguity() {
+        let base = receiveRow("CN123456")
+        let exact = receiveRow("CN123456-1")
+        let sibling = receiveRow("CN123456-2")
+        XCTAssertEqual(CDLCaseSearchService.receiveLookupMatches(
+            query: "CN123456-1", rows: [base, exact, sibling]
+        ).map(\.id), [exact.id])
+        for rows in [[base, sibling], [base, receiveRow("123456")], [sibling]] {
+            XCTAssertTrue(CDLCaseSearchService.receiveLookupMatches(query: "CN123456-1", rows: rows).isEmpty)
+        }
+        let duplicateExact = receiveRow("123456-1")
+        XCTAssertEqual(CDLCaseSearchService.receiveLookupMatches(
+            query: "CN123456-1", rows: [base, exact, duplicateExact]
+        ).map(\.id), [exact.id, duplicateExact.id])
+    }
+
+    func testNonOpenExactOrFamilyMemberBlocksReverseReceiveFallback() {
+        let base = receiveRow("123456")
+        let exactReceived = receiveRow("CN123456-1", received: true)
+        let exactClosed = receiveRow("CN123456-1")
+        exactClosed.status = "completed"
+        for blocker in [exactReceived, exactClosed, receiveRow("CN123456-2", received: true), receiveRow("CN123456", received: true)] {
+            XCTAssertTrue(CDLCaseSearchService.receiveLookupMatches(
+                query: "CN123456-1", rows: [base], familyContext: [base, blocker]
+            ).isEmpty)
+        }
+        let openSuffix = receiveRow("CN123456-2")
+        let receivedBase = receiveRow("CN123456", received: true)
+        XCTAssertTrue(CDLCaseSearchService.receiveLookupMatches(
+            query: "CN123456", rows: [openSuffix], familyContext: [receivedBase, openSuffix]
+        ).isEmpty)
+    }
+
+    func testReverseReceiveLookupDoesNotBroadenGeneralSearchOrMalformedInput() {
+        let base = receiveRow("CN123456")
+        XCTAssertFalse(CDLCaseSearchService.caseNumberMatches(query: "CN123456-1", docCaseId: base.docCaseId))
+        for raw in ["CN1234567-1", "CN123456-1.2", "CN123456-1O", "CN123456-1-2", "DH123456-1"] {
+            XCTAssertTrue(CDLCaseSearchService.receiveLookupMatches(query: raw, rows: [base]).isEmpty, raw)
+        }
+    }
+
     func testSearchHaystackIncludesRawCaseTextForPatientLookup() {
         let row = CDLCaseLog(
             date: .now,

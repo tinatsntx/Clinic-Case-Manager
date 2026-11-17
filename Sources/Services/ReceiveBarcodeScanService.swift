@@ -81,16 +81,22 @@ enum ReceiveCameraScanSelector {
         for raw in rawValues {
             for observed in ReceiveBarcodeNormalizer.observedCaseKeys(in: raw) {
                 let resolved: (value: String, bonus: Int)?
-                if let stored = index.storedByKey[observed.key] {
-                    resolved = (stored, 1_000)
+                if index.containsCase(key: observed.key) {
+                    // An exact received/closed case (or duplicate key) must
+                    // never redirect the camera to another open family member.
+                    resolved = index.storedByKey[observed.key].map { ($0, 1_000) }
+                    if resolved == nil, observed.allowsFamilyMatch {
+                        unmatched.insert("CN" + observed.key)
+                    }
                 } else if observed.allowsFamilyMatch, !observed.key.contains("-") {
-                    let familyMatches = index.storedByKey.filter { $0.key.hasPrefix(observed.key + "-") }
-                    resolved = familyMatches.count == 1
-                        ? (familyMatches.first!.value, 800)
-                        : nil
-                    if familyMatches.isEmpty { unmatched.insert("CN" + observed.key) }
+                    resolved = index.uniqueStoredSuffix(forBaseKey: observed.key).map { ($0, 800) }
+                    if !index.containsKnownSuffix(forBaseKey: observed.key) {
+                        unmatched.insert("CN" + observed.key)
+                    }
                 } else {
-                    resolved = nil
+                    resolved = observed.allowsFamilyMatch
+                        ? index.uniqueStoredBase(forSuffixKey: observed.key).map { ($0, 800) }
+                        : nil
                     if observed.allowsFamilyMatch { unmatched.insert("CN" + observed.key) }
                 }
 
@@ -125,15 +131,61 @@ enum ReceiveCameraScanSelector {
 /// update ran several regexes per open case many times a second.
 struct ReceiveKnownCaseIndex {
     let storedByKey: [String: String]
+    private let knownCountByKey: [String: Int]
+    private let allCountByKey: [String: Int]
 
-    init(knownCaseNumbers: [String]) {
+    /// `allCaseNumbers` includes closed/received rows for exact precedence and
+    /// reverse-fallback ambiguity checks; only known open rows can be selected.
+    init(knownCaseNumbers: [String], allCaseNumbers: [String]? = nil) {
+        func counts(_ numbers: [String]) -> [String: Int] {
+            var result: [String: Int] = [:]
+            for number in numbers {
+                guard let key = ReceiveBarcodeNormalizer.caseKey(number) else { continue }
+                result[key, default: 0] += 1
+            }
+            return result
+        }
+        knownCountByKey = counts(knownCaseNumbers)
+        allCountByKey = counts(allCaseNumbers ?? knownCaseNumbers)
         var storedByKey: [String: String] = [:]
         for stored in knownCaseNumbers {
             let trimmed = stored.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let key = ReceiveBarcodeNormalizer.caseKey(trimmed) else { continue }
+            guard let key = ReceiveBarcodeNormalizer.caseKey(trimmed),
+                  knownCountByKey[key] == 1, allCountByKey[key] == 1 else { continue }
             storedByKey[key] = trimmed
         }
         self.storedByKey = storedByKey
+    }
+
+    func containsCase(key: String) -> Bool { allCountByKey[key] != nil }
+
+    func containsKnownSuffix(forBaseKey base: String) -> Bool {
+        knownCountByKey.keys.contains { $0.hasPrefix(base + "-") }
+    }
+
+    func uniqueStoredSuffix(forBaseKey base: String) -> String? {
+        let family = knownCountByKey.filter { $0.key.hasPrefix(base + "-") }
+        guard family.values.reduce(0, +) == 1, let key = family.keys.first else { return nil }
+        return storedByKey[key]
+    }
+
+    func containsBaseFamily(forSuffixKey key: String) -> Bool {
+        guard let base = suffixBase(key) else { return false }
+        return allCountByKey.keys.contains { $0 == base || $0.hasPrefix(base + "-") }
+    }
+
+    /// A complete labeled suffix may use a stored base only when that base is
+    /// the sole row in the entire family. Never substitute a different suffix.
+    func uniqueStoredBase(forSuffixKey key: String) -> String? {
+        guard !containsCase(key: key), let base = suffixBase(key),
+              allCountByKey.filter({ $0.key == base || $0.key.hasPrefix(base + "-") })
+                .values.reduce(0, +) == 1 else { return nil }
+        return storedByKey[base]
+    }
+
+    private func suffixBase(_ key: String) -> String? {
+        guard key.contains("-"), CDLCaseSearchService.isReceiveCaseNumberBody(key) else { return nil }
+        return key.split(separator: "-").first.map(String.init)
     }
 }
 
@@ -176,7 +228,7 @@ enum ReceiveBarcodeNormalizer {
     /// Case-number keys visible in one camera item: every CN, plus bare
     /// 5+ digit numbers (optionally with a numeric suffix) and the whole
     /// payload. Callers must match these against known open cases only.
-    /// Only a labeled CN may complete a missing suffix; a bare number must
+    /// Only a labeled CN may use a unique suffix/base fallback; a bare number must
     /// match an open case exactly and must not follow a DOC/DH/DC, ZIP,
     /// phone, SSN or date label.
     static func observedCaseKeys(in raw: String) -> [(key: String, priority: Int, allowsFamilyMatch: Bool)] {
@@ -185,9 +237,11 @@ enum ReceiveBarcodeNormalizer {
         var keys: [(key: String, priority: Int, allowsFamilyMatch: Bool)] = []
         for number in CDLDocumentIdentifierService.caseNumbers(in: upper) {
             guard let key = caseKey(number) else { continue }
-            // "CN870254.1" is a misread suffix, not the unsuffixed case.
-            if !key.contains("-"),
-               upper.range(of: #"C\s*N\s*"# + key + #"\s*[.,:;/_]\s*[0-9]"#, options: .regularExpression) != nil {
+            // Punctuation followed by digits is a misread continuation, not
+            // a complete base or suffix ("CN870254.1", "CN870254-1.2").
+            let numberPattern = key.split(separator: "-").map(String.init)
+                .joined(separator: #"\s*[\-‐‑‒–—−]\s*"#)
+            if upper.range(of: #"C\s*N\s*"# + numberPattern + #"\s*[.,:;/_]\s*[0-9]"#, options: .regularExpression) != nil {
                 continue
             }
             keys.append((key: key, priority: 400 + (key.contains("-") ? 15 : 0), allowsFamilyMatch: true))

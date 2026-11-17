@@ -319,7 +319,9 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
         XCTAssertTrue(
             ReceiveCameraScanSelector.rankedKnownCandidates(
                 from: ["CN 935702\n-2"],
-                knownCaseNumbers: ["CN935702"]
+                // The wrapped -2 must not truncate to the exact base or
+                // substitute -1. A sole base is now an intentional fallback.
+                knownCaseNumbers: ["CN935702", "CN935702-1"]
             ).isEmpty
         )
         XCTAssertEqual(
@@ -412,12 +414,14 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
 
     func testLabeledSuffixFindsSoleStoredBaseWithOrWithoutCN() {
         for stored in ["123456", "CN123456", "cn 123456"] {
-            let result = reading(["Case #: CN 123456 - 1"], open: [stored])
-            XCTAssertEqual(result.candidates.map(\.value), [stored])
-            XCTAssertTrue(result.unmatchedCaseNumbers.isEmpty)
-            XCTAssertEqual(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: result.candidates), stored)
-            if let candidate = result.candidates.first {
-                XCTAssertFalse(ReceiveCameraScanSelector.isExactLabeledMatch(candidate))
+            for raw in ["Case #: CN 123456 - 1", "CN123456\n-1"] {
+                let result = reading([raw], open: [stored])
+                XCTAssertEqual(result.candidates.map(\.value), [stored])
+                XCTAssertTrue(result.unmatchedCaseNumbers.isEmpty)
+                XCTAssertEqual(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: result.candidates), stored)
+                if let candidate = result.candidates.first {
+                    XCTAssertFalse(ReceiveCameraScanSelector.isExactLabeledMatch(candidate))
+                }
             }
         }
     }

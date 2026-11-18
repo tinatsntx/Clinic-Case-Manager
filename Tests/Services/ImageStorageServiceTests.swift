@@ -143,4 +143,27 @@ final class ImageStorageServiceTests: XCTestCase {
         temporaryFolders.append(folder)
         return folder
     }
+
+    func testBackupCopyPreservesExternalLegacyLookupAndRejectsOversize() throws {
+        let source = try makeTemporaryFolder()
+        let legacy = source.appendingPathComponent("Clinic Case Manager Photos", isDirectory: true)
+        let destination = try makeTemporaryFolder()
+        try FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: true)
+        let name = "bounded-\(UUID().uuidString).jpg"
+        let photo = legacy.appendingPathComponent(name)
+        try Data("synthetic".utf8).write(to: photo)
+        let storage = ImageStorageService.shared
+        try storage.setExternalStorageFolder(url: source)
+        storage.storageLocation = .externalFolder
+        XCTAssertTrue(try storage.copyManagedFile(filename: name, to: destination))
+        XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent(name)), Data("synthetic".utf8))
+        try FileManager.default.removeItem(at: destination.appendingPathComponent(name))
+        let handle = try FileHandle(forWritingTo: photo)
+        try handle.truncate(atOffset: UInt64(BackupInputSafety.photoBytes + 1))
+        try handle.close()
+        XCTAssertThrowsError(try storage.copyManagedFile(filename: name, to: destination)) {
+            XCTAssertEqual($0 as? BackupInputError, .fileTooLarge(BackupInputSafety.photoBytes))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destination.appendingPathComponent(name).path))
+    }
 }

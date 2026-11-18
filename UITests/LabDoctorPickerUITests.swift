@@ -148,6 +148,15 @@ final class LabDoctorPickerUITests: XCTestCase {
         savedDoctor.tap()
         savedDoctor.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Dr Synthetic Beta".count))
         savedDoctor.typeText("Dr Synthetic Manual")
+        let keyboard = app.keyboards.firstMatch
+        if keyboard.exists {
+            app.navigationBars.firstMatch.staticTexts.firstMatch.tap()
+            if keyboard.exists {
+                // Details' keyboard toolbar Done only resigns first responder.
+                app.buttons["Done"].tap()
+            }
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        }
         let save = app.buttons["Save Changes"]
         reveal(save)
         save.tap()

@@ -36,7 +36,10 @@ private enum AppContainerBootstrap {
                 #if DEBUG && targetEnvironment(simulator)
                 if AppUITestConfiguration.usesLabDoctorPickerData {
                     testContainer.mainContext.insert(DoctorContact(name: "Dr Synthetic Alpha", emailTo: ""))
-                    testContainer.mainContext.insert(DoctorContact(name: "Dr Synthetic Beta", emailTo: "", sendDailyReport: false))
+                    // Exercise a restored mapping whose doctor has no contact or case yet.
+                    if !AppUITestConfiguration.usesLabDoctorPanData {
+                        testContainer.mainContext.insert(DoctorContact(name: "Dr Synthetic Beta", emailTo: "", sendDailyReport: false))
+                    }
                     try testContainer.mainContext.save()
                 }
                 if AppUITestConfiguration.usesPopulatedSyntheticData {

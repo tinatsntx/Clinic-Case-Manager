@@ -10,6 +10,7 @@ enum LabDoctorRankingService {
     }
 
     private enum DisplaySource: Int {
+        case panMapping = -1
         case preset = 0
         case cdl = 1
         case lab = 2
@@ -27,7 +28,8 @@ enum LabDoctorRankingService {
         doctorContacts: [DoctorContact],
         labRows: [LabWorkLog],
         cdlRows: [CDLCaseLog],
-        presets: [String]
+        presets: [String],
+        panColorMappings: [LabDoctorPanColorMapping] = []
     ) -> [String] {
         var rankedByKey: [String: RankedDoctor] = [:]
         var nextDiscoveryIndex = 0
@@ -65,6 +67,11 @@ enum LabDoctorRankingService {
             }
         }
 
+        // Legacy/restored mappings can exist without a contact or previous case.
+        // They must be selectable without falsifying this case's actual pan color.
+        panColorMappings.compactMap(\.sanitized).forEach {
+            noteDoctor($0.doctorName, usageIncrement: 0, source: .panMapping)
+        }
         presets.forEach { noteDoctor($0, usageIncrement: 0, source: .preset) }
         doctorContacts.forEach { noteDoctor($0.name, usageIncrement: 0, source: .contact) }
         labRows.forEach { noteDoctor($0.doctorName, usageIncrement: 1, source: .lab) }

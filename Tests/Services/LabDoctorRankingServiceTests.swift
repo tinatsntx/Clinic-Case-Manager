@@ -3,6 +3,26 @@ import SwiftData
 @testable import ClinicCaseManagerAgent
 
 final class LabDoctorRankingServiceTests: XCTestCase {
+    func testMappingOnlyDoctorsRemainSelectableWithoutChangingContactNamesOrOrder() {
+        let mappings = [
+            LabDoctorPanColorMapping(doctorName: "Synthetic Alpha", panColorName: "Black"),
+            LabDoctorPanColorMapping(doctorName: "Dr Synthetic Beta", panColorName: "Pink"),
+            LabDoctorPanColorMapping(doctorName: "Dr Synthetic Invalid", panColorName: " ")
+        ]
+        let ranked = LabDoctorRankingService.rankedDoctorNames(
+            doctorContacts: [DoctorContact(name: "Dr Synthetic Alpha", emailTo: "")],
+            labRows: [], cdlRows: [], presets: ["Dr Synthetic Preset"], panColorMappings: mappings
+        )
+        XCTAssertEqual(ranked, ["Dr Synthetic Alpha", "Dr Synthetic Preset", "Dr Synthetic Beta"])
+        let previousRoster = LabDoctorRankingService.rankedDoctorNames(
+            doctorContacts: [DoctorContact(name: "Dr Synthetic Alpha", emailTo: "")],
+            labRows: [], cdlRows: [], presets: ["Dr Synthetic Preset"]
+        )
+        XCTAssertFalse(previousRoster.contains("Dr Synthetic Beta"), "The previous caller omitted mapped-only doctors")
+        XCTAssertEqual(LabDoctorRankingService.matchingDoctorNames(in: ranked, searchText: "beta"), ["Dr Synthetic Beta"])
+        XCTAssertEqual(mappings[1].panColorName, "Pink")
+    }
+
     func testSearchPreservesRankingAndCanonicalNameWithCaseDiacriticsAndWhitespace() {
         let names = ["Dr Synthetic Béta", "Dr Synthetic Alpha", "Dr Other Alpha"]
         XCTAssertEqual(LabDoctorRankingService.matchingDoctorNames(in: names, searchText: " \n "), names)

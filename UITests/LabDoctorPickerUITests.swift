@@ -14,9 +14,10 @@ final class LabDoctorPickerUITests: XCTestCase {
         app = nil
     }
 
-    private func launch(populated: Bool) {
+    private func launch(populated: Bool, panMappings: Bool = false) {
         app.launchArguments = ["--caseproof-ui-tests"]
         if populated { app.launchArguments.append("--lab-doctor-picker-ui-tests") }
+        if panMappings { app.launchArguments.append("--lab-doctor-pan-ui-tests") }
         app.launch()
         XCTAssertTrue(app.tabBars.buttons["Lab"].waitForExistence(timeout: 15))
         app.tabBars.buttons["Lab"].tap()
@@ -105,6 +106,72 @@ final class LabDoctorPickerUITests: XCTestCase {
             XCTAssertEqual(savedDoctor.value as? String, expectedDoctor)
             app.navigationBars.buttons.element(boundBy: 0).tap()
         }
+    }
+
+    func testBlackPanAllowsMappedOnlyDoctorOverrideWithoutRelearning() {
+        launch(populated: true, panMappings: true)
+        selectPan("Black")
+        assertDoctor("Dr Synthetic Alpha")
+        openPicker()
+        app.searchFields.firstMatch.tap()
+        app.searchFields.firstMatch.typeText("beta")
+        // Beta has only a Pink mapping, with no contact, preset or previous case.
+        XCTAssertTrue(app.buttons["Dr Synthetic Beta"].waitForExistence(timeout: 5))
+        app.buttons["Dr Synthetic Beta"].tap()
+        assertDoctor("Dr Synthetic Beta")
+        assertPan("Black")
+        openPicker()
+        app.buttons["lab.doctor.cancel"].tap()
+        assertDoctor("Dr Synthetic Beta")
+        assertPan("Black")
+        saveQuickLog(patient: "SYNTHETIC, D0004")
+        assertDoctor("Dr Synthetic Beta")
+        // Saving an exception must leave Black's normal suggestion intact.
+        selectPan("Black")
+        assertDoctor("Dr Synthetic Alpha")
+        selectPan("Pink")
+        assertDoctor("Dr Synthetic Beta")
+
+        let queue = app.segmentedControls.buttons["Queue"]
+        reveal(queue, scrollDown: false)
+        queue.tap()
+        let row = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "lab.queue.row.", "SYNTHETIC D 0004"
+        )).firstMatch
+        reveal(row)
+        row.tap()
+        let savedDoctor = app.textFields["Doctor"]
+        reveal(savedDoctor)
+        XCTAssertEqual(savedDoctor.value as? String, "Dr Synthetic Beta")
+        assertPan("Black")
+        // Existing-case Details already supports independent manual correction.
+        savedDoctor.tap()
+        savedDoctor.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Dr Synthetic Beta".count))
+        savedDoctor.typeText("Dr Synthetic Manual")
+        let save = app.buttons["Save Changes"]
+        reveal(save)
+        save.tap()
+        XCTAssertTrue(app.staticTexts["Lab work updated."].waitForExistence(timeout: 5))
+        app.alerts["In-House Lab"].buttons["OK"].tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        reveal(row)
+        row.tap()
+        reveal(savedDoctor)
+        XCTAssertEqual(savedDoctor.value as? String, "Dr Synthetic Manual")
+        assertPan("Black")
+    }
+
+    private func selectPan(_ color: String) {
+        let picker = app.buttons["lab.panColor"]
+        reveal(picker)
+        picker.tap()
+        app.buttons[color].tap()
+    }
+
+    private func assertPan(_ expected: String) {
+        let picker = app.buttons["lab.panColor"]
+        reveal(picker, scrollDown: false)
+        XCTAssertEqual(picker.value as? String, expected)
     }
 
     private func openPicker() {

@@ -85,7 +85,7 @@ jobs:
           cache-dependency-path: sync-backend/package-lock.json
 
       - run: npm ci
-      - run: npm audit --audit-level=high
+      - run: node --test ../scripts/ci-npm-audit.test.mjs && node ../scripts/ci-npm-audit.mjs
       - run: npm test
       - run: npm run build
       - name: Run documentation contract tests
@@ -106,7 +106,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
 
       - run: npm ci
-      - run: npm audit --audit-level=high
+      - run: node --test ../scripts/ci-npm-audit.test.mjs && node ../scripts/ci-npm-audit.mjs
       - run: npm test -- --no-file-parallelism
       - run: npm run build
       - run: npm run build:caseproof-tester

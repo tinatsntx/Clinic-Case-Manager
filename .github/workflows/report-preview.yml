@@ -11,7 +11,9 @@ permissions:
 
 jobs:
   preview:
-    runs-on: macos-latest
+    # Runs on Tina's own Mac (self-hosted runner), so it uses no GitHub
+    # Actions minutes. Jobs wait in the queue until that runner is online.
+    runs-on: [self-hosted, macOS]
     timeout-minutes: 45
     defaults:
       run:

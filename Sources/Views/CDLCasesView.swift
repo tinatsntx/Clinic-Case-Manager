@@ -3028,12 +3028,6 @@ struct ReceiveCDLCaseSheet: View {
         CDLCaseSearchService.receiveLookupMatches(query: caseNumber, rows: openRows)
     }
 
-    private var receivedTypedMatches: [CDLCaseLog] {
-        CDLCaseSearchService.receiveLookupMatches(
-            query: caseNumber, rows: rows.filter { $0.receivedFromCdlAt != nil }
-        )
-    }
-
     var body: some View {
         withReceiveUpdateAlert(
             on: withReceiveCameraUnavailableAlert(
@@ -3099,7 +3093,7 @@ struct ReceiveCDLCaseSheet: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .accessibilityIdentifier("receive.scanCaseNumber")
-            Text("Workflow: take photo, scan the top barcode or CN case number, then mark received.")
+            Text("Workflow: take photo, scan or type the main six-digit case number, then mark received. Suffixes are ignored; choose a row if several cases match.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
             Text(isProcessingScanQueue || !pendingRecognizedScans.isEmpty ? "Processing case scan..." : "Ready for scanner input.")
@@ -3167,11 +3161,8 @@ struct ReceiveCDLCaseSheet: View {
             } else if !receiveTypedInputIsCaseNumber(caseNumber) {
                 Text("Enter a CN case number (the CN prefix is optional).")
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
-            } else if matches.isEmpty && !receivedTypedMatches.isEmpty {
-                Text("Case already received.")
-                    .foregroundStyle(ClinicVAColor.statusDueSoon)
             } else if matches.isEmpty {
-                Text("No open matching case found.")
+                Text(CDLCaseSearchService.receiveLookupNotice(query: caseNumber, rows: rows))
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(matches) { row in
@@ -3385,9 +3376,9 @@ struct ReceiveCDLCaseSheet: View {
                     typedLookupAssignment = nil
                 }
             } else if found.isEmpty {
-                receiveAlertMessage = receivedTypedMatches.isEmpty
-                    ? "No open case matches this number"
-                    : "Case already received."
+                receiveAlertMessage = CDLCaseSearchService.receiveLookupNotice(query: value, rows: rows)
+            } else {
+                receiveAlertMessage = "Multiple open cases matched \(value). Select a row below."
             }
             restoreScannerFocus()
         case let .recognized(value, diagnostics):
@@ -3462,13 +3453,8 @@ struct ReceiveCDLCaseSheet: View {
         }
         let openMatches = openResolvedMatches(for: normalized)
         if openMatches.isEmpty {
-            if !receivedExactMatches(for: normalized).isEmpty {
-                caseNumber = normalized
-                receiveAlertMessage = "Case already received."
-            } else {
-                caseNumber = ""
-                receiveAlertMessage = "No open CN case found for \(normalized). Scan again or type the CN case number manually."
-            }
+            caseNumber = normalized
+            receiveAlertMessage = CDLCaseSearchService.receiveLookupNotice(query: normalized, rows: rows)
             restoreScannerFocus()
             return false
         }
@@ -3502,43 +3488,13 @@ struct ReceiveCDLCaseSheet: View {
         return true
     }
 
-    // CN-optional so a case saved without "CN" (or a scanner payload without
-    // it) still resolves: exact number first, then a unique suffixed family.
-    private func receivedExactMatches(for value: String) -> [CDLCaseLog] {
-        CDLCaseSearchService.receiveLookupMatches(
-            query: value, rows: rows.filter { $0.receivedFromCdlAt != nil }
-        )
-    }
-
     private func openResolvedMatches(for value: String) -> [CDLCaseLog] {
         CDLCaseSearchService.receiveLookupMatches(query: value, rows: openRows)
     }
 
-    /// Shown in the camera when it reads a CN that is not an open case, so the
-    /// scanner says why instead of sitting silent.
-    /// Matches with the camera's own case key so the reason given agrees with
-    /// what the camera could select.
+    /// Camera and manual/hardware lookup explain unavailable cases identically.
     private func cameraUnmatchedNotice(for caseNumber: String) -> String {
-        let key = ReceiveBarcodeNormalizer.caseKey(caseNumber)
-        let keyed = rows.compactMap { row in
-            row.docCaseId.flatMap(ReceiveBarcodeNormalizer.caseKey).map { (row: row, key: $0) }
-        }
-        // The exact case speaks for itself; suffixed siblings only when it is absent.
-        let exact = keyed.filter { $0.key == key }.map(\.row)
-        let found = !exact.isEmpty ? exact : keyed.filter { entry in
-            guard let key, !key.contains("-") else { return false }
-            return entry.key.hasPrefix(key + "-")
-        }.map(\.row)
-        if found.isEmpty {
-            return "\(caseNumber) isn't in your case list. If that's not the number on the card, keep aiming, or close and type it."
-        }
-        if found.contains(where: CDLCaseWorkflowService.isAwaitingCDLReturn) {
-            return "\(caseNumber) couldn't be matched to one open case. Close the scanner and type it."
-        }
-        if found.contains(where: { $0.receivedFromCdlAt != nil }) {
-            return "\(caseNumber) was already received."
-        }
-        return "\(caseNumber) is already closed."
+        CDLCaseSearchService.receiveLookupNotice(query: caseNumber, rows: rows)
     }
 
     private func markReceived(row: CDLCaseLog) {
@@ -3837,14 +3793,10 @@ private func receiveLookupValue(_ raw: String, source: String) -> String {
     return normalizedScannedCaseInput(raw)
 }
 
-private func receiveInputHasCNPrefix(_ value: String) -> Bool {
-    compactCaseCode(value).hasPrefix("CN")
-}
-
 // Typed lookup only: a bare number ("12345") is treated as "CN12345" to find
 // existing cases. Scanner input stays CN-only (see ReceiveBarcodeNormalizer).
 private func receiveTypedInputIsCaseNumber(_ value: String) -> Bool {
-    receiveInputHasCNPrefix(value) || CDLCaseSearchService.caseNumberSearchKey(value) != nil
+    CDLCaseSearchService.receiveCaseNumber(value) != nil
 }
 
 private func resolvedDeliveryMode(existingValue: String?, direction: String, digitalCase: Bool) -> String? {
@@ -3940,7 +3892,7 @@ private struct CaseBarcodeScannerSheet: View {
                     }
                 )
                 VStack(spacing: 14) {
-                    Text("Aim at the CN case number. Only an exact or unique open-case match can be selected.")
+                    Text("Aim at the main six-digit case number. Suffixes are ignored. Choose a case if several match.")
                         .font(.caption.weight(.semibold))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 12)

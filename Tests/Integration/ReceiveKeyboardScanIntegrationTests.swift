@@ -2,6 +2,26 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class ReceiveKeyboardScanIntegrationTests: XCTestCase {
+    func testCameraManualAndTerminatedHardwareScanResolveTheSameSixDigits() {
+        let stored = ["CN001234", "CN001234-02", "001234-9"]
+        let rows = stored.map {
+            CDLCaseLog(date: .now, direction: "Outgoing", status: "at-CDL", provider: "Synthetic Provider",
+                       patientId: "SYNTHETIC, S0001", caseType: "Crown", docCaseId: $0)
+        }
+        var engine = ReceiveKeyboardScanCapture()
+        let event = engine.handleTextChange(previous: "", current: "]C1CN001234-1\r", now: 1)
+        guard case let .recognized(value, _) = event else { return XCTFail("Expected a hardware scan") }
+        XCTAssertEqual(value, "CN001234-1")
+        let open = rows.filter(CDLCaseWorkflowService.isAwaitingCDLReturn)
+        for query in [value, "001234", "cn 001234 - 3"] {
+            XCTAssertEqual(CDLCaseSearchService.receiveLookupMatches(query: query, rows: open).map(\.id), rows.map(\.id))
+        }
+        let camera = ReceiveCameraScanSelector.rankedKnownCandidates(from: [value], knownCaseNumbers: stored)
+        XCTAssertEqual(Set(camera.map(\.value)), Set(stored))
+        XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: camera))
+        XCTAssertTrue(rows.allSatisfy { $0.receivedFromCdlAt == nil })
+    }
+
     func testRapidKeystrokesEndingWithSubmitTriggerSingleReceiveIntent() {
         var engine = ReceiveKeyboardScanCapture()
         var now: TimeInterval = 500

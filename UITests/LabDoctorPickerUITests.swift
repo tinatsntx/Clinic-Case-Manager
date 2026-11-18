@@ -160,9 +160,18 @@ final class LabDoctorPickerUITests: XCTestCase {
         let save = app.buttons["Save Changes"]
         reveal(save)
         save.tap()
+        let labAlert = app.alerts["In-House Lab"]
+        // The confirmation belongs to the Queue's Lab screen. Return there if
+        // it is not already presented over Details.
+        let showsAlertInDetails = labAlert.exists
+        if !showsAlertInDetails {
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+        }
         XCTAssertTrue(app.staticTexts["Lab work updated."].waitForExistence(timeout: 5))
-        app.alerts["In-House Lab"].buttons["OK"].tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        labAlert.buttons["OK"].tap()
+        if showsAlertInDetails {
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+        }
         reveal(row)
         row.tap()
         reveal(savedDoctor)

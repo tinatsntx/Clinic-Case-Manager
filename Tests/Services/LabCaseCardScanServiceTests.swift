@@ -2,6 +2,21 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class LabCaseCardScanServiceTests: XCTestCase {
+    func testAmbiguousPatientPreventsConfirmationButKeepsDoctorSuggestion() {
+        for (readings, reasons) in [
+            (["SYNTHETIC, S0001", "FICTIONAL, F0002"], []),
+            ([], [LabCardPatientReason.storedMatchAmbiguous])
+        ] {
+            var result = LabCaseCardScanResult(
+                patientResolution: nil, doctorName: nil, matchedKnownDoctor: false,
+                conflictingPatientReadings: readings, patientReasonCodes: reasons
+            )
+            result.applySuggestions(doctor: "Dr Synthetic", patient: "SYNTHETIC, S0001")
+            XCTAssertNil(result.suggestedPatient)
+            XCTAssertEqual(result.suggestedDoctor, "Dr Synthetic")
+        }
+    }
+
     func testMergedAcceptedPatientSuppressesAIHintForLocalAndStructuredResults() throws {
         let accepted = try XCTUnwrap(LabPatientLinkService.resolve(input: "SYNTHETIC, S0000", patients: []))
         for structured in [false, true] {

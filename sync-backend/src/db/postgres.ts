@@ -1,3 +1,4 @@
+import { postgresPoolOptions, type PostgresTransportEnvironment } from "./transport";
 import { Pool } from "pg";
 import type {
   AuditEvent,
@@ -557,11 +558,8 @@ function rowToPendingReviewItem(row: CaseRow): PendingReviewItem {
 export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore {
   private readonly pool: QueryablePool;
 
-  constructor(databaseUrl: string, pool?: QueryablePool) {
-    this.pool = pool ?? new Pool({
-      connectionString: databaseUrl,
-      ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
-    });
+  constructor(databaseUrl: string, pool?: QueryablePool, environment?: PostgresTransportEnvironment) {
+    this.pool = pool ?? new Pool(postgresPoolOptions(databaseUrl, environment));
   }
 
   async listCases(includeDeleted = false): Promise<CDLCaseSyncEnvelope[]> {

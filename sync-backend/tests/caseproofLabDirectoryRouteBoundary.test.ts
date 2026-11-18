@@ -93,7 +93,7 @@ describe("CaseProof lab-directory route boundary", () => {
     const source = repoFile(appFile);
 
     expect(source).toContain("config.caseProofLabDirectoryEnabled && config.databaseUrl");
-    expect(source.match(/postgresCaseProofLabDirectoryStore\(config\.databaseUrl\)/gu)?.length).toBe(1);
+    expect(source.match(/postgresCaseProofLabDirectoryStore\(config\.databaseUrl, databaseEnvironment\)/gu)?.length).toBe(1);
     expect(source).toContain(
       "registerCaseProofLabDirectoryRoutes(app, config, resolvedCaseProofAccountStore, resolvedCaseProofLabDirectoryStore)"
     );

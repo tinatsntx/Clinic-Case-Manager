@@ -8,6 +8,7 @@ import { Pool } from "pg";
 import type { AppConfig } from "./config";
 import { MemoryCaseStore } from "./db/memoryStore";
 import { PostgresCaseStore } from "./db/postgres";
+import { postgresPoolOptions, type PostgresTransportEnvironment } from "./db/transport";
 import type { CaseStore, DoctorContactStore, LabWorkLogStore, OperationalAssetStore, PatientStore, PendingReviewStore, TaskItemStore } from "./db/types";
 import { PostgresCaseProofAccountStore } from "./platform/caseProofPostgresAccountStore";
 import type { CaseProofAccountStore } from "./platform/caseProofAccountStoreContract";
@@ -217,33 +218,25 @@ function noopDeviceRecordStore(): DoctorContactStore & PendingReviewStore & Pati
   };
 }
 
-function postgresCaseProofAccountStore(databaseUrl: string): ClosableCaseProofAccountStore {
-  const pool = new Pool({
-    connectionString: databaseUrl,
-    ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
-  });
+function postgresCaseProofAccountStore(databaseUrl: string, environment: PostgresTransportEnvironment): ClosableCaseProofAccountStore {
+  const pool = new Pool(postgresPoolOptions(databaseUrl, environment));
   const accountStore = new PostgresCaseProofAccountStore(pool) as ClosableCaseProofAccountStore;
   accountStore.close = () => pool.end();
   return accountStore;
 }
 
-function postgresCaseProofLabDirectoryStore(databaseUrl: string): ClosableCaseProofLabDirectoryStore {
-  const pool = new Pool({
-    connectionString: databaseUrl,
-    ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
-  });
+function postgresCaseProofLabDirectoryStore(databaseUrl: string, environment: PostgresTransportEnvironment): ClosableCaseProofLabDirectoryStore {
+  const pool = new Pool(postgresPoolOptions(databaseUrl, environment));
   const labDirectoryStore = new PostgresCaseProofLabDirectoryStore(pool) as ClosableCaseProofLabDirectoryStore;
   labDirectoryStore.close = () => pool.end();
   return labDirectoryStore;
 }
 
 function postgresCaseProofExternalExchangeDraftStore(
-  databaseUrl: string
+  databaseUrl: string,
+  environment: PostgresTransportEnvironment
 ): ClosableCaseProofExternalExchangeDraftStore {
-  const pool = new Pool({
-    connectionString: databaseUrl,
-    ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
-  });
+  const pool = new Pool(postgresPoolOptions(databaseUrl, environment));
   const draftStore = new PostgresCaseProofExternalExchangeDraftStore(
     pool
   ) as ClosableCaseProofExternalExchangeDraftStore;
@@ -258,12 +251,10 @@ function postgresCaseProofSyntheticTrialWorkspaceStore(
   missingInformationResolutionEnabled: boolean,
   productionHoldChoiceEnabled: boolean,
   syntheticLabRouteEnabled: boolean,
-  handoffRehearsalEnabled: boolean
+  handoffRehearsalEnabled: boolean,
+  environment: PostgresTransportEnvironment
 ): ClosableCaseProofSyntheticTrialWorkspaceStore {
-  const pool = new Pool({
-    connectionString: databaseUrl,
-    ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
-  });
+  const pool = new Pool(postgresPoolOptions(databaseUrl, environment));
   const workspaceStore = new PostgresCaseProofSyntheticTrialWorkspaceStore(
     pool,
     {
@@ -289,11 +280,8 @@ function postgresCaseProofSyntheticTrialWorkspaceStore(
   return workspaceStore;
 }
 
-function postgresImprovementStore(databaseUrl: string): ClosableImprovementStore {
-  const pool = new Pool({
-    connectionString: databaseUrl,
-    ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
-  });
+function postgresImprovementStore(databaseUrl: string, environment: PostgresTransportEnvironment): ClosableImprovementStore {
+  const pool = new Pool(postgresPoolOptions(databaseUrl, environment));
   const store = new PostgresImprovementStore(pool) as ClosableImprovementStore;
   store.close = async () => {
     store.stopMaintenance?.();
@@ -303,12 +291,10 @@ function postgresImprovementStore(databaseUrl: string): ClosableImprovementStore
 }
 
 function postgresCaseProofSyntheticVisionObservationStore(
-  databaseUrl: string
+  databaseUrl: string,
+  environment: PostgresTransportEnvironment
 ): ClosableCaseProofSyntheticVisionObservationStore {
-  const pool = new Pool({
-    connectionString: databaseUrl,
-    ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
-  });
+  const pool = new Pool(postgresPoolOptions(databaseUrl, environment));
   const store = new PostgresCaseProofSyntheticVisionObservationStore(
     pool
   ) as ClosableCaseProofSyntheticVisionObservationStore;
@@ -332,11 +318,12 @@ export function buildApp({
   if (config.improvementSystemEnabled && (!config.improvementHashSecret || config.improvementHashSecret.length < 32)) {
     throw new Error("IMPROVEMENT_HASH_SECRET must contain at least 32 characters when the improvement system is enabled.");
   }
+  const databaseEnvironment = { NODE_ENV: config.nodeEnv, PGSSLMODE: process.env.PGSSLMODE };
   const caseStore: CaseStore =
     store ?? (config.caseProofSyntheticTesterHostEnabled
       ? new MemoryCaseStore()
       : config.databaseUrl
-        ? new PostgresCaseStore(config.databaseUrl)
+        ? new PostgresCaseStore(config.databaseUrl, undefined, databaseEnvironment)
         : new MemoryCaseStore());
   const shouldResolveCaseProofAccountStore =
     config.improvementSystemEnabled ||
@@ -347,16 +334,16 @@ export function buildApp({
     config.caseProofSyntheticCaseSummariesEnabled;
   const resolvedCaseProofAccountStore =
     caseProofAccountStore ??
-    (shouldResolveCaseProofAccountStore && config.databaseUrl ? postgresCaseProofAccountStore(config.databaseUrl) : undefined);
+    (shouldResolveCaseProofAccountStore && config.databaseUrl ? postgresCaseProofAccountStore(config.databaseUrl, databaseEnvironment) : undefined);
   const resolvedCaseProofLabDirectoryStore =
     caseProofLabDirectoryStore ??
     (config.caseProofLabDirectoryEnabled && config.databaseUrl
-      ? postgresCaseProofLabDirectoryStore(config.databaseUrl)
+      ? postgresCaseProofLabDirectoryStore(config.databaseUrl, databaseEnvironment)
       : undefined);
   const resolvedCaseProofExternalExchangeDraftStore =
     caseProofExternalExchangeDraftStore ??
     (config.caseProofExternalExchangeEnabled && config.databaseUrl
-      ? postgresCaseProofExternalExchangeDraftStore(config.databaseUrl)
+      ? postgresCaseProofExternalExchangeDraftStore(config.databaseUrl, databaseEnvironment)
       : undefined);
   const resolvedCaseProofSyntheticTrialWorkspaceStore =
     caseProofSyntheticTrialWorkspaceStore ??
@@ -372,13 +359,14 @@ export function buildApp({
           (config.caseProofSyntheticStagingEnabled ||
             config.caseProofSyntheticTrialHandoffRehearsalEnabled) &&
             config.caseProofLabDirectoryEnabled,
-          config.caseProofSyntheticTrialHandoffRehearsalEnabled
+          config.caseProofSyntheticTrialHandoffRehearsalEnabled,
+          databaseEnvironment
         )
       : undefined);
   const resolvedImprovementStore =
     improvementStore ??
     (config.improvementSystemEnabled && config.databaseUrl
-      ? postgresImprovementStore(config.databaseUrl)
+      ? postgresImprovementStore(config.databaseUrl, databaseEnvironment)
       : undefined);
   const injectedSyntheticVisionObservationStore = caseProofSyntheticVision?.observationStore;
   const { observationStore: _ignoredObservationStore, ...syntheticVisionRouteOptions } =
@@ -388,7 +376,7 @@ export function buildApp({
     (!config.caseProofSyntheticTesterHostEnabled &&
     config.caseProofSyntheticVisionDemoEnabled &&
     config.databaseUrl
-      ? postgresCaseProofSyntheticVisionObservationStore(config.databaseUrl)
+      ? postgresCaseProofSyntheticVisionObservationStore(config.databaseUrl, databaseEnvironment)
       : undefined);
   const resolvedLabWorkLogStore: LabWorkLogStore =
     labWorkLogStore ?? (hasLabWorkLogStore(caseStore) ? caseStore : noopLabWorkLogStore());

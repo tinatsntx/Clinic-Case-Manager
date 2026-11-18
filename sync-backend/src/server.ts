@@ -8,7 +8,7 @@ async function main() {
   const config = loadConfig();
 
   if (config.databaseUrl && config.runMigrationsOnStart) {
-    await runMigrations(config.databaseUrl);
+    await runMigrations(config.databaseUrl, { environment: { NODE_ENV: config.nodeEnv, PGSSLMODE: process.env.PGSSLMODE } });
   }
 
   if (config.databaseUrl && config.seedSyntheticData) {

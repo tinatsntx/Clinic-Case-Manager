@@ -126,11 +126,18 @@ enum PatientCaseLinker {
                 if flagReview { flagIdentityReview(row) }
                 return nil
             }
+            let storedFirstName = existing.firstName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let hintedFirstName = resolvedFirstName(firstNameHint, expectedInitial: initial)
             var changed = false
-            if let resolvedFirstName = resolvedFirstName(firstNameHint, expectedInitial: initial) {
-                if existing.firstName != resolvedFirstName {
-                    existing.firstName = resolvedFirstName
+            if let hintedFirstName, hintedFirstName.count > 1 {
+                if storedFirstName.count <= 1 {
+                    // Stored name is a bare initial; fill it from the matching hint.
+                    existing.firstName = hintedFirstName
                     changed = true
+                } else if storedFirstName.caseInsensitiveCompare(hintedFirstName) != .orderedSame {
+                    // Different full first name (e.g. Jane vs Janet): never overwrite; require identity review.
+                    if flagReview { flagIdentityReview(row) }
+                    return nil
                 }
             }
             if existing.lastName != c.lastName { existing.lastName = c.lastName; changed = true }

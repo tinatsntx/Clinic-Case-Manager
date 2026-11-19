@@ -135,6 +135,59 @@ final class PatientCaseLinkerTests: XCTestCase {
         XCTAssertTrue(PatientCaseLinker.matches(row, patient: patient))
     }
 
+    func testDifferentFullFirstNameHintRequiresReviewWithoutChangingPatient() throws {
+        let context = ModelContext(try makeContainer())
+        let savedAt = Date(timeIntervalSince1970: 1_700_000_000)
+        let patient = Patient(firstName: "Jane", lastName: "SYNTHETIC", last4: "9011", updatedAt: savedAt)
+        let row = makeCase(patientId: "SYNTHETIC, J9011")
+        context.insert(patient)
+        context.insert(row)
+        try context.save()
+
+        XCTAssertNil(PatientCaseLinker.ensurePatientExists(for: row, firstNameHint: "Janet", in: context))
+        XCTAssertEqual(patient.firstName, "Jane")
+        XCTAssertEqual(patient.lastName, "SYNTHETIC")
+        XCTAssertEqual(patient.last4, "9011")
+        XCTAssertEqual(patient.updatedAt, savedAt)
+        XCTAssertTrue(row.needsReview)
+        XCTAssertTrue(PatientCaseLinker.identityReviewRequired(for: row))
+        XCTAssertEqual(row.notes, PatientCaseLinker.identityReviewNote)
+        XCTAssertFalse(PatientCaseLinker.matches(row, patient: patient))
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Patient>()), 1)
+    }
+
+    func testBareInitialIsFilledFromMatchingFirstNameHint() throws {
+        let context = ModelContext(try makeContainer())
+        let savedAt = Date(timeIntervalSince1970: 1_700_000_000)
+        let patient = Patient(firstName: "J", lastName: "SYNTHETIC", last4: "9011", updatedAt: savedAt)
+        let row = makeCase(patientId: "SYNTHETIC, J9011")
+        context.insert(patient)
+        context.insert(row)
+        try context.save()
+
+        XCTAssertEqual(PatientCaseLinker.ensurePatientExists(for: row, firstNameHint: "Janet", in: context)?.id, patient.id)
+        XCTAssertEqual(patient.firstName, "Janet")
+        XCTAssertNotEqual(patient.updatedAt, savedAt)
+        XCTAssertFalse(row.needsReview)
+        XCTAssertFalse(PatientCaseLinker.identityReviewRequired(for: row))
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Patient>()), 1)
+    }
+
+    func testSameFirstNameHintLinksWithoutRewritingStoredName() throws {
+        let context = ModelContext(try makeContainer())
+        let savedAt = Date(timeIntervalSince1970: 1_700_000_000)
+        let patient = Patient(firstName: "Jane", lastName: "SYNTHETIC", last4: "9011", updatedAt: savedAt)
+        let row = makeCase(patientId: "SYNTHETIC, J9011")
+        context.insert(patient)
+        context.insert(row)
+        try context.save()
+
+        XCTAssertEqual(PatientCaseLinker.ensurePatientExists(for: row, firstNameHint: " JANE ", in: context)?.id, patient.id)
+        XCTAssertEqual(patient.firstName, "Jane")
+        XCTAssertEqual(patient.updatedAt, savedAt)
+        XCTAssertFalse(row.needsReview)
+    }
+
     func testUnrelatedQualityIssueDoesNotHideMatchingPatientLink() throws {
         let context = ModelContext(try makeContainer())
         let patient = Patient(firstName: "SyntheticJane", lastName: "SYNTHETIC", last4: "9011")

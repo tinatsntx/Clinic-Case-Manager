@@ -161,6 +161,75 @@ final class ImprovementEventUploadServiceTests: XCTestCase {
         XCTAssertEqual(httpClient.requests[1].value(forHTTPHeaderField: "Authorization"), "Bearer entra-token")
     }
 
+    func testUploadPreflightIgnoresAdditiveUnknownTopLevelConfigKey() async throws {
+        let configWithExtraKey = Self.configJSON.replacingOccurrences(
+            of: #""workflowPresentation":"standard"}"#,
+            with: #""workflowPresentation":"standard","futureField":{"added":true}}"#
+        )
+        XCTAssertNotEqual(configWithExtraKey, Self.configJSON)
+
+        // Validator level: the lenient decode used by the pre-check accepts the body; the strict
+        // config-apply check does not.
+        XCTAssertEqual(
+            try ImprovementConfigurationValidator.decodeRemote(
+                Data(configWithExtraKey.utf8),
+                enforcingExactTopLevelKeys: false
+            ).get().configVersion.rawValue,
+            "builtin.v1"
+        )
+        XCTAssertEqual(ImprovementConfigurationValidator.topLevelKeyRejection(in: Data(configWithExtraKey.utf8)), .unexpectedKeySet)
+
+        // Service level, through the real client's raw-body path (no URLSession).
+        let outbox = try makeOutbox(fileName: "extra-key.json")
+        XCTAssertTrue(outbox.record(try makeEvent()))
+        let httpClient = QueueImprovementHTTPClient(responses: [
+            (200, configWithExtraKey),
+            (202, #"{"schemaVersion":"ccm.improvementEventBatch.v1","accepted":1,"duplicates":0,"expiredPruned":0}"#)
+        ])
+        let service = ImprovementEventUploadService(
+            outbox: outbox,
+            hasSavedOIDCConfiguration: { true },
+            makeRemoteClient: { try WebCDLSyncClient(httpClient: httpClient, authTokenProvider: { "entra-token" }) }
+        )
+
+        let outcome = await service.uploadNow()
+
+        XCTAssertEqual(outcome, .uploaded(accepted: 1, duplicates: 0))
+        XCTAssertEqual(httpClient.requests.map { $0.url?.path }, [
+            "/v1/improvement/config",
+            "/v1/improvement/events/batch"
+        ])
+        XCTAssertEqual(outbox.status().queuedEventCount, 0)
+        XCTAssertEqual(outbox.status().activeBatchEventCount, 0)
+    }
+
+    func testUploadPreflightStillRejectsInvalidConfigBodies() async throws {
+        let invalidBodies = [
+            Self.configJSON.replacingOccurrences(of: #""layoutDensity":"comfortable""#, with: #""layoutDensity":"dense""#),
+            Self.configJSON.replacingOccurrences(of: #""schemaVersion":"1.0.0""#, with: #""schemaVersion":"2.0.0""#),
+            Self.configJSON.replacingOccurrences(of: #""activeReleaseId":null"#, with: #""activeReleaseId":42"#),
+            Self.configJSON + String(repeating: " ", count: ImprovementConfigurationValidator.maximumResponseBytes)
+        ]
+        for (index, body) in invalidBodies.enumerated() {
+            XCTAssertNotEqual(body, Self.configJSON)
+            let outbox = try makeOutbox(fileName: "invalid-config-\(index).json")
+            XCTAssertTrue(outbox.record(try makeEvent()))
+            let httpClient = QueueImprovementHTTPClient(responses: [(200, body)])
+            let service = ImprovementEventUploadService(
+                outbox: outbox,
+                hasSavedOIDCConfiguration: { true },
+                makeRemoteClient: { try WebCDLSyncClient(httpClient: httpClient, authTokenProvider: { "entra-token" }) }
+            )
+
+            let outcome = await service.uploadNow()
+
+            XCTAssertEqual(outcome, .retainedForRetry, "\(index)")
+            XCTAssertEqual(httpClient.requests.count, 1, "\(index)")
+            XCTAssertEqual(outbox.status().queuedEventCount, 1, "\(index)")
+            XCTAssertEqual(outbox.status().activeBatchEventCount, 0, "\(index)")
+        }
+    }
+
     func testPreflightFailureDoesNotReserveOrPostEvents() async throws {
         let cases: [(WebCDLSyncError, ImprovementUploadOutcome)] = [
             (.insufficientRole, .exactScopeRequired),

@@ -109,7 +109,7 @@ struct ImprovementConfigurationService {
     /// `ImprovementConfigurationBearerIdentityMismatch` when the token belongs to another identity.
     typealias BearerResolver = @MainActor (ImprovementConfigurationRefreshContext) async throws -> String?
     /// Builds a client for the captured backend URL that sends exactly the captured bearer.
-    typealias RemoteClientFactory = (ImprovementConfigurationRefreshContext, String) throws -> any ImprovementEventRemoteClient
+    typealias RemoteClientFactory = (ImprovementConfigurationRefreshContext, String) throws -> any ImprovementConfigurationRemoteClient
 
     private let store: ImprovementConfigurationStore
     private let readContext: ContextReader
@@ -281,10 +281,10 @@ struct ImprovementConfigurationService {
             token = value
         }
 
-        let fetched: Result<ImprovementRemoteConfigV1, Error>
+        let fetched: Result<ImprovementFetchedRemoteConfigV1, Error>
         do {
             let client = try makeRemoteClient(context, token)
-            fetched = .success(try await client.fetchImprovementConfig())
+            fetched = .success(try await client.fetchImprovementConfigResponse())
         } catch {
             fetched = .failure(error)
         }
@@ -303,7 +303,12 @@ struct ImprovementConfigurationService {
         case let .failure(error):
             return record(Self.outcome(for: error), context: context, now: now)
         case let .success(value):
-            remote = value
+            // Strict exact top-level key set applies only here, never to the upload pre-check.
+            // A mismatch is recorded as `unexpected_key_set` and the active config is kept.
+            if let rejection = ImprovementConfigurationValidator.topLevelKeyRejection(in: value.rawBody) {
+                return record(.rejected(rejection), context: context, now: now)
+            }
+            remote = value.config
         }
 
         // Identity re-check, validation, on-device rollback suppression, commit and the

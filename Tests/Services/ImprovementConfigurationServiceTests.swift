@@ -356,6 +356,79 @@ final class ImprovementConfigurationServiceTests: XCTestCase {
         XCTAssertEqual(applied, .applied(version: "builtin.v1"))
     }
 
+    /// The body the upload pre-check accepts (unknown additive key) is still refused on apply.
+    func testConfigApplyRejectsUnknownTopLevelKeyThatUploadAcceptsAndKeepsActive() async throws {
+        let store = try makeStore()
+        XCTAssertEqual(store.apply(remote: try releaseRemote(version: "2026.11.23-r1", releaseId: Self.releaseA)), .applied)
+        let activeBefore = store.active
+        let offered = try releaseRemote(version: "2026.11.24-r2", releaseId: Self.releaseB)
+        let body = try Self.body(for: offered, adding: ["futureField": ["added": true]])
+        let remote = StubConfigurationRemoteClient(result: .success(offered), rawBody: body)
+
+        let outcome = await makeService(store: store, remote: remote).refresh(now: Date(timeIntervalSince1970: 1_900_000_100))
+
+        XCTAssertEqual(outcome, .rejected(.unexpectedKeySet))
+        XCTAssertTrue(outcome.message.hasSuffix("Current configuration kept."))
+        XCTAssertEqual(store.active, activeBefore)
+        XCTAssertEqual(store.previous, .bundledDefault)
+        XCTAssertEqual(store.lastCheck, ImprovementConfigurationCheckRecord(
+            at: Date(timeIntervalSince1970: 1_900_000_100),
+            result: .rejected,
+            rejection: .unexpectedKeySet
+        ))
+        XCTAssertEqual(try makeStore().active, activeBefore)
+
+        // The same raw body through the real client: lenient fetch succeeds (as for upload),
+        // the apply path still rejects it.
+        let builtinWithExtra = Self.builtinJSON.replacingOccurrences(
+            of: #""workflowPresentation":"standard"}"#,
+            with: #""workflowPresentation":"standard","futureField":{"added":true}}"#
+        )
+        let client = try WebCDLSyncClient(
+            httpClient: QueueConfigurationHTTPClient(responses: [(200, builtinWithExtra)]),
+            authTokenProvider: { "entra-token" }
+        )
+        let lenient = try await client.fetchImprovementConfig()
+        XCTAssertEqual(lenient.configVersion.rawValue, "builtin.v1")
+        let viaClient = await makeService(store: store, json: builtinWithExtra).refresh()
+        XCTAssertEqual(viaClient, .rejected(.unexpectedKeySet))
+        XCTAssertEqual(store.active, activeBefore)
+        XCTAssertEqual(store.lastCheck?.rejection, .unexpectedKeySet)
+    }
+
+    func testConfigApplyStillRejectsMissingTopLevelKeyAndKeepsActive() async throws {
+        let store = try makeStore()
+        XCTAssertEqual(store.apply(remote: try releaseRemote(version: "2026.11.23-r1", releaseId: Self.releaseA)), .applied)
+        let activeBefore = store.active
+
+        // Service level: a body missing a contract key is `unexpected_key_set`.
+        let offered = try releaseRemote(version: "2026.11.24-r2", releaseId: Self.releaseB)
+        for missing in ["activeReleaseId", "layoutDensity"] {
+            let body = try Self.body(for: offered, removing: [missing])
+            let outcome = await makeService(
+                store: store,
+                remote: StubConfigurationRemoteClient(result: .success(offered), rawBody: body)
+            ).refresh()
+            XCTAssertEqual(outcome, .rejected(.unexpectedKeySet), missing)
+            XCTAssertEqual(store.active, activeBefore, missing)
+            XCTAssertEqual(store.lastCheck?.rejection, .unexpectedKeySet, missing)
+        }
+
+        // Real client: a missing optional key decodes leniently and is caught by the apply-path
+        // key check; a missing required key fails typed decoding. Both are refused.
+        let missingRelease = Self.builtinJSON.replacingOccurrences(of: #""activeReleaseId":null,"#, with: "")
+        let missingReleaseOutcome = await makeService(store: store, json: missingRelease).refresh()
+        XCTAssertEqual(missingReleaseOutcome, .rejected(.unexpectedKeySet))
+        XCTAssertEqual(store.active, activeBefore)
+
+        let missingDensity = Self.builtinJSON.replacingOccurrences(of: #""layoutDensity":"comfortable","#, with: "")
+        XCTAssertNotEqual(missingDensity, Self.builtinJSON)
+        let missingDensityOutcome = await makeService(store: store, json: missingDensity).refresh()
+        XCTAssertEqual(missingDensityOutcome, .rejected(.malformedResponse))
+        XCTAssertEqual(store.active, activeBefore)
+        XCTAssertEqual(store.lastCheck?.result, .rejected)
+    }
+
     func testRefreshUsesSavedBackendURLFromContext() async throws {
         let store = try makeStore()
         let remote = StubConfigurationRemoteClient(result: .success(try releaseRemote(version: "2026.11.23-r1", releaseId: Self.releaseA)))
@@ -1069,6 +1142,19 @@ final class ImprovementConfigurationServiceTests: XCTestCase {
     }
 
     private static let builtinJSON = #"{"schemaVersion":"1.0.0","configVersion":"builtin.v1","source":"builtin","activeReleaseId":null,"rollbackAvailable":false,"layoutDensity":"comfortable","defaultTab":"overview","defaultSort":"updated_desc","optionalShortcuts":[],"workflowPresentation":"standard"}"#
+
+    /// The canonical contract body for `remote` with top-level keys added or removed.
+    private static func body(
+        for remote: ImprovementRemoteConfigV1,
+        adding added: [String: Any] = [:],
+        removing removed: [String] = []
+    ) throws -> String {
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: remote.canonicalTestBody) as? [String: Any])
+        for (key, value) in added { object[key] = value }
+        for key in removed { object.removeValue(forKey: key) }
+        let data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        return try XCTUnwrap(String(data: data, encoding: .utf8))
+    }
 }
 
 private final class ConfigurationCallCounter: @unchecked Sendable {
@@ -1109,7 +1195,7 @@ private final class ConfigurationAccountSource: @unchecked Sendable {
 }
 
 /// Runs a closure when the config is fetched (for example, to switch accounts mid-request).
-private final class ClosureConfigurationRemoteClient: ImprovementEventRemoteClient {
+private final class ClosureConfigurationRemoteClient: ImprovementEventRemoteClient, ImprovementConfigurationRemoteClient {
     private let onFetch: () -> ImprovementRemoteConfigV1
     private(set) var callCount = 0
 
@@ -1120,6 +1206,11 @@ private final class ClosureConfigurationRemoteClient: ImprovementEventRemoteClie
     func fetchImprovementConfig() async throws -> ImprovementRemoteConfigV1 {
         callCount += 1
         return onFetch()
+    }
+
+    func fetchImprovementConfigResponse() async throws -> ImprovementFetchedRemoteConfigV1 {
+        let config = try await fetchImprovementConfig()
+        return ImprovementFetchedRemoteConfigV1(config: config, rawBody: config.canonicalTestBody)
     }
 
     func postImprovementEventBatch(encodedBatch: Data) async throws -> ImprovementEventUploadReceiptV1 {
@@ -1213,18 +1304,26 @@ private final class ConfigurationContextSequence: @unchecked Sendable {
 
 /// Mirrors `GET /v1/improvement/config`: returns a decoded config or throws the client's
 /// mapped status error (404 -> .syncDisabled, 401 -> .unauthorized, 403 -> .insufficientRole).
-private final class StubConfigurationRemoteClient: ImprovementEventRemoteClient {
+private final class StubConfigurationRemoteClient: ImprovementEventRemoteClient, ImprovementConfigurationRemoteClient {
     private let result: Result<ImprovementRemoteConfigV1, Error>
+    private let rawBody: Data?
     private(set) var configCallCount = 0
     private(set) var uploadCallCount = 0
 
-    init(result: Result<ImprovementRemoteConfigV1, Error>) {
+    /// `rawBody` overrides the canonical contract body derived from the decoded config.
+    init(result: Result<ImprovementRemoteConfigV1, Error>, rawBody: String? = nil) {
         self.result = result
+        self.rawBody = rawBody.map { Data($0.utf8) }
     }
 
     func fetchImprovementConfig() async throws -> ImprovementRemoteConfigV1 {
         configCallCount += 1
         return try result.get()
+    }
+
+    func fetchImprovementConfigResponse() async throws -> ImprovementFetchedRemoteConfigV1 {
+        let config = try await fetchImprovementConfig()
+        return ImprovementFetchedRemoteConfigV1(config: config, rawBody: rawBody ?? config.canonicalTestBody)
     }
 
     func postImprovementEventBatch(encodedBatch: Data) async throws -> ImprovementEventUploadReceiptV1 {
@@ -1235,7 +1334,8 @@ private final class StubConfigurationRemoteClient: ImprovementEventRemoteClient 
 
 /// Suspends `fetchImprovementConfig()` until the test resumes it, so a refresh can be cancelled
 /// while the request is in flight.
-private final class SuspendedConfigurationRemoteClient: ImprovementEventRemoteClient, @unchecked Sendable {
+private final class SuspendedConfigurationRemoteClient: ImprovementEventRemoteClient, ImprovementConfigurationRemoteClient,
+    @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<ImprovementRemoteConfigV1, Error>?
 
@@ -1272,8 +1372,33 @@ private final class SuspendedConfigurationRemoteClient: ImprovementEventRemoteCl
         }
     }
 
+    func fetchImprovementConfigResponse() async throws -> ImprovementFetchedRemoteConfigV1 {
+        let config = try await fetchImprovementConfig()
+        return ImprovementFetchedRemoteConfigV1(config: config, rawBody: config.canonicalTestBody)
+    }
+
     func postImprovementEventBatch(encodedBatch: Data) async throws -> ImprovementEventUploadReceiptV1 {
         throw WebCDLSyncError.invalidResponse
+    }
+}
+
+private extension ImprovementRemoteConfigV1 {
+    /// The exact contract body for this config (all ten top-level keys; `null` release id).
+    var canonicalTestBody: Data {
+        let object: [String: Any] = [
+            "schemaVersion": schemaVersion,
+            "configVersion": configVersion.rawValue,
+            "source": source.rawValue,
+            "activeReleaseId": activeReleaseId.map { $0 as Any } ?? NSNull(),
+            "rollbackAvailable": rollbackAvailable,
+            "layoutDensity": layoutDensity.rawValue,
+            "defaultTab": defaultTab.rawValue,
+            "defaultSort": defaultSort.rawValue,
+            "optionalShortcuts": optionalShortcuts.map(\.rawValue),
+            "workflowPresentation": workflowPresentation.rawValue
+        ]
+        // Force-try is test-only: the dictionary holds JSON-safe values only.
+        return try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
     }
 }
 

@@ -246,9 +246,11 @@ enum ImprovementConfigurationValidator {
         "workflowPresentation"
     ]
 
-    /// The one shared raw-body check, used before typed decoding by both `decodeAndValidate` and
-    /// `WebCDLSyncClient.fetchImprovementConfig()`. Synthesized `Decodable` would otherwise treat
-    /// a missing `activeReleaseId` as `nil` and silently ignore unknown keys.
+    /// The exact top-level key check. Config-apply only: used by `decodeAndValidate` and by
+    /// `ImprovementConfigurationService.refresh` on the raw response body. The upload pre-check
+    /// (`WebCDLSyncClient.fetchImprovementConfig()`) decodes leniently, so an additive server key
+    /// never halts event uploads. Synthesized `Decodable` would otherwise treat a missing
+    /// `activeReleaseId` as `nil` and silently ignore unknown keys.
     static func topLevelKeyRejection(in data: Data) -> ImprovementConfigurationRejection? {
         guard let object = try? JSONSerialization.jsonObject(with: data),
               let dictionary = object as? [String: Any] else {
@@ -264,13 +266,17 @@ enum ImprovementConfigurationValidator {
         return nil
     }
 
-    /// Size bound, exact key set, then typed decoding. Shared by every raw-data path.
+    /// Size bound, exact key set (unless `enforcingExactTopLevelKeys` is false), then typed
+    /// decoding. The lenient form still rejects oversized bodies, wrong JSON types, unknown enum
+    /// values and malformed version tokens; it only ignores unknown top-level keys (and, like
+    /// synthesized `Decodable`, treats a missing `activeReleaseId` as `nil`).
     static func decodeRemote(
         _ data: Data,
-        decoder: JSONDecoder = JSONDecoder()
+        decoder: JSONDecoder = JSONDecoder(),
+        enforcingExactTopLevelKeys: Bool = true
     ) -> Result<ImprovementRemoteConfigV1, ImprovementConfigurationRejection> {
         guard data.count <= maximumResponseBytes else { return .failure(.oversizedResponse) }
-        if let rejection = topLevelKeyRejection(in: data) { return .failure(rejection) }
+        if enforcingExactTopLevelKeys, let rejection = topLevelKeyRejection(in: data) { return .failure(rejection) }
         guard let remote = try? decoder.decode(ImprovementRemoteConfigV1.self, from: data) else {
             return .failure(.malformedResponse)
         }

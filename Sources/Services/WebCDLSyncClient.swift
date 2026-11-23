@@ -308,7 +308,15 @@ struct WebCDLSyncClient {
         }
     }
 
+    /// Upload pre-check. Lenient about unknown top-level keys, so an additive server field never
+    /// halts event uploads.
     func fetchImprovementConfig() async throws -> ImprovementRemoteConfigV1 {
+        try await fetchImprovementConfigResponse().config
+    }
+
+    /// Size bound, lenient typed decode (unknown top-level keys ignored) and exact-scope check,
+    /// returning the raw body too so the config-apply path can enforce the exact key set itself.
+    func fetchImprovementConfigResponse() async throws -> ImprovementFetchedRemoteConfigV1 {
         let urlRequest = try await buildAuthorizedRequest(path: "/v1/improvement/config", method: "GET")
         let (data, response) = try await self.data(for: urlRequest)
         guard response.statusCode == 200 else {
@@ -318,17 +326,16 @@ struct WebCDLSyncClient {
         // Defense in depth only: this bounds decoding, not the download, which `data(for:)` has
         // already buffered. Accepted risk: the response comes from the single approved HTTPS
         // backend host behind the OIDC bearer, so an unbounded streaming read is not implemented.
-        // One shared raw-body check (size bound, exact top-level key set, typed decode). A key
-        // set mismatch is surfaced as its own rejection; upload treats it like any other
-        // non-sync error (retained for retry).
-        switch ImprovementConfigurationValidator.decodeRemote(data, decoder: WebCDLSyncCoding.makeDecoder()) {
-        case .failure(.unexpectedKeySet):
-            throw ImprovementConfigurationRejection.unexpectedKeySet
+        switch ImprovementConfigurationValidator.decodeRemote(
+            data,
+            decoder: WebCDLSyncCoding.makeDecoder(),
+            enforcingExactTopLevelKeys: false
+        ) {
         case .failure:
             throw WebCDLSyncError.invalidResponse
         case let .success(config):
             guard config.isValidExactScopeResponse else { throw WebCDLSyncError.invalidResponse }
-            return config
+            return ImprovementFetchedRemoteConfigV1(config: config, rawBody: data)
         }
     }
 

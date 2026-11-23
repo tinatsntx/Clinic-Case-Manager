@@ -14,8 +14,24 @@ import {
   improvementSchemaVersion
 } from "./improvementContracts";
 import {
+  improvementAnalysisBaselineConfigVersion,
+  improvementAnalysisCandidateIdForDataset,
+  improvementAnalysisDatasetVersionPrefix,
+  improvementAnalysisMaxConfigurationVersions,
+  improvementAnalysisReceiptIdForDataset,
+  improvementAnalysisServedReleaseStages,
+  improvementAnalysisWindowDays,
+  improvementStatusesReleasable,
+  type ImprovementAnalysisCandidateRecord,
+  type ImprovementAnalysisStoredCandidate,
+  type ImprovementAnalysisWriteResult,
+  type ImprovementOpportunitySnapshot
+} from "./improvementAnalysisRun";
+import { improvementRuntimeProposalVersions } from "./improvementCandidateAnalysis";
+import {
   ImprovementAccountScope,
   ImprovementAdminWriteResult,
+  ImprovementAnalysisSession,
   ImprovementEventReplayConflictError,
   ImprovementEventWriteResult,
   ImprovementStore
@@ -39,6 +55,235 @@ const adminResult = (
   status: ImprovementAdminWriteResult["status"],
   revision: number | null
 ): ImprovementAdminWriteResult => Object.freeze({ status, revision });
+
+/** Thrown inside the analysis transaction so a blocked write rolls back everything it staged. */
+class ImprovementAnalysisBlockedRollback extends Error {
+  constructor() {
+    super("Improvement analysis write blocked; transaction rolled back.");
+    this.name = "ImprovementAnalysisBlockedRollback";
+  }
+}
+
+/**
+ * improvement_events columns read by the analysis snapshot. Must list every column the SQL below
+ * touches (a unit test parses the SQL against migration 035 to enforce that); the analysis run
+ * refuses if any listed column is outside the allowlist in improvementAnalysisRun.ts.
+ * contributor_hash is used ONLY inside the SQL to join improvement_canary_assignments; it is never
+ * selected out of the database.
+ */
+export const improvementOpportunitySnapshotEventColumns: readonly string[] = Object.freeze([
+  "account_id",
+  "configuration_version",
+  "workflow_run_id",
+  "contributor_hash",
+  "event_type",
+  "event_count",
+  "occurred_at",
+  "received_at",
+  "expires_at"
+]);
+
+/**
+ * Per-configuration workflow counts over the account's 90-day event window, restricted to the
+ * explicit baseline ($3) and the finite proposal versions ($2 holds both; $5 holds proposals only).
+ * Runs are grouped by (configuration_version, workflow_run_id); the run UUID and contributor hash
+ * never leave the database, and only aggregate counts are returned.
+ *
+ * A run COUNTS when it is a baseline run, or when ALL of these hold for one served release
+ * ($4 = served stages) of the run's exact configuration version in this account:
+ *   - the run has exactly one contributor, and improvement_canary_assignments holds an assigned=TRUE
+ *     row for that contributor and that release (written only when GET /v1/improvement/config
+ *     actually served the release to that contributor);
+ *   - the run's earliest occurred_at AND the server's receipt of its first event are both at or
+ *     after the release's stage start and the contributor's assignment (so a workflow that happened
+ *     before the contributor was served the release never counts, even when uploaded afterwards;
+ *     ingestion accepts events up to 90 days old);
+ *   - the run's latest occurred_at AND the server's receipt of its last event are both before the
+ *     release's active window ended: its expiry, or, once no longer active, the earliest of its
+ *     status transition (updated_at), any rollback receipt, and any successor stage start.
+ * Uncounted runs are reported only as excluded_unverified_workflows.
+ * started = runs with workflow_started; completed = started AND completed;
+ * abandoned = started AND abandoned AND NOT completed; corrected/reworked = completed AND flag;
+ * inconsistent = completed/abandoned without started, or completed AND abandoned.
+ * This counting keeps every ccm.improvementAggregate.v1 invariant true by construction.
+ * The window and retention predicates use statement_timestamp(), not CURRENT_TIMESTAMP: in an
+ * analysis session this statement runs after the account analysis-run lock wait, and the
+ * transaction-start time CURRENT_TIMESTAMP returns would predate that wait.
+ */
+export const improvementOpportunitySnapshotEventsSql = `WITH runs AS (
+  SELECT configuration_version, workflow_run_id,
+         bool_or(event_type = 'workflow_started') AS started,
+         bool_or(event_type = 'workflow_completed') AS completed,
+         bool_or(event_type = 'workflow_abandoned') AS abandoned,
+         bool_or(event_type = 'field_corrected') AS corrected,
+         bool_or(event_type = 'case_rework_recorded') AS reworked,
+         SUM(CASE WHEN event_type IN ('ai_succeeded', 'sync_succeeded', 'parser_completed')
+                  THEN event_count ELSE 0 END) AS successful_operations,
+         SUM(CASE WHEN event_type IN ('ai_failed', 'sync_failed')
+                  THEN event_count ELSE 0 END) AS failed_operations,
+         MIN(occurred_at) AS first_event_at,
+         MAX(occurred_at) AS last_event_at,
+         MIN(received_at) AS first_received_at,
+         MAX(received_at) AS last_received_at,
+         MIN(contributor_hash) AS run_contributor,
+         COUNT(DISTINCT contributor_hash) AS contributor_count
+  FROM improvement_events
+  WHERE account_id = $1
+    AND configuration_version = ANY($2::text[])
+    AND occurred_at >= statement_timestamp() - INTERVAL '90 days'
+    AND expires_at > statement_timestamp()
+  GROUP BY configuration_version, workflow_run_id
+),
+served_windows AS (
+  SELECT release.release_id, release.config_version, release.stage_started_at AS window_started_at,
+         CASE WHEN release.status = 'active' THEN release.expires_at
+              ELSE LEAST(
+                release.expires_at,
+                release.updated_at,
+                (SELECT MIN(rollback.created_at) FROM improvement_rollbacks rollback
+                 WHERE rollback.account_id = release.account_id AND rollback.release_id = release.release_id),
+                (SELECT MIN(successor.stage_started_at) FROM improvement_releases successor
+                 WHERE successor.account_id = release.account_id
+                   AND successor.previous_release_id = release.release_id)
+              )
+         END AS window_ended_at
+  FROM improvement_releases release
+  WHERE release.account_id = $1 AND release.stage = ANY($4::text[]) AND release.config_version = ANY($5::text[])
+),
+served_versions AS (
+  SELECT config_version, MIN(window_started_at) AS served_since
+  FROM served_windows
+  GROUP BY config_version
+),
+classified AS (
+  SELECT runs.*, served_versions.served_since,
+         (runs.configuration_version = $3 OR (
+           runs.contributor_count = 1 AND EXISTS (
+             SELECT 1
+             FROM served_windows served
+             INNER JOIN improvement_canary_assignments assignment
+               ON assignment.account_id = $1
+              AND assignment.release_id = served.release_id
+              AND assignment.contributor_hash = runs.run_contributor
+              AND assignment.assigned = TRUE
+             WHERE served.config_version = runs.configuration_version
+               AND runs.first_event_at >= GREATEST(served.window_started_at, assignment.assigned_at)
+               AND runs.first_received_at >= GREATEST(served.window_started_at, assignment.assigned_at)
+               AND runs.last_event_at < served.window_ended_at
+               AND runs.last_received_at < served.window_ended_at
+           ))) AS counted
+  FROM runs
+  LEFT JOIN served_versions ON served_versions.config_version = runs.configuration_version
+)
+SELECT configuration_version,
+       COUNT(*) FILTER (WHERE counted AND started)::text AS started_workflows,
+       COUNT(*) FILTER (WHERE counted AND started AND completed)::text AS completed_workflows,
+       COUNT(*) FILTER (WHERE counted AND started AND abandoned AND NOT completed)::text AS abandoned_workflows,
+       COUNT(*) FILTER (WHERE counted AND started AND completed AND corrected)::text AS corrected_workflows,
+       COUNT(*) FILTER (WHERE counted AND started AND completed AND reworked)::text AS reworked_workflows,
+       COALESCE(SUM(successful_operations) FILTER (WHERE counted), 0)::text AS successful_operations,
+       COALESCE(SUM(failed_operations) FILTER (WHERE counted), 0)::text AS failed_operations,
+       COUNT(*) FILTER (
+         WHERE counted AND (((completed OR abandoned) AND NOT started) OR (completed AND abandoned))
+       )::text AS inconsistent_workflows,
+       COUNT(*) FILTER (WHERE NOT counted)::text AS excluded_unverified_workflows,
+       MIN(served_since) AS served_release_started_at,
+       MAX(last_event_at) FILTER (WHERE counted) AS last_event_at
+FROM classified
+GROUP BY configuration_version
+ORDER BY configuration_version ASC
+LIMIT $6`;
+
+/**
+ * Second advisory-lock key of the account-scoped analysis-run lock: (hashtext(account_id),
+ * hashtext('analysis-run')). Only analysis transactions take it, always FIRST.
+ *
+ * Advisory lock order (every key is (account_id, <second key>), transaction-scoped):
+ *   analysis run / recordAnalysisCandidate: analysis-run -> analysis:<version> -> <version>
+ *   createRelease:                          <candidate_id> -> <version>
+ *   createRollback:                         <rollback_id>
+ *   recordSafetySignal:                     <version>
+ * No writer other than the analysis takes analysis-run or analysis:<version>, and the analysis
+ * takes them only before <version>, so no wait-for cycle can form between these writers.
+ */
+export const improvementAnalysisRunLockKey = "analysis-run" as const;
+
+const improvementAdvisoryLockSql = "SELECT pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text))";
+
+/** Takes the account-scoped analysis-run lock; must be the first lock of an analysis transaction. */
+async function lockAnalysisRun(client: ImprovementQueryClient, scope: ImprovementAccountScope): Promise<void> {
+  await client.query(improvementAdvisoryLockSql, [scope.accountId, improvementAnalysisRunLockKey]);
+}
+
+/** Defense in depth: synthetic accounts store only "synthetic"; others only "approved_deidentified". */
+function assertAnalysisPostureMatchesScope(scope: ImprovementAccountScope, record: ImprovementAnalysisCandidateRecord): void {
+  if (scope.synthetic !== (record.dataset.dataPosture === "synthetic")) {
+    throw new Error("Improvement analysis dataset posture does not match the account scope.");
+  }
+}
+
+/** Safety-signal versions among the finite proposal set, for the analysis snapshot. */
+export const improvementOpportunitySnapshotSafetySql = `SELECT DISTINCT configuration_version
+FROM improvement_safety_signals
+WHERE account_id = $1 AND configuration_version = ANY($2::text[])
+ORDER BY configuration_version ASC`;
+
+/** Final in-transaction safety check, run under the safety writer's (account, version) lock. */
+export const improvementAnalysisFinalSafetyCheckSql = `SELECT 1
+FROM improvement_safety_signals
+WHERE account_id = $1 AND configuration_version = $2
+LIMIT 1`;
+
+/**
+ * Analysis-generated, runtime-only open candidates for the exact versions, with their receipt dataset.
+ * "Open" is judged at statement time (after the account lock wait), never at transaction start, so a
+ * run that queued across a candidate's expiry cannot reuse it as an open candidate.
+ */
+export const improvementAnalysisOpenCandidatesSql = `SELECT candidate.candidate_id, candidate.revision, candidate.status, candidate.evaluation_receipt_id,
+       candidate.observed_problem_code, candidate.hypothesis_code, candidate.change_kind,
+       candidate.target_metric, candidate.risk_class, candidate.baseline_config_version,
+       candidate.candidate_config_version, candidate.rollback_config_version,
+       candidate.baseline_metric_basis_points, candidate.candidate_metric_basis_points,
+       candidate.sample_count, candidate.hard_gate_status, candidate.data_quality_status,
+       candidate.correction_regression_status, candidate.rework_regression_status,
+       candidate.error_regression_status, candidate.abandonment_regression_status, candidate.expires_at,
+       receipt.dataset_id, dataset.dataset_version, dataset.data_posture, dataset.fixture_count,
+       dataset.status AS dataset_status
+FROM improvement_candidates candidate
+INNER JOIN improvement_evaluation_receipts receipt
+  ON receipt.account_id = candidate.account_id AND receipt.receipt_id = candidate.evaluation_receipt_id
+INNER JOIN improvement_evaluation_datasets dataset
+  ON dataset.account_id = receipt.account_id AND dataset.dataset_id = receipt.dataset_id
+WHERE candidate.account_id = $1 AND candidate.candidate_config_version = $2
+  AND candidate.baseline_config_version = $3
+  AND candidate.change_kind = 'runtime_configuration' AND candidate.risk_class = 'nonclinical_runtime'
+  AND candidate.status IN ('evaluated', 'released') AND candidate.expires_at > statement_timestamp()
+ORDER BY candidate.created_at DESC, candidate.candidate_id ASC`;
+
+/**
+ * Supersede an older passing analysis candidate: status 'rejected' (never releasable) and a revision
+ * bump, so neither its stored gates nor its old revision can pass the release path again.
+ */
+export const improvementAnalysisSupersedeCandidateSql = `UPDATE improvement_candidates
+SET status = 'rejected', revision = revision + 1, updated_at = CURRENT_TIMESTAMP
+WHERE account_id = $1 AND candidate_id = $2 AND revision = $3 AND status IN ('evaluated', 'released')
+RETURNING revision`;
+
+/** The stored dataset a deterministic analysis dataset id resolves to (verified before any replay). */
+export const improvementAnalysisStoredDatasetSql = `SELECT dataset_version, data_posture, fixture_count, status
+FROM improvement_evaluation_datasets
+WHERE account_id = $1 AND dataset_id = $2`;
+
+/** The dataset the stored evaluation receipt points at (verified before any replay). */
+export const improvementAnalysisStoredReceiptDatasetSql = `SELECT dataset_id
+FROM improvement_evaluation_receipts
+WHERE account_id = $1 AND receipt_id = $2`;
+
+const storedCandidateColumns = `candidate_id, revision, status, change_kind, risk_class, baseline_config_version,
+       candidate_config_version, rollback_config_version, sample_count,
+       baseline_metric_basis_points, candidate_metric_basis_points, hard_gate_status,
+       data_quality_status, correction_regression_status, rework_regression_status,
+       error_regression_status, abandonment_regression_status, expires_at`;
 
 export class PostgresImprovementStore implements ImprovementStore {
   private maintenanceTimer: ReturnType<typeof setInterval> | null = null;
@@ -282,110 +527,357 @@ export class PostgresImprovementStore implements ImprovementStore {
     return this.withTransaction(async (client) => {
       await runRetention(client);
       await ensureBuiltinConfig(client, scope);
-      const receipts = await client.query(
-        `SELECT baseline_version, candidate_version, target_metric,
-                baseline_metric_basis_points, candidate_metric_basis_points,
-                sample_count, hard_gate_status, data_quality_status,
-                correction_regression_status, rework_regression_status,
-                error_regression_status, abandonment_regression_status
-         FROM improvement_evaluation_receipts
-         WHERE account_id = $1 AND receipt_id = $2`,
-        [scope.accountId, candidate.evaluationReceiptId]
-      );
-      if (receipts.rows.length !== 1 || !evaluationReceiptMatches(receipts.rows[0], candidate)) {
-        return adminResult("blocked", null);
+      return this.createCandidateWithClient(client, scope, candidate);
+    });
+  }
+
+  /** Read-only snapshot outside any analysis session (the analysis run uses its session instead). */
+  async getOpportunitySnapshot(scope: ImprovementAccountScope): Promise<ImprovementOpportunitySnapshot> {
+    return readOpportunitySnapshot(this.pool, scope);
+  }
+
+  /**
+   * Standalone write (tests, tooling). Takes the same account analysis-run lock first, so lock order
+   * matches the session path; the analysis run itself writes only through withExclusiveAnalysisRun.
+   */
+  async recordAnalysisCandidate(
+    scope: ImprovementAccountScope,
+    record: ImprovementAnalysisCandidateRecord
+  ): Promise<ImprovementAnalysisWriteResult> {
+    assertAnalysisPostureMatchesScope(scope, record);
+    try {
+      return await this.withTransaction(async (client) => {
+        await lockAnalysisRun(client, scope);
+        return this.recordAnalysisCandidateWithClient(client, scope, record);
+      });
+    } catch (error) {
+      // The transaction was rolled back: no dataset, receipt, configuration, or candidate survives.
+      if (error instanceof ImprovementAnalysisBlockedRollback) return Object.freeze({ status: "blocked" as const });
+      throw error;
+    }
+  }
+
+  /**
+   * One transaction per analysis run: BEGIN, the account analysis-run lock, then the operation's
+   * snapshot read and candidate write on that same client, then COMMIT (or ROLLBACK when the write
+   * was blocked or anything threw). Overlapping runs for one account therefore serialize before
+   * either reads: a later run waits, then reads (READ COMMITTED, per statement) everything the
+   * earlier run committed, including its candidate, which adverse evidence supersedes.
+   */
+  async withExclusiveAnalysisRun<T>(
+    scope: ImprovementAccountScope,
+    operation: (session: ImprovementAnalysisSession) => Promise<T>
+  ): Promise<T> {
+    const client = await this.pool.connect();
+    let active = true;
+    let recorded = false;
+    let blocked = false;
+    const usable = () => {
+      if (!active) throw new Error("Improvement analysis session used outside its transaction.");
+      if (recorded) throw new Error("Improvement analysis session already recorded its candidate.");
+    };
+    const session: ImprovementAnalysisSession = Object.freeze({
+      getOpportunitySnapshot: async () => {
+        usable();
+        return readOpportunitySnapshot(client, scope);
+      },
+      recordAnalysisCandidate: async (record: ImprovementAnalysisCandidateRecord) => {
+        usable();
+        recorded = true;
+        assertAnalysisPostureMatchesScope(scope, record);
+        try {
+          return await this.recordAnalysisCandidateWithClient(client, scope, record);
+        } catch (error) {
+          if (!(error instanceof ImprovementAnalysisBlockedRollback)) throw error;
+          // Nothing staged by this write may survive: the transaction ends in ROLLBACK below.
+          blocked = true;
+          return Object.freeze({ status: "blocked" as const });
+        }
       }
-      await client.query(
-        `INSERT INTO improvement_workflow_configs (
-           account_id, account_kind, synthetic, config_version, schema_version, layout_density,
-           default_tab, default_sort, optional_shortcuts, workflow_presentation
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-         ON CONFLICT (account_id, config_version) DO NOTHING`,
-        [
+    });
+    try {
+      await client.query("BEGIN");
+      await lockAnalysisRun(client, scope);
+      const result = await operation(session);
+      active = false;
+      await client.query(blocked ? "ROLLBACK" : "COMMIT");
+      return result;
+    } catch (error) {
+      active = false;
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  private async recordAnalysisCandidateWithClient(
+    client: ImprovementTransactionClient,
+    scope: ImprovementAccountScope,
+    record: ImprovementAnalysisCandidateRecord
+  ): Promise<ImprovementAnalysisWriteResult> {
+    const { candidate, dataset } = record;
+    // No retention here: global retention belongs to scheduled maintenance, and this job must
+    // only touch the caller account's rows. The caller already holds the account analysis-run lock.
+    await client.query(improvementAdvisoryLockSql, [
+      scope.accountId,
+      `analysis:${candidate.candidateConfigVersion}`
+    ]);
+    // Final safety check under the SAME (account, configuration version) lock recordSafetySignal
+    // takes, held until this transaction ends: a signal committed after the snapshot is seen here,
+    // and a signal arriving now waits until this write commits or rolls back. Lock order is always
+    // analysis-run -> analysis:<version> -> <version> (see improvementAnalysisRunLockKey).
+    await client.query(improvementAdvisoryLockSql, [
+      scope.accountId,
+      candidate.candidateConfigVersion
+    ]);
+    const safetyNow = await client.query(improvementAnalysisFinalSafetyCheckSql, [
+      scope.accountId,
+      candidate.candidateConfigVersion
+    ]);
+    if (safetyNow.rows.length > 0 && candidate.hardGateStatus !== "failed") {
+      // The plan was made without this signal; never persist or reuse a passing-class candidate.
+      throw new ImprovementAnalysisBlockedRollback();
+    }
+
+    // Logical dedupe: an unexpired open candidate is reused only when it is an EQUIVALENT
+    // analysis-generated runtime candidate (ids derived from its own frozen analysis dataset, same
+    // problem/hypothesis/metric/rollback/posture and six-status class) and the immutable stored
+    // configuration matches the proposal. Manually created candidates are never reused.
+    const open = await client.query(improvementAnalysisOpenCandidatesSql, [
+      scope.accountId,
+      candidate.candidateConfigVersion,
+      candidate.baselineConfigVersion
+    ]);
+
+    // Adverse evidence supersedes older passing analysis candidates for the same account and
+    // configuration, under the same (account, version) lock createRelease re-checks under. Adverse
+    // means this rerun actually evaluated the configuration (or saw a safety signal) and the result
+    // is not releasable-class. A not_evaluated rerun (too little verified evidence) is not adverse.
+    // Done before the dedupe return so an equivalent adverse rerun still invalidates them.
+    if (analysisEvidenceAdverse(candidate)) {
+      for (const row of open.rows) {
+        if (row.candidate_id === candidate.candidateId) continue;
+        if (!analysisGenerated(row) || !storedStatusesReleasable(row)) continue;
+        const superseded = await client.query(improvementAnalysisSupersedeCandidateSql, [
           scope.accountId,
-          scope.accountKind,
-          scope.synthetic,
-          candidate.candidateConfigVersion,
-          candidate.schemaVersion,
-          candidate.proposedConfig.layoutDensity,
-          candidate.proposedConfig.defaultTab,
-          candidate.proposedConfig.defaultSort,
-          candidate.proposedConfig.optionalShortcuts,
-          candidate.proposedConfig.workflowPresentation
-        ]
-      );
+          row.candidate_id,
+          integerFrom(row.revision)
+        ]);
+        if (superseded.rows.length !== 1) throw new ImprovementAnalysisBlockedRollback();
+      }
+    }
+
+    const equivalent = open.rows.find((row) => analysisCandidateEquivalent(row, record));
+    if (equivalent) {
+      // Same deterministic replay check as the insert path below: when the open candidate's frozen
+      // dataset IS the planned dataset id, its full tuple (status, analysis version, posture, fixture
+      // count) must match, or the whole write rolls back (409) instead of returning the candidate.
+      if (String(equivalent.dataset_id) === dataset.datasetId && !analysisDatasetMatches(
+        {
+          status: equivalent.dataset_status,
+          dataset_version: equivalent.dataset_version,
+          data_posture: equivalent.data_posture,
+          fixture_count: equivalent.fixture_count
+        },
+        record
+      )) {
+        throw new ImprovementAnalysisBlockedRollback();
+      }
       const storedConfig = await client.query(
         `SELECT layout_density, default_tab, default_sort, optional_shortcuts, workflow_presentation
          FROM improvement_workflow_configs WHERE account_id = $1 AND config_version = $2`,
         [scope.accountId, candidate.candidateConfigVersion]
       );
       if (storedConfig.rows.length !== 1 || !configMatches(storedConfig.rows[0], candidate)) {
-        return adminResult("blocked", null);
+        throw new ImprovementAnalysisBlockedRollback();
       }
-      const rollbackConfig = await client.query(
-        "SELECT 1 FROM improvement_workflow_configs WHERE account_id = $1 AND config_version = $2",
-        [scope.accountId, candidate.rollbackConfigVersion]
-      );
-      if (rollbackConfig.rows.length !== 1) {
-        return adminResult("blocked", null);
-      }
-      const inserted = await client.query(
-        `INSERT INTO improvement_candidates (
-           account_id, account_kind, synthetic, candidate_id, evaluation_receipt_id, schema_version,
-           observed_problem_code, hypothesis_code, change_kind,
-           target_metric, risk_class, baseline_config_version, candidate_config_version,
-           rollback_config_version, baseline_metric_basis_points, candidate_metric_basis_points,
-           sample_count, hard_gate_status, data_quality_status, correction_regression_status,
-           rework_regression_status, error_regression_status, abandonment_regression_status, expires_at
-         ) VALUES (
-           $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-           $15, $16, $17, $18, $19, $20, $21, $22, $23, $24
-         )
-         ON CONFLICT (account_id, candidate_id) DO NOTHING RETURNING revision`,
-        [
-          scope.accountId,
-          scope.accountKind,
-          scope.synthetic,
-          candidate.candidateId,
-          candidate.evaluationReceiptId,
-          candidate.schemaVersion,
-          candidate.observedProblemCode,
-          candidate.hypothesisCode,
-          candidate.changeKind,
-          candidate.targetMetric,
-          candidate.riskClass,
-          candidate.baselineConfigVersion,
-          candidate.candidateConfigVersion,
-          candidate.rollbackConfigVersion,
-          candidate.baselineMetricBasisPoints,
-          candidate.candidateMetricBasisPoints,
-          candidate.sampleCount,
-          candidate.hardGateStatus,
-          candidate.dataQualityStatus,
-          candidate.correctionRegressionStatus,
-          candidate.reworkRegressionStatus,
-          candidate.errorRegressionStatus,
-          candidate.abandonmentRegressionStatus,
-          candidate.expiresAt
-        ]
-      );
-      if (inserted.rows.length === 1) {
-        return adminResult("created", integerFrom(inserted.rows[0].revision));
-      }
-      const existing = await client.query(
-        `SELECT revision, evaluation_receipt_id, observed_problem_code, hypothesis_code, change_kind, target_metric,
-                risk_class, baseline_config_version, candidate_config_version,
-                rollback_config_version, baseline_metric_basis_points,
-                candidate_metric_basis_points, sample_count, hard_gate_status,
-                data_quality_status, correction_regression_status, rework_regression_status,
-                error_regression_status, abandonment_regression_status, expires_at
-         FROM improvement_candidates WHERE account_id = $1 AND candidate_id = $2`,
-        [scope.accountId, candidate.candidateId]
-      );
-      return existing.rows.length === 1 && candidateMatches(existing.rows[0], candidate)
-        ? adminResult("idempotent_existing", integerFrom(existing.rows[0].revision))
-        : adminResult("blocked", null);
+      return Object.freeze({ status: "existing_open_candidate" as const, candidate: storedCandidateFrom(equivalent) });
+    }
+
+    await ensureBuiltinConfig(client, scope);
+    await client.query(
+      `INSERT INTO improvement_evaluation_datasets (
+         account_id, account_kind, synthetic, dataset_id, dataset_version, data_posture, fixture_count, status
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'frozen')
+       ON CONFLICT (account_id, dataset_id) DO NOTHING`,
+      [
+        scope.accountId,
+        scope.accountKind,
+        scope.synthetic,
+        dataset.datasetId,
+        dataset.datasetVersion,
+        dataset.dataPosture,
+        dataset.fixtureCount
+      ]
+    );
+    // A deterministic dataset id may already exist (replay). Accept it only when the stored row is
+    // the same frozen dataset; a retired, draft, or different row rolls the whole write back.
+    const storedDataset = await client.query(improvementAnalysisStoredDatasetSql, [scope.accountId, dataset.datasetId]);
+    if (storedDataset.rows.length !== 1 || !analysisDatasetMatches(storedDataset.rows[0], record)) {
+      throw new ImprovementAnalysisBlockedRollback();
+    }
+    await client.query(
+      `INSERT INTO improvement_evaluation_receipts (
+         account_id, account_kind, synthetic, receipt_id, dataset_id, baseline_version, candidate_version,
+         target_metric, baseline_metric_basis_points, candidate_metric_basis_points, sample_count,
+         hard_gate_status, data_quality_status, correction_regression_status, rework_regression_status,
+         error_regression_status, abandonment_regression_status
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+       ON CONFLICT (account_id, receipt_id) DO NOTHING`,
+      [
+        scope.accountId,
+        scope.accountKind,
+        scope.synthetic,
+        candidate.evaluationReceiptId,
+        dataset.datasetId,
+        candidate.baselineConfigVersion,
+        candidate.candidateConfigVersion,
+        candidate.targetMetric,
+        candidate.baselineMetricBasisPoints,
+        candidate.candidateMetricBasisPoints,
+        candidate.sampleCount,
+        candidate.hardGateStatus,
+        candidate.dataQualityStatus,
+        candidate.correctionRegressionStatus,
+        candidate.reworkRegressionStatus,
+        candidate.errorRegressionStatus,
+        candidate.abandonmentRegressionStatus
+      ]
+    );
+    // The receipt must belong to exactly this dataset, whether just inserted or replayed.
+    const storedReceipt = await client.query(improvementAnalysisStoredReceiptDatasetSql, [
+      scope.accountId,
+      candidate.evaluationReceiptId
+    ]);
+    if (storedReceipt.rows.length !== 1 || String(storedReceipt.rows[0].dataset_id) !== dataset.datasetId) {
+      throw new ImprovementAnalysisBlockedRollback();
+    }
+
+    const written = await this.createCandidateWithClient(client, scope, candidate);
+    if (written.status === "blocked" || written.revision === null) {
+      throw new ImprovementAnalysisBlockedRollback();
+    }
+    const stored = await client.query(
+      `SELECT ${storedCandidateColumns}
+       FROM improvement_candidates WHERE account_id = $1 AND candidate_id = $2`,
+      [scope.accountId, candidate.candidateId]
+    );
+    if (stored.rows.length !== 1) throw new ImprovementAnalysisBlockedRollback();
+    return Object.freeze({
+      status: written.status === "created" ? ("created" as const) : ("idempotent_existing" as const),
+      candidate: storedCandidateFrom(stored.rows[0])
     });
+  }
+
+  private async createCandidateWithClient(
+    client: ImprovementQueryClient,
+    scope: ImprovementAccountScope,
+    candidate: ImprovementCandidateInput
+  ): Promise<ImprovementAdminWriteResult> {
+    const receipts = await client.query(
+      `SELECT baseline_version, candidate_version, target_metric,
+              baseline_metric_basis_points, candidate_metric_basis_points,
+              sample_count, hard_gate_status, data_quality_status,
+              correction_regression_status, rework_regression_status,
+              error_regression_status, abandonment_regression_status
+       FROM improvement_evaluation_receipts
+       WHERE account_id = $1 AND receipt_id = $2`,
+      [scope.accountId, candidate.evaluationReceiptId]
+    );
+    if (receipts.rows.length !== 1 || !evaluationReceiptMatches(receipts.rows[0], candidate)) {
+      return adminResult("blocked", null);
+    }
+    await client.query(
+      `INSERT INTO improvement_workflow_configs (
+         account_id, account_kind, synthetic, config_version, schema_version, layout_density,
+         default_tab, default_sort, optional_shortcuts, workflow_presentation
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       ON CONFLICT (account_id, config_version) DO NOTHING`,
+      [
+        scope.accountId,
+        scope.accountKind,
+        scope.synthetic,
+        candidate.candidateConfigVersion,
+        candidate.schemaVersion,
+        candidate.proposedConfig.layoutDensity,
+        candidate.proposedConfig.defaultTab,
+        candidate.proposedConfig.defaultSort,
+        candidate.proposedConfig.optionalShortcuts,
+        candidate.proposedConfig.workflowPresentation
+      ]
+    );
+    const storedConfig = await client.query(
+      `SELECT layout_density, default_tab, default_sort, optional_shortcuts, workflow_presentation
+       FROM improvement_workflow_configs WHERE account_id = $1 AND config_version = $2`,
+      [scope.accountId, candidate.candidateConfigVersion]
+    );
+    if (storedConfig.rows.length !== 1 || !configMatches(storedConfig.rows[0], candidate)) {
+      return adminResult("blocked", null);
+    }
+    const rollbackConfig = await client.query(
+      "SELECT 1 FROM improvement_workflow_configs WHERE account_id = $1 AND config_version = $2",
+      [scope.accountId, candidate.rollbackConfigVersion]
+    );
+    if (rollbackConfig.rows.length !== 1) {
+      return adminResult("blocked", null);
+    }
+    const inserted = await client.query(
+      `INSERT INTO improvement_candidates (
+         account_id, account_kind, synthetic, candidate_id, evaluation_receipt_id, schema_version,
+         observed_problem_code, hypothesis_code, change_kind,
+         target_metric, risk_class, baseline_config_version, candidate_config_version,
+         rollback_config_version, baseline_metric_basis_points, candidate_metric_basis_points,
+         sample_count, hard_gate_status, data_quality_status, correction_regression_status,
+         rework_regression_status, error_regression_status, abandonment_regression_status, expires_at
+       ) VALUES (
+         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+         $15, $16, $17, $18, $19, $20, $21, $22, $23, $24
+       )
+       ON CONFLICT (account_id, candidate_id) DO NOTHING RETURNING revision`,
+      [
+        scope.accountId,
+        scope.accountKind,
+        scope.synthetic,
+        candidate.candidateId,
+        candidate.evaluationReceiptId,
+        candidate.schemaVersion,
+        candidate.observedProblemCode,
+        candidate.hypothesisCode,
+        candidate.changeKind,
+        candidate.targetMetric,
+        candidate.riskClass,
+        candidate.baselineConfigVersion,
+        candidate.candidateConfigVersion,
+        candidate.rollbackConfigVersion,
+        candidate.baselineMetricBasisPoints,
+        candidate.candidateMetricBasisPoints,
+        candidate.sampleCount,
+        candidate.hardGateStatus,
+        candidate.dataQualityStatus,
+        candidate.correctionRegressionStatus,
+        candidate.reworkRegressionStatus,
+        candidate.errorRegressionStatus,
+        candidate.abandonmentRegressionStatus,
+        candidate.expiresAt
+      ]
+    );
+    if (inserted.rows.length === 1) {
+      return adminResult("created", integerFrom(inserted.rows[0].revision));
+    }
+    const existing = await client.query(
+      `SELECT revision, evaluation_receipt_id, observed_problem_code, hypothesis_code, change_kind, target_metric,
+              risk_class, baseline_config_version, candidate_config_version,
+              rollback_config_version, baseline_metric_basis_points,
+              candidate_metric_basis_points, sample_count, hard_gate_status,
+              data_quality_status, correction_regression_status, rework_regression_status,
+              error_regression_status, abandonment_regression_status, expires_at
+       FROM improvement_candidates WHERE account_id = $1 AND candidate_id = $2`,
+      [scope.accountId, candidate.candidateId]
+    );
+    return existing.rows.length === 1 && candidateMatches(existing.rows[0], candidate)
+      ? adminResult("idempotent_existing", integerFrom(existing.rows[0].revision))
+      : adminResult("blocked", null);
   }
 
   async createRelease(
@@ -410,15 +902,17 @@ export class PostgresImprovementStore implements ImprovementStore {
           : adminResult("blocked", null);
       }
 
-      const candidates = await client.query(
-        `SELECT revision, change_kind, risk_class, hard_gate_status, data_quality_status,
-                correction_regression_status, rework_regression_status,
-                error_regression_status, abandonment_regression_status,
-                candidate_config_version, rollback_config_version, sample_count, expires_at, status
-         FROM improvement_candidates
-         WHERE account_id = $1 AND candidate_id = $2`,
-        [scope.accountId, release.candidateId]
-      );
+      const readCandidate = () =>
+        client.query(
+          `SELECT revision, change_kind, risk_class, hard_gate_status, data_quality_status,
+                  correction_regression_status, rework_regression_status,
+                  error_regression_status, abandonment_regression_status,
+                  candidate_config_version, rollback_config_version, sample_count, expires_at, status
+           FROM improvement_candidates
+           WHERE account_id = $1 AND candidate_id = $2`,
+          [scope.accountId, release.candidateId]
+        );
+      const candidates = await readCandidate();
       if (
         candidates.rows.length !== 1 ||
         !candidateIsRuntimeReleasable(candidates.rows[0], release.expectedCandidateRevision) ||
@@ -426,11 +920,21 @@ export class PostgresImprovementStore implements ImprovementStore {
       ) {
         return adminResult("blocked", null);
       }
-      const candidate = candidates.rows[0];
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text))", [
         scope.accountId,
-        String(candidate.candidate_config_version)
+        String(candidates.rows[0].candidate_config_version)
       ]);
+      // Re-read under the configuration lock: an analysis rerun holding this lock may have just
+      // superseded (rejected) the candidate after the first read.
+      const locked = await readCandidate();
+      if (
+        locked.rows.length !== 1 ||
+        locked.rows[0].candidate_config_version !== candidates.rows[0].candidate_config_version ||
+        !candidateIsRuntimeReleasable(locked.rows[0], release.expectedCandidateRevision)
+      ) {
+        return adminResult("blocked", null);
+      }
+      const candidate = locked.rows[0];
       const history = await client.query(
         `SELECT release_id, stage, status, stage_started_at, expires_at
          FROM improvement_releases
@@ -722,6 +1226,49 @@ function improvementEventFingerprint(event: ImprovementEventInput): string {
     .digest("hex");
 }
 
+/**
+ * The analysis snapshot. Queries run sequentially on ONE client, so inside an analysis session both
+ * reads happen in the transaction that already holds the account's analysis-run lock.
+ */
+async function readOpportunitySnapshot(
+  client: ImprovementQueryClient,
+  scope: ImprovementAccountScope
+): Promise<ImprovementOpportunitySnapshot> {
+  const proposalVersions = [...improvementRuntimeProposalVersions];
+  const analysisVersions = [improvementAnalysisBaselineConfigVersion, ...proposalVersions];
+  const workflows = await client.query(improvementOpportunitySnapshotEventsSql, [
+    scope.accountId,
+    analysisVersions,
+    improvementAnalysisBaselineConfigVersion,
+    [...improvementAnalysisServedReleaseStages],
+    proposalVersions,
+    improvementAnalysisMaxConfigurationVersions + 1
+  ]);
+  // The finite proposal set is queried directly, so no cap can hide a matching safety signal.
+  const safety = await client.query(improvementOpportunitySnapshotSafetySql, [scope.accountId, proposalVersions]);
+  return Object.freeze({
+    windowDays: improvementAnalysisWindowDays,
+    eventColumnsRead: improvementOpportunitySnapshotEventColumns,
+    rows: workflows.rows.map((row) =>
+      Object.freeze({
+        configurationVersion: String(row.configuration_version),
+        startedWorkflows: integerFrom(row.started_workflows),
+        completedWorkflows: integerFrom(row.completed_workflows),
+        abandonedWorkflows: integerFrom(row.abandoned_workflows),
+        correctedWorkflows: integerFrom(row.corrected_workflows),
+        reworkedWorkflows: integerFrom(row.reworked_workflows),
+        successfulOperations: integerFrom(row.successful_operations),
+        failedOperations: integerFrom(row.failed_operations),
+        inconsistentWorkflows: integerFrom(row.inconsistent_workflows),
+        lastEventAt: timestampFrom(row.last_event_at),
+        servedReleaseStartedAt: timestampFrom(row.served_release_started_at),
+        excludedUnverifiedWorkflows: integerFrom(row.excluded_unverified_workflows)
+      })
+    ),
+    safetySignalConfigVersions: safety.rows.map((row) => String(row.configuration_version))
+  });
+}
+
 async function runRetention(client: ImprovementQueryClient): Promise<void> {
   await client.query("DELETE FROM improvement_events WHERE expires_at <= CURRENT_TIMESTAMP");
   await client.query("DELETE FROM improvement_daily_aggregates WHERE expires_on <= CURRENT_DATE");
@@ -791,6 +1338,96 @@ function candidateMatches(row: QueryRow, candidate: ImprovementCandidateInput): 
     row.error_regression_status === candidate.errorRegressionStatus &&
     row.abandonment_regression_status === candidate.abandonmentRegressionStatus &&
     timestampFrom(row.expires_at) === new Date(candidate.expiresAt).toISOString()
+  );
+}
+
+/** An open-candidate row whose ids derive from its own analysis dataset (never a manual candidate). */
+function analysisGenerated(row: QueryRow): boolean {
+  const datasetId = String(row.dataset_id ?? "");
+  return (
+    row.candidate_id === improvementAnalysisCandidateIdForDataset(datasetId) &&
+    row.evaluation_receipt_id === improvementAnalysisReceiptIdForDataset(datasetId) &&
+    typeof row.dataset_version === "string" &&
+    row.dataset_version.startsWith(improvementAnalysisDatasetVersionPrefix)
+  );
+}
+
+function analysisEvidenceAdverse(candidate: ImprovementCandidateInput): boolean {
+  return candidate.hardGateStatus !== "not_evaluated" && !improvementStatusesReleasable(candidate);
+}
+
+type ImprovementAnalysisStatusTuple = Parameters<typeof improvementStatusesReleasable>[0];
+
+function storedStatusesReleasable(row: QueryRow): boolean {
+  return improvementStatusesReleasable({
+    hardGateStatus: String(row.hard_gate_status),
+    dataQualityStatus: String(row.data_quality_status),
+    correctionRegressionStatus: String(row.correction_regression_status),
+    reworkRegressionStatus: String(row.rework_regression_status),
+    errorRegressionStatus: String(row.error_regression_status),
+    abandonmentRegressionStatus: String(row.abandonment_regression_status)
+  } as ImprovementAnalysisStatusTuple);
+}
+
+function analysisDatasetMatches(row: QueryRow, record: ImprovementAnalysisCandidateRecord): boolean {
+  const { dataset } = record;
+  return (
+    row.status === "frozen" &&
+    row.dataset_version === dataset.datasetVersion &&
+    row.data_posture === dataset.dataPosture &&
+    integerFrom(row.fixture_count) === dataset.fixtureCount
+  );
+}
+
+function analysisCandidateEquivalent(row: QueryRow, record: ImprovementAnalysisCandidateRecord): boolean {
+  const { candidate, dataset } = record;
+  return (
+    analysisGenerated(row) &&
+    row.dataset_status === "frozen" &&
+    row.data_posture === dataset.dataPosture &&
+    row.change_kind === candidate.changeKind &&
+    row.risk_class === candidate.riskClass &&
+    row.observed_problem_code === candidate.observedProblemCode &&
+    row.hypothesis_code === candidate.hypothesisCode &&
+    row.target_metric === candidate.targetMetric &&
+    row.baseline_config_version === candidate.baselineConfigVersion &&
+    row.candidate_config_version === candidate.candidateConfigVersion &&
+    row.rollback_config_version === candidate.rollbackConfigVersion &&
+    statusTupleMatches(row, candidate)
+  );
+}
+
+function storedCandidateFrom(row: QueryRow): ImprovementAnalysisStoredCandidate {
+  return Object.freeze({
+    candidateId: String(row.candidate_id),
+    revision: integerFrom(row.revision),
+    status: String(row.status),
+    changeKind: String(row.change_kind),
+    riskClass: String(row.risk_class),
+    baselineConfigVersion: String(row.baseline_config_version),
+    candidateConfigVersion: String(row.candidate_config_version),
+    rollbackConfigVersion: String(row.rollback_config_version),
+    sampleCount: integerFrom(row.sample_count),
+    baselineMetricBasisPoints: integerFrom(row.baseline_metric_basis_points),
+    candidateMetricBasisPoints: integerFrom(row.candidate_metric_basis_points),
+    hardGateStatus: String(row.hard_gate_status),
+    dataQualityStatus: String(row.data_quality_status),
+    correctionRegressionStatus: String(row.correction_regression_status),
+    reworkRegressionStatus: String(row.rework_regression_status),
+    errorRegressionStatus: String(row.error_regression_status),
+    abandonmentRegressionStatus: String(row.abandonment_regression_status),
+    expiresAt: timestampFrom(row.expires_at)
+  });
+}
+
+function statusTupleMatches(row: QueryRow, candidate: ImprovementCandidateInput): boolean {
+  return (
+    row.hard_gate_status === candidate.hardGateStatus &&
+    row.data_quality_status === candidate.dataQualityStatus &&
+    row.correction_regression_status === candidate.correctionRegressionStatus &&
+    row.rework_regression_status === candidate.reworkRegressionStatus &&
+    row.error_regression_status === candidate.errorRegressionStatus &&
+    row.abandonment_regression_status === candidate.abandonmentRegressionStatus
   );
 }
 

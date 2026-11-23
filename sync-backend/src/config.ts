@@ -3,6 +3,19 @@ import { roles, type Role } from "./types";
 export type AuthMode = "token" | "oidc";
 export type CaseProofSyntheticStagingProfile = "exact_local" | "hosted_synthetic";
 
+/**
+ * The only dataset policy an improvement analysis approval may name: the enum-only improvement event
+ * metadata the analysis run already reads (improvementAnalysisReadableEventColumns). Nothing else.
+ */
+export const improvementAnalysisBehaviorOnlyDatasetPolicy = "behavior_only_improvement_events.v1" as const;
+export type ImprovementAnalysisDatasetPolicy = typeof improvementAnalysisBehaviorOnlyDatasetPolicy;
+
+/** One operator-set approval: exactly one account id and exactly one known dataset policy. */
+export interface ImprovementAnalysisDatasetApproval {
+  readonly accountId: string;
+  readonly datasetPolicy: ImprovementAnalysisDatasetPolicy;
+}
+
 const caseProofSyntheticTesterAudience = "ccm-caseproof-synthetic-tester-api";
 
 export interface AppConfig {
@@ -57,6 +70,12 @@ export interface AppConfig {
   operationalAssetSyncEnabled: boolean;
   improvementSystemEnabled: boolean;
   improvementHashSecret?: string;
+  /**
+   * IMPROVEMENT_ANALYSIS_DATASET_APPROVALS (default empty). Only changes the dataset posture an
+   * admin-triggered analysis run may persist for a listed NON-synthetic account; it enables no flag
+   * and releases nothing.
+   */
+  improvementAnalysisDatasetApprovals: readonly ImprovementAnalysisDatasetApproval[];
   caseProofAccountsEnabled: boolean;
   caseProofLabDirectoryEnabled: boolean;
   caseProofExternalExchangeEnabled: boolean;
@@ -186,6 +205,42 @@ function caseProofSyntheticVisionProxyUrl(
     return `http://${trimmed}`;
   }
   return trimmed;
+}
+
+const improvementAnalysisDatasetApprovalsName = "IMPROVEMENT_ANALYSIS_DATASET_APPROVALS";
+const lowercaseCanonicalUuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+/**
+ * Strict parser: "<lowercase account UUID>:behavior_only_improvement_events.v1[,...]". Unset or
+ * blank means no approvals. Any malformed entry, unknown policy, or repeated account is a boot error
+ * (the value itself is never echoed).
+ */
+function improvementAnalysisDatasetApprovalsEnv(
+  value: string | undefined
+): readonly ImprovementAnalysisDatasetApproval[] {
+  const trimmed = value?.trim() ?? "";
+  if (trimmed === "") return Object.freeze([]);
+  const seenAccounts = new Set<string>();
+  const approvals = trimmed.split(",").map((rawEntry) => {
+    const parts = rawEntry.trim().split(":");
+    if (parts.length !== 2 || !lowercaseCanonicalUuidPattern.test(parts[0])) {
+      throw new Error(
+        `${improvementAnalysisDatasetApprovalsName} entries must be <lowercase account UUID>:<dataset policy>, separated by commas.`
+      );
+    }
+    const [accountId, datasetPolicy] = parts;
+    if (datasetPolicy !== improvementAnalysisBehaviorOnlyDatasetPolicy) {
+      throw new Error(
+        `${improvementAnalysisDatasetApprovalsName} names an unknown dataset policy; the only known policy is ${improvementAnalysisBehaviorOnlyDatasetPolicy}.`
+      );
+    }
+    if (seenAccounts.has(accountId)) {
+      throw new Error(`${improvementAnalysisDatasetApprovalsName} lists the same account more than once.`);
+    }
+    seenAccounts.add(accountId);
+    return Object.freeze({ accountId, datasetPolicy: improvementAnalysisBehaviorOnlyDatasetPolicy });
+  });
+  return Object.freeze(approvals);
 }
 
 function intEnv(value: string | undefined, defaultValue: number): number {
@@ -484,6 +539,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (improvementSystemEnabled && (!improvementHashSecret || improvementHashSecret.length < 32)) {
     throw new Error("IMPROVEMENT_HASH_SECRET must contain at least 32 characters when IMPROVEMENT_SYSTEM_ENABLED=true.");
   }
+  const improvementAnalysisDatasetApprovals = improvementAnalysisDatasetApprovalsEnv(
+    env.IMPROVEMENT_ANALYSIS_DATASET_APPROVALS
+  );
   const caseProofAccountsEnabled = boolEnv(env.CASEPROOF_ACCOUNTS_ENABLED, false);
   const caseProofLabDirectoryEnabled = boolEnv(env.CASEPROOF_LAB_DIRECTORY_ENABLED, false);
   const caseProofExternalExchangeEnabled = boolEnv(env.CASEPROOF_EXTERNAL_EXCHANGE_ENABLED, false);
@@ -1133,6 +1191,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     operationalAssetSyncEnabled,
     improvementSystemEnabled,
     improvementHashSecret,
+    improvementAnalysisDatasetApprovals,
     caseProofAccountsEnabled,
     caseProofLabDirectoryEnabled,
     caseProofExternalExchangeEnabled,
@@ -1209,6 +1268,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     operationalAssetSyncEnabled: false,
     improvementSystemEnabled: false,
     improvementHashSecret: undefined,
+    improvementAnalysisDatasetApprovals: Object.freeze([]),
     caseProofAccountsEnabled: false,
     caseProofLabDirectoryEnabled: false,
     caseProofExternalExchangeEnabled: false,

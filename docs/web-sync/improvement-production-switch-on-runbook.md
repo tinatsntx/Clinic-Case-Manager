@@ -29,6 +29,27 @@ The facts below are from commit `bd83734`. The improvement route, the improvemen
 - One upload batch holds 1 to 100 events. If any event in a batch has `occurredAt` more than 90 days old (or more than 5 minutes in the future), the server rejects the whole batch with `400`.
 - An authenticated `GET /v1/improvement/config` is not read-only on the database. The first call for an account inserts the built-in `builtin.v1` row into `improvement_workflow_configs`.
 
+## Known Blocker: The PHI Gate Requires iPhone Sync Off [TINA YES: gate decision]
+
+**Status: switch-on is BLOCKED before secret entry (Step 1).** Nothing in Steps 1 through 3 starts until Tina records the decision below.
+
+Step 1A is currently **known to FAIL**:
+
+- At `bd83734`, on `main`, and in draft (a), `scripts/web-sync-phi-production-gate.mjs` fails `IPHONE_BIDIRECTIONAL_SYNC_ENABLED` unless it is `false`. The message is "the backend iPhone sync API is not approved for this gate."
+- Production has had `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true` since 2026-06-02, with the owner's explicit approval (`phi-production-runbook.md`, PHI Production Resources).
+- Draft (a)'s preflight runs the same PHI gate when `IMPROVEMENT_SYSTEM_ENABLED=true`. So the same check makes **both** scripts fail.
+
+This runbook does not change any gate. Tina chooses exactly one of:
+
+1. **Approve a gate change.** A separately reviewed change to the PHI gate recognizes her 2026-06-02 iPhone sync approval. Then re-run Step 1A from a checkout with that change, using the real value `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`. Both scripts must report `PASS`.
+2. **Waive this one check, in writing.** Tina waives only the pre-existing `IPHONE_BIDIRECTIONAL_SYNC_ENABLED` check, for this switch-on only. Every other check must still pass. See Step 1A for what option 2 can and cannot show.
+
+**Never substitute `false` locally.** Setting `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false` in a local env file to get a `PASS` would check a configuration that is not the production one. That would make the verification invalid. Use the real value, `true`, in both options.
+
+**This is a procedural gate.** Neither gate script runs during the Render build or deploy. The Render image is built from `rootDir: sync-backend`, so it does not include `scripts/`, and it starts with `node dist/server.js`. No `.github/workflows` file runs either script (see "What `bd83734` Contains"). A failing gate does not stop a deploy. The stop exists only because this runbook says so, which means it depends on people following it.
+
+Record the choice (1 or 2), the date, and, for option 2, the written waiver (no values) before Step 1.
+
 ## Pre-Checks (Read-Only)
 
 None of these needs a yes. They are unauthenticated GETs that send no data.
@@ -74,6 +95,8 @@ Before Tina saves **any** env change in this runbook (the secret in Step 1, the 
 
 ## Step 1 — Enter The Hash Secret [TINA YES: secret entry]
 
+Prerequisite: Tina has recorded the gate decision ("Known Blocker"). Without it, stop here. Do not generate or enter the secret.
+
 1. On her own machine, Tina generates a random secret of at least 32 characters, for example `openssl rand -base64 48`. That command prints 64 characters.
 2. Tina confirms the save-without-deploy option ("Saving Env Changes Without A Deploy"). If there is none, stop here.
 3. In the Render dashboard, Tina adds `IMPROVEMENT_HASH_SECRET` with that value herself, using only the save-without-deploy option.
@@ -92,9 +115,9 @@ Rotate only when there is a reason to, such as suspected exposure, and record th
 
 ## Step 1A — Gate And Preflight PASS Against The Proposed Env (Prerequisite For Step 2)
 
-At `bd83734` and on `main`, `scripts/web-sync-phi-production-gate.mjs` and `scripts/web-sync-production-preflight.mjs` FAIL unless `IMPROVEMENT_SYSTEM_ENABLED=false`. Both are in `phi-production-runbook.md` "Required Sequence" (steps 4 and 9). Draft (a) (branch `eddie/improvement-gate-override`) changes both scripts to accept `IMPROVEMENT_SYSTEM_ENABLED=true` when `IMPROVEMENT_HASH_SECRET` is at least 32 characters after trimming. The same rule is in `config.ts`.
+At `bd83734` and on `main`, `scripts/web-sync-phi-production-gate.mjs` and `scripts/web-sync-production-preflight.mjs` FAIL unless `IMPROVEMENT_SYSTEM_ENABLED=false`. Both are in `phi-production-runbook.md` "Required Sequence" (steps 4 and 9). Draft (a) (branch `eddie/improvement-gate-override`) changes both scripts to accept `IMPROVEMENT_SYSTEM_ENABLED=true` when `IMPROVEMENT_HASH_SECRET` is at least 32 characters after trimming. The same rule is in `config.ts`. Draft (a) keeps the PHI gate's `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false` check, so against the real production env this step is **known to FAIL** until Tina makes the gate decision ("Known Blocker").
 
-Step 2 does not start until both scripts report PASS against the proposed env:
+Step 2 does not start until Step 1A has a recorded result under that decision (option 1 or option 2 below), against the proposed env:
 
 1. Tina uses a local checkout of the reviewed draft (a) commit and records that commit SHA. The scripts are not in the Render Docker image (`rootDir: sync-backend`; start command `node dist/server.js`). This check therefore does not change what is deployed. The backend stays pinned to `bd83734`.
 2. On her own machine, Tina updates the two untracked gate env files that `phi-production-runbook.md` already uses: `.env.phi-production-preflight.local` (preflight) and `.env.phi-production.local` (PHI gate), at the checkout root. Both match `.env.*.local` in `.gitignore`. Each file holds the current Render values plus the proposed change: `IMPROVEMENT_SYSTEM_ENABLED=true` and the Step 1 `IMPROVEMENT_HASH_SECRET`. Tina enters the values herself. Nobody else sees them, and the files are never committed, attached, or pasted anywhere.
@@ -108,13 +131,24 @@ Step 2 does not start until both scripts report PASS against the proposed env:
    Both scripts only read the process env and the file. They import only `node:fs`, `node:path`, and `node:url`, and they make no network or database calls. Their reports print variable names, safe hostnames, and actions, never secret values. Share only `PASS`/`FAIL` and the names of any failed checks.
 4. Never commit the files. `phi-production-runbook.md` says: "Do not commit tokens or env files."
 
-Both scripts must report `PASS`. Any `FAIL` stops Step 2, including a FAIL for a check unrelated to improvement. Resolving unrelated failures is outside this runbook. Record the date, the draft (a) SHA, and the two PASS results (no values) before Step 2.
+The env files hold the **real** production values. That includes `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`. Never change it to `false` to get a `PASS` ("Known Blocker").
+
+**Option 1 (gate change approved).** Run from a checkout that includes draft (a) and the separately reviewed gate change, and record both SHAs. Both scripts must report `PASS`. Any `FAIL` stops Step 2, including a FAIL for a check unrelated to improvement. Resolving unrelated failures is outside this runbook. Record the date, the SHAs, and the two PASS results (no values) before Step 2.
+
+**Option 2 (one check waived in writing).** The PHI gate's only failed check must be `IPHONE_BIDIRECTIONAL_SYNC_ENABLED`. Any other failed name stops Step 2. Before choosing option 2, Tina must know what it leaves unverified, and her written waiver must say so too:
+
+- When the PHI gate fails, draft (a)'s preflight reports `IMPROVEMENT_SYSTEM_ENABLED` as failed ("must pass scripts/web-sync-phi-production-gate.mjs"), then returns early.
+- So under option 2 the preflight never runs draft (a)'s four improvement target checks: `VITE_API_BASE_URL`, `CORS_ORIGIN`, `VITE_OIDC_REDIRECT_URI`, and `DATABASE_URL`.
+- That means option 2 **cannot show** that every other check passed. The preflight's failed names must be exactly `IMPROVEMENT_SYSTEM_ENABLED`, but those four checks stay unverified.
+- Option 1 does not have this gap.
+
+Record the date, the draft (a) SHA, the waiver, and the exact failed-check names (no values) before Step 2.
 
 This check does not need draft (a) to be merged or deployed. It needs draft (a) to be reviewed.
 
 ## Step 2 — Enable The Flag [TINA YES: env change]
 
-Prerequisites: Step 1 is done, and Step 1A recorded `PASS` from both scripts against the proposed env.
+Prerequisites: Step 1 is done. Step 1A recorded either `PASS` from both scripts (option 1) or the option 2 result plus Tina's written waiver, all against the proposed env with the real `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`.
 
 Tina first confirms the save-without-deploy option ("Saving Env Changes Without A Deploy"). If the editor offers only save-and-deploy, stop before saving. Then she sets `IMPROVEMENT_SYSTEM_ENABLED=true` on the same service, using only the save-without-deploy option.
 
@@ -165,25 +199,52 @@ Each run of Step 5 is its own yes. The early run before Step 1, and the repeat a
 The block needs two private values:
 
 - `oidc_user_id`: Tina's OIDC `sub` value. That is the raw value of the claim named by `OIDC_USER_ID_CLAIM`.
-- `target_account_id`: the `caseproof_accounts` ID of the account the uploads are meant to land in. It must come from a source other than this query: the reviewed Step 6 change record if Step 6 created the account, or the account's own provisioning record. If no such record exists, stop. Reading the ID off the one membership found in the database would not be independent. On the early run, before any account exists, press Enter to leave it empty. 5f then returns `false`. That is expected on that run.
+- `target_account_id`: the `caseproof_accounts` ID of the account the uploads are meant to land in. It must come from a source other than this query: the account's own provisioning record, or the reviewed Step 6 change record if Step 6 created a new account after separate confirmation. If no such record exists, stop. Reading the ID off the one membership found in the database would not be independent. It is also not independent to adopt a new account ID only because 5e found no membership (Step 6). On the early run, if no target record exists yet, press Enter to leave it empty. 5f then returns `false`. That is expected on that run.
 
 psql substitutes both values into the SQL text it sends to the server. To keep them out of history and logs:
 
 - Enter them only with the `\prompt` lines in 5.1. psql keeps the `\prompt` line in its command history but not the typed answer. Do not use `\set` with a literal value. Do not pass them with `-v` on the command line, because the shell keeps a history.
 - The terminal shows the value while it is typed. Use a private screen. Do not screen share or record.
 - Start `psql` without `-a`, `-e`, `-E`, or `-L`. Do not set `ECHO` to `queries` or `all`. Any of these would print or log the substituted SQL.
-- First run these four statements on their own, before the main block:
+- Steps 5e and 5f still send both values to the server as SQL literals. Even a successful read can be captured, by sampling, auditing, or query capture. A failed one can be captured too. So **before entering any value**, confirm the logging setup in 5.0a. If anything there is unsafe, unknown, or refused, **stop before 5.1** and ask Tina. Changing these settings is a separate database-configuration change, and it is outside this runbook.
 
-  ```sql
-  SHOW log_statement;
-  SHOW log_min_duration_statement;
-  SHOW log_min_duration_sample;
-  SHOW log_min_error_statement;
-  ```
+### 5.0a Logging Check, Before Entering Values
 
-  Continue only if `log_statement` is `none`, `ddl`, or `mod` (none of these log a plain `SELECT`) and both `log_min_duration_*` settings are `-1`. `log_min_duration_sample` does not exist before PostgreSQL 13. If the server says it is unknown, it does not apply. For any other result, or if a `SHOW` is refused, stop and ask Tina. The server log could then record the literal values.
-- With the default `log_min_error_statement = error`, the server logs the text of any statement that fails. The block avoids casts on the typed values for that reason. If any statement in the block errors anyway, assume the values may be in the server log, and tell Tina.
-- This check does not cover extensions such as `auto_explain` or `pgaudit`. This plan has not checked whether they are loaded.
+Run these statements on their own in the same session, before 5.1. They contain no identifiers. An error here (for example "unrecognized configuration parameter" or "permission denied") cannot leak the values, because they have not been entered yet.
+
+```sql
+SHOW server_version;
+SHOW log_statement;
+SHOW log_min_duration_statement;
+SHOW log_min_duration_sample;
+SHOW log_transaction_sample_rate;
+SHOW log_min_error_statement;
+SHOW shared_preload_libraries;
+SHOW session_preload_libraries;
+SHOW local_preload_libraries;
+SELECT extname FROM pg_extension WHERE extname IN ('pgaudit', 'pg_stat_statements', 'auto_explain') ORDER BY extname;
+```
+
+Continue to 5.1 only if **every** line below holds:
+
+| Setting | Required | Why |
+| --- | --- | --- |
+| `log_statement` | `none`, `ddl`, or `mod` | None of these log a plain `SELECT`. `all` does. |
+| `log_min_duration_statement` | `-1` | Any other value logs statements that run at least that long. `0` logs every statement. |
+| `log_min_duration_sample` | `-1`, or "unrecognized" before PostgreSQL 13 | It samples completed statements over a duration. It was added in PostgreSQL 13. |
+| `log_transaction_sample_rate` | `0` | Any value above `0` logs every statement of a sampled fraction of transactions, in full. |
+| `log_min_error_statement` | `panic` | It logs the text of a failed statement at or above this level. The default is `error`. Statement timeouts and Ctrl-C cancels are `ERROR`-level, so with the default, the block's own `statement_timeout` could put both literals in the log. Only `panic` excludes `ERROR` and `FATAL`. |
+| `shared_preload_libraries`, `session_preload_libraries`, `local_preload_libraries` | none of them lists `pgaudit`, `auto_explain`, or `pg_stat_statements` | `pgaudit` can log statement text. `auto_explain` can log query text with plans. |
+| `pg_extension` query | no rows | An installed `pgaudit` or `pg_stat_statements` may be capturing statements. |
+| Managed query capture | Tina confirms in the Render dashboard that no query capture or query-insight feature is on for this database | This plan has not checked what Render captures. If it is unknown, it counts as on. |
+
+Notes:
+
+- `SHOW` reports the effective value for this session, including any per-role or per-database overrides.
+- A non-superuser may get `permission denied` on `shared_preload_libraries`. That counts as unknown: stop.
+- **`pg_stat_statements` is not treated as safe.** The PostgreSQL docs say it normally replaces constants with symbols such as `$1`. The same docs also say that queries "may be observed with constant values" (for example, when entries are deallocated at a high rate). Its presence is a stop, and Tina decides.
+- On a server with default settings, `log_min_error_statement` is `error`. So expect this check to **stop the run** until Tina decides how to proceed.
+- If any statement in the 5.2 block errors anyway, assume the values may be in the server log, and tell Tina.
 
 ### 5.1 Enter The Two Values
 
@@ -291,17 +352,26 @@ Why 5f is needed: on both `bd83734` and `main`, the server takes the account ID 
 
 Expected:
 
-- 5.0: logging settings as above, or stop.
+- 5.0a: every logging line holds, confirmed before 5.1, or stop.
 - 5a: all twelve tables `present = true`. If any `improvement_*` table is missing, 035 is not applied. Stop, roll back (or keep the flag off), and plan a separate migration window.
 - 5b/5c: if the ledger exists, 5c shows rows for `18` and `35`. If it does not, 5c is skipped and the other checks still run.
 - 5e: exactly **one** row with `active_rows = 1` and `role` of `viewer`, `operator`, `admin`, or `owner`. The admin routes need `owner` or `admin`. For this PHI production database, expect `environment = production` and `synthetic = false`.
-- 5e returns zero rows: go to Step 6. This zero-row result from 5e is the only way into Step 6. A device `403` alone is not (see Step 7).
+- 5e returns zero rows: go to Step 6. This zero-row result from 5e is the only way into Step 6. A device `403` alone is not (see Step 7). Zero rows shows only that this `sub` has no active membership. It does **not** show that the target account is missing.
 - 5e returns more than one row, or `active_rows > 1`: stop. The server fails closed (`403`). Removing extra rows is a production write that needs its own reviewed plan.
 - 5f: must be `true` before Step 7. That means exactly one active membership, its account ID equals the independently confirmed target, `environment = 'production'`, and `synthetic = false`. If 5f is `false` while 5e shows one row, stop. The uploads would land in an account that is not the confirmed target. Fixing that is a production write with its own reviewed plan.
 
-## Step 6 — Create Account And Membership, Only If Step 5 Found None [TINA YES: prod DB write]
+## Step 6 — Provision The Membership In The Established Target, Only If Step 5 Found None [TINA YES: prod DB write]
 
-This step is needed only if a Step 5 run returned zero rows in 5e. That zero-row 5e result is the only way into this step. A device `403` is not enough on its own, because it can also mean `insufficient_role` (Step 7). Creating a `caseproof_accounts` row and a `caseproof_account_memberships` row is a production database write.
+This step is needed only if a Step 5 run returned zero rows in 5e. That zero-row 5e result is the only way into this step. A device `403` is not enough on its own, because it can also mean `insufficient_role` (Step 7). Any insert into `caseproof_account_memberships` or `caseproof_accounts` is a production database write.
+
+**Keep the target fixed.** Zero memberships for this `sub` does not mean the intended account is missing. The account's provisioning record (5.0) may name an account that already exists in production. Before any SQL is drafted, Tina establishes the target account from that independent record. The target then stays the same through provisioning and the 5f re-check. It is never replaced by whatever ID the write produces.
+
+Pick the path from the target record, not from 5e:
+
+1. **The target account exists (the default).** The provisioning record names an existing account. The reviewed change is **membership-only**: one `caseproof_account_memberships` row for this `sub` in that account. It creates no account. Nothing in this step reads or prints the account ID from the database. The record supplies it, and 5f checks it.
+2. **A new account is intended.** Take this path only if Tina separately confirms, in writing, that a **new** production account is intended, and that no existing account is the target. That confirmation is part of this step's **[TINA YES: prod DB write]**, and it is recorded in the change record. Only then may the change create an account and its membership. The new account ID, recorded in the reviewed change record, becomes the target from then on.
+
+If the target record is missing, or it is unclear whether the target account exists, stop. Do not create an account to make 5f pass. A new account would make 5f `true` against its own ID while the intended account stays without a member. Uploads would then go to a duplicate account.
 
 No application route or admin script in this repository creates production accounts or memberships:
 
@@ -310,18 +380,18 @@ No application route or admin script in this repository creates production accou
 
 A reviewed one-off SQL change has to be drafted, reviewed, and approved separately. It must:
 
+- state which path it is (1, membership-only in the existing target; or 2, new account after separate confirmation);
 - run inside a single transaction, after a backup or snapshot is confirmed;
 - satisfy migration 018:
-  - account `kind` is one of `va_clinic`, `doctor_office`, `dental_lab`, `platform_admin`;
-  - `environment = 'production'`, `synthetic = false`, `status = 'active'`;
-  - `display_name` is 1 to 160 characters;
-  - the membership FK on `(account_id, account_kind, synthetic)` matches the account;
+  - path 1: the target account is `environment = 'production'`, `synthetic = false`, `status = 'active'`, and not deleted. If it is not, stop. Changing the account is outside this step;
+  - path 2 only: account `kind` is one of `va_clinic`, `doctor_office`, `dental_lab`, `platform_admin`; `environment = 'production'`, `synthetic = false`, `status = 'active'`; `display_name` is 1 to 160 characters;
+  - the membership FK on `(account_id, account_kind, synthetic)` matches the target account;
 - set `user_id` to the exact OIDC `sub` value;
 - set the membership role to `viewer` or higher (`owner` or `admin` if the admin routes are wanted);
 - leave the user with exactly one active membership across all accounts;
-- record the new account ID in the reviewed change record, which stays private. That record is the independent source for `target_account_id` in Step 5.
+- path 1: use the target account ID from the provisioning record. Path 2: record the new account ID in the reviewed change record. Both records stay private. That record is the independent source for `target_account_id` in Step 5.
 
-This runbook deliberately contains no ready-to-run `INSERT`. After the write, re-run Step 5. It is read-only, and it needs its own fresh **[TINA YES: prod DB read]**. 5e must show one row, and 5f must be `true`.
+This runbook deliberately contains no ready-to-run `INSERT`. After the write, re-run Step 5. It is read-only, and it needs its own fresh **[TINA YES: prod DB read]**. Enter the same established target in 5.1. 5e must show one row, and 5f must be `true`.
 
 ## Step 7 — Upload From The Device (Tina Action)
 
@@ -346,8 +416,16 @@ What the device messages mean:
 
 **Diagnosing a `403`.** On both `bd83734` and `main`, every improvement route runs the app-role check (`requireRole(config, "viewer")`, which returns `403 {"error":"insufficient_role"}`) before it looks up any membership. So a `403` can mean either cause:
 
-1. **App role first.** Tina signs in to the web dashboard with the same Microsoft account. The sidebar footer shows the role that the backend verified through `/v1/me`. On this host `/v1/me` accepts only `viewer`, `operator`, or `admin`, so a successful sign-in with one of those shown means the token's app role is `viewer` or higher. The backend accepts one `OIDC_AUDIENCE`, and the role comes from the `roles` claim (`OIDC_ROLE_CLAIM`). So the iPhone token normally carries the same app role. If sign-in fails with a role error, or the role is not one of those three, fix the Entra app-role assignment. That is not a membership problem, and Step 6 does not apply. The footer also shows Tina's email or user ID, so do not screenshot or share it.
-2. **Membership second.** Only after the role is confirmed, run Step 5 again (fresh **[TINA YES: prod DB read]**). Go to Step 6 only if 5e returns zero rows. If 5e shows one row but 5f is `false`, stop (Step 5 "Expected").
+1. **App role first, from the device session.** The web dashboard's `/v1/me` result checks only the browser's token. It does not show the role or subject of the iPhone's token, even for the same Microsoft account and API audience. So use a backend `/v1/me` result for the **device** session:
+   - On the iPhone, Tina signs in again in web sync settings with Microsoft Entra. After the device-code sign-in, the app calls the backend's `/v1/me` with the device's new token (`verifyOIDCSessionWithBackend`).
+   - On success, the app shows "Microsoft Entra sign-in verified by the backend as *role*". On this host, `/v1/me` accepts only `viewer`, `operator`, or `admin`. So that message means the device token's app role is `viewer` or higher.
+   - The improvement upload uses the same saved sign-in session.
+   - The app also saves the backend-returned user ID (the `OIDC_USER_ID_CLAIM` value, `sub`) in the "Local account label" field. Tina privately checks that it equals the `sub` she enters in 5e. Do not screenshot, share, or copy it anywhere else.
+   - That sign-in also saves the sync settings and turns sync and automatic sync back on, as every device sign-in does.
+   - If the device sign-in fails with a role error, or shows a role other than those three, fix the Entra app-role assignment. That is not a membership problem, and Step 6 does not apply.
+   - If the label and the 5e `sub` differ, stop. 5e and 5f checked a different user than the device.
+   - **If device-session `/v1/me` evidence is not available** (Tina does not re-sign in, or the result is unclear), leave the device-role diagnosis **open**. Do not treat the role as confirmed, and do not go to Step 6 on the strength of the `403`.
+2. **Membership second.** Only after the device role and subject are confirmed, run Step 5 again (fresh **[TINA YES: prod DB read]**, the conditional "device `403`" box in the checklist). Go to Step 6 only if 5e returns zero rows. If 5e shows one row but 5f is `false`, stop (Step 5 "Expected").
 
 ### Device Don'ts
 
@@ -381,7 +459,7 @@ It does **not** contain:
   - No `.github/workflows` file runs either script.
   - They are manual: `npm run preflight:production` and `npm run preflight:phi-production`.
 
-  So the deploy itself does not need draft (a), and the backend stays pinned to `bd83734`. But the preflight and the PHI gate are steps 4 and 9 of `phi-production-runbook.md` "Required Sequence". With the flag on, they FAIL at `bd83734` and on `main`. So this runbook makes a PASS from both scripts, run from a checkout that includes reviewed draft (a) and against the proposed env, a prerequisite for Step 2 (Step 1A). That is a local script run. It is not a deploy. Any later preflight or gate run while the flag is on also needs a checkout that includes draft (a) until (a) lands on `main`.
+  So the deploy itself does not need draft (a), and the backend stays pinned to `bd83734`. But the preflight and the PHI gate are steps 4 and 9 of `phi-production-runbook.md` "Required Sequence". With the flag on, they FAIL at `bd83734` and on `main`. So this runbook makes a recorded Step 1A result a prerequisite for Step 2. Under option 1, that is a PASS from both scripts. Under option 2, it is the waived result. In both cases the scripts run from a checkout that includes reviewed draft (a), against the proposed env with the real `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true` ("Known Blocker"). That is a local script run. It is not a deploy. Any later preflight or gate run while the flag is on also needs a checkout that includes draft (a) until (a) lands on `main`.
 - **Draft (c), the analysis-run route.** `analyzeImprovementOpportunity` and `evaluateImprovementComparison` are called only from their unit test, so the server analysis step needs (c). Shipping it means deploying a commit newer than `bd83734`. If that commit is built from `main`, it also carries #149 and migrations 039/040. There are two options, and each is its own **[TINA YES: deploy]**:
   1. Deploy #149 and 039/040 on purpose, after their own review and an approved migration window.
   2. Cut a release branch from `bd83734` plus cherry-picked (c).
@@ -393,19 +471,21 @@ Each box is a separate yes, given at the time of the step. A box marked *(if nee
 
 Before switch-on:
 
-- [ ] **Prod DB read (early, recommended)** — the read-only Step 5 SQL before Step 1 (Step 5).
+- [ ] **Gate decision** — Tina chooses (1) a separately reviewed gate change that recognizes her 2026-06-02 iPhone sync approval, then Step 1A re-run with the real `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`; or (2) a written waiver of only that pre-existing check for this switch-on, with every other check still required to pass. Never substitute `false` locally. Switch-on is blocked before secret entry until this is recorded ("Known Blocker").
+- [ ] **Prod DB read (early, recommended)** — the read-only Step 5 SQL before Step 1. The 5.0a logging check must hold before any value is entered (Step 5).
 - [ ] **Migration window (if needed)** — only if Step 5 shows 035 (or 018) missing. It is a separately approved window outside this runbook ("Migration-On-Start Flags").
-- [ ] **Secret entry** — after confirming save-without-deploy, Tina generates `IMPROVEMENT_HASH_SECRET` and enters it in the Render dashboard herself (Step 1).
-- [ ] **Gate and preflight PASS recorded** — both scripts PASS against the proposed env, from a checkout that includes reviewed draft (a). Record the SHA, no values (Step 1A). Step 2 does not start without this.
+- [ ] **Secret entry** — only after the gate decision is recorded. After confirming save-without-deploy, Tina generates `IMPROVEMENT_HASH_SECRET` and enters it in the Render dashboard herself (Step 1).
+- [ ] **Gate and preflight result recorded** — against the proposed env, with the real iPhone sync value `true`. Option 1: both scripts PASS. Option 2: only the waived check fails, with the stated limits. Record the SHAs, no values (Step 1A). Step 2 does not start without this.
 - [ ] **Env change (enable)** — after confirming save-without-deploy, `IMPROVEMENT_SYSTEM_ENABLED=true`, saved without deploying (Step 2).
 - [ ] **Deploy (`bd83734`)** — manual deploy of exactly `bd83734ad374e3650861c6f634242e5142edf01d` (Step 3).
 - [ ] **Prod DB read** — the read-only Step 5 SQL after Step 4, if the early run was skipped or is out of date (Step 5).
-- [ ] **Prod DB write (if needed)** — a separately reviewed one-off account and membership SQL. Only if a Step 5 run found zero rows in 5e (Step 6).
-- [ ] **Prod DB read (repeat, if Step 6 ran)** — a fresh yes for re-running Step 5 after the write. 5e must show one row, and 5f must be `true` (Step 6).
+- [ ] **Prod DB write (if needed)** — a separately reviewed one-off SQL, only if a Step 5 run found zero rows in 5e. It is membership-only in the independently established target account. A new account is allowed only after Tina separately confirms in writing that a new account is intended (Step 6).
+- [ ] **Prod DB read (repeat, if Step 6 ran)** — a fresh yes for re-running Step 5 after the write, with the same established target. 5e must show one row, and 5f must be `true` (Step 6).
 
 Device:
 
 - [ ] **Upload taps** — Tina's own action, only after 5f is `true` (Step 7).
+- [ ] **Prod DB read (if a device `403` occurs)** — a fresh yes for re-running Step 5, only after the device-session `/v1/me` result confirms viewer-or-higher and the same `sub`. If that evidence is missing, the diagnosis stays open (Step 7, "Diagnosing a `403`").
 - [ ] **New build: batched upload (if chosen)** — an iOS build that loops upload batches (Step 7).
 - [ ] **New build: config apply and rollback (if chosen)** — an iOS build that applies and rolls back the server config ("What `bd83734` Contains").
 

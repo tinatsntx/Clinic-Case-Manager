@@ -55,15 +55,24 @@ final class ImprovementEventOutboxTests: XCTestCase {
         XCTAssertThrowsError(try makeEvent(stage: .parse, eventType: .aiFailed))
     }
 
-    func testPrunesExpiredEventsBeforeQueueing() throws {
+    func testUnsentEventOlderThanRetentionSurvivesInitRecordAndDequeue() throws {
         let fileURL = directoryURL.appendingPathComponent("events.json")
-        let oldEvent = try makeEvent(occurredAt: Date().addingTimeInterval(-ImprovementEventOutbox.retention - 1))
+        let oldEvent = try makeEvent(occurredAt: Date().addingTimeInterval(-120 * 24 * 60 * 60))
         let freshEvent = try makeEvent()
         try writeState(events: [oldEvent, freshEvent], to: fileURL)
 
         let outbox = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults)
-        XCTAssertEqual(outbox.status().queuedEventCount, 1)
-        XCTAssertEqual(try outbox.dequeueBatch()?.batch.events.map(\.eventId), [freshEvent.eventId])
+        XCTAssertEqual(outbox.status().queuedEventCount, 2)
+        let newEvent = try makeEvent()
+        XCTAssertTrue(outbox.record(newEvent))
+        XCTAssertEqual(outbox.status().queuedEventCount, 3)
+        XCTAssertEqual(
+            try outbox.dequeueBatch()?.batch.events.map(\.eventId),
+            [oldEvent.eventId, freshEvent.eventId, newEvent.eventId]
+        )
+
+        let reloaded = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults)
+        XCTAssertEqual(reloaded.status().queuedEventCount, 3)
     }
 
     func testRetentionBoundaryMatchesBackendWindow() {

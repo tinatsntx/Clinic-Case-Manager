@@ -621,6 +621,103 @@ describe("web sync production preflight", () => {
     }
   });
 
+  // Astra round 8 P1: a raw space or malformed percent escape sends pg-connection-string through encodeURI,
+  // which keeps %2D (and similar escapes) literally encoded, so pg would select a different database than the
+  // one the preflight compared.
+  it("fails an enabled improvement runtime whose DATABASE_URL makes pg select a different database name", async () => {
+    const declaredRecords = { PHI_DATABASE_DB_NAME: "ccm-records" };
+    // pg itself selects ccm%2Drecords for this URL, not the declared ccm-records.
+    const spacedQueryUrl = "postgres://db.example.invalid/ccm%2Drecords?application_name=clinic sync";
+    const { result, report } = await expectOnlyEnabledFailure(
+      { ...declaredRecords, DATABASE_URL: spacedQueryUrl },
+      "DATABASE_URL"
+    );
+    for (const fragment of [spacedQueryUrl, "db.example.invalid", "ccm%2Drecords", "ccm-records", "clinic sync"]) {
+      expect(report).not.toContain(fragment);
+      expect(JSON.stringify(result)).not.toContain(fragment);
+    }
+
+    for (const databaseUrl of [
+      // Malformed percent escapes in the database name, user, or query.
+      "postgres://db.example.invalid/ccm%2Drecords?application_name=clinic%zzsync",
+      "postgres://db.example.invalid/ccm%zzrecords",
+      "postgres://db.example.invalid/ccm-records%",
+      "postgres://db.example.invalid/ccm-records%2",
+      syntheticDatabaseUrl("postgres", "ccm%zzuser", "synthetic-db-password", "db.example.invalid/ccm-records"),
+      // Raw whitespace or control characters anywhere (the backend passes DATABASE_URL to pg untrimmed).
+      "postgres://db.example.invalid/ccm-records ",
+      "postgres://db.example.invalid/ccm records",
+      "postgres://db.example.invalid/ccm\trecords",
+      "postgres://db.example.invalid/ccm-records?application_name=clinic sync"
+    ]) {
+      const { result: failed, report: failedReport } = await expectOnlyEnabledFailure(
+        { ...declaredRecords, DATABASE_URL: databaseUrl },
+        "DATABASE_URL"
+      );
+      for (const fragment of [databaseUrl, databaseUrl.trim(), "db.example.invalid", "synthetic-db-password"]) {
+        expect(failedReport).not.toContain(fragment);
+        expect(JSON.stringify(failed)).not.toContain(fragment);
+      }
+    }
+
+    // Well-formed escapes that pg decodes to the declared name still pass.
+    for (const databaseUrl of [
+      "postgres://db.example.invalid/ccm%2Drecords",
+      "postgres://db.example.invalid/ccm-records?application_name=clinic%20sync",
+      "postgres://db.example.invalid/ccm%2Drecords?application_name=clinic%20sync"
+    ]) {
+      const passed = await run({
+        ...enabledOnPhiTarget,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        ...declaredRecords,
+        DATABASE_URL: databaseUrl
+      });
+      expect(passed.ok, databaseUrl).toBe(true);
+      expect(passed.failures, databaseUrl).toEqual([]);
+    }
+  });
+
+  it("compares the DATABASE_URL database name selected by pg's parser and fails closed without it", async () => {
+    const { runPreflight } = await loadPreflight();
+    const enabledEnv = (databaseUrl: string) =>
+      validEnv({
+        ...enabledOnPhiTarget,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        PHI_DATABASE_DB_NAME: "ccm-records",
+        DATABASE_URL: databaseUrl
+      });
+
+    // A parser that selects a different database name than the URL path fails.
+    const divergentParse = () => ({ database: "ccm-other" });
+    expect(
+      failureNames(
+        runPreflight(enabledEnv("postgres://db.example.invalid/ccm-records"), { pgConnectionStringParse: divergentParse })
+      )
+    ).toEqual(["DATABASE_URL"]);
+    // A parser that throws fails closed.
+    const throwingParse = () => {
+      throw new Error("synthetic parser failure");
+    };
+    const thrown = runPreflight(enabledEnv("postgres://db.example.invalid/ccm-records"), {
+      pgConnectionStringParse: throwingParse
+    });
+    expect(failureNames(thrown)).toEqual(["DATABASE_URL"]);
+    expect(JSON.stringify(thrown)).not.toContain("synthetic parser failure");
+
+    // Without a resolvable pg-connection-string, any "%" in the database-name segment fails closed.
+    const unresolved = { pgConnectionStringParse: null };
+    expect(failureNames(runPreflight(enabledEnv("postgres://db.example.invalid/ccm%2Drecords"), unresolved))).toEqual([
+      "DATABASE_URL"
+    ]);
+    expect(runPreflight(enabledEnv("postgres://db.example.invalid/ccm-records"), unresolved).ok).toBe(true);
+    expect(
+      runPreflight(enabledEnv("postgres://db.example.invalid/ccm-records?application_name=clinic%20sync"), unresolved).ok
+    ).toBe(true);
+
+    // The installed parser (resolved from sync-backend/node_modules) accepts the declared target.
+    expect(runPreflight(enabledEnv("postgres://db.example.invalid/ccm%2Drecords")).ok).toBe(true);
+  });
+
   it("fails an enabled improvement runtime whose DATABASE_URL port is not the declared PHI database port", async () => {
     // The URL port differs from the default declared port 5432.
     await expectOnlyEnabledFailure({ DATABASE_URL: "postgres://db.example.invalid:6543/ccm" }, "DATABASE_URL");

@@ -107,7 +107,7 @@ describe("bounded improvement PHI production switch-on docs", () => {
     }
     const preflight = readRepoFile("scripts/web-sync-production-preflight.mjs");
     expect(preflight).toContain("!runPhiProductionGate(env).ok");
-    expect(preflight).toContain("validateImprovementTargetsMatchPhiDeclarations(env, failures)");
+    expect(preflight).toContain("validateImprovementTargetsMatchPhiDeclarations(env, failures, options)");
   });
 
   it("keeps synthetic admission preflights pinned off", () => {

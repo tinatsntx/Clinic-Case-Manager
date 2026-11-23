@@ -106,6 +106,9 @@ export const improvementOpportunitySnapshotEventColumns: readonly string[] = Obj
  * abandoned = started AND abandoned AND NOT completed; corrected/reworked = completed AND flag;
  * inconsistent = completed/abandoned without started, or completed AND abandoned.
  * This counting keeps every ccm.improvementAggregate.v1 invariant true by construction.
+ * The window and retention predicates use statement_timestamp(), not CURRENT_TIMESTAMP: in an
+ * analysis session this statement runs after the account analysis-run lock wait, and the
+ * transaction-start time CURRENT_TIMESTAMP returns would predate that wait.
  */
 export const improvementOpportunitySnapshotEventsSql = `WITH runs AS (
   SELECT configuration_version, workflow_run_id,
@@ -127,8 +130,8 @@ export const improvementOpportunitySnapshotEventsSql = `WITH runs AS (
   FROM improvement_events
   WHERE account_id = $1
     AND configuration_version = ANY($2::text[])
-    AND occurred_at >= CURRENT_TIMESTAMP - INTERVAL '90 days'
-    AND expires_at > CURRENT_TIMESTAMP
+    AND occurred_at >= statement_timestamp() - INTERVAL '90 days'
+    AND expires_at > statement_timestamp()
   GROUP BY configuration_version, workflow_run_id
 ),
 served_windows AS (
@@ -231,7 +234,11 @@ FROM improvement_safety_signals
 WHERE account_id = $1 AND configuration_version = $2
 LIMIT 1`;
 
-/** Analysis-generated, runtime-only open candidates for the exact versions, with their receipt dataset. */
+/**
+ * Analysis-generated, runtime-only open candidates for the exact versions, with their receipt dataset.
+ * "Open" is judged at statement time (after the account lock wait), never at transaction start, so a
+ * run that queued across a candidate's expiry cannot reuse it as an open candidate.
+ */
 export const improvementAnalysisOpenCandidatesSql = `SELECT candidate.candidate_id, candidate.revision, candidate.status, candidate.evaluation_receipt_id,
        candidate.observed_problem_code, candidate.hypothesis_code, candidate.change_kind,
        candidate.target_metric, candidate.risk_class, candidate.baseline_config_version,
@@ -250,7 +257,7 @@ INNER JOIN improvement_evaluation_datasets dataset
 WHERE candidate.account_id = $1 AND candidate.candidate_config_version = $2
   AND candidate.baseline_config_version = $3
   AND candidate.change_kind = 'runtime_configuration' AND candidate.risk_class = 'nonclinical_runtime'
-  AND candidate.status IN ('evaluated', 'released') AND candidate.expires_at > CURRENT_TIMESTAMP
+  AND candidate.status IN ('evaluated', 'released') AND candidate.expires_at > statement_timestamp()
 ORDER BY candidate.created_at DESC, candidate.candidate_id ASC`;
 
 /**

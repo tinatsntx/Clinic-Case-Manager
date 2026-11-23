@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { APP_LOG_REDACTION_PATHS, buildApp } from "../src/app";
 import { testConfig } from "../src/config";
 import type {
@@ -1300,6 +1300,67 @@ describe("admin-triggered improvement analysis runs", () => {
       expect(fixture.store.candidates.get(staleId)).toMatchObject({ status: "rejected", revision: 2 });
       expect(fixture.store.releases.some((entry) => entry.candidateId === staleId)).toBe(false);
     } finally {
+      await fixture.app.close();
+    }
+  });
+
+  it("plans and reports a run queued across the candidate's expiry with the time it ran, not the request time", async () => {
+    const fixture = await activeCanaryFixture();
+    try {
+      expect(await fixture.getConfig(fixture.canaryUser)).toMatchObject({ source: "release", activeReleaseId: fixture.canaryReleaseId });
+      fixture.store.clockOffsetMs += 60_000;
+      await fixture.post(fixture.canaryUser, [
+        ...syntheticEvents("builtin.v1", "b", { started: 150, completed: 110, succeeded: 20 }),
+        ...syntheticEvents("runtime.completion-guided.v1", "d", { started: 110, completed: 105, succeeded: 20 }, new Date().toISOString())
+      ]);
+      const first = await fixture.runAnalysis();
+      expect(first.statusCode).toBe(201);
+      expect(first.json()).toMatchObject({ status: "candidate_created", candidate: { hardGateStatus: "passed", releasable: true } });
+      const candidateId = first.json().candidate.candidateId as string;
+      const expiresAtMs = Date.parse(fixture.store.candidates.get(candidateId)!.expiresAt);
+
+      // Another run holds this account's analysis-run lock; the rerun request arrives and queues.
+      let releaseLock!: () => void;
+      const lockHeld = new Promise<void>((resolve) => {
+        releaseLock = resolve;
+      });
+      let lockAcquired!: () => void;
+      const holderHasLock = new Promise<void>((resolve) => {
+        lockAcquired = resolve;
+      });
+      const holder = fixture.store.withExclusiveAnalysisRun({ ...syntheticAdminScope, accountId }, async () => {
+        lockAcquired();
+        await lockHeld;
+      });
+      await holderHasLock;
+      const takeSnapshot = fixture.store.getOpportunitySnapshot.bind(fixture.store);
+      let snapshotReads = 0;
+      fixture.store.getOpportunitySnapshot = async (scopeArg) => {
+        snapshotReads += 1;
+        return takeSnapshot(scopeArg);
+      };
+      const queued = fixture.runAnalysis();
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      expect(snapshotReads).toBe(0);
+
+      // While it waits, the candidate's expiry passes (route clock and store clock agree from here).
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(expiresAtMs);
+      fixture.store.clockOffsetMs = 0;
+      releaseLock();
+      await holder;
+      const rerun = await queued;
+
+      expect(snapshotReads).toBe(1);
+      expect(rerun.statusCode).toBe(200);
+      expect(rerun.json()).toMatchObject({ status: "stale_evidence_hold", candidate: null, released: false });
+      expect(JSON.stringify(rerun.json())).not.toContain('"releasable":true');
+      // The release route agrees: the expired candidate is refused.
+      const refused = await fixture.releaseCandidate(candidateId, "synthetic", "90000000-0000-4000-8000-0000000000c4");
+      expect(refused.statusCode).toBe(409);
+      expect(fixture.store.releases.some((entry) => entry.candidateId === candidateId)).toBe(false);
+    } finally {
+      vi.useRealTimers();
       await fixture.app.close();
     }
   });

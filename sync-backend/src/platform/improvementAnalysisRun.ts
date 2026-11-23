@@ -666,11 +666,17 @@ export function improvementAnalysisReceiptIdForDataset(datasetId: string): strin
  * account (store.withExclusiveAnalysisRun): overlapping runs for the same account are serialized
  * before either reads, so a run holding older passing evidence can never write after a run that
  * read newer regression evidence (the later run then sees, and supersedes, the earlier candidate).
+ *
+ * `clock` is read only while the session (the account lock) is held: once for planning, after the
+ * snapshot, and again after the write for the response's releasable/notReleasableReason. A run that
+ * queued behind another run across a candidate's expiry therefore plans and reports with the time
+ * it actually ran, never with the time it was requested (the store's snapshot and open-candidate
+ * expiry predicates use statement time for the same reason).
  */
 export async function runImprovementAnalysis(
   store: ImprovementStore,
   scope: ImprovementAccountScope,
-  now = new Date(),
+  clock: () => Date = () => new Date(),
   datasetApprovals: readonly ImprovementAnalysisDatasetApproval[] = noImprovementAnalysisDatasetApprovals
 ): Promise<ImprovementAnalysisRunOutcome> {
   return store.withExclusiveAnalysisRun(scope, async (session) => {
@@ -678,11 +684,11 @@ export async function runImprovementAnalysis(
     const refusal = improvementSnapshotRefusal(snapshot);
     if (refusal) return { status: "refused", reasonCode: refusal } as const;
 
-    const plan = planImprovementAnalysis(scope, snapshot, now, datasetApprovals);
+    const plan = planImprovementAnalysis(scope, snapshot, clock(), datasetApprovals);
     if (plan.kind === "hold") return plan.result;
 
     const written = await session.recordAnalysisCandidate(plan.record);
-    return runResultFromWrite(plan, written, now);
+    return runResultFromWrite(plan, written, clock());
   });
 }
 

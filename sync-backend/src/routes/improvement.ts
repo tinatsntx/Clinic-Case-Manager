@@ -164,7 +164,14 @@ export function registerImprovementRoutes(
     const scope = await exactScope(request, reply, accountStore);
     if (!scope || !adminAllowed(scope, reply)) return;
     if (!store) return reply.code(503).send({ error: "improvement_store_unavailable" });
-    const result = await runImprovementAnalysis(store, scope, new Date(), config.improvementAnalysisDatasetApprovals);
+    // The clock is read inside the run, after the account analysis-run lock is held, never here:
+    // a request queued behind another run must not plan or report with its arrival time.
+    const result = await runImprovementAnalysis(
+      store,
+      scope,
+      () => new Date(),
+      config.improvementAnalysisDatasetApprovals
+    );
     if (result.status === "blocked") return reply.code(409).send({ error: "improvement_transition_blocked" });
     if (result.status === "refused") return reply.code(409).send({ error: "improvement_analysis_input_refused" });
     return reply.code(result.status === "candidate_created" ? 201 : 200).send(result);

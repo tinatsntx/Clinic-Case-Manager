@@ -37,14 +37,18 @@
 // each migration connection before its first statement, requires the app to use the same URL, and
 // only then builds the app and listens on 127.0.0.1 with an OS-assigned port (src/server.ts
 // always binds 0.0.0.0). The parent verifies the reported bound address is 127.0.0.1 before
-// seeding anything. All HTTP uses redirect: "error". Parent, migration runner, and app all use the
-// same socket URL.
+// seeding anything. All proof HTTP (API calls and health checks) goes through loopbackHttpRequest:
+// node:http with a private per-request Agent straight to 127.0.0.1, never global fetch or the global
+// agent, so an inherited HTTP_PROXY/NODE_USE_ENV_PROXY can never route the synthetic payloads or
+// dev-auth headers through a proxy; any redirect is refused. Parent, migration runner, and app all
+// use the same socket URL.
 // It inserts synthetic demo accounts with fresh random UUIDs and per-account actor ids, so reruns
 // never collide or accumulate memberships. It never deletes data.
 // No shebang: this file must stay importable by Vitest/vite-node.
 
 import { spawn } from "node:child_process";
 import { createHash, createHmac, randomUUID } from "node:crypto";
+import { Agent as HttpAgent, request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,6 +66,9 @@ import {
 
 export {
   ANALYSIS_RUN_LOCK_KEY,
+  loopbackHttpRequest,
+  proofApiRequest,
+  proofHealthy,
   checkProofDatabaseContent,
   checkSocketDirectory,
   databaseNameFromUrl,
@@ -181,36 +188,104 @@ function syntheticEvents(accountId, cohort, configurationVersion, counts, occurr
   return events;
 }
 
-async function api(method, path, { user, role = "admin", body } = {}) {
+/**
+ * Direct loopback HTTP transport for every proof request. Accepts only a 127.0.0.1 target with an
+ * explicit port (no userinfo), connects with node:http and a fresh Agent that has no proxyEnv, so no
+ * proxy setting (HTTP_PROXY, NO_PROXY, NODE_USE_ENV_PROXY, --use-env-proxy) can apply: unlike global
+ * fetch and http.globalAgent, which honor them when environment-proxy support is enabled. Never
+ * follows redirects; a 3xx rejects, like fetch's redirect: "error".
+ * Resolves with { status, text }.
+ */
+function loopbackHttpRequest(url, { method = "GET", headers = {}, body, timeoutMs = 30_000 } = {}) {
+  const target = new URL(url);
+  if (
+    target.protocol !== "http:" ||
+    target.hostname !== "127.0.0.1" ||
+    target.port === "" ||
+    target.username !== "" ||
+    target.password !== "" ||
+    target.hash !== ""
+  ) {
+    return Promise.reject(new Error("proof HTTP refused: target must be 127.0.0.1 with an explicit port"));
+  }
+  const port = Number(target.port);
+  const payload = body === undefined ? undefined : Buffer.from(body, "utf8");
+  return new Promise((resolveResponse, rejectResponse) => {
+    const agent = new HttpAgent({ keepAlive: false, maxSockets: 1 });
+    const request = httpRequest(
+      {
+        agent,
+        host: "127.0.0.1",
+        family: 4,
+        port,
+        method,
+        path: `${target.pathname}${target.search}`,
+        headers: {
+          ...headers,
+          host: `127.0.0.1:${port}`,
+          ...(payload === undefined ? {} : { "content-length": String(payload.length) })
+        }
+      },
+      (response) => {
+        const chunks = [];
+        response.on("data", (chunk) => chunks.push(chunk));
+        response.on("error", rejectResponse);
+        response.on("end", () => {
+          agent.destroy();
+          const status = response.statusCode ?? 0;
+          if (status >= 300 && status < 400) {
+            rejectResponse(new Error(`proof HTTP refused a redirect (${status})`));
+            return;
+          }
+          resolveResponse({ status, text: Buffer.concat(chunks).toString("utf8") });
+        });
+      }
+    );
+    request.setTimeout(timeoutMs, () => request.destroy(new Error("proof HTTP request timed out")));
+    request.on("error", (error) => {
+      agent.destroy();
+      rejectResponse(error);
+    });
+    request.end(payload);
+  });
+}
+
+async function proofApiRequest(base, method, path, { user, role = "admin", body } = {}) {
   const headers = {};
   if (user) {
     headers["x-dev-user"] = user;
     headers["x-dev-role"] = role;
   }
   if (body !== undefined) headers["content-type"] = "application/json";
-  const response = await fetch(`${baseUrl}${path}`, {
+  const response = await loopbackHttpRequest(`${base}${path}`, {
     method,
     headers,
-    redirect: "error",
     body: body === undefined ? undefined : JSON.stringify(body)
   });
-  const text = await response.text();
   let json = null;
   try {
-    json = JSON.parse(text);
+    json = JSON.parse(response.text);
   } catch {
     json = null;
   }
   return { status: response.status, json };
 }
 
-async function healthy() {
+async function proofHealthy(base) {
   try {
-    const response = await fetch(`${baseUrl}/health`, { redirect: "error", signal: AbortSignal.timeout(1_000) });
+    const response = await loopbackHttpRequest(`${base}/health`, { timeoutMs: 1_000 });
     return response.status === 200;
   } catch {
     return false;
   }
+}
+
+function api(method, path, options = {}) {
+  return proofApiRequest(baseUrl, method, path, options);
+}
+
+function healthy() {
+  return proofHealthy(baseUrl);
 }
 
 function startServer(databaseUrl) {

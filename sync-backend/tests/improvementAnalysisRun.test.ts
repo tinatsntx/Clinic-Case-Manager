@@ -471,7 +471,7 @@ class ScriptedAnalysisStore
 }
 
 function run(store: ScriptedAnalysisStore, scope: ImprovementAccountScope = syntheticAdminScope) {
-  return runImprovementAnalysis(store as unknown as ImprovementStore, scope, syntheticAnalysisNow);
+  return runImprovementAnalysis(store as unknown as ImprovementStore, scope, () => syntheticAnalysisNow);
 }
 
 describe("improvement analysis run orchestration", () => {
@@ -507,19 +507,19 @@ describe("improvement analysis run orchestration", () => {
     const approvedResult = await runImprovementAnalysis(
       approvedStore as unknown as ImprovementStore,
       approvedAccountScope,
-      syntheticAnalysisNow,
+      () => syntheticAnalysisNow,
       onlyAccountApproval
     );
     const otherResult = await runImprovementAnalysis(
       otherStore as unknown as ImprovementStore,
       otherAccountScope,
-      syntheticAnalysisNow,
+      () => syntheticAnalysisNow,
       onlyAccountApproval
     );
     const unsetResult = await runImprovementAnalysis(
       unsetStore as unknown as ImprovementStore,
       approvedAccountScope,
-      syntheticAnalysisNow
+      () => syntheticAnalysisNow
     );
     expect(approvedResult).toMatchObject({ status: "candidate_created", released: false });
     expect(approvedStore.records.map((record) => record.dataset.dataPosture)).toEqual(["approved_deidentified"]);
@@ -595,6 +595,63 @@ describe("improvement analysis run orchestration", () => {
       candidate: storedFrom(record, { expiresAt: "2026-11-01T00:00:00.000Z" })
     }));
     expect(await run(expired)).toMatchObject({ candidate: { releasable: false, notReleasableReason: "candidate_not_open" } });
+  });
+
+  it("plans with the clock read after the queued run acquires the account lock, not at request time", async () => {
+    const snap = snapshot([lowCompletionBaseline, improvedCandidate]);
+    // The candidate this evidence would produce expires at the UTC start of the last event's day + TTL.
+    const plannedAtRequest = plan(snap);
+    expect(plannedAtRequest.kind).toBe("record");
+    const expiresAt =
+      plannedAtRequest.kind === "record" ? Date.parse(plannedAtRequest.record.candidate.expiresAt) : Number.NaN;
+
+    let clockMs = syntheticAnalysisNow.getTime();
+    const clockReads: number[] = [];
+    const clock = () => {
+      clockReads.push(clockMs);
+      return new Date(clockMs);
+    };
+    let releaseLock!: () => void;
+    const lockHeldElsewhere = new Promise<void>((resolve) => {
+      releaseLock = resolve;
+    });
+    const store = new ScriptedAnalysisStore(snap);
+    const runWithLock = store.withExclusiveAnalysisRun.bind(store);
+    store.withExclusiveAnalysisRun = async (scopeArg, operation) => {
+      await lockHeldElsewhere; // queued behind another run for this account
+      return runWithLock(scopeArg, operation);
+    };
+
+    const queued = runImprovementAnalysis(store as unknown as ImprovementStore, syntheticAdminScope, clock);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(clockReads).toEqual([]);
+    clockMs = expiresAt; // the candidate's expiry passes while the run waits for the lock
+    releaseLock();
+
+    expect(await queued).toMatchObject({ status: "stale_evidence_hold", candidate: null, released: false });
+    expect(store.records).toEqual([]);
+    expect(clockReads).toEqual([expiresAt]);
+  });
+
+  it("refreshes the clock after the write for the response's releasable verdict", async () => {
+    const snap = snapshot([lowCompletionBaseline, improvedCandidate]);
+    let clockMs = syntheticAnalysisNow.getTime();
+    const clockReads: number[] = [];
+    const clock = () => {
+      clockReads.push(clockMs);
+      return new Date(clockMs);
+    };
+    const store = new ScriptedAnalysisStore(snap, (record) => {
+      // The write completes only after the candidate it stored has expired.
+      clockMs = Date.parse(record.candidate.expiresAt);
+      return { status: "created", candidate: storedFrom(record) };
+    });
+    const result = await runImprovementAnalysis(store as unknown as ImprovementStore, syntheticAdminScope, clock);
+    expect(result).toMatchObject({
+      status: "candidate_created",
+      candidate: { hardGateStatus: "passed", releasable: false, notReleasableReason: "candidate_not_open" }
+    });
+    expect(clockReads).toEqual([syntheticAnalysisNow.getTime(), Date.parse(store.records[0].candidate.expiresAt)]);
   });
 
   it("persists nothing for a non-synthetic account by default", async () => {

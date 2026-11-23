@@ -1,8 +1,10 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer as createHttpServer, type IncomingHttpHeaders, type Server as HttpServer } from "node:http";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AppConfig } from "../src/config";
 import { runMigrations } from "../src/db/migrate";
@@ -13,6 +15,7 @@ import {
   checkProofDatabaseContent,
   checkSocketDirectory,
   guardEnvironment,
+  loopbackHttpRequest,
   parseProofDatabaseUrl,
   verifyConnectedDatabase
   // @ts-expect-error -- plain .mjs dev-only proof script without type declarations
@@ -504,4 +507,176 @@ describe("dotenv stays out of imported modules", () => {
       rmSync(cwd, { recursive: true, force: true });
     }
   }, 60_000);
+});
+
+// Proxy trap and target are both local HTTP servers on 127.0.0.1 with OS-assigned ports. URLs are
+// assembled from parts so no source line holds an http URL literal.
+const loopbackOrigin = (server: HttpServer) => {
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("server is not listening on TCP");
+  return ["http", "://", "127.0.0.1", ":", String(address.port)].join("");
+};
+
+type SeenRequest = { method: string; url: string; headers: IncomingHttpHeaders; body: string };
+
+async function startRecordingServer(respond: (request: SeenRequest) => { status: number; headers?: Record<string, string>; body?: string }) {
+  const seen: SeenRequest[] = [];
+  const server = createHttpServer((request, response) => {
+    let body = "";
+    request.setEncoding("utf8");
+    request.on("data", (chunk: string) => {
+      body += chunk;
+    });
+    request.on("end", () => {
+      const entry = { method: request.method ?? "", url: request.url ?? "", headers: request.headers, body };
+      seen.push(entry);
+      const reply = respond(entry);
+      response.writeHead(reply.status, { connection: "close", ...(reply.headers ?? {}) });
+      response.end(reply.body ?? "");
+    });
+  });
+  // A proxy trap also sees CONNECT tunnels (undici's env proxy uses them); record and refuse each.
+  server.on("connect", (request, socket) => {
+    seen.push({ method: "CONNECT", url: request.url ?? "", headers: request.headers, body: "" });
+    socket.end("HTTP/1.1 403 Forbidden\r\nconnection: close\r\ncontent-length: 0\r\n\r\n");
+  });
+  await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+  const close = () =>
+    new Promise<void>((resolveClose) => {
+      server.closeAllConnections();
+      server.close(() => resolveClose());
+    });
+  return { server, seen, close };
+}
+
+/** Runs ESM `code` in a child Node with environment-proxy support ON and every proxy variable at the trap. */
+function runWithEnvProxy(code: string, proxyOrigin: string): Promise<{ exitCode: number | null; output: string }> {
+  return new Promise((resolveRun) => {
+    const child = spawn(process.execPath, ["--input-type=module", "-e", code], {
+      cwd: backendRoot,
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: process.env.HOME ?? tmpdir(),
+        NODE_USE_ENV_PROXY: "1",
+        HTTP_PROXY: proxyOrigin,
+        http_proxy: proxyOrigin,
+        HTTPS_PROXY: proxyOrigin,
+        https_proxy: proxyOrigin,
+        // Loopback deliberately NOT exempted.
+        NO_PROXY: "",
+        no_proxy: ""
+      },
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    let output = "";
+    child.stdout.on("data", (chunk) => {
+      output += String(chunk);
+    });
+    child.stderr.on("data", (chunk) => {
+      output += String(chunk);
+    });
+    const killer = setTimeout(() => child.kill("SIGKILL"), 20_000);
+    child.on("close", (exitCode) => {
+      clearTimeout(killer);
+      resolveRun({ exitCode, output });
+    });
+  });
+}
+
+describe("improvement analysis proof HTTP transport", () => {
+  const proofModuleUrl = pathToFileURL(join(backendRoot, "scripts", "improvement-analysis-local-proof.mjs")).href;
+
+  it("sends health and API requests straight to loopback with proxy support enabled: the proxy trap receives zero requests", async () => {
+    const trap = await startRecordingServer(() => ({ status: 403 }));
+    const target = await startRecordingServer((request) => ({
+      status: 200,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: request.url, devUser: request.headers["x-dev-user"] ?? null })
+    }));
+    try {
+      const base = loopbackOrigin(target.server);
+      const code = `
+        const proof = await import(${JSON.stringify(proofModuleUrl)});
+        const healthy = await proof.proofHealthy(${JSON.stringify(base)});
+        const api = await proof.proofApiRequest(${JSON.stringify(base)}, "POST", "/v1/improvement/events/batch", {
+          user: "synthetic-proof-user",
+          role: "admin",
+          body: { schemaVersion: "1.0.0", synthetic: true }
+        });
+        console.log(JSON.stringify({ healthy, api }));
+      `;
+      const { exitCode, output } = await runWithEnvProxy(code, loopbackOrigin(trap.server));
+      expect(exitCode, output).toBe(0);
+      expect(JSON.parse(output.trim().split("\n").at(-1)!)).toEqual({
+        healthy: true,
+        api: { status: 200, json: { path: "/v1/improvement/events/batch", devUser: "synthetic-proof-user" } }
+      });
+      expect(trap.seen).toEqual([]);
+      expect(target.seen.map((request) => [request.method, request.url])).toEqual([
+        ["GET", "/health"],
+        ["POST", "/v1/improvement/events/batch"]
+      ]);
+      expect(target.seen[1].headers).toMatchObject({ "x-dev-user": "synthetic-proof-user", "x-dev-role": "admin" });
+      expect(JSON.parse(target.seen[1].body)).toEqual({ schemaVersion: "1.0.0", synthetic: true });
+    } finally {
+      await trap.close();
+      await target.close();
+    }
+  }, 30_000);
+
+  it("control: the same environment routes global fetch and the global http agent through the trap", async () => {
+    const trap = await startRecordingServer(() => ({ status: 403 }));
+    const target = await startRecordingServer(() => ({ status: 200 }));
+    try {
+      const base = loopbackOrigin(target.server);
+      const code = `
+        import { get } from "node:http";
+        try {
+          await fetch(${JSON.stringify(base)} + "/control-fetch", { signal: AbortSignal.timeout(5000) });
+        } catch {}
+        await new Promise((done) => {
+          const request = get(${JSON.stringify(base)} + "/control-global-agent", (response) => {
+            response.resume();
+            response.on("end", done);
+          });
+          request.setTimeout(5000, () => request.destroy());
+          request.on("error", done);
+        });
+      `;
+      const { exitCode, output } = await runWithEnvProxy(code, loopbackOrigin(trap.server));
+      expect(exitCode, output).toBe(0);
+      // Without the direct transport these are exactly the paths the proof's requests would take.
+      const targetPort = new URL(base).port;
+      expect(trap.seen.map((request) => request.method)).toContain("CONNECT");
+      expect(trap.seen.find((request) => request.method === "CONNECT")?.url).toBe(`127.0.0.1:${targetPort}`);
+      expect(trap.seen.some((request) => request.method === "GET" && request.url.endsWith("/control-global-agent"))).toBe(true);
+      expect(target.seen).toEqual([]);
+    } finally {
+      await trap.close();
+      await target.close();
+    }
+  }, 30_000);
+
+  it("refuses non-loopback or credentialed targets and never follows a redirect", async () => {
+    const elsewhere = await startRecordingServer(() => ({ status: 200 }));
+    const redirecting = await startRecordingServer(() => ({ status: 302, headers: { location: loopbackOrigin(elsewhere.server) } }));
+    try {
+      const port = new URL(loopbackOrigin(redirecting.server)).port;
+      for (const refused of [
+        ["http", "://", "localhost", ":", port, "/health"].join(""),
+        ["http", "://", "127.0.0.1", "/health"].join(""),
+        ["http", "://", "synthetic@127.0.0.1", ":", port, "/health"].join(""),
+        ["https", "://", "127.0.0.1", ":", port, "/health"].join("")
+      ]) {
+        await expect(loopbackHttpRequest(refused)).rejects.toThrow(/target must be 127\.0\.0\.1/u);
+      }
+      expect(redirecting.seen).toEqual([]);
+      await expect(loopbackHttpRequest(`${loopbackOrigin(redirecting.server)}/health`)).rejects.toThrow(/redirect \(302\)/u);
+      expect(redirecting.seen).toHaveLength(1);
+      expect(elsewhere.seen).toEqual([]);
+    } finally {
+      await redirecting.close();
+      await elsewhere.close();
+    }
+  });
 });

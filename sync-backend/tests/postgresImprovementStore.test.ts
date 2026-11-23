@@ -1160,9 +1160,11 @@ describe("Postgres improvement store", () => {
     });
     expect(improvementAnalysisOpenCandidatesSql).toContain("candidate.change_kind = 'runtime_configuration'");
     expect(improvementAnalysisOpenCandidatesSql).toContain("candidate.risk_class = 'nonclinical_runtime'");
+    // Statement time, not transaction start: the lookup runs after the account lock wait.
     expect(improvementAnalysisOpenCandidatesSql).toContain(
-      "candidate.status IN ('evaluated', 'released') AND candidate.expires_at > CURRENT_TIMESTAMP"
+      "candidate.status IN ('evaluated', 'released') AND candidate.expires_at > statement_timestamp()"
     );
+    expect(improvementAnalysisOpenCandidatesSql).not.toContain("CURRENT_TIMESTAMP");
     expect(transaction.queries.some((query) => /\bINSERT\b/u.test(query.text))).toBe(false);
     expect(transaction.queries.at(-1)?.text).toBe("COMMIT");
   });
@@ -1252,7 +1254,7 @@ describe("Postgres improvement store", () => {
       // A concurrent recordSafetySignal commits here: after the snapshot, before the write.
       transaction.afterSnapshot = () => signals.push("runtime.completion-guided.v1");
 
-      const result = await runImprovementAnalysis(store, syntheticAdminScope, syntheticAnalysisNow);
+      const result = await runImprovementAnalysis(store, syntheticAdminScope, () => syntheticAnalysisNow);
       expect(result).toEqual({ status: "blocked" });
 
       const texts = transaction.queries.map((query) => query.text);
@@ -1461,7 +1463,7 @@ describe("Postgres improvement store", () => {
     const signals = ["runtime.completion-guided.v1"];
     const transaction = new InterleavingTransaction(signals);
     const store = new PostgresImprovementStore(new InterleavingPool(transaction, signals, verifiedSnapshotRows()));
-    const result = await runImprovementAnalysis(store, syntheticAdminScope, syntheticAnalysisNow);
+    const result = await runImprovementAnalysis(store, syntheticAdminScope, () => syntheticAnalysisNow);
     expect(result).toMatchObject({ status: "candidate_created", candidate: { hardGateStatus: "failed", releasable: false } });
     // One transaction: the account analysis-run lock precedes the snapshot, and is held (same client)
     // through the candidate insert and the COMMIT.
@@ -1477,6 +1479,41 @@ describe("Postgres improvement store", () => {
     expect(texts.findIndex((text) => /INSERT INTO improvement_candidates/u.test(text))).toBeGreaterThan(3);
     expect(transaction.queries.at(-1)?.text).toBe("COMMIT");
     expect(transaction.releaseCount).toBe(1);
+  });
+
+  it("judges snapshot window/retention and open-candidate expiry at statement time, not transaction start", () => {
+    // Inside an analysis session these statements run after the account analysis-run lock wait;
+    // CURRENT_TIMESTAMP would still be the (earlier) BEGIN time of a run that queued across an expiry.
+    expect(improvementOpportunitySnapshotEventsSql).toContain("AND occurred_at >= statement_timestamp() - INTERVAL '90 days'");
+    expect(improvementOpportunitySnapshotEventsSql).toContain("AND expires_at > statement_timestamp()");
+    expect(improvementOpportunitySnapshotEventsSql).not.toContain("CURRENT_TIMESTAMP");
+    expect(improvementAnalysisOpenCandidatesSql).toContain("candidate.expires_at > statement_timestamp()");
+    expect(improvementAnalysisOpenCandidatesSql).not.toContain("CURRENT_TIMESTAMP");
+  });
+
+  it("reads the planning clock only after the account lock and snapshot, and re-reads it after the write", async () => {
+    const signals: string[] = [];
+    const transaction = new InterleavingTransaction(signals);
+    const store = new PostgresImprovementStore(new InterleavingPool(transaction, signals, verifiedSnapshotRows()));
+    const queriesAtClockRead: string[][] = [];
+    const clock = () => {
+      queriesAtClockRead.push(transaction.queries.map((query) => query.text));
+      return syntheticAnalysisNow;
+    };
+    const result = await runImprovementAnalysis(store, syntheticAdminScope, clock);
+    expect(result).toMatchObject({ status: "candidate_created" });
+    expect(queriesAtClockRead).toHaveLength(2);
+    const [planning, response] = queriesAtClockRead;
+    // Planning: after BEGIN, the account analysis-run lock, and both snapshot reads; before any write.
+    expect(planning).toEqual([
+      "BEGIN",
+      "SELECT pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text))",
+      improvementOpportunitySnapshotEventsSql,
+      improvementOpportunitySnapshotSafetySql
+    ]);
+    // Response: after the candidate insert (still inside the session, before COMMIT).
+    expect(response.some((text) => /INSERT INTO improvement_candidates/u.test(text))).toBe(true);
+    expect(response).not.toContain("COMMIT");
   });
 
   it("records the unverified-evidence candidate as not_evaluated (not releasable)", async () => {

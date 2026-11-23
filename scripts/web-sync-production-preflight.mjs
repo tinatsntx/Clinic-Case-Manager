@@ -323,6 +323,20 @@ function validateImprovementDatabaseTarget(env, failures) {
   const isSocketPath = /[/\\]/.test(host);
   // A trailing DNS root dot names the same host (localhost. is localhost), so strip it before host checks.
   host = host.replace(/\.+$/, "");
+  // The OS resolver accepts numeric IPv4 shorthands (2130706433, 0x7f000001, 127.1, 0177.0.0.1) as loopback
+  // without DNS, so canonicalize with WHATWG special-scheme host parsing before loopback/blocked-term checks.
+  // A host that cannot be canonicalized is rejected.
+  if (host && !isSocketPath) {
+    try {
+      host = new URL(`http://${host.includes(":") ? `[${host}]` : host}`).hostname
+        .toLowerCase()
+        .replace(/^\[|\]$/g, "")
+        .replace(/\.+$/, "");
+    } catch {
+      failures.push({ name: "DATABASE_URL", action });
+      return;
+    }
+  }
   const nonPhi =
     overridesTarget ||
     isSocketPath ||

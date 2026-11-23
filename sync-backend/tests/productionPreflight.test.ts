@@ -425,6 +425,27 @@ describe("web sync production preflight", () => {
     }
   });
 
+  it("fails an enabled improvement runtime whose DATABASE_URL host is a numeric IPv4 loopback shorthand", async () => {
+    // pg keeps these hosts verbatim and the OS resolver maps each to 127.0.0.1 without DNS.
+    for (const [host, withCredentials] of [
+      ["2130706433", false],
+      ["0x7f000001", false],
+      ["127.1", false],
+      ["0177.0.0.1", false],
+      ["2130706433", true],
+      ["0x7F000001:5433", true]
+    ] as Array<[string, boolean]>) {
+      const databaseUrl = withCredentials
+        ? syntheticDatabaseUrl("postgres", "ccm_sync_phi", "synthetic-db-password", `${host}/ccm_sync_phi_production`)
+        : ["postgres://", host, "/ccm"].join("");
+      const { result, report } = await expectOnlyEnabledFailure({ DATABASE_URL: databaseUrl }, "DATABASE_URL");
+      for (const fragment of [databaseUrl, host, "synthetic-db-password", "ccm_sync_phi_production", "127.0.0.1"]) {
+        expect(report).not.toContain(fragment);
+        expect(JSON.stringify(result)).not.toContain(fragment);
+      }
+    }
+  });
+
   it("fails an enabled improvement runtime whose DATABASE_URL loopback host has a trailing DNS root dot", async () => {
     for (const host of ["localhost.", "LOCALHOST.", "localhost..", "db.localhost.", "127.0.0.1.", "localhost.:5433"]) {
       const databaseUrl = syntheticDatabaseUrl(

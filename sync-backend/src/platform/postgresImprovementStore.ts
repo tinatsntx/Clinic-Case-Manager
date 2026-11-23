@@ -31,6 +31,7 @@ import { improvementRuntimeProposalVersions } from "./improvementCandidateAnalys
 import {
   ImprovementAccountScope,
   ImprovementAdminWriteResult,
+  ImprovementAnalysisSession,
   ImprovementEventReplayConflictError,
   ImprovementEventWriteResult,
   ImprovementStore
@@ -190,6 +191,40 @@ GROUP BY configuration_version
 ORDER BY configuration_version ASC
 LIMIT $6`;
 
+/**
+ * Second advisory-lock key of the account-scoped analysis-run lock: (hashtext(account_id),
+ * hashtext('analysis-run')). Only analysis transactions take it, always FIRST.
+ *
+ * Advisory lock order (every key is (account_id, <second key>), transaction-scoped):
+ *   analysis run / recordAnalysisCandidate: analysis-run -> analysis:<version> -> <version>
+ *   createRelease:                          <candidate_id> -> <version>
+ *   createRollback:                         <rollback_id>
+ *   recordSafetySignal:                     <version>
+ * No writer other than the analysis takes analysis-run or analysis:<version>, and the analysis
+ * takes them only before <version>, so no wait-for cycle can form between these writers.
+ */
+export const improvementAnalysisRunLockKey = "analysis-run" as const;
+
+const improvementAdvisoryLockSql = "SELECT pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text))";
+
+/** Takes the account-scoped analysis-run lock; must be the first lock of an analysis transaction. */
+async function lockAnalysisRun(client: ImprovementQueryClient, scope: ImprovementAccountScope): Promise<void> {
+  await client.query(improvementAdvisoryLockSql, [scope.accountId, improvementAnalysisRunLockKey]);
+}
+
+/** Defense in depth: synthetic accounts store only "synthetic"; others only "approved_deidentified". */
+function assertAnalysisPostureMatchesScope(scope: ImprovementAccountScope, record: ImprovementAnalysisCandidateRecord): void {
+  if (scope.synthetic !== (record.dataset.dataPosture === "synthetic")) {
+    throw new Error("Improvement analysis dataset posture does not match the account scope.");
+  }
+}
+
+/** Safety-signal versions among the finite proposal set, for the analysis snapshot. */
+export const improvementOpportunitySnapshotSafetySql = `SELECT DISTINCT configuration_version
+FROM improvement_safety_signals
+WHERE account_id = $1 AND configuration_version = ANY($2::text[])
+ORDER BY configuration_version ASC`;
+
 /** Final in-transaction safety check, run under the safety writer's (account, version) lock. */
 export const improvementAnalysisFinalSafetyCheckSql = `SELECT 1
 FROM improvement_safety_signals
@@ -205,7 +240,8 @@ export const improvementAnalysisOpenCandidatesSql = `SELECT candidate.candidate_
        candidate.sample_count, candidate.hard_gate_status, candidate.data_quality_status,
        candidate.correction_regression_status, candidate.rework_regression_status,
        candidate.error_regression_status, candidate.abandonment_regression_status, candidate.expires_at,
-       receipt.dataset_id, dataset.dataset_version, dataset.data_posture, dataset.status AS dataset_status
+       receipt.dataset_id, dataset.dataset_version, dataset.data_posture, dataset.fixture_count,
+       dataset.status AS dataset_status
 FROM improvement_candidates candidate
 INNER JOIN improvement_evaluation_receipts receipt
   ON receipt.account_id = candidate.account_id AND receipt.receipt_id = candidate.evaluation_receipt_id
@@ -488,65 +524,83 @@ export class PostgresImprovementStore implements ImprovementStore {
     });
   }
 
+  /** Read-only snapshot outside any analysis session (the analysis run uses its session instead). */
   async getOpportunitySnapshot(scope: ImprovementAccountScope): Promise<ImprovementOpportunitySnapshot> {
-    const proposalVersions = [...improvementRuntimeProposalVersions];
-    const analysisVersions = [improvementAnalysisBaselineConfigVersion, ...proposalVersions];
-    const [workflows, safety] = await Promise.all([
-      this.pool.query(improvementOpportunitySnapshotEventsSql, [
-        scope.accountId,
-        analysisVersions,
-        improvementAnalysisBaselineConfigVersion,
-        [...improvementAnalysisServedReleaseStages],
-        proposalVersions,
-        improvementAnalysisMaxConfigurationVersions + 1
-      ]),
-      // The finite proposal set is queried directly, so no cap can hide a matching safety signal.
-      this.pool.query(
-        `SELECT DISTINCT configuration_version
-         FROM improvement_safety_signals
-         WHERE account_id = $1 AND configuration_version = ANY($2::text[])
-         ORDER BY configuration_version ASC`,
-        [scope.accountId, proposalVersions]
-      )
-    ]);
-    return Object.freeze({
-      windowDays: improvementAnalysisWindowDays,
-      eventColumnsRead: improvementOpportunitySnapshotEventColumns,
-      rows: workflows.rows.map((row) =>
-        Object.freeze({
-          configurationVersion: String(row.configuration_version),
-          startedWorkflows: integerFrom(row.started_workflows),
-          completedWorkflows: integerFrom(row.completed_workflows),
-          abandonedWorkflows: integerFrom(row.abandoned_workflows),
-          correctedWorkflows: integerFrom(row.corrected_workflows),
-          reworkedWorkflows: integerFrom(row.reworked_workflows),
-          successfulOperations: integerFrom(row.successful_operations),
-          failedOperations: integerFrom(row.failed_operations),
-          inconsistentWorkflows: integerFrom(row.inconsistent_workflows),
-          lastEventAt: timestampFrom(row.last_event_at),
-          servedReleaseStartedAt: timestampFrom(row.served_release_started_at),
-          excludedUnverifiedWorkflows: integerFrom(row.excluded_unverified_workflows)
-        })
-      ),
-      safetySignalConfigVersions: safety.rows.map((row) => String(row.configuration_version))
-    });
+    return readOpportunitySnapshot(this.pool, scope);
   }
 
+  /**
+   * Standalone write (tests, tooling). Takes the same account analysis-run lock first, so lock order
+   * matches the session path; the analysis run itself writes only through withExclusiveAnalysisRun.
+   */
   async recordAnalysisCandidate(
     scope: ImprovementAccountScope,
     record: ImprovementAnalysisCandidateRecord
   ): Promise<ImprovementAnalysisWriteResult> {
-    // Defense in depth: a synthetic account only ever stores "synthetic"; a non-synthetic account only
-    // "approved_deidentified" (which the planner emits solely under an explicit dataset approval).
-    if (scope.synthetic !== (record.dataset.dataPosture === "synthetic")) {
-      throw new Error("Improvement analysis dataset posture does not match the account scope.");
-    }
+    assertAnalysisPostureMatchesScope(scope, record);
     try {
-      return await this.withTransaction((client) => this.recordAnalysisCandidateWithClient(client, scope, record));
+      return await this.withTransaction(async (client) => {
+        await lockAnalysisRun(client, scope);
+        return this.recordAnalysisCandidateWithClient(client, scope, record);
+      });
     } catch (error) {
       // The transaction was rolled back: no dataset, receipt, configuration, or candidate survives.
       if (error instanceof ImprovementAnalysisBlockedRollback) return Object.freeze({ status: "blocked" as const });
       throw error;
+    }
+  }
+
+  /**
+   * One transaction per analysis run: BEGIN, the account analysis-run lock, then the operation's
+   * snapshot read and candidate write on that same client, then COMMIT (or ROLLBACK when the write
+   * was blocked or anything threw). Overlapping runs for one account therefore serialize before
+   * either reads: a later run waits, then reads (READ COMMITTED, per statement) everything the
+   * earlier run committed, including its candidate, which adverse evidence supersedes.
+   */
+  async withExclusiveAnalysisRun<T>(
+    scope: ImprovementAccountScope,
+    operation: (session: ImprovementAnalysisSession) => Promise<T>
+  ): Promise<T> {
+    const client = await this.pool.connect();
+    let active = true;
+    let recorded = false;
+    let blocked = false;
+    const usable = () => {
+      if (!active) throw new Error("Improvement analysis session used outside its transaction.");
+      if (recorded) throw new Error("Improvement analysis session already recorded its candidate.");
+    };
+    const session: ImprovementAnalysisSession = Object.freeze({
+      getOpportunitySnapshot: async () => {
+        usable();
+        return readOpportunitySnapshot(client, scope);
+      },
+      recordAnalysisCandidate: async (record: ImprovementAnalysisCandidateRecord) => {
+        usable();
+        recorded = true;
+        assertAnalysisPostureMatchesScope(scope, record);
+        try {
+          return await this.recordAnalysisCandidateWithClient(client, scope, record);
+        } catch (error) {
+          if (!(error instanceof ImprovementAnalysisBlockedRollback)) throw error;
+          // Nothing staged by this write may survive: the transaction ends in ROLLBACK below.
+          blocked = true;
+          return Object.freeze({ status: "blocked" as const });
+        }
+      }
+    });
+    try {
+      await client.query("BEGIN");
+      await lockAnalysisRun(client, scope);
+      const result = await operation(session);
+      active = false;
+      await client.query(blocked ? "ROLLBACK" : "COMMIT");
+      return result;
+    } catch (error) {
+      active = false;
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
     }
   }
 
@@ -557,16 +611,16 @@ export class PostgresImprovementStore implements ImprovementStore {
   ): Promise<ImprovementAnalysisWriteResult> {
     const { candidate, dataset } = record;
     // No retention here: global retention belongs to scheduled maintenance, and this job must
-    // only touch the caller account's rows.
-    await client.query("SELECT pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text))", [
+    // only touch the caller account's rows. The caller already holds the account analysis-run lock.
+    await client.query(improvementAdvisoryLockSql, [
       scope.accountId,
       `analysis:${candidate.candidateConfigVersion}`
     ]);
     // Final safety check under the SAME (account, configuration version) lock recordSafetySignal
     // takes, held until this transaction ends: a signal committed after the snapshot is seen here,
     // and a signal arriving now waits until this write commits or rolls back. Lock order is always
-    // analysis:<version> -> <version>, and no other writer takes analysis:<version>, so no cycle.
-    await client.query("SELECT pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text))", [
+    // analysis-run -> analysis:<version> -> <version> (see improvementAnalysisRunLockKey).
+    await client.query(improvementAdvisoryLockSql, [
       scope.accountId,
       candidate.candidateConfigVersion
     ]);
@@ -609,6 +663,20 @@ export class PostgresImprovementStore implements ImprovementStore {
 
     const equivalent = open.rows.find((row) => analysisCandidateEquivalent(row, record));
     if (equivalent) {
+      // Same deterministic replay check as the insert path below: when the open candidate's frozen
+      // dataset IS the planned dataset id, its full tuple (status, analysis version, posture, fixture
+      // count) must match, or the whole write rolls back (409) instead of returning the candidate.
+      if (String(equivalent.dataset_id) === dataset.datasetId && !analysisDatasetMatches(
+        {
+          status: equivalent.dataset_status,
+          dataset_version: equivalent.dataset_version,
+          data_posture: equivalent.data_posture,
+          fixture_count: equivalent.fixture_count
+        },
+        record
+      )) {
+        throw new ImprovementAnalysisBlockedRollback();
+      }
       const storedConfig = await client.query(
         `SELECT layout_density, default_tab, default_sort, optional_shortcuts, workflow_presentation
          FROM improvement_workflow_configs WHERE account_id = $1 AND config_version = $2`,
@@ -1149,6 +1217,49 @@ function improvementEventFingerprint(event: ImprovementEventInput): string {
       event.evaluatorVersion ?? null
     ]))
     .digest("hex");
+}
+
+/**
+ * The analysis snapshot. Queries run sequentially on ONE client, so inside an analysis session both
+ * reads happen in the transaction that already holds the account's analysis-run lock.
+ */
+async function readOpportunitySnapshot(
+  client: ImprovementQueryClient,
+  scope: ImprovementAccountScope
+): Promise<ImprovementOpportunitySnapshot> {
+  const proposalVersions = [...improvementRuntimeProposalVersions];
+  const analysisVersions = [improvementAnalysisBaselineConfigVersion, ...proposalVersions];
+  const workflows = await client.query(improvementOpportunitySnapshotEventsSql, [
+    scope.accountId,
+    analysisVersions,
+    improvementAnalysisBaselineConfigVersion,
+    [...improvementAnalysisServedReleaseStages],
+    proposalVersions,
+    improvementAnalysisMaxConfigurationVersions + 1
+  ]);
+  // The finite proposal set is queried directly, so no cap can hide a matching safety signal.
+  const safety = await client.query(improvementOpportunitySnapshotSafetySql, [scope.accountId, proposalVersions]);
+  return Object.freeze({
+    windowDays: improvementAnalysisWindowDays,
+    eventColumnsRead: improvementOpportunitySnapshotEventColumns,
+    rows: workflows.rows.map((row) =>
+      Object.freeze({
+        configurationVersion: String(row.configuration_version),
+        startedWorkflows: integerFrom(row.started_workflows),
+        completedWorkflows: integerFrom(row.completed_workflows),
+        abandonedWorkflows: integerFrom(row.abandoned_workflows),
+        correctedWorkflows: integerFrom(row.corrected_workflows),
+        reworkedWorkflows: integerFrom(row.reworked_workflows),
+        successfulOperations: integerFrom(row.successful_operations),
+        failedOperations: integerFrom(row.failed_operations),
+        inconsistentWorkflows: integerFrom(row.inconsistent_workflows),
+        lastEventAt: timestampFrom(row.last_event_at),
+        servedReleaseStartedAt: timestampFrom(row.served_release_started_at),
+        excludedUnverifiedWorkflows: integerFrom(row.excluded_unverified_workflows)
+      })
+    ),
+    safetySignalConfigVersions: safety.rows.map((row) => String(row.configuration_version))
+  });
 }
 
 async function runRetention(client: ImprovementQueryClient): Promise<void> {

@@ -27,6 +27,7 @@ import {
   ImprovementEventReplayConflictError,
   type ImprovementAccountScope,
   type ImprovementAdminWriteResult,
+  type ImprovementAnalysisSession,
   type ImprovementEventWriteResult,
   type ImprovementStore
 } from "../src/platform/improvementStore";
@@ -127,6 +128,15 @@ class FakeImprovementStore implements ImprovementStore {
   async getOpportunitySnapshot(scope: ImprovementAccountScope) {
     this.snapshotCalls.push(scope);
     return this.snapshot;
+  }
+  async withExclusiveAnalysisRun<T>(
+    scope: ImprovementAccountScope,
+    operation: (session: ImprovementAnalysisSession) => Promise<T>
+  ): Promise<T> {
+    return operation({
+      getOpportunitySnapshot: () => this.getOpportunitySnapshot(scope),
+      recordAnalysisCandidate: (record) => this.recordAnalysisCandidate(scope, record)
+    });
   }
   async recordAnalysisCandidate(
     _scope: ImprovementAccountScope,
@@ -709,6 +719,18 @@ async function activeCanaryFixture() {
   return { app, store, canaryUser, outsider, headersFor, post, getConfig, runAnalysis, releaseCandidate, canaryReleaseId };
 }
 
+/** 60 synthetic served-release runs of the candidate version that start and are abandoned. */
+function abandonedCandidateRuns(occurredAt: string, idPrefix = "f") {
+  return Array.from({ length: 60 }, (_, index) => {
+    const workflowRunId = `${idPrefix}0000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+    const common = { workflowRunId, occurredAt, appSurface: "web", workflow: "case_management", configurationVersion: "runtime.completion-guided.v1", modelLabel: undefined };
+    return [
+      event({ ...common, eventId: `${idPrefix}1111111-0000-4000-8000-${String(index * 2).padStart(12, "0")}`, stage: "capture", eventType: "workflow_started" }),
+      event({ ...common, eventId: `${idPrefix}1111111-0000-4000-8000-${String(index * 2 + 1).padStart(12, "0")}`, stage: "human_check", eventType: "workflow_abandoned" })
+    ];
+  }).flat();
+}
+
 describe("admin-triggered improvement analysis runs", () => {
   it("is default-disabled before authentication or store access", async () => {
     const improvements = new FakeImprovementStore();
@@ -1187,18 +1209,7 @@ describe("admin-triggered improvement analysis runs", () => {
 
       // Later served-release runs of the same configuration: 60 more runs abandoned (synthetic only).
       fixture.store.clockOffsetMs += 60_000;
-      const occurredAt = new Date().toISOString();
-      await fixture.post(
-        fixture.canaryUser,
-        Array.from({ length: 60 }, (_, index) => {
-          const workflowRunId = `f0000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
-          const common = { workflowRunId, occurredAt, appSurface: "web", workflow: "case_management", configurationVersion: "runtime.completion-guided.v1", modelLabel: undefined };
-          return [
-            event({ ...common, eventId: `f1111111-0000-4000-8000-${String(index * 2).padStart(12, "0")}`, stage: "capture", eventType: "workflow_started" }),
-            event({ ...common, eventId: `f1111111-0000-4000-8000-${String(index * 2 + 1).padStart(12, "0")}`, stage: "human_check", eventType: "workflow_abandoned" })
-          ];
-        }).flat()
-      );
+      await fixture.post(fixture.canaryUser, abandonedCandidateRuns(new Date().toISOString()));
       const adverse = await fixture.runAnalysis();
       expect(adverse.statusCode).toBe(201);
       expect(adverse.json()).toMatchObject({
@@ -1224,6 +1235,104 @@ describe("admin-triggered improvement analysis runs", () => {
       expect(fixture.store.releases.some((entry) => entry.candidateId === original)).toBe(false);
     } finally {
       await fixture.app.close();
+    }
+  });
+
+  it("serializes overlapping runs so a run paused after its snapshot cannot make a stale passing candidate releasable", async () => {
+    const fixture = await activeCanaryFixture();
+    try {
+      expect(await fixture.getConfig(fixture.canaryUser)).toMatchObject({ source: "release", activeReleaseId: fixture.canaryReleaseId });
+      fixture.store.clockOffsetMs += 60_000;
+      await fixture.post(fixture.canaryUser, [
+        ...syntheticEvents("builtin.v1", "b", { started: 150, completed: 110, succeeded: 20 }),
+        ...syntheticEvents("runtime.completion-guided.v1", "d", { started: 110, completed: 105, succeeded: 20 }, new Date().toISOString())
+      ]);
+
+      // Run A pauses right after reading its (passing) snapshot, before writing anything.
+      const takeSnapshot = fixture.store.getOpportunitySnapshot.bind(fixture.store);
+      let snapshotReads = 0;
+      let snapshotTakenByA!: () => void;
+      const aHasSnapshot = new Promise<void>((resolve) => {
+        snapshotTakenByA = resolve;
+      });
+      let resumeA!: () => void;
+      const aMayWrite = new Promise<void>((resolve) => {
+        resumeA = resolve;
+      });
+      fixture.store.getOpportunitySnapshot = async (scopeArg) => {
+        const snap = await takeSnapshot(scopeArg);
+        snapshotReads += 1;
+        if (snapshotReads === 1) {
+          snapshotTakenByA();
+          await aMayWrite;
+        }
+        return snap;
+      };
+      const runA = fixture.runAnalysis();
+      await aHasSnapshot;
+
+      // Regression events (served-release runs abandoned) arrive after A's snapshot; then B starts.
+      fixture.store.clockOffsetMs += 60_000;
+      await fixture.post(fixture.canaryUser, abandonedCandidateRuns(new Date().toISOString(), "e"));
+      const runB = fixture.runAnalysis();
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      // B is queued behind A's account analysis-run lock: it has not read a snapshot yet.
+      expect(snapshotReads).toBe(1);
+      resumeA();
+      const [a, b] = await Promise.all([runA, runB]);
+
+      expect(snapshotReads).toBe(2);
+      expect(a.statusCode).toBe(201);
+      expect(a.json()).toMatchObject({ status: "candidate_created", candidate: { hardGateStatus: "passed" } });
+      expect(b.statusCode).toBe(201);
+      expect(b.json()).toMatchObject({
+        status: "candidate_created",
+        released: false,
+        candidate: { abandonmentRegressionStatus: "regression", releasable: false }
+      });
+      const staleId = a.json().candidate.candidateId as string;
+      expect(b.json().candidate.candidateId).not.toBe(staleId);
+
+      // B ran after A committed, saw A's passing candidate, and superseded it: release is refused.
+      const stale = await fixture.releaseCandidate(staleId, "synthetic", "90000000-0000-4000-8000-0000000000c3");
+      expect(stale.statusCode).toBe(409);
+      expect(stale.json()).toEqual({ error: "improvement_transition_blocked" });
+      expect(fixture.store.candidates.get(staleId)).toMatchObject({ status: "rejected", revision: 2 });
+      expect(fixture.store.releases.some((entry) => entry.candidateId === staleId)).toBe(false);
+    } finally {
+      await fixture.app.close();
+    }
+  });
+
+  it("returns 409 for an identical rerun when only the open candidate's dataset fixture count changed", async () => {
+    const store = new InMemoryImprovementStore();
+    const { app } = analysisApp("owner", store);
+    try {
+      for (const batch of batches(syntheticEvents("builtin.v1", "a", { started: 150, completed: 110, succeeded: 20 }))) {
+        const accepted = await app.inject({
+          method: "POST",
+          url: "/v1/improvement/events/batch",
+          headers,
+          payload: { schemaVersion: improvementEventBatchSchemaVersion, events: batch }
+        });
+        expect(accepted.statusCode).toBe(202);
+      }
+      const runAnalysis = () =>
+        app.inject({ method: "POST", url: "/v1/improvement/admin/analysis-runs", headers, payload: analysisRunBody });
+      const first = await runAnalysis();
+      expect(first.statusCode).toBe(201);
+      const originalId = first.json().candidate.candidateId as string;
+      const [[datasetId, dataset]] = [...store.datasets.entries()];
+      // The original candidate stays open; only the frozen dataset's fixture count differs.
+      store.datasets.set(datasetId, { ...dataset, fixtureCount: dataset.fixtureCount + 1 });
+
+      const rerun = await runAnalysis();
+      expect(rerun.statusCode).toBe(409);
+      expect(rerun.json()).toEqual({ error: "improvement_transition_blocked" });
+      expect(store.candidates.size).toBe(1);
+      expect(store.candidates.get(originalId)).toMatchObject({ status: "evaluated", revision: 1 });
+    } finally {
+      await app.close();
     }
   });
 

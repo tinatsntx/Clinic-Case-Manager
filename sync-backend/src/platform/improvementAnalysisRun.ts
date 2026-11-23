@@ -659,21 +659,38 @@ export function improvementAnalysisReceiptIdForDataset(datasetId: string): strin
   return deterministicImprovementUuid("receipt", datasetId);
 }
 
-/** Snapshot -> plan -> (optional) candidate record. Never releases. */
+/**
+ * Snapshot -> plan -> (optional) candidate record. Never releases.
+ *
+ * The snapshot read and the candidate write happen inside ONE exclusive analysis session for the
+ * account (store.withExclusiveAnalysisRun): overlapping runs for the same account are serialized
+ * before either reads, so a run holding older passing evidence can never write after a run that
+ * read newer regression evidence (the later run then sees, and supersedes, the earlier candidate).
+ */
 export async function runImprovementAnalysis(
   store: ImprovementStore,
   scope: ImprovementAccountScope,
   now = new Date(),
   datasetApprovals: readonly ImprovementAnalysisDatasetApproval[] = noImprovementAnalysisDatasetApprovals
 ): Promise<ImprovementAnalysisRunOutcome> {
-  const snapshot = await store.getOpportunitySnapshot(scope);
-  const refusal = improvementSnapshotRefusal(snapshot);
-  if (refusal) return { status: "refused", reasonCode: refusal };
+  return store.withExclusiveAnalysisRun(scope, async (session) => {
+    const snapshot = await session.getOpportunitySnapshot();
+    const refusal = improvementSnapshotRefusal(snapshot);
+    if (refusal) return { status: "refused", reasonCode: refusal } as const;
 
-  const plan = planImprovementAnalysis(scope, snapshot, now, datasetApprovals);
-  if (plan.kind === "hold") return plan.result;
+    const plan = planImprovementAnalysis(scope, snapshot, now, datasetApprovals);
+    if (plan.kind === "hold") return plan.result;
 
-  const written = await store.recordAnalysisCandidate(scope, plan.record);
+    const written = await session.recordAnalysisCandidate(plan.record);
+    return runResultFromWrite(plan, written, now);
+  });
+}
+
+function runResultFromWrite(
+  plan: Extract<ImprovementAnalysisPlan, { kind: "record" }>,
+  written: ImprovementAnalysisWriteResult,
+  now: Date
+): ImprovementAnalysisRunOutcome {
   if (written.status === "blocked") return { status: "blocked" };
   const stored = written.candidate;
   const evidence = plan.result.candidateEvidence ?? {

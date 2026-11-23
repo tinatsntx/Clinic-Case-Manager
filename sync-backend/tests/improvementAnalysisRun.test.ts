@@ -13,7 +13,7 @@ import {
 } from "../src/platform/improvementAnalysisRun";
 import { improvementRuntimeProposalVersions } from "../src/platform/improvementCandidateAnalysis";
 import { improvementAnalysisRunInputSchema, improvementSchemaVersion } from "../src/platform/improvementContracts";
-import type { ImprovementAccountScope, ImprovementStore } from "../src/platform/improvementStore";
+import type { ImprovementAccountScope, ImprovementAnalysisSession, ImprovementStore } from "../src/platform/improvementStore";
 import { improvementAnalysisBehaviorOnlyDatasetPolicy, type ImprovementAnalysisDatasetApproval } from "../src/config";
 import {
   candidateVersion,
@@ -441,7 +441,9 @@ function storedFrom(record: ImprovementAnalysisCandidateRecord, overrides: Parti
   };
 }
 
-class ScriptedAnalysisStore implements Pick<ImprovementStore, "getOpportunitySnapshot" | "recordAnalysisCandidate"> {
+class ScriptedAnalysisStore
+  implements Pick<ImprovementStore, "getOpportunitySnapshot" | "recordAnalysisCandidate" | "withExclusiveAnalysisRun">
+{
   records: ImprovementAnalysisCandidateRecord[] = [];
   constructor(
     private readonly snap: ImprovementOpportunitySnapshot,
@@ -456,6 +458,15 @@ class ScriptedAnalysisStore implements Pick<ImprovementStore, "getOpportunitySna
   async recordAnalysisCandidate(_scope: ImprovementAccountScope, record: ImprovementAnalysisCandidateRecord) {
     this.records.push(record);
     return this.write(record);
+  }
+  async withExclusiveAnalysisRun<T>(
+    scope: ImprovementAccountScope,
+    operation: (session: ImprovementAnalysisSession) => Promise<T>
+  ): Promise<T> {
+    return operation({
+      getOpportunitySnapshot: () => this.getOpportunitySnapshot(),
+      recordAnalysisCandidate: (record) => this.recordAnalysisCandidate(scope, record)
+    });
   }
 }
 

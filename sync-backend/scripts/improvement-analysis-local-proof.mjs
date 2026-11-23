@@ -61,6 +61,7 @@ import {
 } from "./improvement-proof-db-guard.mjs";
 
 export {
+  ANALYSIS_RUN_LOCK_KEY,
   checkProofDatabaseContent,
   checkSocketDirectory,
   databaseNameFromUrl,
@@ -76,6 +77,8 @@ const SCHEMA_VERSION = "1.0.0";
 const EVENT_SCHEMA = "ccm.improvementEvent.v1";
 const BATCH_SCHEMA = "ccm.improvementEventBatch.v1";
 const CANDIDATE_VERSION = "runtime.completion-guided.v1";
+/** Must equal improvementAnalysisRunLockKey in src/platform/postgresImprovementStore.ts (unit-tested). */
+const ANALYSIS_RUN_LOCK_KEY = "analysis-run";
 const LISTENING_PREFIX = "IMPROVEMENT_PROOF_LISTENING ";
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
@@ -174,6 +177,7 @@ function syntheticEvents(accountId, cohort, configurationVersion, counts, occurr
   for (let index = 0; index < counts.started; index += 1) add("workflow_started", index, "capture");
   for (let index = 0; index < counts.completed; index += 1) add("workflow_completed", index, "human_check");
   for (let index = 0; index < counts.succeeded; index += 1) add("sync_succeeded", index, "transport");
+  for (let index = 0; index < (counts.abandoned ?? 0); index += 1) add("workflow_abandoned", index, "human_check");
   return events;
 }
 
@@ -836,6 +840,76 @@ async function main() {
       [canaryAccountId, seedB]
     );
     check(releasedB.rows[0].rows === 0, "16c account B: no analysis candidate was ever released");
+
+    // 17. Overlapping-run serialization on real PostgreSQL (account A). The proof's own session holds
+    //     the account analysis-run advisory lock, standing in for a run paused between its snapshot
+    //     and its write. A concurrent HTTP analysis run must WAIT on that lock before reading; the
+    //     regression events posted meanwhile must be in its snapshot once the lock is released; and
+    //     the earlier passing candidate (13a) must then be superseded and refused by the release route.
+    await db.query("BEGIN");
+    let lockReleased = false;
+    const releaseProofLock = async () => {
+      if (lockReleased) return;
+      lockReleased = true;
+      await db.query("COMMIT");
+    };
+    try {
+      await db.query("SELECT pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text))", [accountId, ANALYSIS_RUN_LOCK_KEY]);
+      let overlappingSettled = false;
+      const overlapping = runAnalysis().finally(() => {
+        overlappingSettled = true;
+      });
+      let waiting = 0;
+      for (let attempt = 0; attempt < 100 && waiting === 0 && !overlappingSettled; attempt += 1) {
+        const locks = await db.query(
+          `SELECT COUNT(*)::int AS waiting FROM pg_locks
+           WHERE locktype = 'advisory' AND NOT granted AND objsubid = 2 AND pid <> pg_backend_pid()
+             AND classid = hashtext($1::text)::oid AND objid = hashtext($2::text)::oid`,
+          [accountId, ANALYSIS_RUN_LOCK_KEY]
+        );
+        waiting = locks.rows[0].waiting;
+        if (waiting === 0) await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+      }
+      check(
+        waiting === 1 && !overlappingSettled,
+        "17a overlapping analysis run waits on the account analysis-run lock before reading its snapshot",
+        `${waiting} waiter(s), settled ${overlappingSettled}`
+      );
+      const regression = await postEvents(
+        admin,
+        syntheticEvents(accountId, "regression", CANDIDATE_VERSION, { started: 60, completed: 0, succeeded: 0, abandoned: 60 }, new Date().toISOString())
+      );
+      check(regression.allAccepted && regression.accepted === 120, "17b regression events posted while the run waits", `accepted ${regression.accepted}`);
+      await releaseProofLock();
+      const adverse = await overlapping;
+      check(
+        adverse.status === 201 &&
+          adverse.json?.status === "candidate_created" &&
+          adverse.json?.candidate?.abandonmentRegressionStatus === "regression" &&
+          adverse.json?.candidate?.releasable === false &&
+          adverse.json?.candidate?.candidateId !== verifiedCandidate?.candidateId &&
+          adverse.json?.released === false,
+        "17c after the lock is released the run reads the regression events and records an unreleasable candidate",
+        `${adverse.status} ${adverse.json?.status} ${adverse.json?.candidate?.abandonmentRegressionStatus}`
+      );
+      const staleRelease = await api("POST", "/v1/improvement/admin/releases", {
+        user: admin,
+        body: releaseBody(verifiedCandidate?.candidateId, verifiedCandidate?.revision, "synthetic", randomUUID())
+      });
+      const staleRow = await db.query(
+        "SELECT status, revision FROM improvement_candidates WHERE account_id = $1 AND candidate_id = $2",
+        [accountId, verifiedCandidate?.candidateId]
+      );
+      check(
+        staleRelease.status === 409 &&
+          staleRow.rows[0]?.status === "rejected" &&
+          staleRow.rows[0]?.revision === 2,
+        "17d release route refuses the earlier passing candidate (superseded: rejected, revision 2)",
+        `${staleRelease.status} ${staleRow.rows[0]?.status} r${staleRow.rows[0]?.revision}`
+      );
+    } finally {
+      await releaseProofLock().catch(() => undefined);
+    }
   } catch (error) {
     fail("unexpected error", error instanceof Error ? error.message : String(error));
   } finally {

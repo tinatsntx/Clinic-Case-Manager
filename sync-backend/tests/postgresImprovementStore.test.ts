@@ -20,10 +20,12 @@ import {
 import {
   improvementAnalysisOpenCandidatesSql,
   improvementAnalysisFinalSafetyCheckSql,
+  improvementAnalysisRunLockKey,
   improvementAnalysisStoredDatasetSql,
   improvementAnalysisSupersedeCandidateSql,
   improvementOpportunitySnapshotEventColumns,
   improvementOpportunitySnapshotEventsSql,
+  improvementOpportunitySnapshotSafetySql,
   PostgresImprovementStore,
   type ImprovementConnectionProvider,
   type ImprovementTransactionClient
@@ -541,6 +543,7 @@ function openCandidateRow(record: ImprovementAnalysisCandidateRecord, overrides:
     dataset_id: dataset.datasetId,
     dataset_version: dataset.datasetVersion,
     data_posture: dataset.dataPosture,
+    fixture_count: dataset.fixtureCount,
     dataset_status: "frozen",
     ...overrides
   };
@@ -765,6 +768,10 @@ class AnalysisPool implements ImprovementConnectionProvider {
  * snapshot and the write by pushing into `signals`.
  */
 class InterleavingTransaction extends AnalysisTransaction {
+  /** Snapshot reads inside the analysis session; set by InterleavingPool. */
+  snapshotSource: SnapshotPool | null = null;
+  /** Runs right after the session's snapshot reads (simulates a commit by another writer). */
+  afterSnapshot: (() => void) | null = null;
   constructor(
     private readonly signals: string[],
     openRows: Record<string, unknown>[] = [],
@@ -777,6 +784,12 @@ class InterleavingTransaction extends AnalysisTransaction {
       this.queries.push({ text, values });
       return { rows: this.signals.includes(String(values[1])) ? [{ "?column?": 1 }] : [] };
     }
+    if (this.snapshotSource && (text === improvementOpportunitySnapshotEventsSql || text === improvementOpportunitySnapshotSafetySql)) {
+      this.queries.push({ text, values });
+      const result = await this.snapshotSource.query(text, values);
+      if (text === improvementOpportunitySnapshotSafetySql) this.afterSnapshot?.();
+      return result;
+    }
     return super.query(text, values);
   }
 }
@@ -785,11 +798,15 @@ class InterleavingPool implements ImprovementConnectionProvider {
   readonly snapshotPool: SnapshotPool;
   constructor(readonly transaction: InterleavingTransaction, signals: string[], eventRows: Record<string, unknown>[]) {
     this.snapshotPool = new SnapshotPool(signals, eventRows);
+    transaction.snapshotSource = this.snapshotPool;
   }
+  /** Queries sent outside any transaction (the analysis run must send none). */
+  readonly directQueries: string[] = [];
   async connect() {
     return this.transaction;
   }
   async query(text: string, values?: unknown[]) {
+    this.directQueries.push(text);
     return this.snapshotPool.query(text, values);
   }
 }
@@ -1052,8 +1069,12 @@ describe("Postgres improvement store", () => {
     });
     const texts = transaction.queries.map((query) => query.text);
     const index = (pattern: RegExp) => texts.findIndex((text) => pattern.test(text));
-    const lock = transaction.queries.find((query) => /pg_advisory_xact_lock/u.test(query.text));
-    expect(lock?.values).toEqual([syntheticAdminScope.accountId, `analysis:${record.candidate.candidateConfigVersion}`]);
+    const locks = transaction.queries.filter((query) => /pg_advisory_xact_lock/u.test(query.text));
+    expect(locks.map((query) => query.values)).toEqual([
+      [syntheticAdminScope.accountId, improvementAnalysisRunLockKey],
+      [syntheticAdminScope.accountId, `analysis:${record.candidate.candidateConfigVersion}`],
+      [syntheticAdminScope.accountId, record.candidate.candidateConfigVersion]
+    ]);
     expect(index(/^BEGIN$/u)).toBe(0);
     expect(index(/pg_advisory_xact_lock/u)).toBe(1);
     expect(index(/pg_advisory_xact_lock/u)).toBeLessThan(index(/INSERT INTO improvement_evaluation_datasets/u));
@@ -1228,13 +1249,8 @@ describe("Postgres improvement store", () => {
         : new InterleavingTransaction(signals);
       const pool = new InterleavingPool(transaction, signals, verifiedSnapshotRows());
       const store = new PostgresImprovementStore(pool);
-      const takeSnapshot = store.getOpportunitySnapshot.bind(store);
-      store.getOpportunitySnapshot = async (scopeArg) => {
-        const snap = await takeSnapshot(scopeArg);
-        // A concurrent recordSafetySignal commits here: after the snapshot, before the write.
-        signals.push("runtime.completion-guided.v1");
-        return snap;
-      };
+      // A concurrent recordSafetySignal commits here: after the snapshot, before the write.
+      transaction.afterSnapshot = () => signals.push("runtime.completion-guided.v1");
 
       const result = await runImprovementAnalysis(store, syntheticAdminScope, syntheticAnalysisNow);
       expect(result).toEqual({ status: "blocked" });
@@ -1242,13 +1258,25 @@ describe("Postgres improvement store", () => {
       const texts = transaction.queries.map((query) => query.text);
       const locks = transaction.queries.filter((query) => /pg_advisory_xact_lock/u.test(query.text));
       expect(locks.map((query) => query.values)).toEqual([
+        [syntheticAdminScope.accountId, improvementAnalysisRunLockKey],
         [syntheticAdminScope.accountId, "analysis:runtime.completion-guided.v1"],
         [syntheticAdminScope.accountId, "runtime.completion-guided.v1"]
       ]);
-      // Order: BEGIN, analysis lock, safety-writer lock, final safety check; no candidate lookup or
-      // write happens before the check.
+      // Order: BEGIN, account analysis-run lock, snapshot reads (same client, same transaction),
+      // version analysis lock, safety-writer lock, final safety check; no candidate lookup or write
+      // happens before the check.
       const safetyIndex = texts.indexOf(improvementAnalysisFinalSafetyCheckSql);
-      expect(texts.slice(0, safetyIndex + 1)).toEqual(["BEGIN", locks[0].text, locks[1].text, improvementAnalysisFinalSafetyCheckSql]);
+      expect(texts.slice(0, safetyIndex + 1)).toEqual([
+        "BEGIN",
+        locks[0].text,
+        improvementOpportunitySnapshotEventsSql,
+        improvementOpportunitySnapshotSafetySql,
+        locks[1].text,
+        locks[2].text,
+        improvementAnalysisFinalSafetyCheckSql
+      ]);
+      expect(pool.directQueries).toEqual([]);
+      expect(transaction.releaseCount).toBe(1);
       expect(texts.some((text) => /\bINSERT\b/u.test(text))).toBe(false);
       expect(texts.at(-1)).toBe("ROLLBACK");
       expect(transaction.candidates.size).toBe(0);
@@ -1266,8 +1294,8 @@ describe("Postgres improvement store", () => {
         evaluatorVersion: "trusted-evaluator.v1"
       });
       const writerLock = safetyWriter.transaction.queries.find((query) => /pg_advisory_xact_lock/u.test(query.text));
-      expect(writerLock?.text).toBe(locks[1].text);
-      expect(writerLock?.values).toEqual(locks[1].values);
+      expect(writerLock?.text).toBe(locks[2].text);
+      expect(writerLock?.values).toEqual(locks[2].values);
     }
   );
 
@@ -1290,9 +1318,9 @@ describe("Postgres improvement store", () => {
     expect(supersede?.values).toEqual([syntheticAdminScope.accountId, passing.candidate.candidateId, 1]);
     // Under both locks and after the final safety check, before any write; committed with the new candidate.
     const locks = texts.flatMap((text, index) => (/pg_advisory_xact_lock/u.test(text) ? [index] : []));
-    expect(locks).toHaveLength(2);
+    expect(locks).toHaveLength(3);
     expect(texts.indexOf(improvementAnalysisSupersedeCandidateSql)).toBeGreaterThan(texts.indexOf(improvementAnalysisFinalSafetyCheckSql));
-    expect(texts.indexOf(improvementAnalysisFinalSafetyCheckSql)).toBeGreaterThan(locks[1]);
+    expect(texts.indexOf(improvementAnalysisFinalSafetyCheckSql)).toBeGreaterThan(locks[2]);
     expect(texts.indexOf(improvementAnalysisSupersedeCandidateSql)).toBeLessThan(
       texts.findIndex((text) => /INSERT INTO improvement_evaluation_datasets/u.test(text))
     );
@@ -1337,6 +1365,31 @@ describe("Postgres improvement store", () => {
     expect(transaction.superseded).toEqual([]);
     expect(transaction.queries.some((query) => query.text === improvementAnalysisSupersedeCandidateSql)).toBe(false);
   });
+
+  it.each([
+    ["only a different fixture count", { fixture_count: 1 }],
+    ["a different analysis-prefixed dataset version", { dataset_version: "analysis-v1.0000000000000000ffffffffffffffff" }]
+  ])(
+    "blocks (409) an identical rerun whose open equivalent candidate's same-id dataset has %s",
+    async (_label, overrides) => {
+      const record = analysisRecord();
+      const original = openCandidateRow(record, overrides);
+      const transaction = new AnalysisTransaction([original], {
+        version: record.candidate.candidateConfigVersion,
+        row: proposedConfigRow(record)
+      });
+      const store = new PostgresImprovementStore(new AnalysisPool(transaction));
+      expect(original.dataset_id).toBe(record.dataset.datasetId);
+      expect(await store.recordAnalysisCandidate(syntheticAdminScope, record)).toEqual({ status: "blocked" });
+      expect(improvementAnalysisOpenCandidatesSql).toContain("dataset.fixture_count");
+      const texts = transaction.queries.map((query) => query.text);
+      expect(texts.some((text) => /\bINSERT\b/u.test(text))).toBe(false);
+      expect(texts.at(-1)).toBe("ROLLBACK");
+      // The original candidate is left open (not superseded, not returned).
+      expect(original).toMatchObject({ status: "evaluated", revision: 1 });
+      expect(transaction.superseded).toEqual([]);
+    }
+  );
 
   it("refuses a rerun against a retired dataset and rolls back instead of returning the original candidate", async () => {
     const transaction = new AnalysisTransaction();
@@ -1410,7 +1463,20 @@ describe("Postgres improvement store", () => {
     const store = new PostgresImprovementStore(new InterleavingPool(transaction, signals, verifiedSnapshotRows()));
     const result = await runImprovementAnalysis(store, syntheticAdminScope, syntheticAnalysisNow);
     expect(result).toMatchObject({ status: "candidate_created", candidate: { hardGateStatus: "failed", releasable: false } });
+    // One transaction: the account analysis-run lock precedes the snapshot, and is held (same client)
+    // through the candidate insert and the COMMIT.
+    const texts = transaction.queries.map((query) => query.text);
+    expect(texts.slice(0, 4)).toEqual([
+      "BEGIN",
+      "SELECT pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text))",
+      improvementOpportunitySnapshotEventsSql,
+      improvementOpportunitySnapshotSafetySql
+    ]);
+    expect(transaction.queries[1].values).toEqual([syntheticAdminScope.accountId, improvementAnalysisRunLockKey]);
+    expect(texts.filter((text) => text === "BEGIN")).toHaveLength(1);
+    expect(texts.findIndex((text) => /INSERT INTO improvement_candidates/u.test(text))).toBeGreaterThan(3);
     expect(transaction.queries.at(-1)?.text).toBe("COMMIT");
+    expect(transaction.releaseCount).toBe(1);
   });
 
   it("records the unverified-evidence candidate as not_evaluated (not releasable)", async () => {

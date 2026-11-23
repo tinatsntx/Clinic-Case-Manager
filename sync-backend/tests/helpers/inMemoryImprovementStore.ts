@@ -2,7 +2,7 @@
 // event-ID dedupe, per-run snapshot counting, explicit builtin.v1 baseline, candidate evidence
 // verified by a canary assignment inside the release's active window, receipt-gated candidates, analysis-only open-candidate reuse, rollback of a
 // blocked analysis write, synthetic stage never served, 14-day + 100-sample gate for percent_10,
-// and canary buckets.
+// canary buckets, and per-account serialized analysis runs (withExclusiveAnalysisRun).
 // Synthetic data only. The real SQL is covered by postgresImprovementStore tests and the local proof script.
 import { createHash } from "node:crypto";
 import {
@@ -30,6 +30,7 @@ import {
 import type {
   ImprovementAccountScope,
   ImprovementAdminWriteResult,
+  ImprovementAnalysisSession,
   ImprovementEventWriteResult,
   ImprovementStore
 } from "../../src/platform/improvementStore";
@@ -83,6 +84,8 @@ export class InMemoryImprovementStore implements ImprovementStore {
   readonly analysisCandidateIds = new Set<string>();
   readonly releases: StoredRelease[] = [];
   analysisWrites = 0;
+  /** Tail of the per-account analysis-run queue (stands in for the Postgres account advisory lock). */
+  private readonly analysisRunTails = new Map<string, Promise<void>>();
 
   now(): number {
     return Date.now() + this.clockOffsetMs;
@@ -424,6 +427,19 @@ export class InMemoryImprovementStore implements ImprovementStore {
       .sort((left, right) => right.createdAt - left.createdAt)
       .find((stored) => JSON.stringify(statusTuple(stored)) === JSON.stringify(statusTuple(candidate)));
     if (open) {
+      // Mirrors the Postgres fast-path replay check: the same dataset id must hold the same tuple.
+      const openDatasetId = this.receipts.get(open.evaluationReceiptId)?.datasetId;
+      const openDataset = openDatasetId ? this.datasets.get(openDatasetId) : undefined;
+      if (
+        openDatasetId === dataset.datasetId &&
+        (!openDataset ||
+          openDataset.status !== "frozen" ||
+          openDataset.datasetVersion !== dataset.datasetVersion ||
+          openDataset.dataPosture !== dataset.dataPosture ||
+          openDataset.fixtureCount !== dataset.fixtureCount)
+      ) {
+        return { status: "blocked" };
+      }
       supersede();
       return { status: "existing_open_candidate", candidate: storedView(open) };
     }
@@ -457,6 +473,34 @@ export class InMemoryImprovementStore implements ImprovementStore {
     this.analysisCandidateIds.add(candidate.candidateId);
     supersede();
     return { status: written.status, candidate: storedView(this.candidates.get(candidate.candidateId)!) };
+  }
+
+  /**
+   * Mirrors the Postgres account analysis-run lock: runs for one account execute one at a time, in
+   * arrival order, and each run's snapshot and write go through the instance methods (so tests can
+   * wrap getOpportunitySnapshot to pause a run after its snapshot).
+   */
+  async withExclusiveAnalysisRun<T>(
+    scope: ImprovementAccountScope,
+    operation: (session: ImprovementAnalysisSession) => Promise<T>
+  ): Promise<T> {
+    const previous = this.analysisRunTails.get(scope.accountId) ?? Promise.resolve();
+    let releaseLock!: () => void;
+    const held = new Promise<void>((resolve) => {
+      releaseLock = resolve;
+    });
+    const tail = previous.then(() => held);
+    this.analysisRunTails.set(scope.accountId, tail);
+    await previous;
+    try {
+      return await operation({
+        getOpportunitySnapshot: () => this.getOpportunitySnapshot(scope),
+        recordAnalysisCandidate: (record) => this.recordAnalysisCandidate(scope, record)
+      });
+    } finally {
+      releaseLock();
+      if (this.analysisRunTails.get(scope.accountId) === tail) this.analysisRunTails.delete(scope.accountId);
+    }
   }
 
   private accountEventRecords(scope: ImprovementAccountScope) {

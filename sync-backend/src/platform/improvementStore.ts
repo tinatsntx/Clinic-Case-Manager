@@ -41,6 +41,15 @@ export interface ImprovementAdminWriteResult {
   revision: number | null;
 }
 
+/**
+ * One analysis run's view of the store, bound to the single transaction that holds the account's
+ * analysis-run lock. Valid only inside withExclusiveAnalysisRun; it records at most one candidate.
+ */
+export interface ImprovementAnalysisSession {
+  getOpportunitySnapshot(): Promise<ImprovementOpportunitySnapshot>;
+  recordAnalysisCandidate(record: ImprovementAnalysisCandidateRecord): Promise<ImprovementAnalysisWriteResult>;
+}
+
 export interface ImprovementStore {
   appendEvents(
     scope: ImprovementAccountScope,
@@ -60,6 +69,16 @@ export interface ImprovementStore {
     scope: ImprovementAccountScope,
     record: ImprovementAnalysisCandidateRecord
   ): Promise<ImprovementAnalysisWriteResult>;
+  /**
+   * Serializes analysis runs for exactly one account. The account-scoped analysis-run lock is taken
+   * BEFORE the snapshot read and held through the candidate write, on one transaction, so a run
+   * that read older evidence can never write after a run that read newer evidence. The analysis
+   * run (runImprovementAnalysis) reads and writes ONLY through this session.
+   */
+  withExclusiveAnalysisRun<T>(
+    scope: ImprovementAccountScope,
+    operation: (session: ImprovementAnalysisSession) => Promise<T>
+  ): Promise<T>;
   close?: () => Promise<void>;
 }
 

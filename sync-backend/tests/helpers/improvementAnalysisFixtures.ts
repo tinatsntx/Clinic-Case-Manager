@@ -81,3 +81,15 @@ export const unverifiedCandidate = snapshotRow(candidateVersion, {
   lastEventAt: null,
   excludedUnverifiedWorkflows: 110
 });
+
+/**
+ * A later, served-release-verified rerun of the candidate version with a material regression:
+ * 60 extra runs abandoned (abandonment 60/170 = 3529 bp vs 0 bp baseline).
+ */
+export const regressedCandidate = snapshotRow(candidateVersion, {
+  startedWorkflows: 170,
+  completedWorkflows: 105,
+  abandonedWorkflows: 60,
+  successfulOperations: 20,
+  servedReleaseStartedAt: syntheticServedReleaseStartedAt
+});

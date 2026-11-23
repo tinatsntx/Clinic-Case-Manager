@@ -53,7 +53,7 @@ interface StoredRelease {
 
 interface StoredCandidate extends ImprovementCandidateInput {
   revision: number;
-  status: "evaluated" | "released";
+  status: "evaluated" | "released" | "rejected";
   createdAt: number;
 }
 
@@ -76,7 +76,7 @@ export class InMemoryImprovementStore implements ImprovementStore {
   >();
   /** `${releaseId}\0${contributorHash}` -> assigned_at, written only when getConfig serves a release. */
   readonly assignments = new Map<string, number>();
-  readonly datasets = new Map<string, ImprovementAnalysisCandidateRecord["dataset"]>();
+  readonly datasets = new Map<string, ImprovementAnalysisCandidateRecord["dataset"] & { status: "frozen" | "retired" }>();
   readonly receipts = new Map<string, { datasetId: string; candidate: ImprovementCandidateInput }>();
   readonly candidates = new Map<string, StoredCandidate>();
   /** Candidate ids written by recordAnalysisCandidate (the only ones eligible for reuse). */
@@ -184,6 +184,7 @@ export class InMemoryImprovementStore implements ImprovementStore {
     if (
       !candidate ||
       candidate.revision !== release.expectedCandidateRevision ||
+      !(candidate.status === "evaluated" || candidate.status === "released") ||
       !improvementStatusesReleasable(candidate) ||
       Date.parse(candidate.expiresAt) <= this.now() ||
       Date.parse(release.expiresAt) <= this.now()
@@ -381,10 +382,34 @@ export class InMemoryImprovementStore implements ImprovementStore {
     if (scope.synthetic !== (dataset.dataPosture === "synthetic")) {
       throw new Error("Improvement analysis dataset posture does not match the account scope.");
     }
-    const open = [...this.candidates.values()]
+    // Mirrors improvementAnalysisOpenCandidatesSql: open, unexpired analysis candidates whose
+    // receipt dataset is still frozen, for the exact versions.
+    const openAnalysis = [...this.candidates.values()].filter(
+      (stored) =>
+        this.analysisCandidateIds.has(stored.candidateId) &&
+        (stored.status === "evaluated" || stored.status === "released") &&
+        this.datasets.get(this.receipts.get(stored.evaluationReceiptId)?.datasetId ?? "")?.status === "frozen" &&
+        stored.changeKind === "runtime_configuration" &&
+        stored.riskClass === "nonclinical_runtime" &&
+        stored.candidateConfigVersion === candidate.candidateConfigVersion &&
+        stored.baselineConfigVersion === candidate.baselineConfigVersion &&
+        Date.parse(stored.expiresAt) > this.now()
+    );
+    // Mirrors the Postgres supersede: adverse evaluated evidence rejects older passing analysis
+    // candidates. Applied only when this write is not blocked (Postgres rolls a blocked write back).
+    const superseded =
+      candidate.hardGateStatus !== "not_evaluated" && !improvementStatusesReleasable(candidate)
+        ? openAnalysis.filter((stored) => stored.candidateId !== candidate.candidateId && improvementStatusesReleasable(stored))
+        : [];
+    const supersede = () => {
+      for (const stored of superseded) {
+        stored.status = "rejected";
+        stored.revision += 1;
+      }
+    };
+    const open = openAnalysis
       .filter(
         (stored) =>
-          this.analysisCandidateIds.has(stored.candidateId) &&
           stored.changeKind === "runtime_configuration" &&
           stored.riskClass === "nonclinical_runtime" &&
           stored.candidateConfigVersion === candidate.candidateConfigVersion &&
@@ -398,12 +423,27 @@ export class InMemoryImprovementStore implements ImprovementStore {
       )
       .sort((left, right) => right.createdAt - left.createdAt)
       .find((stored) => JSON.stringify(statusTuple(stored)) === JSON.stringify(statusTuple(candidate)));
-    if (open) return { status: "existing_open_candidate", candidate: storedView(open) };
+    if (open) {
+      supersede();
+      return { status: "existing_open_candidate", candidate: storedView(open) };
+    }
 
     this.analysisWrites += 1;
-    const stagedDataset = !this.datasets.has(dataset.datasetId);
-    const stagedReceipt = !this.receipts.has(candidate.evaluationReceiptId);
-    if (stagedDataset) this.datasets.set(dataset.datasetId, { ...dataset });
+    const existingDataset = this.datasets.get(dataset.datasetId);
+    if (
+      existingDataset &&
+      (existingDataset.status !== "frozen" ||
+        existingDataset.datasetVersion !== dataset.datasetVersion ||
+        existingDataset.dataPosture !== dataset.dataPosture ||
+        existingDataset.fixtureCount !== dataset.fixtureCount)
+    ) {
+      return { status: "blocked" };
+    }
+    const existingReceipt = this.receipts.get(candidate.evaluationReceiptId);
+    if (existingReceipt && existingReceipt.datasetId !== dataset.datasetId) return { status: "blocked" };
+    const stagedDataset = !existingDataset;
+    const stagedReceipt = !existingReceipt;
+    if (stagedDataset) this.datasets.set(dataset.datasetId, { ...dataset, status: "frozen" });
     if (stagedReceipt) {
       this.receipts.set(candidate.evaluationReceiptId, { datasetId: dataset.datasetId, candidate: { ...candidate } });
     }
@@ -415,6 +455,7 @@ export class InMemoryImprovementStore implements ImprovementStore {
       return { status: "blocked" };
     }
     this.analysisCandidateIds.add(candidate.candidateId);
+    supersede();
     return { status: written.status, candidate: storedView(this.candidates.get(candidate.candidateId)!) };
   }
 

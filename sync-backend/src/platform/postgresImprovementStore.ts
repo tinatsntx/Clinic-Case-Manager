@@ -21,6 +21,7 @@ import {
   improvementAnalysisReceiptIdForDataset,
   improvementAnalysisServedReleaseStages,
   improvementAnalysisWindowDays,
+  improvementStatusesReleasable,
   type ImprovementAnalysisCandidateRecord,
   type ImprovementAnalysisStoredCandidate,
   type ImprovementAnalysisWriteResult,
@@ -215,6 +216,25 @@ WHERE candidate.account_id = $1 AND candidate.candidate_config_version = $2
   AND candidate.change_kind = 'runtime_configuration' AND candidate.risk_class = 'nonclinical_runtime'
   AND candidate.status IN ('evaluated', 'released') AND candidate.expires_at > CURRENT_TIMESTAMP
 ORDER BY candidate.created_at DESC, candidate.candidate_id ASC`;
+
+/**
+ * Supersede an older passing analysis candidate: status 'rejected' (never releasable) and a revision
+ * bump, so neither its stored gates nor its old revision can pass the release path again.
+ */
+export const improvementAnalysisSupersedeCandidateSql = `UPDATE improvement_candidates
+SET status = 'rejected', revision = revision + 1, updated_at = CURRENT_TIMESTAMP
+WHERE account_id = $1 AND candidate_id = $2 AND revision = $3 AND status IN ('evaluated', 'released')
+RETURNING revision`;
+
+/** The stored dataset a deterministic analysis dataset id resolves to (verified before any replay). */
+export const improvementAnalysisStoredDatasetSql = `SELECT dataset_version, data_posture, fixture_count, status
+FROM improvement_evaluation_datasets
+WHERE account_id = $1 AND dataset_id = $2`;
+
+/** The dataset the stored evaluation receipt points at (verified before any replay). */
+export const improvementAnalysisStoredReceiptDatasetSql = `SELECT dataset_id
+FROM improvement_evaluation_receipts
+WHERE account_id = $1 AND receipt_id = $2`;
 
 const storedCandidateColumns = `candidate_id, revision, status, change_kind, risk_class, baseline_config_version,
        candidate_config_version, rollback_config_version, sample_count,
@@ -568,6 +588,25 @@ export class PostgresImprovementStore implements ImprovementStore {
       candidate.candidateConfigVersion,
       candidate.baselineConfigVersion
     ]);
+
+    // Adverse evidence supersedes older passing analysis candidates for the same account and
+    // configuration, under the same (account, version) lock createRelease re-checks under. Adverse
+    // means this rerun actually evaluated the configuration (or saw a safety signal) and the result
+    // is not releasable-class. A not_evaluated rerun (too little verified evidence) is not adverse.
+    // Done before the dedupe return so an equivalent adverse rerun still invalidates them.
+    if (analysisEvidenceAdverse(candidate)) {
+      for (const row of open.rows) {
+        if (row.candidate_id === candidate.candidateId) continue;
+        if (!analysisGenerated(row) || !storedStatusesReleasable(row)) continue;
+        const superseded = await client.query(improvementAnalysisSupersedeCandidateSql, [
+          scope.accountId,
+          row.candidate_id,
+          integerFrom(row.revision)
+        ]);
+        if (superseded.rows.length !== 1) throw new ImprovementAnalysisBlockedRollback();
+      }
+    }
+
     const equivalent = open.rows.find((row) => analysisCandidateEquivalent(row, record));
     if (equivalent) {
       const storedConfig = await client.query(
@@ -597,6 +636,12 @@ export class PostgresImprovementStore implements ImprovementStore {
         dataset.fixtureCount
       ]
     );
+    // A deterministic dataset id may already exist (replay). Accept it only when the stored row is
+    // the same frozen dataset; a retired, draft, or different row rolls the whole write back.
+    const storedDataset = await client.query(improvementAnalysisStoredDatasetSql, [scope.accountId, dataset.datasetId]);
+    if (storedDataset.rows.length !== 1 || !analysisDatasetMatches(storedDataset.rows[0], record)) {
+      throw new ImprovementAnalysisBlockedRollback();
+    }
     await client.query(
       `INSERT INTO improvement_evaluation_receipts (
          account_id, account_kind, synthetic, receipt_id, dataset_id, baseline_version, candidate_version,
@@ -625,6 +670,14 @@ export class PostgresImprovementStore implements ImprovementStore {
         candidate.abandonmentRegressionStatus
       ]
     );
+    // The receipt must belong to exactly this dataset, whether just inserted or replayed.
+    const storedReceipt = await client.query(improvementAnalysisStoredReceiptDatasetSql, [
+      scope.accountId,
+      candidate.evaluationReceiptId
+    ]);
+    if (storedReceipt.rows.length !== 1 || String(storedReceipt.rows[0].dataset_id) !== dataset.datasetId) {
+      throw new ImprovementAnalysisBlockedRollback();
+    }
 
     const written = await this.createCandidateWithClient(client, scope, candidate);
     if (written.status === "blocked" || written.revision === null) {
@@ -774,15 +827,17 @@ export class PostgresImprovementStore implements ImprovementStore {
           : adminResult("blocked", null);
       }
 
-      const candidates = await client.query(
-        `SELECT revision, change_kind, risk_class, hard_gate_status, data_quality_status,
-                correction_regression_status, rework_regression_status,
-                error_regression_status, abandonment_regression_status,
-                candidate_config_version, rollback_config_version, sample_count, expires_at, status
-         FROM improvement_candidates
-         WHERE account_id = $1 AND candidate_id = $2`,
-        [scope.accountId, release.candidateId]
-      );
+      const readCandidate = () =>
+        client.query(
+          `SELECT revision, change_kind, risk_class, hard_gate_status, data_quality_status,
+                  correction_regression_status, rework_regression_status,
+                  error_regression_status, abandonment_regression_status,
+                  candidate_config_version, rollback_config_version, sample_count, expires_at, status
+           FROM improvement_candidates
+           WHERE account_id = $1 AND candidate_id = $2`,
+          [scope.accountId, release.candidateId]
+        );
+      const candidates = await readCandidate();
       if (
         candidates.rows.length !== 1 ||
         !candidateIsRuntimeReleasable(candidates.rows[0], release.expectedCandidateRevision) ||
@@ -790,11 +845,21 @@ export class PostgresImprovementStore implements ImprovementStore {
       ) {
         return adminResult("blocked", null);
       }
-      const candidate = candidates.rows[0];
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text))", [
         scope.accountId,
-        String(candidate.candidate_config_version)
+        String(candidates.rows[0].candidate_config_version)
       ]);
+      // Re-read under the configuration lock: an analysis rerun holding this lock may have just
+      // superseded (rejected) the candidate after the first read.
+      const locked = await readCandidate();
+      if (
+        locked.rows.length !== 1 ||
+        locked.rows[0].candidate_config_version !== candidates.rows[0].candidate_config_version ||
+        !candidateIsRuntimeReleasable(locked.rows[0], release.expectedCandidateRevision)
+      ) {
+        return adminResult("blocked", null);
+      }
+      const candidate = locked.rows[0];
       const history = await client.query(
         `SELECT release_id, stage, status, stage_started_at, expires_at
          FROM improvement_releases
@@ -1158,14 +1223,48 @@ function candidateMatches(row: QueryRow, candidate: ImprovementCandidateInput): 
   );
 }
 
-function analysisCandidateEquivalent(row: QueryRow, record: ImprovementAnalysisCandidateRecord): boolean {
-  const { candidate, dataset } = record;
+/** An open-candidate row whose ids derive from its own analysis dataset (never a manual candidate). */
+function analysisGenerated(row: QueryRow): boolean {
   const datasetId = String(row.dataset_id ?? "");
   return (
     row.candidate_id === improvementAnalysisCandidateIdForDataset(datasetId) &&
     row.evaluation_receipt_id === improvementAnalysisReceiptIdForDataset(datasetId) &&
     typeof row.dataset_version === "string" &&
-    row.dataset_version.startsWith(improvementAnalysisDatasetVersionPrefix) &&
+    row.dataset_version.startsWith(improvementAnalysisDatasetVersionPrefix)
+  );
+}
+
+function analysisEvidenceAdverse(candidate: ImprovementCandidateInput): boolean {
+  return candidate.hardGateStatus !== "not_evaluated" && !improvementStatusesReleasable(candidate);
+}
+
+type ImprovementAnalysisStatusTuple = Parameters<typeof improvementStatusesReleasable>[0];
+
+function storedStatusesReleasable(row: QueryRow): boolean {
+  return improvementStatusesReleasable({
+    hardGateStatus: String(row.hard_gate_status),
+    dataQualityStatus: String(row.data_quality_status),
+    correctionRegressionStatus: String(row.correction_regression_status),
+    reworkRegressionStatus: String(row.rework_regression_status),
+    errorRegressionStatus: String(row.error_regression_status),
+    abandonmentRegressionStatus: String(row.abandonment_regression_status)
+  } as ImprovementAnalysisStatusTuple);
+}
+
+function analysisDatasetMatches(row: QueryRow, record: ImprovementAnalysisCandidateRecord): boolean {
+  const { dataset } = record;
+  return (
+    row.status === "frozen" &&
+    row.dataset_version === dataset.datasetVersion &&
+    row.data_posture === dataset.dataPosture &&
+    integerFrom(row.fixture_count) === dataset.fixtureCount
+  );
+}
+
+function analysisCandidateEquivalent(row: QueryRow, record: ImprovementAnalysisCandidateRecord): boolean {
+  const { candidate, dataset } = record;
+  return (
+    analysisGenerated(row) &&
     row.dataset_status === "frozen" &&
     row.data_posture === dataset.dataPosture &&
     row.change_kind === candidate.changeKind &&

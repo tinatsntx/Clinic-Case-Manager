@@ -1169,6 +1169,95 @@ describe("admin-triggered improvement analysis runs", () => {
     }
   });
 
+  it("returns 409 for the original passing candidate id and revision after a rerun finds a regression", async () => {
+    const fixture = await activeCanaryFixture();
+    try {
+      expect(await fixture.getConfig(fixture.canaryUser)).toMatchObject({ source: "release", activeReleaseId: fixture.canaryReleaseId });
+      fixture.store.clockOffsetMs += 60_000;
+      await fixture.post(fixture.canaryUser, [
+        ...syntheticEvents("builtin.v1", "b", { started: 150, completed: 110, succeeded: 20 }),
+        ...syntheticEvents("runtime.completion-guided.v1", "d", { started: 110, completed: 105, succeeded: 20 }, new Date().toISOString())
+      ]);
+      const passing = (await fixture.runAnalysis()).json();
+      expect(passing).toMatchObject({
+        status: "candidate_created",
+        candidate: { revision: 1, hardGateStatus: "passed", releasable: true, notReleasableReason: null }
+      });
+      const original = passing.candidate.candidateId as string;
+
+      // Later served-release runs of the same configuration: 60 more runs abandoned (synthetic only).
+      fixture.store.clockOffsetMs += 60_000;
+      const occurredAt = new Date().toISOString();
+      await fixture.post(
+        fixture.canaryUser,
+        Array.from({ length: 60 }, (_, index) => {
+          const workflowRunId = `f0000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+          const common = { workflowRunId, occurredAt, appSurface: "web", workflow: "case_management", configurationVersion: "runtime.completion-guided.v1", modelLabel: undefined };
+          return [
+            event({ ...common, eventId: `f1111111-0000-4000-8000-${String(index * 2).padStart(12, "0")}`, stage: "capture", eventType: "workflow_started" }),
+            event({ ...common, eventId: `f1111111-0000-4000-8000-${String(index * 2 + 1).padStart(12, "0")}`, stage: "human_check", eventType: "workflow_abandoned" })
+          ];
+        }).flat()
+      );
+      const adverse = await fixture.runAnalysis();
+      expect(adverse.statusCode).toBe(201);
+      expect(adverse.json()).toMatchObject({
+        status: "candidate_created",
+        released: false,
+        candidate: { abandonmentRegressionStatus: "regression", releasable: false }
+      });
+      expect(adverse.json().candidate.candidateId).not.toBe(original);
+
+      // The earlier passing candidate is no longer releasable at its original id and revision ...
+      const stale = await fixture.releaseCandidate(original, "synthetic", "90000000-0000-4000-8000-0000000000c1");
+      expect(stale.statusCode).toBe(409);
+      expect(stale.json()).toEqual({ error: "improvement_transition_blocked" });
+      // ... nor at its bumped revision, because it is rejected.
+      const bumped = await fixture.app.inject({
+        method: "POST",
+        url: "/v1/improvement/admin/releases",
+        headers: fixture.headersFor(fixture.canaryUser),
+        payload: { ...release(original, "synthetic", "90000000-0000-4000-8000-0000000000c2"), expectedCandidateRevision: 2 }
+      });
+      expect(bumped.statusCode).toBe(409);
+      expect(fixture.store.candidates.get(original)).toMatchObject({ status: "rejected", revision: 2 });
+      expect(fixture.store.releases.some((entry) => entry.candidateId === original)).toBe(false);
+    } finally {
+      await fixture.app.close();
+    }
+  });
+
+  it("returns 409 for a rerun against a retired analysis dataset instead of the original candidate", async () => {
+    const store = new InMemoryImprovementStore();
+    const { app } = analysisApp("owner", store);
+    try {
+      for (const batch of batches(syntheticEvents("builtin.v1", "a", { started: 150, completed: 110, succeeded: 20 }))) {
+        const accepted = await app.inject({
+          method: "POST",
+          url: "/v1/improvement/events/batch",
+          headers,
+          payload: { schemaVersion: improvementEventBatchSchemaVersion, events: batch }
+        });
+        expect(accepted.statusCode).toBe(202);
+      }
+      const runAnalysis = () =>
+        app.inject({ method: "POST", url: "/v1/improvement/admin/analysis-runs", headers, payload: analysisRunBody });
+      const first = await runAnalysis();
+      expect(first.statusCode).toBe(201);
+      expect(store.datasets.size).toBe(1);
+      const [[datasetId, dataset]] = [...store.datasets.entries()];
+      store.datasets.set(datasetId, { ...dataset, status: "retired" });
+
+      const rerun = await runAnalysis();
+      expect(rerun.statusCode).toBe(409);
+      expect(rerun.json()).toEqual({ error: "improvement_transition_blocked" });
+      expect(store.candidates.size).toBe(1);
+      expect(store.datasets.get(datasetId)?.status).toBe("retired");
+    } finally {
+      await app.close();
+    }
+  });
+
   it("persists only the non-synthetic account named in IMPROVEMENT_ANALYSIS_DATASET_APPROVALS", async () => {
     const approvedAccountId = "10000000-0000-4000-8000-0000000000c1";
     const otherAccountId = "10000000-0000-4000-8000-0000000000c2";

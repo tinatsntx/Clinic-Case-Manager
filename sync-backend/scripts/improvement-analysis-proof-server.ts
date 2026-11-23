@@ -9,7 +9,9 @@
 // included, is refused before a connection is opened), verifies a probe connection (Unix-socket
 // connection, port, database, user, and a local postgres backend owned by the current uid) before
 // migrations, verifies EVERY migration connection the same way before its first statement, and
-// requires the app config to use that identical URL before the app is built.
+// requires the app config to use that identical URL before the app is built. On the probe
+// connection, before any migration, it also refuses a database that is not empty or proof-only
+// (checkProofDatabaseContent; the guard also refuses a name not starting with ccm_improvement_proof).
 // Never use this for staging or production. It does not load .env files, and nothing it imports
 // does (src/db/migrate.ts loads dotenv only in its own CLI entry), so a working-directory .env can
 // never supply the disposable confirmation, the database URL, or the migration setting.
@@ -41,6 +43,7 @@ interface ProofDbGuard {
     deps?: { processOwner: ProcessOwner; getuid: () => number | undefined }
   ): Promise<string | null>;
   localProcessOwner: ProcessOwner;
+  checkProofDatabaseContent(client: ProofDbClient): Promise<string | null>;
 }
 
 export interface ProofServerDependencies {
@@ -102,12 +105,20 @@ export async function launchProofServer(env: NodeJS.ProcessEnv, deps: ProofServe
   let config: AppConfig;
   try {
     // 1. Probe the exact endpoint before anything else touches it.
+    //    Then, on that verified connection, refuse a database that is not empty or proof-only.
     const probe = verifiedPool(guard, deps.createPool(databaseUrl), databaseUrl, processOwner);
+    let contentRefusal: string | null;
     try {
-      (await probe.connect()).release();
+      const client = await probe.connect();
+      try {
+        contentRefusal = await guard.checkProofDatabaseContent(client);
+      } finally {
+        client.release();
+      }
     } finally {
       await probe.end();
     }
+    if (contentRefusal) return { status: "refused", reason: contentRefusal };
 
     // 2. The app must use the identical URL (no other env source may substitute a different one).
     config = deps.loadConfig(env);

@@ -10,7 +10,7 @@
 //   npm ci
 //   IMPROVEMENT_PROOF_DISPOSABLE_DB=yes \
 //   NODE_ENV=development \
-//   DATABASE_URL='postgres:///<db>?host=/abs/path/pgsock&port=5544&user=<user>&password=<password>' \
+//   DATABASE_URL='postgres:///ccm_improvement_proof?host=/abs/path/pgsock&port=5544&user=<user>&password=<password>' \
 //   node scripts/improvement-analysis-local-proof.mjs
 //
 // Refuses to run unless ALL of these hold (scripts/improvement-proof-db-guard.mjs):
@@ -24,6 +24,14 @@
 //     connection), the server port, current_database(), and current_user equal the URL's, and
 //     pg_backend_pid() is a local "postgres" process owned by the current uid. A same-port SSH
 //     forward to a remote server's loopback is therefore refused (it needs a TCP host).
+//   - the database name starts with "ccm_improvement_proof" (refused before connecting), and on the
+//     verified connection, BEFORE the launcher migrates anything, the database is empty or holds
+//     only rows an earlier proof run wrote (proof-marked synthetic demo accounts with fixed display
+//     names, "synthetic-proof-" memberships, improvement rows they own, migration bookkeeping).
+//     Parent and launcher both run this check. RESIDUAL RISK: this is a mitigation, not a
+//     proof-owned cluster. A wrong database that is empty or proof-only and named
+//     ccm_improvement_proof* is still accepted, and migrations would add the schema to it. Any
+//     database holding a non-proof row is refused before the first migration statement.
 // It passes that exact DATABASE_URL string to scripts/improvement-analysis-proof-server.ts, which
 // re-runs the same guard itself (also when invoked directly), verifies a probe connection and then
 // each migration connection before its first statement, requires the app to use the same URL, and
@@ -42,15 +50,26 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import {
+  checkProofDatabaseContent,
   checkSocketDirectory,
   databaseNameFromUrl,
   guardEnvironment,
   parseProofDatabaseUrl,
+  proofAccountDisplayNames,
   proofDatabaseIdentitySql,
   verifyConnectedDatabase
 } from "./improvement-proof-db-guard.mjs";
 
-export { checkSocketDirectory, databaseNameFromUrl, guardEnvironment, parseProofDatabaseUrl, verifyConnectedDatabase };
+export {
+  checkProofDatabaseContent,
+  checkSocketDirectory,
+  databaseNameFromUrl,
+  guardEnvironment,
+  parseProofDatabaseUrl,
+  verifyConnectedDatabase
+};
+
+const [PROOF_ACCOUNT_NAME, PROOF_ISOLATION_ACCOUNT_NAME, PROOF_CANARY_ACCOUNT_NAME] = proofAccountDisplayNames;
 
 const DUMMY_HASH_SECRET = "synthetic-local-proof-hash-secret-0000";
 const SCHEMA_VERSION = "1.0.0";
@@ -372,6 +391,12 @@ async function main() {
   }
   const where = await db.query(proofDatabaseIdentitySql);
   pass("0 database is local and matches the URL", JSON.stringify(where.rows[0]));
+  const contentRefusal = await checkProofDatabaseContent(db);
+  if (contentRefusal) {
+    await db.end().catch(() => undefined);
+    refuse(contentRefusal);
+  }
+  pass("0a database is empty or holds only rows from earlier proof runs (checked before any migration)");
 
   // 0b. The launcher guards itself when invoked directly: a socket URL without an explicit port is
   //     refused (exit 2) before it opens any connection, migrates, or listens.
@@ -399,6 +424,18 @@ async function main() {
     /TCP/u.test(tcpRefusal ?? "") && tcpDirect.code === 2 && !tcpDirect.listened,
     "0c TCP loopback URL for the same port/user/db refused by parent guard and by the launcher (no connection, no listener)",
     `parent: ${tcpRefusal}; launcher exit ${tcpDirect.code}`
+  );
+
+  // 0d. Another database on the same private socket (the wrong-database mistake) is refused by
+  //     name before any connection, by the parent guard and by the launcher invoked directly.
+  const otherDbUrl = new URL(databaseUrl);
+  otherDbUrl.pathname = "/postgres";
+  const otherDbRefusal = guardEnvironment({ ...process.env, DATABASE_URL: otherDbUrl.toString() });
+  const otherDbDirect = await launcherExitCode(otherDbUrl.toString());
+  check(
+    /must start with ccm_improvement_proof/u.test(otherDbRefusal ?? "") && otherDbDirect.code === 2 && !otherDbDirect.listened,
+    "0d a non-proof database name on the same socket refused by parent guard and by the launcher (no connection, no listener)",
+    `parent: ${otherDbRefusal}; launcher exit ${otherDbDirect.code}`
   );
 
   const server = startServer(databaseUrl);
@@ -435,14 +472,14 @@ async function main() {
       if (canaryBucket(accountId, candidateUser) < 10) admin = candidateUser;
     }
     if (!check(admin !== null, "3a synthetic canary admin found")) return;
-    await insertAccount(db, accountId, "Synthetic Improvement Proof", admin, "owner");
+    await insertAccount(db, accountId, PROOF_ACCOUNT_NAME, admin, "owner");
     pass("3b synthetic demo account and owner membership inserted", `bucket ${canaryBucket(accountId, admin)}`);
 
     // Second synthetic account: operator (for role denial + isolation) and one EXPIRED event row
     // that the analysis must not delete.
     const otherAccountId = randomUUID();
     const operator = `synthetic-proof-operator-${otherAccountId}`;
-    await insertAccount(db, otherAccountId, "Synthetic Improvement Proof Isolation", operator, "operator");
+    await insertAccount(db, otherAccountId, PROOF_ISOLATION_ACCOUNT_NAME, operator, "operator");
     const expiredEventId = await insertExpiredEvent(db, otherAccountId);
     pass("3c second synthetic account with operator and one expired event row inserted");
 
@@ -681,7 +718,7 @@ async function main() {
     const canaryOwner = syntheticActor(canaryAccountId, "synthetic-proof-canary-owner", (bucket) => bucket < 10);
     const outsider = syntheticActor(canaryAccountId, "synthetic-proof-outsider", (bucket) => bucket >= 25);
     if (!check(canaryOwner !== null && outsider !== null, "15a account B canary owner and non-canary operator found")) return;
-    await insertAccount(db, canaryAccountId, "Synthetic Improvement Proof Canary", canaryOwner, "owner");
+    await insertAccount(db, canaryAccountId, PROOF_CANARY_ACCOUNT_NAME, canaryOwner, "owner");
     await db.query(
       `INSERT INTO caseproof_account_memberships (
          id, account_id, account_kind, synthetic, user_id, role, status, created_at, updated_at

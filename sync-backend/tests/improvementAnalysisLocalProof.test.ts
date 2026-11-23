@@ -8,6 +8,7 @@ import type { AppConfig } from "../src/config";
 import { runMigrations } from "../src/db/migrate";
 import { launchProofServer, type ProofServerDependencies } from "../scripts/improvement-analysis-proof-server";
 import {
+  checkProofDatabaseContent,
   checkSocketDirectory,
   guardEnvironment,
   parseProofDatabaseUrl,
@@ -117,6 +118,50 @@ class ScriptedProofPool {
     this.ended += 1;
   }
 }
+
+/**
+ * Scripted catalog/content answers for checkProofDatabaseContent. `tables` lists schema.table names
+ * that exist; `populated` the ones holding rows; `nonProof` per-check counts of non-proof rows.
+ */
+function contentClient(options: {
+  tables?: string[];
+  populated?: string[];
+  nonProof?: { accounts?: number; memberships?: number; improvement?: Record<string, number> };
+  failOn?: RegExp;
+} = {}) {
+  const statements: string[] = [];
+  const populated = new Set(options.populated ?? []);
+  return {
+    statements,
+    query: async (sql: string) => {
+      statements.push(sql);
+      if (options.failOn?.test(sql)) throw new Error("synthetic catalog failure");
+      if (/FROM pg_class/u.test(sql)) {
+        return {
+          rows: (options.tables ?? []).map((name) => {
+            const [schema_name, table_name] = name.split(".");
+            return { schema_name, table_name };
+          })
+        };
+      }
+      const exists = /SELECT EXISTS \(SELECT 1 FROM "([^"]+)"\."([^"]+)"\)/u.exec(sql);
+      if (exists) return { rows: [{ has_rows: populated.has(`${exists[1]}.${exists[2]}`) }] };
+      if (/FROM public\.caseproof_accounts WHERE NOT/u.test(sql)) return { rows: [{ count: String(options.nonProof?.accounts ?? 0) }] };
+      if (/FROM public\.caseproof_account_memberships/u.test(sql)) return { rows: [{ count: String(options.nonProof?.memberships ?? 0) }] };
+      const improvement = /FROM public\.(improvement_[a-z_]+)/u.exec(sql);
+      if (improvement) return { rows: [{ count: String(options.nonProof?.improvement?.[improvement[1]] ?? 0) }] };
+      return { rows: [] };
+    }
+  };
+}
+
+const proofOnlyTables = [
+  "public.ccm_schema_migrations",
+  "public.caseproof_accounts",
+  "public.caseproof_account_memberships",
+  "public.improvement_events",
+  "public.improvement_candidates"
+];
 
 function launcherDeps(pool: ScriptedProofPool, overrides: Partial<ProofServerDependencies> = {}) {
   const calls = { pools: [] as string[], migrations: 0, started: 0 };
@@ -231,6 +276,47 @@ describe("improvement analysis local proof guards", () => {
   });
 });
 
+describe("improvement analysis proof database content guard", () => {
+  it("refuses a database name that does not start with ccm_improvement_proof before connecting", () => {
+    for (const name of ["postgres", "ccm_sync", "caseproof", "CCM_IMPROVEMENT_PROOF", "ccm_improvement_proof-x", "xccm_improvement_proof"]) {
+      const url = socketUrl(privateDir).replace(`/${database}?`, `/${encodeURIComponent(name)}?`);
+      expect(parseProofDatabaseUrl(url).reason).toMatch(/must start with ccm_improvement_proof/u);
+      expect(guardEnvironment(env({ DATABASE_URL: url }))).toMatch(/must start with ccm_improvement_proof/u);
+    }
+    for (const name of ["ccm_improvement_proof", "ccm_improvement_proof_round6"]) {
+      const url = socketUrl(privateDir).replace(`/${database}?`, `/${name}?`);
+      expect(parseProofDatabaseUrl(url)).toMatchObject({ database: name });
+      expect(guardEnvironment(env({ DATABASE_URL: url }))).toBeNull();
+    }
+  });
+
+  it("accepts an empty database and one holding only earlier proof rows", async () => {
+    expect(await checkProofDatabaseContent(contentClient())).toBeNull();
+    // Freshly migrated but never seeded: tables exist, only migration bookkeeping holds rows.
+    expect(await checkProofDatabaseContent(contentClient({ tables: proofOnlyTables, populated: ["public.ccm_schema_migrations"] }))).toBeNull();
+    const rerun = contentClient({ tables: [...proofOnlyTables, "public.cdl_cases"], populated: proofOnlyTables });
+    expect(await checkProofDatabaseContent(rerun)).toBeNull();
+    // Proof-only content checks are parameterized by the fixed proof markers; nothing is written.
+    expect(rerun.statements.some((sql) => /\b(INSERT|UPDATE|DELETE|CREATE|DROP|ALTER|TRUNCATE)\b/u.test(sql))).toBe(false);
+    expect(rerun.statements.some((sql) => /improvement_events/u.test(sql) && /account_id NOT IN/u.test(sql))).toBe(true);
+  });
+
+  it.each([
+    ["rows in an application table the proof never writes", { tables: [...proofOnlyTables, "public.cdl_cases"], populated: ["public.cdl_cases"] }, /public\.cdl_cases/u],
+    ["rows in a table outside the public schema", { tables: ["other_app.accounts"], populated: ["other_app.accounts"] }, /other_app\.accounts/u],
+    ["an account a proof run did not create", { tables: proofOnlyTables, populated: proofOnlyTables, nonProof: { accounts: 1 } }, /caseproof_accounts rows/u],
+    ["a membership a proof run did not create", { tables: proofOnlyTables, populated: proofOnlyTables, nonProof: { memberships: 1 } }, /memberships/u],
+    [
+      "improvement rows not owned by a proof account",
+      { tables: proofOnlyTables, populated: proofOnlyTables, nonProof: { improvement: { improvement_events: 3 } } },
+      /improvement_events rows/u
+    ],
+    ["a catalog it cannot read", { failOn: /pg_class/u }, /could not verify/u]
+  ])("refuses a database with %s", async (_label, options, reason) => {
+    expect(await checkProofDatabaseContent(contentClient(options))).toMatch(reason);
+  });
+});
+
 describe("improvement analysis proof launcher (also when invoked directly)", () => {
   it("refuses a forwarded TCP loopback endpoint before opening any connection, migration, or app", async () => {
     const pool = new ScriptedProofPool([localIdentity]);
@@ -288,6 +374,34 @@ describe("improvement analysis proof launcher (also when invoked directly)", () 
     expect(calls.started).toBe(0);
     // The migration connection ran ONLY the identity check: no lock, no BEGIN, no DDL.
     expect(pool.statements[1]).toEqual([expect.stringMatching(/inet_server_addr/u)]);
+  });
+
+  it("refuses a database that is not empty or proof-only on its probe connection, before any migration or app start", async () => {
+    const content = contentClient({ tables: [...proofOnlyTables, "public.cdl_cases"], populated: ["public.cdl_cases"] });
+    const statements: string[][] = [];
+    const pool = {
+      async connect() {
+        const log: string[] = [];
+        statements.push(log);
+        return {
+          query: async (sql: string) => {
+            log.push(sql);
+            return /inet_server_addr/u.test(sql) ? { rows: [localIdentity] } : content.query(sql);
+          },
+          release: () => undefined
+        };
+      },
+      async end() {}
+    };
+    const { deps, calls } = launcherDeps(pool as unknown as ScriptedProofPool);
+    const outcome = await launchProofServer(env(), deps);
+    expect(outcome).toEqual({ status: "refused", reason: expect.stringMatching(/public\.cdl_cases/u) });
+    expect(calls.migrations).toBe(0);
+    expect(calls.started).toBe(0);
+    // One probe connection: identity check, then read-only catalog/content reads; no lock or DDL.
+    expect(statements).toHaveLength(1);
+    expect(statements[0][0]).toMatch(/inet_server_addr/u);
+    expect(statements[0].some((sql) => /pg_advisory|BEGIN|CREATE|INSERT/u.test(sql))).toBe(false);
   });
 
   it("refuses a socket URL without an explicit port before opening any connection", async () => {

@@ -585,9 +585,9 @@ function analysisApp(
 function syntheticEvents(
   configurationVersion: string,
   runPrefix: string,
-  counts: { started: number; completed: number; succeeded: number }
+  counts: { started: number; completed: number; succeeded: number },
+  occurredAt = new Date(Date.now() - 60_000).toISOString()
 ) {
-  const occurredAt = new Date(Date.now() - 60_000).toISOString();
   const runId = (index: number) => `${runPrefix}0000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
   let serial = 0;
   const next = (eventType: string, index: number, stage: string) =>
@@ -1018,9 +1018,12 @@ describe("admin-triggered improvement analysis runs", () => {
         activeReleaseId: "90000000-0000-4000-8000-0000000000f3"
       });
 
-      // Runs received after the served percent_10 release started are counted.
+      // Runs that OCCURRED and were received after the contributor was served (assigned) the
+      // percent_10 release are counted. The fixture is generated only after that assignment.
       store.clockOffsetMs += 60_000;
-      await post(syntheticEvents("runtime.completion-guided.v1", "d", { started: 110, completed: 105, succeeded: 20 }));
+      await post(
+        syntheticEvents("runtime.completion-guided.v1", "d", { started: 110, completed: 105, succeeded: 20 }, new Date().toISOString())
+      );
       const analysis = await runAnalysis();
       expect(analysis.statusCode).toBe(201);
       const body = analysis.json();
@@ -1069,6 +1072,52 @@ describe("admin-triggered improvement analysis runs", () => {
       });
       expect(analysis.body).not.toContain(fixture.outsider);
       expect((await fixture.releaseCandidate(body.candidate.candidateId, "synthetic", "90000000-0000-4000-8000-0000000000b6")).statusCode).toBe(409);
+    } finally {
+      await fixture.app.close();
+    }
+  });
+
+  it("does not count pre-assignment workflows that the assigned contributor uploads after assignment", async () => {
+    const fixture = await activeCanaryFixture();
+    try {
+      // Ten minutes into the active canary, the canary contributor is served (and assigned) the release.
+      fixture.store.clockOffsetMs += 10 * 60_000;
+      expect(await fixture.getConfig(fixture.canaryUser)).toMatchObject({ source: "release", activeReleaseId: fixture.canaryReleaseId });
+      // One minute later the device uploads candidate-labeled runs that OCCURRED five minutes ago:
+      // after the stage started but before the assignment. Their receipt is after the assignment.
+      fixture.store.clockOffsetMs += 60_000;
+      const fiveMinutesAgo = new Date(Date.now() - 5 * 60_000).toISOString();
+      await fixture.post(fixture.canaryUser, [
+        ...syntheticEvents("builtin.v1", "b", { started: 150, completed: 110, succeeded: 20 }),
+        ...syntheticEvents("runtime.completion-guided.v1", "c", { started: 110, completed: 105, succeeded: 20 }, fiveMinutesAgo)
+      ]);
+      const analysis = await fixture.runAnalysis();
+      expect(analysis.statusCode).toBe(201);
+      const body = analysis.json();
+      expect(body).toMatchObject({
+        status: "candidate_created",
+        released: false,
+        candidateEvidence: { verification: "served_release", verifiedCompletedWorkflows: 0, excludedUnverifiedWorkflows: 110 },
+        candidate: {
+          hardGateStatus: "not_evaluated",
+          sampleCount: 0,
+          releasable: false,
+          notReleasableReason: "insufficient_verified_evidence"
+        }
+      });
+      expect((await fixture.releaseCandidate(body.candidate.candidateId, "synthetic", "90000000-0000-4000-8000-0000000000b9")).statusCode).toBe(409);
+
+      // Control: the same contributor's runs that occur after the assignment do count.
+      fixture.store.clockOffsetMs += 60_000;
+      await fixture.post(
+        fixture.canaryUser,
+        syntheticEvents("runtime.completion-guided.v1", "e", { started: 110, completed: 105, succeeded: 20 }, new Date().toISOString())
+      );
+      const control = (await fixture.runAnalysis()).json();
+      expect(control).toMatchObject({
+        candidateEvidence: { verification: "served_release", verifiedCompletedWorkflows: 105, excludedUnverifiedWorkflows: 110 },
+        candidate: { hardGateStatus: "passed", releasable: true }
+      });
     } finally {
       await fixture.app.close();
     }

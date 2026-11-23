@@ -92,11 +92,13 @@ export const improvementOpportunitySnapshotEventColumns: readonly string[] = Obj
  *   - the run has exactly one contributor, and improvement_canary_assignments holds an assigned=TRUE
  *     row for that contributor and that release (written only when GET /v1/improvement/config
  *     actually served the release to that contributor);
- *   - the server received the run's first event at or after both the release's stage start and the
- *     contributor's assignment;
- *   - the server received the run's last event before the release's active window ended: its
- *     expiry, or, once no longer active, the earliest of its status transition (updated_at), any
- *     rollback receipt, and any successor stage start.
+ *   - the run's earliest occurred_at AND the server's receipt of its first event are both at or
+ *     after the release's stage start and the contributor's assignment (so a workflow that happened
+ *     before the contributor was served the release never counts, even when uploaded afterwards;
+ *     ingestion accepts events up to 90 days old);
+ *   - the run's latest occurred_at AND the server's receipt of its last event are both before the
+ *     release's active window ended: its expiry, or, once no longer active, the earliest of its
+ *     status transition (updated_at), any rollback receipt, and any successor stage start.
  * Uncounted runs are reported only as excluded_unverified_workflows.
  * started = runs with workflow_started; completed = started AND completed;
  * abandoned = started AND abandoned AND NOT completed; corrected/reworked = completed AND flag;
@@ -114,6 +116,7 @@ export const improvementOpportunitySnapshotEventsSql = `WITH runs AS (
                   THEN event_count ELSE 0 END) AS successful_operations,
          SUM(CASE WHEN event_type IN ('ai_failed', 'sync_failed')
                   THEN event_count ELSE 0 END) AS failed_operations,
+         MIN(occurred_at) AS first_event_at,
          MAX(occurred_at) AS last_event_at,
          MIN(received_at) AS first_received_at,
          MAX(received_at) AS last_received_at,
@@ -159,7 +162,9 @@ classified AS (
               AND assignment.contributor_hash = runs.run_contributor
               AND assignment.assigned = TRUE
              WHERE served.config_version = runs.configuration_version
+               AND runs.first_event_at >= GREATEST(served.window_started_at, assignment.assigned_at)
                AND runs.first_received_at >= GREATEST(served.window_started_at, assignment.assigned_at)
+               AND runs.last_event_at < served.window_ended_at
                AND runs.last_received_at < served.window_ended_at
            ))) AS counted
   FROM runs

@@ -901,7 +901,12 @@ describe("Postgres improvement store", () => {
       "assignment.contributor_hash = runs.run_contributor",
       "assignment.assigned = TRUE",
       "runs.contributor_count = 1",
+      "MIN(occurred_at) AS first_event_at",
+      // Both the workflow's own timestamps and the server receipts must sit inside the same
+      // assignment + release window (a pre-assignment workflow uploaded later never counts).
+      "runs.first_event_at >= GREATEST(served.window_started_at, assignment.assigned_at)",
       "runs.first_received_at >= GREATEST(served.window_started_at, assignment.assigned_at)",
+      "runs.last_event_at < served.window_ended_at",
       "runs.last_received_at < served.window_ended_at",
       "CASE WHEN release.status = 'active' THEN release.expires_at",
       "FROM improvement_rollbacks rollback",

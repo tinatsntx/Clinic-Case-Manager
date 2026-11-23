@@ -61,7 +61,18 @@ export class InMemoryImprovementStore implements ImprovementStore {
   clockOffsetMs = 0;
   readonly events = new Map<
     string,
-    { fingerprint: string; event: ImprovementEventInput; receivedAt: number; contributorHash: string }
+    {
+      fingerprint: string;
+      event: ImprovementEventInput;
+      receivedAt: number;
+      /**
+       * occurredAt on the store clock. Tests advance `clockOffsetMs` to simulate days passing while
+       * the route still validates occurredAt against the real clock, so the client clock is modeled
+       * as in sync with the store clock at receipt: occurredAt + the offset when received.
+       */
+      occurredAtStoreMs: number;
+      contributorHash: string;
+    }
   >();
   /** `${releaseId}\0${contributorHash}` -> assigned_at, written only when getConfig serves a release. */
   readonly assignments = new Map<string, number>();
@@ -91,7 +102,13 @@ export class InMemoryImprovementStore implements ImprovementStore {
         if (existing.fingerprint !== fingerprint) throw new ImprovementEventReplayConflictError();
         continue;
       }
-      this.events.set(key, { fingerprint, event: { ...event }, receivedAt: this.now(), contributorHash });
+      this.events.set(key, {
+        fingerprint,
+        event: { ...event },
+        receivedAt: this.now(),
+        occurredAtStoreMs: Date.parse(event.occurredAt) + this.clockOffsetMs,
+        contributorHash
+      });
       accepted += 1;
     }
     return { accepted, duplicates: events.length - accepted, expiredPruned: 0 };
@@ -232,9 +249,16 @@ export class InMemoryImprovementStore implements ImprovementStore {
         .map((release) => release.stageStartedAt);
       return starts.length === 0 ? null : Math.min(...starts);
     };
-    // Mirrors the SQL: a candidate run counts only for a single assigned contributor whose run was
-    // received inside one served release's active window, after the assignment.
-    const verifiedByAssignment = (run: { version: string; contributors: Set<string>; firstReceived: number; lastReceived: number }) => {
+    // Mirrors the SQL: a candidate run counts only for a single assigned contributor whose run both
+    // OCCURRED and was RECEIVED inside one served release's active window, after the assignment.
+    const verifiedByAssignment = (run: {
+      version: string;
+      contributors: Set<string>;
+      firstOccurred: number;
+      lastOccurred: number;
+      firstReceived: number;
+      lastReceived: number;
+    }) => {
       if (run.contributors.size !== 1) return false;
       const [contributor] = [...run.contributors];
       return this.releases.some((release) => {
@@ -242,7 +266,13 @@ export class InMemoryImprovementStore implements ImprovementStore {
         const assignedAt = this.assignments.get(`${release.releaseId}\0${contributor}`);
         if (assignedAt === undefined) return false;
         const windowEnd = release.endedAt === null ? release.expiresAt : Math.min(release.expiresAt, release.endedAt);
-        return run.firstReceived >= Math.max(release.stageStartedAt, assignedAt) && run.lastReceived < windowEnd;
+        const windowStart = Math.max(release.stageStartedAt, assignedAt);
+        return (
+          run.firstOccurred >= windowStart &&
+          run.firstReceived >= windowStart &&
+          run.lastOccurred < windowEnd &&
+          run.lastReceived < windowEnd
+        );
       });
     };
     const runs = new Map<
@@ -253,13 +283,15 @@ export class InMemoryImprovementStore implements ImprovementStore {
         ok: number;
         failed: number;
         last: number;
+        firstOccurred: number;
+        lastOccurred: number;
         firstReceived: number;
         lastReceived: number;
         contributors: Set<string>;
       }
     >();
     const windowStart = this.now() - improvementAnalysisWindowDays * dayMs;
-    for (const { event, receivedAt, contributorHash } of this.accountEventRecords(scope)) {
+    for (const { event, receivedAt, occurredAtStoreMs, contributorHash } of this.accountEventRecords(scope)) {
       if (!analysisVersions.includes(event.configurationVersion)) continue;
       const occurred = Date.parse(event.occurredAt);
       if (occurred < windowStart) continue;
@@ -270,6 +302,8 @@ export class InMemoryImprovementStore implements ImprovementStore {
         ok: 0,
         failed: 0,
         last: 0,
+        firstOccurred: Number.POSITIVE_INFINITY,
+        lastOccurred: Number.NEGATIVE_INFINITY,
         firstReceived: Number.POSITIVE_INFINITY,
         lastReceived: 0,
         contributors: new Set<string>()
@@ -278,6 +312,8 @@ export class InMemoryImprovementStore implements ImprovementStore {
       if (["ai_succeeded", "sync_succeeded", "parser_completed"].includes(event.eventType)) run.ok += event.count ?? 1;
       if (["ai_failed", "sync_failed"].includes(event.eventType)) run.failed += event.count ?? 1;
       run.last = Math.max(run.last, occurred);
+      run.firstOccurred = Math.min(run.firstOccurred, occurredAtStoreMs);
+      run.lastOccurred = Math.max(run.lastOccurred, occurredAtStoreMs);
       run.firstReceived = Math.min(run.firstReceived, receivedAt);
       run.lastReceived = Math.max(run.lastReceived, receivedAt);
       run.contributors.add(contributorHash);

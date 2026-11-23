@@ -1,17 +1,59 @@
-import { describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AppConfig } from "../src/config";
 import { runMigrations } from "../src/db/migrate";
 import { launchProofServer, type ProofServerDependencies } from "../scripts/improvement-analysis-proof-server";
-// @ts-expect-error -- plain .mjs dev-only proof script without type declarations
-import { guardEnvironment, isLoopbackServerAddress, verifyConnectedDatabase } from "../scripts/improvement-analysis-local-proof.mjs";
+import {
+  checkSocketDirectory,
+  guardEnvironment,
+  parseProofDatabaseUrl,
+  verifyConnectedDatabase
+  // @ts-expect-error -- plain .mjs dev-only proof script without type declarations
+} from "../scripts/improvement-analysis-local-proof.mjs";
 
-// Synthetic, local-only endpoint pieces. Built by concatenation so no source line carries a
-// credentialed database URL literal (the Web Sync CI security scan forbids those).
+// Synthetic, local-only endpoint pieces. Socket URLs carry no userinfo, and the TCP URLs are built
+// by concatenation, so no source line holds a credentialed database URL literal (the Web Sync CI
+// security scan forbids those).
 const scheme = "postgres://";
 const syntheticUser = "synthetic";
 const syntheticPassword = "dummy";
-const credentialed = (hostPortDb: string, user = syntheticUser) => [scheme, user, ":", syntheticPassword, "@", hostPortDb].join("");
-const localUrl = credentialed("127.0.0.1:5544/ccm_improvement_proof");
+const database = "ccm_improvement_proof";
+const port = "5544";
+const tcpUrl = (hostPortDb: string) => [scheme, syntheticUser, ":", syntheticPassword, "@", hostPortDb].join("");
+const socketUrl = (dir: string, extra: Record<string, string | undefined> = {}) => {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries({ host: dir, port, user: syntheticUser, password: syntheticPassword, ...extra })) {
+    if (value !== undefined) params.append(key, value);
+  }
+  return `${scheme}/${database}?${params.toString()}`;
+};
+
+const backendRoot = resolve(__dirname, "..");
+const tsxBin = join(backendRoot, "node_modules", ".bin", "tsx");
+const uid = process.getuid?.() ?? -1;
+
+// A real private socket directory (mode 700, owned by us) holding a real Unix socket named for the
+// port. Nothing listens behind it as PostgreSQL; the launcher tests script every connection.
+let privateDir = "";
+let socketServer: Server;
+let localUrl = "";
+
+beforeAll(async () => {
+  privateDir = mkdtempSync(join(tmpdir(), "ccm-proof-sock-"));
+  chmodSync(privateDir, 0o700);
+  socketServer = createServer((socket) => socket.destroy());
+  await new Promise<void>((resolveListen) => socketServer.listen(join(privateDir, `.s.PGSQL.${port}`), resolveListen));
+  localUrl = socketUrl(privateDir);
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolveClose) => socketServer.close(() => resolveClose()));
+  rmSync(privateDir, { recursive: true, force: true });
+});
 
 function env(overrides: Record<string, string | undefined> = {}) {
   return { IMPROVEMENT_PROOF_DISPOSABLE_DB: "yes", NODE_ENV: "development", DATABASE_URL: localUrl, ...overrides };
@@ -21,7 +63,38 @@ function fakeClient(row: Record<string, unknown>) {
   return { query: async () => ({ rows: [row] }) };
 }
 
-const localIdentity = { server_addr: "127.0.0.1/32", server_port: 5544, database_name: "ccm_improvement_proof" };
+const localBackendPid = 424_242;
+const localIdentity = {
+  server_addr: null,
+  server_port: port,
+  database_name: database,
+  user_name: syntheticUser,
+  backend_pid: localBackendPid
+};
+/** Resolves only the scripted backend pid to a local postgres process owned by the current uid. */
+const localOwner = (pid: number) => (pid === localBackendPid ? { uid, command: "postgres" } : null);
+const connectionDeps = { processOwner: localOwner, getuid: () => uid };
+
+/** Fake lstat results for checkSocketDirectory. */
+function fakeStat(kind: "dir" | "socket" | "symlink" | "file", statUid: number, mode: number) {
+  return {
+    uid: statUid,
+    mode,
+    isDirectory: () => kind === "dir",
+    isSocket: () => kind === "socket",
+    isSymbolicLink: () => kind === "symlink"
+  };
+}
+function fakeFs(dir: ReturnType<typeof fakeStat> | null, socket: ReturnType<typeof fakeStat> | null) {
+  return {
+    getuid: () => 1000,
+    lstat: (path: string) => {
+      const stat = path.endsWith(`.s.PGSQL.${port}`) ? socket : dir;
+      if (!stat) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
+      return stat;
+    }
+  };
+}
 
 /** Each connect() hands out the next scripted server identity and records every statement. */
 class ScriptedProofPool {
@@ -60,47 +133,141 @@ function launcherDeps(pool: ScriptedProofPool, overrides: Partial<ProofServerDep
     startApp: async () => {
       calls.started += 1;
     },
+    processOwner: localOwner,
     ...overrides
   };
   return { deps, calls };
 }
 
 describe("improvement analysis local proof guards", () => {
-  it("accepts only an explicitly disposable, fully specified loopback endpoint outside production", () => {
+  it("accepts only the explicit Unix-socket URL form for a disposable database outside production", () => {
     expect(guardEnvironment(env())).toBeNull();
+    expect(parseProofDatabaseUrl(localUrl)).toEqual({ socketDir: privateDir, port, user: syntheticUser, database });
     expect(guardEnvironment(env({ IMPROVEMENT_PROOF_DISPOSABLE_DB: undefined }))).toMatch(/DISPOSABLE/u);
     expect(guardEnvironment(env({ NODE_ENV: "production" }))).toMatch(/production/u);
-    expect(guardEnvironment(env({ DATABASE_URL: credentialed("db.example.test:5432/x") }))).toMatch(/localhost/u);
-    expect(guardEnvironment(env({ DATABASE_URL: `${localUrl}?host=/tmp` }))).toMatch(/query/u);
-    expect(guardEnvironment(env({ DATABASE_URL: `${localUrl}?sslmode=disable` }))).toMatch(/query/u);
-    expect(guardEnvironment(env({ DATABASE_URL: credentialed("127.0.0.1:5544/") }))).toMatch(/database/u);
-    // No port: the parent would fall back to PGPORT while the filtered child env falls back to
-    // 5432, so the two could reach different clusters. Refused outright.
-    expect(guardEnvironment(env({ DATABASE_URL: credentialed("127.0.0.1/ccm_improvement_proof") }))).toMatch(/explicit port/u);
-    expect(guardEnvironment(env({ DATABASE_URL: `${scheme}127.0.0.1:5544/ccm_improvement_proof` }))).toMatch(/explicit user/u);
+    expect(guardEnvironment(env({ DATABASE_URL: undefined }))).toMatch(/required/u);
+    // Every endpoint part must be explicit, so PG* environment fallbacks never pick another cluster.
+    expect(guardEnvironment(env({ DATABASE_URL: socketUrl(privateDir, { port: undefined }) }))).toMatch(/explicit port/u);
+    expect(guardEnvironment(env({ DATABASE_URL: socketUrl(privateDir, { user: undefined }) }))).toMatch(/explicit user/u);
+    expect(guardEnvironment(env({ DATABASE_URL: socketUrl(privateDir, { host: undefined }) }))).toMatch(/explicit host/u);
+    expect(guardEnvironment(env({ DATABASE_URL: socketUrl(privateDir).replace(`/${database}?`, "/?") }))).toMatch(/one database/u);
+    // No other libpq/pg override keys, no duplicates, no relative or list hosts, no fragment.
+    expect(guardEnvironment(env({ DATABASE_URL: socketUrl(privateDir, { sslmode: "disable" }) }))).toMatch(/not allowed/u);
+    expect(guardEnvironment(env({ DATABASE_URL: socketUrl(privateDir, { options: "-c search_path=x" }) }))).toMatch(/not allowed/u);
+    expect(guardEnvironment(env({ DATABASE_URL: `${localUrl}&port=5432` }))).toMatch(/once/u);
+    expect(guardEnvironment(env({ DATABASE_URL: socketUrl("relative/sock") }))).toMatch(/absolute/u);
+    expect(guardEnvironment(env({ DATABASE_URL: socketUrl(`${privateDir}/../x`) }))).toMatch(/normalized/u);
+    expect(guardEnvironment(env({ DATABASE_URL: socketUrl(`${privateDir},/tmp`) }))).toMatch(/absolute/u);
+    expect(guardEnvironment(env({ DATABASE_URL: `${localUrl}#frag` }))).toMatch(/fragment/u);
   });
 
-  it("treats only a Unix socket (NULL) or loopback as a local server address", () => {
-    for (const address of [null, "127.0.0.1/32", "127.0.0.1", "::1/128", "::ffff:127.0.0.1"]) {
-      expect(isLoopbackServerAddress(address)).toBe(true);
-    }
-    for (const address of ["10.0.0.5/32", "192.168.1.20", "203.0.113.7/32", "2001:db8::1/128", "not-an-ip"]) {
-      expect(isLoopbackServerAddress(address)).toBe(false);
+  it("refuses every TCP endpoint, loopback included, before opening any connection", () => {
+    for (const url of [
+      tcpUrl(`127.0.0.1:${port}/${database}`),
+      tcpUrl(`localhost:${port}/${database}`),
+      tcpUrl(`[::1]:${port}/${database}`),
+      tcpUrl(`db.example.test:5432/${database}`),
+      // TCP host in the authority even when a socket host is also supplied in the query.
+      `${tcpUrl(`127.0.0.1:${port}/${database}`)}?host=${privateDir}`,
+      `${scheme}127.0.0.1:${port}/${database}?user=${syntheticUser}`
+    ]) {
+      expect(guardEnvironment(env({ DATABASE_URL: url }))).toMatch(/TCP/u);
     }
   });
 
-  it("refuses a forwarded non-loopback server, a different port, or a different database after connecting", async () => {
-    expect(await verifyConnectedDatabase(fakeClient(localIdentity), localUrl)).toBeNull();
-    expect(await verifyConnectedDatabase(fakeClient({ server_addr: null, server_port: null, database_name: "ccm_improvement_proof" }), localUrl)).toBeNull();
-    expect(await verifyConnectedDatabase(fakeClient({ ...localIdentity, server_addr: "10.20.30.40/32" }), localUrl)).toMatch(
-      /not a Unix socket or loopback/u
+  it("refuses a socket directory with the wrong owner or mode, a symlink, or a missing/foreign socket", () => {
+    const dir = "/synthetic/sock";
+    const okDir = fakeStat("dir", 1000, 0o40700);
+    const okSocket = fakeStat("socket", 1000, 0o140777);
+    expect(checkSocketDirectory(dir, port, fakeFs(okDir, okSocket))).toBeNull();
+    expect(checkSocketDirectory(dir, port, fakeFs(fakeStat("dir", 0, 0o40700), okSocket))).toMatch(/owned by uid 0, not the current uid 1000/u);
+    expect(checkSocketDirectory(dir, port, fakeFs(fakeStat("dir", 1000, 0o40770), okSocket))).toMatch(/group- or world-writable/u);
+    expect(checkSocketDirectory(dir, port, fakeFs(fakeStat("dir", 1000, 0o41777), okSocket))).toMatch(/group- or world-writable/u);
+    expect(checkSocketDirectory(dir, port, fakeFs(fakeStat("symlink", 1000, 0o120777), okSocket))).toMatch(/symlink/u);
+    expect(checkSocketDirectory(dir, port, fakeFs(fakeStat("file", 1000, 0o100600), okSocket))).toMatch(/not a directory/u);
+    expect(checkSocketDirectory(dir, port, fakeFs(null, okSocket))).toMatch(/does not exist/u);
+    expect(checkSocketDirectory(dir, port, fakeFs(okDir, null))).toMatch(/no PostgreSQL socket/u);
+    expect(checkSocketDirectory(dir, port, fakeFs(okDir, fakeStat("file", 1000, 0o100600)))).toMatch(/not a Unix socket/u);
+    expect(checkSocketDirectory(dir, port, fakeFs(okDir, fakeStat("socket", 0, 0o140777)))).toMatch(/socket .* owned by uid 0/u);
+    expect(checkSocketDirectory(dir, port, { ...fakeFs(okDir, okSocket), getuid: () => undefined })).toMatch(/POSIX uid/u);
+  });
+
+  it("refuses a real group/world-writable socket directory from the environment", () => {
+    const openDir = mkdtempSync(join(tmpdir(), "ccm-proof-open-"));
+    try {
+      chmodSync(openDir, 0o777);
+      expect(guardEnvironment(env({ DATABASE_URL: socketUrl(openDir) }))).toMatch(/group- or world-writable/u);
+      chmodSync(openDir, 0o700);
+      expect(guardEnvironment(env({ DATABASE_URL: socketUrl(openDir) }))).toMatch(/no PostgreSQL socket/u);
+    } finally {
+      rmSync(openDir, { recursive: true, force: true });
+    }
+  });
+
+  it("after connecting, refuses TCP, a foreign backend process, or a different port, database, or user", async () => {
+    expect(await verifyConnectedDatabase(fakeClient(localIdentity), localUrl, connectionDeps)).toBeNull();
+    for (const serverAddr of ["127.0.0.1/32", "::1/128", "10.20.30.40/32"]) {
+      expect(await verifyConnectedDatabase(fakeClient({ ...localIdentity, server_addr: serverAddr }), localUrl, connectionDeps)).toMatch(
+        /over TCP/u
+      );
+    }
+    expect(await verifyConnectedDatabase(fakeClient({ ...localIdentity, server_port: "5432" }), localUrl, connectionDeps)).toMatch(
+      /port 5432 does not match/u
     );
-    expect(await verifyConnectedDatabase(fakeClient({ ...localIdentity, server_port: 5432 }), localUrl)).toMatch(/port 5432 does not match/u);
-    expect(await verifyConnectedDatabase(fakeClient({ ...localIdentity, database_name: "other_db" }), localUrl)).toMatch(/does not match/u);
+    expect(await verifyConnectedDatabase(fakeClient({ ...localIdentity, database_name: "other_db" }), localUrl, connectionDeps)).toMatch(
+      /database other_db does not match/u
+    );
+    expect(await verifyConnectedDatabase(fakeClient({ ...localIdentity, user_name: "other_user" }), localUrl, connectionDeps)).toMatch(
+      /user other_user does not match/u
+    );
+    // A socket that forwards to another host's server: its backend pid is no local postgres of ours.
+    expect(await verifyConnectedDatabase(fakeClient({ ...localIdentity, backend_pid: 7 }), localUrl, connectionDeps)).toMatch(
+      /not a local postgres process/u
+    );
+    const foreignOwner = { processOwner: () => ({ uid: uid + 1, command: "postgres" }), getuid: () => uid };
+    expect(await verifyConnectedDatabase(fakeClient(localIdentity), localUrl, foreignOwner)).toMatch(/not a local postgres process/u);
+    const notPostgres = { processOwner: () => ({ uid, command: "ssh" }), getuid: () => uid };
+    expect(await verifyConnectedDatabase(fakeClient(localIdentity), localUrl, notPostgres)).toMatch(/not a local postgres process/u);
   });
 });
 
 describe("improvement analysis proof launcher (also when invoked directly)", () => {
+  it("refuses a forwarded TCP loopback endpoint before opening any connection, migration, or app", async () => {
+    const pool = new ScriptedProofPool([localIdentity]);
+    const { deps, calls } = launcherDeps(pool);
+    const outcome = await launchProofServer(env({ DATABASE_URL: tcpUrl(`127.0.0.1:${port}/${database}`) }), deps);
+    expect(outcome).toEqual({ status: "refused", reason: expect.stringMatching(/TCP/u) });
+    expect(calls.pools).toEqual([]);
+    expect(pool.statements).toEqual([]);
+    expect(calls.migrations).toBe(0);
+    expect(calls.started).toBe(0);
+  });
+
+  it("refuses a group/world-writable socket directory before opening any connection", async () => {
+    const openDir = mkdtempSync(join(tmpdir(), "ccm-proof-open-"));
+    try {
+      chmodSync(openDir, 0o777);
+      const pool = new ScriptedProofPool([localIdentity]);
+      const { deps, calls } = launcherDeps(pool);
+      const outcome = await launchProofServer(env({ DATABASE_URL: socketUrl(openDir) }), deps);
+      expect(outcome).toEqual({ status: "refused", reason: expect.stringMatching(/group- or world-writable/u) });
+      expect(calls.pools).toEqual([]);
+      expect(calls.migrations).toBe(0);
+      expect(calls.started).toBe(0);
+    } finally {
+      rmSync(openDir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses when the probe connection actually arrived over TCP, before any migration or app start", async () => {
+    const pool = new ScriptedProofPool([{ ...localIdentity, server_addr: "127.0.0.1/32" }]);
+    const { deps, calls } = launcherDeps(pool);
+    expect(await launchProofServer(env(), deps)).toEqual({ status: "refused", reason: expect.stringMatching(/over TCP/u) });
+    expect(calls.migrations).toBe(0);
+    expect(calls.started).toBe(0);
+    expect(pool.statements).toEqual([[expect.stringMatching(/inet_server_addr/u)]]);
+  });
+
   it("refuses a mismatched database on its probe connection before any migration or app start", async () => {
     const pool = new ScriptedProofPool([{ ...localIdentity, database_name: "some_other_cluster_db" }]);
     const { deps, calls } = launcherDeps(pool);
@@ -123,10 +290,10 @@ describe("improvement analysis proof launcher (also when invoked directly)", () 
     expect(pool.statements[1]).toEqual([expect.stringMatching(/inet_server_addr/u)]);
   });
 
-  it("refuses a URL without an explicit port before opening any connection", async () => {
+  it("refuses a socket URL without an explicit port before opening any connection", async () => {
     const pool = new ScriptedProofPool([localIdentity]);
     const { deps, calls } = launcherDeps(pool);
-    const outcome = await launchProofServer(env({ DATABASE_URL: credentialed("127.0.0.1/ccm_improvement_proof") }), deps);
+    const outcome = await launchProofServer(env({ DATABASE_URL: socketUrl(privateDir, { port: undefined }) }), deps);
     expect(outcome).toEqual({ status: "refused", reason: expect.stringMatching(/explicit port/u) });
     expect(calls.pools).toEqual([]);
     expect(calls.migrations).toBe(0);
@@ -136,14 +303,14 @@ describe("improvement analysis proof launcher (also when invoked directly)", () 
   it("refuses when the app config would use a different URL than the verified endpoint", async () => {
     const pool = new ScriptedProofPool([localIdentity]);
     const { deps, calls } = launcherDeps(pool, {
-      loadConfig: () => ({ databaseUrl: credentialed("127.0.0.1:5432/ccm_improvement_proof"), runMigrationsOnStart: true }) as AppConfig
+      loadConfig: () => ({ databaseUrl: tcpUrl(`127.0.0.1:${port}/${database}`), runMigrationsOnStart: true }) as AppConfig
     });
     expect(await launchProofServer(env(), deps)).toEqual({ status: "refused", reason: expect.stringMatching(/differs/u) });
     expect(calls.migrations).toBe(0);
     expect(calls.started).toBe(0);
   });
 
-  it("starts only after the probe and the migration connection both verify the one endpoint", async () => {
+  it("starts only after the probe and the migration connection both verify the one socket endpoint", async () => {
     const pool = new ScriptedProofPool([localIdentity, localIdentity]);
     const { deps, calls } = launcherDeps(pool, {
       // Stand-in runner: opens its connection through the verified pool, then stops.
@@ -155,8 +322,66 @@ describe("improvement analysis proof launcher (also when invoked directly)", () 
       }
     });
     expect(await launchProofServer(env(), deps)).toEqual({ status: "started" });
+    // Probe, migration runner, and app config all use the identical socket URL.
     expect(calls.pools).toEqual([localUrl, localUrl]);
     expect(calls.started).toBe(1);
     expect(pool.statements).toHaveLength(2);
   });
+});
+
+describe("dotenv stays out of imported modules", () => {
+  /** Runs a TypeScript entry with tsx from `cwd`, with only PATH/HOME inherited. */
+  function runTsx(entry: string, cwd: string) {
+    return spawnSync(tsxBin, [entry], {
+      cwd,
+      env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? tmpdir() },
+      encoding: "utf8",
+      timeout: 60_000
+    });
+  }
+
+  it("the launcher invoked directly refuses when the values exist only in a cwd .env, before connecting", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "ccm-proof-dotenv-"));
+    try {
+      // Every value the guard needs, valid on its own (real private socket dir), but ONLY in .env.
+      writeFileSync(
+        join(cwd, ".env"),
+        [
+          "IMPROVEMENT_PROOF_DISPOSABLE_DB=yes",
+          "NODE_ENV=development",
+          `DATABASE_URL=${localUrl}`,
+          "RUN_MIGRATIONS_ON_START=true",
+          "IMPROVEMENT_SYSTEM_ENABLED=true",
+          ""
+        ].join("\n")
+      );
+      const result = runTsx(join(backendRoot, "scripts", "improvement-analysis-proof-server.ts"), cwd);
+      expect(result.status).toBe(2);
+      // The very first guard check fails: the .env value never reached process.env.
+      expect(result.stderr).toContain("REFUSED: set IMPROVEMENT_PROOF_DISPOSABLE_DB=yes");
+      expect(result.stdout).not.toContain("IMPROVEMENT_PROOF_LISTENING");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("the migration CLI entry still loads DATABASE_URL from a cwd .env", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "ccm-migrate-dotenv-"));
+    try {
+      // A socket path that does not exist: the CLI must get past "DATABASE_URL is required" (so it
+      // read .env) and then fail to connect, without touching any real database.
+      writeFileSync(join(cwd, ".env"), `DATABASE_URL=${socketUrl(join(cwd, "no-such-socket-dir"))}\n`);
+      const withEnv = runTsx(join(backendRoot, "src", "db", "migrate.ts"), cwd);
+      expect(withEnv.status).toBe(1);
+      expect(withEnv.stderr).toContain("Database migration connection failed.");
+      expect(withEnv.stderr).not.toContain("DATABASE_URL is required");
+
+      rmSync(join(cwd, ".env"));
+      const withoutEnv = runTsx(join(backendRoot, "src", "db", "migrate.ts"), cwd);
+      expect(withoutEnv.status).not.toBe(0);
+      expect(withoutEnv.stderr).toContain("DATABASE_URL is required to run migrations.");
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

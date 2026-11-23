@@ -1,32 +1,36 @@
 // DEV-ONLY end-to-end proof for the admin-triggered bounded improvement analysis run.
 // SYNTHETIC DATA ONLY. Never point this at a shared, staging, or production database.
 //
-// Exact invocation (from the repo root, against a DISPOSABLE local Postgres such as the AGENTS.md
-// Cloud-VM cluster on port 5433):
+// Requires a DISPOSABLE PostgreSQL cluster that YOU started locally, listening on a private Unix
+// socket directory (mode 700, owned by you). TCP is refused, loopback included. Example:
 //
+//   mkdir -m 700 /abs/path/pgsock
+//   postgres -D /abs/path/pgdata -k /abs/path/pgsock -p 5544 -c listen_addresses=''
 //   cd sync-backend
 //   npm ci
 //   IMPROVEMENT_PROOF_DISPOSABLE_DB=yes \
 //   NODE_ENV=development \
-//   DATABASE_URL="$(sed -n 's/^DATABASE_URL=//p' .env.example)" \
+//   DATABASE_URL='postgres:///<db>?host=/abs/path/pgsock&port=5544&user=<user>&password=<password>' \
 //   node scripts/improvement-analysis-local-proof.mjs
 //
 // Refuses to run unless ALL of these hold (scripts/improvement-proof-db-guard.mjs):
-//   - DATABASE_URL is one fully specified endpoint: hostname exactly "localhost" or "127.0.0.1",
-//     an explicit port, an explicit user, exactly one database name, and no query parameters or
-//     fragment (so PGHOST/PGPORT/PGDATABASE fallbacks cannot pick a different cluster)
-//   - IMPROVEMENT_PROOF_DISPOSABLE_DB=yes
-//   - NODE_ENV is not "production"
-//   - after connecting (BEFORE any migration or write): inet_server_addr() is NULL (Unix socket) or
-//     a loopback address, inet_server_port() equals the URL port, and current_database() equals
-//     the database named in the URL. This catches a local port forwarded to a non-loopback server
-//     address. It cannot detect a tunnel that terminates on the remote host's own loopback; only
-//     use a database you created yourself.
+//   - IMPROVEMENT_PROOF_DISPOSABLE_DB=yes, and NODE_ENV is not "production";
+//   - DATABASE_URL has the one socket form above: no TCP host/port/userinfo, explicit host (an
+//     absolute socket directory), port, user, and database, and no other query keys or fragment
+//     (so PGHOST/PGPORT/PGDATABASE/PGUSER fallbacks can never pick a different cluster);
+//   - BEFORE connecting: the socket directory is not a symlink, is owned by the current uid, and is
+//     not group/world-writable, and .s.PGSQL.<port> in it is a Unix socket owned by the current uid;
+//   - after connecting, BEFORE any migration or write: inet_server_addr() IS NULL (Unix-socket
+//     connection), the server port, current_database(), and current_user equal the URL's, and
+//     pg_backend_pid() is a local "postgres" process owned by the current uid. A same-port SSH
+//     forward to a remote server's loopback is therefore refused (it needs a TCP host).
 // It passes that exact DATABASE_URL string to scripts/improvement-analysis-proof-server.ts, which
 // re-runs the same guard itself (also when invoked directly), verifies a probe connection and then
-// each migration connection before its first statement, and only then builds the app and listens
-// on 127.0.0.1 with an OS-assigned port (src/server.ts always binds 0.0.0.0). The parent verifies
-// the reported bound address is 127.0.0.1 before seeding anything. All HTTP uses redirect: "error".
+// each migration connection before its first statement, requires the app to use the same URL, and
+// only then builds the app and listens on 127.0.0.1 with an OS-assigned port (src/server.ts
+// always binds 0.0.0.0). The parent verifies the reported bound address is 127.0.0.1 before
+// seeding anything. All HTTP uses redirect: "error". Parent, migration runner, and app all use the
+// same socket URL.
 // It inserts synthetic demo accounts with fresh random UUIDs and per-account actor ids, so reruns
 // never collide or accumulate memberships. It never deletes data.
 // No shebang: this file must stay importable by Vitest/vite-node.
@@ -38,14 +42,15 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import {
+  checkSocketDirectory,
   databaseNameFromUrl,
   guardEnvironment,
-  isLoopbackServerAddress,
+  parseProofDatabaseUrl,
   proofDatabaseIdentitySql,
   verifyConnectedDatabase
 } from "./improvement-proof-db-guard.mjs";
 
-export { databaseNameFromUrl, guardEnvironment, isLoopbackServerAddress, verifyConnectedDatabase };
+export { checkSocketDirectory, databaseNameFromUrl, guardEnvironment, parseProofDatabaseUrl, verifyConnectedDatabase };
 
 const DUMMY_HASH_SECRET = "synthetic-local-proof-hash-secret-0000";
 const SCHEMA_VERSION = "1.0.0";
@@ -126,8 +131,12 @@ function syntheticUuid(label) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
-function syntheticEvents(accountId, cohort, configurationVersion, counts) {
-  const occurredAt = new Date(Date.now() - 5 * 60 * 1_000).toISOString();
+/**
+ * Synthetic events for `counts` runs. `occurredAt` defaults to five minutes ago; evidence that must
+ * count for a served release is generated only AFTER the contributor's assignment and passes an
+ * explicit later timestamp (a counted run must occur inside the assignment + release window).
+ */
+function syntheticEvents(accountId, cohort, configurationVersion, counts, occurredAt = new Date(Date.now() - 5 * 60 * 1_000).toISOString()) {
   const events = [];
   const add = (eventType, runIndex, stage) =>
     events.push({
@@ -185,7 +194,8 @@ function startServer(databaseUrl) {
   const env = {
     PATH: process.env.PATH ?? "",
     HOME: process.env.HOME ?? tmpdir(),
-    // The launcher does not load dotenv; this is belt-and-braces for anything that might.
+    // Nothing the launcher imports loads dotenv (tests/improvementAnalysisLocalProof.test.ts proves a
+    // cwd .env is ignored); this is belt-and-braces for anything that might in future.
     DOTENV_CONFIG_PATH: join(tmpdir(), `ccm-improvement-proof-no-env-${randomUUID()}`),
     DOTENV_CONFIG_QUIET: "true",
     IMPROVEMENT_PROOF_DISPOSABLE_DB: "yes",
@@ -363,15 +373,32 @@ async function main() {
   const where = await db.query(proofDatabaseIdentitySql);
   pass("0 database is local and matches the URL", JSON.stringify(where.rows[0]));
 
-  // 0b. The launcher guards itself when invoked directly: a URL without an explicit port is
+  // 0b. The launcher guards itself when invoked directly: a socket URL without an explicit port is
   //     refused (exit 2) before it opens any connection, migrates, or listens.
   const noPortUrl = new URL(databaseUrl);
-  noPortUrl.port = "";
+  noPortUrl.searchParams.delete("port");
   const direct = await launcherExitCode(noPortUrl.toString());
   check(
     direct.code === 2 && !direct.listened,
-    "0b launcher invoked directly refuses a URL without an explicit port (no migration, no listener)",
+    "0b launcher invoked directly refuses a socket URL without an explicit port (no migration, no listener)",
     `exit ${direct.code}`
+  );
+
+  // 0c. A TCP loopback endpoint (what a same-port SSH forward looks like) for the same port, user,
+  //     and database is refused by the launcher before any connection or write. Built field by
+  //     field so no credentialed URL literal appears in source.
+  const parts = parseProofDatabaseUrl(databaseUrl);
+  const tcpUrl = new URL("postgres://127.0.0.1");
+  tcpUrl.port = parts.port;
+  tcpUrl.username = parts.user;
+  tcpUrl.password = new URL(databaseUrl).searchParams.get("password") ?? "";
+  tcpUrl.pathname = `/${encodeURIComponent(parts.database)}`;
+  const tcpRefusal = guardEnvironment({ ...process.env, DATABASE_URL: tcpUrl.toString() });
+  const tcpDirect = await launcherExitCode(tcpUrl.toString());
+  check(
+    /TCP/u.test(tcpRefusal ?? "") && tcpDirect.code === 2 && !tcpDirect.listened,
+    "0c TCP loopback URL for the same port/user/db refused by parent guard and by the launcher (no connection, no listener)",
+    `parent: ${tcpRefusal}; launcher exit ${tcpDirect.code}`
   );
 
   const server = startServer(databaseUrl);
@@ -522,6 +549,15 @@ async function main() {
       body: releaseBody(seedCandidateId, 1, "percent_10", canaryReleaseId)
     });
     check(canaryRelease.status === 201, "11a percent_10 release created", String(canaryRelease.status));
+    // DEV-ONLY CLOCK SHORTCUT (disposable DB only): start the canary stage 10 minutes earlier so a
+    // workflow can fall INSIDE the release window yet BEFORE the contributor's assignment (12a).
+    console.log("!!! DEV-ONLY SHORTCUT: backdating the percent_10 release stage_started_at by 10 minutes on the disposable DB !!!");
+    const canaryBackdated = await db.query(
+      `UPDATE improvement_releases SET stage_started_at = stage_started_at - INTERVAL '10 minutes'
+       WHERE account_id = $1 AND release_id = $2 RETURNING release_id`,
+      [accountId, canaryReleaseId]
+    );
+    check(canaryBackdated.rows.length === 1, "11a' percent_10 stage backdated 10 minutes (dev-only shortcut)");
     const served = await api("GET", "/v1/improvement/config", { user: admin });
     check(
       served.json?.source === "release" &&
@@ -532,10 +568,54 @@ async function main() {
       `${served.json?.source} ${served.json?.configVersion}`
     );
 
-    // 12. Events under the candidate version received AFTER the served release started.
-    const servedEvents = syntheticEvents(accountId, "served", CANDIDATE_VERSION, { started: 110, completed: 105, succeeded: 20 });
+    const assignmentA = await db.query(
+      `SELECT assigned_at, (SELECT stage_started_at FROM improvement_releases WHERE account_id = $1 AND release_id = $2) AS stage_started_at
+       FROM improvement_canary_assignments
+       WHERE account_id = $1 AND release_id = $2 AND contributor_hash = $3 AND assigned = TRUE`,
+      [accountId, canaryReleaseId, contributorHash(accountId, admin)]
+    );
+    const assignedAtA = assignmentA.rows[0]?.assigned_at ?? null;
+    if (!check(assignedAtA instanceof Date, "11c canary admin assignment recorded when the release was served", String(assignedAtA))) return;
+
+    // 12a. PRE-ASSIGNMENT workflows uploaded AFTER the assignment: they occurred five minutes before
+    //      the assignment (inside the backdated release window), are received now, and must not count.
+    const preAssignedAt = new Date(assignedAtA.getTime() - 5 * 60 * 1_000);
+    const preAssignmentEvents = syntheticEvents(accountId, "pre-assignment", CANDIDATE_VERSION, { started: 110, completed: 105, succeeded: 20 }, preAssignedAt.toISOString());
+    const postedPre = await postEvents(admin, preAssignmentEvents);
+    const preAssigned = await runAnalysis();
+    check(
+      postedPre.allAccepted &&
+        postedPre.accepted === 235 &&
+        preAssignedAt.getTime() > assignmentA.rows[0].stage_started_at.getTime() &&
+        // Zero counted candidate evidence plans the same unreleasable candidate as 7a, so the run
+        // reuses it (candidate_existing); either way it must stay unreleasable.
+        [200, 201].includes(preAssigned.status) &&
+        preAssigned.json?.candidateEvidence?.verification === "served_release" &&
+        preAssigned.json?.candidateEvidence?.verifiedCompletedWorkflows === 0 &&
+        preAssigned.json?.candidateEvidence?.excludedUnverifiedWorkflows === 220 &&
+        preAssigned.json?.candidate?.hardGateStatus === "not_evaluated" &&
+        preAssigned.json?.candidate?.releasable === false &&
+        preAssigned.json?.released === false,
+      "12a pre-assignment workflows (inside the release window, before assignment) uploaded after assignment: excluded, candidate NOT releasable",
+      `${preAssigned.status} ${preAssigned.json?.status} ${preAssigned.json?.candidate?.notReleasableReason}`
+    );
+    console.log(JSON.stringify(preAssigned.json?.candidateEvidence));
+    const preAssignedRelease = await api("POST", "/v1/improvement/admin/releases", {
+      user: admin,
+      body: releaseBody(preAssigned.json?.candidate?.candidateId, preAssigned.json?.candidate?.revision, "synthetic", randomUUID())
+    });
+    check(preAssignedRelease.status === 409, "12b release route rejects the pre-assignment-evidence candidate", String(preAssignedRelease.status));
+
+    // 12c. The positive fixture is generated only AFTER the assignment: these runs occur after it
+    //      (and inside the release window) and are received after it.
+    const afterAssignment = new Date(Math.max(Date.now(), assignedAtA.getTime() + 1));
+    const servedEvents = syntheticEvents(accountId, "served", CANDIDATE_VERSION, { started: 110, completed: 105, succeeded: 20 }, afterAssignment.toISOString());
     const postedServed = await postEvents(admin, servedEvents);
-    check(postedServed.allAccepted && postedServed.accepted === 235, "12 posted 235 candidate-version events after the served release", `accepted ${postedServed.accepted}`);
+    check(
+      postedServed.allAccepted && postedServed.accepted === 235,
+      "12c posted 235 candidate-version events generated after the assignment",
+      `accepted ${postedServed.accepted}, occurredAt ${afterAssignment.toISOString()} > assigned_at ${assignedAtA.toISOString()}`
+    );
 
     // 13. Analysis -> server-verified, releasable candidate; never released by the analysis.
     const verified = await runAnalysis();
@@ -546,7 +626,7 @@ async function main() {
         verified.json?.comparison?.status === "passed" &&
         verified.json?.candidateEvidence?.verification === "served_release" &&
         verified.json?.candidateEvidence?.verifiedCompletedWorkflows === 105 &&
-        verified.json?.candidateEvidence?.excludedUnverifiedWorkflows === 110 &&
+        verified.json?.candidateEvidence?.excludedUnverifiedWorkflows === 220 &&
         verifiedCandidate?.hardGateStatus === "passed" &&
         verifiedCandidate?.releasable === true &&
         verifiedCandidate?.candidateId !== seedCandidateId &&
@@ -574,7 +654,7 @@ async function main() {
     );
     check(
       JSON.stringify(counts.rows[0]) === JSON.stringify({ candidates: 3, receipts: 3, datasets: 3, releases: 2, analysis_releases: 0 }),
-      "13c 3 candidates (unverified, seeded, verified), 3 synthetic frozen datasets, 2 human releases, 0 by analysis",
+      "13c 3 candidates (unverified/pre-assignment, seeded, verified), 3 synthetic frozen datasets, 2 human releases, 0 by analysis",
       JSON.stringify(counts.rows[0])
     );
 
@@ -695,9 +775,10 @@ async function main() {
       "16a percent_10 release rolled back; owner now served builtin.v1",
       `${rollbackB.status} ${afterRollbackConfig.json?.configVersion}`
     );
+    // Generated after the rollback, so they occur after the assignment: only the window end excludes them.
     const ownerPosted = await postEvents(
       canaryOwner,
-      syntheticEvents(canaryAccountId, "after-rollback", CANDIDATE_VERSION, { started: 110, completed: 105, succeeded: 20 })
+      syntheticEvents(canaryAccountId, "after-rollback", CANDIDATE_VERSION, { started: 110, completed: 105, succeeded: 20 }, new Date().toISOString())
     );
     const afterRollback = await runAnalysisB();
     check(

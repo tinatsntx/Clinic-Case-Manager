@@ -3,13 +3,16 @@
 // build the same app and listen on 127.0.0.1 with an OS-assigned port. It reports the bound
 // address on stdout as one line; the proof verifies it before seeding anything.
 //
-// The launcher protects its own database, also when invoked directly: it applies the same
-// endpoint guard as the parent (scripts/improvement-proof-db-guard.mjs: explicit loopback host,
-// explicit port, user, and database, no query overrides), verifies a probe connection
-// (inet_server_addr loopback/NULL, inet_server_port, current_database) before migrations, verifies
-// EVERY migration connection the same way before its first statement, and requires the app config
-// to use that identical URL before the app is built.
-// Never use this for staging or production. It does not load .env files.
+// The launcher protects its own database, also when invoked directly: it applies the same guard as
+// the parent (scripts/improvement-proof-db-guard.mjs: a Unix-socket-only DATABASE_URL whose socket
+// directory is owned by the current uid and not group/world-writable; any TCP host, loopback
+// included, is refused before a connection is opened), verifies a probe connection (Unix-socket
+// connection, port, database, user, and a local postgres backend owned by the current uid) before
+// migrations, verifies EVERY migration connection the same way before its first statement, and
+// requires the app config to use that identical URL before the app is built.
+// Never use this for staging or production. It does not load .env files, and nothing it imports
+// does (src/db/migrate.ts loads dotenv only in its own CLI entry), so a working-directory .env can
+// never supply the disposable confirmation, the database URL, or the migration setting.
 import type { AddressInfo } from "node:net";
 import { Pool } from "pg";
 import { buildApp } from "../src/app";
@@ -28,9 +31,16 @@ interface ProofDbPool {
   end(): Promise<void>;
 }
 
+type ProcessOwner = (pid: number) => { uid: number; command: string } | null;
+
 interface ProofDbGuard {
   guardEnvironment(env: NodeJS.ProcessEnv): string | null;
-  verifyConnectedDatabase(client: ProofDbClient, databaseUrl: string): Promise<string | null>;
+  verifyConnectedDatabase(
+    client: ProofDbClient,
+    databaseUrl: string,
+    deps?: { processOwner: ProcessOwner; getuid: () => number | undefined }
+  ): Promise<string | null>;
+  localProcessOwner: ProcessOwner;
 }
 
 export interface ProofServerDependencies {
@@ -38,6 +48,8 @@ export interface ProofServerDependencies {
   runMigrations(databaseUrl: string, options: { createPool: (databaseUrl: string) => ProofDbPool }): Promise<void>;
   loadConfig(env: NodeJS.ProcessEnv): AppConfig;
   startApp(config: AppConfig): Promise<void>;
+  /** TEST SEAM ONLY: resolves the connection's backend pid to a local process owner. */
+  processOwner?: ProcessOwner;
 }
 
 export type ProofServerOutcome = { status: "started" } | { status: "refused"; reason: string };
@@ -54,13 +66,14 @@ async function loadGuard(): Promise<ProofDbGuard> {
 }
 
 /** Wraps a pool so every connection is verified against the URL before the caller can use it. */
-function verifiedPool(guard: ProofDbGuard, pool: ProofDbPool, databaseUrl: string): ProofDbPool {
+function verifiedPool(guard: ProofDbGuard, pool: ProofDbPool, databaseUrl: string, processOwner: ProcessOwner): ProofDbPool {
+  const getuid = () => (typeof process.getuid === "function" ? process.getuid() : undefined);
   return {
     async connect() {
       const client = await pool.connect();
       let refusal: string | null;
       try {
-        refusal = await guard.verifyConnectedDatabase(client, databaseUrl);
+        refusal = await guard.verifyConnectedDatabase(client, databaseUrl, { processOwner, getuid });
       } catch (error) {
         client.release();
         throw error;
@@ -84,11 +97,12 @@ export async function launchProofServer(env: NodeJS.ProcessEnv, deps: ProofServe
   const envRefusal = guard.guardEnvironment(env);
   if (envRefusal) return { status: "refused", reason: envRefusal };
   const databaseUrl = env.DATABASE_URL as string;
+  const processOwner = deps.processOwner ?? guard.localProcessOwner;
 
   let config: AppConfig;
   try {
     // 1. Probe the exact endpoint before anything else touches it.
-    const probe = verifiedPool(guard, deps.createPool(databaseUrl), databaseUrl);
+    const probe = verifiedPool(guard, deps.createPool(databaseUrl), databaseUrl, processOwner);
     try {
       (await probe.connect()).release();
     } finally {
@@ -106,7 +120,7 @@ export async function launchProofServer(env: NodeJS.ProcessEnv, deps: ProofServe
       await deps.runMigrations(databaseUrl, {
         createPool: (url) => {
           if (url !== databaseUrl) throw new ProofDatabaseRefusal("migration runner asked for a different database URL");
-          return verifiedPool(guard, deps.createPool(url), url);
+          return verifiedPool(guard, deps.createPool(url), url, processOwner);
         }
       });
     }

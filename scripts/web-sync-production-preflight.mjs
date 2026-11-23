@@ -1,7 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { runPhiProductionGate } from "./web-sync-phi-production-gate.mjs";
+import {
+  containsBlockedResourceTerm,
+  isKnownNonPhiResource,
+  runPhiProductionGate
+} from "./web-sync-phi-production-gate.mjs";
 
 const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);
 const FALSE_VALUES = new Set(["0", "false", "no", "off"]);
@@ -195,12 +199,115 @@ function validateImprovementRuntime(env, failures) {
     });
     return;
   }
+  if (!runPhiProductionGate(env).ok) {
+    failures.push({
+      name: "IMPROVEMENT_SYSTEM_ENABLED",
+      action:
+        "IMPROVEMENT_SYSTEM_ENABLED=true is allowed only for a verified PHI production target: this same env must pass scripts/web-sync-phi-production-gate.mjs. Set IMPROVEMENT_SYSTEM_ENABLED=false for generic and rehearsal production runs."
+    });
+    return;
+  }
+  validateImprovementTargetsMatchPhiDeclarations(env, failures);
+}
+
+// Postgres database names/users the non-PHI blueprints in deploy/render/ provision. Exact match only:
+// the PHI database name (ccm_sync_phi_production) legitimately contains "ccm_sync".
+const KNOWN_NON_PHI_DATABASE_IDENTIFIERS = new Set([
+  "ccm_sync",
+  "ccm_sync_prod_rehearsal",
+  "ccm_sync_rehearsal",
+  "caseproof_synthetic_staging"
+]);
+
+function parsedUrlOrUndefined(value) {
+  try {
+    return new URL(trim(value));
+  } catch {
+    return undefined;
+  }
+}
+
+function originPathOrUndefined(url) {
+  return url ? `${url.origin}${url.pathname}` : undefined;
+}
+
+// Only reached when IMPROVEMENT_SYSTEM_ENABLED=true, a valid secret is present, and the PHI_* declarations
+// pass the PHI gate. The PHI gate validates those declarations on their own, so the targets this env
+// actually runs against must also be the declared PHI resources.
+function validateImprovementTargetsMatchPhiDeclarations(env, failures) {
+  const declared = {
+    api: parsedUrlOrUndefined(env.PHI_API_ORIGIN),
+    web: parsedUrlOrUndefined(env.PHI_WEB_ORIGIN),
+    cors: parsedUrlOrUndefined(env.PHI_CORS_ORIGIN),
+    redirect: parsedUrlOrUndefined(env.PHI_ENTRA_REDIRECT_URI)
+  };
+  const effectiveApi = parsedUrlOrUndefined(env.VITE_API_BASE_URL);
+  const effectiveWeb = parsedUrlOrUndefined(env.CORS_ORIGIN);
+  const effectiveRedirect = parsedUrlOrUndefined(env.VITE_OIDC_REDIRECT_URI);
+
   pushIf(
     failures,
-    !runPhiProductionGate(env).ok,
-    "IMPROVEMENT_SYSTEM_ENABLED",
-    "IMPROVEMENT_SYSTEM_ENABLED=true is allowed only for a verified PHI production target: this same env must pass scripts/web-sync-phi-production-gate.mjs. Set IMPROVEMENT_SYSTEM_ENABLED=false for generic and rehearsal production runs."
+    !effectiveApi || !declared.api || effectiveApi.origin !== declared.api.origin,
+    "VITE_API_BASE_URL",
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, VITE_API_BASE_URL must use the declared PHI_API_ORIGIN origin."
   );
+  pushIf(
+    failures,
+    !effectiveWeb ||
+      !declared.web ||
+      !declared.cors ||
+      effectiveWeb.origin !== declared.web.origin ||
+      effectiveWeb.origin !== declared.cors.origin,
+    "CORS_ORIGIN",
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, CORS_ORIGIN must equal the declared PHI_WEB_ORIGIN and PHI_CORS_ORIGIN origin."
+  );
+  pushIf(
+    failures,
+    !effectiveRedirect ||
+      !declared.redirect ||
+      originPathOrUndefined(effectiveRedirect) !== originPathOrUndefined(declared.redirect),
+    "VITE_OIDC_REDIRECT_URI",
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, VITE_OIDC_REDIRECT_URI must equal the declared PHI_ENTRA_REDIRECT_URI."
+  );
+  // CSP connect-src is already required to contain the VITE_API_BASE_URL origin (validateCsp), so binding
+  // VITE_API_BASE_URL to PHI_API_ORIGIN also binds the CSP backend origin.
+
+  validateImprovementDatabaseTarget(env, failures);
+}
+
+// PHI_DATABASE_NAME is the Render resource name, not the Postgres database name inside DATABASE_URL, so the
+// two cannot be compared for equality. Instead the effective database must not be a known non-PHI database
+// and must pass the same non-PHI resource checks the PHI gate applies to PHI_DATABASE_NAME.
+// Never report any part of DATABASE_URL (credentials, host, user, or database name): name only.
+function validateImprovementDatabaseTarget(env, failures) {
+  const action =
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, DATABASE_URL must be the declared PHI production database: a postgres URL with a database name, not loopback, and not a known non-PHI (rehearsal, synthetic, staging, test, dev, or generic) database.";
+  const url = parsedUrlOrUndefined(env.DATABASE_URL);
+  if (!url || !["postgres:", "postgresql:"].includes(url.protocol)) {
+    failures.push({ name: "DATABASE_URL", action });
+    return;
+  }
+  let databaseName = "";
+  let user = "";
+  try {
+    databaseName = decodeURIComponent(url.pathname.replace(/^\/+/, "")).toLowerCase();
+    user = decodeURIComponent(url.username).toLowerCase();
+  } catch {
+    failures.push({ name: "DATABASE_URL", action });
+    return;
+  }
+  const host = url.hostname.toLowerCase();
+  const nonPhi =
+    !host ||
+    isLocalHost(host.replace(/^\[|\]$/g, "")) ||
+    Boolean(isKnownNonPhiResource(host)) ||
+    !databaseName ||
+    KNOWN_NON_PHI_DATABASE_IDENTIFIERS.has(databaseName) ||
+    Boolean(isKnownNonPhiResource(databaseName)) ||
+    Boolean(containsBlockedResourceTerm(databaseName)) ||
+    KNOWN_NON_PHI_DATABASE_IDENTIFIERS.has(user) ||
+    Boolean(containsBlockedResourceTerm(user));
+  pushIf(failures, nonPhi, "DATABASE_URL", action);
 }
 
 function validateLabWorkLogRuntimeFlags(env, failures) {

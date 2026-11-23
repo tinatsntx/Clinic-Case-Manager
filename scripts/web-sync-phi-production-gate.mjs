@@ -167,12 +167,12 @@ function isLoopbackHost(hostname) {
   );
 }
 
-function containsBlockedResourceTerm(value) {
+export function containsBlockedResourceTerm(value) {
   const candidate = normalized(value);
   return BLOCKED_RESOURCE_TERMS.find((term) => candidate.includes(term));
 }
 
-function isKnownNonPhiResource(value) {
+export function isKnownNonPhiResource(value) {
   const candidate = normalized(value);
   return KNOWN_NON_PHI_RESOURCES.find((resource) => candidate.includes(resource));
 }

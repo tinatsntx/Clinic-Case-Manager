@@ -229,6 +229,109 @@ describe("web sync production preflight", () => {
     }
   });
 
+  it("fails an enabled improvement runtime whose effective targets differ from the valid PHI declarations", async () => {
+    const { runPhiProductionGate } = await import("../../scripts/web-sync-phi-production-gate.mjs");
+    const rehearsalApi = "https://clinic-case-manager-sync-backend-prod-rehearsal.example.invalid";
+    const rehearsalWeb = "https://clinic-case-manager-web-prod-rehearsal.example.invalid";
+    const otherApi = "https://api-other.example.invalid";
+    const otherWeb = "https://ccm-other.example.invalid";
+    const cases: Array<[string, Record<string, string>, string[]?]> = [
+      [
+        "VITE_API_BASE_URL",
+        {
+          VITE_API_BASE_URL: rehearsalApi,
+          CSP_CONNECT_SRC: `'self' ${rehearsalApi} https://idp.example.invalid`
+        }
+      ],
+      [
+        "VITE_API_BASE_URL",
+        { VITE_API_BASE_URL: otherApi, CSP_CONNECT_SRC: `'self' ${otherApi} https://idp.example.invalid` }
+      ],
+      // The preflight already requires the redirect under CORS_ORIGIN, so moving the web origin moves both.
+      ["CORS_ORIGIN", { CORS_ORIGIN: otherWeb, VITE_OIDC_REDIRECT_URI: `${otherWeb}/auth/callback` }, ["CORS_ORIGIN", "VITE_OIDC_REDIRECT_URI"]],
+      [
+        "CORS_ORIGIN",
+        { CORS_ORIGIN: rehearsalWeb, VITE_OIDC_REDIRECT_URI: `${rehearsalWeb}/auth/callback` },
+        ["CORS_ORIGIN", "VITE_OIDC_REDIRECT_URI"]
+      ],
+      ["VITE_OIDC_REDIRECT_URI", { VITE_OIDC_REDIRECT_URI: "https://ccm.example.invalid/other/callback" }],
+      ["DATABASE_URL", { DATABASE_URL: "postgres://rehearsal-user:rehearsal-pass@dpg-example-a/ccm_sync_prod_rehearsal" }],
+      ["DATABASE_URL", { DATABASE_URL: "postgresql://ccm_sync_rehearsal:rehearsal-pass@dpg-example-a/ccm_phi" }],
+      ["DATABASE_URL", { DATABASE_URL: "postgres://synthetic-user:synthetic-pass@dpg-example-a/caseproof_synthetic_staging" }],
+      ["DATABASE_URL", { DATABASE_URL: "postgres://generic-user:generic-pass@dpg-example-a/ccm_sync" }],
+      ["DATABASE_URL", { DATABASE_URL: "postgres://local-user:local-pass@localhost:5433/ccm_phi" }],
+      ["DATABASE_URL", { DATABASE_URL: "postgres://db-user:db-pass@db.example.invalid/ccm_dev" }],
+      ["DATABASE_URL", { DATABASE_URL: "postgres://db-user:db-pass@db.example.invalid/" }],
+      ["DATABASE_URL", { DATABASE_URL: "mysql://db-user:db-pass@db.example.invalid/ccm_phi" }]
+    ];
+
+    for (const [expectedName, effectiveOverride, expectedNames = [expectedName]] of cases) {
+      const env = validEnv({
+        ...enabledOnPhiTarget,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        ...effectiveOverride
+      });
+      // The PHI_* declarations themselves stay valid.
+      expect(runPhiProductionGate(env).ok).toBe(true);
+
+      const result = await run({
+        ...enabledOnPhiTarget,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        ...effectiveOverride
+      });
+      expect(result.ok, `${expectedName} ${JSON.stringify(effectiveOverride)}`).toBe(false);
+      expect(failureNames(result)).toEqual(expectedNames);
+      for (const failure of result.failures) expect(failure.action).toContain("IMPROVEMENT_SYSTEM_ENABLED=true");
+
+      // The same effective target still passes with the improvement runtime disabled.
+      expect((await run({ ...syntheticPhiTargetEnv, ...effectiveOverride })).ok).toBe(true);
+    }
+  });
+
+  it("never reports DATABASE_URL credentials, host, user, or database name", async () => {
+    const { formatReport, runPreflight } = await loadPreflight();
+    const databaseUrl = "postgres://rehearsal-user:synthetic-db-password@dpg-rehearsal-host-a/ccm_sync_prod_rehearsal";
+    const result = runPreflight(
+      validEnv({
+        ...enabledOnPhiTarget,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        DATABASE_URL: databaseUrl
+      })
+    );
+    const report = formatReport(result);
+
+    expect(failureNames(result)).toEqual(["DATABASE_URL"]);
+    for (const fragment of [
+      databaseUrl,
+      "rehearsal-user",
+      "synthetic-db-password",
+      "dpg-rehearsal-host-a",
+      "ccm_sync_prod_rehearsal",
+      syntheticImprovementHashSecret
+    ]) {
+      expect(report).not.toContain(fragment);
+      expect(JSON.stringify(result)).not.toContain(fragment);
+    }
+  });
+
+  it("accepts an enabled improvement runtime on the declared PHI targets with a PHI database", async () => {
+    for (const databaseUrl of [
+      "postgres://db.example.invalid/ccm",
+      "postgresql://ccm_sync_phi:synthetic-db-password@dpg-example-a/ccm_sync_phi_production",
+      "postgres://ccm_sync_phi:synthetic-db-password@dpg-example-a.oregon-postgres.render.com:5432/ccm_sync_phi_production?sslmode=require"
+    ]) {
+      const result = await run({
+        ...enabledOnPhiTarget,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        DATABASE_URL: databaseUrl,
+        VITE_API_BASE_URL: "https://api.example.invalid/",
+        VITE_OIDC_REDIRECT_URI: "https://ccm.example.invalid/auth/callback"
+      });
+
+      expect(result.ok).toBe(true);
+    }
+  });
+
   it("rejects whitespace-padded truthy improvement flags that config.ts reads as disabled", async () => {
     for (const flag of [" true ", "true ", " true", "\ttrue", " 1 ", " yes", "on\n"]) {
       const result = await run({

@@ -31,6 +31,22 @@ describe("bounded improvement PHI production switch-on docs", () => {
     expect(contract).toContain("at least 32 characters");
     expect(contract).toContain("generic and rehearsal runs still require `IMPROVEMENT_SYSTEM_ENABLED=false`");
     expect(contract).toContain("reject a whitespace-padded truthy flag");
+    expect(contract).toContain("binds the effective targets to the PHI declarations");
+  });
+
+  it("records the unresolved iPhone bidirectional sync gate conflict as a switch-on blocker", () => {
+    for (const path of ["docs/bounded-continuous-improvement.md", "docs/web-sync/phi-production-runbook.md"]) {
+      const doc = readRepoFile(path);
+
+      expect(doc, path).toContain("`IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`");
+      expect(doc, path).toContain("`IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`");
+      expect(doc, path).toContain("even with a valid `IMPROVEMENT_HASH_SECRET`");
+      expect(doc, path).toMatch(/separate owner decision/u);
+    }
+    // The iPhone gate itself is unchanged.
+    expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain(
+      "Set IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false; the backend iPhone sync API is not approved for this gate."
+    );
   });
 
   it("points the PHI runbook at the gate rule without enabling anything", () => {
@@ -59,7 +75,9 @@ describe("bounded improvement PHI production switch-on docs", () => {
       expect(script, path).not.toContain("the bounded improvement runtime is not approved for");
       expect(script, path).toContain("Remove surrounding whitespace from IMPROVEMENT_SYSTEM_ENABLED");
     }
-    expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("!runPhiProductionGate(env).ok");
+    const preflight = readRepoFile("scripts/web-sync-production-preflight.mjs");
+    expect(preflight).toContain("!runPhiProductionGate(env).ok");
+    expect(preflight).toContain("validateImprovementTargetsMatchPhiDeclarations(env, failures)");
   });
 
   it("keeps synthetic admission preflights pinned off", () => {

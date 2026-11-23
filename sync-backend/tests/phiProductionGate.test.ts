@@ -159,6 +159,19 @@ describe("PHI production resource gate", () => {
     expect(result.failures).toEqual([]);
   });
 
+  it("still fails a valid improvement switch-on while iPhone bidirectional sync is enabled (documented blocker)", async () => {
+    // docs/web-sync/phi-production-runbook.md records IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true on the PHI backend
+    // since 2026-06-02; the iPhone gate is intentionally unchanged, so that recorded env fails here.
+    const result = await run({
+      IMPROVEMENT_SYSTEM_ENABLED: "true",
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+      IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "true"
+    });
+
+    expect(result.ok).toBe(false);
+    expect(failureNames(result)).toEqual(["IPHONE_BIDIRECTIONAL_SYNC_ENABLED"]);
+  });
+
   it("fails the enabled improvement runtime without a hash secret", async () => {
     for (const secret of [undefined, "", "   "]) {
       const result = await run({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: secret });

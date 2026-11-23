@@ -216,8 +216,22 @@ const IMPROVEMENT_HASH_SECRET_MIN_LENGTH = 32;
 // Owner decision, Tina Whatley, 2026-11-23 11:43 AM CT (docs/bounded-continuous-improvement.md):
 // the bounded improvement runtime may be enabled for PHI production only with a valid
 // server-only hash secret. Mirrors sync-backend/src/config.ts. Never report the value or its length.
+// config.ts boolEnv enables only an exact, unpadded (case-insensitive) 1/true/yes/on; a
+// whitespace-padded value would pass trim-based parsing here yet boot the runtime disabled.
+function isConfigEnabledValue(value) {
+  return typeof value === "string" && TRUE_VALUES.has(value.toLowerCase());
+}
+
 function validateImprovementRuntime(env, failures) {
   if (isExplicitFalse(env.IMPROVEMENT_SYSTEM_ENABLED)) return;
+  if (boolValue(env.IMPROVEMENT_SYSTEM_ENABLED, false) && !isConfigEnabledValue(env.IMPROVEMENT_SYSTEM_ENABLED)) {
+    failures.push({
+      name: "IMPROVEMENT_SYSTEM_ENABLED",
+      action:
+        "Remove surrounding whitespace from IMPROVEMENT_SYSTEM_ENABLED; sync-backend/src/config.ts reads a padded value as disabled. Use exactly true or false."
+    });
+    return;
+  }
   if (!boolValue(env.IMPROVEMENT_SYSTEM_ENABLED, false)) {
     failures.push({
       name: "IMPROVEMENT_SYSTEM_ENABLED",

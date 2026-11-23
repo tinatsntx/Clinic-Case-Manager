@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runPhiProductionGate } from "./web-sync-phi-production-gate.mjs";
 
 const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);
 const FALSE_VALUES = new Set(["0", "false", "no", "off"]);
@@ -156,24 +157,49 @@ function pushIf(failures, condition, name, action) {
 
 const IMPROVEMENT_HASH_SECRET_MIN_LENGTH = 32;
 
+// config.ts boolEnv enables only an exact, unpadded (case-insensitive) 1/true/yes/on; a
+// whitespace-padded value would pass trim-based parsing here yet boot the runtime disabled.
+function isConfigEnabledValue(value) {
+  return typeof value === "string" && TRUE_VALUES.has(value.toLowerCase());
+}
+
 // Owner decision, Tina Whatley, 2026-11-23 11:43 AM CT (docs/bounded-continuous-improvement.md):
-// the bounded improvement runtime may be enabled for PHI production only with a valid
-// server-only hash secret. Mirrors sync-backend/src/config.ts. Never report the value or its length.
+// the bounded improvement runtime may be enabled for PHI production only, with a valid
+// server-only hash secret. This preflight is shared with generic and rehearsal production runs,
+// so `true` is accepted only when the same env also passes the PHI resource gate
+// (scripts/web-sync-phi-production-gate.mjs); every other run still requires an explicit false.
+// Mirrors sync-backend/src/config.ts. Never report the secret value or its length.
 function validateImprovementRuntime(env, failures) {
   if (isExplicitFalse(env.IMPROVEMENT_SYSTEM_ENABLED)) return;
+  if (boolValue(env.IMPROVEMENT_SYSTEM_ENABLED, false) && !isConfigEnabledValue(env.IMPROVEMENT_SYSTEM_ENABLED)) {
+    failures.push({
+      name: "IMPROVEMENT_SYSTEM_ENABLED",
+      action:
+        "Remove surrounding whitespace from IMPROVEMENT_SYSTEM_ENABLED; sync-backend/src/config.ts reads a padded value as disabled. Use exactly true or false."
+    });
+    return;
+  }
   if (!boolValue(env.IMPROVEMENT_SYSTEM_ENABLED, false)) {
     failures.push({
       name: "IMPROVEMENT_SYSTEM_ENABLED",
       action:
-        "Set IMPROVEMENT_SYSTEM_ENABLED explicitly: false, or true together with a valid IMPROVEMENT_HASH_SECRET."
+        "Set IMPROVEMENT_SYSTEM_ENABLED explicitly: false, or true together with a valid IMPROVEMENT_HASH_SECRET on a verified PHI production target."
+    });
+    return;
+  }
+  if (trim(env.IMPROVEMENT_HASH_SECRET).length < IMPROVEMENT_HASH_SECRET_MIN_LENGTH) {
+    failures.push({
+      name: "IMPROVEMENT_HASH_SECRET",
+      action:
+        "Set IMPROVEMENT_HASH_SECRET to a server-only secret of at least 32 characters, or set IMPROVEMENT_SYSTEM_ENABLED=false."
     });
     return;
   }
   pushIf(
     failures,
-    trim(env.IMPROVEMENT_HASH_SECRET).length < IMPROVEMENT_HASH_SECRET_MIN_LENGTH,
-    "IMPROVEMENT_HASH_SECRET",
-    "Set IMPROVEMENT_HASH_SECRET to a server-only secret of at least 32 characters, or set IMPROVEMENT_SYSTEM_ENABLED=false."
+    !runPhiProductionGate(env).ok,
+    "IMPROVEMENT_SYSTEM_ENABLED",
+    "IMPROVEMENT_SYSTEM_ENABLED=true is allowed only for a verified PHI production target: this same env must pass scripts/web-sync-phi-production-gate.mjs. Set IMPROVEMENT_SYSTEM_ENABLED=false for generic and rehearsal production runs."
   );
 }
 

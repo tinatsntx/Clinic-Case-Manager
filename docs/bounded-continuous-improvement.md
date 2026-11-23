@@ -58,7 +58,7 @@ The implementation is not accepted until the following are proven with synthetic
 
 Owner decision, Tina Whatley, November 23, 2026, 11:43 AM CT (America/Chicago): "Build the drafts, and I approve overriding the patient-data rule so you can plan the production switch-on (each deploy still comes to me)."
 
-Effect on the gates: `scripts/web-sync-phi-production-gate.mjs` and `scripts/web-sync-production-preflight.mjs` accept `IMPROVEMENT_SYSTEM_ENABLED=true` for PHI production only when `IMPROVEMENT_HASH_SECRET` is present and at least 32 characters after trimming, the same rule `sync-backend/src/config.ts` enforces at boot. `IMPROVEMENT_SYSTEM_ENABLED=false` still passes, an unset or unrecognized flag still fails, and the secret value is never printed.
+Effect on the gates: `scripts/web-sync-phi-production-gate.mjs` and `scripts/web-sync-production-preflight.mjs` accept `IMPROVEMENT_SYSTEM_ENABLED=true` for PHI production only when `IMPROVEMENT_HASH_SECRET` is present and at least 32 characters after trimming, the same rule `sync-backend/src/config.ts` enforces at boot. Because the shared production preflight also serves generic and prod-rehearsal runs, it accepts `true` only when the same environment also passes the PHI production gate; generic and rehearsal runs still require `IMPROVEMENT_SYSTEM_ENABLED=false`. Both gates reject a whitespace-padded truthy flag such as `" true "`, because `config.ts` reads it as disabled. `IMPROVEMENT_SYSTEM_ENABLED=false` still passes, an unset or unrecognized flag still fails, and the secret value is never printed.
 
 Limits of this decision:
 

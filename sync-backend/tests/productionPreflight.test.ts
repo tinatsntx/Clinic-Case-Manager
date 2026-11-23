@@ -4,6 +4,43 @@ type PreflightModule = typeof import("../../scripts/web-sync-production-prefligh
 
 const syntheticImprovementHashSecret = "synthetic-improvement-hash-secret-for-tests";
 
+// Synthetic PHI production target evidence that passes scripts/web-sync-phi-production-gate.mjs.
+const syntheticPhiTargetEnv = {
+  PHI_PRODUCTION_RESOURCE_CONFIRMATION: "true",
+  PHI_OWNER_GO_NO_GO_CONFIRMED: "true",
+  PHI_VENDOR_BAA_CONFIRMED: "true",
+  PHI_BACKUP_RESTORE_CONFIRMED: "true",
+  PHI_LOG_REVIEW_CONFIRMED: "true",
+  PHI_DATABASE_CLEAN_START_CONFIRMED: "true",
+  PHI_DATABASE_HAS_NO_SYNTHETIC_REHEARSAL_ROWS: "true",
+  PHI_DATABASE_HAS_NO_REHEARSAL_AUDIT_ROWS: "true",
+  PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND: "true",
+  PHI_BACKEND_SERVICE_NAME: "ccm-sync-backend-phi-example",
+  PHI_WEB_SERVICE_NAME: "ccm-web-phi-example",
+  PHI_DATABASE_NAME: "ccm-sync-phi-example-db",
+  PHI_BACKEND_ORIGIN: "https://api.example.invalid",
+  PHI_WEB_ORIGIN: "https://ccm.example.invalid",
+  PHI_API_ORIGIN: "https://api.example.invalid",
+  PHI_CORS_ORIGIN: "https://ccm.example.invalid",
+  PHI_ENTRA_REDIRECT_URI: "https://ccm.example.invalid/auth/callback",
+  IPHONE_SYNC_ENABLED: "false",
+  IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "false",
+  OIDC_AUTH_DIAGNOSTICS_ENABLED: "false"
+};
+
+// The same evidence pointed at the known non-PHI prod-rehearsal resources.
+const syntheticRehearsalTargetEnv = {
+  ...syntheticPhiTargetEnv,
+  PHI_BACKEND_SERVICE_NAME: "clinic-case-manager-sync-backend-prod-rehearsal",
+  PHI_WEB_SERVICE_NAME: "clinic-case-manager-web-prod-rehearsal",
+  PHI_DATABASE_NAME: "clinic-case-manager-sync-prod-rehearsal-db"
+};
+
+const enabledOnPhiTarget = {
+  ...syntheticPhiTargetEnv,
+  IMPROVEMENT_SYSTEM_ENABLED: "true"
+};
+
 async function loadPreflight(): Promise<PreflightModule> {
   return import("../../scripts/web-sync-production-preflight.mjs") as Promise<PreflightModule>;
 }
@@ -166,19 +203,58 @@ describe("web sync production preflight", () => {
     expect((await run({ IMPROVEMENT_HASH_SECRET: "too-short" })).ok).toBe(true);
   });
 
-  it("allows the bounded improvement runtime only with a valid hash secret", async () => {
-    const result = await run({
-      IMPROVEMENT_SYSTEM_ENABLED: "true",
-      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
-    });
+  it("allows the bounded improvement runtime with a valid hash secret on a verified PHI target", async () => {
+    const { runPhiProductionGate } = await import("../../scripts/web-sync-phi-production-gate.mjs");
+    const env = validEnv({ ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret });
+    expect(runPhiProductionGate(env).ok).toBe(true);
+
+    const result = await run({ ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret });
 
     expect(result.ok).toBe(true);
     expect(result.failures).toEqual([]);
   });
 
+  it("fails the same valid hash secret for generic and rehearsal production runs", async () => {
+    for (const target of [{}, syntheticRehearsalTargetEnv]) {
+      const result = await run({
+        ...target,
+        IMPROVEMENT_SYSTEM_ENABLED: "true",
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+      });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toEqual(["IMPROVEMENT_SYSTEM_ENABLED"]);
+      expect(result.failures[0].action).toContain("verified PHI production target");
+      expect((await run({ ...target, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret })).ok).toBe(true);
+    }
+  });
+
+  it("rejects whitespace-padded truthy improvement flags that config.ts reads as disabled", async () => {
+    for (const flag of [" true ", "true ", " true", "\ttrue", " 1 ", " yes", "on\n"]) {
+      const result = await run({
+        ...syntheticPhiTargetEnv,
+        IMPROVEMENT_SYSTEM_ENABLED: flag,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+      });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toEqual(["IMPROVEMENT_SYSTEM_ENABLED"]);
+      expect(result.failures[0].action).toContain("Remove surrounding whitespace");
+    }
+    for (const flag of ["TRUE", "True", "1", "yes", "ON"]) {
+      const result = await run({
+        ...syntheticPhiTargetEnv,
+        IMPROVEMENT_SYSTEM_ENABLED: flag,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+      });
+
+      expect(result.ok).toBe(true);
+    }
+  });
+
   it("fails the enabled improvement runtime without a hash secret", async () => {
     for (const secret of [undefined, "", "   "]) {
-      const result = await run({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: secret });
+      const result = await run({ ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: secret });
 
       expect(result.ok).toBe(false);
       expect(failureNames(result)).toContain("IMPROVEMENT_HASH_SECRET");
@@ -189,12 +265,12 @@ describe("web sync production preflight", () => {
   it("fails the enabled improvement runtime with a short hash secret", async () => {
     const thirtyOne = "s".repeat(31);
     for (const secret of ["too-short", thirtyOne, `  ${thirtyOne}       `]) {
-      const result = await run({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: secret });
+      const result = await run({ ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: secret });
 
       expect(result.ok).toBe(false);
       expect(failureNames(result)).toContain("IMPROVEMENT_HASH_SECRET");
     }
-    expect((await run({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: "s".repeat(32) })).ok).toBe(true);
+    expect((await run({ ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: "s".repeat(32) })).ok).toBe(true);
   });
 
   it("still requires the improvement flag to be explicit", async () => {
@@ -212,7 +288,7 @@ describe("web sync production preflight", () => {
   it("keeps other gates closed when the improvement runtime is enabled", async () => {
     for (const name of ["BACKEND_EXPORT_ENABLED", "CASEPROOF_ACCOUNTS_ENABLED"]) {
       const result = await run({
-        IMPROVEMENT_SYSTEM_ENABLED: "true",
+        ...enabledOnPhiTarget,
         IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
         [name]: "true"
       });
@@ -225,7 +301,7 @@ describe("web sync production preflight", () => {
   it("never reports the improvement hash secret", async () => {
     const { formatReport, runPreflight } = await loadPreflight();
     for (const secret of [syntheticImprovementHashSecret, "short-improvement-secret"]) {
-      const result = runPreflight(validEnv({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: secret }));
+      const result = runPreflight(validEnv({ ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: secret }));
       const report = formatReport(result);
 
       expect(report).not.toContain(secret);

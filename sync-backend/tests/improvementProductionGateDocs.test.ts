@@ -29,6 +29,8 @@ describe("bounded improvement PHI production switch-on docs", () => {
       "every deploy, Render environment change, and production database action still needs Tina's separate yes"
     );
     expect(contract).toContain("at least 32 characters");
+    expect(contract).toContain("generic and rehearsal runs still require `IMPROVEMENT_SYSTEM_ENABLED=false`");
+    expect(contract).toContain("reject a whitespace-padded truthy flag");
   });
 
   it("points the PHI runbook at the gate rule without enabling anything", () => {
@@ -55,7 +57,9 @@ describe("bounded improvement PHI production switch-on docs", () => {
 
       expect(script, path).toContain("IMPROVEMENT_HASH_SECRET");
       expect(script, path).not.toContain("the bounded improvement runtime is not approved for");
+      expect(script, path).toContain("Remove surrounding whitespace from IMPROVEMENT_SYSTEM_ENABLED");
     }
+    expect(readRepoFile("scripts/web-sync-production-preflight.mjs")).toContain("!runPhiProductionGate(env).ok");
   });
 
   it("keeps synthetic admission preflights pinned off", () => {

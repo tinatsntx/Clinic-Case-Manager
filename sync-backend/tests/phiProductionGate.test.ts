@@ -180,6 +180,27 @@ describe("PHI production resource gate", () => {
     expect((await run({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: "s".repeat(32) })).ok).toBe(true);
   });
 
+  it("rejects whitespace-padded truthy improvement flags that config.ts reads as disabled", async () => {
+    for (const flag of [" true ", "true ", " true", "\ttrue", " 1 ", " yes", "on\n"]) {
+      const result = await run({
+        IMPROVEMENT_SYSTEM_ENABLED: flag,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+      });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toEqual(["IMPROVEMENT_SYSTEM_ENABLED"]);
+      expect(result.failures[0].action).toContain("Remove surrounding whitespace");
+    }
+    for (const flag of ["TRUE", "True", "1", "yes", "ON"]) {
+      const result = await run({
+        IMPROVEMENT_SYSTEM_ENABLED: flag,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+      });
+
+      expect(result.ok).toBe(true);
+    }
+  });
+
   it("still requires the improvement flag to be explicit", async () => {
     for (const flag of [undefined, "maybe"]) {
       const result = await run({

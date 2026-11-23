@@ -31,6 +31,7 @@ struct RootView: View {
     @StateObject private var labSettings = LabSettingsService.shared
     @StateObject private var webSyncAutoRunner = WebCDLSyncForegroundAutoRunner()
     @StateObject private var webSyncRetryScheduler = WebCDLSyncRetryScheduler()
+    @StateObject private var improvementConfiguration = ImprovementConfigurationModel.shared
     @State private var selectedTab: RootTab = .home
     @State private var autoPauseTask: Task<Void, Never>?
     @State private var autoPauseRefreshTask: Task<Void, Never>?
@@ -40,7 +41,22 @@ struct RootView: View {
 
     init(launchWarning: String? = nil) {
         self.launchWarning = launchWarning
+        _selectedTab = State(initialValue: Self.initialTab())
         Self.configureAppAppearance()
+    }
+
+    /// Launch-time tab from the effective improvement configuration. The bundled default
+    /// (`overview`) opens Home, exactly as before; UI tests always start on Home.
+    static func initialTab() -> RootTab {
+        guard !AppUITestConfiguration.isEnabled else { return .home }
+        switch ImprovementConfigurationModel.shared.effective.launchDestination {
+        case .home:
+            return .home
+        case .cases:
+            return .cdlCases
+        case .tasks:
+            return .tasks
+        }
     }
 
     private var lockIsActive: Bool {
@@ -86,6 +102,7 @@ struct RootView: View {
                         .tag(RootTab.settings)
                 }
                 .tint(ClinicVAColor.primaryBlue)
+                .environmentObject(improvementConfiguration)
                 .allowsHitTesting(!lockIsActive)
             }
 

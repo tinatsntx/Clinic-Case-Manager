@@ -61,14 +61,19 @@ enum AIImportHumanDecisionClassifier {
 }
 
 enum ImprovementInstrumentationService {
-    static let configurationVersion = "local-foundation-v1"
+    /// Bundled fallback; events are stamped with the active configuration version read from the
+    /// injected `ImprovementConfigurationStore` (default `.shared`) at record time. That read is
+    /// total (falls back to this value), so recording is never blocked by the store.
+    static let configurationVersion = ImprovementConfigurationSnapshot.bundledVersion
 
     static func recordAIHumanDecisions(
         _ decisions: [AIImportHumanDecisionV1],
         workflowRunId: UUID = UUID(),
         occurredAt: Date = Date(),
+        configurationStore: ImprovementConfigurationStore = .shared,
         recorder: any ImprovementEventRecording = ImprovementEventOutbox.shared
     ) {
+        let configurationVersion = configurationStore.eventConfigurationVersion
         for decision in decisions {
             let outcome: ImprovementOutcomeCodeV1 = decision.eventType == .aiSuggestionAccepted
                 ? .success
@@ -76,6 +81,7 @@ enum ImprovementInstrumentationService {
             guard let event = makeEvent(
                 workflowRunId: workflowRunId,
                 occurredAt: occurredAt,
+                configurationVersion: configurationVersion,
                 workflow: .caseImport,
                 stage: .humanCheck,
                 eventType: decision.eventType,
@@ -94,11 +100,14 @@ enum ImprovementInstrumentationService {
         duration: TimeInterval,
         workflowRunId: UUID = UUID(),
         occurredAt: Date = Date(),
+        configurationStore: ImprovementConfigurationStore = .shared,
         recorder: any ImprovementEventRecording = ImprovementEventOutbox.shared
     ) {
+        let configurationVersion = configurationStore.eventConfigurationVersion
         if let event = makeEvent(
             workflowRunId: workflowRunId,
             occurredAt: occurredAt,
+            configurationVersion: configurationVersion,
             workflow: .sync,
             stage: .transport,
             eventType: .syncSucceeded,
@@ -112,6 +121,7 @@ enum ImprovementInstrumentationService {
               let conflictEvent = makeEvent(
                 workflowRunId: workflowRunId,
                 occurredAt: occurredAt,
+                configurationVersion: configurationVersion,
                 workflow: .sync,
                 stage: .transport,
                 eventType: .syncConflict,
@@ -128,11 +138,14 @@ enum ImprovementInstrumentationService {
         duration: TimeInterval,
         workflowRunId: UUID = UUID(),
         occurredAt: Date = Date(),
+        configurationStore: ImprovementConfigurationStore = .shared,
         recorder: any ImprovementEventRecording = ImprovementEventOutbox.shared
     ) {
+        let configurationVersion = configurationStore.eventConfigurationVersion
         guard let event = makeEvent(
             workflowRunId: workflowRunId,
             occurredAt: occurredAt,
+            configurationVersion: configurationVersion,
             workflow: .sync,
             stage: .transport,
             eventType: .syncFailed,
@@ -147,11 +160,14 @@ enum ImprovementInstrumentationService {
         isRework: Bool,
         workflowRunId: UUID = UUID(),
         occurredAt: Date = Date(),
+        configurationStore: ImprovementConfigurationStore = .shared,
         recorder: any ImprovementEventRecording = ImprovementEventOutbox.shared
     ) {
+        let configurationVersion = configurationStore.eventConfigurationVersion
         if let event = makeEvent(
             workflowRunId: workflowRunId,
             occurredAt: occurredAt,
+            configurationVersion: configurationVersion,
             workflow: .caseManagement,
             stage: .persistence,
             eventType: .caseStatusChanged,
@@ -164,6 +180,7 @@ enum ImprovementInstrumentationService {
               let reworkEvent = makeEvent(
                 workflowRunId: workflowRunId,
                 occurredAt: occurredAt,
+                configurationVersion: configurationVersion,
                 workflow: .caseManagement,
                 stage: .persistence,
                 eventType: .caseReworkRecorded,
@@ -177,12 +194,15 @@ enum ImprovementInstrumentationService {
         _ eventType: ImprovementEventTypeV1,
         workflowRunId: UUID = UUID(),
         occurredAt: Date = Date(),
+        configurationStore: ImprovementConfigurationStore = .shared,
         recorder: any ImprovementEventRecording = ImprovementEventOutbox.shared
     ) {
+        let configurationVersion = configurationStore.eventConfigurationVersion
         guard eventType == .labTaskStarted || eventType == .labTaskCompleted,
               let event = makeEvent(
                 workflowRunId: workflowRunId,
                 occurredAt: occurredAt,
+                configurationVersion: configurationVersion,
                 workflow: .labWork,
                 stage: .persistence,
                 eventType: eventType,
@@ -227,6 +247,7 @@ enum ImprovementInstrumentationService {
     private static func makeEvent(
         workflowRunId: UUID,
         occurredAt: Date,
+        configurationVersion: ImprovementVersionToken,
         workflow: ImprovementWorkflowV1,
         stage: ImprovementStageV1,
         eventType: ImprovementEventTypeV1,
@@ -239,8 +260,7 @@ enum ImprovementInstrumentationService {
         durationBucket: ImprovementDurationBucketV1
     ) -> ImprovementEventEnvelopeV1? {
         guard let appVersion = versionToken(for: "CFBundleShortVersionString"),
-              let buildVersion = versionToken(for: "CFBundleVersion"),
-              let configurationVersion = try? ImprovementVersionToken(Self.configurationVersion) else {
+              let buildVersion = versionToken(for: "CFBundleVersion") else {
             return nil
         }
         return try? ImprovementEventEnvelopeV1(

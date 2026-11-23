@@ -42,16 +42,7 @@ struct ImprovementSettingsView: View {
                 }
             }
 
-            Section("Configuration") {
-                LabeledContent("Configuration", value: status.configurationVersion)
-                LabeledContent("App version", value: status.appVersion)
-                LabeledContent("Build", value: status.buildVersion)
-                LabeledContent("Parser", value: status.parserVersion)
-                LabeledContent("Model", value: status.modelLabel)
-                LabeledContent("Rollback", value: status.rollbackStatus)
-                LabeledContent("Dropped after bounds", value: "\(status.droppedEventCount)")
-                LabeledContent("Recovered local files", value: "\(status.recoveredCorruptionCount)")
-            }
+            ImprovementConfigurationSection(outboxStatus: status)
         }
         .navigationTitle("Improvement")
         .navigationBarTitleDisplayMode(.inline)

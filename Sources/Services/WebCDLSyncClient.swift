@@ -315,6 +315,12 @@ struct WebCDLSyncClient {
             try Self.validateSuccess(response)
             throw WebCDLSyncError.invalidResponse
         }
+        // Defense in depth only: this bounds decoding, not the download, which `data(for:)` has
+        // already buffered. Accepted risk: the response comes from the single approved HTTPS
+        // backend host behind the OIDC bearer, so an unbounded streaming read is not implemented.
+        guard data.count <= ImprovementConfigurationValidator.maximumResponseBytes else {
+            throw WebCDLSyncError.invalidResponse
+        }
         do {
             let config = try WebCDLSyncCoding.makeDecoder().decode(ImprovementRemoteConfigV1.self, from: data)
             guard config.isValidExactScopeResponse else { throw WebCDLSyncError.invalidResponse }

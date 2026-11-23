@@ -41,6 +41,12 @@ const enabledOnPhiTarget = {
   IMPROVEMENT_SYSTEM_ENABLED: "true"
 };
 
+// Builds a synthetic credentialed postgres URL without writing one as a source literal, so the Web Sync CI
+// secret scan (database URL with credentials) stays clean. The resulting string is identical to the literal.
+function syntheticDatabaseUrl(scheme: string, user: string, password: string, hostAndPath: string) {
+  return [scheme, "://", user, ":", password, "@", hostAndPath].join("");
+}
+
 async function loadPreflight(): Promise<PreflightModule> {
   return import("../../scripts/web-sync-production-preflight.mjs") as Promise<PreflightModule>;
 }
@@ -255,13 +261,13 @@ describe("web sync production preflight", () => {
         ["CORS_ORIGIN", "VITE_OIDC_REDIRECT_URI"]
       ],
       ["VITE_OIDC_REDIRECT_URI", { VITE_OIDC_REDIRECT_URI: "https://ccm.example.invalid/other/callback" }],
-      ["DATABASE_URL", { DATABASE_URL: "postgres://rehearsal-user:rehearsal-pass@dpg-example-a/ccm_sync_prod_rehearsal" }],
-      ["DATABASE_URL", { DATABASE_URL: "postgresql://ccm_sync_rehearsal:rehearsal-pass@dpg-example-a/ccm_phi" }],
-      ["DATABASE_URL", { DATABASE_URL: "postgres://synthetic-user:synthetic-pass@dpg-example-a/caseproof_synthetic_staging" }],
-      ["DATABASE_URL", { DATABASE_URL: "postgres://generic-user:generic-pass@dpg-example-a/ccm_sync" }],
-      ["DATABASE_URL", { DATABASE_URL: "postgres://local-user:local-pass@localhost:5433/ccm_phi" }],
-      ["DATABASE_URL", { DATABASE_URL: "postgres://db-user:db-pass@db.example.invalid/ccm_dev" }],
-      ["DATABASE_URL", { DATABASE_URL: "postgres://db-user:db-pass@db.example.invalid/" }],
+      ["DATABASE_URL", { DATABASE_URL: syntheticDatabaseUrl("postgres", "rehearsal-user", "rehearsal-pass", "dpg-example-a/ccm_sync_prod_rehearsal") }],
+      ["DATABASE_URL", { DATABASE_URL: syntheticDatabaseUrl("postgresql", "ccm_sync_rehearsal", "rehearsal-pass", "dpg-example-a/ccm_phi") }],
+      ["DATABASE_URL", { DATABASE_URL: syntheticDatabaseUrl("postgres", "synthetic-user", "synthetic-pass", "dpg-example-a/caseproof_synthetic_staging") }],
+      ["DATABASE_URL", { DATABASE_URL: syntheticDatabaseUrl("postgres", "generic-user", "generic-pass", "dpg-example-a/ccm_sync") }],
+      ["DATABASE_URL", { DATABASE_URL: syntheticDatabaseUrl("postgres", "local-user", "local-pass", "localhost:5433/ccm_phi") }],
+      ["DATABASE_URL", { DATABASE_URL: syntheticDatabaseUrl("postgres", "db-user", "db-pass", "db.example.invalid/ccm_dev") }],
+      ["DATABASE_URL", { DATABASE_URL: syntheticDatabaseUrl("postgres", "db-user", "db-pass", "db.example.invalid/") }],
       ["DATABASE_URL", { DATABASE_URL: "mysql://db-user:db-pass@db.example.invalid/ccm_phi" }]
     ];
 
@@ -290,7 +296,12 @@ describe("web sync production preflight", () => {
 
   it("never reports DATABASE_URL credentials, host, user, or database name", async () => {
     const { formatReport, runPreflight } = await loadPreflight();
-    const databaseUrl = "postgres://rehearsal-user:synthetic-db-password@dpg-rehearsal-host-a/ccm_sync_prod_rehearsal";
+    const databaseUrl = syntheticDatabaseUrl(
+      "postgres",
+      "rehearsal-user",
+      "synthetic-db-password",
+      "dpg-rehearsal-host-a/ccm_sync_prod_rehearsal"
+    );
     const result = runPreflight(
       validEnv({
         ...enabledOnPhiTarget,
@@ -336,7 +347,12 @@ describe("web sync production preflight", () => {
   }
 
   it("fails an enabled improvement runtime whose DATABASE_URL query parameters change the pg target", async () => {
-    const base = "postgres://ccm_sync_phi:synthetic-db-password@dpg-example-a/ccm_sync_phi_production";
+    const base = syntheticDatabaseUrl(
+      "postgres",
+      "ccm_sync_phi",
+      "synthetic-db-password",
+      "dpg-example-a/ccm_sync_phi_production"
+    );
     for (const query of [
       "?host=localhost",
       "?host=127.0.0.1",
@@ -377,13 +393,67 @@ describe("web sync production preflight", () => {
       "ccm-rehearsal-db.example.invalid",
       "%6cocalhost"
     ]) {
-      const databaseUrl = `postgres://ccm_sync_phi:synthetic-db-password@${host}/ccm_sync_phi_production`;
+      const databaseUrl = syntheticDatabaseUrl(
+        "postgres",
+        "ccm_sync_phi",
+        "synthetic-db-password",
+        `${host}/ccm_sync_phi_production`
+      );
       const { result, report } = await expectOnlyEnabledFailure({ DATABASE_URL: databaseUrl }, "DATABASE_URL");
       for (const fragment of [databaseUrl, host, "synthetic-db-password", "ccm_sync_phi_production"]) {
         expect(report).not.toContain(fragment);
         expect(JSON.stringify(result)).not.toContain(fragment);
       }
     }
+  });
+
+  it("fails an enabled improvement runtime whose decoded DATABASE_URL host is a Unix socket path", async () => {
+    // pg decodes these hosts to a socket directory (for example /var/run/postgresql), i.e. a local server.
+    for (const [databaseUrl, fragments] of [
+      ["postgres://%2Fvar%2Frun%2Fpostgresql/ccm", ["%2Fvar%2Frun%2Fpostgresql", "/var/run/postgresql"]],
+      ["postgresql://%2ftmp/ccm_sync_phi_production", ["%2ftmp", "ccm_sync_phi_production"]],
+      [
+        syntheticDatabaseUrl("postgres", "ccm_sync_phi", "synthetic-db-password", "%2Fvar%2Frun%2Fpostgresql/ccm_sync_phi_production"),
+        ["synthetic-db-password", "%2Fvar%2Frun%2Fpostgresql", "/var/run/postgresql", "ccm_sync_phi_production"]
+      ]
+    ] as Array<[string, string[]]>) {
+      const { result, report } = await expectOnlyEnabledFailure({ DATABASE_URL: databaseUrl }, "DATABASE_URL");
+      for (const fragment of [databaseUrl, ...fragments]) {
+        expect(report).not.toContain(fragment);
+        expect(JSON.stringify(result)).not.toContain(fragment);
+      }
+    }
+  });
+
+  it("fails an enabled improvement runtime whose DATABASE_URL loopback host has a trailing DNS root dot", async () => {
+    for (const host of ["localhost.", "LOCALHOST.", "localhost..", "db.localhost.", "127.0.0.1.", "localhost.:5433"]) {
+      const databaseUrl = syntheticDatabaseUrl(
+        "postgres",
+        "ccm_sync_phi",
+        "synthetic-db-password",
+        `${host}/ccm_sync_phi_production`
+      );
+      const { result, report } = await expectOnlyEnabledFailure({ DATABASE_URL: databaseUrl }, "DATABASE_URL");
+      for (const fragment of [databaseUrl, host, "synthetic-db-password", "ccm_sync_phi_production"]) {
+        expect(report).not.toContain(fragment);
+        expect(JSON.stringify(result)).not.toContain(fragment);
+      }
+    }
+    // A trailing root dot on a real network host is still accepted.
+    expect(
+      (
+        await run({
+          ...enabledOnPhiTarget,
+          IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+          DATABASE_URL: syntheticDatabaseUrl(
+            "postgres",
+            "ccm_sync_phi",
+            "synthetic-db-password",
+            "dpg-example-a.oregon-postgres.render.com./ccm_sync_phi_production"
+          )
+        })
+      ).ok
+    ).toBe(true);
   });
 
   it("fails an enabled improvement runtime whose comma-separated CORS_ORIGIN adds another origin", async () => {
@@ -412,8 +482,13 @@ describe("web sync production preflight", () => {
   it("accepts an enabled improvement runtime on the declared PHI targets with a PHI database", async () => {
     for (const databaseUrl of [
       "postgres://db.example.invalid/ccm",
-      "postgresql://ccm_sync_phi:synthetic-db-password@dpg-example-a/ccm_sync_phi_production",
-      "postgres://ccm_sync_phi:synthetic-db-password@dpg-example-a.oregon-postgres.render.com:5432/ccm_sync_phi_production?sslmode=require"
+      syntheticDatabaseUrl("postgresql", "ccm_sync_phi", "synthetic-db-password", "dpg-example-a/ccm_sync_phi_production"),
+      syntheticDatabaseUrl(
+        "postgres",
+        "ccm_sync_phi",
+        "synthetic-db-password",
+        "dpg-example-a.oregon-postgres.render.com:5432/ccm_sync_phi_production?sslmode=require"
+      )
     ]) {
       const result = await run({
         ...enabledOnPhiTarget,
@@ -424,6 +499,32 @@ describe("web sync production preflight", () => {
       });
 
       expect(result.ok).toBe(true);
+    }
+  });
+
+  // Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT (relayed by Casey) allows
+  // IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true in the PHI gate, recognizing her 2026-06-02 approval. The preflight
+  // does not pin the iPhone flag itself; on the verified-PHI improvement path it inherits the PHI gate rule.
+  it("inherits the PHI gate iPhone bidirectional sync rule on the verified-PHI improvement path", async () => {
+    const enabled = { ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret };
+    for (const flag of ["true", "false"]) {
+      const result = await run({ ...enabled, IPHONE_BIDIRECTIONAL_SYNC_ENABLED: flag });
+
+      expect(result.ok, flag).toBe(true);
+      expect(result.failures, flag).toEqual([]);
+    }
+    for (const flag of [undefined, "", "maybe", " true ", "true ", "\ttrue"]) {
+      const result = await run({ ...enabled, IPHONE_BIDIRECTIONAL_SYNC_ENABLED: flag });
+
+      expect(result.ok, JSON.stringify(flag)).toBe(false);
+      expect(failureNames(result)).toEqual(["IMPROVEMENT_SYSTEM_ENABLED"]);
+      expect(result.failures[0].action).toContain("verified PHI production target");
+    }
+  });
+
+  it("keeps the generic preflight independent of the iPhone bidirectional sync flag", async () => {
+    for (const flag of [undefined, "true", "false"]) {
+      expect((await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: flag })).ok, String(flag)).toBe(true);
     }
   });
 

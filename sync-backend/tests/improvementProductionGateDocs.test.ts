@@ -34,18 +34,27 @@ describe("bounded improvement PHI production switch-on docs", () => {
     expect(contract).toContain("binds the effective targets to the PHI declarations");
   });
 
-  it("records the unresolved iPhone bidirectional sync gate conflict as a switch-on blocker", () => {
+  it("records the iPhone bidirectional sync gate conflict as resolved by the owner decision", () => {
+    const decision =
+      "Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT (relayed by Casey) to allow `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true` in the PHI gate, recognizing her 2026-06-02 approval";
     for (const path of ["docs/bounded-continuous-improvement.md", "docs/web-sync/phi-production-runbook.md"]) {
       const doc = readRepoFile(path);
 
-      expect(doc, path).toContain("`IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false`");
-      expect(doc, path).toContain("`IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`");
-      expect(doc, path).toContain("even with a valid `IMPROVEMENT_HASH_SECRET`");
-      expect(doc, path).toMatch(/separate owner decision/u);
+      expect(doc, path).toContain("iPhone gate conflict (resolved)");
+      expect(doc, path).toContain(decision);
+      expect(doc, path).toContain("`IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true` or `false`");
+      expect(doc, path).not.toContain("Switch-on blocker (unresolved)");
+      expect(doc, path).not.toContain("Open blocker before switch-on");
+      expect(doc, path).not.toMatch(/needs a separate owner decision and reconciliation/u);
     }
-    // The iPhone gate itself is unchanged.
-    expect(readRepoFile("scripts/web-sync-phi-production-gate.mjs")).toContain(
+    const gate = readRepoFile("scripts/web-sync-phi-production-gate.mjs");
+    expect(gate).not.toContain(
       "Set IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false; the backend iPhone sync API is not approved for this gate."
+    );
+    expect(gate).toContain("validateIphoneBidirectionalSyncRuntime(env, failures)");
+    expect(gate).toContain("Remove surrounding whitespace from IPHONE_BIDIRECTIONAL_SYNC_ENABLED");
+    expect(gate).toContain(
+      'validateFalseFlag(env, failures, "IPHONE_SYNC_ENABLED", "Set IPHONE_SYNC_ENABLED=false; iPhone sync is not approved for this gate.");'
     );
   });
 

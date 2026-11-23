@@ -248,6 +248,30 @@ function validateImprovementRuntime(env, failures) {
   );
 }
 
+// Owner decision, Tina Whatley, Nov 23, 2026, 12:57 PM CT (relayed by Casey): allow
+// IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true in this gate, recognizing her 2026-06-02 approval of live
+// production iPhone two-way sync (docs/web-sync/phi-production-runbook.md). An explicit false still passes
+// unchanged. A true value must be one that config.ts boolEnv actually reads as enabled, so a whitespace-padded
+// truthy value fails. Unset or unrecognized values still fail. IPHONE_SYNC_ENABLED stays pinned to false.
+function validateIphoneBidirectionalSyncRuntime(env, failures) {
+  const value = env.IPHONE_BIDIRECTIONAL_SYNC_ENABLED;
+  if (isExplicitFalse(value)) return;
+  if (isConfigEnabledValue(value)) return;
+  if (boolValue(value, false)) {
+    failures.push({
+      name: "IPHONE_BIDIRECTIONAL_SYNC_ENABLED",
+      action:
+        "Remove surrounding whitespace from IPHONE_BIDIRECTIONAL_SYNC_ENABLED; sync-backend/src/config.ts reads a padded value as disabled. Use exactly true or false."
+    });
+    return;
+  }
+  failures.push({
+    name: "IPHONE_BIDIRECTIONAL_SYNC_ENABLED",
+    action:
+      "Set IPHONE_BIDIRECTIONAL_SYNC_ENABLED explicitly: true for the owner-approved production iPhone two-way sync API, or false to keep it disabled."
+  });
+}
+
 function validateLabWorkLogRuntimeFlags(env, failures) {
   const approvedWindow = boolValue(env[LAB_WORKLOG_OWNER_WINDOW_FLAG], false);
   for (const name of LAB_WORKLOG_RUNTIME_FLAGS) {
@@ -327,12 +351,7 @@ export function runPhiProductionGate(inputEnv = process.env) {
     validateTrueFlag(env, failures, name, action);
   }
   validateFalseFlag(env, failures, "IPHONE_SYNC_ENABLED", "Set IPHONE_SYNC_ENABLED=false; iPhone sync is not approved for this gate.");
-  validateFalseFlag(
-    env,
-    failures,
-    "IPHONE_BIDIRECTIONAL_SYNC_ENABLED",
-    "Set IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false; the backend iPhone sync API is not approved for this gate."
-  );
+  validateIphoneBidirectionalSyncRuntime(env, failures);
   validateLabWorkLogRuntimeFlags(env, failures);
   validateFalseFlag(
     env,

@@ -297,7 +297,7 @@ const DATABASE_URL_TARGET_QUERY_PARAMETERS = new Set([
 // Never report any part of DATABASE_URL (credentials, host, user, or database name): name only.
 function validateImprovementDatabaseTarget(env, failures) {
   const action =
-    "With IMPROVEMENT_SYSTEM_ENABLED=true, DATABASE_URL must be the declared PHI production database: a postgres URL with a host and database name, no target-changing query parameters (host, hostaddr, port, user, database, dbname, service, servicefile), not loopback, and not a known non-PHI (rehearsal, synthetic, staging, test, dev, or generic) host, user, or database.";
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, DATABASE_URL must be the declared PHI production database: a postgres URL with a network host and database name, no target-changing query parameters (host, hostaddr, port, user, database, dbname, service, servicefile), not a Unix socket path, not loopback, and not a known non-PHI (rehearsal, synthetic, staging, test, dev, or generic) host, user, or database.";
   const url = parsedUrlOrUndefined(env.DATABASE_URL);
   if (!url || !["postgres:", "postgresql:"].includes(url.protocol)) {
     failures.push({ name: "DATABASE_URL", action });
@@ -318,8 +318,14 @@ function validateImprovementDatabaseTarget(env, failures) {
     failures.push({ name: "DATABASE_URL", action });
     return;
   }
+  // pg treats a decoded host containing a path separator (for example %2Fvar%2Frun%2Fpostgresql) as a local
+  // Unix socket directory, never a network host.
+  const isSocketPath = /[/\\]/.test(host);
+  // A trailing DNS root dot names the same host (localhost. is localhost), so strip it before host checks.
+  host = host.replace(/\.+$/, "");
   const nonPhi =
     overridesTarget ||
+    isSocketPath ||
     !host ||
     isLocalHost(host) ||
     Boolean(isKnownNonPhiResource(host)) ||

@@ -136,11 +136,33 @@ describe("PHI production resource gate", () => {
     expect(failureNames(result)).toContain("IPHONE_SYNC_ENABLED");
   });
 
-  it("fails if the backend iPhone bidirectional sync API is enabled", async () => {
-    const result = await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "true" });
+  // Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT (relayed by Casey) allows
+  // IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true in this gate, recognizing her 2026-06-02 approval.
+  it("passes with the backend iPhone bidirectional sync API explicitly enabled or disabled", async () => {
+    for (const flag of ["true", "TRUE", "True", "1", "yes", "ON", "false", "0", "no", "off"]) {
+      const result = await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: flag });
 
-    expect(result.ok).toBe(false);
-    expect(failureNames(result)).toContain("IPHONE_BIDIRECTIONAL_SYNC_ENABLED");
+      expect(result.ok, flag).toBe(true);
+      expect(result.failures, flag).toEqual([]);
+    }
+  });
+
+  it("rejects whitespace-padded truthy iPhone bidirectional sync flags that config.ts reads as disabled", async () => {
+    for (const flag of [" true ", "true ", " true", "\ttrue", " 1 ", " yes", "on\n"]) {
+      const result = await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: flag });
+
+      expect(result.ok, JSON.stringify(flag)).toBe(false);
+      expect(failureNames(result)).toEqual(["IPHONE_BIDIRECTIONAL_SYNC_ENABLED"]);
+      expect(result.failures[0].action).toContain("Remove surrounding whitespace");
+    }
+  });
+
+  it("keeps the explicit-false report for the iPhone bidirectional sync flag unchanged", async () => {
+    const { formatReport } = await loadGate();
+    const disabled = formatReport(await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "false" }));
+
+    expect(disabled).toContain("Status: PASS");
+    expect(disabled).not.toContain("IPHONE_BIDIRECTIONAL_SYNC_ENABLED");
   });
 
   it("passes with the bounded improvement runtime disabled", async () => {
@@ -159,17 +181,24 @@ describe("PHI production resource gate", () => {
     expect(result.failures).toEqual([]);
   });
 
-  it("still fails a valid improvement switch-on while iPhone bidirectional sync is enabled (documented blocker)", async () => {
+  it("passes a valid improvement switch-on with the recorded production iPhone bidirectional sync setting", async () => {
     // docs/web-sync/phi-production-runbook.md records IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true on the PHI backend
-    // since 2026-06-02; the iPhone gate is intentionally unchanged, so that recorded env fails here.
+    // since 2026-06-02; that recorded env now passes with a valid improvement hash secret.
     const result = await run({
       IMPROVEMENT_SYSTEM_ENABLED: "true",
       IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
       IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "true"
     });
 
+    expect(result.ok).toBe(true);
+    expect(result.failures).toEqual([]);
+  });
+
+  it("still requires IPHONE_SYNC_ENABLED=false when iPhone bidirectional sync is enabled", async () => {
+    const result = await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "true", IPHONE_SYNC_ENABLED: "true" });
+
     expect(result.ok).toBe(false);
-    expect(failureNames(result)).toEqual(["IPHONE_BIDIRECTIONAL_SYNC_ENABLED"]);
+    expect(failureNames(result)).toEqual(["IPHONE_SYNC_ENABLED"]);
   });
 
   it("fails the enabled improvement runtime without a hash secret", async () => {
@@ -253,11 +282,14 @@ describe("PHI production resource gate", () => {
     }
   });
 
-  it("requires the backend iPhone bidirectional sync API to be explicitly disabled", async () => {
-    const result = await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: undefined });
+  it("requires the backend iPhone bidirectional sync API flag to be set explicitly", async () => {
+    for (const flag of [undefined, "", "   ", "enabled", "maybe", "2"]) {
+      const result = await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: flag });
 
-    expect(result.ok).toBe(false);
-    expect(failureNames(result)).toContain("IPHONE_BIDIRECTIONAL_SYNC_ENABLED");
+      expect(result.ok, JSON.stringify(flag)).toBe(false);
+      expect(failureNames(result)).toEqual(["IPHONE_BIDIRECTIONAL_SYNC_ENABLED"]);
+      expect(result.failures[0].action).toContain("Set IPHONE_BIDIRECTIONAL_SYNC_ENABLED explicitly");
+    }
   });
 
   it("fails if lab work log runtime flags are enabled without a separate owner window", async () => {

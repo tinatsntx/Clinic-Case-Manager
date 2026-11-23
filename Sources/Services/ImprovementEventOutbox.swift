@@ -3,6 +3,8 @@ import Foundation
 enum ImprovementOutboxError: Error, Equatable {
     case invalidAcknowledgement
     case invalidBatch
+    /// Turning collection off would delete queued events, but the caller did not confirm the exact current count.
+    case queuedEventDeletionNotConfirmed(queuedEventCount: Int)
 }
 
 enum ImprovementAckResult: Equatable { case acknowledged, alreadyAcknowledged }
@@ -70,7 +72,16 @@ final class ImprovementEventOutbox {
     private var state: PersistedState
     private let storageAvailable: Bool
 
-    init(fileURL: URL? = nil, defaults: UserDefaults = .standard) throws {
+    typealias DataReader = (URL) throws -> Data
+
+    /// `readData` is injectable for tests. If the existing file cannot be read (for example data protection before
+    /// first unlock, or an I/O error), init throws without deleting or rewriting it; `shared` then falls back to the
+    /// in-memory disabled outbox, which records, uploads and deletes nothing.
+    init(
+        fileURL: URL? = nil,
+        defaults: UserDefaults = .standard,
+        readData: DataReader = { try Data(contentsOf: $0) }
+    ) throws {
         self.defaults = defaults
         if let fileURL {
             self.fileURL = fileURL
@@ -80,7 +91,7 @@ final class ImprovementEventOutbox {
         self.storageAvailable = true
         self.encoder = Self.wireEncoder()
         self.decoder = Self.wireDecoder()
-        let loaded = try Self.loadState(from: self.fileURL!, decoder: decoder)
+        let loaded = try Self.loadState(from: self.fileURL!, decoder: decoder, readData: readData)
         state = loaded.state
         state.recoveredCorruptionCount += loaded.didRecoverCorruption ? 1 : 0
         let didPrune = pruneExpiredEvents(now: Date())
@@ -182,17 +193,49 @@ final class ImprovementEventOutbox {
         return .acknowledged
     }
 
-    func setCollectionEnabled(_ enabled: Bool) throws {
+    /// Number of queued events whose IDs are in `eventIDs`. Read-only; used by the upload run's progress guard.
+    func queuedEventCount(matching eventIDs: Set<UUID>) -> Int {
         lock.lock()
         defer { lock.unlock() }
-        defaults.set(enabled, forKey: Self.collectionEnabledDefaultsKey)
-        if !enabled {
-            state.events.removeAll()
-            state.activeReservation = nil
-            state.acknowledgedReservationIDs.removeAll()
+        guard !eventIDs.isEmpty else { return 0 }
+        return state.events.reduce(into: 0) { count, event in
+            if eventIDs.contains(event.eventId) { count += 1 }
         }
-        guard storageAvailable else { return }
-        try persistLocked()
+    }
+
+    /// Turning collection on only sets the flag; queued state is not read, changed or rewritten.
+    ///
+    /// Turning collection off deletes unsent events (privacy contract: opting out removes unsent events), so it
+    /// requires `confirmedDeletionOfQueuedEventCount` to equal the current queued count. When the queue is empty
+    /// no confirmation is needed. A missing or stale confirmation throws
+    /// `ImprovementOutboxError.queuedEventDeletionNotConfirmed` and changes nothing: collection stays on and
+    /// every queued event and reservation is kept. The flag is flipped only after the purge is persisted, so a
+    /// failed write can never leave collection off with the events still on disk.
+    func setCollectionEnabled(_ enabled: Bool, confirmedDeletionOfQueuedEventCount confirmedCount: Int? = nil) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !enabled else {
+            defaults.set(true, forKey: Self.collectionEnabledDefaultsKey)
+            return
+        }
+        let queuedEventCount = state.events.count
+        let isConfirmed = confirmedCount.map { $0 == queuedEventCount } ?? (queuedEventCount == 0)
+        guard isConfirmed else {
+            throw ImprovementOutboxError.queuedEventDeletionNotConfirmed(queuedEventCount: queuedEventCount)
+        }
+        let previousState = state
+        state.events.removeAll()
+        state.activeReservation = nil
+        state.acknowledgedReservationIDs.removeAll()
+        if storageAvailable {
+            do {
+                try persistLocked()
+            } catch {
+                state = previousState
+                throw error
+            }
+        }
+        defaults.set(false, forKey: Self.collectionEnabledDefaultsKey)
     }
 
     func status() -> ImprovementOutboxStatus {
@@ -302,14 +345,41 @@ final class ImprovementEventOutbox {
         return applicationSupport.appendingPathComponent("ClinicCaseManager", isDirectory: true).appendingPathComponent("improvement-events-v1.json")
     }
 
-    private static func loadState(from fileURL: URL, decoder: JSONDecoder) throws -> (state: PersistedState, didRecoverCorruption: Bool) {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return (PersistedState(), false) }
+    private static func loadState(
+        from fileURL: URL,
+        decoder: JSONDecoder,
+        readData: DataReader
+    ) throws -> (state: PersistedState, didRecoverCorruption: Bool) {
+        // Read directly instead of asking `fileExists(atPath:)`, which also answers false when existence cannot be
+        // determined (for example an inaccessible parent directory). Only a definite "no such file" starts an empty
+        // queue; any other read failure is not corruption: propagate it and leave the file exactly as it is.
+        let data: Data
         do {
-            return (try decoder.decode(PersistedState.self, from: Data(contentsOf: fileURL)), false)
+            data = try readData(fileURL)
+        } catch where isDefiniteFileNotFound(error) {
+            return (PersistedState(), false)
+        }
+        do {
+            return (try decoder.decode(PersistedState.self, from: data), false)
         } catch {
+            // Only bytes that were read successfully but do not decode take the existing recovery path.
             try? FileManager.default.removeItem(at: fileURL)
             return (PersistedState(), true)
         }
+    }
+
+    /// True only for an explicit file-not-found error (Cocoa "no such file" or POSIX ENOENT). Permission, data
+    /// protection and other I/O errors return false so the caller keeps the existing file untouched.
+    static func isDefiniteFileNotFound(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        if nsError.domain == NSCocoaErrorDomain {
+            return nsError.code == CocoaError.fileReadNoSuchFile.rawValue ||
+                nsError.code == CocoaError.fileNoSuchFile.rawValue
+        }
+        if nsError.domain == NSPOSIXErrorDomain {
+            return nsError.code == Int(POSIXErrorCode.ENOENT.rawValue)
+        }
+        return false
     }
 
     private struct PersistedState: Codable {

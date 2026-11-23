@@ -69,6 +69,7 @@ protocol ImprovementEventOutboxUploading: AnyObject {
     func dequeueBatch(limit: Int) throws -> ImprovementEventBatchReservationV1?
     func encodedBatch(for reservationId: UUID) throws -> Data
     func acknowledge(reservationId: UUID, eventIDs: [UUID]) throws -> ImprovementAckResult
+    func queuedEventCount(matching eventIDs: Set<UUID>) -> Int
 }
 
 extension ImprovementEventOutbox: ImprovementEventOutboxUploading {}
@@ -121,22 +122,59 @@ enum ImprovementUploadOutcome: Equatable, Sendable {
 
 struct ImprovementEventUploadService {
     typealias RemoteClientFactory = () throws -> any ImprovementEventRemoteClient
+    /// Receives the run's connection binding (nil when no identity provider is configured).
+    typealias BoundRemoteClientFactory = (ImprovementUploadConnectionBinding?) throws -> any ImprovementEventRemoteClient
 
     private let outbox: any ImprovementEventOutboxUploading
-    private let hasSavedOIDCConfiguration: () -> Bool
-    private let makeRemoteClient: RemoteClientFactory
+    /// Async so the live check can read the SwiftUI-editable settings on the main actor.
+    private let hasSavedOIDCConfiguration: () async -> Bool
+    private let currentConnectionIdentity: ImprovementUploadConnectionBinding.IdentityProvider?
+    private let makeRemoteClient: BoundRemoteClientFactory
     private let batchLimit: Int
+    let maxBatchesPerRun: Int
 
+    /// Unbound form (tests and callers that manage their own connection). No connection-change detection.
     init(
         outbox: any ImprovementEventOutboxUploading,
-        hasSavedOIDCConfiguration: @escaping () -> Bool,
+        hasSavedOIDCConfiguration: @escaping () async -> Bool,
         makeRemoteClient: @escaping RemoteClientFactory,
-        batchLimit: Int = 100
+        batchLimit: Int = 100,
+        maxBatchesPerRun: Int? = nil
+    ) {
+        self.init(
+            outbox: outbox,
+            hasSavedOIDCConfiguration: hasSavedOIDCConfiguration,
+            currentConnectionIdentity: nil,
+            makeBoundRemoteClient: { _ in try makeRemoteClient() },
+            batchLimit: batchLimit,
+            maxBatchesPerRun: maxBatchesPerRun
+        )
+    }
+
+    /// Bound form. When `currentConnectionIdentity` is set, each run captures the identity before its first request,
+    /// stops with `.connectionChanged` before reserving or posting if it changes, and hands the binding to the client
+    /// factory so every request's token is checked against it (see `ImprovementUploadConnectionBinding`).
+    init(
+        outbox: any ImprovementEventOutboxUploading,
+        hasSavedOIDCConfiguration: @escaping () async -> Bool,
+        currentConnectionIdentity: ImprovementUploadConnectionBinding.IdentityProvider?,
+        makeBoundRemoteClient: @escaping BoundRemoteClientFactory,
+        batchLimit: Int = 100,
+        maxBatchesPerRun: Int? = nil
     ) {
         self.outbox = outbox
         self.hasSavedOIDCConfiguration = hasSavedOIDCConfiguration
-        self.makeRemoteClient = makeRemoteClient
-        self.batchLimit = max(1, min(batchLimit, 100))
+        self.currentConnectionIdentity = currentConnectionIdentity
+        self.makeRemoteClient = makeBoundRemoteClient
+        let clampedBatchLimit = max(1, min(batchLimit, 100))
+        self.batchLimit = clampedBatchLimit
+        self.maxBatchesPerRun = max(1, maxBatchesPerRun ?? Self.defaultMaxBatchesPerRun(batchLimit: clampedBatchLimit))
+    }
+
+    /// Enough batches to drain a full outbox (10,000 events) plus one, so a run is always bounded.
+    static func defaultMaxBatchesPerRun(batchLimit: Int) -> Int {
+        let limit = max(1, min(batchLimit, 100))
+        return (ImprovementEventOutbox.maximumEventCount + limit - 1) / limit + 1
     }
 
     static func live(
@@ -146,60 +184,210 @@ struct ImprovementEventUploadService {
         ImprovementEventUploadService(
             outbox: outbox,
             hasSavedOIDCConfiguration: {
-                settings.hasSavedOIDCConfigurationForImprovementUpload
+                await MainActor.run { settings.hasSavedOIDCConfigurationForImprovementUpload }
             },
-            makeRemoteClient: {
-                try WebCDLSyncClient(
-                    baseURLString: settings.backendURL,
-                    authTokenProvider: { try await settings.validOIDCAccessTokenForImprovementUpload() }
+            currentConnectionIdentity: {
+                // `backendURL` is @Published and edited by SwiftUI on the main thread; read it there.
+                await MainActor.run { settings.improvementUploadConnectionIdentity }
+            },
+            makeBoundRemoteClient: { binding in
+                guard let binding else { throw WebCDLSyncError.invalidBackendURL }
+                // The base URL is the saved backend captured for this run, not whatever is in the edit field later.
+                return try WebCDLSyncClient(
+                    baseURLString: binding.boundIdentity.backendURL,
+                    authTokenProvider: {
+                        try await binding.boundAccessToken {
+                            try await settings.validOIDCAccessTokenForImprovementUpload()
+                        }
+                    }
                 )
             }
         )
     }
 
+    /// Single-batch upload (one reservation per call). Kept for compatibility; the settings screen uses `uploadAll`.
     func uploadNow() async -> ImprovementUploadOutcome {
-        guard outbox.status().collectionEnabled else { return .collectionDisabled }
-        guard hasSavedOIDCConfiguration() else { return .oidcConfigurationRequired }
-
         let client: any ImprovementEventRemoteClient
-        do {
-            client = try makeRemoteClient()
-            let config = try await client.fetchImprovementConfig()
-            guard config.isValidExactScopeResponse else { return .retainedForRetry }
-        } catch {
-            return outcome(for: error)
+        let binding: ImprovementUploadConnectionBinding?
+        switch await preflight() {
+        case let .stopped(reason):
+            return Self.singleBatchOutcome(for: reason)
+        case let .ready(readyClient, readyBinding):
+            client = readyClient
+            binding = readyBinding
         }
 
+        switch await uploadNextBatch(client: client, binding: binding, alreadyAcknowledgedThisRun: []) {
+        case .empty:
+            return .noEvents
+        case let .stopped(reason):
+            return Self.singleBatchOutcome(for: reason)
+        case let .uploaded(receipt, _, _):
+            return .uploaded(accepted: receipt.accepted, duplicates: receipt.duplicates)
+        }
+    }
+
+    /// Uploads batches of at most `batchLimit` events until the queue is empty or the first failure.
+    ///
+    /// - Account scope is verified once per run with `GET /v1/improvement/config`; every POST is still
+    ///   authenticated with a freshly provided token and scope-checked by the server.
+    /// - Events leave the device only through `acknowledge` after a receipt that matches that exact reservation.
+    /// - Any failure stops the run without removing anything. The reserved batch stays persisted, so the next
+    ///   run re-sends the same event IDs (the server deduplicates by event ID; acknowledge is idempotent).
+    /// - The run is bound to the connection that passed preflight; if the saved backend, account or sign-in
+    ///   changes, it stops with `.connectionChanged` before reserving or sending anything else.
+    /// - The loop is bounded by `maxBatchesPerRun`. It stops with `.noProgress` when an acknowledged batch's events
+    ///   are still queued afterwards, when an event acknowledged earlier in this run is offered again, or when an
+    ///   acknowledgement removed nothing and the queue did not shrink. A flat queue alone is not treated as
+    ///   no progress, because events recorded during the run legitimately refill it; the batch cap bounds that case.
+    /// - Once an acknowledged batch empties the queue the run is `.completed`, even if it was cancelled meanwhile.
+    func uploadAll(
+        onProgress: ((ImprovementUploadProgress) async -> Void)? = nil
+    ) async -> ImprovementUploadRunOutcome {
+        let client: any ImprovementEventRemoteClient
+        let binding: ImprovementUploadConnectionBinding?
+        switch await preflight() {
+        case let .stopped(reason):
+            return .failed(reason, remainingEventCount: outbox.status().queuedEventCount)
+        case let .ready(readyClient, readyBinding):
+            client = readyClient
+            binding = readyBinding
+        }
+
+        var batchesCompleted = 0
+        var accepted = 0
+        var duplicates = 0
+        var lastRemaining = 0 // always set by the first loop iteration before it is read (maxBatchesPerRun >= 1)
+        var acknowledgedThisRun = Set<UUID>()
+
+        func progress(remaining: Int) -> ImprovementUploadProgress {
+            ImprovementUploadProgress(
+                batchesCompleted: batchesCompleted,
+                accepted: accepted,
+                duplicates: duplicates,
+                remainingEventCount: remaining
+            )
+        }
+
+        func stop(_ reason: ImprovementUploadStopReason) -> ImprovementUploadRunOutcome {
+            let remaining = outbox.status().queuedEventCount
+            guard batchesCompleted > 0 else { return .failed(reason, remainingEventCount: remaining) }
+            return .partial(progress(remaining: remaining), stoppedBy: reason)
+        }
+
+        for _ in 0..<maxBatchesPerRun {
+            // Checked before dequeue so a cancelled or rebound run never creates a fresh reservation.
+            if Task.isCancelled { return stop(.cancelled) }
+            if let binding, !(await binding.isStillBound()) { return stop(.connectionChanged) }
+
+            let remainingBefore = outbox.status().queuedEventCount
+            switch await uploadNextBatch(client: client, binding: binding, alreadyAcknowledgedThisRun: acknowledgedThisRun) {
+            case .empty:
+                guard batchesCompleted > 0 else { return .noEvents }
+                return .completed(progress(remaining: outbox.status().queuedEventCount))
+            case let .stopped(reason):
+                return stop(reason)
+            case let .uploaded(receipt, eventIDs, ackResult):
+                batchesCompleted += 1
+                accepted += receipt.accepted
+                duplicates += receipt.duplicates
+                acknowledgedThisRun.formUnion(eventIDs)
+                lastRemaining = outbox.status().queuedEventCount
+                let acknowledgedEventsStillQueued = outbox.queuedEventCount(matching: Set(eventIDs)) > 0
+                let acknowledgementRemovedNothing = ackResult == .alreadyAcknowledged && lastRemaining >= remainingBefore
+                if acknowledgedEventsStillQueued || acknowledgementRemovedNothing {
+                    return .partial(progress(remaining: lastRemaining), stoppedBy: .noProgress)
+                }
+                await onProgress?(progress(remaining: lastRemaining))
+                // The last batch was acknowledged: report completion even if cancellation arrived meanwhile.
+                if lastRemaining == 0 { return .completed(progress(remaining: 0)) }
+            }
+        }
+
+        guard lastRemaining > 0 else { return .completed(progress(remaining: 0)) }
+        return .partial(progress(remaining: lastRemaining), stoppedBy: .batchLimitReached)
+    }
+
+    // MARK: - Shared steps
+
+    private enum Preflight {
+        case ready(any ImprovementEventRemoteClient, ImprovementUploadConnectionBinding?)
+        case stopped(ImprovementUploadStopReason)
+    }
+
+    private enum BatchStep {
+        case uploaded(receipt: ImprovementEventUploadReceiptV1, eventIDs: [UUID], ackResult: ImprovementAckResult)
+        case empty
+        case stopped(ImprovementUploadStopReason)
+    }
+
+    private func preflight() async -> Preflight {
+        guard outbox.status().collectionEnabled else { return .stopped(.collectionDisabled) }
+        guard await hasSavedOIDCConfiguration() else { return .stopped(.oidcConfigurationRequired) }
+        // Bind before the first request so the config check, too, runs against the captured connection.
+        var binding: ImprovementUploadConnectionBinding?
+        if let currentConnectionIdentity {
+            guard let captured = await ImprovementUploadConnectionBinding.capture(currentIdentity: currentConnectionIdentity) else {
+                return .stopped(.oidcConfigurationRequired)
+            }
+            binding = captured
+        }
+        do {
+            let client = try makeRemoteClient(binding)
+            let config = try await client.fetchImprovementConfig()
+            guard config.isValidExactScopeResponse else { return .stopped(.retainedForRetry) }
+            if let binding, !(await binding.isStillBound()) { return .stopped(.connectionChanged) }
+            return .ready(client, binding)
+        } catch {
+            return .stopped(stopReason(for: error))
+        }
+    }
+
+    private func uploadNextBatch(
+        client: any ImprovementEventRemoteClient,
+        binding: ImprovementUploadConnectionBinding?,
+        alreadyAcknowledgedThisRun: Set<UUID>
+    ) async -> BatchStep {
         let reservation: ImprovementEventBatchReservationV1
         let encodedBatch: Data
         do {
             guard let nextReservation = try outbox.dequeueBatch(limit: batchLimit) else {
-                return outbox.status().collectionEnabled ? .noEvents : .collectionDisabled
+                return outbox.status().collectionEnabled ? .empty : .stopped(.collectionDisabled)
             }
             reservation = nextReservation
+            guard alreadyAcknowledgedThisRun.isDisjoint(with: reservation.batch.events.map(\.eventId)) else {
+                return .stopped(.noProgress)
+            }
             encodedBatch = try outbox.encodedBatch(for: reservation.reservationId)
         } catch {
-            return .retainedForRetry
+            return .stopped(.retainedForRetry)
         }
 
-        guard outbox.status().collectionEnabled else { return .collectionDisabled }
+        guard outbox.status().collectionEnabled else { return .stopped(.collectionDisabled) }
+        // The reservation above is durable, so stopping here only defers the same batch to the next run.
+        if let binding, !(await binding.isStillBound()) { return .stopped(.connectionChanged) }
 
         do {
             let receipt = try await client.postImprovementEventBatch(encodedBatch: encodedBatch)
+            // Acknowledge only when this exact reservation's receipt was received and matches,
+            // even if the task was cancelled while the request was in flight.
             guard receipt.matches(eventCount: reservation.batch.events.count) else {
-                return .retainedForRetry
+                return .stopped(.retainedForRetry)
             }
-            _ = try outbox.acknowledge(
-                reservationId: reservation.reservationId,
-                eventIDs: reservation.batch.events.map(\.eventId)
-            )
-            return .uploaded(accepted: receipt.accepted, duplicates: receipt.duplicates)
+            let eventIDs = reservation.batch.events.map(\.eventId)
+            let ackResult = try outbox.acknowledge(reservationId: reservation.reservationId, eventIDs: eventIDs)
+            return .uploaded(receipt: receipt, eventIDs: eventIDs, ackResult: ackResult)
         } catch {
-            return outcome(for: error)
+            return .stopped(stopReason(for: error))
         }
     }
 
-    private func outcome(for error: Error) -> ImprovementUploadOutcome {
+    private func stopReason(for error: Error) -> ImprovementUploadStopReason {
+        // The bound token provider refused to supply a token; nothing was sent with it.
+        if error is ImprovementUploadConnectionChangedError { return .connectionChanged }
+        // WebCDLSyncClient maps URLError.cancelled / CancellationError to .networkUnavailable,
+        // so the task's cancellation flag is checked first.
+        if Task.isCancelled || error is CancellationError { return .cancelled }
         guard let syncError = error as? WebCDLSyncError else {
             if error is WebCDLSyncOIDCDeviceCodeAuthError { return .authenticationRequired }
             return .retainedForRetry
@@ -216,6 +404,19 @@ struct ImprovementEventUploadService {
         case .syncDisabled, .rateLimited, .serverUnavailable:
             return .unavailable
         case .conflict, .payloadTooLarge, .invalidResponse:
+            return .retainedForRetry
+        }
+    }
+
+    private static func singleBatchOutcome(for reason: ImprovementUploadStopReason) -> ImprovementUploadOutcome {
+        switch reason {
+        case .collectionDisabled: return .collectionDisabled
+        case .oidcConfigurationRequired, .connectionChanged: return .oidcConfigurationRequired
+        case .authenticationRequired: return .authenticationRequired
+        case .exactScopeRequired: return .exactScopeRequired
+        case .unavailable: return .unavailable
+        case .networkUnavailable: return .networkUnavailable
+        case .retainedForRetry, .cancelled, .noProgress, .batchLimitReached, .alreadyRunning:
             return .retainedForRetry
         }
     }

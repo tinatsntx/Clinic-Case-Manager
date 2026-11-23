@@ -126,6 +126,7 @@ enum CDLCaseWorkflowService {
     static func recordPersistedStatusChange(
         from previousStatus: String,
         to currentStatus: String,
+        workflowRunId: UUID = UUID(),
         recorder: any ImprovementEventRecording = ImprovementEventOutbox.shared
     ) {
         let previous = normalizedStatus(previousStatus)
@@ -133,6 +134,7 @@ enum CDLCaseWorkflowService {
         guard !previous.isEmpty, !current.isEmpty, previous != current else { return }
         ImprovementInstrumentationService.recordCaseStatusChange(
             isRework: current == "rework",
+            workflowRunId: workflowRunId,
             recorder: recorder
         )
     }

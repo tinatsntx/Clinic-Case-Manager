@@ -224,6 +224,31 @@ enum ImprovementInstrumentationService {
         }
     }
 
+    /// Workflow start/finish tracker that records through the shared recorder (so it
+    /// inherits the outbox's collection-off refusal and capture-identity stamping).
+    /// When the recorder is the outbox, lifecycle writes are refused at the queue bounds
+    /// so they never evict existing queued events (see `boundedOutboxSink`).
+    static func makeWorkflowRunTracker(
+        workflow: ImprovementWorkflowV1,
+        recorder: any ImprovementEventRecording = ImprovementEventOutbox.shared,
+        uptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+        now: @escaping () -> Date = Date.init
+    ) -> ImprovementWorkflowRunTracker {
+        let sink: ImprovementWorkflowRunTracker.Sink
+        if let outbox = recorder as? ImprovementEventOutbox {
+            sink = ImprovementWorkflowRunTracker.boundedOutboxSink(outbox)
+        } else {
+            sink = { recorder.record($0) }
+        }
+        return ImprovementWorkflowRunTracker(
+            workflow: workflow,
+            configurationVersion: { Self.configurationVersion },
+            sink: sink,
+            uptime: uptime,
+            now: now
+        )
+    }
+
     private static func makeEvent(
         workflowRunId: UUID,
         occurredAt: Date,

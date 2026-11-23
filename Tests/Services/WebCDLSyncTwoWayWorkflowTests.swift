@@ -51,11 +51,55 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             XCTAssertEqual(error as? WebCDLSyncError, .networkUnavailable)
         }
 
-        XCTAssertEqual(recorder.events.count, 1)
-        XCTAssertEqual(recorder.events.first?.eventType, .syncFailed)
-        XCTAssertEqual(recorder.events.first?.errorCode, .network)
-        XCTAssertNil(recorder.events.first?.fieldKey)
-        XCTAssertNil(recorder.events.first?.count)
+        XCTAssertEqual(recorder.events.map(\.eventType), [.workflowStarted, .syncFailed, .workflowAbandoned])
+        XCTAssertEqual(recorder.events.filter { $0.eventType == .syncFailed }.count, 1)
+        XCTAssertEqual(Set(recorder.events.map(\.workflowRunId)).count, 1)
+        XCTAssertEqual(recorder.events[0].stage, .capture)
+        XCTAssertEqual(recorder.events[1].errorCode, .network)
+        XCTAssertEqual(recorder.events[2].stage, .transport)
+        XCTAssertEqual(recorder.events[2].outcomeCode, .retryableFailure)
+        XCTAssertEqual(recorder.events[2].errorCode, .network)
+        XCTAssertTrue(recorder.events.allSatisfy { $0.workflow == .sync && $0.fieldKey == nil && $0.count == nil })
+    }
+
+    func testWorkflowLifecycleDurationUsesMonotonicUptimeNotWallClock() async throws {
+        let container = try makeTwoWayContainer()
+        let context = ModelContext(container)
+        let client = TwoWayFakeWebCDLSyncClient()
+        client.pullError = WebCDLSyncError.networkUnavailable
+        let recorder = CapturingImprovementEventRecorder()
+        // Wall clock jumps forward 10 minutes between reads (e.g. a clock adjustment);
+        // uptime advances only 2 seconds across the run.
+        final class ReadCounter { var value = 0 }
+        let wallClockReads = ReadCounter()
+        let uptimeReads = ReadCounter()
+        let workflow = WebCDLSyncTwoWayWorkflow(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            client: client,
+            stateStore: makeTwoWayStateStore(),
+            now: {
+                wallClockReads.value += 1
+                return makeTwoWayDate(23).addingTimeInterval(TimeInterval(wallClockReads.value) * 600)
+            },
+            improvementRecorder: recorder,
+            improvementUptime: {
+                uptimeReads.value += 1
+                return uptimeReads.value == 1 ? 1_000 : 1_002
+            }
+        )
+
+        do {
+            _ = try await workflow.sync(in: context)
+            XCTFail("Expected sync to fail")
+        } catch {
+            XCTAssertEqual(error as? WebCDLSyncError, .networkUnavailable)
+        }
+
+        let finish = try XCTUnwrap(recorder.events.last)
+        XCTAssertEqual(finish.eventType, .workflowAbandoned)
+        XCTAssertEqual(finish.durationBucket, .from1sTo5s)
+        XCTAssertEqual(Set(recorder.events.map(\.workflowRunId)).count, 1)
     }
 
     func testWorkflowAppliesServerInsertBeforePushCycleAndDoesNotEchoItBack() async throws {
@@ -101,7 +145,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             client: client,
             stateStore: store,
             now: { makeTwoWayDate(23) },
-            improvementRecorder: recorder
+            improvementRecorder: recorder,
+            improvementUptime: { 1_000 }
         )
 
         let summary = try await workflow.sync(in: context)
@@ -117,9 +162,14 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         XCTAssertEqual(rows.count, 1)
         XCTAssertEqual(rows.first?.patientId, "SYNTHETIC, S0001")
         XCTAssertEqual(store.load().lastPullCursor, "after-empty-check")
-        XCTAssertEqual(recorder.events.map(\.eventType), [.syncSucceeded])
-        XCTAssertEqual(recorder.events.first?.workflow, .sync)
-        XCTAssertEqual(recorder.events.first?.stage, .transport)
+        XCTAssertEqual(recorder.events.map(\.eventType), [.workflowStarted, .syncSucceeded, .workflowCompleted])
+        XCTAssertEqual(Set(recorder.events.map(\.workflowRunId)).count, 1)
+        XCTAssertTrue(recorder.events.allSatisfy { $0.workflow == .sync })
+        XCTAssertEqual(recorder.events[0].stage, .capture)
+        XCTAssertEqual(recorder.events[1].stage, .transport)
+        XCTAssertEqual(recorder.events[2].stage, .transport)
+        XCTAssertEqual(recorder.events[2].outcomeCode, .success)
+        XCTAssertEqual(recorder.events[2].durationBucket, .under1s)
     }
 
     func testWorkflowAppliesServerArchiveBeforePushCycleAndDoesNotEchoItBack() async throws {
@@ -567,6 +617,186 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             )
         ])
         XCTAssertEqual(store.load().lastPullCursor, "before-conflict")
+    }
+
+    func testPendingReviewSyncWithZeroConflictsCompletesAsPartialNotSuccess() async throws {
+        // Same synthetic setup as the tie test above: a pre-existing pending conflict that
+        // automatic resolution cannot settle, so push never runs and the summary has
+        // zero conflicts but one change still pending review.
+        let container = try makeTwoWayContainer()
+        let context = ModelContext(container)
+        let local = makeTwoWayCase(id: 9, status: "at-CDL")
+        local.updatedAt = makeTwoWayDate(10)
+        context.insert(local)
+        try context.save()
+        let originalEnvelope = WebCDLCaseSyncEnvelope(
+            row: local,
+            sourceDeviceId: nil,
+            syncVersion: 6,
+            baseSyncVersion: 6
+        )
+        let store = makeTwoWayStateStore()
+        try store.save(makeTwoWayPreexistingConflictState(for: local, originalEnvelope: originalEnvelope))
+        local.status = "rework"
+        local.updatedAt = makeTwoWayDate(30)
+        try context.save()
+        let server = makeTwoWayCase(id: 9, status: "web-review")
+        server.updatedAt = makeTwoWayDate(30)
+        let client = TwoWayFakeWebCDLSyncClient()
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(21),
+                nextCursor: "after-conflict-snapshot",
+                hasMore: false,
+                cases: [WebCDLCaseSyncEnvelope(
+                    row: server,
+                    sourceDeviceId: nil,
+                    syncVersion: 7,
+                    baseSyncVersion: 6
+                )],
+                tombstones: []
+            )
+        ]
+        let recorder = CapturingImprovementEventRecorder()
+        let workflow = WebCDLSyncTwoWayWorkflow(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            sourceDeviceId: "iphone-device-id",
+            client: client,
+            stateStore: store,
+            now: { makeTwoWayDate(34) },
+            improvementRecorder: recorder,
+            improvementUptime: { 1_000 }
+        )
+
+        let summary = try await workflow.sync(in: context)
+
+        XCTAssertTrue(client.pushRequests.isEmpty)
+        XCTAssertEqual(summary.status, .synced)
+        XCTAssertEqual(summary.conflicts, 0)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 1)
+        XCTAssertEqual(recorder.events.map(\.eventType), [.workflowStarted, .syncSucceeded, .workflowCompleted])
+        XCTAssertEqual(Set(recorder.events.map(\.workflowRunId)).count, 1)
+        XCTAssertEqual(recorder.events.last?.stage, .transport)
+        XCTAssertEqual(recorder.events.last?.outcomeCode, .partial)
+    }
+
+    func testLifecycleCompletionOutcomeIsSuccessOnlyForCleanSync() {
+        func summary(
+            status: WebCDLSyncSummary.Status = .synced,
+            pendingApply: Int = 0,
+            conflicts: Int = 0,
+            rejected: Int = 0,
+            pendingSummary: WebCDLSyncPendingSummary = .empty,
+            retriablePending: Int = 0,
+            nonRetriablePending: Int = 0
+        ) -> WebCDLSyncSummary {
+            WebCDLSyncSummary(
+                status: status,
+                pulledCases: 0,
+                pulledTombstones: 0,
+                pulledChangesPendingApply: pendingApply,
+                preparedLocalChanges: 0,
+                accepted: 0,
+                conflicts: conflicts,
+                rejected: rejected,
+                pendingSummary: pendingSummary,
+                retriablePending: retriablePending,
+                nonRetriablePending: nonRetriablePending,
+                lastCursor: nil,
+                completedAt: nil
+            )
+        }
+        var pushRejected = WebCDLSyncPendingSummary.empty
+        pushRejected.pushRejected = 1
+        var pushConflict = WebCDLSyncPendingSummary.empty
+        pushConflict.pushConflicts = 1
+        var needsApply = WebCDLSyncPendingSummary.empty
+        needsApply.pulledChangesNeedingApply = 1
+
+        XCTAssertEqual(WebCDLSyncTwoWayWorkflow.lifecycleCompletionOutcome(for: summary()), .success)
+        // Rejected changes with zero conflicts are not a full success.
+        XCTAssertEqual(WebCDLSyncTwoWayWorkflow.lifecycleCompletionOutcome(for: summary(rejected: 1)), .partial)
+        XCTAssertEqual(
+            WebCDLSyncTwoWayWorkflow.lifecycleCompletionOutcome(for: summary(pendingSummary: pushRejected)),
+            .partial
+        )
+        // Pending review / apply with zero conflicts is partial.
+        XCTAssertEqual(WebCDLSyncTwoWayWorkflow.lifecycleCompletionOutcome(for: summary(pendingApply: 1)), .partial)
+        XCTAssertEqual(
+            WebCDLSyncTwoWayWorkflow.lifecycleCompletionOutcome(for: summary(pendingSummary: needsApply)),
+            .partial
+        )
+        XCTAssertEqual(WebCDLSyncTwoWayWorkflow.lifecycleCompletionOutcome(for: summary(conflicts: 1)), .partial)
+        XCTAssertEqual(
+            WebCDLSyncTwoWayWorkflow.lifecycleCompletionOutcome(for: summary(pendingSummary: pushConflict)),
+            .partial
+        )
+        XCTAssertEqual(WebCDLSyncTwoWayWorkflow.lifecycleCompletionOutcome(for: summary(retriablePending: 1)), .partial)
+        XCTAssertEqual(WebCDLSyncTwoWayWorkflow.lifecycleCompletionOutcome(for: summary(nonRetriablePending: 1)), .partial)
+        // Nothing ran: the caller abandons with not_measured instead of completing.
+        XCTAssertNil(WebCDLSyncTwoWayWorkflow.lifecycleCompletionOutcome(for: summary(status: .disabled)))
+        XCTAssertNil(WebCDLSyncTwoWayWorkflow.lifecycleCompletionOutcome(for: summary(status: .previewed)))
+    }
+
+    func testSyncDeferredByRetryBackoffCompletesAsPartialNotSuccess() async throws {
+        // A synthetic local change is waiting on retry backoff (next retry after `now`),
+        // so the foreground sync skips it: zero conflicts/rejected, nothing pending apply,
+        // but one change still waiting to retry. The final two-way summary must carry that
+        // backlog and the run must complete as partial, not success.
+        let container = try makeTwoWayContainer()
+        let context = ModelContext(container)
+        let waitingRow = makeTwoWayCase(id: 1, status: "at-CDL")
+        context.insert(waitingRow)
+        try context.save()
+        let key = waitingRow.id.uuidString.lowercased()
+        let store = makeTwoWayStateStore()
+        try store.save(WebCDLSyncState(
+            lastPullCursor: nil,
+            lastSuccessfulSyncAt: nil,
+            lastSyncSummary: nil,
+            perCaseServerSyncVersion: [:],
+            changeLedger: [
+                key: WebCDLSyncChangeLedgerEntry(
+                    stableId: waitingRow.id,
+                    dirtySince: makeTwoWayDate(4),
+                    pendingOperation: .upsert,
+                    lastAttemptedAt: makeTwoWayDate(10),
+                    retryCount: 1,
+                    nextRetryAfter: makeTwoWayDate(500),
+                    lastRetryReason: WebCDLSyncRetryCategory.networkUnavailable.rawValue,
+                    lastRetryCategory: .networkUnavailable
+                )
+            ]
+        ))
+        let client = TwoWayFakeWebCDLSyncClient()
+        let recorder = CapturingImprovementEventRecorder()
+        let workflow = WebCDLSyncTwoWayWorkflow(
+            isEnabled: true,
+            clientId: "iphone-local-client-id",
+            sourceDeviceId: "iphone-device-id",
+            client: client,
+            stateStore: store,
+            now: { makeTwoWayDate(30) },
+            honorRetryBackoff: true,
+            improvementRecorder: recorder,
+            improvementUptime: { 1_000 }
+        )
+
+        let summary = try await workflow.sync(in: context)
+
+        XCTAssertTrue(client.pushRequests.flatMap(\.changes).isEmpty, "Waiting retry must be deferred")
+        XCTAssertEqual(summary.status, .synced)
+        XCTAssertEqual(summary.conflicts, 0)
+        XCTAssertEqual(summary.rejected, 0)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 0)
+        XCTAssertEqual(summary.retriablePending, 1)
+        XCTAssertEqual(summary.nextRetryAt, makeTwoWayDate(500))
+        XCTAssertEqual(store.load().lastSyncSummary?.retriablePending, 1)
+        XCTAssertEqual(WebCDLSyncTwoWayWorkflow.lifecycleCompletionOutcome(for: summary), .partial)
+        XCTAssertEqual(recorder.events.map(\.eventType), [.workflowStarted, .syncSucceeded, .workflowCompleted])
+        XCTAssertEqual(Set(recorder.events.map(\.workflowRunId)).count, 1)
+        XCTAssertEqual(recorder.events.last?.outcomeCode, .partial)
     }
 
     func testWorkflowLeavesAmbiguousPostPushConflictPendingWhenTimestampsTie() async throws {

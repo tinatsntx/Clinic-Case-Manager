@@ -47,6 +47,8 @@ enum ImprovementStageV1: String, Codable, Sendable {
     case humanCheck = "human_check"
     case persistence
     case transport
+    // Additive (workflow lifecycle). Never rename: queued events decode by raw value.
+    case capture
 }
 enum ImprovementEventTypeV1: String, Codable, Sendable {
     case parserMissedField = "parser_missed_field"
@@ -63,6 +65,10 @@ enum ImprovementEventTypeV1: String, Codable, Sendable {
     case syncSucceeded = "sync_succeeded"
     case syncFailed = "sync_failed"
     case syncConflict = "sync_conflict"
+    // Additive workflow lifecycle events; raw values match the server contract exactly.
+    case workflowStarted = "workflow_started"
+    case workflowCompleted = "workflow_completed"
+    case workflowAbandoned = "workflow_abandoned"
 }
 enum ImprovementFieldKeyV1: String, Codable, Sendable {
     case patientIdentifier = "patient_identifier"
@@ -168,7 +174,21 @@ struct ImprovementEventEnvelopeV1: Codable, Equatable, Identifiable, Sendable {
         guard workflowRunId.uuidString != "00000000-0000-0000-0000-000000000000" else { throw ImprovementEventValidationError.invalidWorkflowRunID }
         guard count.map({ (1...1_000).contains($0) }) ?? true else { throw ImprovementEventValidationError.invalidCount }
         guard appSurface == .iphone,
-              Self.valid(workflow: workflow, stage: stage, eventType: eventType) else {
+              Self.valid(workflow: workflow, stage: stage, eventType: eventType),
+              Self.validLifecycleFields(
+                  eventType: eventType,
+                  fieldKey: fieldKey,
+                  disposition: disposition,
+                  confidenceBand: confidenceBand,
+                  outcomeCode: outcomeCode,
+                  errorCode: errorCode,
+                  count: count,
+                  durationBucket: durationBucket,
+                  promptVersion: promptVersion,
+                  parserVersion: parserVersion,
+                  modelLabel: modelLabel,
+                  evaluatorVersion: evaluatorVersion
+              ) else {
             throw ImprovementEventValidationError.invalidEventCombination
         }
 
@@ -282,6 +302,64 @@ struct ImprovementEventEnvelopeV1: Codable, Equatable, Identifiable, Sendable {
             return workflow == .labWork && stage == .persistence
         case .syncSucceeded, .syncFailed, .syncConflict:
             return workflow == .sync && stage == .transport
+        case .workflowStarted:
+            return stage == .capture
+        case .workflowCompleted:
+            switch workflow {
+            case .caseImport: return stage == .humanCheck
+            case .sync: return stage == .transport
+            case .caseManagement, .labWork: return stage == .persistence
+            }
+        case .workflowAbandoned:
+            switch workflow {
+            case .caseImport: return [.capture, .parse, .aiReview, .humanCheck].contains(stage)
+            case .sync: return [.capture, .transport].contains(stage)
+            case .caseManagement, .labWork: return [.capture, .persistence].contains(stage)
+            }
+        }
+    }
+
+    /// Field rules for the workflow lifecycle events only. Every pre-existing event
+    /// type returns `true`, so already-queued events are never newly rejected.
+    private static func validLifecycleFields(
+        eventType: ImprovementEventTypeV1,
+        fieldKey: ImprovementFieldKeyV1?,
+        disposition: ImprovementDispositionV1?,
+        confidenceBand: ImprovementConfidenceBandV1?,
+        outcomeCode: ImprovementOutcomeCodeV1?,
+        errorCode: ImprovementErrorCodeV1?,
+        count: Int?,
+        durationBucket: ImprovementDurationBucketV1?,
+        promptVersion: ImprovementVersionToken?,
+        parserVersion: ImprovementVersionToken?,
+        modelLabel: ImprovementVersionToken?,
+        evaluatorVersion: ImprovementVersionToken?
+    ) -> Bool {
+        let hasNoDetailFields = fieldKey == nil
+            && disposition == nil
+            && confidenceBand == nil
+            && count == nil
+            && promptVersion == nil
+            && parserVersion == nil
+            && modelLabel == nil
+            && evaluatorVersion == nil
+        switch eventType {
+        case .workflowStarted:
+            return hasNoDetailFields && outcomeCode == nil && errorCode == nil && durationBucket == nil
+        case .workflowCompleted:
+            guard let outcomeCode else { return false }
+            return hasNoDetailFields
+                && (outcomeCode == .success || outcomeCode == .partial)
+                && errorCode == nil
+        case .workflowAbandoned:
+            let isFailure = outcomeCode == .retryableFailure || outcomeCode == .terminalFailure
+            let outcomeAllowed = outcomeCode == nil || outcomeCode == .notMeasured || isFailure
+            return hasNoDetailFields && outcomeAllowed && (errorCode == nil || isFailure)
+        case .parserMissedField, .aiRequested, .aiSucceeded, .aiFailed,
+             .aiSuggestionAccepted, .aiSuggestionRejected, .fieldCorrected,
+             .caseStatusChanged, .caseReworkRecorded, .labTaskStarted, .labTaskCompleted,
+             .syncSucceeded, .syncFailed, .syncConflict:
+            return true
         }
     }
 }

@@ -26,6 +26,7 @@ struct WebCDLSyncTwoWayWorkflow {
     private let maxPushBatchesPerSync: Int
     private let honorRetryBackoff: Bool
     private let improvementRecorder: any ImprovementEventRecording
+    private let improvementUptime: () -> TimeInterval
 
     init(
         isEnabled: Bool = WebCDLSyncFeature.isEnabled,
@@ -38,7 +39,8 @@ struct WebCDLSyncTwoWayWorkflow {
         maxPushChangesPerRequest: Int = 100,
         maxPushBatchesPerSync: Int = 20,
         honorRetryBackoff: Bool = false,
-        improvementRecorder: any ImprovementEventRecording = ImprovementEventOutbox.shared
+        improvementRecorder: any ImprovementEventRecording = ImprovementEventOutbox.shared,
+        improvementUptime: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
         self.isEnabled = isEnabled
         self.clientId = clientId
@@ -54,6 +56,7 @@ struct WebCDLSyncTwoWayWorkflow {
         self.maxPushBatchesPerSync = max(1, maxPushBatchesPerSync)
         self.honorRetryBackoff = honorRetryBackoff
         self.improvementRecorder = improvementRecorder
+        self.improvementUptime = improvementUptime
     }
 
     func sync(
@@ -64,7 +67,17 @@ struct WebCDLSyncTwoWayWorkflow {
             return .disabled()
         }
 
-        let workflowRunId = UUID()
+        // One run per sync: workflow_started, then the sync_* events, then exactly one
+        // workflow_completed / workflow_abandoned, all on the same workflowRunId.
+        // Lifecycle durations come from the tracker's monotonic uptime, never from the
+        // wall clock, so clock adjustments cannot distort the bucket.
+        let run = ImprovementInstrumentationService.makeWorkflowRunTracker(
+            workflow: .sync,
+            recorder: improvementRecorder,
+            uptime: improvementUptime,
+            now: now
+        )
+        let workflowRunId = run.startIfNeeded()
         let startedAt = now()
         do {
             let summary = try await performSync(
@@ -72,27 +85,65 @@ struct WebCDLSyncTwoWayWorkflow {
                 localCasesAreCompleteSnapshot: localCasesAreCompleteSnapshot
             )
             let completedAt = now()
+            let duration = max(0, completedAt.timeIntervalSince(startedAt))
             if summary.status == .synced {
                 ImprovementInstrumentationService.recordSyncSuccess(
                     conflictCount: summary.conflicts,
-                    duration: max(0, completedAt.timeIntervalSince(startedAt)),
+                    duration: duration,
                     workflowRunId: workflowRunId,
                     occurredAt: completedAt,
                     recorder: improvementRecorder
                 )
             }
+            if let outcome = Self.lifecycleCompletionOutcome(for: summary) {
+                // Stage `transport`: the only stage sync events use (server enum allows it),
+                // and #165 promotion counts workflow_completed by event_type, not stage.
+                run.complete(outcome: outcome, stage: .transport)
+            } else {
+                // Defensive: performSync currently always builds `.synced` summaries.
+                run.abandon(stage: .transport, outcome: .notMeasured)
+            }
             return summary
         } catch {
             let failedAt = now()
+            let duration = max(0, failedAt.timeIntervalSince(startedAt))
             ImprovementInstrumentationService.recordSyncFailure(
                 error,
-                duration: max(0, failedAt.timeIntervalSince(startedAt)),
+                duration: duration,
                 workflowRunId: workflowRunId,
                 occurredAt: failedAt,
                 recorder: improvementRecorder
             )
+            run.abandon(
+                stage: .transport,
+                outcome: .retryableFailure,
+                errorCode: ImprovementInstrumentationService.syncErrorCode(for: error)
+            )
             throw error
         }
+    }
+
+    /// Outcome for the sync run's `workflow_completed`, or `nil` when the run should be
+    /// abandoned instead (nothing ran: the summary is not `.synced`).
+    /// `.success` only for a clean sync: zero conflicts, zero rejected, nothing left
+    /// pending review/apply (including the pre-existing pending-review early return,
+    /// which skips push entirely) and nothing waiting on retry. Anything else that still
+    /// finished is `.partial`, so a blocked or half-applied sync never counts as success.
+    nonisolated static func lifecycleCompletionOutcome(
+        for summary: WebCDLSyncSummary
+    ) -> ImprovementOutcomeCodeV1? {
+        guard summary.status == .synced else { return nil }
+        let pending = summary.pendingSummary
+        let isClean = summary.conflicts == 0
+            && summary.rejected == 0
+            && summary.pulledChangesPendingApply == 0
+            && pending.pulledChangesNeedingApply == 0
+            && pending.conflictingPulledChanges == 0
+            && pending.pushConflicts == 0
+            && pending.pushRejected == 0
+            && summary.retriablePending == 0
+            && summary.nonRetriablePending == 0
+        return isClean ? .success : .partial
     }
 
     private func performSync(
@@ -195,6 +246,12 @@ struct WebCDLSyncTwoWayWorkflow {
             conflictsResolved: pullSummary.conflictsResolved + pushSummary.conflictsResolved + automaticResolution.resolved + postPushAutomaticResolution.resolved,
             resolvedUsingIPhone: pullSummary.resolvedUsingIPhone + pushSummary.resolvedUsingIPhone + automaticResolution.resolvedUsingIPhone + postPushAutomaticResolution.resolvedUsingIPhone,
             resolvedUsingWeb: pullSummary.resolvedUsingWeb + pushSummary.resolvedUsingWeb + automaticResolution.resolvedUsingWeb + postPushAutomaticResolution.resolvedUsingWeb,
+            // Forward the push drain's retry backlog so a sync deferred by retry backoff
+            // is not reported (or counted by `lifecycleCompletionOutcome`) as clean.
+            retriablePending: pushSummary.retriablePending,
+            nonRetriablePending: pushSummary.nonRetriablePending,
+            nextRetryAt: pushSummary.nextRetryAt,
+            lastRetryReason: pushSummary.lastRetryReason,
             lastCursor: stateStore.load().lastPullCursor,
             completedAt: pushSummary.completedAt
         )

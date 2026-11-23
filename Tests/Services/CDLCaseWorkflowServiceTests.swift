@@ -135,6 +135,35 @@ final class CDLCaseWorkflowServiceTests: XCTestCase {
         XCTAssertTrue(recorder.events.allSatisfy { $0.fieldKey == nil && $0.count == nil })
     }
 
+    func testReceiveAsReworkDuringImportSharesImportRunId() throws {
+        // Mirrors CDLCasesView's receive-existing-case path: import run open, status change
+        // recorded with the import's run id, then the import completes. Synthetic only.
+        let recorder = CapturingImprovementEventRecorder()
+        let importRun = ImprovementInstrumentationService.makeWorkflowRunTracker(
+            workflow: .caseImport,
+            recorder: recorder
+        )
+        let runId = importRun.startIfNeeded()
+
+        CDLCaseWorkflowService.recordPersistedStatusChange(
+            from: "at-CDL",
+            to: "rework",
+            workflowRunId: try XCTUnwrap(importRun.activeRunId),
+            recorder: recorder
+        )
+        XCTAssertTrue(importRun.complete(outcome: .success, stage: .humanCheck))
+
+        XCTAssertEqual(
+            recorder.events.map(\.eventType),
+            [.workflowStarted, .caseStatusChanged, .caseReworkRecorded, .workflowCompleted]
+        )
+        XCTAssertEqual(Set(recorder.events.map(\.workflowRunId)), [runId])
+
+        // Standalone status changes keep their own fresh run id by default.
+        CDLCaseWorkflowService.recordPersistedStatusChange(from: "at-CDL", to: "rework", recorder: recorder)
+        XCTAssertNotEqual(recorder.events.last?.workflowRunId, runId)
+    }
+
     private func makeCase(
         status: String,
         receivedFromCdlAt: Date?,

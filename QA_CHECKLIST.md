@@ -77,6 +77,11 @@ Use this checklist before shipping a release build.
 - Import a full-page prescription with small CN/DOC header captions and two barcodes. Verify both numbers populate separately, including when the first barcode read finds only DOC or one OCR pass misses the CN suffix. A complete observed suffix must survive a duplicate reading of the base number; different numeric suffixes must still require review.
 - Verify a complete CN reading survives a duplicate with the same numeric base and a short, entirely nonnumeric suffix. A damaged suffix containing digits, different numeric bases, or competing complete numeric suffixes must still require review. Focused identifier OCR must retain a separately read `CN` prefix.
 - Temporarily simulate proxy failure/unavailable endpoint and verify non-blocking AI failure message appears while manual save flow still works.
+- Improvement workflow events (synthetic case only, simulator): do not rely on the Settings queue count, because a completion and an abandonment each add one event. Instead inspect the simulator's synthetic outbox (`Application Support/ClinicCaseManager/improvement-events-v1.json` in the simulator app container, read-only; never a real device) and check `eventType` and `workflowRunId` of the new entries, in order:
+  - Save: parse, open the camera for a case photo, return, then save. Expect `workflow_started` then `workflow_completed` on one `workflowRunId`, with that draft's parser/AI events on the same id, and no `workflow_abandoned` for it (opening the camera must not abandon the run).
+  - Close: parse, then Close before saving. Expect `workflow_started` then `workflow_abandoned` on one id and no `workflow_completed`.
+  - Keep open then close: with Keep Open on, save, then close. Expect `workflow_started` then `workflow_completed` on the saved draft's id and no `workflow_abandoned` carrying that id.
+  - Receive as rework: receive a synthetic existing case that becomes rework. Expect `case_status_changed` and `case_rework_recorded` on the same id as that import's `workflow_started`/`workflow_completed`.
 
 ## 8. Receive Case Sheet
 - With fictional received `CN870254-1`, type `870254` slowly and press Return twice: show "Case already received", with no scan log or receive mutation. Repeat with `CN 870254` and `870254-1`.

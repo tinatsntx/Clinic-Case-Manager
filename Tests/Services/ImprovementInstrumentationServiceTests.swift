@@ -115,6 +115,40 @@ final class ImprovementInstrumentationServiceTests: XCTestCase {
         XCTAssertEqual(recorder.events[3].stage, .persistence)
     }
 
+    func testWorkflowDurationBucketMatchesInstrumentationBucket() {
+        let samples: [TimeInterval] = [-1, 0, 0.5, 0.999, 1, 4.999, 5, 14.9, 15, 29.9, 30, 59.9, 60, 3_600, .nan, .infinity]
+        for seconds in samples {
+            XCTAssertEqual(
+                ImprovementWorkflowDuration.bucket(for: seconds),
+                ImprovementInstrumentationService.durationBucket(for: seconds),
+                "\(seconds)"
+            )
+        }
+    }
+
+    func testMakeWorkflowRunTrackerRecordsThroughRecorder() {
+        let recorder = CapturingImprovementEventRecorder()
+        let fixedDate = Date(timeIntervalSince1970: 1_900_000_000)
+        let tracker = ImprovementInstrumentationService.makeWorkflowRunTracker(
+            workflow: .caseImport,
+            recorder: recorder,
+            now: { fixedDate }
+        )
+
+        let runId = tracker.startIfNeeded()
+        tracker.complete(outcome: .success, stage: .humanCheck)
+        tracker.abandon(stage: .humanCheck)
+
+        XCTAssertEqual(recorder.events.map(\.eventType), [.workflowStarted, .workflowCompleted])
+        XCTAssertEqual(Set(recorder.events.map(\.workflowRunId)), Set([runId]))
+        XCTAssertTrue(recorder.events.allSatisfy {
+            $0.configurationVersion.rawValue == ImprovementInstrumentationService.configurationVersion
+                && $0.occurredAt == fixedDate
+                && $0.fieldKey == nil
+                && $0.count == nil
+        })
+    }
+
     func testExpandedEnvelopeRejectsCrossWorkflowEventCombination() throws {
         XCTAssertThrowsError(
             try ImprovementEventEnvelopeV1(

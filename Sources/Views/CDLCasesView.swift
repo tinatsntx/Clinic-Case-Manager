@@ -1411,6 +1411,9 @@ struct ImportPaperworkSheet: View {
     @State private var suppressNextEmptyPickedSelection = false
     @State private var parsing: Bool = false
     @State private var importWorkGate = ImportWorkRevisionGate()
+    /// One improvement workflow run per import draft: started on first parse, completed
+    /// on a persisted save, abandoned on close/disappear/reset without a save.
+    @State private var importRun = ImprovementInstrumentationService.makeWorkflowRunTracker(workflow: .caseImport)
     @State private var importLoadTask: Task<Void, Never>?
     @State private var importParseTask: Task<Void, Never>?
     @State private var casePhotoLoadRevision = UUID()
@@ -1485,6 +1488,7 @@ struct ImportPaperworkSheet: View {
                 .toolbar { importerToolbar }
         }
         .onDisappear {
+            abandonImportRunIfOpen()
             invalidateImportWork()
         }
     }
@@ -1864,6 +1868,7 @@ struct ImportPaperworkSheet: View {
         }
         ToolbarItem(placement: .cancellationAction) {
             Button("Close") {
+                abandonImportRunIfOpen()
                 invalidateImportWork()
                 dismiss()
             }
@@ -2009,8 +2014,14 @@ struct ImportPaperworkSheet: View {
                     }
                     return
                 }
-                CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: existing.status)
+                // Same run id as the import so a receive-as-rework is attributed to this run.
+                CDLCaseWorkflowService.recordPersistedStatusChange(
+                    from: before.status,
+                    to: existing.status,
+                    workflowRunId: importRun.activeRunId ?? UUID()
+                )
                 recordPersistedAIHumanReview()
+                importRun.complete(outcome: .success, stage: .humanCheck)
                 WebCDLSyncChangeTracker.recordUpsert(row: existing)
                 if let savedCasePhoto {
                     CDLCaseAuditService.log(action: "attachment", row: existing, details: "Added receive photo \(savedCasePhoto)")
@@ -2111,6 +2122,7 @@ struct ImportPaperworkSheet: View {
             return
         }
         recordPersistedAIHumanReview()
+        importRun.complete(outcome: .success, stage: .humanCheck)
         WebCDLSyncChangeTracker.recordUpsert(row: row)
         if let savedCasePhoto {
             let attachmentLabel = isOutgoing ? "Added send photo \(savedCasePhoto)" : "Added receive photo \(savedCasePhoto)"
@@ -2512,7 +2524,16 @@ struct ImportPaperworkSheet: View {
         )
         aiSuggestedFieldValues = [:]
         aiFieldMetadata = [:]
-        ImprovementInstrumentationService.recordAIHumanDecisions(decisions)
+        ImprovementInstrumentationService.recordAIHumanDecisions(
+            decisions,
+            workflowRunId: importRun.activeRunId ?? UUID()
+        )
+    }
+
+    /// Closes the open import run as abandoned; a no-op after a save or before any parse.
+    /// Must run before the draft is cleared so the stage reflects where it was left.
+    private func abandonImportRunIfOpen() {
+        importRun.abandon(stage: parseResult == nil ? .capture : .humanCheck)
     }
 
     private func currentPatientEvidenceText(for result: CDLParseResult? = nil) -> String {
@@ -2576,7 +2597,7 @@ struct ImportPaperworkSheet: View {
     ) async {
         guard isCurrentAIRequest(importRevision: importRevision, requestRevision: requestRevision) else { return }
         aiRetryAvailable = false
-        let workflowRunId = UUID()
+        let workflowRunId = importRun.activeRunId ?? UUID()
         ImportTelemetryService.increment(ImportTelemetryService.parserMissingFields, by: requiredFields.count, workflowRunId: workflowRunId)
 
         guard aiProxy.fallbackEnabled else { return }
@@ -2774,6 +2795,8 @@ struct ImportPaperworkSheet: View {
     private func beginParse(images: [UIImage]) {
         guard !images.isEmpty else { return }
         let revision = invalidateImportWork()
+        // Re-parse, added pages and AI retry stay in the same run for this draft.
+        importRun.startIfNeeded()
         parsing = true
         let task = Task {
             await parse(images: images, revision: revision)
@@ -2945,6 +2968,7 @@ struct ImportPaperworkSheet: View {
     }
 
     private func resetImportDraft() {
+        abandonImportRunIfOpen()
         invalidateImportWork()
         pickedItems = []
         pickedCasePhotoItem = nil

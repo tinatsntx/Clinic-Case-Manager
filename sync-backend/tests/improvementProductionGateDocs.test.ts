@@ -70,6 +70,27 @@ describe("bounded improvement PHI production switch-on docs", () => {
     );
   });
 
+  it("documents the PHI database endpoint declarations the enabled preflight binds DATABASE_URL to", () => {
+    for (const path of ["docs/bounded-continuous-improvement.md", "docs/web-sync/phi-production-runbook.md"]) {
+      const doc = readRepoFile(path);
+
+      for (const name of ["PHI_DATABASE_HOST", "PHI_DATABASE_DB_NAME", "PHI_DATABASE_PORT"]) {
+        expect(doc, `${path} ${name}`).toContain(`\`${name}\``);
+        expect(doc, `${path} ${name}`).toMatch(new RegExp(`^#? ?${name}=<?`, "mu"));
+      }
+      expect(doc, path).toContain("default `5432`");
+      expect(doc, path).not.toContain("cannot be compared for equality");
+    }
+    const runbook = readRepoFile("docs/web-sync/phi-production-runbook.md");
+    // Both gates accept padded false through isExplicitFalse; only a padded truthy value is rejected.
+    expect(runbook).toContain("both gates reject a whitespace-padded truthy value");
+    expect(runbook).not.toContain("both gates reject a whitespace-padded flag value");
+    const preflight = readRepoFile("scripts/web-sync-production-preflight.mjs");
+    for (const name of ["PHI_DATABASE_HOST", "PHI_DATABASE_DB_NAME", "PHI_DATABASE_PORT"]) {
+      expect(preflight, name).toContain(`env.${name}`);
+    }
+  });
+
   it("keeps every Render blueprint default-off", () => {
     for (const path of renderBlueprints) {
       expect(readRepoFile(path), path).toMatch(/- key: IMPROVEMENT_SYSTEM_ENABLED\n\s+value: "false"/u);

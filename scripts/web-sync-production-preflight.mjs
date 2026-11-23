@@ -313,13 +313,81 @@ function isCanonicalIpv6Loopback(host) {
   return false;
 }
 
-// PHI_DATABASE_NAME is the Render resource name, not the Postgres database name inside DATABASE_URL, so the
-// two cannot be compared for equality. Instead the effective database must not be a known non-PHI database
-// and must pass the same non-PHI resource checks the PHI gate applies to PHI_DATABASE_NAME.
+// pg (pg-connection-string + ConnectionParameters) connects to the URL port when present, otherwise PGPORT,
+// otherwise 5432. The approved PHI Postgres declarations default to the same 5432.
+const DEFAULT_POSTGRES_PORT = 5432;
+
+// Lowercases, strips IPv6 brackets and trailing DNS root dots, and canonicalizes with WHATWG special-scheme
+// host parsing (numeric IPv4 shorthands become dotted quads, IPv6 is compressed hex). Returns undefined when
+// the value is not a bare host (no port, credentials, path, query, or fragment).
+function canonicalDatabaseHost(value) {
+  const bare = String(value).toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  if (!bare || /[\s/\\@?#]/.test(bare)) return undefined;
+  try {
+    const parsed = new URL(`http://${bare.includes(":") ? `[${bare}]` : bare}`);
+    if (parsed.port || parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) {
+      return undefined;
+    }
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+    return host || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function parsePort(value) {
+  if (!/^\d{1,5}$/.test(value)) return undefined;
+  const port = Number.parseInt(value, 10);
+  return port >= 1 && port <= 65535 ? port : undefined;
+}
+
+// Non-secret declarations of the approved PHI Postgres endpoint, set from trusted deployment configuration:
+// PHI_DATABASE_HOST (effective host, for example the Render internal hostname), PHI_DATABASE_DB_NAME (the
+// Postgres database name inside DATABASE_URL, unlike the Render resource name in PHI_DATABASE_NAME), and optional
+// PHI_DATABASE_PORT (default 5432). A missing or malformed declaration fails closed with a finding that names
+// the declaration only; values are never reported.
+function declaredPhiDatabaseTarget(env, failures) {
+  const rawHost = trim(env.PHI_DATABASE_HOST);
+  const rawDatabaseName = trim(env.PHI_DATABASE_DB_NAME);
+  const rawPort = trim(env.PHI_DATABASE_PORT);
+  const host = rawHost ? canonicalDatabaseHost(rawHost) : undefined;
+  const port = rawPort ? parsePort(rawPort) : DEFAULT_POSTGRES_PORT;
+  pushIf(
+    failures,
+    !rawHost,
+    "PHI_DATABASE_HOST",
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, set PHI_DATABASE_HOST to the effective host of the approved PHI Postgres database (for example its Render internal hostname)."
+  );
+  pushIf(
+    failures,
+    Boolean(rawHost) && !host,
+    "PHI_DATABASE_HOST",
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, PHI_DATABASE_HOST must be a bare host name or IP address (no scheme, port, credentials, or path)."
+  );
+  pushIf(
+    failures,
+    !rawDatabaseName,
+    "PHI_DATABASE_DB_NAME",
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, set PHI_DATABASE_DB_NAME to the Postgres database name of the approved PHI database (not the Render resource name)."
+  );
+  pushIf(
+    failures,
+    port === undefined,
+    "PHI_DATABASE_PORT",
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, PHI_DATABASE_PORT must be unset (5432) or a port number from 1 to 65535."
+  );
+  if (!host || !rawDatabaseName || port === undefined) return undefined;
+  return { host, databaseName: rawDatabaseName, port };
+}
+
+// The effective DATABASE_URL target must be the declared PHI Postgres endpoint (host case-insensitive and
+// canonicalized, port, and exact database name) and must also pass the non-PHI resource checks the PHI gate
+// applies to PHI_DATABASE_NAME, so a declaration that itself names a non-PHI database still fails.
 // Never report any part of DATABASE_URL (credentials, host, user, or database name): name only.
 function validateImprovementDatabaseTarget(env, failures) {
+  const declared = declaredPhiDatabaseTarget(env, failures);
   const action =
-    "With IMPROVEMENT_SYSTEM_ENABLED=true, DATABASE_URL must be the declared PHI production database: a postgres URL with a network host and database name, no target-changing query parameters (host, hostaddr, port, user, database, dbname, service, servicefile), not a Unix socket path, not loopback, and not a known non-PHI (rehearsal, synthetic, staging, test, dev, or generic) host, user, or database.";
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, DATABASE_URL must be the declared PHI production database: a postgres URL whose effective host, port, and database name equal PHI_DATABASE_HOST, PHI_DATABASE_PORT (default 5432), and PHI_DATABASE_DB_NAME, with no target-changing query parameters (host, hostaddr, port, user, database, dbname, service, servicefile), not a Unix socket path, not loopback, and not a known non-PHI (rehearsal, synthetic, staging, test, dev, or generic) host, user, or database.";
   const url = parsedUrlOrUndefined(env.DATABASE_URL);
   if (!url || !["postgres:", "postgresql:"].includes(url.protocol)) {
     failures.push({ name: "DATABASE_URL", action });
@@ -329,10 +397,13 @@ function validateImprovementDatabaseTarget(env, failures) {
     DATABASE_URL_TARGET_QUERY_PARAMETERS.has(key.trim().toLowerCase())
   );
   let databaseName = "";
+  let exactDatabaseName = "";
   let user = "";
   let host = "";
   try {
     databaseName = decodeURIComponent(url.pathname.replace(/^\/+/, "")).toLowerCase();
+    // pg-connection-string sends pathname.slice(1) through decodeURI, case preserved.
+    exactDatabaseName = decodeURI(url.pathname.slice(1));
     user = decodeURIComponent(url.username).toLowerCase();
     // postgres: is not a WHATWG special scheme, so hostname stays percent-encoded; pg decodes it.
     host = decodeURIComponent(url.hostname).toLowerCase().replace(/^\[|\]$/g, "");
@@ -359,6 +430,8 @@ function validateImprovementDatabaseTarget(env, failures) {
       return;
     }
   }
+  const rawEffectivePort = url.port || trim(env.PGPORT);
+  const effectivePort = rawEffectivePort ? parsePort(rawEffectivePort) : DEFAULT_POSTGRES_PORT;
   const nonPhi =
     overridesTarget ||
     isSocketPath ||
@@ -373,7 +446,12 @@ function validateImprovementDatabaseTarget(env, failures) {
     Boolean(containsBlockedResourceTerm(databaseName)) ||
     KNOWN_NON_PHI_DATABASE_IDENTIFIERS.has(user) ||
     Boolean(containsBlockedResourceTerm(user));
-  pushIf(failures, nonPhi, "DATABASE_URL", action);
+  // Without valid declarations the declaration finding already fails closed; DATABASE_URL is then reported only
+  // for its own non-PHI problems.
+  const mismatchesDeclaration =
+    Boolean(declared) &&
+    (host !== declared.host || effectivePort !== declared.port || exactDatabaseName !== declared.databaseName);
+  pushIf(failures, nonPhi || mismatchesDeclaration, "DATABASE_URL", action);
 }
 
 function validateLabWorkLogRuntimeFlags(env, failures) {

@@ -23,6 +23,9 @@ const syntheticPhiTargetEnv = {
   PHI_API_ORIGIN: "https://api.example.invalid",
   PHI_CORS_ORIGIN: "https://ccm.example.invalid",
   PHI_ENTRA_REDIRECT_URI: "https://ccm.example.invalid/auth/callback",
+  // Non-secret declarations of the approved PHI Postgres endpoint; they match validEnv's DATABASE_URL.
+  PHI_DATABASE_HOST: "db.example.invalid",
+  PHI_DATABASE_DB_NAME: "ccm",
   IPHONE_SYNC_ENABLED: "false",
   IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "false",
   OIDC_AUTH_DIAGNOSTICS_ENABLED: "false"
@@ -40,6 +43,11 @@ const enabledOnPhiTarget = {
   ...syntheticPhiTargetEnv,
   IMPROVEMENT_SYSTEM_ENABLED: "true"
 };
+
+// Declares the approved PHI Postgres endpoint for an enabled fixture that uses a different synthetic DATABASE_URL.
+function phiDatabaseDeclaration(host: string, databaseName: string, port?: string) {
+  return { PHI_DATABASE_HOST: host, PHI_DATABASE_DB_NAME: databaseName, PHI_DATABASE_PORT: port };
+}
 
 // Builds a synthetic credentialed postgres URL without writing one as a source literal, so the Web Sync CI
 // secret scan (database URL with credentials) stays clean. The resulting string is identical to the literal.
@@ -378,6 +386,7 @@ describe("web sync production preflight", () => {
         await run({
           ...enabledOnPhiTarget,
           IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+          ...phiDatabaseDeclaration("dpg-example-a", "ccm_sync_phi_production"),
           DATABASE_URL: `${base}?sslmode=require&application_name=ccm-sync-backend`
         })
       ).ok
@@ -485,6 +494,7 @@ describe("web sync production preflight", () => {
           await run({
             ...enabledOnPhiTarget,
             IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+            ...phiDatabaseDeclaration(host, "ccm_sync_phi_production"),
             DATABASE_URL: syntheticDatabaseUrl(
               "postgres",
               "ccm_sync_phi",
@@ -518,6 +528,7 @@ describe("web sync production preflight", () => {
         await run({
           ...enabledOnPhiTarget,
           IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+          ...phiDatabaseDeclaration("dpg-example-a.oregon-postgres.render.com", "ccm_sync_phi_production"),
           DATABASE_URL: syntheticDatabaseUrl(
             "postgres",
             "ccm_sync_phi",
@@ -553,26 +564,120 @@ describe("web sync production preflight", () => {
   });
 
   it("accepts an enabled improvement runtime on the declared PHI targets with a PHI database", async () => {
-    for (const databaseUrl of [
-      "postgres://db.example.invalid/ccm",
-      syntheticDatabaseUrl("postgresql", "ccm_sync_phi", "synthetic-db-password", "dpg-example-a/ccm_sync_phi_production"),
-      syntheticDatabaseUrl(
-        "postgres",
-        "ccm_sync_phi",
-        "synthetic-db-password",
-        "dpg-example-a.oregon-postgres.render.com:5432/ccm_sync_phi_production?sslmode=require"
-      )
-    ]) {
+    for (const [databaseUrl, declaration] of [
+      ["postgres://db.example.invalid/ccm", phiDatabaseDeclaration("db.example.invalid", "ccm")],
+      [
+        syntheticDatabaseUrl("postgresql", "ccm_sync_phi", "synthetic-db-password", "dpg-example-a/ccm_sync_phi_production"),
+        phiDatabaseDeclaration("dpg-example-a", "ccm_sync_phi_production")
+      ],
+      [
+        syntheticDatabaseUrl(
+          "postgres",
+          "ccm_sync_phi",
+          "synthetic-db-password",
+          "dpg-example-a.oregon-postgres.render.com:5432/ccm_sync_phi_production?sslmode=require"
+        ),
+        // Host is case-insensitive and a trailing root dot is normalized; the default port is 5432.
+        phiDatabaseDeclaration("DPG-Example-A.oregon-postgres.render.com.", "ccm_sync_phi_production")
+      ],
+      [
+        syntheticDatabaseUrl("postgres", "ccm_sync_phi", "synthetic-db-password", "dpg-example-a:6543/ccm_sync_phi_production"),
+        phiDatabaseDeclaration("dpg-example-a", "ccm_sync_phi_production", "6543")
+      ]
+    ] as Array<[string, Record<string, string | undefined>]>) {
       const result = await run({
         ...enabledOnPhiTarget,
         IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        ...declaration,
         DATABASE_URL: databaseUrl,
         VITE_API_BASE_URL: "https://api.example.invalid/",
         VITE_OIDC_REDIRECT_URI: "https://ccm.example.invalid/auth/callback"
       });
 
-      expect(result.ok).toBe(true);
+      expect(result.ok, databaseUrl).toBe(true);
+      expect(result.failures, databaseUrl).toEqual([]);
     }
+  });
+
+  // Astra P1: a neutral-named unrelated database (no blocked host, user, or database terms) must not pass.
+  it("fails an enabled improvement runtime whose neutral-named DATABASE_URL is not the declared PHI database", async () => {
+    for (const [databaseUrl, fragments] of [
+      ["postgres://warehouse.example.invalid/analytics", ["warehouse.example.invalid", "analytics"]],
+      [
+        syntheticDatabaseUrl("postgres", "report_reader", "synthetic-db-password", "warehouse.example.invalid/analytics"),
+        ["report_reader", "synthetic-db-password", "warehouse.example.invalid", "analytics"]
+      ],
+      // Same declared host, different database name (exact, case-sensitive match).
+      ["postgres://db.example.invalid/analytics", ["analytics"]],
+      ["postgres://db.example.invalid/CCM", ["CCM"]],
+      // Same declared database name, different host.
+      ["postgres://warehouse.example.invalid/ccm", ["warehouse.example.invalid"]]
+    ] as Array<[string, string[]]>) {
+      const { result, report } = await expectOnlyEnabledFailure({ DATABASE_URL: databaseUrl }, "DATABASE_URL");
+      for (const fragment of [databaseUrl, ...fragments, "db.example.invalid"]) {
+        expect(report).not.toContain(fragment);
+        expect(JSON.stringify(result)).not.toContain(fragment);
+      }
+    }
+  });
+
+  it("fails an enabled improvement runtime whose DATABASE_URL port is not the declared PHI database port", async () => {
+    // The URL port differs from the default declared port 5432.
+    await expectOnlyEnabledFailure({ DATABASE_URL: "postgres://db.example.invalid:6543/ccm" }, "DATABASE_URL");
+    // The declared port differs from the default URL port 5432.
+    await expectOnlyEnabledFailure(
+      { DATABASE_URL: "postgres://db.example.invalid/ccm", PHI_DATABASE_PORT: "6543" },
+      "DATABASE_URL"
+    );
+    // pg uses PGPORT when the URL has no port, so a PGPORT that moves the target also fails.
+    await expectOnlyEnabledFailure({ DATABASE_URL: "postgres://db.example.invalid/ccm", PGPORT: "6543" }, "DATABASE_URL");
+    // An explicit 5432 equals the default declaration.
+    expect(
+      (
+        await run({
+          ...enabledOnPhiTarget,
+          IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+          DATABASE_URL: "postgres://db.example.invalid:5432/ccm"
+        })
+      ).ok
+    ).toBe(true);
+  });
+
+  it("fails an enabled improvement runtime closed when a PHI database declaration is missing or malformed", async () => {
+    const enabled = { ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret };
+    const { formatReport, runPreflight } = await loadPreflight();
+    for (const [override, expectedNames] of [
+      [{ PHI_DATABASE_HOST: undefined }, ["PHI_DATABASE_HOST"]],
+      [{ PHI_DATABASE_HOST: "   " }, ["PHI_DATABASE_HOST"]],
+      [{ PHI_DATABASE_DB_NAME: undefined }, ["PHI_DATABASE_DB_NAME"]],
+      [{ PHI_DATABASE_HOST: undefined, PHI_DATABASE_DB_NAME: undefined }, ["PHI_DATABASE_HOST", "PHI_DATABASE_DB_NAME"]],
+      [{ PHI_DATABASE_HOST: "db.example.invalid:5432" }, ["PHI_DATABASE_HOST"]],
+      [{ PHI_DATABASE_HOST: "postgres://db.example.invalid" }, ["PHI_DATABASE_HOST"]],
+      [{ PHI_DATABASE_PORT: "not-a-port" }, ["PHI_DATABASE_PORT"]],
+      [{ PHI_DATABASE_PORT: "70000" }, ["PHI_DATABASE_PORT"]]
+    ] as Array<[Record<string, string | undefined>, string[]]>) {
+      const result = runPreflight(validEnv({ ...enabled, ...override }));
+      const report = formatReport(result);
+
+      expect(result.ok, JSON.stringify(override)).toBe(false);
+      expect(failureNames(result), JSON.stringify(override)).toEqual(expectedNames);
+      for (const fragment of ["db.example.invalid", "not-a-port", "70000"]) {
+        expect(report).not.toContain(fragment);
+        expect(JSON.stringify(result)).not.toContain(fragment);
+      }
+    }
+    // A missing declaration never reports a matching DATABASE_URL, but a non-PHI DATABASE_URL is still reported.
+    const nonPhiUrl = syntheticDatabaseUrl("postgres", "db-user", "db-pass", "db.example.invalid/ccm_dev");
+    expect(
+      failureNames(runPreflight(validEnv({ ...enabled, PHI_DATABASE_HOST: undefined, DATABASE_URL: nonPhiUrl })))
+    ).toEqual(["PHI_DATABASE_HOST", "DATABASE_URL"]);
+    // The declarations are not required while the improvement runtime is disabled (unchanged behavior).
+    expect(
+      (
+        await run({ ...syntheticPhiTargetEnv, PHI_DATABASE_HOST: undefined, PHI_DATABASE_DB_NAME: undefined })
+      ).ok
+    ).toBe(true);
+    expect((await run({ PHI_DATABASE_HOST: undefined, PHI_DATABASE_DB_NAME: undefined })).ok).toBe(true);
   });
 
   // Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT (relayed by Casey) allows

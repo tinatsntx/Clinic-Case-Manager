@@ -4,7 +4,7 @@
 
 This is the authoritative contract for the approved bounded continuous improvement system across the iPhone app, Clinic Case Manager web, and CaseProof. It is an implementation direction, not evidence that the system is deployed, collecting live data, or validated by an outside lab.
 
-M1 Capture-to-Vision engineering is versioned and locally green, but remains open until a live provider/browser proof and narration-free use by Tina plus an unfamiliar tester are complete. Local mocks, scripted rehearsal, and CI do not satisfy that gate. Hosted admission remains deferred. Keep improvement backend/default production flags closed until separately proven.
+M1 Capture-to-Vision engineering is versioned and locally green, but remains open until a live provider/browser proof and narration-free use by Tina plus an unfamiliar tester are complete. Local mocks, scripted rehearsal, and CI do not satisfy that gate. Hosted admission remains deferred. Improvement backend defaults stay closed: every blueprint, Compose file, and `.env.example` keeps `IMPROVEMENT_SYSTEM_ENABLED=false`. The one exception is the owner-authorized PHI production switch-on recorded under "PHI Production Switch-On Authorization" below.
 
 ## ImprovementEventEnvelopeV1
 
@@ -54,6 +54,19 @@ The implementation is not accepted until the following are proven with synthetic
 - Candidates: baseline-versus-candidate scoring, minimum sample hold, hard-gate precedence, synthetic evaluation, 10/25/100 canary progression, 14-day and 100-workflow requirements, rollback, expiry, and restored last-known-good behavior are tested.
 - Publication: relevant backend, web, AI-proxy, iOS, Compose, documentation/static, privacy, secret, artifact, and changed-line checks pass before any separately authorized rollout.
 
+## PHI Production Switch-On Authorization
+
+Owner decision, Tina Whatley, November 23, 2026, 11:43 AM CT (America/Chicago): "Build the drafts, and I approve overriding the patient-data rule so you can plan the production switch-on (each deploy still comes to me)."
+
+Effect on the gates: `scripts/web-sync-phi-production-gate.mjs` and `scripts/web-sync-production-preflight.mjs` accept `IMPROVEMENT_SYSTEM_ENABLED=true` for PHI production only when `IMPROVEMENT_HASH_SECRET` is present and at least 32 characters after trimming, the same rule `sync-backend/src/config.ts` enforces at boot. `IMPROVEMENT_SYSTEM_ENABLED=false` still passes, an unset or unrecognized flag still fails, and the secret value is never printed.
+
+Limits of this decision:
+
+- It authorizes draft code and planning only. It is not a deploy approval: each deploy still goes to Tina, and every deploy, Render environment change, and production database action still needs Tina's separate yes.
+- `deploy/render/web-sync-phi-production.yaml` keeps `IMPROVEMENT_SYSTEM_ENABLED` at `"false"`. The switch-on is an owner-approved Render environment change: set `IMPROVEMENT_HASH_SECRET` first, then the flag, or the backend refuses to boot. Re-syncing the service from this blueprint can reset the flag to `"false"`, which fails closed.
+- Synthetic staging, synthetic tester, hosted admission, prod-rehearsal, and local Compose stay pinned to `false`.
+- `ImprovementEventEnvelopeV1`, retention, account isolation, cohort suppression, and every other boundary in this contract are unchanged. No other production flag is opened.
+
 ## Permanent Boundaries
 
-This system does not accept or learn from PHI, real cases, patient identifiers, real photos, uploads, storage expansion, OCR persistence, Rx contents, notes, free text, public links, sending, real external lab exchange, VA or other external data sharing, clinical or diagnostic decisions, automatic approval, production enablement, deployment, vendor configuration, paid services, or destructive actions. AI case-packet review remains future, human-reviewed, non-diagnostic, gated, and never automatic approval. Security, privacy, account isolation, audit, retention, clinical, readiness, and human-review controls never self-modify.
+This system does not accept or learn from PHI, real cases, patient identifiers, real photos, uploads, storage expansion, OCR persistence, Rx contents, notes, free text, public links, sending, real external lab exchange, VA or other external data sharing, clinical or diagnostic decisions, automatic approval, production enablement, deployment, vendor configuration, paid services, or destructive actions. AI case-packet review remains future, human-reviewed, non-diagnostic, gated, and never automatic approval. Security, privacy, account isolation, audit, retention, clinical, readiness, and human-review controls never self-modify. The November 23, 2026 owner authorization above is the single exception to the production-enablement boundary and changes no other item in this list.

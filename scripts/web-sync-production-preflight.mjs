@@ -154,6 +154,29 @@ function pushIf(failures, condition, name, action) {
   }
 }
 
+const IMPROVEMENT_HASH_SECRET_MIN_LENGTH = 32;
+
+// Owner decision, Tina Whatley, 2026-11-23 11:43 AM CT (docs/bounded-continuous-improvement.md):
+// the bounded improvement runtime may be enabled for PHI production only with a valid
+// server-only hash secret. Mirrors sync-backend/src/config.ts. Never report the value or its length.
+function validateImprovementRuntime(env, failures) {
+  if (isExplicitFalse(env.IMPROVEMENT_SYSTEM_ENABLED)) return;
+  if (!boolValue(env.IMPROVEMENT_SYSTEM_ENABLED, false)) {
+    failures.push({
+      name: "IMPROVEMENT_SYSTEM_ENABLED",
+      action:
+        "Set IMPROVEMENT_SYSTEM_ENABLED explicitly: false, or true together with a valid IMPROVEMENT_HASH_SECRET."
+    });
+    return;
+  }
+  pushIf(
+    failures,
+    trim(env.IMPROVEMENT_HASH_SECRET).length < IMPROVEMENT_HASH_SECRET_MIN_LENGTH,
+    "IMPROVEMENT_HASH_SECRET",
+    "Set IMPROVEMENT_HASH_SECRET to a server-only secret of at least 32 characters, or set IMPROVEMENT_SYSTEM_ENABLED=false."
+  );
+}
+
 function validateLabWorkLogRuntimeFlags(env, failures) {
   const approvedWindow = boolValue(env[LAB_WORKLOG_OWNER_WINDOW_FLAG], false);
   for (const name of LAB_WORKLOG_RUNTIME_FLAGS) {
@@ -314,12 +337,7 @@ export function runPreflight(inputEnv = process.env) {
     "OPERATIONAL_ASSET_SYNC_ENABLED",
     "Set OPERATIONAL_ASSET_SYNC_ENABLED=false until the operational-asset sync API is owner-approved for production."
   );
-  pushIf(
-    failures,
-    !isExplicitFalse(env.IMPROVEMENT_SYSTEM_ENABLED),
-    "IMPROVEMENT_SYSTEM_ENABLED",
-    "Set IMPROVEMENT_SYSTEM_ENABLED=false; the bounded improvement runtime is not approved for production."
-  );
+  validateImprovementRuntime(env, failures);
   pushIf(
     failures,
     !isExplicitFalse(env.AI_EXTRACT_ENABLED) && !boolValue(env.AI_EXTRACT_OWNER_APPROVED_WINDOW, false),

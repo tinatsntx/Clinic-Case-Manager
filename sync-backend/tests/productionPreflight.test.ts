@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 type PreflightModule = typeof import("../../scripts/web-sync-production-preflight.mjs");
 
+const syntheticImprovementHashSecret = "synthetic-improvement-hash-secret-for-tests";
+
 async function loadPreflight(): Promise<PreflightModule> {
   return import("../../scripts/web-sync-production-preflight.mjs") as Promise<PreflightModule>;
 }
@@ -158,11 +160,80 @@ describe("web sync production preflight", () => {
     expect(failureNames(result)).toContain("EXECUTIVE_REPORT_API_ENABLED");
   });
 
-  it("fails when the bounded improvement runtime is enabled in production", async () => {
-    const result = await run({ IMPROVEMENT_SYSTEM_ENABLED: "true" });
+  it("passes with the bounded improvement runtime disabled", async () => {
+    const result = await run();
+    expect(result.ok).toBe(true);
+    expect((await run({ IMPROVEMENT_HASH_SECRET: "too-short" })).ok).toBe(true);
+  });
 
-    expect(result.ok).toBe(false);
-    expect(failureNames(result)).toContain("IMPROVEMENT_SYSTEM_ENABLED");
+  it("allows the bounded improvement runtime only with a valid hash secret", async () => {
+    const result = await run({
+      IMPROVEMENT_SYSTEM_ENABLED: "true",
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.failures).toEqual([]);
+  });
+
+  it("fails the enabled improvement runtime without a hash secret", async () => {
+    for (const secret of [undefined, "", "   "]) {
+      const result = await run({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: secret });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toContain("IMPROVEMENT_HASH_SECRET");
+      expect(failureNames(result)).not.toContain("IMPROVEMENT_SYSTEM_ENABLED");
+    }
+  });
+
+  it("fails the enabled improvement runtime with a short hash secret", async () => {
+    const thirtyOne = "s".repeat(31);
+    for (const secret of ["too-short", thirtyOne, `  ${thirtyOne}       `]) {
+      const result = await run({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: secret });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toContain("IMPROVEMENT_HASH_SECRET");
+    }
+    expect((await run({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: "s".repeat(32) })).ok).toBe(true);
+  });
+
+  it("still requires the improvement flag to be explicit", async () => {
+    for (const flag of [undefined, "maybe"]) {
+      const result = await run({
+        IMPROVEMENT_SYSTEM_ENABLED: flag,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+      });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toContain("IMPROVEMENT_SYSTEM_ENABLED");
+    }
+  });
+
+  it("keeps other gates closed when the improvement runtime is enabled", async () => {
+    for (const name of ["BACKEND_EXPORT_ENABLED", "CASEPROOF_ACCOUNTS_ENABLED"]) {
+      const result = await run({
+        IMPROVEMENT_SYSTEM_ENABLED: "true",
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        [name]: "true"
+      });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toContain(name);
+    }
+  });
+
+  it("never reports the improvement hash secret", async () => {
+    const { formatReport, runPreflight } = await loadPreflight();
+    for (const secret of [syntheticImprovementHashSecret, "short-improvement-secret"]) {
+      const result = runPreflight(validEnv({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: secret }));
+      const report = formatReport(result);
+
+      expect(report).not.toContain(secret);
+      expect(JSON.stringify(result)).not.toContain(secret);
+      if (secret !== syntheticImprovementHashSecret) {
+        expect(report).toContain("IMPROVEMENT_HASH_SECRET");
+      }
+    }
   });
 
   it("fails when the backend export flag is enabled in production", async () => {

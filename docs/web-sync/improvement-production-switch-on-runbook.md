@@ -28,7 +28,7 @@ Synthetic examples only. Do not put real names, patient identifiers, OIDC user I
 
 ## What The Code Does
 
-The facts below are from commit `bd83734`. The improvement route, the improvement stores, migration 035, and `server.ts` are byte-identical on `main`. The relevant parts of `config.ts` and `app.ts` did not change either. The release branch keeps every fact below. It adds one admin route and one env var, listed after the bullets.
+The facts below are from commit `bd83734`. The improvement route, the improvement stores, migration 035, and `server.ts` are byte-identical on `main`. The relevant parts of `config.ts` and `app.ts` did not change either. The release branch keeps every fact below. It adds one admin route, one env var, and one reviewed migration-runner change (dotenv loading only), listed after the bullets.
 
 - `IMPROVEMENT_SYSTEM_ENABLED` defaults to `false`. When it is not true, an `onRequest` hook answers every `/v1/improvement/*` route with `404 {"error":"not_found"}`. This happens before authentication. When the flag is on, a caller with no token gets `401 {"error":"authentication_required"}`.
 - When the flag is on, `IMPROVEMENT_HASH_SECRET` must be at least 32 characters after trimming. If it is not, `loadConfig()` throws, the process exits, and the service does not boot.
@@ -43,6 +43,11 @@ What the release branch adds, from the draft #165 diff (branch `eddie/improvemen
 - `POST /v1/improvement/admin/analysis-runs`. It uses the same flag hook, the same `viewer` role check, the same exact-membership scope, and the same owner-or-admin check as the other admin routes. A human triggers each run. Nothing schedules it, and it never releases.
 - `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS`. It is empty by default. `loadConfig()` parses it at **every** boot, **even when `IMPROVEMENT_SYSTEM_ENABLED` is off**. A malformed value stops the server from booting, so the service does not go live (Step 6.2 lists the rules). At `bd83734` the variable is not read at all.
 - No migration. The analysis run reads and writes only tables created by migration 035.
+- One reviewed migration-runner change, in `sync-backend/src/db/migrate.ts`. It is not a migration. #165 moves dotenv loading from module scope to the migration CLI entry point. It removes the top-level `import "dotenv/config";` and adds `require("dotenv/config");` as the first line inside `if (require.main === module)`, plus four comment lines. Nothing else in the file changes: no SQL, no ledger, lock, or transaction logic. No file is added under `sync-backend/src/db/migrations/`, which stays pinned through `038`. Why this is safe here:
+  - `npm run migrate` and `node dist/db/migrate.js` still load dotenv first, as before.
+  - Importing `runMigrations` no longer reads a working-directory `.env` as a side effect. `src/server.ts` already starts with `import "dotenv/config";` at `bd83734`, so the server's boot (including `RUN_MIGRATIONS_ON_START`) loads the same env as before.
+  - On Render there is no `.env` file in the image. The env comes from the service settings, so production behavior does not change either way.
+  - The release must carry **only** this change in `migrate.ts`. On `main`, `migrate.ts` also has the `-- ccm:no-transaction` runner support that came with #149 (for migration 040). That support must **not** be on the release branch. Release Branch Verification R3b checks this.
 
 ## Resolved: The iPhone Gate Conflict (Historical Note)
 
@@ -95,9 +100,19 @@ test "$(git merge-base origin/main "$REL")" = "$BASE" && echo no-main-commits
 git rev-list --merges "$BASE..$REL" | wc -l             # expect: 0
 git log --oneline "$BASE..$REL"                         # expect: only the reviewed #164 and #165 squash commits
 
-# R3. Changed paths are limited to docs, the two gate scripts, and improvement server files and tests.
-git diff --name-only "$BASE" "$REL" | grep -Ev '^(docs/|scripts/web-sync-(phi-production-gate|production-preflight)\.mjs$|sync-backend/tests/|sync-backend/scripts/improvement-[a-z-]+\.(mjs|ts)$|sync-backend/\.env\.example$|sync-backend/src/config\.ts$|sync-backend/src/routes/improvement\.ts$|sync-backend/src/platform/(improvement[A-Za-z]*|postgresImprovementStore)\.ts$)'
+# R3. Changed paths are limited to docs, the two gate scripts, improvement server files and tests,
+#     and the one reviewed migration-runner file (checked line by line in R3b).
+git diff --name-only "$BASE" "$REL" | grep -Ev '^(docs/|scripts/web-sync-(phi-production-gate|production-preflight)\.mjs$|sync-backend/tests/|sync-backend/scripts/improvement-[a-z-]+\.(mjs|ts)$|sync-backend/\.env\.example$|sync-backend/src/config\.ts$|sync-backend/src/db/migrate\.ts$|sync-backend/src/routes/improvement\.ts$|sync-backend/src/platform/(improvement[A-Za-z]*|postgresImprovementStore)\.ts$)'
                                                         # expect: no output
+
+# R3b. migrate.ts carries only the reviewed #165 dotenv move: 1 line removed, 5 added.
+git diff --numstat "$BASE" "$REL" -- sync-backend/src/db/migrate.ts
+                                                        # expect: 5	1	sync-backend/src/db/migrate.ts
+git diff -U0 "$BASE" "$REL" -- sync-backend/src/db/migrate.ts | grep -E '^[+-]' \
+  | grep -Ev '^(\+\+\+ b/|--- a/)sync-backend/src/db/migrate\.ts$|^-import "dotenv/config";$|^\+  require\("dotenv/config"\);$|^\+// '
+                                                        # expect: no output
+git grep -n 'noTransaction\|ccm:no-transaction\|hasSingleStatement' "$REL" -- sync-backend/src/db/migrate.ts
+                                                        # expect: no output (that runner support is main-only)
 
 # R4. No migration, build, or deploy-config change. Migrations still end at 038.
 git diff --quiet "$BASE" "$REL" -- sync-backend/src/db/migrations && echo migrations-unchanged
@@ -110,12 +125,15 @@ git grep -n 'app\.\(get\|post\)("/v1/improvement' "$REL" -- sync-backend/src/rou
                                                         # expect: 7 lines, each containing { onRequest
 ```
 
-Continue only if every line gives the expected result. Any other result means the head is not the reviewed release, so stop. In particular, a changed migration directory, a migration above `038`, or any path that R3 prints is a stop.
+Continue only if every line gives the expected result. Any other result means the head is not the reviewed release, so stop. In particular, a changed migration directory, a migration above `038`, any path that R3 prints, or any `migrate.ts` line that R3b prints is a stop.
 
 What was checked while this plan was written (Nov 23, 2026, local clone, no network):
 
 - At that time, the release branch held only the #164 squash (`bbefdbc8`). R2, R3, and R4 passed for it. Its diff against `bd83734` touched only `docs/`, the two gate scripts, and three `sync-backend/tests/` files, and no `sync-backend/src` file.
-- The #165 diff (branch `eddie/improvement-analysis-job`, against `main`) passed the R3 filter, added no migration, and gave 7 routes under R5.
+- The #165 diff (branch `eddie/improvement-analysis-job` at `f4658401`, against `main`) passed the R3 filter above, added no migration, and gave 7 routes under R5. Its only file outside the improvement paths is `sync-backend/src/db/migrate.ts`. Its `migrate.ts` hunk is exactly the dotenv move described in "What The Code Does". That hunk applies cleanly to the `bd83734` copy of `migrate.ts`, and the result passes R3b.
+- The `migrate.ts` diff from `bd83734` to the #165 branch tip is **larger** than the #165 hunk, because that branch is based on `main` and so also carries `main`'s `noTransaction` runner support. A release built by merging that branch, which brings in `main` commits, instead of squashing only the #165 diff onto `bd83734`, would fail R2 and R3b. That is the intended stop.
+- A local simulation of the release head passed R2, R3, R3b, R4, and R5 (7 routes). It was built in a throwaway clone: the #164 release squash `bbefdbc8`, plus the #165 diff at `f4658401` applied as one commit. It was never pushed, and it is not `RELEASE_HEAD_SHA_PLACEHOLDER`. With the #165 branch tip used in place of the squash, R3b printed the `noTransaction` lines, as intended.
+- #165 was still being revised. If its final `migrate.ts` hunk differs from the one described here, R3b fails, and that change needs its own review before this plan is used.
 - The final head with #165 squashed onto `bd83734` did not exist yet. So the checks above must be run on `RELEASE_HEAD_SHA_PLACEHOLDER` itself.
 
 ### Migration-On-Start Flags (Confirm With Tina, Do Not Change)
@@ -131,7 +149,7 @@ Before any deploy, Tina reads these names and values in the Render dashboard Env
 What this means for migration 035 (`035_bounded_improvement_system.sql`):
 
 - **If `RUN_MIGRATIONS_ON_START=false` (expected):** the deploy does not touch the schema. Migration 035 must already be applied. Nothing checks the schema at boot, so a missing 035 does not stop the service from booting. Instead, the first retention-maintenance run logs `Bounded improvement retention maintenance failed.` right after boot, and authenticated improvement requests return `500`. Step 5 is what proves 035 is present.
-- **If `RUN_MIGRATIONS_ON_START=true`:** the runner from the release-branch tree takes a Postgres advisory lock, checks the append-only `ccm_schema_migrations` ledger, and applies every pending migration up to `038`. The release branch has the same migration set as `bd83734` (Release Branch Verification, R4). That can include 035, 036, 037, and 038, not just 035. Each migration runs in its own transaction. If the ledger table does not exist yet, the first run replays the whole rerunnable sequence and records receipts. Migration 037 fails closed if any user already has more than one active membership in one account. Any failure makes the process exit, so the deploy does not go live. Running migrations against the PHI database is a separate approved migration window (`docs/caseproof-production-migration-execution-plan.md`; `phi-production-runbook.md` "Backend Env"). This runbook does not include that window. If the value is `true`, stop and ask Tina.
+- **If `RUN_MIGRATIONS_ON_START=true`:** the runner from the release-branch tree (the same runner logic as `bd83734`; only its dotenv loading moved, R3b) takes a Postgres advisory lock, checks the append-only `ccm_schema_migrations` ledger, and applies every pending migration up to `038`. The release branch has the same migration set as `bd83734` (Release Branch Verification, R4). That can include 035, 036, 037, and 038, not just 035. Each migration runs in its own transaction. If the ledger table does not exist yet, the first run replays the whole rerunnable sequence and records receipts. Migration 037 fails closed if any user already has more than one active membership in one account. Any failure makes the process exit, so the deploy does not go live. Running migrations against the PHI database is a separate approved migration window (`docs/caseproof-production-migration-execution-plan.md`; `phi-production-runbook.md` "Backend Env"). This runbook does not include that window. If the value is `true`, stop and ask Tina.
 
 **Recommended:** run Step 5 (read-only) before Step 1. It does not depend on the flag, and it shows early whether 035 and the membership row exist. If 035 is missing, stop. A migration window with its own **[TINA YES: migration window]** comes first. That window is outside this runbook.
 
@@ -188,12 +206,26 @@ So against the real production env, both scripts are expected to `PASS`. Step 2 
    - `.env.phi-production.local` is for the PHI gate.
 
    Each file holds the current Render values plus the proposed changes: `IMPROVEMENT_SYSTEM_ENABLED=true` and the Step 1 `IMPROVEMENT_HASH_SECRET`. If Step 6 ordering B is chosen, add the proposed `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` value too, so that the files match the proposed env. Tina enters the values herself. Nobody else sees them, and the files are never committed, attached, or pasted anywhere.
-3. From `sync-backend/` in that checkout:
+3. From `sync-backend/` in that checkout, run both scripts **with a scrubbed environment**. On the release head, both scripts build their input as the invoking process env with the file merged **over** it (`{ ...process.env, ...fileEnv }`). So with a normal shell, a variable that is missing from both Render and the file could still be supplied by Tina's shell, and the script could report `PASS` on a value production does not have. `env -i` starts `node` with an empty environment. Only `PATH` is passed, so the shell can find `node`. Everything else the scripts check comes from the reviewed env file. Call `node` directly, not `npm run`, because npm adds its own `npm_*` variables to the environment.
 
    ```sh
-   npm run preflight:production -- --env-file ../.env.phi-production-preflight.local
-   npm run preflight:phi-production -- --env-file ../.env.phi-production.local
+   # Sanity check 1: names (not values) that node still sees in the scrubbed environment.
+   env -i PATH="$PATH" node -e 'console.log(Object.keys(process.env).sort().join("\n"))'
+                                                        # expect: PATH, plus at most a few launcher names such as PWD
+   # Sanity check 2: none of those names is one the scripts read. Names only.
+   comm -12 \
+     <(env -i PATH="$PATH" node -e 'console.log(Object.keys(process.env).sort().join("\n"))' | sort) \
+     <(grep -ohE '\b[A-Z][A-Z0-9_]{3,}\b' ../scripts/web-sync-production-preflight.mjs ../scripts/web-sync-phi-production-gate.mjs | sort -u)
+                                                        # expect: no output
+   env -i PATH="$PATH" node ../scripts/web-sync-production-preflight.mjs --env-file ../.env.phi-production-preflight.local
+   env -i PATH="$PATH" node ../scripts/web-sync-phi-production-gate.mjs --env-file ../.env.phi-production.local
    ```
+
+   These are the same scripts that `npm run preflight:production` and `npm run preflight:phi-production` call (`sync-backend/package.json`). Do not use the `npm run` forms for this step.
+
+   Sanity check 1 can show a few extra names besides `PATH`, because some `node` launchers (version-manager shims or wrapper scripts) set their own variables. That is acceptable only if sanity check 2 prints nothing. If sanity check 2 prints any name, for example `NODE_ENV`, the launcher is injecting a value the scripts check: stop, and use a `node` binary that does not. A `PASS` from a run that was not scrubbed does not count for Step 1A.
+
+   This was tried while the plan was written, on a local simulation of the release head with an empty synthetic env file. Both scripts ran in this form and reported `FAIL` (for example `NODE_ENV` and `AUTH_MODE` unset), which shows that nothing leaked in from the shell.
 
    Both scripts only read the process env and the file. They import only `node:fs`, `node:path`, and `node:url`, and they make no network or database calls. Their reports print variable names, safe hostnames, and actions, never secret values. Share only `PASS`/`FAIL` and the names of any failed checks.
 4. Never commit the files. `phi-production-runbook.md` says: "Do not commit tokens or env files."
@@ -204,14 +236,35 @@ Rules for this step:
 - Both scripts must report `PASS`. Any `FAIL` stops Step 2, including a FAIL for a check unrelated to improvement. Resolving unrelated failures is outside this runbook. There is no waiver path.
 - The gate scripts do not check `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS`. Its format is checked by Step 6.1 and by the server at boot.
 
-**Manual `DATABASE_URL` match (required).** The preflight cannot compare `DATABASE_URL` with `PHI_DATABASE_NAME`, because that is a Render resource name. It only rejects known non-PHI targets. So Tina also confirms, privately, that `DATABASE_URL` on `srv-d8es4ahkh4rs73ccgldg` is the connection string of the PHI production database resource that `PHI_DATABASE_NAME` names, as shown for that resource in the Render dashboard. She also confirms that each value in the two local env files equals the Render value. Record only `pass` or `fail`. If it cannot be confirmed, it is `fail`. Never write down, paste, screenshot, or read aloud any value, host, user, or database name.
+**Manual `DATABASE_URL` match (required).** The preflight cannot compare `DATABASE_URL` with `PHI_DATABASE_NAME`, because that is a Render resource name. It only rejects known non-PHI targets. So Tina also confirms, privately, that `DATABASE_URL` on `srv-d8es4ahkh4rs73ccgldg` is the connection string of the PHI production database resource that `PHI_DATABASE_NAME` names, as shown for that resource in the Render dashboard. Record only `pass` or `fail`. If it cannot be confirmed, it is `fail`. Never write down, paste, screenshot, or read aloud any value, host, user, or database name.
+
+**Manual file-to-Render match (required).** The scrubbed run proves that nothing came from the shell. It does not prove that the files match production. A variable that is on Render but missing from a file is read as unset, and an unset value can pass where the Render value would fail. So Tina also compares each file with the Render Environment tab of `srv-d8es4ahkh4rs73ccgldg`, privately, in both directions.
+
+To get the list of names the scripts read, run this from the checkout root. It prints names only, from the scripts' source, and touches no env file. Some entries are plain words such as `PASS` or `FAIL`. They are not on Render and can be ignored.
+
+```sh
+grep -ohE '\b[A-Z][A-Z0-9_]{3,}\b' scripts/web-sync-production-preflight.mjs scripts/web-sync-phi-production-gate.mjs | sort -u
+```
+
+- **Every name on that list that is set on Render is in the file, with the same value.** This checks the Render side, not only the names already in the file, so a variable cannot pass just because the file leaves it out. The only allowed exceptions are the proposed changes below. Render variables that neither script reads (for example provider keys) do not need to be copied into the files.
+- **Every variable in the file is either on Render with the same value, or a gate-only marker.** Gate-only markers are the resource-name, attestation, and approval names in the template under "PHI Resource Gate Env" in `phi-production-runbook.md` that are not service env vars. For example: the `PHI_*_CONFIRMED` and `PHI_DATABASE_HAS_*` attestations, `PHI_*_SERVICE_NAME`, `PHI_DATABASE_NAME`, the `PHI_*_ORIGIN` and `PHI_ENTRA_REDIRECT_URI` targets, and the `*_OWNER_APPROVED_WINDOW` and `PHI_AUTO_MIGRATIONS_APPROVED_FOR_THIS_DEPLOY` approval markers. Any other name that is in the file but not on Render is a mismatch.
+- **Allowed differences, and only these.** At this point the flag is still off on Render (Step 2 has not run), so the files are expected to differ from Render in exactly these ways:
+  - `IMPROVEMENT_SYSTEM_ENABLED`: `true` in the files. On Render it is `false` or absent.
+  - `IMPROVEMENT_HASH_SECRET`: already saved on Render by Step 1, so the file value must **equal** the Render value. It is not an allowed difference. If Step 1 has not run, Step 1A cannot start.
+  - Ordering B only: `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS`, with the value checked in 6.1. It is absent on Render until Step 6.2.
+
+  Any other difference is a `fail`.
+
+Record only `pass` or `fail`. If it cannot be confirmed, it is `fail`. Never write down, paste, screenshot, or read aloud any value.
 
 Record these before Step 2, with no values:
 
 - the date;
 - `RELEASE_HEAD_SHA_PLACEHOLDER`, as the checked-out SHA;
+- that both scripts ran with the scrubbed environment (sanity check 2 printed nothing);
 - the two `PASS` results;
-- the manual `DATABASE_URL` result.
+- the manual `DATABASE_URL` result;
+- the manual file-to-Render result.
 
 This check does not need the release branch to be merged or deployed. It needs the release head to be reviewed.
 
@@ -220,7 +273,7 @@ This check does not need the release branch to be merged or deployed. It needs t
 Prerequisites:
 
 - Step 1 is done.
-- Step 1A recorded `PASS` from both scripts and `pass` for the manual `DATABASE_URL` match. They were run from a checkout of `RELEASE_HEAD_SHA_PLACEHOLDER`, against the proposed env, with the real `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`.
+- Step 1A recorded `PASS` from both scripts, run with the scrubbed environment, plus `pass` for the manual `DATABASE_URL` match and `pass` for the manual file-to-Render match. They were run from a checkout of `RELEASE_HEAD_SHA_PLACEHOLDER`, against the proposed env, with the real `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`.
 
 If any of these is missing, or Step 1A was run from another commit, do not start Step 2.
 
@@ -454,11 +507,11 @@ Expected:
 - 5e returns more than one row, or `active_rows > 1`: stop. The server fails closed (`403`). Removing extra rows is a production write that needs its own reviewed plan.
 - 5f: must be `true` before Step 8. That means exactly one active membership, its account ID equals the independently confirmed target, `environment = 'production'`, and `synthetic = false`. If 5f is `false` while 5e shows one row, stop. The uploads would land in an account that is not the confirmed target. Fixing that is a production write with its own reviewed plan.
 
-## Step 6 — Approve Analysis Persistence For One Account And One Dataset Policy [TINA YES: prod DB read] [TINA YES: env change] [TINA YES: deploy]
+## Step 6 — Approve Analysis Persistence For One Account And One Dataset Policy [TINA YES: prod DB read] [TINA YES: env change] [TINA YES: deploy] [TINA YES: admin analysis run]
 
-What this does: it lets `POST /v1/improvement/admin/analysis-runs` persist its evaluated candidate for **one** non-synthetic account, with dataset posture `approved_deidentified`, for the dataset policy `behavior_only_improvement_events.v1`. That policy is the enum-only improvement event metadata the analysis already reads. Every other non-synthetic account keeps getting `posture_hold`, which persists nothing. The approval changes only the posture label and whether the candidate is stored. It does not change any evidence rule or hold. It releases nothing; releases stay the separate human step. It does not turn on `IMPROVEMENT_SYSTEM_ENABLED`. It is not a database write.
+What this does: it lets `POST /v1/improvement/admin/analysis-runs` persist its evaluated candidate for **one** non-synthetic account, with dataset posture `approved_deidentified`, for the dataset policy `behavior_only_improvement_events.v1`. That policy is the enum-only improvement event metadata the analysis already reads. Every other non-synthetic account keeps getting `posture_hold`, which persists nothing. The approval changes only the posture label and whether the candidate is stored. It does not change any evidence rule or hold. It releases nothing; releases stay the separate human step. It does not turn on `IMPROVEMENT_SYSTEM_ENABLED`. Saving the approval is not a database write. The admin runs it enables **are** database writes: they persist a dataset, a receipt, configuration rows, and a candidate, and they can mark earlier candidates `rejected` (6.4).
 
-Basis: Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT (relayed by Casey), approving analysis of behavior-only improvement events. This step still needs its own **[TINA YES: prod DB read]** for the 6.1 check, its own **[TINA YES: env change]** for the one account ID entered, and a deploy that loads it. Each is a separate yes.
+Basis: Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT (relayed by Casey), approving analysis of behavior-only improvement events. This step still needs its own **[TINA YES: prod DB read]** for the 6.1 check, its own **[TINA YES: env change]** for the one account ID entered, and a deploy that loads it. The 6.4 admin run is a production database write with its own **[TINA YES: admin analysis run]**, and the 6.4 verify read has its own **[TINA YES: prod DB read]**. Each is a separate yes.
 
 ### 6.0 Choose The Ordering, Then Check Preconditions (Stop If Any Fails)
 
@@ -467,13 +520,26 @@ The variable can be saved before the Step 3 deploy, because only a restart loads
 - **Ordering A (separate deploy).** Run this step after Steps 1–5. 6.3 is a second deploy of the same release head.
 - **Ordering B (one deploy).** Run 6.1 before Step 1A, so the checked value can go into the Step 1A env files. Run 6.2 after Step 2 and before Step 3. Then the single Step 3 deploy loads this variable together with the secret and the flag, and 6.3 is skipped. Save the variable only after the 6.1 read-only checks pass. In this ordering, a malformed value stops the one deploy from booting (Step 4). Recovery is the Rollback for this variable.
 
+  The executable order for ordering B is:
+
+  1. Release Branch Verification (read-only);
+  2. early Step 5 (5f `true`, role `owner` or `admin`);
+  3. Step 6.1 (read-only posture pre-check);
+  4. Step 1 (secret);
+  5. Step 1A (both scripts `PASS`, with the 6.1-checked value in the env files);
+  6. Step 2 (flag);
+  7. Step 6.2 (save the variable);
+  8. Step 3 (the one pinned deploy of `RELEASE_HEAD_SHA_PLACEHOLDER`), then Step 4 and Step 6.4.
+
+  Step 1A comes **after** 6.1 and **before** 6.2. So the Step 1A `PASS` is a prerequisite for 6.2, not for 6.1 (see the 6.2 prerequisites).
+
 Preconditions for both orderings:
 
 - `RELEASE_HEAD_SHA_PLACEHOLDER` contains #165: the `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` parser and the analysis-run route (Release Branch Verification, R5). `bd83734` does **not** contain them, and neither does `main`. On those commits the variable is ignored, so setting it there does nothing.
 - A Step 5 run returned 5f `true` for the established `target_account_id` (Step 5.0). Under ordering B, that is the early Step 5 run before Step 1. If 5e found no membership, Step 7 and its Step 5 re-run come first.
 - 5e showed that Tina's sole active membership in that account has role `owner` or `admin`. The analysis route refuses other roles with `403 account_admin_required`.
 - Ordering A only: `GET https://api.cliniccasemanager.app/health` reports `buildCommit` equal to `RELEASE_HEAD_SHA_PLACEHOLDER` (Step 4).
-- Ordering B only: Step 1A recorded `PASS` with this variable's proposed value in the env files, and the live `buildCommit` is still `bd83734…` (Pre-Checks).
+- Ordering B only, for 6.1: the live `buildCommit` is still `bd83734…` (Pre-Checks). Step 1A has **not** run yet in this ordering, so it is not a 6.1 prerequisite. 6.1 produces the checked value that goes into the Step 1A env files.
 
 ### 6.1 Read-Only Check Before The Write [TINA YES: prod DB read]
 
@@ -515,6 +581,12 @@ Continue only if both are `true`.
 - 6b `false`: stop. Do not adjust the query to make it pass.
 
 ### 6.2 The Write [TINA YES: env change]
+
+Prerequisites:
+
+- 6.1 passed (both 6a and 6b `true`) for the same `target_account_id` that goes into the value below.
+- Ordering A: Step 4 showed the release head live.
+- Ordering B: Step 1A is recorded with both scripts `PASS` (scrubbed environment), the manual `DATABASE_URL` match `pass`, and the manual file-to-Render match `pass`. The env files held **this** variable's value, the one 6.1 checked. Step 2 is done, and the live `buildCommit` is still `bd83734…`. If Step 1A ran with a different value, or without this variable, re-run Step 1A first.
 
 Follow "Saving Env Changes Without A Deploy". If the editor offers only save-and-deploy, stop and ask Tina.
 
@@ -558,15 +630,33 @@ Then follow Rollback for this variable. Each Rollback action needs its own yes.
 Run this after the deploy that loaded the variable (6.3 under ordering A; Step 4 under ordering B).
 
 1. `GET /health` returns `200` with `buildCommit` = `RELEASE_HEAD_SHA_PLACEHOLDER`.
-2. Tina, from a private terminal, triggers one analysis run with her own bearer token:
+2. **[TINA YES: admin analysis run]** Tina, from a private terminal, triggers one analysis run with her own bearer token:
    - Send `POST https://api.cliniccasemanager.app/v1/improvement/admin/analysis-runs` with body `{"schemaVersion":"1.0.0"}`.
    - Never echo, log, or paste the token.
-   - This is the only write in this step. It can store one evaluated candidate. It never releases.
-   - `201` `candidate_created`, or `200` `candidate_existing`, with `"released": false`: the approval is in effect. Continue to 3.
+   - This is the only API write in this step, and it is a **production database write**. It never releases. See "What one admin run can write" below. The yes must cover those effects, and each re-run needs its own yes.
+   - `201` `candidate_created`, or `200` `candidate_existing`, with `"released": false`: the approval is in effect. Continue to 3. The response body holds `candidate.candidateId`. Tina keeps it on her own screen for 6d. She does not paste, record, or share it.
    - `200` `posture_hold`: the approval is **not** in effect. Stop. Check the variable name, the exact ID (6a/6b), and the deployed commit. Nothing was persisted.
-   - `200` `no_data`, `low_volume_hold`, `no_opportunity`, `data_ambiguity_hold`, or `stale_evidence_hold`: the run stopped before the posture check, so it proves neither way, and nothing was persisted. Before the Step 8 uploads, `no_data` is expected. Re-verify later, once more events are uploaded. Each re-run is Tina's own action again.
-   - `403` or `409`: stop and ask Tina.
-3. **[TINA YES: prod DB read]** Confirm the stored posture with booleans only. Use the same session rules and `\prompt` as 6.1:
+   - `200` `no_data`, `low_volume_hold`, `no_opportunity`, `data_ambiguity_hold`, or `stale_evidence_hold`: the run stopped before the posture check, so it proves neither way, and nothing was persisted. Before the Step 8 uploads, `no_data` is expected. Re-verify later, once more events are uploaded. Each re-run is Tina's own action again, with its own yes.
+   - `403` or `409`: stop and ask Tina. A `409` (`improvement_transition_blocked` or `improvement_analysis_input_refused`) rolls the whole run back, so it persists nothing.
+
+**What one admin run can write** (from the current #165 code, `runImprovementAnalysis` and `PostgresImprovementStore.recordAnalysisCandidateWithClient`; re-check on the release head). Everything below happens in one database transaction, under an account-scoped advisory lock. It touches only the caller's account, and only the 035 tables. Holds (`posture_hold`, `no_data`, and the other hold statuses) and `409` results write nothing. A `candidate_created` or `candidate_existing` result can have written:
+
+- the built-in `builtin.v1` row in `improvement_workflow_configs`, if the account does not have it yet;
+- one **frozen** row in `improvement_evaluation_datasets`, with `data_posture = 'approved_deidentified'` and a `dataset_version` starting `analysis-v1.`;
+- one row in `improvement_evaluation_receipts` that points at that dataset;
+- one row in `improvement_workflow_configs` for the proposed configuration version;
+- one row in `improvement_candidates` with status `evaluated`, pointing at that receipt.
+
+The dataset, receipt, and candidate IDs are derived from the evidence. So a re-run on unchanged evidence replays the same rows (`ON CONFLICT DO NOTHING`), and a re-run on new evidence adds a new set.
+
+**Adverse evidence also changes earlier candidates.** If a run actually evaluated the proposed configuration and the result is not releasable (any gate failed or regressed, or a safety signal was seen), it marks every **earlier, still-open, passing, analysis-generated** candidate for the same account, the same baseline configuration, and the same proposed configuration as `rejected`, and bumps its revision. "Still open" means status `evaluated` or `released` and not expired. A rejected candidate can no longer be released. This happens on `candidate_existing` too, not only on `candidate_created`. It affects only analysis-generated candidates, not manually created ones. This plan has not checked how a candidate that was already `released` and is then marked `rejected` affects a release that is active at the time. Before any re-run after a release exists, review that separately. On the first run, before any analysis candidate exists, there is nothing to reject.
+
+3. **[TINA YES: prod DB read]** Confirm the stored posture with booleans only. Use the same session rules and `\prompt` as 6.1. Enter the candidate ID from step 2 with `\prompt` as well, typed one line at a time before the block:
+
+```sql
+\prompt 'Target account ID (answer is not saved in history): ' target_account_id
+\prompt 'Candidate ID from this run (answer is not saved in history): ' candidate_id
+```
 
 ```sql
 BEGIN READ ONLY;
@@ -582,17 +672,36 @@ SELECT EXISTS (
     AND dataset.dataset_version LIKE 'analysis-v1.%'
 ) AS approved_analysis_dataset_persisted;
 
--- 6d. No non-synthetic dataset exists for any OTHER account. One boolean.
-SELECT NOT EXISTS (
-  SELECT 1 FROM improvement_evaluation_datasets dataset
-  WHERE dataset.account_id::text <> :'target_account_id'
-    AND dataset.synthetic = false
-) AS no_other_non_synthetic_dataset;
+-- 6d. Does THIS run's candidate exist exactly once, in the intended account, and join through its
+--     receipt to a frozen approved_deidentified analysis dataset in that account? One boolean.
+SELECT COUNT(*) = 1
+       AND COALESCE(bool_and(candidate.account_id::text = :'target_account_id'
+                             AND candidate.synthetic = false
+                             AND receipt.receipt_id IS NOT NULL
+                             AND dataset.dataset_id IS NOT NULL
+                             AND dataset.synthetic = false
+                             AND dataset.data_posture = 'approved_deidentified'
+                             AND dataset.status = 'frozen'
+                             AND dataset.dataset_version LIKE 'analysis-v1.%'), false)
+       AS run_candidate_traces_to_approved_dataset
+FROM improvement_candidates candidate
+LEFT JOIN improvement_evaluation_receipts receipt
+  ON receipt.account_id = candidate.account_id
+ AND receipt.receipt_id = candidate.evaluation_receipt_id
+LEFT JOIN improvement_evaluation_datasets dataset
+  ON dataset.account_id = receipt.account_id
+ AND dataset.dataset_id = receipt.dataset_id
+WHERE candidate.candidate_id::text = lower(btrim(:'candidate_id'));
 
 ROLLBACK;
 ```
 
 Both must be `true`. If either is `false`, stop and ask Tina.
+
+- 6d checks the candidate that this run returned, whether it was `candidate_created` or `candidate_existing`. For `candidate_existing`, the returned candidate is the earlier equivalent one. It still joins through its own receipt to its own frozen analysis dataset.
+- 6d does not filter by account in `WHERE`. So a candidate ID that exists in another account, or exists more than once, gives `false`.
+- 6d does not look at other accounts' historical datasets. Those are not evidence about this run, and a global absence check would also miss writes to synthetic accounts.
+- A mistyped or empty candidate ID matches no row and gives `false`.
 
 ## Step 7 — Provision The Membership In The Established Target, Only If Step 5 Found None [TINA YES: prod DB write]
 
@@ -735,12 +844,12 @@ Each numbered action is its own yes. Pick the smallest path that fixes the probl
 2. **[TINA YES: full-revert deploy]** Tina manually deploys `bd83734ad374e3650861c6f634242e5142edf01d` with "Deploy a specific commit". Never use latest or `main`.
 3. Verify: `/health` returns `200` with `buildCommit` = `bd83734…`, and `GET /v1/improvement/config` returns `404 {"error":"not_found"}`.
 
-What Path B does and does not undo. Only what R3 can verify is claimed here:
+What Path B does and does not undo. Only what R3, R3b, and R4 can verify is claimed here:
 
-- It removes exactly the release diff. Release Branch Verification R3 limits that diff to `docs/`, the two root gate scripts, `sync-backend/tests/`, `sync-backend/scripts/improvement-*`, `sync-backend/.env.example`, and, in `sync-backend/src`, only `config.ts`, `routes/improvement.ts`, and the `platform/improvement*` and `postgresImprovementStore` files. R4 shows that migrations, package files, the Dockerfile, `tsconfig.json`, `deploy/`, and `.github/` are unchanged. So the built server differs from `bd83734` only in those `src` files.
-- This plan does not claim that the non-improvement behavior is identical beyond that. `config.ts` is shared, and the release adds one variable parse to it. Nothing here was tested by running both builds.
+- It removes exactly the release diff. Release Branch Verification R3 limits that diff to `docs/`, the two root gate scripts, `sync-backend/tests/`, `sync-backend/scripts/improvement-*`, `sync-backend/.env.example`, and, in `sync-backend/src`, only `config.ts`, `db/migrate.ts`, `routes/improvement.ts`, and the `platform/improvement*` and `postgresImprovementStore` files. R3b limits the `db/migrate.ts` change to the #165 dotenv move: the module-scope `import "dotenv/config";` removed, and `require("dotenv/config");` added inside the CLI entry block, with comments. R4 shows that the migrations directory (still ending at `038`), package files, the Dockerfile, `tsconfig.json`, `deploy/`, and `.github/` are unchanged. So the built server differs from `bd83734` only in those `src` files. Reverting puts `import "dotenv/config";` back at the top of `migrate.ts`. That has no effect on Render, where there is no `.env` file and `src/server.ts` loads dotenv first anyway. The migration SQL, the ledger, and the runner logic are the same in both builds, so Path B changes no migration behavior.
+- This plan does not claim that the non-improvement behavior is identical beyond that. `config.ts` is shared, and the release adds one variable parse to it. `db/migrate.ts` is shared too, and the release changes only when dotenv loads in it. Nothing here was tested by running both builds.
 - `bd83734` does not read `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS`, so a value left in place is ignored there.
-- Rows that analysis runs stored (Step 6.4) stay in the 035 tables. This plan has not checked how `bd83734`'s admin candidate and release routes treat those rows. Do not use those routes after a Path B revert without a separate review.
+- Rows that analysis runs stored (Step 6.4: datasets, receipts, workflow configurations, candidates, and any earlier candidates they marked `rejected`) stay in the 035 tables. Neither path undoes them. This plan has not checked how `bd83734`'s admin candidate and release routes treat those rows. Do not use those routes after a Path B revert without a separate review.
 
 After either path:
 
@@ -759,9 +868,9 @@ It does **not** contain the two server changes this switch-on needs. Those two c
 - **#164, the gate/preflight change** (branch `eddie/improvement-gate-override`). It lets both scripts accept `IMPROVEMENT_SYSTEM_ENABLED=true` with a valid secret and adds the four improvement target checks. It also lets the PHI gate accept `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`. It touches only `docs/`, the two root `scripts/`, and `sync-backend/tests/`.
   - **Finding:** no deploy runs these scripts. The Render build is the Docker image from `rootDir: sync-backend`, which does not include the root `scripts/`. No `.github/workflows` file runs either script. They are manual: `npm run preflight:production` and `npm run preflight:phi-production`.
   - So #164 does not change the server. It is on the release branch so that Step 1A runs from the same commit that is deployed. Any later preflight or gate run while the flag is on also needs a checkout that includes #164 until it lands on `main`.
-- **#165, the analysis-run job** (branch `eddie/improvement-analysis-job`). It adds `POST /v1/improvement/admin/analysis-runs` and `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` ("What The Code Does"). Before #165, `analyzeImprovementOpportunity` and `evaluateImprovementComparison` are called only from their unit test. It adds no migration.
+- **#165, the analysis-run job** (branch `eddie/improvement-analysis-job`). It adds `POST /v1/improvement/admin/analysis-runs` and `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` ("What The Code Does"). Before #165, `analyzeImprovementOpportunity` and `evaluateImprovementComparison` are called only from their unit test. It adds no migration. It changes one migration-runner line: dotenv loads at the CLI entry of `sync-backend/src/db/migrate.ts` instead of at module scope (R3b).
 
-The release branch contains **no** `main` commits. So it carries no #149, no migrations 039/040, and no dependency changes from `main`. It adds no migration, and its migrations end at `038`. Release Branch Verification R1–R5 checks all of this on `RELEASE_HEAD_SHA_PLACEHOLDER`.
+The release branch contains **no** `main` commits. So it carries no #149, no migrations 039/040, and no dependency changes from `main`. It adds no migration, and its migrations end at `038`. Its one migration-runner change is the #165 dotenv move in `sync-backend/src/db/migrate.ts` ("What The Code Does"). It does not carry `main`'s `noTransaction` runner support. Release Branch Verification R1–R5, including R3b, checks all of this on `RELEASE_HEAD_SHA_PLACEHOLDER`.
 
 The Step 4 and Step 5 claims hold for the release branch. These were checked on the #165 diff and must be re-checked by R5 on the head:
 
@@ -781,8 +890,8 @@ Each box is a separate yes, given at the time of the step. A box marked *(if nee
 
 Records that must exist first. These are not yeses, and no production action is involved:
 
-- [ ] **Release Branch Verification** — R1–R5 pass for `RELEASE_HEAD_SHA_PLACEHOLDER`, and no placeholder is left in the copy of this plan in use.
-- [ ] **Step 1A result** — from a checkout of `RELEASE_HEAD_SHA_PLACEHOLDER`, against the proposed env with the real `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`: both scripts `PASS`, and the manual `DATABASE_URL` match is `pass`. Record the date, the SHA, and the results only, no values. This record must exist before the flag box.
+- [ ] **Release Branch Verification** — R1–R5, including R3b (the `migrate.ts` dotenv move only), pass for `RELEASE_HEAD_SHA_PLACEHOLDER`, and no placeholder is left in the copy of this plan in use.
+- [ ] **Step 1A result** — from a checkout of `RELEASE_HEAD_SHA_PLACEHOLDER`, against the proposed env with the real `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`: both scripts `PASS` under `env -i PATH="$PATH"` (no `npm run`, no inherited shell env), the manual `DATABASE_URL` match is `pass`, and the manual file-to-Render match (both directions, proposed changes only) is `pass`. Record the date, the SHA, and the results only, no values. This record must exist before the flag box.
 - [x] **Gate decision** — resolved by Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT (relayed by Casey), implemented in #164. Nothing to approve now ("Resolved: The iPhone Gate Conflict").
 - [ ] **Step 6 ordering** — A (separate posture deploy) or B (one deploy). This is a choice, not a yes for any action.
 
@@ -799,8 +908,8 @@ Before switch-on:
 - [ ] **Deploy `RELEASE_HEAD_SHA_PLACEHOLDER`** — Manual Deploy > Deploy a specific commit, with the full SHA. Never latest, `main`, or `bd83734` (Step 3). Under ordering B, the yes names all three env changes this deploy loads.
 - [ ] **Prod DB read: membership and account check, after deploy** — the read-only Step 5 SQL after Step 4, if the early run was skipped or is out of date (Step 5).
 - [ ] **Deploy `RELEASE_HEAD_SHA_PLACEHOLDER` again to load the posture variable (ordering A only)** — the same SHA, the same method (Step 6.3).
-- [ ] **Admin analysis run** — Tina's own `POST /v1/improvement/admin/analysis-runs` from a private terminal. It never releases. Each re-run is its own action (Step 6.4).
-- [ ] **Prod DB read: posture verify** — the 6c/6d booleans after a `201`/`200 candidate_*` result (Step 6.4).
+- [ ] **Admin analysis run (production DB write)** — Tina's own `POST /v1/improvement/admin/analysis-runs` from a private terminal. It never releases. In one transaction, a `candidate_created`/`candidate_existing` run can write a frozen `approved_deidentified` evaluation dataset, an evaluation receipt, workflow configuration rows (the proposed version, and `builtin.v1` if missing), and an `evaluated` candidate. If its evidence is adverse, it also marks earlier still-open passing analysis candidates for the same account and configuration `rejected`, so they can no longer be released, including on `candidate_existing`. Holds and `409` write nothing. The same effects apply to **every re-run**, and each re-run is its own yes (Step 6.4, "What one admin run can write").
+- [ ] **Prod DB read: posture verify** — the 6c/6d booleans after a `201`/`200 candidate_*` result. 6d checks the candidate ID that this run returned against the intended account (Step 6.4).
 
 Device:
 

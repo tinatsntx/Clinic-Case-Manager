@@ -13,6 +13,7 @@ Synthetic examples only. Do not put real names, patient identifiers, OIDC user I
 - Render service: `clinic-case-manager-sync-backend-phi-production` (`srv-d8es4ahkh4rs73ccgldg`)
 - Public API: `https://api.cliniccasemanager.app`
 - Live commit: `bd83734ad374e3650861c6f634242e5142edf01d`, deploy `dep-da59u5qjobas73e1qi5g`, Aug 23, 2026. This comes from the Nov 23, 2026 read-only diagnosis (Render GET calls plus a `/health` probe). It is not re-read by this plan.
+- The Render service ID and deploy ID above are non-secret infrastructure IDs. They are kept on purpose so the target can be checked exactly. They are not secrets, account IDs, or patient data.
 - `autoDeploy` is off for this service (`deploy/render/web-sync-phi-production.yaml`).
 - The Render build is the `sync-backend/Dockerfile`. Its only start command is `node dist/server.js`.
 
@@ -59,13 +60,24 @@ What this means for migration 035 (`035_bounded_improvement_system.sql`):
 - **If `RUN_MIGRATIONS_ON_START=false` (expected):** the deploy does not touch the schema. Migration 035 must already be applied. Nothing checks the schema at boot, so a missing 035 does not stop the service from booting. Instead, the first retention-maintenance run logs `Bounded improvement retention maintenance failed.` right after boot, and authenticated improvement requests return `500`. Step 5 is what proves 035 is present.
 - **If `RUN_MIGRATIONS_ON_START=true`:** the runner from the `bd83734` tree takes a Postgres advisory lock, checks the append-only `ccm_schema_migrations` ledger, and applies every pending migration up to `038`. That can include 035, 036, 037, and 038, not just 035. Each migration runs in its own transaction. If the ledger table does not exist yet, the first run replays the whole rerunnable sequence and records receipts. Migration 037 fails closed if any user already has more than one active membership in one account. Any failure makes the process exit, so the deploy does not go live. Running migrations against the PHI database is a separate approved migration window (`docs/caseproof-production-migration-execution-plan.md`; `phi-production-runbook.md` "Backend Env"). This runbook does not include that window. If the value is `true`, stop and ask Tina.
 
-**Recommended:** run Step 5 (read-only) before Step 1. It does not depend on the flag, and it shows early whether 035 and the membership row exist. If 035 is missing, stop. A migration window with its own **[TINA YES]** comes first.
+**Recommended:** run Step 5 (read-only) before Step 1. It does not depend on the flag, and it shows early whether 035 and the membership row exist. If 035 is missing, stop. A migration window with its own **[TINA YES: migration window]** comes first. That window is outside this runbook.
+
+### Saving Env Changes Without A Deploy (Required Before Any Save)
+
+On Jun 2, 2026, a saved env change on this service started a deploy of the then-current `main` (`phi-production-runbook.md`, cutover status). `main` is not the code that should run (see Step 3).
+
+Before Tina saves **any** env change in this runbook (the secret in Step 1, the flag in Step 2, or the flag in Rollback), she first opens the Render Environment editor and confirms that it offers a save option that does not start a deploy. She confirms this before typing or pasting a value.
+
+- If such an option is there, use only that option. Do not pick any option that saves and deploys.
+- If the editor offers only save-and-deploy, **stop before saving**. Do not save. Ask Tina how to proceed. A save that deploys `main` is exactly what this runbook must avoid.
+- After each save, Tina checks the service Events list. If a deploy started anyway, treat it as the wrong commit (Step 4) and ask Tina before doing anything else.
 
 ## Step 1 — Enter The Hash Secret [TINA YES: secret entry]
 
 1. On her own machine, Tina generates a random secret of at least 32 characters, for example `openssl rand -base64 48`. That command prints 64 characters.
-2. In the Render dashboard, Tina adds `IMPROVEMENT_HASH_SECRET` with that value herself. If Render offers to save without deploying, she chooses that.
-3. Never paste the value into chat, logs, tickets, docs, screenshots, or commits. Nobody else needs to see it.
+2. Tina confirms the save-without-deploy option ("Saving Env Changes Without A Deploy"). If there is none, stop here.
+3. In the Render dashboard, Tina adds `IMPROVEMENT_HASH_SECRET` with that value herself, using only the save-without-deploy option.
+4. Never paste the value into chat, logs, tickets, docs, screenshots, or commits. Nobody else needs to see it.
 
 **Order matters.** The secret goes in first. With the flag on and no valid secret, the service throws at boot.
 
@@ -78,11 +90,33 @@ What this means for migration 035 (`035_bounded_improvement_system.sql`):
 
 Rotate only when there is a reason to, such as suspected exposure, and record the date.
 
+## Step 1A — Gate And Preflight PASS Against The Proposed Env (Prerequisite For Step 2)
+
+At `bd83734` and on `main`, `scripts/web-sync-phi-production-gate.mjs` and `scripts/web-sync-production-preflight.mjs` FAIL unless `IMPROVEMENT_SYSTEM_ENABLED=false`. Both are in `phi-production-runbook.md` "Required Sequence" (steps 4 and 9). Draft (a) (branch `eddie/improvement-gate-override`) changes both scripts to accept `IMPROVEMENT_SYSTEM_ENABLED=true` when `IMPROVEMENT_HASH_SECRET` is at least 32 characters after trimming. The same rule is in `config.ts`.
+
+Step 2 does not start until both scripts report PASS against the proposed env:
+
+1. Tina uses a local checkout of the reviewed draft (a) commit and records that commit SHA. The scripts are not in the Render Docker image (`rootDir: sync-backend`; start command `node dist/server.js`). This check therefore does not change what is deployed. The backend stays pinned to `bd83734`.
+2. On her own machine, Tina updates the two untracked gate env files that `phi-production-runbook.md` already uses: `.env.phi-production-preflight.local` (preflight) and `.env.phi-production.local` (PHI gate), at the checkout root. Both match `.env.*.local` in `.gitignore`. Each file holds the current Render values plus the proposed change: `IMPROVEMENT_SYSTEM_ENABLED=true` and the Step 1 `IMPROVEMENT_HASH_SECRET`. Tina enters the values herself. Nobody else sees them, and the files are never committed, attached, or pasted anywhere.
+3. From `sync-backend/` in that checkout:
+
+   ```sh
+   npm run preflight:production -- --env-file ../.env.phi-production-preflight.local
+   npm run preflight:phi-production -- --env-file ../.env.phi-production.local
+   ```
+
+   Both scripts only read the process env and the file. They import only `node:fs`, `node:path`, and `node:url`, and they make no network or database calls. Their reports print variable names, safe hostnames, and actions, never secret values. Share only `PASS`/`FAIL` and the names of any failed checks.
+4. Never commit the files. `phi-production-runbook.md` says: "Do not commit tokens or env files."
+
+Both scripts must report `PASS`. Any `FAIL` stops Step 2, including a FAIL for a check unrelated to improvement. Resolving unrelated failures is outside this runbook. Record the date, the draft (a) SHA, and the two PASS results (no values) before Step 2.
+
+This check does not need draft (a) to be merged or deployed. It needs draft (a) to be reviewed.
+
 ## Step 2 — Enable The Flag [TINA YES: env change]
 
-Tina sets `IMPROVEMENT_SYSTEM_ENABLED=true` on the same service.
+Prerequisites: Step 1 is done, and Step 1A recorded `PASS` from both scripts against the proposed env.
 
-If Render offers to save without deploying, save only. Do not pick a save-and-deploy option. On Jun 2, 2026, a saved env change on this service started a deploy of the then-current `main` (`phi-production-runbook.md`, cutover status). Today `main` is not the code that should run (see Step 3).
+Tina first confirms the save-without-deploy option ("Saving Env Changes Without A Deploy"). If the editor offers only save-and-deploy, stop before saving. Then she sets `IMPROVEMENT_SYSTEM_ENABLED=true` on the same service, using only the save-without-deploy option.
 
 If the service is synced from a Render Blueprint, a later Blueprint sync would likely set the flag back to `"false"`, because `deploy/render/web-sync-phi-production.yaml` pins it. This plan does not verify whether Blueprint sync is used.
 
@@ -98,7 +132,7 @@ Do **not** use "Deploy latest commit". Do **not** use "Clear build cache & deplo
 - migrations `039_cdl_case_sync_changed_at.sql` and `040_cdl_case_sync_feed_index.sql`, which add `cdl_cases.sync_xid` and a concurrent index;
 - dependency and validation changes.
 
-Code on `main` queries `sync_xid`. With `RUN_MIGRATIONS_ON_START=false`, that column would not exist on the PHI database. With migrations on, 039 and 040 would run against PHI rows without their own review.
+Code on `main` queries `cdl_cases.sync_xid` (`sync-backend/src/db/postgres.ts`). Migration 039 adds that column. If 039 has not been applied to the PHI database, those queries fail. `RUN_MIGRATIONS_ON_START=false` only says what boot will do. It does not say which migrations a separate window has already applied, and this plan has not checked whether 039 is present. With migrations on, a `main` deploy would run any pending 039 and 040 against PHI rows without their own review. Pinning `bd83734` avoids both: that code does not use `sync_xid`, and its migration set ends at `038`.
 
 ## Step 4 — Verify (No Yes Needed)
 
@@ -122,9 +156,49 @@ A `401` only proves the gate is open. It does not prove the schema or the member
 
 ## Step 5 — Read-Only Account And Schema Check [TINA YES: prod DB read]
 
-Tina, or someone she names, opens a `psql` session to the PHI production database and runs only the statements below. Every statement is a `SELECT` inside a read-only transaction that ends with `ROLLBACK`. It selects no account IDs, display names, or user IDs.
+Tina, or someone she names, opens a `psql` session to the PHI production database and runs only the statements below. Apart from `BEGIN READ ONLY`, `SET LOCAL statement_timeout`, and `ROLLBACK`, every statement is a `SHOW` or a `SELECT`. All `SELECT`s run inside a read-only transaction that ends with `ROLLBACK`. Nothing selects account IDs, display names, or user IDs. 5f returns one boolean only.
 
-`:'oidc_user_id'` is a psql variable for Tina's OIDC `sub` value. Set it in her own session with `\set oidc_user_id '<value>'`. Never write the value here or anywhere else.
+Each run of Step 5 is its own yes. The early run before Step 1, and the repeat after Step 6, each need a fresh **[TINA YES: prod DB read]**.
+
+### 5.0 Before Entering Any Identifier
+
+The block needs two private values:
+
+- `oidc_user_id`: Tina's OIDC `sub` value. That is the raw value of the claim named by `OIDC_USER_ID_CLAIM`.
+- `target_account_id`: the `caseproof_accounts` ID of the account the uploads are meant to land in. It must come from a source other than this query: the reviewed Step 6 change record if Step 6 created the account, or the account's own provisioning record. If no such record exists, stop. Reading the ID off the one membership found in the database would not be independent. On the early run, before any account exists, press Enter to leave it empty. 5f then returns `false`. That is expected on that run.
+
+psql substitutes both values into the SQL text it sends to the server. To keep them out of history and logs:
+
+- Enter them only with the `\prompt` lines in 5.1. psql keeps the `\prompt` line in its command history but not the typed answer. Do not use `\set` with a literal value. Do not pass them with `-v` on the command line, because the shell keeps a history.
+- The terminal shows the value while it is typed. Use a private screen. Do not screen share or record.
+- Start `psql` without `-a`, `-e`, `-E`, or `-L`. Do not set `ECHO` to `queries` or `all`. Any of these would print or log the substituted SQL.
+- First run these four statements on their own, before the main block:
+
+  ```sql
+  SHOW log_statement;
+  SHOW log_min_duration_statement;
+  SHOW log_min_duration_sample;
+  SHOW log_min_error_statement;
+  ```
+
+  Continue only if `log_statement` is `none`, `ddl`, or `mod` (none of these log a plain `SELECT`) and both `log_min_duration_*` settings are `-1`. `log_min_duration_sample` does not exist before PostgreSQL 13. If the server says it is unknown, it does not apply. For any other result, or if a `SHOW` is refused, stop and ask Tina. The server log could then record the literal values.
+- With the default `log_min_error_statement = error`, the server logs the text of any statement that fails. The block avoids casts on the typed values for that reason. If any statement in the block errors anyway, assume the values may be in the server log, and tell Tina.
+- This check does not cover extensions such as `auto_explain` or `pgaudit`. This plan has not checked whether they are loaded.
+
+### 5.1 Enter The Two Values
+
+Type these two lines one at a time, and answer each prompt before the next line. Do not paste them as part of the block below. `\prompt` reads its answer from the terminal, so a pasted line that follows it could be taken as the answer.
+
+```sql
+\prompt 'OIDC sub (answer is not saved in history): ' oidc_user_id
+\prompt 'Target account ID, or Enter if none yet: ' target_account_id
+```
+
+These are client-side `psql` commands. Nothing is sent to the server until the block below runs.
+
+### 5.2 The Read-Only Block
+
+Paste this block as a whole. The `\if` guards mean a missing migration ledger or missing account tables skips only the statements that need them. Nothing errors, so the transaction is not aborted and the later checks still run.
 
 ```sql
 BEGIN READ ONLY;
@@ -148,19 +222,28 @@ FROM (VALUES
 ) AS t(table_name)
 ORDER BY t.table_name;
 
--- 5b. Migration ledger present? (NULL means no ledger; skip 5c.)
-SELECT to_regclass('public.ccm_schema_migrations') AS migration_ledger;
+-- 5b. Which later checks can run.
+SELECT to_regclass('public.ccm_schema_migrations') IS NOT NULL AS has_migration_ledger,
+       (to_regclass('public.caseproof_accounts') IS NOT NULL
+        AND to_regclass('public.caseproof_account_memberships') IS NOT NULL) AS has_account_tables
+\gset
+\echo 5b has_migration_ledger = :has_migration_ledger, has_account_tables = :has_account_tables
 
--- 5c. Run only if 5b is not NULL.
+-- 5c. Ledger receipts. Runs only if the ledger exists.
+\if :has_migration_ledger
 SELECT version, filename, applied_at
 FROM public.ccm_schema_migrations
 WHERE version IN (18, 35, 37)
 ORDER BY version;
+\else
+\echo 5c skipped: no ccm_schema_migrations ledger.
+\endif
 
 -- 5d. Informational: migration 037 one-active-membership index.
 SELECT to_regclass('public.caseproof_account_memberships_account_user_active_idx') IS NOT NULL
   AS active_scope_index_present;
 
+\if :has_account_tables
 -- 5e. Active memberships for Tina's OIDC user, using the same join and filters the server uses.
 SELECT membership.role,
        account.kind AS account_kind,
@@ -179,20 +262,46 @@ WHERE membership.user_id = :'oidc_user_id'
   AND account.status = 'active'
 GROUP BY membership.role, account.kind, account.environment, account.synthetic;
 
+-- 5f. Is the sole active membership in the intended production account? One boolean only.
+SELECT COUNT(*) = 1
+       AND COALESCE(bool_and(account.id::text = lower(btrim(:'target_account_id'))
+                             AND account.environment = 'production'
+                             AND account.synthetic = false), false)
+       AS intended_production_account
+FROM caseproof_account_memberships membership
+INNER JOIN caseproof_accounts account
+  ON membership.account_id = account.id
+ AND membership.account_kind = account.kind
+ AND membership.synthetic = account.synthetic
+WHERE membership.user_id = :'oidc_user_id'
+  AND membership.deleted_at IS NULL
+  AND membership.status = 'active'
+  AND account.deleted_at IS NULL
+  AND account.status = 'active';
+\else
+\echo 5e and 5f skipped: account tables are missing, so migration 018 is not applied.
+\endif
+
 ROLLBACK;
 ```
 
+`account.id` is a `uuid`. 5f compares its text form with the typed value, so a mistyped or empty value gives `false` instead of a cast error.
+
+Why 5f is needed: on both `bd83734` and `main`, the server takes the account ID from the user's one active membership and stores uploads under it. Exactly one membership proves uniqueness. It does not prove that the membership is in the right account. Two production accounts can have the same kind, environment, and `synthetic` value.
+
 Expected:
 
+- 5.0: logging settings as above, or stop.
 - 5a: all twelve tables `present = true`. If any `improvement_*` table is missing, 035 is not applied. Stop, roll back (or keep the flag off), and plan a separate migration window.
-- 5c: if the ledger exists, rows for `18` and `35`.
+- 5b/5c: if the ledger exists, 5c shows rows for `18` and `35`. If it does not, 5c is skipped and the other checks still run.
 - 5e: exactly **one** row with `active_rows = 1` and `role` of `viewer`, `operator`, `admin`, or `owner`. The admin routes need `owner` or `admin`. For this PHI production database, expect `environment = production` and `synthetic = false`.
-- 5e returns zero rows: go to Step 6.
+- 5e returns zero rows: go to Step 6. This zero-row result from 5e is the only way into Step 6. A device `403` alone is not (see Step 7).
 - 5e returns more than one row, or `active_rows > 1`: stop. The server fails closed (`403`). Removing extra rows is a production write that needs its own reviewed plan.
+- 5f: must be `true` before Step 7. That means exactly one active membership, its account ID equals the independently confirmed target, `environment = 'production'`, and `synthetic = false`. If 5f is `false` while 5e shows one row, stop. The uploads would land in an account that is not the confirmed target. Fixing that is a production write with its own reviewed plan.
 
 ## Step 6 — Create Account And Membership, Only If Step 5 Found None [TINA YES: prod DB write]
 
-This step is needed only if 5e returned zero rows. Creating a `caseproof_accounts` row and a `caseproof_account_memberships` row is a production database write.
+This step is needed only if a Step 5 run returned zero rows in 5e. That zero-row 5e result is the only way into this step. A device `403` is not enough on its own, because it can also mean `insufficient_role` (Step 7). Creating a `caseproof_accounts` row and a `caseproof_account_memberships` row is a production database write.
 
 No application route or admin script in this repository creates production accounts or memberships:
 
@@ -209,11 +318,14 @@ A reviewed one-off SQL change has to be drafted, reviewed, and approved separate
   - the membership FK on `(account_id, account_kind, synthetic)` matches the account;
 - set `user_id` to the exact OIDC `sub` value;
 - set the membership role to `viewer` or higher (`owner` or `admin` if the admin routes are wanted);
-- leave the user with exactly one active membership across all accounts.
+- leave the user with exactly one active membership across all accounts;
+- record the new account ID in the reviewed change record, which stays private. That record is the independent source for `target_account_id` in Step 5.
 
-This runbook deliberately contains no ready-to-run `INSERT`. After the write, re-run Step 5. It is read-only.
+This runbook deliberately contains no ready-to-run `INSERT`. After the write, re-run Step 5. It is read-only, and it needs its own fresh **[TINA YES: prod DB read]**. 5e must show one row, and 5f must be `true`.
 
 ## Step 7 — Upload From The Device (Tina Action)
+
+Prerequisite: the latest Step 5 run showed exactly one 5e row and `5f intended_production_account = true`. Without that, do not upload.
 
 On the iPhone, Tina opens **More > Improvement > Upload now**.
 
@@ -229,8 +341,13 @@ What the device messages mean:
 | Message | Server cause | Next step |
 | --- | --- | --- |
 | "Improvement upload is unavailable…" | `404` (flag off), `429`, or `5xx` | Run the Step 4 probe. If config is `404`, the flag is off. If it is `5xx`, check Step 5 or roll back. |
-| "…could not verify one exact account scope…" | `403` | Step 5e; Step 6 |
+| "…could not verify one exact account scope…" | `403`. This is either `insufficient_role` or `exact_active_membership_required`. The device shows the same message for both. | First check the app role, then membership. See below. |
 | "…Sign in again before uploading." | `401` with a token | Sign in again in web sync settings |
+
+**Diagnosing a `403`.** On both `bd83734` and `main`, every improvement route runs the app-role check (`requireRole(config, "viewer")`, which returns `403 {"error":"insufficient_role"}`) before it looks up any membership. So a `403` can mean either cause:
+
+1. **App role first.** Tina signs in to the web dashboard with the same Microsoft account. The sidebar footer shows the role that the backend verified through `/v1/me`. On this host `/v1/me` accepts only `viewer`, `operator`, or `admin`, so a successful sign-in with one of those shown means the token's app role is `viewer` or higher. The backend accepts one `OIDC_AUDIENCE`, and the role comes from the `roles` claim (`OIDC_ROLE_CLAIM`). So the iPhone token normally carries the same app role. If sign-in fails with a role error, or the role is not one of those three, fix the Entra app-role assignment. That is not a membership problem, and Step 6 does not apply. The footer also shows Tina's email or user ID, so do not screenshot or share it.
+2. **Membership second.** Only after the role is confirmed, run Step 5 again (fresh **[TINA YES: prod DB read]**). Go to Step 6 only if 5e returns zero rows. If 5e shows one row but 5f is `false`, stop (Step 5 "Expected").
 
 ### Device Don'ts
 
@@ -239,10 +356,10 @@ What the device messages mean:
 - Do **not** use "Disconnect and Clear Local Sync State". The diagnosis did not trace whether it touches the queue, and the upload needs the saved sign-in anyway.
 - The queue holds at most 10,000 events or 5 MB, and events expire after 90 days. The oldest events keep aging out until they are uploaded.
 
-## Rollback [TINA YES: env change + deploy]
+## Rollback [TINA YES: env change] [TINA YES: deploy]
 
-1. Tina sets `IMPROVEMENT_SYSTEM_ENABLED=false`. If Render offers to save without deploying, save only.
-2. Tina manually deploys `bd83734ad374e3650861c6f634242e5142edf01d` again with "Deploy a specific commit". Never use latest or `main`.
+1. Tina first confirms the save-without-deploy option ("Saving Env Changes Without A Deploy"). If the editor offers only save-and-deploy, stop before saving and ask Tina. Otherwise she sets `IMPROVEMENT_SYSTEM_ENABLED=false` using only the save-without-deploy option. **[TINA YES: rollback env change]**
+2. **[TINA YES: rollback deploy]** Tina manually deploys `bd83734ad374e3650861c6f634242e5142edf01d` again with "Deploy a specific commit". Never use latest or `main`.
 3. Verify:
    - `/health` returns `200` with `buildCommit` = `bd83734…`;
    - `GET /v1/improvement/config` returns `404 {"error":"not_found"}`.
@@ -251,7 +368,7 @@ After rollback:
 
 - **Rows already uploaded stay in the database.** Retention maintenance runs only while the flag is on, because the improvement store is built only when it is on. With the flag off, nothing deletes or ages out `improvement_events` (90 days after `occurredAt`) or `improvement_daily_aggregates` (13 months after the day). If the flag is turned on again, maintenance runs at boot and deletes whatever has expired. Removing rows sooner is a separately approved production write.
 - **The device keeps unsent events.** A `404` makes upload stop before it reserves a batch, so nothing is dequeued or deleted. Events still expire on the device after 90 days.
-- **Leaving `IMPROVEMENT_HASH_SECRET` in place is harmless.** It is read only when the flag is on. Keeping it also keeps contributor hashes stable if the flag is turned on again.
+- **Leaving `IMPROVEMENT_HASH_SECRET` in place is harmless.** `loadConfig()` still reads and trims it at every boot, on both `bd83734` and `main`, even with the flag off. With the flag off, the 32-character check is skipped and no contributor hash is computed, because the improvement routes answer `404` and no improvement store is built. Keeping the same value means the same person gets the same contributor hash if the flag is turned on again.
 
 ## What `bd83734` Contains And What It Still Needs
 
@@ -264,7 +381,7 @@ It does **not** contain:
   - No `.github/workflows` file runs either script.
   - They are manual: `npm run preflight:production` and `npm run preflight:phi-production`.
 
-  So the switch-on does not need draft (a). But any later manual preflight or PHI gate run, such as steps 4 and 9 of `phi-production-runbook.md` "Required Sequence", will FAIL while the flag is on, until draft (a) lands.
+  So the deploy itself does not need draft (a), and the backend stays pinned to `bd83734`. But the preflight and the PHI gate are steps 4 and 9 of `phi-production-runbook.md` "Required Sequence". With the flag on, they FAIL at `bd83734` and on `main`. So this runbook makes a PASS from both scripts, run from a checkout that includes reviewed draft (a) and against the proposed env, a prerequisite for Step 2 (Step 1A). That is a local script run. It is not a deploy. Any later preflight or gate run while the flag is on also needs a checkout that includes draft (a) until (a) lands on `main`.
 - **Draft (c), the analysis-run route.** `analyzeImprovementOpportunity` and `evaluateImprovementComparison` are called only from their unit test, so the server analysis step needs (c). Shipping it means deploying a commit newer than `bd83734`. If that commit is built from `main`, it also carries #149 and migrations 039/040. There are two options, and each is its own **[TINA YES: deploy]**:
   1. Deploy #149 and 039/040 on purpose, after their own review and an approved migration window.
   2. Cut a release branch from `bd83734` plus cherry-picked (c).
@@ -272,12 +389,33 @@ It does **not** contain:
 
 ## Approval Checklist
 
-Each line is a separate yes, given at the time of the step:
+Each box is a separate yes, given at the time of the step. A box marked *(if needed)* or *(if chosen)* applies only in that case. A yes for one box does not carry over to another box or to a later attempt.
 
-- [ ] **Secret entry** — Tina generates `IMPROVEMENT_HASH_SECRET` and enters it in the Render dashboard herself (Step 1).
-- [ ] **Env change (enable)** — `IMPROVEMENT_SYSTEM_ENABLED=true`, saved without deploying (Step 2).
+Before switch-on:
+
+- [ ] **Prod DB read (early, recommended)** — the read-only Step 5 SQL before Step 1 (Step 5).
+- [ ] **Migration window (if needed)** — only if Step 5 shows 035 (or 018) missing. It is a separately approved window outside this runbook ("Migration-On-Start Flags").
+- [ ] **Secret entry** — after confirming save-without-deploy, Tina generates `IMPROVEMENT_HASH_SECRET` and enters it in the Render dashboard herself (Step 1).
+- [ ] **Gate and preflight PASS recorded** — both scripts PASS against the proposed env, from a checkout that includes reviewed draft (a). Record the SHA, no values (Step 1A). Step 2 does not start without this.
+- [ ] **Env change (enable)** — after confirming save-without-deploy, `IMPROVEMENT_SYSTEM_ENABLED=true`, saved without deploying (Step 2).
 - [ ] **Deploy (`bd83734`)** — manual deploy of exactly `bd83734ad374e3650861c6f634242e5142edf01d` (Step 3).
-- [ ] **Prod DB read** — the read-only Step 5 SQL against the PHI production database.
-- [ ] **Prod DB write (only if needed)** — a separately reviewed one-off account and membership SQL, only if Step 5e found zero rows (Step 6).
-- [ ] **New build (only if wanted)** — an iOS build with batched upload and/or config apply and rollback (Step 7; "What `bd83734` Contains").
-- [ ] **Rollback env change + deploy** — `IMPROVEMENT_SYSTEM_ENABLED=false` and a redeploy of `bd83734` (Rollback).
+- [ ] **Prod DB read** — the read-only Step 5 SQL after Step 4, if the early run was skipped or is out of date (Step 5).
+- [ ] **Prod DB write (if needed)** — a separately reviewed one-off account and membership SQL. Only if a Step 5 run found zero rows in 5e (Step 6).
+- [ ] **Prod DB read (repeat, if Step 6 ran)** — a fresh yes for re-running Step 5 after the write. 5e must show one row, and 5f must be `true` (Step 6).
+
+Device:
+
+- [ ] **Upload taps** — Tina's own action, only after 5f is `true` (Step 7).
+- [ ] **New build: batched upload (if chosen)** — an iOS build that loops upload batches (Step 7).
+- [ ] **New build: config apply and rollback (if chosen)** — an iOS build that applies and rolls back the server config ("What `bd83734` Contains").
+
+Rollback:
+
+- [ ] **Rollback env change** — after confirming save-without-deploy, `IMPROVEMENT_SYSTEM_ENABLED=false` (Rollback step 1).
+- [ ] **Rollback deploy** — manual redeploy of exactly `bd83734ad374e3650861c6f634242e5142edf01d` (Rollback step 2).
+
+Later, for draft (c) (choose at most one):
+
+- [ ] **Deploy option 1 (if chosen)** — deploy `main` with #149 and migrations 039/040, after their own review, and with its own approved migration window ("What `bd83734` Contains", option 1).
+- [ ] **Migration window for 039/040 (if option 1)** — a separate yes for that window.
+- [ ] **Deploy option 2 (if chosen)** — deploy a reviewed release branch cut from `bd83734` plus cherry-picked (c) ("What `bd83734` Contains", option 2).

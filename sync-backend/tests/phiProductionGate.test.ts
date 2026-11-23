@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 
 type PhiGateModule = typeof import("../../scripts/web-sync-phi-production-gate.mjs");
 
+const syntheticImprovementHashSecret = "synthetic-improvement-hash-secret-for-tests";
+
 async function loadGate(): Promise<PhiGateModule> {
   return import("../../scripts/web-sync-phi-production-gate.mjs") as Promise<PhiGateModule>;
 }
@@ -134,23 +136,160 @@ describe("PHI production resource gate", () => {
     expect(failureNames(result)).toContain("IPHONE_SYNC_ENABLED");
   });
 
-  it("fails if the backend iPhone bidirectional sync API is enabled", async () => {
-    const result = await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "true" });
+  // Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT (relayed by Casey) allows
+  // IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true in this gate, recognizing her 2026-06-02 approval.
+  it("passes with the backend iPhone bidirectional sync API explicitly enabled or disabled", async () => {
+    for (const flag of ["true", "TRUE", "True", "1", "yes", "ON", "false", "0", "no", "off"]) {
+      const result = await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: flag });
 
-    expect(result.ok).toBe(false);
-    expect(failureNames(result)).toContain("IPHONE_BIDIRECTIONAL_SYNC_ENABLED");
+      expect(result.ok, flag).toBe(true);
+      expect(result.failures, flag).toEqual([]);
+    }
   });
 
-  it("fails if the bounded improvement runtime is enabled or unspecified", async () => {
-    expect(failureNames(await run({ IMPROVEMENT_SYSTEM_ENABLED: "true" }))).toContain("IMPROVEMENT_SYSTEM_ENABLED");
-    expect(failureNames(await run({ IMPROVEMENT_SYSTEM_ENABLED: undefined }))).toContain("IMPROVEMENT_SYSTEM_ENABLED");
+  it("rejects whitespace-padded truthy iPhone bidirectional sync flags that config.ts reads as disabled", async () => {
+    for (const flag of [" true ", "true ", " true", "\ttrue", " 1 ", " yes", "on\n"]) {
+      const result = await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: flag });
+
+      expect(result.ok, JSON.stringify(flag)).toBe(false);
+      expect(failureNames(result)).toEqual(["IPHONE_BIDIRECTIONAL_SYNC_ENABLED"]);
+      expect(result.failures[0].action).toContain("Remove surrounding whitespace");
+    }
   });
 
-  it("requires the backend iPhone bidirectional sync API to be explicitly disabled", async () => {
-    const result = await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: undefined });
+  it("keeps the explicit-false report for the iPhone bidirectional sync flag unchanged", async () => {
+    const { formatReport } = await loadGate();
+    const disabled = formatReport(await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "false" }));
+
+    expect(disabled).toContain("Status: PASS");
+    expect(disabled).not.toContain("IPHONE_BIDIRECTIONAL_SYNC_ENABLED");
+  });
+
+  it("passes with the bounded improvement runtime disabled", async () => {
+    const result = await run();
+    expect(result.ok).toBe(true);
+    expect((await run({ IMPROVEMENT_HASH_SECRET: "too-short" })).ok).toBe(true);
+  });
+
+  it("allows the bounded improvement runtime only with a valid hash secret", async () => {
+    const result = await run({
+      IMPROVEMENT_SYSTEM_ENABLED: "true",
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.failures).toEqual([]);
+  });
+
+  it("passes a valid improvement switch-on with the recorded production iPhone bidirectional sync setting", async () => {
+    // docs/web-sync/phi-production-runbook.md records IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true on the PHI backend
+    // since 2026-06-02; that recorded env now passes with a valid improvement hash secret.
+    const result = await run({
+      IMPROVEMENT_SYSTEM_ENABLED: "true",
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+      IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "true"
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.failures).toEqual([]);
+  });
+
+  it("still requires IPHONE_SYNC_ENABLED=false when iPhone bidirectional sync is enabled", async () => {
+    const result = await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "true", IPHONE_SYNC_ENABLED: "true" });
 
     expect(result.ok).toBe(false);
-    expect(failureNames(result)).toContain("IPHONE_BIDIRECTIONAL_SYNC_ENABLED");
+    expect(failureNames(result)).toEqual(["IPHONE_SYNC_ENABLED"]);
+  });
+
+  it("fails the enabled improvement runtime without a hash secret", async () => {
+    for (const secret of [undefined, "", "   "]) {
+      const result = await run({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: secret });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toContain("IMPROVEMENT_HASH_SECRET");
+      expect(failureNames(result)).not.toContain("IMPROVEMENT_SYSTEM_ENABLED");
+    }
+  });
+
+  it("fails the enabled improvement runtime with a short hash secret", async () => {
+    const thirtyOne = "s".repeat(31);
+    for (const secret of ["too-short", thirtyOne, `  ${thirtyOne}       `]) {
+      const result = await run({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: secret });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toContain("IMPROVEMENT_HASH_SECRET");
+    }
+    expect((await run({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: "s".repeat(32) })).ok).toBe(true);
+  });
+
+  it("rejects whitespace-padded truthy improvement flags that config.ts reads as disabled", async () => {
+    for (const flag of [" true ", "true ", " true", "\ttrue", " 1 ", " yes", "on\n"]) {
+      const result = await run({
+        IMPROVEMENT_SYSTEM_ENABLED: flag,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+      });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toEqual(["IMPROVEMENT_SYSTEM_ENABLED"]);
+      expect(result.failures[0].action).toContain("Remove surrounding whitespace");
+    }
+    for (const flag of ["TRUE", "True", "1", "yes", "ON"]) {
+      const result = await run({
+        IMPROVEMENT_SYSTEM_ENABLED: flag,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+      });
+
+      expect(result.ok).toBe(true);
+    }
+  });
+
+  it("still requires the improvement flag to be explicit", async () => {
+    for (const flag of [undefined, "maybe"]) {
+      const result = await run({
+        IMPROVEMENT_SYSTEM_ENABLED: flag,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+      });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toContain("IMPROVEMENT_SYSTEM_ENABLED");
+    }
+  });
+
+  it("keeps other gates closed when the improvement runtime is enabled", async () => {
+    for (const name of ["BACKEND_EXPORT_ENABLED", "CASEPROOF_ACCOUNTS_ENABLED"]) {
+      const result = await run({
+        IMPROVEMENT_SYSTEM_ENABLED: "true",
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        [name]: "true"
+      });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toContain(name);
+    }
+  });
+
+  it("never reports the improvement hash secret", async () => {
+    const { formatReport, runPhiProductionGate } = await loadGate();
+    for (const secret of [syntheticImprovementHashSecret, "short-improvement-secret"]) {
+      const result = runPhiProductionGate(validEnv({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: secret }));
+      const report = formatReport(result);
+
+      expect(report).not.toContain(secret);
+      expect(JSON.stringify(result)).not.toContain(secret);
+      if (secret !== syntheticImprovementHashSecret) {
+        expect(report).toContain("IMPROVEMENT_HASH_SECRET");
+      }
+    }
+  });
+
+  it("requires the backend iPhone bidirectional sync API flag to be set explicitly", async () => {
+    for (const flag of [undefined, "", "   ", "enabled", "maybe", "2"]) {
+      const result = await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: flag });
+
+      expect(result.ok, JSON.stringify(flag)).toBe(false);
+      expect(failureNames(result)).toEqual(["IPHONE_BIDIRECTIONAL_SYNC_ENABLED"]);
+      expect(result.failures[0].action).toContain("Set IPHONE_BIDIRECTIONAL_SYNC_ENABLED explicitly");
+    }
   });
 
   it("fails if lab work log runtime flags are enabled without a separate owner window", async () => {

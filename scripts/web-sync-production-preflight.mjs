@@ -1,6 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { createRequire } from "node:module";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  containsBlockedResourceTerm,
+  isKnownNonPhiResource,
+  runPhiProductionGate
+} from "./web-sync-phi-production-gate.mjs";
 
 const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);
 const FALSE_VALUES = new Set(["0", "false", "no", "off"]);
@@ -154,6 +160,364 @@ function pushIf(failures, condition, name, action) {
   }
 }
 
+const IMPROVEMENT_HASH_SECRET_MIN_LENGTH = 32;
+
+// config.ts boolEnv enables only an exact, unpadded (case-insensitive) 1/true/yes/on; a
+// whitespace-padded value would pass trim-based parsing here yet boot the runtime disabled.
+function isConfigEnabledValue(value) {
+  return typeof value === "string" && TRUE_VALUES.has(value.toLowerCase());
+}
+
+// Owner decision, Tina Whatley, 2026-11-23 11:43 AM CT (docs/bounded-continuous-improvement.md):
+// the bounded improvement runtime may be enabled for PHI production only, with a valid
+// server-only hash secret. This preflight is shared with generic and rehearsal production runs,
+// so `true` is accepted only when the same env also passes the PHI resource gate
+// (scripts/web-sync-phi-production-gate.mjs); every other run still requires an explicit false.
+// Mirrors sync-backend/src/config.ts. Never report the secret value or its length.
+function validateImprovementRuntime(env, failures, options) {
+  if (isExplicitFalse(env.IMPROVEMENT_SYSTEM_ENABLED)) return;
+  if (boolValue(env.IMPROVEMENT_SYSTEM_ENABLED, false) && !isConfigEnabledValue(env.IMPROVEMENT_SYSTEM_ENABLED)) {
+    failures.push({
+      name: "IMPROVEMENT_SYSTEM_ENABLED",
+      action:
+        "Remove surrounding whitespace from IMPROVEMENT_SYSTEM_ENABLED; sync-backend/src/config.ts reads a padded value as disabled. Use exactly true or false."
+    });
+    return;
+  }
+  if (!boolValue(env.IMPROVEMENT_SYSTEM_ENABLED, false)) {
+    failures.push({
+      name: "IMPROVEMENT_SYSTEM_ENABLED",
+      action:
+        "Set IMPROVEMENT_SYSTEM_ENABLED explicitly: false, or true together with a valid IMPROVEMENT_HASH_SECRET on a verified PHI production target."
+    });
+    return;
+  }
+  if (trim(env.IMPROVEMENT_HASH_SECRET).length < IMPROVEMENT_HASH_SECRET_MIN_LENGTH) {
+    failures.push({
+      name: "IMPROVEMENT_HASH_SECRET",
+      action:
+        "Set IMPROVEMENT_HASH_SECRET to a server-only secret of at least 32 characters, or set IMPROVEMENT_SYSTEM_ENABLED=false."
+    });
+    return;
+  }
+  if (!runPhiProductionGate(env).ok) {
+    failures.push({
+      name: "IMPROVEMENT_SYSTEM_ENABLED",
+      action:
+        "IMPROVEMENT_SYSTEM_ENABLED=true is allowed only for a verified PHI production target: this same env must pass scripts/web-sync-phi-production-gate.mjs. Set IMPROVEMENT_SYSTEM_ENABLED=false for generic and rehearsal production runs."
+    });
+    return;
+  }
+  validateImprovementTargetsMatchPhiDeclarations(env, failures, options);
+}
+
+// Postgres database names/users the non-PHI blueprints in deploy/render/ provision. Exact match only:
+// the PHI database name (ccm_sync_phi_production) legitimately contains "ccm_sync".
+const KNOWN_NON_PHI_DATABASE_IDENTIFIERS = new Set([
+  "ccm_sync",
+  "ccm_sync_prod_rehearsal",
+  "ccm_sync_rehearsal",
+  "caseproof_synthetic_staging"
+]);
+
+function parsedUrlOrUndefined(value) {
+  try {
+    return new URL(trim(value));
+  } catch {
+    return undefined;
+  }
+}
+
+// The backend splits CORS_ORIGIN on commas and trims each entry (sync-backend/src/app.ts), so every entry
+// is a separately allowed origin.
+function corsOriginEntries(value) {
+  return String(value ?? "").split(",").map((origin) => origin.trim());
+}
+
+// Only reached when IMPROVEMENT_SYSTEM_ENABLED=true, a valid secret is present, and the PHI_* declarations
+// pass the PHI gate. The PHI gate validates those declarations on their own, so the targets this env
+// actually runs against must also be the declared PHI resources.
+function validateImprovementTargetsMatchPhiDeclarations(env, failures, options) {
+  const declared = {
+    api: parsedUrlOrUndefined(env.PHI_API_ORIGIN),
+    web: parsedUrlOrUndefined(env.PHI_WEB_ORIGIN),
+    cors: parsedUrlOrUndefined(env.PHI_CORS_ORIGIN),
+    redirect: parsedUrlOrUndefined(env.PHI_ENTRA_REDIRECT_URI)
+  };
+  const effectiveApi = parsedUrlOrUndefined(env.VITE_API_BASE_URL);
+  const corsEntries = corsOriginEntries(env.CORS_ORIGIN);
+  // web/src/config.ts sends VITE_OIDC_REDIRECT_URI to Entra verbatim, so the complete value (path, query,
+  // and fragment) must be exactly the declared PHI_ENTRA_REDIRECT_URI.
+  const effectiveRedirect = String(env.VITE_OIDC_REDIRECT_URI ?? "");
+  const declaredRedirect = trim(env.PHI_ENTRA_REDIRECT_URI);
+
+  pushIf(
+    failures,
+    !effectiveApi || !declared.api || effectiveApi.origin !== declared.api.origin,
+    "VITE_API_BASE_URL",
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, VITE_API_BASE_URL must use the declared PHI_API_ORIGIN origin."
+  );
+  pushIf(
+    failures,
+    corsEntries.length !== 1 ||
+      !declared.web ||
+      !declared.cors ||
+      corsEntries[0] !== declared.web.origin ||
+      corsEntries[0] !== declared.cors.origin,
+    "CORS_ORIGIN",
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, CORS_ORIGIN must be exactly one origin equal to the declared PHI_WEB_ORIGIN and PHI_CORS_ORIGIN origin (no comma-separated extra origins)."
+  );
+  pushIf(
+    failures,
+    !declared.redirect || !declaredRedirect || !parsedUrlOrUndefined(effectiveRedirect) || effectiveRedirect !== declaredRedirect,
+    "VITE_OIDC_REDIRECT_URI",
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, VITE_OIDC_REDIRECT_URI must equal the complete declared PHI_ENTRA_REDIRECT_URI, including any query or fragment."
+  );
+  // CSP connect-src is already required to contain the VITE_API_BASE_URL origin (validateCsp), so binding
+  // VITE_API_BASE_URL to PHI_API_ORIGIN also binds the CSP backend origin.
+
+  validateImprovementDatabaseTarget(env, failures, options);
+}
+
+// Query parameters that pg-connection-string copies into the connection config and that change which
+// server, port, role, or database pg actually connects to (a `host` parameter overrides the URL hostname).
+const DATABASE_URL_TARGET_QUERY_PARAMETERS = new Set([
+  "host",
+  "hostaddr",
+  "port",
+  "user",
+  "database",
+  "dbname",
+  "service",
+  "servicefile"
+]);
+
+// pg-connection-string re-encodes the whole URL with encodeURI (restoring only %<digit><digit> escapes) when
+// the string contains a raw space or a malformed percent escape, so %2D, %2F, and similar escapes then reach
+// the database name, host, and user still encoded (ccm%2Drecords stays literally ccm%2Drecords). The backend
+// passes the raw, untrimmed DATABASE_URL to pg, so any whitespace or control character anywhere, or any "%"
+// not followed by two hex digits, is rejected before the target is compared.
+const DATABASE_URL_RAW_WHITESPACE_OR_CONTROL = /[\s\u0000-\u001f\u007f]/;
+const DATABASE_URL_MALFORMED_PERCENT_ESCAPE = /%(?![0-9a-f]{2})/i;
+
+let cachedPgConnectionStringParse;
+
+// Resolves the pg-connection-string parse function that the installed pg driver uses (sync-backend's pg
+// dependency first, then sync-backend's own copy). Returns null when it cannot be resolved; callers then fail
+// closed on any "%" in the database-name segment.
+function loadPgConnectionStringParse() {
+  if (cachedPgConnectionStringParse !== undefined) return cachedPgConnectionStringParse;
+  cachedPgConnectionStringParse = null;
+  const backendPackage = resolve(dirname(fileURLToPath(import.meta.url)), "..", "sync-backend", "package.json");
+  const backendRequire = createRequire(backendPackage);
+  const candidates = [
+    () => createRequire(backendRequire.resolve("pg"))("pg-connection-string"),
+    () => backendRequire("pg-connection-string")
+  ];
+  for (const load of candidates) {
+    try {
+      const loaded = load();
+      const parse = typeof loaded?.parse === "function" ? loaded.parse : loaded?.default?.parse;
+      if (typeof parse === "function") {
+        cachedPgConnectionStringParse = parse;
+        break;
+      }
+    } catch {
+      // Try the next candidate; unresolved stays null (fail closed on "%" in the database name).
+    }
+  }
+  return cachedPgConnectionStringParse;
+}
+
+// Returns the database name pg itself would select for this DATABASE_URL, null when the parser is unavailable,
+// or undefined when the parser rejects the URL. Never surfaces the URL or parser error text.
+function pgSelectedDatabaseName(rawDatabaseUrl, parse) {
+  if (!parse) return null;
+  try {
+    const database = parse(rawDatabaseUrl)?.database;
+    return typeof database === "string" ? database : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// Expects a WHATWG-canonical IPv6 literal (lowercase, compressed, hex only, no brackets). Returns true for the
+// loopback/unspecified addresses (::1, ::) and for IPv4-mapped (::ffff:a.b.c.d), IPv4-translated
+// (::ffff:0:a.b.c.d), and deprecated IPv4-compatible (::a.b.c.d) forms whose embedded IPv4 is in 127.0.0.0/8 or
+// is 0.0.0.0. Anything that is not a well-formed 8-group IPv6 literal is reported as loopback (fail closed).
+function isCanonicalIpv6Loopback(host) {
+  const halves = host.split("::");
+  if (halves.length > 2) return true;
+  const head = halves[0] ? halves[0].split(":") : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const missing = 8 - head.length - tail.length;
+  if (halves.length === 2 ? missing < 1 : missing !== 0) return true;
+  const groups = [...head, ...Array(halves.length === 2 ? missing : 0).fill("0"), ...tail];
+  if (!groups.every((group) => /^[0-9a-f]{1,4}$/.test(group))) return true;
+  const words = groups.map((group) => Number.parseInt(group, 16));
+  const prefixIsZero = (count) => words.slice(0, count).every((word) => word === 0);
+  const embeddedIsLocal = () => words[6] >> 8 === 127 || (words[6] === 0 && words[7] === 0);
+  if (prefixIsZero(7) && words[7] <= 1) return true; // :: and ::1
+  if (prefixIsZero(5) && (words[5] === 0xffff || words[5] === 0)) return embeddedIsLocal();
+  if (prefixIsZero(4) && words[4] === 0xffff && words[5] === 0) return embeddedIsLocal();
+  return false;
+}
+
+// pg (pg-connection-string + ConnectionParameters) connects to the URL port when present, otherwise PGPORT,
+// otherwise 5432. The approved PHI Postgres declarations default to the same 5432.
+const DEFAULT_POSTGRES_PORT = 5432;
+
+// Lowercases, strips IPv6 brackets and trailing DNS root dots, and canonicalizes with WHATWG special-scheme
+// host parsing (numeric IPv4 shorthands become dotted quads, IPv6 is compressed hex). Returns undefined when
+// the value is not a bare host (no port, credentials, path, query, or fragment).
+function canonicalDatabaseHost(value) {
+  const bare = String(value).toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  if (!bare || /[\s/\\@?#]/.test(bare)) return undefined;
+  try {
+    const parsed = new URL(`http://${bare.includes(":") ? `[${bare}]` : bare}`);
+    if (parsed.port || parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) {
+      return undefined;
+    }
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+    return host || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function parsePort(value) {
+  if (!/^\d{1,5}$/.test(value)) return undefined;
+  const port = Number.parseInt(value, 10);
+  return port >= 1 && port <= 65535 ? port : undefined;
+}
+
+// Non-secret declarations of the approved PHI Postgres endpoint, set from trusted deployment configuration:
+// PHI_DATABASE_HOST (effective host, for example the Render internal hostname), PHI_DATABASE_DB_NAME (the
+// Postgres database name inside DATABASE_URL, unlike the Render resource name in PHI_DATABASE_NAME), and optional
+// PHI_DATABASE_PORT (default 5432). A missing or malformed declaration fails closed with a finding that names
+// the declaration only; values are never reported.
+function declaredPhiDatabaseTarget(env, failures) {
+  const rawHost = trim(env.PHI_DATABASE_HOST);
+  const rawDatabaseName = trim(env.PHI_DATABASE_DB_NAME);
+  const rawPort = trim(env.PHI_DATABASE_PORT);
+  const host = rawHost ? canonicalDatabaseHost(rawHost) : undefined;
+  const port = rawPort ? parsePort(rawPort) : DEFAULT_POSTGRES_PORT;
+  pushIf(
+    failures,
+    !rawHost,
+    "PHI_DATABASE_HOST",
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, set PHI_DATABASE_HOST to the effective host of the approved PHI Postgres database (for example its Render internal hostname)."
+  );
+  pushIf(
+    failures,
+    Boolean(rawHost) && !host,
+    "PHI_DATABASE_HOST",
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, PHI_DATABASE_HOST must be a bare host name or IP address (no scheme, port, credentials, or path)."
+  );
+  pushIf(
+    failures,
+    !rawDatabaseName,
+    "PHI_DATABASE_DB_NAME",
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, set PHI_DATABASE_DB_NAME to the Postgres database name of the approved PHI database (not the Render resource name)."
+  );
+  pushIf(
+    failures,
+    port === undefined,
+    "PHI_DATABASE_PORT",
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, PHI_DATABASE_PORT must be unset (5432) or a port number from 1 to 65535."
+  );
+  if (!host || !rawDatabaseName || port === undefined) return undefined;
+  return { host, databaseName: rawDatabaseName, port };
+}
+
+// The effective DATABASE_URL target must be the declared PHI Postgres endpoint (host case-insensitive and
+// canonicalized, port, and exact database name) and must also pass the non-PHI resource checks the PHI gate
+// applies to PHI_DATABASE_NAME, so a declaration that itself names a non-PHI database still fails.
+// Never report any part of DATABASE_URL (credentials, host, user, or database name): name only.
+function validateImprovementDatabaseTarget(env, failures, options = {}) {
+  const declared = declaredPhiDatabaseTarget(env, failures);
+  const action =
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, DATABASE_URL must be the declared PHI production database: a postgres URL whose effective host, port, and database name (as pg selects it) equal PHI_DATABASE_HOST, PHI_DATABASE_PORT (default 5432), and PHI_DATABASE_DB_NAME, with no whitespace or control characters, no malformed percent escapes, no target-changing query parameters (host, hostaddr, port, user, database, dbname, service, servicefile), not a Unix socket path, not loopback, and not a known non-PHI (rehearsal, synthetic, staging, test, dev, or generic) host, user, or database.";
+  const rawDatabaseUrl = String(env.DATABASE_URL ?? "");
+  if (DATABASE_URL_RAW_WHITESPACE_OR_CONTROL.test(rawDatabaseUrl) || DATABASE_URL_MALFORMED_PERCENT_ESCAPE.test(rawDatabaseUrl)) {
+    failures.push({ name: "DATABASE_URL", action });
+    return;
+  }
+  const url = parsedUrlOrUndefined(rawDatabaseUrl);
+  if (!url || !["postgres:", "postgresql:"].includes(url.protocol)) {
+    failures.push({ name: "DATABASE_URL", action });
+    return;
+  }
+  const overridesTarget = [...url.searchParams.keys()].some((key) =>
+    DATABASE_URL_TARGET_QUERY_PARAMETERS.has(key.trim().toLowerCase())
+  );
+  let databaseName = "";
+  let exactDatabaseName = "";
+  let user = "";
+  let host = "";
+  try {
+    databaseName = decodeURIComponent(url.pathname.replace(/^\/+/, "")).toLowerCase();
+    // pg-connection-string sends pathname.slice(1) through decodeURI, case preserved.
+    exactDatabaseName = decodeURI(url.pathname.slice(1));
+    user = decodeURIComponent(url.username).toLowerCase();
+    // postgres: is not a WHATWG special scheme, so hostname stays percent-encoded; pg decodes it.
+    host = decodeURIComponent(url.hostname).toLowerCase().replace(/^\[|\]$/g, "");
+  } catch {
+    failures.push({ name: "DATABASE_URL", action });
+    return;
+  }
+  // pg treats a decoded host containing a path separator (for example %2Fvar%2Frun%2Fpostgresql) as a local
+  // Unix socket directory, never a network host.
+  const isSocketPath = /[/\\]/.test(host);
+  // A trailing DNS root dot names the same host (localhost. is localhost), so strip it before host checks.
+  host = host.replace(/\.+$/, "");
+  // The OS resolver accepts numeric IPv4 shorthands (2130706433, 0x7f000001, 127.1, 0177.0.0.1) as loopback
+  // without DNS, so canonicalize with WHATWG special-scheme host parsing before loopback/blocked-term checks.
+  // A host that cannot be canonicalized is rejected.
+  if (host && !isSocketPath) {
+    try {
+      host = new URL(`http://${host.includes(":") ? `[${host}]` : host}`).hostname
+        .toLowerCase()
+        .replace(/^\[|\]$/g, "")
+        .replace(/\.+$/, "");
+    } catch {
+      failures.push({ name: "DATABASE_URL", action });
+      return;
+    }
+  }
+  const rawEffectivePort = url.port || trim(env.PGPORT);
+  const effectivePort = rawEffectivePort ? parsePort(rawEffectivePort) : DEFAULT_POSTGRES_PORT;
+  const nonPhi =
+    overridesTarget ||
+    isSocketPath ||
+    !host ||
+    isLocalHost(host) ||
+    (host.includes(":") && isCanonicalIpv6Loopback(host)) ||
+    Boolean(isKnownNonPhiResource(host)) ||
+    Boolean(containsBlockedResourceTerm(host)) ||
+    !databaseName ||
+    KNOWN_NON_PHI_DATABASE_IDENTIFIERS.has(databaseName) ||
+    Boolean(isKnownNonPhiResource(databaseName)) ||
+    Boolean(containsBlockedResourceTerm(databaseName)) ||
+    KNOWN_NON_PHI_DATABASE_IDENTIFIERS.has(user) ||
+    Boolean(containsBlockedResourceTerm(user));
+  // Without valid declarations the declaration finding already fails closed; DATABASE_URL is then reported only
+  // for its own non-PHI problems.
+  // Cross-check with pg's own parser so the compared database name is the one the backend connects to. When
+  // the parser cannot be resolved, any "%" in the database-name segment fails closed.
+  const parse = "pgConnectionStringParse" in options ? options.pgConnectionStringParse : loadPgConnectionStringParse();
+  const pgDatabaseName = pgSelectedDatabaseName(rawDatabaseUrl, parse);
+  const pgDatabaseNameMismatch =
+    pgDatabaseName === null ? url.pathname.includes("%") : pgDatabaseName !== exactDatabaseName;
+  const mismatchesDeclaration =
+    Boolean(declared) &&
+    (host !== declared.host ||
+      effectivePort !== declared.port ||
+      exactDatabaseName !== declared.databaseName ||
+      (pgDatabaseName !== null && pgDatabaseName !== declared.databaseName));
+  pushIf(failures, nonPhi || pgDatabaseNameMismatch || mismatchesDeclaration, "DATABASE_URL", action);
+}
+
 function validateLabWorkLogRuntimeFlags(env, failures) {
   const approvedWindow = boolValue(env[LAB_WORKLOG_OWNER_WINDOW_FLAG], false);
   for (const name of LAB_WORKLOG_RUNTIME_FLAGS) {
@@ -166,7 +530,9 @@ function validateLabWorkLogRuntimeFlags(env, failures) {
   }
 }
 
-export function runPreflight(inputEnv = process.env) {
+// options.pgConnectionStringParse (tests only): override the resolved pg-connection-string parse function;
+// null simulates an unresolvable parser.
+export function runPreflight(inputEnv = process.env, options = {}) {
   const env = { ...inputEnv };
   const failures = [];
   const safe = {};
@@ -314,12 +680,7 @@ export function runPreflight(inputEnv = process.env) {
     "OPERATIONAL_ASSET_SYNC_ENABLED",
     "Set OPERATIONAL_ASSET_SYNC_ENABLED=false until the operational-asset sync API is owner-approved for production."
   );
-  pushIf(
-    failures,
-    !isExplicitFalse(env.IMPROVEMENT_SYSTEM_ENABLED),
-    "IMPROVEMENT_SYSTEM_ENABLED",
-    "Set IMPROVEMENT_SYSTEM_ENABLED=false; the bounded improvement runtime is not approved for production."
-  );
+  validateImprovementRuntime(env, failures, options);
   pushIf(
     failures,
     !isExplicitFalse(env.AI_EXTRACT_ENABLED) && !boolValue(env.AI_EXTRACT_OWNER_APPROVED_WINDOW, false),

@@ -167,12 +167,12 @@ function isLoopbackHost(hostname) {
   );
 }
 
-function containsBlockedResourceTerm(value) {
+export function containsBlockedResourceTerm(value) {
   const candidate = normalized(value);
   return BLOCKED_RESOURCE_TERMS.find((term) => candidate.includes(term));
 }
 
-function isKnownNonPhiResource(value) {
+export function isKnownNonPhiResource(value) {
   const candidate = normalized(value);
   return KNOWN_NON_PHI_RESOURCES.find((resource) => candidate.includes(resource));
 }
@@ -209,6 +209,67 @@ function validateTrueFlag(env, failures, name, action) {
 
 function validateFalseFlag(env, failures, name, action) {
   pushIf(failures, !isExplicitFalse(env[name]), name, action);
+}
+
+const IMPROVEMENT_HASH_SECRET_MIN_LENGTH = 32;
+
+// Owner decision, Tina Whatley, 2026-11-23 11:43 AM CT (docs/bounded-continuous-improvement.md):
+// the bounded improvement runtime may be enabled for PHI production only with a valid
+// server-only hash secret. Mirrors sync-backend/src/config.ts. Never report the value or its length.
+// config.ts boolEnv enables only an exact, unpadded (case-insensitive) 1/true/yes/on; a
+// whitespace-padded value would pass trim-based parsing here yet boot the runtime disabled.
+function isConfigEnabledValue(value) {
+  return typeof value === "string" && TRUE_VALUES.has(value.toLowerCase());
+}
+
+function validateImprovementRuntime(env, failures) {
+  if (isExplicitFalse(env.IMPROVEMENT_SYSTEM_ENABLED)) return;
+  if (boolValue(env.IMPROVEMENT_SYSTEM_ENABLED, false) && !isConfigEnabledValue(env.IMPROVEMENT_SYSTEM_ENABLED)) {
+    failures.push({
+      name: "IMPROVEMENT_SYSTEM_ENABLED",
+      action:
+        "Remove surrounding whitespace from IMPROVEMENT_SYSTEM_ENABLED; sync-backend/src/config.ts reads a padded value as disabled. Use exactly true or false."
+    });
+    return;
+  }
+  if (!boolValue(env.IMPROVEMENT_SYSTEM_ENABLED, false)) {
+    failures.push({
+      name: "IMPROVEMENT_SYSTEM_ENABLED",
+      action:
+        "Set IMPROVEMENT_SYSTEM_ENABLED explicitly: false, or true together with a valid IMPROVEMENT_HASH_SECRET."
+    });
+    return;
+  }
+  pushIf(
+    failures,
+    trim(env.IMPROVEMENT_HASH_SECRET).length < IMPROVEMENT_HASH_SECRET_MIN_LENGTH,
+    "IMPROVEMENT_HASH_SECRET",
+    "Set IMPROVEMENT_HASH_SECRET to a server-only secret of at least 32 characters, or set IMPROVEMENT_SYSTEM_ENABLED=false."
+  );
+}
+
+// Owner decision, Tina Whatley, Nov 23, 2026, 12:57 PM CT (relayed by Casey): allow
+// IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true in this gate, recognizing her 2026-06-02 approval of live
+// production iPhone two-way sync (docs/web-sync/phi-production-runbook.md). An explicit false still passes
+// unchanged. A true value must be one that config.ts boolEnv actually reads as enabled, so a whitespace-padded
+// truthy value fails. Unset or unrecognized values still fail. IPHONE_SYNC_ENABLED stays pinned to false.
+function validateIphoneBidirectionalSyncRuntime(env, failures) {
+  const value = env.IPHONE_BIDIRECTIONAL_SYNC_ENABLED;
+  if (isExplicitFalse(value)) return;
+  if (isConfigEnabledValue(value)) return;
+  if (boolValue(value, false)) {
+    failures.push({
+      name: "IPHONE_BIDIRECTIONAL_SYNC_ENABLED",
+      action:
+        "Remove surrounding whitespace from IPHONE_BIDIRECTIONAL_SYNC_ENABLED; sync-backend/src/config.ts reads a padded value as disabled. Use exactly true or false."
+    });
+    return;
+  }
+  failures.push({
+    name: "IPHONE_BIDIRECTIONAL_SYNC_ENABLED",
+    action:
+      "Set IPHONE_BIDIRECTIONAL_SYNC_ENABLED explicitly: true for the owner-approved production iPhone two-way sync API, or false to keep it disabled."
+  });
 }
 
 function validateLabWorkLogRuntimeFlags(env, failures) {
@@ -290,12 +351,7 @@ export function runPhiProductionGate(inputEnv = process.env) {
     validateTrueFlag(env, failures, name, action);
   }
   validateFalseFlag(env, failures, "IPHONE_SYNC_ENABLED", "Set IPHONE_SYNC_ENABLED=false; iPhone sync is not approved for this gate.");
-  validateFalseFlag(
-    env,
-    failures,
-    "IPHONE_BIDIRECTIONAL_SYNC_ENABLED",
-    "Set IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false; the backend iPhone sync API is not approved for this gate."
-  );
+  validateIphoneBidirectionalSyncRuntime(env, failures);
   validateLabWorkLogRuntimeFlags(env, failures);
   validateFalseFlag(
     env,
@@ -423,12 +479,7 @@ export function runPhiProductionGate(inputEnv = process.env) {
     "OPERATIONAL_ASSET_SYNC_ENABLED",
     "Set OPERATIONAL_ASSET_SYNC_ENABLED=false until the operational-asset sync API is owner-approved for production."
   );
-  validateFalseFlag(
-    env,
-    failures,
-    "IMPROVEMENT_SYSTEM_ENABLED",
-    "Set IMPROVEMENT_SYSTEM_ENABLED=false; the bounded improvement runtime is not approved for PHI production."
-  );
+  validateImprovementRuntime(env, failures);
   if (!boolValue(env.AI_EXTRACT_OWNER_APPROVED_WINDOW, false)) validateFalseFlag(
     env,
     failures,

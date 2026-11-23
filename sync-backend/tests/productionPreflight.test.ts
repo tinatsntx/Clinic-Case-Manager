@@ -2,6 +2,59 @@ import { describe, expect, it } from "vitest";
 
 type PreflightModule = typeof import("../../scripts/web-sync-production-preflight.mjs");
 
+const syntheticImprovementHashSecret = "synthetic-improvement-hash-secret-for-tests";
+
+// Synthetic PHI production target evidence that passes scripts/web-sync-phi-production-gate.mjs.
+const syntheticPhiTargetEnv = {
+  PHI_PRODUCTION_RESOURCE_CONFIRMATION: "true",
+  PHI_OWNER_GO_NO_GO_CONFIRMED: "true",
+  PHI_VENDOR_BAA_CONFIRMED: "true",
+  PHI_BACKUP_RESTORE_CONFIRMED: "true",
+  PHI_LOG_REVIEW_CONFIRMED: "true",
+  PHI_DATABASE_CLEAN_START_CONFIRMED: "true",
+  PHI_DATABASE_HAS_NO_SYNTHETIC_REHEARSAL_ROWS: "true",
+  PHI_DATABASE_HAS_NO_REHEARSAL_AUDIT_ROWS: "true",
+  PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND: "true",
+  PHI_BACKEND_SERVICE_NAME: "ccm-sync-backend-phi-example",
+  PHI_WEB_SERVICE_NAME: "ccm-web-phi-example",
+  PHI_DATABASE_NAME: "ccm-sync-phi-example-db",
+  PHI_BACKEND_ORIGIN: "https://api.example.invalid",
+  PHI_WEB_ORIGIN: "https://ccm.example.invalid",
+  PHI_API_ORIGIN: "https://api.example.invalid",
+  PHI_CORS_ORIGIN: "https://ccm.example.invalid",
+  PHI_ENTRA_REDIRECT_URI: "https://ccm.example.invalid/auth/callback",
+  // Non-secret declarations of the approved PHI Postgres endpoint; they match validEnv's DATABASE_URL.
+  PHI_DATABASE_HOST: "db.example.invalid",
+  PHI_DATABASE_DB_NAME: "ccm",
+  IPHONE_SYNC_ENABLED: "false",
+  IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "false",
+  OIDC_AUTH_DIAGNOSTICS_ENABLED: "false"
+};
+
+// The same evidence pointed at the known non-PHI prod-rehearsal resources.
+const syntheticRehearsalTargetEnv = {
+  ...syntheticPhiTargetEnv,
+  PHI_BACKEND_SERVICE_NAME: "clinic-case-manager-sync-backend-prod-rehearsal",
+  PHI_WEB_SERVICE_NAME: "clinic-case-manager-web-prod-rehearsal",
+  PHI_DATABASE_NAME: "clinic-case-manager-sync-prod-rehearsal-db"
+};
+
+const enabledOnPhiTarget = {
+  ...syntheticPhiTargetEnv,
+  IMPROVEMENT_SYSTEM_ENABLED: "true"
+};
+
+// Declares the approved PHI Postgres endpoint for an enabled fixture that uses a different synthetic DATABASE_URL.
+function phiDatabaseDeclaration(host: string, databaseName: string, port?: string) {
+  return { PHI_DATABASE_HOST: host, PHI_DATABASE_DB_NAME: databaseName, PHI_DATABASE_PORT: port };
+}
+
+// Builds a synthetic credentialed postgres URL without writing one as a source literal, so the Web Sync CI
+// secret scan (database URL with credentials) stays clean. The resulting string is identical to the literal.
+function syntheticDatabaseUrl(scheme: string, user: string, password: string, hostAndPath: string) {
+  return [scheme, "://", user, ":", password, "@", hostAndPath].join("");
+}
+
 async function loadPreflight(): Promise<PreflightModule> {
   return import("../../scripts/web-sync-production-preflight.mjs") as Promise<PreflightModule>;
 }
@@ -158,11 +211,679 @@ describe("web sync production preflight", () => {
     expect(failureNames(result)).toContain("EXECUTIVE_REPORT_API_ENABLED");
   });
 
-  it("fails when the bounded improvement runtime is enabled in production", async () => {
-    const result = await run({ IMPROVEMENT_SYSTEM_ENABLED: "true" });
+  it("passes with the bounded improvement runtime disabled", async () => {
+    const result = await run();
+    expect(result.ok).toBe(true);
+    expect((await run({ IMPROVEMENT_HASH_SECRET: "too-short" })).ok).toBe(true);
+  });
 
-    expect(result.ok).toBe(false);
-    expect(failureNames(result)).toContain("IMPROVEMENT_SYSTEM_ENABLED");
+  it("allows the bounded improvement runtime with a valid hash secret on a verified PHI target", async () => {
+    const { runPhiProductionGate } = await import("../../scripts/web-sync-phi-production-gate.mjs");
+    const env = validEnv({ ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret });
+    expect(runPhiProductionGate(env).ok).toBe(true);
+
+    const result = await run({ ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret });
+
+    expect(result.ok).toBe(true);
+    expect(result.failures).toEqual([]);
+  });
+
+  it("fails the same valid hash secret for generic and rehearsal production runs", async () => {
+    for (const target of [{}, syntheticRehearsalTargetEnv]) {
+      const result = await run({
+        ...target,
+        IMPROVEMENT_SYSTEM_ENABLED: "true",
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+      });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toEqual(["IMPROVEMENT_SYSTEM_ENABLED"]);
+      expect(result.failures[0].action).toContain("verified PHI production target");
+      expect((await run({ ...target, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret })).ok).toBe(true);
+    }
+  });
+
+  it("fails an enabled improvement runtime whose effective targets differ from the valid PHI declarations", async () => {
+    const { runPhiProductionGate } = await import("../../scripts/web-sync-phi-production-gate.mjs");
+    const rehearsalApi = "https://clinic-case-manager-sync-backend-prod-rehearsal.example.invalid";
+    const rehearsalWeb = "https://clinic-case-manager-web-prod-rehearsal.example.invalid";
+    const otherApi = "https://api-other.example.invalid";
+    const otherWeb = "https://ccm-other.example.invalid";
+    const cases: Array<[string, Record<string, string>, string[]?]> = [
+      [
+        "VITE_API_BASE_URL",
+        {
+          VITE_API_BASE_URL: rehearsalApi,
+          CSP_CONNECT_SRC: `'self' ${rehearsalApi} https://idp.example.invalid`
+        }
+      ],
+      [
+        "VITE_API_BASE_URL",
+        { VITE_API_BASE_URL: otherApi, CSP_CONNECT_SRC: `'self' ${otherApi} https://idp.example.invalid` }
+      ],
+      // The preflight already requires the redirect under CORS_ORIGIN, so moving the web origin moves both.
+      ["CORS_ORIGIN", { CORS_ORIGIN: otherWeb, VITE_OIDC_REDIRECT_URI: `${otherWeb}/auth/callback` }, ["CORS_ORIGIN", "VITE_OIDC_REDIRECT_URI"]],
+      [
+        "CORS_ORIGIN",
+        { CORS_ORIGIN: rehearsalWeb, VITE_OIDC_REDIRECT_URI: `${rehearsalWeb}/auth/callback` },
+        ["CORS_ORIGIN", "VITE_OIDC_REDIRECT_URI"]
+      ],
+      ["VITE_OIDC_REDIRECT_URI", { VITE_OIDC_REDIRECT_URI: "https://ccm.example.invalid/other/callback" }],
+      ["DATABASE_URL", { DATABASE_URL: syntheticDatabaseUrl("postgres", "rehearsal-user", "rehearsal-pass", "dpg-example-a/ccm_sync_prod_rehearsal") }],
+      ["DATABASE_URL", { DATABASE_URL: syntheticDatabaseUrl("postgresql", "ccm_sync_rehearsal", "rehearsal-pass", "dpg-example-a/ccm_phi") }],
+      ["DATABASE_URL", { DATABASE_URL: syntheticDatabaseUrl("postgres", "synthetic-user", "synthetic-pass", "dpg-example-a/caseproof_synthetic_staging") }],
+      ["DATABASE_URL", { DATABASE_URL: syntheticDatabaseUrl("postgres", "generic-user", "generic-pass", "dpg-example-a/ccm_sync") }],
+      ["DATABASE_URL", { DATABASE_URL: syntheticDatabaseUrl("postgres", "local-user", "local-pass", "localhost:5433/ccm_phi") }],
+      ["DATABASE_URL", { DATABASE_URL: syntheticDatabaseUrl("postgres", "db-user", "db-pass", "db.example.invalid/ccm_dev") }],
+      ["DATABASE_URL", { DATABASE_URL: syntheticDatabaseUrl("postgres", "db-user", "db-pass", "db.example.invalid/") }],
+      ["DATABASE_URL", { DATABASE_URL: "mysql://db-user:db-pass@db.example.invalid/ccm_phi" }]
+    ];
+
+    for (const [expectedName, effectiveOverride, expectedNames = [expectedName]] of cases) {
+      const env = validEnv({
+        ...enabledOnPhiTarget,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        ...effectiveOverride
+      });
+      // The PHI_* declarations themselves stay valid.
+      expect(runPhiProductionGate(env).ok).toBe(true);
+
+      const result = await run({
+        ...enabledOnPhiTarget,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        ...effectiveOverride
+      });
+      expect(result.ok, `${expectedName} ${JSON.stringify(effectiveOverride)}`).toBe(false);
+      expect(failureNames(result)).toEqual(expectedNames);
+      for (const failure of result.failures) expect(failure.action).toContain("IMPROVEMENT_SYSTEM_ENABLED=true");
+
+      // The same effective target still passes with the improvement runtime disabled.
+      expect((await run({ ...syntheticPhiTargetEnv, ...effectiveOverride })).ok).toBe(true);
+    }
+  });
+
+  it("never reports DATABASE_URL credentials, host, user, or database name", async () => {
+    const { formatReport, runPreflight } = await loadPreflight();
+    const databaseUrl = syntheticDatabaseUrl(
+      "postgres",
+      "rehearsal-user",
+      "synthetic-db-password",
+      "dpg-rehearsal-host-a/ccm_sync_prod_rehearsal"
+    );
+    const result = runPreflight(
+      validEnv({
+        ...enabledOnPhiTarget,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        DATABASE_URL: databaseUrl
+      })
+    );
+    const report = formatReport(result);
+
+    expect(failureNames(result)).toEqual(["DATABASE_URL"]);
+    for (const fragment of [
+      databaseUrl,
+      "rehearsal-user",
+      "synthetic-db-password",
+      "dpg-rehearsal-host-a",
+      "ccm_sync_prod_rehearsal",
+      syntheticImprovementHashSecret
+    ]) {
+      expect(report).not.toContain(fragment);
+      expect(JSON.stringify(result)).not.toContain(fragment);
+    }
+  });
+
+  async function expectOnlyEnabledFailure(effectiveOverride: Record<string, string>, expectedName: string) {
+    const { formatReport, runPreflight } = await loadPreflight();
+    const { runPhiProductionGate } = await import("../../scripts/web-sync-phi-production-gate.mjs");
+    const enabledEnv = validEnv({
+      ...enabledOnPhiTarget,
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+      ...effectiveOverride
+    });
+    // The PHI_* declarations themselves stay valid.
+    expect(runPhiProductionGate(enabledEnv).ok).toBe(true);
+
+    const result = runPreflight(enabledEnv);
+    expect(result.ok, `${expectedName} ${JSON.stringify(effectiveOverride)}`).toBe(false);
+    expect(failureNames(result)).toEqual([expectedName]);
+    expect(result.failures[0].action).toContain("IMPROVEMENT_SYSTEM_ENABLED=true");
+
+    // The same effective target still passes with the improvement runtime disabled (unchanged behavior).
+    expect((await run({ ...syntheticPhiTargetEnv, ...effectiveOverride })).ok).toBe(true);
+    return { result, report: formatReport(result) };
+  }
+
+  it("fails an enabled improvement runtime whose DATABASE_URL query parameters change the pg target", async () => {
+    const base = syntheticDatabaseUrl(
+      "postgres",
+      "ccm_sync_phi",
+      "synthetic-db-password",
+      "dpg-example-a/ccm_sync_phi_production"
+    );
+    for (const query of [
+      "?host=localhost",
+      "?host=127.0.0.1",
+      "?sslmode=require&host=%2Ftmp",
+      "?hostaddr=127.0.0.1",
+      "?port=5433",
+      "?user=ccm_sync_rehearsal",
+      "?dbname=ccm_sync_prod_rehearsal",
+      "?database=ccm_sync",
+      "?service=rehearsal",
+      "?HOST=localhost"
+    ]) {
+      const databaseUrl = `${base}${query}`;
+      const { result, report } = await expectOnlyEnabledFailure({ DATABASE_URL: databaseUrl }, "DATABASE_URL");
+      for (const fragment of [databaseUrl, query, "synthetic-db-password", "dpg-example-a", "ccm_sync_phi_production"]) {
+        expect(report).not.toContain(fragment);
+        expect(JSON.stringify(result)).not.toContain(fragment);
+      }
+    }
+    // A non-target query parameter on the same PHI database is still accepted.
+    expect(
+      (
+        await run({
+          ...enabledOnPhiTarget,
+          IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+          ...phiDatabaseDeclaration("dpg-example-a", "ccm_sync_phi_production"),
+          DATABASE_URL: `${base}?sslmode=require&application_name=ccm-sync-backend`
+        })
+      ).ok
+    ).toBe(true);
+  });
+
+  it("fails an enabled improvement runtime whose decoded DATABASE_URL host is non-PHI", async () => {
+    for (const host of [
+      "ccm-staging-db.example.invalid",
+      "ccm-db-staging",
+      "st%61ging-db.example.invalid",
+      "clinic-case-manager-sync-prod-rehearsal-db",
+      "ccm-rehearsal-db.example.invalid",
+      "%6cocalhost"
+    ]) {
+      const databaseUrl = syntheticDatabaseUrl(
+        "postgres",
+        "ccm_sync_phi",
+        "synthetic-db-password",
+        `${host}/ccm_sync_phi_production`
+      );
+      const { result, report } = await expectOnlyEnabledFailure({ DATABASE_URL: databaseUrl }, "DATABASE_URL");
+      for (const fragment of [databaseUrl, host, "synthetic-db-password", "ccm_sync_phi_production"]) {
+        expect(report).not.toContain(fragment);
+        expect(JSON.stringify(result)).not.toContain(fragment);
+      }
+    }
+  });
+
+  it("fails an enabled improvement runtime whose decoded DATABASE_URL host is a Unix socket path", async () => {
+    // pg decodes these hosts to a socket directory (for example /var/run/postgresql), i.e. a local server.
+    for (const [databaseUrl, fragments] of [
+      ["postgres://%2Fvar%2Frun%2Fpostgresql/ccm", ["%2Fvar%2Frun%2Fpostgresql", "/var/run/postgresql"]],
+      ["postgresql://%2ftmp/ccm_sync_phi_production", ["%2ftmp", "ccm_sync_phi_production"]],
+      [
+        syntheticDatabaseUrl("postgres", "ccm_sync_phi", "synthetic-db-password", "%2Fvar%2Frun%2Fpostgresql/ccm_sync_phi_production"),
+        ["synthetic-db-password", "%2Fvar%2Frun%2Fpostgresql", "/var/run/postgresql", "ccm_sync_phi_production"]
+      ]
+    ] as Array<[string, string[]]>) {
+      const { result, report } = await expectOnlyEnabledFailure({ DATABASE_URL: databaseUrl }, "DATABASE_URL");
+      for (const fragment of [databaseUrl, ...fragments]) {
+        expect(report).not.toContain(fragment);
+        expect(JSON.stringify(result)).not.toContain(fragment);
+      }
+    }
+  });
+
+  it("fails an enabled improvement runtime whose DATABASE_URL host is a numeric IPv4 loopback shorthand", async () => {
+    // pg keeps these hosts verbatim and the OS resolver maps each to 127.0.0.1 without DNS.
+    for (const [host, withCredentials] of [
+      ["2130706433", false],
+      ["0x7f000001", false],
+      ["127.1", false],
+      ["0177.0.0.1", false],
+      ["2130706433", true],
+      ["0x7F000001:5433", true]
+    ] as Array<[string, boolean]>) {
+      const databaseUrl = withCredentials
+        ? syntheticDatabaseUrl("postgres", "ccm_sync_phi", "synthetic-db-password", `${host}/ccm_sync_phi_production`)
+        : ["postgres://", host, "/ccm"].join("");
+      const { result, report } = await expectOnlyEnabledFailure({ DATABASE_URL: databaseUrl }, "DATABASE_URL");
+      for (const fragment of [databaseUrl, host, "synthetic-db-password", "ccm_sync_phi_production", "127.0.0.1"]) {
+        expect(report).not.toContain(fragment);
+        expect(JSON.stringify(result)).not.toContain(fragment);
+      }
+    }
+  });
+
+  it("fails an enabled improvement runtime whose DATABASE_URL host is an IPv6 loopback or IPv4-embedding IPv6 loopback", async () => {
+    // WHATWG serializes these as hex (for example [::ffff:7f00:1]); each still reaches a local server.
+    for (const [host, withCredentials] of [
+      ["[::1]", false],
+      ["[0:0:0:0:0:0:0:1]", false],
+      ["[::]", false],
+      ["[::ffff:127.0.0.1]", false],
+      ["[::ffff:7f00:1]", false],
+      ["[::FFFF:7F01:203]", false],
+      ["[::ffff:0:127.0.0.1]", false],
+      ["[::127.0.0.1]", false],
+      ["[::ffff:0.0.0.0]", false],
+      ["[::ffff:127.0.0.1]", true],
+      ["[::ffff:7f00:1]:5433", true]
+    ] as Array<[string, boolean]>) {
+      const databaseUrl = withCredentials
+        ? syntheticDatabaseUrl("postgres", "ccm_sync_phi", "synthetic-db-password", `${host}/ccm_sync_phi_production`)
+        : ["postgres://", host, "/ccm"].join("");
+      const { result, report } = await expectOnlyEnabledFailure({ DATABASE_URL: databaseUrl }, "DATABASE_URL");
+      for (const fragment of [
+        databaseUrl,
+        host,
+        "synthetic-db-password",
+        "ccm_sync_phi_production",
+        "127.0.0.1",
+        "7f00:1",
+        "::1"
+      ]) {
+        expect(report).not.toContain(fragment);
+        expect(JSON.stringify(result)).not.toContain(fragment);
+      }
+    }
+    // Non-loopback IPv6 hosts, including an IPv4-mapped non-loopback address, are still accepted.
+    for (const host of ["[2001:db8::1]", "[::ffff:a00:1]"]) {
+      expect(
+        (
+          await run({
+            ...enabledOnPhiTarget,
+            IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+            ...phiDatabaseDeclaration(host, "ccm_sync_phi_production"),
+            DATABASE_URL: syntheticDatabaseUrl(
+              "postgres",
+              "ccm_sync_phi",
+              "synthetic-db-password",
+              `${host}/ccm_sync_phi_production`
+            )
+          })
+        ).ok,
+        host
+      ).toBe(true);
+    }
+  });
+
+  it("fails an enabled improvement runtime whose DATABASE_URL loopback host has a trailing DNS root dot", async () => {
+    for (const host of ["localhost.", "LOCALHOST.", "localhost..", "db.localhost.", "127.0.0.1.", "localhost.:5433"]) {
+      const databaseUrl = syntheticDatabaseUrl(
+        "postgres",
+        "ccm_sync_phi",
+        "synthetic-db-password",
+        `${host}/ccm_sync_phi_production`
+      );
+      const { result, report } = await expectOnlyEnabledFailure({ DATABASE_URL: databaseUrl }, "DATABASE_URL");
+      for (const fragment of [databaseUrl, host, "synthetic-db-password", "ccm_sync_phi_production"]) {
+        expect(report).not.toContain(fragment);
+        expect(JSON.stringify(result)).not.toContain(fragment);
+      }
+    }
+    // A trailing root dot on a real network host is still accepted.
+    expect(
+      (
+        await run({
+          ...enabledOnPhiTarget,
+          IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+          ...phiDatabaseDeclaration("dpg-example-a.oregon-postgres.render.com", "ccm_sync_phi_production"),
+          DATABASE_URL: syntheticDatabaseUrl(
+            "postgres",
+            "ccm_sync_phi",
+            "synthetic-db-password",
+            "dpg-example-a.oregon-postgres.render.com./ccm_sync_phi_production"
+          )
+        })
+      ).ok
+    ).toBe(true);
+  });
+
+  it("fails an enabled improvement runtime whose comma-separated CORS_ORIGIN adds another origin", async () => {
+    const rehearsalWeb = "https://clinic-case-manager-web-prod-rehearsal.example.invalid";
+    for (const corsOrigin of [
+      // The backend splits on commas, so this allows the rehearsal origin as a second origin.
+      `https://ccm.example.invalid/,${rehearsalWeb}`,
+      `https://ccm.example.invalid/, ${rehearsalWeb}`,
+      // A trailing slash never equals a browser Origin header, so the PHI web app would be blocked.
+      "https://ccm.example.invalid/"
+    ]) {
+      await expectOnlyEnabledFailure({ CORS_ORIGIN: corsOrigin }, "CORS_ORIGIN");
+    }
+  });
+
+  it("fails an enabled improvement runtime whose redirect URI differs only by query or fragment", async () => {
+    for (const redirect of [
+      "https://ccm.example.invalid/auth/callback?next=other",
+      "https://ccm.example.invalid/auth/callback?",
+      "https://ccm.example.invalid/auth/callback#other"
+    ]) {
+      await expectOnlyEnabledFailure({ VITE_OIDC_REDIRECT_URI: redirect }, "VITE_OIDC_REDIRECT_URI");
+    }
+  });
+
+  it("accepts an enabled improvement runtime on the declared PHI targets with a PHI database", async () => {
+    for (const [databaseUrl, declaration] of [
+      ["postgres://db.example.invalid/ccm", phiDatabaseDeclaration("db.example.invalid", "ccm")],
+      [
+        syntheticDatabaseUrl("postgresql", "ccm_sync_phi", "synthetic-db-password", "dpg-example-a/ccm_sync_phi_production"),
+        phiDatabaseDeclaration("dpg-example-a", "ccm_sync_phi_production")
+      ],
+      [
+        syntheticDatabaseUrl(
+          "postgres",
+          "ccm_sync_phi",
+          "synthetic-db-password",
+          "dpg-example-a.oregon-postgres.render.com:5432/ccm_sync_phi_production?sslmode=require"
+        ),
+        // Host is case-insensitive and a trailing root dot is normalized; the default port is 5432.
+        phiDatabaseDeclaration("DPG-Example-A.oregon-postgres.render.com.", "ccm_sync_phi_production")
+      ],
+      [
+        syntheticDatabaseUrl("postgres", "ccm_sync_phi", "synthetic-db-password", "dpg-example-a:6543/ccm_sync_phi_production"),
+        phiDatabaseDeclaration("dpg-example-a", "ccm_sync_phi_production", "6543")
+      ]
+    ] as Array<[string, Record<string, string | undefined>]>) {
+      const result = await run({
+        ...enabledOnPhiTarget,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        ...declaration,
+        DATABASE_URL: databaseUrl,
+        VITE_API_BASE_URL: "https://api.example.invalid/",
+        VITE_OIDC_REDIRECT_URI: "https://ccm.example.invalid/auth/callback"
+      });
+
+      expect(result.ok, databaseUrl).toBe(true);
+      expect(result.failures, databaseUrl).toEqual([]);
+    }
+  });
+
+  // Astra P1: a neutral-named unrelated database (no blocked host, user, or database terms) must not pass.
+  it("fails an enabled improvement runtime whose neutral-named DATABASE_URL is not the declared PHI database", async () => {
+    for (const [databaseUrl, fragments] of [
+      ["postgres://warehouse.example.invalid/analytics", ["warehouse.example.invalid", "analytics"]],
+      [
+        syntheticDatabaseUrl("postgres", "report_reader", "synthetic-db-password", "warehouse.example.invalid/analytics"),
+        ["report_reader", "synthetic-db-password", "warehouse.example.invalid", "analytics"]
+      ],
+      // Same declared host, different database name (exact, case-sensitive match).
+      ["postgres://db.example.invalid/analytics", ["analytics"]],
+      ["postgres://db.example.invalid/CCM", ["CCM"]],
+      // Same declared database name, different host.
+      ["postgres://warehouse.example.invalid/ccm", ["warehouse.example.invalid"]]
+    ] as Array<[string, string[]]>) {
+      const { result, report } = await expectOnlyEnabledFailure({ DATABASE_URL: databaseUrl }, "DATABASE_URL");
+      for (const fragment of [databaseUrl, ...fragments, "db.example.invalid"]) {
+        expect(report).not.toContain(fragment);
+        expect(JSON.stringify(result)).not.toContain(fragment);
+      }
+    }
+  });
+
+  // Astra round 8 P1: a raw space or malformed percent escape sends pg-connection-string through encodeURI,
+  // which keeps %2D (and similar escapes) literally encoded, so pg would select a different database than the
+  // one the preflight compared.
+  it("fails an enabled improvement runtime whose DATABASE_URL makes pg select a different database name", async () => {
+    const declaredRecords = { PHI_DATABASE_DB_NAME: "ccm-records" };
+    // pg itself selects ccm%2Drecords for this URL, not the declared ccm-records.
+    const spacedQueryUrl = "postgres://db.example.invalid/ccm%2Drecords?application_name=clinic sync";
+    const { result, report } = await expectOnlyEnabledFailure(
+      { ...declaredRecords, DATABASE_URL: spacedQueryUrl },
+      "DATABASE_URL"
+    );
+    for (const fragment of [spacedQueryUrl, "db.example.invalid", "ccm%2Drecords", "ccm-records", "clinic sync"]) {
+      expect(report).not.toContain(fragment);
+      expect(JSON.stringify(result)).not.toContain(fragment);
+    }
+
+    for (const databaseUrl of [
+      // Malformed percent escapes in the database name, user, or query.
+      "postgres://db.example.invalid/ccm%2Drecords?application_name=clinic%zzsync",
+      "postgres://db.example.invalid/ccm%zzrecords",
+      "postgres://db.example.invalid/ccm-records%",
+      "postgres://db.example.invalid/ccm-records%2",
+      syntheticDatabaseUrl("postgres", "ccm%zzuser", "synthetic-db-password", "db.example.invalid/ccm-records"),
+      // Raw whitespace or control characters anywhere (the backend passes DATABASE_URL to pg untrimmed).
+      "postgres://db.example.invalid/ccm-records ",
+      "postgres://db.example.invalid/ccm records",
+      "postgres://db.example.invalid/ccm\trecords",
+      "postgres://db.example.invalid/ccm-records?application_name=clinic sync"
+    ]) {
+      const { result: failed, report: failedReport } = await expectOnlyEnabledFailure(
+        { ...declaredRecords, DATABASE_URL: databaseUrl },
+        "DATABASE_URL"
+      );
+      for (const fragment of [databaseUrl, databaseUrl.trim(), "db.example.invalid", "synthetic-db-password"]) {
+        expect(failedReport).not.toContain(fragment);
+        expect(JSON.stringify(failed)).not.toContain(fragment);
+      }
+    }
+
+    // Well-formed escapes that pg decodes to the declared name still pass.
+    for (const databaseUrl of [
+      "postgres://db.example.invalid/ccm%2Drecords",
+      "postgres://db.example.invalid/ccm-records?application_name=clinic%20sync",
+      "postgres://db.example.invalid/ccm%2Drecords?application_name=clinic%20sync"
+    ]) {
+      const passed = await run({
+        ...enabledOnPhiTarget,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        ...declaredRecords,
+        DATABASE_URL: databaseUrl
+      });
+      expect(passed.ok, databaseUrl).toBe(true);
+      expect(passed.failures, databaseUrl).toEqual([]);
+    }
+  });
+
+  it("compares the DATABASE_URL database name selected by pg's parser and fails closed without it", async () => {
+    const { runPreflight } = await loadPreflight();
+    const enabledEnv = (databaseUrl: string) =>
+      validEnv({
+        ...enabledOnPhiTarget,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        PHI_DATABASE_DB_NAME: "ccm-records",
+        DATABASE_URL: databaseUrl
+      });
+
+    // A parser that selects a different database name than the URL path fails.
+    const divergentParse = () => ({ database: "ccm-other" });
+    expect(
+      failureNames(
+        runPreflight(enabledEnv("postgres://db.example.invalid/ccm-records"), { pgConnectionStringParse: divergentParse })
+      )
+    ).toEqual(["DATABASE_URL"]);
+    // A parser that throws fails closed.
+    const throwingParse = () => {
+      throw new Error("synthetic parser failure");
+    };
+    const thrown = runPreflight(enabledEnv("postgres://db.example.invalid/ccm-records"), {
+      pgConnectionStringParse: throwingParse
+    });
+    expect(failureNames(thrown)).toEqual(["DATABASE_URL"]);
+    expect(JSON.stringify(thrown)).not.toContain("synthetic parser failure");
+
+    // Without a resolvable pg-connection-string, any "%" in the database-name segment fails closed.
+    const unresolved = { pgConnectionStringParse: null };
+    expect(failureNames(runPreflight(enabledEnv("postgres://db.example.invalid/ccm%2Drecords"), unresolved))).toEqual([
+      "DATABASE_URL"
+    ]);
+    expect(runPreflight(enabledEnv("postgres://db.example.invalid/ccm-records"), unresolved).ok).toBe(true);
+    expect(
+      runPreflight(enabledEnv("postgres://db.example.invalid/ccm-records?application_name=clinic%20sync"), unresolved).ok
+    ).toBe(true);
+
+    // The installed parser (resolved from sync-backend/node_modules) accepts the declared target.
+    expect(runPreflight(enabledEnv("postgres://db.example.invalid/ccm%2Drecords")).ok).toBe(true);
+  });
+
+  it("fails an enabled improvement runtime whose DATABASE_URL port is not the declared PHI database port", async () => {
+    // The URL port differs from the default declared port 5432.
+    await expectOnlyEnabledFailure({ DATABASE_URL: "postgres://db.example.invalid:6543/ccm" }, "DATABASE_URL");
+    // The declared port differs from the default URL port 5432.
+    await expectOnlyEnabledFailure(
+      { DATABASE_URL: "postgres://db.example.invalid/ccm", PHI_DATABASE_PORT: "6543" },
+      "DATABASE_URL"
+    );
+    // pg uses PGPORT when the URL has no port, so a PGPORT that moves the target also fails.
+    await expectOnlyEnabledFailure({ DATABASE_URL: "postgres://db.example.invalid/ccm", PGPORT: "6543" }, "DATABASE_URL");
+    // An explicit 5432 equals the default declaration.
+    expect(
+      (
+        await run({
+          ...enabledOnPhiTarget,
+          IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+          DATABASE_URL: "postgres://db.example.invalid:5432/ccm"
+        })
+      ).ok
+    ).toBe(true);
+  });
+
+  it("fails an enabled improvement runtime closed when a PHI database declaration is missing or malformed", async () => {
+    const enabled = { ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret };
+    const { formatReport, runPreflight } = await loadPreflight();
+    for (const [override, expectedNames] of [
+      [{ PHI_DATABASE_HOST: undefined }, ["PHI_DATABASE_HOST"]],
+      [{ PHI_DATABASE_HOST: "   " }, ["PHI_DATABASE_HOST"]],
+      [{ PHI_DATABASE_DB_NAME: undefined }, ["PHI_DATABASE_DB_NAME"]],
+      [{ PHI_DATABASE_HOST: undefined, PHI_DATABASE_DB_NAME: undefined }, ["PHI_DATABASE_HOST", "PHI_DATABASE_DB_NAME"]],
+      [{ PHI_DATABASE_HOST: "db.example.invalid:5432" }, ["PHI_DATABASE_HOST"]],
+      [{ PHI_DATABASE_HOST: "postgres://db.example.invalid" }, ["PHI_DATABASE_HOST"]],
+      [{ PHI_DATABASE_PORT: "not-a-port" }, ["PHI_DATABASE_PORT"]],
+      [{ PHI_DATABASE_PORT: "70000" }, ["PHI_DATABASE_PORT"]]
+    ] as Array<[Record<string, string | undefined>, string[]]>) {
+      const result = runPreflight(validEnv({ ...enabled, ...override }));
+      const report = formatReport(result);
+
+      expect(result.ok, JSON.stringify(override)).toBe(false);
+      expect(failureNames(result), JSON.stringify(override)).toEqual(expectedNames);
+      for (const fragment of ["db.example.invalid", "not-a-port", "70000"]) {
+        expect(report).not.toContain(fragment);
+        expect(JSON.stringify(result)).not.toContain(fragment);
+      }
+    }
+    // A missing declaration never reports a matching DATABASE_URL, but a non-PHI DATABASE_URL is still reported.
+    const nonPhiUrl = syntheticDatabaseUrl("postgres", "db-user", "db-pass", "db.example.invalid/ccm_dev");
+    expect(
+      failureNames(runPreflight(validEnv({ ...enabled, PHI_DATABASE_HOST: undefined, DATABASE_URL: nonPhiUrl })))
+    ).toEqual(["PHI_DATABASE_HOST", "DATABASE_URL"]);
+    // The declarations are not required while the improvement runtime is disabled (unchanged behavior).
+    expect(
+      (
+        await run({ ...syntheticPhiTargetEnv, PHI_DATABASE_HOST: undefined, PHI_DATABASE_DB_NAME: undefined })
+      ).ok
+    ).toBe(true);
+    expect((await run({ PHI_DATABASE_HOST: undefined, PHI_DATABASE_DB_NAME: undefined })).ok).toBe(true);
+  });
+
+  // Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT (relayed by Casey) allows
+  // IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true in the PHI gate, recognizing her 2026-06-02 approval. The preflight
+  // does not pin the iPhone flag itself; on the verified-PHI improvement path it inherits the PHI gate rule.
+  it("inherits the PHI gate iPhone bidirectional sync rule on the verified-PHI improvement path", async () => {
+    const enabled = { ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret };
+    for (const flag of ["true", "false"]) {
+      const result = await run({ ...enabled, IPHONE_BIDIRECTIONAL_SYNC_ENABLED: flag });
+
+      expect(result.ok, flag).toBe(true);
+      expect(result.failures, flag).toEqual([]);
+    }
+    for (const flag of [undefined, "", "maybe", " true ", "true ", "\ttrue"]) {
+      const result = await run({ ...enabled, IPHONE_BIDIRECTIONAL_SYNC_ENABLED: flag });
+
+      expect(result.ok, JSON.stringify(flag)).toBe(false);
+      expect(failureNames(result)).toEqual(["IMPROVEMENT_SYSTEM_ENABLED"]);
+      expect(result.failures[0].action).toContain("verified PHI production target");
+    }
+  });
+
+  it("keeps the generic preflight independent of the iPhone bidirectional sync flag", async () => {
+    for (const flag of [undefined, "true", "false"]) {
+      expect((await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: flag })).ok, String(flag)).toBe(true);
+    }
+  });
+
+  it("rejects whitespace-padded truthy improvement flags that config.ts reads as disabled", async () => {
+    for (const flag of [" true ", "true ", " true", "\ttrue", " 1 ", " yes", "on\n"]) {
+      const result = await run({
+        ...syntheticPhiTargetEnv,
+        IMPROVEMENT_SYSTEM_ENABLED: flag,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+      });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toEqual(["IMPROVEMENT_SYSTEM_ENABLED"]);
+      expect(result.failures[0].action).toContain("Remove surrounding whitespace");
+    }
+    for (const flag of ["TRUE", "True", "1", "yes", "ON"]) {
+      const result = await run({
+        ...syntheticPhiTargetEnv,
+        IMPROVEMENT_SYSTEM_ENABLED: flag,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+      });
+
+      expect(result.ok).toBe(true);
+    }
+  });
+
+  it("fails the enabled improvement runtime without a hash secret", async () => {
+    for (const secret of [undefined, "", "   "]) {
+      const result = await run({ ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: secret });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toContain("IMPROVEMENT_HASH_SECRET");
+      expect(failureNames(result)).not.toContain("IMPROVEMENT_SYSTEM_ENABLED");
+    }
+  });
+
+  it("fails the enabled improvement runtime with a short hash secret", async () => {
+    const thirtyOne = "s".repeat(31);
+    for (const secret of ["too-short", thirtyOne, `  ${thirtyOne}       `]) {
+      const result = await run({ ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: secret });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toContain("IMPROVEMENT_HASH_SECRET");
+    }
+    expect((await run({ ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: "s".repeat(32) })).ok).toBe(true);
+  });
+
+  it("still requires the improvement flag to be explicit", async () => {
+    for (const flag of [undefined, "maybe"]) {
+      const result = await run({
+        IMPROVEMENT_SYSTEM_ENABLED: flag,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+      });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toContain("IMPROVEMENT_SYSTEM_ENABLED");
+    }
+  });
+
+  it("keeps other gates closed when the improvement runtime is enabled", async () => {
+    for (const name of ["BACKEND_EXPORT_ENABLED", "CASEPROOF_ACCOUNTS_ENABLED"]) {
+      const result = await run({
+        ...enabledOnPhiTarget,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        [name]: "true"
+      });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toContain(name);
+    }
+  });
+
+  it("never reports the improvement hash secret", async () => {
+    const { formatReport, runPreflight } = await loadPreflight();
+    for (const secret of [syntheticImprovementHashSecret, "short-improvement-secret"]) {
+      const result = runPreflight(validEnv({ ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: secret }));
+      const report = formatReport(result);
+
+      expect(report).not.toContain(secret);
+      expect(JSON.stringify(result)).not.toContain(secret);
+      if (secret !== syntheticImprovementHashSecret) {
+        expect(report).toContain("IMPROVEMENT_HASH_SECRET");
+      }
+    }
   });
 
   it("fails when the backend export flag is enabled in production", async () => {

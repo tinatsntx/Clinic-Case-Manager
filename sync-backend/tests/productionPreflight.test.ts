@@ -446,6 +446,58 @@ describe("web sync production preflight", () => {
     }
   });
 
+  it("fails an enabled improvement runtime whose DATABASE_URL host is an IPv6 loopback or IPv4-embedding IPv6 loopback", async () => {
+    // WHATWG serializes these as hex (for example [::ffff:7f00:1]); each still reaches a local server.
+    for (const [host, withCredentials] of [
+      ["[::1]", false],
+      ["[0:0:0:0:0:0:0:1]", false],
+      ["[::]", false],
+      ["[::ffff:127.0.0.1]", false],
+      ["[::ffff:7f00:1]", false],
+      ["[::FFFF:7F01:203]", false],
+      ["[::ffff:0:127.0.0.1]", false],
+      ["[::127.0.0.1]", false],
+      ["[::ffff:0.0.0.0]", false],
+      ["[::ffff:127.0.0.1]", true],
+      ["[::ffff:7f00:1]:5433", true]
+    ] as Array<[string, boolean]>) {
+      const databaseUrl = withCredentials
+        ? syntheticDatabaseUrl("postgres", "ccm_sync_phi", "synthetic-db-password", `${host}/ccm_sync_phi_production`)
+        : ["postgres://", host, "/ccm"].join("");
+      const { result, report } = await expectOnlyEnabledFailure({ DATABASE_URL: databaseUrl }, "DATABASE_URL");
+      for (const fragment of [
+        databaseUrl,
+        host,
+        "synthetic-db-password",
+        "ccm_sync_phi_production",
+        "127.0.0.1",
+        "7f00:1",
+        "::1"
+      ]) {
+        expect(report).not.toContain(fragment);
+        expect(JSON.stringify(result)).not.toContain(fragment);
+      }
+    }
+    // Non-loopback IPv6 hosts, including an IPv4-mapped non-loopback address, are still accepted.
+    for (const host of ["[2001:db8::1]", "[::ffff:a00:1]"]) {
+      expect(
+        (
+          await run({
+            ...enabledOnPhiTarget,
+            IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+            DATABASE_URL: syntheticDatabaseUrl(
+              "postgres",
+              "ccm_sync_phi",
+              "synthetic-db-password",
+              `${host}/ccm_sync_phi_production`
+            )
+          })
+        ).ok,
+        host
+      ).toBe(true);
+    }
+  });
+
   it("fails an enabled improvement runtime whose DATABASE_URL loopback host has a trailing DNS root dot", async () => {
     for (const host of ["localhost.", "LOCALHOST.", "localhost..", "db.localhost.", "127.0.0.1.", "localhost.:5433"]) {
       const databaseUrl = syntheticDatabaseUrl(

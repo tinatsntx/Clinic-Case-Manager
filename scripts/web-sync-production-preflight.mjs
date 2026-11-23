@@ -291,6 +291,28 @@ const DATABASE_URL_TARGET_QUERY_PARAMETERS = new Set([
   "servicefile"
 ]);
 
+// Expects a WHATWG-canonical IPv6 literal (lowercase, compressed, hex only, no brackets). Returns true for the
+// loopback/unspecified addresses (::1, ::) and for IPv4-mapped (::ffff:a.b.c.d), IPv4-translated
+// (::ffff:0:a.b.c.d), and deprecated IPv4-compatible (::a.b.c.d) forms whose embedded IPv4 is in 127.0.0.0/8 or
+// is 0.0.0.0. Anything that is not a well-formed 8-group IPv6 literal is reported as loopback (fail closed).
+function isCanonicalIpv6Loopback(host) {
+  const halves = host.split("::");
+  if (halves.length > 2) return true;
+  const head = halves[0] ? halves[0].split(":") : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const missing = 8 - head.length - tail.length;
+  if (halves.length === 2 ? missing < 1 : missing !== 0) return true;
+  const groups = [...head, ...Array(halves.length === 2 ? missing : 0).fill("0"), ...tail];
+  if (!groups.every((group) => /^[0-9a-f]{1,4}$/.test(group))) return true;
+  const words = groups.map((group) => Number.parseInt(group, 16));
+  const prefixIsZero = (count) => words.slice(0, count).every((word) => word === 0);
+  const embeddedIsLocal = () => words[6] >> 8 === 127 || (words[6] === 0 && words[7] === 0);
+  if (prefixIsZero(7) && words[7] <= 1) return true; // :: and ::1
+  if (prefixIsZero(5) && (words[5] === 0xffff || words[5] === 0)) return embeddedIsLocal();
+  if (prefixIsZero(4) && words[4] === 0xffff && words[5] === 0) return embeddedIsLocal();
+  return false;
+}
+
 // PHI_DATABASE_NAME is the Render resource name, not the Postgres database name inside DATABASE_URL, so the
 // two cannot be compared for equality. Instead the effective database must not be a known non-PHI database
 // and must pass the same non-PHI resource checks the PHI gate applies to PHI_DATABASE_NAME.
@@ -342,6 +364,7 @@ function validateImprovementDatabaseTarget(env, failures) {
     isSocketPath ||
     !host ||
     isLocalHost(host) ||
+    (host.includes(":") && isCanonicalIpv6Loopback(host)) ||
     Boolean(isKnownNonPhiResource(host)) ||
     Boolean(containsBlockedResourceTerm(host)) ||
     !databaseName ||

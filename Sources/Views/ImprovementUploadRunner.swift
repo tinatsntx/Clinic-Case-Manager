@@ -12,9 +12,27 @@ final class ImprovementUploadRunner: ObservableObject {
     @Published private(set) var progress: ImprovementUploadProgress?
     @Published private(set) var lastOutcome: ImprovementUploadRunOutcome?
     @Published private(set) var lastRun: ImprovementUploadLastRun? = ImprovementUploadLastRun.load()
+    /// Latest outbox status, computed off the main actor (`status()` encodes the whole queue). During a run the
+    /// settings screen shows `progress.remainingEventCount` instead; one snapshot is taken when the run ends (F2).
+    @Published private(set) var statusSnapshot: ImprovementOutboxStatus?
 
     private var task: Task<Void, Never>?
     private var backgroundTaskID: UIBackgroundTaskIdentifier = .invalid
+    private var statusGeneration = 0
+
+    /// Computes one status snapshot on a background task and publishes it on the main actor. Older in-flight
+    /// refreshes never overwrite a newer one.
+    func refreshStatus() {
+        statusGeneration += 1
+        let generation = statusGeneration
+        Task { @MainActor in
+            let snapshot = await Task.detached(priority: .utility) {
+                ImprovementEventOutbox.shared.status()
+            }.value
+            guard generation == self.statusGeneration else { return }
+            self.statusSnapshot = snapshot
+        }
+    }
 
     func start(service: ImprovementEventUploadService = .live()) {
         guard !isUploading else { return }
@@ -60,6 +78,7 @@ final class ImprovementUploadRunner: ObservableObject {
         isUploading = false
         task = nil
         endBackgroundTask()
+        refreshStatus()
     }
 
     private func endBackgroundTask() {

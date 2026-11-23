@@ -5,6 +5,23 @@ enum ImprovementOutboxError: Error, Equatable {
     case invalidBatch
     /// Turning collection off would delete queued events, but the caller did not confirm the exact current count.
     case queuedEventDeletionNotConfirmed(queuedEventCount: Int)
+    /// The queue file could not be read yet (for example before first unlock). Nothing was changed.
+    case storageUnavailable
+    /// The number of events awaiting account confirmation changed since the confirmation was shown. Nothing was stamped.
+    case unstampedConfirmationStale(currentCount: Int)
+    /// The queue file was read but its contents could not be decoded by this app version (for example an event
+    /// value written by a newer build). The file is kept byte-for-byte; nothing was recorded, reserved or deleted.
+    case unreadableByThisVersion
+    /// Stamping the earlier events would make the queue file exceed the 5 MB bound. Nothing was stamped or dropped.
+    case confirmationExceedsStorageLimit
+}
+
+/// Why the queue is currently unavailable. In both cases the file is kept exactly as it is and loading is retried.
+enum ImprovementQueueUnavailableReason: Equatable, Sendable {
+    /// The file could not be read (device locked before first unlock, storage busy, permission).
+    case storageBusy
+    /// The file was read but this app version cannot decode it.
+    case unreadableByThisVersion
 }
 
 enum ImprovementAckResult: Equatable { case acknowledged, alreadyAcknowledged }
@@ -38,6 +55,31 @@ struct ImprovementEventBatchReservationV1: Codable, Equatable, Sendable {
     let batch: ImprovementEventBatchV1
 }
 
+/// Which queued events an upload run may send.
+enum ImprovementUploadEligibility: Equatable, Sendable {
+    /// Only events stamped with exactly this capture identity (see `ImprovementCaptureIdentity`).
+    case captureIdentity(String)
+    /// Every queued event. Used only by the unbound service initializer (tests and callers that manage their own
+    /// connection); `ImprovementEventUploadService.live` always binds and therefore never uses this.
+    case unrestricted
+}
+
+/// Cheap queue counts for the upload loop: O(n) dictionary lookups, no JSON encoding.
+struct ImprovementOutboxUploadCounts: Equatable, Sendable {
+    let storageUnavailable: Bool
+    let collectionEnabled: Bool
+    /// Every queued event, whatever its stamp.
+    let queued: Int
+    /// Queued events the given eligibility may upload.
+    let eligible: Int
+    /// Queued events stamped with a different capture identity (another account, or no account signed in now).
+    let heldOtherIdentity: Int
+    /// Queued events with no stamp (recorded before stamping existed or without a verifiable connection).
+    let awaitingConfirmation: Int
+}
+
+enum ImprovementCollectionState: Equatable, Sendable { case on, off, storageUnavailable, unreadableByThisVersion }
+
 struct ImprovementOutboxStatus: Equatable, Sendable {
     let collectionEnabled: Bool
     let queuedEventCount: Int
@@ -52,95 +94,246 @@ struct ImprovementOutboxStatus: Equatable, Sendable {
     let modelLabel: String
     let uploadStatus: String
     let rollbackStatus: String
+    /// The queue file could not be read yet; events on disk are kept and loading is retried.
+    let storageUnavailable: Bool
+    /// Set when `storageUnavailable` is true.
+    let storageUnavailableReason: ImprovementQueueUnavailableReason?
+    /// True when the currently saved connection has a verifiable capture identity.
+    let currentIdentityAvailable: Bool
+    let eligibleEventCount: Int
+    let heldOtherIdentityEventCount: Int
+    let awaitingConfirmationEventCount: Int
+
+    init(
+        collectionEnabled: Bool,
+        queuedEventCount: Int,
+        queuedByteCount: Int,
+        activeBatchEventCount: Int,
+        droppedEventCount: Int,
+        recoveredCorruptionCount: Int,
+        configurationVersion: String,
+        appVersion: String,
+        buildVersion: String,
+        parserVersion: String,
+        modelLabel: String,
+        uploadStatus: String,
+        rollbackStatus: String,
+        storageUnavailable: Bool = false,
+        currentIdentityAvailable: Bool = false,
+        eligibleEventCount: Int = 0,
+        heldOtherIdentityEventCount: Int = 0,
+        awaitingConfirmationEventCount: Int = 0,
+        storageUnavailableReason: ImprovementQueueUnavailableReason? = nil
+    ) {
+        self.storageUnavailableReason = storageUnavailable ? (storageUnavailableReason ?? .storageBusy) : nil
+        self.collectionEnabled = collectionEnabled
+        self.queuedEventCount = queuedEventCount
+        self.queuedByteCount = queuedByteCount
+        self.activeBatchEventCount = activeBatchEventCount
+        self.droppedEventCount = droppedEventCount
+        self.recoveredCorruptionCount = recoveredCorruptionCount
+        self.configurationVersion = configurationVersion
+        self.appVersion = appVersion
+        self.buildVersion = buildVersion
+        self.parserVersion = parserVersion
+        self.modelLabel = modelLabel
+        self.uploadStatus = uploadStatus
+        self.rollbackStatus = rollbackStatus
+        self.storageUnavailable = storageUnavailable
+        self.currentIdentityAvailable = currentIdentityAvailable
+        self.eligibleEventCount = eligibleEventCount
+        self.heldOtherIdentityEventCount = heldOtherIdentityEventCount
+        self.awaitingConfirmationEventCount = awaitingConfirmationEventCount
+    }
 }
 
+/// Local, bounded queue of enum-only improvement events.
+///
+/// Capture-identity binding (#162 F1):
+/// - Each newly recorded event is stamped with the capture identity of the saved connection at record time
+///   (`captureIdentity()`), or left unstamped when none is verifiable.
+/// - Stamps live in a side map in the persisted file (`captureIdentityGroups`), never in the event envelope or a
+///   batch, so the server never receives them.
+/// - Upload selects only events whose stamp equals the run's bound identity. Events stamped for another identity
+///   are held (never deleted by upload logic) until that identity returns.
+/// - Unstamped events, including every event queued before this build, are held until the user explicitly confirms
+///   "Upload N earlier events as <account>?" (`confirmUnstampedEvents`), which stamps them with the current identity.
+///   They are never auto-stamped and never auto-deleted.
+/// - Only acknowledgement of a server-accepted batch, the 90-day expiry and a confirmed opt-out remove events. The
+///   5 MB bound and "Queue storage" measure the full file as written, side map included.
+/// - Bounds (10,000 events / 5 MB) never evict an event that is already queued (#162 round 4, P1/P2):
+///   - `record` refuses the incoming event when admitting it would exceed either bound. It returns false, counts it
+///     in `droppedEventCount` ("Dropped after bounds") and writes nothing; the counter reaches disk with the next write.
+///   - Loading a file that is over either bound (including the reservation's duplicate copies) keeps every event and
+///     the reservation and does not rewrite the file to shrink it. New records are refused until it drains.
+///   - `dequeueBatch` never evicts. A reservation duplicates its events in the file, so reserving may take the file
+///     past the byte bound; that is allowed (the load path no longer evicts) and the excess is temporary: it is
+///     removed when the batch is acknowledged.
+/// - A file that reads but does not decode (for example an enum value written by a newer build) is never deleted or
+///   rewritten: the outbox stays unavailable (`unreadableByThisVersion`) and keeps retrying, like a read failure.
 final class ImprovementEventOutbox {
-    static let shared: ImprovementEventOutbox = {
-        (try? ImprovementEventOutbox()) ?? ImprovementEventOutbox(inMemoryDisabled: ())
-    }()
+    static let shared = ImprovementEventOutbox(
+        retryingFileURL: nil,
+        captureIdentity: { ImprovementCaptureIdentity.savedConnectionHash() }
+    )
 
     static let maximumEventCount = 10_000
     static let maximumByteCount = 5 * 1024 * 1024
     static let retention: TimeInterval = 90 * 24 * 60 * 60
+    static let defaultRetryInterval: TimeInterval = 3
+
+    typealias DataReader = (URL) throws -> Data
+    typealias CaptureIdentityProvider = () -> String?
 
     private static let collectionEnabledDefaultsKey = "improvement.collection-enabled.v1"
-    private let fileURL: URL?
+    /// Configured URL; nil means the default Application Support location, resolved when loading.
+    private let configuredFileURL: URL?
+    private var fileURL: URL?
     private let defaults: UserDefaults
     private let lock = NSLock()
     private let encoder: JSONEncoder
     private let decoder: JSONDecoder
+    private let readData: DataReader
+    private let captureIdentity: CaptureIdentityProvider
+    private let retryInterval: TimeInterval
+    private let now: () -> Date
+    /// `maximumByteCount` in the app; injectable so tests can exercise the boundary without a 5 MB file.
+    private let byteLimit: Int
+    /// `maximumEventCount` in the app; injectable so tests can exercise the count bound without 10,000 events.
+    private let eventCountLimit: Int
     private var state: PersistedState
-    private let storageAvailable: Bool
+    /// Capture identity per queued event ID. Persisted as `PersistedState.captureIdentityGroups`; in memory the
+    /// state's own field is always nil and the groups are rebuilt from this map whenever the file is measured or written.
+    private var stamps: [UUID: String] = [:]
+    private var storageAvailable = false
+    private var unavailableReason: ImprovementQueueUnavailableReason = .storageBusy
+    private var lastLoadAttempt: Date?
 
-    typealias DataReader = (URL) throws -> Data
-
-    /// `readData` is injectable for tests. If the existing file cannot be read (for example data protection before
-    /// first unlock, or an I/O error), init throws without deleting or rewriting it; `shared` then falls back to the
-    /// in-memory disabled outbox, which records, uploads and deletes nothing.
+    /// Loads once and throws on a read or decode failure without deleting or rewriting the file (used by tests and
+    /// callers that handle unavailability themselves).
     init(
         fileURL: URL? = nil,
         defaults: UserDefaults = .standard,
-        readData: DataReader = { try Data(contentsOf: $0) }
+        readData: @escaping DataReader = { try Data(contentsOf: $0) },
+        captureIdentity: @escaping CaptureIdentityProvider = { nil },
+        maximumByteCount: Int = ImprovementEventOutbox.maximumByteCount,
+        maximumEventCount: Int = ImprovementEventOutbox.maximumEventCount
     ) throws {
+        self.configuredFileURL = fileURL
         self.defaults = defaults
-        if let fileURL {
-            self.fileURL = fileURL
-        } else {
-            self.fileURL = try Self.defaultFileURL()
-        }
-        self.storageAvailable = true
+        self.readData = readData
+        self.captureIdentity = captureIdentity
+        self.byteLimit = maximumByteCount
+        self.eventCountLimit = maximumEventCount
+        self.retryInterval = Self.defaultRetryInterval
+        self.now = Date.init
         self.encoder = Self.wireEncoder()
         self.decoder = Self.wireDecoder()
-        let loaded = try Self.loadState(from: self.fileURL!, decoder: decoder, readData: readData)
-        state = loaded.state
-        state.recoveredCorruptionCount += loaded.didRecoverCorruption ? 1 : 0
-        let didPrune = pruneExpiredEvents(now: Date())
-        let didEnforceBounds = enforceBoundsLocked()
-        if didPrune || didEnforceBounds || loaded.didRecoverCorruption {
-            try persistLocked()
-        }
+        self.state = PersistedState()
+        try loadLocked()
     }
 
-    private init(inMemoryDisabled _: Void) {
-        fileURL = nil
-        defaults = .standard
-        storageAvailable = false
-        encoder = Self.wireEncoder()
-        decoder = Self.wireDecoder()
-        state = PersistedState()
+    /// Never throws (F4). If the existing file cannot be read (data protection before first unlock, storage busy),
+    /// the outbox starts unavailable: it records, reserves, stamps and deletes nothing and never writes the file.
+    /// Every public entry point retries loading, at most once per `retryInterval`, until the read succeeds.
+    init(
+        retryingFileURL fileURL: URL?,
+        defaults: UserDefaults = .standard,
+        readData: @escaping DataReader = { try Data(contentsOf: $0) },
+        captureIdentity: @escaping CaptureIdentityProvider = { nil },
+        retryInterval: TimeInterval = ImprovementEventOutbox.defaultRetryInterval,
+        now: @escaping () -> Date = Date.init,
+        maximumByteCount: Int = ImprovementEventOutbox.maximumByteCount,
+        maximumEventCount: Int = ImprovementEventOutbox.maximumEventCount
+    ) {
+        self.configuredFileURL = fileURL
+        self.defaults = defaults
+        self.readData = readData
+        self.captureIdentity = captureIdentity
+        self.byteLimit = maximumByteCount
+        self.eventCountLimit = maximumEventCount
+        self.retryInterval = max(0, retryInterval)
+        self.now = now
+        self.encoder = Self.wireEncoder()
+        self.decoder = Self.wireDecoder()
+        self.state = PersistedState()
+        lock.lock()
+        _ = ensureLoadedLocked()
+        lock.unlock()
     }
 
+    /// Appends `event` (stamped with the current capture identity, if any). Never evicts a queued event: if admitting
+    /// it would exceed either bound it is refused (false, `droppedEventCount` + 1, nothing written). On a write
+    /// failure the full pre-admission state (events, stamps, reservation, counters) is restored and false is returned.
     @discardableResult
     func record(_ event: ImprovementEventEnvelopeV1) -> Bool {
+        // Skip the keychain read entirely when collection is off; the flag is re-checked under the lock.
+        guard collectionEnabledLocked() else { return false }
+        // Read outside the lock: the live provider reads the keychain.
+        let stamp = captureIdentity()
         lock.lock()
         defer { lock.unlock() }
-        guard storageAvailable, collectionEnabledLocked(), !state.events.contains(where: { $0.eventId == event.eventId }) else {
+        guard ensureLoadedLocked(), collectionEnabledLocked(),
+              !state.events.contains(where: { $0.eventId == event.eventId }) else {
             return false
         }
+        let previousState = state
+        let previousStamps = stamps
         _ = pruneExpiredEvents(now: Date())
         state.events.append(event)
-        _ = enforceBoundsLocked()
+        if let stamp { stamps[event.eventId] = stamp }
+        guard isWithinBoundsLocked() else {
+            state = previousState
+            stamps = previousStamps
+            state.droppedEventCount += 1
+            return false
+        }
         do {
             try persistLocked()
             return true
         } catch {
-            state.events.removeAll { $0.eventId == event.eventId }
+            state = previousState
+            stamps = previousStamps
             return false
         }
     }
 
+    /// Unrestricted form kept for existing callers and tests.
     func dequeueBatch(limit: Int = 100) throws -> ImprovementEventBatchReservationV1? {
+        try dequeueBatch(limit: limit, eligibility: .unrestricted)
+    }
+
+    /// Returns the persisted reservation when all of its events are eligible; otherwise releases it (its events stay
+    /// queued with their stamps; nothing is deleted) and reserves up to `limit` eligible events in queue order.
+    ///
+    /// Releasing rather than holding a foreign reservation keeps it from blocking this account's own events until it
+    /// expires. It is safe: only one run exists at a time, so no POST can be in flight for it; a late acknowledgement
+    /// for the released reservation ID throws `invalidAcknowledgement` and removes nothing; and if that batch did
+    /// reach the server, its events are re-sent later under their own identity and deduplicated by event ID.
+    func dequeueBatch(limit: Int, eligibility: ImprovementUploadEligibility) throws -> ImprovementEventBatchReservationV1? {
         lock.lock()
         defer { lock.unlock() }
-        guard storageAvailable, collectionEnabledLocked() else { return nil }
+        guard ensureLoadedLocked(), collectionEnabledLocked() else { return nil }
         let didPrune = pruneExpiredEvents(now: Date())
-        if let activeReservation = state.activeReservation {
-            if didPrune { try persistLocked() }
-            return activeReservation
+        let previousReservation = state.activeReservation
+        if let activeReservation = previousReservation {
+            if activeReservation.batch.events.allSatisfy({ isEligibleLocked($0.eventId, eligibility) }) {
+                if didPrune { try persistLocked() }
+                return activeReservation
+            }
+            state.activeReservation = nil
         }
-        let events = Array(state.events.prefix(max(1, min(limit, 100))))
+        let didRelease = previousReservation != nil
+        let events = Array(state.events.lazy.filter { self.isEligibleLocked($0.eventId, eligibility) }.prefix(max(1, min(limit, 100))))
         guard !events.isEmpty else {
-            if didPrune { try persistLocked() }
+            if didPrune || didRelease {
+                do {
+                    try persistLocked()
+                } catch {
+                    state.activeReservation = previousReservation
+                    throw error
+                }
+            }
             return nil
         }
         let reservation = ImprovementEventBatchReservationV1(
@@ -151,7 +344,7 @@ final class ImprovementEventOutbox {
         do {
             try persistLocked()
         } catch {
-            state.activeReservation = nil
+            state.activeReservation = previousReservation
             throw error
         }
         return reservation
@@ -203,6 +396,75 @@ final class ImprovementEventOutbox {
         }
     }
 
+    func uploadCounts(eligibility: ImprovementUploadEligibility) -> ImprovementOutboxUploadCounts {
+        lock.lock()
+        defer { lock.unlock() }
+        guard ensureLoadedLocked() else {
+            return ImprovementOutboxUploadCounts(
+                storageUnavailable: true, collectionEnabled: false,
+                queued: 0, eligible: 0, heldOtherIdentity: 0, awaitingConfirmation: 0
+            )
+        }
+        let enabled = collectionEnabledLocked()
+        switch eligibility {
+        case .unrestricted:
+            return ImprovementOutboxUploadCounts(
+                storageUnavailable: false, collectionEnabled: enabled,
+                queued: state.events.count, eligible: state.events.count, heldOtherIdentity: 0, awaitingConfirmation: 0
+            )
+        case let .captureIdentity(identity):
+            let counts = identityCountsLocked(currentIdentity: identity)
+            return ImprovementOutboxUploadCounts(
+                storageUnavailable: false, collectionEnabled: enabled,
+                queued: state.events.count, eligible: counts.eligible,
+                heldOtherIdentity: counts.held, awaitingConfirmation: counts.awaiting
+            )
+        }
+    }
+
+    /// Cheap check for the settings list row (no encoding, no keychain read).
+    func collectionState() -> ImprovementCollectionState {
+        lock.lock()
+        defer { lock.unlock() }
+        guard ensureLoadedLocked() else {
+            return unavailableReason == .unreadableByThisVersion ? .unreadableByThisVersion : .storageUnavailable
+        }
+        return collectionEnabledLocked() ? .on : .off
+    }
+
+    /// Stamps every unstamped queued event with `identity`, only after the user confirmed exactly
+    /// `expectedCount` events ("Upload N earlier events as <account>?"). A different current count throws
+    /// `unstampedConfirmationStale` and changes nothing. Stamping never deletes an event: if the stamped file would
+    /// exceed the byte bound it throws `confirmationExceedsStorageLimit` and leaves the queue and file unchanged
+    /// (the events stay awaiting confirmation). Returns the number of events stamped.
+    @discardableResult
+    func confirmUnstampedEvents(expectedCount: Int, as identity: String) throws -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        guard ensureLoadedLocked() else { throw ImprovementOutboxError.storageUnavailable }
+        guard !identity.isEmpty else { throw ImprovementOutboxError.invalidBatch }
+        let unstamped = state.events.filter { stamps[$0.eventId] == nil }.map(\.eventId)
+        guard unstamped.count == expectedCount else {
+            throw ImprovementOutboxError.unstampedConfirmationStale(currentCount: unstamped.count)
+        }
+        guard !unstamped.isEmpty else { return 0 }
+        let previousStamps = stamps
+        for eventID in unstamped {
+            stamps[eventID] = identity
+        }
+        guard encodedByteCountLocked() <= byteLimit else {
+            stamps = previousStamps
+            throw ImprovementOutboxError.confirmationExceedsStorageLimit
+        }
+        do {
+            try persistLocked()
+        } catch {
+            stamps = previousStamps
+            throw error
+        }
+        return unstamped.count
+    }
+
     /// Turning collection on only sets the flag; queued state is not read, changed or rewritten.
     ///
     /// Turning collection off deletes unsent events (privacy contract: opting out removes unsent events), so it
@@ -211,9 +473,13 @@ final class ImprovementEventOutbox {
     /// `ImprovementOutboxError.queuedEventDeletionNotConfirmed` and changes nothing: collection stays on and
     /// every queued event and reservation is kept. The flag is flipped only after the purge is persisted, so a
     /// failed write can never leave collection off with the events still on disk.
+    ///
+    /// While the queue file is unreadable both directions throw `storageUnavailable` and change nothing, so an
+    /// opt-out can never flip the flag while the unread events remain on disk.
     func setCollectionEnabled(_ enabled: Bool, confirmedDeletionOfQueuedEventCount confirmedCount: Int? = nil) throws {
         lock.lock()
         defer { lock.unlock() }
+        guard ensureLoadedLocked() else { throw ImprovementOutboxError.storageUnavailable }
         guard !enabled else {
             defaults.set(true, forKey: Self.collectionEnabledDefaultsKey)
             return
@@ -224,25 +490,30 @@ final class ImprovementEventOutbox {
             throw ImprovementOutboxError.queuedEventDeletionNotConfirmed(queuedEventCount: queuedEventCount)
         }
         let previousState = state
+        let previousStamps = stamps
         state.events.removeAll()
         state.activeReservation = nil
         state.acknowledgedReservationIDs.removeAll()
-        if storageAvailable {
-            do {
-                try persistLocked()
-            } catch {
-                state = previousState
-                throw error
-            }
+        stamps.removeAll()
+        do {
+            try persistLocked()
+        } catch {
+            state = previousState
+            stamps = previousStamps
+            throw error
         }
         defaults.set(false, forKey: Self.collectionEnabledDefaultsKey)
     }
 
     func status() -> ImprovementOutboxStatus {
+        // Read outside the lock: the live provider reads the keychain.
+        let currentIdentity = captureIdentity()
         lock.lock()
         defer { lock.unlock() }
+        let available = ensureLoadedLocked()
+        let counts = available ? identityCountsLocked(currentIdentity: currentIdentity) : (eligible: 0, held: 0, awaiting: 0)
         return ImprovementOutboxStatus(
-            collectionEnabled: storageAvailable && collectionEnabledLocked(),
+            collectionEnabled: available && collectionEnabledLocked(),
             queuedEventCount: state.events.count,
             queuedByteCount: encodedByteCountLocked(),
             activeBatchEventCount: state.activeReservation?.batch.events.count ?? 0,
@@ -254,13 +525,109 @@ final class ImprovementEventOutbox {
             parserVersion: "parser-v1",
             modelLabel: "Not configured",
             uploadStatus: "Manual only; verified account scope required",
-            rollbackStatus: "No local configuration deployment"
+            rollbackStatus: "No local configuration deployment",
+            storageUnavailable: !available,
+            currentIdentityAvailable: currentIdentity != nil,
+            eligibleEventCount: counts.eligible,
+            heldOtherIdentityEventCount: counts.held,
+            awaitingConfirmationEventCount: counts.awaiting,
+            storageUnavailableReason: available ? nil : unavailableReason
         )
+    }
+
+    // MARK: - Private
+
+    private func identityCountsLocked(currentIdentity: String?) -> (eligible: Int, held: Int, awaiting: Int) {
+        var eligible = 0
+        var held = 0
+        var awaiting = 0
+        for event in state.events {
+            guard let stamp = stamps[event.eventId] else {
+                awaiting += 1
+                continue
+            }
+            if let currentIdentity, stamp == currentIdentity {
+                eligible += 1
+            } else {
+                held += 1
+            }
+        }
+        return (eligible, held, awaiting)
+    }
+
+    private func isEligibleLocked(_ eventID: UUID, _ eligibility: ImprovementUploadEligibility) -> Bool {
+        switch eligibility {
+        case .unrestricted:
+            return true
+        case let .captureIdentity(identity):
+            return stamps[eventID] == identity
+        }
     }
 
     private func collectionEnabledLocked() -> Bool {
         guard defaults.object(forKey: Self.collectionEnabledDefaultsKey) != nil else { return true }
         return defaults.bool(forKey: Self.collectionEnabledDefaultsKey)
+    }
+
+    /// True when the queue is loaded. While unavailable, retries the load at most once per `retryInterval`
+    /// (immediately if the clock moved backwards).
+    private func ensureLoadedLocked() -> Bool {
+        if storageAvailable { return true }
+        let current = now()
+        if let lastLoadAttempt {
+            let elapsed = current.timeIntervalSince(lastLoadAttempt)
+            if elapsed >= 0, elapsed < retryInterval { return false }
+        }
+        lastLoadAttempt = current
+        do {
+            try loadLocked()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Reads, decodes, prunes and bounds the queue. On any failure, including bytes that read but do not decode, the
+    /// outbox stays unavailable with an empty in-memory state and the file is left exactly as it was (P1: one
+    /// undecodable event must never erase the rest of the queue).
+    private func loadLocked() throws {
+        do {
+            try loadUnclassifiedLocked()
+        } catch {
+            unavailableReason = (error as? ImprovementOutboxError) == .unreadableByThisVersion
+                ? .unreadableByThisVersion
+                : .storageBusy
+            throw error
+        }
+    }
+
+    private func loadUnclassifiedLocked() throws {
+        let resolvedURL = try configuredFileURL ?? Self.defaultFileURL()
+        // `recoveredCorruptionCount` is kept as persisted; it is no longer incremented because nothing is deleted.
+        var loadedState = try Self.loadState(from: resolvedURL, decoder: decoder, readData: readData)
+        var loadedStamps: [UUID: String] = [:]
+        for group in loadedState.captureIdentityGroups ?? [] {
+            for eventID in group.eventIDs {
+                loadedStamps[eventID] = group.identity
+            }
+        }
+        loadedState.captureIdentityGroups = nil
+
+        fileURL = resolvedURL
+        state = loadedState
+        stamps = loadedStamps
+        storageAvailable = true
+        // Bounds are not enforced on load: an over-bound file keeps every event and its reservation (#162 round 4, P1).
+        if pruneExpiredEvents(now: Date()) {
+            do {
+                try persistLocked()
+            } catch {
+                storageAvailable = false
+                state = PersistedState()
+                stamps = [:]
+                throw error
+            }
+        }
     }
 
     @discardableResult
@@ -276,17 +643,9 @@ final class ImprovementEventOutbox {
         occurredAt <= now.addingTimeInterval(-retention)
     }
 
-    @discardableResult
-    private func enforceBoundsLocked() -> Bool {
-        var didDrop = false
-        while state.events.count > Self.maximumEventCount || encodedByteCountLocked() > Self.maximumByteCount {
-            guard let removed = state.events.first else { break }
-            state.events.removeFirst()
-            state.droppedEventCount += 1
-            didDrop = true
-            replaceActiveReservation(afterRemoving: [removed.eventId])
-        }
-        return didDrop
+    /// Read-only check used at admission; never removes anything. Count first so a full queue skips encoding.
+    private func isWithinBoundsLocked() -> Bool {
+        state.events.count <= eventCountLimit && encodedByteCountLocked() <= byteLimit
     }
 
     private func replaceActiveReservation(afterRemoving removedIDs: Set<UUID>) {
@@ -299,19 +658,51 @@ final class ImprovementEventOutbox {
         state.activeReservation = ImprovementEventBatchReservationV1(reservationId: reservation.reservationId, batch: batch)
     }
 
+    /// Byte size of exactly what `persistLocked` writes, capture-identity side map included, so the 5 MB bound and
+    /// "Queue storage" match the file on disk.
     private func encodedByteCountLocked() -> Int {
-        (try? encoder.encode(state).count) ?? 0
+        (try? encoder.encode(persistedRepresentationLocked().state).count) ?? 0
     }
 
+    /// The on-disk representation of the current queue and the stamps that still belong to a queued event.
+    private func persistedRepresentationLocked() -> (state: PersistedState, liveStamps: [UUID: String]) {
+        let stampSnapshot = captureIdentityGroupsLocked()
+        var persisted = state
+        persisted.captureIdentityGroups = stampSnapshot.groups
+        return (persisted, stampSnapshot.liveStamps)
+    }
+
+    /// Stamp groups for the queued events, in queue order of first appearance (deterministic), plus the stamps that
+    /// still belong to a queued event. Nil groups when nothing is stamped, so an unstamped queue is written in exactly
+    /// the pre-#162 format.
+    private func captureIdentityGroupsLocked() -> (groups: [CaptureIdentityGroup]?, liveStamps: [UUID: String]) {
+        var groups: [CaptureIdentityGroup] = []
+        var indexByIdentity: [String: Int] = [:]
+        var liveStamps: [UUID: String] = [:]
+        for event in state.events {
+            guard let identity = stamps[event.eventId] else { continue }
+            liveStamps[event.eventId] = identity
+            if let index = indexByIdentity[identity] {
+                groups[index].eventIDs.append(event.eventId)
+            } else {
+                indexByIdentity[identity] = groups.count
+                groups.append(CaptureIdentityGroup(identity: identity, eventIDs: [event.eventId]))
+            }
+        }
+        return (groups.isEmpty ? nil : groups, liveStamps)
+    }
+
+    /// Never writes while the queue is unavailable, so an unreadable file is never replaced.
     private func persistLocked() throws {
-        guard let fileURL else { return }
+        guard storageAvailable, let fileURL else { return }
         let directoryURL = fileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
         try FileManager.default.setAttributes(
             [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
             ofItemAtPath: directoryURL.path
         )
-        let data = try encoder.encode(state)
+        let representation = persistedRepresentationLocked()
+        let data = try encoder.encode(representation.state)
         let temporaryURL = directoryURL.appendingPathComponent(".\(fileURL.lastPathComponent).\(UUID().uuidString).tmp")
         try data.write(to: temporaryURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         if FileManager.default.fileExists(atPath: fileURL.path) {
@@ -319,6 +710,8 @@ final class ImprovementEventOutbox {
         } else {
             try FileManager.default.moveItem(at: temporaryURL, to: fileURL)
         }
+        // Committed: forget stamps of events that are no longer queued.
+        stamps = representation.liveStamps
     }
 
     private func bundleValue(for key: String) -> String {
@@ -349,7 +742,7 @@ final class ImprovementEventOutbox {
         from fileURL: URL,
         decoder: JSONDecoder,
         readData: DataReader
-    ) throws -> (state: PersistedState, didRecoverCorruption: Bool) {
+    ) throws -> PersistedState {
         // Read directly instead of asking `fileExists(atPath:)`, which also answers false when existence cannot be
         // determined (for example an inaccessible parent directory). Only a definite "no such file" starts an empty
         // queue; any other read failure is not corruption: propagate it and leave the file exactly as it is.
@@ -357,14 +750,14 @@ final class ImprovementEventOutbox {
         do {
             data = try readData(fileURL)
         } catch where isDefiniteFileNotFound(error) {
-            return (PersistedState(), false)
+            return PersistedState()
         }
         do {
-            return (try decoder.decode(PersistedState.self, from: data), false)
+            return try decoder.decode(PersistedState.self, from: data)
         } catch {
-            // Only bytes that were read successfully but do not decode take the existing recovery path.
-            try? FileManager.default.removeItem(at: fileURL)
-            return (PersistedState(), true)
+            // P1: bytes that read but do not decode (for example one event with an enum value from a newer build)
+            // are never deleted or replaced. The queue stays unavailable until a build that can read it opens it.
+            throw ImprovementOutboxError.unreadableByThisVersion
         }
     }
 
@@ -382,11 +775,22 @@ final class ImprovementEventOutbox {
         return false
     }
 
+    /// One capture identity and the queued event IDs stamped with it. Local only; never uploaded.
+    struct CaptureIdentityGroup: Codable, Equatable {
+        let identity: String
+        var eventIDs: [UUID]
+    }
+
+    /// On-disk format. Existing keys and types are unchanged so queues written by earlier builds decode intact.
+    /// `captureIdentityGroups` is Optional: synthesized Codable decodes it with `decodeIfPresent` (absent in older
+    /// files) and omits it when nil, so an unstamped queue is written byte-for-byte in the earlier format. Older builds
+    /// ignore the key; their rewrite drops it and the events fall back to awaiting confirmation (nothing is lost).
     private struct PersistedState: Codable {
         var events: [ImprovementEventEnvelopeV1] = []
         var activeReservation: ImprovementEventBatchReservationV1?
         var acknowledgedReservationIDs: [UUID] = []
         var droppedEventCount = 0
         var recoveredCorruptionCount = 0
+        var captureIdentityGroups: [CaptureIdentityGroup]?
     }
 }

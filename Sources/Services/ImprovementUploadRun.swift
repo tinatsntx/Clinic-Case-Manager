@@ -25,6 +25,13 @@ enum ImprovementUploadStopReason: String, Codable, Equatable, CaseIterable, Send
     case alreadyRunning
     /// The saved backend, account or Microsoft Entra sign-in changed after the run was verified.
     case connectionChanged
+    /// The saved sign-in's account subject could not be read, so no queued event can be matched to it.
+    case identityUnverifiable
+    /// The queue file could not be read yet (device locked or storage busy).
+    case queueUnavailable
+    /// Queued events exist, but none belong to the verified account (held from another account or awaiting
+    /// the user's confirmation).
+    case heldForAccount
 
     /// Fixed explanation. The "events remain on this device" clause is appended by the outcome message
     /// so the remaining count is stated exactly once.
@@ -54,6 +61,12 @@ enum ImprovementUploadStopReason: String, Codable, Equatable, CaseIterable, Send
             return "An upload is already running."
         case .connectionChanged:
             return "The web sync connection or sign-in changed during the upload, so nothing more was sent."
+        case .identityUnverifiable:
+            return ImprovementQueueCopy.signInToVerifyAccount
+        case .queueUnavailable:
+            return ImprovementQueueCopy.queueUnavailable
+        case .heldForAccount:
+            return "No queued events can be uploaded as this account; they are held from another account or awaiting your confirmation."
         }
     }
 
@@ -72,7 +85,61 @@ enum ImprovementUploadStopReason: String, Codable, Equatable, CaseIterable, Send
         case .batchLimitReached: return "batch limit reached"
         case .alreadyRunning: return "already running"
         case .connectionChanged: return "connection changed"
+        case .identityUnverifiable: return "account not verified"
+        case .queueUnavailable: return "queue unavailable"
+        case .heldForAccount: return "held for another account"
         }
+    }
+}
+
+/// User-facing queue copy, kept in pure logic so it is unit-tested. Counts and the local account label only.
+enum ImprovementQueueCopy {
+    static let queueUnavailable = "Queue temporarily unavailable (device locked or storage busy). Events are kept."
+    /// P1: the file read but did not decode (for example written by a newer build). It is kept, never deleted.
+    static let queueUnreadableByThisVersion = "Queue can't be read by this app version. Events are kept on this iPhone."
+    static let confirmationExceedsStorageLimit = "Not enough queue space to confirm the earlier events. Nothing was changed; they are still kept on this iPhone."
+    static let signInToVerifyAccount = "Sign in again to verify which account these events belong to."
+
+    static func unavailableMessage(_ reason: ImprovementQueueUnavailableReason?) -> String {
+        reason == .unreadableByThisVersion ? queueUnreadableByThisVersion : queueUnavailable
+    }
+
+    static func eventCount(_ count: Int) -> String {
+        count == 1 ? "1 event" : "\(count) events"
+    }
+
+    static func queuedEventCount(_ count: Int) -> String {
+        count == 1 ? "1 queued event" : "\(count) queued events"
+    }
+
+    /// Opt-out confirmation (F3). A reserved batch may already have been stored by the server even though this
+    /// device never received the confirmation, so the copy never claims nothing was uploaded.
+    static func optOutMessage(count: Int) -> String {
+        "Deletes \(queuedEventCount(count)) from this iPhone. Events already sent may have reached the server. Choose Keep collecting to leave collection on and keep the queue."
+    }
+
+    static func optOutButton(count: Int) -> String {
+        "Turn off and delete \(queuedEventCount(count))"
+    }
+
+    /// `accountLabel` is `ImprovementCaptureAccount.accountDisplay` (the token's sign-in name or the generic text),
+    /// never the editable local account label.
+    static func legacyConfirmTitle(count: Int, accountLabel: String) -> String {
+        count == 1
+            ? "Upload 1 earlier event as \(accountLabel)?"
+            : "Upload \(count) earlier events as \(accountLabel)?"
+    }
+
+    static func legacyConfirmMessage(count: Int) -> String {
+        "\(count == 1 ? "This event was" : "These events were") queued before this iPhone recorded which account captured them. Confirm only if they were captured while signed in as this account. Nothing is deleted if you choose Not now."
+    }
+
+    static func heldLabel(_ count: Int) -> String {
+        "\(eventCount(count)) held from another account"
+    }
+
+    static func awaitingLabel(_ count: Int) -> String {
+        "\(eventCount(count)) awaiting account confirmation"
     }
 }
 

@@ -97,6 +97,63 @@ final class ImprovementUploadRunTests: XCTestCase {
         XCTAssertNotEqual(ImprovementUploadLastRun.defaultsKey, "improvement.collection-enabled.v1")
     }
 
+    func testOptOutCopyStatesSentEventsMayHaveReachedServer() {
+        let message = ImprovementQueueCopy.optOutMessage(count: 4_425)
+        XCTAssertTrue(message.hasPrefix("Deletes 4425 queued events from this iPhone."), message)
+        XCTAssertTrue(message.contains("Events already sent may have reached the server."), message)
+        // A reserved batch may already be stored on the server, so the copy never claims nothing was uploaded.
+        XCTAssertFalse(message.contains("will not be uploaded"), message)
+        XCTAssertFalse(message.contains("No events were uploaded"), message)
+        XCTAssertFalse(message.contains("permanently deleted"), message)
+        XCTAssertTrue(ImprovementQueueCopy.optOutMessage(count: 1).hasPrefix("Deletes 1 queued event from this iPhone."))
+        XCTAssertEqual(ImprovementQueueCopy.optOutButton(count: 2), "Turn off and delete 2 queued events")
+    }
+
+    func testLegacyConfirmTitleStatesCountAndAccountLabel() {
+        XCTAssertEqual(
+            ImprovementQueueCopy.legacyConfirmTitle(count: 4_425, accountLabel: "synthetic-account-a"),
+            "Upload 4425 earlier events as synthetic-account-a?"
+        )
+        XCTAssertEqual(
+            ImprovementQueueCopy.legacyConfirmTitle(count: 1, accountLabel: "synthetic-account-a"),
+            "Upload 1 earlier event as synthetic-account-a?"
+        )
+        XCTAssertTrue(ImprovementQueueCopy.legacyConfirmMessage(count: 2).contains("Nothing is deleted"))
+        XCTAssertEqual(ImprovementQueueCopy.heldLabel(150), "150 events held from another account")
+        XCTAssertEqual(ImprovementQueueCopy.awaitingLabel(4_425), "4425 events awaiting account confirmation")
+        XCTAssertEqual(ImprovementQueueCopy.awaitingLabel(1), "1 event awaiting account confirmation")
+        XCTAssertEqual(
+            ImprovementQueueCopy.queueUnavailable,
+            "Queue temporarily unavailable (device locked or storage busy). Events are kept."
+        )
+        // Round 3 P1: an undecodable queue has its own reason-specific copy; a read failure keeps the F4 copy.
+        XCTAssertEqual(ImprovementQueueCopy.unavailableMessage(.storageBusy), ImprovementQueueCopy.queueUnavailable)
+        XCTAssertEqual(ImprovementQueueCopy.unavailableMessage(nil), ImprovementQueueCopy.queueUnavailable)
+        XCTAssertEqual(
+            ImprovementQueueCopy.unavailableMessage(.unreadableByThisVersion),
+            "Queue can't be read by this app version. Events are kept on this iPhone."
+        )
+        XCTAssertTrue(ImprovementQueueCopy.confirmationExceedsStorageLimit.contains("Nothing was changed"))
+    }
+
+    func testNewStopReasonsHaveSentencesAndRoundTripLastRun() throws {
+        XCTAssertEqual(ImprovementUploadStopReason.identityUnverifiable.sentence, "Sign in again to verify which account these events belong to.")
+        XCTAssertEqual(ImprovementUploadStopReason.queueUnavailable.sentence, ImprovementQueueCopy.queueUnavailable)
+        XCTAssertTrue(ImprovementUploadStopReason.heldForAccount.sentence.contains("held from another account"))
+        XCTAssertEqual(
+            ImprovementUploadRunOutcome.failed(.heldForAccount, remainingEventCount: 4_425).message,
+            "No queued events can be uploaded as this account; they are held from another account or awaiting your confirmation. No batches were acknowledged on this device. 4425 queued events remain on this device."
+        )
+        let finishedAt = Date(timeIntervalSince1970: 1_900_000_000)
+        for reason in [ImprovementUploadStopReason.identityUnverifiable, .queueUnavailable, .heldForAccount] {
+            XCTAssertFalse(reason.shortLabel.isEmpty)
+            let lastRun = ImprovementUploadLastRun(outcome: .failed(reason, remainingEventCount: 3), finishedAt: finishedAt)
+            lastRun.save(to: defaults)
+            XCTAssertEqual(ImprovementUploadLastRun.load(from: defaults), lastRun)
+            XCTAssertEqual(lastRun.statusLabel, "Manual; last run: no batch acknowledged (\(reason.shortLabel)); 3 remain on device")
+        }
+    }
+
     private func progress(_ batches: Int, _ accepted: Int, _ duplicates: Int, _ remaining: Int) -> ImprovementUploadProgress {
         ImprovementUploadProgress(
             batchesCompleted: batches,

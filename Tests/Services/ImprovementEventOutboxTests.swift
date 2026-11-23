@@ -74,17 +74,313 @@ final class ImprovementEventOutboxTests: XCTestCase {
         XCTAssertFalse(ImprovementEventOutbox.isExpired(cutoff.addingTimeInterval(1), now: now))
     }
 
-    func testCorruptFileIsDeletedAndReplacedWithEmptyProtectedState() throws {
+    // MARK: - Undecodable queue is preserved (#162 round 3, P1; replaces testCorruptFileIsDeletedAndReplacedWithEmptyProtectedState)
+
+    func testUnknownEnumInQueuedEventsKeepsFileByteIdenticalAndQueueUnavailable() throws {
         let fileURL = directoryURL.appendingPathComponent("events.json")
-        try Data("not-json".utf8).write(to: fileURL)
+        let known = try eventJSONString(try makeEvent())
+        let future = try futureStageEventJSONString()
+        let bytes = Data(#"{"acknowledgedReservationIDs":[],"droppedEventCount":0,"events":[\#(known),\#(future)],"recoveredCorruptionCount":0}"#.utf8)
+        try bytes.write(to: fileURL)
 
-        let outbox = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults)
+        try assertUndecodableQueueIsPreserved(fileURL: fileURL, originalBytes: bytes)
+    }
 
-        XCTAssertEqual(outbox.status().queuedEventCount, 0)
-        XCTAssertEqual(outbox.status().recoveredCorruptionCount, 1)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: fileURL.path))
-        let names = try FileManager.default.contentsOfDirectory(atPath: directoryURL.path)
-        XCTAssertFalse(names.contains(where: { $0.contains("corrupt") }))
+    func testUnknownEnumInsideReservedBatchKeepsFileByteIdenticalAndRecordIsRefused() throws {
+        let fileURL = directoryURL.appendingPathComponent("events.json")
+        // The queued events decode; only the copy inside the active reservation carries a newer value.
+        let known = try eventJSONString(try makeEvent())
+        let alsoKnown = try eventJSONString(try makeEvent())
+        let future = try futureStageEventJSONString()
+        let reservation = #"{"batch":{"events":[\#(future)],"schemaVersion":"ccm.improvementEventBatch.v1"},"reservationId":"C2000000-0000-4000-8000-0000000000B2"}"#
+        let bytes = Data(#"{"acknowledgedReservationIDs":[],"activeReservation":\#(reservation),"droppedEventCount":0,"events":[\#(known),\#(alsoKnown)],"recoveredCorruptionCount":0}"#.utf8)
+        try bytes.write(to: fileURL)
+
+        try assertUndecodableQueueIsPreserved(fileURL: fileURL, originalBytes: bytes)
+
+        // Non-JSON bytes are treated the same way: kept, never replaced.
+        let garbageURL = directoryURL.appendingPathComponent("garbage", isDirectory: true).appendingPathComponent("events.json")
+        try FileManager.default.createDirectory(at: garbageURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("not-json".utf8).write(to: garbageURL)
+        XCTAssertThrowsError(try ImprovementEventOutbox(fileURL: garbageURL, defaults: defaults)) { error in
+            XCTAssertEqual(error as? ImprovementOutboxError, .unreadableByThisVersion)
+        }
+        XCTAssertEqual(try Data(contentsOf: garbageURL), Data("not-json".utf8))
+    }
+
+    /// Both initializers refuse to replace the file; every mutating entry point is refused; lazy retries re-read but
+    /// never write; the file stays byte-identical throughout.
+    private func assertUndecodableQueueIsPreserved(fileURL: URL, originalBytes: Data, file: StaticString = #filePath, line: UInt = #line) throws {
+        XCTAssertThrowsError(try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults), file: file, line: line) { error in
+            XCTAssertEqual(error as? ImprovementOutboxError, .unreadableByThisVersion, file: file, line: line)
+        }
+        XCTAssertEqual(try Data(contentsOf: fileURL), originalBytes, "the throwing initializer leaves the file intact", file: file, line: line)
+
+        var readAttempts = 0
+        var clock = Date(timeIntervalSince1970: 1_900_000_000)
+        let outbox = ImprovementEventOutbox(
+            retryingFileURL: fileURL,
+            defaults: defaults,
+            readData: { url in
+                readAttempts += 1
+                return try Data(contentsOf: url)
+            },
+            captureIdentity: { "synthetic-identity-hash-a" },
+            retryInterval: 3,
+            now: { clock }
+        )
+        let status = outbox.status()
+        XCTAssertTrue(status.storageUnavailable, file: file, line: line)
+        XCTAssertEqual(status.storageUnavailableReason, .unreadableByThisVersion, file: file, line: line)
+        XCTAssertEqual(ImprovementQueueCopy.unavailableMessage(status.storageUnavailableReason), "Queue can't be read by this app version. Events are kept on this iPhone.", file: file, line: line)
+        XCTAssertFalse(status.collectionEnabled, file: file, line: line)
+        XCTAssertEqual(status.queuedEventCount, 0, file: file, line: line)
+        XCTAssertEqual(status.recoveredCorruptionCount, 0, "nothing was deleted, so nothing is counted as recovered", file: file, line: line)
+        XCTAssertEqual(outbox.collectionState(), .unreadableByThisVersion, file: file, line: line)
+        XCTAssertTrue(outbox.uploadCounts(eligibility: .captureIdentity("synthetic-identity-hash-a")).storageUnavailable, file: file, line: line)
+
+        // A record attempt (and every other mutation) is refused without touching the file.
+        XCTAssertFalse(outbox.record(try makeEvent()), file: file, line: line)
+        XCTAssertNil(try outbox.dequeueBatch(), file: file, line: line)
+        XCTAssertNil(try outbox.dequeueBatch(limit: 100, eligibility: .captureIdentity("synthetic-identity-hash-a")), file: file, line: line)
+        XCTAssertThrowsError(try outbox.setCollectionEnabled(false, confirmedDeletionOfQueuedEventCount: 0), file: file, line: line)
+        XCTAssertThrowsError(try outbox.setCollectionEnabled(true), file: file, line: line)
+        XCTAssertThrowsError(try outbox.confirmUnstampedEvents(expectedCount: 0, as: "synthetic-identity-hash-a"), file: file, line: line)
+        XCTAssertNil(defaults.object(forKey: "improvement.collection-enabled.v1"), file: file, line: line)
+        XCTAssertEqual(try Data(contentsOf: fileURL), originalBytes, "a record attempt leaves the file byte-identical", file: file, line: line)
+
+        // Lazy retry, as for read errors: re-read after the interval, still unavailable, still not written.
+        XCTAssertEqual(readAttempts, 1, file: file, line: line)
+        clock = clock.addingTimeInterval(3)
+        XCTAssertFalse(outbox.record(try makeEvent()), file: file, line: line)
+        XCTAssertEqual(readAttempts, 2, file: file, line: line)
+        XCTAssertEqual(outbox.status().storageUnavailableReason, .unreadableByThisVersion, file: file, line: line)
+        XCTAssertEqual(try Data(contentsOf: fileURL), originalBytes, file: file, line: line)
+        let siblings = try FileManager.default.contentsOfDirectory(atPath: fileURL.deletingLastPathComponent().path)
+        XCTAssertEqual(siblings, [fileURL.lastPathComponent], "no replacement or temporary file was written", file: file, line: line)
+    }
+
+    private func eventJSONString(_ event: ImprovementEventEnvelopeV1) throws -> String {
+        String(decoding: try ImprovementEventOutbox.wireEncoder().encode(event), as: UTF8.self)
+    }
+
+    /// A valid event as written, except for a stage value this build does not know (as a newer build might write).
+    private func futureStageEventJSONString() throws -> String {
+        let known = try eventJSONString(try makeEvent())
+        let future = known.replacingOccurrences(of: #""stage":"parse""#, with: #""stage":"synthetic_future_stage""#)
+        XCTAssertNotEqual(future, known)
+        return future
+    }
+
+    // MARK: - Byte bound includes the capture-identity side map (#162 round 3, P3)
+
+    func testByteBoundCountsCaptureIdentitySideMapWhenRecording() throws {
+        let identity = "synthetic-identity-hash-a"
+        // Every synthetic event encodes to the same length, so these sizes predict the bounded file exactly.
+        func fileSize(recording count: Int, stamp: String?, name: String) throws -> Int {
+            let url = directoryURL.appendingPathComponent(name)
+            let outbox = try ImprovementEventOutbox(fileURL: url, defaults: defaults, captureIdentity: { stamp })
+            for _ in 0..<count { XCTAssertTrue(outbox.record(try makeEvent())) }
+            let size = try Data(contentsOf: url).count
+            XCTAssertEqual(outbox.status().queuedByteCount, size, "Queue storage equals the file on disk")
+            return size
+        }
+        let stampedFour = try fileSize(recording: 4, stamp: identity, name: "stamped-4.json")
+        let stampedThree = try fileSize(recording: 3, stamp: identity, name: "stamped-3.json")
+        let unstampedFour = try fileSize(recording: 4, stamp: nil, name: "unstamped-4.json")
+        let limit = stampedFour - 1
+        XCTAssertLessThanOrEqual(unstampedFour, limit, "measured without the side map, the fourth event would have fit")
+
+        let fileURL = directoryURL.appendingPathComponent("events.json")
+        let outbox = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults, captureIdentity: { identity }, maximumByteCount: limit)
+        let events = try (0..<4).map { _ in try makeEvent() }
+        for event in events.prefix(3) { XCTAssertTrue(outbox.record(event)) }
+        let bytesBeforeRefusal = try Data(contentsOf: fileURL)
+
+        // Round 4 (expectation changed): the incoming event is refused; no queued event is evicted.
+        XCTAssertFalse(outbox.record(events[3]), "the stamped fourth event would exceed the bound, so it is refused")
+        XCTAssertEqual(try Data(contentsOf: fileURL), bytesBeforeRefusal, "a refused record writes nothing")
+
+        let status = outbox.status()
+        XCTAssertEqual(status.queuedEventCount, 3)
+        XCTAssertEqual(status.droppedEventCount, 1, "the refused incoming event is counted as dropped after bounds")
+        XCTAssertEqual(status.eligibleEventCount, 3)
+        XCTAssertEqual(outbox.queuedEventCount(matching: [events[3].eventId]), 0)
+        let size = try Data(contentsOf: fileURL).count
+        XCTAssertLessThanOrEqual(size, limit, "the file on disk never exceeds the bound")
+        XCTAssertEqual(size, stampedThree)
+        XCTAssertEqual(status.queuedByteCount, size)
+        XCTAssertEqual(
+            try outbox.dequeueBatch(limit: 100, eligibility: .captureIdentity(identity))?.batch.events.map(\.eventId),
+            events.prefix(3).map(\.eventId),
+            "every earlier event is kept, oldest first"
+        )
+    }
+
+    // MARK: - Bounds never evict queued events (#162 round 4, P1/P2)
+
+    func testExactBoundaryConfirmThenDequeueThenReopenKeepsEveryEventAndReservation() throws {
+        let identity = "synthetic-identity-hash-a"
+        let events = try (0..<5).map { _ in try makeEvent() }
+        let ids = events.map(\.eventId)
+        let probeURL = directoryURL.appendingPathComponent("probe.json")
+        try writeState(events: events, to: probeURL)
+        let probe = try ImprovementEventOutbox(fileURL: probeURL, defaults: defaults)
+        XCTAssertEqual(try probe.confirmUnstampedEvents(expectedCount: 5, as: identity), 5)
+        let stampedSize = try Data(contentsOf: probeURL).count
+
+        let fileURL = directoryURL.appendingPathComponent("events.json")
+        try writeState(events: events, to: fileURL)
+        let outbox = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults, captureIdentity: { identity }, maximumByteCount: stampedSize)
+        XCTAssertEqual(try outbox.confirmUnstampedEvents(expectedCount: 5, as: identity), 5)
+        XCTAssertEqual(try Data(contentsOf: fileURL).count, stampedSize, "confirmed exactly at the bound")
+
+        // The reservation duplicates the events in the file, taking it past the bound; that is allowed.
+        let reservation = try XCTUnwrap(outbox.dequeueBatch(limit: 100, eligibility: .captureIdentity(identity)))
+        XCTAssertEqual(reservation.batch.events.map(\.eventId), ids)
+        let reservedBytes = try Data(contentsOf: fileURL)
+        XCTAssertGreaterThan(reservedBytes.count, stampedSize)
+        XCTAssertEqual(outbox.status().droppedEventCount, 0)
+
+        // Relaunch before acknowledgement: loading the over-bound file keeps everything and does not rewrite it.
+        let reopened = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults, captureIdentity: { identity }, maximumByteCount: stampedSize)
+        XCTAssertEqual(try Data(contentsOf: fileURL), reservedBytes, "load does not shrink an over-bound file")
+        let status = reopened.status()
+        XCTAssertEqual(status.queuedEventCount, 5)
+        XCTAssertEqual(status.eligibleEventCount, 5)
+        XCTAssertEqual(status.activeBatchEventCount, 5)
+        XCTAssertEqual(status.droppedEventCount, 0)
+        XCTAssertEqual(reopened.queuedEventCount(matching: Set(ids)), 5)
+        XCTAssertEqual(try reopened.dequeueBatch(limit: 100, eligibility: .captureIdentity(identity)), reservation)
+
+        // While over the bound, a new event is refused and nothing is written.
+        XCTAssertFalse(reopened.record(try makeEvent()))
+        XCTAssertEqual(try Data(contentsOf: fileURL), reservedBytes)
+        XCTAssertEqual(reopened.queuedEventCount(matching: Set(ids)), 5)
+
+        // Acknowledgement still removes exactly the reserved batch.
+        XCTAssertEqual(try reopened.acknowledge(reservationId: reservation.reservationId, eventIDs: ids), .acknowledged)
+        XCTAssertEqual(reopened.status().queuedEventCount, 0)
+    }
+
+    func testFullQueueRecordIsRefusedAndKeepsEveryEventAndReservation() throws {
+        let fileURL = directoryURL.appendingPathComponent("events.json")
+        let outbox = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults, captureIdentity: { "synthetic-identity-hash-a" }, maximumEventCount: 3)
+        let events = try (0..<3).map { _ in try makeEvent() }
+        for event in events { XCTAssertTrue(outbox.record(event)) }
+        let reservation = try XCTUnwrap(outbox.dequeueBatch(limit: 2, eligibility: .captureIdentity("synthetic-identity-hash-a")))
+        let fullBytes = try Data(contentsOf: fileURL)
+
+        let incoming = try makeEvent()
+        XCTAssertFalse(outbox.record(incoming), "the count bound refuses the incoming event")
+        XCTAssertEqual(try Data(contentsOf: fileURL), fullBytes, "a refused record writes nothing")
+        let status = outbox.status()
+        XCTAssertEqual(status.queuedEventCount, 3)
+        XCTAssertEqual(status.eligibleEventCount, 3)
+        XCTAssertEqual(status.activeBatchEventCount, 2)
+        XCTAssertEqual(status.droppedEventCount, 1)
+        XCTAssertEqual(outbox.queuedEventCount(matching: Set(events.map(\.eventId))), 3)
+        XCTAssertEqual(outbox.queuedEventCount(matching: [incoming.eventId]), 0)
+        XCTAssertEqual(try outbox.dequeueBatch(limit: 2, eligibility: .captureIdentity("synthetic-identity-hash-a")), reservation)
+
+        let reopened = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults, maximumEventCount: 3)
+        XCTAssertEqual(reopened.queuedEventCount(matching: Set(events.map(\.eventId))), 3)
+        XCTAssertEqual(try reopened.dequeueBatch(), reservation)
+    }
+
+    func testLoadingOverBoundQueueKeepsEveryEventAndReservationWithoutRewriting() throws {
+        let fileURL = directoryURL.appendingPathComponent("events.json")
+        let events = try (0..<5).map { _ in try makeEvent() }
+        let reservation = ImprovementEventBatchReservationV1(
+            reservationId: UUID(),
+            batch: try ImprovementEventBatchV1(events: Array(events.prefix(2)))
+        )
+        try writeState(events: events, activeReservation: reservation, to: fileURL)
+        let originalBytes = try Data(contentsOf: fileURL)
+
+        // Over the count bound and the byte bound at once.
+        let outbox = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults, maximumByteCount: originalBytes.count / 2, maximumEventCount: 3)
+        XCTAssertEqual(try Data(contentsOf: fileURL), originalBytes, "load does not rewrite an over-bound file")
+        XCTAssertEqual(outbox.status().queuedEventCount, 5)
+        XCTAssertEqual(outbox.status().droppedEventCount, 0)
+        XCTAssertEqual(outbox.queuedEventCount(matching: Set(events.map(\.eventId))), 5)
+        XCTAssertEqual(try outbox.dequeueBatch(), reservation)
+        XCTAssertEqual(try Data(contentsOf: fileURL), originalBytes)
+    }
+
+    func testFailedWriteOfStampedRecordRestoresPriorStateIncludingStampsAndReservation() throws {
+        let fileURL = directoryURL.appendingPathComponent("events.json")
+        let identity = "synthetic-identity-hash-a"
+        let outbox = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults, captureIdentity: { identity })
+        let events = try (0..<2).map { _ in try makeEvent() }
+        for event in events { XCTAssertTrue(outbox.record(event)) }
+        let reservation = try XCTUnwrap(outbox.dequeueBatch(limit: 1, eligibility: .captureIdentity(identity)))
+        let before = outbox.status()
+
+        try FileManager.default.removeItem(at: fileURL)
+        try FileManager.default.removeItem(at: directoryURL)
+        try Data("blocked-parent".utf8).write(to: directoryURL)
+
+        let failed = try makeEvent()
+        XCTAssertFalse(outbox.record(failed))
+        let after = outbox.status()
+        XCTAssertEqual(after.queuedEventCount, before.queuedEventCount)
+        XCTAssertEqual(after.eligibleEventCount, 2)
+        XCTAssertEqual(after.activeBatchEventCount, 1)
+        XCTAssertEqual(after.droppedEventCount, before.droppedEventCount, "a write failure is not a bounds drop")
+        XCTAssertEqual(outbox.queuedEventCount(matching: [failed.eventId]), 0)
+
+        // Storage returns: the next write commits exactly the prior state plus the new event.
+        try FileManager.default.removeItem(at: directoryURL)
+        try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+        let later = try makeEvent()
+        XCTAssertTrue(outbox.record(later))
+        let onDisk = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fileURL)) as? [String: Any])
+        let groups = try XCTUnwrap(onDisk["captureIdentityGroups"] as? [[String: Any]])
+        XCTAssertEqual(groups.first?["eventIDs"] as? [String], (events + [later]).map(\.eventId.uuidString))
+        let reopened = try makeOutbox()
+        XCTAssertEqual(reopened.queuedEventCount(matching: Set((events + [later]).map(\.eventId))), 3)
+        XCTAssertEqual(reopened.queuedEventCount(matching: [failed.eventId]), 0)
+        XCTAssertEqual(reopened.status().droppedEventCount, 0)
+        XCTAssertEqual(try reopened.dequeueBatch(), reservation)
+    }
+
+    func testConfirmThatWouldExceedByteBoundIsRefusedAndKeepsQueueAndFile() throws {
+        let identity = "synthetic-identity-hash-a"
+        let events = try (0..<5).map { _ in try makeEvent() }
+        let probeURL = directoryURL.appendingPathComponent("probe.json")
+        try writeState(events: events, to: probeURL)
+        let probe = try ImprovementEventOutbox(fileURL: probeURL, defaults: defaults)
+        XCTAssertEqual(try probe.confirmUnstampedEvents(expectedCount: 5, as: identity), 5)
+        let stampedSize = try Data(contentsOf: probeURL).count
+        XCTAssertEqual(probe.status().queuedByteCount, stampedSize)
+
+        let fileURL = directoryURL.appendingPathComponent("events.json")
+        try writeState(events: events, to: fileURL)
+        let originalBytes = try Data(contentsOf: fileURL)
+        XCTAssertLessThan(originalBytes.count, stampedSize - 1)
+
+        // One byte short: refused with a recoverable error; nothing stamped, dropped or written.
+        let tight = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults, maximumByteCount: stampedSize - 1)
+        XCTAssertThrowsError(try tight.confirmUnstampedEvents(expectedCount: 5, as: identity)) { error in
+            XCTAssertEqual(error as? ImprovementOutboxError, .confirmationExceedsStorageLimit)
+        }
+        XCTAssertEqual(try Data(contentsOf: fileURL), originalBytes)
+        let refused = tight.status()
+        XCTAssertEqual(refused.queuedEventCount, 5)
+        XCTAssertEqual(refused.awaitingConfirmationEventCount, 5)
+        XCTAssertEqual(refused.droppedEventCount, 0)
+        XCTAssertEqual(refused.queuedByteCount, originalBytes.count)
+        XCTAssertNil(try tight.dequeueBatch(limit: 100, eligibility: .captureIdentity(identity)))
+        XCTAssertEqual(try Data(contentsOf: fileURL), originalBytes)
+
+        // Exactly at the bound: accepted, and the written file is exactly the bound.
+        let exact = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults, maximumByteCount: stampedSize)
+        XCTAssertEqual(try exact.confirmUnstampedEvents(expectedCount: 5, as: identity), 5)
+        XCTAssertEqual(try Data(contentsOf: fileURL).count, stampedSize)
+        XCTAssertEqual(exact.status().queuedEventCount, 5)
+        XCTAssertEqual(exact.status().droppedEventCount, 0)
+        XCTAssertEqual(exact.status().queuedByteCount, stampedSize)
     }
 
     func testReadFailurePropagatesWithoutDeletingOrRewritingQueue() throws {
@@ -375,6 +671,156 @@ final class ImprovementEventOutboxTests: XCTestCase {
         XCTAssertEqual(outbox.status().queuedEventCount, 1)
     }
 
+    // MARK: - Capture identity (#162 F1)
+
+    func testRecordStampsCurrentIdentityAndStampNeverAppearsInEncodedBatch() throws {
+        let fileURL = directoryURL.appendingPathComponent("events.json")
+        var currentIdentity: String? = "synthetic-identity-hash-a"
+        let outbox = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults, captureIdentity: { currentIdentity })
+        let stamped = try makeEvent()
+        XCTAssertTrue(outbox.record(stamped))
+        currentIdentity = nil // no verifiable connection at record time
+        let unstamped = try makeEvent()
+        XCTAssertTrue(outbox.record(unstamped))
+
+        XCTAssertEqual(
+            outbox.uploadCounts(eligibility: .captureIdentity("synthetic-identity-hash-a")),
+            ImprovementOutboxUploadCounts(storageUnavailable: false, collectionEnabled: true, queued: 2, eligible: 1, heldOtherIdentity: 0, awaitingConfirmation: 1)
+        )
+        XCTAssertEqual(
+            outbox.uploadCounts(eligibility: .captureIdentity("synthetic-identity-hash-b")),
+            ImprovementOutboxUploadCounts(storageUnavailable: false, collectionEnabled: true, queued: 2, eligible: 0, heldOtherIdentity: 1, awaitingConfirmation: 1)
+        )
+        XCTAssertNil(try outbox.dequeueBatch(limit: 100, eligibility: .captureIdentity("synthetic-identity-hash-b")))
+
+        let reservation = try XCTUnwrap(outbox.dequeueBatch(limit: 100, eligibility: .captureIdentity("synthetic-identity-hash-a")))
+        XCTAssertEqual(reservation.batch.events.map(\.eventId), [stamped.eventId])
+        let encoded = try outbox.encodedBatch(for: reservation.reservationId)
+        XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains("synthetic-identity-hash"), "the stamp is never uploaded")
+        let batchObject = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual(Set(batchObject.keys), ["schemaVersion", "events"])
+        let eventObject = try XCTUnwrap((batchObject["events"] as? [[String: Any]])?.first)
+        XCTAssertEqual(Set(eventObject.keys), Set(try eventJSONObject(stamped).keys), "the wire envelope is unchanged")
+
+        // Stored only in the local side map, and it survives a relaunch.
+        let onDisk = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fileURL)) as? [String: Any])
+        let groups = try XCTUnwrap(onDisk["captureIdentityGroups"] as? [[String: Any]])
+        XCTAssertEqual(groups.count, 1)
+        XCTAssertEqual(groups.first?["identity"] as? String, "synthetic-identity-hash-a")
+        XCTAssertEqual(groups.first?["eventIDs"] as? [String], [stamped.eventId.uuidString])
+        let reopened = try makeOutbox()
+        XCTAssertEqual(reopened.uploadCounts(eligibility: .captureIdentity("synthetic-identity-hash-a")).eligible, 1)
+        XCTAssertEqual(reopened.uploadCounts(eligibility: .captureIdentity("synthetic-identity-hash-a")).awaitingConfirmation, 1)
+
+        // Acknowledged events leave the side map too; an all-unstamped queue is written without the key.
+        XCTAssertEqual(try reopened.acknowledge(reservationId: reservation.reservationId, eventIDs: [stamped.eventId]), .acknowledged)
+        let afterAck = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fileURL)) as? [String: Any])
+        XCTAssertNil(afterAck["captureIdentityGroups"])
+        XCTAssertEqual(reopened.status().queuedEventCount, 1)
+    }
+
+    func testStampingAndConfirmNeverTriggerByteBoundDropsOrDeleteEvents() throws {
+        let fileURL = directoryURL.appendingPathComponent("events.json")
+        let events = try (0..<40).map { _ in try makeEvent() }
+        try writeState(events: events, to: fileURL)
+        let outbox = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults, captureIdentity: { "synthetic-identity-hash-a" })
+        let before = outbox.status()
+        XCTAssertEqual(before.awaitingConfirmationEventCount, 40)
+
+        XCTAssertEqual(try outbox.confirmUnstampedEvents(expectedCount: 40, as: "synthetic-identity-hash-a"), 40)
+
+        let after = outbox.status()
+        // Round 3 P3 (expectation changed): "Queue storage" now measures the full file, side map included.
+        XCTAssertGreaterThan(after.queuedByteCount, before.queuedByteCount, "the side map counts towards the byte bound")
+        XCTAssertEqual(after.queuedByteCount, try Data(contentsOf: fileURL).count)
+        XCTAssertEqual(after.queuedEventCount, 40)
+        XCTAssertEqual(after.droppedEventCount, 0)
+        XCTAssertEqual(after.eligibleEventCount, 40)
+        XCTAssertEqual(after.awaitingConfirmationEventCount, 0)
+        XCTAssertGreaterThan(try Data(contentsOf: fileURL).count, before.queuedByteCount)
+        // Confirming again with nothing left is a no-op; a wrong count is refused.
+        XCTAssertEqual(try outbox.confirmUnstampedEvents(expectedCount: 0, as: "synthetic-identity-hash-a"), 0)
+        XCTAssertThrowsError(try outbox.confirmUnstampedEvents(expectedCount: 1, as: "synthetic-identity-hash-a")) { error in
+            XCTAssertEqual(error as? ImprovementOutboxError, .unstampedConfirmationStale(currentCount: 0))
+        }
+
+        // Opt-out still removes everything (with confirmation), including stamps.
+        try outbox.setCollectionEnabled(false, confirmedDeletionOfQueuedEventCount: 40)
+        let purged = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fileURL)) as? [String: Any])
+        XCTAssertNil(purged["captureIdentityGroups"])
+        XCTAssertEqual(outbox.status().queuedEventCount, 0)
+    }
+
+    // MARK: - Lazy retry (#162 F4)
+
+    func testLazyRetryRecoversOriginalEventsAndNeverRewritesUnreadableFile() throws {
+        let fileURL = directoryURL.appendingPathComponent("events.json")
+        let events = [try makeEvent(), try makeEvent(), try makeEvent()]
+        try writeState(events: events, to: fileURL)
+        let originalBytes = try Data(contentsOf: fileURL)
+        var readable = false
+        var readAttempts = 0
+        var clock = Date(timeIntervalSince1970: 1_900_000_000)
+
+        let outbox = ImprovementEventOutbox(
+            retryingFileURL: fileURL,
+            defaults: defaults,
+            readData: { url in
+                readAttempts += 1
+                guard readable else { throw CocoaError(.fileReadNoPermission) } // locked before first unlock
+                return try Data(contentsOf: url)
+            },
+            captureIdentity: { "synthetic-identity-hash-a" },
+            retryInterval: 3,
+            now: { clock }
+        )
+
+        XCTAssertEqual(readAttempts, 1)
+        let unavailable = outbox.status()
+        XCTAssertTrue(unavailable.storageUnavailable)
+        XCTAssertFalse(unavailable.collectionEnabled)
+        XCTAssertEqual(outbox.collectionState(), .storageUnavailable)
+        XCTAssertTrue(outbox.uploadCounts(eligibility: .unrestricted).storageUnavailable)
+        XCTAssertFalse(outbox.record(try makeEvent()))
+        XCTAssertNil(try outbox.dequeueBatch())
+        XCTAssertThrowsError(try outbox.setCollectionEnabled(false, confirmedDeletionOfQueuedEventCount: 0)) { error in
+            XCTAssertEqual(error as? ImprovementOutboxError, .storageUnavailable)
+        }
+        XCTAssertThrowsError(try outbox.setCollectionEnabled(true)) { error in
+            XCTAssertEqual(error as? ImprovementOutboxError, .storageUnavailable)
+        }
+        XCTAssertThrowsError(try outbox.confirmUnstampedEvents(expectedCount: 0, as: "synthetic-identity-hash-a")) { error in
+            XCTAssertEqual(error as? ImprovementOutboxError, .storageUnavailable)
+        }
+        XCTAssertNil(defaults.object(forKey: "improvement.collection-enabled.v1"), "opt-out never flips the flag while unreadable")
+        XCTAssertEqual(readAttempts, 1, "no retry before the retry interval elapses")
+
+        // Interval elapsed but still locked: one more attempt, still nothing written.
+        clock = clock.addingTimeInterval(3)
+        XCTAssertTrue(outbox.status().storageUnavailable)
+        XCTAssertEqual(readAttempts, 2)
+        XCTAssertEqual(try Data(contentsOf: fileURL), originalBytes, "the unreadable file is never rewritten")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directoryURL.path), ["events.json"])
+
+        // Unlocked: the next call after the interval loads the original events.
+        readable = true
+        clock = clock.addingTimeInterval(1)
+        XCTAssertTrue(outbox.status().storageUnavailable, "still within the interval")
+        clock = clock.addingTimeInterval(2)
+        let recovered = outbox.status()
+        XCTAssertFalse(recovered.storageUnavailable)
+        XCTAssertTrue(recovered.collectionEnabled)
+        XCTAssertEqual(recovered.queuedEventCount, 3)
+        XCTAssertEqual(recovered.recoveredCorruptionCount, 0)
+        XCTAssertEqual(recovered.awaitingConfirmationEventCount, 3, "legacy events await confirmation")
+        XCTAssertEqual(outbox.collectionState(), .on)
+        XCTAssertEqual(try Data(contentsOf: fileURL), originalBytes, "loading alone does not rewrite the file")
+        XCTAssertEqual(try outbox.dequeueBatch()?.batch.events.map(\.eventId), events.map(\.eventId))
+        XCTAssertTrue(outbox.record(try makeEvent()))
+        XCTAssertEqual(try makeOutbox().status().queuedEventCount, 4)
+        XCTAssertEqual(readAttempts, 3, "no further reads once available")
+    }
+
     private func makeOutbox() throws -> ImprovementEventOutbox {
         try ImprovementEventOutbox(fileURL: directoryURL.appendingPathComponent("events.json"), defaults: defaults)
     }
@@ -403,7 +849,11 @@ final class ImprovementEventOutboxTests: XCTestCase {
         try XCTUnwrap(JSONSerialization.jsonObject(with: ImprovementEventOutbox.wireEncoder().encode(event)) as? [String: Any])
     }
 
-    private func writeState(events: [ImprovementEventEnvelopeV1], to fileURL: URL) throws {
+    private func writeState(
+        events: [ImprovementEventEnvelopeV1],
+        activeReservation: ImprovementEventBatchReservationV1? = nil,
+        to fileURL: URL
+    ) throws {
         struct State: Codable {
             let events: [ImprovementEventEnvelopeV1]
             let activeReservation: ImprovementEventBatchReservationV1?
@@ -413,7 +863,7 @@ final class ImprovementEventOutboxTests: XCTestCase {
         }
         let data = try ImprovementEventOutbox.wireEncoder().encode(State(
             events: events,
-            activeReservation: nil,
+            activeReservation: activeReservation,
             acknowledgedReservationIDs: [],
             droppedEventCount: 0,
             recoveredCorruptionCount: 0

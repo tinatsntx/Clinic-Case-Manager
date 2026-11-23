@@ -534,17 +534,20 @@ final class ImprovementEventUploadServiceTests: XCTestCase {
     func testConnectionSwitchAfterFirstAcknowledgementNeverSendsNewTokenToPreviousBackend() async throws {
         let backendA = "https://improvement-a.example.test"
         let backendB = "https://improvement-b.example.test"
+        let tokenA = Self.tokenA
+        let tokenB = Self.tokenB
         let switches: [(String, String, String?)] = [
-            (backendB, "synthetic-account-b", "synthetic-token-b"), // different backend and account
-            (backendA, "synthetic-account-b", "synthetic-token-b"), // same backend, different verified account
-            (backendA, "synthetic-account-a", "synthetic-token-b"), // new sign-in before account re-verification
-            (backendA, "synthetic-account-a", nil)                  // disconnected
+            (backendB, "synthetic-account-b", tokenB), // different backend and account
+            (backendA, "synthetic-account-b", tokenB), // same backend, different verified account
+            (backendA, "synthetic-account-a", tokenB), // new sign-in before account re-verification
+            (backendA, "synthetic-account-a", nil)     // disconnected
         ]
+        let identityA = try captureIdentity(backendA, "synthetic-account-a", tokenA)
         for (index, target) in switches.enumerated() {
             let fileName = "switch-\(index).json"
-            try seedOutbox(count: 250, fileName: fileName)
+            try seedOutbox(count: 250, fileName: fileName, captureIdentity: identityA)
             let outbox = try makeOutbox(fileName: fileName)
-            let connection = FakeSyncConnection(backendURL: backendA, accountIdentifier: "synthetic-account-a", accessToken: "synthetic-token-a")
+            let connection = FakeSyncConnection(backendURL: backendA, accountIdentifier: "synthetic-account-a", accessToken: tokenA)
             let server = try ContractImprovementServer()
             let recorder = RequestRecorder()
             let service = makeBoundService(outbox: outbox, connection: connection, server: server, recorder: recorder)
@@ -557,10 +560,10 @@ final class ImprovementEventUploadServiceTests: XCTestCase {
 
             XCTAssertEqual(outcome, .partial(progress(1, 100, 0, 150), stoppedBy: .connectionChanged), "\(target)")
             XCTAssertEqual(recorder.sent, [
-                SentImprovementRequest(backendURL: backendA, token: "synthetic-token-a", route: Self.configRoute),
-                SentImprovementRequest(backendURL: backendA, token: "synthetic-token-a", route: Self.postRoute)
+                SentImprovementRequest(backendURL: backendA, token: tokenA, route: Self.configRoute),
+                SentImprovementRequest(backendURL: backendA, token: tokenA, route: Self.postRoute)
             ])
-            XCTAssertFalse(recorder.sent.contains { $0.backendURL == backendA && $0.token != "synthetic-token-a" })
+            XCTAssertFalse(recorder.sent.contains { $0.backendURL == backendA && $0.token != tokenA })
             XCTAssertEqual(outbox.status().queuedEventCount, 150)
             XCTAssertEqual(outbox.status().activeBatchEventCount, 0, "no reservation is created after the switch")
             XCTAssertTrue(outcome.message.hasSuffix("150 queued events remain on this device."))
@@ -571,9 +574,11 @@ final class ImprovementEventUploadServiceTests: XCTestCase {
     func testConnectionSwitchBetweenRunCheckAndTokenLookupIsRefusedByBoundTokenProvider() async throws {
         let backendA = "https://improvement-a.example.test"
         let backendB = "https://improvement-b.example.test"
-        try seedOutbox(count: 250, fileName: "switch-late.json")
+        let tokenA = Self.tokenA
+        let tokenB = Self.tokenB
+        try seedOutbox(count: 250, fileName: "switch-late.json", captureIdentity: try captureIdentity(backendA, "synthetic-account-a", tokenA))
         let outbox = try makeOutbox(fileName: "switch-late.json")
-        let connection = FakeSyncConnection(backendURL: backendA, accountIdentifier: "synthetic-account-a", accessToken: "synthetic-token-a")
+        let connection = FakeSyncConnection(backendURL: backendA, accountIdentifier: "synthetic-account-a", accessToken: tokenA)
         let server = try ContractImprovementServer()
         let recorder = RequestRecorder()
         var postTokenLookups = 0
@@ -582,7 +587,7 @@ final class ImprovementEventUploadServiceTests: XCTestCase {
             guard route == Self.postRoute else { return }
             postTokenLookups += 1
             if postTokenLookups == 2 {
-                connection.switchTo(backendURL: backendB, accountIdentifier: "synthetic-account-b", accessToken: "synthetic-token-b")
+                connection.switchTo(backendURL: backendB, accountIdentifier: "synthetic-account-b", accessToken: tokenB)
             }
         }
         let service = makeBoundService(outbox: outbox, connection: connection, server: server, recorder: recorder)
@@ -590,45 +595,60 @@ final class ImprovementEventUploadServiceTests: XCTestCase {
         let outcome = await service.uploadAll()
 
         XCTAssertEqual(outcome, .partial(progress(1, 100, 0, 150), stoppedBy: .connectionChanged))
-        XCTAssertEqual(recorder.sent.map(\.token), ["synthetic-token-a", "synthetic-token-a"])
+        XCTAssertEqual(recorder.sent.map(\.token), [tokenA, tokenA])
         XCTAssertEqual(recorder.sent.map(\.backendURL), [backendA, backendA])
         XCTAssertEqual(server.batchSizes, [100])
         let retained = try XCTUnwrap(outbox.dequeueBatch(limit: 100))
         XCTAssertEqual(outbox.status().queuedEventCount, 150)
 
-        // The next run binds to B and sends B's token only to B, starting with the same retained reservation.
+        // #162 F1 (expectation changed): the next run binds to B, but every queued event was captured as A, so B
+        // uploads nothing, sends no request at all, and the 150 events (and A's retained reservation) stay queued.
         recorder.beforeTokenLookup = nil
         let next = await service.uploadAll()
 
-        XCTAssertEqual(next, .completed(progress(2, 150, 0, 0)))
+        XCTAssertEqual(next, .failed(.heldForAccount, remainingEventCount: 150))
+        XCTAssertEqual(recorder.sent.count, 2, "B sends nothing, not even the scope check")
+        XCTAssertFalse(recorder.sent.contains { $0.token == tokenB })
+        XCTAssertEqual(server.batchSizes, [100])
+        XCTAssertEqual(outbox.status().queuedEventCount, 150)
+        XCTAssertEqual(outbox.status().activeBatchEventCount, 100)
+
+        // When A is signed in again, A's events upload, starting with the same retained reservation.
+        connection.switchTo(backendURL: backendA, accountIdentifier: "synthetic-account-a", accessToken: tokenA)
+        let back = await service.uploadAll()
+
+        XCTAssertEqual(back, .completed(progress(2, 150, 0, 0)))
         XCTAssertEqual(Array(recorder.sent.dropFirst(2)), [
-            SentImprovementRequest(backendURL: backendB, token: "synthetic-token-b", route: Self.configRoute),
-            SentImprovementRequest(backendURL: backendB, token: "synthetic-token-b", route: Self.postRoute),
-            SentImprovementRequest(backendURL: backendB, token: "synthetic-token-b", route: Self.postRoute)
+            SentImprovementRequest(backendURL: backendA, token: tokenA, route: Self.configRoute),
+            SentImprovementRequest(backendURL: backendA, token: tokenA, route: Self.postRoute),
+            SentImprovementRequest(backendURL: backendA, token: tokenA, route: Self.postRoute)
         ])
         XCTAssertEqual(server.postedEventIDs[1], retained.batch.events.map(\.eventId))
-        XCTAssertFalse(recorder.sent.contains { $0.backendURL == backendA && $0.token == "synthetic-token-b" })
+        XCTAssertFalse(recorder.sent.contains { $0.token == tokenB })
+        XCTAssertEqual(outbox.status().queuedEventCount, 0)
     }
 
     @MainActor
     func testRunMayRefreshItsOwnSessionAndRequiresASavedConnection() async throws {
         let backendA = "https://improvement-a.example.test"
-        try seedOutbox(count: 250, fileName: "refresh.json")
+        let tokenA = Self.tokenA
+        // A genuine refresh: a different token string for the same Entra object ID and tenant.
+        let refreshed = Self.tokenARefreshed
+        XCTAssertNotEqual(refreshed, tokenA)
+        try seedOutbox(count: 250, fileName: "refresh.json", captureIdentity: try captureIdentity(backendA, "synthetic-account-a", tokenA))
         let outbox = try makeOutbox(fileName: "refresh.json")
-        let connection = FakeSyncConnection(backendURL: backendA, accountIdentifier: "synthetic-account-a", accessToken: "synthetic-token-a")
+        let connection = FakeSyncConnection(backendURL: backendA, accountIdentifier: "synthetic-account-a", accessToken: tokenA)
         let server = try ContractImprovementServer()
         let recorder = RequestRecorder()
         let service = makeBoundService(outbox: outbox, connection: connection, server: server, recorder: recorder)
 
         let outcome = await service.uploadAll { progress in
             // The access token expires; the run's own token lookup refreshes the same session.
-            if progress.batchesCompleted == 1 { connection.pendingRefreshToken = "synthetic-token-a-refreshed" }
+            if progress.batchesCompleted == 1 { connection.pendingRefreshToken = refreshed }
         }
 
         XCTAssertEqual(outcome, .completed(progress(3, 250, 0, 0)))
-        XCTAssertEqual(recorder.sent.map(\.token), [
-            "synthetic-token-a", "synthetic-token-a", "synthetic-token-a-refreshed", "synthetic-token-a-refreshed"
-        ])
+        XCTAssertEqual(recorder.sent.map(\.token), [tokenA, tokenA, refreshed, refreshed])
         XCTAssertEqual(Set(recorder.sent.map(\.backendURL)), [backendA])
         XCTAssertEqual(outbox.status().queuedEventCount, 0)
 
@@ -671,15 +691,15 @@ final class ImprovementEventUploadServiceTests: XCTestCase {
             settingsDefaults.set("synthetic-account-a", forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey)
 
             let expiredSessionA = WebCDLSyncOIDCTokenSession(
-                accessToken: "synthetic-token-a-expired", refreshToken: "synthetic-refresh-a",
+                accessToken: SyntheticJWT.entra(oid: "synthetic-oid-a", nonce: "expired"), refreshToken: "synthetic-refresh-a",
                 expiresAt: fixedNow.addingTimeInterval(-60), tokenType: "Bearer", scope: nil
             )
             let sessionB = WebCDLSyncOIDCTokenSession(
-                accessToken: "synthetic-token-b", refreshToken: "synthetic-refresh-b",
+                accessToken: Self.tokenB, refreshToken: "synthetic-refresh-b",
                 expiresAt: fixedNow.addingTimeInterval(7_200), tokenType: "Bearer", scope: nil
             )
             let refreshedA = WebCDLSyncOIDCTokenSession(
-                accessToken: "synthetic-token-a-refreshed", refreshToken: "synthetic-refresh-a2",
+                accessToken: Self.tokenARefreshed, refreshToken: "synthetic-refresh-a2",
                 expiresAt: fixedNow.addingTimeInterval(7_200), tokenType: "Bearer", scope: nil
             )
             let tokenStore = InMemorySyncTokenStore(token: expiredSessionA.accessToken)
@@ -695,7 +715,12 @@ final class ImprovementEventUploadServiceTests: XCTestCase {
             )
 
             let fileName = "refresh-race-\(index).json"
-            try seedOutbox(count: 3, fileName: fileName)
+            // Captured while A was signed in.
+            try seedOutbox(
+                count: 3,
+                fileName: fileName,
+                captureIdentity: try captureIdentity(backendA, "synthetic-account-a", expiredSessionA.accessToken)
+            )
             let outbox = try makeOutbox(fileName: fileName)
             let server = try ContractImprovementServer()
             let recorder = RequestRecorder()
@@ -742,15 +767,14 @@ final class ImprovementEventUploadServiceTests: XCTestCase {
             switch change {
             case .signInToB:
                 XCTAssertEqual(sessionStore.session, sessionB, label)
-                XCTAssertEqual(tokenStore.token, "synthetic-token-b", label)
-                XCTAssertEqual(settings.bearerToken, "synthetic-token-b", label)
-                // The next run binds to B and sends only B's token, only to B.
+                XCTAssertEqual(tokenStore.token, sessionB.accessToken, label)
+                XCTAssertEqual(settings.bearerToken, sessionB.accessToken, label)
+                // #162 F1 (expectation changed): the next run binds to B, but the queued events were captured as A,
+                // so they are held for A: nothing is sent with B's token and nothing is removed.
                 let next = await service.uploadAll()
-                XCTAssertEqual(next, .completed(progress(1, 3, 0, 0)), label)
-                XCTAssertEqual(recorder.sent, [
-                    SentImprovementRequest(backendURL: backendB, token: "synthetic-token-b", route: Self.configRoute),
-                    SentImprovementRequest(backendURL: backendB, token: "synthetic-token-b", route: Self.postRoute)
-                ], label)
+                XCTAssertEqual(next, .failed(.heldForAccount, remainingEventCount: 3), label)
+                XCTAssertTrue(recorder.sent.isEmpty, label)
+                XCTAssertEqual(outbox.status().queuedEventCount, 3, label)
                 XCTAssertEqual(authenticator.refreshTokens, ["synthetic-refresh-a"], label)
             case .disconnect:
                 XCTAssertNil(sessionStore.session, "a disconnect is not undone by the late refresh")
@@ -758,6 +782,269 @@ final class ImprovementEventUploadServiceTests: XCTestCase {
                 XCTAssertEqual(settings.bearerToken, "")
             }
         }
+    }
+
+    // MARK: - Capture-identity binding (#162 F1)
+
+    /// Tina's on-device queue: the exact pre-#162 file (no side map) under a verified sign-in. Every event awaits
+    /// confirmation and nothing is uploaded or rewritten; a stale confirmation changes nothing; confirming stamps
+    /// them with the current account; then they upload (the retained reservation first).
+    @MainActor
+    func testOldFormatQueueAwaitsConfirmationUploadsNothingUntilConfirmedThenUploads() async throws {
+        let fixtureData = legacyQueueFixture()
+        let fileURL = directoryURL.appendingPathComponent("legacy-queue.json")
+        try fixtureData.write(to: fileURL)
+        let backendA = "https://improvement-a.example.test"
+        let connection = FakeSyncConnection(backendURL: backendA, accountIdentifier: "synthetic-account-a", accessToken: Self.tokenA)
+        let identityA = try XCTUnwrap(connection.captureIdentity)
+        let outbox = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults, captureIdentity: { connection.captureIdentity })
+
+        XCTAssertEqual(try Data(contentsOf: fileURL), fixtureData, "load must not recover, prune or rewrite")
+        let loaded = outbox.status()
+        XCTAssertEqual(loaded.queuedEventCount, 3)
+        XCTAssertEqual(loaded.activeBatchEventCount, 2)
+        XCTAssertEqual(loaded.awaitingConfirmationEventCount, 3)
+        XCTAssertEqual(loaded.heldOtherIdentityEventCount, 0)
+        XCTAssertEqual(loaded.eligibleEventCount, 0)
+        XCTAssertTrue(loaded.currentIdentityAvailable)
+        XCTAssertEqual(loaded.droppedEventCount, 2)
+        XCTAssertEqual(loaded.recoveredCorruptionCount, 1)
+
+        let server = try ContractImprovementServer()
+        let recorder = RequestRecorder()
+        let service = makeBoundService(outbox: outbox, connection: connection, server: server, recorder: recorder)
+
+        let beforeConfirm = await service.uploadAll()
+
+        XCTAssertEqual(beforeConfirm, .failed(.heldForAccount, remainingEventCount: 3))
+        XCTAssertTrue(recorder.sent.isEmpty, "nothing is sent before the user confirms")
+        XCTAssertEqual(try Data(contentsOf: fileURL), fixtureData, "nothing uploaded, stamped or rewritten")
+
+        XCTAssertThrowsError(try outbox.confirmUnstampedEvents(expectedCount: 2, as: identityA)) { error in
+            XCTAssertEqual(error as? ImprovementOutboxError, .unstampedConfirmationStale(currentCount: 3))
+        }
+        XCTAssertEqual(try Data(contentsOf: fileURL), fixtureData, "a stale confirmation changes nothing")
+
+        XCTAssertEqual(try outbox.confirmUnstampedEvents(expectedCount: 3, as: identityA), 3)
+        XCTAssertEqual(outbox.status().awaitingConfirmationEventCount, 0)
+        XCTAssertEqual(outbox.status().eligibleEventCount, 3)
+
+        // Every original key is kept; only the local side map was added. The stamps survive a relaunch.
+        let written = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fileURL)) as? [String: Any])
+        XCTAssertEqual(Set(written.keys), [
+            "acknowledgedReservationIDs", "activeReservation", "droppedEventCount", "events",
+            "recoveredCorruptionCount", "captureIdentityGroups"
+        ])
+        let reopened = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults, captureIdentity: { connection.captureIdentity })
+        XCTAssertEqual(reopened.status().eligibleEventCount, 3)
+        XCTAssertEqual(reopened.status().activeBatchEventCount, 2)
+
+        let outcome = await makeBoundService(outbox: reopened, connection: connection, server: server, recorder: recorder).uploadAll()
+
+        let ids = (1...3).compactMap { UUID(uuidString: "A1000000-0000-4000-8000-00000000000\($0)") }
+        XCTAssertEqual(server.postedEventIDs, [[ids[0], ids[1]], [ids[2]]])
+        XCTAssertEqual(outcome, .completed(progress(2, 3, 0, 0)))
+        XCTAssertEqual(reopened.status().queuedEventCount, 0)
+        XCTAssertEqual(Set(recorder.sent.map(\.token)), [Self.tokenA])
+    }
+
+    @MainActor
+    func testEventsStampedForAccountAAreHeldUnderBNotDeletedAndUploadWhenAReturns() async throws {
+        let backendA = "https://improvement-a.example.test"
+        let identityA = try captureIdentity(backendA, "synthetic-account-a", Self.tokenA)
+        try seedOutbox(count: 150, fileName: "held.json", captureIdentity: identityA)
+        let connection = FakeSyncConnection(backendURL: backendA, accountIdentifier: "synthetic-account-b", accessToken: Self.tokenB)
+        let outbox = try makeOutbox(fileName: "held.json", captureIdentity: { connection.captureIdentity })
+        let server = try ContractImprovementServer()
+        let recorder = RequestRecorder()
+        let service = makeBoundService(outbox: outbox, connection: connection, server: server, recorder: recorder)
+
+        let underB = await service.uploadAll()
+
+        XCTAssertEqual(underB, .failed(.heldForAccount, remainingEventCount: 150))
+        XCTAssertTrue(underB.message.hasSuffix("150 queued events remain on this device."))
+        XCTAssertTrue(recorder.sent.isEmpty)
+        XCTAssertEqual(outbox.status().heldOtherIdentityEventCount, 150)
+        XCTAssertEqual(outbox.status().awaitingConfirmationEventCount, 0)
+        XCTAssertEqual(outbox.status().eligibleEventCount, 0)
+        XCTAssertEqual(try makeOutbox(fileName: "held.json", captureIdentity: { connection.captureIdentity }).status().heldOtherIdentityEventCount, 150)
+
+        // Disconnecting keeps the queue; the events stay held.
+        connection.switchTo(backendURL: backendA, accountIdentifier: "synthetic-account-b", accessToken: nil)
+        let disconnected = await service.uploadAll()
+        XCTAssertEqual(disconnected, .failed(.oidcConfigurationRequired, remainingEventCount: 150))
+        XCTAssertEqual(outbox.status().queuedEventCount, 150)
+        XCTAssertEqual(outbox.status().heldOtherIdentityEventCount, 150)
+        XCTAssertFalse(outbox.status().currentIdentityAvailable)
+
+        // A returns: A's events upload with A's token only.
+        connection.switchTo(backendURL: backendA, accountIdentifier: "synthetic-account-a", accessToken: Self.tokenA)
+        let underA = await service.uploadAll()
+
+        XCTAssertEqual(underA, .completed(progress(2, 150, 0, 0)))
+        XCTAssertEqual(Set(recorder.sent.map(\.token)), [Self.tokenA])
+        XCTAssertEqual(server.batchSizes, [100, 50])
+        XCTAssertEqual(outbox.status().queuedEventCount, 0)
+    }
+
+    @MainActor
+    func testReservationFromAnotherIdentityIsReleasedNotSentAndEventsStayQueued() async throws {
+        let backendA = "https://improvement-a.example.test"
+        let identityA = try captureIdentity(backendA, "synthetic-account-a", Self.tokenA)
+        let identityB = try captureIdentity(backendA, "synthetic-account-b", Self.tokenB)
+        let eventsA = try makeEvents(50)
+        let eventsB = try makeEvents(30)
+        let reservationA = ImprovementEventBatchReservationV1(reservationId: UUID(), batch: try ImprovementEventBatchV1(events: eventsA))
+        try writeOutboxState(groups: [(identityA, eventsA), (identityB, eventsB)], reservation: reservationA, fileName: "release.json")
+        let connection = FakeSyncConnection(backendURL: backendA, accountIdentifier: "synthetic-account-b", accessToken: Self.tokenB)
+        let outbox = try makeOutbox(fileName: "release.json", captureIdentity: { connection.captureIdentity })
+        let server = try ContractImprovementServer()
+        let recorder = RequestRecorder()
+        let service = makeBoundService(outbox: outbox, connection: connection, server: server, recorder: recorder)
+
+        let underB = await service.uploadAll()
+
+        // A's reserved batch is never sent with B's token; only B's own events are.
+        XCTAssertEqual(underB, .completed(progress(1, 30, 0, 50)))
+        XCTAssertEqual(server.postedEventIDs, [eventsB.map(\.eventId)])
+        XCTAssertEqual(outbox.status().queuedEventCount, 50)
+        XCTAssertEqual(outbox.status().activeBatchEventCount, 0, "A's reservation was released, not deleted")
+        XCTAssertEqual(outbox.queuedEventCount(matching: Set(eventsA.map(\.eventId))), 50)
+        XCTAssertEqual(outbox.status().heldOtherIdentityEventCount, 50)
+        // A late acknowledgement for the released reservation removes nothing.
+        XCTAssertThrowsError(try outbox.acknowledge(reservationId: reservationA.reservationId, eventIDs: eventsA.map(\.eventId)))
+        XCTAssertEqual(outbox.status().queuedEventCount, 50)
+
+        connection.switchTo(backendURL: backendA, accountIdentifier: "synthetic-account-a", accessToken: Self.tokenA)
+        let underA = await service.uploadAll()
+
+        XCTAssertEqual(underA, .completed(progress(1, 50, 0, 0)))
+        XCTAssertEqual(server.postedEventIDs.last, eventsA.map(\.eventId))
+        XCTAssertEqual(recorder.sent.map(\.token), [Self.tokenB, Self.tokenB, Self.tokenA, Self.tokenA])
+        XCTAssertEqual(outbox.status().queuedEventCount, 0)
+    }
+
+    @MainActor
+    func testMidRunReSignInAsAnotherSubjectStopsBeforeNextPostAndRemovesNothing() async throws {
+        let backendA = "https://improvement-a.example.test"
+        try seedOutbox(count: 250, fileName: "resign.json", captureIdentity: try captureIdentity(backendA, "synthetic-account-a", Self.tokenA))
+        let outbox = try makeOutbox(fileName: "resign.json")
+        let connection = FakeSyncConnection(backendURL: backendA, accountIdentifier: "synthetic-account-a", accessToken: Self.tokenA)
+        let server = try ContractImprovementServer()
+        let recorder = RequestRecorder()
+        let service = makeBoundService(outbox: outbox, connection: connection, server: server, recorder: recorder)
+
+        // Another Entra user signs in under the same saved backend and account label between batches.
+        let outcome = await service.uploadAll { progress in
+            if progress.batchesCompleted == 1 {
+                connection.switchTo(backendURL: backendA, accountIdentifier: "synthetic-account-a", accessToken: Self.tokenB)
+            }
+        }
+
+        XCTAssertEqual(outcome, .partial(progress(1, 100, 0, 150), stoppedBy: .connectionChanged))
+        XCTAssertEqual(recorder.sent.map(\.token), [Self.tokenA, Self.tokenA])
+        XCTAssertEqual(server.batchSizes, [100])
+        XCTAssertEqual(outbox.status().queuedEventCount, 150)
+        XCTAssertEqual(outbox.status().activeBatchEventCount, 0)
+
+        // The new subject's run holds A's events: no POST ever carries B's token.
+        let next = await service.uploadAll()
+        XCTAssertEqual(next, .failed(.heldForAccount, remainingEventCount: 150))
+        XCTAssertFalse(recorder.sent.contains { $0.token == Self.tokenB })
+        XCTAssertEqual(outbox.status().queuedEventCount, 150)
+    }
+
+    /// Mutation catcher for the per-send rebind check in `boundAccessToken`. The identity changes *inside* the token
+    /// lookup (after the run's check and the provider's own pre-fetch check): the saved session now holds B's token
+    /// on the same backend and account, so backend, account and session fingerprint all match the fetched token.
+    /// Only the subject check on the fetched token refuses it; without that check this test sends B's token.
+    @MainActor
+    func testTokenLookupRebindCheckRefusesDifferentSubjectOnSameBackendAndAccount() async throws {
+        let backendA = "https://improvement-a.example.test"
+        try seedOutbox(count: 250, fileName: "rebind.json", captureIdentity: try captureIdentity(backendA, "synthetic-account-a", Self.tokenA))
+        let outbox = try makeOutbox(fileName: "rebind.json")
+        let connection = FakeSyncConnection(backendURL: backendA, accountIdentifier: "synthetic-account-a", accessToken: Self.tokenA)
+        let server = try ContractImprovementServer()
+        let recorder = RequestRecorder()
+        let service = makeBoundService(outbox: outbox, connection: connection, server: server, recorder: recorder)
+
+        let outcome = await service.uploadAll { progress in
+            if progress.batchesCompleted == 1 { connection.pendingRefreshToken = Self.tokenB }
+        }
+
+        XCTAssertEqual(outcome, .partial(progress(1, 100, 0, 150), stoppedBy: .connectionChanged))
+        XCTAssertEqual(recorder.sent.filter { $0.route == Self.postRoute }.map(\.token), [Self.tokenA])
+        XCTAssertFalse(recorder.sent.contains { $0.token == Self.tokenB }, "zero requests carry B's token")
+        XCTAssertEqual(server.batchSizes, [100])
+        XCTAssertEqual(outbox.status().queuedEventCount, 150)
+        XCTAssertEqual(outbox.status().activeBatchEventCount, 100, "the refused batch stays reserved for A")
+    }
+
+    @MainActor
+    func testUndecodableSubjectStopsWithIdentityUnverifiableAndReservesNothing() async throws {
+        let backendA = "https://improvement-a.example.test"
+        let undecodable = [
+            "synthetic-opaque-token",
+            "synthetic.encrypted.jwe.five.parts",
+            SyntheticJWT.make(["name": "synthetic-no-subject"]),
+            "e30.not-base64-json.sig"
+        ]
+        for (index, token) in undecodable.enumerated() {
+            let fileName = "undecodable-\(index).json"
+            try seedOutbox(count: 3, fileName: fileName)
+            let outbox = try makeOutbox(fileName: fileName)
+            let connection = FakeSyncConnection(backendURL: backendA, accountIdentifier: "synthetic-account-a", accessToken: token)
+            let recorder = RequestRecorder()
+            let service = makeBoundService(outbox: outbox, connection: connection, server: try ContractImprovementServer(), recorder: recorder)
+
+            let outcome = await service.uploadAll()
+
+            XCTAssertEqual(outcome, .failed(.identityUnverifiable, remainingEventCount: 3), token)
+            XCTAssertTrue(outcome.message.hasPrefix("Sign in again to verify which account these events belong to."), outcome.message)
+            XCTAssertTrue(recorder.sent.isEmpty, token)
+            XCTAssertEqual(outbox.status().activeBatchEventCount, 0, token)
+            XCTAssertEqual(outbox.status().queuedEventCount, 3, token)
+        }
+    }
+
+    @MainActor
+    func testBoundRunOnlyUsesItsCaptureIdentityAndCheapCounts() async throws {
+        let backendA = "https://improvement-a.example.test"
+        let identityA = try captureIdentity(backendA, "synthetic-account-a", Self.tokenA)
+        let connection = FakeSyncConnection(backendURL: backendA, accountIdentifier: "synthetic-account-a", accessToken: Self.tokenA)
+        // `ImprovementEventOutboxUploading` has no `status()`, so the loop cannot encode the queue per batch; the fake
+        // records every eligibility the service asks for.
+        let fake = try FakeUploadingOutbox(events: makeEvents(250))
+        fake.stampedIdentity = identityA
+        let log = ProgressLog()
+
+        let outcome = await makeBoundService(
+            outbox: fake,
+            connection: connection,
+            server: try ContractImprovementServer(),
+            recorder: RequestRecorder()
+        ).uploadAll { log.items.append($0) }
+
+        XCTAssertEqual(outcome, .completed(progress(3, 250, 0, 0)))
+        XCTAssertEqual(log.items.map(\.remainingEventCount), [150, 50, 0])
+        // Only preflight's storage/collection check is unrestricted; every selection and count uses A's identity.
+        XCTAssertEqual(fake.eligibilitiesSeen.first, .unrestricted)
+        XCTAssertEqual(fake.eligibilitiesSeen.dropFirst().filter { $0 != .captureIdentity(identityA) }, [])
+        XCTAssertGreaterThan(fake.eligibilitiesSeen.count, 3)
+
+        // Events stamped for someone else: nothing dequeued, nothing posted.
+        let other = try FakeUploadingOutbox(events: makeEvents(5))
+        other.stampedIdentity = "synthetic-other-identity"
+        let otherRecorder = RequestRecorder()
+        let held = await makeBoundService(
+            outbox: other,
+            connection: connection,
+            server: try ContractImprovementServer(),
+            recorder: otherRecorder
+        ).uploadAll()
+        XCTAssertEqual(held, .failed(.heldForAccount, remainingEventCount: 5))
+        XCTAssertTrue(otherRecorder.sent.isEmpty)
+        XCTAssertNil(other.reservation)
     }
 
     // MARK: - Service-level server contract
@@ -890,9 +1177,10 @@ final class ImprovementEventUploadServiceTests: XCTestCase {
         XCTAssertEqual(empty, .noEvents)
     }
 
-    func testExistingOnDiskQueueDecodesIntactAndUploadsInBatches() async throws {
-        // Shaped exactly like the file written by the current outbox: sortedKeys, iso8601 dates,
-        // uppercase UUIDs, nil optionals omitted. Synthetic identifiers only.
+    /// Shaped exactly like the file written by the pre-#162 outbox (the format of the queue already on the device):
+    /// sortedKeys, iso8601 dates, uppercase UUIDs, nil optionals omitted, no capture-identity side map.
+    /// Synthetic identifiers only.
+    private func legacyQueueFixture() -> Data {
         let occurredAt = ISO8601DateFormatter().string(
             from: Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970) - 86_400)
         )
@@ -900,7 +1188,11 @@ final class ImprovementEventUploadServiceTests: XCTestCase {
         let event2 = #"{"appSurface":"iphone","appVersion":"test-1","buildVersion":"1","configurationVersion":"local-foundation-v1","count":1,"errorCode":"unknown","eventId":"A1000000-0000-4000-8000-000000000002","eventType":"ai_failed","occurredAt":"\#(occurredAt)","outcomeCode":"retryable_failure","schemaVersion":"ccm.improvementEvent.v1","stage":"ai_review","workflow":"case_import","workflowRunId":"B1000000-0000-4000-8000-000000000001"}"#
         let event3 = #"{"appSurface":"iphone","appVersion":"test-1","buildVersion":"1","confidenceBand":"low","configurationVersion":"local-foundation-v1","disposition":"corrected","durationBucket":"1s_to_5s","eventId":"A1000000-0000-4000-8000-000000000003","eventType":"field_corrected","fieldKey":"shade","occurredAt":"\#(occurredAt)","schemaVersion":"ccm.improvementEvent.v1","stage":"human_check","workflow":"case_import","workflowRunId":"B1000000-0000-4000-8000-000000000002"}"#
         let fixture = #"{"acknowledgedReservationIDs":["D1000000-0000-4000-8000-0000000000A1"],"activeReservation":{"batch":{"events":[\#(event1),\#(event2)],"schemaVersion":"ccm.improvementEventBatch.v1"},"reservationId":"C1000000-0000-4000-8000-0000000000B1"},"droppedEventCount":2,"events":[\#(event1),\#(event2),\#(event3)],"recoveredCorruptionCount":1}"#
-        let fixtureData = Data(fixture.utf8)
+        return Data(fixture.utf8)
+    }
+
+    func testExistingOnDiskQueueDecodesIntactAndUploadsInBatches() async throws {
+        let fixtureData = legacyQueueFixture()
 
         // The fixture is byte-identical to what the current encoder writes for the same state.
         let mirror = try ImprovementEventOutbox.wireDecoder().decode(PersistedStateMirror.self, from: fixtureData)
@@ -1060,18 +1352,38 @@ final class ImprovementEventUploadServiceTests: XCTestCase {
 
     /// Writes the outbox file directly (like the existing `writeState` helper) so large synthetic queues
     /// do not need thousands of `record` rewrites.
+    /// `captureIdentity` stamps every seeded event (written in the outbox's side-map format); nil leaves them
+    /// unstamped, exactly like a queue written before capture-identity binding existed.
     @discardableResult
-    private func seedOutbox(count: Int, fileName: String = "events.json") throws -> [UUID] {
+    private func seedOutbox(count: Int, fileName: String = "events.json", captureIdentity: String? = nil) throws -> [UUID] {
         let events = try makeEvents(count)
+        try writeOutboxState(
+            groups: [(captureIdentity, events)],
+            fileName: fileName
+        )
+        return events.map(\.eventId)
+    }
+
+    /// Writes events in order; each group's events are stamped with its identity (nil: unstamped).
+    private func writeOutboxState(
+        groups: [(String?, [ImprovementEventEnvelopeV1])],
+        reservation: ImprovementEventBatchReservationV1? = nil,
+        fileName: String
+    ) throws {
+        var stampGroups: [ImprovementEventOutbox.CaptureIdentityGroup] = []
+        for (identity, events) in groups {
+            guard let identity, !events.isEmpty else { continue }
+            stampGroups.append(ImprovementEventOutbox.CaptureIdentityGroup(identity: identity, eventIDs: events.map(\.eventId)))
+        }
         let state = PersistedStateMirror(
-            events: events,
-            activeReservation: nil,
+            events: groups.flatMap { $0.1 },
+            activeReservation: reservation,
             acknowledgedReservationIDs: [],
             droppedEventCount: 0,
-            recoveredCorruptionCount: 0
+            recoveredCorruptionCount: 0,
+            captureIdentityGroups: stampGroups.isEmpty ? nil : stampGroups
         )
         try ImprovementEventOutbox.wireEncoder().encode(state).write(to: directoryURL.appendingPathComponent(fileName))
-        return events.map(\.eventId)
     }
 
     private func makeService(
@@ -1086,8 +1398,23 @@ final class ImprovementEventUploadServiceTests: XCTestCase {
         )
     }
 
-    private func makeOutbox(fileName: String = "events.json") throws -> ImprovementEventOutbox {
-        try ImprovementEventOutbox(fileURL: directoryURL.appendingPathComponent(fileName), defaults: defaults)
+    private func makeOutbox(
+        fileName: String = "events.json",
+        captureIdentity: @escaping () -> String? = { nil }
+    ) throws -> ImprovementEventOutbox {
+        try ImprovementEventOutbox(
+            fileURL: directoryURL.appendingPathComponent(fileName),
+            defaults: defaults,
+            captureIdentity: captureIdentity
+        )
+    }
+
+    fileprivate static let tokenA = SyntheticJWT.entra(oid: "synthetic-oid-a")
+    fileprivate static let tokenARefreshed = SyntheticJWT.entra(oid: "synthetic-oid-a", nonce: "refreshed")
+    fileprivate static let tokenB = SyntheticJWT.entra(oid: "synthetic-oid-b")
+
+    private func captureIdentity(_ backendURL: String, _ account: String, _ token: String) throws -> String {
+        try XCTUnwrap(ImprovementCaptureIdentity.hash(backendURL: backendURL, accountIdentifier: account, accessToken: token))
     }
 
     private func makeEvent() throws -> ImprovementEventEnvelopeV1 {
@@ -1178,6 +1505,8 @@ private struct PersistedStateMirror: Codable {
     let acknowledgedReservationIDs: [UUID]
     let droppedEventCount: Int
     let recoveredCorruptionCount: Int
+    /// Optional and omitted when nil, exactly like the outbox's side map.
+    var captureIdentityGroups: [ImprovementEventOutbox.CaptureIdentityGroup]? = nil
 }
 
 private final class ProgressLog {
@@ -1304,32 +1633,46 @@ private final class FakeUploadingOutbox: ImprovementEventOutboxUploading {
     /// Each acknowledgement appends the next group, simulating events recorded while the run is in progress.
     var replacementsOnAcknowledge: [[ImprovementEventEnvelopeV1]] = []
     var acknowledgeError: Error?
+    /// Every event counts as stamped with this identity (nil: unstamped). `.unrestricted` sees every event.
+    var stampedIdentity: String?
     private(set) var reservation: ImprovementEventBatchReservationV1?
     private(set) var acknowledgeCallCount = 0
+    /// Every eligibility the service passed to `uploadCounts` or `dequeueBatch`.
+    private(set) var eligibilitiesSeen: [ImprovementUploadEligibility] = []
 
     init(events: [ImprovementEventEnvelopeV1]) {
         self.events = events
     }
 
-    func status() -> ImprovementOutboxStatus {
-        ImprovementOutboxStatus(
+    private func isEligible(_ eligibility: ImprovementUploadEligibility) -> Bool {
+        switch eligibility {
+        case .unrestricted: return true
+        case let .captureIdentity(identity): return identity == stampedIdentity
+        }
+    }
+
+    func uploadCounts(eligibility: ImprovementUploadEligibility) -> ImprovementOutboxUploadCounts {
+        eligibilitiesSeen.append(eligibility)
+        let eligible = isEligible(eligibility) ? events.count : 0
+        let unstamped: Bool
+        if case .unrestricted = eligibility { unstamped = false } else { unstamped = stampedIdentity == nil }
+        return ImprovementOutboxUploadCounts(
+            storageUnavailable: false,
             collectionEnabled: true,
-            queuedEventCount: events.count,
-            queuedByteCount: 0,
-            activeBatchEventCount: reservation?.batch.events.count ?? 0,
-            droppedEventCount: 0,
-            recoveredCorruptionCount: 0,
-            configurationVersion: "test",
-            appVersion: "test",
-            buildVersion: "test",
-            parserVersion: "test",
-            modelLabel: "test",
-            uploadStatus: "test",
-            rollbackStatus: "test"
+            queued: events.count,
+            eligible: eligible,
+            heldOtherIdentity: eligible == 0 && !unstamped ? events.count : 0,
+            awaitingConfirmation: eligible == 0 && unstamped ? events.count : 0
         )
     }
 
     func dequeueBatch(limit: Int) throws -> ImprovementEventBatchReservationV1? {
+        try dequeueBatch(limit: limit, eligibility: .unrestricted)
+    }
+
+    func dequeueBatch(limit: Int, eligibility: ImprovementUploadEligibility) throws -> ImprovementEventBatchReservationV1? {
+        eligibilitiesSeen.append(eligibility)
+        guard isEligible(eligibility) else { return nil }
         if let reservation { return reservation }
         let next = Array(events.prefix(limit))
         guard !next.isEmpty else { return nil }
@@ -1394,6 +1737,9 @@ private final class FakeSyncConnection {
             accessToken: accessToken
         )
     }
+
+    /// Mirrors `ImprovementCaptureIdentity.savedConnectionHash()` (what `record` stamps and `status` compares).
+    var captureIdentity: String? { identity?.captureIdentity }
 
     /// Another connection or sign-in is saved (or, with a nil token, the user disconnected).
     func switchTo(backendURL: String, accountIdentifier: String, accessToken: String?) {

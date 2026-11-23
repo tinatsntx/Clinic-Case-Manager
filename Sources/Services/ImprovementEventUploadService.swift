@@ -64,9 +64,11 @@ protocol ImprovementEventRemoteClient {
     func postImprovementEventBatch(encodedBatch: Data) async throws -> ImprovementEventUploadReceiptV1
 }
 
+/// What the upload loop needs from the outbox. Deliberately excludes `status()` (which JSON-encodes the whole queue
+/// for its byte count): the loop uses the cheap `uploadCounts(eligibility:)` instead (#162 F2).
 protocol ImprovementEventOutboxUploading: AnyObject {
-    func status() -> ImprovementOutboxStatus
-    func dequeueBatch(limit: Int) throws -> ImprovementEventBatchReservationV1?
+    func uploadCounts(eligibility: ImprovementUploadEligibility) -> ImprovementOutboxUploadCounts
+    func dequeueBatch(limit: Int, eligibility: ImprovementUploadEligibility) throws -> ImprovementEventBatchReservationV1?
     func encodedBatch(for reservationId: UUID) throws -> Data
     func acknowledge(reservationId: UUID, eventIDs: [UUID]) throws -> ImprovementAckResult
     func queuedEventCount(matching eventIDs: Set<UUID>) -> Int
@@ -133,7 +135,8 @@ struct ImprovementEventUploadService {
     private let batchLimit: Int
     let maxBatchesPerRun: Int
 
-    /// Unbound form (tests and callers that manage their own connection). No connection-change detection.
+    /// Unbound form (tests and callers that manage their own connection). No connection-change detection and no
+    /// capture-identity filtering: it uploads with `.unrestricted` eligibility. `live` never uses this form.
     init(
         outbox: any ImprovementEventOutboxUploading,
         hasSavedOIDCConfiguration: @escaping () async -> Bool,
@@ -154,6 +157,8 @@ struct ImprovementEventUploadService {
     /// Bound form. When `currentConnectionIdentity` is set, each run captures the identity before its first request,
     /// stops with `.connectionChanged` before reserving or posting if it changes, and hands the binding to the client
     /// factory so every request's token is checked against it (see `ImprovementUploadConnectionBinding`).
+    /// The run uploads only events stamped with the bound capture identity; it stops with `.identityUnverifiable`
+    /// when the signed-in subject cannot be read, and with `.heldForAccount` when no queued event belongs to it.
     init(
         outbox: any ImprovementEventOutboxUploading,
         hasSavedOIDCConfiguration: @escaping () async -> Bool,
@@ -209,17 +214,21 @@ struct ImprovementEventUploadService {
     func uploadNow() async -> ImprovementUploadOutcome {
         let client: any ImprovementEventRemoteClient
         let binding: ImprovementUploadConnectionBinding?
+        let eligibility: ImprovementUploadEligibility
         switch await preflight() {
         case let .stopped(reason):
             return Self.singleBatchOutcome(for: reason)
-        case let .ready(readyClient, readyBinding):
+        case let .ready(readyClient, readyBinding, readyEligibility):
             client = readyClient
             binding = readyBinding
+            eligibility = readyEligibility
         }
 
-        switch await uploadNextBatch(client: client, binding: binding, alreadyAcknowledgedThisRun: []) {
+        switch await uploadNextBatch(client: client, binding: binding, eligibility: eligibility, alreadyAcknowledgedThisRun: []) {
         case .empty:
-            return .noEvents
+            return outbox.uploadCounts(eligibility: eligibility).queued > 0
+                ? Self.singleBatchOutcome(for: .heldForAccount)
+                : .noEvents
         case let .stopped(reason):
             return Self.singleBatchOutcome(for: reason)
         case let .uploaded(receipt, _, _):
@@ -240,24 +249,30 @@ struct ImprovementEventUploadService {
     ///   are still queued afterwards, when an event acknowledged earlier in this run is offered again, or when an
     ///   acknowledgement removed nothing and the queue did not shrink. A flat queue alone is not treated as
     ///   no progress, because events recorded during the run legitimately refill it; the batch cap bounds that case.
-    /// - Once an acknowledged batch empties the queue the run is `.completed`, even if it was cancelled meanwhile.
+    /// - Once an acknowledged batch leaves no eligible event the run is `.completed`, even if it was cancelled
+    ///   meanwhile. Reported remaining counts are every queued event, including ones held for another account or
+    ///   awaiting confirmation; those are never sent or removed by this run.
+    /// - Queue counts come from `uploadCounts` (no JSON encoding), never `status()`.
     func uploadAll(
         onProgress: ((ImprovementUploadProgress) async -> Void)? = nil
     ) async -> ImprovementUploadRunOutcome {
         let client: any ImprovementEventRemoteClient
         let binding: ImprovementUploadConnectionBinding?
+        let eligibility: ImprovementUploadEligibility
         switch await preflight() {
         case let .stopped(reason):
-            return .failed(reason, remainingEventCount: outbox.status().queuedEventCount)
-        case let .ready(readyClient, readyBinding):
+            return .failed(reason, remainingEventCount: outbox.uploadCounts(eligibility: .unrestricted).queued)
+        case let .ready(readyClient, readyBinding, readyEligibility):
             client = readyClient
             binding = readyBinding
+            eligibility = readyEligibility
         }
 
         var batchesCompleted = 0
         var accepted = 0
         var duplicates = 0
         var lastRemaining = 0 // always set by the first loop iteration before it is read (maxBatchesPerRun >= 1)
+        var lastEligible = 0
         var acknowledgedThisRun = Set<UUID>()
 
         func progress(remaining: Int) -> ImprovementUploadProgress {
@@ -270,7 +285,7 @@ struct ImprovementEventUploadService {
         }
 
         func stop(_ reason: ImprovementUploadStopReason) -> ImprovementUploadRunOutcome {
-            let remaining = outbox.status().queuedEventCount
+            let remaining = outbox.uploadCounts(eligibility: eligibility).queued
             guard batchesCompleted > 0 else { return .failed(reason, remainingEventCount: remaining) }
             return .partial(progress(remaining: remaining), stoppedBy: reason)
         }
@@ -280,11 +295,19 @@ struct ImprovementEventUploadService {
             if Task.isCancelled { return stop(.cancelled) }
             if let binding, !(await binding.isStillBound()) { return stop(.connectionChanged) }
 
-            let remainingBefore = outbox.status().queuedEventCount
-            switch await uploadNextBatch(client: client, binding: binding, alreadyAcknowledgedThisRun: acknowledgedThisRun) {
+            let remainingBefore = outbox.uploadCounts(eligibility: eligibility).queued
+            switch await uploadNextBatch(
+                client: client,
+                binding: binding,
+                eligibility: eligibility,
+                alreadyAcknowledgedThisRun: acknowledgedThisRun
+            ) {
             case .empty:
-                guard batchesCompleted > 0 else { return .noEvents }
-                return .completed(progress(remaining: outbox.status().queuedEventCount))
+                let counts = outbox.uploadCounts(eligibility: eligibility)
+                guard batchesCompleted > 0 else {
+                    return counts.queued > 0 ? .failed(.heldForAccount, remainingEventCount: counts.queued) : .noEvents
+                }
+                return .completed(progress(remaining: counts.queued))
             case let .stopped(reason):
                 return stop(reason)
             case let .uploaded(receipt, eventIDs, ackResult):
@@ -292,26 +315,28 @@ struct ImprovementEventUploadService {
                 accepted += receipt.accepted
                 duplicates += receipt.duplicates
                 acknowledgedThisRun.formUnion(eventIDs)
-                lastRemaining = outbox.status().queuedEventCount
+                let counts = outbox.uploadCounts(eligibility: eligibility)
+                lastRemaining = counts.queued
+                lastEligible = counts.eligible
                 let acknowledgedEventsStillQueued = outbox.queuedEventCount(matching: Set(eventIDs)) > 0
                 let acknowledgementRemovedNothing = ackResult == .alreadyAcknowledged && lastRemaining >= remainingBefore
                 if acknowledgedEventsStillQueued || acknowledgementRemovedNothing {
                     return .partial(progress(remaining: lastRemaining), stoppedBy: .noProgress)
                 }
                 await onProgress?(progress(remaining: lastRemaining))
-                // The last batch was acknowledged: report completion even if cancellation arrived meanwhile.
-                if lastRemaining == 0 { return .completed(progress(remaining: 0)) }
+                // The last eligible batch was acknowledged: report completion even if cancellation arrived meanwhile.
+                if lastEligible == 0 { return .completed(progress(remaining: lastRemaining)) }
             }
         }
 
-        guard lastRemaining > 0 else { return .completed(progress(remaining: 0)) }
+        guard lastEligible > 0 else { return .completed(progress(remaining: lastRemaining)) }
         return .partial(progress(remaining: lastRemaining), stoppedBy: .batchLimitReached)
     }
 
     // MARK: - Shared steps
 
     private enum Preflight {
-        case ready(any ImprovementEventRemoteClient, ImprovementUploadConnectionBinding?)
+        case ready(any ImprovementEventRemoteClient, ImprovementUploadConnectionBinding?, ImprovementUploadEligibility)
         case stopped(ImprovementUploadStopReason)
     }
 
@@ -322,22 +347,34 @@ struct ImprovementEventUploadService {
     }
 
     private func preflight() async -> Preflight {
-        guard outbox.status().collectionEnabled else { return .stopped(.collectionDisabled) }
+        let initialCounts = outbox.uploadCounts(eligibility: .unrestricted)
+        guard !initialCounts.storageUnavailable else { return .stopped(.queueUnavailable) }
+        guard initialCounts.collectionEnabled else { return .stopped(.collectionDisabled) }
         guard await hasSavedOIDCConfiguration() else { return .stopped(.oidcConfigurationRequired) }
         // Bind before the first request so the config check, too, runs against the captured connection.
         var binding: ImprovementUploadConnectionBinding?
+        var eligibility = ImprovementUploadEligibility.unrestricted
         if let currentConnectionIdentity {
-            guard let captured = await ImprovementUploadConnectionBinding.capture(currentIdentity: currentConnectionIdentity) else {
+            switch await ImprovementUploadConnectionBinding.capture(currentIdentity: currentConnectionIdentity) {
+            case .noConnection:
                 return .stopped(.oidcConfigurationRequired)
+            case .subjectUnavailable:
+                // Hold everything: without a readable subject no queued event can be matched to this sign-in.
+                return .stopped(.identityUnverifiable)
+            case let .bound(captured, captureIdentity):
+                binding = captured
+                eligibility = .captureIdentity(captureIdentity)
+                // Nothing belongs to this account: stop before any request rather than verify scope for nothing.
+                let counts = outbox.uploadCounts(eligibility: eligibility)
+                if counts.queued > 0, counts.eligible == 0 { return .stopped(.heldForAccount) }
             }
-            binding = captured
         }
         do {
             let client = try makeRemoteClient(binding)
             let config = try await client.fetchImprovementConfig()
             guard config.isValidExactScopeResponse else { return .stopped(.retainedForRetry) }
             if let binding, !(await binding.isStillBound()) { return .stopped(.connectionChanged) }
-            return .ready(client, binding)
+            return .ready(client, binding, eligibility)
         } catch {
             return .stopped(stopReason(for: error))
         }
@@ -346,13 +383,16 @@ struct ImprovementEventUploadService {
     private func uploadNextBatch(
         client: any ImprovementEventRemoteClient,
         binding: ImprovementUploadConnectionBinding?,
+        eligibility: ImprovementUploadEligibility,
         alreadyAcknowledgedThisRun: Set<UUID>
     ) async -> BatchStep {
         let reservation: ImprovementEventBatchReservationV1
         let encodedBatch: Data
         do {
-            guard let nextReservation = try outbox.dequeueBatch(limit: batchLimit) else {
-                return outbox.status().collectionEnabled ? .empty : .stopped(.collectionDisabled)
+            guard let nextReservation = try outbox.dequeueBatch(limit: batchLimit, eligibility: eligibility) else {
+                let counts = outbox.uploadCounts(eligibility: eligibility)
+                if counts.storageUnavailable { return .stopped(.queueUnavailable) }
+                return counts.collectionEnabled ? .empty : .stopped(.collectionDisabled)
             }
             reservation = nextReservation
             guard alreadyAcknowledgedThisRun.isDisjoint(with: reservation.batch.events.map(\.eventId)) else {
@@ -363,7 +403,7 @@ struct ImprovementEventUploadService {
             return .stopped(.retainedForRetry)
         }
 
-        guard outbox.status().collectionEnabled else { return .stopped(.collectionDisabled) }
+        guard outbox.uploadCounts(eligibility: eligibility).collectionEnabled else { return .stopped(.collectionDisabled) }
         // The reservation above is durable, so stopping here only defers the same batch to the next run.
         if let binding, !(await binding.isStillBound()) { return .stopped(.connectionChanged) }
 
@@ -412,9 +452,9 @@ struct ImprovementEventUploadService {
         switch reason {
         case .collectionDisabled: return .collectionDisabled
         case .oidcConfigurationRequired, .connectionChanged: return .oidcConfigurationRequired
-        case .authenticationRequired: return .authenticationRequired
+        case .authenticationRequired, .identityUnverifiable: return .authenticationRequired
         case .exactScopeRequired: return .exactScopeRequired
-        case .unavailable: return .unavailable
+        case .unavailable, .queueUnavailable, .heldForAccount: return .unavailable
         case .networkUnavailable: return .networkUnavailable
         case .retainedForRetry, .cancelled, .noProgress, .batchLimitReached, .alreadyRunning:
             return .retainedForRetry

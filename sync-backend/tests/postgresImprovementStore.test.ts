@@ -1,4 +1,11 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import {
+  improvementAnalysisReadableEventColumns,
+  planImprovementAnalysis,
+  type ImprovementAnalysisCandidateRecord
+} from "../src/platform/improvementAnalysisRun";
 import {
   improvementEventSchemaVersion,
   improvementSchemaVersion,
@@ -10,10 +17,19 @@ import {
   type ImprovementAccountScope
 } from "../src/platform/improvementStore";
 import {
+  improvementOpportunitySnapshotEventColumns,
+  improvementOpportunitySnapshotEventsSql,
   PostgresImprovementStore,
   type ImprovementConnectionProvider,
   type ImprovementTransactionClient
 } from "../src/platform/postgresImprovementStore";
+import {
+  improvedCandidate,
+  lowCompletionBaseline,
+  snapshot as analysisSnapshot,
+  syntheticAdminScope,
+  syntheticAnalysisNow
+} from "./helpers/improvementAnalysisFixtures";
 
 const accountId = "10000000-0000-4000-8000-000000000001";
 const scope: ImprovementAccountScope = {
@@ -434,6 +450,175 @@ function releaseHistoryThrough(stage: "synthetic" | "percent_10" | "percent_25",
   }));
 }
 
+class SnapshotPool implements ImprovementConnectionProvider {
+  readonly queries: Array<{ text: string; values?: unknown[] }> = [];
+  async connect(): Promise<ImprovementTransactionClient> {
+    throw new Error("snapshot must not open a write transaction");
+  }
+  async query(text: string, values?: unknown[]) {
+    this.queries.push({ text, values });
+    if (/FROM improvement_safety_signals/iu.test(text)) {
+      return { rows: [{ configuration_version: "runtime.rework-guided.v1" }] };
+    }
+    return {
+      rows: [
+        {
+          configuration_version: "builtin.v1",
+          started_workflows: "150",
+          completed_workflows: "110",
+          abandoned_workflows: "4",
+          corrected_workflows: "3",
+          reworked_workflows: "2",
+          successful_operations: "20",
+          failed_operations: "1",
+          inconsistent_workflows: "0",
+          last_event_at: new Date("2026-11-23T17:30:00.000Z")
+        }
+      ]
+    };
+  }
+}
+
+function analysisRecord(): ImprovementAnalysisCandidateRecord {
+  const plan = planImprovementAnalysis(
+    syntheticAdminScope,
+    analysisSnapshot([lowCompletionBaseline, improvedCandidate]),
+    syntheticAnalysisNow
+  );
+  if (plan.kind !== "record") throw new Error("fixture must produce a record");
+  return plan.record;
+}
+
+/** Scripted transaction that stores receipts, configs, and candidates in memory. */
+class AnalysisTransaction implements ImprovementTransactionClient {
+  readonly queries: Array<{ text: string; values?: unknown[] }> = [];
+  readonly receipts = new Map<string, Record<string, unknown>>();
+  readonly configs = new Map<string, Record<string, unknown>>();
+  readonly candidates = new Map<string, Record<string, unknown>>();
+  releaseCount = 0;
+
+  constructor(
+    private readonly openRows: Record<string, unknown>[] = [],
+    preexistingConfig?: { version: string; row: Record<string, unknown> }
+  ) {
+    if (preexistingConfig) this.configs.set(preexistingConfig.version, preexistingConfig.row);
+  }
+
+  async query(text: string, values: unknown[] = []) {
+    this.queries.push({ text, values });
+    if (/FROM improvement_candidates\s+WHERE account_id = \$1 AND candidate_config_version/iu.test(text)) {
+      return { rows: this.openRows };
+    }
+    if (/INSERT INTO improvement_workflow_configs/iu.test(text)) {
+      const version = /'builtin\.v1'/u.test(text) ? "builtin.v1" : String(values[3]);
+      if (!this.configs.has(version)) {
+        this.configs.set(
+          version,
+          version === "builtin.v1"
+            ? { layout_density: "comfortable", default_tab: "overview", default_sort: "updated_desc", optional_shortcuts: [], workflow_presentation: "standard" }
+            : { layout_density: values[5], default_tab: values[6], default_sort: values[7], optional_shortcuts: values[8], workflow_presentation: values[9] }
+        );
+      }
+      return { rows: [] };
+    }
+    if (/INSERT INTO improvement_evaluation_receipts/iu.test(text)) {
+      const receiptId = String(values[3]);
+      if (!this.receipts.has(receiptId)) {
+        this.receipts.set(receiptId, {
+          dataset_id: values[4],
+          baseline_version: values[5],
+          candidate_version: values[6],
+          target_metric: values[7],
+          baseline_metric_basis_points: values[8],
+          candidate_metric_basis_points: values[9],
+          sample_count: values[10],
+          hard_gate_status: values[11],
+          data_quality_status: values[12],
+          correction_regression_status: values[13],
+          rework_regression_status: values[14],
+          error_regression_status: values[15],
+          abandonment_regression_status: values[16]
+        });
+      }
+      return { rows: [] };
+    }
+    if (/FROM improvement_evaluation_receipts/iu.test(text)) {
+      const row = this.receipts.get(String(values[1]));
+      return { rows: row ? [row] : [] };
+    }
+    if (/SELECT layout_density/iu.test(text)) {
+      const row = this.configs.get(String(values[1]));
+      return { rows: row ? [row] : [] };
+    }
+    if (/SELECT 1 FROM improvement_workflow_configs/iu.test(text)) {
+      return { rows: this.configs.has(String(values[1])) ? [{ "?column?": 1 }] : [] };
+    }
+    if (/INSERT INTO improvement_candidates/iu.test(text)) {
+      const candidateId = String(values[3]);
+      if (this.candidates.has(candidateId)) return { rows: [] };
+      this.candidates.set(candidateId, {
+        revision: 1,
+        status: "evaluated",
+        evaluation_receipt_id: values[4],
+        observed_problem_code: values[6],
+        hypothesis_code: values[7],
+        change_kind: values[8],
+        target_metric: values[9],
+        risk_class: values[10],
+        baseline_config_version: values[11],
+        candidate_config_version: values[12],
+        rollback_config_version: values[13],
+        baseline_metric_basis_points: values[14],
+        candidate_metric_basis_points: values[15],
+        sample_count: values[16],
+        hard_gate_status: values[17],
+        data_quality_status: values[18],
+        correction_regression_status: values[19],
+        rework_regression_status: values[20],
+        error_regression_status: values[21],
+        abandonment_regression_status: values[22],
+        expires_at: values[23]
+      });
+      return { rows: [{ revision: 1 }] };
+    }
+    if (/SELECT revision, evaluation_receipt_id/iu.test(text) || /SELECT status FROM improvement_candidates/iu.test(text)) {
+      const row = this.candidates.get(String(values[1]));
+      return { rows: row ? [row] : [] };
+    }
+    return { rows: [] };
+  }
+
+  release(): void {
+    this.releaseCount += 1;
+  }
+
+  inserts(table: string): number {
+    return this.queries.filter((query) => new RegExp(`INSERT INTO ${table}\\b`, "iu").test(query.text)).length;
+  }
+}
+
+class AnalysisPool implements ImprovementConnectionProvider {
+  constructor(readonly transaction: AnalysisTransaction) {}
+  async connect() {
+    return this.transaction;
+  }
+  async query(_text: string, _values?: unknown[]) {
+    return { rows: [] };
+  }
+}
+
+function migrationEventColumns(): string[] {
+  const sql = readFileSync(resolve(__dirname, "../src/db/migrations/035_bounded_improvement_system.sql"), "utf8");
+  const start = sql.indexOf("CREATE TABLE IF NOT EXISTS improvement_events (");
+  const end = sql.indexOf("\n);", start);
+  return sql
+    .slice(start, end)
+    .split("\n")
+    .slice(1)
+    .map((line) => line.trim().match(/^([a-z_]+)\s+(?:uuid|text|boolean|char|timestamptz|integer)\b/u)?.[1])
+    .filter((column): column is string => Boolean(column));
+}
+
 describe("Postgres improvement store", () => {
   it("provides global scheduled retention and stale release cleanup", async () => {
     const pool = new MaintenancePool();
@@ -474,6 +659,178 @@ describe("Postgres improvement store", () => {
     ).rejects.toBeInstanceOf(ImprovementEventReplayConflictError);
     expect(pool.transaction.queries.some((query) => query.text === "ROLLBACK")).toBe(true);
     expect(pool.transaction.releaseCount).toBe(1);
+  });
+
+  it("does not double count a retried 100-event batch", async () => {
+    const pool = new EventPool();
+    const store = new PostgresImprovementStore(pool);
+    const batch = Array.from({ length: 100 }, (_, index) => ({
+      ...event(),
+      eventId: `20000000-0000-4000-8000-${String(index).padStart(12, "0")}`
+    }));
+    expect(await store.appendEvents(scope, "a".repeat(64), batch)).toMatchObject({ accepted: 100, duplicates: 0 });
+    const aggregateInserts = () =>
+      pool.transaction.queries.filter((query) => /INSERT INTO improvement_daily_aggregates/iu.test(query.text)).length;
+    expect(aggregateInserts()).toBe(100);
+    expect(await store.appendEvents(scope, "a".repeat(64), batch)).toMatchObject({ accepted: 0, duplicates: 100 });
+    expect(aggregateInserts()).toBe(100);
+  });
+
+  it("reads the opportunity snapshot with account scope only and maps rows", async () => {
+    const pool = new SnapshotPool();
+    const store = new PostgresImprovementStore(pool);
+    const result = await store.getOpportunitySnapshot(syntheticAdminScope);
+
+    expect(pool.queries).toHaveLength(2);
+    for (const query of pool.queries) {
+      expect(query.values?.[0]).toBe(syntheticAdminScope.accountId);
+      expect(query.values).not.toContain(syntheticAdminScope.userId);
+      expect(query.text).toMatch(/WHERE account_id = \$1/u);
+      expect(query.text).toMatch(/LIMIT/u);
+      expect(query.text).not.toMatch(/\b(?:INSERT|UPDATE|DELETE)\b/u);
+    }
+    expect(pool.queries[0].values).toEqual([syntheticAdminScope.accountId, 65]);
+    expect(result).toEqual({
+      windowDays: 90,
+      eventColumnsRead: improvementOpportunitySnapshotEventColumns,
+      rows: [
+        {
+          configurationVersion: "builtin.v1",
+          startedWorkflows: 150,
+          completedWorkflows: 110,
+          abandonedWorkflows: 4,
+          correctedWorkflows: 3,
+          reworkedWorkflows: 2,
+          successfulOperations: 20,
+          failedOperations: 1,
+          inconsistentWorkflows: 0,
+          lastEventAt: "2026-11-23T17:30:00.000Z"
+        }
+      ],
+      safetySignalConfigVersions: ["runtime.rework-guided.v1"]
+    });
+  });
+
+  it("declares every improvement_events column the snapshot SQL reads, all within the enum-only allowlist", () => {
+    const columns = migrationEventColumns();
+    expect(columns).toEqual(expect.arrayContaining(["contributor_hash", "role_class", "field_key", "disposition", "model_label"]));
+    const referenced = columns.filter((column) => new RegExp(`\\b${column}\\b`, "u").test(improvementOpportunitySnapshotEventsSql));
+    expect([...referenced].sort()).toEqual([...improvementOpportunitySnapshotEventColumns].sort());
+    for (const column of improvementOpportunitySnapshotEventColumns) {
+      expect(improvementAnalysisReadableEventColumns).toContain(column);
+    }
+  });
+
+  it("records dataset, receipt, and candidate in order under the analysis advisory lock", async () => {
+    const transaction = new AnalysisTransaction();
+    const store = new PostgresImprovementStore(new AnalysisPool(transaction));
+    const record = analysisRecord();
+    const result = await store.recordAnalysisCandidate(syntheticAdminScope, record);
+
+    expect(result).toEqual({
+      status: "created",
+      candidateId: record.candidate.candidateId,
+      revision: 1,
+      candidateStatus: "evaluated"
+    });
+    const texts = transaction.queries.map((query) => query.text);
+    const index = (pattern: RegExp) => texts.findIndex((text) => pattern.test(text));
+    const lock = transaction.queries.find((query) => /pg_advisory_xact_lock/u.test(query.text));
+    expect(lock?.values).toEqual([syntheticAdminScope.accountId, `analysis:${record.candidate.candidateConfigVersion}`]);
+    expect(index(/^BEGIN$/u)).toBe(0);
+    expect(index(/pg_advisory_xact_lock/u)).toBeLessThan(index(/INSERT INTO improvement_evaluation_datasets/u));
+    expect(index(/INSERT INTO improvement_evaluation_datasets/u)).toBeLessThan(index(/INSERT INTO improvement_evaluation_receipts/u));
+    expect(index(/INSERT INTO improvement_evaluation_receipts/u)).toBeLessThan(index(/INSERT INTO improvement_candidates/u));
+    expect(texts.at(-1)).toBe("COMMIT");
+    const datasetInsert = transaction.queries.find((query) => /INSERT INTO improvement_evaluation_datasets/u.test(query.text));
+    expect(datasetInsert?.text).toContain("'frozen'");
+    expect(datasetInsert?.values).toEqual([
+      syntheticAdminScope.accountId,
+      "demo",
+      true,
+      record.dataset.datasetId,
+      record.dataset.datasetVersion,
+      "synthetic",
+      record.dataset.fixtureCount
+    ]);
+    expect(transaction.receipts.get(record.candidate.evaluationReceiptId)?.dataset_id).toBe(record.dataset.datasetId);
+    expect(texts.some((text) => /INSERT INTO improvement_releases/u.test(text))).toBe(false);
+    expect(transaction.releaseCount).toBe(1);
+  });
+
+  it("reuses an open candidate with the same status tuple without inserting", async () => {
+    const record = analysisRecord();
+    const openId = "50000000-0000-4000-8000-0000000000d4";
+    const transaction = new AnalysisTransaction([
+      {
+        candidate_id: "50000000-0000-4000-8000-0000000000d5",
+        revision: 1,
+        status: "evaluated",
+        hard_gate_status: "not_evaluated",
+        data_quality_status: "not_evaluated",
+        correction_regression_status: "not_evaluated",
+        rework_regression_status: "not_evaluated",
+        error_regression_status: "not_evaluated",
+        abandonment_regression_status: "not_evaluated"
+      },
+      {
+        candidate_id: openId,
+        revision: 1,
+        status: "released",
+        hard_gate_status: record.candidate.hardGateStatus,
+        data_quality_status: record.candidate.dataQualityStatus,
+        correction_regression_status: record.candidate.correctionRegressionStatus,
+        rework_regression_status: record.candidate.reworkRegressionStatus,
+        error_regression_status: record.candidate.errorRegressionStatus,
+        abandonment_regression_status: record.candidate.abandonmentRegressionStatus
+      }
+    ]);
+    const store = new PostgresImprovementStore(new AnalysisPool(transaction));
+    expect(await store.recordAnalysisCandidate(syntheticAdminScope, record)).toEqual({
+      status: "existing_open_candidate",
+      candidateId: openId,
+      revision: 1,
+      candidateStatus: "released"
+    });
+    const open = transaction.queries.find((query) => /candidate_config_version = \$2/u.test(query.text));
+    expect(open?.text).toContain("status IN ('evaluated', 'released') AND expires_at > CURRENT_TIMESTAMP");
+    expect(transaction.queries.some((query) => /\bINSERT\b/u.test(query.text))).toBe(false);
+  });
+
+  it("returns idempotent_existing when an identical rerun hits the same candidate id", async () => {
+    const transaction = new AnalysisTransaction();
+    const store = new PostgresImprovementStore(new AnalysisPool(transaction));
+    const record = analysisRecord();
+    expect((await store.recordAnalysisCandidate(syntheticAdminScope, record)).status).toBe("created");
+    expect(await store.recordAnalysisCandidate(syntheticAdminScope, record)).toEqual({
+      status: "idempotent_existing",
+      candidateId: record.candidate.candidateId,
+      revision: 1,
+      candidateStatus: "evaluated"
+    });
+    expect(transaction.candidates.size).toBe(1);
+  });
+
+  it("blocks when the candidate configuration version already holds different values", async () => {
+    const record = analysisRecord();
+    const transaction = new AnalysisTransaction([], {
+      version: record.candidate.candidateConfigVersion,
+      row: {
+        layout_density: "compact",
+        default_tab: "cases",
+        default_sort: "updated_desc",
+        optional_shortcuts: [],
+        workflow_presentation: "standard"
+      }
+    });
+    const store = new PostgresImprovementStore(new AnalysisPool(transaction));
+    expect(await store.recordAnalysisCandidate(syntheticAdminScope, record)).toEqual({
+      status: "blocked",
+      candidateId: null,
+      revision: null,
+      candidateStatus: null
+    });
+    expect(transaction.inserts("improvement_candidates")).toBe(0);
   });
 
   it("suppresses role breakdown below five distinct contributors", async () => {

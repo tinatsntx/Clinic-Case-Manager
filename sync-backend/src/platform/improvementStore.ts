@@ -9,6 +9,13 @@ import type {
   ImprovementSafetySignal,
   ImprovementSummary
 } from "./improvementContracts";
+import type {
+  ImprovementAnalysisCandidateRecord,
+  ImprovementAnalysisWriteResult,
+  ImprovementOpportunitySnapshot
+} from "./improvementAnalysisRun";
+
+export type { ImprovementAnalysisWriteResult } from "./improvementAnalysisRun";
 
 export type ImprovementWriteStatus = "created" | "idempotent_existing" | "blocked";
 
@@ -46,6 +53,13 @@ export interface ImprovementStore {
   createRelease(scope: ImprovementAccountScope, release: ImprovementReleaseInput): Promise<ImprovementAdminWriteResult>;
   createRollback(scope: ImprovementAccountScope, rollback: ImprovementRollbackInput): Promise<ImprovementAdminWriteResult>;
   recordSafetySignal(scope: ImprovementAccountScope, signal: ImprovementSafetySignal): Promise<ImprovementAdminWriteResult>;
+  /** Read-only, account-scoped, enum-only per-configuration workflow counts for the analysis run. */
+  getOpportunitySnapshot(scope: ImprovementAccountScope): Promise<ImprovementOpportunitySnapshot>;
+  /** Writes dataset + receipt + candidate in one transaction; never creates a release. */
+  recordAnalysisCandidate(
+    scope: ImprovementAccountScope,
+    record: ImprovementAnalysisCandidateRecord
+  ): Promise<ImprovementAnalysisWriteResult>;
   close?: () => Promise<void>;
 }
 

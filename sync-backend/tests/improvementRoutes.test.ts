@@ -16,12 +16,19 @@ import {
   type ImprovementRollbackInput
 } from "../src/platform/improvementContracts";
 import {
+  improvementAnalysisReadableEventColumns,
+  type ImprovementAnalysisCandidateRecord,
+  type ImprovementOpportunitySnapshot
+} from "../src/platform/improvementAnalysisRun";
+import {
+  deriveImprovementContributorHash,
   ImprovementEventReplayConflictError,
   type ImprovementAccountScope,
   type ImprovementAdminWriteResult,
   type ImprovementEventWriteResult,
   type ImprovementStore
 } from "../src/platform/improvementStore";
+import { InMemoryImprovementStore } from "./helpers/inMemoryImprovementStore";
 
 const actorId = "synthetic-user-1";
 const accountId = "10000000-0000-4000-8000-000000000001";
@@ -99,6 +106,22 @@ class FakeImprovementStore implements ImprovementStore {
   }
   async recordSafetySignal() {
     return { status: "created" as const, revision: 1 };
+  }
+  snapshotCalls: ImprovementAccountScope[] = [];
+  analysisRecords: ImprovementAnalysisCandidateRecord[] = [];
+  snapshot: ImprovementOpportunitySnapshot = {
+    windowDays: 90,
+    eventColumnsRead: improvementAnalysisReadableEventColumns,
+    rows: [],
+    safetySignalConfigVersions: []
+  };
+  async getOpportunitySnapshot(scope: ImprovementAccountScope) {
+    this.snapshotCalls.push(scope);
+    return this.snapshot;
+  }
+  async recordAnalysisCandidate(_scope: ImprovementAccountScope, record: ImprovementAnalysisCandidateRecord) {
+    this.analysisRecords.push(record);
+    return { status: "created" as const, candidateId: record.candidate.candidateId, revision: 1, candidateStatus: "evaluated" };
   }
 }
 
@@ -500,6 +523,324 @@ describe("bounded improvement routes", () => {
         payload: { ...candidate(), accountId }
       });
       expect(rejected.statusCode).toBe(400);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+const analysisRunBody = { schemaVersion: improvementSchemaVersion };
+
+function analysisApp(
+  role: CaseProofAccountMembershipRecord["role"] | null,
+  improvements: ImprovementStore,
+  overrides: Parameters<typeof testConfig>[0] = {},
+  userId = actorId
+) {
+  const accounts = new FakeAccountStore();
+  accounts.memberships = role ? [{ ...membership(role), userId }] : [];
+  const app = buildApp({
+    config: testConfig({ improvementSystemEnabled: true, improvementHashSecret: hashSecret, ...overrides }),
+    caseProofAccountStore: accounts,
+    improvementStore: improvements
+  });
+  return { app, accounts };
+}
+
+function syntheticEvents(
+  configurationVersion: string,
+  runPrefix: string,
+  counts: { started: number; completed: number; succeeded: number }
+) {
+  const occurredAt = new Date(Date.now() - 60_000).toISOString();
+  const runId = (index: number) => `${runPrefix}0000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+  let serial = 0;
+  const next = (eventType: string, index: number, stage: string) =>
+    event({
+      eventId: `${runPrefix}1111111-0000-4000-8000-${String(serial++).padStart(12, "0")}`,
+      workflowRunId: runId(index),
+      occurredAt,
+      appSurface: "web",
+      workflow: "case_management",
+      stage,
+      eventType,
+      configurationVersion,
+      modelLabel: undefined
+    });
+  return [
+    ...Array.from({ length: counts.started }, (_, index) => next("workflow_started", index, "capture")),
+    ...Array.from({ length: counts.completed }, (_, index) => next("workflow_completed", index, "human_check")),
+    ...Array.from({ length: counts.succeeded }, (_, index) => next("sync_succeeded", index, "transport"))
+  ];
+}
+
+function batches<T>(items: T[], size = 100): T[][] {
+  return Array.from({ length: Math.ceil(items.length / size) }, (_, index) => items.slice(index * size, (index + 1) * size));
+}
+
+function canaryActor(): string {
+  for (let index = 0; index < 10_000; index += 1) {
+    const candidateActor = `synthetic-analysis-admin-${index}`;
+    const hash = deriveImprovementContributorHash(hashSecret, accountId, candidateActor);
+    if (Number.parseInt(hash.slice(0, 8), 16) % 100 < 10) return candidateActor;
+  }
+  throw new Error("no synthetic actor in the 10% canary bucket");
+}
+
+function release(candidateId: string, stage: ImprovementReleaseInput["stage"], releaseId: string): ImprovementReleaseInput {
+  return {
+    schemaVersion: improvementSchemaVersion,
+    releaseId,
+    candidateId,
+    stage,
+    expectedCandidateRevision: 1,
+    expiresAt: new Date(Date.now() + 60 * 24 * 60 * 60 * 1_000).toISOString()
+  };
+}
+
+describe("admin-triggered improvement analysis runs", () => {
+  it("is default-disabled before authentication or store access", async () => {
+    const improvements = new FakeImprovementStore();
+    const { app, accounts } = analysisApp("owner", improvements, { improvementSystemEnabled: false });
+    try {
+      const response = await app.inject({ method: "POST", url: "/v1/improvement/admin/analysis-runs", payload: analysisRunBody });
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toEqual({ error: "not_found" });
+      expect(accounts.lookups).toEqual([]);
+      expect(improvements.snapshotCalls).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("requires authentication when enabled", async () => {
+    const improvements = new FakeImprovementStore();
+    const { app, accounts } = analysisApp("owner", improvements, { devAuthEnabled: false });
+    try {
+      const response = await app.inject({ method: "POST", url: "/v1/improvement/admin/analysis-runs", payload: analysisRunBody });
+      expect(response.statusCode).toBe(401);
+      expect(accounts.lookups).toEqual([]);
+      expect(improvements.snapshotCalls).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it.each(["operator", "viewer"] as const)("rejects %s membership without touching the store", async (role) => {
+    const improvements = new FakeImprovementStore();
+    const { app } = analysisApp(role, improvements);
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/v1/improvement/admin/analysis-runs",
+        headers: { ...headers, "x-dev-role": "admin" },
+        payload: analysisRunBody
+      });
+      expect(response.statusCode).toBe(403);
+      expect(response.json()).toEqual({ error: "account_admin_required" });
+      expect(improvements.snapshotCalls).toEqual([]);
+      expect(improvements.analysisRecords).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it.each([
+    ["absent", []],
+    ["duplicate", [membership("owner"), { ...membership("owner"), membershipId: "80000000-0000-4000-8000-000000000008" }]]
+  ])("fails closed on %s membership", async (_label, memberships) => {
+    const accounts = new FakeAccountStore();
+    accounts.memberships = memberships;
+    const improvements = new FakeImprovementStore();
+    const app = buildApp({
+      config: testConfig({ improvementSystemEnabled: true, improvementHashSecret: hashSecret }),
+      caseProofAccountStore: accounts,
+      improvementStore: improvements
+    });
+    try {
+      const response = await app.inject({ method: "POST", url: "/v1/improvement/admin/analysis-runs", headers, payload: analysisRunBody });
+      expect(response.statusCode).toBe(403);
+      expect(response.json()).toEqual({ error: "exact_active_membership_required" });
+      expect(improvements.snapshotCalls).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it.each([
+    ["client account", { ...analysisRunBody, accountId }],
+    ["client window", { ...analysisRunBody, windowDays: 7 }],
+    ["missing schema version", {}]
+  ])("rejects %s before membership or store access", async (_label, payload) => {
+    const improvements = new FakeImprovementStore();
+    const { app, accounts } = analysisApp("owner", improvements);
+    try {
+      const response = await app.inject({ method: "POST", url: "/v1/improvement/admin/analysis-runs", headers, payload });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "invalid_improvement_analysis_run" });
+      expect(accounts.lookups).toEqual([]);
+      expect(improvements.snapshotCalls).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("refuses with 409 and no persistence when the snapshot reads a non-allowlisted column", async () => {
+    const improvements = new FakeImprovementStore();
+    improvements.snapshot = { ...improvements.snapshot, eventColumnsRead: [...improvementAnalysisReadableEventColumns, "contributor_hash"] };
+    const { app } = analysisApp("owner", improvements);
+    try {
+      const response = await app.inject({ method: "POST", url: "/v1/improvement/admin/analysis-runs", headers, payload: analysisRunBody });
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({ error: "improvement_analysis_input_refused" });
+      expect(improvements.analysisRecords).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("returns no_data for an account with no events", async () => {
+    const store = new InMemoryImprovementStore();
+    const { app } = analysisApp("owner", store);
+    try {
+      const response = await app.inject({ method: "POST", url: "/v1/improvement/admin/analysis-runs", headers, payload: analysisRunBody });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({ status: "no_data", candidate: null, released: false });
+      expect(store.candidates.size).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("does not double count a retried batch and reruns to the same candidate without releasing it", async () => {
+    const store = new InMemoryImprovementStore();
+    const { app } = analysisApp("owner", store);
+    const events = syntheticEvents("builtin.v1", "a", { started: 130, completed: 110, succeeded: 20 });
+    const [first, second, third] = batches(events);
+    expect([first.length, second.length, third.length]).toEqual([100, 100, 60]);
+    const post = (batch: unknown[]) =>
+      app.inject({
+        method: "POST",
+        url: "/v1/improvement/events/batch",
+        headers,
+        payload: { schemaVersion: improvementEventBatchSchemaVersion, events: batch }
+      });
+    const run = () => app.inject({ method: "POST", url: "/v1/improvement/admin/analysis-runs", headers, payload: analysisRunBody });
+    try {
+      for (const batch of [first, second, third]) {
+        const accepted = await post(batch);
+        expect(accepted.statusCode).toBe(202);
+        expect(accepted.json()).toMatchObject({ accepted: batch.length, duplicates: 0 });
+      }
+      const retried = await post(first);
+      expect(retried.statusCode).toBe(202);
+      expect(retried.json()).toMatchObject({ accepted: 0, duplicates: 100 });
+
+      const created = await run();
+      expect(created.statusCode).toBe(201);
+      const createdBody = created.json();
+      expect(createdBody).toMatchObject({
+        schemaVersion: "ccm.improvementAnalysisRun.v1",
+        status: "candidate_created",
+        released: false,
+        opportunity: { selectedProblem: "low_completion", proposedConfigVersion: "runtime.completion-guided.v1" },
+        candidate: { revision: 1, candidateConfigVersion: "runtime.completion-guided.v1", releasable: false }
+      });
+      // 110 completed / 130 started: the retried batch did not inflate either count.
+      expect(createdBody.comparison.baselineMetricBasisPoints).toBe(8462);
+      expect(created.body).not.toContain(accountId);
+      expect(created.body).not.toContain(actorId);
+
+      const rerun = await run();
+      expect(rerun.statusCode).toBe(200);
+      expect(rerun.json()).toMatchObject({ status: "candidate_existing", candidate: { candidateId: createdBody.candidate.candidateId } });
+      expect(store.candidates.size).toBe(1);
+      expect(store.releases).toEqual([]);
+
+      const config = await app.inject({ method: "GET", url: "/v1/improvement/config", headers });
+      expect(config.json()).toMatchObject({ source: "builtin", configVersion: "builtin.v1" });
+
+      const blocked = await app.inject({
+        method: "POST",
+        url: "/v1/improvement/admin/releases",
+        headers,
+        payload: release(createdBody.candidate.candidateId, "synthetic", "90000000-0000-4000-8000-0000000000e1")
+      });
+      expect(blocked.statusCode).toBe(409);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("serves a released analysis candidate from GET /config only after the human release ladder", async () => {
+    const store = new InMemoryImprovementStore();
+    const canaryUser = canaryActor();
+    const canaryHeaders = { "x-dev-user": canaryUser, "x-dev-role": "admin" };
+    const { app } = analysisApp("owner", store, {}, canaryUser);
+    const events = [
+      ...syntheticEvents("builtin.v1", "b", { started: 150, completed: 110, succeeded: 20 }),
+      ...syntheticEvents("runtime.completion-guided.v1", "c", { started: 110, completed: 105, succeeded: 20 })
+    ];
+    try {
+      for (const batch of batches(events)) {
+        const accepted = await app.inject({
+          method: "POST",
+          url: "/v1/improvement/events/batch",
+          headers: canaryHeaders,
+          payload: { schemaVersion: improvementEventBatchSchemaVersion, events: batch }
+        });
+        expect(accepted.statusCode).toBe(202);
+      }
+      const analysis = await app.inject({
+        method: "POST",
+        url: "/v1/improvement/admin/analysis-runs",
+        headers: canaryHeaders,
+        payload: analysisRunBody
+      });
+      expect(analysis.statusCode).toBe(201);
+      const candidateBody = analysis.json();
+      expect(candidateBody).toMatchObject({
+        status: "candidate_created",
+        released: false,
+        comparison: { status: "passed", baselineMetricBasisPoints: 7333, candidateMetricBasisPoints: 9545 },
+        candidate: { releasable: true }
+      });
+      const candidateId = candidateBody.candidate.candidateId as string;
+      const getConfig = async () =>
+        (await app.inject({ method: "GET", url: "/v1/improvement/config", headers: canaryHeaders })).json();
+      expect(await getConfig()).toMatchObject({ source: "builtin" });
+
+      const synthetic = await app.inject({
+        method: "POST",
+        url: "/v1/improvement/admin/releases",
+        headers: canaryHeaders,
+        payload: release(candidateId, "synthetic", "90000000-0000-4000-8000-0000000000f1")
+      });
+      expect(synthetic.statusCode).toBe(201);
+      expect(await getConfig()).toMatchObject({ source: "builtin" });
+
+      const early = await app.inject({
+        method: "POST",
+        url: "/v1/improvement/admin/releases",
+        headers: canaryHeaders,
+        payload: release(candidateId, "percent_10", "90000000-0000-4000-8000-0000000000f2")
+      });
+      expect(early.statusCode).toBe(409);
+
+      store.clockOffsetMs = 15 * 24 * 60 * 60 * 1_000;
+      const canary = await app.inject({
+        method: "POST",
+        url: "/v1/improvement/admin/releases",
+        headers: canaryHeaders,
+        payload: release(candidateId, "percent_10", "90000000-0000-4000-8000-0000000000f3")
+      });
+      expect(canary.statusCode).toBe(201);
+      expect(await getConfig()).toMatchObject({
+        source: "release",
+        configVersion: "runtime.completion-guided.v1",
+        workflowPresentation: "guided",
+        activeReleaseId: "90000000-0000-4000-8000-0000000000f3"
+      });
     } finally {
       await app.close();
     }

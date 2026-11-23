@@ -276,6 +276,16 @@ export const improvementSafetySignalSchema = z
   })
   .strict();
 
+export const improvementAnalysisRunSchemaVersion = "ccm.improvementAnalysisRun.v1" as const;
+
+// The admin-triggered analysis run accepts no client-chosen account, window, thresholds, or configuration.
+// Account scope comes from verified membership; everything else is fixed server-side.
+export const improvementAnalysisRunInputSchema = z
+  .object({
+    schemaVersion: z.literal(improvementSchemaVersion)
+  })
+  .strict();
+
 export type ImprovementEventInput = z.infer<typeof improvementEventInputSchema>;
 export type ImprovementEventBatch = z.infer<typeof improvementEventBatchSchema>;
 export type ImprovementConfigValues = z.infer<typeof improvementConfigValuesSchema>;
@@ -283,6 +293,7 @@ export type ImprovementCandidateInput = z.infer<typeof improvementCandidateInput
 export type ImprovementReleaseInput = z.infer<typeof improvementReleaseInputSchema>;
 export type ImprovementRollbackInput = z.infer<typeof improvementRollbackInputSchema>;
 export type ImprovementSafetySignal = z.infer<typeof improvementSafetySignalSchema>;
+export type ImprovementAnalysisRunInput = z.infer<typeof improvementAnalysisRunInputSchema>;
 
 export interface ImprovementStoredEvent extends ImprovementEventInput {
   accountId: string;

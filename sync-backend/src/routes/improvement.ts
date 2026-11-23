@@ -4,7 +4,9 @@ import { requireRole } from "../auth/auth";
 import type { AppConfig } from "../config";
 import { accountScopeSchema } from "../platform/accountIsolation";
 import type { CaseProofAccountMembershipRecord } from "../platform/caseProofAccountStoreContract";
+import { runImprovementAnalysis } from "../platform/improvementAnalysisRun";
 import {
+  improvementAnalysisRunInputSchema,
   improvementCandidateInputSchema,
   improvementEventBatchSchema,
   improvementReleaseInputSchema,
@@ -150,6 +152,20 @@ export function registerImprovementRoutes(
     if (!scope || !adminAllowed(scope, reply)) return;
     if (!store) return reply.code(503).send({ error: "improvement_store_unavailable" });
     return writeReply(reply, await store.createCandidate(scope, parsed.data));
+  });
+
+  // Owner/admin-triggered analysis run: reads only this account's enum-only event metadata, records at
+  // most one evaluated candidate, and never releases. No scheduler; a human triggers each run.
+  app.post("/v1/improvement/admin/analysis-runs", { onRequest, preHandler }, async (request, reply) => {
+    const parsed = improvementAnalysisRunInputSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: "invalid_improvement_analysis_run" });
+    const scope = await exactScope(request, reply, accountStore);
+    if (!scope || !adminAllowed(scope, reply)) return;
+    if (!store) return reply.code(503).send({ error: "improvement_store_unavailable" });
+    const result = await runImprovementAnalysis(store, scope);
+    if (result.status === "blocked") return reply.code(409).send({ error: "improvement_transition_blocked" });
+    if (result.status === "refused") return reply.code(409).send({ error: "improvement_analysis_input_refused" });
+    return reply.code(result.status === "candidate_created" ? 201 : 200).send(result);
   });
 
   app.post("/v1/improvement/admin/releases", { onRequest, preHandler }, async (request, reply) => {

@@ -222,11 +222,8 @@ final class ImprovementEventOutbox {
 
     @discardableResult
     private func pruneExpiredEvents(now: Date) -> Bool {
-        let expiredIDs = Set(state.events.filter { Self.isExpired($0.occurredAt, now: now) }.map(\.eventId))
-        guard !expiredIDs.isEmpty else { return false }
-        state.events.removeAll { expiredIDs.contains($0.eventId) }
-        replaceActiveReservation(afterRemoving: expiredIDs)
-        return true
+        // Unsent events are never time-pruned; they leave only on server ack, the existing count/byte bound, or user opt-out.
+        return false
     }
 
     static func isExpired(_ occurredAt: Date, now: Date) -> Bool {

@@ -4,7 +4,15 @@ This runbook is a plan. It is not a deployment approval by itself.
 
 **Authorization on record.** Tina Whatley, Nov 23, 2026, 11:43 AM CT (America/Chicago): "Build the drafts, and I approve overriding the patient-data rule so you can plan the production switch-on (each deploy still comes to me)."
 
-That decision covers writing this plan and the related draft code. It does not cover running any step. Every step marked **[TINA YES]** needs Tina's own, separate, explicit yes at the time it is run. A yes for one step does not carry over to the next step or to a later attempt.
+**Later decisions on record.** Tina Whatley's decisions of Nov 23, 2026, 12:57 PM CT, relayed by Casey:
+
+- The PHI gate may accept `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`. This recognizes her 2026-06-02 approval of production iPhone two-way sync. It is implemented in draft PR #164 (branch `eddie/improvement-gate-override`).
+- The switch-on ships from a release branch, `eddie/improvement-release-bd83734`. It is **not** a redeploy of `bd83734` and **not** a deploy of `main` (see "What `bd83734` Contains And What The Release Branch Adds").
+- Analysis of behavior-only improvement events is approved (Step 6).
+
+The release-branch head commit is written here as `RELEASE_HEAD_SHA_PLACEHOLDER`. Before this plan is used, the reviewer replaces every occurrence with the full 40-character SHA of the reviewed head. If any occurrence is still the placeholder, stop.
+
+None of these decisions covers running any step. They cover writing this plan and the related draft code. Every step marked **[TINA YES]** needs Tina's own, separate, explicit yes at the time it is run. A yes for one step does not carry over to the next step or to a later attempt.
 
 Synthetic examples only. Do not put real names, patient identifiers, OIDC user IDs, account IDs, secret values, tokens, database URLs, raw logs, or screenshots in this file, in chat, in tickets, or in commits.
 
@@ -13,13 +21,14 @@ Synthetic examples only. Do not put real names, patient identifiers, OIDC user I
 - Render service: `clinic-case-manager-sync-backend-phi-production` (`srv-d8es4ahkh4rs73ccgldg`)
 - Public API: `https://api.cliniccasemanager.app`
 - Live commit: `bd83734ad374e3650861c6f634242e5142edf01d`, deploy `dep-da59u5qjobas73e1qi5g`, Aug 23, 2026. This comes from the Nov 23, 2026 read-only diagnosis (Render GET calls plus a `/health` probe). It is not re-read by this plan.
+- Commit to deploy: `RELEASE_HEAD_SHA_PLACEHOLDER`, the head of `eddie/improvement-release-bd83734` (Step 3).
 - The Render service ID and deploy ID above are non-secret infrastructure IDs. They are kept on purpose so the target can be checked exactly. They are not secrets, account IDs, or patient data.
 - `autoDeploy` is off for this service (`deploy/render/web-sync-phi-production.yaml`).
 - The Render build is the `sync-backend/Dockerfile`. Its only start command is `node dist/server.js`.
 
 ## What The Code Does
 
-The facts below are from commit `bd83734`. The improvement route, the improvement stores, migration 035, and `server.ts` are byte-identical on `main`. The relevant parts of `config.ts` and `app.ts` did not change either.
+The facts below are from commit `bd83734`. The improvement route, the improvement stores, migration 035, and `server.ts` are byte-identical on `main`. The relevant parts of `config.ts` and `app.ts` did not change either. The release branch keeps every fact below. It adds one admin route and one env var, listed after the bullets.
 
 - `IMPROVEMENT_SYSTEM_ENABLED` defaults to `false`. When it is not true, an `onRequest` hook answers every `/v1/improvement/*` route with `404 {"error":"not_found"}`. This happens before authentication. When the flag is on, a caller with no token gets `401 {"error":"authentication_required"}`.
 - When the flag is on, `IMPROVEMENT_HASH_SECRET` must be at least 32 characters after trimming. If it is not, `loadConfig()` throws, the process exits, and the service does not boot.
@@ -29,26 +38,26 @@ The facts below are from commit `bd83734`. The improvement route, the improvemen
 - One upload batch holds 1 to 100 events. If any event in a batch has `occurredAt` more than 90 days old (or more than 5 minutes in the future), the server rejects the whole batch with `400`.
 - An authenticated `GET /v1/improvement/config` is not read-only on the database. The first call for an account inserts the built-in `builtin.v1` row into `improvement_workflow_configs`.
 
-## Known Blocker: The PHI Gate Requires iPhone Sync Off [TINA YES: gate decision]
+What the release branch adds, from the draft #165 diff (branch `eddie/improvement-analysis-job`). Re-check it on the release head ("Release Branch Verification"):
 
-**Status: switch-on is BLOCKED before secret entry (Step 1).** Nothing in Steps 1 through 3 starts until Tina records the decision below.
+- `POST /v1/improvement/admin/analysis-runs`. It uses the same flag hook, the same `viewer` role check, the same exact-membership scope, and the same owner-or-admin check as the other admin routes. A human triggers each run. Nothing schedules it, and it never releases.
+- `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS`. It is empty by default. `loadConfig()` parses it at **every** boot, **even when `IMPROVEMENT_SYSTEM_ENABLED` is off**. A malformed value stops the server from booting, so the service does not go live (Step 6.2 lists the rules). At `bd83734` the variable is not read at all.
+- No migration. The analysis run reads and writes only tables created by migration 035.
 
-Step 1A is currently **known to FAIL**:
+## Resolved: The iPhone Gate Conflict (Historical Note)
 
-- At `bd83734`, on `main`, and in draft (a), `scripts/web-sync-phi-production-gate.mjs` fails `IPHONE_BIDIRECTIONAL_SYNC_ENABLED` unless it is `false`. The message is "the backend iPhone sync API is not approved for this gate."
-- Production has had `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true` since 2026-06-02, with the owner's explicit approval (`phi-production-runbook.md`, PHI Production Resources).
-- Draft (a)'s preflight runs the same PHI gate when `IMPROVEMENT_SYSTEM_ENABLED=true`. So the same check makes **both** scripts fail.
+In earlier rounds of this plan, Step 1A was known to FAIL. At `bd83734` and on `main`, `scripts/web-sync-phi-production-gate.mjs` fails `IPHONE_BIDIRECTIONAL_SYNC_ENABLED` unless it is `false`. But production has had `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true` since 2026-06-02, with the owner's explicit approval (`phi-production-runbook.md`, PHI Production Resources). Two choices were offered then: a gate change, or a written waiver of the one check.
 
-This runbook does not change any gate. Tina chooses exactly one of:
+Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT (relayed by Casey) resolved it in favor of the gate change. Draft #164 changes the PHI gate as follows:
 
-1. **Approve a gate change.** A separately reviewed change to the PHI gate recognizes her 2026-06-02 iPhone sync approval. Then re-run Step 1A from a checkout with that change, using the real value `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`. Both scripts must report `PASS`.
-2. **Waive this one check, in writing.** Tina waives only the pre-existing `IPHONE_BIDIRECTIONAL_SYNC_ENABLED` check, for this switch-on only. Every other check must still pass. See Step 1A for what option 2 can and cannot show.
+- An explicit `true` or an explicit `false` passes.
+- A whitespace-padded value, an unset value, or an unrecognized value still fails.
 
-**Never substitute `false` locally.** Setting `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false` in a local env file to get a `PASS` would check a configuration that is not the production one. That would make the verification invalid. Use the real value, `true`, in both options.
+The release branch contains #164. The waiver option is withdrawn. Step 1A now requires `PASS` from both scripts, run from the release-branch head.
 
-**This is a procedural gate.** Neither gate script runs during the Render build or deploy. The Render image is built from `rootDir: sync-backend`, so it does not include `scripts/`, and it starts with `node dist/server.js`. No `.github/workflows` file runs either script (see "What `bd83734` Contains"). A failing gate does not stop a deploy. The stop exists only because this runbook says so, which means it depends on people following it.
+**Never substitute `false` locally.** Setting `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false` in a local env file to get a `PASS` would check a configuration that is not the production one. That would make the verification invalid. Use the real value, `true`.
 
-Record the choice (1 or 2), the date, and, for option 2, the written waiver (no values) before Step 1.
+**This is a procedural gate.** Neither gate script runs during the Render build or deploy. The Render image is built from `rootDir: sync-backend`, so it does not include the root `scripts/` directory. Its `tsc` build compiles only `sync-backend/src`, and the image copies only `dist/`, `node_modules/`, and one assets folder. It starts with `node dist/server.js`. No `.github/workflows` file runs either script. A failing gate does not stop a deploy. The stop exists only because this runbook says so, which means it depends on people following it.
 
 ## Pre-Checks (Read-Only)
 
@@ -64,7 +73,50 @@ Expected:
 - `/health`: HTTP `200`, `ok: true`, `buildCommit` = `bd83734ad374e3650861c6f634242e5142edf01d`.
 - `/v1/improvement/config`: HTTP `404` with body `{"error":"not_found"}`. This means the flag is off. An unknown route gives the same body, but the route is known to exist at `bd83734`.
 
-If `buildCommit` is anything else, stop. This plan assumes `bd83734`.
+If `buildCommit` is anything else, stop. This plan assumes `bd83734` is live before Step 3.
+
+### Release Branch Verification (Read-Only, Before Step 1)
+
+This is a local, read-only `git` check, so it needs no yes. Anyone can run it in any clone of `tinatsntx/Clinic-Case-Manager`. It checks that `RELEASE_HEAD_SHA_PLACEHOLDER` is the commit this plan describes.
+
+```sh
+git fetch origin
+BASE=bd83734ad374e3650861c6f634242e5142edf01d
+REL=RELEASE_HEAD_SHA_PLACEHOLDER
+
+# R1. The SHA is a commit on the pushed release branch.
+git cat-file -t "$REL"                                  # expect: commit
+git branch -r --contains "$REL"                         # expect: origin/eddie/improvement-release-bd83734
+git rev-parse origin/eddie/improvement-release-bd83734  # expect: equals $REL (the reviewed head)
+
+# R2. It is bd83734 plus release commits only: no main commits, no merges.
+git merge-base --is-ancestor "$BASE" "$REL" && echo base-ok
+test "$(git merge-base origin/main "$REL")" = "$BASE" && echo no-main-commits
+git rev-list --merges "$BASE..$REL" | wc -l             # expect: 0
+git log --oneline "$BASE..$REL"                         # expect: only the reviewed #164 and #165 squash commits
+
+# R3. Changed paths are limited to docs, the two gate scripts, and improvement server files and tests.
+git diff --name-only "$BASE" "$REL" | grep -Ev '^(docs/|scripts/web-sync-(phi-production-gate|production-preflight)\.mjs$|sync-backend/tests/|sync-backend/scripts/improvement-[a-z-]+\.(mjs|ts)$|sync-backend/\.env\.example$|sync-backend/src/config\.ts$|sync-backend/src/routes/improvement\.ts$|sync-backend/src/platform/(improvement[A-Za-z]*|postgresImprovementStore)\.ts$)'
+                                                        # expect: no output
+
+# R4. No migration, build, or deploy-config change. Migrations still end at 038.
+git diff --quiet "$BASE" "$REL" -- sync-backend/src/db/migrations && echo migrations-unchanged
+git diff --quiet "$BASE" "$REL" -- sync-backend/package.json sync-backend/package-lock.json sync-backend/Dockerfile sync-backend/tsconfig.json deploy/ .github/ && echo build-unchanged
+git ls-tree --name-only "$REL" sync-backend/src/db/migrations/ | tail -1
+                                                        # expect: sync-backend/src/db/migrations/038_caseproof_synthetic_vision_asset_acceptance.sql
+
+# R5. Improvement routes: the six bd83734 routes plus admin/analysis-runs, each with the flag hook.
+git grep -n 'app\.\(get\|post\)("/v1/improvement' "$REL" -- sync-backend/src/routes/improvement.ts
+                                                        # expect: 7 lines, each containing { onRequest
+```
+
+Continue only if every line gives the expected result. Any other result means the head is not the reviewed release, so stop. In particular, a changed migration directory, a migration above `038`, or any path that R3 prints is a stop.
+
+What was checked while this plan was written (Nov 23, 2026, local clone, no network):
+
+- At that time, the release branch held only the #164 squash (`bbefdbc8`). R2, R3, and R4 passed for it. Its diff against `bd83734` touched only `docs/`, the two gate scripts, and three `sync-backend/tests/` files, and no `sync-backend/src` file.
+- The #165 diff (branch `eddie/improvement-analysis-job`, against `main`) passed the R3 filter, added no migration, and gave 7 routes under R5.
+- The final head with #165 squashed onto `bd83734` did not exist yet. So the checks above must be run on `RELEASE_HEAD_SHA_PLACEHOLDER` itself.
 
 ### Migration-On-Start Flags (Confirm With Tina, Do Not Change)
 
@@ -79,15 +131,20 @@ Before any deploy, Tina reads these names and values in the Render dashboard Env
 What this means for migration 035 (`035_bounded_improvement_system.sql`):
 
 - **If `RUN_MIGRATIONS_ON_START=false` (expected):** the deploy does not touch the schema. Migration 035 must already be applied. Nothing checks the schema at boot, so a missing 035 does not stop the service from booting. Instead, the first retention-maintenance run logs `Bounded improvement retention maintenance failed.` right after boot, and authenticated improvement requests return `500`. Step 5 is what proves 035 is present.
-- **If `RUN_MIGRATIONS_ON_START=true`:** the runner from the `bd83734` tree takes a Postgres advisory lock, checks the append-only `ccm_schema_migrations` ledger, and applies every pending migration up to `038`. That can include 035, 036, 037, and 038, not just 035. Each migration runs in its own transaction. If the ledger table does not exist yet, the first run replays the whole rerunnable sequence and records receipts. Migration 037 fails closed if any user already has more than one active membership in one account. Any failure makes the process exit, so the deploy does not go live. Running migrations against the PHI database is a separate approved migration window (`docs/caseproof-production-migration-execution-plan.md`; `phi-production-runbook.md` "Backend Env"). This runbook does not include that window. If the value is `true`, stop and ask Tina.
+- **If `RUN_MIGRATIONS_ON_START=true`:** the runner from the release-branch tree takes a Postgres advisory lock, checks the append-only `ccm_schema_migrations` ledger, and applies every pending migration up to `038`. The release branch has the same migration set as `bd83734` (Release Branch Verification, R4). That can include 035, 036, 037, and 038, not just 035. Each migration runs in its own transaction. If the ledger table does not exist yet, the first run replays the whole rerunnable sequence and records receipts. Migration 037 fails closed if any user already has more than one active membership in one account. Any failure makes the process exit, so the deploy does not go live. Running migrations against the PHI database is a separate approved migration window (`docs/caseproof-production-migration-execution-plan.md`; `phi-production-runbook.md` "Backend Env"). This runbook does not include that window. If the value is `true`, stop and ask Tina.
 
 **Recommended:** run Step 5 (read-only) before Step 1. It does not depend on the flag, and it shows early whether 035 and the membership row exist. If 035 is missing, stop. A migration window with its own **[TINA YES: migration window]** comes first. That window is outside this runbook.
 
 ### Saving Env Changes Without A Deploy (Required Before Any Save)
 
-On Jun 2, 2026, a saved env change on this service started a deploy of the then-current `main` (`phi-production-runbook.md`, cutover status). `main` is not the code that should run (see Step 3).
+On Jun 2, 2026, a saved env change on this service started a deploy of the then-current `main` (`phi-production-runbook.md`, cutover status). `main` is not the code that should run (see Step 3). The service's linked branch stays `main` through this whole plan, because Step 3 deploys a specific commit and does not change the linked branch. So any deploy that an env save triggers would build `main`, not the release.
 
-Before Tina saves **any** env change in this runbook (the secret in Step 1, the flag in Step 2, or the flag in Rollback), she first opens the Render Environment editor and confirms that it offers a save option that does not start a deploy. She confirms this before typing or pasting a value.
+Before Tina saves **any** env change in this runbook, she first opens the Render Environment editor and confirms that it offers a save option that does not start a deploy. She confirms this before typing or pasting a value. "Any env change" means all of these:
+
+- the secret (Step 1);
+- the flag (Step 2);
+- `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` (Step 6.2);
+- every Rollback change.
 
 - If such an option is there, use only that option. Do not pick any option that saves and deploys.
 - If the editor offers only save-and-deploy, **stop before saving**. Do not save. Ask Tina how to proceed. A save that deploys `main` is exactly what this runbook must avoid.
@@ -95,7 +152,7 @@ Before Tina saves **any** env change in this runbook (the secret in Step 1, the 
 
 ## Step 1 — Enter The Hash Secret [TINA YES: secret entry]
 
-Prerequisite: Tina has recorded the gate decision ("Known Blocker"). Without it, stop here. Do not generate or enter the secret.
+Prerequisite: "Release Branch Verification" passed for `RELEASE_HEAD_SHA_PLACEHOLDER`, and no placeholder is left in this file. Without that, stop here. Do not generate or enter the secret.
 
 1. On her own machine, Tina generates a random secret of at least 32 characters, for example `openssl rand -base64 48`. That command prints 64 characters.
 2. Tina confirms the save-without-deploy option ("Saving Env Changes Without A Deploy"). If there is none, stop here.
@@ -113,14 +170,24 @@ Prerequisite: Tina has recorded the gate decision ("Known Blocker"). Without it,
 
 Rotate only when there is a reason to, such as suspected exposure, and record the date.
 
-## Step 1A — Gate And Preflight PASS Against The Proposed Env (Prerequisite For Step 2)
+## Step 1A — Gate And Preflight PASS From The Release Head (Prerequisite For Step 2)
 
-At `bd83734` and on `main`, `scripts/web-sync-phi-production-gate.mjs` and `scripts/web-sync-production-preflight.mjs` FAIL unless `IMPROVEMENT_SYSTEM_ENABLED=false`. Both are in `phi-production-runbook.md` "Required Sequence" (steps 4 and 9). Draft (a) (branch `eddie/improvement-gate-override`) changes both scripts to accept `IMPROVEMENT_SYSTEM_ENABLED=true` when `IMPROVEMENT_HASH_SECRET` is at least 32 characters after trimming. The same rule is in `config.ts`. Draft (a) keeps the PHI gate's `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=false` check, so against the real production env this step is **known to FAIL** until Tina makes the gate decision ("Known Blocker").
+At `bd83734` and on `main`, `scripts/web-sync-phi-production-gate.mjs` and `scripts/web-sync-production-preflight.mjs` FAIL unless `IMPROVEMENT_SYSTEM_ENABLED=false`. Both are in `phi-production-runbook.md` "Required Sequence" (steps 4 and 9).
 
-Step 2 does not start until Step 1A has a recorded result under that decision (option 1 or option 2 below), against the proposed env:
+The release branch contains #164, which changes both scripts:
 
-1. Tina uses a local checkout of the reviewed draft (a) commit and records that commit SHA. The scripts are not in the Render Docker image (`rootDir: sync-backend`; start command `node dist/server.js`). This check therefore does not change what is deployed. The backend stays pinned to `bd83734`.
-2. On her own machine, Tina updates the two untracked gate env files that `phi-production-runbook.md` already uses: `.env.phi-production-preflight.local` (preflight) and `.env.phi-production.local` (PHI gate), at the checkout root. Both match `.env.*.local` in `.gitignore`. Each file holds the current Render values plus the proposed change: `IMPROVEMENT_SYSTEM_ENABLED=true` and the Step 1 `IMPROVEMENT_HASH_SECRET`. Tina enters the values herself. Nobody else sees them, and the files are never committed, attached, or pasted anywhere.
+- Both accept `IMPROVEMENT_SYSTEM_ENABLED=true` when `IMPROVEMENT_HASH_SECRET` is at least 32 characters after trimming. The same rule is in `config.ts`.
+- With the flag `true`, the preflight runs the PHI gate. It also runs four target checks: `VITE_API_BASE_URL`, `CORS_ORIGIN`, `VITE_OIDC_REDIRECT_URI`, and `DATABASE_URL`.
+- The PHI gate accepts `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true` or `false` (Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT, relayed by Casey). A padded or unset value fails.
+
+So against the real production env, both scripts are expected to `PASS`. Step 2 does not start until both have reported `PASS`:
+
+1. Tina uses a local checkout of exactly `RELEASE_HEAD_SHA_PLACEHOLDER`, and confirms it with `git rev-parse HEAD`. Do not use a checkout of `main`, `bd83734`, or the #164 branch alone. The scripts are not in the Render Docker image, so this check does not change what is deployed.
+2. On her own machine, Tina updates the two untracked gate env files that `phi-production-runbook.md` already uses, at the checkout root. Both match `.env.*.local` in `.gitignore`.
+   - `.env.phi-production-preflight.local` is for the preflight.
+   - `.env.phi-production.local` is for the PHI gate.
+
+   Each file holds the current Render values plus the proposed changes: `IMPROVEMENT_SYSTEM_ENABLED=true` and the Step 1 `IMPROVEMENT_HASH_SECRET`. If Step 6 ordering B is chosen, add the proposed `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` value too, so that the files match the proposed env. Tina enters the values herself. Nobody else sees them, and the files are never committed, attached, or pasted anywhere.
 3. From `sync-backend/` in that checkout:
 
    ```sh
@@ -131,42 +198,66 @@ Step 2 does not start until Step 1A has a recorded result under that decision (o
    Both scripts only read the process env and the file. They import only `node:fs`, `node:path`, and `node:url`, and they make no network or database calls. Their reports print variable names, safe hostnames, and actions, never secret values. Share only `PASS`/`FAIL` and the names of any failed checks.
 4. Never commit the files. `phi-production-runbook.md` says: "Do not commit tokens or env files."
 
-The env files hold the **real** production values. That includes `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`. Never change it to `false` to get a `PASS` ("Known Blocker").
+Rules for this step:
 
-**Option 1 (gate change approved).** Run from a checkout that includes draft (a) and the separately reviewed gate change, and record both SHAs. Both scripts must report `PASS`. Any `FAIL` stops Step 2, including a FAIL for a check unrelated to improvement. Resolving unrelated failures is outside this runbook. Record the date, the SHAs, and the two PASS results (no values) before Step 2.
+- The env files hold the **real** production values. That includes `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`, written exactly as `true` with no padding. Never change it to `false` to get a `PASS` ("Resolved: The iPhone Gate Conflict").
+- Both scripts must report `PASS`. Any `FAIL` stops Step 2, including a FAIL for a check unrelated to improvement. Resolving unrelated failures is outside this runbook. There is no waiver path.
+- The gate scripts do not check `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS`. Its format is checked by Step 6.1 and by the server at boot.
 
-**Option 2 (one check waived in writing).** The PHI gate's only failed check must be `IPHONE_BIDIRECTIONAL_SYNC_ENABLED`. Any other failed name stops Step 2. Before choosing option 2, Tina must know what it leaves unverified, and her written waiver must say so too:
+**Manual `DATABASE_URL` match (required).** The preflight cannot compare `DATABASE_URL` with `PHI_DATABASE_NAME`, because that is a Render resource name. It only rejects known non-PHI targets. So Tina also confirms, privately, that `DATABASE_URL` on `srv-d8es4ahkh4rs73ccgldg` is the connection string of the PHI production database resource that `PHI_DATABASE_NAME` names, as shown for that resource in the Render dashboard. She also confirms that each value in the two local env files equals the Render value. Record only `pass` or `fail`. If it cannot be confirmed, it is `fail`. Never write down, paste, screenshot, or read aloud any value, host, user, or database name.
 
-- When the PHI gate fails, draft (a)'s preflight reports `IMPROVEMENT_SYSTEM_ENABLED` as failed ("must pass scripts/web-sync-phi-production-gate.mjs"), then returns early.
-- So under option 2 the preflight never runs draft (a)'s four improvement target checks: `VITE_API_BASE_URL`, `CORS_ORIGIN`, `VITE_OIDC_REDIRECT_URI`, and `DATABASE_URL`.
-- That means option 2 **cannot show** that every other check passed. The preflight's failed names must be exactly `IMPROVEMENT_SYSTEM_ENABLED`, but those four checks stay unverified.
-- Option 1 does not have this gap.
+Record these before Step 2, with no values:
 
-Record the date, the draft (a) SHA, the waiver, and the exact failed-check names (no values) before Step 2.
+- the date;
+- `RELEASE_HEAD_SHA_PLACEHOLDER`, as the checked-out SHA;
+- the two `PASS` results;
+- the manual `DATABASE_URL` result.
 
-This check does not need draft (a) to be merged or deployed. It needs draft (a) to be reviewed.
+This check does not need the release branch to be merged or deployed. It needs the release head to be reviewed.
 
 ## Step 2 — Enable The Flag [TINA YES: env change]
 
-Prerequisites: Step 1 is done. Step 1A recorded either `PASS` from both scripts (option 1) or the option 2 result plus Tina's written waiver, all against the proposed env with the real `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`.
+Prerequisites:
+
+- Step 1 is done.
+- Step 1A recorded `PASS` from both scripts and `pass` for the manual `DATABASE_URL` match. They were run from a checkout of `RELEASE_HEAD_SHA_PLACEHOLDER`, against the proposed env, with the real `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`.
+
+If any of these is missing, or Step 1A was run from another commit, do not start Step 2.
 
 Tina first confirms the save-without-deploy option ("Saving Env Changes Without A Deploy"). If the editor offers only save-and-deploy, stop before saving. Then she sets `IMPROVEMENT_SYSTEM_ENABLED=true` on the same service, using only the save-without-deploy option.
 
 If the service is synced from a Render Blueprint, a later Blueprint sync would likely set the flag back to `"false"`, because `deploy/render/web-sync-phi-production.yaml` pins it. This plan does not verify whether Blueprint sync is used.
 
-## Step 3 — Redeploy The Same Commit [TINA YES: deploy]
+## Step 3 — Deploy The Release-Branch Head [TINA YES: deploy]
 
-Tina starts a manual deploy of exactly `bd83734ad374e3650861c6f634242e5142edf01d`. In the dashboard that is "Deploy a specific commit". Through the API it is a deploy with `commitId` set to that SHA.
+Tina deploys exactly `RELEASE_HEAD_SHA_PLACEHOLDER` from the Render dashboard:
 
-Do **not** use "Deploy latest commit". Do **not** use "Clear build cache & deploy" (it builds the latest commit). Do **not** deploy `main`.
+1. Open `srv-d8es4ahkh4rs73ccgldg`.
+2. Choose **Manual Deploy > Deploy a specific commit**.
+3. Paste the **full** 40-character SHA, `RELEASE_HEAD_SHA_PLACEHOLDER`. Do not type a short SHA, and do not pick a commit from the branch list by its message. Before confirming, check that the SHA shown equals the one recorded in Step 1A.
 
-`main` (`9f1c40e9`) is six sync-backend commits ahead of `bd83734`. It ships:
+Through the API, the same action is a deploy with `commitId` set to that SHA. This plan uses the dashboard.
+
+How this deploy behaves. These are Render behaviors as described in the switch-on brief. This plan has not tested them:
+
+- Render deploys a commit from any branch of the linked repo. The commit only has to be pushed and reachable.
+- It does **not** change the service's linked branch. That stays `main`.
+- A dashboard deploy of a specific commit also turns auto-deploy off. Auto-deploy is already off for this service, so nothing changes.
+- If the dashboard does not accept the SHA, stop and ask Tina. Do not fall back to another deploy option.
+
+Do **not** use "Deploy latest commit". Do **not** use "Clear build cache & deploy", because it builds the latest commit of the linked branch, `main`. Do **not** deploy `main`. Do **not** redeploy `bd83734` for the switch-on: it lacks the analysis route and the approvals variable ("What `bd83734` Contains And What The Release Branch Adds"). Redeploying `bd83734` is the full-revert path in Rollback only.
+
+**Keep the release branch.** Do not delete `eddie/improvement-release-bd83734`, and do not force-push it, while `RELEASE_HEAD_SHA_PLACEHOLDER` is live or is the rollback target. The commit must stay reachable in the repo for rebuilds and for Rollback redeploys.
+
+Why not `main`. `main` (`9f1c40e9`) is six sync-backend commits ahead of `bd83734`. It ships:
 
 - #149 (`14a38ab7`), which changes server pull positions;
 - migrations `039_cdl_case_sync_changed_at.sql` and `040_cdl_case_sync_feed_index.sql`, which add `cdl_cases.sync_xid` and a concurrent index;
 - dependency and validation changes.
 
-Code on `main` queries `cdl_cases.sync_xid` (`sync-backend/src/db/postgres.ts`). Migration 039 adds that column. If 039 has not been applied to the PHI database, those queries fail. `RUN_MIGRATIONS_ON_START=false` only says what boot will do. It does not say which migrations a separate window has already applied, and this plan has not checked whether 039 is present. With migrations on, a `main` deploy would run any pending 039 and 040 against PHI rows without their own review. Pinning `bd83734` avoids both: that code does not use `sync_xid`, and its migration set ends at `038`.
+Code on `main` queries `cdl_cases.sync_xid` (`sync-backend/src/db/postgres.ts`). Migration 039 adds that column. If 039 has not been applied to the PHI database, those queries fail. `RUN_MIGRATIONS_ON_START=false` only says what boot will do. It does not say which migrations a separate window has already applied, and this plan has not checked whether 039 is present. With migrations on, a `main` deploy would run any pending 039 and 040 against PHI rows without their own review. The release branch avoids both: it contains no `main` commits, it does not use `sync_xid`, and its migration set ends at `038` (Release Branch Verification, R2 and R4).
+
+**Step 6 ordering B.** If Tina chose ordering B in Step 6, `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` was saved before this deploy, so this one deploy loads it too. A malformed value would stop the boot (Step 4).
 
 ## Step 4 — Verify (No Yes Needed)
 
@@ -179,27 +270,30 @@ curl -sS -i https://api.cliniccasemanager.app/v1/improvement/config
 
 | Result | Meaning | Action |
 | --- | --- | --- |
-| `/health` `200`, `buildCommit` = `bd83734…`, and config `401 {"error":"authentication_required"}` | Flag is on, the secret is accepted, and the right code is live | Continue |
+| `/health` `200`, `buildCommit` = `RELEASE_HEAD_SHA_PLACEHOLDER`, and config `401 {"error":"authentication_required"}` | Flag is on, the secret is accepted, and the release head is live | Continue |
 | Config `404 {"error":"not_found"}` | Flag is still off, or the deploy did not pick up the env change | Re-check Step 2 and the deploy event. Do not loop deploys without a yes. |
-| `/health` fails, `5xx`, or the deploy fails to boot | Most likely the secret is missing or shorter than 32 characters | Go to Rollback |
-| `buildCommit` is not `bd83734…` | The wrong commit was deployed | Go to Rollback and redeploy `bd83734` |
+| `/health` fails, `5xx`, or the deploy fails to boot | Most likely the secret is missing or shorter than 32 characters. With ordering B, it may also be a malformed `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` (Step 6.3 lists the log messages). | Go to Rollback |
+| `buildCommit` = `bd83734…` after the deploy | The deploy most likely failed, and the previous commit may still be serving. Check the deploy event and its log. | Do not redeploy without a yes. Go to Rollback. |
+| `buildCommit` is any other value | The wrong commit was deployed | Go to Rollback |
+
+`buildCommit` is the server's `RENDER_GIT_COMMIT`, which Render sets to the deployed commit.
 
 Optional, read-only: Tina checks the deploy logs for `Bounded improvement retention maintenance failed.` If it appears, 035 is probably missing. Go to Rollback.
 
-A `401` only proves the gate is open. It does not prove the schema or the membership. Steps 5 and 7 do.
+A `401` only proves the gate is open. It does not prove the schema or the membership. Steps 5 and 8 do.
 
 ## Step 5 — Read-Only Account And Schema Check [TINA YES: prod DB read]
 
 Tina, or someone she names, opens a `psql` session to the PHI production database and runs only the statements below. Apart from `BEGIN READ ONLY`, `SET LOCAL statement_timeout`, and `ROLLBACK`, every statement is a `SHOW` or a `SELECT`. All `SELECT`s run inside a read-only transaction that ends with `ROLLBACK`. Nothing selects account IDs, display names, or user IDs. 5f returns one boolean only.
 
-Each run of Step 5 is its own yes. The early run before Step 1, and the repeat after Step 6, each need a fresh **[TINA YES: prod DB read]**.
+Each run of Step 5 is its own yes. The early run before Step 1, and the repeat after Step 7, each need a fresh **[TINA YES: prod DB read]**.
 
 ### 5.0 Before Entering Any Identifier
 
 The block needs two private values:
 
 - `oidc_user_id`: Tina's OIDC `sub` value. That is the raw value of the claim named by `OIDC_USER_ID_CLAIM`.
-- `target_account_id`: the `caseproof_accounts` ID of the account the uploads are meant to land in. It must come from a source other than this query: the account's own provisioning record, or the reviewed Step 6 change record if Step 6 created a new account after separate confirmation. If no such record exists, stop. Reading the ID off the one membership found in the database would not be independent. It is also not independent to adopt a new account ID only because 5e found no membership (Step 6). On the early run, if no target record exists yet, press Enter to leave it empty. 5f then returns `false`. That is expected on that run.
+- `target_account_id`: the `caseproof_accounts` ID of the account the uploads are meant to land in. It must come from a source other than this query: the account's own provisioning record, or the reviewed Step 7 change record if Step 7 created a new account after separate confirmation. If no such record exists, stop. Reading the ID off the one membership found in the database would not be independent. It is also not independent to adopt a new account ID only because 5e found no membership (Step 7). On the early run, if no target record exists yet, press Enter to leave it empty. 5f then returns `false`. That is expected on that run.
 
 psql substitutes both values into the SQL text it sends to the server. To keep them out of history and logs:
 
@@ -348,7 +442,7 @@ ROLLBACK;
 
 `account.id` is a `uuid`. 5f compares its text form with the typed value, so a mistyped or empty value gives `false` instead of a cast error.
 
-Why 5f is needed: on both `bd83734` and `main`, the server takes the account ID from the user's one active membership and stores uploads under it. Exactly one membership proves uniqueness. It does not prove that the membership is in the right account. Two production accounts can have the same kind, environment, and `synthetic` value.
+Why 5f is needed: on `bd83734`, on `main`, and on the release branch, the server takes the account ID from the user's one active membership and stores uploads under it. Exactly one membership proves uniqueness. It does not prove that the membership is in the right account. Two production accounts can have the same kind, environment, and `synthetic` value.
 
 Expected:
 
@@ -356,13 +450,153 @@ Expected:
 - 5a: all twelve tables `present = true`. If any `improvement_*` table is missing, 035 is not applied. Stop, roll back (or keep the flag off), and plan a separate migration window.
 - 5b/5c: if the ledger exists, 5c shows rows for `18` and `35`. If it does not, 5c is skipped and the other checks still run.
 - 5e: exactly **one** row with `active_rows = 1` and `role` of `viewer`, `operator`, `admin`, or `owner`. The admin routes need `owner` or `admin`. For this PHI production database, expect `environment = production` and `synthetic = false`.
-- 5e returns zero rows: go to Step 6. This zero-row result from 5e is the only way into Step 6. A device `403` alone is not (see Step 7). Zero rows shows only that this `sub` has no active membership. It does **not** show that the target account is missing.
+- 5e returns zero rows: go to Step 7. This zero-row result from 5e is the only way into Step 7. A device `403` alone is not (see Step 8). Zero rows shows only that this `sub` has no active membership. It does **not** show that the target account is missing.
 - 5e returns more than one row, or `active_rows > 1`: stop. The server fails closed (`403`). Removing extra rows is a production write that needs its own reviewed plan.
-- 5f: must be `true` before Step 7. That means exactly one active membership, its account ID equals the independently confirmed target, `environment = 'production'`, and `synthetic = false`. If 5f is `false` while 5e shows one row, stop. The uploads would land in an account that is not the confirmed target. Fixing that is a production write with its own reviewed plan.
+- 5f: must be `true` before Step 8. That means exactly one active membership, its account ID equals the independently confirmed target, `environment = 'production'`, and `synthetic = false`. If 5f is `false` while 5e shows one row, stop. The uploads would land in an account that is not the confirmed target. Fixing that is a production write with its own reviewed plan.
 
-## Step 6 — Provision The Membership In The Established Target, Only If Step 5 Found None [TINA YES: prod DB write]
+## Step 6 — Approve Analysis Persistence For One Account And One Dataset Policy [TINA YES: prod DB read] [TINA YES: env change] [TINA YES: deploy]
 
-This step is needed only if a Step 5 run returned zero rows in 5e. That zero-row 5e result is the only way into this step. A device `403` is not enough on its own, because it can also mean `insufficient_role` (Step 7). Any insert into `caseproof_account_memberships` or `caseproof_accounts` is a production database write.
+What this does: it lets `POST /v1/improvement/admin/analysis-runs` persist its evaluated candidate for **one** non-synthetic account, with dataset posture `approved_deidentified`, for the dataset policy `behavior_only_improvement_events.v1`. That policy is the enum-only improvement event metadata the analysis already reads. Every other non-synthetic account keeps getting `posture_hold`, which persists nothing. The approval changes only the posture label and whether the candidate is stored. It does not change any evidence rule or hold. It releases nothing; releases stay the separate human step. It does not turn on `IMPROVEMENT_SYSTEM_ENABLED`. It is not a database write.
+
+Basis: Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT (relayed by Casey), approving analysis of behavior-only improvement events. This step still needs its own **[TINA YES: prod DB read]** for the 6.1 check, its own **[TINA YES: env change]** for the one account ID entered, and a deploy that loads it. Each is a separate yes.
+
+### 6.0 Choose The Ordering, Then Check Preconditions (Stop If Any Fails)
+
+The variable can be saved before the Step 3 deploy, because only a restart loads it. Tina picks one ordering. The choice is not a yes for any action. Each action below still needs its own yes.
+
+- **Ordering A (separate deploy).** Run this step after Steps 1–5. 6.3 is a second deploy of the same release head.
+- **Ordering B (one deploy).** Run 6.1 before Step 1A, so the checked value can go into the Step 1A env files. Run 6.2 after Step 2 and before Step 3. Then the single Step 3 deploy loads this variable together with the secret and the flag, and 6.3 is skipped. Save the variable only after the 6.1 read-only checks pass. In this ordering, a malformed value stops the one deploy from booting (Step 4). Recovery is the Rollback for this variable.
+
+Preconditions for both orderings:
+
+- `RELEASE_HEAD_SHA_PLACEHOLDER` contains #165: the `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` parser and the analysis-run route (Release Branch Verification, R5). `bd83734` does **not** contain them, and neither does `main`. On those commits the variable is ignored, so setting it there does nothing.
+- A Step 5 run returned 5f `true` for the established `target_account_id` (Step 5.0). Under ordering B, that is the early Step 5 run before Step 1. If 5e found no membership, Step 7 and its Step 5 re-run come first.
+- 5e showed that Tina's sole active membership in that account has role `owner` or `admin`. The analysis route refuses other roles with `403 account_admin_required`.
+- Ordering A only: `GET https://api.cliniccasemanager.app/health` reports `buildCommit` equal to `RELEASE_HEAD_SHA_PLACEHOLDER` (Step 4).
+- Ordering B only: Step 1A recorded `PASS` with this variable's proposed value in the env files, and the live `buildCommit` is still `bd83734…` (Pre-Checks).
+
+### 6.1 Read-Only Check Before The Write [TINA YES: prod DB read]
+
+1. **Render, names only.** Open the env-var list of `srv-d8es4ahkh4rs73ccgldg`. Do not reveal any value. Note whether a variable named `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` already exists.
+   - Absent: expected. Continue.
+   - Present: stop and ask Tina. An entry already exists, and its account list must be reviewed before anything is added. Never append blindly.
+2. **Database, booleans only.** Use the same session rules as Step 5:
+   - Do 5.0 and 5.0a first (the logging check). If anything is unsafe or unknown, stop.
+   - Enter the ID only with `\prompt`. Start `psql` without `-a`, `-e`, `-E`, or `-L`.
+   - Enter the same established `target_account_id` as in Step 5. Copy it from the provisioning or change record, not from the database.
+
+```sql
+\prompt 'Target account ID (answer is not saved in history): ' target_account_id
+```
+
+```sql
+BEGIN READ ONLY;
+SET LOCAL statement_timeout = '10s';
+
+-- 6a. Is the typed ID already in the exact form the server accepts (lowercase canonical UUID)?
+SELECT :'target_account_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+       AS typed_id_is_canonical_lowercase;
+
+-- 6b. Is it one active, non-deleted, non-synthetic PRODUCTION account? One boolean only.
+SELECT COUNT(*) = 1 AS approval_target_is_production_non_synthetic
+FROM caseproof_accounts account
+WHERE account.id::text = :'target_account_id'
+  AND account.environment = 'production'
+  AND account.synthetic = false
+  AND account.status = 'active'
+  AND account.deleted_at IS NULL;
+
+ROLLBACK;
+```
+
+Continue only if both are `true`.
+
+- 6a `false`: the typed value is not lowercase canonical. Fix the source record's formatting and re-run. Do not hand-edit the ID in the env value.
+- 6b `false`: stop. Do not adjust the query to make it pass.
+
+### 6.2 The Write [TINA YES: env change]
+
+Follow "Saving Env Changes Without A Deploy". If the editor offers only save-and-deploy, stop and ask Tina.
+
+Add exactly one variable:
+
+| Name | Value |
+| --- | --- |
+| `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` | `<target_account_id>:behavior_only_improvement_events.v1` |
+
+Placeholder example of the format. This is not a real account:
+
+```
+IMPROVEMENT_ANALYSIS_DATASET_APPROVALS=00000000-0000-4000-8000-000000000000:behavior_only_improvement_events.v1
+```
+
+Rules the server enforces at boot, whether or not `IMPROVEMENT_SYSTEM_ENABLED` is on:
+
+- Entries are comma-separated, with no wildcard and no other policy name.
+- An empty entry, an uppercase or braced ID, an unknown policy, or the same account twice stops the server from booting.
+- The error names the variable, never its value.
+
+One account only for this step. Do not touch `IMPROVEMENT_SYSTEM_ENABLED`, `IMPROVEMENT_HASH_SECRET`, or any other variable in this save.
+
+### 6.3 Load It [TINA YES: deploy]
+
+The value takes effect only when the service restarts.
+
+- **Ordering A:** Tina manually deploys `RELEASE_HEAD_SHA_PLACEHOLDER` again, with "Deploy a specific commit" and the full SHA, exactly as in Step 3. Never use latest or `main`. This is a second deploy, and it needs its own yes.
+- **Ordering B:** skip this. The Step 3 deploy loads the variable. Its yes must name all three changes it loads: the secret, the flag, and this variable.
+
+If the deploy fails, read the deploy log for one of these messages:
+
+- `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS entries must be …`
+- `… names an unknown dataset policy …`
+- `… lists the same account more than once`
+
+Then follow Rollback for this variable. Each Rollback action needs its own yes.
+
+### 6.4 Verify (Read-Only Except The One Admin Run)
+
+Run this after the deploy that loaded the variable (6.3 under ordering A; Step 4 under ordering B).
+
+1. `GET /health` returns `200` with `buildCommit` = `RELEASE_HEAD_SHA_PLACEHOLDER`.
+2. Tina, from a private terminal, triggers one analysis run with her own bearer token:
+   - Send `POST https://api.cliniccasemanager.app/v1/improvement/admin/analysis-runs` with body `{"schemaVersion":"1.0.0"}`.
+   - Never echo, log, or paste the token.
+   - This is the only write in this step. It can store one evaluated candidate. It never releases.
+   - `201` `candidate_created`, or `200` `candidate_existing`, with `"released": false`: the approval is in effect. Continue to 3.
+   - `200` `posture_hold`: the approval is **not** in effect. Stop. Check the variable name, the exact ID (6a/6b), and the deployed commit. Nothing was persisted.
+   - `200` `no_data`, `low_volume_hold`, `no_opportunity`, `data_ambiguity_hold`, or `stale_evidence_hold`: the run stopped before the posture check, so it proves neither way, and nothing was persisted. Before the Step 8 uploads, `no_data` is expected. Re-verify later, once more events are uploaded. Each re-run is Tina's own action again.
+   - `403` or `409`: stop and ask Tina.
+3. **[TINA YES: prod DB read]** Confirm the stored posture with booleans only. Use the same session rules and `\prompt` as 6.1:
+
+```sql
+BEGIN READ ONLY;
+SET LOCAL statement_timeout = '10s';
+
+-- 6c. Did the approved account persist an approved_deidentified analysis dataset? One boolean.
+SELECT EXISTS (
+  SELECT 1 FROM improvement_evaluation_datasets dataset
+  WHERE dataset.account_id::text = :'target_account_id'
+    AND dataset.synthetic = false
+    AND dataset.data_posture = 'approved_deidentified'
+    AND dataset.status = 'frozen'
+    AND dataset.dataset_version LIKE 'analysis-v1.%'
+) AS approved_analysis_dataset_persisted;
+
+-- 6d. No non-synthetic dataset exists for any OTHER account. One boolean.
+SELECT NOT EXISTS (
+  SELECT 1 FROM improvement_evaluation_datasets dataset
+  WHERE dataset.account_id::text <> :'target_account_id'
+    AND dataset.synthetic = false
+) AS no_other_non_synthetic_dataset;
+
+ROLLBACK;
+```
+
+Both must be `true`. If either is `false`, stop and ask Tina.
+
+## Step 7 — Provision The Membership In The Established Target, Only If Step 5 Found None [TINA YES: prod DB write]
+
+This step is needed only if a Step 5 run returned zero rows in 5e. That zero-row 5e result is the only way into this step. A device `403` is not enough on its own, because it can also mean `insufficient_role` (Step 8). Any insert into `caseproof_account_memberships` or `caseproof_accounts` is a production database write.
 
 **Keep the target fixed.** Zero memberships for this `sub` does not mean the intended account is missing. The account's provisioning record (5.0) may name an account that already exists in production. Before any SQL is drafted, Tina establishes the target account from that independent record. The target then stays the same through provisioning and the 5f re-check. It is never replaced by whatever ID the write produces.
 
@@ -393,9 +627,41 @@ A reviewed one-off SQL change has to be drafted, reviewed, and approved separate
 
 This runbook deliberately contains no ready-to-run `INSERT`. After the write, re-run Step 5. It is read-only, and it needs its own fresh **[TINA YES: prod DB read]**. Enter the same established target in 5.1. 5e must show one row, and 5f must be `true`.
 
-## Step 7 — Upload From The Device (Tina Action)
+## Step 8 — Upload From The Device (Tina Action)
 
-Prerequisite: the latest Step 5 run showed exactly one 5e row and `5f intended_production_account = true`. Without that, do not upload.
+Prerequisites, both required before the **first** upload tap:
+
+1. The latest Step 5 run showed exactly one 5e row and `5f intended_production_account = true`.
+2. Step 8.0 below passed: backend-verified evidence shows that the device's current sign-in session is the same user as the Step 5 `sub`.
+
+Without both, do not tap Upload. Leave the queue untouched.
+
+### 8.0 Device Session Matches The Step 5 Subject (Before The First Tap)
+
+**Why this comes first.** Step 5 checks the `sub` that Tina typed. The upload uses the `sub` in the **device's** token. On `bd83734`, on `main`, and on the release branch, the server takes the account from that token user's one active membership. So if the iPhone is signed in as a different user who has one active membership, the upload succeeds and lands in **that user's** account. No `403` occurs, so the `403` diagnosis below would never run. The match must be shown before any tap.
+
+**What counts as evidence.** Only existing, backend-verified evidence from the device's current sign-in session counts. In build 617 (head `2c8a0b14`; `Sources/` unchanged on `main`), both pieces come from `verifyOIDCSessionWithBackend()`, which calls the backend's `/v1/me` with the device's token:
+
+- **Role:** the message "Microsoft Entra sign-in verified by the backend as *role*" from that sign-in, where *role* is `viewer`, `operator`, or `admin`.
+- **Subject:** the backend-returned user ID (the `OIDC_USER_ID_CLAIM` value, `sub`). The app saves it as the "Local account label" (`accountIdentifier`). Tina compares it privately, on her own screen, with the `sub` she entered in Step 5.1. She does not screenshot, copy, share, or read it aloud. She records only `match` or `no match`.
+
+**What build 617 actually shows (verified read-only in iOS source).** The evidence above may not be visible on a device that is already signed in:
+
+- The role message is temporary view state (`@State statusMessage` in `WebCDLSyncSettingsView.swift`). It is set only when sign-in completes, and it is not saved. After the settings screen closes, it is gone.
+- The "Local account label" field is shown only when the device has **no** refreshable Microsoft session. With a refreshable session, the Connection section shows "Microsoft sync session: Signed in" instead, and the label is not displayed.
+
+So on a typical signed-in iPhone, build 617 is **expected not to show** this evidence.
+
+**If either piece is unavailable, unclear, or does not match:**
+
+- Do not tap Upload. Leave the queue untouched. Do not turn off Collection, and do not disconnect (see "Device Don'ts").
+- Do **not** sign in again on the device to produce the evidence. A re-sign-in uploads a dashboard snapshot and changes sync settings before it shows anything ("Re-Signing In On The Device").
+- If the subject does not match, stop. Step 5 checked a different user than the device.
+- Step 8 stays blocked until Tina chooses a way to get the evidence. One way is a reviewed build that shows the backend-verified role and subject without uploading anything. That build is another worker's iOS scope and needs its own **[TINA YES: new build]**.
+
+Record the date and `match`/`no match` (or `unavailable`). Record no values.
+
+### 8.1 Upload Taps
 
 On the iPhone, Tina opens **More > Improvement > Upload now**.
 
@@ -412,20 +678,36 @@ What the device messages mean:
 | --- | --- | --- |
 | "Improvement upload is unavailable…" | `404` (flag off), `429`, or `5xx` | Run the Step 4 probe. If config is `404`, the flag is off. If it is `5xx`, check Step 5 or roll back. |
 | "…could not verify one exact account scope…" | `403`. This is either `insufficient_role` or `exact_active_membership_required`. The device shows the same message for both. | First check the app role, then membership. See below. |
-| "…Sign in again before uploading." | `401` with a token | Sign in again in web sync settings |
+| "…Sign in again before uploading." | `401` with a token | Stop tapping. A sign-in needs its own separate yes, because it uploads a dashboard snapshot and changes sync settings first ("Re-Signing In On The Device"). After any sign-in, redo Step 8.0 before the next tap. |
 
-**Diagnosing a `403`.** On both `bd83734` and `main`, every improvement route runs the app-role check (`requireRole(config, "viewer")`, which returns `403 {"error":"insufficient_role"}`) before it looks up any membership. So a `403` can mean either cause:
+**Diagnosing a `403`.** On `bd83734`, on `main`, and on the release branch, every improvement route runs the app-role check (`requireRole(config, "viewer")`, which returns `403 {"error":"insufficient_role"}`) before it looks up any membership. So a `403` can mean either cause:
 
-1. **App role first, from the device session.** The web dashboard's `/v1/me` result checks only the browser's token. It does not show the role or subject of the iPhone's token, even for the same Microsoft account and API audience. So use a backend `/v1/me` result for the **device** session:
-   - On the iPhone, Tina signs in again in web sync settings with Microsoft Entra. After the device-code sign-in, the app calls the backend's `/v1/me` with the device's new token (`verifyOIDCSessionWithBackend`).
-   - On success, the app shows "Microsoft Entra sign-in verified by the backend as *role*". On this host, `/v1/me` accepts only `viewer`, `operator`, or `admin`. So that message means the device token's app role is `viewer` or higher.
-   - The improvement upload uses the same saved sign-in session.
-   - The app also saves the backend-returned user ID (the `OIDC_USER_ID_CLAIM` value, `sub`) in the "Local account label" field. Tina privately checks that it equals the `sub` she enters in 5e. Do not screenshot, share, or copy it anywhere else.
-   - That sign-in also saves the sync settings and turns sync and automatic sync back on, as every device sign-in does.
-   - If the device sign-in fails with a role error, or shows a role other than those three, fix the Entra app-role assignment. That is not a membership problem, and Step 6 does not apply.
-   - If the label and the 5e `sub` differ, stop. 5e and 5f checked a different user than the device.
-   - **If device-session `/v1/me` evidence is not available** (Tina does not re-sign in, or the result is unclear), leave the device-role diagnosis **open**. Do not treat the role as confirmed, and do not go to Step 6 on the strength of the `403`.
-2. **Membership second.** Only after the device role and subject are confirmed, run Step 5 again (fresh **[TINA YES: prod DB read]**, the conditional "device `403`" box in the checklist). Go to Step 6 only if 5e returns zero rows. If 5e shows one row but 5f is `false`, stop (Step 5 "Expected").
+1. **App role first, from existing device-session evidence only.** The web dashboard's `/v1/me` result checks only the browser's token. It does not show the role or subject of the iPhone's token, even for the same Microsoft account and API audience. Use only the evidence described in Step 8.0, from the device's **existing** sign-in session:
+   - On this host, `/v1/me` accepts only `viewer`, `operator`, or `admin`. So a "verified by the backend as *role*" message with one of those roles means the device token's app role was `viewer` or higher when the device signed in. The improvement upload uses the same saved sign-in session.
+   - The "Local account label" must still equal the Step 5 `sub`, compared privately (Step 8.0).
+   - If the existing evidence shows a role error or a role other than those three, fix the Entra app-role assignment. That is not a membership problem, and Step 7 does not apply.
+   - If the label and the Step 5 `sub` differ, stop. Step 5 checked a different user than the device.
+   - **Do not sign in again on the device to diagnose the `403`.** A re-sign-in uploads a dashboard snapshot and changes sync settings before it shows the role ("Re-Signing In On The Device").
+   - **If existing device-session evidence is not available, or does not reflect the current session**, leave the diagnosis **open**. Do not treat the role as confirmed, do not go to Step 7 on the strength of the `403`, and leave the queue untouched.
+2. **Membership second.** Only after the device role and subject are confirmed from existing evidence, run Step 5 again (fresh **[TINA YES: prod DB read]**, the conditional "device `403`" box in the checklist). Go to Step 7 only if 5e returns zero rows. If 5e shows one row but 5f is `false`, stop (Step 5 "Expected").
+
+### Re-Signing In On The Device (Only If Separately Chosen) [TINA YES: device re-sign-in]
+
+This runbook does not use a device re-sign-in, either for Step 8.0 evidence or for `403` diagnosis. If Tina ever chooses one, it needs its own separate **[TINA YES: device re-sign-in]**, given before the sign-in starts. Before that yes, she must be told what a re-sign-in does in build 617 (verified read-only in iOS source). `completeOIDCSignIn()` in `WebCDLSyncSettingsView.swift` runs these steps in this order:
+
+1. It saves the new Microsoft session.
+2. It calls `verifyOIDCSessionWithBackend()` (`WebCDLSyncConnectionSettings.swift`). That call:
+   - replaces the "Local account label" with the backend-returned user ID;
+   - saves the sync settings;
+   - approves complete snapshot sync for this backend;
+   - resumes sync if it was paused, and clears the stored sync status;
+   - turns on foreground automatic sync, background pull refresh, and background upload retry.
+3. It calls `uploadDashboardSnapshotAfterOIDCVerification()`. That **uploads a dashboard snapshot from the device's local case data to the production backend** (`WebCDLSyncManualActionRunner.uploadDashboardSnapshot`). This is a production data upload, separate from the improvement upload.
+4. Only then does it show "verified by the backend as *role*".
+
+So the snapshot upload and the sync changes happen **before** Tina can see the role or compare the subject, even when the diagnosis is the only goal. After the re-sign-in, a device with a refreshable session still does not show the "Local account label" (Step 8.0). So a re-sign-in may show the role but still not show the subject.
+
+The separate yes must name the snapshot upload and the sync changes. A yes for upload taps, a DB read, or any other box does not cover a re-sign-in.
 
 ### Device Don'ts
 
@@ -436,66 +718,103 @@ What the device messages mean:
 
 ## Rollback [TINA YES: env change] [TINA YES: deploy]
 
-1. Tina first confirms the save-without-deploy option ("Saving Env Changes Without A Deploy"). If the editor offers only save-and-deploy, stop before saving and ask Tina. Otherwise she sets `IMPROVEMENT_SYSTEM_ENABLED=false` using only the save-without-deploy option. **[TINA YES: rollback env change]**
-2. **[TINA YES: rollback deploy]** Tina manually deploys `bd83734ad374e3650861c6f634242e5142edf01d` again with "Deploy a specific commit". Never use latest or `main`.
-3. Verify:
-   - `/health` returns `200` with `buildCommit` = `bd83734…`;
+Each numbered action is its own yes. Pick the smallest path that fixes the problem.
+
+**Path A: turn improvement off and keep the release head (default).**
+
+1. **[TINA YES: rollback env change]** Tina first confirms the save-without-deploy option ("Saving Env Changes Without A Deploy"). If the editor offers only save-and-deploy, stop before saving and ask Tina. Otherwise she sets `IMPROVEMENT_SYSTEM_ENABLED=false` using only the save-without-deploy option.
+2. **[TINA YES: rollback env change — approvals variable] (if needed)** Do this if a deploy failed on an `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` boot error (Step 6.3), or if Tina withdraws the Step 6 approval. Using save-without-deploy, Tina deletes `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS`. Turning the flag off is **not** enough for a boot error, because the release head parses this variable at every boot, even with the flag off. Do not try to fix the value in place under this yes; a corrected value is a new Step 6 with new yeses.
+3. **[TINA YES: rollback deploy]** Tina manually deploys `RELEASE_HEAD_SHA_PLACEHOLDER` again, with "Deploy a specific commit" and the full SHA. Never use latest or `main`. One deploy loads both env changes above.
+4. Verify:
+   - `/health` returns `200` with `buildCommit` = `RELEASE_HEAD_SHA_PLACEHOLDER`;
    - `GET /v1/improvement/config` returns `404 {"error":"not_found"}`.
 
-After rollback:
+**Path B: full revert to `bd83734` (only if separately chosen).**
+
+1. Do Path A step 1 first, so the flag is off.
+2. **[TINA YES: full-revert deploy]** Tina manually deploys `bd83734ad374e3650861c6f634242e5142edf01d` with "Deploy a specific commit". Never use latest or `main`.
+3. Verify: `/health` returns `200` with `buildCommit` = `bd83734…`, and `GET /v1/improvement/config` returns `404 {"error":"not_found"}`.
+
+What Path B does and does not undo. Only what R3 can verify is claimed here:
+
+- It removes exactly the release diff. Release Branch Verification R3 limits that diff to `docs/`, the two root gate scripts, `sync-backend/tests/`, `sync-backend/scripts/improvement-*`, `sync-backend/.env.example`, and, in `sync-backend/src`, only `config.ts`, `routes/improvement.ts`, and the `platform/improvement*` and `postgresImprovementStore` files. R4 shows that migrations, package files, the Dockerfile, `tsconfig.json`, `deploy/`, and `.github/` are unchanged. So the built server differs from `bd83734` only in those `src` files.
+- This plan does not claim that the non-improvement behavior is identical beyond that. `config.ts` is shared, and the release adds one variable parse to it. Nothing here was tested by running both builds.
+- `bd83734` does not read `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS`, so a value left in place is ignored there.
+- Rows that analysis runs stored (Step 6.4) stay in the 035 tables. This plan has not checked how `bd83734`'s admin candidate and release routes treat those rows. Do not use those routes after a Path B revert without a separate review.
+
+After either path:
 
 - **Rows already uploaded stay in the database.** Retention maintenance runs only while the flag is on, because the improvement store is built only when it is on. With the flag off, nothing deletes or ages out `improvement_events` (90 days after `occurredAt`) or `improvement_daily_aggregates` (13 months after the day). If the flag is turned on again, maintenance runs at boot and deletes whatever has expired. Removing rows sooner is a separately approved production write.
 - **The device keeps unsent events.** A `404` makes upload stop before it reserves a batch, so nothing is dequeued or deleted. Events still expire on the device after 90 days.
-- **Leaving `IMPROVEMENT_HASH_SECRET` in place is harmless.** `loadConfig()` still reads and trims it at every boot, on both `bd83734` and `main`, even with the flag off. With the flag off, the 32-character check is skipped and no contributor hash is computed, because the improvement routes answer `404` and no improvement store is built. Keeping the same value means the same person gets the same contributor hash if the flag is turned on again.
+- **Leaving `IMPROVEMENT_HASH_SECRET` in place is harmless.** `loadConfig()` still reads and trims it at every boot, on `bd83734`, on `main`, and on the release branch, even with the flag off. With the flag off, the 32-character check is skipped and no contributor hash is computed, because the improvement routes answer `404` and no improvement store is built. Keeping the same value means the same person gets the same contributor hash if the flag is turned on again.
+- **A well-formed `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` left in place is inert while the flag is off.** The analysis route answers `404` too. A malformed one still blocks boot on the release head (Path A step 2).
+- **Keep the release branch** while `RELEASE_HEAD_SHA_PLACEHOLDER` is live or may be redeployed (Step 3).
 
-## What `bd83734` Contains And What It Still Needs
+## What `bd83734` Contains And What The Release Branch Adds
 
-`bd83734` already contains everything the upload needs. That includes `POST /v1/improvement/events/batch`, `GET /v1/improvement/config`, `GET /v1/improvement/summary`, the `POST /v1/improvement/admin/{candidates,releases,rollbacks}` routes, and migration 035. They all came in `98bcbab6`, which is an ancestor of `bd83734`. Upload works with no new code.
+`bd83734` already contains everything the upload needs. That includes `POST /v1/improvement/events/batch`, `GET /v1/improvement/config`, `GET /v1/improvement/summary`, the `POST /v1/improvement/admin/{candidates,releases,rollbacks}` routes, and migration 035. They all came in `98bcbab6`, which is an ancestor of `bd83734`.
 
-It does **not** contain:
+It does **not** contain the two server changes this switch-on needs. Those two changes ship on the release branch `eddie/improvement-release-bd83734`. That branch is the chosen path, per Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT, relayed by Casey. The branch is `bd83734` plus only these squashed commits:
 
-- **Draft (a), the gate/preflight override.** `scripts/web-sync-phi-production-gate.mjs` and `scripts/web-sync-production-preflight.mjs` both FAIL unless `IMPROVEMENT_SYSTEM_ENABLED=false`, at `bd83734` and on `main`. **Finding:** no deploy runs them.
-  - The Render build is the Docker image from `rootDir: sync-backend`. That build context does not include `scripts/`, and the image starts with `node dist/server.js`.
-  - No `.github/workflows` file runs either script.
-  - They are manual: `npm run preflight:production` and `npm run preflight:phi-production`.
+- **#164, the gate/preflight change** (branch `eddie/improvement-gate-override`). It lets both scripts accept `IMPROVEMENT_SYSTEM_ENABLED=true` with a valid secret and adds the four improvement target checks. It also lets the PHI gate accept `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`. It touches only `docs/`, the two root `scripts/`, and `sync-backend/tests/`.
+  - **Finding:** no deploy runs these scripts. The Render build is the Docker image from `rootDir: sync-backend`, which does not include the root `scripts/`. No `.github/workflows` file runs either script. They are manual: `npm run preflight:production` and `npm run preflight:phi-production`.
+  - So #164 does not change the server. It is on the release branch so that Step 1A runs from the same commit that is deployed. Any later preflight or gate run while the flag is on also needs a checkout that includes #164 until it lands on `main`.
+- **#165, the analysis-run job** (branch `eddie/improvement-analysis-job`). It adds `POST /v1/improvement/admin/analysis-runs` and `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` ("What The Code Does"). Before #165, `analyzeImprovementOpportunity` and `evaluateImprovementComparison` are called only from their unit test. It adds no migration.
 
-  So the deploy itself does not need draft (a), and the backend stays pinned to `bd83734`. But the preflight and the PHI gate are steps 4 and 9 of `phi-production-runbook.md` "Required Sequence". With the flag on, they FAIL at `bd83734` and on `main`. So this runbook makes a recorded Step 1A result a prerequisite for Step 2. Under option 1, that is a PASS from both scripts. Under option 2, it is the waived result. In both cases the scripts run from a checkout that includes reviewed draft (a), against the proposed env with the real `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true` ("Known Blocker"). That is a local script run. It is not a deploy. Any later preflight or gate run while the flag is on also needs a checkout that includes draft (a) until (a) lands on `main`.
-- **Draft (c), the analysis-run route.** `analyzeImprovementOpportunity` and `evaluateImprovementComparison` are called only from their unit test, so the server analysis step needs (c). Shipping it means deploying a commit newer than `bd83734`. If that commit is built from `main`, it also carries #149 and migrations 039/040. There are two options, and each is its own **[TINA YES: deploy]**:
-  1. Deploy #149 and 039/040 on purpose, after their own review and an approved migration window.
-  2. Cut a release branch from `bd83734` plus cherry-picked (c).
+The release branch contains **no** `main` commits. So it carries no #149, no migrations 039/040, and no dependency changes from `main`. It adds no migration, and its migrations end at `038`. Release Branch Verification R1–R5 checks all of this on `RELEASE_HEAD_SHA_PLACEHOLDER`.
+
+The Step 4 and Step 5 claims hold for the release branch. These were checked on the #165 diff and must be re-checked by R5 on the head:
+
+- Every improvement route, including the new one, uses the same flag `onRequest` hook. So flag off still gives `404 {"error":"not_found"}` before auth, and flag on with no token still gives `401`.
+- The route still takes the account from the token user's one active membership, unchanged from `bd83734`. Step 5's 5e/5f queries still describe what the server checks.
+- The tables Step 5 lists are still all of the improvement tables. #165 adds none.
+
+The old "deploy `main` with #149 and 039/040" option is not part of this plan. If it is ever wanted, it needs its own review, its own migration window, and its own yes.
+
+Still not covered by any server change:
+
 - **iOS apply-config and rollback.** The app fetches the config only to validate it. Nothing on the device applies it, and there is nothing on the device to roll back. This needs a new build. **[TINA YES: new build]**
 
 ## Approval Checklist
 
 Each box is a separate yes, given at the time of the step. A box marked *(if needed)* or *(if chosen)* applies only in that case. A yes for one box does not carry over to another box or to a later attempt.
 
+Records that must exist first. These are not yeses, and no production action is involved:
+
+- [ ] **Release Branch Verification** — R1–R5 pass for `RELEASE_HEAD_SHA_PLACEHOLDER`, and no placeholder is left in the copy of this plan in use.
+- [ ] **Step 1A result** — from a checkout of `RELEASE_HEAD_SHA_PLACEHOLDER`, against the proposed env with the real `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`: both scripts `PASS`, and the manual `DATABASE_URL` match is `pass`. Record the date, the SHA, and the results only, no values. This record must exist before the flag box.
+- [x] **Gate decision** — resolved by Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT (relayed by Casey), implemented in #164. Nothing to approve now ("Resolved: The iPhone Gate Conflict").
+- [ ] **Step 6 ordering** — A (separate posture deploy) or B (one deploy). This is a choice, not a yes for any action.
+
 Before switch-on:
 
-- [ ] **Gate decision** — Tina chooses (1) a separately reviewed gate change that recognizes her 2026-06-02 iPhone sync approval, then Step 1A re-run with the real `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`; or (2) a written waiver of only that pre-existing check for this switch-on, with every other check still required to pass. Never substitute `false` locally. Switch-on is blocked before secret entry until this is recorded ("Known Blocker").
-- [ ] **Prod DB read (early, recommended)** — the read-only Step 5 SQL before Step 1. The 5.0a logging check must hold before any value is entered (Step 5).
+- [ ] **Prod DB read: membership and account check** — the read-only Step 5 SQL, early, before Step 1 (recommended). The 5.0a logging check must hold before any value is entered (Step 5).
 - [ ] **Migration window (if needed)** — only if Step 5 shows 035 (or 018) missing. It is a separately approved window outside this runbook ("Migration-On-Start Flags").
-- [ ] **Secret entry** — only after the gate decision is recorded. After confirming save-without-deploy, Tina generates `IMPROVEMENT_HASH_SECRET` and enters it in the Render dashboard herself (Step 1).
-- [ ] **Gate and preflight result recorded** — against the proposed env, with the real iPhone sync value `true`. Option 1: both scripts PASS. Option 2: only the waived check fails, with the stated limits. Record the SHAs, no values (Step 1A). Step 2 does not start without this.
-- [ ] **Env change (enable)** — after confirming save-without-deploy, `IMPROVEMENT_SYSTEM_ENABLED=true`, saved without deploying (Step 2).
-- [ ] **Deploy (`bd83734`)** — manual deploy of exactly `bd83734ad374e3650861c6f634242e5142edf01d` (Step 3).
-- [ ] **Prod DB read** — the read-only Step 5 SQL after Step 4, if the early run was skipped or is out of date (Step 5).
-- [ ] **Prod DB write (if needed)** — a separately reviewed one-off SQL, only if a Step 5 run found zero rows in 5e. It is membership-only in the independently established target account. A new account is allowed only after Tina separately confirms in writing that a new account is intended (Step 6).
-- [ ] **Prod DB read (repeat, if Step 6 ran)** — a fresh yes for re-running Step 5 after the write, with the same established target. 5e must show one row, and 5f must be `true` (Step 6).
+- [ ] **Prod DB write: membership (only if needed)** — a separately reviewed one-off SQL, only if a Step 5 run found zero rows in 5e. It is membership-only in the independently established target account. A new account is allowed only after Tina separately confirms in writing that a new account is intended (Step 7).
+- [ ] **Prod DB read: membership re-check (if Step 7 ran)** — a fresh yes for re-running Step 5 after the write, with the same established target. 5e must show one row, and 5f must be `true` (Step 7).
+- [ ] **Secret entry: `IMPROVEMENT_HASH_SECRET`** — after Release Branch Verification passes and save-without-deploy is confirmed, Tina generates the secret and enters it in the Render dashboard herself (Step 1).
+- [ ] **Env flag: `IMPROVEMENT_SYSTEM_ENABLED=true`** — only after the Step 1A record exists. Saved without deploying (Step 2).
+- [ ] **Prod DB read: posture pre-check** — Step 6.1 (Render names-only check, plus 6a/6b booleans). Under ordering B, run it before Step 1A; under ordering A, run it after Step 5.
+- [ ] **Env: `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` (posture write)** — exactly one `<target_account_id>:behavior_only_improvement_events.v1` entry, saved without deploying, only after 6.1 passes (Step 6.2). Under ordering B, this is saved before the deploy below.
+- [ ] **Deploy `RELEASE_HEAD_SHA_PLACEHOLDER`** — Manual Deploy > Deploy a specific commit, with the full SHA. Never latest, `main`, or `bd83734` (Step 3). Under ordering B, the yes names all three env changes this deploy loads.
+- [ ] **Prod DB read: membership and account check, after deploy** — the read-only Step 5 SQL after Step 4, if the early run was skipped or is out of date (Step 5).
+- [ ] **Deploy `RELEASE_HEAD_SHA_PLACEHOLDER` again to load the posture variable (ordering A only)** — the same SHA, the same method (Step 6.3).
+- [ ] **Admin analysis run** — Tina's own `POST /v1/improvement/admin/analysis-runs` from a private terminal. It never releases. Each re-run is its own action (Step 6.4).
+- [ ] **Prod DB read: posture verify** — the 6c/6d booleans after a `201`/`200 candidate_*` result (Step 6.4).
 
 Device:
 
-- [ ] **Upload taps** — Tina's own action, only after 5f is `true` (Step 7).
-- [ ] **Prod DB read (if a device `403` occurs)** — a fresh yes for re-running Step 5, only after the device-session `/v1/me` result confirms viewer-or-higher and the same `sub`. If that evidence is missing, the diagnosis stays open (Step 7, "Diagnosing a `403`").
-- [ ] **New build: batched upload (if chosen)** — an iOS build that loops upload batches (Step 7).
-- [ ] **New build: config apply and rollback (if chosen)** — an iOS build that applies and rolls back the server config ("What `bd83734` Contains").
+- [ ] **Device session matches the Step 5 subject** — before the first tap, Tina privately confirms from the device's existing backend-verified sign-in evidence that the role is `viewer` or higher and the saved user ID equals the Step 5 `sub`. Record `match`, `no match`, or `unavailable`, no values. If it is not `match`, do not tap and leave the queue untouched (Step 8.0).
+- [ ] **Upload taps** — Tina's own action, only after 5f is `true` and the device-session check is `match` (Step 8).
+- [ ] **Prod DB read (if a device `403` occurs)** — a fresh yes for re-running Step 5, only after existing device-session evidence confirms viewer-or-higher and the same `sub`. If that evidence is missing, the diagnosis stays open. No re-sign-in (Step 8, "Diagnosing a `403`").
+- [ ] **Device re-sign-in (conditional, only if separately chosen)** — a separate yes, given before signing in, that names what build 617 does first: it uploads a dashboard snapshot of the device's local case data to production, and it changes sync settings (approves snapshot sync, resumes sync, turns on automatic and background sync). No other box covers this ("Re-Signing In On The Device").
+- [ ] **New iOS build: session evidence (conditional)** — a reviewed build that shows the backend-verified role and subject without uploading anything, if Step 8.0 is `unavailable` and Tina chooses this way (Step 8.0).
+- [ ] **New iOS build: batched upload (conditional)** — an iOS build that loops upload batches (Step 8).
+- [ ] **New iOS build: config apply and rollback (conditional)** — an iOS build that applies and rolls back the server config ("What `bd83734` Contains And What The Release Branch Adds").
 
 Rollback:
 
-- [ ] **Rollback env change** — after confirming save-without-deploy, `IMPROVEMENT_SYSTEM_ENABLED=false` (Rollback step 1).
-- [ ] **Rollback deploy** — manual redeploy of exactly `bd83734ad374e3650861c6f634242e5142edf01d` (Rollback step 2).
-
-Later, for draft (c) (choose at most one):
-
-- [ ] **Deploy option 1 (if chosen)** — deploy `main` with #149 and migrations 039/040, after their own review, and with its own approved migration window ("What `bd83734` Contains", option 1).
-- [ ] **Migration window for 039/040 (if option 1)** — a separate yes for that window.
-- [ ] **Deploy option 2 (if chosen)** — deploy a reviewed release branch cut from `bd83734` plus cherry-picked (c) ("What `bd83734` Contains", option 2).
+- [ ] **Rollback env change: flag** — after confirming save-without-deploy, `IMPROVEMENT_SYSTEM_ENABLED=false` (Rollback, Path A step 1).
+- [ ] **Rollback env change: approvals variable (if needed)** — delete `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS`, saved without deploying (Rollback, Path A step 2).
+- [ ] **Rollback deploy** — manual redeploy of exactly `RELEASE_HEAD_SHA_PLACEHOLDER` (Rollback, Path A step 3).
+- [ ] **Full-revert deploy (if chosen)** — manual deploy of exactly `bd83734ad374e3650861c6f634242e5142edf01d`, after the flag is off (Rollback, Path B).

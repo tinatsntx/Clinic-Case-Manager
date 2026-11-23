@@ -19,6 +19,10 @@ import {
   type ImprovementCandidateInput
 } from "./improvementContracts";
 import type { ImprovementAccountScope, ImprovementStore } from "./improvementStore";
+import {
+  improvementAnalysisBehaviorOnlyDatasetPolicy,
+  type ImprovementAnalysisDatasetApproval
+} from "../config";
 
 // Admin-triggered bounded improvement analysis (no scheduler, never releases).
 // Reads only the caller account's enum-only event metadata, runs the two existing pure analysis
@@ -26,11 +30,14 @@ import type { ImprovementAccountScope, ImprovementStore } from "./improvementSto
 // (POST /v1/improvement/admin/releases). No LLM, no external call, no new storage, no retention.
 //
 // Evidence trust: the baseline is exactly builtin.v1 (the configuration GET /v1/improvement/config
-// serves by default). Candidate-version runs count ONLY when this account already had a served
-// release (percent_10/25/100; the synthetic stage is never served) of that exact configuration
-// version that started at or before the server received the run's first event. Client-labeled
-// candidate-version events without such a release are excluded and reported, so the hard gate
-// stays not_evaluated and the candidate is not releasable.
+// serves by default). A candidate-version run counts ONLY when, inside the database, its single
+// contributor holds an improvement_canary_assignments row (written when GET /v1/improvement/config
+// served it) for a served release (percent_10/25/100; the synthetic stage is never served) of that
+// exact configuration version, and the server received the run inside that release's active window
+// (after both the stage start and the assignment; before expiry, rollback, or a successor stage).
+// Every other client-labeled candidate-version run (unassigned contributors during a canary, runs
+// after a rollback or expiry, runs with no release) is excluded and reported only as a count, so
+// without verified volume the hard gate stays not_evaluated and the candidate is not releasable.
 
 export const improvementAnalysisVersion = "analysis.v1" as const;
 export const improvementAnalysisWindowDays = 90 as const;
@@ -50,15 +57,18 @@ export const improvementAnalysisServedReleaseStages: readonly string[] = Object.
 
 /**
  * The only improvement_events columns the analysis may read. Every one is an enum, a bounded
- * version token, a random run UUID used solely for grouping inside SQL, a bounded count, a
- * timestamp, or the server-derived account scope. Contributor hash, role class, field key,
- * disposition, versions of prompts/models, and every other column are deliberately excluded.
+ * version token, a random run UUID used solely for grouping inside SQL, the server-derived HMAC
+ * contributor hash used solely to join improvement_canary_assignments inside SQL, a bounded count,
+ * a timestamp, or the server-derived account scope. Neither the run UUID nor the contributor hash
+ * is ever returned from the database; the snapshot holds aggregate counts only. Role class, field
+ * key, disposition, versions of prompts/models, and every other column are deliberately excluded.
  * If a store reports reading any other column, the run refuses before planning or persisting.
  */
 export const improvementAnalysisReadableEventColumns: readonly string[] = Object.freeze([
   "account_id",
   "configuration_version",
   "workflow_run_id",
+  "contributor_hash",
   "event_type",
   "event_count",
   "occurred_at",
@@ -68,21 +78,35 @@ export const improvementAnalysisReadableEventColumns: readonly string[] = Object
 
 export type ImprovementAnalysisDataPosture = "synthetic" | "approved_deidentified";
 
+const noImprovementAnalysisDatasetApprovals: readonly ImprovementAnalysisDatasetApproval[] = Object.freeze([]);
+
 /**
- * Dataset posture recorded for NON-synthetic accounts. Default: null (posture hold).
+ * Dataset posture an analysis run may record for one account, or null (posture hold).
  *
- * With null, a non-synthetic account gets the analysis decision back with status "posture_hold"
- * and NOTHING is persisted (no dataset, receipt, configuration, or candidate). Synthetic accounts
- * always record "synthetic".
+ * Synthetic accounts always record "synthetic". A NON-synthetic account records
+ * "approved_deidentified" ONLY when the operator-set, boot-validated server config
+ * IMPROVEMENT_ANALYSIS_DATASET_APPROVALS holds an approval for exactly that account id and the
+ * dataset policy "behavior_only_improvement_events.v1" (the enum-only event metadata listed in
+ * improvementAnalysisReadableEventColumns, the only data this run reads). Every other non-synthetic
+ * account gets the decision back with status "posture_hold" and NOTHING is persisted (no dataset,
+ * receipt, configuration, or candidate). Unset config means every non-synthetic account holds.
  *
- * Tina Whatley's Nov 23, 2026 11:43 AM CT decision ("Build the drafts, and I approve overriding the
- * patient-data rule so you can plan the production switch-on (each deploy still comes to me)")
- * authorizes draft code and planning only. It is NOT an attestation that any account's dataset is
- * de-identified. Persisting "approved_deidentified" for real accounts requires Tina's separate,
- * explicit approval of that dataset posture (which accounts, which dataset policy). When given,
- * this single constant is the flip: set it to "approved_deidentified".
+ * Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT (relayed by Casey) approving analysis of
+ * behavior-only improvement events is what this per-account, per-policy approval expresses. An
+ * approval only changes the posture label and whether the evaluated candidate persists. It does not
+ * release anything, change any evidence rule, enable IMPROVEMENT_SYSTEM_ENABLED, or deploy anything.
  */
-export const improvementAnalysisNonSyntheticDataPosture: "approved_deidentified" | null = null;
+export function improvementAnalysisDataPosture(
+  scope: ImprovementAccountScope,
+  approvals: readonly ImprovementAnalysisDatasetApproval[] = noImprovementAnalysisDatasetApprovals
+): ImprovementAnalysisDataPosture | null {
+  if (scope.synthetic) return "synthetic";
+  const approved = approvals.some(
+    (approval) =>
+      approval.accountId === scope.accountId && approval.datasetPolicy === improvementAnalysisBehaviorOnlyDatasetPolicy
+  );
+  return approved ? "approved_deidentified" : null;
+}
 
 export interface ImprovementConfigurationSnapshotRow {
   configurationVersion: string;
@@ -100,10 +124,11 @@ export interface ImprovementConfigurationSnapshotRow {
   /**
    * Proposal versions only: earliest stage_started_at of a served release (percent_10/25/100) of
    * this exact version for this account; null when none exists (and always null for builtin.v1).
-   * The counts above then include only runs whose first event was received at or after it.
+   * The counts above then include only runs from a contributor assigned to such a release and
+   * received inside that release's active window.
    */
   servedReleaseStartedAt: string | null;
-  /** Runs excluded because no served release of this version preceded their receipt. */
+  /** Runs excluded because no assigned, in-window served release verifies them. */
   excludedUnverifiedWorkflows: number;
 }
 
@@ -228,10 +253,6 @@ type PartialRunResult = Omit<ImprovementAnalysisRunResult, "status" | "candidate
 export type ImprovementAnalysisPlan =
   | { kind: "hold"; result: ImprovementAnalysisRunResult }
   | { kind: "record"; record: ImprovementAnalysisCandidateRecord; result: PartialRunResult };
-
-export interface ImprovementAnalysisPlanOptions {
-  nonSyntheticDataPosture?: "approved_deidentified" | null;
-}
 
 type WorkflowCounts = Omit<
   ImprovementConfigurationSnapshotRow,
@@ -482,13 +503,8 @@ export function planImprovementAnalysis(
   scope: ImprovementAccountScope,
   snapshot: ImprovementOpportunitySnapshot,
   now: Date,
-  options: ImprovementAnalysisPlanOptions = {}
+  datasetApprovals: readonly ImprovementAnalysisDatasetApproval[] = noImprovementAnalysisDatasetApprovals
 ): ImprovementAnalysisPlan {
-  const nonSyntheticDataPosture =
-    options.nonSyntheticDataPosture === undefined
-      ? improvementAnalysisNonSyntheticDataPosture
-      : options.nonSyntheticDataPosture;
-
   if (snapshot.rows.length > improvementAnalysisMaxConfigurationVersions) return hold("data_ambiguity_hold");
 
   // Explicit baseline: only runs labeled builtin.v1 count. Other non-proposal versions (for example
@@ -553,7 +569,7 @@ export function planImprovementAnalysis(
   if (expiresAtMs <= now.getTime()) return hold("stale_evidence_hold", opportunity, comparison, candidateEvidence);
   const expiresAt = new Date(expiresAtMs).toISOString();
 
-  const dataPosture: ImprovementAnalysisDataPosture | null = scope.synthetic ? "synthetic" : nonSyntheticDataPosture;
+  const dataPosture = improvementAnalysisDataPosture(scope, datasetApprovals);
   if (dataPosture === null) return hold("posture_hold", opportunity, comparison, candidateEvidence);
 
   const fingerprint = createHash("sha256")
@@ -648,13 +664,13 @@ export async function runImprovementAnalysis(
   store: ImprovementStore,
   scope: ImprovementAccountScope,
   now = new Date(),
-  options: ImprovementAnalysisPlanOptions = {}
+  datasetApprovals: readonly ImprovementAnalysisDatasetApproval[] = noImprovementAnalysisDatasetApprovals
 ): Promise<ImprovementAnalysisRunOutcome> {
   const snapshot = await store.getOpportunitySnapshot(scope);
   const refusal = improvementSnapshotRefusal(snapshot);
   if (refusal) return { status: "refused", reasonCode: refusal };
 
-  const plan = planImprovementAnalysis(scope, snapshot, now, options);
+  const plan = planImprovementAnalysis(scope, snapshot, now, datasetApprovals);
   if (plan.kind === "hold") return plan.result;
 
   const written = await store.recordAnalysisCandidate(scope, plan.record);

@@ -633,6 +633,82 @@ function release(candidateId: string, stage: ImprovementReleaseInput["stage"], r
   };
 }
 
+function nonCanaryActor(): string {
+  for (let index = 0; index < 10_000; index += 1) {
+    const candidateActor = `synthetic-analysis-outsider-${index}`;
+    const hash = deriveImprovementContributorHash(hashSecret, accountId, candidateActor);
+    if (Number.parseInt(hash.slice(0, 8), 16) % 100 >= 25) return candidateActor;
+  }
+  throw new Error("no synthetic actor outside the canary buckets");
+}
+
+/** Resolves memberships per user so one synthetic account can hold several distinct members. */
+class PerUserAccountStore extends FakeAccountStore {
+  override async listMembershipsForUser(userId: string): Promise<CaseProofAccountMembershipRecord[]> {
+    this.lookups.push(userId);
+    return this.memberships.filter((entry) => entry.userId === userId);
+  }
+}
+
+/**
+ * Builds an account with a canary owner (bucket < 10) and an operator outside every canary bucket,
+ * then walks the human ladder (TEST-ONLY seeded evaluation -> synthetic -> 15 days -> percent_10).
+ */
+async function activeCanaryFixture() {
+  const store = new InMemoryImprovementStore();
+  const canaryUser = canaryActor();
+  const outsider = nonCanaryActor();
+  const accounts = new PerUserAccountStore();
+  accounts.memberships = [
+    { ...membership("owner"), userId: canaryUser },
+    { ...membership("operator"), membershipId: "20000000-0000-4000-8000-0000000000b3", userId: outsider }
+  ];
+  const app = buildApp({
+    config: testConfig({ improvementSystemEnabled: true, improvementHashSecret: hashSecret }),
+    caseProofAccountStore: accounts,
+    improvementStore: store
+  });
+  const headersFor = (user: string) => ({ "x-dev-user": user, "x-dev-role": "admin" });
+  const post = async (user: string, events: unknown[]) => {
+    for (const batch of batches(events)) {
+      const accepted = await app.inject({
+        method: "POST",
+        url: "/v1/improvement/events/batch",
+        headers: headersFor(user),
+        payload: { schemaVersion: improvementEventBatchSchemaVersion, events: batch }
+      });
+      expect(accepted.statusCode).toBe(202);
+    }
+  };
+  const getConfig = async (user: string) =>
+    (await app.inject({ method: "GET", url: "/v1/improvement/config", headers: headersFor(user) })).json();
+  const runAnalysis = () =>
+    app.inject({ method: "POST", url: "/v1/improvement/admin/analysis-runs", headers: headersFor(canaryUser), payload: analysisRunBody });
+  const releaseCandidate = (candidateId: string, stage: ImprovementReleaseInput["stage"], releaseId: string) =>
+    app.inject({
+      method: "POST",
+      url: "/v1/improvement/admin/releases",
+      headers: headersFor(canaryUser),
+      payload: release(candidateId, stage, releaseId)
+    });
+
+  const planned = planImprovementAnalysis(syntheticAdminScope, analysisSnapshot([lowCompletionBaseline, improvedCandidate]), syntheticAnalysisNow);
+  if (planned.kind !== "record") throw new Error("fixture must plan a record");
+  const seededId = "60000000-0000-4000-8000-0000000000b1";
+  store.seedSyntheticEvaluationCandidate({
+    ...planned.record.candidate,
+    candidateId: seededId,
+    evaluationReceiptId: "60000000-0000-4000-8000-0000000000b2",
+    sampleCount: 120,
+    expiresAt: new Date(Date.now() + 80 * 24 * 60 * 60 * 1_000).toISOString()
+  });
+  expect((await releaseCandidate(seededId, "synthetic", "90000000-0000-4000-8000-0000000000b4")).statusCode).toBe(201);
+  store.clockOffsetMs = 15 * 24 * 60 * 60 * 1_000;
+  const canaryReleaseId = "90000000-0000-4000-8000-0000000000b5";
+  expect((await releaseCandidate(seededId, "percent_10", canaryReleaseId)).statusCode).toBe(201);
+  return { app, store, canaryUser, outsider, headersFor, post, getConfig, runAnalysis, releaseCandidate, canaryReleaseId };
+}
+
 describe("admin-triggered improvement analysis runs", () => {
   it("is default-disabled before authentication or store access", async () => {
     const improvements = new FakeImprovementStore();
@@ -722,7 +798,7 @@ describe("admin-triggered improvement analysis runs", () => {
 
   it("refuses with 409 and no persistence when the snapshot reads a non-allowlisted column", async () => {
     const improvements = new FakeImprovementStore();
-    improvements.snapshot = { ...improvements.snapshot, eventColumnsRead: [...improvementAnalysisReadableEventColumns, "contributor_hash"] };
+    improvements.snapshot = { ...improvements.snapshot, eventColumnsRead: [...improvementAnalysisReadableEventColumns, "role_class"] };
     const { app } = analysisApp("owner", improvements);
     try {
       const response = await app.inject({ method: "POST", url: "/v1/improvement/admin/analysis-runs", headers, payload: analysisRunBody });
@@ -964,9 +1040,156 @@ describe("admin-triggered improvement analysis runs", () => {
     }
   });
 
-  it("returns posture_hold and persists nothing for a non-synthetic account by default", async () => {
+  it("does not count an unassigned contributor's candidate-version runs during an active canary", async () => {
+    const fixture = await activeCanaryFixture();
+    try {
+      expect(await fixture.getConfig(fixture.canaryUser)).toMatchObject({ source: "release", configVersion: "runtime.completion-guided.v1" });
+      // The outsider is served builtin.v1, so no assignment exists for them, yet their client labels
+      // runs with the candidate version.
+      expect(await fixture.getConfig(fixture.outsider)).toMatchObject({ source: "builtin", configVersion: "builtin.v1" });
+      fixture.store.clockOffsetMs += 60_000;
+      await fixture.post(fixture.outsider, [
+        ...syntheticEvents("builtin.v1", "b", { started: 150, completed: 110, succeeded: 20 }),
+        ...syntheticEvents("runtime.completion-guided.v1", "c", { started: 110, completed: 105, succeeded: 20 })
+      ]);
+      const analysis = await fixture.runAnalysis();
+      expect(analysis.statusCode).toBe(201);
+      const body = analysis.json();
+      expect(body).toMatchObject({
+        status: "candidate_created",
+        released: false,
+        comparison: { status: "blocked", reasonCode: "hard_gate_not_evaluated" },
+        candidateEvidence: { verification: "served_release", verifiedCompletedWorkflows: 0, excludedUnverifiedWorkflows: 110 },
+        candidate: {
+          hardGateStatus: "not_evaluated",
+          sampleCount: 0,
+          releasable: false,
+          notReleasableReason: "insufficient_verified_evidence"
+        }
+      });
+      expect(analysis.body).not.toContain(fixture.outsider);
+      expect((await fixture.releaseCandidate(body.candidate.candidateId, "synthetic", "90000000-0000-4000-8000-0000000000b6")).statusCode).toBe(409);
+    } finally {
+      await fixture.app.close();
+    }
+  });
+
+  it("does not count an assigned contributor's runs received after the release was rolled back", async () => {
+    const fixture = await activeCanaryFixture();
+    try {
+      expect(await fixture.getConfig(fixture.canaryUser)).toMatchObject({ source: "release", activeReleaseId: fixture.canaryReleaseId });
+      fixture.store.clockOffsetMs += 60_000;
+      const rollback = await fixture.app.inject({
+        method: "POST",
+        url: "/v1/improvement/admin/rollbacks",
+        headers: fixture.headersFor(fixture.canaryUser),
+        payload: {
+          schemaVersion: improvementSchemaVersion,
+          rollbackId: "90000000-0000-4000-8000-0000000000b7",
+          releaseId: fixture.canaryReleaseId,
+          expectedReleaseRevision: 1,
+          targetConfigVersion: "builtin.v1",
+          reasonCode: "owner_stop"
+        }
+      });
+      expect(rollback.statusCode).toBe(201);
+      expect(await fixture.getConfig(fixture.canaryUser)).toMatchObject({ source: "builtin" });
+      // The device keeps labeling runs with the rolled-back version; they arrive after the rollback.
+      fixture.store.clockOffsetMs += 60_000;
+      await fixture.post(fixture.canaryUser, [
+        ...syntheticEvents("builtin.v1", "d", { started: 150, completed: 110, succeeded: 20 }),
+        ...syntheticEvents("runtime.completion-guided.v1", "e", { started: 110, completed: 105, succeeded: 20 })
+      ]);
+      const analysis = await fixture.runAnalysis();
+      expect(analysis.statusCode).toBe(201);
+      const body = analysis.json();
+      expect(body).toMatchObject({
+        status: "candidate_created",
+        released: false,
+        candidateEvidence: { verification: "served_release", verifiedCompletedWorkflows: 0, excludedUnverifiedWorkflows: 110 },
+        candidate: {
+          hardGateStatus: "not_evaluated",
+          sampleCount: 0,
+          releasable: false,
+          notReleasableReason: "insufficient_verified_evidence"
+        }
+      });
+      expect((await fixture.releaseCandidate(body.candidate.candidateId, "synthetic", "90000000-0000-4000-8000-0000000000b8")).statusCode).toBe(409);
+    } finally {
+      await fixture.app.close();
+    }
+  });
+
+  it("persists only the non-synthetic account named in IMPROVEMENT_ANALYSIS_DATASET_APPROVALS", async () => {
+    const approvedAccountId = "10000000-0000-4000-8000-0000000000c1";
+    const otherAccountId = "10000000-0000-4000-8000-0000000000c2";
     const accounts = new FakeAccountStore();
-    accounts.memberships = [{ ...membership("owner"), accountKind: "dental_lab", synthetic: false }];
+    const store = new InMemoryImprovementStore();
+    const app = buildApp({
+      config: testConfig({
+        improvementSystemEnabled: true,
+        improvementHashSecret: hashSecret,
+        improvementAnalysisDatasetApprovals: [
+          { accountId: approvedAccountId, datasetPolicy: "behavior_only_improvement_events.v1" }
+        ]
+      }),
+      caseProofAccountStore: accounts,
+      improvementStore: store
+    });
+    const runFor = async (targetAccountId: string, upload = true) => {
+      accounts.memberships = [
+        { ...membership("owner"), accountId: targetAccountId, accountKind: "dental_lab", synthetic: false }
+      ];
+      for (const batch of upload ? batches(syntheticEvents("builtin.v1", "e", { started: 150, completed: 110, succeeded: 20 })) : []) {
+        const accepted = await app.inject({
+          method: "POST",
+          url: "/v1/improvement/events/batch",
+          headers,
+          payload: { schemaVersion: improvementEventBatchSchemaVersion, events: batch }
+        });
+        expect(accepted.statusCode).toBe(202);
+      }
+      return app.inject({ method: "POST", url: "/v1/improvement/admin/analysis-runs", headers, payload: analysisRunBody });
+    };
+    try {
+      const other = await runFor(otherAccountId);
+      expect(other.statusCode).toBe(200);
+      expect(other.json()).toMatchObject({ status: "posture_hold", candidate: null, released: false });
+      expect(store.analysisWrites).toBe(0);
+      expect(store.datasets.size).toBe(0);
+
+      const approved = await runFor(approvedAccountId);
+      expect(approved.statusCode).toBe(201);
+      expect(approved.json()).toMatchObject({
+        status: "candidate_created",
+        released: false,
+        opportunity: { selectedProblem: "low_completion" },
+        candidate: { status: "evaluated", releasable: false }
+      });
+      expect(store.analysisWrites).toBe(1);
+      expect([...store.datasets.values()].map((dataset) => dataset.dataPosture)).toEqual(["approved_deidentified"]);
+      expect(store.candidates.size).toBe(1);
+      expect(store.receipts.size).toBe(1);
+      expect(store.releases).toEqual([]);
+
+      // Rerunning the unapproved account still holds and adds nothing.
+      const otherAgain = await runFor(otherAccountId, false);
+      expect(otherAgain.json()).toMatchObject({ status: "posture_hold", candidate: null });
+      expect(store.analysisWrites).toBe(1);
+      expect(store.candidates.size).toBe(1);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it.each([
+    ["10000000-0000-4000-8000-0000000000c1"],
+    ["10000000-0000-4000-8000-0000000000c2"]
+  ])("returns posture_hold and persists nothing for non-synthetic account %s when no approval is configured", async (targetAccountId) => {
+    const accounts = new FakeAccountStore();
+    accounts.memberships = [
+      { ...membership("owner"), accountId: targetAccountId, accountKind: "dental_lab", synthetic: false }
+    ];
     const store = new InMemoryImprovementStore();
     const app = buildApp({
       config: testConfig({ improvementSystemEnabled: true, improvementHashSecret: hashSecret }),

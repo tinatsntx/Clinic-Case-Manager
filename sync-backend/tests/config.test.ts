@@ -153,6 +153,70 @@ describe("app config", () => {
     expect(config.improvementHashSecret).toBe("synthetic-improvement-hash-secret-for-tests");
   });
 
+  describe("IMPROVEMENT_ANALYSIS_DATASET_APPROVALS", () => {
+    const policy = "behavior_only_improvement_events.v1";
+    const accountA = "10000000-0000-4000-8000-0000000000c1";
+    const accountB = "10000000-0000-4000-8000-0000000000c2";
+
+    it("defaults to no approvals and enables nothing", () => {
+      for (const value of [undefined, "", "   "]) {
+        const config = loadConfig(value === undefined ? {} : { IMPROVEMENT_ANALYSIS_DATASET_APPROVALS: value });
+        expect(config.improvementAnalysisDatasetApprovals).toEqual([]);
+        expect(config.improvementSystemEnabled).toBe(false);
+      }
+      expect(testConfig().improvementAnalysisDatasetApprovals).toEqual([]);
+    });
+
+    it("parses exact account-and-policy approvals without enabling the improvement system", () => {
+      const config = loadConfig({ IMPROVEMENT_ANALYSIS_DATASET_APPROVALS: ` ${accountA}:${policy} , ${accountB}:${policy} ` });
+      expect(config.improvementAnalysisDatasetApprovals).toEqual([
+        { accountId: accountA, datasetPolicy: policy },
+        { accountId: accountB, datasetPolicy: policy }
+      ]);
+      expect(Object.isFrozen(config.improvementAnalysisDatasetApprovals)).toBe(true);
+      expect(config.improvementSystemEnabled).toBe(false);
+    });
+
+    it.each([
+      ["a non-UUID account id", `clinic-a:${policy}`],
+      ["an uppercase account id", `${accountA.toUpperCase()}:${policy}`],
+      ["a braced account id", `{${accountA}}:${policy}`],
+      ["a missing policy", accountA],
+      ["an extra separator", `${accountA}:${policy}:extra`],
+      ["an empty entry", `${accountA}:${policy},`],
+      ["a wildcard account", `*:${policy}`]
+    ])("refuses to boot on %s", (_label, value) => {
+      expect(() => loadConfig({ IMPROVEMENT_ANALYSIS_DATASET_APPROVALS: value })).toThrow(
+        /IMPROVEMENT_ANALYSIS_DATASET_APPROVALS entries must be <lowercase account UUID>:<dataset policy>/u
+      );
+    });
+
+    it.each([
+      ["an unknown policy", `${accountA}:all_improvement_events.v1`],
+      ["an empty policy", `${accountA}:`],
+      ["a future policy version", `${accountA}:behavior_only_improvement_events.v2`],
+      ["a differently cased policy", `${accountA}:Behavior_Only_Improvement_Events.v1`]
+    ])("refuses to boot on %s", (_label, value) => {
+      expect(() => loadConfig({ IMPROVEMENT_ANALYSIS_DATASET_APPROVALS: value })).toThrow(
+        /IMPROVEMENT_ANALYSIS_DATASET_APPROVALS names an unknown dataset policy/u
+      );
+    });
+
+    it("refuses to boot when one account is listed twice, and never echoes the value", () => {
+      expect(() =>
+        loadConfig({ IMPROVEMENT_ANALYSIS_DATASET_APPROVALS: `${accountA}:${policy},${accountA}:${policy}` })
+      ).toThrow(/lists the same account more than once/u);
+      let message = "";
+      try {
+        loadConfig({ IMPROVEMENT_ANALYSIS_DATASET_APPROVALS: `${accountA}:unknown_policy` });
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).not.toContain(accountA);
+      expect(message).not.toContain("unknown_policy");
+    });
+  });
+
   it("parses the CaseProof accounts runtime flag without enabling runtime behavior", () => {
     expect(loadConfig({ CASEPROOF_ACCOUNTS_ENABLED: "true" }).caseProofAccountsEnabled).toBe(true);
     expect(loadConfig({ CASEPROOF_ACCOUNTS_ENABLED: "false" }).caseProofAccountsEnabled).toBe(false);

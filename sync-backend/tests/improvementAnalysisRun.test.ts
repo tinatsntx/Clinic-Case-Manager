@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   deterministicImprovementUuid,
   improvementAnalysisMaxConfigurationVersions,
-  improvementAnalysisNonSyntheticDataPosture,
+  improvementAnalysisDataPosture,
   improvementAnalysisReadableEventColumns,
   planImprovementAnalysis,
   runImprovementAnalysis,
@@ -14,6 +14,7 @@ import {
 import { improvementRuntimeProposalVersions } from "../src/platform/improvementCandidateAnalysis";
 import { improvementAnalysisRunInputSchema, improvementSchemaVersion } from "../src/platform/improvementContracts";
 import type { ImprovementAccountScope, ImprovementStore } from "../src/platform/improvementStore";
+import { improvementAnalysisBehaviorOnlyDatasetPolicy, type ImprovementAnalysisDatasetApproval } from "../src/config";
 import {
   candidateVersion,
   improvedCandidate,
@@ -28,6 +29,12 @@ import {
 } from "./helpers/improvementAnalysisFixtures";
 
 const realScope: ImprovementAccountScope = { ...syntheticAdminScope, accountKind: "dental_lab", synthetic: false };
+// Two distinct synthetic-fixture ids standing in for non-synthetic accounts; no real account ids.
+const approvedAccountScope: ImprovementAccountScope = { ...realScope, accountId: "10000000-0000-4000-8000-0000000000c1" };
+const otherAccountScope: ImprovementAccountScope = { ...realScope, accountId: "10000000-0000-4000-8000-0000000000c2" };
+const onlyAccountApproval: readonly ImprovementAnalysisDatasetApproval[] = Object.freeze([
+  { accountId: approvedAccountScope.accountId, datasetPolicy: improvementAnalysisBehaviorOnlyDatasetPolicy }
+]);
 
 function plan(snap: ImprovementOpportunitySnapshot, scope: ImprovementAccountScope = syntheticAdminScope, now = syntheticAnalysisNow) {
   return planImprovementAnalysis(scope, snap, now);
@@ -321,8 +328,9 @@ describe("improvement analysis planner", () => {
     expect(result.result.status).toBe("stale_evidence_hold");
   });
 
-  it("defaults non-synthetic accounts to posture_hold (no persistence) until the posture is explicitly approved", () => {
-    expect(improvementAnalysisNonSyntheticDataPosture).toBeNull();
+  it("holds non-synthetic accounts at posture_hold (no persistence) when no approval is configured", () => {
+    expect(improvementAnalysisDataPosture(realScope)).toBeNull();
+    expect(improvementAnalysisDataPosture(realScope, [])).toBeNull();
     const held = plan(snapshot([lowCompletionBaseline, improvedCandidate]), realScope);
     expect(held.kind).toBe("hold");
     expect(held.result).toMatchObject({ status: "posture_hold", candidate: null, released: false });
@@ -334,12 +342,72 @@ describe("improvement analysis planner", () => {
     if (syntheticStillRecords.kind === "record") expect(syntheticStillRecords.record.dataset.dataPosture).toBe("synthetic");
   });
 
-  it("records approved_deidentified only when the single posture flag is flipped", () => {
-    const flipped = planImprovementAnalysis(realScope, snapshot([lowCompletionBaseline]), syntheticAnalysisNow, {
-      nonSyntheticDataPosture: "approved_deidentified"
-    });
-    expect(flipped.kind).toBe("record");
-    if (flipped.kind === "record") expect(flipped.record.dataset.dataPosture).toBe("approved_deidentified");
+  it("unset approvals: two distinct non-synthetic accounts both hold", () => {
+    for (const scope of [approvedAccountScope, otherAccountScope]) {
+      const held = planImprovementAnalysis(scope, snapshot([lowCompletionBaseline, improvedCandidate]), syntheticAnalysisNow);
+      expect(held.kind).toBe("hold");
+      expect(held.result).toMatchObject({ status: "posture_hold", candidate: null, released: false });
+    }
+  });
+
+  it("approval for only one of two non-synthetic accounts: only that account records approved_deidentified", () => {
+    const snap = snapshot([lowCompletionBaseline, improvedCandidate]);
+    const approved = planImprovementAnalysis(approvedAccountScope, snap, syntheticAnalysisNow, onlyAccountApproval);
+    const other = planImprovementAnalysis(otherAccountScope, snap, syntheticAnalysisNow, onlyAccountApproval);
+
+    expect(other.kind).toBe("hold");
+    expect(other.result).toMatchObject({ status: "posture_hold", candidate: null, released: false });
+    expect(approved.kind).toBe("record");
+    if (approved.kind !== "record") return;
+    expect(approved.record.dataset.dataPosture).toBe("approved_deidentified");
+    expect(approved.result.released).toBe(false);
+
+    // The approval changes only the posture label: the evidence, statuses, and proposal are exactly
+    // what the same snapshot produces for a synthetic account.
+    const synthetic = recordFrom(snap);
+    const { candidateId: _a, evaluationReceiptId: _b, ...approvedCandidate } = approved.record.candidate;
+    const { candidateId: _c, evaluationReceiptId: _d, ...syntheticCandidate } = synthetic.record.candidate;
+    expect(approvedCandidate).toEqual(syntheticCandidate);
+    expect(approved.result).toEqual(synthetic.result);
+    expect(approved.record.dataset.fixtureCount).toBe(synthetic.record.dataset.fixtureCount);
+    expect(approved.record.dataset.datasetId).not.toBe(synthetic.record.dataset.datasetId);
+  });
+
+  it("an approval never lifts any other hold", () => {
+    const staleAt = new Date(Date.parse(syntheticAnalysisLastEventAt) - 91 * 24 * 60 * 60 * 1_000).toISOString();
+    expect(
+      planImprovementAnalysis(approvedAccountScope, snapshot([]), syntheticAnalysisNow, onlyAccountApproval).result.status
+    ).toBe("no_data");
+    expect(
+      planImprovementAnalysis(
+        approvedAccountScope,
+        snapshot([{ ...lowCompletionBaseline, lastEventAt: staleAt }]),
+        syntheticAnalysisNow,
+        onlyAccountApproval
+      ).result.status
+    ).toBe("stale_evidence_hold");
+  });
+
+  it("an approval naming an unknown policy at runtime does not count", () => {
+    const forged = [{ accountId: approvedAccountScope.accountId, datasetPolicy: "all_improvement_events.v1" }] as unknown as
+      readonly ImprovementAnalysisDatasetApproval[];
+    expect(improvementAnalysisDataPosture(approvedAccountScope, forged)).toBeNull();
+    const held = planImprovementAnalysis(approvedAccountScope, snapshot([lowCompletionBaseline, improvedCandidate]), syntheticAnalysisNow, forged);
+    expect(held.result.status).toBe("posture_hold");
+  });
+
+  it("synthetic accounts are unaffected by approvals", () => {
+    const snap = snapshot([lowCompletionBaseline, improvedCandidate]);
+    const listedSynthetic = [
+      { accountId: syntheticAdminScope.accountId, datasetPolicy: improvementAnalysisBehaviorOnlyDatasetPolicy }
+    ] as const;
+    expect(improvementAnalysisDataPosture(syntheticAdminScope)).toBe("synthetic");
+    expect(improvementAnalysisDataPosture(syntheticAdminScope, listedSynthetic)).toBe("synthetic");
+    const withoutApproval = recordFrom(snap);
+    for (const approvals of [onlyAccountApproval, listedSynthetic]) {
+      const withApproval = planImprovementAnalysis(syntheticAdminScope, snap, syntheticAnalysisNow, approvals);
+      expect(withApproval).toEqual(withoutApproval);
+    }
   });
 
   it("produces UUID-shaped deterministic ids", () => {
@@ -396,7 +464,7 @@ function run(store: ScriptedAnalysisStore, scope: ImprovementAccountScope = synt
 }
 
 describe("improvement analysis run orchestration", () => {
-  it.each(["contributor_hash", "field_key", "role_class", "disposition", "model_label"])(
+  it.each(["field_key", "role_class", "disposition", "model_label", "app_surface"])(
     "refuses without persisting when the snapshot reads non-allowlisted column %s",
     async (column) => {
       const store = new ScriptedAnalysisStore({
@@ -418,6 +486,36 @@ describe("improvement analysis run orchestration", () => {
       expect(await run(store)).toEqual({ status: "refused", reasonCode: "malformed_snapshot" });
       expect(store.records).toEqual([]);
     }
+  });
+
+  it("persists only the approved non-synthetic account through the store", async () => {
+    const snap = snapshot([lowCompletionBaseline, improvedCandidate]);
+    const approvedStore = new ScriptedAnalysisStore(snap);
+    const otherStore = new ScriptedAnalysisStore(snap);
+    const unsetStore = new ScriptedAnalysisStore(snap);
+    const approvedResult = await runImprovementAnalysis(
+      approvedStore as unknown as ImprovementStore,
+      approvedAccountScope,
+      syntheticAnalysisNow,
+      onlyAccountApproval
+    );
+    const otherResult = await runImprovementAnalysis(
+      otherStore as unknown as ImprovementStore,
+      otherAccountScope,
+      syntheticAnalysisNow,
+      onlyAccountApproval
+    );
+    const unsetResult = await runImprovementAnalysis(
+      unsetStore as unknown as ImprovementStore,
+      approvedAccountScope,
+      syntheticAnalysisNow
+    );
+    expect(approvedResult).toMatchObject({ status: "candidate_created", released: false });
+    expect(approvedStore.records.map((record) => record.dataset.dataPosture)).toEqual(["approved_deidentified"]);
+    expect(otherResult).toMatchObject({ status: "posture_hold", candidate: null, released: false });
+    expect(otherStore.records).toEqual([]);
+    expect(unsetResult).toMatchObject({ status: "posture_hold", candidate: null, released: false });
+    expect(unsetStore.records).toEqual([]);
   });
 
   it("does not write for holds", async () => {

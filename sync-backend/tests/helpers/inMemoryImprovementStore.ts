@@ -1,6 +1,6 @@
 // Test-only stateful improvement store mirroring the Postgres rules the analysis flow depends on:
-// event-ID dedupe, per-run snapshot counting, explicit builtin.v1 baseline, served-release-verified
-// candidate evidence, receipt-gated candidates, analysis-only open-candidate reuse, rollback of a
+// event-ID dedupe, per-run snapshot counting, explicit builtin.v1 baseline, candidate evidence
+// verified by a canary assignment inside the release's active window, receipt-gated candidates, analysis-only open-candidate reuse, rollback of a
 // blocked analysis write, synthetic stage never served, 14-day + 100-sample gate for percent_10,
 // and canary buckets.
 // Synthetic data only. The real SQL is covered by postgresImprovementStore tests and the local proof script.
@@ -43,8 +43,10 @@ interface StoredRelease {
   candidateId: string;
   configVersion: string;
   stage: ImprovementReleaseInput["stage"];
-  status: "active" | "superseded";
+  status: "active" | "superseded" | "rolled_back";
   stageStartedAt: number;
+  /** When the release stopped being active (supersede or rollback); null while active. */
+  endedAt: number | null;
   expiresAt: number;
   revision: number;
 }
@@ -57,7 +59,12 @@ interface StoredCandidate extends ImprovementCandidateInput {
 
 export class InMemoryImprovementStore implements ImprovementStore {
   clockOffsetMs = 0;
-  readonly events = new Map<string, { fingerprint: string; event: ImprovementEventInput; receivedAt: number }>();
+  readonly events = new Map<
+    string,
+    { fingerprint: string; event: ImprovementEventInput; receivedAt: number; contributorHash: string }
+  >();
+  /** `${releaseId}\0${contributorHash}` -> assigned_at, written only when getConfig serves a release. */
+  readonly assignments = new Map<string, number>();
   readonly datasets = new Map<string, ImprovementAnalysisCandidateRecord["dataset"]>();
   readonly receipts = new Map<string, { datasetId: string; candidate: ImprovementCandidateInput }>();
   readonly candidates = new Map<string, StoredCandidate>();
@@ -72,7 +79,7 @@ export class InMemoryImprovementStore implements ImprovementStore {
 
   async appendEvents(
     scope: ImprovementAccountScope,
-    _contributorHash: string,
+    contributorHash: string,
     events: readonly ImprovementEventInput[]
   ): Promise<ImprovementEventWriteResult> {
     let accepted = 0;
@@ -84,7 +91,7 @@ export class InMemoryImprovementStore implements ImprovementStore {
         if (existing.fingerprint !== fingerprint) throw new ImprovementEventReplayConflictError();
         continue;
       }
-      this.events.set(key, { fingerprint, event: { ...event }, receivedAt: this.now() });
+      this.events.set(key, { fingerprint, event: { ...event }, receivedAt: this.now(), contributorHash });
       accepted += 1;
     }
     return { accepted, duplicates: events.length - accepted, expiredPruned: 0 };
@@ -114,6 +121,8 @@ export class InMemoryImprovementStore implements ImprovementStore {
         (release.stage === "percent_10" && bucket < 10)
       );
     if (!active) return builtinImprovementConfig;
+    const assignmentKey = `${active.releaseId}\0${contributorHash}`;
+    if (!this.assignments.has(assignmentKey)) this.assignments.set(assignmentKey, this.now());
     const candidate = this.candidates.get(active.candidateId)!;
     return {
       schemaVersion: improvementSchemaVersion,
@@ -178,6 +187,7 @@ export class InMemoryImprovementStore implements ImprovementStore {
         return { status: "blocked", revision: null };
       }
       prior.status = "superseded";
+      prior.endedAt = this.now();
     } else {
       return { status: "blocked", revision: null };
     }
@@ -188,6 +198,7 @@ export class InMemoryImprovementStore implements ImprovementStore {
       stage: release.stage,
       status: "active",
       stageStartedAt: this.now(),
+      endedAt: null,
       expiresAt: Date.parse(release.expiresAt),
       revision: 1
     });
@@ -195,8 +206,18 @@ export class InMemoryImprovementStore implements ImprovementStore {
     return { status: "created", revision: 1 };
   }
 
-  async createRollback(_scope: ImprovementAccountScope, _rollback: ImprovementRollbackInput): Promise<ImprovementAdminWriteResult> {
-    return { status: "blocked", revision: null };
+  async createRollback(_scope: ImprovementAccountScope, rollback: ImprovementRollbackInput): Promise<ImprovementAdminWriteResult> {
+    const target = this.releases.find(
+      (release) =>
+        release.releaseId === rollback.releaseId &&
+        release.status === "active" &&
+        release.revision === rollback.expectedReleaseRevision
+    );
+    if (!target) return { status: "blocked", revision: null };
+    target.status = "rolled_back";
+    target.endedAt = this.now();
+    target.revision += 1;
+    return { status: "created", revision: target.revision };
   }
 
   async recordSafetySignal(): Promise<ImprovementAdminWriteResult> {
@@ -211,12 +232,34 @@ export class InMemoryImprovementStore implements ImprovementStore {
         .map((release) => release.stageStartedAt);
       return starts.length === 0 ? null : Math.min(...starts);
     };
+    // Mirrors the SQL: a candidate run counts only for a single assigned contributor whose run was
+    // received inside one served release's active window, after the assignment.
+    const verifiedByAssignment = (run: { version: string; contributors: Set<string>; firstReceived: number; lastReceived: number }) => {
+      if (run.contributors.size !== 1) return false;
+      const [contributor] = [...run.contributors];
+      return this.releases.some((release) => {
+        if (release.configVersion !== run.version || !improvementAnalysisServedReleaseStages.includes(release.stage)) return false;
+        const assignedAt = this.assignments.get(`${release.releaseId}\0${contributor}`);
+        if (assignedAt === undefined) return false;
+        const windowEnd = release.endedAt === null ? release.expiresAt : Math.min(release.expiresAt, release.endedAt);
+        return run.firstReceived >= Math.max(release.stageStartedAt, assignedAt) && run.lastReceived < windowEnd;
+      });
+    };
     const runs = new Map<
       string,
-      { version: string; types: Set<string>; ok: number; failed: number; last: number; firstReceived: number }
+      {
+        version: string;
+        types: Set<string>;
+        ok: number;
+        failed: number;
+        last: number;
+        firstReceived: number;
+        lastReceived: number;
+        contributors: Set<string>;
+      }
     >();
     const windowStart = this.now() - improvementAnalysisWindowDays * dayMs;
-    for (const { event, receivedAt } of this.accountEventRecords(scope)) {
+    for (const { event, receivedAt, contributorHash } of this.accountEventRecords(scope)) {
       if (!analysisVersions.includes(event.configurationVersion)) continue;
       const occurred = Date.parse(event.occurredAt);
       if (occurred < windowStart) continue;
@@ -227,13 +270,17 @@ export class InMemoryImprovementStore implements ImprovementStore {
         ok: 0,
         failed: 0,
         last: 0,
-        firstReceived: Number.POSITIVE_INFINITY
+        firstReceived: Number.POSITIVE_INFINITY,
+        lastReceived: 0,
+        contributors: new Set<string>()
       };
       run.types.add(event.eventType);
       if (["ai_succeeded", "sync_succeeded", "parser_completed"].includes(event.eventType)) run.ok += event.count ?? 1;
       if (["ai_failed", "sync_failed"].includes(event.eventType)) run.failed += event.count ?? 1;
       run.last = Math.max(run.last, occurred);
       run.firstReceived = Math.min(run.firstReceived, receivedAt);
+      run.lastReceived = Math.max(run.lastReceived, receivedAt);
+      run.contributors.add(contributorHash);
       runs.set(key, run);
     }
     const rows = new Map<string, ImprovementConfigurationSnapshotRow>();
@@ -254,8 +301,7 @@ export class InMemoryImprovementStore implements ImprovementStore {
         excludedUnverifiedWorkflows: 0
       };
       rows.set(run.version, row);
-      const counted =
-        run.version === improvementAnalysisBaselineConfigVersion || (served !== null && served <= run.firstReceived);
+      const counted = run.version === improvementAnalysisBaselineConfigVersion || verifiedByAssignment(run);
       if (!counted) {
         row.excludedUnverifiedWorkflows += 1;
         continue;
@@ -296,6 +342,9 @@ export class InMemoryImprovementStore implements ImprovementStore {
     record: ImprovementAnalysisCandidateRecord
   ): Promise<ImprovementAnalysisWriteResult> {
     const { candidate, dataset } = record;
+    if (scope.synthetic !== (dataset.dataPosture === "synthetic")) {
+      throw new Error("Improvement analysis dataset posture does not match the account scope.");
+    }
     const open = [...this.candidates.values()]
       .filter(
         (stored) =>

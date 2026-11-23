@@ -8,39 +8,50 @@
 //   npm ci
 //   IMPROVEMENT_PROOF_DISPOSABLE_DB=yes \
 //   NODE_ENV=development \
-//   DATABASE_URL=postgres://ccm_sync:ccm_sync_dev@localhost:5433/ccm_sync \
+//   DATABASE_URL="$(sed -n 's/^DATABASE_URL=//p' .env.example)" \
 //   node scripts/improvement-analysis-local-proof.mjs
 //
-// Refuses to run unless ALL of these hold:
-//   - DATABASE_URL hostname is exactly "localhost" or "127.0.0.1" (no host/hostaddr query overrides)
-//     and names a database
+// Refuses to run unless ALL of these hold (scripts/improvement-proof-db-guard.mjs):
+//   - DATABASE_URL is one fully specified endpoint: hostname exactly "localhost" or "127.0.0.1",
+//     an explicit port, an explicit user, exactly one database name, and no query parameters or
+//     fragment (so PGHOST/PGPORT/PGDATABASE fallbacks cannot pick a different cluster)
 //   - IMPROVEMENT_PROOF_DISPOSABLE_DB=yes
 //   - NODE_ENV is not "production"
 //   - after connecting (BEFORE any migration or write): inet_server_addr() is NULL (Unix socket) or
-//     a loopback address, and current_database() equals the database named in the URL. This
-//     catches a local port forwarded to a non-loopback server address. It cannot detect a tunnel
-//     that terminates on the remote host's own loopback; only use a database you created yourself.
-// It spawns scripts/improvement-analysis-proof-server.ts, which builds the app and listens on
-// 127.0.0.1 with an OS-assigned port (src/server.ts always binds 0.0.0.0), and verifies the
-// reported bound address is 127.0.0.1 before seeding anything. All HTTP uses redirect: "error".
+//     a loopback address, inet_server_port() equals the URL port, and current_database() equals
+//     the database named in the URL. This catches a local port forwarded to a non-loopback server
+//     address. It cannot detect a tunnel that terminates on the remote host's own loopback; only
+//     use a database you created yourself.
+// It passes that exact DATABASE_URL string to scripts/improvement-analysis-proof-server.ts, which
+// re-runs the same guard itself (also when invoked directly), verifies a probe connection and then
+// each migration connection before its first statement, and only then builds the app and listens
+// on 127.0.0.1 with an OS-assigned port (src/server.ts always binds 0.0.0.0). The parent verifies
+// the reported bound address is 127.0.0.1 before seeding anything. All HTTP uses redirect: "error".
 // It inserts synthetic demo accounts with fresh random UUIDs and per-account actor ids, so reruns
 // never collide or accumulate memberships. It never deletes data.
 // No shebang: this file must stay importable by Vitest/vite-node.
 
 import { spawn } from "node:child_process";
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import { isIP } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import {
+  databaseNameFromUrl,
+  guardEnvironment,
+  isLoopbackServerAddress,
+  proofDatabaseIdentitySql,
+  verifyConnectedDatabase
+} from "./improvement-proof-db-guard.mjs";
+
+export { databaseNameFromUrl, guardEnvironment, isLoopbackServerAddress, verifyConnectedDatabase };
 
 const DUMMY_HASH_SECRET = "synthetic-local-proof-hash-secret-0000";
 const SCHEMA_VERSION = "1.0.0";
 const EVENT_SCHEMA = "ccm.improvementEvent.v1";
 const BATCH_SCHEMA = "ccm.improvementEventBatch.v1";
 const CANDIDATE_VERSION = "runtime.completion-guided.v1";
-const ALLOWED_DB_HOSTS = new Set(["localhost", "127.0.0.1"]);
 const LISTENING_PREFIX = "IMPROVEMENT_PROOF_LISTENING ";
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
@@ -68,59 +79,6 @@ function refuse(message) {
   process.exit(2);
 }
 
-export function databaseNameFromUrl(databaseUrl) {
-  try {
-    return decodeURIComponent(new URL(databaseUrl).pathname.replace(/^\//u, ""));
-  } catch {
-    return "";
-  }
-}
-
-export function guardEnvironment(env = process.env) {
-  if (env.IMPROVEMENT_PROOF_DISPOSABLE_DB !== "yes") {
-    return "set IMPROVEMENT_PROOF_DISPOSABLE_DB=yes to confirm the database is disposable";
-  }
-  if (env.NODE_ENV === "production") return "NODE_ENV=production is not allowed";
-  if (!env.DATABASE_URL) return "DATABASE_URL is required";
-  let url;
-  try {
-    url = new URL(env.DATABASE_URL);
-  } catch {
-    return "DATABASE_URL is not a valid URL";
-  }
-  if (!["postgres:", "postgresql:"].includes(url.protocol)) return "DATABASE_URL must be postgres://";
-  if (!ALLOWED_DB_HOSTS.has(url.hostname)) return "DATABASE_URL host must be localhost or 127.0.0.1";
-  if (url.searchParams.has("host") || url.searchParams.has("hostaddr")) {
-    return "DATABASE_URL must not override the host via query parameters";
-  }
-  const name = databaseNameFromUrl(env.DATABASE_URL);
-  if (!name || name.includes("/")) return "DATABASE_URL must name exactly one database";
-  return null;
-}
-
-/** True for a NULL server address (Unix socket) or any IPv4/IPv6 loopback address. */
-export function isLoopbackServerAddress(address) {
-  if (address === null || address === undefined) return true;
-  const bare = String(address).replace(/\/\d+$/u, "");
-  if (isIP(bare) === 4) return bare.startsWith("127.");
-  if (isIP(bare) === 6) return bare === "::1" || /^::ffff:127\./iu.test(bare);
-  return false;
-}
-
-/** Returns a refusal reason unless the connected server is local and is the database the URL names. */
-export async function verifyConnectedDatabase(client, databaseUrl) {
-  const result = await client.query("SELECT inet_server_addr()::text AS server_addr, current_database() AS database_name");
-  const row = result.rows[0] ?? {};
-  if (!isLoopbackServerAddress(row.server_addr)) {
-    return `connected server address ${row.server_addr} is not a Unix socket or loopback address (port forward?)`;
-  }
-  const expected = databaseNameFromUrl(databaseUrl);
-  if (row.database_name !== expected) {
-    return `connected database ${row.database_name} does not match the URL database ${expected}`;
-  }
-  return null;
-}
-
 function contributorHash(accountId, actorId) {
   return createHmac("sha256", DUMMY_HASH_SECRET)
     .update("improvement-v1\0")
@@ -132,6 +90,35 @@ function contributorHash(accountId, actorId) {
 
 function canaryBucket(accountId, actorId) {
   return Number.parseInt(contributorHash(accountId, actorId).slice(0, 8), 16) % 100;
+}
+
+/** First synthetic actor id (embedding the account id) whose canary bucket satisfies `accept`. */
+function syntheticActor(accountId, prefix, accept) {
+  for (let index = 0; index < 10_000; index += 1) {
+    const actorId = `${prefix}-${accountId}-${index}`;
+    if (accept(canaryBucket(accountId, actorId))) return actorId;
+  }
+  return null;
+}
+
+/** Spawns the launcher directly with `databaseUrl` and resolves with its exit code (or null on timeout). */
+function launcherExitCode(databaseUrl, timeoutMs = 60_000) {
+  return new Promise((resolveExit) => {
+    const child = startServer(databaseUrl);
+    let listened = false;
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      if (String(chunk).includes(LISTENING_PREFIX)) listened = true;
+    });
+    const timer = setTimeout(() => {
+      child.kill("SIGTERM");
+      resolveExit({ code: null, listened });
+    }, timeoutMs);
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      resolveExit({ code, listened });
+    });
+  });
 }
 
 function syntheticUuid(label) {
@@ -313,6 +300,51 @@ function releaseBody(candidateId, revision, stage, releaseId) {
   };
 }
 
+/**
+ * DEV-ONLY BOOTSTRAP (disposable DB only): inserts a synthetic-evaluation dataset/receipt/candidate
+ * for CANDIDATE_VERSION. The candidate configuration row must already exist (an analysis run writes it).
+ */
+async function seedSyntheticEvaluationCandidate(db, accountId) {
+  const seedDatasetId = randomUUID();
+  const seedReceiptId = randomUUID();
+  const seedCandidateId = randomUUID();
+  const seedExpiresAt = new Date(Date.now() + 80 * DAY_MS).toISOString();
+  await db.query("BEGIN");
+  try {
+    await db.query(
+      `INSERT INTO improvement_evaluation_datasets (account_id, account_kind, synthetic, dataset_id, dataset_version, data_posture, fixture_count, status)
+       VALUES ($1, 'demo', TRUE, $2, 'proof-synthetic-evaluation.v1', 'synthetic', 120, 'frozen')`,
+      [accountId, seedDatasetId]
+    );
+    await db.query(
+      `INSERT INTO improvement_evaluation_receipts (
+         account_id, account_kind, synthetic, receipt_id, dataset_id, baseline_version, candidate_version, target_metric,
+         baseline_metric_basis_points, candidate_metric_basis_points, sample_count, hard_gate_status, data_quality_status,
+         correction_regression_status, rework_regression_status, error_regression_status, abandonment_regression_status
+       ) VALUES ($1, 'demo', TRUE, $2, $3, 'builtin.v1', $4, 'completion_rate', 7333, 9545, 120,
+                 'passed', 'clear', 'clear', 'clear', 'clear', 'clear')`,
+      [accountId, seedReceiptId, seedDatasetId, CANDIDATE_VERSION]
+    );
+    // The candidate configuration row already exists (an earlier analysis run in this account wrote it).
+    await db.query(
+      `INSERT INTO improvement_candidates (
+         account_id, account_kind, synthetic, candidate_id, evaluation_receipt_id, observed_problem_code, hypothesis_code,
+         change_kind, target_metric, risk_class, baseline_config_version, candidate_config_version, rollback_config_version,
+         baseline_metric_basis_points, candidate_metric_basis_points, sample_count, hard_gate_status, data_quality_status,
+         correction_regression_status, rework_regression_status, error_regression_status, abandonment_regression_status, expires_at
+       ) VALUES ($1, 'demo', TRUE, $2, $3, 'low_completion', 'guided_presentation', 'runtime_configuration', 'completion_rate',
+                 'nonclinical_runtime', 'builtin.v1', $4, 'builtin.v1', 7333, 9545, 120, 'passed', 'clear', 'clear', 'clear',
+                 'clear', 'clear', $5)`,
+      [accountId, seedCandidateId, seedReceiptId, CANDIDATE_VERSION, seedExpiresAt]
+    );
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  }
+  return seedCandidateId;
+}
+
 async function main() {
   const refusal = guardEnvironment();
   if (refusal) refuse(refusal);
@@ -328,8 +360,19 @@ async function main() {
     await db.end().catch(() => undefined);
     refuse(dbRefusal);
   }
-  const where = await db.query("SELECT inet_server_addr()::text AS server_addr, current_database() AS database_name");
+  const where = await db.query(proofDatabaseIdentitySql);
   pass("0 database is local and matches the URL", JSON.stringify(where.rows[0]));
+
+  // 0b. The launcher guards itself when invoked directly: a URL without an explicit port is
+  //     refused (exit 2) before it opens any connection, migrates, or listens.
+  const noPortUrl = new URL(databaseUrl);
+  noPortUrl.port = "";
+  const direct = await launcherExitCode(noPortUrl.toString());
+  check(
+    direct.code === 2 && !direct.listened,
+    "0b launcher invoked directly refuses a URL without an explicit port (no migration, no listener)",
+    `exit ${direct.code}`
+  );
 
   const server = startServer(databaseUrl);
   const stopServer = () => {
@@ -449,43 +492,7 @@ async function main() {
     // 8. DEV-ONLY BOOTSTRAP (disposable DB only): no code path produces a trusted synthetic fixture
     //    evaluation receipt today, so the proof inserts one directly to start the human ladder.
     console.log("!!! DEV-ONLY SHORTCUT: inserting a synthetic-evaluation dataset/receipt/candidate on the disposable DB !!!");
-    const seedDatasetId = randomUUID();
-    const seedReceiptId = randomUUID();
-    const seedCandidateId = randomUUID();
-    const seedExpiresAt = new Date(Date.now() + 80 * DAY_MS).toISOString();
-    await db.query("BEGIN");
-    try {
-      await db.query(
-        `INSERT INTO improvement_evaluation_datasets (account_id, account_kind, synthetic, dataset_id, dataset_version, data_posture, fixture_count, status)
-         VALUES ($1, 'demo', TRUE, $2, 'proof-synthetic-evaluation.v1', 'synthetic', 120, 'frozen')`,
-        [accountId, seedDatasetId]
-      );
-      await db.query(
-        `INSERT INTO improvement_evaluation_receipts (
-           account_id, account_kind, synthetic, receipt_id, dataset_id, baseline_version, candidate_version, target_metric,
-           baseline_metric_basis_points, candidate_metric_basis_points, sample_count, hard_gate_status, data_quality_status,
-           correction_regression_status, rework_regression_status, error_regression_status, abandonment_regression_status
-         ) VALUES ($1, 'demo', TRUE, $2, $3, 'builtin.v1', $4, 'completion_rate', 7333, 9545, 120,
-                   'passed', 'clear', 'clear', 'clear', 'clear', 'clear')`,
-        [accountId, seedReceiptId, seedDatasetId, CANDIDATE_VERSION]
-      );
-      // The candidate configuration row already exists (written by the analysis in step 7).
-      await db.query(
-        `INSERT INTO improvement_candidates (
-           account_id, account_kind, synthetic, candidate_id, evaluation_receipt_id, observed_problem_code, hypothesis_code,
-           change_kind, target_metric, risk_class, baseline_config_version, candidate_config_version, rollback_config_version,
-           baseline_metric_basis_points, candidate_metric_basis_points, sample_count, hard_gate_status, data_quality_status,
-           correction_regression_status, rework_regression_status, error_regression_status, abandonment_regression_status, expires_at
-         ) VALUES ($1, 'demo', TRUE, $2, $3, 'low_completion', 'guided_presentation', 'runtime_configuration', 'completion_rate',
-                   'nonclinical_runtime', 'builtin.v1', $4, 'builtin.v1', 7333, 9545, 120, 'passed', 'clear', 'clear', 'clear',
-                   'clear', 'clear', $5)`,
-        [accountId, seedCandidateId, seedReceiptId, CANDIDATE_VERSION, seedExpiresAt]
-      );
-      await db.query("COMMIT");
-    } catch (error) {
-      await db.query("ROLLBACK").catch(() => undefined);
-      throw error;
-    }
+    const seedCandidateId = await seedSyntheticEvaluationCandidate(db, accountId);
     pass("8 synthetic-evaluation candidate seeded (dev-only shortcut)", seedCandidateId);
 
     // 9. Human synthetic release; synthetic is never served.
@@ -585,6 +592,132 @@ async function main() {
     check(isolated.json?.configVersion === "builtin.v1", "14b other account still builtin (isolation)");
     const otherCandidates = await db.query("SELECT COUNT(*)::int AS rows FROM improvement_candidates WHERE account_id = $1", [otherAccountId]);
     check(otherCandidates.rows[0].rows === 0, "14c other account has no candidates");
+
+    // 15. Evidence trust, account B (real SQL): during an ACTIVE 10% canary, an UNASSIGNED
+    //     contributor's candidate-version runs are not counted; then, after a ROLLBACK, even the
+    //     ASSIGNED canary contributor's newly received runs are not counted. Both leave the analysis
+    //     candidate unreleasable.
+    const canaryAccountId = randomUUID();
+    const canaryOwner = syntheticActor(canaryAccountId, "synthetic-proof-canary-owner", (bucket) => bucket < 10);
+    const outsider = syntheticActor(canaryAccountId, "synthetic-proof-outsider", (bucket) => bucket >= 25);
+    if (!check(canaryOwner !== null && outsider !== null, "15a account B canary owner and non-canary operator found")) return;
+    await insertAccount(db, canaryAccountId, "Synthetic Improvement Proof Canary", canaryOwner, "owner");
+    await db.query(
+      `INSERT INTO caseproof_account_memberships (
+         id, account_id, account_kind, synthetic, user_id, role, status, created_at, updated_at
+       ) VALUES ($1, $2, 'demo', TRUE, $3, 'operator', 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+      [randomUUID(), canaryAccountId, outsider]
+    );
+    const runAnalysisB = () =>
+      api("POST", "/v1/improvement/admin/analysis-runs", { user: canaryOwner, body: { schemaVersion: SCHEMA_VERSION } });
+    const baselineB = await postEvents(canaryOwner, syntheticEvents(canaryAccountId, "baseline", "builtin.v1", { started: 150, completed: 110, succeeded: 20 }));
+    const firstB = await runAnalysisB();
+    check(
+      baselineB.allAccepted && baselineB.accepted === 280 && firstB.json?.opportunity?.proposedConfigVersion === CANDIDATE_VERSION,
+      "15b account B baseline posted; analysis proposes the candidate version (writes its configuration row)",
+      `${firstB.status} ${firstB.json?.status}`
+    );
+    console.log("!!! DEV-ONLY SHORTCUT (account B): seeding a synthetic-evaluation candidate and backdating its synthetic stage !!!");
+    const seedB = await seedSyntheticEvaluationCandidate(db, canaryAccountId);
+    const syntheticB = randomUUID();
+    const syntheticBRelease = await api("POST", "/v1/improvement/admin/releases", {
+      user: canaryOwner,
+      body: releaseBody(seedB, 1, "synthetic", syntheticB)
+    });
+    await db.query(
+      `UPDATE improvement_releases SET stage_started_at = stage_started_at - INTERVAL '15 days'
+       WHERE account_id = $1 AND release_id = $2`,
+      [canaryAccountId, syntheticB]
+    );
+    const canaryB = randomUUID();
+    const canaryBRelease = await api("POST", "/v1/improvement/admin/releases", {
+      user: canaryOwner,
+      body: releaseBody(seedB, 1, "percent_10", canaryB)
+    });
+    check(
+      syntheticBRelease.status === 201 && canaryBRelease.status === 201,
+      "15c account B human ladder: synthetic then percent_10 release active",
+      `${syntheticBRelease.status} ${canaryBRelease.status}`
+    );
+    const ownerConfig = await api("GET", "/v1/improvement/config", { user: canaryOwner });
+    const outsiderConfig = await api("GET", "/v1/improvement/config", { user: outsider, role: "operator" });
+    const assignments = await db.query(
+      `SELECT contributor_hash FROM improvement_canary_assignments WHERE account_id = $1 AND release_id = $2 AND assigned = TRUE`,
+      [canaryAccountId, canaryB]
+    );
+    const assignedHashes = assignments.rows.map((row) => String(row.contributor_hash).trim());
+    check(
+      ownerConfig.json?.activeReleaseId === canaryB &&
+        outsiderConfig.json?.configVersion === "builtin.v1" &&
+        assignedHashes.length === 1 &&
+        assignedHashes[0] === contributorHash(canaryAccountId, canaryOwner) &&
+        !assignedHashes.includes(contributorHash(canaryAccountId, outsider)),
+      "15d canary owner served + assigned; outsider served builtin.v1 and NOT assigned",
+      `${ownerConfig.json?.configVersion} / ${outsiderConfig.json?.configVersion}, ${assignedHashes.length} assignment(s)`
+    );
+
+    const outsiderPosted = await postEvents(
+      outsider,
+      syntheticEvents(canaryAccountId, "outsider", CANDIDATE_VERSION, { started: 110, completed: 105, succeeded: 20 })
+    );
+    const duringCanary = await runAnalysisB();
+    check(
+      outsiderPosted.allAccepted &&
+        outsiderPosted.accepted === 235 &&
+        [200, 201].includes(duringCanary.status) &&
+        duringCanary.json?.candidateEvidence?.verification === "served_release" &&
+        duringCanary.json?.candidateEvidence?.verifiedCompletedWorkflows === 0 &&
+        duringCanary.json?.candidateEvidence?.excludedUnverifiedWorkflows === 110 &&
+        duringCanary.json?.candidate?.hardGateStatus === "not_evaluated" &&
+        duringCanary.json?.candidate?.releasable === false &&
+        duringCanary.json?.released === false,
+      "15e unassigned contributor during the active canary: 110 runs excluded, candidate NOT releasable",
+      `${duringCanary.status} ${duringCanary.json?.status} ${duringCanary.json?.candidate?.notReleasableReason}`
+    );
+    console.log(JSON.stringify(duringCanary.json?.candidateEvidence));
+
+    // 16. Roll the canary back, then the ASSIGNED owner's client keeps labeling runs with the
+    //     rolled-back version. Received after the rollback, they must not count.
+    const rollbackB = await api("POST", "/v1/improvement/admin/rollbacks", {
+      user: canaryOwner,
+      body: {
+        schemaVersion: SCHEMA_VERSION,
+        rollbackId: randomUUID(),
+        releaseId: canaryB,
+        expectedReleaseRevision: 1,
+        targetConfigVersion: "builtin.v1",
+        reasonCode: "owner_stop"
+      }
+    });
+    const afterRollbackConfig = await api("GET", "/v1/improvement/config", { user: canaryOwner });
+    check(
+      rollbackB.status === 201 && afterRollbackConfig.json?.configVersion === "builtin.v1",
+      "16a percent_10 release rolled back; owner now served builtin.v1",
+      `${rollbackB.status} ${afterRollbackConfig.json?.configVersion}`
+    );
+    const ownerPosted = await postEvents(
+      canaryOwner,
+      syntheticEvents(canaryAccountId, "after-rollback", CANDIDATE_VERSION, { started: 110, completed: 105, succeeded: 20 })
+    );
+    const afterRollback = await runAnalysisB();
+    check(
+      ownerPosted.allAccepted &&
+        ownerPosted.accepted === 235 &&
+        [200, 201].includes(afterRollback.status) &&
+        afterRollback.json?.candidateEvidence?.verifiedCompletedWorkflows === 0 &&
+        afterRollback.json?.candidateEvidence?.excludedUnverifiedWorkflows === 220 &&
+        afterRollback.json?.candidate?.hardGateStatus === "not_evaluated" &&
+        afterRollback.json?.candidate?.releasable === false &&
+        afterRollback.json?.released === false,
+      "16b assigned contributor's runs received after the rollback: excluded (220 total), candidate NOT releasable",
+      `${afterRollback.status} ${afterRollback.json?.status} ${afterRollback.json?.candidate?.notReleasableReason}`
+    );
+    console.log(JSON.stringify(afterRollback.json?.candidateEvidence));
+    const releasedB = await db.query(
+      `SELECT COUNT(*)::int AS rows FROM improvement_releases WHERE account_id = $1 AND candidate_id <> $2`,
+      [canaryAccountId, seedB]
+    );
+    check(releasedB.rows[0].rows === 0, "16c account B: no analysis candidate was ever released");
   } catch (error) {
     fail("unexpected error", error instanceof Error ? error.message : String(error));
   } finally {

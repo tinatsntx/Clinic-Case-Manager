@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   improvementAnalysisReadableEventColumns,
   planImprovementAnalysis,
+  runImprovementAnalysis,
   type ImprovementAnalysisCandidateRecord
 } from "../src/platform/improvementAnalysisRun";
 import {
@@ -18,7 +19,7 @@ import {
 } from "../src/platform/improvementStore";
 import {
   improvementAnalysisOpenCandidatesSql,
-  improvementOpportunityServedReleasesSql,
+  improvementAnalysisFinalSafetyCheckSql,
   improvementOpportunitySnapshotEventColumns,
   improvementOpportunitySnapshotEventsSql,
   PostgresImprovementStore,
@@ -457,15 +458,14 @@ function releaseHistoryThrough(stage: "synthetic" | "percent_10" | "percent_25",
 const proposalVersionsForTest = [...improvementRuntimeProposalVersions];
 
 /**
- * Read-only snapshot fake that interprets the three snapshot queries: served releases, safety
- * signals (honouring `= ANY($2)` and any LIMIT, so a capped query would visibly miss signals), and
- * the per-version events aggregate.
+ * Read-only snapshot fake that interprets the two snapshot queries: safety signals (honouring
+ * `= ANY($2)` and any LIMIT, so a capped query would visibly miss signals) and the per-version
+ * events aggregate (whose assignment/window verification runs inside the database).
  */
 class SnapshotPool implements ImprovementConnectionProvider {
   readonly queries: Array<{ text: string; values?: unknown[] }> = [];
   constructor(
     private readonly safetyVersions: string[] = ["runtime.rework-guided.v1"],
-    private readonly servedRows: Array<{ config_version: string; served_since: Date }> = [],
     private readonly eventRows: Record<string, unknown>[] = [
       {
         configuration_version: "builtin.v1",
@@ -488,7 +488,6 @@ class SnapshotPool implements ImprovementConnectionProvider {
   }
   async query(text: string, values?: unknown[]) {
     this.queries.push({ text, values });
-    if (text === improvementOpportunityServedReleasesSql) return { rows: this.servedRows };
     if (/FROM improvement_safety_signals/iu.test(text)) {
       let versions = [...new Set(this.safetyVersions)].sort();
       if (/configuration_version = ANY\(\$2::text\[\]\)/u.test(text)) {
@@ -733,6 +732,72 @@ class AnalysisPool implements ImprovementConnectionProvider {
   }
 }
 
+/**
+ * Interleaving harness: one shared safety-signal table read by both the snapshot (pool.query) and
+ * the analysis transaction's final in-lock safety check. A test can "commit" a signal between the
+ * snapshot and the write by pushing into `signals`.
+ */
+class InterleavingTransaction extends AnalysisTransaction {
+  constructor(
+    private readonly signals: string[],
+    openRows: Record<string, unknown>[] = [],
+    preexistingConfig?: { version: string; row: Record<string, unknown> }
+  ) {
+    super(openRows, preexistingConfig);
+  }
+  override async query(text: string, values: unknown[] = []) {
+    if (text === improvementAnalysisFinalSafetyCheckSql) {
+      this.queries.push({ text, values });
+      return { rows: this.signals.includes(String(values[1])) ? [{ "?column?": 1 }] : [] };
+    }
+    return super.query(text, values);
+  }
+}
+
+class InterleavingPool implements ImprovementConnectionProvider {
+  readonly snapshotPool: SnapshotPool;
+  constructor(readonly transaction: InterleavingTransaction, signals: string[], eventRows: Record<string, unknown>[]) {
+    this.snapshotPool = new SnapshotPool(signals, eventRows);
+  }
+  async connect() {
+    return this.transaction;
+  }
+  async query(text: string, values?: unknown[]) {
+    return this.snapshotPool.query(text, values);
+  }
+}
+
+const verifiedSnapshotRows = (): Record<string, unknown>[] => [
+  {
+    configuration_version: "builtin.v1",
+    started_workflows: "150",
+    completed_workflows: "110",
+    abandoned_workflows: "0",
+    corrected_workflows: "0",
+    reworked_workflows: "0",
+    successful_operations: "20",
+    failed_operations: "0",
+    inconsistent_workflows: "0",
+    excluded_unverified_workflows: "0",
+    served_release_started_at: null,
+    last_event_at: new Date("2026-11-23T17:30:00.000Z")
+  },
+  {
+    configuration_version: "runtime.completion-guided.v1",
+    started_workflows: "110",
+    completed_workflows: "105",
+    abandoned_workflows: "0",
+    corrected_workflows: "0",
+    reworked_workflows: "0",
+    successful_operations: "20",
+    failed_operations: "0",
+    inconsistent_workflows: "0",
+    excluded_unverified_workflows: "0",
+    served_release_started_at: new Date("2026-11-20T12:00:00.000Z"),
+    last_event_at: new Date("2026-11-23T17:30:00.000Z")
+  }
+];
+
 function migrationEventColumns(): string[] {
   const sql = readFileSync(resolve(__dirname, "../src/db/migrations/035_bounded_improvement_system.sql"), "utf8");
   const start = sql.indexOf("CREATE TABLE IF NOT EXISTS improvement_events (");
@@ -803,36 +868,50 @@ describe("Postgres improvement store", () => {
   });
 
   it("reads the opportunity snapshot with account scope only, explicit versions, and served-release verification", async () => {
-    const servedSince = new Date("2026-11-20T12:00:00.000Z");
-    const pool = new SnapshotPool(["runtime.rework-guided.v1"], [{ config_version: "runtime.completion-guided.v1", served_since: servedSince }]);
+    const pool = new SnapshotPool(["runtime.rework-guided.v1"]);
     const store = new PostgresImprovementStore(pool);
     const result = await store.getOpportunitySnapshot(syntheticAdminScope);
 
-    expect(pool.queries).toHaveLength(3);
+    expect(pool.queries).toHaveLength(2);
     for (const query of pool.queries) {
       expect(query.values?.[0]).toBe(syntheticAdminScope.accountId);
       expect(query.values).not.toContain(syntheticAdminScope.userId);
       expect(query.text).toMatch(/WHERE account_id = \$1/u);
       expect(query.text).not.toMatch(/\b(?:INSERT|UPDATE|DELETE)\b/u);
     }
-    const [served, safety, events] = [
-      pool.queries.find((query) => query.text === improvementOpportunityServedReleasesSql),
+    const [safety, events] = [
       pool.queries.find((query) => /improvement_safety_signals/u.test(query.text)),
       pool.queries.find((query) => query.text === improvementOpportunitySnapshotEventsSql)
     ];
-    expect(served?.values).toEqual([syntheticAdminScope.accountId, ["percent_10", "percent_25", "percent_100"], proposalVersionsForTest]);
     expect(safety?.values).toEqual([syntheticAdminScope.accountId, proposalVersionsForTest]);
     expect(safety?.text).not.toMatch(/LIMIT/u);
     expect(events?.values).toEqual([
       syntheticAdminScope.accountId,
       ["builtin.v1", ...proposalVersionsForTest],
       "builtin.v1",
-      ["runtime.completion-guided.v1"],
-      [servedSince.toISOString()],
+      ["percent_10", "percent_25", "percent_100"],
+      proposalVersionsForTest,
       65
     ]);
     expect(events?.text).toMatch(/LIMIT \$6/u);
-    expect(events?.text).toContain("served.served_since <= runs.first_received_at");
+    // Assignment + active-window verification happens inside the database, per run.
+    for (const fragment of [
+      "INNER JOIN improvement_canary_assignments assignment",
+      "assignment.release_id = served.release_id",
+      "assignment.contributor_hash = runs.run_contributor",
+      "assignment.assigned = TRUE",
+      "runs.contributor_count = 1",
+      "runs.first_received_at >= GREATEST(served.window_started_at, assignment.assigned_at)",
+      "runs.last_received_at < served.window_ended_at",
+      "CASE WHEN release.status = 'active' THEN release.expires_at",
+      "FROM improvement_rollbacks rollback",
+      "successor.previous_release_id = release.release_id"
+    ]) {
+      expect(events?.text).toContain(fragment);
+    }
+    // Neither the run UUID nor the contributor hash is selected out of the database.
+    const outerSelect = improvementOpportunitySnapshotEventsSql.slice(improvementOpportunitySnapshotEventsSql.lastIndexOf("SELECT configuration_version,"));
+    expect(outerSelect).not.toMatch(/workflow_run_id|contributor/u);
     expect(result).toEqual({
       windowDays: 90,
       eventColumnsRead: improvementOpportunitySnapshotEventColumns,
@@ -861,7 +940,6 @@ describe("Postgres improvement store", () => {
     const servedSince = new Date("2026-11-20T12:00:00.000Z");
     const pool = new SnapshotPool(
       [...noise, "runtime.completion-guided.v1"],
-      [{ config_version: "runtime.completion-guided.v1", served_since: servedSince }],
       [
         {
           configuration_version: "builtin.v1",
@@ -905,14 +983,16 @@ describe("Postgres improvement store", () => {
   it("declares every improvement_events column the snapshot SQL reads, all within the enum-only allowlist", () => {
     const columns = migrationEventColumns();
     expect(columns).toEqual(expect.arrayContaining(["contributor_hash", "role_class", "field_key", "disposition", "model_label", "received_at"]));
-    const referenced = columns.filter((column) => new RegExp(`\\b${column}\\b`, "u").test(improvementOpportunitySnapshotEventsSql));
+    // improvement_events is read only by the `runs` CTE; the rest of the query reads releases,
+    // rollbacks, and assignments, and joins them to the per-run aggregates.
+    expect(improvementOpportunitySnapshotEventsSql.match(/improvement_events/gu)).toHaveLength(1);
+    const runsCte = improvementOpportunitySnapshotEventsSql.slice(0, improvementOpportunitySnapshotEventsSql.indexOf("\n),\nserved_windows AS ("));
+    expect(runsCte).toContain("FROM improvement_events");
+    const referenced = columns.filter((column) => new RegExp(`\\b${column}\\b`, "u").test(runsCte));
     expect([...referenced].sort()).toEqual([...improvementOpportunitySnapshotEventColumns].sort());
     for (const column of improvementOpportunitySnapshotEventColumns) {
       expect(improvementAnalysisReadableEventColumns).toContain(column);
     }
-    // The served-release lookup is a separate query on improvement_releases only.
-    expect(improvementOpportunityServedReleasesSql).not.toMatch(/improvement_events/u);
-    expect(improvementOpportunityServedReleasesSql).toMatch(/FROM improvement_releases/u);
   });
 
   it("records dataset, receipt, and candidate in order under the analysis advisory lock, with no retention", async () => {
@@ -971,6 +1051,47 @@ describe("Postgres improvement store", () => {
     expect(transaction.receipts.get(record.candidate.evaluationReceiptId)?.dataset_id).toBe(record.dataset.datasetId);
     expect(texts.some((text) => /INSERT INTO improvement_releases/u.test(text))).toBe(false);
     expect(transaction.releaseCount).toBe(1);
+  });
+
+  it("writes an approved non-synthetic dataset as approved_deidentified and refuses posture/scope mismatches", async () => {
+    const approvedScope: ImprovementAccountScope = {
+      ...syntheticAdminScope,
+      accountId: "10000000-0000-4000-8000-0000000000c1",
+      accountKind: "dental_lab",
+      synthetic: false
+    };
+    const plan = planImprovementAnalysis(
+      approvedScope,
+      analysisSnapshot([lowCompletionBaseline, improvedCandidate]),
+      syntheticAnalysisNow,
+      [{ accountId: approvedScope.accountId, datasetPolicy: "behavior_only_improvement_events.v1" }]
+    );
+    if (plan.kind !== "record") throw new Error("approved fixture must produce a record");
+    const transaction = new AnalysisTransaction();
+    const store = new PostgresImprovementStore(new AnalysisPool(transaction));
+    expect(await store.recordAnalysisCandidate(approvedScope, plan.record)).toMatchObject({ status: "created" });
+    const datasetInsert = transaction.queries.find((query) => /INSERT INTO improvement_evaluation_datasets/u.test(query.text));
+    expect(datasetInsert?.values).toEqual([
+      approvedScope.accountId,
+      "dental_lab",
+      false,
+      plan.record.dataset.datasetId,
+      plan.record.dataset.datasetVersion,
+      "approved_deidentified",
+      plan.record.dataset.fixtureCount
+    ]);
+    expect(transaction.queries.some((query) => /INSERT INTO improvement_releases/u.test(query.text))).toBe(false);
+
+    // A synthetic-posture record under a non-synthetic scope, or the reverse, never reaches the database.
+    for (const [scopeArg, record] of [
+      [approvedScope, analysisRecord()],
+      [syntheticAdminScope, plan.record]
+    ] as const) {
+      const untouched = new AnalysisTransaction();
+      const guarded = new PostgresImprovementStore(new AnalysisPool(untouched));
+      await expect(guarded.recordAnalysisCandidate(scopeArg, record)).rejects.toThrow(/posture does not match/u);
+      expect(untouched.queries).toEqual([]);
+    }
   });
 
   it("reuses only an equivalent analysis-generated open candidate and reports the stored record", async () => {
@@ -1057,6 +1178,74 @@ describe("Postgres improvement store", () => {
     expect(transaction.datasets.has(record.dataset.datasetId)).toBe(false);
     expect(transaction.receipts.has(record.candidate.evaluationReceiptId)).toBe(false);
     expect(transaction.releaseCount).toBe(1);
+  });
+
+  it.each([
+    ["a fresh candidate write", false],
+    ["reuse of an existing passing open candidate", true]
+  ])(
+    "blocks %s when a safety signal commits between the snapshot and the write",
+    async (_label, reuse) => {
+      const signals: string[] = [];
+      const record = analysisRecord();
+      const transaction = reuse
+        ? new InterleavingTransaction(signals, [openCandidateRow(record)], {
+            version: record.candidate.candidateConfigVersion,
+            row: proposedConfigRow(record)
+          })
+        : new InterleavingTransaction(signals);
+      const pool = new InterleavingPool(transaction, signals, verifiedSnapshotRows());
+      const store = new PostgresImprovementStore(pool);
+      const takeSnapshot = store.getOpportunitySnapshot.bind(store);
+      store.getOpportunitySnapshot = async (scopeArg) => {
+        const snap = await takeSnapshot(scopeArg);
+        // A concurrent recordSafetySignal commits here: after the snapshot, before the write.
+        signals.push("runtime.completion-guided.v1");
+        return snap;
+      };
+
+      const result = await runImprovementAnalysis(store, syntheticAdminScope, syntheticAnalysisNow);
+      expect(result).toEqual({ status: "blocked" });
+
+      const texts = transaction.queries.map((query) => query.text);
+      const locks = transaction.queries.filter((query) => /pg_advisory_xact_lock/u.test(query.text));
+      expect(locks.map((query) => query.values)).toEqual([
+        [syntheticAdminScope.accountId, "analysis:runtime.completion-guided.v1"],
+        [syntheticAdminScope.accountId, "runtime.completion-guided.v1"]
+      ]);
+      // Order: BEGIN, analysis lock, safety-writer lock, final safety check; no candidate lookup or
+      // write happens before the check.
+      const safetyIndex = texts.indexOf(improvementAnalysisFinalSafetyCheckSql);
+      expect(texts.slice(0, safetyIndex + 1)).toEqual(["BEGIN", locks[0].text, locks[1].text, improvementAnalysisFinalSafetyCheckSql]);
+      expect(texts.some((text) => /\bINSERT\b/u.test(text))).toBe(false);
+      expect(texts.at(-1)).toBe("ROLLBACK");
+      expect(transaction.candidates.size).toBe(0);
+      expect(transaction.datasets.size).toBe(0);
+      expect(transaction.receipts.size).toBe(0);
+
+      // The second lock is exactly the key recordSafetySignal serializes on.
+      const safetyWriter = new SafetySignalPool();
+      await new PostgresImprovementStore(safetyWriter).recordSafetySignal(syntheticAdminScope, {
+        schemaVersion: "ccm.improvementSafetySignal.v1",
+        signalId: "80000000-0000-4000-8000-0000000000a9",
+        occurredAt: new Date().toISOString(),
+        configurationVersion: "runtime.completion-guided.v1",
+        signalType: "error_regression_detected",
+        evaluatorVersion: "trusted-evaluator.v1"
+      });
+      const writerLock = safetyWriter.transaction.queries.find((query) => /pg_advisory_xact_lock/u.test(query.text));
+      expect(writerLock?.text).toBe(locks[1].text);
+      expect(writerLock?.values).toEqual(locks[1].values);
+    }
+  );
+
+  it("still records a failed-gate (unreleasable) candidate when the signal was already in the snapshot", async () => {
+    const signals = ["runtime.completion-guided.v1"];
+    const transaction = new InterleavingTransaction(signals);
+    const store = new PostgresImprovementStore(new InterleavingPool(transaction, signals, verifiedSnapshotRows()));
+    const result = await runImprovementAnalysis(store, syntheticAdminScope, syntheticAnalysisNow);
+    expect(result).toMatchObject({ status: "candidate_created", candidate: { hardGateStatus: "failed", releasable: false } });
+    expect(transaction.queries.at(-1)?.text).toBe("COMMIT");
   });
 
   it("records the unverified-evidence candidate as not_evaluated (not releasable)", async () => {

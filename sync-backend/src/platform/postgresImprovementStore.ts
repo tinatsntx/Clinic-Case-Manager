@@ -65,12 +65,15 @@ class ImprovementAnalysisBlockedRollback extends Error {
 /**
  * improvement_events columns read by the analysis snapshot. Must list every column the SQL below
  * touches (a unit test parses the SQL against migration 035 to enforce that); the analysis run
- * refuses if any listed column is outside the enum-only allowlist in improvementAnalysisRun.ts.
+ * refuses if any listed column is outside the allowlist in improvementAnalysisRun.ts.
+ * contributor_hash is used ONLY inside the SQL to join improvement_canary_assignments; it is never
+ * selected out of the database.
  */
 export const improvementOpportunitySnapshotEventColumns: readonly string[] = Object.freeze([
   "account_id",
   "configuration_version",
   "workflow_run_id",
+  "contributor_hash",
   "event_type",
   "event_count",
   "occurred_at",
@@ -79,21 +82,21 @@ export const improvementOpportunitySnapshotEventColumns: readonly string[] = Obj
 ]);
 
 /**
- * Served releases (stages GET /v1/improvement/config serves) per proposal configuration version.
- * Read from improvement_releases only; its result is bound into the events query below.
- */
-export const improvementOpportunityServedReleasesSql = `SELECT config_version, MIN(stage_started_at) AS served_since
-FROM improvement_releases
-WHERE account_id = $1 AND stage = ANY($2::text[]) AND config_version = ANY($3::text[])
-GROUP BY config_version
-ORDER BY config_version ASC`;
-
-/**
  * Per-configuration workflow counts over the account's 90-day event window, restricted to the
- * explicit baseline ($3) and the finite proposal versions ($2 holds both). Runs are grouped by
- * (configuration_version, workflow_run_id); the run UUID never leaves the database.
- * A run COUNTS when it is a baseline run, or when a served release of its exact version started at
- * or before the server received the run's first event ($4/$5 = served versions/start times).
+ * explicit baseline ($3) and the finite proposal versions ($2 holds both; $5 holds proposals only).
+ * Runs are grouped by (configuration_version, workflow_run_id); the run UUID and contributor hash
+ * never leave the database, and only aggregate counts are returned.
+ *
+ * A run COUNTS when it is a baseline run, or when ALL of these hold for one served release
+ * ($4 = served stages) of the run's exact configuration version in this account:
+ *   - the run has exactly one contributor, and improvement_canary_assignments holds an assigned=TRUE
+ *     row for that contributor and that release (written only when GET /v1/improvement/config
+ *     actually served the release to that contributor);
+ *   - the server received the run's first event at or after both the release's stage start and the
+ *     contributor's assignment;
+ *   - the server received the run's last event before the release's active window ended: its
+ *     expiry, or, once no longer active, the earliest of its status transition (updated_at), any
+ *     rollback receipt, and any successor stage start.
  * Uncounted runs are reported only as excluded_unverified_workflows.
  * started = runs with workflow_started; completed = started AND completed;
  * abandoned = started AND abandoned AND NOT completed; corrected/reworked = completed AND flag;
@@ -112,7 +115,10 @@ export const improvementOpportunitySnapshotEventsSql = `WITH runs AS (
          SUM(CASE WHEN event_type IN ('ai_failed', 'sync_failed')
                   THEN event_count ELSE 0 END) AS failed_operations,
          MAX(occurred_at) AS last_event_at,
-         MIN(received_at) AS first_received_at
+         MIN(received_at) AS first_received_at,
+         MAX(received_at) AS last_received_at,
+         MIN(contributor_hash) AS run_contributor,
+         COUNT(DISTINCT contributor_hash) AS contributor_count
   FROM improvement_events
   WHERE account_id = $1
     AND configuration_version = ANY($2::text[])
@@ -120,13 +126,44 @@ export const improvementOpportunitySnapshotEventsSql = `WITH runs AS (
     AND expires_at > CURRENT_TIMESTAMP
   GROUP BY configuration_version, workflow_run_id
 ),
+served_windows AS (
+  SELECT release.release_id, release.config_version, release.stage_started_at AS window_started_at,
+         CASE WHEN release.status = 'active' THEN release.expires_at
+              ELSE LEAST(
+                release.expires_at,
+                release.updated_at,
+                (SELECT MIN(rollback.created_at) FROM improvement_rollbacks rollback
+                 WHERE rollback.account_id = release.account_id AND rollback.release_id = release.release_id),
+                (SELECT MIN(successor.stage_started_at) FROM improvement_releases successor
+                 WHERE successor.account_id = release.account_id
+                   AND successor.previous_release_id = release.release_id)
+              )
+         END AS window_ended_at
+  FROM improvement_releases release
+  WHERE release.account_id = $1 AND release.stage = ANY($4::text[]) AND release.config_version = ANY($5::text[])
+),
+served_versions AS (
+  SELECT config_version, MIN(window_started_at) AS served_since
+  FROM served_windows
+  GROUP BY config_version
+),
 classified AS (
-  SELECT runs.*, served.served_since,
-         (runs.configuration_version = $3
-          OR (served.served_since IS NOT NULL AND served.served_since <= runs.first_received_at)) AS counted
+  SELECT runs.*, served_versions.served_since,
+         (runs.configuration_version = $3 OR (
+           runs.contributor_count = 1 AND EXISTS (
+             SELECT 1
+             FROM served_windows served
+             INNER JOIN improvement_canary_assignments assignment
+               ON assignment.account_id = $1
+              AND assignment.release_id = served.release_id
+              AND assignment.contributor_hash = runs.run_contributor
+              AND assignment.assigned = TRUE
+             WHERE served.config_version = runs.configuration_version
+               AND runs.first_received_at >= GREATEST(served.window_started_at, assignment.assigned_at)
+               AND runs.last_received_at < served.window_ended_at
+           ))) AS counted
   FROM runs
-  LEFT JOIN unnest($4::text[], $5::timestamptz[]) AS served(served_config_version, served_since)
-    ON served.served_config_version = runs.configuration_version
+  LEFT JOIN served_versions ON served_versions.config_version = runs.configuration_version
 )
 SELECT configuration_version,
        COUNT(*) FILTER (WHERE counted AND started)::text AS started_workflows,
@@ -146,6 +183,12 @@ FROM classified
 GROUP BY configuration_version
 ORDER BY configuration_version ASC
 LIMIT $6`;
+
+/** Final in-transaction safety check, run under the safety writer's (account, version) lock. */
+export const improvementAnalysisFinalSafetyCheckSql = `SELECT 1
+FROM improvement_safety_signals
+WHERE account_id = $1 AND configuration_version = $2
+LIMIT 1`;
 
 /** Analysis-generated, runtime-only open candidates for the exact versions, with their receipt dataset. */
 export const improvementAnalysisOpenCandidatesSql = `SELECT candidate.candidate_id, candidate.revision, candidate.status, candidate.evaluation_receipt_id,
@@ -423,11 +466,14 @@ export class PostgresImprovementStore implements ImprovementStore {
   async getOpportunitySnapshot(scope: ImprovementAccountScope): Promise<ImprovementOpportunitySnapshot> {
     const proposalVersions = [...improvementRuntimeProposalVersions];
     const analysisVersions = [improvementAnalysisBaselineConfigVersion, ...proposalVersions];
-    const [served, safety] = await Promise.all([
-      this.pool.query(improvementOpportunityServedReleasesSql, [
+    const [workflows, safety] = await Promise.all([
+      this.pool.query(improvementOpportunitySnapshotEventsSql, [
         scope.accountId,
+        analysisVersions,
+        improvementAnalysisBaselineConfigVersion,
         [...improvementAnalysisServedReleaseStages],
-        proposalVersions
+        proposalVersions,
+        improvementAnalysisMaxConfigurationVersions + 1
       ]),
       // The finite proposal set is queried directly, so no cap can hide a matching safety signal.
       this.pool.query(
@@ -437,17 +483,6 @@ export class PostgresImprovementStore implements ImprovementStore {
          ORDER BY configuration_version ASC`,
         [scope.accountId, proposalVersions]
       )
-    ]);
-    const servedRows = served.rows
-      .map((row) => ({ version: String(row.config_version), since: timestampFrom(row.served_since) }))
-      .filter((row): row is { version: string; since: string } => row.since !== null && proposalVersions.includes(row.version));
-    const workflows = await this.pool.query(improvementOpportunitySnapshotEventsSql, [
-      scope.accountId,
-      analysisVersions,
-      improvementAnalysisBaselineConfigVersion,
-      servedRows.map((row) => row.version),
-      servedRows.map((row) => row.since),
-      improvementAnalysisMaxConfigurationVersions + 1
     ]);
     return Object.freeze({
       windowDays: improvementAnalysisWindowDays,
@@ -476,6 +511,11 @@ export class PostgresImprovementStore implements ImprovementStore {
     scope: ImprovementAccountScope,
     record: ImprovementAnalysisCandidateRecord
   ): Promise<ImprovementAnalysisWriteResult> {
+    // Defense in depth: a synthetic account only ever stores "synthetic"; a non-synthetic account only
+    // "approved_deidentified" (which the planner emits solely under an explicit dataset approval).
+    if (scope.synthetic !== (record.dataset.dataPosture === "synthetic")) {
+      throw new Error("Improvement analysis dataset posture does not match the account scope.");
+    }
     try {
       return await this.withTransaction((client) => this.recordAnalysisCandidateWithClient(client, scope, record));
     } catch (error) {
@@ -497,6 +537,22 @@ export class PostgresImprovementStore implements ImprovementStore {
       scope.accountId,
       `analysis:${candidate.candidateConfigVersion}`
     ]);
+    // Final safety check under the SAME (account, configuration version) lock recordSafetySignal
+    // takes, held until this transaction ends: a signal committed after the snapshot is seen here,
+    // and a signal arriving now waits until this write commits or rolls back. Lock order is always
+    // analysis:<version> -> <version>, and no other writer takes analysis:<version>, so no cycle.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text))", [
+      scope.accountId,
+      candidate.candidateConfigVersion
+    ]);
+    const safetyNow = await client.query(improvementAnalysisFinalSafetyCheckSql, [
+      scope.accountId,
+      candidate.candidateConfigVersion
+    ]);
+    if (safetyNow.rows.length > 0 && candidate.hardGateStatus !== "failed") {
+      // The plan was made without this signal; never persist or reuse a passing-class candidate.
+      throw new ImprovementAnalysisBlockedRollback();
+    }
 
     // Logical dedupe: an unexpired open candidate is reused only when it is an EQUIVALENT
     // analysis-generated runtime candidate (ids derived from its own frozen analysis dataset, same

@@ -55,23 +55,266 @@ final class ImprovementEventOutboxTests: XCTestCase {
         XCTAssertThrowsError(try makeEvent(stage: .parse, eventType: .aiFailed))
     }
 
-    func testPrunesExpiredEventsBeforeQueueing() throws {
+    // MARK: - No time-based deletion of unacknowledged events (replaces the 90-day expiry tests)
+
+    func testUnsentEventsOlderThan120DaysSurviveInit() throws {
         let fileURL = directoryURL.appendingPathComponent("events.json")
-        let oldEvent = try makeEvent(occurredAt: Date().addingTimeInterval(-ImprovementEventOutbox.retention - 1))
-        let freshEvent = try makeEvent()
-        try writeState(events: [oldEvent, freshEvent], to: fileURL)
+        let old = try (0..<3).map { _ in try makeEvent(occurredAt: Self.daysAgo(120)) }
+        let reservation = ImprovementEventBatchReservationV1(
+            reservationId: UUID(),
+            batch: try ImprovementEventBatchV1(events: Array(old.prefix(2)))
+        )
+        try writeState(events: old, activeReservation: reservation, to: fileURL)
+        let originalBytes = try Data(contentsOf: fileURL)
 
         let outbox = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults)
-        XCTAssertEqual(outbox.status().queuedEventCount, 1)
-        XCTAssertEqual(try outbox.dequeueBatch()?.batch.events.map(\.eventId), [freshEvent.eventId])
+        XCTAssertEqual(try Data(contentsOf: fileURL), originalBytes, "init does not rewrite the file")
+        let onDisk = try onDiskEventIDs(fileURL)
+        XCTAssertEqual(onDisk.queued, old.map(\.eventId))
+        XCTAssertEqual(onDisk.reserved, old.prefix(2).map(\.eventId))
+        XCTAssertEqual(outbox.status().queuedEventCount, 3)
+        XCTAssertEqual(outbox.status().activeBatchEventCount, 2)
+        XCTAssertEqual(outbox.queuedEventCount(matching: Set(old.map(\.eventId))), 3)
+        XCTAssertEqual(outbox.status().heldOutsideServerWindowCount, 3)
+        // Outside the server window: the reservation is released (not uploaded), and every event is kept.
+        XCTAssertNil(try outbox.dequeueBatch())
+        let released = try onDiskEventIDs(fileURL)
+        XCTAssertEqual(released.queued, old.map(\.eventId))
+        XCTAssertNil(released.reserved)
+        let releasedBytes = try Data(contentsOf: fileURL)
+
+        // The retrying initializer loads the same way and does not rewrite the file.
+        let retrying = ImprovementEventOutbox(retryingFileURL: fileURL, defaults: defaults)
+        XCTAssertEqual(retrying.queuedEventCount(matching: Set(old.map(\.eventId))), 3)
+        XCTAssertEqual(try Data(contentsOf: fileURL), releasedBytes)
     }
 
-    func testRetentionBoundaryMatchesBackendWindow() {
-        let now = Date(timeIntervalSince1970: 2_000_000_000)
-        let cutoff = now.addingTimeInterval(-ImprovementEventOutbox.retention)
+    func testUnsentEventsOlderThan120DaysSurviveRecord() throws {
+        let fileURL = directoryURL.appendingPathComponent("events.json")
+        let old = try (0..<3).map { _ in try makeEvent(occurredAt: Self.daysAgo(120)) }
+        let reservation = ImprovementEventBatchReservationV1(
+            reservationId: UUID(),
+            batch: try ImprovementEventBatchV1(events: [old[0]])
+        )
+        try writeState(events: old, activeReservation: reservation, to: fileURL)
 
-        XCTAssertTrue(ImprovementEventOutbox.isExpired(cutoff, now: now))
-        XCTAssertFalse(ImprovementEventOutbox.isExpired(cutoff.addingTimeInterval(1), now: now))
+        let outbox = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults)
+        let fresh = try makeEvent()
+        XCTAssertTrue(outbox.record(fresh))
+
+        let onDisk = try onDiskEventIDs(fileURL)
+        XCTAssertEqual(onDisk.queued, (old + [fresh]).map(\.eventId), "every old event is still on disk after record")
+        XCTAssertEqual(onDisk.reserved, [old[0].eventId])
+        // The out-of-window reservation is released and only the fresh event is reserved; old events stay queued.
+        let next = try XCTUnwrap(try makeOutbox().dequeueBatch())
+        XCTAssertNotEqual(next.reservationId, reservation.reservationId)
+        XCTAssertEqual(next.batch.events.map(\.eventId), [fresh.eventId])
+        XCTAssertEqual(try onDiskEventIDs(fileURL).queued, (old + [fresh]).map(\.eventId))
+    }
+
+    func testUnsentEventsOlderThan120DaysSurviveDequeue() throws {
+        let fileURL = directoryURL.appendingPathComponent("events.json")
+        let old = try (0..<3).map { _ in try makeEvent(occurredAt: Self.daysAgo(120)) }
+        try writeState(events: old, to: fileURL)
+
+        let outbox = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults)
+        XCTAssertNil(try outbox.dequeueBatch(), "old events are kept but not reserved (outside the server window)")
+
+        let reopened = try makeOutbox()
+        let onDisk = try onDiskEventIDs(fileURL)
+        XCTAssertEqual(onDisk.queued, old.map(\.eventId))
+        XCTAssertNil(onDisk.reserved)
+        XCTAssertEqual(reopened.queuedEventCount(matching: Set(old.map(\.eventId))), 3)
+        XCTAssertEqual(reopened.status().heldOutsideServerWindowCount, 3)
+        XCTAssertNil(try reopened.dequeueBatch())
+        XCTAssertEqual(try onDiskEventIDs(fileURL).queued, old.map(\.eventId))
+    }
+
+    // MARK: - Server occurredAt window (#162 round 5, P1)
+
+    func testServerWindowBoundariesMatchBackend() {
+        let now = Date(timeIntervalSince1970: 1_900_000_000)
+        let ninetyDays: TimeInterval = 90 * 24 * 60 * 60
+        XCTAssertFalse(ImprovementEventOutbox.isInsideServerWindow(now.addingTimeInterval(-ninetyDays), now: now))
+        XCTAssertTrue(ImprovementEventOutbox.isInsideServerWindow(now.addingTimeInterval(-ninetyDays + 1), now: now))
+        XCTAssertTrue(ImprovementEventOutbox.isInsideServerWindow(now.addingTimeInterval(300), now: now))
+        XCTAssertFalse(ImprovementEventOutbox.isInsideServerWindow(now.addingTimeInterval(301), now: now))
+    }
+
+    func testDequeueSkipsEventsOutsideServerWindowAndKeepsThem() throws {
+        let fileURL = directoryURL.appendingPathComponent("events.json")
+        let old = try (0..<2).map { _ in try makeEvent(occurredAt: Self.daysAgo(120)) }
+        let recent = try (0..<2).map { _ in try makeEvent(occurredAt: Self.daysAgo(1)) }
+        let mixed = [old[0], recent[0], old[1], recent[1]]
+        try writeState(events: mixed, to: fileURL)
+
+        let outbox = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults)
+        let reservation = try XCTUnwrap(outbox.dequeueBatch())
+        XCTAssertEqual(reservation.batch.events.map(\.eventId), recent.map(\.eventId))
+        XCTAssertEqual(outbox.uploadCounts(eligibility: .unrestricted).eligible, 2)
+
+        let reopened = try makeOutbox()
+        let onDisk = try onDiskEventIDs(fileURL)
+        XCTAssertEqual(onDisk.queued, mixed.map(\.eventId), "every event, old ones included, is still on disk")
+        XCTAssertEqual(onDisk.reserved, recent.map(\.eventId))
+        XCTAssertEqual(reopened.queuedEventCount(matching: Set(mixed.map(\.eventId))), 4)
+        XCTAssertEqual(reopened.status().heldOutsideServerWindowCount, 2)
+        XCTAssertEqual(try reopened.dequeueBatch(), reservation, "an in-window reservation is kept as is")
+
+        // The injectable clock decides the window: 100 days later every event is outside it.
+        var clock = Date().addingTimeInterval(100 * 24 * 60 * 60)
+        let later = ImprovementEventOutbox(retryingFileURL: fileURL, defaults: defaults, now: { clock })
+        XCTAssertEqual(later.status().heldOutsideServerWindowCount, 4)
+        XCTAssertNil(try later.dequeueBatch())
+        XCTAssertEqual(try onDiskEventIDs(fileURL).queued, mixed.map(\.eventId))
+        clock = Date()
+        XCTAssertEqual(try later.dequeueBatch()?.batch.events.map(\.eventId), recent.map(\.eventId))
+    }
+
+    func testPersistedReservationWithOutOfWindowEventIsReleasedNotDeleted() throws {
+        let fileURL = directoryURL.appendingPathComponent("events.json")
+        let old = try makeEvent(occurredAt: Self.daysAgo(120))
+        let recent = try (0..<2).map { _ in try makeEvent() }
+        let stale = ImprovementEventBatchReservationV1(
+            reservationId: UUID(),
+            batch: try ImprovementEventBatchV1(events: [old, recent[0]])
+        )
+        try writeState(events: [old] + recent, activeReservation: stale, to: fileURL)
+
+        let outbox = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults)
+        let next = try XCTUnwrap(outbox.dequeueBatch())
+        XCTAssertNotEqual(next.reservationId, stale.reservationId)
+        XCTAssertEqual(next.batch.events.map(\.eventId), recent.map(\.eventId))
+        var onDisk = try onDiskEventIDs(fileURL)
+        XCTAssertEqual(onDisk.queued, ([old] + recent).map(\.eventId), "release removes nothing")
+        XCTAssertEqual(onDisk.reserved, recent.map(\.eventId))
+
+        // A late acknowledgement for the released reservation removes nothing.
+        XCTAssertThrowsError(try outbox.acknowledge(reservationId: stale.reservationId, eventIDs: [old.eventId, recent[0].eventId])) { error in
+            XCTAssertEqual(error as? ImprovementOutboxError, .invalidAcknowledgement)
+        }
+        onDisk = try onDiskEventIDs(fileURL)
+        XCTAssertEqual(onDisk.queued, ([old] + recent).map(\.eventId))
+        XCTAssertEqual(try makeOutbox().status().heldOutsideServerWindowCount, 1)
+    }
+
+    func testAcknowledgingInWindowBatchNeverRemovesHeldOldEvents() throws {
+        let identity = "synthetic-identity-hash-a"
+        let fileURL = directoryURL.appendingPathComponent("events.json")
+        let outbox = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults, captureIdentity: { identity })
+        let old = try (0..<2).map { _ in try makeEvent(occurredAt: Self.daysAgo(120)) }
+        let recent = try (0..<2).map { _ in try makeEvent() }
+        for event in [old[0], recent[0], old[1], recent[1]] { XCTAssertTrue(outbox.record(event)) }
+
+        var status = outbox.status()
+        XCTAssertEqual(status.eligibleEventCount, 2, "eligible excludes out-of-window events")
+        XCTAssertEqual(status.heldOutsideServerWindowCount, 2)
+        let reservation = try XCTUnwrap(outbox.dequeueBatch(limit: 100, eligibility: .captureIdentity(identity)))
+        XCTAssertEqual(reservation.batch.events.map(\.eventId), recent.map(\.eventId))
+        XCTAssertEqual(try outbox.acknowledge(reservationId: reservation.reservationId, eventIDs: recent.map(\.eventId)), .acknowledged)
+
+        XCTAssertEqual(try onDiskEventIDs(fileURL).queued, old.map(\.eventId), "only the acknowledged events left")
+        XCTAssertNil(try outbox.dequeueBatch(limit: 100, eligibility: .captureIdentity(identity)))
+        let counts = outbox.uploadCounts(eligibility: .captureIdentity(identity))
+        XCTAssertEqual(counts.queued, 2)
+        XCTAssertEqual(counts.eligible, 0)
+        status = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults, captureIdentity: { identity }).status()
+        XCTAssertEqual(status.queuedEventCount, 2)
+        XCTAssertEqual(status.eligibleEventCount, 0)
+        XCTAssertEqual(status.heldOutsideServerWindowCount, 2)
+        XCTAssertEqual(try onDiskEventIDs(fileURL).queued, old.map(\.eventId))
+    }
+
+    func testStorageCapPausesCollectionAndWarnsWithoutDeleting() throws {
+        // Count cap.
+        let countURL = directoryURL.appendingPathComponent("count.json")
+        let counted = try ImprovementEventOutbox(fileURL: countURL, defaults: defaults, maximumEventCount: 3)
+        let queued = try (0..<3).map { _ in try makeEvent() }
+        for event in queued { XCTAssertTrue(counted.record(event)) }
+        XCTAssertFalse(counted.status().collectionPausedForStorage, "at the cap after admission, not yet refused")
+        let reservation = try XCTUnwrap(counted.dequeueBatch(limit: 2, eligibility: .unrestricted))
+        let fullBytes = try Data(contentsOf: countURL)
+
+        XCTAssertFalse(counted.record(try makeEvent()))
+        XCTAssertFalse(counted.record(try makeEvent()), "while paused every record is refused")
+        XCTAssertEqual(try Data(contentsOf: countURL), fullBytes, "refusal and pause write nothing")
+        var status = counted.status()
+        XCTAssertTrue(status.collectionPausedForStorage)
+        XCTAssertTrue(status.collectionEnabled, "the opt-in flag is not flipped")
+        XCTAssertNil(defaults.object(forKey: "improvement.collection-enabled.v1"), "the opt-out path is never taken")
+        XCTAssertEqual(status.droppedEventCount, 2)
+        XCTAssertEqual(status.queuedEventCount, 3)
+        XCTAssertEqual(status.activeBatchEventCount, 2)
+        XCTAssertEqual(counted.collectionState(), .pausedForStorage)
+        var onDisk = try onDiskEventIDs(countURL)
+        XCTAssertEqual(onDisk.queued, queued.map(\.eventId))
+        XCTAssertEqual(onDisk.reserved, queued.prefix(2).map(\.eventId))
+
+        // Reload derives the pause again (queue still at the cap) and still keeps everything.
+        let reopened = try ImprovementEventOutbox(fileURL: countURL, defaults: defaults, maximumEventCount: 3)
+        XCTAssertTrue(reopened.status().collectionPausedForStorage)
+        XCTAssertEqual(try Data(contentsOf: countURL), fullBytes)
+        XCTAssertEqual(try reopened.dequeueBatch(), reservation)
+
+        // Acknowledgement brings the queue under the cap: the pause clears and recording resumes.
+        XCTAssertEqual(try reopened.acknowledge(reservationId: reservation.reservationId, eventIDs: reservation.batch.events.map(\.eventId)), .acknowledged)
+        XCTAssertFalse(reopened.status().collectionPausedForStorage)
+        XCTAssertEqual(reopened.collectionState(), .on)
+        let resumed = try makeEvent()
+        XCTAssertTrue(reopened.record(resumed))
+        onDisk = try onDiskEventIDs(countURL)
+        XCTAssertEqual(onDisk.queued, [queued[2].eventId, resumed.eventId])
+        XCTAssertNil(onDisk.reserved)
+
+        // Byte cap. Probe: the size of 3 events plus one acknowledged reservation ID (the state after the ack below
+        // and one more record). Every synthetic event and UUID encodes to the same length.
+        let probeURL = directoryURL.appendingPathComponent("probe.json")
+        let probe = try ImprovementEventOutbox(fileURL: probeURL, defaults: defaults)
+        for _ in 0..<4 { XCTAssertTrue(probe.record(try makeEvent())) }
+        let probeReservation = try XCTUnwrap(probe.dequeueBatch(limit: 1, eligibility: .unrestricted))
+        try probe.acknowledge(reservationId: probeReservation.reservationId, eventIDs: probeReservation.batch.events.map(\.eventId))
+        let byteCap = try Data(contentsOf: probeURL).count
+
+        let byteURL = directoryURL.appendingPathComponent("bytes.json")
+        let bounded = try ImprovementEventOutbox(fileURL: byteURL, defaults: defaults, maximumByteCount: byteCap)
+        let byteQueued = try (0..<3).map { _ in try makeEvent() }
+        for event in byteQueued { XCTAssertTrue(bounded.record(event)) }
+        let byteReservation = try XCTUnwrap(bounded.dequeueBatch(limit: 1, eligibility: .unrestricted))
+        let byteFullBytes = try Data(contentsOf: byteURL)
+
+        XCTAssertFalse(bounded.record(try makeEvent()), "the byte cap refuses the incoming event")
+        XCTAssertEqual(try Data(contentsOf: byteURL), byteFullBytes)
+        status = bounded.status()
+        XCTAssertTrue(status.collectionPausedForStorage, "paused by bytes while under the count cap")
+        XCTAssertTrue(status.collectionEnabled)
+        XCTAssertEqual(status.droppedEventCount, 1)
+        onDisk = try onDiskEventIDs(byteURL)
+        XCTAssertEqual(onDisk.queued, byteQueued.map(\.eventId))
+        XCTAssertEqual(onDisk.reserved, [byteQueued[0].eventId])
+
+        XCTAssertEqual(try bounded.acknowledge(reservationId: byteReservation.reservationId, eventIDs: [byteQueued[0].eventId]), .acknowledged)
+        XCTAssertFalse(bounded.status().collectionPausedForStorage)
+        let byteResumed = try makeEvent()
+        XCTAssertTrue(bounded.record(byteResumed))
+        XCTAssertEqual(try onDiskEventIDs(byteURL).queued, [byteQueued[1].eventId, byteQueued[2].eventId, byteResumed.eventId])
+        XCTAssertLessThanOrEqual(try Data(contentsOf: byteURL).count, byteCap)
+    }
+
+    private static func daysAgo(_ days: Double) -> Date {
+        Date().addingTimeInterval(-days * 24 * 60 * 60)
+    }
+
+    /// Queued and reserved event IDs exactly as written on disk, in file order.
+    private func onDiskEventIDs(_ fileURL: URL) throws -> (queued: [UUID], reserved: [UUID]?) {
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: fileURL)) as? [String: Any])
+        func ids(_ events: Any?) throws -> [UUID] {
+            try XCTUnwrap(events as? [[String: Any]]).map { try XCTUnwrap(UUID(uuidString: XCTUnwrap($0["eventId"] as? String))) }
+        }
+        let queued = try ids(object["events"])
+        let reserved = try (object["activeReservation"] as? [String: Any]).map { reservation in
+            try ids((reservation["batch"] as? [String: Any])?["events"])
+        }
+        return (queued, reserved)
     }
 
     // MARK: - Undecodable queue is preserved (#162 round 3, P1; replaces testCorruptFileIsDeletedAndReplacedWithEmptyProtectedState)
@@ -345,7 +588,7 @@ final class ImprovementEventOutboxTests: XCTestCase {
         XCTAssertEqual(try reopened.dequeueBatch(), reservation)
     }
 
-    func testConfirmThatWouldExceedByteBoundIsRefusedAndKeepsQueueAndFile() throws {
+    func testConfirmUnstampedOverByteCapSucceedsAndPausesWithoutDeleting() throws {
         let identity = "synthetic-identity-hash-a"
         let events = try (0..<5).map { _ in try makeEvent() }
         let probeURL = directoryURL.appendingPathComponent("probe.json")
@@ -360,27 +603,35 @@ final class ImprovementEventOutboxTests: XCTestCase {
         let originalBytes = try Data(contentsOf: fileURL)
         XCTAssertLessThan(originalBytes.count, stampedSize - 1)
 
-        // One byte short: refused with a recoverable error; nothing stamped, dropped or written.
-        let tight = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults, maximumByteCount: stampedSize - 1)
-        XCTAssertThrowsError(try tight.confirmUnstampedEvents(expectedCount: 5, as: identity)) { error in
-            XCTAssertEqual(error as? ImprovementOutboxError, .confirmationExceedsStorageLimit)
-        }
-        XCTAssertEqual(try Data(contentsOf: fileURL), originalBytes)
-        let refused = tight.status()
-        XCTAssertEqual(refused.queuedEventCount, 5)
-        XCTAssertEqual(refused.awaitingConfirmationEventCount, 5)
-        XCTAssertEqual(refused.droppedEventCount, 0)
-        XCTAssertEqual(refused.queuedByteCount, originalBytes.count)
-        XCTAssertNil(try tight.dequeueBatch(limit: 100, eligibility: .captureIdentity(identity)))
-        XCTAssertEqual(try Data(contentsOf: fileURL), originalBytes)
-
-        // Exactly at the bound: accepted, and the written file is exactly the bound.
-        let exact = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults, maximumByteCount: stampedSize)
-        XCTAssertEqual(try exact.confirmUnstampedEvents(expectedCount: 5, as: identity), 5)
+        // One byte short of the stamped size: confirmation still succeeds (stamps only), exceeds the cap and pauses
+        // collection. Nothing is deleted, evicted or dropped.
+        let tight = try ImprovementEventOutbox(
+            fileURL: fileURL, defaults: defaults, captureIdentity: { identity }, maximumByteCount: stampedSize - 1
+        )
+        XCTAssertFalse(tight.status().collectionPausedForStorage, "under the cap before stamping")
+        XCTAssertEqual(try tight.confirmUnstampedEvents(expectedCount: 5, as: identity), 5)
         XCTAssertEqual(try Data(contentsOf: fileURL).count, stampedSize)
-        XCTAssertEqual(exact.status().queuedEventCount, 5)
-        XCTAssertEqual(exact.status().droppedEventCount, 0)
-        XCTAssertEqual(exact.status().queuedByteCount, stampedSize)
+        XCTAssertEqual(try onDiskEventIDs(fileURL).queued, events.map(\.eventId))
+        let confirmed = tight.status()
+        XCTAssertTrue(confirmed.collectionPausedForStorage)
+        XCTAssertEqual(tight.collectionState(), .pausedForStorage)
+        XCTAssertEqual(confirmed.queuedEventCount, 5)
+        XCTAssertEqual(confirmed.awaitingConfirmationEventCount, 0)
+        XCTAssertEqual(confirmed.eligibleEventCount, 5)
+        XCTAssertEqual(confirmed.droppedEventCount, 0)
+        XCTAssertFalse(tight.record(try makeEvent()), "paused: new events are refused, queued ones kept")
+        XCTAssertEqual(try onDiskEventIDs(fileURL).queued, events.map(\.eventId))
+
+        // Loading the over-cap file never evicts; the stamped events can now upload.
+        let reopened = try ImprovementEventOutbox(
+            fileURL: fileURL, defaults: defaults, captureIdentity: { identity }, maximumByteCount: stampedSize - 1
+        )
+        XCTAssertTrue(reopened.status().collectionPausedForStorage)
+        XCTAssertEqual(reopened.status().queuedEventCount, 5)
+        let reservation = try XCTUnwrap(reopened.dequeueBatch(limit: 100, eligibility: .captureIdentity(identity)))
+        XCTAssertEqual(reservation.batch.events.map(\.eventId), events.map(\.eventId))
+        try reopened.acknowledge(reservationId: reservation.reservationId, eventIDs: events.map(\.eventId))
+        XCTAssertFalse(reopened.status().collectionPausedForStorage, "acknowledged upload clears the pause")
     }
 
     func testReadFailurePropagatesWithoutDeletingOrRewritingQueue() throws {
@@ -760,7 +1011,8 @@ final class ImprovementEventOutboxTests: XCTestCase {
         let originalBytes = try Data(contentsOf: fileURL)
         var readable = false
         var readAttempts = 0
-        var clock = Date(timeIntervalSince1970: 1_900_000_000)
+        // Near the events' occurredAt so the dequeue below is inside the server window.
+        var clock = Date()
 
         let outbox = ImprovementEventOutbox(
             retryingFileURL: fileURL,

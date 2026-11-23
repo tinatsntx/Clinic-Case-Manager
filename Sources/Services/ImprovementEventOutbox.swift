@@ -12,8 +12,6 @@ enum ImprovementOutboxError: Error, Equatable {
     /// The queue file was read but its contents could not be decoded by this app version (for example an event
     /// value written by a newer build). The file is kept byte-for-byte; nothing was recorded, reserved or deleted.
     case unreadableByThisVersion
-    /// Stamping the earlier events would make the queue file exceed the 5 MB bound. Nothing was stamped or dropped.
-    case confirmationExceedsStorageLimit
 }
 
 /// Why the queue is currently unavailable. In both cases the file is kept exactly as it is and loading is retried.
@@ -70,7 +68,8 @@ struct ImprovementOutboxUploadCounts: Equatable, Sendable {
     let collectionEnabled: Bool
     /// Every queued event, whatever its stamp.
     let queued: Int
-    /// Queued events the given eligibility may upload.
+    /// Queued events the given eligibility may upload now: matching stamp and inside the server's accepted
+    /// `occurredAt` window (see `ImprovementEventOutbox.isInsideServerWindow`).
     let eligible: Int
     /// Queued events stamped with a different capture identity (another account, or no account signed in now).
     let heldOtherIdentity: Int
@@ -78,7 +77,11 @@ struct ImprovementOutboxUploadCounts: Equatable, Sendable {
     let awaitingConfirmation: Int
 }
 
-enum ImprovementCollectionState: Equatable, Sendable { case on, off, storageUnavailable, unreadableByThisVersion }
+enum ImprovementCollectionState: Equatable, Sendable {
+    case on, off, storageUnavailable, unreadableByThisVersion
+    /// Collection is on but new events are refused because the queue is at its storage cap. Nothing was deleted.
+    case pausedForStorage
+}
 
 struct ImprovementOutboxStatus: Equatable, Sendable {
     let collectionEnabled: Bool
@@ -103,6 +106,13 @@ struct ImprovementOutboxStatus: Equatable, Sendable {
     let eligibleEventCount: Int
     let heldOtherIdentityEventCount: Int
     let awaitingConfirmationEventCount: Int
+    /// The queue is at its count or byte cap, so new events are refused. Nothing was deleted and the opt-in flag is
+    /// unchanged; it clears once acknowledged uploads bring the queue back under the caps. Derived, not persisted.
+    let collectionPausedForStorage: Bool
+    /// Queued events (any stamp) whose `occurredAt` is outside the server's accepted window (older than 90 days, or
+    /// more than 5 minutes in the future). They are kept on the phone and never reserved or uploaded. Overlaps the
+    /// identity counts above; `eligibleEventCount` excludes them. Derived, not persisted.
+    let heldOutsideServerWindowCount: Int
 
     init(
         collectionEnabled: Bool,
@@ -123,8 +133,12 @@ struct ImprovementOutboxStatus: Equatable, Sendable {
         eligibleEventCount: Int = 0,
         heldOtherIdentityEventCount: Int = 0,
         awaitingConfirmationEventCount: Int = 0,
-        storageUnavailableReason: ImprovementQueueUnavailableReason? = nil
+        storageUnavailableReason: ImprovementQueueUnavailableReason? = nil,
+        collectionPausedForStorage: Bool = false,
+        heldOutsideServerWindowCount: Int = 0
     ) {
+        self.collectionPausedForStorage = collectionPausedForStorage
+        self.heldOutsideServerWindowCount = heldOutsideServerWindowCount
         self.storageUnavailableReason = storageUnavailable ? (storageUnavailableReason ?? .storageBusy) : nil
         self.collectionEnabled = collectionEnabled
         self.queuedEventCount = queuedEventCount
@@ -159,16 +173,29 @@ struct ImprovementOutboxStatus: Equatable, Sendable {
 /// - Unstamped events, including every event queued before this build, are held until the user explicitly confirms
 ///   "Upload N earlier events as <account>?" (`confirmUnstampedEvents`), which stamps them with the current identity.
 ///   They are never auto-stamped and never auto-deleted.
-/// - Only acknowledgement of a server-accepted batch, the 90-day expiry and a confirmed opt-out remove events. The
-///   5 MB bound and "Queue storage" measure the full file as written, side map included.
-/// - Bounds (10,000 events / 5 MB) never evict an event that is already queued (#162 round 4, P1/P2):
+/// - Unsent events (queued or inside the active reservation) leave ONLY via acknowledgement of a server-accepted
+///   batch whose reservation ID and event IDs match exactly, or via the count-confirmed opt-out
+///   (`setCollectionEnabled(false, confirmedDeletionOfQueuedEventCount:)`). There is no time-based expiry: an event
+///   recorded long ago is kept until one of those two paths removes it. The 5 MB bound and "Queue storage" measure
+///   the full file as written, side map included.
+/// - Bounds (10,000 events / 5 MB) never evict an event that is already queued (#162 round 4, P1/P2); the storage cap
+///   pauses collection instead:
 ///   - `record` refuses the incoming event when admitting it would exceed either bound. It returns false, counts it
-///     in `droppedEventCount` ("Dropped after bounds") and writes nothing; the counter reaches disk with the next write.
+///     in `droppedEventCount` ("Dropped after bounds"), writes nothing (the counter reaches disk with the next write)
+///     and sets "collection paused: storage full" (`ImprovementOutboxStatus.collectionPausedForStorage`). The user's
+///     opt-in flag is not changed and the opt-out purge is never used. While paused, `record` refuses (and counts)
+///     without encoding. The pause is in memory only and is recomputed on load and after every acknowledgement or
+///     opt-out: it clears when the queue is back under both caps.
 ///   - Loading a file that is over either bound (including the reservation's duplicate copies) keeps every event and
-///     the reservation and does not rewrite the file to shrink it. New records are refused until it drains.
+///     the reservation and does not rewrite the file to shrink it. Collection starts paused until it drains.
 ///   - `dequeueBatch` never evicts. A reservation duplicates its events in the file, so reserving may take the file
 ///     past the byte bound; that is allowed (the load path no longer evicts) and the excess is temporary: it is
 ///     removed when the batch is acknowledged.
+/// - Server window (#162 round 5, P1): the server rejects a whole batch if any event's `occurredAt` is <= now - 90 days
+///   or > now + 5 minutes. `dequeueBatch` therefore reserves only events inside that window (by the injectable `now`
+///   clock) and releases a persisted reservation containing an out-of-window event. Out-of-window events are HELD on
+///   the phone with their stamps (never deleted, evicted or rewritten) and counted in
+///   `ImprovementOutboxStatus.heldOutsideServerWindowCount`; they leave only via the confirmed opt-out.
 /// - A file that reads but does not decode (for example an enum value written by a newer build) is never deleted or
 ///   rewritten: the outbox stays unavailable (`unreadableByThisVersion`) and keeps retrying, like a read failure.
 final class ImprovementEventOutbox {
@@ -179,7 +206,6 @@ final class ImprovementEventOutbox {
 
     static let maximumEventCount = 10_000
     static let maximumByteCount = 5 * 1024 * 1024
-    static let retention: TimeInterval = 90 * 24 * 60 * 60
     static let defaultRetryInterval: TimeInterval = 3
 
     typealias DataReader = (URL) throws -> Data
@@ -208,6 +234,8 @@ final class ImprovementEventOutbox {
     private var storageAvailable = false
     private var unavailableReason: ImprovementQueueUnavailableReason = .storageBusy
     private var lastLoadAttempt: Date?
+    /// "Collection paused: storage full". In memory only; see the class comment.
+    private var pausedForStorage = false
 
     /// Loads once and throws on a read or decode failure without deleting or rewriting the file (used by tests and
     /// callers that handle unavailability themselves).
@@ -263,8 +291,9 @@ final class ImprovementEventOutbox {
     }
 
     /// Appends `event` (stamped with the current capture identity, if any). Never evicts a queued event: if admitting
-    /// it would exceed either bound it is refused (false, `droppedEventCount` + 1, nothing written). On a write
-    /// failure the full pre-admission state (events, stamps, reservation, counters) is restored and false is returned.
+    /// it would exceed either bound it is refused (false, `droppedEventCount` + 1, nothing written) and collection is
+    /// paused for storage; while paused every record is refused the same way without encoding. On a write failure
+    /// the full pre-admission state (events, stamps, reservation, counters) is restored and false is returned.
     @discardableResult
     func record(_ event: ImprovementEventEnvelopeV1) -> Bool {
         // Skip the keychain read entirely when collection is off; the flag is re-checked under the lock.
@@ -277,15 +306,19 @@ final class ImprovementEventOutbox {
               !state.events.contains(where: { $0.eventId == event.eventId }) else {
             return false
         }
+        guard !pausedForStorage else {
+            state.droppedEventCount += 1
+            return false
+        }
         let previousState = state
         let previousStamps = stamps
-        _ = pruneExpiredEvents(now: Date())
         state.events.append(event)
         if let stamp { stamps[event.eventId] = stamp }
         guard isWithinBoundsLocked() else {
             state = previousState
             stamps = previousStamps
             state.droppedEventCount += 1
+            pausedForStorage = true
             return false
         }
         do {
@@ -303,8 +336,9 @@ final class ImprovementEventOutbox {
         try dequeueBatch(limit: limit, eligibility: .unrestricted)
     }
 
-    /// Returns the persisted reservation when all of its events are eligible; otherwise releases it (its events stay
-    /// queued with their stamps; nothing is deleted) and reserves up to `limit` eligible events in queue order.
+    /// Returns the persisted reservation when all of its events are eligible and inside the server window; otherwise
+    /// releases it (its events stay queued with their stamps; nothing is deleted) and reserves up to `limit` eligible
+    /// in-window events in queue order. Out-of-window events are skipped and kept.
     ///
     /// Releasing rather than holding a foreign reservation keeps it from blocking this account's own events until it
     /// expires. It is safe: only one run exists at a time, so no POST can be in flight for it; a late acknowledgement
@@ -314,19 +348,22 @@ final class ImprovementEventOutbox {
         lock.lock()
         defer { lock.unlock() }
         guard ensureLoadedLocked(), collectionEnabledLocked() else { return nil }
-        let didPrune = pruneExpiredEvents(now: Date())
+        let current = now()
         let previousReservation = state.activeReservation
         if let activeReservation = previousReservation {
-            if activeReservation.batch.events.allSatisfy({ isEligibleLocked($0.eventId, eligibility) }) {
-                if didPrune { try persistLocked() }
+            if activeReservation.batch.events.allSatisfy({
+                isEligibleLocked($0.eventId, eligibility) && Self.isInsideServerWindow($0.occurredAt, now: current)
+            }) {
                 return activeReservation
             }
             state.activeReservation = nil
         }
         let didRelease = previousReservation != nil
-        let events = Array(state.events.lazy.filter { self.isEligibleLocked($0.eventId, eligibility) }.prefix(max(1, min(limit, 100))))
+        let events = Array(state.events.lazy.filter {
+            self.isEligibleLocked($0.eventId, eligibility) && Self.isInsideServerWindow($0.occurredAt, now: current)
+        }.prefix(max(1, min(limit, 100))))
         guard !events.isEmpty else {
-            if didPrune || didRelease {
+            if didRelease {
                 do {
                     try persistLocked()
                 } catch {
@@ -383,6 +420,7 @@ final class ImprovementEventOutbox {
             state = previousState
             throw error
         }
+        recomputeStoragePauseLocked()
         return .acknowledged
     }
 
@@ -408,9 +446,13 @@ final class ImprovementEventOutbox {
         let enabled = collectionEnabledLocked()
         switch eligibility {
         case .unrestricted:
+            let current = now()
+            let inWindow = state.events.reduce(into: 0) { count, event in
+                if Self.isInsideServerWindow(event.occurredAt, now: current) { count += 1 }
+            }
             return ImprovementOutboxUploadCounts(
                 storageUnavailable: false, collectionEnabled: enabled,
-                queued: state.events.count, eligible: state.events.count, heldOtherIdentity: 0, awaitingConfirmation: 0
+                queued: state.events.count, eligible: inWindow, heldOtherIdentity: 0, awaitingConfirmation: 0
             )
         case let .captureIdentity(identity):
             let counts = identityCountsLocked(currentIdentity: identity)
@@ -429,14 +471,16 @@ final class ImprovementEventOutbox {
         guard ensureLoadedLocked() else {
             return unavailableReason == .unreadableByThisVersion ? .unreadableByThisVersion : .storageUnavailable
         }
-        return collectionEnabledLocked() ? .on : .off
+        guard collectionEnabledLocked() else { return .off }
+        return pausedForStorage ? .pausedForStorage : .on
     }
 
     /// Stamps every unstamped queued event with `identity`, only after the user confirmed exactly
     /// `expectedCount` events ("Upload N earlier events as <account>?"). A different current count throws
-    /// `unstampedConfirmationStale` and changes nothing. Stamping never deletes an event: if the stamped file would
-    /// exceed the byte bound it throws `confirmationExceedsStorageLimit` and leaves the queue and file unchanged
-    /// (the events stay awaiting confirmation). Returns the number of events stamped.
+    /// `unstampedConfirmationStale` and changes nothing. Stamping only adds stamps and never deletes or evicts an
+    /// event. It may take the file past the byte bound (#162 round 5, P2: otherwise a full queue of unstamped events
+    /// could never upload); collection is then paused for storage until acknowledged uploads drain the queue.
+    /// Returns the number of events stamped.
     @discardableResult
     func confirmUnstampedEvents(expectedCount: Int, as identity: String) throws -> Int {
         lock.lock()
@@ -452,16 +496,13 @@ final class ImprovementEventOutbox {
         for eventID in unstamped {
             stamps[eventID] = identity
         }
-        guard encodedByteCountLocked() <= byteLimit else {
-            stamps = previousStamps
-            throw ImprovementOutboxError.confirmationExceedsStorageLimit
-        }
         do {
             try persistLocked()
         } catch {
             stamps = previousStamps
             throw error
         }
+        recomputeStoragePauseLocked()
         return unstamped.count
     }
 
@@ -502,6 +543,7 @@ final class ImprovementEventOutbox {
             stamps = previousStamps
             throw error
         }
+        recomputeStoragePauseLocked()
         defaults.set(false, forKey: Self.collectionEnabledDefaultsKey)
     }
 
@@ -511,7 +553,9 @@ final class ImprovementEventOutbox {
         lock.lock()
         defer { lock.unlock() }
         let available = ensureLoadedLocked()
-        let counts = available ? identityCountsLocked(currentIdentity: currentIdentity) : (eligible: 0, held: 0, awaiting: 0)
+        let counts = available
+            ? identityCountsLocked(currentIdentity: currentIdentity)
+            : (eligible: 0, held: 0, awaiting: 0, outsideWindow: 0)
         return ImprovementOutboxStatus(
             collectionEnabled: available && collectionEnabledLocked(),
             queuedEventCount: state.events.count,
@@ -531,28 +575,41 @@ final class ImprovementEventOutbox {
             eligibleEventCount: counts.eligible,
             heldOtherIdentityEventCount: counts.held,
             awaitingConfirmationEventCount: counts.awaiting,
-            storageUnavailableReason: available ? nil : unavailableReason
+            storageUnavailableReason: available ? nil : unavailableReason,
+            collectionPausedForStorage: available && pausedForStorage,
+            heldOutsideServerWindowCount: counts.outsideWindow
         )
+    }
+
+    /// Mirrors the server's `validEventWindow`: accepted iff now - 90 days < occurredAt <= now + 5 minutes.
+    static func isInsideServerWindow(_ occurredAt: Date, now: Date) -> Bool {
+        occurredAt > now.addingTimeInterval(-90 * 24 * 60 * 60) && occurredAt <= now.addingTimeInterval(5 * 60)
     }
 
     // MARK: - Private
 
-    private func identityCountsLocked(currentIdentity: String?) -> (eligible: Int, held: Int, awaiting: Int) {
+    /// `held` and `awaiting` partition events by stamp regardless of time; `eligible` counts only current-identity
+    /// events inside the server window; `outsideWindow` counts every out-of-window event (any stamp).
+    private func identityCountsLocked(currentIdentity: String?) -> (eligible: Int, held: Int, awaiting: Int, outsideWindow: Int) {
+        let current = now()
         var eligible = 0
         var held = 0
         var awaiting = 0
+        var outsideWindow = 0
         for event in state.events {
+            let inWindow = Self.isInsideServerWindow(event.occurredAt, now: current)
+            if !inWindow { outsideWindow += 1 }
             guard let stamp = stamps[event.eventId] else {
                 awaiting += 1
                 continue
             }
             if let currentIdentity, stamp == currentIdentity {
-                eligible += 1
+                if inWindow { eligible += 1 }
             } else {
                 held += 1
             }
         }
-        return (eligible, held, awaiting)
+        return (eligible, held, awaiting, outsideWindow)
     }
 
     private func isEligibleLocked(_ eventID: UUID, _ eligibility: ImprovementUploadEligibility) -> Bool {
@@ -617,30 +674,9 @@ final class ImprovementEventOutbox {
         state = loadedState
         stamps = loadedStamps
         storageAvailable = true
-        // Bounds are not enforced on load: an over-bound file keeps every event and its reservation (#162 round 4, P1).
-        if pruneExpiredEvents(now: Date()) {
-            do {
-                try persistLocked()
-            } catch {
-                storageAvailable = false
-                state = PersistedState()
-                stamps = [:]
-                throw error
-            }
-        }
-    }
-
-    @discardableResult
-    private func pruneExpiredEvents(now: Date) -> Bool {
-        let expiredIDs = Set(state.events.filter { Self.isExpired($0.occurredAt, now: now) }.map(\.eventId))
-        guard !expiredIDs.isEmpty else { return false }
-        state.events.removeAll { expiredIDs.contains($0.eventId) }
-        replaceActiveReservation(afterRemoving: expiredIDs)
-        return true
-    }
-
-    static func isExpired(_ occurredAt: Date, now: Date) -> Bool {
-        occurredAt <= now.addingTimeInterval(-retention)
+        // Load never removes or rewrites anything: no expiry, and an over-bound file keeps every event and its
+        // reservation (#162 round 4, P1). It only derives whether collection starts paused for storage.
+        recomputeStoragePauseLocked()
     }
 
     /// Read-only check used at admission; never removes anything. Count first so a full queue skips encoding.
@@ -648,14 +684,10 @@ final class ImprovementEventOutbox {
         state.events.count <= eventCountLimit && encodedByteCountLocked() <= byteLimit
     }
 
-    private func replaceActiveReservation(afterRemoving removedIDs: Set<UUID>) {
-        guard let reservation = state.activeReservation else { return }
-        let remaining = reservation.batch.events.filter { !removedIDs.contains($0.eventId) }
-        guard !remaining.isEmpty, let batch = try? ImprovementEventBatchV1(events: remaining) else {
-            state.activeReservation = nil
-            return
-        }
-        state.activeReservation = ImprovementEventBatchReservationV1(reservationId: reservation.reservationId, batch: batch)
+    /// Paused unless the queue is strictly under both caps (room for at least one more event by count, and the file
+    /// below the byte cap). Read-only; never removes anything. Count first so a full queue skips encoding.
+    private func recomputeStoragePauseLocked() {
+        pausedForStorage = !(state.events.count < eventCountLimit && encodedByteCountLocked() < byteLimit)
     }
 
     /// Byte size of exactly what `persistLocked` writes, capture-identity side map included, so the 5 MB bound and

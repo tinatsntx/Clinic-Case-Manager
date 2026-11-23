@@ -377,6 +377,7 @@ struct SettingsView: View {
                     case .off: return "Collection off"
                     case .storageUnavailable: return "Queue temporarily unavailable"
                     case .unreadableByThisVersion: return "Queue kept; update app to read it"
+                    case .pausedForStorage: return "Paused: queue full; upload to resume"
                     }
                 }())
             }

@@ -97,7 +97,6 @@ enum ImprovementQueueCopy {
     static let queueUnavailable = "Queue temporarily unavailable (device locked or storage busy). Events are kept."
     /// P1: the file read but did not decode (for example written by a newer build). It is kept, never deleted.
     static let queueUnreadableByThisVersion = "Queue can't be read by this app version. Events are kept on this iPhone."
-    static let confirmationExceedsStorageLimit = "Not enough queue space to confirm the earlier events. Nothing was changed; they are still kept on this iPhone."
     static let signInToVerifyAccount = "Sign in again to verify which account these events belong to."
 
     static func unavailableMessage(_ reason: ImprovementQueueUnavailableReason?) -> String {

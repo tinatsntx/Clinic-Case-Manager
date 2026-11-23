@@ -133,7 +133,6 @@ final class ImprovementUploadRunTests: XCTestCase {
             ImprovementQueueCopy.unavailableMessage(.unreadableByThisVersion),
             "Queue can't be read by this app version. Events are kept on this iPhone."
         )
-        XCTAssertTrue(ImprovementQueueCopy.confirmationExceedsStorageLimit.contains("Nothing was changed"))
     }
 
     func testNewStopReasonsHaveSentencesAndRoundTripLastRun() throws {

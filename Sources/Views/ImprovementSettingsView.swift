@@ -103,9 +103,27 @@ struct ImprovementSettingsView: View {
                     runner.refreshStatus()
                 }
             } else {
-                LabeledContent("Collection", value: status.collectionEnabled ? "On" : "Off")
+                LabeledContent(
+                    "Collection",
+                    value: status.collectionEnabled ? (status.collectionPausedForStorage ? "Paused (storage full)" : "On") : "Off"
+                )
+                if status.collectionEnabled, status.collectionPausedForStorage {
+                    // The storage cap never deletes queued events; it only stops new ones until uploads are acknowledged.
+                    Text(
+                        status.eligibleEventCount > 0
+                            ? "Collection paused: this iPhone's improvement queue is full (\(ImprovementQueueCopy.eventCount(status.queuedEventCount))). Nothing has been deleted. Upload to resume."
+                            : "Collection paused: this iPhone's improvement queue is full (\(ImprovementQueueCopy.eventCount(status.queuedEventCount))). Nothing has been deleted. No queued event can be uploaded right now, so uploading may not free space."
+                    )
+                        .font(.footnote)
+                        .foregroundStyle(ClinicVAColor.statusLate)
+                }
             }
             LabeledContent("Queued events", value: "\(queuedEventCountForDisplay(status))")
+            if !status.storageUnavailable, status.heldOutsideServerWindowCount > 0 {
+                Text("\(ImprovementQueueCopy.eventCount(status.heldOutsideServerWindowCount)) \(status.heldOutsideServerWindowCount == 1 ? "is" : "are") older than the server's 90-day window. They are kept on this iPhone and won't be uploaded.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             if status.heldOtherIdentityEventCount > 0 {
                 Text(ImprovementQueueCopy.heldLabel(status.heldOtherIdentityEventCount))
                     .font(.footnote)
@@ -265,8 +283,6 @@ struct ImprovementSettingsView: View {
                     ? LegacyConfirmation(count: currentCount, account: account)
                     : nil
             }
-        } catch ImprovementOutboxError.confirmationExceedsStorageLimit {
-            updateError = ImprovementQueueCopy.confirmationExceedsStorageLimit
         } catch ImprovementOutboxError.storageUnavailable {
             updateError = unavailableMessage
         } catch {

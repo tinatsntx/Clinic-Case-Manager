@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   deterministicImprovementUuid,
   improvementAnalysisMaxConfigurationVersions,
+  improvementAnalysisNonSyntheticDataPosture,
   improvementAnalysisReadableEventColumns,
   planImprovementAnalysis,
   runImprovementAnalysis,
   type ImprovementAnalysisCandidateRecord,
+  type ImprovementAnalysisStoredCandidate,
   type ImprovementAnalysisWriteResult,
   type ImprovementOpportunitySnapshot
 } from "../src/platform/improvementAnalysisRun";
@@ -20,8 +22,12 @@ import {
   snapshotRow,
   syntheticAdminScope,
   syntheticAnalysisLastEventAt,
-  syntheticAnalysisNow
+  syntheticAnalysisNow,
+  syntheticServedReleaseStartedAt,
+  unverifiedCandidate
 } from "./helpers/improvementAnalysisFixtures";
+
+const realScope: ImprovementAccountScope = { ...syntheticAdminScope, accountKind: "dental_lab", synthetic: false };
 
 function plan(snap: ImprovementOpportunitySnapshot, scope: ImprovementAccountScope = syntheticAdminScope, now = syntheticAnalysisNow) {
   return planImprovementAnalysis(scope, snap, now);
@@ -75,10 +81,10 @@ describe("improvement analysis planner", () => {
     expect(result.result.status).toBe("no_opportunity");
   });
 
-  it("holds iPhone-shaped data (local-foundation-v1, no workflow lifecycle events) at low volume", () => {
+  it("does not treat iPhone-labeled data (local-foundation-v1) as builtin.v1 baseline evidence", () => {
     const result = plan(snapshot([snapshotRow("local-foundation-v1", { successfulOperations: 300, failedOperations: 4 })]));
     expect(result.kind).toBe("hold");
-    expect(result.result.status).toBe("low_volume_hold");
+    expect(result.result.status).toBe("no_data");
   });
 
   it("maps an invalid aggregate to data_ambiguity_hold without a record", () => {
@@ -124,17 +130,66 @@ describe("improvement analysis planner", () => {
     expect(result.result.released).toBe(false);
   });
 
-  it("lumps every non-proposal configuration into the baseline and ignores other proposal versions", () => {
-    const split = recordFrom(
+  it("never pools other configurations into builtin.v1: zero builtin runs is no_data", () => {
+    const withoutBuiltin = plan(
       snapshot([
         snapshotRow("local-foundation-v1", { startedWorkflows: 50, completedWorkflows: 40, successfulOperations: 10 }),
         snapshotRow("web.local", { startedWorkflows: 100, completedWorkflows: 70, successfulOperations: 10 }),
-        snapshotRow("runtime.correction-compact.v1", { startedWorkflows: 500, completedWorkflows: 500, successfulOperations: 500 })
+        { ...improvedCandidate }
+      ])
+    );
+    expect(withoutBuiltin.kind).toBe("hold");
+    expect(withoutBuiltin.result.status).toBe("no_data");
+    expect(withoutBuiltin.result.comparison).toBeNull();
+  });
+
+  it("uses exactly the builtin.v1 row as baseline and ignores every other version", () => {
+    const explicit = recordFrom(
+      snapshot([
+        lowCompletionBaseline,
+        snapshotRow("local-foundation-v1", { startedWorkflows: 900, completedWorkflows: 900, successfulOperations: 900 }),
+        snapshotRow("web.local", { startedWorkflows: 100, completedWorkflows: 10, successfulOperations: 10 }),
+        snapshotRow("runtime.correction-compact.v1", {
+          startedWorkflows: 500,
+          completedWorkflows: 500,
+          successfulOperations: 500,
+          servedReleaseStartedAt: syntheticServedReleaseStartedAt
+        })
       ])
     );
     expect(improvementRuntimeProposalVersions).toContain("runtime.correction-compact.v1");
-    expect(split.record.candidate.baselineMetricBasisPoints).toBe(7333);
-    expect(split.record.dataset.fixtureCount).toBe(150);
+    expect(explicit.record.candidate.baselineConfigVersion).toBe("builtin.v1");
+    expect(explicit.record.candidate.baselineMetricBasisPoints).toBe(7333);
+    expect(explicit.record.dataset.fixtureCount).toBe(150);
+  });
+
+  it("records an unreleasable not_evaluated candidate when candidate-version events have no served release", () => {
+    const result = recordFrom(snapshot([lowCompletionBaseline, unverifiedCandidate]));
+    expect(result.result.candidateEvidence).toEqual({
+      verification: "unverified",
+      servedReleaseStartedAt: null,
+      verifiedCompletedWorkflows: 0,
+      excludedUnverifiedWorkflows: 110
+    });
+    expect(result.result.comparison).toMatchObject({ status: "blocked", reasonCode: "hard_gate_not_evaluated" });
+    expect(result.record.candidate).toMatchObject({ sampleCount: 0, hardGateStatus: "not_evaluated" });
+  });
+
+  it("refuses a snapshot that counts candidate runs without a served release (store contract)", () => {
+    const leaked = { ...improvedCandidate, servedReleaseStartedAt: null };
+    const store = new ScriptedAnalysisStore(snapshot([lowCompletionBaseline, leaked]));
+    return expect(run(store)).resolves.toEqual({ status: "refused", reasonCode: "malformed_snapshot" });
+  });
+
+  it("refuses served-release verification on a non-proposal row and duplicate version rows", async () => {
+    for (const rows of [
+      [{ ...lowCompletionBaseline, servedReleaseStartedAt: syntheticServedReleaseStartedAt }],
+      [lowCompletionBaseline, { ...lowCompletionBaseline }]
+    ]) {
+      const store = new ScriptedAnalysisStore(snapshot(rows));
+      expect(await run(store)).toEqual({ status: "refused", reasonCode: "malformed_snapshot" });
+      expect(store.records).toEqual([]);
+    }
   });
 
   it("records a passed, releasable candidate with material candidate evidence", () => {
@@ -163,7 +218,12 @@ describe("improvement analysis planner", () => {
     const result = recordFrom(
       snapshot([
         lowCompletionBaseline,
-        snapshotRow(candidateVersion, { startedWorkflows: 150, completedWorkflows: 111, successfulOperations: 20 })
+        snapshotRow(candidateVersion, {
+          startedWorkflows: 150,
+          completedWorkflows: 111,
+          successfulOperations: 20,
+          servedReleaseStartedAt: syntheticServedReleaseStartedAt
+        })
       ])
     );
     expect(result.result.comparison).toMatchObject({ status: "blocked", reasonCode: "no_material_improvement" });
@@ -207,6 +267,22 @@ describe("improvement analysis planner", () => {
     expect(result.record.candidate.hardGateStatus).toBe("failed");
   });
 
+  it("derives expiry only from baseline and counted candidate evidence", () => {
+    const olderBaseline = { ...lowCompletionBaseline, lastEventAt: "2026-11-01T10:00:00.000Z" };
+    const withUnrelatedNewer = recordFrom(
+      snapshot([
+        olderBaseline,
+        { ...unverifiedCandidate, lastEventAt: null },
+        snapshotRow("web.local", { startedWorkflows: 5, completedWorkflows: 5, lastEventAt: "2026-11-23T17:59:00.000Z" }),
+        snapshotRow("runtime.correction-compact.v1", { lastEventAt: null, excludedUnverifiedWorkflows: 3 })
+      ])
+    );
+    expect(withUnrelatedNewer.record.candidate.expiresAt).toBe("2027-01-30T00:00:00.000Z");
+
+    const withCountedCandidate = recordFrom(snapshot([olderBaseline, improvedCandidate]));
+    expect(withCountedCandidate.record.candidate.expiresAt).toBe("2027-02-21T00:00:00.000Z");
+  });
+
   it("derives identical ids and expiry from the same snapshot regardless of run time that day", () => {
     const first = recordFrom(snapshot([lowCompletionBaseline, improvedCandidate]));
     const later = planImprovementAnalysis(
@@ -222,6 +298,8 @@ describe("improvement analysis planner", () => {
       expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
     }
     expect(new Set([first.record.candidate.candidateId, first.record.candidate.evaluationReceiptId, first.record.dataset.datasetId]).size).toBe(3);
+    expect(first.record.candidate.candidateId).toBe(deterministicImprovementUuid("candidate", first.record.dataset.datasetId));
+    expect(first.record.candidate.evaluationReceiptId).toBe(deterministicImprovementUuid("receipt", first.record.dataset.datasetId));
   });
 
   it("changes ids when counts change or the account differs", () => {
@@ -243,22 +321,25 @@ describe("improvement analysis planner", () => {
     expect(result.result.status).toBe("stale_evidence_hold");
   });
 
-  it("records approved_deidentified for non-synthetic accounts and can be flipped to no persistence", () => {
-    const realScope: ImprovementAccountScope = { ...syntheticAdminScope, accountKind: "dental_lab", synthetic: false };
-    const recorded = recordFrom(snapshot([lowCompletionBaseline]), realScope);
-    expect(recorded.record.dataset.dataPosture).toBe("approved_deidentified");
+  it("defaults non-synthetic accounts to posture_hold (no persistence) until the posture is explicitly approved", () => {
+    expect(improvementAnalysisNonSyntheticDataPosture).toBeNull();
+    const held = plan(snapshot([lowCompletionBaseline, improvedCandidate]), realScope);
+    expect(held.kind).toBe("hold");
+    expect(held.result).toMatchObject({ status: "posture_hold", candidate: null, released: false });
+    expect(held.result.opportunity?.selectedProblem).toBe("low_completion");
+    expect(held.result.comparison?.status).toBe("passed");
 
-    const flipped = planImprovementAnalysis(realScope, snapshot([lowCompletionBaseline]), syntheticAnalysisNow, {
-      nonSyntheticDataPosture: null
-    });
-    expect(flipped.kind).toBe("hold");
-    expect(flipped.result.status).toBe("posture_hold");
-    expect(flipped.result.opportunity?.selectedProblem).toBe("low_completion");
-
-    const syntheticStillRecords = planImprovementAnalysis(syntheticAdminScope, snapshot([lowCompletionBaseline]), syntheticAnalysisNow, {
-      nonSyntheticDataPosture: null
-    });
+    const syntheticStillRecords = plan(snapshot([lowCompletionBaseline]));
     expect(syntheticStillRecords.kind).toBe("record");
+    if (syntheticStillRecords.kind === "record") expect(syntheticStillRecords.record.dataset.dataPosture).toBe("synthetic");
+  });
+
+  it("records approved_deidentified only when the single posture flag is flipped", () => {
+    const flipped = planImprovementAnalysis(realScope, snapshot([lowCompletionBaseline]), syntheticAnalysisNow, {
+      nonSyntheticDataPosture: "approved_deidentified"
+    });
+    expect(flipped.kind).toBe("record");
+    if (flipped.kind === "record") expect(flipped.record.dataset.dataPosture).toBe("approved_deidentified");
   });
 
   it("produces UUID-shaped deterministic ids", () => {
@@ -267,15 +348,38 @@ describe("improvement analysis planner", () => {
   });
 });
 
+function storedFrom(record: ImprovementAnalysisCandidateRecord, overrides: Partial<ImprovementAnalysisStoredCandidate> = {}) {
+  const { candidate } = record;
+  return {
+    candidateId: candidate.candidateId,
+    revision: 1,
+    status: "evaluated",
+    changeKind: candidate.changeKind,
+    riskClass: candidate.riskClass,
+    baselineConfigVersion: candidate.baselineConfigVersion,
+    candidateConfigVersion: candidate.candidateConfigVersion,
+    rollbackConfigVersion: candidate.rollbackConfigVersion,
+    sampleCount: candidate.sampleCount,
+    baselineMetricBasisPoints: candidate.baselineMetricBasisPoints,
+    candidateMetricBasisPoints: candidate.candidateMetricBasisPoints,
+    hardGateStatus: candidate.hardGateStatus,
+    dataQualityStatus: candidate.dataQualityStatus,
+    correctionRegressionStatus: candidate.correctionRegressionStatus,
+    reworkRegressionStatus: candidate.reworkRegressionStatus,
+    errorRegressionStatus: candidate.errorRegressionStatus,
+    abandonmentRegressionStatus: candidate.abandonmentRegressionStatus,
+    expiresAt: candidate.expiresAt,
+    ...overrides
+  };
+}
+
 class ScriptedAnalysisStore implements Pick<ImprovementStore, "getOpportunitySnapshot" | "recordAnalysisCandidate"> {
   records: ImprovementAnalysisCandidateRecord[] = [];
   constructor(
     private readonly snap: ImprovementOpportunitySnapshot,
     private readonly write: (record: ImprovementAnalysisCandidateRecord) => ImprovementAnalysisWriteResult = (record) => ({
       status: "created",
-      candidateId: record.candidate.candidateId,
-      revision: 1,
-      candidateStatus: "evaluated"
+      candidate: storedFrom(record)
     })
   ) {}
   async getOpportunitySnapshot() {
@@ -287,8 +391,8 @@ class ScriptedAnalysisStore implements Pick<ImprovementStore, "getOpportunitySna
   }
 }
 
-function run(store: ScriptedAnalysisStore) {
-  return runImprovementAnalysis(store as unknown as ImprovementStore, syntheticAdminScope, syntheticAnalysisNow);
+function run(store: ScriptedAnalysisStore, scope: ImprovementAccountScope = syntheticAdminScope) {
+  return runImprovementAnalysis(store as unknown as ImprovementStore, scope, syntheticAnalysisNow);
 }
 
 describe("improvement analysis run orchestration", () => {
@@ -327,33 +431,71 @@ describe("improvement analysis run orchestration", () => {
     expect(created).toMatchObject({
       status: "candidate_created",
       released: false,
-      candidate: { revision: 1, candidateConfigVersion: candidateVersion, status: "evaluated", releasable: true }
+      candidateEvidence: {
+        verification: "served_release",
+        servedReleaseStartedAt: syntheticServedReleaseStartedAt,
+        verifiedCompletedWorkflows: 105,
+        excludedUnverifiedWorkflows: 0
+      },
+      candidate: {
+        revision: 1,
+        candidateConfigVersion: candidateVersion,
+        status: "evaluated",
+        hardGateStatus: "passed",
+        sampleCount: 105,
+        releasable: true,
+        notReleasableReason: null
+      }
     });
 
     const existingId = "50000000-0000-4000-8000-0000000000c3";
     const existing = await run(
-      new ScriptedAnalysisStore(snapshot([lowCompletionBaseline]), () => ({
+      new ScriptedAnalysisStore(snapshot([lowCompletionBaseline]), (record) => ({
         status: "existing_open_candidate",
-        candidateId: existingId,
-        revision: 1,
-        candidateStatus: "released"
+        candidate: storedFrom(record, { candidateId: existingId, status: "released" })
       }))
     );
     expect(existing).toMatchObject({
       status: "candidate_existing",
-      candidate: { candidateId: existingId, status: "released", releasable: false }
+      candidate: { candidateId: existingId, status: "released", releasable: false, notReleasableReason: "candidate_evidence_unverified" }
     });
   });
 
+  it("returns an unreleasable candidate and says why when candidate events are unverified client claims", async () => {
+    const result = await run(new ScriptedAnalysisStore(snapshot([lowCompletionBaseline, unverifiedCandidate])));
+    expect(result).toMatchObject({
+      status: "candidate_created",
+      released: false,
+      candidateEvidence: { verification: "unverified", verifiedCompletedWorkflows: 0, excludedUnverifiedWorkflows: 110 },
+      candidate: { hardGateStatus: "not_evaluated", sampleCount: 0, releasable: false, notReleasableReason: "candidate_evidence_unverified" }
+    });
+  });
+
+  it("derives releasable from the stored record, not from the plan", async () => {
+    const store = new ScriptedAnalysisStore(snapshot([lowCompletionBaseline, improvedCandidate]), (record) => ({
+      status: "existing_open_candidate",
+      candidate: storedFrom(record, { candidateId: "50000000-0000-4000-8000-0000000000c4", riskClass: "human_promotion_required", changeKind: "prompt" })
+    }));
+    expect(await run(store)).toMatchObject({
+      status: "candidate_existing",
+      comparison: { status: "passed" },
+      candidate: { candidateId: "50000000-0000-4000-8000-0000000000c4", releasable: false, notReleasableReason: "evaluation_gates_not_passed" }
+    });
+    const expired = new ScriptedAnalysisStore(snapshot([lowCompletionBaseline, improvedCandidate]), (record) => ({
+      status: "created",
+      candidate: storedFrom(record, { expiresAt: "2026-11-01T00:00:00.000Z" })
+    }));
+    expect(await run(expired)).toMatchObject({ candidate: { releasable: false, notReleasableReason: "candidate_not_open" } });
+  });
+
+  it("persists nothing for a non-synthetic account by default", async () => {
+    const store = new ScriptedAnalysisStore(snapshot([lowCompletionBaseline, improvedCandidate]));
+    expect(await run(store, realScope)).toMatchObject({ status: "posture_hold", candidate: null, released: false });
+    expect(store.records).toEqual([]);
+  });
+
   it("passes blocked writes through", async () => {
-    const blocked = await run(
-      new ScriptedAnalysisStore(snapshot([lowCompletionBaseline]), () => ({
-        status: "blocked",
-        candidateId: null,
-        revision: null,
-        candidateStatus: null
-      }))
-    );
+    const blocked = await run(new ScriptedAnalysisStore(snapshot([lowCompletionBaseline]), () => ({ status: "blocked" })));
     expect(blocked).toEqual({ status: "blocked" });
   });
 });

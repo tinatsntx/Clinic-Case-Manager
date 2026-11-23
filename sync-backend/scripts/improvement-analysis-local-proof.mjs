@@ -13,32 +13,40 @@
 //
 // Refuses to run unless ALL of these hold:
 //   - DATABASE_URL hostname is exactly "localhost" or "127.0.0.1" (no host/hostaddr query overrides)
+//     and names a database
 //   - IMPROVEMENT_PROOF_DISPOSABLE_DB=yes
 //   - NODE_ENV is not "production"
-// It spawns `tsx src/server.ts` on 127.0.0.1:8798 with an explicit minimal env (dev auth, dummy hash
-// secret, improvement flag on, migrations on start) and talks ONLY to http://127.0.0.1:8798.
-// It inserts two synthetic demo accounts with fresh random UUIDs (so reruns never collide), posts
-// 515 synthetic enum-only events, runs the analysis, and walks the human release ladder.
-// It never deletes data. No shebang: this file must stay importable by Vitest/vite-node.
+//   - after connecting (BEFORE any migration or write): inet_server_addr() is NULL (Unix socket) or
+//     a loopback address, and current_database() equals the database named in the URL. This
+//     catches a local port forwarded to a non-loopback server address. It cannot detect a tunnel
+//     that terminates on the remote host's own loopback; only use a database you created yourself.
+// It spawns scripts/improvement-analysis-proof-server.ts, which builds the app and listens on
+// 127.0.0.1 with an OS-assigned port (src/server.ts always binds 0.0.0.0), and verifies the
+// reported bound address is 127.0.0.1 before seeding anything. All HTTP uses redirect: "error".
+// It inserts synthetic demo accounts with fresh random UUIDs and per-account actor ids, so reruns
+// never collide or accumulate memberships. It never deletes data.
+// No shebang: this file must stay importable by Vitest/vite-node.
 
 import { spawn } from "node:child_process";
 import { createHash, createHmac, randomUUID } from "node:crypto";
+import { isIP } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 
-const PORT = 8798;
-const BASE_URL = `http://127.0.0.1:${PORT}`;
 const DUMMY_HASH_SECRET = "synthetic-local-proof-hash-secret-0000";
 const SCHEMA_VERSION = "1.0.0";
 const EVENT_SCHEMA = "ccm.improvementEvent.v1";
 const BATCH_SCHEMA = "ccm.improvementEventBatch.v1";
 const CANDIDATE_VERSION = "runtime.completion-guided.v1";
 const ALLOWED_DB_HOSTS = new Set(["localhost", "127.0.0.1"]);
+const LISTENING_PREFIX = "IMPROVEMENT_PROOF_LISTENING ";
+const DAY_MS = 24 * 60 * 60 * 1_000;
 
 const backendRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 let failures = 0;
+let baseUrl = null;
 
 function pass(label, detail = "") {
   console.log(`PASS ${label}${detail ? ` - ${detail}` : ""}`);
@@ -60,6 +68,14 @@ function refuse(message) {
   process.exit(2);
 }
 
+export function databaseNameFromUrl(databaseUrl) {
+  try {
+    return decodeURIComponent(new URL(databaseUrl).pathname.replace(/^\//u, ""));
+  } catch {
+    return "";
+  }
+}
+
 export function guardEnvironment(env = process.env) {
   if (env.IMPROVEMENT_PROOF_DISPOSABLE_DB !== "yes") {
     return "set IMPROVEMENT_PROOF_DISPOSABLE_DB=yes to confirm the database is disposable";
@@ -76,6 +92,31 @@ export function guardEnvironment(env = process.env) {
   if (!ALLOWED_DB_HOSTS.has(url.hostname)) return "DATABASE_URL host must be localhost or 127.0.0.1";
   if (url.searchParams.has("host") || url.searchParams.has("hostaddr")) {
     return "DATABASE_URL must not override the host via query parameters";
+  }
+  const name = databaseNameFromUrl(env.DATABASE_URL);
+  if (!name || name.includes("/")) return "DATABASE_URL must name exactly one database";
+  return null;
+}
+
+/** True for a NULL server address (Unix socket) or any IPv4/IPv6 loopback address. */
+export function isLoopbackServerAddress(address) {
+  if (address === null || address === undefined) return true;
+  const bare = String(address).replace(/\/\d+$/u, "");
+  if (isIP(bare) === 4) return bare.startsWith("127.");
+  if (isIP(bare) === 6) return bare === "::1" || /^::ffff:127\./iu.test(bare);
+  return false;
+}
+
+/** Returns a refusal reason unless the connected server is local and is the database the URL names. */
+export async function verifyConnectedDatabase(client, databaseUrl) {
+  const result = await client.query("SELECT inet_server_addr()::text AS server_addr, current_database() AS database_name");
+  const row = result.rows[0] ?? {};
+  if (!isLoopbackServerAddress(row.server_addr)) {
+    return `connected server address ${row.server_addr} is not a Unix socket or loopback address (port forward?)`;
+  }
+  const expected = databaseNameFromUrl(databaseUrl);
+  if (row.database_name !== expected) {
+    return `connected database ${row.database_name} does not match the URL database ${expected}`;
   }
   return null;
 }
@@ -98,14 +139,14 @@ function syntheticUuid(label) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
-function syntheticEvents(configurationVersion, counts) {
+function syntheticEvents(accountId, cohort, configurationVersion, counts) {
   const occurredAt = new Date(Date.now() - 5 * 60 * 1_000).toISOString();
   const events = [];
   const add = (eventType, runIndex, stage) =>
     events.push({
       schemaVersion: EVENT_SCHEMA,
-      eventId: syntheticUuid(`${configurationVersion}:event:${events.length}`),
-      workflowRunId: syntheticUuid(`${configurationVersion}:run:${runIndex}`),
+      eventId: syntheticUuid(`${accountId}:${cohort}:${configurationVersion}:event:${events.length}`),
+      workflowRunId: syntheticUuid(`${accountId}:${cohort}:${configurationVersion}:run:${runIndex}`),
       occurredAt,
       appSurface: "web",
       workflow: "case_management",
@@ -128,9 +169,10 @@ async function api(method, path, { user, role = "admin", body } = {}) {
     headers["x-dev-role"] = role;
   }
   if (body !== undefined) headers["content-type"] = "application/json";
-  const response = await fetch(`${BASE_URL}${path}`, {
+  const response = await fetch(`${baseUrl}${path}`, {
     method,
     headers,
+    redirect: "error",
     body: body === undefined ? undefined : JSON.stringify(body)
   });
   const text = await response.text();
@@ -145,7 +187,7 @@ async function api(method, path, { user, role = "admin", body } = {}) {
 
 async function healthy() {
   try {
-    const response = await fetch(`${BASE_URL}/health`, { signal: AbortSignal.timeout(1_000) });
+    const response = await fetch(`${baseUrl}/health`, { redirect: "error", signal: AbortSignal.timeout(1_000) });
     return response.status === 200;
   } catch {
     return false;
@@ -156,11 +198,12 @@ function startServer(databaseUrl) {
   const env = {
     PATH: process.env.PATH ?? "",
     HOME: process.env.HOME ?? tmpdir(),
-    // Point dotenv at a path that does not exist so a local .env cannot inject other settings.
+    // The launcher does not load dotenv; this is belt-and-braces for anything that might.
     DOTENV_CONFIG_PATH: join(tmpdir(), `ccm-improvement-proof-no-env-${randomUUID()}`),
     DOTENV_CONFIG_QUIET: "true",
+    IMPROVEMENT_PROOF_DISPOSABLE_DB: "yes",
     NODE_ENV: "development",
-    PORT: String(PORT),
+    PORT: "0",
     DATABASE_URL: databaseUrl,
     DEV_AUTH_ENABLED: "true",
     AUTH_MODE: "token",
@@ -172,22 +215,45 @@ function startServer(databaseUrl) {
     CORS_ORIGIN: "http://localhost:5173",
     LOG_LEVEL: "warn"
   };
-  const child = spawn(join(backendRoot, "node_modules", ".bin", "tsx"), ["src/server.ts"], {
+  return spawn(join(backendRoot, "node_modules", ".bin", "tsx"), ["scripts/improvement-analysis-proof-server.ts"], {
     cwd: backendRoot,
     env,
-    stdio: ["ignore", "inherit", "inherit"]
+    stdio: ["ignore", "pipe", "inherit"]
   });
-  return child;
 }
 
-async function waitForHealth(child, timeoutMs = 90_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) return false;
-    if (await healthy()) return true;
-    await new Promise((resolveWait) => setTimeout(resolveWait, 500));
-  }
-  return false;
+/** Resolves with the launcher's reported bound address, or null on exit/timeout. */
+function waitForListening(child, timeoutMs = 90_000) {
+  return new Promise((resolveListening) => {
+    let buffer = "";
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolveListening(value);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      buffer += chunk;
+      let newline;
+      while ((newline = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, newline);
+        buffer = buffer.slice(newline + 1);
+        if (line.startsWith(LISTENING_PREFIX)) {
+          try {
+            finish(JSON.parse(line.slice(LISTENING_PREFIX.length)));
+          } catch {
+            finish(null);
+          }
+        } else if (line.trim()) {
+          console.log(`[proof-server] ${line}`);
+        }
+      }
+    });
+    child.once("exit", () => finish(null));
+  });
 }
 
 async function insertAccount(client, accountId, displayName, userId, role) {
@@ -204,40 +270,111 @@ async function insertAccount(client, accountId, displayName, userId, role) {
   );
 }
 
+/** One already-expired synthetic event row (occurred 100 days ago) in the given account. */
+async function insertExpiredEvent(client, accountId) {
+  const eventId = randomUUID();
+  const occurredAt = new Date(Date.now() - 100 * DAY_MS).toISOString();
+  await client.query(
+    `INSERT INTO improvement_events (
+       account_id, account_kind, synthetic, event_id, workflow_run_id, event_fingerprint,
+       occurred_at, expires_at, contributor_hash, role_class, app_surface, workflow, stage, event_type,
+       app_version, build_version, configuration_version
+     ) VALUES ($1, 'demo', TRUE, $2, $3, $4, $5::timestamptz, $5::timestamptz + INTERVAL '90 days', $6,
+               'operator', 'web', 'case_management', 'capture', 'workflow_started', '0.1.0', '1', 'builtin.v1')`,
+    [accountId, eventId, randomUUID(), "0".repeat(64), occurredAt, "1".repeat(64)]
+  );
+  return eventId;
+}
+
+async function postEvents(user, events) {
+  let accepted = 0;
+  let allAccepted = true;
+  let batches = 0;
+  for (let index = 0; index < events.length; index += 100) {
+    const response = await api("POST", "/v1/improvement/events/batch", {
+      user,
+      body: { schemaVersion: BATCH_SCHEMA, events: events.slice(index, index + 100) }
+    });
+    batches += 1;
+    allAccepted &&= response.status === 202;
+    accepted += response.json?.accepted ?? 0;
+  }
+  return { accepted, allAccepted, batches };
+}
+
+function releaseBody(candidateId, revision, stage, releaseId) {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    releaseId,
+    candidateId,
+    stage,
+    expectedCandidateRevision: revision,
+    expiresAt: new Date(Date.now() + 60 * DAY_MS).toISOString()
+  };
+}
+
 async function main() {
   const refusal = guardEnvironment();
   if (refusal) refuse(refusal);
   const databaseUrl = process.env.DATABASE_URL;
 
-  if (await healthy()) refuse(`something is already listening on ${BASE_URL}; stop it first`);
-
   console.log("Synthetic improvement analysis local proof (disposable DB only).");
+
+  // 0. Verify the database BEFORE the server child runs migrations or anything is written.
+  const db = new pg.Client({ connectionString: databaseUrl });
+  await db.connect();
+  const dbRefusal = await verifyConnectedDatabase(db, databaseUrl);
+  if (dbRefusal) {
+    await db.end().catch(() => undefined);
+    refuse(dbRefusal);
+  }
+  const where = await db.query("SELECT inet_server_addr()::text AS server_addr, current_database() AS database_name");
+  pass("0 database is local and matches the URL", JSON.stringify(where.rows[0]));
+
   const server = startServer(databaseUrl);
   const stopServer = () => {
     if (server.exitCode === null) server.kill("SIGTERM");
   };
   process.on("exit", stopServer);
-  const db = new pg.Client({ connectionString: databaseUrl });
 
   try {
-    // 1. Server up (migrations run on start).
-    if (!check(await waitForHealth(server), "1 server healthy on 127.0.0.1", BASE_URL)) return;
-    await db.connect();
+    // 1. Proof listener bound to 127.0.0.1 only (verified before any seeding).
+    const bound = await waitForListening(server);
+    if (
+      !check(
+        bound !== null && bound.address === "127.0.0.1" && bound.family === "IPv4" && Number.isInteger(bound.port) && bound.port > 0,
+        "1a proof listener bound to 127.0.0.1 on an OS-assigned port",
+        JSON.stringify(bound)
+      )
+    ) {
+      return;
+    }
+    baseUrl = `http://127.0.0.1:${bound.port}`;
+    if (!check(await healthy(), "1b server healthy", baseUrl)) return;
 
     // 2. Flag on: route answers (not the disabled 404).
     const probe = await api("GET", "/v1/improvement/config");
     check(probe.status !== 404, "2 improvement routes enabled", `GET /config without membership -> ${probe.status}`);
 
-    // 3. Synthetic account + owner membership whose contributor bucket is inside the 10% canary.
+    // 3. Synthetic account + owner whose contributor bucket is inside the 10% canary. Actor ids
+    //    embed the fresh account id so a rerun never gives one actor a second membership.
     const accountId = randomUUID();
     let admin = null;
     for (let index = 0; index < 10_000 && !admin; index += 1) {
-      const candidateUser = `synthetic-proof-admin-${index}`;
+      const candidateUser = `synthetic-proof-admin-${accountId}-${index}`;
       if (canaryBucket(accountId, candidateUser) < 10) admin = candidateUser;
     }
     if (!check(admin !== null, "3a synthetic canary admin found")) return;
     await insertAccount(db, accountId, "Synthetic Improvement Proof", admin, "owner");
     pass("3b synthetic demo account and owner membership inserted", `bucket ${canaryBucket(accountId, admin)}`);
+
+    // Second synthetic account: operator (for role denial + isolation) and one EXPIRED event row
+    // that the analysis must not delete.
+    const otherAccountId = randomUUID();
+    const operator = `synthetic-proof-operator-${otherAccountId}`;
+    await insertAccount(db, otherAccountId, "Synthetic Improvement Proof Isolation", operator, "operator");
+    const expiredEventId = await insertExpiredEvent(db, otherAccountId);
+    pass("3c second synthetic account with operator and one expired event row inserted");
 
     const runAnalysis = () => api("POST", "/v1/improvement/admin/analysis-runs", { user: admin, body: { schemaVersion: SCHEMA_VERSION } });
 
@@ -245,29 +382,23 @@ async function main() {
     const empty = await runAnalysis();
     check(empty.status === 200 && empty.json?.status === "no_data", "4 empty analysis -> no_data", `${empty.status} ${empty.json?.status}`);
 
-    // 5. 515 synthetic events in 6 batches.
-    const events = [
-      ...syntheticEvents("builtin.v1", { started: 150, completed: 110, succeeded: 20 }),
-      ...syntheticEvents(CANDIDATE_VERSION, { started: 110, completed: 105, succeeded: 20 })
+    // 5. 515 synthetic events in 6 batches; the 235 candidate-version events are UNASSIGNED client
+    //    claims (no release of that configuration exists yet).
+    const firstEvents = [
+      ...syntheticEvents(accountId, "pre", "builtin.v1", { started: 150, completed: 110, succeeded: 20 }),
+      ...syntheticEvents(accountId, "pre", CANDIDATE_VERSION, { started: 110, completed: 105, succeeded: 20 })
     ];
-    const batches = [];
-    for (let index = 0; index < events.length; index += 100) batches.push(events.slice(index, index + 100));
-    let accepted = 0;
-    let allAccepted = true;
-    for (const batch of batches) {
-      const response = await api("POST", "/v1/improvement/events/batch", {
-        user: admin,
-        body: { schemaVersion: BATCH_SCHEMA, events: batch }
-      });
-      allAccepted &&= response.status === 202;
-      accepted += response.json?.accepted ?? 0;
-    }
-    check(allAccepted && accepted === 515 && batches.length === 6, "5 posted 515 events in 6 batches", `accepted ${accepted}`);
+    const posted = await postEvents(admin, firstEvents);
+    check(
+      posted.allAccepted && posted.accepted === 515 && posted.batches === 6,
+      "5 posted 515 events in 6 batches (candidate-version events unassigned)",
+      `accepted ${posted.accepted}`
+    );
 
     // 6. Retry batch 1 -> all duplicates; summary still 515.
     const retry = await api("POST", "/v1/improvement/events/batch", {
       user: admin,
-      body: { schemaVersion: BATCH_SCHEMA, events: batches[0] }
+      body: { schemaVersion: BATCH_SCHEMA, events: firstEvents.slice(0, 100) }
     });
     check(
       retry.status === 202 && retry.json?.accepted === 0 && retry.json?.duplicates === 100,
@@ -277,64 +408,98 @@ async function main() {
     const summary = await api("GET", "/v1/improvement/summary", { user: admin });
     check(summary.json?.totalEventCount === 515, "6b summary not double counted", `totalEventCount ${summary.json?.totalEventCount}`);
 
-    // 7. Analysis -> candidate created; rerun -> same candidate; exactly one stored.
-    const created = await runAnalysis();
-    const candidate = created.json?.candidate;
+    // 7. Analysis over unassigned candidate-version events -> candidate recorded but NOT releasable.
+    const unverified = await runAnalysis();
+    const unverifiedCandidate = unverified.json?.candidate;
     check(
-      created.status === 201 &&
-        created.json?.status === "candidate_created" &&
-        created.json?.opportunity?.selectedProblem === "low_completion" &&
-        candidate?.releasable === true &&
-        created.json?.released === false,
-      "7a analysis created a releasable candidate without releasing",
-      `${created.status} ${created.json?.status}`
+      unverified.status === 201 &&
+        unverified.json?.status === "candidate_created" &&
+        unverified.json?.opportunity?.selectedProblem === "low_completion" &&
+        unverified.json?.candidateEvidence?.verification === "unverified" &&
+        unverified.json?.candidateEvidence?.excludedUnverifiedWorkflows === 110 &&
+        unverifiedCandidate?.hardGateStatus === "not_evaluated" &&
+        unverifiedCandidate?.releasable === false &&
+        unverifiedCandidate?.notReleasableReason === "candidate_evidence_unverified" &&
+        unverified.json?.released === false,
+      "7a unassigned candidate-version events -> unreleasable candidate (hard gate not_evaluated)",
+      `${unverified.status} ${unverified.json?.status} ${unverifiedCandidate?.notReleasableReason}`
     );
-    console.log(JSON.stringify(created.json, null, 2));
-    if (!candidate) return;
-    const rerun = await runAnalysis();
+    console.log(JSON.stringify(unverified.json, null, 2));
+    if (!unverifiedCandidate) return;
+    const rerunUnverified = await runAnalysis();
     check(
-      rerun.status === 200 && rerun.json?.status === "candidate_existing" && rerun.json?.candidate?.candidateId === candidate.candidateId,
+      rerunUnverified.status === 200 &&
+        rerunUnverified.json?.status === "candidate_existing" &&
+        rerunUnverified.json?.candidate?.candidateId === unverifiedCandidate.candidateId,
       "7b rerun returns the same candidate",
-      `${rerun.status} ${rerun.json?.status}`
+      `${rerunUnverified.status} ${rerunUnverified.json?.status}`
     );
-    const counts = await db.query(
-      `SELECT
-         (SELECT COUNT(*) FROM improvement_candidates WHERE account_id = $1)::int AS candidates,
-         (SELECT COUNT(*) FROM improvement_evaluation_receipts WHERE account_id = $1)::int AS receipts,
-         (SELECT COUNT(*) FROM improvement_evaluation_datasets WHERE account_id = $1 AND data_posture = 'synthetic' AND status = 'frozen')::int AS datasets,
-         (SELECT COUNT(*) FROM improvement_releases WHERE account_id = $1)::int AS releases`,
-      [accountId]
+    const expiredStillThere = await db.query(
+      "SELECT COUNT(*)::int AS rows FROM improvement_events WHERE account_id = $1 AND event_id = $2",
+      [otherAccountId, expiredEventId]
     );
-    check(
-      JSON.stringify(counts.rows[0]) === JSON.stringify({ candidates: 1, receipts: 1, datasets: 1, releases: 0 }),
-      "7c one candidate, one receipt, one synthetic frozen dataset, zero releases",
-      JSON.stringify(counts.rows[0])
-    );
+    check(expiredStillThere.rows[0].rows === 1, "7c analysis did not delete the other account's expired event row");
+    const unverifiedRelease = await api("POST", "/v1/improvement/admin/releases", {
+      user: admin,
+      body: releaseBody(unverifiedCandidate.candidateId, unverifiedCandidate.revision, "synthetic", randomUUID())
+    });
+    check(unverifiedRelease.status === 409, "7d release route rejects the unverified candidate", String(unverifiedRelease.status));
+    console.log("NOTE: createRelease still runs the pre-existing global retention; the expired row above may be pruned from here on.");
 
-    // 8. Analysis released nothing.
-    const configAfterAnalysis = await api("GET", "/v1/improvement/config", { user: admin });
-    check(configAfterAnalysis.json?.configVersion === "builtin.v1", "8 config still builtin after analysis");
+    // 8. DEV-ONLY BOOTSTRAP (disposable DB only): no code path produces a trusted synthetic fixture
+    //    evaluation receipt today, so the proof inserts one directly to start the human ladder.
+    console.log("!!! DEV-ONLY SHORTCUT: inserting a synthetic-evaluation dataset/receipt/candidate on the disposable DB !!!");
+    const seedDatasetId = randomUUID();
+    const seedReceiptId = randomUUID();
+    const seedCandidateId = randomUUID();
+    const seedExpiresAt = new Date(Date.now() + 80 * DAY_MS).toISOString();
+    await db.query("BEGIN");
+    try {
+      await db.query(
+        `INSERT INTO improvement_evaluation_datasets (account_id, account_kind, synthetic, dataset_id, dataset_version, data_posture, fixture_count, status)
+         VALUES ($1, 'demo', TRUE, $2, 'proof-synthetic-evaluation.v1', 'synthetic', 120, 'frozen')`,
+        [accountId, seedDatasetId]
+      );
+      await db.query(
+        `INSERT INTO improvement_evaluation_receipts (
+           account_id, account_kind, synthetic, receipt_id, dataset_id, baseline_version, candidate_version, target_metric,
+           baseline_metric_basis_points, candidate_metric_basis_points, sample_count, hard_gate_status, data_quality_status,
+           correction_regression_status, rework_regression_status, error_regression_status, abandonment_regression_status
+         ) VALUES ($1, 'demo', TRUE, $2, $3, 'builtin.v1', $4, 'completion_rate', 7333, 9545, 120,
+                   'passed', 'clear', 'clear', 'clear', 'clear', 'clear')`,
+        [accountId, seedReceiptId, seedDatasetId, CANDIDATE_VERSION]
+      );
+      // The candidate configuration row already exists (written by the analysis in step 7).
+      await db.query(
+        `INSERT INTO improvement_candidates (
+           account_id, account_kind, synthetic, candidate_id, evaluation_receipt_id, observed_problem_code, hypothesis_code,
+           change_kind, target_metric, risk_class, baseline_config_version, candidate_config_version, rollback_config_version,
+           baseline_metric_basis_points, candidate_metric_basis_points, sample_count, hard_gate_status, data_quality_status,
+           correction_regression_status, rework_regression_status, error_regression_status, abandonment_regression_status, expires_at
+         ) VALUES ($1, 'demo', TRUE, $2, $3, 'low_completion', 'guided_presentation', 'runtime_configuration', 'completion_rate',
+                   'nonclinical_runtime', 'builtin.v1', $4, 'builtin.v1', 7333, 9545, 120, 'passed', 'clear', 'clear', 'clear',
+                   'clear', 'clear', $5)`,
+        [accountId, seedCandidateId, seedReceiptId, CANDIDATE_VERSION, seedExpiresAt]
+      );
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    }
+    pass("8 synthetic-evaluation candidate seeded (dev-only shortcut)", seedCandidateId);
 
     // 9. Human synthetic release; synthetic is never served.
-    const releaseExpiresAt = new Date(Date.now() + 60 * 24 * 60 * 60 * 1_000).toISOString();
     const syntheticReleaseId = randomUUID();
     const syntheticRelease = await api("POST", "/v1/improvement/admin/releases", {
       user: admin,
-      body: {
-        schemaVersion: SCHEMA_VERSION,
-        releaseId: syntheticReleaseId,
-        candidateId: candidate.candidateId,
-        stage: "synthetic",
-        expectedCandidateRevision: candidate.revision,
-        expiresAt: releaseExpiresAt
-      }
+      body: releaseBody(seedCandidateId, 1, "synthetic", syntheticReleaseId)
     });
     check(syntheticRelease.status === 201, "9a synthetic release created", String(syntheticRelease.status));
     const configAfterSynthetic = await api("GET", "/v1/improvement/config", { user: admin });
     check(configAfterSynthetic.json?.configVersion === "builtin.v1", "9b synthetic stage is not served");
 
     // 10. DEV-ONLY CLOCK SHORTCUT (disposable DB only): backdate the synthetic stage 15 days so the
-    // 14-day gate can be exercised now. Never do this anywhere else.
+    //     14-day gate can be exercised now. Never do this anywhere else.
     console.log("!!! DEV-ONLY SHORTCUT: backdating the synthetic release stage_started_at by 15 days on the disposable DB !!!");
     const backdated = await db.query(
       `UPDATE improvement_releases SET stage_started_at = stage_started_at - INTERVAL '15 days'
@@ -347,14 +512,7 @@ async function main() {
     const canaryReleaseId = randomUUID();
     const canaryRelease = await api("POST", "/v1/improvement/admin/releases", {
       user: admin,
-      body: {
-        schemaVersion: SCHEMA_VERSION,
-        releaseId: canaryReleaseId,
-        candidateId: candidate.candidateId,
-        stage: "percent_10",
-        expectedCandidateRevision: candidate.revision,
-        expiresAt: releaseExpiresAt
-      }
+      body: releaseBody(seedCandidateId, 1, "percent_10", canaryReleaseId)
     });
     check(canaryRelease.status === 201, "11a percent_10 release created", String(canaryRelease.status));
     const served = await api("GET", "/v1/improvement/config", { user: admin });
@@ -367,17 +525,66 @@ async function main() {
       `${served.json?.source} ${served.json?.configVersion}`
     );
 
-    // 12. Negative: operator in a second synthetic account cannot run analysis and sees builtin.
-    const otherAccountId = randomUUID();
-    const operator = "synthetic-proof-operator-1";
-    await insertAccount(db, otherAccountId, "Synthetic Improvement Proof Isolation", operator, "operator");
+    // 12. Events under the candidate version received AFTER the served release started.
+    const servedEvents = syntheticEvents(accountId, "served", CANDIDATE_VERSION, { started: 110, completed: 105, succeeded: 20 });
+    const postedServed = await postEvents(admin, servedEvents);
+    check(postedServed.allAccepted && postedServed.accepted === 235, "12 posted 235 candidate-version events after the served release", `accepted ${postedServed.accepted}`);
+
+    // 13. Analysis -> server-verified, releasable candidate; never released by the analysis.
+    const verified = await runAnalysis();
+    const verifiedCandidate = verified.json?.candidate;
+    check(
+      verified.status === 201 &&
+        verified.json?.status === "candidate_created" &&
+        verified.json?.comparison?.status === "passed" &&
+        verified.json?.candidateEvidence?.verification === "served_release" &&
+        verified.json?.candidateEvidence?.verifiedCompletedWorkflows === 105 &&
+        verified.json?.candidateEvidence?.excludedUnverifiedWorkflows === 110 &&
+        verifiedCandidate?.hardGateStatus === "passed" &&
+        verifiedCandidate?.releasable === true &&
+        verifiedCandidate?.candidateId !== seedCandidateId &&
+        verified.json?.released === false,
+      "13a served-release-verified evidence -> releasable candidate, seeded candidate not reused, nothing released",
+      `${verified.status} ${verified.json?.status}`
+    );
+    console.log(JSON.stringify(verified.json, null, 2));
+    const rerunVerified = await runAnalysis();
+    check(
+      rerunVerified.status === 200 &&
+        rerunVerified.json?.status === "candidate_existing" &&
+        rerunVerified.json?.candidate?.candidateId === verifiedCandidate?.candidateId,
+      "13b rerun returns the same verified candidate",
+      `${rerunVerified.status} ${rerunVerified.json?.status}`
+    );
+    const counts = await db.query(
+      `SELECT
+         (SELECT COUNT(*) FROM improvement_candidates WHERE account_id = $1)::int AS candidates,
+         (SELECT COUNT(*) FROM improvement_evaluation_receipts WHERE account_id = $1)::int AS receipts,
+         (SELECT COUNT(*) FROM improvement_evaluation_datasets WHERE account_id = $1 AND data_posture = 'synthetic' AND status = 'frozen')::int AS datasets,
+         (SELECT COUNT(*) FROM improvement_releases WHERE account_id = $1)::int AS releases,
+         (SELECT COUNT(*) FROM improvement_releases WHERE account_id = $1 AND candidate_id <> $2)::int AS analysis_releases`,
+      [accountId, seedCandidateId]
+    );
+    check(
+      JSON.stringify(counts.rows[0]) === JSON.stringify({ candidates: 3, receipts: 3, datasets: 3, releases: 2, analysis_releases: 0 }),
+      "13c 3 candidates (unverified, seeded, verified), 3 synthetic frozen datasets, 2 human releases, 0 by analysis",
+      JSON.stringify(counts.rows[0])
+    );
+
+    // 14. Negative: operator in the second account is denied for its ROLE and sees builtin.
     const denied = await api("POST", "/v1/improvement/admin/analysis-runs", {
       user: operator,
       body: { schemaVersion: SCHEMA_VERSION }
     });
-    check(denied.status === 403, "12a operator cannot trigger analysis", String(denied.status));
+    check(
+      denied.status === 403 && denied.json?.error === "account_admin_required",
+      "14a operator cannot trigger analysis (account_admin_required)",
+      `${denied.status} ${denied.json?.error}`
+    );
     const isolated = await api("GET", "/v1/improvement/config", { user: operator, role: "operator" });
-    check(isolated.json?.configVersion === "builtin.v1", "12b other account still builtin (isolation)");
+    check(isolated.json?.configVersion === "builtin.v1", "14b other account still builtin (isolation)");
+    const otherCandidates = await db.query("SELECT COUNT(*)::int AS rows FROM improvement_candidates WHERE account_id = $1", [otherAccountId]);
+    check(otherCandidates.rows[0].rows === 0, "14c other account has no candidates");
   } catch (error) {
     fail("unexpected error", error instanceof Error ? error.message : String(error));
   } finally {

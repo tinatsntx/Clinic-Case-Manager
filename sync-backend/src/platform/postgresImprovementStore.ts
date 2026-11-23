@@ -14,12 +14,19 @@ import {
   improvementSchemaVersion
 } from "./improvementContracts";
 import {
+  improvementAnalysisBaselineConfigVersion,
+  improvementAnalysisCandidateIdForDataset,
+  improvementAnalysisDatasetVersionPrefix,
   improvementAnalysisMaxConfigurationVersions,
+  improvementAnalysisReceiptIdForDataset,
+  improvementAnalysisServedReleaseStages,
   improvementAnalysisWindowDays,
   type ImprovementAnalysisCandidateRecord,
+  type ImprovementAnalysisStoredCandidate,
   type ImprovementAnalysisWriteResult,
   type ImprovementOpportunitySnapshot
 } from "./improvementAnalysisRun";
+import { improvementRuntimeProposalVersions } from "./improvementCandidateAnalysis";
 import {
   ImprovementAccountScope,
   ImprovementAdminWriteResult,
@@ -47,12 +54,13 @@ const adminResult = (
   revision: number | null
 ): ImprovementAdminWriteResult => Object.freeze({ status, revision });
 
-const analysisResult = (
-  status: ImprovementAnalysisWriteResult["status"],
-  candidateId: string | null,
-  revision: number | null,
-  candidateStatus: string | null
-): ImprovementAnalysisWriteResult => Object.freeze({ status, candidateId, revision, candidateStatus });
+/** Thrown inside the analysis transaction so a blocked write rolls back everything it staged. */
+class ImprovementAnalysisBlockedRollback extends Error {
+  constructor() {
+    super("Improvement analysis write blocked; transaction rolled back.");
+    this.name = "ImprovementAnalysisBlockedRollback";
+  }
+}
 
 /**
  * improvement_events columns read by the analysis snapshot. Must list every column the SQL below
@@ -66,12 +74,27 @@ export const improvementOpportunitySnapshotEventColumns: readonly string[] = Obj
   "event_type",
   "event_count",
   "occurred_at",
+  "received_at",
   "expires_at"
 ]);
 
 /**
- * Per-configuration workflow counts over the account's 90-day event window. Runs are grouped by
+ * Served releases (stages GET /v1/improvement/config serves) per proposal configuration version.
+ * Read from improvement_releases only; its result is bound into the events query below.
+ */
+export const improvementOpportunityServedReleasesSql = `SELECT config_version, MIN(stage_started_at) AS served_since
+FROM improvement_releases
+WHERE account_id = $1 AND stage = ANY($2::text[]) AND config_version = ANY($3::text[])
+GROUP BY config_version
+ORDER BY config_version ASC`;
+
+/**
+ * Per-configuration workflow counts over the account's 90-day event window, restricted to the
+ * explicit baseline ($3) and the finite proposal versions ($2 holds both). Runs are grouped by
  * (configuration_version, workflow_run_id); the run UUID never leaves the database.
+ * A run COUNTS when it is a baseline run, or when a served release of its exact version started at
+ * or before the server received the run's first event ($4/$5 = served versions/start times).
+ * Uncounted runs are reported only as excluded_unverified_workflows.
  * started = runs with workflow_started; completed = started AND completed;
  * abandoned = started AND abandoned AND NOT completed; corrected/reworked = completed AND flag;
  * inconsistent = completed/abandoned without started, or completed AND abandoned.
@@ -88,29 +111,68 @@ export const improvementOpportunitySnapshotEventsSql = `WITH runs AS (
                   THEN event_count ELSE 0 END) AS successful_operations,
          SUM(CASE WHEN event_type IN ('ai_failed', 'sync_failed')
                   THEN event_count ELSE 0 END) AS failed_operations,
-         MAX(occurred_at) AS last_event_at
+         MAX(occurred_at) AS last_event_at,
+         MIN(received_at) AS first_received_at
   FROM improvement_events
   WHERE account_id = $1
+    AND configuration_version = ANY($2::text[])
     AND occurred_at >= CURRENT_TIMESTAMP - INTERVAL '90 days'
     AND expires_at > CURRENT_TIMESTAMP
   GROUP BY configuration_version, workflow_run_id
+),
+classified AS (
+  SELECT runs.*, served.served_since,
+         (runs.configuration_version = $3
+          OR (served.served_since IS NOT NULL AND served.served_since <= runs.first_received_at)) AS counted
+  FROM runs
+  LEFT JOIN unnest($4::text[], $5::timestamptz[]) AS served(served_config_version, served_since)
+    ON served.served_config_version = runs.configuration_version
 )
 SELECT configuration_version,
-       COUNT(*) FILTER (WHERE started)::text AS started_workflows,
-       COUNT(*) FILTER (WHERE started AND completed)::text AS completed_workflows,
-       COUNT(*) FILTER (WHERE started AND abandoned AND NOT completed)::text AS abandoned_workflows,
-       COUNT(*) FILTER (WHERE started AND completed AND corrected)::text AS corrected_workflows,
-       COUNT(*) FILTER (WHERE started AND completed AND reworked)::text AS reworked_workflows,
-       COALESCE(SUM(successful_operations), 0)::text AS successful_operations,
-       COALESCE(SUM(failed_operations), 0)::text AS failed_operations,
+       COUNT(*) FILTER (WHERE counted AND started)::text AS started_workflows,
+       COUNT(*) FILTER (WHERE counted AND started AND completed)::text AS completed_workflows,
+       COUNT(*) FILTER (WHERE counted AND started AND abandoned AND NOT completed)::text AS abandoned_workflows,
+       COUNT(*) FILTER (WHERE counted AND started AND completed AND corrected)::text AS corrected_workflows,
+       COUNT(*) FILTER (WHERE counted AND started AND completed AND reworked)::text AS reworked_workflows,
+       COALESCE(SUM(successful_operations) FILTER (WHERE counted), 0)::text AS successful_operations,
+       COALESCE(SUM(failed_operations) FILTER (WHERE counted), 0)::text AS failed_operations,
        COUNT(*) FILTER (
-         WHERE ((completed OR abandoned) AND NOT started) OR (completed AND abandoned)
+         WHERE counted AND (((completed OR abandoned) AND NOT started) OR (completed AND abandoned))
        )::text AS inconsistent_workflows,
-       MAX(last_event_at) AS last_event_at
-FROM runs
+       COUNT(*) FILTER (WHERE NOT counted)::text AS excluded_unverified_workflows,
+       MIN(served_since) AS served_release_started_at,
+       MAX(last_event_at) FILTER (WHERE counted) AS last_event_at
+FROM classified
 GROUP BY configuration_version
 ORDER BY configuration_version ASC
-LIMIT $2`;
+LIMIT $6`;
+
+/** Analysis-generated, runtime-only open candidates for the exact versions, with their receipt dataset. */
+export const improvementAnalysisOpenCandidatesSql = `SELECT candidate.candidate_id, candidate.revision, candidate.status, candidate.evaluation_receipt_id,
+       candidate.observed_problem_code, candidate.hypothesis_code, candidate.change_kind,
+       candidate.target_metric, candidate.risk_class, candidate.baseline_config_version,
+       candidate.candidate_config_version, candidate.rollback_config_version,
+       candidate.baseline_metric_basis_points, candidate.candidate_metric_basis_points,
+       candidate.sample_count, candidate.hard_gate_status, candidate.data_quality_status,
+       candidate.correction_regression_status, candidate.rework_regression_status,
+       candidate.error_regression_status, candidate.abandonment_regression_status, candidate.expires_at,
+       receipt.dataset_id, dataset.dataset_version, dataset.data_posture, dataset.status AS dataset_status
+FROM improvement_candidates candidate
+INNER JOIN improvement_evaluation_receipts receipt
+  ON receipt.account_id = candidate.account_id AND receipt.receipt_id = candidate.evaluation_receipt_id
+INNER JOIN improvement_evaluation_datasets dataset
+  ON dataset.account_id = receipt.account_id AND dataset.dataset_id = receipt.dataset_id
+WHERE candidate.account_id = $1 AND candidate.candidate_config_version = $2
+  AND candidate.baseline_config_version = $3
+  AND candidate.change_kind = 'runtime_configuration' AND candidate.risk_class = 'nonclinical_runtime'
+  AND candidate.status IN ('evaluated', 'released') AND candidate.expires_at > CURRENT_TIMESTAMP
+ORDER BY candidate.created_at DESC, candidate.candidate_id ASC`;
+
+const storedCandidateColumns = `candidate_id, revision, status, change_kind, risk_class, baseline_config_version,
+       candidate_config_version, rollback_config_version, sample_count,
+       baseline_metric_basis_points, candidate_metric_basis_points, hard_gate_status,
+       data_quality_status, correction_regression_status, rework_regression_status,
+       error_regression_status, abandonment_regression_status, expires_at`;
 
 export class PostgresImprovementStore implements ImprovementStore {
   private maintenanceTimer: ReturnType<typeof setInterval> | null = null;
@@ -359,19 +421,33 @@ export class PostgresImprovementStore implements ImprovementStore {
   }
 
   async getOpportunitySnapshot(scope: ImprovementAccountScope): Promise<ImprovementOpportunitySnapshot> {
-    const [workflows, safety] = await Promise.all([
-      this.pool.query(improvementOpportunitySnapshotEventsSql, [
+    const proposalVersions = [...improvementRuntimeProposalVersions];
+    const analysisVersions = [improvementAnalysisBaselineConfigVersion, ...proposalVersions];
+    const [served, safety] = await Promise.all([
+      this.pool.query(improvementOpportunityServedReleasesSql, [
         scope.accountId,
-        improvementAnalysisMaxConfigurationVersions + 1
+        [...improvementAnalysisServedReleaseStages],
+        proposalVersions
       ]),
+      // The finite proposal set is queried directly, so no cap can hide a matching safety signal.
       this.pool.query(
         `SELECT DISTINCT configuration_version
          FROM improvement_safety_signals
-         WHERE account_id = $1
-         ORDER BY configuration_version ASC
-         LIMIT 256`,
-        [scope.accountId]
+         WHERE account_id = $1 AND configuration_version = ANY($2::text[])
+         ORDER BY configuration_version ASC`,
+        [scope.accountId, proposalVersions]
       )
+    ]);
+    const servedRows = served.rows
+      .map((row) => ({ version: String(row.config_version), since: timestampFrom(row.served_since) }))
+      .filter((row): row is { version: string; since: string } => row.since !== null && proposalVersions.includes(row.version));
+    const workflows = await this.pool.query(improvementOpportunitySnapshotEventsSql, [
+      scope.accountId,
+      analysisVersions,
+      improvementAnalysisBaselineConfigVersion,
+      servedRows.map((row) => row.version),
+      servedRows.map((row) => row.since),
+      improvementAnalysisMaxConfigurationVersions + 1
     ]);
     return Object.freeze({
       windowDays: improvementAnalysisWindowDays,
@@ -387,7 +463,9 @@ export class PostgresImprovementStore implements ImprovementStore {
           successfulOperations: integerFrom(row.successful_operations),
           failedOperations: integerFrom(row.failed_operations),
           inconsistentWorkflows: integerFrom(row.inconsistent_workflows),
-          lastEventAt: timestampFrom(row.last_event_at)
+          lastEventAt: timestampFrom(row.last_event_at),
+          servedReleaseStartedAt: timestampFrom(row.served_release_started_at),
+          excludedUnverifiedWorkflows: integerFrom(row.excluded_unverified_workflows)
         })
       ),
       safetySignalConfigVersions: safety.rows.map((row) => String(row.configuration_version))
@@ -398,98 +476,108 @@ export class PostgresImprovementStore implements ImprovementStore {
     scope: ImprovementAccountScope,
     record: ImprovementAnalysisCandidateRecord
   ): Promise<ImprovementAnalysisWriteResult> {
+    try {
+      return await this.withTransaction((client) => this.recordAnalysisCandidateWithClient(client, scope, record));
+    } catch (error) {
+      // The transaction was rolled back: no dataset, receipt, configuration, or candidate survives.
+      if (error instanceof ImprovementAnalysisBlockedRollback) return Object.freeze({ status: "blocked" as const });
+      throw error;
+    }
+  }
+
+  private async recordAnalysisCandidateWithClient(
+    client: ImprovementTransactionClient,
+    scope: ImprovementAccountScope,
+    record: ImprovementAnalysisCandidateRecord
+  ): Promise<ImprovementAnalysisWriteResult> {
     const { candidate, dataset } = record;
-    return this.withTransaction(async (client) => {
-      await runRetention(client);
-      await client.query("SELECT pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text))", [
+    // No retention here: global retention belongs to scheduled maintenance, and this job must
+    // only touch the caller account's rows.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext($1::text), hashtext($2::text))", [
+      scope.accountId,
+      `analysis:${candidate.candidateConfigVersion}`
+    ]);
+
+    // Logical dedupe: an unexpired open candidate is reused only when it is an EQUIVALENT
+    // analysis-generated runtime candidate (ids derived from its own frozen analysis dataset, same
+    // problem/hypothesis/metric/rollback/posture and six-status class) and the immutable stored
+    // configuration matches the proposal. Manually created candidates are never reused.
+    const open = await client.query(improvementAnalysisOpenCandidatesSql, [
+      scope.accountId,
+      candidate.candidateConfigVersion,
+      candidate.baselineConfigVersion
+    ]);
+    const equivalent = open.rows.find((row) => analysisCandidateEquivalent(row, record));
+    if (equivalent) {
+      const storedConfig = await client.query(
+        `SELECT layout_density, default_tab, default_sort, optional_shortcuts, workflow_presentation
+         FROM improvement_workflow_configs WHERE account_id = $1 AND config_version = $2`,
+        [scope.accountId, candidate.candidateConfigVersion]
+      );
+      if (storedConfig.rows.length !== 1 || !configMatches(storedConfig.rows[0], candidate)) {
+        throw new ImprovementAnalysisBlockedRollback();
+      }
+      return Object.freeze({ status: "existing_open_candidate" as const, candidate: storedCandidateFrom(equivalent) });
+    }
+
+    await ensureBuiltinConfig(client, scope);
+    await client.query(
+      `INSERT INTO improvement_evaluation_datasets (
+         account_id, account_kind, synthetic, dataset_id, dataset_version, data_posture, fixture_count, status
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'frozen')
+       ON CONFLICT (account_id, dataset_id) DO NOTHING`,
+      [
         scope.accountId,
-        `analysis:${candidate.candidateConfigVersion}`
-      ]);
+        scope.accountKind,
+        scope.synthetic,
+        dataset.datasetId,
+        dataset.datasetVersion,
+        dataset.dataPosture,
+        dataset.fixtureCount
+      ]
+    );
+    await client.query(
+      `INSERT INTO improvement_evaluation_receipts (
+         account_id, account_kind, synthetic, receipt_id, dataset_id, baseline_version, candidate_version,
+         target_metric, baseline_metric_basis_points, candidate_metric_basis_points, sample_count,
+         hard_gate_status, data_quality_status, correction_regression_status, rework_regression_status,
+         error_regression_status, abandonment_regression_status
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+       ON CONFLICT (account_id, receipt_id) DO NOTHING`,
+      [
+        scope.accountId,
+        scope.accountKind,
+        scope.synthetic,
+        candidate.evaluationReceiptId,
+        dataset.datasetId,
+        candidate.baselineConfigVersion,
+        candidate.candidateConfigVersion,
+        candidate.targetMetric,
+        candidate.baselineMetricBasisPoints,
+        candidate.candidateMetricBasisPoints,
+        candidate.sampleCount,
+        candidate.hardGateStatus,
+        candidate.dataQualityStatus,
+        candidate.correctionRegressionStatus,
+        candidate.reworkRegressionStatus,
+        candidate.errorRegressionStatus,
+        candidate.abandonmentRegressionStatus
+      ]
+    );
 
-      // Logical dedupe: an unexpired open candidate for the same baseline/candidate versions with the
-      // same six-status evaluation class is reused, so more events of the same kind never spawn duplicates.
-      const open = await client.query(
-        `SELECT candidate_id, revision, status, hard_gate_status, data_quality_status,
-                correction_regression_status, rework_regression_status,
-                error_regression_status, abandonment_regression_status
-         FROM improvement_candidates
-         WHERE account_id = $1 AND candidate_config_version = $2 AND baseline_config_version = $3
-           AND status IN ('evaluated', 'released') AND expires_at > CURRENT_TIMESTAMP
-         ORDER BY created_at DESC, candidate_id ASC`,
-        [scope.accountId, candidate.candidateConfigVersion, candidate.baselineConfigVersion]
-      );
-      const sameClass = open.rows.find((row) => statusTupleMatches(row, candidate));
-      if (sameClass) {
-        return analysisResult(
-          "existing_open_candidate",
-          String(sameClass.candidate_id),
-          integerFrom(sameClass.revision),
-          String(sameClass.status)
-        );
-      }
-
-      await ensureBuiltinConfig(client, scope);
-      await client.query(
-        `INSERT INTO improvement_evaluation_datasets (
-           account_id, account_kind, synthetic, dataset_id, dataset_version, data_posture, fixture_count, status
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'frozen')
-         ON CONFLICT (account_id, dataset_id) DO NOTHING`,
-        [
-          scope.accountId,
-          scope.accountKind,
-          scope.synthetic,
-          dataset.datasetId,
-          dataset.datasetVersion,
-          dataset.dataPosture,
-          dataset.fixtureCount
-        ]
-      );
-      await client.query(
-        `INSERT INTO improvement_evaluation_receipts (
-           account_id, account_kind, synthetic, receipt_id, dataset_id, baseline_version, candidate_version,
-           target_metric, baseline_metric_basis_points, candidate_metric_basis_points, sample_count,
-           hard_gate_status, data_quality_status, correction_regression_status, rework_regression_status,
-           error_regression_status, abandonment_regression_status
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-         ON CONFLICT (account_id, receipt_id) DO NOTHING`,
-        [
-          scope.accountId,
-          scope.accountKind,
-          scope.synthetic,
-          candidate.evaluationReceiptId,
-          dataset.datasetId,
-          candidate.baselineConfigVersion,
-          candidate.candidateConfigVersion,
-          candidate.targetMetric,
-          candidate.baselineMetricBasisPoints,
-          candidate.candidateMetricBasisPoints,
-          candidate.sampleCount,
-          candidate.hardGateStatus,
-          candidate.dataQualityStatus,
-          candidate.correctionRegressionStatus,
-          candidate.reworkRegressionStatus,
-          candidate.errorRegressionStatus,
-          candidate.abandonmentRegressionStatus
-        ]
-      );
-
-      const written = await this.createCandidateWithClient(client, scope, candidate);
-      if (written.status === "blocked" || written.revision === null) {
-        return analysisResult("blocked", null, null, null);
-      }
-      if (written.status === "created") {
-        return analysisResult("created", candidate.candidateId, written.revision, "evaluated");
-      }
-      const stored = await client.query(
-        "SELECT status FROM improvement_candidates WHERE account_id = $1 AND candidate_id = $2",
-        [scope.accountId, candidate.candidateId]
-      );
-      return analysisResult(
-        "idempotent_existing",
-        candidate.candidateId,
-        written.revision,
-        stored.rows.length === 1 ? String(stored.rows[0].status) : null
-      );
+    const written = await this.createCandidateWithClient(client, scope, candidate);
+    if (written.status === "blocked" || written.revision === null) {
+      throw new ImprovementAnalysisBlockedRollback();
+    }
+    const stored = await client.query(
+      `SELECT ${storedCandidateColumns}
+       FROM improvement_candidates WHERE account_id = $1 AND candidate_id = $2`,
+      [scope.accountId, candidate.candidateId]
+    );
+    if (stored.rows.length !== 1) throw new ImprovementAnalysisBlockedRollback();
+    return Object.freeze({
+      status: written.status === "created" ? ("created" as const) : ("idempotent_existing" as const),
+      candidate: storedCandidateFrom(stored.rows[0])
     });
   }
 
@@ -1007,6 +1095,51 @@ function candidateMatches(row: QueryRow, candidate: ImprovementCandidateInput): 
     row.abandonment_regression_status === candidate.abandonmentRegressionStatus &&
     timestampFrom(row.expires_at) === new Date(candidate.expiresAt).toISOString()
   );
+}
+
+function analysisCandidateEquivalent(row: QueryRow, record: ImprovementAnalysisCandidateRecord): boolean {
+  const { candidate, dataset } = record;
+  const datasetId = String(row.dataset_id ?? "");
+  return (
+    row.candidate_id === improvementAnalysisCandidateIdForDataset(datasetId) &&
+    row.evaluation_receipt_id === improvementAnalysisReceiptIdForDataset(datasetId) &&
+    typeof row.dataset_version === "string" &&
+    row.dataset_version.startsWith(improvementAnalysisDatasetVersionPrefix) &&
+    row.dataset_status === "frozen" &&
+    row.data_posture === dataset.dataPosture &&
+    row.change_kind === candidate.changeKind &&
+    row.risk_class === candidate.riskClass &&
+    row.observed_problem_code === candidate.observedProblemCode &&
+    row.hypothesis_code === candidate.hypothesisCode &&
+    row.target_metric === candidate.targetMetric &&
+    row.baseline_config_version === candidate.baselineConfigVersion &&
+    row.candidate_config_version === candidate.candidateConfigVersion &&
+    row.rollback_config_version === candidate.rollbackConfigVersion &&
+    statusTupleMatches(row, candidate)
+  );
+}
+
+function storedCandidateFrom(row: QueryRow): ImprovementAnalysisStoredCandidate {
+  return Object.freeze({
+    candidateId: String(row.candidate_id),
+    revision: integerFrom(row.revision),
+    status: String(row.status),
+    changeKind: String(row.change_kind),
+    riskClass: String(row.risk_class),
+    baselineConfigVersion: String(row.baseline_config_version),
+    candidateConfigVersion: String(row.candidate_config_version),
+    rollbackConfigVersion: String(row.rollback_config_version),
+    sampleCount: integerFrom(row.sample_count),
+    baselineMetricBasisPoints: integerFrom(row.baseline_metric_basis_points),
+    candidateMetricBasisPoints: integerFrom(row.candidate_metric_basis_points),
+    hardGateStatus: String(row.hard_gate_status),
+    dataQualityStatus: String(row.data_quality_status),
+    correctionRegressionStatus: String(row.correction_regression_status),
+    reworkRegressionStatus: String(row.rework_regression_status),
+    errorRegressionStatus: String(row.error_regression_status),
+    abandonmentRegressionStatus: String(row.abandonment_regression_status),
+    expiresAt: timestampFrom(row.expires_at)
+  });
 }
 
 function statusTupleMatches(row: QueryRow, candidate: ImprovementCandidateInput): boolean {

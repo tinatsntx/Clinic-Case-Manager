@@ -23,7 +23,14 @@ import type { ImprovementAccountScope, ImprovementStore } from "./improvementSto
 // Admin-triggered bounded improvement analysis (no scheduler, never releases).
 // Reads only the caller account's enum-only event metadata, runs the two existing pure analysis
 // functions, and records at most one evaluated CANDIDATE. Release stays the separate human step
-// (POST /v1/improvement/admin/releases). No LLM, no external call, no new storage.
+// (POST /v1/improvement/admin/releases). No LLM, no external call, no new storage, no retention.
+//
+// Evidence trust: the baseline is exactly builtin.v1 (the configuration GET /v1/improvement/config
+// serves by default). Candidate-version runs count ONLY when this account already had a served
+// release (percent_10/25/100; the synthetic stage is never served) of that exact configuration
+// version that started at or before the server received the run's first event. Client-labeled
+// candidate-version events without such a release are excluded and reported, so the hard gate
+// stays not_evaluated and the candidate is not releasable.
 
 export const improvementAnalysisVersion = "analysis.v1" as const;
 export const improvementAnalysisWindowDays = 90 as const;
@@ -34,6 +41,12 @@ export const improvementAnalysisAmbiguityBasisPoints = 500 as const;
 /** Snapshot row bound; the store fetches one extra row so overflow is detected, not truncated. */
 export const improvementAnalysisMaxConfigurationVersions = 64 as const;
 export const improvementAnalysisBaselineConfigVersion = "builtin.v1" as const;
+/** Release stages GET /v1/improvement/config actually serves (synthetic is never served). */
+export const improvementAnalysisServedReleaseStages: readonly string[] = Object.freeze([
+  "percent_10",
+  "percent_25",
+  "percent_100"
+]);
 
 /**
  * The only improvement_events columns the analysis may read. Every one is an enum, a bounded
@@ -49,24 +62,27 @@ export const improvementAnalysisReadableEventColumns: readonly string[] = Object
   "event_type",
   "event_count",
   "occurred_at",
+  "received_at",
   "expires_at"
 ]);
 
 export type ImprovementAnalysisDataPosture = "synthetic" | "approved_deidentified";
 
 /**
- * Dataset posture recorded for NON-synthetic accounts.
+ * Dataset posture recorded for NON-synthetic accounts. Default: null (posture hold).
  *
- * "approved_deidentified" is used only because the analysis inputs are enum-only metadata counts
- * (no names, identifiers, images, OCR, notes, or raw values) and because Tina Whatley decided on
- * Nov 23, 2026 at 11:43 AM CT: "Build the drafts, and I approve overriding the patient-data rule so
- * you can plan the production switch-on (each deploy still comes to me)."
+ * With null, a non-synthetic account gets the analysis decision back with status "posture_hold"
+ * and NOTHING is persisted (no dataset, receipt, configuration, or candidate). Synthetic accounts
+ * always record "synthetic".
  *
- * To flip: set this to null. Non-synthetic accounts then get the analysis decision back with
- * status "posture_hold" and nothing is persisted. Synthetic accounts always record "synthetic".
+ * Tina Whatley's Nov 23, 2026 11:43 AM CT decision ("Build the drafts, and I approve overriding the
+ * patient-data rule so you can plan the production switch-on (each deploy still comes to me)")
+ * authorizes draft code and planning only. It is NOT an attestation that any account's dataset is
+ * de-identified. Persisting "approved_deidentified" for real accounts requires Tina's separate,
+ * explicit approval of that dataset posture (which accounts, which dataset policy). When given,
+ * this single constant is the flip: set it to "approved_deidentified".
  */
-export const improvementAnalysisNonSyntheticDataPosture: ImprovementAnalysisDataPosture | null =
-  "approved_deidentified";
+export const improvementAnalysisNonSyntheticDataPosture: "approved_deidentified" | null = null;
 
 export interface ImprovementConfigurationSnapshotRow {
   configurationVersion: string;
@@ -79,7 +95,16 @@ export interface ImprovementConfigurationSnapshotRow {
   failedOperations: number;
   /** Completed/abandoned runs without a start, or runs that both completed and were abandoned. */
   inconsistentWorkflows: number;
+  /** Newest occurred_at among the COUNTED runs; null when no run counted. */
   lastEventAt: string | null;
+  /**
+   * Proposal versions only: earliest stage_started_at of a served release (percent_10/25/100) of
+   * this exact version for this account; null when none exists (and always null for builtin.v1).
+   * The counts above then include only runs whose first event was received at or after it.
+   */
+  servedReleaseStartedAt: string | null;
+  /** Runs excluded because no served release of this version preceded their receipt. */
+  excludedUnverifiedWorkflows: number;
 }
 
 export interface ImprovementOpportunitySnapshot {
@@ -87,6 +112,7 @@ export interface ImprovementOpportunitySnapshot {
   /** improvement_events columns the store's snapshot query read; checked against the allowlist. */
   eventColumnsRead: readonly string[];
   rows: readonly ImprovementConfigurationSnapshotRow[];
+  /** Safety-signal versions among improvementRuntimeProposalVersions, queried directly (no cap). */
   safetySignalConfigVersions: readonly string[];
 }
 
@@ -101,12 +127,34 @@ export interface ImprovementAnalysisCandidateRecord {
   candidate: ImprovementCandidateInput;
 }
 
-export interface ImprovementAnalysisWriteResult {
-  status: "created" | "idempotent_existing" | "existing_open_candidate" | "blocked";
-  candidateId: string | null;
-  revision: number | null;
-  candidateStatus: string | null;
+/** The candidate exactly as stored; the run response is derived from this, never from the plan. */
+export interface ImprovementAnalysisStoredCandidate {
+  candidateId: string;
+  revision: number;
+  status: string;
+  changeKind: string;
+  riskClass: string;
+  baselineConfigVersion: string;
+  candidateConfigVersion: string;
+  rollbackConfigVersion: string;
+  sampleCount: number;
+  baselineMetricBasisPoints: number;
+  candidateMetricBasisPoints: number;
+  hardGateStatus: string;
+  dataQualityStatus: string;
+  correctionRegressionStatus: string;
+  reworkRegressionStatus: string;
+  errorRegressionStatus: string;
+  abandonmentRegressionStatus: string;
+  expiresAt: string | null;
 }
+
+export type ImprovementAnalysisWriteResult =
+  | { status: "blocked" }
+  | {
+      status: "created" | "idempotent_existing" | "existing_open_candidate";
+      candidate: ImprovementAnalysisStoredCandidate;
+    };
 
 export type ImprovementAnalysisRunStatus =
   | "candidate_created"
@@ -137,16 +185,38 @@ export interface ImprovementAnalysisRunResult {
     candidateMetricBasisPoints: number | null;
     improvementBasisPoints: number | null;
   } | null;
+  /** How the candidate-side evidence was verified; null when no opportunity was found. */
+  candidateEvidence: {
+    verification: "served_release" | "unverified";
+    servedReleaseStartedAt: string | null;
+    verifiedCompletedWorkflows: number;
+    excludedUnverifiedWorkflows: number;
+  } | null;
+  /** Derived from the STORED candidate record (which may be a reused open candidate). */
   candidate: {
     candidateId: string;
     revision: number;
     candidateConfigVersion: string;
     status: string;
+    sampleCount: number;
+    hardGateStatus: string;
+    dataQualityStatus: string;
+    correctionRegressionStatus: string;
+    reworkRegressionStatus: string;
+    errorRegressionStatus: string;
+    abandonmentRegressionStatus: string;
     releasable: boolean;
+    notReleasableReason: ImprovementAnalysisNotReleasableReason | null;
   } | null;
   /** Literal: the analysis never releases. */
   released: false;
 }
+
+export type ImprovementAnalysisNotReleasableReason =
+  | "candidate_evidence_unverified"
+  | "insufficient_verified_evidence"
+  | "evaluation_gates_not_passed"
+  | "candidate_not_open";
 
 export type ImprovementAnalysisRunOutcome =
   | ImprovementAnalysisRunResult
@@ -160,10 +230,13 @@ export type ImprovementAnalysisPlan =
   | { kind: "record"; record: ImprovementAnalysisCandidateRecord; result: PartialRunResult };
 
 export interface ImprovementAnalysisPlanOptions {
-  nonSyntheticDataPosture?: ImprovementAnalysisDataPosture | null;
+  nonSyntheticDataPosture?: "approved_deidentified" | null;
 }
 
-type WorkflowCounts = Omit<ImprovementConfigurationSnapshotRow, "configurationVersion" | "lastEventAt">;
+type WorkflowCounts = Omit<
+  ImprovementConfigurationSnapshotRow,
+  "configurationVersion" | "lastEventAt" | "servedReleaseStartedAt" | "excludedUnverifiedWorkflows"
+>;
 
 const zeroCounts: Readonly<WorkflowCounts> = Object.freeze({
   startedWorkflows: 0,
@@ -204,19 +277,36 @@ export function improvementSnapshotRefusal(
   ) {
     return "non_enum_event_field";
   }
+  const isTimestampOrNull = (value: unknown) =>
+    value === null || (typeof value === "string" && !Number.isNaN(Date.parse(value)));
   const wellFormed =
     snapshot.windowDays === improvementAnalysisWindowDays &&
     Array.isArray(snapshot.rows) &&
     Array.isArray(snapshot.safetySignalConfigVersions) &&
     snapshot.safetySignalConfigVersions.every((version) => typeof version === "string" && versionTokenPattern.test(version)) &&
+    new Set(snapshot.rows.map((row) => row.configurationVersion)).size === snapshot.rows.length &&
     snapshot.rows.every((row) => {
-      const allowedKeys = new Set<string>(["configurationVersion", "lastEventAt", ...countKeys]);
+      const allowedKeys = new Set<string>([
+        "configurationVersion",
+        "lastEventAt",
+        "servedReleaseStartedAt",
+        "excludedUnverifiedWorkflows",
+        ...countKeys
+      ]);
+      const isProposal = improvementRuntimeProposalVersions.includes(row.configurationVersion);
       return (
         Object.keys(row).every((key) => allowedKeys.has(key)) &&
         typeof row.configurationVersion === "string" &&
         versionTokenPattern.test(row.configurationVersion) &&
         countKeys.every((key) => Number.isSafeInteger(row[key]) && row[key] >= 0) &&
-        (row.lastEventAt === null || (typeof row.lastEventAt === "string" && !Number.isNaN(Date.parse(row.lastEventAt))))
+        Number.isSafeInteger(row.excludedUnverifiedWorkflows) &&
+        row.excludedUnverifiedWorkflows >= 0 &&
+        isTimestampOrNull(row.lastEventAt) &&
+        isTimestampOrNull(row.servedReleaseStartedAt) &&
+        // Only proposal versions can carry served-release verification.
+        (isProposal || row.servedReleaseStartedAt === null) &&
+        // Store contract: a proposal version without a served release contributes no counted runs.
+        (!isProposal || row.servedReleaseStartedAt !== null || countKeys.every((key) => row[key] === 0))
       );
     });
   return wellFormed ? null : "malformed_snapshot";
@@ -273,7 +363,8 @@ function comparisonSummary(decision: ImprovementComparisonDecision): Improvement
 function hold(
   status: ImprovementAnalysisRunStatus,
   opportunity: ImprovementAnalysisRunResult["opportunity"] = null,
-  comparison: ImprovementAnalysisRunResult["comparison"] = null
+  comparison: ImprovementAnalysisRunResult["comparison"] = null,
+  candidateEvidence: ImprovementAnalysisRunResult["candidateEvidence"] = null
 ): ImprovementAnalysisPlan {
   return {
     kind: "hold",
@@ -283,6 +374,7 @@ function hold(
       status,
       opportunity,
       comparison,
+      candidateEvidence,
       candidate: null,
       released: false
     }
@@ -308,6 +400,42 @@ export function improvementStatusesReleasable(statuses: CandidateStatuses): bool
     statuses.errorRegressionStatus === "clear" &&
     statuses.abandonmentRegressionStatus === "clear"
   );
+}
+
+/** Mirrors the release route's candidate check (minus the caller-supplied revision). */
+export function improvementStoredCandidateReleasable(candidate: ImprovementAnalysisStoredCandidate, now: Date): boolean {
+  return (
+    candidate.changeKind === "runtime_configuration" &&
+    candidate.riskClass === "nonclinical_runtime" &&
+    candidate.hardGateStatus === "passed" &&
+    candidate.dataQualityStatus === "clear" &&
+    candidate.correctionRegressionStatus === "clear" &&
+    candidate.reworkRegressionStatus === "clear" &&
+    candidate.errorRegressionStatus === "clear" &&
+    candidate.abandonmentRegressionStatus === "clear" &&
+    (candidate.status === "evaluated" || candidate.status === "released") &&
+    candidate.expiresAt !== null &&
+    Date.parse(candidate.expiresAt) > now.getTime()
+  );
+}
+
+function notReleasableReason(
+  candidate: ImprovementAnalysisStoredCandidate,
+  evidence: NonNullable<ImprovementAnalysisRunResult["candidateEvidence"]>,
+  now: Date
+): ImprovementAnalysisNotReleasableReason | null {
+  if (improvementStoredCandidateReleasable(candidate, now)) return null;
+  if (
+    !(candidate.status === "evaluated" || candidate.status === "released") ||
+    candidate.expiresAt === null ||
+    Date.parse(candidate.expiresAt) <= now.getTime()
+  ) {
+    return "candidate_not_open";
+  }
+  if (candidate.hardGateStatus === "not_evaluated") {
+    return evidence.verification === "unverified" ? "candidate_evidence_unverified" : "insufficient_verified_evidence";
+  }
+  return "evaluation_gates_not_passed";
 }
 
 function evaluateStatuses(
@@ -363,8 +491,10 @@ export function planImprovementAnalysis(
 
   if (snapshot.rows.length > improvementAnalysisMaxConfigurationVersions) return hold("data_ambiguity_hold");
 
-  const baselineRows = snapshot.rows.filter((row) => !improvementRuntimeProposalVersions.includes(row.configurationVersion));
-  const baselineCounts = sumCounts(baselineRows);
+  // Explicit baseline: only runs labeled builtin.v1 count. Other non-proposal versions (for example
+  // device-local labels) are never pooled into, or reported as, builtin.v1 evidence.
+  const baselineRow = snapshot.rows.find((row) => row.configurationVersion === improvementAnalysisBaselineConfigVersion);
+  const baselineCounts = baselineRow ? sumCounts([baselineRow]) : { ...zeroCounts };
   if (countKeys.every((key) => baselineCounts[key] === 0)) return hold("no_data");
 
   const baseline = aggregateInput(improvementAnalysisBaselineConfigVersion, baselineCounts);
@@ -374,7 +504,16 @@ export function planImprovementAnalysis(
   if (decision.status !== "opportunity") return hold(decision.status, opportunity);
 
   const candidateRow = snapshot.rows.find((row) => row.configurationVersion === decision.proposedConfigVersion);
-  const candidateCounts: WorkflowCounts = candidateRow ? sumCounts([candidateRow]) : { ...zeroCounts };
+  const servedReleaseStartedAt = candidateRow?.servedReleaseStartedAt ?? null;
+  // Defense in depth: without a served release, candidate counts are zero regardless of the store.
+  const candidateCounts: WorkflowCounts =
+    candidateRow && servedReleaseStartedAt !== null ? sumCounts([candidateRow]) : { ...zeroCounts };
+  const candidateEvidence: NonNullable<ImprovementAnalysisRunResult["candidateEvidence"]> = {
+    verification: servedReleaseStartedAt === null ? "unverified" : "served_release",
+    servedReleaseStartedAt,
+    verifiedCompletedWorkflows: candidateCounts.completedWorkflows,
+    excludedUnverifiedWorkflows: candidateRow?.excludedUnverifiedWorkflows ?? 0
+  };
   const candidateAggregate = aggregateInput(decision.proposedConfigVersion, candidateCounts);
   const safetySignal = snapshot.safetySignalConfigVersions.includes(decision.proposedConfigVersion);
   const evaluated = evaluateStatuses(baseline, baselineCounts, candidateAggregate, candidateCounts, safetySignal);
@@ -392,7 +531,7 @@ export function planImprovementAnalysis(
     comparisonDecision.baselineMetricBasisPoints === null ||
     comparisonDecision.candidateMetricBasisPoints === null
   ) {
-    return hold("data_ambiguity_hold", opportunity, comparison);
+    return hold("data_ambiguity_hold", opportunity, comparison, candidateEvidence);
   }
 
   // Invariant: stored statuses are releasable-class if and only if the comparison passed. An
@@ -403,16 +542,19 @@ export function planImprovementAnalysis(
       ? { ...evaluated, hardGateStatus: "failed" }
       : evaluated;
 
-  const lastEventTimes = snapshot.rows
-    .map((row) => (row.lastEventAt === null ? Number.NaN : Date.parse(row.lastEventAt)))
+  // Expiry derives only from the evidence actually compared: the baseline row and the COUNTED
+  // (served-release-verified) candidate runs. Unrelated versions cannot extend a candidate's life.
+  const evidenceRows = [baselineRow, servedReleaseStartedAt !== null ? candidateRow : undefined];
+  const lastEventTimes = evidenceRows
+    .map((row) => (row?.lastEventAt ? Date.parse(row.lastEventAt) : Number.NaN))
     .filter((value) => Number.isFinite(value));
-  if (lastEventTimes.length === 0) return hold("data_ambiguity_hold", opportunity, comparison);
+  if (lastEventTimes.length === 0) return hold("data_ambiguity_hold", opportunity, comparison, candidateEvidence);
   const expiresAtMs = utcStartOfDay(Math.max(...lastEventTimes)) + improvementAnalysisCandidateTtlDays * dayMs;
-  if (expiresAtMs <= now.getTime()) return hold("stale_evidence_hold", opportunity, comparison);
+  if (expiresAtMs <= now.getTime()) return hold("stale_evidence_hold", opportunity, comparison, candidateEvidence);
   const expiresAt = new Date(expiresAtMs).toISOString();
 
   const dataPosture: ImprovementAnalysisDataPosture | null = scope.synthetic ? "synthetic" : nonSyntheticDataPosture;
-  if (dataPosture === null) return hold("posture_hold", opportunity, comparison);
+  if (dataPosture === null) return hold("posture_hold", opportunity, comparison, candidateEvidence);
 
   const fingerprint = createHash("sha256")
     .update(
@@ -425,6 +567,7 @@ export function planImprovementAnalysis(
         decision.selectedProblem,
         decision.hypothesisCode,
         decision.targetMetric,
+        servedReleaseStartedAt,
         countKeys.map((key) => baselineCounts[key]),
         countKeys.map((key) => candidateCounts[key]),
         statuses.hardGateStatus,
@@ -438,10 +581,13 @@ export function planImprovementAnalysis(
     )
     .digest("hex");
 
+  // Receipt and candidate ids derive from the dataset id, so the store can recognize an
+  // analysis-generated candidate (and refuse to reuse manually created ones) from stored rows alone.
+  const datasetId = deterministicImprovementUuid("dataset", fingerprint);
   const parsedCandidate = improvementCandidateInputSchema.safeParse({
     schemaVersion: improvementSchemaVersion,
-    candidateId: deterministicImprovementUuid("candidate", fingerprint),
-    evaluationReceiptId: deterministicImprovementUuid("receipt", fingerprint),
+    candidateId: improvementAnalysisCandidateIdForDataset(datasetId),
+    evaluationReceiptId: improvementAnalysisReceiptIdForDataset(datasetId),
     observedProblemCode: decision.selectedProblem,
     hypothesisCode: decision.hypothesisCode,
     changeKind: "runtime_configuration",
@@ -463,14 +609,14 @@ export function planImprovementAnalysis(
     ...statuses,
     expiresAt
   });
-  if (!parsedCandidate.success) return hold("data_ambiguity_hold", opportunity, comparison);
+  if (!parsedCandidate.success) return hold("data_ambiguity_hold", opportunity, comparison, candidateEvidence);
 
   return {
     kind: "record",
     record: {
       dataset: {
-        datasetId: deterministicImprovementUuid("dataset", fingerprint),
-        datasetVersion: `analysis-v1.${fingerprint.slice(0, 32)}`,
+        datasetId,
+        datasetVersion: `${improvementAnalysisDatasetVersionPrefix}${fingerprint.slice(0, 32)}`,
         dataPosture,
         fixtureCount: Math.max(1, baselineCounts.startedWorkflows + candidateCounts.startedWorkflows)
       },
@@ -481,9 +627,20 @@ export function planImprovementAnalysis(
       analysisVersion: improvementAnalysisVersion,
       opportunity,
       comparison,
+      candidateEvidence,
       released: false
     }
   };
+}
+
+export const improvementAnalysisDatasetVersionPrefix = "analysis-v1." as const;
+
+export function improvementAnalysisCandidateIdForDataset(datasetId: string): string {
+  return deterministicImprovementUuid("candidate", datasetId);
+}
+
+export function improvementAnalysisReceiptIdForDataset(datasetId: string): string {
+  return deterministicImprovementUuid("receipt", datasetId);
 }
 
 /** Snapshot -> plan -> (optional) candidate record. Never releases. */
@@ -501,18 +658,31 @@ export async function runImprovementAnalysis(
   if (plan.kind === "hold") return plan.result;
 
   const written = await store.recordAnalysisCandidate(scope, plan.record);
-  if (written.status === "blocked" || written.candidateId === null || written.revision === null) {
-    return { status: "blocked" };
-  }
+  if (written.status === "blocked") return { status: "blocked" };
+  const stored = written.candidate;
+  const evidence = plan.result.candidateEvidence ?? {
+    verification: "unverified",
+    servedReleaseStartedAt: null,
+    verifiedCompletedWorkflows: 0,
+    excludedUnverifiedWorkflows: 0
+  };
   return {
     ...plan.result,
     status: written.status === "created" ? "candidate_created" : "candidate_existing",
     candidate: {
-      candidateId: written.candidateId,
-      revision: written.revision,
-      candidateConfigVersion: plan.record.candidate.candidateConfigVersion,
-      status: written.candidateStatus ?? "evaluated",
-      releasable: improvementStatusesReleasable(plan.record.candidate)
+      candidateId: stored.candidateId,
+      revision: stored.revision,
+      candidateConfigVersion: stored.candidateConfigVersion,
+      status: stored.status,
+      sampleCount: stored.sampleCount,
+      hardGateStatus: stored.hardGateStatus,
+      dataQualityStatus: stored.dataQualityStatus,
+      correctionRegressionStatus: stored.correctionRegressionStatus,
+      reworkRegressionStatus: stored.reworkRegressionStatus,
+      errorRegressionStatus: stored.errorRegressionStatus,
+      abandonmentRegressionStatus: stored.abandonmentRegressionStatus,
+      releasable: improvementStoredCandidateReleasable(stored, now),
+      notReleasableReason: notReleasableReason(stored, evidence, now)
     }
   };
 }

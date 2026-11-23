@@ -10,6 +10,8 @@ import type { ImprovementAccountScope } from "../../src/platform/improvementStor
 export const syntheticAnalysisAccountId = "10000000-0000-4000-8000-0000000000a1";
 export const syntheticAnalysisNow = new Date("2026-11-23T18:00:00.000Z");
 export const syntheticAnalysisLastEventAt = "2026-11-23T17:30:00.000Z";
+/** A synthetic percent_10 release of the candidate version that started before its counted runs. */
+export const syntheticServedReleaseStartedAt = "2026-11-20T12:00:00.000Z";
 export const candidateVersion = "runtime.completion-guided.v1";
 
 export const syntheticAdminScope: ImprovementAccountScope = Object.freeze({
@@ -35,6 +37,8 @@ export function snapshotRow(
     failedOperations: 0,
     inconsistentWorkflows: 0,
     lastEventAt: syntheticAnalysisLastEventAt,
+    servedReleaseStartedAt: null,
+    excludedUnverifiedWorkflows: 0,
     ...counts
   };
 }
@@ -58,9 +62,22 @@ export const lowCompletionBaseline = snapshotRow("builtin.v1", {
   successfulOperations: 20
 });
 
-/** Candidate completion 105/110 = 9545 bp: material improvement with enough volume. */
+/**
+ * Candidate completion 105/110 = 9545 bp: material improvement with enough volume, counted because a
+ * served release of the candidate version started before those runs were received.
+ */
 export const improvedCandidate = snapshotRow(candidateVersion, {
   startedWorkflows: 110,
   completedWorkflows: 105,
-  successfulOperations: 20
+  successfulOperations: 20,
+  servedReleaseStartedAt: syntheticServedReleaseStartedAt
+});
+
+/**
+ * The same 110 candidate-version runs as client claims only: no served release of the version
+ * existed, so the store counts nothing and reports every run as excluded.
+ */
+export const unverifiedCandidate = snapshotRow(candidateVersion, {
+  lastEventAt: null,
+  excludedUnverifiedWorkflows: 110
 });

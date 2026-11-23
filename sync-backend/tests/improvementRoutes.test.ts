@@ -17,7 +17,9 @@ import {
 } from "../src/platform/improvementContracts";
 import {
   improvementAnalysisReadableEventColumns,
+  planImprovementAnalysis,
   type ImprovementAnalysisCandidateRecord,
+  type ImprovementAnalysisWriteResult,
   type ImprovementOpportunitySnapshot
 } from "../src/platform/improvementAnalysisRun";
 import {
@@ -28,6 +30,13 @@ import {
   type ImprovementEventWriteResult,
   type ImprovementStore
 } from "../src/platform/improvementStore";
+import {
+  improvedCandidate,
+  lowCompletionBaseline,
+  snapshot as analysisSnapshot,
+  syntheticAdminScope,
+  syntheticAnalysisNow
+} from "./helpers/improvementAnalysisFixtures";
 import { InMemoryImprovementStore } from "./helpers/inMemoryImprovementStore";
 
 const actorId = "synthetic-user-1";
@@ -119,9 +128,35 @@ class FakeImprovementStore implements ImprovementStore {
     this.snapshotCalls.push(scope);
     return this.snapshot;
   }
-  async recordAnalysisCandidate(_scope: ImprovementAccountScope, record: ImprovementAnalysisCandidateRecord) {
+  async recordAnalysisCandidate(
+    _scope: ImprovementAccountScope,
+    record: ImprovementAnalysisCandidateRecord
+  ): Promise<ImprovementAnalysisWriteResult> {
     this.analysisRecords.push(record);
-    return { status: "created" as const, candidateId: record.candidate.candidateId, revision: 1, candidateStatus: "evaluated" };
+    const { candidate } = record;
+    return {
+      status: "created",
+      candidate: {
+        candidateId: candidate.candidateId,
+        revision: 1,
+        status: "evaluated",
+        changeKind: candidate.changeKind,
+        riskClass: candidate.riskClass,
+        baselineConfigVersion: candidate.baselineConfigVersion,
+        candidateConfigVersion: candidate.candidateConfigVersion,
+        rollbackConfigVersion: candidate.rollbackConfigVersion,
+        sampleCount: candidate.sampleCount,
+        baselineMetricBasisPoints: candidate.baselineMetricBasisPoints,
+        candidateMetricBasisPoints: candidate.candidateMetricBasisPoints,
+        hardGateStatus: candidate.hardGateStatus,
+        dataQualityStatus: candidate.dataQualityStatus,
+        correctionRegressionStatus: candidate.correctionRegressionStatus,
+        reworkRegressionStatus: candidate.reworkRegressionStatus,
+        errorRegressionStatus: candidate.errorRegressionStatus,
+        abandonmentRegressionStatus: candidate.abandonmentRegressionStatus,
+        expiresAt: candidate.expiresAt
+      }
+    };
   }
 }
 
@@ -744,7 +779,13 @@ describe("admin-triggered improvement analysis runs", () => {
         status: "candidate_created",
         released: false,
         opportunity: { selectedProblem: "low_completion", proposedConfigVersion: "runtime.completion-guided.v1" },
-        candidate: { revision: 1, candidateConfigVersion: "runtime.completion-guided.v1", releasable: false }
+        candidateEvidence: { verification: "unverified", verifiedCompletedWorkflows: 0, excludedUnverifiedWorkflows: 0 },
+        candidate: {
+          revision: 1,
+          candidateConfigVersion: "runtime.completion-guided.v1",
+          releasable: false,
+          notReleasableReason: "candidate_evidence_unverified"
+        }
       });
       // 110 completed / 130 started: the retried batch did not inflate either count.
       expect(createdBody.comparison.baselineMetricBasisPoints).toBe(8462);
@@ -772,11 +813,9 @@ describe("admin-triggered improvement analysis runs", () => {
     }
   });
 
-  it("serves a released analysis candidate from GET /config only after the human release ladder", async () => {
+  it("records unassigned candidate-version events as an unreleasable candidate that the release route rejects", async () => {
     const store = new InMemoryImprovementStore();
-    const canaryUser = canaryActor();
-    const canaryHeaders = { "x-dev-user": canaryUser, "x-dev-role": "admin" };
-    const { app } = analysisApp("owner", store, {}, canaryUser);
+    const { app } = analysisApp("owner", store);
     const events = [
       ...syntheticEvents("builtin.v1", "b", { started: 150, completed: 110, succeeded: 20 }),
       ...syntheticEvents("runtime.completion-guided.v1", "c", { started: 110, completed: 105, succeeded: 20 })
@@ -786,44 +825,105 @@ describe("admin-triggered improvement analysis runs", () => {
         const accepted = await app.inject({
           method: "POST",
           url: "/v1/improvement/events/batch",
+          headers,
+          payload: { schemaVersion: improvementEventBatchSchemaVersion, events: batch }
+        });
+        expect(accepted.statusCode).toBe(202);
+      }
+      const analysis = await app.inject({ method: "POST", url: "/v1/improvement/admin/analysis-runs", headers, payload: analysisRunBody });
+      expect(analysis.statusCode).toBe(201);
+      const body = analysis.json();
+      expect(body).toMatchObject({
+        status: "candidate_created",
+        released: false,
+        comparison: { status: "blocked", reasonCode: "hard_gate_not_evaluated" },
+        candidateEvidence: {
+          verification: "unverified",
+          servedReleaseStartedAt: null,
+          verifiedCompletedWorkflows: 0,
+          excludedUnverifiedWorkflows: 110
+        },
+        candidate: {
+          hardGateStatus: "not_evaluated",
+          sampleCount: 0,
+          releasable: false,
+          notReleasableReason: "candidate_evidence_unverified"
+        }
+      });
+      const blocked = await app.inject({
+        method: "POST",
+        url: "/v1/improvement/admin/releases",
+        headers,
+        payload: release(body.candidate.candidateId, "synthetic", "90000000-0000-4000-8000-0000000000e2")
+      });
+      expect(blocked.statusCode).toBe(409);
+      expect(store.releases).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("counts candidate evidence only after a served release, following the human release ladder", async () => {
+    const store = new InMemoryImprovementStore();
+    const canaryUser = canaryActor();
+    const canaryHeaders = { "x-dev-user": canaryUser, "x-dev-role": "admin" };
+    const { app } = analysisApp("owner", store, {}, canaryUser);
+    const post = async (events: unknown[]) => {
+      for (const batch of batches(events)) {
+        const accepted = await app.inject({
+          method: "POST",
+          url: "/v1/improvement/events/batch",
           headers: canaryHeaders,
           payload: { schemaVersion: improvementEventBatchSchemaVersion, events: batch }
         });
         expect(accepted.statusCode).toBe(202);
       }
-      const analysis = await app.inject({
-        method: "POST",
-        url: "/v1/improvement/admin/analysis-runs",
-        headers: canaryHeaders,
-        payload: analysisRunBody
-      });
-      expect(analysis.statusCode).toBe(201);
-      const candidateBody = analysis.json();
-      expect(candidateBody).toMatchObject({
-        status: "candidate_created",
-        released: false,
-        comparison: { status: "passed", baselineMetricBasisPoints: 7333, candidateMetricBasisPoints: 9545 },
-        candidate: { releasable: true }
-      });
-      const candidateId = candidateBody.candidate.candidateId as string;
-      const getConfig = async () =>
-        (await app.inject({ method: "GET", url: "/v1/improvement/config", headers: canaryHeaders })).json();
-      expect(await getConfig()).toMatchObject({ source: "builtin" });
+    };
+    const runAnalysis = () =>
+      app.inject({ method: "POST", url: "/v1/improvement/admin/analysis-runs", headers: canaryHeaders, payload: analysisRunBody });
+    const getConfig = async () =>
+      (await app.inject({ method: "GET", url: "/v1/improvement/config", headers: canaryHeaders })).json();
+
+    // TEST-ONLY bootstrap standing in for a trusted synthetic fixture evaluation (no code path
+    // produces one today). Same proposal configuration the analysis would choose.
+    const planned = planImprovementAnalysis(syntheticAdminScope, analysisSnapshot([lowCompletionBaseline, improvedCandidate]), syntheticAnalysisNow);
+    if (planned.kind !== "record") throw new Error("fixture must plan a record");
+    const seededId = "60000000-0000-4000-8000-0000000000a1";
+    store.seedSyntheticEvaluationCandidate({
+      ...planned.record.candidate,
+      candidateId: seededId,
+      evaluationReceiptId: "60000000-0000-4000-8000-0000000000a2",
+      sampleCount: 120,
+      expiresAt: new Date(Date.now() + 80 * 24 * 60 * 60 * 1_000).toISOString()
+    });
+    try {
+      // Pre-release client claims under the candidate version: never counted.
+      await post([
+        ...syntheticEvents("builtin.v1", "b", { started: 150, completed: 110, succeeded: 20 }),
+        ...syntheticEvents("runtime.completion-guided.v1", "c", { started: 110, completed: 105, succeeded: 20 })
+      ]);
 
       const synthetic = await app.inject({
         method: "POST",
         url: "/v1/improvement/admin/releases",
         headers: canaryHeaders,
-        payload: release(candidateId, "synthetic", "90000000-0000-4000-8000-0000000000f1")
+        payload: release(seededId, "synthetic", "90000000-0000-4000-8000-0000000000f1")
       });
       expect(synthetic.statusCode).toBe(201);
       expect(await getConfig()).toMatchObject({ source: "builtin" });
+
+      // A synthetic (never served) release does not verify candidate evidence.
+      const afterSynthetic = (await runAnalysis()).json();
+      expect(afterSynthetic).toMatchObject({
+        candidateEvidence: { verification: "unverified", excludedUnverifiedWorkflows: 110 },
+        candidate: { releasable: false, notReleasableReason: "candidate_evidence_unverified" }
+      });
 
       const early = await app.inject({
         method: "POST",
         url: "/v1/improvement/admin/releases",
         headers: canaryHeaders,
-        payload: release(candidateId, "percent_10", "90000000-0000-4000-8000-0000000000f2")
+        payload: release(seededId, "percent_10", "90000000-0000-4000-8000-0000000000f2")
       });
       expect(early.statusCode).toBe(409);
 
@@ -832,7 +932,7 @@ describe("admin-triggered improvement analysis runs", () => {
         method: "POST",
         url: "/v1/improvement/admin/releases",
         headers: canaryHeaders,
-        payload: release(candidateId, "percent_10", "90000000-0000-4000-8000-0000000000f3")
+        payload: release(seededId, "percent_10", "90000000-0000-4000-8000-0000000000f3")
       });
       expect(canary.statusCode).toBe(201);
       expect(await getConfig()).toMatchObject({
@@ -841,6 +941,60 @@ describe("admin-triggered improvement analysis runs", () => {
         workflowPresentation: "guided",
         activeReleaseId: "90000000-0000-4000-8000-0000000000f3"
       });
+
+      // Runs received after the served percent_10 release started are counted.
+      store.clockOffsetMs += 60_000;
+      await post(syntheticEvents("runtime.completion-guided.v1", "d", { started: 110, completed: 105, succeeded: 20 }));
+      const analysis = await runAnalysis();
+      expect(analysis.statusCode).toBe(201);
+      const body = analysis.json();
+      expect(body).toMatchObject({
+        status: "candidate_created",
+        released: false,
+        comparison: { status: "passed", baselineMetricBasisPoints: 7333, candidateMetricBasisPoints: 9545 },
+        candidateEvidence: { verification: "served_release", verifiedCompletedWorkflows: 105, excludedUnverifiedWorkflows: 110 },
+        candidate: { hardGateStatus: "passed", sampleCount: 105, releasable: true, notReleasableReason: null }
+      });
+      // The seeded (non-analysis) candidate shares versions and the status class but is never reused.
+      expect(body.candidate.candidateId).not.toBe(seededId);
+      const rerun = (await runAnalysis()).json();
+      expect(rerun).toMatchObject({ status: "candidate_existing", candidate: { candidateId: body.candidate.candidateId } });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("returns posture_hold and persists nothing for a non-synthetic account by default", async () => {
+    const accounts = new FakeAccountStore();
+    accounts.memberships = [{ ...membership("owner"), accountKind: "dental_lab", synthetic: false }];
+    const store = new InMemoryImprovementStore();
+    const app = buildApp({
+      config: testConfig({ improvementSystemEnabled: true, improvementHashSecret: hashSecret }),
+      caseProofAccountStore: accounts,
+      improvementStore: store
+    });
+    try {
+      for (const batch of batches(syntheticEvents("builtin.v1", "e", { started: 150, completed: 110, succeeded: 20 }))) {
+        const accepted = await app.inject({
+          method: "POST",
+          url: "/v1/improvement/events/batch",
+          headers,
+          payload: { schemaVersion: improvementEventBatchSchemaVersion, events: batch }
+        });
+        expect(accepted.statusCode).toBe(202);
+      }
+      const analysis = await app.inject({ method: "POST", url: "/v1/improvement/admin/analysis-runs", headers, payload: analysisRunBody });
+      expect(analysis.statusCode).toBe(200);
+      expect(analysis.json()).toMatchObject({
+        status: "posture_hold",
+        opportunity: { selectedProblem: "low_completion" },
+        candidate: null,
+        released: false
+      });
+      expect(store.analysisWrites).toBe(0);
+      expect(store.candidates.size).toBe(0);
+      expect(store.datasets.size).toBe(0);
+      expect(store.receipts.size).toBe(0);
     } finally {
       await app.close();
     }

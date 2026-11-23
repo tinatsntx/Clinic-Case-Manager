@@ -318,17 +318,17 @@ struct WebCDLSyncClient {
         // Defense in depth only: this bounds decoding, not the download, which `data(for:)` has
         // already buffered. Accepted risk: the response comes from the single approved HTTPS
         // backend host behind the OIDC bearer, so an unbounded streaming read is not implemented.
-        guard data.count <= ImprovementConfigurationValidator.maximumResponseBytes else {
+        // One shared raw-body check (size bound, exact top-level key set, typed decode). A key
+        // set mismatch is surfaced as its own rejection; upload treats it like any other
+        // non-sync error (retained for retry).
+        switch ImprovementConfigurationValidator.decodeRemote(data, decoder: WebCDLSyncCoding.makeDecoder()) {
+        case .failure(.unexpectedKeySet):
+            throw ImprovementConfigurationRejection.unexpectedKeySet
+        case .failure:
             throw WebCDLSyncError.invalidResponse
-        }
-        do {
-            let config = try WebCDLSyncCoding.makeDecoder().decode(ImprovementRemoteConfigV1.self, from: data)
+        case let .success(config):
             guard config.isValidExactScopeResponse else { throw WebCDLSyncError.invalidResponse }
             return config
-        } catch let error as WebCDLSyncError {
-            throw error
-        } catch {
-            throw WebCDLSyncError.invalidResponse
         }
     }
 

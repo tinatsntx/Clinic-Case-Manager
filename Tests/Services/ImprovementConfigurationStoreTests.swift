@@ -327,16 +327,59 @@ final class ImprovementConfigurationStoreTests: XCTestCase {
             Self.builtinJSON.replacingOccurrences(of: #""layoutDensity":"comfortable""#, with: #""layoutDensity":"huge""#),
             Self.builtinJSON.replacingOccurrences(of: #""source":"builtin""#, with: #""source":"beta""#),
             Self.builtinJSON.replacingOccurrences(of: #""configVersion":"builtin.v1""#, with: #""configVersion":"has space""#),
-            Self.builtinJSON.replacingOccurrences(of: #","workflowPresentation":"standard""#, with: ""),
-            "not-json"
+            Self.builtinJSON.replacingOccurrences(of: #""activeReleaseId":null"#, with: #""activeReleaseId":5"#),
+            "not-json",
+            "[]"
         ]
         for json in malformed {
             XCTAssertNotEqual(json, Self.builtinJSON)
             XCTAssertEqual(rejection(of: ImprovementConfigurationValidator.decodeAndValidate(Data(json.utf8))), .malformedResponse, json)
         }
 
+        // A missing required presentation field is now caught by the exact key-set check
+        // (previously reported as a decode failure).
+        let missingPresentation = Self.builtinJSON.replacingOccurrences(of: #","workflowPresentation":"standard""#, with: "")
+        XCTAssertNotEqual(missingPresentation, Self.builtinJSON)
+        XCTAssertEqual(
+            rejection(of: ImprovementConfigurationValidator.decodeAndValidate(Data(missingPresentation.utf8))),
+            .unexpectedKeySet
+        )
+
         let oversized = Self.builtinJSON + String(repeating: " ", count: ImprovementConfigurationValidator.maximumResponseBytes)
         XCTAssertEqual(rejection(of: ImprovementConfigurationValidator.decodeAndValidate(Data(oversized.utf8))), .oversizedResponse)
+    }
+
+    func testDecodeAndValidateRequiresExactTopLevelKeys() throws {
+        XCTAssertNil(ImprovementConfigurationValidator.topLevelKeyRejection(in: Data(Self.builtinJSON.utf8)))
+
+        let missingReleaseId = Self.builtinJSON.replacingOccurrences(of: #""activeReleaseId":null,"#, with: "")
+        let extraKey = Self.builtinJSON.replacingOccurrences(
+            of: #""workflowPresentation":"standard"}"#,
+            with: #""workflowPresentation":"standard","signature":"x"}"#
+        )
+        let both = missingReleaseId.replacingOccurrences(
+            of: #""workflowPresentation":"standard"}"#,
+            with: #""workflowPresentation":"standard","signature":"x"}"#
+        )
+        for json in [missingReleaseId, extraKey, both] {
+            XCTAssertNotEqual(json, Self.builtinJSON)
+            XCTAssertEqual(ImprovementConfigurationValidator.topLevelKeyRejection(in: Data(json.utf8)), .unexpectedKeySet, json)
+            XCTAssertEqual(rejection(of: ImprovementConfigurationValidator.decodeAndValidate(Data(json.utf8))), .unexpectedKeySet, json)
+            if case .success = ImprovementConfigurationValidator.decodeRemote(Data(json.utf8)) {
+                XCTFail("decodeRemote accepted \(json)")
+            }
+        }
+
+        // A release with a UUID string passes the key check.
+        let release = Self.builtinJSON
+            .replacingOccurrences(of: #""activeReleaseId":null"#, with: #""activeReleaseId":"\#(Self.releaseA)""#)
+            .replacingOccurrences(of: #""source":"builtin""#, with: #""source":"release""#)
+            .replacingOccurrences(of: #""configVersion":"builtin.v1""#, with: #""configVersion":"2026.11.23-r1""#)
+        XCTAssertNil(ImprovementConfigurationValidator.topLevelKeyRejection(in: Data(release.utf8)))
+        XCTAssertEqual(
+            try ImprovementConfigurationValidator.decodeAndValidate(Data(release.utf8)).get().activeReleaseId,
+            Self.releaseA
+        )
     }
 
     func testApplyKeepsOldStateWhenPersistenceFails() throws {

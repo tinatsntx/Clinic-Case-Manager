@@ -133,6 +133,8 @@ enum ImprovementConfigurationRejection: String, Codable, Equatable, Sendable, Er
     case duplicateShortcuts = "duplicate_shortcuts"
     case versionReusedWithDifferentContent = "version_reused_with_different_content"
     case builtinMismatch = "builtin_mismatch"
+    /// The response object did not have exactly the contract's top-level keys.
+    case unexpectedKeySet = "unexpected_key_set"
 
     var userDescription: String {
         switch self {
@@ -156,6 +158,8 @@ enum ImprovementConfigurationRejection: String, Codable, Equatable, Sendable, Er
             return "version reused with different content"
         case .builtinMismatch:
             return "built-in configuration does not match"
+        case .unexpectedKeySet:
+            return "missing or unexpected fields"
         }
     }
 }
@@ -213,16 +217,64 @@ enum ImprovementConfigurationValidator {
         return .success(snapshot)
     }
 
-    /// Size-bounds, decodes and validates a raw response body. Unknown enum values, missing keys
-    /// and malformed version tokens all fail decoding and are reported as `.malformedResponse`.
+    /// Size-bounds, key-checks, decodes and validates a raw response body. A missing or extra
+    /// top-level key is `.unexpectedKeySet`; unknown enum values, wrong JSON types and malformed
+    /// version tokens fail decoding and are reported as `.malformedResponse`.
     static func decodeAndValidate(
         _ data: Data
     ) -> Result<ImprovementConfigurationSnapshot, ImprovementConfigurationRejection> {
+        switch decodeRemote(data) {
+        case let .failure(rejection):
+            return .failure(rejection)
+        case let .success(remote):
+            return validate(remote)
+        }
+    }
+
+    /// The exact top-level keys of `GET /v1/improvement/config` (sync-backend
+    /// improvementContracts.ts). `activeReleaseId` must be present: JSON `null` for builtin.
+    static let requiredTopLevelKeys: Set<String> = [
+        "schemaVersion",
+        "configVersion",
+        "source",
+        "activeReleaseId",
+        "rollbackAvailable",
+        "layoutDensity",
+        "defaultTab",
+        "defaultSort",
+        "optionalShortcuts",
+        "workflowPresentation"
+    ]
+
+    /// The one shared raw-body check, used before typed decoding by both `decodeAndValidate` and
+    /// `WebCDLSyncClient.fetchImprovementConfig()`. Synthesized `Decodable` would otherwise treat
+    /// a missing `activeReleaseId` as `nil` and silently ignore unknown keys.
+    static func topLevelKeyRejection(in data: Data) -> ImprovementConfigurationRejection? {
+        guard let object = try? JSONSerialization.jsonObject(with: data),
+              let dictionary = object as? [String: Any] else {
+            return .malformedResponse
+        }
+        guard Set(dictionary.keys) == requiredTopLevelKeys else {
+            return .unexpectedKeySet
+        }
+        // Present-but-wrong-type is a decode failure; present-and-null is the builtin shape.
+        if let releaseId = dictionary["activeReleaseId"], !(releaseId is NSNull), !(releaseId is String) {
+            return .malformedResponse
+        }
+        return nil
+    }
+
+    /// Size bound, exact key set, then typed decoding. Shared by every raw-data path.
+    static func decodeRemote(
+        _ data: Data,
+        decoder: JSONDecoder = JSONDecoder()
+    ) -> Result<ImprovementRemoteConfigV1, ImprovementConfigurationRejection> {
         guard data.count <= maximumResponseBytes else { return .failure(.oversizedResponse) }
-        guard let remote = try? JSONDecoder().decode(ImprovementRemoteConfigV1.self, from: data) else {
+        if let rejection = topLevelKeyRejection(in: data) { return .failure(rejection) }
+        guard let remote = try? decoder.decode(ImprovementRemoteConfigV1.self, from: data) else {
             return .failure(.malformedResponse)
         }
-        return validate(remote)
+        return .success(remote)
     }
 
     /// The one digitless token the backend accepts (sync-backend improvementContracts.ts
@@ -275,6 +327,17 @@ enum ImprovementConfigurationApplyResult: Equatable, Sendable {
     case keptRolledBack
     case rejected(ImprovementConfigurationRejection)
     case persistenceFailed
+    /// The current identity is unknown or differs from the one the caller fetched under.
+    /// Nothing was applied or recorded.
+    case identityChanged
+}
+
+enum ImprovementConfigurationCheckRecordingResult: Equatable, Sendable {
+    case recorded
+    /// Kept in memory only; the file could not be written.
+    case notPersisted
+    /// The current identity is no longer the expected one; nothing was recorded.
+    case identityChanged
 }
 
 enum ImprovementConfigurationRollbackResult: Equatable, Sendable {
@@ -296,6 +359,9 @@ enum ImprovementConfigurationCheckResult: String, Codable, Equatable, Sendable {
     case networkUnavailable = "network_unavailable"
     case temporarilyUnavailable = "temporarily_unavailable"
     case storageFailed = "storage_failed"
+    /// The web sync account or backend changed (or was disconnected), so the configuration
+    /// applied under the previous identity was replaced by the bundled default.
+    case identityChanged = "identity_changed"
 
     var label: String {
         switch self {
@@ -321,6 +387,8 @@ enum ImprovementConfigurationCheckResult: String, Codable, Equatable, Sendable {
             return "Backend temporarily unavailable"
         case .storageFailed:
             return "Could not save on this device"
+        case .identityChanged:
+            return "Web sync account changed; using bundled default"
         }
     }
 }
@@ -351,13 +419,31 @@ struct ImprovementConfigurationLabels: Equatable, Sendable {
 ///
 /// Stored in its own file (`Application Support/ClinicCaseManager/improvement-config-v1.json`).
 /// This type never opens, reads, writes or deletes the improvement events file.
+///
+/// Account scoping: an applied configuration is bound to the identity digest it was applied
+/// under (`ImprovementConfigurationIdentity`). On load, on every read (labels, active version,
+/// event stamp) and before every mutation, the current identity is compared; if it differs
+/// (another account or backend, or signed out after disconnect) the store resets to the bundled
+/// default and records `identityChanged`. An unreadable identity (`.unavailable`) never resets.
 final class ImprovementConfigurationStore: @unchecked Sendable {
+    typealias IdentityProvider = () -> ImprovementConfigurationIdentityReading
+
     static let fileName = "improvement-config-v1.json"
+
+    /// Reads saved settings and the keychain OIDC session only.
+    static let liveIdentityProvider: IdentityProvider = {
+        #if canImport(Security)
+        return { ImprovementConfigurationIdentityBuilder.liveReading() }
+        #else
+        return ImprovementConfigurationIdentityReading.unscopedProvider
+        #endif
+    }()
 
     /// Never fails: if Application Support cannot be resolved, an in-memory store holding the
     /// bundled default is used and every mutation reports `.persistenceFailed`.
     static let shared: ImprovementConfigurationStore = {
-        (try? ImprovementConfigurationStore()) ?? ImprovementConfigurationStore(unavailableStorage: ())
+        (try? ImprovementConfigurationStore(identityProvider: liveIdentityProvider)) ??
+            ImprovementConfigurationStore(unavailableStorage: ())
     }()
 
     /// Total: always returns a version token, so event recording is never blocked by this store.
@@ -374,18 +460,36 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
     /// While set, the store retries loading and refuses to overwrite the file.
     private var pendingReload = false
     private var recoveredFromUnreadableFile = false
+    /// True when an identity reset is in effect in memory but could not be written yet. The
+    /// file may still hold the previous identity's configuration, so every prepare retries the
+    /// write until it succeeds (any successful commit supersedes it, since every committed state
+    /// derives from the in-memory reset state).
+    private var pendingIdentityReset = false
+    /// Identity digests whose ownership was invalidated (an observed switch away) while the file
+    /// could not be read. Kept until the pending load resolves; a loaded state still owned by one
+    /// of them is reset before it is exposed, even if that identity is current again.
+    private var invalidatedOwnerHashesPendingLoad: Set<String> = []
+    private let identityProvider: IdentityProvider
 
-    init(fileURL: URL? = nil) throws {
+    /// - Parameter identityProvider: the current account identity. The default is unscoped
+    ///   (always `.unscoped`), used by tests; `shared` uses `liveIdentityProvider`.
+    init(
+        fileURL: URL? = nil,
+        identityProvider: @escaping IdentityProvider = ImprovementConfigurationIdentityReading.unscopedProvider
+    ) throws {
         let resolvedURL = try fileURL ?? Self.defaultFileURL()
         self.fileURL = resolvedURL
+        self.identityProvider = identityProvider
         encoder = ImprovementEventOutbox.wireEncoder()
         decoder = ImprovementEventOutbox.wireDecoder()
         state = .initial
         adoptLocked(Self.load(from: resolvedURL, decoder: decoder))
+        reconcileIdentityLocked(identityProvider())
     }
 
     private init(unavailableStorage _: Void) {
         fileURL = nil
+        identityProvider = ImprovementConfigurationIdentityReading.unscopedProvider
         encoder = ImprovementEventOutbox.wireEncoder()
         decoder = ImprovementEventOutbox.wireDecoder()
         state = .initial
@@ -435,22 +539,63 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
     ///
     /// - Parameter honoringDeviceRollback: when true (server checks), a version the user rolled
     ///   back or reset away from on this device is not re-applied; `.keptRolledBack` is returned.
+    /// - Parameter expectedIdentity: the identity the configuration was fetched under. When it
+    ///   is given and the current identity differs, or the current identity is unavailable or
+    ///   signed out, nothing is applied or recorded and `.identityChanged` is returned.
+    /// - Parameter recordingCheck: when true (server checks), the matching last-check record is
+    ///   written under the same lock and identity check; a successful apply and its check are
+    ///   persisted in one commit.
     @discardableResult
     func apply(
         remote: ImprovementRemoteConfigV1,
         now: Date = Date(),
-        honoringDeviceRollback: Bool = false
+        honoringDeviceRollback: Bool = false,
+        expectedIdentity: ImprovementConfigurationIdentity? = nil,
+        recordingCheck: Bool = false
     ) -> ImprovementConfigurationApplyResult {
         let validation = ImprovementConfigurationValidator.validate(remote)
         lock.lock()
         defer { lock.unlock() }
-        reloadIfPendingLocked()
+        let identityHash: String?
+        switch prepareLocked() {
+        case .unavailable, .signedOut:
+            // Signed out: no account could own the configuration.
+            return .identityChanged
+        case .unscoped:
+            guard expectedIdentity == nil else { return .identityChanged }
+            identityHash = nil
+        case let .identity(current):
+            if let expectedIdentity, expectedIdentity != current { return .identityChanged }
+            identityHash = current.hash
+        }
         switch validation {
         case let .failure(rejection):
             recordRejectionLocked(rejection, now: now)
             return .rejected(rejection)
         case let .success(snapshot):
-            return applyLocked(validated: snapshot, now: now, honoringDeviceRollback: honoringDeviceRollback)
+            let result = applyLocked(
+                validated: snapshot,
+                now: now,
+                honoringDeviceRollback: honoringDeviceRollback,
+                identityHash: identityHash,
+                appliedCheck: recordingCheck
+                    ? ImprovementConfigurationCheckRecord(at: now, result: .applied, rejection: nil)
+                    : nil
+            )
+            if recordingCheck {
+                switch result {
+                case .unchanged:
+                    recordCheckLocked(.unchanged, rejection: nil, now: now)
+                case .keptRolledBack:
+                    recordCheckLocked(.keptRolledBack, rejection: nil, now: now)
+                case .persistenceFailed:
+                    recordCheckLocked(.storageFailed, rejection: nil, now: now)
+                case .applied, .rejected, .identityChanged:
+                    // Applied: recorded in the same commit. Rejected: already recorded.
+                    break
+                }
+            }
+            return result
         }
     }
 
@@ -458,7 +603,8 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
     func rollbackToPrevious(now: Date = Date()) -> ImprovementConfigurationRollbackResult {
         lock.lock()
         defer { lock.unlock() }
-        reloadIfPendingLocked()
+        prepareLocked()
+        guard !pendingIdentityReset else { return .persistenceFailed }
         guard let previous = state.previous else { return .noPrevious }
         var next = state
         next.active = previous
@@ -473,7 +619,8 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
     func resetToBundledDefault(now: Date = Date()) -> ImprovementConfigurationRollbackResult {
         lock.lock()
         defer { lock.unlock() }
-        reloadIfPendingLocked()
+        prepareLocked()
+        guard !pendingIdentityReset else { return .persistenceFailed }
         guard state.active != .bundledDefault else { return .alreadyBundledDefault }
         var next = state
         next.active = .bundledDefault
@@ -485,6 +632,10 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
     }
 
     /// Best effort: the check result is kept in memory even if it cannot be persisted.
+    ///
+    /// Not bound to an identity (used when no account context exists, for example a signed-out
+    /// check). It never replaces an `identityChanged` record, so a reset reason, including one
+    /// discovered by this very call, stays visible until a check bound to an identity succeeds.
     @discardableResult
     func recordCheck(
         _ result: ImprovementConfigurationCheckResult,
@@ -493,8 +644,66 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
     ) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        reloadIfPendingLocked()
+        prepareLocked()
+        if state.lastCheck?.result == .identityChanged, result != .identityChanged { return false }
         return recordCheckLocked(result, rejection: rejection, now: now)
+    }
+
+    /// Records a check outcome only if the current identity is still `expectedIdentity`, under
+    /// the same lock as the write. Otherwise nothing is recorded (a reset to the bundled default
+    /// keeps its `identityChanged` reason) and `.identityChanged` is returned.
+    @discardableResult
+    func recordCheck(
+        _ result: ImprovementConfigurationCheckResult,
+        rejection: ImprovementConfigurationRejection? = nil,
+        now: Date = Date(),
+        expectedIdentity: ImprovementConfigurationIdentity
+    ) -> ImprovementConfigurationCheckRecordingResult {
+        lock.lock()
+        defer { lock.unlock() }
+        guard prepareLocked() == .identity(expectedIdentity) else { return .identityChanged }
+        return recordCheckLocked(result, rejection: rejection, now: now) ? .recorded : .notPersisted
+    }
+
+    /// Reconciles with the current identity (resetting to the bundled default and recording
+    /// `identityChanged` when the stored configuration belongs to another identity or none)
+    /// without recording any check outcome. Used when a check is discarded because the account
+    /// changed in flight. Never touches the events file.
+    ///
+    /// - Returns: `false` when a required reset could not be written (it stays in effect in
+    ///   memory and is retried on every later prepare), so the caller can report the failure.
+    @discardableResult
+    func reconcileWithCurrentIdentity() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        prepareLocked()
+        return !pendingIdentityReset
+    }
+
+    /// The caller observed a switch away from `identity` (another account, backend or token
+    /// subject). Under one lock: reconciles with the current identity, then resets to the
+    /// bundled default (recording `identityChanged`) if the configuration or its rollback
+    /// history is still owned by `identity`, even when `identity` is current again because the
+    /// original account signed back in before this call. A configuration already applied under
+    /// another identity (for example, the new account) is kept. Never touches the events file.
+    ///
+    /// If the file cannot be read yet, the invalidation is retained and applied to the loaded
+    /// state before it is exposed.
+    ///
+    /// - Returns: `false` when the required reset could not be written or the file could not be
+    ///   read to verify ownership (either is retried on every later prepare).
+    @discardableResult
+    func invalidateConfiguration(ownedBy identity: ImprovementConfigurationIdentity) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        prepareLocked()
+        if pendingReload {
+            invalidatedOwnerHashesPendingLoad.insert(identity.hash)
+        }
+        if state.hasIdentityBoundContent, state.identityHash == identity.hash {
+            resetForIdentityChangeLocked()
+        }
+        return !pendingReload && !pendingIdentityReset
     }
 
     // MARK: Private
@@ -520,7 +729,9 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
     private func applyLocked(
         validated snapshot: ImprovementConfigurationSnapshot,
         now: Date,
-        honoringDeviceRollback: Bool
+        honoringDeviceRollback: Bool,
+        identityHash: String?,
+        appliedCheck: ImprovementConfigurationCheckRecord?
     ) -> ImprovementConfigurationApplyResult {
         // Same active version is a no-op, whatever release identity or content accompanies it.
         if snapshot.configVersion == state.active.configVersion { return .unchanged }
@@ -544,14 +755,62 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
         next.appliedAt = now
         next.lastTransition = .applied
         next.rolledBackFromVersion = nil
+        next.identityHash = identityHash
+        if let appliedCheck {
+            next.lastCheck = appliedCheck
+        }
         return commitLocked(next) ? .applied : .persistenceFailed
     }
 
     private func withLock<T>(_ body: (PersistedState) -> T) -> T {
         lock.lock()
         defer { lock.unlock() }
-        reloadIfPendingLocked()
+        prepareLocked()
         return body(state)
+    }
+
+    /// Retries a pending reload and a pending identity reset write, then reconciles the state
+    /// with the current identity.
+    @discardableResult
+    private func prepareLocked() -> ImprovementConfigurationIdentityReading {
+        reloadIfPendingLocked()
+        if pendingIdentityReset {
+            // Whatever the current identity (even the original one again), the in-memory reset
+            // stands and is written as soon as storage allows.
+            _ = commitLocked(state)
+        }
+        let reading = identityProvider()
+        reconcileIdentityLocked(reading)
+        return reading
+    }
+
+    /// Resets to the bundled default when the configuration (or its rollback history) was
+    /// applied under a different identity, or when signed out (no account owns it; this covers
+    /// files written before account scoping, which carry no digest). Never touches the events
+    /// file.
+    private func reconcileIdentityLocked(_ reading: ImprovementConfigurationIdentityReading) {
+        guard state.hasIdentityBoundContent else { return }
+        switch reading {
+        case .unavailable, .unscoped:
+            return
+        case .signedOut:
+            break
+        case let .identity(identity):
+            guard state.identityHash != identity.hash else { return }
+        }
+        resetForIdentityChangeLocked()
+    }
+
+    private func resetForIdentityChangeLocked() {
+        var next = PersistedState.initial
+        next.lastCheck = ImprovementConfigurationCheckRecord(at: Date(), result: .identityChanged, rejection: nil)
+        if !commitLocked(next) {
+            // Never present another identity's configuration, even when the reset cannot be
+            // saved yet. The reset stays pending and is written on the next prepare once storage
+            // recovers, so the old file cannot resurface when the original identity returns.
+            state = next
+            pendingIdentityReset = true
+        }
     }
 
     /// Persists first and only then swaps in-memory state, so a failed write keeps the old state.
@@ -560,6 +819,7 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
         do {
             try persistLocked(next)
             state = next
+            pendingIdentityReset = false
             return true
         } catch {
             return false
@@ -569,6 +829,14 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
     private func reloadIfPendingLocked() {
         guard pendingReload, let fileURL else { return }
         adoptLocked(Self.load(from: fileURL, decoder: decoder))
+        guard !pendingReload else { return }
+        // The load resolved: apply invalidations observed while it was pending before the loaded
+        // state is exposed or reconciled with the (possibly original) current identity.
+        let invalidatedOwners = invalidatedOwnerHashesPendingLoad
+        invalidatedOwnerHashesPendingLoad = []
+        if state.hasIdentityBoundContent, let owner = state.identityHash, invalidatedOwners.contains(owner) {
+            resetForIdentityChangeLocked()
+        }
     }
 
     private func adoptLocked(_ outcome: LoadOutcome) {
@@ -714,6 +982,10 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
         var lastTransition: ImprovementConfigurationTransition?
         var rolledBackFromVersion: ImprovementVersionToken?
         var lastCheck: ImprovementConfigurationCheckRecord?
+        /// SHA-256 identity digest the active configuration and its history were applied under.
+        /// Absent in files written before account scoping; a non-default configuration without
+        /// it is reset to the bundled default on first load, signed in or signed out.
+        var identityHash: String?
 
         static let initial = PersistedState(
             schemaVersion: currentSchemaVersion,
@@ -722,11 +994,23 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
             appliedAt: nil,
             lastTransition: nil,
             rolledBackFromVersion: nil,
-            lastCheck: nil
+            lastCheck: nil,
+            identityHash: nil
         )
+
+        /// True when anything server-derived (active, rollback history) would be exposed to
+        /// another identity.
+        var hasIdentityBoundContent: Bool {
+            active != .bundledDefault ||
+                previous != nil ||
+                lastTransition != nil ||
+                rolledBackFromVersion != nil ||
+                appliedAt != nil
+        }
 
         private enum CodingKeys: String, CodingKey {
             case schemaVersion, active, previous, appliedAt, lastTransition, rolledBackFromVersion, lastCheck
+            case identityHash
         }
 
         init(
@@ -736,7 +1020,8 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
             appliedAt: Date?,
             lastTransition: ImprovementConfigurationTransition?,
             rolledBackFromVersion: ImprovementVersionToken?,
-            lastCheck: ImprovementConfigurationCheckRecord?
+            lastCheck: ImprovementConfigurationCheckRecord?,
+            identityHash: String?
         ) {
             self.schemaVersion = schemaVersion
             self.active = active
@@ -745,6 +1030,7 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
             self.lastTransition = lastTransition
             self.rolledBackFromVersion = rolledBackFromVersion
             self.lastCheck = lastCheck
+            self.identityHash = identityHash
         }
 
         init(from decoder: Decoder) throws {
@@ -756,6 +1042,9 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
             lastTransition = (try? container.decodeIfPresent(ImprovementConfigurationTransition.self, forKey: .lastTransition)) ?? nil
             rolledBackFromVersion = (try? container.decodeIfPresent(ImprovementVersionToken.self, forKey: .rolledBackFromVersion)) ?? nil
             lastCheck = (try? container.decodeIfPresent(ImprovementConfigurationCheckRecord.self, forKey: .lastCheck)) ?? nil
+            // Absent or wrong type decodes as nil; the identity check then treats the state as
+            // unscoped, which can only cause a reset to the bundled default, never a leak.
+            identityHash = (try? container.decodeIfPresent(String.self, forKey: .identityHash)) ?? nil
         }
     }
 }

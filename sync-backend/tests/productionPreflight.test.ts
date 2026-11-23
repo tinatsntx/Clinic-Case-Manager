@@ -314,6 +314,101 @@ describe("web sync production preflight", () => {
     }
   });
 
+  async function expectOnlyEnabledFailure(effectiveOverride: Record<string, string>, expectedName: string) {
+    const { formatReport, runPreflight } = await loadPreflight();
+    const { runPhiProductionGate } = await import("../../scripts/web-sync-phi-production-gate.mjs");
+    const enabledEnv = validEnv({
+      ...enabledOnPhiTarget,
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+      ...effectiveOverride
+    });
+    // The PHI_* declarations themselves stay valid.
+    expect(runPhiProductionGate(enabledEnv).ok).toBe(true);
+
+    const result = runPreflight(enabledEnv);
+    expect(result.ok, `${expectedName} ${JSON.stringify(effectiveOverride)}`).toBe(false);
+    expect(failureNames(result)).toEqual([expectedName]);
+    expect(result.failures[0].action).toContain("IMPROVEMENT_SYSTEM_ENABLED=true");
+
+    // The same effective target still passes with the improvement runtime disabled (unchanged behavior).
+    expect((await run({ ...syntheticPhiTargetEnv, ...effectiveOverride })).ok).toBe(true);
+    return { result, report: formatReport(result) };
+  }
+
+  it("fails an enabled improvement runtime whose DATABASE_URL query parameters change the pg target", async () => {
+    const base = "postgres://ccm_sync_phi:synthetic-db-password@dpg-example-a/ccm_sync_phi_production";
+    for (const query of [
+      "?host=localhost",
+      "?host=127.0.0.1",
+      "?sslmode=require&host=%2Ftmp",
+      "?hostaddr=127.0.0.1",
+      "?port=5433",
+      "?user=ccm_sync_rehearsal",
+      "?dbname=ccm_sync_prod_rehearsal",
+      "?database=ccm_sync",
+      "?service=rehearsal",
+      "?HOST=localhost"
+    ]) {
+      const databaseUrl = `${base}${query}`;
+      const { result, report } = await expectOnlyEnabledFailure({ DATABASE_URL: databaseUrl }, "DATABASE_URL");
+      for (const fragment of [databaseUrl, query, "synthetic-db-password", "dpg-example-a", "ccm_sync_phi_production"]) {
+        expect(report).not.toContain(fragment);
+        expect(JSON.stringify(result)).not.toContain(fragment);
+      }
+    }
+    // A non-target query parameter on the same PHI database is still accepted.
+    expect(
+      (
+        await run({
+          ...enabledOnPhiTarget,
+          IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+          DATABASE_URL: `${base}?sslmode=require&application_name=ccm-sync-backend`
+        })
+      ).ok
+    ).toBe(true);
+  });
+
+  it("fails an enabled improvement runtime whose decoded DATABASE_URL host is non-PHI", async () => {
+    for (const host of [
+      "ccm-staging-db.example.invalid",
+      "ccm-db-staging",
+      "st%61ging-db.example.invalid",
+      "clinic-case-manager-sync-prod-rehearsal-db",
+      "ccm-rehearsal-db.example.invalid",
+      "%6cocalhost"
+    ]) {
+      const databaseUrl = `postgres://ccm_sync_phi:synthetic-db-password@${host}/ccm_sync_phi_production`;
+      const { result, report } = await expectOnlyEnabledFailure({ DATABASE_URL: databaseUrl }, "DATABASE_URL");
+      for (const fragment of [databaseUrl, host, "synthetic-db-password", "ccm_sync_phi_production"]) {
+        expect(report).not.toContain(fragment);
+        expect(JSON.stringify(result)).not.toContain(fragment);
+      }
+    }
+  });
+
+  it("fails an enabled improvement runtime whose comma-separated CORS_ORIGIN adds another origin", async () => {
+    const rehearsalWeb = "https://clinic-case-manager-web-prod-rehearsal.example.invalid";
+    for (const corsOrigin of [
+      // The backend splits on commas, so this allows the rehearsal origin as a second origin.
+      `https://ccm.example.invalid/,${rehearsalWeb}`,
+      `https://ccm.example.invalid/, ${rehearsalWeb}`,
+      // A trailing slash never equals a browser Origin header, so the PHI web app would be blocked.
+      "https://ccm.example.invalid/"
+    ]) {
+      await expectOnlyEnabledFailure({ CORS_ORIGIN: corsOrigin }, "CORS_ORIGIN");
+    }
+  });
+
+  it("fails an enabled improvement runtime whose redirect URI differs only by query or fragment", async () => {
+    for (const redirect of [
+      "https://ccm.example.invalid/auth/callback?next=other",
+      "https://ccm.example.invalid/auth/callback?",
+      "https://ccm.example.invalid/auth/callback#other"
+    ]) {
+      await expectOnlyEnabledFailure({ VITE_OIDC_REDIRECT_URI: redirect }, "VITE_OIDC_REDIRECT_URI");
+    }
+  });
+
   it("accepts an enabled improvement runtime on the declared PHI targets with a PHI database", async () => {
     for (const databaseUrl of [
       "postgres://db.example.invalid/ccm",

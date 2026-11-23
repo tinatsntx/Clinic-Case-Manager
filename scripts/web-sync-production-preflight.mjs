@@ -227,8 +227,10 @@ function parsedUrlOrUndefined(value) {
   }
 }
 
-function originPathOrUndefined(url) {
-  return url ? `${url.origin}${url.pathname}` : undefined;
+// The backend splits CORS_ORIGIN on commas and trims each entry (sync-backend/src/app.ts), so every entry
+// is a separately allowed origin.
+function corsOriginEntries(value) {
+  return String(value ?? "").split(",").map((origin) => origin.trim());
 }
 
 // Only reached when IMPROVEMENT_SYSTEM_ENABLED=true, a valid secret is present, and the PHI_* declarations
@@ -242,8 +244,11 @@ function validateImprovementTargetsMatchPhiDeclarations(env, failures) {
     redirect: parsedUrlOrUndefined(env.PHI_ENTRA_REDIRECT_URI)
   };
   const effectiveApi = parsedUrlOrUndefined(env.VITE_API_BASE_URL);
-  const effectiveWeb = parsedUrlOrUndefined(env.CORS_ORIGIN);
-  const effectiveRedirect = parsedUrlOrUndefined(env.VITE_OIDC_REDIRECT_URI);
+  const corsEntries = corsOriginEntries(env.CORS_ORIGIN);
+  // web/src/config.ts sends VITE_OIDC_REDIRECT_URI to Entra verbatim, so the complete value (path, query,
+  // and fragment) must be exactly the declared PHI_ENTRA_REDIRECT_URI.
+  const effectiveRedirect = String(env.VITE_OIDC_REDIRECT_URI ?? "");
+  const declaredRedirect = trim(env.PHI_ENTRA_REDIRECT_URI);
 
   pushIf(
     failures,
@@ -253,21 +258,19 @@ function validateImprovementTargetsMatchPhiDeclarations(env, failures) {
   );
   pushIf(
     failures,
-    !effectiveWeb ||
+    corsEntries.length !== 1 ||
       !declared.web ||
       !declared.cors ||
-      effectiveWeb.origin !== declared.web.origin ||
-      effectiveWeb.origin !== declared.cors.origin,
+      corsEntries[0] !== declared.web.origin ||
+      corsEntries[0] !== declared.cors.origin,
     "CORS_ORIGIN",
-    "With IMPROVEMENT_SYSTEM_ENABLED=true, CORS_ORIGIN must equal the declared PHI_WEB_ORIGIN and PHI_CORS_ORIGIN origin."
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, CORS_ORIGIN must be exactly one origin equal to the declared PHI_WEB_ORIGIN and PHI_CORS_ORIGIN origin (no comma-separated extra origins)."
   );
   pushIf(
     failures,
-    !effectiveRedirect ||
-      !declared.redirect ||
-      originPathOrUndefined(effectiveRedirect) !== originPathOrUndefined(declared.redirect),
+    !declared.redirect || !declaredRedirect || !parsedUrlOrUndefined(effectiveRedirect) || effectiveRedirect !== declaredRedirect,
     "VITE_OIDC_REDIRECT_URI",
-    "With IMPROVEMENT_SYSTEM_ENABLED=true, VITE_OIDC_REDIRECT_URI must equal the declared PHI_ENTRA_REDIRECT_URI."
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, VITE_OIDC_REDIRECT_URI must equal the complete declared PHI_ENTRA_REDIRECT_URI, including any query or fragment."
   );
   // CSP connect-src is already required to contain the VITE_API_BASE_URL origin (validateCsp), so binding
   // VITE_API_BASE_URL to PHI_API_ORIGIN also binds the CSP backend origin.
@@ -275,32 +278,52 @@ function validateImprovementTargetsMatchPhiDeclarations(env, failures) {
   validateImprovementDatabaseTarget(env, failures);
 }
 
+// Query parameters that pg-connection-string copies into the connection config and that change which
+// server, port, role, or database pg actually connects to (a `host` parameter overrides the URL hostname).
+const DATABASE_URL_TARGET_QUERY_PARAMETERS = new Set([
+  "host",
+  "hostaddr",
+  "port",
+  "user",
+  "database",
+  "dbname",
+  "service",
+  "servicefile"
+]);
+
 // PHI_DATABASE_NAME is the Render resource name, not the Postgres database name inside DATABASE_URL, so the
 // two cannot be compared for equality. Instead the effective database must not be a known non-PHI database
 // and must pass the same non-PHI resource checks the PHI gate applies to PHI_DATABASE_NAME.
 // Never report any part of DATABASE_URL (credentials, host, user, or database name): name only.
 function validateImprovementDatabaseTarget(env, failures) {
   const action =
-    "With IMPROVEMENT_SYSTEM_ENABLED=true, DATABASE_URL must be the declared PHI production database: a postgres URL with a database name, not loopback, and not a known non-PHI (rehearsal, synthetic, staging, test, dev, or generic) database.";
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, DATABASE_URL must be the declared PHI production database: a postgres URL with a host and database name, no target-changing query parameters (host, hostaddr, port, user, database, dbname, service, servicefile), not loopback, and not a known non-PHI (rehearsal, synthetic, staging, test, dev, or generic) host, user, or database.";
   const url = parsedUrlOrUndefined(env.DATABASE_URL);
   if (!url || !["postgres:", "postgresql:"].includes(url.protocol)) {
     failures.push({ name: "DATABASE_URL", action });
     return;
   }
+  const overridesTarget = [...url.searchParams.keys()].some((key) =>
+    DATABASE_URL_TARGET_QUERY_PARAMETERS.has(key.trim().toLowerCase())
+  );
   let databaseName = "";
   let user = "";
+  let host = "";
   try {
     databaseName = decodeURIComponent(url.pathname.replace(/^\/+/, "")).toLowerCase();
     user = decodeURIComponent(url.username).toLowerCase();
+    // postgres: is not a WHATWG special scheme, so hostname stays percent-encoded; pg decodes it.
+    host = decodeURIComponent(url.hostname).toLowerCase().replace(/^\[|\]$/g, "");
   } catch {
     failures.push({ name: "DATABASE_URL", action });
     return;
   }
-  const host = url.hostname.toLowerCase();
   const nonPhi =
+    overridesTarget ||
     !host ||
-    isLocalHost(host.replace(/^\[|\]$/g, "")) ||
+    isLocalHost(host) ||
     Boolean(isKnownNonPhiResource(host)) ||
+    Boolean(containsBlockedResourceTerm(host)) ||
     !databaseName ||
     KNOWN_NON_PHI_DATABASE_IDENTIFIERS.has(databaseName) ||
     Boolean(isKnownNonPhiResource(databaseName)) ||

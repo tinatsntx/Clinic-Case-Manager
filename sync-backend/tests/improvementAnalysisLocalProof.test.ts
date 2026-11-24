@@ -678,8 +678,62 @@ async function waitForCommand(pid: number, command: string) {
   throw new Error(`process ${pid} never reported command ${command}`);
 }
 
+/** Every refusal the guard returns BEFORE it opens a connection (socket directory and holder checks). */
+const preConnectRefusal = new RegExp(
+  "REFUSED: (?:" +
+    [
+      "IMPROVEMENT_PROOF_POSTMASTER_PID must name the proof cluster's postmaster",
+      "postmaster pid \\d+ is not a local postgres process owned by the current uid",
+      "postmaster pid \\d+ does not serve the proof cluster's data directory",
+      "socket lock file in \\S+ does not name postmaster pid \\d+",
+      "cannot verify which process holds the proof socket",
+      "socket \\S+ is not held by the proof cluster's postmaster pid \\d+ alone",
+      "socket directory \\S+ (?:does not exist|is a symlink|is not a directory|is owned by uid|is group- or world-writable)",
+      "no PostgreSQL socket \\S+",
+      "\\S+ is not a Unix socket",
+      "socket \\S+ is owned by uid"
+    ].join("|") +
+    ")",
+  "u"
+);
+/** Refusals that can only come from a check made over an open connection (must never appear here). */
+const postConnectRefusal = /REFUSED: (?:connection reached the server|connected (?:server port|database|user)|server backend pid)/u;
+
 describe("a pre-existing forwarding socket is never connected to", () => {
   const procfs = existsSync("/proc/net/unix");
+
+  it("the pre-connect refusal pattern matches each socket-holder refusal and no post-connect one", () => {
+    const dir = "/synthetic/proof";
+    const ops = (overrides: Record<string, unknown> = {}) => ({
+      getuid: () => 1000,
+      processOwner: () => ({ uid: 1000, command: "postgres" }),
+      processCwd: () => "/synthetic/proof/data",
+      realpath: (path: string) => path,
+      readFile: () => "4242\n/synthetic/proof/data\n",
+      unixSocketListeners: () => ({ listeners: 1, holders: [4242] }),
+      ...overrides
+    });
+    const reasons = [
+      checkSocketHeldByPostmaster(dir, port, Number.NaN, ops()),
+      checkSocketHeldByPostmaster(dir, port, 4242, ops({ processOwner: () => null })),
+      // The CI case: /proc/<pid>/cwd unreadable (Yama ptrace_scope=1) -> processCwd null.
+      checkSocketHeldByPostmaster(dir, port, 4242, ops({ processCwd: () => null })),
+      checkSocketHeldByPostmaster(dir, port, 4242, ops({ readFile: () => "999\n" })),
+      checkSocketHeldByPostmaster(dir, port, 4242, ops({ unixSocketListeners: () => null })),
+      checkSocketHeldByPostmaster(dir, port, 4242, ops({ unixSocketListeners: () => ({ listeners: 1, holders: [777] }) }))
+    ];
+    for (const reason of reasons) {
+      expect(reason).toEqual(expect.any(String));
+      expect(`REFUSED: ${reason}`).toMatch(preConnectRefusal);
+    }
+    for (const reason of [
+      "connection reached the server over TCP (server address 127.0.0.1), not a Unix socket",
+      `server backend pid 4243 is not a child of the proof cluster's postmaster pid 4242 (parent 1)`
+    ]) {
+      expect(`REFUSED: ${reason}`).not.toMatch(preConnectRefusal);
+      expect(`REFUSED: ${reason}`).toMatch(postConnectRefusal);
+    }
+  });
 
   it("checkSocketHeldByPostmaster refuses every socket the named postmaster does not hold alone (scripted ops)", () => {
     const dir = "/synthetic/proof";
@@ -736,8 +790,15 @@ describe("a pre-existing forwarding socket is never connected to", () => {
           encoding: "utf8",
           timeout: 60_000
         });
+        // Which pre-connect check refuses first depends on the host. On GitHub's Ubuntu runner
+        // (Node 20) the launcher, a separate process from this test, refused at the earlier
+        // data-directory check ("postmaster pid N does not serve ..."), although the in-process
+        // guard above reached the socket-holder check; the host cause was not reproduced locally.
+        // Any pre-connect refusal is acceptable here; what matters is exit 2, no listener, no
+        // post-connect refusal, and zero connections reaching the relay.
         expect(launched.status).toBe(2);
-        expect(launched.stderr).toMatch(/REFUSED: socket .* is not held by the proof cluster's postmaster/u);
+        expect(launched.stderr).toMatch(preConnectRefusal);
+        expect(launched.stderr).not.toMatch(postConnectRefusal);
         expect(launched.stdout).not.toContain("IMPROVEMENT_PROOF_LISTENING");
         expect(trap.connections()).toBe(0);
       } finally {

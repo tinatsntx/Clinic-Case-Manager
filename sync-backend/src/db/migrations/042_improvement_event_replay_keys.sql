@@ -14,8 +14,17 @@
 -- Additive on both the bd83734 schema (035..038) and main's (039..041): one new table, one index, and
 -- a backfill from the existing improvement_events rows (bounded by their 90-day retention). Nothing
 -- existing is rewritten, deleted, or extended. The backfill reads improvement_events under ACCESS
--- SHARE only, so ingest is not blocked; rows an older server version inserts after this migration
--- are carried over when retention deletes them (postgresImprovementStore prune statements).
+-- SHARE only, so ingest is not blocked. A keyless row inserted after this migration gets its key
+-- only when a 042-aware server's retention deletes it (postgresImprovementStore prune statements).
+--
+-- ROLLING DEPLOYS. The check below cannot see what a pre-042 server does after its snapshot. On a
+-- database with prior collection, an old instance can accept an event just inside its 90-day window
+-- after the backfill, then prune that raw row with its own DELETE, which saves no key; a retry
+-- through the new server would then add to the retained aggregate again. So for a database with prior
+-- collection: drain legacy ingest and maintenance (IMPROVEMENT_SYSTEM_ENABLED=false on, or stop,
+-- every pre-042 instance) BEFORE running 042, and keep them stopped until every writer uses replay
+-- keys (docs/bounded-continuous-improvement.md, "Rolling deploys"). The flag-off, empty-table first
+-- switch-on avoids this race: no legacy writer runs and there is no raw row to prune.
 --
 -- CUTOVER GUARD (refuse, not a new aggregate generation). The backfill can recover a key only for an
 -- event whose raw row still exists. If a raw row was pruned BEFORE this migration while the daily

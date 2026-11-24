@@ -532,6 +532,95 @@ describe.runIf(live)("proof's own disposable cluster (live PostgreSQL)", () => {
     }
   }, 120_000);
 
+  it("rolling upgrade near expiry: a legacy writer's post-042 row pruned by the legacy DELETE double counts its retry; pruned by 042-aware retention it is a duplicate", async () => {
+    const scratch = await scratchDatabaseThrough041("ccm_proof_042_rolling");
+    try {
+      // INTERVAL '90 days' is calendar days in the session time zone: across a DST change it is an
+      // hour off from bd83734's 90 * 86_400_000 ms window. UTC (as on a hosted Postgres) keeps the
+      // near-expiry event both inside the legacy window and a few seconds from its legacy expiry.
+      await pool.query("ALTER DATABASE ccm_proof_042_rolling SET timezone TO 'UTC'");
+      const accountId = await scratchAccount(scratch.db);
+      const store = new PostgresImprovementStore(scratch.db as never);
+      const scope: ImprovementAccountScope = { accountId, accountKind: "demo", userId: "synthetic-proof-042-rolling", membershipRole: "operator", synthetic: true };
+      // Just inside bd83734's 90-day ingest window (it rejects occurredAt <= now - 90 days), so the
+      // legacy expires_at (occurred_at + 90 days) passes a few seconds later.
+      const nearExpiry = (eventType: string) => bd83734Event(new Date(Date.now() - 90 * 86_400_000 + 3_000).toISOString(), eventType);
+      const state = async (event: ImprovementEventInput) =>
+        (
+          await scratch.db.query(
+            `SELECT
+               (SELECT COUNT(*) FROM improvement_events WHERE account_id = $1 AND event_id = $2)::int AS raw_rows,
+               (SELECT COUNT(*) FROM improvement_event_replay_keys WHERE account_id = $1 AND event_id = $2)::int AS replay_keys,
+               (SELECT COALESCE(SUM(event_count), 0) FROM improvement_daily_aggregates
+                  WHERE account_id = $1 AND aggregate_day = $3::timestamptz::date AND event_type = $4)::int AS day_count`,
+            [accountId, event.eventId, event.occurredAt, event.eventType]
+          )
+        ).rows[0];
+      const waitUntilRawExpired = async (events: ImprovementEventInput[]) => {
+        for (let attempt = 0; attempt < 200; attempt += 1) {
+          const pending = await scratch.db.query(
+            "SELECT COUNT(*)::int AS pending FROM improvement_events WHERE account_id = $1 AND event_id = ANY($2::uuid[]) AND expires_at > CURRENT_TIMESTAMP",
+            [accountId, events.map((event) => event.eventId)]
+          );
+          if (pending.rows[0].pending === 0) return;
+          await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+        }
+        throw new Error("synthetic near-expiry rows never expired");
+      };
+
+      // Prior collection: a legacy writer accepted P before the cutover. 042's cutover check passes
+      // (P's raw row covers its aggregate) and the backfill gives P a key.
+      const beforeCutover = nearExpiry("workflow_started");
+      await bd83734Ingest(scratch.db, accountId, beforeCutover);
+      await scratch.migrateAll();
+      expect((await scratch.state()).ledger_version).toBe(42);
+      expect(await state(beforeCutover)).toEqual({ raw_rows: 1, replay_keys: 1, day_count: 1 });
+
+      // Rolling upgrade (legacy NOT drained): an old instance still serving after the backfill
+      // snapshot accepts L, just inside its window. L has no key.
+      const afterSnapshot = nearExpiry("workflow_completed");
+      await bd83734Ingest(scratch.db, accountId, afterSnapshot);
+      // Drained comparison: D is the same kind of keyless post-snapshot row, but it is pruned by
+      // the 042-aware retention below, never by a legacy DELETE.
+      const drained = nearExpiry("workflow_abandoned");
+      await bd83734Ingest(scratch.db, accountId, drained);
+      expect(await state(afterSnapshot)).toEqual({ raw_rows: 1, replay_keys: 0, day_count: 1 });
+      expect(await state(drained)).toEqual({ raw_rows: 1, replay_keys: 0, day_count: 1 });
+
+      await waitUntilRawExpired([beforeCutover, afterSnapshot]);
+      // The old instance's next maintenance pass prunes P and L with bd83734's raw-event retention
+      // statement (DELETE FROM improvement_events WHERE expires_at <= CURRENT_TIMESTAMP), which saves
+      // no replay key; restricted here to P and L so D stays for the drained comparison. L leaves
+      // neither a raw row nor a key, while its 13-month aggregate is retained.
+      await scratch.db.query(
+        "DELETE FROM improvement_events WHERE expires_at <= CURRENT_TIMESTAMP AND account_id = $1 AND event_id = ANY($2::uuid[])",
+        [accountId, [beforeCutover.eventId, afterSnapshot.eventId]]
+      );
+      expect(await state(beforeCutover)).toEqual({ raw_rows: 0, replay_keys: 1, day_count: 1 });
+      expect(await state(afterSnapshot)).toEqual({ raw_rows: 0, replay_keys: 0, day_count: 1 });
+
+      // The retry of the backfilled P through the new server is a duplicate (its key predates the
+      // legacy prune). The retry of L is accepted again and the retained aggregate counts it twice:
+      // the race the "Rolling deploys" drain-first rule exists for. (expiredPruned is not pinned:
+      // the new ingest's own account-scoped retention may already prune D here, with carry-over.)
+      expect(await store.appendEvents(scope, "c".repeat(64), [beforeCutover])).toMatchObject({ accepted: 0, duplicates: 1 });
+      expect(await state(beforeCutover)).toEqual({ raw_rows: 0, replay_keys: 1, day_count: 1 });
+      expect(await store.appendEvents(scope, "c".repeat(64), [afterSnapshot])).toMatchObject({ accepted: 1, duplicates: 0 });
+      expect(await state(afterSnapshot)).toEqual({ raw_rows: 1, replay_keys: 1, day_count: 2 });
+
+      // Legacy drained: only 042-aware retention (scheduled maintenance, or the ingest-path prune
+      // above) prunes D, carrying its key over, so the late retry is a duplicate and the aggregate
+      // is unchanged.
+      await waitUntilRawExpired([drained]);
+      await store.runMaintenance();
+      expect(await state(drained)).toEqual({ raw_rows: 0, replay_keys: 1, day_count: 1 });
+      expect(await store.appendEvents(scope, "c".repeat(64), [drained])).toEqual({ accepted: 0, duplicates: 1, expiredPruned: 0 });
+      expect(await state(drained)).toEqual({ raw_rows: 0, replay_keys: 1, day_count: 1 });
+    } finally {
+      await scratch.drop();
+    }
+  }, 120_000);
+
   it("acknowledges a retry after raw expiry (202 duplicate) without changing the daily count; control without the key double counts", async () => {
     const accountId = randomUUID();
     const actorId = `synthetic-proof-late-retry-${accountId}`;

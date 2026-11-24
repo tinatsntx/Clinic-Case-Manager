@@ -324,9 +324,9 @@ const replayKeyExpiredPredicate = "raw_expires_at <= CURRENT_TIMESTAMP AND aggre
 /**
  * Raw-event retention that carries each deleted row's replay key over (ON CONFLICT DO NOTHING) while
  * its aggregate is still retained. Every key this server writes already exists from ingest; the
- * carry-over covers rows an older server version inserted without a key (after migration 042's
- * backfill, e.g. during a rolling deploy), so no raw row can disappear while a retry could still
- * double count its aggregate. Returns ONE row, `expired_pruned` (bigint), the number of deleted raw rows:
+ * carry-over covers a keyless row (one inserted after migration 042's backfill) only when THIS
+ * statement deletes it. A pre-042 server's own retention DELETE saves no key, so legacy ingest and
+ * maintenance must be drained before 042 on a database with prior collection (docs/bounded-continuous-improvement.md, "Rolling deploys"). Returns ONE row, `expired_pruned` (bigint), the number of deleted raw rows:
  * a cleanup after downtime can delete a cross-account backlog, and no caller needs the ids, so they
  * are never shipped to the API process. The carry-over stays in this same statement.
  */

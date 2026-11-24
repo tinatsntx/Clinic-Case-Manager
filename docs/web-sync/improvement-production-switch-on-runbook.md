@@ -192,20 +192,28 @@ done                                                    # expect: five pinned-ok
 git diff --quiet "$M" origin/main -- sync-backend/src/db/migrate.ts sync-backend/src/db/migrations/ && echo main-runner-unchanged
                                                         # expect: main-runner-unchanged (else main moved on: re-review option A)
 
-# R3d. Gate scripts: both root gate scripts, and the #164 tests that exercise them, are exactly bd83734's
-#      files plus the reviewed #164 diff. They are byte-identical at bd83734 and at $M164, so the release
-#      file must equal the reviewed #164 file. This is what makes a Step 1A PASS mean the #164 checks ran,
-#      including the PHI database-target check. Run it before either script sees the proposed production env.
+# R3d. Gate scripts: both root gate scripts, the #164 tests that exercise them, and the test helper those
+#      tests import are exactly bd83734's files plus the reviewed #164 diff. The scripts and the two gate
+#      test files are byte-identical at bd83734 and at $M164; the docs test and the helper are new in #164.
+#      So each release file must equal the reviewed #164 file. This is what makes a Step 1A PASS mean the #164 checks ran, including the PHI
+#      database-target check. Run it before either script sees the proposed production env.
 git diff --quiet "$BASE" "$M164" -- scripts/web-sync-phi-production-gate.mjs scripts/web-sync-production-preflight.mjs \
   sync-backend/tests/phiProductionGate.test.ts sync-backend/tests/productionPreflight.test.ts && echo gate-base-match
                                                         # expect: gate-base-match (else re-describe R3d first)
+H=sync-backend/tests/helpers/caseInsensitiveEnv.ts
+! git cat-file -e "$BASE:$H" 2>/dev/null && git cat-file -e "$M164:$H" 2>/dev/null && echo gate-helper-new-in-164
+                                                        # expect: gate-helper-new-in-164 (else re-describe R3d first)
 for p in scripts/web-sync-phi-production-gate.mjs \
          scripts/web-sync-production-preflight.mjs \
          sync-backend/tests/phiProductionGate.test.ts \
          sync-backend/tests/productionPreflight.test.ts \
-         sync-backend/tests/improvementProductionGateDocs.test.ts; do
-  if test "$(git rev-parse "$REL:$p")" = "$(git rev-parse "$PR164:$p")"; then echo "gate-pinned-ok $p"; else echo "GATE-PINNED-MISMATCH $p"; fi
-done                                                    # expect: five gate-pinned-ok lines, no GATE-PINNED-MISMATCH
+         sync-backend/tests/improvementProductionGateDocs.test.ts \
+         "$H"; do
+  want=$(git rev-parse --verify --quiet "$PR164:$p") || want=
+  got=$(git rev-parse --verify --quiet "$REL:$p") || got=
+  if test -n "$want" && test "$got" = "$want"; then echo "gate-pinned-ok $p"; else echo "GATE-PINNED-MISMATCH $p"; fi
+done                                                    # expect: six gate-pinned-ok lines, no GATE-PINNED-MISMATCH
+                                                        # (a path missing on either side is a mismatch, never a match)
 git diff --name-only "$M164" "$PR164" -- scripts/      # expect exactly these two lines:
                                                         # scripts/web-sync-phi-production-gate.mjs
                                                         # scripts/web-sync-production-preflight.mjs
@@ -247,34 +255,68 @@ R3d-neg and R6 run on one extracted copy of the exact release tree, with synthet
 
 - Run R6 on a **local Linux** machine, VM, or container, with `/proc` mounted and readable for the user's own processes. macOS has no `/proc`, so a macOS reviewer cannot pass R6 on macOS itself. Use a local Linux VM or container instead. Do not use a shared host or a CI runner.
 - Run it as a **non-root** user. `initdb` refuses to run as root, and the guard compares socket, directory, and process owners with the current user ID. A container that runs as root by default needs a non-root user for this step.
-- The environment check in the block below must print `r6-env-ok` first. If it does not, stop: R6 has not run, and a refusal is not a pass.
+- The environment check in the block below must print `r6-env-ok` first. If it fails, it prints `STOP: R6 cannot run here …` and ends the whole block before the proof starts: R6 has not run, and a refusal is not a pass.
 
-These requirements do not relax R6. It still needs exit status `0`, no `FAIL` or `REFUSED` line, `PASS` lines for 18a, 18b, 18c, 18d, and 18j, and `RESULT: PASS`.
+These requirements do not relax R6. It still needs exit status `0`, no `FAIL` line, no unexpected `REFUSED` line (below), `PASS` lines for 18a, 18b, 18c, 18d, and 18j, and `RESULT: PASS` as the last line.
+
+**Expected `REFUSED:` lines.** A passing run prints a few `REFUSED:` lines of its own. They come from the guard self-checks `0b`–`0e`: the proof starts its launcher with a URL or socket that the guard must refuse (no explicit port, a TCP loopback URL, a non-proof database name, a forwarding socket), the launcher prints its `REFUSED:` reason, and the very next line is the `PASS 0b`–`PASS 0e` line that confirms the refusal happened. A run of the #165 head `5ad40444` on local Linux printed four of them, each followed by its `PASS 0…` line, and ended with `RESULT: PASS`. The proof's **own** refusal is different: it prints `REFUSED: …`, exits `2`, and prints no `RESULT` line. The block treats a `REFUSED:` line as expected only when the very next line starts `PASS 0`; any other `REFUSED:` line, a non-zero exit, or a last line other than `RESULT: PASS` is a stop.
+
+Run the block from the clone where R1–R5 passed, in the same terminal session (so `REL` is still set). Everything between the parentheses is one subshell with `set -euo pipefail` and an explicit `|| exit 1` on every step, so the first failed step (an unset `REL`, a failed extraction, a blob mismatch, a failed `cd`, a failed `npm ci`, a failed or short test run, a failed environment check, or a failed proof) ends the block. Nothing after it runs, and in particular no test and no proof can run in whatever directory the shell happened to be in, such as a working-tree `sync-backend/`. Ending the subshell does not close the terminal.
 
 ```sh
 REL_TMP=$(mktemp -d)
-git archive "$REL" sync-backend scripts | tar -x -C "$REL_TMP"
-                                                        # expect: no output
-cd "$REL_TMP/sync-backend" && npm ci
+rel_rc=0
+( set -euo pipefail
+  case "$REL_TMP" in /?*) ;; *) echo 'STOP: mktemp gave no absolute directory'; exit 1;; esac
+  rel_commit=$(git rev-parse --verify --quiet "$REL^{commit}") || { echo 'STOP: REL is not a commit in this clone'; exit 1; }
+  git archive "$rel_commit" sync-backend scripts | tar -x -C "$REL_TMP" || exit 1
+  # The extracted files that R3d-neg and R6 run are the release blobs (an empty blob ID never matches).
+  for p in scripts/web-sync-production-preflight.mjs \
+           scripts/web-sync-phi-production-gate.mjs \
+           sync-backend/tests/productionPreflight.test.ts \
+           sync-backend/tests/phiProductionGate.test.ts \
+           sync-backend/tests/helpers/caseInsensitiveEnv.ts \
+           sync-backend/scripts/improvement-analysis-local-proof.mjs; do
+    want=$(git rev-parse --verify --quiet "$rel_commit:$p") || { echo "EXTRACT-MISMATCH $p"; exit 1; }
+    got=$(git hash-object --no-filters "$REL_TMP/$p") || { echo "EXTRACT-MISMATCH $p"; exit 1; }
+    { test -n "$want" && test "$got" = "$want"; } || { echo "EXTRACT-MISMATCH $p"; exit 1; }
+    echo "extract-ok $p"
+  done
+  cd "$REL_TMP/sync-backend" || exit 1
+  npm ci || exit 1
 
-# R3d-neg. Mismatched PHI database target fails; matching synthetic target passes (synthetic fixtures only).
-npx vitest run tests/productionPreflight.test.ts \
-  -t 'fails an enabled improvement runtime whose neutral-named DATABASE_URL is not the declared PHI database|accepts an enabled improvement runtime on the declared PHI targets with a PHI database'
-                                                        # expect: exit status 0, "Tests  2 passed", no failed test
-npx vitest run tests/productionPreflight.test.ts tests/phiProductionGate.test.ts
-                                                        # expect: exit status 0, no failed test
+  # R3d-neg. Mismatched PHI database target fails; matching synthetic target passes (synthetic fixtures only).
+  NO_COLOR=1 npx vitest run tests/productionPreflight.test.ts \
+    -t 'fails an enabled improvement runtime whose neutral-named DATABASE_URL is not the declared PHI database|accepts an enabled improvement runtime on the declared PHI targets with a PHI database' \
+    2>&1 | tee "$REL_TMP/r3d-neg-named.log" || exit 1
+  grep -Eq 'Tests +2 passed' "$REL_TMP/r3d-neg-named.log" || { echo 'STOP: R3d-neg did not run exactly two passing tests'; exit 1; }
+  if grep -Eq '(Test Files|Tests) .*[0-9]+ failed' "$REL_TMP/r3d-neg-named.log"; then echo 'STOP: R3d-neg has a failed test'; exit 1; fi
+  NO_COLOR=1 npx vitest run tests/productionPreflight.test.ts tests/phiProductionGate.test.ts \
+    2>&1 | tee "$REL_TMP/r3d-neg-files.log" || exit 1
+  if grep -Eq '(Test Files|Tests) .*[0-9]+ failed' "$REL_TMP/r3d-neg-files.log"; then echo 'STOP: a pinned gate test failed'; exit 1; fi
+  echo r3d-neg-ok
 
-# R6. Synthetic upload of a 121-day-old backlog on the exact release tree (the proof's own disposable cluster).
-#     Local Linux with readable procfs, non-root user (see "Where R6 can run").
-test "$(uname -s)" = Linux && test -r /proc/net/unix && test -r "/proc/$$/stat" && test -d "/proc/$$/fd" \
-  && test "$(id -u)" != 0 && echo r6-env-ok
-                                                        # expect: r6-env-ok (anything else: stop, R6 cannot run here)
-env -u DATABASE_URL IMPROVEMENT_PROOF_PG_BIN=/abs/path/to/postgres/bin NODE_ENV=development \
-  node scripts/improvement-analysis-local-proof.mjs
-                                                        # expect: exit status 0, no line starting FAIL or REFUSED,
-                                                        # PASS lines for 18a, 18b, 18c, 18d and 18j, and RESULT: PASS
-cd - >/dev/null && rm -rf "$REL_TMP"                    # the proof has already removed its own cluster
+  # R6. Synthetic upload of a 121-day-old backlog on the exact release tree (the proof's own disposable cluster).
+  #     Local Linux with readable procfs, non-root user (see "Where R6 can run").
+  { test "$(uname -s)" = Linux && test -r /proc/net/unix && test -r "/proc/$$/stat" && test -d "/proc/$$/fd" \
+      && test "$(id -u)" != 0; } || { echo 'STOP: R6 cannot run here (needs local Linux, readable procfs, non-root)'; exit 1; }
+  echo r6-env-ok
+  env -u DATABASE_URL IMPROVEMENT_PROOF_PG_BIN=/abs/path/to/postgres/bin NODE_ENV=development \
+    node scripts/improvement-analysis-local-proof.mjs 2>&1 | tee "$REL_TMP/r6.log" || exit 1
+  if grep -Eq '^FAIL' "$REL_TMP/r6.log"; then echo 'STOP: R6 printed a FAIL line'; exit 1; fi
+  # A REFUSED line counts as expected only when the very next line is the guard self-check PASS 0... line.
+  awk '/^REFUSED/ { if (r) bad = 1; r = 1; next } r { if ($0 !~ /^PASS 0[a-z]* /) bad = 1; r = 0 }
+       END { if (r) bad = 1; exit bad }' "$REL_TMP/r6.log" || { echo 'STOP: R6 printed an unexpected REFUSED line'; exit 1; }
+  for id in 18a 18b 18c 18d 18j; do
+    grep -Eq "^PASS $id " "$REL_TMP/r6.log" || { echo "STOP: R6 has no PASS line for $id"; exit 1; }
+  done
+  test "$(tail -n 1 "$REL_TMP/r6.log")" = 'RESULT: PASS' || { echo 'STOP: R6 did not end with RESULT: PASS'; exit 1; }
+  echo r6-ok ) || rel_rc=$?
+case "$REL_TMP" in /?*) rm -rf "$REL_TMP";; esac        # the proof has already removed its own cluster
+echo "release-tree checks exit status: $rel_rc"
 ```
+
+Expect, in order: six `extract-ok` lines, `npm ci` output, the named R3d-neg run with `Tests  2 passed` and no failed test, the full run of both pinned gate test files with no failed test, `r3d-neg-ok`, `r6-env-ok`, the proof output (`PASS` lines for 18a, 18b, 18c, 18d, and 18j, no line starting `FAIL`, a `REFUSED:` line only directly before a guard self-check `PASS 0…` line, and `RESULT: PASS` as its last line), `r6-ok`, and `release-tree checks exit status: 0`. R3d-neg and R6 pass only with both `r3d-neg-ok` and `r6-ok` and an exit status of `0`. Any `STOP` or `EXTRACT-MISMATCH` line, a missing marker, or a non-zero exit status is a stop. `pipefail` makes a failed `git archive`, `vitest`, or proof run fail its pipeline even though `tee` succeeds. The logs hold synthetic output only and are removed with the extraction. Edit only the `IMPROVEMENT_PROOF_PG_BIN` path.
 
 What R6 proves on the release tree itself:
 
@@ -285,11 +327,11 @@ What R6 proves on the release tree itself:
 - 18d: an analysis run counts the old rows as baseline evidence and creates a candidate, and releases nothing.
 - 18j: a retry of an already-accepted event **after its raw row has expired** and been removed by retention is answered `202` as `already received`, and the daily aggregate count does not change, because the replay key outlives the raw row. The same event ID with a changed payload gets `409`. This is the case `042` exists for. If the reviewed #165 renames 18j, the reviewer updates the label here before the run; a run with no replay-after-expiry `PASS` line is a stop.
 
-Continue only if every line gives the expected result. Any other result means the head is not the reviewed release, so stop. In particular, any path that R3 prints, a `git apply` error or any output from `diff-index` in R3b, a `PINNED-MISMATCH` in R3c, a migration change other than the four added files, a `039` or `040` that differs from `main`, a missing `pr165-not-on-main`, `pr164-not-on-main`, `gate-base-match`, `main-runner-unchanged`, `main-039-040-match`, or `build-unchanged`, a `GATE-PINNED-MISMATCH` or a different #164 script list in R3d, fewer than two matched tests, a failed test, or a non-zero exit in R3d-neg, or a missing `r6-env-ok`, any `FAIL`, `REFUSED`, a missing `PASS` line for 18a, 18b, 18c, 18d, or 18j, missing `RESULT: PASS`, or non-zero exit in R6 is a stop.
+Continue only if every line gives the expected result. Any other result means the head is not the reviewed release, so stop. In particular, any path that R3 prints, a `git apply` error or any output from `diff-index` in R3b, a `PINNED-MISMATCH` in R3c, a migration change other than the four added files, a `039` or `040` that differs from `main`, a missing `pr165-not-on-main`, `pr164-not-on-main`, `gate-base-match`, `main-runner-unchanged`, `main-039-040-match`, or `build-unchanged`, a `GATE-PINNED-MISMATCH`, fewer than six `gate-pinned-ok` lines, a missing `gate-helper-new-in-164`, or a different #164 script list in R3d, any `STOP` or `EXTRACT-MISMATCH` line, fewer than two matched tests, a failed test, or a missing `r3d-neg-ok` in R3d-neg, or a missing `r6-env-ok`, any `FAIL` line, a `REFUSED:` line that is not directly followed by a guard self-check `PASS 0…` line, a missing `PASS` line for 18a, 18b, 18c, 18d, or 18j, a last line other than `RESULT: PASS`, or a missing `r6-ok` in R6, or a non-zero `release-tree checks exit status`, is a stop.
 
 Why R3b and R3c compare blob IDs. R3, R4, and R5 check only paths, the SQL blob, and route declarations. A release could pass them while carrying `041` together with an **older** upload route and store. The old route still rejects every batch with an event more than 90 days old (`400`), and the old store still writes the 035 expiry. R3b compares every `sync-backend/src` file and every #165 improvement script with the expected tree, so any content or position difference shows up. R3c pins the five files the upload depends on directly to the reviewed #165 commit. (`041` and `042` are new files, and the pinned store names `042`'s table on the upload and retention paths, so a release that carried the store without `042`, or an older `042`, fails R3c and R4.) (`routes/improvement.ts` and `postgresImprovementStore.ts` are byte-identical at `bd83734` and at `$M`, so the release file must equal the #165 file exactly. `migrate.ts` under option A is `main`'s file plus the #165 hunk, which is the #165 file.) `git apply` uses the hunk context, so it places each #165 change at the same spot in the `bd83734` file even where the line numbers differ from `main` (`config.ts` and `improvementContracts.ts` also differ between `bd83734` and `main`). It refuses a hunk whose context does not match. R6 then checks the behavior, not just the bytes.
 
-Why R3d pins the gate scripts. R3 allows both root gate scripts to change, and R3b and R3c look only at `sync-backend/src`, the #165 scripts, and five upload files. Without R3d, a release could carry an older or partial #164 (for example one without the PHI database-target check, or without the `--env-file` rules in Step 1A) and still print `PASS` in Step 1A against the proposed production env. The gate scripts and their #164 tests are byte-identical at `bd83734` and at `$M164` (`gate-base-match`), and #165 does not touch them, so the release files must equal the reviewed #164 files exactly. R3d-neg then shows, with synthetic fixtures only, that the release tree's preflight really fails a mismatched PHI database target and passes a matching one.
+Why R3d pins the gate scripts. R3 allows both root gate scripts to change, and R3b and R3c look only at `sync-backend/src`, the #165 scripts, and five upload files. Without R3d, a release could carry an older or partial #164 (for example one without the PHI database-target check, or without the `--env-file` rules in Step 1A) and still print `PASS` in Step 1A against the proposed production env. The gate scripts and their two #164 test files are byte-identical at `bd83734` and at `$M164` (`gate-base-match`). `improvementProductionGateDocs.test.ts` and the shared test helper `sync-backend/tests/helpers/caseInsensitiveEnv.ts` are new in #164 (`gate-helper-new-in-164` checks the helper). #165 touches none of them. So the release files must equal the reviewed #164 files exactly. The helper is pinned because both gate test files import it, and it supplies the case-insensitive environment and the in-process CLI runner that several of their assertions depend on: a different helper on the release could make those assertions pass while checking something else, and R3d-neg would still report its tests as passed. R3d-neg then shows, with synthetic fixtures only, that the release tree's preflight really fails a mismatched PHI database target and passes a matching one.
 
 R3b assumes `PR165_REVIEWED_SHA_PLACEHOLDER` is not yet on `main` (the `pr165-not-on-main` line). If it is already an ancestor of `origin/main`, its merge base is itself, the diff is empty, and R3b checks nothing. That is a stop. Re-describe the reviewed #165 base commit here before running R3b. The same holds for `PR164_REVIEWED_SHA_PLACEHOLDER` and R3d (the `pr164-not-on-main` line).
 
@@ -319,8 +361,9 @@ What was checked while this plan was written (Nov 23, 2026, local clone, no netw
 - The runner refusal in the R4 notes was reproduced locally. A copy of `ab98f77d` with the #165 `041` added gave `Migration sequence is missing version 039.` before its pool factory was reached. The same tree without `041` reached the pool factory. No database was contacted.
 - On a disposable synthetic Postgres, applying `main`'s `039` and `040` with `bd83734`'s runner failed at `040`, which needs `main`'s no-transaction support.
 - The #165 proof script at `df580088` (`eddie/improvement-analysis-job`; the proof scripts had no uncommitted changes) was run once with `DATABASE_URL` set to a non-existent socket path. It printed `REFUSED: DATABASE_URL is set; …` and exited with status `2` before any connection. R6 is therefore written with `DATABASE_URL` unset and `IMPROVEMENT_PROOF_PG_BIN` set.
-- The two gate scripts and the three #164 test files are byte-identical at `bd83734` and at `main` `9f1c40e9`, the base of #164 (`gate-base-match`), and #165 does not touch them. At #164 head `ebbab18f`, `git diff --name-only 9f1c40e9 ebbab18f -- scripts/` lists exactly the two gate scripts. Against the local release draft `3f7cdf44` (#164 squashed at the older `25d6eb45`), R3d would print `GATE-PINNED-MISMATCH` for the preflight script, `productionPreflight.test.ts`, and `improvementProductionGateDocs.test.ts`. #164 is being revised again (Step 1A), so the reviewer pins the reviewed head in `PR164_REVIEWED_SHA_PLACEHOLDER`.
+- The two gate scripts and the two gate test files (`phiProductionGate.test.ts`, `productionPreflight.test.ts`) are byte-identical at `bd83734` and at `main` `9f1c40e9`, the base of #164 (`gate-base-match`), and #165 does not touch them. `improvementProductionGateDocs.test.ts` and `sync-backend/tests/helpers/caseInsensitiveEnv.ts` exist at neither commit. At #164 head `329ce7f4` (merge base with `main` still `9f1c40e9`), both gate test files import `caseInsensitiveEnv`, `reportFailureNames`, or `runCliInProcess` from that helper (blob `b8199b98`), so R3d pins it as its sixth file. That blob describes `329ce7f4` only. At #164 head `ebbab18f`, `git diff --name-only 9f1c40e9 ebbab18f -- scripts/` lists exactly the two gate scripts. Against the local release draft `3f7cdf44` (#164 squashed at the older `25d6eb45`), R3d would print `GATE-PINNED-MISMATCH` for the preflight script, `productionPreflight.test.ts`, and `improvementProductionGateDocs.test.ts`. #164 is being revised again (Step 1A), so the reviewer pins the reviewed head in `PR164_REVIEWED_SHA_PLACEHOLDER`.
 - The two R3d-neg tests were run by name in the #164 worktree (head `ebbab18f`, with that revision's uncommitted changes in progress, so not a reviewed tree), with synthetic fixtures and no database: 2 passed.
+- The fail-fast R3d-neg and R6 block was tried in two halves, because no tree yet carries both reviewed heads (Linux, non-root user, Nov 23, 2026, synthetic data only, no production access). With `REL` set to #164 head `329ce7f4` and the proof script removed from the extraction list (that head does not carry it), it printed five `extract-ok` lines, `Tests  2 passed | 90 skipped (92)` for the named run, `Tests  161 passed (161)` for both gate test files, `r3d-neg-ok`, and exit status `0`. With `REL` set to #165 head `5ad40444` and only the R6 part, it printed `r6-env-ok`, `PASS` lines for 18a, 18b, 18c, 18d, and 18j, four expected guard self-check `REFUSED:` lines (each followed by its `PASS 0b`–`PASS 0e` line), `RESULT: PASS` as the last proof line, `r6-ok`, and exit status `0`. With `REL` unset, set to a non-commit, or set to `329ce7f4` with the full extraction list, the block stopped at the first failed step (`STOP: REL is not a commit in this clone`, or `EXTRACT-MISMATCH sync-backend/scripts/improvement-analysis-local-proof.mjs`) with exit status `1`, and ran no test and no proof. None of these is a release head, so they do not replace R3d-neg or R6 on `RELEASE_HEAD_SHA_PLACEHOLDER`.
 - No option A release head exists yet. None of R1–R6 (including R3d and R3d-neg) has been run against `RELEASE_HEAD_SHA_PLACEHOLDER`. The local option A check ("Blocked: Release Cut Decision", unpushed tree of `bd83734` + #164 `80195638` + #165 `cf4067b9` + `main`'s `039`, `040`, and runner) is not a release head and does not replace them. They must be run on the head itself.
 
 ### Migration-On-Start Flags (Confirm With Tina, Do Not Change)
@@ -524,11 +567,11 @@ So against the real production env, both scripts are expected to `PASS`. Step 2 
    Copy these three from the connection-detail fields. Never build them by cutting pieces out of a copied `DATABASE_URL`. The full `DATABASE_URL`, with its password, goes **only** into the untracked env file, as a current backend value. It is never copied, pasted, or typed anywhere else: not into chat, a note, a ticket, a screenshot, or another file. The three declarations are not secrets, but they are still not written down outside the env file. They are gate-only declarations: they are not set on any Render service.
 
    **PHI gate values in the preflight file too.** With the flag `true`, the preflight runs the PHI gate itself, on the preflight file. On the enabled `--env-file` path (item 3), it reads nothing from the shell. So `.env.phi-production-preflight.local` must also hold every PHI gate attestation, approval, and owner-window marker that `.env.phi-production.local` holds, with the same values. That includes `PHI_OWNER_GO_NO_GO_CONFIRMED` and the other `PHI_*_CONFIRMED` names. Both files must also hold `NODE_ENV=production` (the backend value, source (a) below). A gate value that is missing from a file is not filled in from anywhere: it fails, by name.
-3. Run both scripts from the fresh extraction (item 1) **with a scrubbed environment**, invoking each one by its verified absolute path under `"$GATE_TMP/scripts/"` and passing each private env file by absolute path (item 2). **Verified at #164 head `446853ab`:** both CLIs send `--env-file` through the same `evaluateEnvFileTarget` function (defined in `scripts/web-sync-phi-production-gate.mjs` and imported by the preflight), and it gives the behavior in the bullets below. The PHI gate calls it with `runPhiProductionGate`. The preflight calls it with `runPreflight`, and passes the file-only view as the database fallback environment, so its `PG*` fallbacks are read from the file too. #164 is still being revised (the env-file loader; see "Parsing" below), and the release pins whichever head is reviewed. So re-check all of the following on `PR164_REVIEWED_SHA_PLACEHOLDER` (R3d pins the files), not only on `446853ab`:
+3. Run both scripts from the fresh extraction (item 1) **with a scrubbed environment**, invoking each one by its verified absolute path under `"$GATE_TMP/scripts/"` and passing each private env file by absolute path (item 2). **Verified at #164 head `446853ab`:** both CLIs send `--env-file` through the same `evaluateEnvFileTarget` function (defined in `scripts/web-sync-phi-production-gate.mjs` and imported by the preflight), and it gives the behavior in the bullets below. The PHI gate calls it with `runPhiProductionGate`. The preflight calls it with `runPreflight`, and passes the file-only view as the database fallback environment, so its `PG*` fallbacks are read from the file too. #164 has been revised since (the env-file loader; see "Parsing" below), and the release pins whichever head is reviewed. So re-check all of the following on `PR164_REVIEWED_SHA_PLACEHOLDER` (R3d pins the files), not only on `446853ab`:
    - **Enabled `--env-file` path: the file alone.** Unless `IMPROVEMENT_SYSTEM_ENABLED` is an explicit `false`, **every** check of both scripts is evaluated against the reviewed env file alone. That includes `NODE_ENV=production`, the auth settings, the PHI owner go/no-go flag (`PHI_OWNER_GO_NO_GO_CONFIRMED`) and every other approval, confirmation, and owner-window flag, the resource and URL targets, the `PG*` and `PHI_DATABASE_*` database target, and the secrets. The shell is not merged in.
    - **Shell-only values never pass.** A variable that a check reads and that only the invoking shell sets never satisfies that check. It is reported as its own failure, by name only, never by value, and the result is `FAIL`. The same holds for any shell-only improvement-relevant variable.
    - **The disabled path is unchanged.** With an explicit `IMPROVEMENT_SYSTEM_ENABLED=false`, the file is still merged over the shell. This step never uses that path: the files hold `true`.
-   - **Parsing.** The env file is parsed with the `dotenv` package installed in `sync-backend/node_modules`, the one the backend itself loads. So an unquoted `#` starts an inline comment, a quoted `#` stays literal, and quotes, escapes, `export`, and multiline values follow `dotenv`. The scripts check the value the backend would read from the same text. If that package cannot be loaded, the script fails closed and asks for `npm ci` in `sync-backend/` (below). At `446853ab`, the loader also rejects the whole file, naming only the variable, when a parsed value contains a NUL or another control character. The #164 revision in progress narrows that rejection to NUL only. Check which rule the reviewed head has; either way, the error names the variable and prints no value.
+   - **Parsing.** The env file is parsed with the `dotenv` package installed in `sync-backend/node_modules`, the one the backend itself loads. So an unquoted `#` starts an inline comment, a quoted `#` stays literal, and quotes, escapes, `export`, and multiline values follow `dotenv`. The scripts check the value the backend would read from the same text. If that package cannot be loaded, the script fails closed and asks for `npm ci` in `sync-backend/` (below). At #164 head `329ce7f4`, the loader rejects the whole file, naming only the variable, when a parsed value contains an embedded NUL, because the backend's `dotenv.populate` into `process.env` would truncate that value at the NUL, so the gates would check a different value than `config.ts` reads. That revision rejects only NUL: other control characters survive into `process.env` intact, so the loader keeps them. (The earlier head `446853ab` also rejected every other control character.) This loader rule does not relax the separate `DATABASE_URL` rules above: a raw space, a control character, or a malformed percent escape in `DATABASE_URL` still fails the preflight's `DATABASE_URL` check, by name only. Re-check both rules on the eventual release pin `PR164_REVIEWED_SHA_PLACEHOLDER`; either way, the error names the variable and prints no value.
 
    If the reviewed #164 does **not** evaluate every enabled-path check against the file alone, or does not fail a shell-only value by name, stop: this plan describes a different gate, and it must be revised and reviewed again before Step 1A.
 
@@ -1250,34 +1293,45 @@ Run this after the deploy that loaded the variable (6.3 under ordering A; Step 4
    ```bash
    set +x +v +a
    case $- in *[xva]*) echo 'shell tracing or allexport still on: stop'; exit 1;; esac
-   unset CCM_TOKEN CCM_SUB
+   unset CCM_TOKEN CCM_SUB CCM_RESP CCM_HTTP CCM_ME_BODY CCM_ROLE
    read -rs -p 'Bearer token (not echoed): ' CCM_TOKEN || { echo; echo 'no token read: stop'; exit 1; }; echo
    read -rs -p 'Step 5 OIDC sub (not echoed): ' CCM_SUB || { echo; echo 'no sub read: stop'; exit 1; }; echo
    test -n "$CCM_TOKEN" && test -n "$CCM_SUB" || { echo 'empty token or sub: stop'; exit 1; }
    set -o pipefail
-   curl -q -sS --proto '=https' --max-redirs 0 \
+   # 1. The transfer itself must succeed. The body and the status code stay in a shell variable, never printed.
+   CCM_RESP=$(curl -q -sS --proto '=https' --max-redirs 0 -w '\n%{http_code}' \
      -K <(printf 'header = "Authorization: Bearer %s"\n' "$CCM_TOKEN") \
-     https://api.cliniccasemanager.app/v1/me \
-     | node -e '
+     https://api.cliniccasemanager.app/v1/me) \
+     || { unset CCM_RESP; echo 'no match (the /v1/me transfer failed): stop'; exit 1; }
+   # 2. The status must be exactly 200.
+   CCM_HTTP=${CCM_RESP##*$'\n'}; CCM_ME_BODY=${CCM_RESP%$'\n'*}; unset CCM_RESP
+   test "$CCM_HTTP" = 200 || { unset CCM_ME_BODY; echo "no match (HTTP status $CCM_HTTP): stop"; exit 1; }
+   # 3. The body's id must equal the Step 5 sub. node exits 0 and prints only the app role on a match.
+   CCM_ROLE=$(printf '%s' "$CCM_ME_BODY" | node -e '
        const sub = require("fs").readFileSync(3, "utf8");
        let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
-         let b; try { b = JSON.parse(s); } catch { console.log("no match (not a /v1/me body)"); return; }
-         const ok = b && typeof b.id === "string" && sub.length > 0 && b.id === sub;
-         console.log(ok ? "match" : "no match"); console.log("app role: " + (b && b.role));
-       });' 3< <(printf '%s' "$CCM_SUB")
+         let b; try { b = JSON.parse(s); } catch { console.log("no match (not a /v1/me body)"); process.exitCode = 1; return; }
+         const ok = b !== null && typeof b === "object" && typeof b.id === "string" && sub.length > 0 && b.id === sub;
+         if (!ok) { console.log("no match"); process.exitCode = 1; return; }
+         console.log(typeof b.role === "string" ? b.role : "(none)");
+       });' 3< <(printf '%s' "$CCM_SUB")) \
+     || { unset CCM_ME_BODY; echo "${CCM_ROLE:-no match}: stop"; exit 1; }
+   unset CCM_ME_BODY CCM_HTTP
+   # 4. Only now, with all three checks passed:
+   echo match; echo "app role: $CCM_ROLE"
    ```
 
    - The block is for Bash (`read -s -p` and `<(…)` are Bash features).
-   - **Every failed step stops.** The block is not wrapped in a subshell, because the POST in step 3 must reuse the same `CCM_TOKEN` in the same session. So each step that can fail has its own `|| exit 1` instead: tracing or `allexport` still on, a `read` that ends without input, or an empty token or subject. `exit` ends this terminal session, which also discards both variables; open a clean one and start the step again. `set -o pipefail` makes a failed `curl` fail the pipeline too. The `node` side already prints `no match` for anything that is not a `/v1/me` body, so a failed request can never print `match`.
+   - **Every failed step stops, and `match` comes last.** The block is not wrapped in a subshell, because the POST in step 3 must reuse the same `CCM_TOKEN` in the same session. So each step that can fail has its own `|| { …; exit 1; }` instead: tracing or `allexport` still on, a `read` that ends without input, an empty token or subject, a failed `curl` transfer, an HTTP status other than `200`, or a body whose `id` is not the Step 5 `sub`. `exit` ends this terminal session, which also discards every `CCM_` variable; open a clean one and start the step again. `match` is printed by the shell only on the last line, after all three checks passed: `curl` exited `0` (so the transfer completed; a truncated transfer, a TLS error, or a refused redirect is non-zero even when a complete JSON object already arrived), the status code that `-w '\n%{http_code}'` appends is exactly `200`, and `node` exited `0` on an `id` that equals the `sub`. Nothing streams from `curl` straight into the comparison, so a `match` can no longer be printed before the shell knows the transfer succeeded. On failure the block prints a `no match (…): stop` line with the reason (the HTTP status code, never the body) and exits. The `/v1/me` body (which holds the `id` and email) stays only in the shell variable `CCM_ME_BODY`, reaches `node` through a pipe from the `printf` built-in, and is unset right after the comparison; it is never printed or written to a file.
    - `set +x +v +a` comes **before** the token is read. With shell tracing (`set -x`, `xtrace`) on, the shell prints each command after expansion, so the `printf` line would print the expanded bearer token to the terminal or to a trace file (`BASH_XTRACEFD`). With `allexport` (`set -a`) on, every variable the shell assigns, including the two `read`s, is exported, so `CCM_TOKEN` and `CCM_SUB` would land in the environment of `curl`, `node`, and every later child process, where a crash report, a debug option, or another process's view of the environment could expose them. Turning tracing off does not turn `allexport` off; `+a` does. The `case` line stops if tracing or `allexport` is still on. If the session was started with either (for example `bash -x`, or a profile that sets `set -a`), close it and open a clean one. Do not turn either back on in this session.
    - `unset CCM_TOKEN CCM_SUB` comes after `+a` and before the `read`s. A variable inherited from the parent environment (or exported earlier in the session) keeps its export attribute when `read` assigns it, even with `allexport` off. `unset` removes the variable together with that attribute, so the values read next are plain shell variables that no child process inherits.
    - The subject reaches `node` only through file descriptor 3 (`3< <(printf '%s' "$CCM_SUB")`), the same private-pipe pattern as the header. It is not on any command line and not in `node`'s environment. `printf` is a shell built-in. An empty subject never prints `match`.
    - `-q` must be the **first** `curl` argument. It stops `curl` from reading the operator's default config file (`.curlrc` / `_curlrc`, also through `CURL_HOME` or `XDG_CONFIG_HOME`). A default config can carry `--trace`, `--trace-ascii`, `--verbose`, `--libcurl`, or `--output` options; a trace file would keep the request headers, including the bearer token, even though the header itself goes through a pipe. `-q` anywhere else is ignored for this purpose. The explicit `-K <(…)` below is still read.
    - `-K <(printf …)` passes the header through a pipe, so the token is not on the `curl` command line, where other processes could see it. `printf` is a shell built-in.
-   - Continue to the POST only if the output is `match`. `no match`, an error, a `401`, or a `403` is a stop. Do not POST, and ask Tina. A mismatch means the token belongs to a different user than the one Step 5 checked.
+   - Continue to the POST only if the block ended with `match` and `app role: …` and the session is still open. Any `no match (…): stop` line, including `HTTP status 401` or `403`, or a closed session, is a stop. Do not POST, and ask Tina. A mismatch means the token belongs to a different user than the one Step 5 checked.
    - The POST must use the **same** `CCM_TOKEN` variable, in the same session, right after the check. If Tina gets a new token for any reason (expiry, a new sign-in, a different tool), the check is redone with the new token before the POST.
    - The app role printed here is the Entra app role, not the membership role. The membership role (`owner` or `admin`) was checked by 5e.
-   - Checked locally with synthetic values only (Bash, Node 24): after `set -a` and an inherited exported `CCM_TOKEN`, the three opening lines left `env` showing no `CCM_` variable, `node` saw no `CCM_` variable in `process.env`, and it read the subject from descriptor 3. With `set -a` still on, the `case` line stopped.
+   - Checked locally with synthetic values only (Bash, Node 24): after `set -a` and an inherited exported `CCM_TOKEN`, the three opening lines left `env` showing no `CCM_` variable, `node` saw no `CCM_` variable in `process.env`, and it read the subject from descriptor 3. With `set -a` still on, the `case` line stopped. With `curl` replaced by a synthetic stub (Bash 5, Nov 23, 2026), the block printed `match` and `app role: …` and kept the session open only for a complete transfer with status `200` and a matching `id`. A stub that delivered a complete matching JSON body but exited `18` (partial transfer) printed `no match (the /v1/me transfer failed): stop`; a `401` printed `no match (HTTP status 401): stop`; a different `id` printed `no match: stop`; a non-JSON body printed `no match (not a /v1/me body): stop`; each ended the session without printing `match`.
    - When she is done, she runs `unset CCM_TOKEN CCM_SUB` and closes the terminal.
 3. **[TINA YES: admin analysis run]** Only after step 2 printed `match` for the token she is about to use, Tina, from the same private terminal session, triggers one analysis run with that token:
    - Send `POST https://api.cliniccasemanager.app/v1/improvement/admin/analysis-runs` with body `{"schemaVersion":"1.0.0"}`, using the same `CCM_TOKEN` and the same header method as step 2.
@@ -1645,8 +1699,8 @@ Each box is a separate yes, given at the time of the step. A box marked *(if nee
 Records that must exist first. These are not yeses, and no production action is involved:
 
 - [ ] **Release-cut decision** — **BLOCKED until Tina decides.** Option (A) carry `main`'s `039`, `040`, and runner change on the release, together with #165's `041` and `042`; (B) wait and ship from `main` under a separately reviewed plan; or (C) another reviewed reconciliation plan that passes the gap-free 1B.3 post-check (through `42`, with the replay-key table and its retention index), leaves a ledger on which a later `main` test migration (`043`) applies, and passes R6 including 18j. Record the date, the option, and the reviewer. This is a decision, not a yes for any action ("Blocked: Release Cut Decision").
-- [ ] **Release Branch Verification** — R1–R6 pass for `RELEASE_HEAD_SHA_PLACEHOLDER` in the option A form: R3b (every `sync-backend/src` file and #165 improvement script equals `bd83734` plus `main`'s `migrate.ts`, `039`, `040`, plus the reviewed `PR165_REVIEWED_SHA_PLACEHOLDER` diff), R3c (`routes/improvement.ts`, `postgresImprovementStore.ts`, `migrate.ts`, `041`, and `042` equal the pinned #165 blobs), R3d (both root gate scripts and the three #164 test files equal the pinned `PR164_REVIEWED_SHA_PLACEHOLDER` blobs), R3d-neg (on the release tree, with synthetic fixtures only, a mismatched PHI database target fails and a matching one passes), R4 (migrations `001`–`038` unchanged, plus `main`'s `039`/`040` byte for byte, plus the reviewed `041` and `042`, 42 files, no gap), and R6 (the synthetic 121-day-old upload proof passes on the exact release tree, on local Linux with readable procfs as a non-root user (`r6-env-ok`), with `DATABASE_URL` unset and the proof's own disposable cluster from `IMPROVEMENT_PROOF_PG_BIN`: exit status `0`, `PASS` for 18a–18d and 18j (retry after raw-event expiry), `RESULT: PASS`). R3d and R3d-neg are recorded before Step 1A runs either script with the proposed production env. No occurrence of any of the three placeholders is left in the copy of this plan in use. Under option B or C, the revised plan's checks replace this box.
-- [ ] **Step 1A result** — only after the Release Branch Verification box (R3d and R3d-neg included) is recorded; from a fresh `git archive` extraction of `RELEASE_HEAD_SHA_PLACEHOLDER` (two `extract-ok` lines, never a working tree), with both env files in the owner-only directory passing `dir-private-ok` and `file-private-ok`, against the proposed env with the real `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`: both scripts `PASS` under `env -i PATH="$PATH"` (no `npm run`, no inherited shell env), the manual `DATABASE_URL` match is `pass` (the `PHI_DATABASE_HOST`/`PHI_DATABASE_DB_NAME`/`PHI_DATABASE_PORT` declarations come from the PHI database's connection details, and the host is the one `DATABASE_URL` actually uses), and all three manual file-to-production matches are `pass`: (a) backend values against the backend service, (b) `VITE_*` values against the deployed web static site's build settings, with no env change saved after its live deploy, and (c) `CSP_CONNECT_SRC` against the live `connect-src` header. Record the date, the SHA, and the results only, no values. This record must exist before the flag box.
+- [ ] **Release Branch Verification** — R1–R6 pass for `RELEASE_HEAD_SHA_PLACEHOLDER` in the option A form: R3b (every `sync-backend/src` file and #165 improvement script equals `bd83734` plus `main`'s `migrate.ts`, `039`, `040`, plus the reviewed `PR165_REVIEWED_SHA_PLACEHOLDER` diff), R3c (`routes/improvement.ts`, `postgresImprovementStore.ts`, `migrate.ts`, `041`, and `042` equal the pinned #165 blobs), R3d (both root gate scripts, the three #164 test files, and the shared test helper `sync-backend/tests/helpers/caseInsensitiveEnv.ts` equal the pinned `PR164_REVIEWED_SHA_PLACEHOLDER` blobs: six `gate-pinned-ok` lines, plus `gate-base-match` and `gate-helper-new-in-164`), R3d-neg (on the release tree, with synthetic fixtures only, a mismatched PHI database target fails and a matching one passes: `r3d-neg-ok`), R4 (migrations `001`–`038` unchanged, plus `main`'s `039`/`040` byte for byte, plus the reviewed `041` and `042`, 42 files, no gap), and R6 (the synthetic 121-day-old upload proof passes on the exact release tree, on local Linux with readable procfs as a non-root user (`r6-env-ok`), with `DATABASE_URL` unset and the proof's own disposable cluster from `IMPROVEMENT_PROOF_PG_BIN`: exit status `0`, `PASS` for 18a–18d and 18j (retry after raw-event expiry), `RESULT: PASS`, `r6-ok`). R3d-neg and R6 count only from the one fail-fast block on a fresh extraction of the release tree (six `extract-ok` lines, `release-tree checks exit status: 0`), never from a working tree. R3d and R3d-neg are recorded before Step 1A runs either script with the proposed production env. No occurrence of any of the three placeholders is left in the copy of this plan in use. Under option B or C, the revised plan's checks replace this box.
+- [ ] **Step 1A result** — only after the Release Branch Verification box (R3d and R3d-neg included) is recorded; from a fresh `git archive` extraction of `RELEASE_HEAD_SHA_PLACEHOLDER` (two `extract-ok` lines, never a working tree), with both env files in the owner-only directory passing the private-file check (`private-check-ok`, printed only after the directory, both files, and the two-entry count pass), against the proposed env with the real `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`: both scripts `PASS` under `env -i PATH="$PATH"` (no `npm run`, no inherited shell env), the manual `DATABASE_URL` match is `pass` (the `PHI_DATABASE_HOST`/`PHI_DATABASE_DB_NAME`/`PHI_DATABASE_PORT` declarations come from the PHI database's connection details, and the host is the one `DATABASE_URL` actually uses), and all three manual file-to-production matches are `pass`: (a) backend values against the backend service, (b) `VITE_*` values against the deployed web static site's build settings, with no env change saved after its live deploy, and (c) `CSP_CONNECT_SRC` against the live `connect-src` header. Record the date, the SHA, and the results only, no values. This record must exist before the flag box.
 - [x] **Gate decision** — resolved by Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT (relayed by Casey), implemented in #164. Nothing to approve now ("Resolved: The iPhone Gate Conflict").
 - [ ] **Step 6 ordering** — A (separate posture deploy) or B (one deploy). This is a choice, not a yes for any action.
 

@@ -230,6 +230,22 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         return savedBackendURL == normalizedBackendURL
     }
 
+    /// Read-only snapshot that binds one improvement upload run to the saved backend, account and Microsoft Entra
+    /// session. Nil when the edited backend differs from the saved one or no session is saved. Exposes no token.
+    var improvementUploadConnectionIdentity: ImprovementUploadConnectionIdentity? {
+        guard let savedBackendURL = defaults.string(forKey: Self.backendURLDefaultsKey),
+              let normalizedBackendURL = try? normalizedBackendURL(from: backendURL),
+              savedBackendURL == normalizedBackendURL,
+              let session = try? oidcSessionStore.loadSession() else {
+            return nil
+        }
+        return ImprovementUploadConnectionIdentity(
+            backendURL: savedBackendURL,
+            accountIdentifier: defaults.string(forKey: Self.accountIdentifierDefaultsKey) ?? "",
+            accessToken: session.accessToken
+        )
+    }
+
     var canApproveCompleteSnapshotSyncTarget: Bool {
         guard let savedBackendURL = defaults.string(forKey: Self.backendURLDefaultsKey),
               let savedAccount = defaults.string(forKey: Self.accountIdentifierDefaultsKey),
@@ -405,10 +421,44 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         return nil
     }
 
+    /// Improvement-upload token lookup. Unlike the general sync path, a refresh that completes after the saved
+    /// backend, account or session changed (another sign-in, disconnect, or a refresh by another feature) neither
+    /// saves nor clears credentials: the result is discarded and `ImprovementUploadConnectionChangedError` is thrown,
+    /// so the newer connection's session and bearer token are left exactly as they are.
     @MainActor
     func validOIDCAccessTokenForImprovementUpload() async throws -> String? {
         guard let session = try oidcSessionStore.loadSession() else { return nil }
-        return try await validOIDCAccessToken(from: session)
+        if let accessToken = session.usableAccessToken(now: now()) {
+            bearerToken = accessToken
+            return accessToken
+        }
+        guard let refreshToken = session.refreshToken?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !refreshToken.isEmpty else {
+            return nil
+        }
+        // Captured before the only suspension point below.
+        let originBackendURL = defaults.string(forKey: Self.backendURLDefaultsKey)
+        let originAccount = defaults.string(forKey: Self.accountIdentifierDefaultsKey)
+        func originIsStillSaved() -> Bool {
+            defaults.string(forKey: Self.backendURLDefaultsKey) == originBackendURL &&
+                defaults.string(forKey: Self.accountIdentifierDefaultsKey) == originAccount &&
+                (try? oidcSessionStore.loadSession()) == session
+        }
+
+        let refreshed: WebCDLSyncOIDCTokenSession
+        do {
+            refreshed = try await oidcAuthenticator.refreshAccessToken(refreshToken: refreshToken)
+        } catch WebCDLSyncOIDCDeviceCodeAuthError.sessionExpiredRequiresSignIn {
+            guard originIsStillSaved() else { throw ImprovementUploadConnectionChangedError() }
+            try? oidcSessionStore.deleteSession()
+            try? tokenStore.deleteToken()
+            bearerToken = ""
+            tokenStorageMessage = WebCDLSyncOIDCDeviceCodeAuthError.sessionExpiredRequiresSignIn.userMessage
+            throw WebCDLSyncOIDCDeviceCodeAuthError.sessionExpiredRequiresSignIn
+        }
+        guard originIsStillSaved() else { throw ImprovementUploadConnectionChangedError() }
+        try saveOIDCSession(refreshed)
+        return refreshed.accessToken
     }
 
     @MainActor

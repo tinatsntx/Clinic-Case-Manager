@@ -66,6 +66,7 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     OIDC_AUTH_DIAGNOSTICS_ENABLED: "false",
     SEED_SYNTHETIC_DATA: "false",
     RUN_MIGRATIONS_ON_START: "false",
+    NODE_ENV: "production",
     ...overrides
   };
 }
@@ -788,6 +789,55 @@ describe("PHI production resource gate", () => {
       PHI_OWNER_GO_NO_GO_CONFIRMED: "true"
     });
     expect(disabled.status, disabled.stdout + disabled.stderr).toBe(0);
+  });
+
+  // Astra round 13 P1: the standalone gate requires NODE_ENV=production on the enabled path, read from the reviewed
+  // file alone. Omitting it (the backend boots as development) or setting another value fails by name.
+  it("requires NODE_ENV=production in the reviewed --env-file when the improvement runtime is enabled", () => {
+    const enabledFile: Record<string, string | undefined> = validEnv({
+      IMPROVEMENT_SYSTEM_ENABLED: "true",
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+    });
+    const control = runGateCli(envFileText(enabledFile), {});
+    expect(control.status, control.stdout + control.stderr).toBe(0);
+
+    // The Astra repro: the file omits NODE_ENV and only the reviewer's shell supplies production.
+    const shellOnly = runGateCli(envFileText({ ...enabledFile, NODE_ENV: undefined }), { NODE_ENV: "production" });
+    expect(shellOnly.status, shellOnly.stdout).toBe(1);
+    expect(cliFailureNames(shellOnly.stdout)).toEqual(["NODE_ENV", "NODE_ENV"]);
+    expect(shellOnly.stdout).toContain("NODE_ENV is set only in the reviewer's shell");
+    expect(shellOnly.stdout).toContain("Set NODE_ENV=production");
+
+    // Omitted everywhere: the backend defaults to development.
+    const omitted = runGateCli(envFileText({ ...enabledFile, NODE_ENV: undefined }), {});
+    expect(omitted.status, omitted.stdout).toBe(1);
+    expect(cliFailureNames(omitted.stdout)).toEqual(["NODE_ENV"]);
+
+    // The Astra repro: the file explicitly sets a non-production NODE_ENV, even with production in the shell.
+    for (const nodeEnv of ["staging", "development", "test", ""]) {
+      for (const shellEnv of [{}, { NODE_ENV: "production" }]) {
+        const outcome = runGateCli(envFileText({ ...enabledFile, NODE_ENV: nodeEnv }), shellEnv);
+        expect(outcome.status, nodeEnv + outcome.stdout).toBe(1);
+        expect(cliFailureNames(outcome.stdout), nodeEnv).toEqual(["NODE_ENV"]);
+      }
+    }
+
+    // The disabled path is unchanged: the standalone gate does not check NODE_ENV there.
+    const disabled = runGateCli(envFileText({ ...validEnv(), NODE_ENV: "staging" }), {});
+    expect(disabled.status, disabled.stdout + disabled.stderr).toBe(0);
+  });
+
+  it("requires NODE_ENV=production for the enabled improvement runtime without --env-file", async () => {
+    for (const nodeEnv of [undefined, "", "staging", "development"]) {
+      const result = await run({
+        IMPROVEMENT_SYSTEM_ENABLED: "true",
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        NODE_ENV: nodeEnv
+      });
+      expect(result.ok, String(nodeEnv)).toBe(false);
+      expect(failureNames(result), String(nodeEnv)).toEqual(["NODE_ENV"]);
+    }
+    expect((await run({ NODE_ENV: undefined })).ok).toBe(true);
   });
 
   // Astra round 11 P1: the gate parses --env-file with the backend's own dotenv, so an unquoted inline comment does

@@ -1185,9 +1185,10 @@ describe("web sync production preflight", () => {
 
     // The Astra repro: the file omits NODE_ENV (the backend would default to development) and only the shell says
     // production. The shell value is ignored, the production check fails, and the shell-only variable is named.
+    // Since Astra round 13 the embedded PHI gate also requires NODE_ENV=production, so the enabled flag fails too.
     const shellNodeEnv = runPreflightCli({ ...targetFile, NODE_ENV: undefined }, { NODE_ENV: "production" });
     expect(shellNodeEnv.status, shellNodeEnv.stdout).toBe(1);
-    expect(cliFailureNames(shellNodeEnv.stdout)).toEqual(["NODE_ENV", "NODE_ENV"]);
+    expect(cliFailureNames(shellNodeEnv.stdout)).toEqual(["NODE_ENV", "NODE_ENV", "IMPROVEMENT_SYSTEM_ENABLED"]);
     expect(shellNodeEnv.stdout).toContain("NODE_ENV is set only in the reviewer's shell");
     expect(shellNodeEnv.stdout).toContain("Set NODE_ENV=production.");
 

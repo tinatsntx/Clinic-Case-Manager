@@ -351,6 +351,15 @@ function validateImprovementRuntime(env, failures) {
     "IMPROVEMENT_HASH_SECRET",
     "Set IMPROVEMENT_HASH_SECRET to a server-only secret of at least 32 characters, or set IMPROVEMENT_SYSTEM_ENABLED=false."
   );
+  // Astra round 13: the enabled runtime is PHI production only. config.ts defaults an unset NODE_ENV to
+  // development, so the standalone gate requires NODE_ENV=production here, the same rule the shared preflight
+  // applies (trimmed, exact). With --env-file this is read from the reviewed file alone.
+  pushIf(
+    failures,
+    trim(env.NODE_ENV) !== "production",
+    "NODE_ENV",
+    "Set NODE_ENV=production; the bounded improvement runtime may be enabled only in PHI production (an unset NODE_ENV boots as development)."
+  );
 }
 
 // Owner decision, Tina Whatley, Nov 23, 2026, 12:57 PM CT (relayed by Casey): allow

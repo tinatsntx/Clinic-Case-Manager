@@ -58,6 +58,16 @@ describe("bounded improvement PHI production switch-on docs", () => {
     );
   });
 
+  it("documents that the standalone PHI gate requires NODE_ENV=production on the enabled path", () => {
+    for (const path of ["docs/bounded-continuous-improvement.md", "docs/web-sync/phi-production-runbook.md"]) {
+      expect(readRepoFile(path), path).toContain(
+        "With the flag `true`, the standalone PHI gate also requires `NODE_ENV=production` (trimmed, exact)"
+      );
+    }
+    const gate = readRepoFile("scripts/web-sync-phi-production-gate.mjs");
+    expect(gate).toContain('trim(env.NODE_ENV) !== "production",\n    "NODE_ENV",');
+  });
+
   it("points the PHI runbook at the gate rule without enabling anything", () => {
     const runbook = readRepoFile("docs/web-sync/phi-production-runbook.md");
 

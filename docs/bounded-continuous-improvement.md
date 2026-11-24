@@ -70,7 +70,7 @@ PHI_DATABASE_DB_NAME=<Postgres database name of the approved PHI database>
 PHI_DATABASE_PORT=5432
 ```
 
-Both gates reject a whitespace-padded truthy flag such as `" true "`, because `config.ts` reads it as disabled. `IMPROVEMENT_SYSTEM_ENABLED=false` still passes, an unset or unrecognized flag still fails, and the secret value is never printed.
+Both gates reject a whitespace-padded truthy flag such as `" true "`, because `config.ts` reads it as disabled. With the flag `true`, the standalone PHI gate also requires `NODE_ENV=production` (trimmed, exact), as the preflight does, because `config.ts` boots an unset `NODE_ENV` as `development`; with `--env-file` it must be set in the reviewed file. `IMPROVEMENT_SYSTEM_ENABLED=false` still passes, an unset or unrecognized flag still fails, and the secret value is never printed.
 
 Limits of this decision:
 

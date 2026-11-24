@@ -10,7 +10,9 @@ This runbook is a plan. It is not a deployment approval by itself.
 - The switch-on ships from a release branch, `eddie/improvement-release-bd83734`. It is **not** a redeploy of `bd83734` and **not** a deploy of `main` (see "What `bd83734` Contains And What The Release Branch Adds").
 - Analysis of behavior-only improvement events is approved (Step 6).
 
-The release-branch head commit is written here as `RELEASE_HEAD_SHA_PLACEHOLDER`. The reviewed head commit of the #165 pull request (branch `eddie/improvement-analysis-job`) is written as `PR165_REVIEWED_SHA_PLACEHOLDER`; Release Branch Verification R3b uses it as the source of the reviewed `migrate.ts` hunk. Before this plan is used, the reviewer replaces every occurrence of each placeholder with the full 40-character SHA it names. If any occurrence of either placeholder is still there, stop.
+The release-branch head commit is written here as `RELEASE_HEAD_SHA_PLACEHOLDER`. The reviewed head commit of the #165 pull request (branch `eddie/improvement-analysis-job`) is written as `PR165_REVIEWED_SHA_PLACEHOLDER`; Release Branch Verification R3b and R3c use it as the source of the reviewed #165 diff and of the pinned #165 file blobs. Before this plan is used, the reviewer replaces every occurrence of each placeholder with the full 40-character SHA it names. If any occurrence of either placeholder is still there, stop.
+
+**Status: the release cut is BLOCKED pending a decision by Tina.** The release head needs migration `041`, and no release that follows the current rule for the release branch ("no `main` commits, no `039`/`040`") can apply `041` while also leaving a migration ledger that `main` accepts. The options are in "Blocked: Release Cut Decision". Until Tina picks one and that choice is reviewed, the Release Branch Verification below cannot be completed and nothing from Step 1 on starts.
 
 None of these decisions covers running any step. They cover writing this plan and the related draft code. Every step marked **[TINA YES]** needs Tina's own, separate, explicit yes at the time it is run. A yes for one step does not carry over to the next step or to a later attempt.
 
@@ -28,7 +30,7 @@ Synthetic examples only. Do not put real names, patient identifiers, OIDC user I
 
 ## What The Code Does
 
-The facts below are from commit `bd83734`. The improvement route, the improvement stores, migration 035, and `server.ts` are byte-identical on `main`. The relevant parts of `config.ts` and `app.ts` did not change either. The release branch keeps every fact below. It adds one admin route, one env var, receipt-anchored event retention with one migration (`041`), and one reviewed migration-runner change (dotenv loading only), listed after the bullets.
+The facts below are from commit `bd83734`. The improvement route, the improvement stores, migration 035, and `server.ts` are byte-identical on `main`. The relevant parts of `config.ts` and `app.ts` did not change either. The release branch keeps every fact below. It adds one admin route, one env var, receipt-anchored event retention with one migration (`041`), and one reviewed migration-runner change (dotenv loading only), listed after the bullets. Under option A of "Blocked: Release Cut Decision" it would also carry `main`'s migrations `039` and `040` and `main`'s migration-runner change (no-transaction support).
 
 - `IMPROVEMENT_SYSTEM_ENABLED` defaults to `false`. When it is not true, an `onRequest` hook answers every `/v1/improvement/*` route with `404 {"error":"not_found"}`. This happens before authentication. When the flag is on, a caller with no token gets `401 {"error":"authentication_required"}`.
 - When the flag is on, `IMPROVEMENT_HASH_SECRET` must be at least 32 characters after trimming. If it is not, `loadConfig()` throws, the process exits, and the service does not boot.
@@ -43,15 +45,48 @@ What the release branch adds, from the draft #165 diff (branch `eddie/improvemen
 - `POST /v1/improvement/admin/analysis-runs`. It uses the same flag hook, the same `viewer` role check, the same exact-membership scope, and the same owner-or-admin check as the other admin routes. A human triggers each run. Nothing schedules it, and it never releases.
 - `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS`. It is empty by default. `loadConfig()` parses it at **every** boot, **even when `IMPROVEMENT_SYSTEM_ENABLED` is off**. A malformed value stops the server from booting, so the service does not go live (Step 6.2 lists the rules). At `bd83734` the variable is not read at all.
 - Old behavior-only events are accepted. `POST /v1/improvement/events/batch` no longer rejects a batch because an event's `occurredAt` is more than 90 days old. Events of any age pass, as long as they pass the full schema validation. An event more than 5 minutes in the future, or a schema failure, still makes the whole batch fail with `400`. Inside an accepted batch, each event is stored on its own: an event ID the account already has counts as `already received` (`ON CONFLICT DO NOTHING`), and the rest are inserted. If a stored event with the same ID has different content, the whole batch rolls back with `409 improvement_event_replay_conflict`.
-- Retention is anchored on server receipt. Each new event row gets `received_at` = the server's insert time and `expires_at` = the later of `occurredAt` and `received_at`, plus 90 days. So an event that waited on the phone for more than 90 days is kept for 90 days after it reaches the server. Before, it arrived already expired. The upload request itself no longer deletes expired rows. Only the 15-minute retention maintenance does.
-- The analysis and summary windows did **not** move. They still count events whose `occurredAt` is inside the last 90 days at the time of the run. An old event can be stored and still be outside that window (Step 8.1).
-- One migration, `041_improvement_event_receipt_retention.sql`. It drops the 035 check constraint `improvement_events_expiry` (`expires_at = occurred_at + 90 days`) and adds it back with two allowed forms: the 035 form, **or** `expires_at = GREATEST(occurred_at, received_at) + 90 days`. It adds no table or column, and it rewrites or deletes no row. Rows written under 035 keep their expiry. It is additive in effect: every row valid before stays valid, and `bd83734`'s own insert (the 035 form) still passes. **The release code needs it.** Without 041, the release head's insert breaks the 035 constraint for every event whose `occurredAt` is in the past, so every upload batch fails (the device keeps the batch and retries). Step 1B covers 041, and it is **blocked** today ("Release Branch Verification", R4 notes).
+- Retention is anchored on server receipt. Each new event row gets `received_at` = the server's insert time and `expires_at` = the later of `occurredAt` and `received_at`, plus 90 days. So an event that waited on the phone for more than 90 days is kept for 90 days after it reaches the server. Before, it arrived already expired.
+- **An accepted upload batch deletes rows before it inserts.** This is unchanged from `bd83734` and is still in current #165 (`PostgresImprovementStore.appendEvents`). Each accepted batch runs in **one** database transaction (`BEGIN` … `COMMIT` on one connection). In order, it: (1) deletes the **caller's account's** expired events (`improvement_events` where `expires_at` is at or before the transaction's start time); (2) deletes expired daily aggregates in **every account** (`improvement_daily_aggregates` where `expires_on`, which is the aggregate day plus 13 months, is at or before today), with no account filter; (3) inserts each new event; (4) adds each newly inserted event to its account's daily aggregate for the event's `occurredAt` day. If any event hits a replay conflict, the whole transaction rolls back, deletes included, and the device gets `409`. A batch rejected with `400` (schema or future time) or `403` writes nothing. Scheduled retention maintenance (at boot and every 15 minutes, while the flag is on) also deletes expired events and expired daily aggregates in every account, and marks expired releases and candidates `expired`. Step 8.1 lists what the upload yes must cover.
+- **Analysis and the summary use different windows.** The summary (`GET /v1/improvement/summary`) did not move. It is an `occurredAt` view: daily aggregates for days in the last 90 days, and contributor counts from events whose `occurredAt` is in the last 90 days. The analysis snapshot **did** move. In current #165 it selects every retained event of the account, `expires_at > statement_timestamp()`, which is the retention rule itself. So a 120-day-old event received today is in the analysis snapshot for 90 days after it arrives, even though its `occurredAt` is outside the summary's 90-day window. Two later checks still limit what that old event can do: it can count only as baseline (`builtin.v1`) evidence, never as canary evidence (the served-release check compares both `occurred_at` and `received_at` with the release's stage start and the contributor's assignment); and a run whose newest counted `occurredAt` is more than 90 days old stops with `stale_evidence_hold` and persists nothing (the candidate expiry is the start of that UTC day plus 90 days). Step 8.1 gives the effect on the device backlog.
+- One migration, `041_improvement_event_receipt_retention.sql`. It drops the 035 check constraint `improvement_events_expiry` (`expires_at = occurred_at + 90 days`) and adds it back with two allowed forms: the 035 form, **or** `expires_at = GREATEST(occurred_at, received_at) + 90 days`. It adds no table or column, and it rewrites or deletes no row. Rows written under 035 keep their expiry. It is additive in effect: every row valid before stays valid, and `bd83734`'s own insert (the 035 form) still passes. **The release code needs it.** Without 041, the release head's insert breaks the 035 constraint for every event whose `occurredAt` is in the past, so every upload batch fails (the device keeps the batch and retries). Step 1B covers 041, and it is **blocked** today ("Blocked: Release Cut Decision").
 - Apart from 041's constraint change, the analysis run reads and writes only tables created by migration 035.
-- One reviewed migration-runner change, in `sync-backend/src/db/migrate.ts`. It is not a migration. #165 moves dotenv loading from module scope to the migration CLI entry point. It removes the top-level `import "dotenv/config";` and adds `require("dotenv/config");` as the first line inside `if (require.main === module)`, plus four comment lines. Nothing else in the file changes: no SQL, no ledger, lock, or transaction logic. The only file added under `sync-backend/src/db/migrations/` is `041` (above). There is no `039` or `040`. Why this is safe here:
+- One reviewed migration-runner change, in `sync-backend/src/db/migrate.ts`. It is not a migration. #165 moves dotenv loading from module scope to the migration CLI entry point. It removes the top-level `import "dotenv/config";` and adds `require("dotenv/config");` as the first line inside `if (require.main === module)`, plus four comment lines. Nothing else in that hunk changes: no SQL, no ledger, lock, or transaction logic. Why the dotenv move is safe here:
   - `npm run migrate` and `node dist/db/migrate.js` still load dotenv first, as before.
   - Importing `runMigrations` no longer reads a working-directory `.env` as a side effect. `src/server.ts` already starts with `import "dotenv/config";` at `bd83734`, so the server's boot (including `RUN_MIGRATIONS_ON_START`) loads the same env as before.
   - On Render there is no `.env` file in the image. The env comes from the service settings, so production behavior does not change either way.
-  - The release must carry **only** this change in `migrate.ts`. On `main`, `migrate.ts` also has the `-- ccm:no-transaction` runner support that came with #149 (for migration 040). That support must **not** be on the release branch. Release Branch Verification R3b checks this.
+- **The runner and the migration numbering decide whether 041 can be applied at all.** The runner (`sync-backend/src/db/migrate.ts`, the same sequence rules at `bd83734`, on `main`, and in #165) refuses a numbering gap, both in the migration files and in the `ccm_schema_migrations` ledger ("R4 notes"). `041` comes after `main`'s `039` and `040`. So the only way to apply `041` and leave a gap-free ledger that `main` accepts is to apply `039` and `040` with it. And `main`'s `040` (`CREATE INDEX CONCURRENTLY`, marked `-- ccm:no-transaction`) needs `main`'s newer runner, which adds no-transaction support (73 lines added and 3 removed against `bd83734`). With `bd83734`'s runner, applying `039` and `040` fails at `040`. Both facts were verified locally on a disposable synthetic Postgres while this plan was written. That is why the release cut is blocked ("Blocked: Release Cut Decision").
+
+## Blocked: Release Cut Decision (Tina)
+
+**What is blocked.** The release cut itself, and with it Step 1B (migration 041) and everything from Step 1 on. The facts:
+
+- The release head's insert needs `041` ("What The Code Does").
+- The runner refuses a gap in the migration files. A release directory of `001`–`038` plus `041` makes it stop with `Migration sequence is missing version 039.` before it connects to any database.
+- The runner also refuses a gap in the ledger. A ledger of `1..38, 41` makes every later runner, including `main`'s, stop with `Migration ledger is missing version 039.` **before** it applies any pending migration. So `main` could never apply its `039` and `040` (or anything after them) on that database.
+- `main`'s `040` needs `main`'s newer runner (no-transaction support). `bd83734`'s runner fails at `040`.
+- The current owner rule for the release branch is "no `main` commits, no `039`/`040`". Under that rule, no release can both apply `041` and leave a gap-free ledger that `main` accepts.
+
+**Not options.** These are excluded and are not offered on their own:
+
+- A runner change that only allows a gap. It could apply `041` alone, but the ledger would be `1..38, 41`. That fails the gap-free 1B.3 post-check, and `main`'s runner rejects that ledger before it applies anything. Any plan that changes the runner falls under option C and must pass the same checks.
+- Applying the 041 SQL by hand in `psql`, with or without a hand-written ledger row ("R4 notes").
+- Renumbering `041` as `039`. `main` already has a different `039`, and the runner stops on a renamed or changed version.
+- Setting `RUN_MIGRATIONS_ON_START=true`.
+
+**The decision Tina must make.** Choosing an option is Tina's decision. It is not a yes for any action. Every later action keeps its own separate yes (Step 1B.1 read, 1B.2 write, 1B.3 read, deploy, and so on). Record the date, the option, and who reviewed it, with no values.
+
+- **(A) Carry `main`'s `039`, `040`, and runner change on the release.** The release becomes `bd83734` plus #164, plus #165, plus byte-identical copies of `main`'s `039_cdl_case_sync_changed_at.sql`, `040_cdl_case_sync_feed_index.sql`, and `main`'s `migrate.ts` (with the #165 dotenv hunk on top, so it equals the #165 file). The copies are file content in a reviewed release commit, not `main` commits, so the release still carries no #149 server code and no dependency changes from `main` (R2). Both migrations are reviewed `main` migrations and additive: `039` adds a nullable `cdl_cases.sync_xid` column (`xid8`) whose default applies only to new rows; existing rows stay `NULL` and the table is not rewritten. `040` builds one index with `CREATE INDEX CONCURRENTLY`, outside a transaction. In one approved PHI migration window, the release head's own runner applies `039`, `040`, and `041` in order. The ledger ends at `1..41`, with the same file names and checksums as `main` plus #165. A later `main` migration then applies on top. What the review of option A must cover, because this plan has not verified it:
+  - it lifts the "no `039`/`040`" rule, which is Tina's call;
+  - `039` takes a brief `ACCESS EXCLUSIVE` lock on `cdl_cases`, a PHI table (bounded by its `lock_timeout = '5s'`);
+  - `040` is not atomic with its ledger row. If the concurrent build fails, it can leave an invalid index and no ledger row, and a re-run then fails on the existing index name. The window's procedure needs a reviewed recovery for that;
+  - the release keeps `bd83734`'s non-improvement code, which never reads `sync_xid`. That this code works with the extra column and its default is for the review to confirm;
+  - #165 must later land on `main` with the same `041` file under the same number. If `main` takes `041` for anything else first, stop.
+
+  Release Branch Verification R1–R6 below is written in the option A form.
+- **(B) Wait and ship from `main`.** Land #164 and #165 on `main`. A later, separately reviewed plan deploys `main` and applies `039`, `040`, and `041` with `main`'s runner in its own migration window. That also ships #149 and `main`'s dependency changes to the PHI backend, which this plan has avoided ("Why not `main`", Step 3). This plan does not cover option B. Its release-branch checks and Step 3 would be replaced, and the plan must be revised and reviewed again before use.
+- **(C) Another reviewed reconciliation plan.** Any other plan must be reviewed on its own, and before use it must show all of these: the 1B.3 post-check passes (ledger without a gap, a `41` receipt with the reviewed file name, the two-form constraint); on a disposable synthetic Postgres, a ledger in the resulting state is accepted by `origin/main`'s runner with #165 merged, and a later test migration (`042`) applies on top of it; and R6 passes on the plan's exact release tree. One example is a revised #165 without `041` and without the receipt-anchored insert. It needs no schema write, but then an event more than 90 days old is stored already expired, and the next upload or maintenance run deletes it, so the oldest backlog is not kept. That needs its own #165 revision, new pinned blobs, and its own review.
+
+Until a choice is recorded and reviewed, stop here.
 
 ## Resolved: The iPhone Gate Conflict (Historical Note)
 
@@ -86,12 +121,19 @@ If `buildCommit` is anything else, stop. This plan assumes `bd83734` is live bef
 
 ### Release Branch Verification (Read-Only, Before Step 1)
 
-This is a local, read-only `git` check, so it needs no yes. Anyone can run it in any clone of `tinatsntx/Clinic-Case-Manager`. It checks that `RELEASE_HEAD_SHA_PLACEHOLDER` is the commit this plan describes.
+**Blocked until the release-cut decision.** The checks below are written in the **option A** form ("Blocked: Release Cut Decision"). Under the current rule (no `039`/`040`), no release head can both pass these checks and have a migration directory its runner can apply, so stop. Under option B or C these checks do not apply as written. The plan is revised and reviewed again first.
+
+R1–R5 are local, read-only `git` checks. R6 is a local proof on a disposable Postgres with synthetic data only. None of them needs a yes: no production host, database, or service is touched. Anyone can run them in any clone of `tinatsntx/Clinic-Case-Manager`. They check that `RELEASE_HEAD_SHA_PLACEHOLDER` is the commit this plan describes, and that its upload path really is current #165.
 
 ```sh
 git fetch origin
 BASE=bd83734ad374e3650861c6f634242e5142edf01d
 REL=RELEASE_HEAD_SHA_PLACEHOLDER
+PR165=PR165_REVIEWED_SHA_PLACEHOLDER
+git cat-file -t "$PR165"                                # expect: commit
+M=$(git merge-base origin/main "$PR165")                # the main commit #165 was reviewed against
+test "$M" != "$(git rev-parse "$PR165")" && echo pr165-not-on-main
+                                                        # expect: pr165-not-on-main
 
 # R1. The SHA is a commit on the pushed release branch.
 git cat-file -t "$REL"                                  # expect: commit
@@ -102,86 +144,117 @@ git rev-parse origin/eddie/improvement-release-bd83734  # expect: equals $REL (t
 git merge-base --is-ancestor "$BASE" "$REL" && echo base-ok
 test "$(git merge-base origin/main "$REL")" = "$BASE" && echo no-main-commits
 git rev-list --merges "$BASE..$REL" | wc -l             # expect: 0
-git log --oneline "$BASE..$REL"                         # expect: only the reviewed #164 and #165 squash commits
+git log --oneline "$BASE..$REL"                         # expect: only the reviewed #164 and #165 squash commits and
+                                                        # the reviewed option A commit that copies main's 039, 040, migrate.ts
 
-# R3. Changed paths are limited to docs, the two gate scripts, improvement server files and tests,
-#     the one reviewed migration-runner file (checked by blob ID in R3b), and migration 041 (checked in R4).
-git diff --name-only "$BASE" "$REL" | grep -Ev '^(docs/|scripts/web-sync-(phi-production-gate|production-preflight)\.mjs$|sync-backend/tests/|sync-backend/scripts/improvement-[a-z-]+\.(mjs|ts)$|sync-backend/\.env\.example$|sync-backend/src/config\.ts$|sync-backend/src/db/migrate\.ts$|sync-backend/src/db/migrations/041_improvement_event_receipt_retention\.sql$|sync-backend/src/routes/improvement\.ts$|sync-backend/src/platform/(improvement[A-Za-z]*|postgresImprovementStore)\.ts$)'
+# R3. Changed paths are limited to docs, the two gate scripts, improvement server files, scripts and tests,
+#     the migration runner, and migrations 039, 040, 041 (contents checked in R3b, R3c and R4).
+git diff --name-only "$BASE" "$REL" | grep -Ev '^(docs/|scripts/web-sync-(phi-production-gate|production-preflight)\.mjs$|sync-backend/tests/|sync-backend/scripts/improvement-[a-z-]+\.(mjs|ts)$|sync-backend/\.env\.example$|sync-backend/src/config\.ts$|sync-backend/src/db/migrate\.ts$|sync-backend/src/db/migrations/(039_cdl_case_sync_changed_at|040_cdl_case_sync_feed_index|041_improvement_event_receipt_retention)\.sql$|sync-backend/src/routes/improvement\.ts$|sync-backend/src/platform/(improvement[A-Za-z]*|postgresImprovementStore)\.ts$)'
                                                         # expect: no output
 
-# R3b. migrate.ts is byte-for-byte the bd83734 file with exactly the reviewed #165 hunk applied.
-#      The expected blob is built in a throwaway index file. No branch, ref, index, or working-tree
-#      file of the clone is changed.
-PR165=PR165_REVIEWED_SHA_PLACEHOLDER
-git cat-file -t "$PR165"                                # expect: commit
+# R3b. Expected tree. Every sync-backend/src file and every #165 improvement script on the release
+#      equals: bd83734, plus main's migrate.ts, 039 and 040 (taken from $M), plus the reviewed #165 diff.
+#      Built in a throwaway index file. No branch, ref, index, or working-tree file of the clone is changed.
 R3B_TMP=$(mktemp -d)
 GIT_INDEX_FILE="$R3B_TMP/index" git read-tree "$BASE"   # expect: no output
-git diff "$(git merge-base origin/main "$PR165")" "$PR165" -- sync-backend/src/db/migrate.ts \
+for p in sync-backend/src/db/migrate.ts \
+         sync-backend/src/db/migrations/039_cdl_case_sync_changed_at.sql \
+         sync-backend/src/db/migrations/040_cdl_case_sync_feed_index.sql; do
+  GIT_INDEX_FILE="$R3B_TMP/index" git update-index --add --cacheinfo "100644,$(git rev-parse "$M:$p"),$p"
+done                                                    # expect: no output
+git diff "$M" "$PR165" -- sync-backend/src 'sync-backend/scripts/improvement-*' \
   | GIT_INDEX_FILE="$R3B_TMP/index" git apply --cached  # expect: no output (any error is a stop)
-EXPECTED_MIGRATE=$(GIT_INDEX_FILE="$R3B_TMP/index" git rev-parse :sync-backend/src/db/migrate.ts)
-ACTUAL_MIGRATE=$(git rev-parse "$REL:sync-backend/src/db/migrate.ts")
-test "$EXPECTED_MIGRATE" = "$ACTUAL_MIGRATE" && echo migrate-blob-ok
-                                                        # expect: migrate-blob-ok
+GIT_INDEX_FILE="$R3B_TMP/index" git diff-index --cached --name-status "$REL" -- sync-backend/src 'sync-backend/scripts/improvement-*'
+                                                        # expect: no output
 rm -rf "$R3B_TMP"
-git diff --numstat "$BASE" "$REL" -- sync-backend/src/db/migrate.ts
-                                                        # expect: 5	1	sync-backend/src/db/migrate.ts (supporting check)
-git grep -n 'noTransaction\|ccm:no-transaction\|hasSingleStatement' "$REL" -- sync-backend/src/db/migrate.ts
-                                                        # expect: no output (that runner support is main-only)
 
-# R4. Migrations: 001..038 unchanged from bd83734, plus exactly 041 (the reviewed #165 file),
-#     and no 039 or 040. No build or deploy-config change.
+# R3c. Pinned blobs: the upload route, the store, the runner and 041 are the reviewed #165 files.
+for p in sync-backend/src/routes/improvement.ts \
+         sync-backend/src/platform/postgresImprovementStore.ts \
+         sync-backend/src/db/migrate.ts \
+         sync-backend/src/db/migrations/041_improvement_event_receipt_retention.sql; do
+  if test "$(git rev-parse "$REL:$p")" = "$(git rev-parse "$PR165:$p")"; then echo "pinned-ok $p"; else echo "PINNED-MISMATCH $p"; fi
+done                                                    # expect: four pinned-ok lines, no PINNED-MISMATCH
+git diff --quiet "$M" origin/main -- sync-backend/src/db/migrate.ts sync-backend/src/db/migrations/ && echo main-runner-unchanged
+                                                        # expect: main-runner-unchanged (else main moved on: re-review option A)
+
+# R4. Migrations: 001..038 unchanged from bd83734, plus main's 039 and 040 byte for byte, plus the
+#     reviewed #165 041 (R3c). The directory has no gap. No build or deploy-config change.
 git diff --name-status "$BASE" "$REL" -- sync-backend/src/db/migrations
-                                                        # expect exactly one line:
+                                                        # expect exactly these three lines:
+                                                        # A	sync-backend/src/db/migrations/039_cdl_case_sync_changed_at.sql
+                                                        # A	sync-backend/src/db/migrations/040_cdl_case_sync_feed_index.sql
                                                         # A	sync-backend/src/db/migrations/041_improvement_event_receipt_retention.sql
+git diff --quiet "$M" "$REL" -- sync-backend/src/db/migrations/039_cdl_case_sync_changed_at.sql \
+  sync-backend/src/db/migrations/040_cdl_case_sync_feed_index.sql && echo main-039-040-match
+                                                        # expect: main-039-040-match
+git ls-tree --name-only "$REL" sync-backend/src/db/migrations/ | wc -l
+                                                        # expect: 41
 git ls-tree --name-only "$REL" sync-backend/src/db/migrations/ | tail -3
                                                         # expect, in this order:
-                                                        # sync-backend/src/db/migrations/037_caseproof_account_membership_active_scope.sql
-                                                        # sync-backend/src/db/migrations/038_caseproof_synthetic_vision_asset_acceptance.sql
+                                                        # sync-backend/src/db/migrations/039_cdl_case_sync_changed_at.sql
+                                                        # sync-backend/src/db/migrations/040_cdl_case_sync_feed_index.sql
                                                         # sync-backend/src/db/migrations/041_improvement_event_receipt_retention.sql
-git ls-tree --name-only "$REL" sync-backend/src/db/migrations/ | grep -E '/0(39|40)_'
-                                                        # expect: no output
-test "$(git rev-parse "$REL:sync-backend/src/db/migrations/041_improvement_event_receipt_retention.sql")" \
-   = "$(git rev-parse "$PR165:sync-backend/src/db/migrations/041_improvement_event_receipt_retention.sql")" \
-  && echo migration-041-matches-reviewed
-                                                        # expect: migration-041-matches-reviewed
 git diff --quiet "$BASE" "$REL" -- sync-backend/package.json sync-backend/package-lock.json sync-backend/Dockerfile sync-backend/tsconfig.json deploy/ .github/ && echo build-unchanged
+                                                        # expect: build-unchanged
 
 # R5. Improvement routes: the six bd83734 routes plus admin/analysis-runs, each with the flag hook.
 git grep -n 'app\.\(get\|post\)("/v1/improvement' "$REL" -- sync-backend/src/routes/improvement.ts
                                                         # expect: 7 lines, each containing { onRequest
 ```
 
-Continue only if every line gives the expected result. Any other result means the head is not the reviewed release, so stop. In particular, any migration change other than the one added `041`, a `039` or `040` file, a `041` blob that differs from the reviewed #165 file, any path that R3 prints, a `git apply` error in R3b, or a missing `migrate-blob-ok` or `migration-041-matches-reviewed` is a stop.
+R6, the synthetic upload proof on the exact release tree. It uses the #165 proof script that the release itself carries (R3b checks it is the reviewed file). Run it only against a **disposable** local Postgres that you started yourself, on a private Unix socket, exactly as the header of `sync-backend/scripts/improvement-analysis-local-proof.mjs` describes. The script refuses TCP connections, databases that hold any non-proof row, and database names that do not start with `ccm_improvement_proof`. Never point it at a shared, staging, or production database.
 
-Why R3b compares blob IDs. A line filter on `git diff` output drops the hunk locations. It would accept the reviewed lines placed somewhere else in the file, for example `require("dotenv/config");` outside the `if (require.main === module)` block. Comparing the release file's blob ID with the blob ID of "the `bd83734` file plus the reviewed #165 hunk" checks content and position together. The hunk comes from the reviewed #165 commit against its own `main` merge base, so it holds only #165's change, not `main`'s `noTransaction` runner support. `git apply` uses the hunk context, so it places the change at the same spot in the `bd83734` file even though the line numbers differ from `main`. It refuses the hunk if the context does not match.
+```sh
+# R6. Synthetic upload of a 121-day-old backlog on the exact release tree (disposable local Postgres only).
+R6_TMP=$(mktemp -d)
+git archive "$REL" sync-backend | tar -x -C "$R6_TMP"   # expect: no output
+cd "$R6_TMP/sync-backend" && npm ci
+IMPROVEMENT_PROOF_DISPOSABLE_DB=yes NODE_ENV=development \
+DATABASE_URL='postgres:///ccm_improvement_proof?host=/abs/path/pgsock&port=5544&user=<user>&password=<password>' \
+  node scripts/improvement-analysis-local-proof.mjs
+                                                        # expect: exit status 0, no line starting FAIL, and
+                                                        # PASS lines for 18a, 18b, 18c and 18d
+cd - >/dev/null && rm -rf "$R6_TMP"                     # then stop and delete the disposable cluster
+```
 
-R3b assumes `PR165_REVIEWED_SHA_PLACEHOLDER` is not yet on `main`. If it is already an ancestor of `origin/main` (for example after Step 1B.2 method 1), its merge base is itself, the diff is empty, and `git apply` errors. That is a stop. Re-describe the reviewed hunk's base commit here before running R3b.
+What R6 proves on the release tree itself:
 
-**R4 notes: the release head's own migration runner refuses this directory.** R4 passing means the release carries exactly the reviewed 041. It does **not** mean that anything can apply it. The runner (`sync-backend/src/db/migrate.ts`, the same logic at `bd83734`, on the release head, and on `main`) has two sequence rules:
+- The proof's server starts with `RUN_MIGRATIONS_ON_START=true` on the empty disposable database, so the release tree's **own runner** applies its **own** directory, `001` to `041`, including the non-transactional `040`. A gap or missing runner support stops it here.
+- 18a: through the real `POST /v1/improvement/events/batch` route, a batch that mixes synthetic events with `occurredAt` 121 days ago and fresh events is accepted whole (`202`, no `400` for age).
+- 18b: every old row is stored with `expires_at = received_at + 90 days`, where `occurred_at + 90 days` is already past.
+- 18c: the server's own expired-event retention statement keeps every one of those rows.
+- 18d: an analysis run counts the old rows as baseline evidence and creates a candidate, and releases nothing.
+
+Continue only if every line gives the expected result. Any other result means the head is not the reviewed release, so stop. In particular, any path that R3 prints, a `git apply` error or any output from `diff-index` in R3b, a `PINNED-MISMATCH` in R3c, a migration change other than the three added files, a `039` or `040` that differs from `main`, a missing `pr165-not-on-main`, `main-runner-unchanged`, `main-039-040-match`, or `build-unchanged`, or any `FAIL` or non-zero exit in R6 is a stop.
+
+Why R3b and R3c compare blob IDs. R3, R4, and R5 check only paths, the SQL blob, and route declarations. A release could pass them while carrying `041` together with an **older** upload route and store. The old route still rejects every batch with an event more than 90 days old (`400`), and the old store still writes the 035 expiry. R3b compares every `sync-backend/src` file and every #165 improvement script with the expected tree, so any content or position difference shows up. R3c pins the four files the upload depends on directly to the reviewed #165 commit. (`routes/improvement.ts` and `postgresImprovementStore.ts` are byte-identical at `bd83734` and at `$M`, so the release file must equal the #165 file exactly. `migrate.ts` under option A is `main`'s file plus the #165 hunk, which is the #165 file.) `git apply` uses the hunk context, so it places each #165 change at the same spot in the `bd83734` file even where the line numbers differ from `main` (`config.ts` and `improvementContracts.ts` also differ between `bd83734` and `main`). It refuses a hunk whose context does not match. R6 then checks the behavior, not just the bytes.
+
+R3b assumes `PR165_REVIEWED_SHA_PLACEHOLDER` is not yet on `main` (the `pr165-not-on-main` line). If it is already an ancestor of `origin/main`, its merge base is itself, the diff is empty, and R3b checks nothing. That is a stop. Re-describe the reviewed #165 base commit here before running R3b.
+
+**R4 notes: why the runner decides the release cut.** The runner (`sync-backend/src/db/migrate.ts`; the same sequence rules at `bd83734`, on `main`, and in #165) has two sequence rules:
 
 - `loadMigrationFiles` requires the migration files to be numbered `001` to N with no gap. A directory with `038` and then `041` makes it throw `Migration sequence is missing version 039.` **before it connects to any database**.
-- `verifyMigrationLedger` requires the applied rows in `ccm_schema_migrations` to be `1` to N with no gap. It also requires every applied version to have the same file name and checksum in the release.
+- `verifyMigrationLedger` requires the applied rows in `ccm_schema_migrations` to be `1` to N with no gap. It also requires every applied version to have the same file name and checksum in the release. It runs **before** any pending migration is applied.
 
-So on the release head:
+So a release under the current rule (`001`–`038` plus `041`) cannot apply its own `041`:
 
-- `npm run migrate` and `node dist/db/migrate.js` stop with that error, and apply nothing.
+- `npm run migrate` and `node dist/db/migrate.js` stop with that error and apply nothing.
 - With `RUN_MIGRATIONS_ON_START=true`, the server stops at boot with that error, so the deploy does not go live. (With `false`, the expected value, the runner does not run at boot, so the gap does not affect boot.)
 - Applying 041 some other way and adding its ledger row by hand would leave the ledger at `1..38, 41`. Every later runner, including `main`'s when it applies `039` and `040`, would then stop with `Migration ledger is missing version 039.`
 - Applying 041's SQL by hand **without** a ledger row would put the schema out of step with the ledger. A later `main` runner would run 041 a second time.
 
-Step 1B therefore keeps the 041 schema write **blocked** until one apply method has been reviewed and approved. Step 3 does not start until Step 1B's post-check passes.
+Under option A the directory is `001` to `041` with no gap, and the runner is `main`'s with the #165 dotenv move, so it can apply `039`, `040`, and `041` in one reviewed window (Step 1B.2). Step 3 does not start until Step 1B's post-check passes.
 
-What was checked while this plan was written (Nov 23, 2026, local clone, no network):
+What was checked while this plan was written (Nov 23, 2026, local clone, no network, no production access):
 
-- At that time, the release branch held only the #164 squash (`bbefdbc8`). R2, R3, and the R4 of that time (which required no migration change) passed for it. Its diff against `bd83734` touched only `docs/`, the two gate scripts, and three `sync-backend/tests/` files, and no `sync-backend/src` file.
-- The #165 diff (branch `eddie/improvement-analysis-job` at `f4658401`, against `main`) passed the R3 filter above, added no migration at that commit, and gave 7 routes under R5. Its only file outside the improvement paths is `sync-backend/src/db/migrate.ts`. Its `migrate.ts` hunk is exactly the dotenv move described in "What The Code Does". That hunk applies cleanly to the `bd83734` copy of `migrate.ts`. Building the R3b expected blob from the #165 working head of that day gave a file with 1 line removed and 5 added against `bd83734`, with `require("dotenv/config");` as the first line inside `if (require.main === module)`. The #165 branch tip's own `migrate.ts` blob was different, as intended, because it also carries `main`'s runner support.
-- The `migrate.ts` diff from `bd83734` to the #165 branch tip is **larger** than the #165 hunk, because that branch is based on `main` and so also carries `main`'s `noTransaction` runner support. A release built by merging that branch, which brings in `main` commits, instead of squashing only the #165 diff onto `bd83734`, would fail R2 and R3b. That is the intended stop.
-- A local simulation of the release head passed R2, R3, R3b, the R4 of that time (no migration change), and R5 (7 routes). It was built in a throwaway clone: the #164 release squash `bbefdbc8`, plus the #165 diff at `f4658401` applied as one commit. It was never pushed, and it is not `RELEASE_HEAD_SHA_PLACEHOLDER`. With the #165 branch tip used in place of the squash, R3b printed the `noTransaction` lines, as intended.
-- #165 was still being revised. If its final `migrate.ts` hunk differs from the one described here, the reviewed change must be re-described here and re-reviewed before this plan is used. R3b then checks the release against that reviewed hunk.
-- Later on Nov 23, the #165 working draft (not yet committed; its branch head was `35c6f9e6`) added receipt-anchored retention and migration `041`, as described in "What The Code Does". This plan was revised to cover it (R3 filter, R4, Step 1B, Rollback). Because 041 was not committed yet, its R4 blob check has not been run against a real `PR165_REVIEWED_SHA_PLACEHOLDER`.
-- The runner refusal in the R4 notes was reproduced locally. The local release draft (`#164` and `#165` squashed onto `bd83734`, head `ab98f77d`, never pushed) was copied to a throwaway directory, and the #165 working copy of `041` was added to its migrations. Calling `runMigrations` with a pool factory that throws gave `Migration sequence is missing version 039.`, raised before the pool was reached. The same tree without `041` reached the pool factory. No database was contacted.
-- The release draft `ab98f77d` itself did not carry `041` yet, so it would fail the new R4.
-- The final head with #165 squashed onto `bd83734` did not exist yet. So the checks above must be run on `RELEASE_HEAD_SHA_PLACEHOLDER` itself.
+- Earlier, the release branch held only the #164 squash (`bbefdbc8`). Its diff against `bd83734` touched only `docs/`, the two gate scripts, and three `sync-backend/tests/` files, and no `sync-backend/src` file.
+- The #165 head checked here is `3dff83c2` on `eddie/improvement-analysis-job`, based on `main` `9f1c40e9`. Its working tree had no uncommitted changes when checked. It is **not** `PR165_REVIEWED_SHA_PLACEHOLDER`; the reviewer pins the reviewed head. At `3dff83c2` the four R3c blobs are: `routes/improvement.ts` `7a0225f6`, `platform/postgresImprovementStore.ts` `3aac8234`, `db/migrate.ts` `f92dfe73` (`main`'s `5fa8de68` plus the dotenv hunk), and `041` `3ba6af4b`. `main`'s `039` is `d17f32ca` and `040` is `63d1db49`.
+- The R3b expected tree was built from `bd83734`, `9f1c40e9`'s `migrate.ts`, `039`, and `040`, and the `3dff83c2` diff. `git apply` reported no error.
+- Against the local release draft `ab98f77d` (#164 and an earlier #165 squashed onto `bd83734`, never pushed), R3b printed `migrate.ts`, `039`, `040`, `041`, `postgresImprovementStore.ts`, `routes/improvement.ts`, and two proof scripts. Its upload route (`1359d043`) and store (`5c191cd3`) are older than current #165, so R3c would print `PINNED-MISMATCH` for both. `ab98f77d` lacks the current receipt-anchored insert and the any-age acceptance. Adding only the reviewed 041 SQL to it would have passed the old R3–R5 while uploads of old batches still failed with `400`. R3b, R3c, and R6 now stop that case.
+- The runner refusal in the R4 notes was reproduced locally. A copy of `ab98f77d` with the #165 `041` added gave `Migration sequence is missing version 039.` before its pool factory was reached. The same tree without `041` reached the pool factory. No database was contacted.
+- On a disposable synthetic Postgres, applying `main`'s `039` and `040` with `bd83734`'s runner failed at `040`, which needs `main`'s no-transaction support.
+- No option A release head exists yet. None of R1–R6 has been run against `RELEASE_HEAD_SHA_PLACEHOLDER`, and R6 has not been run on any release tree. They must be run on the head itself.
 
 ### Migration-On-Start Flags (Confirm With Tina, Do Not Change)
 
@@ -193,10 +266,10 @@ Before any deploy, Tina reads these names and values in the Render dashboard Env
 | `ALLOW_AUTO_MIGRATIONS` | Only `scripts/web-sync-production-preflight.mjs` | An acknowledgement for the manual preflight. It has no effect on boot. |
 | `PHI_AUTO_MIGRATIONS_APPROVED_FOR_THIS_DEPLOY` | Only `scripts/web-sync-phi-production-gate.mjs` | An approval marker for the manual PHI gate. It has no effect on boot. |
 
-What this means for migrations 035 (`035_bounded_improvement_system.sql`) and 041 (`041_improvement_event_receipt_retention.sql`):
+What this means for migration 035 (`035_bounded_improvement_system.sql`) and for `039`–`041` (option A):
 
-- **If `RUN_MIGRATIONS_ON_START=false` (expected):** the deploy does not touch the schema. Migration 035 must already be applied. Nothing checks the schema at boot, so a missing 035 does not stop the service from booting. Instead, the first retention-maintenance run logs `Bounded improvement retention maintenance failed.` right after boot, and authenticated improvement requests return `500`. Step 5 is what proves 035 is present. Migration 041 is not applied by the deploy either. It must be in place **before** Step 3, through Step 1B. Without it, every upload batch fails ("What The Code Does").
-- **If `RUN_MIGRATIONS_ON_START=true`:** the runner from the release-branch tree (the same runner logic as `bd83734`; only its dotenv loading moved, R3b) reads the migration directory before anything else. The release directory is `001`–`038` plus `041`, so the runner stops with `Migration sequence is missing version 039.` before it connects ("R4 notes"). The process exits and the deploy does not go live. It applies nothing, so 041 is **not** applied this way. (Without the gap, the runner would take a Postgres advisory lock, check the append-only `ccm_schema_migrations` ledger, and apply every pending migration, which could include 035–038, not just 035. Migration 037 fails closed if any user already has more than one active membership in one account.) Running migrations against the PHI database is a separate approved migration window (`docs/caseproof-production-migration-execution-plan.md`; `phi-production-runbook.md` "Backend Env"). This runbook does not include that window. If the value is `true`, stop and ask Tina. Do not set it to `true` to apply 041.
+- **If `RUN_MIGRATIONS_ON_START=false` (expected):** the deploy does not touch the schema. Migration 035 must already be applied. Nothing checks the schema at boot, so a missing 035 does not stop the service from booting. Instead, the first retention-maintenance run logs `Bounded improvement retention maintenance failed.` right after boot, and authenticated improvement requests return `500`. Step 5 is what proves 035 is present. Migrations `039`–`041` are not applied by the deploy either. They must be in place **before** Step 3, through Step 1B. Without `041`, every upload batch fails ("What The Code Does").
+- **If `RUN_MIGRATIONS_ON_START=true`:** the release-branch runner would apply every pending migration at boot, before the server listens. Under the current rule (`001`–`038` plus `041`) it stops with `Migration sequence is missing version 039.` before it connects ("R4 notes"), so the deploy does not go live and nothing is applied. Under option A it would take a Postgres advisory lock, check the append-only `ccm_schema_migrations` ledger, and apply `039`, `040`, and `041` (and any of `035`–`038` that are still pending) against the PHI database during a deploy, with no reviewed window. Migration 037 fails closed if any user already has more than one active membership in one account. Neither is acceptable. Running migrations against the PHI database is a separate approved migration window (`docs/caseproof-production-migration-execution-plan.md`; `phi-production-runbook.md` "Backend Env"); Step 1B.2 is where this plan asks for one. If the value is `true`, stop and ask Tina. Do not set it to `true` to apply any migration.
 
 **Recommended:** run Step 5 (read-only) before Step 1. It does not depend on the flag, and it shows early whether 035 and the membership row exist. If 035 is missing, stop. A migration window with its own **[TINA YES: migration window]** comes first. That window is outside this runbook.
 
@@ -356,17 +429,17 @@ Record these before Step 2, with no values:
 
 This check does not need the release branch to be merged or deployed. It needs the release head to be reviewed.
 
-## Step 1B — Production DB Schema Write: Migration 041 [TINA YES: prod DB read] [TINA YES: prod DB schema write] [TINA YES: prod DB read]
+## Step 1B — Production DB Schema Write: Migrations 039–041 (Option A) [TINA YES: prod DB read] [TINA YES: prod DB schema write] [TINA YES: prod DB read]
 
-**Status: the write is BLOCKED.** No apply method has been reviewed. The release head's own migration runner refuses its migration directory ("R4 notes"). Run the 1B.1 pre-check, then stop at 1B.2 until Tina approves one reviewed method. Steps 3 and later do not start until 1B.3 passes.
+**Status: BLOCKED pending the release-cut decision** ("Blocked: Release Cut Decision"). Under the current rule (no `039`/`040`) there is no apply method that passes the 1B.3 post-check and leaves a ledger that `main` accepts. This step is written for option A. Under option B or C, the reviewed plan for that option replaces 1B.2 and states its own 1B.3 expectations, which must still be gap-free, with a `41` receipt and the two-form constraint. Steps 3 and later do not start until 1B.3 passes.
 
-Why this is its own step. The release code writes the receipt-anchored expiry, and only 041 allows it ("What The Code Does"). The deploy does not apply 041 (`RUN_MIGRATIONS_ON_START=false`), and must not be made to (`true` stops the boot). So 041 is a separate production schema write, done **before** Step 3. It can be done while `bd83734` is still live, with the flag on or off, because `bd83734`'s own insert still passes the new constraint.
+Why this is its own step. The release code writes the receipt-anchored expiry, and only `041` allows it ("What The Code Does"). The deploy does not apply migrations (`RUN_MIGRATIONS_ON_START=false`), and must not be made to ("Migration-On-Start Flags"). So the schema change is a separate production write, done **before** Step 3. It can be done while `bd83734` is still live, with the flag on or off: `bd83734`'s own insert still passes the two-form constraint, and `bd83734`'s code never reads `cdl_cases.sync_xid` (that it works with the added column is an option A review item).
 
-These are three separate yeses: the pre-check read, the schema write, and the post-check read.
+These are three separate yeses: the pre-check read, the schema write, and the post-check read. A fourth, conditional read is 1B.4.
 
 ### 1B.1 Read-Only Pre-Check [TINA YES: prod DB read]
 
-Tina, or someone she names, opens a `psql` session to the PHI production database, using the Step 5 session rules: start `psql` without `-a`, `-e`, `-E`, or `-L`, and do not set `ECHO` to `queries` or `all`. This block contains no identifiers and enters no values. It reads only schema metadata: migration file names, version numbers, apply times, and one constraint definition. Paste it as a whole:
+Tina, or someone she names, opens a `psql` session to the PHI production database, using the Step 5 session rules: start `psql` without `-a`, `-e`, `-E`, or `-L`, and do not set `ECHO` to `queries` or `all`. This block contains no identifiers and enters no values. It reads only schema metadata: migration file names, version numbers, apply times, one constraint definition, one column's existence, and one index's existence and validity. Paste it as a whole:
 
 ```sql
 BEGIN READ ONLY;
@@ -397,6 +470,18 @@ FROM pg_catalog.pg_constraint con
 WHERE con.conrelid = to_regclass('public.improvement_events')
   AND con.conname = 'improvement_events_expiry';
 
+-- 1B-e. Migration 039's column on cdl_cases. Schema metadata only.
+SELECT EXISTS (
+  SELECT 1 FROM information_schema.columns
+  WHERE table_schema = 'public' AND table_name = 'cdl_cases' AND column_name = 'sync_xid'
+) AS has_cdl_cases_sync_xid;
+
+-- 1B-f. Migration 040's index, and whether it is valid. Schema metadata only.
+SELECT to_regclass('public.cdl_cases_sync_feed_idx') IS NOT NULL AS has_sync_feed_index,
+       COALESCE((SELECT idx.indisvalid FROM pg_catalog.pg_index idx
+                 WHERE idx.indexrelid = to_regclass('public.cdl_cases_sync_feed_idx')), false)
+         AS sync_feed_index_valid;
+
 ROLLBACK;
 ```
 
@@ -406,49 +491,53 @@ Expected before the write:
 - 1B-b: `applied_rows = 38` and `max_version = 38`.
 - 1B-c: exactly four rows, `35` to `38`, with the release file names `035_bounded_improvement_system.sql`, `036_caseproof_synthetic_vision_facilitated_observations.sql`, `037_caseproof_account_membership_active_scope.sql`, and `038_caseproof_synthetic_vision_asset_acceptance.sql`.
 - 1B-d: one row, with definition `CHECK ((expires_at = (occurred_at + '90 days'::interval)))`. That is the 035 form, as PostgreSQL 16 prints it from the 035 SQL (checked on a local synthetic database).
+- 1B-e: `has_cdl_cases_sync_xid = f`.
+- 1B-f: `has_sync_feed_index = f` and `sync_feed_index_valid = f`.
 
 Stop and ask Tina if:
 
 - there is no ledger, or `applied_rows` differs from `max_version` (a gap), or `max_version` is below `38`. The ledger is not in the state this plan assumes;
-- `39` or `40` is in the ledger. A separate window has already applied `main` migrations. The release runner would then refuse that ledger with `Applied migration 039_… is missing from this release.` if it ever ran, and the method choice in 1B.2 changes. This plan needs a revision first;
-- 1B-d returns no row. `improvement_events` or its constraint is missing, so 035 is not applied (Step 5).
-
-If `41` is already in the ledger with file name `041_improvement_event_receipt_retention.sql`, and 1B-d already shows the 1B.3 definition, skip 1B.2. Record that and go to 1B.3.
+- **any** version above `38` is in the ledger (`39`, `40`, `41`, or later). A separate window has already applied migrations after `038`. This plan has not reviewed any such state, so it needs a revision first. There is no "already applied" shortcut: a ledger ending in `38, 41` already fails the gap check above, and a gap-free ledger through `41` also holds `39` and `40`;
+- 1B-d returns no row (`improvement_events` or its constraint is missing, so 035 is not applied, Step 5), or any definition other than the 035 form;
+- 1B-e or 1B-f shows `t` while the ledger ends at `38`. The schema is out of step with the ledger.
 
 Share only `pass` or `fail` and the version numbers. The output holds no account, user, or patient data, but do not paste it anywhere either.
 
 ### 1B.2 The Schema Write [TINA YES: prod DB schema write] — BLOCKED
 
-Do **not** run the 041 SQL by hand in `psql`. Do **not** insert a `ccm_schema_migrations` row by hand. Do **not** set `RUN_MIGRATIONS_ON_START=true`. Do **not** run `npm run migrate` from the release head: it stops with `Migration sequence is missing version 039.` and applies nothing ("R4 notes").
+Under the current rule there is no method, so this stays blocked. Whatever is chosen, do **not** run any migration SQL by hand in `psql`. Do **not** insert a `ccm_schema_migrations` row by hand. Do **not** set `RUN_MIGRATIONS_ON_START=true`. Do **not** run any migration runner from a release head whose directory has a gap: it stops with `Migration sequence is missing version 039.` and applies nothing ("R4 notes").
 
-Any apply method must:
+**Option A, only after** Tina has chosen it, the option A release head has passed Release Branch Verification R1–R6, and 1B.1 has passed:
 
-- apply the reviewed 041 file byte for byte (the runner checks its SHA-256 checksum), in one transaction, with its ledger receipt written in the **same** transaction;
-- leave the ledger without gaps, so that later runners, including `main`'s, keep working;
-- run inside a separately approved PHI migration window (`docs/caseproof-production-migration-execution-plan.md`), with a backup or snapshot confirmed first;
-- keep `DATABASE_URL` in the untracked env file or the runner's environment only, never on a command line, in chat, or in a log.
+- In one separately approved PHI migration window (`docs/caseproof-production-migration-execution-plan.md`), with a backup or snapshot confirmed first, the runner from a checkout of exactly `RELEASE_HEAD_SHA_PLACEHOLDER` applies the pending migrations. A 1B.1 ledger of `1..38` means exactly `039`, `040`, and `041` are pending, applied in that order under the runner's advisory lock. The window's reviewed procedure gives the exact command and its environment. This runbook contains no ready-to-run production command.
+- `039`, in one transaction with its ledger receipt (`lock_timeout = '5s'`, `statement_timeout = '30s'`): adds the nullable column `cdl_cases.sync_xid` (`xid8`) and sets its default to `pg_current_xact_id()` for new rows. Existing rows stay `NULL`. No table rewrite. It briefly holds an `ACCESS EXCLUSIVE` lock on `cdl_cases`, a PHI table.
+- `040`, **outside** a transaction (`-- ccm:no-transaction`): `CREATE INDEX CONCURRENTLY cdl_cases_sync_feed_idx`. It does not block writes to `cdl_cases` while it builds, but it waits for transactions already running. Its ledger receipt is written after the index, not atomically with it. If the build fails or is cancelled, it can leave an invalid index and no ledger row, and a re-run then fails on the existing index name. Recovery is part of the window's reviewed procedure, not of this runbook.
+- `041`, in one transaction with its ledger receipt (`lock_timeout = '5s'`, `statement_timeout = '30s'`): drops `improvement_events_expiry` and adds it back with the two allowed forms. It holds an `ACCESS EXCLUSIVE` lock on `improvement_events` for the transaction and validates with one scan. No row is rewritten or deleted.
+- `DATABASE_URL` stays in the untracked env file or the runner's environment only, never on a command line, in chat, or in a log.
 
-The ways to unblock it, for Tina and the reviewers to choose from. Each one needs its own review:
+**Option B or C:** the reviewed plan for that option replaces this step, and its own yes names that plan.
 
-1. **Recommended: apply 041 in its natural place on `main`.** Land #165, with 041, on `main`, after `039` and `040`. Then, in one reviewed PHI migration window, `main`'s runner applies `039`, `040`, and `041` in order. The ledger stays without gaps and matches `main`. The cost: this also applies `main`'s `039` and `040` to the PHI database (`cdl_cases.sync_xid` and a concurrent index, which needs `main`'s no-transaction runner support). This plan has avoided them so far ("Why not `main`"). The window's review must cover them, including whether they are safe while the release code is live. After that window, the release runner (files up to `038` plus `041`) would refuse the ledger if it ever ran. So `RUN_MIGRATIONS_ON_START` must stay `false` while the release head is live, which this plan requires anyway. 1B.1 then expects `39` and `40` too, so this plan needs a small revision for this route.
-2. **A runner change that allows a gap.** This is a code change to `migrate.ts`, which R3b would then have to cover. It loosens a safety rule for every migration, so it needs its own review.
-3. **Ship without 041.** Remove 041 and the receipt-anchored insert from the release, and go back to the 035 expiry. No schema write is needed. But then an event more than 90 days old is stored already expired, and the next retention run deletes it. The old backlog is not kept (Step 8.1).
-
-Renumbering 041 into the release gap (as `039`) does **not** work. `main` already has a different `039`, and the runner stops on a renamed version.
-
-The yes for 1B.2 names the method, the window, and the backup. A yes for 1B.1 or 1B.3 does not cover it.
+The yes for 1B.2 names the option, the three migrations, the window, and the confirmed backup. A yes for 1B.1, 1B.3, or 1B.4 does not cover it.
 
 ### 1B.3 Read-Only Post-Check [TINA YES: prod DB read]
 
-After the approved write, re-run the 1B.1 block unchanged in a fresh session. Expected:
+After the approved write, re-run the 1B.1 block unchanged in a fresh session. Expected under option A:
 
-- 1B-b: `applied_rows` equals `max_version`, with no gap.
-- 1B-c: a row for `41` with file name `041_improvement_event_receipt_retention.sql`. The other rows are exactly as 1B.1 expected, plus whatever the approved method was reviewed to add (for method 1, `39` and `40`).
+- 1B-b: `applied_rows = 41` and `max_version = 41`, with no gap.
+- 1B-c: exactly seven rows, `35` to `41`. Rows `35` to `38` are exactly as 1B.1 expected, plus `039_cdl_case_sync_changed_at.sql`, `040_cdl_case_sync_feed_index.sql`, and `041_improvement_event_receipt_retention.sql`.
 - 1B-d: one row, with definition
   `CHECK (((expires_at = (occurred_at + '90 days'::interval)) OR (expires_at = (GREATEST(occurred_at, received_at) + '90 days'::interval))))`.
-  That is what PostgreSQL 16 prints after the reviewed 041 SQL is applied to the 035 form (checked on a local synthetic database). A different text is a stop: ask Tina before Step 3.
+  That is what PostgreSQL 16 prints after the reviewed 041 SQL is applied to the 035 form (checked on a local synthetic database).
+- 1B-e: `t`.
+- 1B-f: `has_sync_feed_index = t` and `sync_feed_index_valid = t`.
 
-Record the date, the method, and `pass`/`fail` only.
+Any other result is a stop: ask Tina before Step 3. An index that is present but not valid is the `040` failure case in 1B.2.
+
+Record the date, the option, and `pass`/`fail` only.
+
+### 1B.4 Diagnostic Re-Read After An Upload Failure (Conditional) [TINA YES: prod DB read]
+
+Only if, after Step 3 and a `401` probe in Step 4, uploads fail with "Improvement upload is unavailable…" (a `5xx`) and a schema cause is suspected. Re-run the 1B.1 block unchanged, in a fresh session, with the same session rules. It is its own fresh yes and its own checklist box; the 1B.1 and 1B.3 yeses do not cover it. Expected: exactly the 1B.3 results. Anything else: stop tapping, keep the queue on the device, and go to Rollback. Record the date and `pass`/`fail` only.
 
 ## Step 2 — Enable The Flag [TINA YES: env change]
 
@@ -465,7 +554,9 @@ If the service is synced from a Render Blueprint, a later Blueprint sync would l
 
 ## Step 3 — Deploy The Release-Branch Head [TINA YES: deploy]
 
-Prerequisite: Step 1B.3 recorded `pass` (migration 041 is applied, with its ledger receipt and the two-form constraint). While Step 1B is blocked, Step 3 is blocked too. Without 041, the release head would boot, but every upload batch would fail.
+Prerequisites: Tina's release-cut decision is recorded (option A for this step as written), and Step 1B.3 recorded `pass` (`039`, `040`, and `041` are applied with gap-free ledger receipts, the valid index, and the two-form constraint). While the decision or Step 1B is open, Step 3 is blocked too. Without 041, the release head would boot, but every upload batch would fail.
+
+**What the deploy itself starts writing.** With the flag on, the release head starts retention maintenance right after boot and every 15 minutes. Each run deletes expired `improvement_events` and expired `improvement_daily_aggregates` in **every** account, and marks expired active releases and expired open candidates `expired` ("What The Code Does"). These are production database writes that begin with this deploy, and the deploy yes covers them. They remove only rows whose stored expiry has passed.
 
 Tina deploys exactly `RELEASE_HEAD_SHA_PLACEHOLDER` from the Render dashboard:
 
@@ -492,7 +583,7 @@ Why not `main`. `main` (`9f1c40e9`) is six sync-backend commits ahead of `bd8373
 - migrations `039_cdl_case_sync_changed_at.sql` and `040_cdl_case_sync_feed_index.sql`, which add `cdl_cases.sync_xid` and a concurrent index;
 - dependency and validation changes.
 
-Code on `main` queries `cdl_cases.sync_xid` (`sync-backend/src/db/postgres.ts`). Migration 039 adds that column. If 039 has not been applied to the PHI database, those queries fail. `RUN_MIGRATIONS_ON_START=false` only says what boot will do. It does not say which migrations a separate window has already applied, and this plan has not checked whether 039 is present. With migrations on, a `main` deploy would run any pending 039 and 040 against PHI rows without their own review. The release branch avoids both: it contains no `main` commits, it does not use `sync_xid`, and its migration set is `001`–`038` plus only `041`, with no `039` or `040` (Release Branch Verification, R2 and R4). Getting 041 itself into the database is Step 1B.
+Code on `main` queries `cdl_cases.sync_xid` (`sync-backend/src/db/postgres.ts`). Migration 039 adds that column. If 039 has not been applied to the PHI database, those queries fail. `RUN_MIGRATIONS_ON_START=false` only says what boot will do. It does not say which migrations a separate window has already applied, and this plan has not checked whether 039 is present. With migrations on, a `main` deploy would run any pending 039 and 040 against PHI rows without their own review. The release branch avoids the first: it contains no `main` commits and its code does not use `sync_xid` (R2, R3b). Under option A it does carry `main`'s `039` and `040` migration files, so that `041` can be applied without a ledger gap, but they are applied only in the reviewed Step 1B.2 window, never by a deploy. Getting `039`–`041` into the database is Step 1B.
 
 **Step 6 ordering B.** If Tina chose ordering B in Step 6, `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` was saved before this deploy, so this one deploy loads it too. A malformed value would stop the boot (Step 4).
 
@@ -517,7 +608,7 @@ curl -sS -i https://api.cliniccasemanager.app/v1/improvement/config
 
 Optional, read-only: Tina checks the deploy logs for `Bounded improvement retention maintenance failed.` If it appears, 035 is probably missing. Go to Rollback.
 
-A `401` only proves the gate is open. It does not prove the schema or the membership. Steps 1B, 5, and 8 do. If uploads fail with "Improvement upload is unavailable…" after a `401` probe, a missing 041 is one cause: re-run the 1B.1 block (its own yes).
+A `401` only proves the gate is open. It does not prove the schema or the membership. Steps 1B, 5, and 8 do. If uploads fail with "Improvement upload is unavailable…" after a `401` probe, a missing or changed 041 is one cause. The diagnostic re-read is Step 1B.4, with its own fresh yes and its own checklist box.
 
 ## Step 5 — Read-Only Account And Schema Check [TINA YES: prod DB read]
 
@@ -625,7 +716,7 @@ SELECT to_regclass('public.ccm_schema_migrations') IS NOT NULL AS has_migration_
 \if :has_migration_ledger
 SELECT version, filename, applied_at
 FROM public.ccm_schema_migrations
-WHERE version IN (18, 35, 37, 41)
+WHERE version IN (18, 35, 37, 39, 40, 41)
 ORDER BY version;
 \else
 \echo 5c skipped: no ccm_schema_migrations ledger.
@@ -685,7 +776,7 @@ Expected:
 
 - 5.0a: every logging line holds, confirmed before 5.1, or stop.
 - 5a: all twelve tables `present = true`. If any `improvement_*` table is missing, 035 is not applied. Stop, roll back (or keep the flag off), and plan a separate migration window.
-- 5b/5c: if the ledger exists, 5c shows rows for `18` and `35`. A row for `41` is expected only after Step 1B.2. On the early run it is normally absent. If the ledger does not exist, 5c is skipped and the other checks still run.
+- 5b/5c: if the ledger exists, 5c shows rows for `18` and `35`. Rows for `39`, `40`, and `41` are expected only after Step 1B.2 (option A). On the early run they are normally absent; if any is present then, stop (Step 1B.1). If the ledger does not exist, 5c is skipped and the other checks still run.
 - 5e: exactly **one** row with `active_rows = 1` and `role` of `viewer`, `operator`, `admin`, or `owner`. The admin routes need `owner` or `admin`. For this PHI production database, expect `environment = production` and `synthetic = false`.
 - 5e returns zero rows: go to Step 7. This zero-row result from 5e is the only way into Step 7. A device `403` alone is not (see Step 8). Zero rows shows only that this `sub` has no active membership. It does **not** show that the target account is missing.
 - 5e returns more than one row, or `active_rows > 1`: stop. The server fails closed (`403`). Removing extra rows is a production write that needs its own reviewed plan.
@@ -706,12 +797,12 @@ The variable can be saved before the Step 3 deploy, because only a restart loads
 
   The executable order for ordering B is:
 
-  1. Release Branch Verification (read-only);
+  1. the recorded release-cut decision, then Release Branch Verification (read-only, plus the local synthetic R6);
   2. early Step 5 (5f `true`, role `owner` or `admin`);
   3. Step 6.1 (read-only posture pre-check);
   4. Step 1 (secret);
   5. Step 1A (both scripts `PASS`, with the 6.1-checked value in the env files);
-  6. Step 1B (migration 041: pre-check, the approved write, post-check `pass`; blocked today);
+  6. Step 1B (migrations 039–041 under option A: pre-check, the approved write, post-check `pass`; blocked pending the release-cut decision);
   7. Step 2 (flag);
   8. Step 6.2 (save the variable);
   9. Step 3 (the one pinned deploy of `RELEASE_HEAD_SHA_PLACEHOLDER`), then Step 4 and Step 6.4.
@@ -991,13 +1082,28 @@ Record the date and `match`/`no match` (or `unavailable`). Record no values.
 
 ### 8.1 Upload Taps
 
+**What each upload tap writes in production.** The upload yes ("Upload taps" in the checklist) covers all of this, for every tap. From current #165 (`routes/improvement.ts` and `PostgresImprovementStore.appendEvents`; the same deletes are in `bd83734`). Re-check on the release head (R3c pins both files):
+
+- `GET /v1/improvement/config`: on the first call for the account, it inserts the built-in `builtin.v1` row into `improvement_workflow_configs`. If a release is being served, it can also record the contributor's canary assignment in `improvement_canary_assignments`.
+- `POST /v1/improvement/events/batch`, when the batch passes validation (no `400`) and the scope check (no `403`), runs **one** database transaction, in this order:
+  1. **Delete** the caller's account's expired event rows: `improvement_events` where `expires_at` is at or before the transaction's start time. Only that one account.
+  2. **Delete** expired daily aggregates in **every** account: `improvement_daily_aggregates` where `expires_on` (aggregate day plus 13 months) is at or before today. There is no account filter. This can remove other accounts' rows, synthetic ones included.
+  3. Insert each event not already stored. An event ID already stored with the same content is skipped and counts as `already received`.
+  4. Add each newly inserted event to its account's daily aggregate for its `occurredAt` day (insert, or add to the existing count).
+  5. Commit. If any event has the same ID as a stored event but different content, the whole transaction rolls back, **including both deletes**, and the device gets `409`.
+- Both deletes run on every accepted batch, even one where every event is `already received`. They remove only rows whose stored expiry has passed, which scheduled maintenance would delete within 15 minutes anyway. They run before the inserts, so they never remove an event that this batch inserts.
+- A `400` or `403` writes nothing. With the flag off (`404`), nothing runs.
+
 On the iPhone, Tina opens **More > Improvement > Upload now**.
 
 - Build 617 (head `2c8a0b14`) is unchanged from `main` in this path. Each tap does three things. It fetches `/v1/improvement/config`. It reserves **one** batch of up to 100 events and posts it. It acknowledges, and so deletes, those events on the device only when the receipt matches the batch. The server limit is also 100 events per batch.
 - About 4,425 queued events need about **45 taps**. Each successful tap shows `Upload complete: N accepted, M already received.` Keep tapping until it shows `No queued improvement events to upload.`
 - If a tap fails, the reserved batch stays on the device and is re-sent on the next tap. The server de-duplicates by event ID.
 - **Old events: what the server does.** With #165 and migration 041 in place (Step 1B), the release head accepts behavior-only events of any age. An old event no longer makes a whole batch fail with `400`. Only a schema failure or an event more than 5 minutes in the future still does. Each event in an accepted batch is stored on its own, and an event ID the server already has, with the same content, counts as `already received`. Each stored event is kept for **90 days from when the server receives it**, not 90 days from `occurredAt`. So the phone's backlog, with the oldest queued events from about Aug 21, 2026, is accepted and kept when it arrives. (At `bd83734`, any event older than 90 days made the whole batch fail. Without 041, the release head's insert fails for every batch.)
-- **Old events: what analysis counts.** Step 6 analysis and the summary count an event when its `occurredAt` is inside the last 90 days **at the time of the run**. Those windows did not move with 041. So most of the backlog is counted. The oldest days may not be: on Nov 23, 2026 the window starts about Aug 25, so events from about Aug 21 to Aug 24 are stored but not counted. The window moves forward one day for each day the upload waits, so a later upload leaves more of the oldest days stored but not counted. The enum-only count of every accepted event is still added to its day's aggregate, which is kept for 13 months.
+- **Old events: what analysis and the summary count.** The two use different windows ("What The Code Does"):
+  - **Analysis snapshot (Step 6).** Current #165 selects every **retained** event of the account (`expires_at > statement_timestamp()`). So every accepted backlog event is in the snapshot for 90 days after it reaches the server, whatever its `occurredAt`. On Nov 23, 2026, the events from about Aug 21 to Aug 24 are outside the 90-day `occurredAt` window, but after upload they are still in the snapshot.
+  - **What the snapshot's events can do.** Inclusion in the snapshot is not the last check. An old event can count only as baseline (`builtin.v1`) evidence. It can never count as canary evidence, because the served-release check compares both `occurred_at` and `received_at` with the release's stage start and the contributor's assignment. And the run stops with `stale_evidence_hold`, persisting nothing, when its newest counted `occurredAt` is more than 90 days old (the candidate would already be expired). So a snapshot that holds **only** old events gives `stale_evidence_hold`. A snapshot with recent events too counts the old ones as baseline runs, and the candidate expires 90 days after the newest event's day.
+  - **Summary (`GET /v1/improvement/summary`).** It stays an `occurredAt` view: daily aggregates for the last 90 days and contributor counts from events whose `occurredAt` is in the last 90 days. On Nov 23, 2026 that window starts about Aug 25, so events from about Aug 21 to Aug 24 are stored and analyzed, but not in the summary totals. The window moves forward one day for each day the upload waits. The enum-only count of every accepted event is still added to its day's aggregate, which is kept for 13 months.
 - **What Tina should expect: one larger first upload.** The whole backlog goes up on the first upload, about 4,425 events, in batches of 100. Later uploads hold only the events recorded since then, so they are small. With build 617, that first upload is about **45 taps**, as described above. With a build that loops batches (another worker's iOS draft, **[TINA YES: new build]**), it is **one** tap that runs about 45 batches in a row, so it takes noticeably longer than later uploads and ends with one combined result. A failure stops the run with the current batch kept on the phone, and the next tap resumes it.
 - **What the device itself does with old events (verified read-only in iOS source). This decides whether the oldest events are sent at all.**
   - Build 617 has its own 90-day expiry on the phone. `ImprovementEventOutbox.pruneExpiredEvents` deletes every queued event whose `occurredAt` is 90 days old or more. It runs when the outbox loads at app launch, when an event is recorded, and on every upload tap before the batch is reserved. So with build 617, events more than 90 days old are deleted on the phone before they are sent, and the server's any-age acceptance cannot bring them back. On Nov 23, 2026, events from about Aug 21 are already more than 90 days old. Whether any of them are still queued depends on when the app last ran.
@@ -1069,18 +1175,18 @@ Each numbered action is its own yes. Pick the smallest path that fixes the probl
 2. **[TINA YES: full-revert deploy]** Tina manually deploys `bd83734ad374e3650861c6f634242e5142edf01d` with "Deploy a specific commit". Never use latest or `main`.
 3. Verify: `/health` returns `200` with `buildCommit` = `bd83734…`, and `GET /v1/improvement/config` returns `404 {"error":"not_found"}`.
 
-What Path B does and does not undo. Only what R3, R3b, and R4 can verify is claimed here:
+What Path B does and does not undo (option A release). Only what R3, R3b, R3c, and R4 can verify is claimed here:
 
-- It removes exactly the release diff. Release Branch Verification R3 limits that diff to `docs/`, the two root gate scripts, `sync-backend/tests/`, `sync-backend/scripts/improvement-*`, `sync-backend/.env.example`, and, in `sync-backend/src`, only `config.ts`, `db/migrate.ts`, `routes/improvement.ts`, and the `platform/improvement*` and `postgresImprovementStore` files. R3b shows that `db/migrate.ts` is the `bd83734` file with exactly the reviewed #165 hunk applied (blob ID match), which is the dotenv move: the module-scope `import "dotenv/config";` removed, and `require("dotenv/config");` added inside the CLI entry block, with comments. R4 shows that the migrations directory differs only by the added `041` file, and that package files, the Dockerfile, `tsconfig.json`, `deploy/`, and `.github/` are unchanged. So the built server differs from `bd83734` only in those `src` files and that one migration file, which the server does not run at boot while `RUN_MIGRATIONS_ON_START=false`. Reverting puts `import "dotenv/config";` back at the top of `migrate.ts`. That has no effect on Render, where there is no `.env` file and `src/server.ts` loads dotenv first anyway. The runner logic is the same in both builds. Path B does not revert migration 041 in the database (see "Migration 041 stays" below).
-- This plan does not claim that the non-improvement behavior is identical beyond that. `config.ts` is shared, and the release adds one variable parse to it. `db/migrate.ts` is shared too, and the release changes only when dotenv loads in it. Nothing here was tested by running both builds.
+- It removes exactly the release diff. Release Branch Verification R3 limits that diff to `docs/`, the two root gate scripts, `sync-backend/tests/`, `sync-backend/scripts/improvement-*`, `sync-backend/.env.example`, and, in `sync-backend/src`, only `config.ts`, `db/migrate.ts`, migrations `039`–`041`, `routes/improvement.ts`, and the `platform/improvement*` and `postgresImprovementStore` files. R3b shows that every one of those `src` files is `bd83734` plus `main`'s `migrate.ts`, `039`, and `040`, plus the reviewed #165 diff. So `db/migrate.ts` on the release is `main`'s runner (with no-transaction support) plus the #165 dotenv move. R4 shows that package files, the Dockerfile, `tsconfig.json`, `deploy/`, and `.github/` are unchanged. So the built server differs from `bd83734` only in those `src` files and the three migration files, which the server does not run at boot while `RUN_MIGRATIONS_ON_START=false`. Reverting puts `bd83734`'s runner back. That runner would refuse the ledger after Step 1B (`Applied migration 039_… is missing from this release.`) if it ever ran, so after a Path B revert `RUN_MIGRATIONS_ON_START` must stay `false`, as it already must. Path B does not revert `039`–`041` in the database (see "Migrations 039–041 stay" below).
+- This plan does not claim that the non-improvement behavior is identical beyond that. `config.ts` is shared, and the release adds one variable parse to it. `db/migrate.ts` is shared too; the release carries `main`'s runner plus the dotenv move, and it runs only for migrations, never at boot while `RUN_MIGRATIONS_ON_START=false`. Nothing here was tested by running both builds.
 - `bd83734` does not read `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS`, so a value left in place is ignored there.
 - Rows that analysis runs stored (Step 6.4: datasets, receipts, workflow configurations, candidates, and any earlier candidates they marked `rejected`) stay in the 035 tables. Neither path undoes them. This plan has not checked how `bd83734`'s admin candidate and release routes treat those rows. Do not use those routes after a Path B revert without a separate review.
 
 After either path:
 
-- **Migration 041 stays.** Neither path reverts it, and no rollback step here does. The runner has no down-migrations, and the ledger is append-only. 041 is additive in effect: both forms of `expires_at` stay allowed, and `bd83734`'s insert (the 035 form) passes it. So a Path A or Path B deploy needs no schema change. Undoing 041 would be its own reviewed migration with its own yes. It would also first need every row stored with a receipt-anchored expiry to be deleted or rewritten, because the 035 constraint would reject them. That is a production write too.
+- **Migrations 039–041 stay.** Neither path reverts them, and no rollback step here does. The runner has no down-migrations, and the ledger is append-only. 041 is additive in effect: both forms of `expires_at` stay allowed, and `bd83734`'s insert (the 035 form) passes it. `039`'s column and `040`'s index are not read by `bd83734`'s code or by the release code. So a Path A or Path B deploy needs no schema change. Undoing any of them would be its own reviewed migration with its own yes. Undoing 041 would also first need every row stored with a receipt-anchored expiry to be deleted or rewritten, because the 035 constraint would reject them. That is a production write too.
 - **Rows already uploaded stay in the database.** Retention maintenance runs only while the flag is on, because the improvement store is built only when it is on. With the flag off, nothing deletes or ages out `improvement_events` or `improvement_daily_aggregates` (13 months after the day). Each event row keeps the expiry it was stored with: 90 days after `occurredAt` for rows stored by `bd83734`, and 90 days after the later of `occurredAt` and server receipt for rows stored by the release head. If the flag is turned on again, maintenance runs at boot and deletes whatever has expired by then. Removing rows sooner is a separately approved production write.
-- **After a Path B revert with the flag turned on again,** `bd83734` behaves as before 041: it rejects any batch with an event more than 90 days old, it writes the 035 expiry, and each upload request first deletes the account's expired rows. Rows the release head stored keep their receipt-anchored expiry until maintenance or that cleanup removes them.
+- **After a Path B revert with the flag turned on again,** `bd83734` behaves as before 041: it rejects any batch with an event more than 90 days old, it writes the 035 expiry, and each accepted upload batch first deletes the account's expired events and the expired daily aggregates of every account (the same deletes as the release head, Step 8.1). Rows the release head stored keep their receipt-anchored expiry until maintenance or that cleanup removes them.
 - **The device keeps unsent events.** A `404` makes upload stop before it reserves a batch, so nothing is dequeued or deleted. In build 617, events still expire on the device after 90 days.
 - **Leaving `IMPROVEMENT_HASH_SECRET` in place is harmless.** `loadConfig()` still reads and trims it at every boot, on `bd83734`, on `main`, and on the release branch, even with the flag off. With the flag off, the 32-character check is skipped and no contributor hash is computed, because the improvement routes answer `404` and no improvement store is built. Keeping the same value means the same person gets the same contributor hash if the flag is turned on again.
 - **A well-formed `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` left in place is inert while the flag is off.** The analysis route answers `404` too. A malformed one still blocks boot on the release head (Path A step 2).
@@ -1090,22 +1196,22 @@ After either path:
 
 `bd83734` already contains everything the upload needs. That includes `POST /v1/improvement/events/batch`, `GET /v1/improvement/config`, `GET /v1/improvement/summary`, the `POST /v1/improvement/admin/{candidates,releases,rollbacks}` routes, and migration 035. They all came in `98bcbab6`, which is an ancestor of `bd83734`.
 
-It does **not** contain the two server changes this switch-on needs. Those two changes ship on the release branch `eddie/improvement-release-bd83734`. That branch is the chosen path, per Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT, relayed by Casey. The branch is `bd83734` plus only these squashed commits:
+It does **not** contain the two server changes this switch-on needs. Those two changes ship on the release branch `eddie/improvement-release-bd83734`. That branch is the chosen path, per Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT, relayed by Casey. The branch is `bd83734` plus only these squashed commits (and, under option A of "Blocked: Release Cut Decision", one reviewed commit that copies `main`'s `039`, `040`, and runner):
 
 - **#164, the gate/preflight change** (branch `eddie/improvement-gate-override`). It lets both scripts accept `IMPROVEMENT_SYSTEM_ENABLED=true` with a valid secret and adds the four improvement target checks. It also lets the PHI gate accept `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`. It touches only `docs/`, the two root `scripts/`, and `sync-backend/tests/`.
   - **Finding:** no deploy runs these scripts. The Render build is the Docker image from `rootDir: sync-backend`, which does not include the root `scripts/`. No `.github/workflows` file runs either script. They are manual: `npm run preflight:production` and `npm run preflight:phi-production`.
   - So #164 does not change the server. It is on the release branch so that Step 1A runs from the same commit that is deployed. Any later preflight or gate run while the flag is on also needs a checkout that includes #164 until it lands on `main`.
 - **#165, the analysis-run job** (branch `eddie/improvement-analysis-job`). It adds `POST /v1/improvement/admin/analysis-runs` and `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` ("What The Code Does"). Before #165, `analyzeImprovementOpportunity` and `evaluateImprovementComparison` are called only from their unit test. It also accepts old events, with receipt-anchored retention and migration `041` ("What The Code Does", Step 1B). It changes one migration-runner line: dotenv loads at the CLI entry of `sync-backend/src/db/migrate.ts` instead of at module scope (R3b).
 
-The release branch contains **no** `main` commits. So it carries no #149, no migrations 039/040, and no dependency changes from `main`. It adds exactly one migration, `041`, after `038`. That leaves a gap that its own runner refuses (R4 notes), which is why Step 1B is blocked. Its one migration-runner change is the #165 dotenv move in `sync-backend/src/db/migrate.ts` ("What The Code Does"). It does not carry `main`'s `noTransaction` runner support. Release Branch Verification R1–R5, including R3b, checks all of this on `RELEASE_HEAD_SHA_PLACEHOLDER`.
+The release branch contains **no** `main` commits. So it carries no #149 server code and no dependency changes from `main`. Under the current rule it would add exactly one migration, `041`, after `038`. That leaves a gap that its own runner refuses (R4 notes), which is why the release cut and Step 1B are blocked ("Blocked: Release Cut Decision"). Under option A it also carries byte-identical copies of `main`'s `039`, `040`, and `migrate.ts` runner (with the #165 dotenv move), as file content in a reviewed release commit, not as `main` commits. Release Branch Verification R1–R6 checks the option A form on `RELEASE_HEAD_SHA_PLACEHOLDER`.
 
-The Step 4 and Step 5 claims hold for the release branch. These were checked on the #165 diff and must be re-checked by R5 on the head:
+The Step 4 and Step 5 claims hold for the release branch. These were checked on the #165 diff and must be re-checked on the head (R3b, R3c, R5, R6):
 
 - Every improvement route, including the new one, uses the same flag `onRequest` hook. So flag off still gives `404 {"error":"not_found"}` before auth, and flag on with no token still gives `401`.
 - The route still takes the account from the token user's one active membership, unchanged from `bd83734`. Step 5's 5e/5f queries still describe what the server checks.
-- The tables Step 5 lists are still all of the improvement tables. #165 adds none. Its migration 041 changes only the `improvement_events_expiry` constraint (Step 1B).
+- The tables Step 5 lists are still all of the improvement tables. #165 adds none. Its migration 041 changes only the `improvement_events_expiry` constraint. Option A's `039` and `040` change only `cdl_cases` (Step 1B).
 
-The old "deploy `main` with #149 and 039/040" option is not part of this plan. If it is ever wanted, it needs its own review, its own migration window, and its own yes.
+Deploying `main` (with #149 and `039`/`040`) is option B of "Blocked: Release Cut Decision". This plan does not cover it. If it is chosen, it needs its own reviewed plan, its own migration window, and its own yes.
 
 Still not covered by any server change:
 
@@ -1117,7 +1223,8 @@ Each box is a separate yes, given at the time of the step. A box marked *(if nee
 
 Records that must exist first. These are not yeses, and no production action is involved:
 
-- [ ] **Release Branch Verification** — R1–R5 pass for `RELEASE_HEAD_SHA_PLACEHOLDER`, including R3b (the release `migrate.ts` blob ID equals the `bd83734` file plus the reviewed `PR165_REVIEWED_SHA_PLACEHOLDER` hunk) and R4 (migrations `001`–`038` unchanged, plus exactly the reviewed `041`, no `039`/`040`), and no occurrence of either placeholder is left in the copy of this plan in use.
+- [ ] **Release-cut decision** — **BLOCKED until Tina decides.** Option (A) carry `main`'s `039`, `040`, and runner change on the release; (B) wait and ship from `main` under a separately reviewed plan; or (C) another reviewed reconciliation plan that passes the gap-free 1B.3 post-check, leaves a ledger on which a later `main` migration applies, and passes R6. Record the date, the option, and the reviewer. This is a decision, not a yes for any action ("Blocked: Release Cut Decision").
+- [ ] **Release Branch Verification** — R1–R6 pass for `RELEASE_HEAD_SHA_PLACEHOLDER` in the option A form: R3b (every `sync-backend/src` file and #165 improvement script equals `bd83734` plus `main`'s `migrate.ts`, `039`, `040`, plus the reviewed `PR165_REVIEWED_SHA_PLACEHOLDER` diff), R3c (`routes/improvement.ts`, `postgresImprovementStore.ts`, `migrate.ts`, and `041` equal the pinned #165 blobs), R4 (migrations `001`–`038` unchanged, plus `main`'s `039`/`040` byte for byte, plus the reviewed `041`, no gap), and R6 (the synthetic 121-day-old upload proof passes on the exact release tree, on a disposable local Postgres). No occurrence of either placeholder is left in the copy of this plan in use. Under option B or C, the revised plan's checks replace this box.
 - [ ] **Step 1A result** — from a checkout of `RELEASE_HEAD_SHA_PLACEHOLDER`, against the proposed env with the real `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`: both scripts `PASS` under `env -i PATH="$PATH"` (no `npm run`, no inherited shell env), the manual `DATABASE_URL` match is `pass` (the `PHI_DATABASE_HOST`/`PHI_DATABASE_DB_NAME`/`PHI_DATABASE_PORT` declarations come from the PHI database's connection details, and the host is the one `DATABASE_URL` actually uses), and all three manual file-to-production matches are `pass`: (a) backend values against the backend service, (b) `VITE_*` values against the deployed web static site's build settings, with no env change saved after its live deploy, and (c) `CSP_CONNECT_SRC` against the live `connect-src` header. Record the date, the SHA, and the results only, no values. This record must exist before the flag box.
 - [x] **Gate decision** — resolved by Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT (relayed by Casey), implemented in #164. Nothing to approve now ("Resolved: The iPhone Gate Conflict").
 - [ ] **Step 6 ordering** — A (separate posture deploy) or B (one deploy). This is a choice, not a yes for any action.
@@ -1129,13 +1236,13 @@ Before switch-on:
 - [ ] **Prod DB write: membership (only if needed)** — a separately reviewed one-off SQL, only if a Step 5 run found zero rows in 5e. It is membership-only in the independently established target account. A new account is allowed only after Tina separately confirms in writing that a new account is intended (Step 7).
 - [ ] **Prod DB read: membership re-check (if Step 7 ran)** — a fresh yes for re-running Step 5 after the write, with the same established target. 5e must show one row, and 5f must be `true` (Step 7).
 - [ ] **Secret entry: `IMPROVEMENT_HASH_SECRET`** — after Release Branch Verification passes and save-without-deploy is confirmed, Tina generates the secret and enters it in the Render dashboard herself (Step 1).
-- [ ] **Prod DB read: migration 041 pre-check** — the read-only Step 1B.1 block: ledger shape, receipts from `035` on, and the `improvement_events_expiry` definition. No values are entered (Step 1B.1).
-- [ ] **Prod DB schema write: migration 041** — **BLOCKED** until one apply method from Step 1B.2 is reviewed and approved. The yes names the method, the PHI migration window, and the confirmed backup. Never by hand in `psql`, never by a hand-written ledger row, never through `RUN_MIGRATIONS_ON_START=true` (Step 1B.2).
-- [ ] **Prod DB read: migration 041 post-check** — the same Step 1B.1 block after the write: ledger without gaps, a `41` receipt, and the two-form constraint definition. This must be `pass` before the deploy box (Step 1B.3).
+- [ ] **Prod DB read: migrations 039–041 pre-check** — the read-only Step 1B.1 block: ledger shape, receipts from `035` on, the `improvement_events_expiry` definition, the `cdl_cases.sync_xid` column, and the `cdl_cases_sync_feed_idx` index. No values are entered. Any ledger version above `38` is a stop (Step 1B.1).
+- [ ] **Prod DB schema write: migrations 039–041** — **BLOCKED** until the release-cut decision. Under option A: in one approved PHI migration window with a confirmed backup, the release head's runner applies `039` (nullable `cdl_cases.sync_xid`, brief `ACCESS EXCLUSIVE` lock on `cdl_cases`), `040` (concurrent index, outside a transaction, with a reviewed recovery for an invalid index), and `041` (two-form constraint). The yes names the option, the three migrations, the window, and the backup. Never by hand in `psql`, never by a hand-written ledger row, never through `RUN_MIGRATIONS_ON_START=true` (Step 1B.2).
+- [ ] **Prod DB read: migrations 039–041 post-check** — the same Step 1B.1 block after the write: ledger `1..41` without gaps, receipts for `039`, `040`, and `041` with the reviewed file names, the two-form constraint definition, the column present, and the index present and valid. This must be `pass` before the deploy box (Step 1B.3).
 - [ ] **Env flag: `IMPROVEMENT_SYSTEM_ENABLED=true`** — only after the Step 1A record exists. Saved without deploying (Step 2).
 - [ ] **Prod DB read: posture pre-check** — Step 6.1 (Render names-only check, plus 6a/6b booleans). Under ordering B, run it before Step 1A; under ordering A, run it after Step 5.
 - [ ] **Env: `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` (posture write)** — exactly one `<target_account_id>:behavior_only_improvement_events.v1` entry, saved without deploying, only after 6.1 passes (Step 6.2). Under ordering B, this is saved before the deploy below.
-- [ ] **Deploy `RELEASE_HEAD_SHA_PLACEHOLDER`** — only after the migration 041 post-check is `pass`. Manual Deploy > Deploy a specific commit, with the full SHA. Never latest, `main`, or `bd83734` (Step 3). Under ordering B, the yes names all three env changes this deploy loads.
+- [ ] **Deploy `RELEASE_HEAD_SHA_PLACEHOLDER`** — only after the release-cut decision is recorded and the migrations post-check is `pass`. Manual Deploy > Deploy a specific commit, with the full SHA. Never latest, `main`, or `bd83734` (Step 3). Under ordering B, the yes names all three env changes this deploy loads. The yes also covers retention maintenance, which starts at boot and every 15 minutes deletes expired improvement events and expired daily aggregates in every account and marks expired releases and candidates `expired` (Step 3).
 - [ ] **Prod DB read: membership and account check, after deploy** — the read-only Step 5 SQL after Step 4, if the early run was skipped or is out of date (Step 5).
 - [ ] **Deploy `RELEASE_HEAD_SHA_PLACEHOLDER` again to load the posture variable (ordering A only)** — the same SHA, the same method (Step 6.3).
 - [ ] **Admin analysis run (production DB write)** — Tina's own `POST /v1/improvement/admin/analysis-runs` from a private terminal. **Prerequisite, before every POST including each re-run:** in the same terminal session, `GET https://api.cliniccasemanager.app/v1/me` with the **same** bearer token printed `match`, meaning its backend-returned `id` equals the Step 5 `sub`, compared privately without printing either value. `no match`, an error, or a new token without a fresh check is a stop (Step 6.4 step 2). It never releases. In one transaction, a `candidate_created`/`candidate_existing` run can write a frozen `approved_deidentified` evaluation dataset, an evaluation receipt, workflow configuration rows (the proposed version, and `builtin.v1` if missing), and an `evaluated` candidate. If its evidence is adverse, it also marks earlier still-open passing analysis candidates for the same account and configuration `rejected`, so they can no longer be released, including on `candidate_existing`. A `candidate_existing` result can instead return an earlier equivalent candidate before inserting anything, even when this run's planned dataset differs. It then reuses the earlier run's dataset and receipt, and the rejections can still have happened before that return. Holds and `409` write nothing. The same effects apply to **every re-run**, and each re-run is its own yes (Step 6.4, "What one admin run can write").
@@ -1144,7 +1251,8 @@ Before switch-on:
 Device:
 
 - [ ] **Device session matches the Step 5 subject** — before the first tap, Tina privately confirms from the device's existing backend-verified sign-in evidence that the role is `viewer` or higher and the saved user ID equals the Step 5 `sub`. Record `match`, `no match`, or `unavailable`, no values. If it is not `match`, do not tap and leave the queue untouched (Step 8.0).
-- [ ] **Upload taps** — Tina's own action, only after 5f is `true` and the device-session check is `match` (Step 8).
+- [ ] **Upload taps (production DB writes)** — Tina's own action, only after 5f is `true` and the device-session check is `match` (Step 8). The yes covers, for every tap: the config fetch (it can insert `builtin.v1` and a canary assignment), and, in one transaction per accepted batch, a **delete** of the caller's account's expired events, a **delete** of expired daily aggregates in **every** account (no account filter), the event inserts, and the daily-aggregate updates. A replay conflict (`409`) rolls all of it back, deletes included. A `400` or `403` writes nothing (Step 8.1, "What each upload tap writes in production").
+- [ ] **Prod DB read: migrations diagnostic re-read (if an upload fails)** — a fresh yes for re-running the Step 1B.1 block unchanged, only if uploads fail with "Improvement upload is unavailable…" after a `401` probe and a schema cause is suspected. The 1B.1 and 1B.3 yeses do not cover it. Expected: the 1B.3 results, else stop tapping and go to Rollback (Step 1B.4).
 - [ ] **Prod DB read (if a device `403` occurs)** — a fresh yes for re-running Step 5, only after existing device-session evidence confirms viewer-or-higher and the same `sub`. If that evidence is missing, the diagnosis stays open. No re-sign-in (Step 8, "Diagnosing a `403`").
 - [ ] **Device re-sign-in (conditional, only if separately chosen)** — a separate yes, given before signing in, that names what build 617 does first: it uploads a dashboard snapshot of the device's local case data to production, and it changes sync settings (approves snapshot sync, resumes sync, turns on automatic and background sync). No other box covers this ("Re-Signing In On The Device").
 - [ ] **New iOS build: session evidence (conditional)** — a reviewed build that shows the backend-verified role and subject without uploading anything, if Step 8.0 is `unavailable` and Tina chooses this way (Step 8.0).

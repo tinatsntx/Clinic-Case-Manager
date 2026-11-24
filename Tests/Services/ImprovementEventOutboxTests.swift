@@ -857,6 +857,57 @@ final class ImprovementEventOutboxTests: XCTestCase {
         XCTAssertEqual(try directoryNames(), ["events.json"])
     }
 
+    /// P2: a non-throwing metadata read that does not report the file type (`isRegularFile == nil`) is unknown, not
+    /// "not a file": the exact-named entry is indeterminate, bound to the dialog, never removed, reported as
+    /// incomplete cleanup with retry copy, and removed on retry once its type is known.
+    func testUnknownSiblingFileTypeIsIndeterminateNeverRemovedAndRemovedOnRetry() throws {
+        let fileURL = directoryURL.appendingPathComponent("events.json")
+        try writeState(events: [try makeEvent()], to: fileURL)
+        let unknownType = "events.corrupt-20300101T000000Z-aaaaaaaa.json"
+        try Data("synthetic".utf8).write(to: directoryURL.appendingPathComponent(unknownType))
+        var typeUnknown = true
+        var removed: [String] = []
+        let outbox = try ImprovementEventOutbox(
+            fileURL: fileURL, defaults: defaults,
+            removeFile: { url in
+                removed.append(url.lastPathComponent)
+                try FileManager.default.removeItem(at: url)
+            },
+            readFileMetadata: { url in
+                var metadata = try ImprovementEventOutbox.defaultFileMetadataReader(url)
+                if typeUnknown, url.lastPathComponent == unknownType { metadata.isRegularFile = nil }
+                return metadata
+            }
+        )
+        let shown = try XCTUnwrap(outbox.optOutConfirmation())
+        XCTAssertEqual(shown, ImprovementOptOutConfirmation(queuedEventCount: 1, setAsideFileNames: [unknownType]))
+        XCTAssertEqual(outbox.status().corruptFileSetAsideCount, 1, "counted by its name's kind")
+
+        let outcome = try outbox.setCollectionEnabled(
+            false, confirmedDeletionOfQueuedEventCount: shown.queuedEventCount, expectedSetAsideFileNames: shown.setAsideFileNames
+        )
+        XCTAssertEqual(outcome, ImprovementOptOutOutcome(indeterminateSetAsideFileCount: 1))
+        XCTAssertTrue(outcome.cleanupIncomplete)
+        XCTAssertEqual(ImprovementQueueCopy.setAsideCleanupIncomplete(outcome), ImprovementQueueCopy.setAsideRemovalFailed(1))
+        XCTAssertEqual(removed, [], "an entry of unknown type is never handed to the remover")
+        XCTAssertEqual(try directoryNames(), [unknownType, "events.json"])
+        XCTAssertEqual(outbox.collectionState(), .off, "the opt-out itself succeeded")
+
+        // Retry once the file type is reported.
+        typeUnknown = false
+        try outbox.setCollectionEnabled(true)
+        let fresh = try XCTUnwrap(outbox.optOutConfirmation())
+        XCTAssertEqual(fresh.setAsideFileNames, [unknownType])
+        XCTAssertEqual(
+            try outbox.setCollectionEnabled(
+                false, confirmedDeletionOfQueuedEventCount: fresh.queuedEventCount, expectedSetAsideFileNames: fresh.setAsideFileNames
+            ),
+            ImprovementOptOutOutcome(removedSetAsideFileCount: 1)
+        )
+        XCTAssertEqual(removed, [unknownType])
+        XCTAssertEqual(try directoryNames(), ["events.json"])
+    }
+
     /// P2: a definite "no such file" metadata result means the listed entry is gone, not indeterminate.
     func testSiblingMetadataNotFoundIsTreatedAsAbsent() throws {
         let fileURL = directoryURL.appendingPathComponent("events.json")

@@ -230,7 +230,7 @@ struct ImprovementOptOutOutcome: Equatable, Sendable {
     /// The directory could not be listed, so set-aside files could not be checked or removed (none were removed).
     /// Cleanup is incomplete; turning collection on and off again retries.
     var setAsideListingFailed = false
-    /// Listed entries with an exact set-aside name whose file metadata could not be read, so they could not be
+    /// Listed entries with an exact set-aside name whose file metadata (or file type) could not be read, so they could not be
     /// validated and were not removed (they may still be on this iPhone). Cleanup is incomplete; retry as above.
     var indeterminateSetAsideFileCount = 0
 
@@ -331,9 +331,10 @@ final class ImprovementEventOutbox {
     typealias DirectoryLister = (URL) throws -> [String]
     static let defaultDirectoryLister: DirectoryLister = { try FileManager.default.contentsOfDirectory(atPath: $0.path) }
     /// The entry metadata used to validate a set-aside sibling (never follows a symlink's target).
+    /// The file-type fields are tri-state: `nil` means the type was not reported (unknown), never "not a file".
     struct FileMetadata: Equatable, Sendable {
-        var isRegularFile: Bool
-        var isSymbolicLink: Bool
+        var isRegularFile: Bool?
+        var isSymbolicLink: Bool?
         var byteCount: Int
         var modificationDate: Date?
     }
@@ -344,8 +345,8 @@ final class ImprovementEventOutbox {
             .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey
         ])
         return FileMetadata(
-            isRegularFile: values.isRegularFile == true,
-            isSymbolicLink: values.isSymbolicLink == true,
+            isRegularFile: values.isRegularFile,
+            isSymbolicLink: values.isSymbolicLink,
             byteCount: values.fileSize ?? 0,
             modificationDate: values.contentModificationDate
         )
@@ -992,7 +993,8 @@ final class ImprovementEventOutbox {
     }
 
     /// Classifies `name`: a validated set-aside file; `indeterminate` when the name is exact but its metadata read
-    /// failed (other than a definite "no such file", which means it is gone); otherwise not a set-aside file.
+    /// failed (other than a definite "no such file", which means it is gone) or did not report the file type;
+    /// otherwise not a set-aside file.
     private func setAsideEntryLocked(named name: String, near queueURL: URL, formatter: DateFormatter) -> SetAsideEntry {
         guard name != queueURL.lastPathComponent else { return .notSetAside }
         let base = queueURL.deletingPathExtension().lastPathComponent
@@ -1010,7 +1012,10 @@ final class ImprovementEventOutbox {
             } catch {
                 return .indeterminate(kind)
             }
-            guard metadata.isRegularFile, !metadata.isSymbolicLink else { return .notSetAside }
+            // A known symlink or known non-regular entry is not a set-aside file; an unreported (nil) type is
+            // unknown, not "not a file", so it stays bound to the dialog and is never removed.
+            if metadata.isSymbolicLink == true || metadata.isRegularFile == false { return .notSetAside }
+            guard metadata.isRegularFile == true, metadata.isSymbolicLink == false else { return .indeterminate(kind) }
             return .file(SetAsideFile(
                 url: fileURL,
                 kind: kind,

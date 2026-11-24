@@ -232,6 +232,25 @@ enum ImprovementQueueCopy {
     }
 }
 
+/// What the settings screen does after the outbox refused an opt-out (nothing was changed; collection is still on).
+enum ImprovementOptOutRetryDecision: Equatable, Sendable {
+    /// Re-show the dialog with these fresh numbers and names.
+    case reask(ImprovementOptOutConfirmation)
+    /// Nothing left to confirm (e.g. the last event was acknowledged while the dialog was open): retry the
+    /// unconfirmed opt-out, which re-checks under the outbox lock and refuses if events or set-aside files appeared.
+    case performUnconfirmedOptOut
+    /// The queue could not be read; collection is unchanged.
+    case unavailable
+    /// The unconfirmed retry was refused but the fresh snapshot is empty again; collection is unchanged (no loop).
+    case unchanged
+
+    static func after(refusalWith fresh: ImprovementOptOutConfirmation?, afterUnconfirmedRetry: Bool) -> Self {
+        guard let fresh else { return .unavailable }
+        if fresh.queuedEventCount > 0 || !fresh.setAsideFileNames.isEmpty { return .reask(fresh) }
+        return afterUnconfirmedRetry ? .unchanged : .performUnconfirmedOptOut
+    }
+}
+
 enum ImprovementUploadRunOutcome: Equatable, Sendable {
     /// At least one batch was acknowledged and the queue was drained.
     case completed(ImprovementUploadProgress)

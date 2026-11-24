@@ -109,6 +109,23 @@ final class ImprovementUploadRunTests: XCTestCase {
         XCTAssertEqual(ImprovementQueueCopy.optOutButton(count: 2), "Turn off and delete 2 queued events")
     }
 
+    /// P2: a refused confirmed opt-out whose fresh snapshot is empty completes via the unconfirmed opt-out (never
+    /// dismisses silently with collection on); a non-empty snapshot re-asks; the unconfirmed retry happens once.
+    func testOptOutRetryDecisionAfterRefusal() {
+        let empty = ImprovementOptOutConfirmation(queuedEventCount: 0, setAsideFileNames: [])
+        XCTAssertEqual(ImprovementOptOutRetryDecision.after(refusalWith: empty, afterUnconfirmedRetry: false), .performUnconfirmedOptOut)
+        XCTAssertEqual(ImprovementOptOutRetryDecision.after(refusalWith: empty, afterUnconfirmedRetry: true), .unchanged)
+
+        let queued = ImprovementOptOutConfirmation(queuedEventCount: 2, setAsideFileNames: [])
+        XCTAssertEqual(ImprovementOptOutRetryDecision.after(refusalWith: queued, afterUnconfirmedRetry: false), .reask(queued))
+        XCTAssertEqual(ImprovementOptOutRetryDecision.after(refusalWith: queued, afterUnconfirmedRetry: true), .reask(queued))
+
+        let siblings = ImprovementOptOutConfirmation(queuedEventCount: 0, setAsideFileNames: ["events.corrupt-x.json"])
+        XCTAssertEqual(ImprovementOptOutRetryDecision.after(refusalWith: siblings, afterUnconfirmedRetry: false), .reask(siblings))
+
+        XCTAssertEqual(ImprovementOptOutRetryDecision.after(refusalWith: nil, afterUnconfirmedRetry: false), .unavailable)
+    }
+
     /// NEW-1: the confirmed opt-out also removes set-aside queue files, so the dialog names M (omitted when 0).
     func testOptOutCopyNamesSetAsideQueueFiles() {
         let message = ImprovementQueueCopy.optOutMessage(count: 4_425, setAsideFileCount: 2)

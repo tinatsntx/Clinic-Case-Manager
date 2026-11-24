@@ -1878,6 +1878,41 @@ final class ImprovementEventOutboxTests: XCTestCase {
         XCTAssertEqual(try makeOutbox().status().queuedEventCount, 2)
     }
 
+    /// P2: the dialog showed 1 event, the last event was acknowledged while it was open (no siblings). The stale
+    /// confirmed opt-out is refused; the fresh snapshot is empty, so the view retries the unconfirmed opt-out, which
+    /// succeeds and turns collection off; later records are refused.
+    func testLastEventAcknowledgedWhileDialogOpenCompletesOptOutViaUnconfirmedRetry() throws {
+        let outbox = try makeOutbox()
+        XCTAssertTrue(outbox.record(try makeEvent()))
+        let shown = try XCTUnwrap(outbox.optOutConfirmation())
+        XCTAssertEqual(shown, ImprovementOptOutConfirmation(queuedEventCount: 1, setAsideFileNames: []))
+
+        let reservation = try XCTUnwrap(outbox.dequeueBatch())
+        XCTAssertEqual(
+            try outbox.acknowledge(reservationId: reservation.reservationId, eventIDs: reservation.batch.events.map(\.eventId)),
+            .acknowledged
+        )
+
+        XCTAssertThrowsError(try outbox.setCollectionEnabled(
+            false,
+            confirmedDeletionOfQueuedEventCount: shown.queuedEventCount,
+            expectedSetAsideFileNames: shown.setAsideFileNames
+        )) { error in
+            XCTAssertEqual(error as? ImprovementOutboxError, .queuedEventDeletionNotConfirmed(queuedEventCount: 0))
+        }
+        XCTAssertTrue(outbox.status().collectionEnabled)
+
+        let fresh = outbox.optOutConfirmation()
+        XCTAssertEqual(ImprovementOptOutRetryDecision.after(refusalWith: fresh, afterUnconfirmedRetry: false), .performUnconfirmedOptOut)
+
+        try outbox.setCollectionEnabled(false)
+
+        XCTAssertFalse(outbox.status().collectionEnabled)
+        XCTAssertFalse(outbox.record(try makeEvent()))
+        XCTAssertEqual(outbox.status().queuedEventCount, 0)
+        XCTAssertFalse(try makeOutbox().status().collectionEnabled)
+    }
+
     func testOptOutWithEmptyQueueNeedsNoConfirmation() throws {
         let outbox = try makeOutbox()
 

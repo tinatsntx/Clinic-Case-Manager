@@ -413,29 +413,41 @@ struct ImprovementSettingsView: View {
         }
     }
 
-    /// Re-shows the opt-out dialog with fresh numbers and names after a refusal (nothing was changed).
-    private func reaskOptOut(_ fresh: ImprovementOptOutConfirmation?) {
+    /// After a refusal (nothing was changed): re-shows the dialog with fresh numbers and names, or, when nothing is
+    /// left to confirm, completes the user's opt-out via the unconfirmed path (re-checked under the lock) once.
+    private func reaskOptOut(_ fresh: ImprovementOptOutConfirmation?, afterUnconfirmedRetry: Bool) {
         updateError = nil
-        DispatchQueue.main.async {
-            guard let fresh, fresh.queuedEventCount > 0 || !fresh.setAsideFileNames.isEmpty else {
-                pendingOptOut = nil
-                return
+        switch ImprovementOptOutRetryDecision.after(refusalWith: fresh, afterUnconfirmedRetry: afterUnconfirmedRetry) {
+        case let .reask(fresh):
+            DispatchQueue.main.async { pendingOptOut = fresh }
+        case .performUnconfirmedOptOut:
+            pendingOptOut = nil
+            applyCollectionChange(isUnconfirmedRetry: true) {
+                try ImprovementEventOutbox.shared.setCollectionEnabled(false)
             }
-            pendingOptOut = fresh
+        case .unavailable:
+            pendingOptOut = nil
+            updateError = unavailableMessage
+        case .unchanged:
+            pendingOptOut = nil
+            updateError = "Could not update local collection settings. Collection is unchanged."
         }
     }
 
-    private func applyCollectionChange(_ change: () throws -> ImprovementOptOutOutcome) {
+    private func applyCollectionChange(
+        isUnconfirmedRetry: Bool = false,
+        _ change: () throws -> ImprovementOptOutOutcome
+    ) {
         do {
             let outcome = try change()
             // An incomplete set-aside cleanup (removal or folder listing failed) gets a retry message.
             updateError = ImprovementQueueCopy.setAsideCleanupIncomplete(outcome)
         } catch ImprovementOutboxError.queuedEventDeletionNotConfirmed(_) {
             // The queue changed since the dialog was shown; nothing was deleted. Ask again with fresh values.
-            reaskOptOut(ImprovementEventOutbox.shared.optOutConfirmation())
+            reaskOptOut(ImprovementEventOutbox.shared.optOutConfirmation(), afterUnconfirmedRetry: isUnconfirmedRetry)
         } catch let ImprovementOutboxError.setAsideFilesChanged(current) {
             // The set-aside files changed (or appeared on the no-dialog path); nothing was deleted or turned off.
-            reaskOptOut(current)
+            reaskOptOut(current, afterUnconfirmedRetry: isUnconfirmedRetry)
         } catch ImprovementOutboxError.storageUnavailable {
             updateError = unavailableMessage
         } catch {

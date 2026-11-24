@@ -955,6 +955,52 @@ describe("PHI production resource gate", () => {
     expect(quoted.stdout + quoted.stderr).not.toContain(hashQuotedSecret);
   });
 
+  // Astra round 19 P1: dotenv.parse keeps an embedded NUL while the backend's dotenv.populate truncates the value at
+  // that byte, so a secret measured as 36 characters by the gate would be 3 characters in config.ts. The shared
+  // loader rejects NUL (and other control characters) in any value, naming only the variable.
+  it("rejects an --env-file value containing NUL or another control character, naming only the variable", async () => {
+    const { loadEnvFile } = await loadGate();
+    const beforeNul = "q7z";
+    const afterNul = "synthetic-after-nul-value-000032";
+    expect(afterNul).toHaveLength(32);
+    const enabledFile = validEnv({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: undefined });
+
+    // Positive control: the same file with the bytes after the NUL as the secret passes, and a quoted multiline or
+    // tab-containing value is still accepted (process.env carries those intact).
+    const control = runGateCli(envFileText({ ...enabledFile, IMPROVEMENT_HASH_SECRET: afterNul }, ['SYNTHETIC_NOTE="line one\nline\ttwo"']), {});
+    expect(control.status, control.stdout + control.stderr).toBe(0);
+
+    // The Astra repro: three characters, a NUL byte, then 32 more.
+    const nulSecret = runGateCli(envFileText({ ...enabledFile, IMPROVEMENT_HASH_SECRET: `${beforeNul}\u0000${afterNul}` }), {});
+    expect(nulSecret.status, nulSecret.stdout + nulSecret.stderr).toBe(1);
+    expect(nulSecret.stdout).not.toContain("Status: PASS");
+    expect(nulSecret.stderr).toContain("FAIL: The --env-file value of IMPROVEMENT_HASH_SECRET contains a NUL or other control character.");
+    for (const fragment of [beforeNul, afterNul, "\u0000"]) {
+      expect(nulSecret.stdout + nulSecret.stderr).not.toContain(fragment);
+    }
+
+    // Any other control character in any value, quoted or not, is rejected the same way and named by variable.
+    const directory = mkdtempSync(join(tmpdir(), "ccm-phi-gate-control-"));
+    try {
+      const envFile = join(directory, "target.env");
+      for (const [line, name] of [
+        ["SYNTHETIC_FLAG=a\u0001b", "SYNTHETIC_FLAG"],
+        ['PHI_API_ORIGIN="https://api.example.invalid\u001b"', "PHI_API_ORIGIN"],
+        ["SYNTHETIC_DEL='x\u007fy'", "SYNTHETIC_DEL"],
+        ["SYNTHETIC_C1=x\u0085y", "SYNTHETIC_C1"]
+      ]) {
+        writeFileSync(envFile, `OK_VALUE=fine\n${line}\n`);
+        expect(() => loadEnvFile(envFile), line).toThrow(
+          `The --env-file value of ${name} contains a NUL or other control character.`
+        );
+      }
+      writeFileSync(envFile, `A=x\u0000y\nB=fine\nC="p\u0002q"\n`);
+      expect(() => loadEnvFile(envFile)).toThrow("The --env-file value of A, C contains");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("does not print secret values in reports", async () => {
     const { formatReport, runPhiProductionGate } = await loadGate();
     const databaseUrl = ["postgres://user", "super-secret-password", "db.example.invalid/ccm"].join(":").replace(

@@ -1436,6 +1436,37 @@ describe("web sync production preflight", () => {
     expect(shellFalse.status).toBe(0);
   });
 
+  // Astra round 19 P1: dotenv.parse keeps an embedded NUL while the backend's dotenv.populate truncates the value at
+  // that byte, so the preflight must not approve a secret config.ts would read as 3 characters. The shared loader
+  // rejects the file, naming only the variable and printing no part of the value.
+  it("fails an --env-file whose hash secret contains a NUL byte without printing either part of the secret", () => {
+    const beforeNul = "q7z";
+    const afterNul = "synthetic-after-nul-value-000032";
+    expect(afterNul).toHaveLength(32);
+    const databaseUrl = syntheticDatabaseUrl("postgres", "ccm_sync_phi", "synthetic-db-password", "db.example.invalid:5432/ccm");
+    const targetFile: Record<string, string | undefined> = validEnv({
+      ...enabledOnPhiTarget,
+      IMPROVEMENT_HASH_SECRET: afterNul,
+      DATABASE_URL: databaseUrl
+    });
+
+    const control = runPreflightCli(targetFile, {});
+    expect(control.status, control.stdout + control.stderr).toBe(0);
+
+    const nulSecret = runPreflightCli({ ...targetFile, IMPROVEMENT_HASH_SECRET: `${beforeNul}\u0000${afterNul}` }, {});
+    expect(nulSecret.status, nulSecret.stdout + nulSecret.stderr).toBe(1);
+    expect(nulSecret.stdout).not.toContain("Status: PASS");
+    expect(nulSecret.stderr).toContain("FAIL: The --env-file value of IMPROVEMENT_HASH_SECRET contains a NUL or other control character.");
+    for (const fragment of [beforeNul, afterNul, "\u0000", "synthetic-db-password"]) {
+      expect(nulSecret.stdout + nulSecret.stderr).not.toContain(fragment);
+    }
+
+    // The disabled path uses the same loader, so a control character in any value fails there too.
+    const disabled = runPreflightCliWithFileText(envFileText(validEnv(), ["SYNTHETIC_FLAG=a\u0001b"]), {});
+    expect(disabled.status).toBe(1);
+    expect(disabled.stderr).toContain("FAIL: The --env-file value of SYNTHETIC_FLAG contains a NUL or other control character.");
+  });
+
   // Astra round 12 P1: on the enabled --env-file path EVERY check (not only the improvement-relevant ones) is
   // evaluated against the reviewed file alone. Production evidence or an approval that only the reviewer's shell
   // supplies must never satisfy a check: the backend started with the file alone would not see it.

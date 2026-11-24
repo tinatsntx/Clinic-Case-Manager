@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { caseInsensitiveEnv, reportFailureNames, runCliInProcess } from "./helpers/caseInsensitiveEnv";
 
 type PhiGateModule = typeof import("../../scripts/web-sync-phi-production-gate.mjs");
 
@@ -838,6 +839,88 @@ describe("PHI production resource gate", () => {
       expect(failureNames(result), String(nodeEnv)).toEqual(["NODE_ENV"]);
     }
     expect((await run({ NODE_ENV: undefined })).ok).toBe(true);
+  });
+
+  // Astra round 18 P1: on Windows a shell-only lowercase "pgoptions" is PGOPTIONS to pg, so the enabled --env-file
+  // review must report it by name (never its value) although the gate itself never reads PGOPTIONS.
+  it("reports a shell-only lowercase pgoptions under Windows env-name semantics on the enabled --env-file path", async () => {
+    const { main } = await loadGate();
+    const startupOptions = "-c role=ccm_sync_prod_rehearsal";
+    const fileText = envFileText(
+      validEnv({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret })
+    );
+
+    const control = runCliInProcess(main, caseInsensitiveEnv({}), { fileText, platform: "win32" });
+    expect(control.status, control.stdout).toBe(0);
+
+    const windows = runCliInProcess(main, caseInsensitiveEnv({ pgoptions: startupOptions }), { fileText, platform: "win32" });
+    expect(windows.status, windows.stdout).toBe(1);
+    expect(reportFailureNames(windows.stdout)).toEqual(["pgoptions"]);
+    expect(windows.stdout).toContain("pgoptions is set only in the reviewer's shell");
+    expect(windows.stdout).toContain("the shell's pgoptions is PGOPTIONS");
+    expect(windows.stdout).not.toContain(startupOptions);
+    expect(windows.stdout).not.toContain(syntheticImprovementHashSecret);
+
+    // A shell-only lowercase improvement variable is named the same way.
+    const lowercaseSecret = runCliInProcess(
+      main,
+      caseInsensitiveEnv({ improvement_hash_secret: syntheticImprovementHashSecret }),
+      {
+        fileText: envFileText(validEnv({ IMPROVEMENT_SYSTEM_ENABLED: "true" })),
+        platform: "win32"
+      }
+    );
+    expect(reportFailureNames(lowercaseSecret.stdout)).toEqual(["improvement_hash_secret", "IMPROVEMENT_HASH_SECRET"]);
+    expect(lowercaseSecret.stdout).not.toContain(syntheticImprovementHashSecret);
+
+    // A file entry spelled in another case covers the shell variable on Windows (file overrides shell).
+    const coveredByFile = runCliInProcess(main, caseInsensitiveEnv({ PGOPTIONS: startupOptions }), {
+      fileText: envFileText(validEnv({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret }), [
+        "pgoptions="
+      ]),
+      platform: "win32"
+    });
+    expect(coveredByFile.status, coveredByFile.stdout).toBe(0);
+
+    // pg on POSIX reads only the exact PGOPTIONS name, so a lowercase shell entry stays inert there.
+    const posix = runCliInProcess(main, { pgoptions: startupOptions }, { fileText, platform: "linux" });
+    expect(posix.status, posix.stdout).toBe(0);
+  });
+
+  // The disabled path's documented "file overrides shell" merge follows the same Windows name rule.
+  it("merges a lowercase shell variable under Windows env-name semantics on the disabled --env-file path", async () => {
+    const { main } = await loadGate();
+    const fileText = envFileText(validEnv({ RUN_MIGRATIONS_ON_START: undefined }));
+
+    const windows = runCliInProcess(main, caseInsensitiveEnv({ run_migrations_on_start: "true" }), { fileText, platform: "win32" });
+    expect(windows.status, windows.stdout).toBe(1);
+    expect(reportFailureNames(windows.stdout)).toEqual(["RUN_MIGRATIONS_ON_START"]);
+
+    const posix = runCliInProcess(main, { run_migrations_on_start: "true" }, { fileText, platform: "linux" });
+    expect(posix.status, posix.stdout).toBe(0);
+  });
+
+  // Astra round 18 P2: the standalone CLI checks the process environment in place, so on Windows (case-insensitive
+  // process.env) a valid secret stored as "improvement_hash_secret" is honored, as config.ts would read it.
+  it("checks the CLI process environment in place so a case-insensitive lowercase improvement_hash_secret is honored", async () => {
+    const { main } = await loadGate();
+    const lowercaseSecret = {
+      IMPROVEMENT_SYSTEM_ENABLED: "true",
+      IMPROVEMENT_HASH_SECRET: undefined,
+      improvement_hash_secret: syntheticImprovementHashSecret
+    };
+    expect(caseInsensitiveEnv(validEnv(lowercaseSecret)).IMPROVEMENT_HASH_SECRET).toBe(syntheticImprovementHashSecret);
+
+    const accepted = runCliInProcess(main, caseInsensitiveEnv(validEnv(lowercaseSecret)));
+    expect(accepted.status, accepted.stdout).toBe(0);
+    expect(accepted.stdout).toContain("Status: PASS");
+    expect(accepted.stdout).not.toContain(syntheticImprovementHashSecret);
+
+    // Control: a plain-object copy (what spreading process.env produces) loses the lookup and fails by name only.
+    const copied = runCliInProcess(main, { ...caseInsensitiveEnv(validEnv(lowercaseSecret)) });
+    expect(copied.status, copied.stdout).toBe(1);
+    expect(reportFailureNames(copied.stdout)).toEqual(["IMPROVEMENT_HASH_SECRET"]);
+    expect(copied.stdout).not.toContain(syntheticImprovementHashSecret);
   });
 
   // Astra round 11 P1: the gate parses --env-file with the backend's own dotenv, so an unquoted inline comment does

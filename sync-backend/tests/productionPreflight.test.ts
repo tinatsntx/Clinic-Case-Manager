@@ -4,7 +4,8 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
+import { caseInsensitiveEnv, reportFailureNames, runCliInProcess } from "./helpers/caseInsensitiveEnv";
 
 type PreflightModule = typeof import("../../scripts/web-sync-production-preflight.mjs");
 
@@ -1064,24 +1065,6 @@ describe("web sync production preflight", () => {
   it("checks the CLI process environment in place so a case-insensitive lowercase pguser is honored", async () => {
     const { main } = await loadPreflight();
 
-    // Models Windows' process.env: keys keep their spelling, but every lookup ignores case.
-    const caseInsensitiveEnv = (entries: Record<string, string | undefined>) => {
-      const byName = new Map<string, [string, string]>();
-      for (const [key, value] of Object.entries(entries)) {
-        if (value !== undefined) byName.set(key.toUpperCase(), [key, value]);
-      }
-      const lookup = (prop: string | symbol) => (typeof prop === "string" ? byName.get(prop.toUpperCase()) : undefined);
-      return new Proxy({} as NodeJS.ProcessEnv, {
-        get: (_target, prop) => lookup(prop)?.[1],
-        has: (_target, prop) => lookup(prop) !== undefined,
-        ownKeys: () => [...byName.values()].map(([key]) => key),
-        getOwnPropertyDescriptor: (_target, prop) => {
-          const entry = lookup(prop);
-          return entry ? { value: entry[1], writable: true, enumerable: true, configurable: true } : undefined;
-        }
-      });
-    };
-
     // The Astra repro: a user-less DATABASE_URL, no uppercase PGUSER, lowercase pguser naming a non-PHI role, and
     // the OS user variable naming the PHI role (USER and USERNAME both set, so the case holds on every host platform).
     const userless = (overrides: Record<string, string | undefined>) =>
@@ -1092,18 +1075,7 @@ describe("web sync production preflight", () => {
     expect(rehearsalPgUser.PGUSER).toBe("ccm_sync_prod_rehearsal");
     expect(validEnv().DATABASE_URL).toBe("postgres://db.example.invalid/ccm");
 
-    const runCli = (env: NodeJS.ProcessEnv) => {
-      let stdout = "";
-      const write = vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array) => {
-        stdout += String(chunk);
-        return true;
-      });
-      try {
-        return { status: main([], env), stdout };
-      } finally {
-        write.mockRestore();
-      }
-    };
+    const runCli = (env: NodeJS.ProcessEnv) => runCliInProcess(main, env);
 
     const rejected = runCli(rehearsalPgUser);
     expect(rejected.status, rejected.stdout).toBe(1);
@@ -1120,6 +1092,43 @@ describe("web sync production preflight", () => {
     // Control: without the lowercase entry the PHI OS user is the effective role and the CLI passes.
     const osUserOnly = runCli(userless({ USER: "ccm_sync_phi", USERNAME: "ccm_sync_phi" }));
     expect(osUserOnly.status, osUserOnly.stdout).toBe(0);
+  });
+
+  // Astra round 18 P1: on Windows a shell-only lowercase "pgoptions" is PGOPTIONS to pg, so on the enabled --env-file
+  // path it must be reported by name (never its value), even though the PG* prefix is spelled in uppercase.
+  it("reports a shell-only lowercase pgoptions under Windows env-name semantics on the enabled --env-file path", async () => {
+    const { main } = await loadPreflight();
+    const startupOptions = "-c role=ccm_sync_prod_rehearsal";
+    // With --env-file a port neither the URL nor the file sets fails closed, so the fixture URL names it.
+    const targetFile = validEnv({
+      ...enabledOnPhiTarget,
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+      DATABASE_URL: "postgres://db.example.invalid:5432/ccm"
+    });
+    const fileText = envFileText(targetFile);
+
+    const control = runCliInProcess(main, caseInsensitiveEnv({}), { fileText, platform: "win32" });
+    expect(control.status, control.stdout).toBe(0);
+
+    const windows = runCliInProcess(main, caseInsensitiveEnv({ pgoptions: startupOptions }), { fileText, platform: "win32" });
+    expect(windows.status, windows.stdout).toBe(1);
+    expect(reportFailureNames(windows.stdout)).toEqual(["pgoptions"]);
+    expect(windows.stdout).toContain("the shell's pgoptions is PGOPTIONS");
+    expect(windows.stdout).not.toContain(startupOptions);
+    expect(windows.stdout).not.toContain(syntheticImprovementHashSecret);
+
+    // A lowercase pgoptions in the reviewed file is PGOPTIONS on Windows too, and startup options fail closed.
+    const inFile = runCliInProcess(main, caseInsensitiveEnv({}), {
+      fileText: envFileText({ ...targetFile, pgoptions: startupOptions }),
+      platform: "win32"
+    });
+    expect(inFile.status, inFile.stdout).toBe(1);
+    expect(reportFailureNames(inFile.stdout)).toEqual(["DATABASE_URL"]);
+    expect(inFile.stdout).not.toContain(startupOptions);
+
+    // pg on POSIX reads only the exact PGOPTIONS name, so a lowercase shell entry stays inert there.
+    const posix = runCliInProcess(main, { pgoptions: startupOptions }, { fileText, platform: "linux" });
+    expect(posix.status, posix.stdout).toBe(0);
   });
 
   // Astra round 9 P1: when DATABASE_URL omits the host or database name, pg uses PGHOST (then localhost) and

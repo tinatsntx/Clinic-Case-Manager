@@ -124,8 +124,57 @@ export function loadEnvFile(filePath) {
   return values;
 }
 
-export function mergeGateEnv(baseEnv, fileEnv = {}) {
-  return { ...baseEnv, ...fileEnv };
+// Environment-variable names are case-insensitive on Windows: process.env.PGOPTIONS also finds a "pgoptions" entry,
+// and pg, dotenv, and sync-backend/src/config.ts all read through that lookup. Every other platform matches names
+// exactly. This is the one rule both CLIs use for the --env-file merge, the file-only view, and shell-only
+// detection (options.platform overrides process.platform, for tests).
+export function envNamesIgnoreCase(platform = process.platform) {
+  return platform === "win32";
+}
+
+// The name an environment variable is identified by under the platform's name rule.
+export function envNameKey(name, ignoreCase) {
+  return ignoreCase ? name.toUpperCase() : name;
+}
+
+// Returns an environment object over `layers` (a later layer overrides an earlier one) that follows the platform's
+// name rule. With exact names it is a plain merged object, as before. With case-insensitive names it is a read-only
+// view in which any spelling finds an entry, a later layer replaces an earlier entry spelled differently, and,
+// within one layer, the first spelling wins (dotenv never overwrites a variable that already exists).
+export function envView(layers, ignoreCase) {
+  if (!ignoreCase) return Object.assign({}, ...layers);
+  const entries = new Map();
+  for (const layer of layers) {
+    const layerKeys = new Set();
+    for (const name of Object.keys(layer)) {
+      const value = layer[name];
+      const key = envNameKey(name, true);
+      if (typeof value !== "string" || layerKeys.has(key)) continue;
+      layerKeys.add(key);
+      entries.set(key, [name, value]);
+    }
+  }
+  const lookup = (property) => (typeof property === "string" ? entries.get(envNameKey(property, true)) : undefined);
+  return new Proxy(
+    {},
+    {
+      get: (_target, property) => lookup(property)?.[1],
+      has: (_target, property) => lookup(property) !== undefined,
+      ownKeys: () => [...entries.values()].map(([name]) => name),
+      getOwnPropertyDescriptor: (_target, property) => {
+        const entry = lookup(property);
+        return entry ? { value: entry[1], writable: false, enumerable: true, configurable: true } : undefined;
+      },
+      set: () => false,
+      deleteProperty: () => false,
+      defineProperty: () => false
+    }
+  );
+}
+
+// The documented "file overrides shell" merge, under the platform's name rule (options.platform, for tests).
+export function mergeGateEnv(baseEnv, fileEnv = {}, options = {}) {
+  return envView([baseEnv, fileEnv], envNamesIgnoreCase(options.platform ?? process.platform));
 }
 
 // Variables that decide whether and where the bounded improvement runtime runs: the IMPROVEMENT_* settings, the
@@ -188,8 +237,12 @@ function recordingEnv(target, readNames) {
   });
 }
 
-function isShellOnly(baseEnv, fileEnv, name) {
-  return !Object.hasOwn(fileEnv, name) && Object.hasOwn(baseEnv, name) && typeof baseEnv[name] === "string";
+function shellOnlyAction(name, key) {
+  const spelling =
+    name === key
+      ? ""
+      : ` Windows environment names ignore case, so the shell's ${name} is ${key} to pg, dotenv, and the backend.`;
+  return `${name} is set only in the reviewer's shell, not in the --env-file under review.${spelling} Unless IMPROVEMENT_SYSTEM_ENABLED=false, every variable the gates check (including NODE_ENV, the PHI owner go/no-go and other approval or confirmation flags, the targets, and the secrets) is read only from the reviewed env file, and the shell value is ignored: add ${key} to the file or unset ${name} in the shell.`;
 }
 
 // With --env-file, the file is the reviewed target environment. When the merged IMPROVEMENT_SYSTEM_ENABLED is an
@@ -199,24 +252,31 @@ function isShellOnly(baseEnv, fileEnv, name) {
 // the secrets, and the database target) is evaluated against the file's values alone: the reviewer's shell is not
 // merged in, so a shell-only value can never satisfy an enabled-path check. Every variable a check reads that is
 // set only in the shell, plus any shell-only improvement-relevant variable (isImprovementReviewedTargetVariable),
-// is reported as its own failure naming the variable, never its value. `evaluate(env, { fileOnly })` runs the gate;
-// fileOnly is true on the enabled path. Shared by both CLIs.
-export function evaluateEnvFileTarget(baseEnv, fileEnv, evaluate) {
-  const merged = mergeGateEnv(baseEnv, fileEnv);
-  if (isExplicitFalse(merged.IMPROVEMENT_SYSTEM_ENABLED)) return evaluate(merged, { fileOnly: false });
+// is reported as its own failure naming the variable, never its value. Names follow envNamesIgnoreCase: on Windows
+// a shell "pgoptions" is PGOPTIONS (so it is a PG* target, and a file entry spelled either way covers it), and the
+// file is read case-insensitively too. `evaluate(env, { fileOnly, targetEnv })` runs the gate; fileOnly is true on
+// the enabled path, and targetEnv is the reviewed file alone (on the enabled path, the same recording view as env,
+// so a check that reads the file directly, such as the preflight's PG* fallbacks, is tracked too). Shared by both
+// CLIs; options.platform overrides process.platform (tests only).
+export function evaluateEnvFileTarget(baseEnv, fileEnv, evaluate, options = {}) {
+  const platform = options.platform ?? process.platform;
+  const ignoreCase = envNamesIgnoreCase(platform);
+  const merged = mergeGateEnv(baseEnv, fileEnv, { platform });
+  if (isExplicitFalse(merged.IMPROVEMENT_SYSTEM_ENABLED)) {
+    return evaluate(merged, { fileOnly: false, targetEnv: envView([fileEnv], ignoreCase) });
+  }
 
   const readNames = new Set();
-  const result = evaluate(recordingEnv({ ...fileEnv }, readNames), { fileOnly: true });
-  const reported = new Set(
-    Object.keys(baseEnv).filter((name) => isImprovementReviewedTargetVariable(name) && isShellOnly(baseEnv, fileEnv, name))
-  );
-  for (const name of readNames) {
-    if (isShellOnly(baseEnv, fileEnv, name)) reported.add(name);
-  }
-  const reviewFailures = [...reported].sort().map((name) => ({
-    name,
-    action: `${name} is set only in the reviewer's shell, not in the --env-file under review. Unless IMPROVEMENT_SYSTEM_ENABLED=false, every variable the gates check (including NODE_ENV, the PHI owner go/no-go and other approval or confirmation flags, the targets, and the secrets) is read only from the reviewed env file, and the shell value is ignored: add ${name} to the file or unset it in the shell.`
-  }));
+  const fileView = recordingEnv(envView([fileEnv], ignoreCase), readNames);
+  const result = evaluate(fileView, { fileOnly: true, targetEnv: fileView });
+  const keyOf = (name) => envNameKey(name, ignoreCase);
+  const fileKeys = new Set(Object.keys(fileEnv).map(keyOf));
+  const readKeys = new Set([...readNames].map(keyOf));
+  const reported = Object.keys(baseEnv)
+    .filter((name) => typeof baseEnv[name] === "string" && !fileKeys.has(keyOf(name)))
+    .filter((name) => isImprovementReviewedTargetVariable(keyOf(name)) || readKeys.has(keyOf(name)))
+    .sort();
+  const reviewFailures = reported.map((name) => ({ name, action: shellOnlyAction(name, keyOf(name)) }));
   return withReviewFailures(result, reviewFailures);
 }
 
@@ -698,6 +758,7 @@ function usage() {
     "against the env file alone: a variable a check reads (or any IMPROVEMENT_*, DATABASE_URL, PG*, PHI_DATABASE_*,",
     "or API/web/CORS/redirect/CSP target) that is set only in the shell never satisfies a check, fails, and is",
     "reported by name.",
+    "On Windows, variable names match case-insensitively, as process.env does (a shell pgoptions is PGOPTIONS).",
     "The script prints only variable names, safe service names, safe hostnames, and actions."
   ].join("\n");
 }
@@ -721,7 +782,8 @@ function parseArgs(argv) {
   return args;
 }
 
-export function main(argv = process.argv.slice(2), baseEnv = process.env) {
+// options.platform (tests only): override process.platform for the --env-file name rule (envNamesIgnoreCase).
+export function main(argv = process.argv.slice(2), baseEnv = process.env, options = {}) {
   const args = parseArgs(argv);
   if (args.help) {
     process.stdout.write(`${usage()}\n`);
@@ -730,9 +792,14 @@ export function main(argv = process.argv.slice(2), baseEnv = process.env) {
 
   let result;
   if (args.envFile) {
-    result = evaluateEnvFileTarget(baseEnv, loadEnvFile(args.envFile), (env) => runPhiProductionGate(env));
+    result = evaluateEnvFileTarget(baseEnv, loadEnvFile(args.envFile), (env) => runPhiProductionGate(env), {
+      platform: options.platform
+    });
   } else {
-    result = runPhiProductionGate({ ...baseEnv });
+    // Pass the process environment itself, never a copy: on Windows process.env is case-insensitive (config.ts's
+    // process.env.IMPROVEMENT_HASH_SECRET also finds an "improvement_hash_secret" entry), and spreading it into a
+    // plain object would lose that lookup. runPhiProductionGate never mutates its input.
+    result = runPhiProductionGate(baseEnv);
   }
   process.stdout.write(formatReport(result));
   return result.ok ? 0 : 1;

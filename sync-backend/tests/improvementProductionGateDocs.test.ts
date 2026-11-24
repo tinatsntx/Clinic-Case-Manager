@@ -138,10 +138,18 @@ describe("bounded improvement PHI production switch-on docs", () => {
     expect(preflight).toContain("!runPhiProductionGate(env).ok");
     expect(preflight).toContain("validateImprovementTargetsMatchPhiDeclarations(env, failures, options)");
     // Astra rounds 11-12: both CLIs share the dotenv-based loader and the file-only enabled-path evaluation.
-    expect(preflight).toContain("evaluateEnvFileTarget(baseEnv, fileEnv, (env) => runPreflight(env");
+    // Round 18: the preflight's PG* fallbacks come from evaluateEnvFileTarget's tracked targetEnv, not the raw file.
+    expect(preflight).toMatch(
+      /evaluateEnvFileTarget\(\s*baseEnv,\s*fileEnv,\s*\(env, \{ targetEnv \}\) => runPreflight\(env, \{ databaseFallbackEnv: targetEnv/u
+    );
+    expect(preflight).not.toContain("databaseFallbackEnv: fileEnv");
     const gate = readRepoFile("scripts/web-sync-phi-production-gate.mjs");
     expect(gate).toContain('createRequire(backendPackage)("dotenv")');
-    expect(gate).toContain("evaluateEnvFileTarget(baseEnv, loadEnvFile(args.envFile), (env) => runPhiProductionGate(env))");
+    expect(gate).toContain("evaluateEnvFileTarget(baseEnv, loadEnvFile(args.envFile), (env) => runPhiProductionGate(env)");
+    // Rounds 17-18: both CLIs check the process environment in place (Windows' case-insensitive lookup survives).
+    expect(preflight).toContain("result = runPreflight(baseEnv, { platform: options.platform });");
+    expect(gate).toContain("result = runPhiProductionGate(baseEnv);");
+    expect(gate).not.toContain("runPhiProductionGate({ ...baseEnv })");
     // Round 12: the gates read their input in place so the recording view sees every variable a check reads.
     expect(preflight).not.toMatch(/export function runPreflight\([^)]*\) \{\n  const env = \{ \.\.\.inputEnv \};/u);
     expect(gate).not.toMatch(/export function runPhiProductionGate\([^)]*\) \{\n  const env = \{ \.\.\.inputEnv \};/u);

@@ -6,6 +6,7 @@ import {
   evaluateEnvFileTarget,
   isKnownNonPhiResource,
   loadEnvFile,
+  mergeGateEnv,
   runPhiProductionGate
 } from "./web-sync-phi-production-gate.mjs";
 
@@ -914,8 +915,9 @@ export function formatReport(result) {
   return `${lines.join("\n")}\n`;
 }
 
-export function mergePreflightEnv(baseEnv, fileEnv = {}) {
-  return { ...baseEnv, ...fileEnv };
+// The shared "file overrides shell" merge, under the platform's env-name rule (case-insensitive on Windows).
+export function mergePreflightEnv(baseEnv, fileEnv = {}, options = {}) {
+  return mergeGateEnv(baseEnv, fileEnv, options);
 }
 
 function usage() {
@@ -928,6 +930,7 @@ function usage() {
     "against the env file alone: a variable a check reads (or any IMPROVEMENT_*, DATABASE_URL, PG*, PHI_DATABASE_*,",
     "or API/web/CORS/redirect/CSP target) that is set only in the shell never satisfies a check, fails, and is",
     "reported by name.",
+    "On Windows, variable names match case-insensitively, as process.env does (a shell pgoptions is PGOPTIONS).",
     "With IMPROVEMENT_SYSTEM_ENABLED=true and --env-file, DATABASE_URL's PGHOST/PGPORT/PGUSER/PGDATABASE fallbacks",
     "and PGOPTIONS are read only from the env file; a part neither the URL nor the file sets fails closed.",
     "Values are validated but secret values are never printed."
@@ -950,7 +953,8 @@ function parseArgs(argv) {
   return args;
 }
 
-export function main(argv = process.argv.slice(2), baseEnv = process.env) {
+// options.platform (tests only): override process.platform for the env-name rule and the OS user variable.
+export function main(argv = process.argv.slice(2), baseEnv = process.env, options = {}) {
   const args = parseArgs(argv);
   if (args.help) {
     process.stdout.write(`${usage()}\n`);
@@ -962,14 +966,21 @@ export function main(argv = process.argv.slice(2), baseEnv = process.env) {
     // With --env-file the file is the reviewed target environment. The reviewer's shell never supplies the PG*
     // fallbacks pg would use for parts DATABASE_URL omits, and on the enabled path evaluateEnvFileTarget runs every
     // check (including NODE_ENV, the embedded PHI gate's approval flags, targets, and secrets) against the file
-    // alone, reporting by name each variable a check read that only the shell sets.
+    // alone, reporting by name each variable a check read that only the shell sets. The PG* fallbacks are read from
+    // evaluateEnvFileTarget's targetEnv (the file alone, under the shared env-name rule; on the enabled path the
+    // recording view itself), so a PGOPTIONS lookup is tracked like every other read.
     const fileEnv = loadEnvFile(args.envFile);
-    result = evaluateEnvFileTarget(baseEnv, fileEnv, (env) => runPreflight(env, { databaseFallbackEnv: fileEnv }));
+    result = evaluateEnvFileTarget(
+      baseEnv,
+      fileEnv,
+      (env, { targetEnv }) => runPreflight(env, { databaseFallbackEnv: targetEnv, platform: options.platform }),
+      { platform: options.platform }
+    );
   } else {
     // Pass the process environment itself, never a copy: on Windows process.env is case-insensitive (pg's
     // process.env.PGUSER also finds a "pguser" entry), and spreading it into a plain object would lose that lookup,
     // so a lowercase PG* variable pg honors would be missed. runPreflight never mutates its input.
-    result = runPreflight(baseEnv);
+    result = runPreflight(baseEnv, { platform: options.platform });
   }
   process.stdout.write(formatReport(result));
   return result.ok ? 0 : 1;

@@ -130,7 +130,9 @@ export function mergeGateEnv(baseEnv, fileEnv = {}) {
 
 // Variables that decide whether and where the bounded improvement runtime runs: the IMPROVEMENT_* settings, the
 // database target (DATABASE_URL, pg's PG* fallbacks, and the PHI_DATABASE_* declarations), and the API, web, CORS,
-// redirect, and CSP targets the preflight binds to the PHI declarations.
+// redirect, and CSP targets the preflight binds to the PHI declarations. On the enabled --env-file path a shell-only
+// value of one of these is reported even when no check happens to read it (for example DATABASE_URL in the PHI
+// gate), because the backend reads them at runtime.
 const IMPROVEMENT_REVIEWED_TARGET_PREFIXES = ["IMPROVEMENT_", "PG", "PHI_DATABASE_"];
 const IMPROVEMENT_REVIEWED_TARGET_NAMES = new Set([
   "DATABASE_URL",
@@ -155,28 +157,70 @@ export function isImprovementReviewedTargetVariable(name) {
   );
 }
 
-// With --env-file, the file is the reviewed target environment. Unless the merged IMPROVEMENT_SYSTEM_ENABLED is an
-// explicit false (the disabled path keeps the documented "file overrides shell" merge), every improvement-relevant
-// variable must come from the file: a value present only in the reviewer's shell is removed from the environment the
-// gate evaluates (so the target is validated as the file describes it) and reported as its own failure that names
-// the variable, never its value. Shared by both CLIs.
-export function reviewEnvFileTarget(baseEnv, fileEnv) {
-  const env = mergeGateEnv(baseEnv, fileEnv);
-  const failures = [];
-  if (isExplicitFalse(env.IMPROVEMENT_SYSTEM_ENABLED)) return { env, failures };
-  for (const name of Object.keys(baseEnv).sort()) {
-    if (Object.hasOwn(fileEnv, name) || typeof baseEnv[name] !== "string") continue;
-    if (!isImprovementReviewedTargetVariable(name)) continue;
-    delete env[name];
-    failures.push({
-      name,
-      action: `${name} is set only in the reviewer's shell, not in the --env-file under review. Unless IMPROVEMENT_SYSTEM_ENABLED=false, the IMPROVEMENT_* settings, DATABASE_URL, PG*, PHI_DATABASE_*, and the API, web, CORS, redirect, and CSP targets are read only from the reviewed env file: add ${name} to the file or unset it in the shell.`
-    });
-  }
-  return { env, failures };
+// Returns a read-only view of `target` that records every variable name a check looks up (property reads, `in`,
+// and own-property checks), so evaluateEnvFileTarget can tell which shell variables a check would have consumed.
+function recordingEnv(target, readNames) {
+  const record = (property) => {
+    if (typeof property === "string") readNames.add(property);
+  };
+  return new Proxy(target, {
+    get(object, property, receiver) {
+      record(property);
+      return Reflect.get(object, property, receiver);
+    },
+    has(object, property) {
+      record(property);
+      return Reflect.has(object, property);
+    },
+    getOwnPropertyDescriptor(object, property) {
+      record(property);
+      return Reflect.getOwnPropertyDescriptor(object, property);
+    },
+    set() {
+      return false;
+    },
+    deleteProperty() {
+      return false;
+    },
+    defineProperty() {
+      return false;
+    }
+  });
 }
 
-// Prepends reviewEnvFileTarget's shell-only findings to a gate result.
+function isShellOnly(baseEnv, fileEnv, name) {
+  return !Object.hasOwn(fileEnv, name) && Object.hasOwn(baseEnv, name) && typeof baseEnv[name] === "string";
+}
+
+// With --env-file, the file is the reviewed target environment. When the merged IMPROVEMENT_SYSTEM_ENABLED is an
+// explicit false (the disabled path), the documented "file overrides shell" merge applies unchanged, so a shell-only
+// false also selects it. Otherwise (the enabled path) EVERY check of the calling gate (NODE_ENV/production, the PHI
+// owner go/no-go and every other approval or confirmation flag, the resource and URL targets, the auth settings,
+// the secrets, and the database target) is evaluated against the file's values alone: the reviewer's shell is not
+// merged in, so a shell-only value can never satisfy an enabled-path check. Every variable a check reads that is
+// set only in the shell, plus any shell-only improvement-relevant variable (isImprovementReviewedTargetVariable),
+// is reported as its own failure naming the variable, never its value. `evaluate(env, { fileOnly })` runs the gate;
+// fileOnly is true on the enabled path. Shared by both CLIs.
+export function evaluateEnvFileTarget(baseEnv, fileEnv, evaluate) {
+  const merged = mergeGateEnv(baseEnv, fileEnv);
+  if (isExplicitFalse(merged.IMPROVEMENT_SYSTEM_ENABLED)) return evaluate(merged, { fileOnly: false });
+
+  const readNames = new Set();
+  const result = evaluate(recordingEnv({ ...fileEnv }, readNames), { fileOnly: true });
+  const reported = new Set(
+    Object.keys(baseEnv).filter((name) => isImprovementReviewedTargetVariable(name) && isShellOnly(baseEnv, fileEnv, name))
+  );
+  for (const name of readNames) {
+    if (isShellOnly(baseEnv, fileEnv, name)) reported.add(name);
+  }
+  const reviewFailures = [...reported].sort().map((name) => ({
+    name,
+    action: `${name} is set only in the reviewer's shell, not in the --env-file under review. Unless IMPROVEMENT_SYSTEM_ENABLED=false, every variable the gates check (including NODE_ENV, the PHI owner go/no-go and other approval or confirmation flags, the targets, and the secrets) is read only from the reviewed env file, and the shell value is ignored: add ${name} to the file or unset it in the shell.`
+  }));
+  return withReviewFailures(result, reviewFailures);
+}
+
+// Prepends evaluateEnvFileTarget's shell-only findings to a gate result.
 export function withReviewFailures(result, reviewFailures) {
   if (!reviewFailures.length) return result;
   return { ...result, ok: false, failures: [...reviewFailures, ...result.failures] };
@@ -403,8 +447,10 @@ function validateApiBackendCutover(failures, urls) {
   }
 }
 
+// Reads inputEnv in place and never mutates it (no copy), so evaluateEnvFileTarget's recording view sees every
+// variable the checks look up.
 export function runPhiProductionGate(inputEnv = process.env) {
-  const env = { ...inputEnv };
+  const env = inputEnv;
   const failures = [];
   const safe = {};
 
@@ -639,9 +685,10 @@ function usage() {
     "",
     "Validates that the target PHI production environment uses separate clean resources.",
     "When --env-file is supplied, it is parsed with sync-backend's dotenv package and file values override",
-    "same-named process environment values. Unless IMPROVEMENT_SYSTEM_ENABLED=false, IMPROVEMENT_*, DATABASE_URL,",
-    "PG*, PHI_DATABASE_*, and the API/web/CORS/redirect/CSP targets must come from the env file; a value set only",
-    "in the shell fails and is reported by name.",
+    "same-named process environment values. Unless IMPROVEMENT_SYSTEM_ENABLED=false, every check is evaluated",
+    "against the env file alone: a variable a check reads (or any IMPROVEMENT_*, DATABASE_URL, PG*, PHI_DATABASE_*,",
+    "or API/web/CORS/redirect/CSP target) that is set only in the shell never satisfies a check, fails, and is",
+    "reported by name.",
     "The script prints only variable names, safe service names, safe hostnames, and actions."
   ].join("\n");
 }
@@ -674,8 +721,7 @@ export function main(argv = process.argv.slice(2), baseEnv = process.env) {
 
   let result;
   if (args.envFile) {
-    const reviewed = reviewEnvFileTarget(baseEnv, loadEnvFile(args.envFile));
-    result = withReviewFailures(runPhiProductionGate(reviewed.env), reviewed.failures);
+    result = evaluateEnvFileTarget(baseEnv, loadEnvFile(args.envFile), (env) => runPhiProductionGate(env));
   } else {
     result = runPhiProductionGate({ ...baseEnv });
   }

@@ -751,6 +751,45 @@ describe("PHI production resource gate", () => {
     expect(disabled.status, disabled.stdout + disabled.stderr).toBe(0);
   });
 
+  // Astra round 12 P1: on the enabled --env-file path every gate check is evaluated against the reviewed file alone,
+  // so an approval or confirmation flag that only the reviewer's shell supplies can never satisfy it.
+  it("evaluates every enabled --env-file check against the file alone, naming each shell-only variable", () => {
+    const enabledFile: Record<string, string | undefined> = validEnv({
+      IMPROVEMENT_SYSTEM_ENABLED: "true",
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+    });
+    expect(runGateCli(envFileText(enabledFile), {}).status).toBe(0);
+
+    // The Astra repro: the file omits the per-deploy owner go/no-go and only the shell confirms it.
+    const shellGoNoGo = runGateCli(envFileText({ ...enabledFile, PHI_OWNER_GO_NO_GO_CONFIRMED: undefined }), {
+      PHI_OWNER_GO_NO_GO_CONFIRMED: "true"
+    });
+    expect(shellGoNoGo.status, shellGoNoGo.stdout).toBe(1);
+    expect(cliFailureNames(shellGoNoGo.stdout)).toEqual(["PHI_OWNER_GO_NO_GO_CONFIRMED", "PHI_OWNER_GO_NO_GO_CONFIRMED"]);
+    expect(shellGoNoGo.stdout).toContain("PHI_OWNER_GO_NO_GO_CONFIRMED is set only in the reviewer's shell");
+    expect(shellGoNoGo.stdout).toContain("Owner go/no-go must be signed before PHI entry.");
+
+    // A file value still overrides a conflicting shell value, and an unread shell-only variable is not a finding.
+    expect(runGateCli(envFileText(enabledFile), { PHI_OWNER_GO_NO_GO_CONFIRMED: "false", AUTH_MODE: "token" }).status).toBe(0);
+    expect(runGateCli(envFileText(enabledFile), { SYNTHETIC_UNRELATED_REVIEWER_SETTING: "1" }).status).toBe(0);
+
+    // Generalised: moving ANY variable of the passing file to the shell fails, and the first finding names it.
+    for (const [name, value] of Object.entries(enabledFile)) {
+      if (value === undefined) continue;
+      const outcome = runGateCli(envFileText({ ...enabledFile, [name]: undefined }), { [name]: value });
+      expect(outcome.status, name + outcome.stdout).toBe(1);
+      expect(cliFailureNames(outcome.stdout)[0], name).toBe(name);
+      expect(outcome.stdout, name).toContain(`${name} is set only in the reviewer's shell`);
+      expect(outcome.stdout + outcome.stderr, name).not.toContain(syntheticImprovementHashSecret);
+    }
+
+    // The disabled path keeps the documented merge: a shell-only approval still counts there.
+    const disabled = runGateCli(envFileText({ ...validEnv(), PHI_OWNER_GO_NO_GO_CONFIRMED: undefined }), {
+      PHI_OWNER_GO_NO_GO_CONFIRMED: "true"
+    });
+    expect(disabled.status, disabled.stdout + disabled.stderr).toBe(0);
+  });
+
   // Astra round 11 P1: the gate parses --env-file with the backend's own dotenv, so an unquoted inline comment does
   // not count toward IMPROVEMENT_HASH_SECRET's length, while a quoted secret keeps its literal "#".
   it("parses --env-file with the backend's dotenv semantics for inline comments and quoted '#'", async () => {

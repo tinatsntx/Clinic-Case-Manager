@@ -1164,9 +1164,60 @@ describe("web sync production preflight", () => {
     });
     expect(disabled.status, disabled.stdout + disabled.stderr).toBe(0);
 
-    // A shell-only IMPROVEMENT_SYSTEM_ENABLED=false does not count as the disabled path for a file that omits it.
+    // Under the documented merge rule (file overrides shell), the disabled path accepts a shell-only
+    // IMPROVEMENT_SYSTEM_ENABLED=false for a file that omits it: the merged flag is an explicit false.
     const shellFalse = runPreflightCli(validEnv({ IMPROVEMENT_SYSTEM_ENABLED: undefined }), { IMPROVEMENT_SYSTEM_ENABLED: "false" });
     expect(shellFalse.status).toBe(0);
+  });
+
+  // Astra round 12 P1: on the enabled --env-file path EVERY check (not only the improvement-relevant ones) is
+  // evaluated against the reviewed file alone. Production evidence or an approval that only the reviewer's shell
+  // supplies must never satisfy a check: the backend started with the file alone would not see it.
+  it("evaluates every enabled --env-file check against the file alone, naming each shell-only variable", () => {
+    const databaseUrl = syntheticDatabaseUrl("postgres", "ccm_sync_phi", "synthetic-db-password", "db.example.invalid:5432/ccm");
+    const targetFile: Record<string, string | undefined> = validEnv({
+      ...enabledOnPhiTarget,
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+      DATABASE_URL: databaseUrl
+    });
+    const control = runPreflightCli(targetFile, {});
+    expect(control.status, control.stdout + control.stderr).toBe(0);
+
+    // The Astra repro: the file omits NODE_ENV (the backend would default to development) and only the shell says
+    // production. The shell value is ignored, the production check fails, and the shell-only variable is named.
+    const shellNodeEnv = runPreflightCli({ ...targetFile, NODE_ENV: undefined }, { NODE_ENV: "production" });
+    expect(shellNodeEnv.status, shellNodeEnv.stdout).toBe(1);
+    expect(cliFailureNames(shellNodeEnv.stdout)).toEqual(["NODE_ENV", "NODE_ENV"]);
+    expect(shellNodeEnv.stdout).toContain("NODE_ENV is set only in the reviewer's shell");
+    expect(shellNodeEnv.stdout).toContain("Set NODE_ENV=production.");
+
+    // The file omits the per-deploy owner go/no-go and only the shell confirms it. The embedded PHI gate sees no
+    // approval, so the enabled flag fails too, and the shell-only approval is named first.
+    const shellGoNoGo = runPreflightCli({ ...targetFile, PHI_OWNER_GO_NO_GO_CONFIRMED: undefined }, { PHI_OWNER_GO_NO_GO_CONFIRMED: "true" });
+    expect(shellGoNoGo.status, shellGoNoGo.stdout).toBe(1);
+    expect(cliFailureNames(shellGoNoGo.stdout)).toEqual(["PHI_OWNER_GO_NO_GO_CONFIRMED", "IMPROVEMENT_SYSTEM_ENABLED"]);
+    expect(shellGoNoGo.stdout).toContain("PHI_OWNER_GO_NO_GO_CONFIRMED is set only in the reviewer's shell");
+
+    // A file value still overrides a conflicting shell value with no finding (the variable is in the file).
+    expect(runPreflightCli(targetFile, { NODE_ENV: "development", PHI_OWNER_GO_NO_GO_CONFIRMED: "false" }).status).toBe(0);
+    // A shell-only variable that no check reads is not a finding.
+    expect(runPreflightCli(targetFile, { SYNTHETIC_UNRELATED_REVIEWER_SETTING: "1" }).status).toBe(0);
+
+    // Generalised: moving ANY variable of the passing file to the shell fails, and the first finding names it.
+    for (const [name, value] of Object.entries(targetFile)) {
+      if (value === undefined) continue;
+      const outcome = runPreflightCli({ ...targetFile, [name]: undefined }, { [name]: value });
+      expect(outcome.status, name + outcome.stdout).toBe(1);
+      expect(cliFailureNames(outcome.stdout)[0], name).toBe(name);
+      expect(outcome.stdout, name).toContain(`${name} is set only in the reviewer's shell`);
+      for (const fragment of [syntheticImprovementHashSecret, "synthetic-db-password"]) {
+        expect(outcome.stdout + outcome.stderr, name).not.toContain(fragment);
+      }
+    }
+
+    // The disabled path keeps the documented merge: shell-only production evidence still counts there.
+    const disabled = runPreflightCli(validEnv({ NODE_ENV: undefined }), { NODE_ENV: "production" });
+    expect(disabled.status, disabled.stdout + disabled.stderr).toBe(0);
   });
 
   // Astra round 11 P1: --env-file must read values exactly as the backend's dotenv does. An unquoted inline comment

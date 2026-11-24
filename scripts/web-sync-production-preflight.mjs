@@ -3,11 +3,10 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   containsBlockedResourceTerm,
+  evaluateEnvFileTarget,
   isKnownNonPhiResource,
   loadEnvFile,
-  reviewEnvFileTarget,
-  runPhiProductionGate,
-  withReviewFailures
+  runPhiProductionGate
 } from "./web-sync-phi-production-gate.mjs";
 
 // --env-file is parsed with sync-backend's own dotenv package (shared with the PHI gate), so inline comments,
@@ -609,8 +608,10 @@ function validateLabWorkLogRuntimeFlags(env, failures) {
 // options.databaseFallbackEnv: the reviewed target environment (the CLI passes the --env-file values). On the
 // enabled path, DATABASE_URL's PG* fallbacks and PGOPTIONS are then read only from it and pg defaults are not
 // assumed (see validateImprovementDatabaseTarget).
+// Reads inputEnv in place and never mutates it (no copy), so the --env-file recording view sees every variable the
+// checks look up, including those the embedded PHI gate reads.
 export function runPreflight(inputEnv = process.env, options = {}) {
-  const env = { ...inputEnv };
+  const env = inputEnv;
   const failures = [];
   const safe = {};
 
@@ -879,9 +880,10 @@ function usage() {
     "",
     "The script reads process environment variables plus an optional local .env file.",
     "When --env-file is supplied, it is parsed with sync-backend's dotenv package and file values override",
-    "same-named process environment values. Unless IMPROVEMENT_SYSTEM_ENABLED=false, IMPROVEMENT_*, DATABASE_URL,",
-    "PG*, PHI_DATABASE_*, and the API/web/CORS/redirect/CSP targets must come from the env file; a value set only",
-    "in the shell fails and is reported by name.",
+    "same-named process environment values. Unless IMPROVEMENT_SYSTEM_ENABLED=false, every check is evaluated",
+    "against the env file alone: a variable a check reads (or any IMPROVEMENT_*, DATABASE_URL, PG*, PHI_DATABASE_*,",
+    "or API/web/CORS/redirect/CSP target) that is set only in the shell never satisfies a check, fails, and is",
+    "reported by name.",
     "With IMPROVEMENT_SYSTEM_ENABLED=true and --env-file, DATABASE_URL's PGHOST/PGPORT/PGUSER/PGDATABASE fallbacks",
     "and PGOPTIONS are read only from the env file; a part neither the URL nor the file sets fails closed.",
     "Values are validated but secret values are never printed."
@@ -913,13 +915,12 @@ export function main(argv = process.argv.slice(2), baseEnv = process.env) {
 
   let result;
   if (args.envFile) {
-    // With --env-file the file is the reviewed target environment: the reviewer's shell must not supply the PG*
-    // fallbacks pg would use for parts DATABASE_URL omits, and on the enabled path it must not supply any
-    // improvement-relevant variable (IMPROVEMENT_*, DATABASE_URL, PG*, PHI_DATABASE_*, or the API/web/CORS/
-    // redirect/CSP targets); reviewEnvFileTarget removes and reports those by name.
+    // With --env-file the file is the reviewed target environment. The reviewer's shell never supplies the PG*
+    // fallbacks pg would use for parts DATABASE_URL omits, and on the enabled path evaluateEnvFileTarget runs every
+    // check (including NODE_ENV, the embedded PHI gate's approval flags, targets, and secrets) against the file
+    // alone, reporting by name each variable a check read that only the shell sets.
     const fileEnv = loadEnvFile(args.envFile);
-    const reviewed = reviewEnvFileTarget(baseEnv, fileEnv);
-    result = withReviewFailures(runPreflight(reviewed.env, { databaseFallbackEnv: fileEnv }), reviewed.failures);
+    result = evaluateEnvFileTarget(baseEnv, fileEnv, (env) => runPreflight(env, { databaseFallbackEnv: fileEnv }));
   } else {
     result = runPreflight({ ...baseEnv });
   }

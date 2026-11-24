@@ -95,6 +95,9 @@ describe("bounded improvement PHI production switch-on docs", () => {
       }
       // Astra round 11: shell-only improvement-relevant variables fail by name, and both gates use dotenv parsing.
       expect(doc, path).toContain("a value set only in the reviewer's shell is dropped from the evaluated target");
+      // Astra round 12: every check, including production and approval evidence, reads the reviewed file alone.
+      expect(doc, path).toContain("both gates evaluate every check against the reviewed file alone");
+      expect(doc, path).toContain("`NODE_ENV=production`, the PHI owner go/no-go and every other approval or confirmation flag");
       expect(doc, path).toContain("parse `--env-file` with `sync-backend`'s own `dotenv` package");
     }
     const runbook = readRepoFile("docs/web-sync/phi-production-runbook.md");
@@ -124,11 +127,14 @@ describe("bounded improvement PHI production switch-on docs", () => {
     const preflight = readRepoFile("scripts/web-sync-production-preflight.mjs");
     expect(preflight).toContain("!runPhiProductionGate(env).ok");
     expect(preflight).toContain("validateImprovementTargetsMatchPhiDeclarations(env, failures, options)");
-    // Astra round 11: both CLIs share the dotenv-based loader and the reviewed-file check.
-    expect(preflight).toContain("reviewEnvFileTarget(baseEnv, fileEnv)");
+    // Astra rounds 11-12: both CLIs share the dotenv-based loader and the file-only enabled-path evaluation.
+    expect(preflight).toContain("evaluateEnvFileTarget(baseEnv, fileEnv, (env) => runPreflight(env");
     const gate = readRepoFile("scripts/web-sync-phi-production-gate.mjs");
     expect(gate).toContain('createRequire(backendPackage)("dotenv")');
-    expect(gate).toContain("reviewEnvFileTarget(baseEnv, loadEnvFile(args.envFile))");
+    expect(gate).toContain("evaluateEnvFileTarget(baseEnv, loadEnvFile(args.envFile), (env) => runPhiProductionGate(env))");
+    // Round 12: the gates read their input in place so the recording view sees every variable a check reads.
+    expect(preflight).not.toMatch(/export function runPreflight\([^)]*\) \{\n  const env = \{ \.\.\.inputEnv \};/u);
+    expect(gate).not.toMatch(/export function runPhiProductionGate\([^)]*\) \{\n  const env = \{ \.\.\.inputEnv \};/u);
   });
 
   it("keeps synthetic admission preflights pinned off", () => {

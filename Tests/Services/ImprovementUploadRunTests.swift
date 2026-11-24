@@ -118,7 +118,14 @@ final class ImprovementUploadRunTests: XCTestCase {
             ImprovementQueueCopy.legacyConfirmTitle(count: 1, accountLabel: "synthetic-account-a"),
             "Upload 1 earlier event as synthetic-account-a?"
         )
-        XCTAssertTrue(ImprovementQueueCopy.legacyConfirmMessage(count: 2).contains("Nothing is deleted"))
+        // Round 6 Riley P3 (expectation changed): no-expiry retention wording instead of "Nothing is deleted".
+        XCTAssertTrue(
+            ImprovementQueueCopy.legacyConfirmMessage(count: 2).hasSuffix(
+                "If you choose Not now, they stay on this iPhone until uploaded or until you turn off collection and confirm deletion."
+            ),
+            ImprovementQueueCopy.legacyConfirmMessage(count: 2)
+        )
+        XCTAssertTrue(ImprovementQueueCopy.legacyConfirmMessage(count: 1).contains("If you choose Not now, it stays on this iPhone"))
         XCTAssertEqual(ImprovementQueueCopy.heldLabel(150), "150 events held from another account")
         XCTAssertEqual(ImprovementQueueCopy.awaitingLabel(4_425), "4425 events awaiting account confirmation")
         XCTAssertEqual(ImprovementQueueCopy.awaitingLabel(1), "1 event awaiting account confirmation")
@@ -144,12 +151,59 @@ final class ImprovementUploadRunTests: XCTestCase {
             "No queued events can be uploaded as this account; they are held from another account or awaiting your confirmation. No batches were acknowledged on this device. 4425 queued events remain on this device."
         )
         let finishedAt = Date(timeIntervalSince1970: 1_900_000_000)
-        for reason in [ImprovementUploadStopReason.identityUnverifiable, .queueUnavailable, .heldForAccount] {
+        for reason in [ImprovementUploadStopReason.identityUnverifiable, .queueUnavailable, .heldForAccount, .heldOutsideServerWindow] {
             XCTAssertFalse(reason.shortLabel.isEmpty)
             let lastRun = ImprovementUploadLastRun(outcome: .failed(reason, remainingEventCount: 3), finishedAt: finishedAt)
             lastRun.save(to: defaults)
             XCTAssertEqual(ImprovementUploadLastRun.load(from: defaults), lastRun)
             XCTAssertEqual(lastRun.statusLabel, "Manual; last run: no batch acknowledged (\(reason.shortLabel)); 3 remain on device")
+        }
+    }
+
+    /// Round 6 Riley P3 / Astra P3: no expiry wording anywhere in queue copy; the out-of-window count names both
+    /// too-old and future-dated events; the dedicated stop reason never blames another account.
+    func testRetentionAndServerWindowCopyMatchNoExpiryContract() {
+        XCTAssertEqual(
+            ImprovementQueueCopy.unsentRetention,
+            "Unsent events stay on this iPhone until they are uploaded or until you turn off collection and confirm deletion."
+        )
+        XCTAssertEqual(
+            ImprovementQueueCopy.outsideServerWindowLabel(3),
+            "3 events are outside the server's accepted time window (older than 90 days or dated in the future). They stay on this iPhone and aren't uploaded while outside it."
+        )
+        XCTAssertEqual(
+            ImprovementQueueCopy.outsideServerWindowLabel(1),
+            "1 event is outside the server's accepted time window (older than 90 days or dated in the future). It stays on this iPhone and isn't uploaded while outside it."
+        )
+        let windowSentence = ImprovementUploadStopReason.heldOutsideServerWindow.sentence
+        XCTAssertEqual(
+            windowSentence,
+            "This account's queued events are outside the server's accepted time window (older than 90 days or dated in the future) and stay on this iPhone."
+        )
+        XCTAssertFalse(windowSentence.contains("another account"))
+        XCTAssertFalse(windowSentence.contains("confirmation"))
+        XCTAssertEqual(
+            ImprovementUploadRunOutcome.failed(.heldOutsideServerWindow, remainingEventCount: 2).message,
+            "\(windowSentence) No batches were acknowledged on this device. 2 queued events remain on this device."
+        )
+        let copies = [
+            ImprovementQueueCopy.legacyConfirmMessage(count: 2),
+            ImprovementQueueCopy.unstampedConfirmMessage(legacyCount: 2, noIdentityCount: 1),
+            ImprovementQueueCopy.unstampedConfirmMessage(legacyCount: 0, noIdentityCount: 1),
+            ImprovementQueueCopy.unsentRetention,
+            ImprovementQueueCopy.outsideServerWindowLabel(2),
+            ImprovementQueueCopy.queueUnreadableByThisVersion,
+            ImprovementQueueCopy.damagedQueueSetAside,
+            ImprovementQueueCopy.unreadableQueueSetAside,
+            ImprovementQueueCopy.unreadableQueueFileChanged,
+            ImprovementQueueCopy.unreadableOptOutMessage(count: 2),
+            windowSentence
+        ]
+        for copy in copies {
+            XCTAssertFalse(copy.contains("Nothing is deleted"), copy)
+            XCTAssertFalse(copy.contains("never deleted"), copy)
+            XCTAssertFalse(copy.contains("90-day"), copy)
+            XCTAssertFalse(copy.lowercased().contains("expir"), copy)
         }
     }
 

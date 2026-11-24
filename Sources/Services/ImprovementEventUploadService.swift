@@ -226,8 +226,9 @@ struct ImprovementEventUploadService {
 
         switch await uploadNextBatch(client: client, binding: binding, eligibility: eligibility, alreadyAcknowledgedThisRun: []) {
         case .empty:
-            return outbox.uploadCounts(eligibility: eligibility).queued > 0
-                ? Self.singleBatchOutcome(for: .heldForAccount)
+            let counts = outbox.uploadCounts(eligibility: eligibility)
+            return counts.queued > 0
+                ? Self.singleBatchOutcome(for: Self.heldReason(counts))
                 : .noEvents
         case let .stopped(reason):
             return Self.singleBatchOutcome(for: reason)
@@ -290,6 +291,15 @@ struct ImprovementEventUploadService {
             return .partial(progress(remaining: remaining), stoppedBy: reason)
         }
 
+        /// Every eligible event was acknowledged. If only this account's out-of-window events remain (round 6,
+        /// Astra P3), the run reports that dedicated reason rather than plain completion; nothing else changes.
+        func drained(_ counts: ImprovementOutboxUploadCounts) -> ImprovementUploadRunOutcome {
+            if Self.heldReason(counts) == .heldOutsideServerWindow {
+                return .partial(progress(remaining: counts.queued), stoppedBy: .heldOutsideServerWindow)
+            }
+            return .completed(progress(remaining: counts.queued))
+        }
+
         for _ in 0..<maxBatchesPerRun {
             // Checked before dequeue so a cancelled or rebound run never creates a fresh reservation.
             if Task.isCancelled { return stop(.cancelled) }
@@ -305,9 +315,9 @@ struct ImprovementEventUploadService {
             case .empty:
                 let counts = outbox.uploadCounts(eligibility: eligibility)
                 guard batchesCompleted > 0 else {
-                    return counts.queued > 0 ? .failed(.heldForAccount, remainingEventCount: counts.queued) : .noEvents
+                    return counts.queued > 0 ? .failed(Self.heldReason(counts), remainingEventCount: counts.queued) : .noEvents
                 }
-                return .completed(progress(remaining: counts.queued))
+                return drained(counts)
             case let .stopped(reason):
                 return stop(reason)
             case let .uploaded(receipt, eventIDs, ackResult):
@@ -325,12 +335,18 @@ struct ImprovementEventUploadService {
                 }
                 await onProgress?(progress(remaining: lastRemaining))
                 // The last eligible batch was acknowledged: report completion even if cancellation arrived meanwhile.
-                if lastEligible == 0 { return .completed(progress(remaining: lastRemaining)) }
+                if lastEligible == 0 { return drained(counts) }
             }
         }
 
-        guard lastEligible > 0 else { return .completed(progress(remaining: lastRemaining)) }
+        guard lastEligible > 0 else { return drained(outbox.uploadCounts(eligibility: eligibility)) }
         return .partial(progress(remaining: lastRemaining), stoppedBy: .batchLimitReached)
+    }
+
+    /// Round 6 Astra P3: no queued event of this account can be sent now. When this account still has events that
+    /// are only outside the server window (and none awaits confirmation), say so instead of "another account".
+    private static func heldReason(_ counts: ImprovementOutboxUploadCounts) -> ImprovementUploadStopReason {
+        counts.heldOutsideServerWindow > 0 && counts.awaitingConfirmation == 0 ? .heldOutsideServerWindow : .heldForAccount
     }
 
     // MARK: - Shared steps
@@ -366,7 +382,7 @@ struct ImprovementEventUploadService {
                 eligibility = .captureIdentity(captureIdentity)
                 // Nothing belongs to this account: stop before any request rather than verify scope for nothing.
                 let counts = outbox.uploadCounts(eligibility: eligibility)
-                if counts.queued > 0, counts.eligible == 0 { return .stopped(.heldForAccount) }
+                if counts.queued > 0, counts.eligible == 0 { return .stopped(Self.heldReason(counts)) }
             }
         }
         do {
@@ -454,7 +470,7 @@ struct ImprovementEventUploadService {
         case .oidcConfigurationRequired, .connectionChanged: return .oidcConfigurationRequired
         case .authenticationRequired, .identityUnverifiable: return .authenticationRequired
         case .exactScopeRequired: return .exactScopeRequired
-        case .unavailable, .queueUnavailable, .heldForAccount: return .unavailable
+        case .unavailable, .queueUnavailable, .heldForAccount, .heldOutsideServerWindow: return .unavailable
         case .networkUnavailable: return .networkUnavailable
         case .retainedForRetry, .cancelled, .noProgress, .batchLimitReached, .alreadyRunning:
             return .retainedForRetry

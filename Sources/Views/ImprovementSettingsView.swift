@@ -6,14 +6,29 @@ struct ImprovementSettingsView: View {
     @State private var updateError: String?
     @State private var pendingOptOutCount: Int?
     @State private var pendingLegacyConfirmation: LegacyConfirmation?
+    /// Move-only set-aside of a queue file this version can't read (never deletes). Carries the count and bytes
+    /// digest shown, so only that exact file is moved.
+    @State private var pendingUnreadableSetAside: UnreadableSetAside?
+
+    private struct UnreadableSetAside: Equatable {
+        let count: Int
+        let digest: String?
+    }
     @ObservedObject private var runner = ImprovementUploadRunner.shared
 
     /// What the user is asked to confirm: the exact count of unstamped events and the account they will be
     /// stamped with. The account display comes from the same access token as the identity (never the editable
-    /// local label); both are re-derived when the user confirms.
+    /// local label); both are re-derived when the user confirms. `noIdentityCount` of them were recorded while no
+    /// account was signed in; the rest were queued before this iPhone recorded capture identities.
     private struct LegacyConfirmation: Equatable {
         let count: Int
+        let noIdentityCount: Int
         let account: ImprovementCaptureAccount
+
+        var message: String {
+            let noIdentity = min(max(0, noIdentityCount), count)
+            return ImprovementQueueCopy.unstampedConfirmMessage(legacyCount: count - noIdentity, noIdentityCount: noIdentity)
+        }
     }
 
     var body: some View {
@@ -69,7 +84,22 @@ struct ImprovementSettingsView: View {
                 pendingLegacyConfirmation = nil
             }
         } message: { confirmation in
-            Text(ImprovementQueueCopy.legacyConfirmMessage(count: confirmation.count))
+            Text(confirmation.message)
+        }
+        .confirmationDialog(
+            "Turn off collection?",
+            isPresented: unreadableOptOutDialogBinding,
+            titleVisibility: .visible,
+            presenting: pendingUnreadableSetAside
+        ) { pending in
+            Button(ImprovementQueueCopy.unreadableOptOutButton(count: pending.count), role: .destructive) {
+                confirmUnreadableSetAside(pending)
+            }
+            Button("Keep collecting", role: .cancel) {
+                pendingUnreadableSetAside = nil
+            }
+        } message: { pending in
+            Text(ImprovementQueueCopy.unreadableOptOutMessage(count: pending.count))
         }
     }
 
@@ -102,6 +132,17 @@ struct ImprovementSettingsView: View {
                     updateError = nil
                     runner.refreshStatus()
                 }
+                if status.storageUnavailableReason == .unreadableByThisVersion {
+                    // The only way an unreadable file leaves its place: moved aside on this iPhone, never deleted.
+                    Button("Turn off collection and set queue aside", role: .destructive) {
+                        updateError = nil
+                        pendingUnreadableSetAside = UnreadableSetAside(
+                            count: status.unreadableEventCount,
+                            digest: status.unreadableFileDigest
+                        )
+                    }
+                    .disabled(runner.isUploading)
+                }
             } else {
                 LabeledContent(
                     "Collection",
@@ -111,16 +152,27 @@ struct ImprovementSettingsView: View {
                     // The storage cap never deletes queued events; it only stops new ones until uploads are acknowledged.
                     Text(
                         status.eligibleEventCount > 0
-                            ? "Collection paused: this iPhone's improvement queue is full (\(ImprovementQueueCopy.eventCount(status.queuedEventCount))). Nothing has been deleted. Upload to resume."
-                            : "Collection paused: this iPhone's improvement queue is full (\(ImprovementQueueCopy.eventCount(status.queuedEventCount))). Nothing has been deleted. No queued event can be uploaded right now, so uploading may not free space."
+                            ? "Collection paused: this iPhone's improvement queue is full (\(ImprovementQueueCopy.eventCount(status.queuedEventCount))). \(ImprovementQueueCopy.unsentRetention) Upload to resume."
+                            : "Collection paused: this iPhone's improvement queue is full (\(ImprovementQueueCopy.eventCount(status.queuedEventCount))). \(ImprovementQueueCopy.unsentRetention) No queued event can be uploaded right now, so uploading may not free space."
                     )
                         .font(.footnote)
                         .foregroundStyle(ClinicVAColor.statusLate)
                 }
             }
+            // Derived from the set-aside sibling files on disk, so shown after relaunch and while unavailable too.
+            if status.corruptFileSetAsideCount > 0 {
+                Text(ImprovementQueueCopy.damagedQueueSetAside)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            if status.unreadableFileSetAsideCount > 0 {
+                Text(ImprovementQueueCopy.unreadableQueueSetAside)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             LabeledContent("Queued events", value: "\(queuedEventCountForDisplay(status))")
             if !status.storageUnavailable, status.heldOutsideServerWindowCount > 0 {
-                Text("\(ImprovementQueueCopy.eventCount(status.heldOutsideServerWindowCount)) \(status.heldOutsideServerWindowCount == 1 ? "is" : "are") older than the server's 90-day window. They are kept on this iPhone and won't be uploaded.")
+                Text(ImprovementQueueCopy.outsideServerWindowLabel(status.heldOutsideServerWindowCount))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -133,8 +185,21 @@ struct ImprovementSettingsView: View {
                 Text(ImprovementQueueCopy.awaitingLabel(status.awaitingConfirmationEventCount))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                if status.awaitingLegacyEventCount > 0 {
+                    Text(ImprovementQueueCopy.awaitingLegacyLabel(status.awaitingLegacyEventCount))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                if status.awaitingNoIdentityEventCount > 0 {
+                    Text(ImprovementQueueCopy.awaitingNoIdentityLabel(status.awaitingNoIdentityEventCount))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 Button("Confirm account for earlier events") {
-                    beginLegacyConfirmation(count: status.awaitingConfirmationEventCount)
+                    beginLegacyConfirmation(
+                        count: status.awaitingConfirmationEventCount,
+                        noIdentityCount: status.awaitingNoIdentityEventCount
+                    )
                 }
                 .disabled(runner.isUploading || status.storageUnavailable || !status.currentIdentityAvailable)
             }
@@ -246,7 +311,16 @@ struct ImprovementSettingsView: View {
         ImprovementQueueCopy.unavailableMessage(runner.statusSnapshot?.storageUnavailableReason)
     }
 
-    private func beginLegacyConfirmation(count: Int) {
+    private var unreadableOptOutDialogBinding: Binding<Bool> {
+        Binding(
+            get: { pendingUnreadableSetAside != nil },
+            set: { isPresented in
+                if !isPresented { pendingUnreadableSetAside = nil }
+            }
+        )
+    }
+
+    private func beginLegacyConfirmation(count: Int, noIdentityCount: Int) {
         // Identity and display come from one read of the saved session's access token (P2).
         guard let account = ImprovementCaptureIdentity.savedConnectionAccount() else {
             updateError = ImprovementQueueCopy.signInToVerifyAccount
@@ -254,7 +328,28 @@ struct ImprovementSettingsView: View {
             return
         }
         updateError = nil
-        pendingLegacyConfirmation = LegacyConfirmation(count: count, account: account)
+        pendingLegacyConfirmation = LegacyConfirmation(count: count, noIdentityCount: noIdentityCount, account: account)
+    }
+
+    /// Moves the unreadable queue file aside (never deletes it) and turns collection off, only for the exact file
+    /// shown (count and bytes digest). Uses only the move-only outbox operation, never the deleting opt-out, so a
+    /// queue that became readable is never purged here. Any mismatch leaves the file in place and collection unchanged.
+    private func confirmUnreadableSetAside(_ pending: UnreadableSetAside) {
+        pendingUnreadableSetAside = nil
+        do {
+            try ImprovementEventOutbox.shared.setAsideUnreadableQueueFile(
+                confirmedEventCount: pending.count,
+                expectedDigest: pending.digest
+            )
+            updateError = nil
+        } catch ImprovementOutboxError.unreadableQueueFileChanged {
+            updateError = ImprovementQueueCopy.unreadableQueueFileChanged
+        } catch ImprovementOutboxError.storageUnavailable {
+            updateError = unavailableMessage
+        } catch {
+            updateError = "Could not set the queue file aside. It is kept in place and collection is unchanged."
+        }
+        runner.refreshStatus()
     }
 
     /// Stamps the earlier (unstamped) events with the account shown in the dialog, only if the re-derived current
@@ -278,9 +373,12 @@ struct ImprovementSettingsView: View {
             // and the freshly derived account.
             updateError = nil
             let account = current ?? confirmation.account
+            // Cheap counts (no encoding) so the re-asked message names the right kinds of events.
+            let noIdentityCount = ImprovementEventOutbox.shared
+                .uploadCounts(eligibility: .captureIdentity(account.identity)).awaitingNoIdentity
             DispatchQueue.main.async {
                 pendingLegacyConfirmation = currentCount > 0
-                    ? LegacyConfirmation(count: currentCount, account: account)
+                    ? LegacyConfirmation(count: currentCount, noIdentityCount: noIdentityCount, account: account)
                     : nil
             }
         } catch ImprovementOutboxError.storageUnavailable {

@@ -1047,6 +1047,53 @@ final class ImprovementEventUploadServiceTests: XCTestCase {
         XCTAssertNil(other.reservation)
     }
 
+    /// Round 6 Astra P3: once this account's in-window events are drained and only its out-of-window events remain
+    /// (too old or future-dated), the run reports the dedicated window reason, not "another account / confirmation".
+    @MainActor
+    func testRunThatLeavesOnlyOutOfWindowEventsReportsServerWindowReason() async throws {
+        let backendA = "https://improvement-a.example.test"
+        let identityA = try captureIdentity(backendA, "synthetic-account-a", Self.tokenA)
+        let inWindow = try makeEvents(3)
+        let tooOld = try makeEvent(occurredAt: Date().addingTimeInterval(-100 * 24 * 60 * 60))
+        let future = try makeEvent(occurredAt: Date().addingTimeInterval(60 * 60))
+        try writeOutboxState(groups: [(identityA, [tooOld] + inWindow + [future])], fileName: "window.json")
+        let connection = FakeSyncConnection(backendURL: backendA, accountIdentifier: "synthetic-account-a", accessToken: Self.tokenA)
+        let outbox = try makeOutbox(fileName: "window.json", captureIdentity: { connection.captureIdentity })
+        XCTAssertEqual(outbox.uploadCounts(eligibility: .captureIdentity(identityA)).heldOutsideServerWindow, 2)
+        let server = try ContractImprovementServer()
+        let recorder = RequestRecorder()
+
+        let drained = await makeBoundService(outbox: outbox, connection: connection, server: server, recorder: recorder).uploadAll()
+
+        XCTAssertEqual(drained, .partial(progress(1, 3, 0, 2), stoppedBy: .heldOutsideServerWindow))
+        XCTAssertEqual(server.postedEventIDs, [inWindow.map(\.eventId)], "out-of-window events are never sent")
+        XCTAssertFalse(drained.message.contains("another account"), drained.message)
+        XCTAssertTrue(drained.message.hasSuffix("2 queued events remain on this device."), drained.message)
+        XCTAssertEqual(outbox.queuedEventCount(matching: [tooOld.eventId, future.eventId]), 2, "held, not deleted")
+
+        // The next run has nothing in the window for this account: same dedicated reason, nothing sent.
+        let sentBefore = recorder.sent.count
+        let next = await makeBoundService(outbox: outbox, connection: connection, server: server, recorder: recorder).uploadAll()
+        XCTAssertEqual(next, .failed(.heldOutsideServerWindow, remainingEventCount: 2))
+        XCTAssertEqual(recorder.sent.count, sentBefore)
+        XCTAssertEqual(outbox.status().queuedEventCount, 2)
+    }
+
+    private func makeEvent(occurredAt: Date) throws -> ImprovementEventEnvelopeV1 {
+        try ImprovementEventEnvelopeV1(
+            occurredAt: occurredAt,
+            appSurface: .iphone,
+            workflow: .caseImport,
+            stage: .parse,
+            eventType: .parserMissedField,
+            appVersion: try ImprovementVersionToken("test-1"),
+            buildVersion: try ImprovementVersionToken("1"),
+            configurationVersion: try ImprovementVersionToken("local-foundation-v1"),
+            count: 1,
+            parserVersion: try ImprovementVersionToken("parser-v1")
+        )
+    }
+
     // MARK: - Service-level server contract
 
     func testServiceContractFlagOffThenUnauthorizedThenDrains4425EventsIn45Batches() async throws {
@@ -1413,8 +1460,9 @@ final class ImprovementEventUploadServiceTests: XCTestCase {
     fileprivate static let tokenARefreshed = SyntheticJWT.entra(oid: "synthetic-oid-a", nonce: "refreshed")
     fileprivate static let tokenB = SyntheticJWT.entra(oid: "synthetic-oid-b")
 
+    /// `account` is the editable local label; it is accepted for call-site readability but is not a hash input.
     private func captureIdentity(_ backendURL: String, _ account: String, _ token: String) throws -> String {
-        try XCTUnwrap(ImprovementCaptureIdentity.hash(backendURL: backendURL, accountIdentifier: account, accessToken: token))
+        try XCTUnwrap(ImprovementCaptureIdentity.hash(backendURL: backendURL, accessToken: token))
     }
 
     private func makeEvent() throws -> ImprovementEventEnvelopeV1 {

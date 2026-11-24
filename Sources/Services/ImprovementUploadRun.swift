@@ -32,6 +32,9 @@ enum ImprovementUploadStopReason: String, Codable, Equatable, CaseIterable, Send
     /// Queued events exist, but none belong to the verified account (held from another account or awaiting
     /// the user's confirmation).
     case heldForAccount
+    /// This account's remaining queued events are all outside the server's accepted `occurredAt` window
+    /// (round 6, Astra P3). They stay on this iPhone.
+    case heldOutsideServerWindow
 
     /// Fixed explanation. The "events remain on this device" clause is appended by the outcome message
     /// so the remaining count is stated exactly once.
@@ -67,6 +70,8 @@ enum ImprovementUploadStopReason: String, Codable, Equatable, CaseIterable, Send
             return ImprovementQueueCopy.queueUnavailable
         case .heldForAccount:
             return "No queued events can be uploaded as this account; they are held from another account or awaiting your confirmation."
+        case .heldOutsideServerWindow:
+            return "This account's queued events are \(ImprovementQueueCopy.outsideServerWindowPhrase) and stay on this iPhone."
         }
     }
 
@@ -88,6 +93,7 @@ enum ImprovementUploadStopReason: String, Codable, Equatable, CaseIterable, Send
         case .identityUnverifiable: return "account not verified"
         case .queueUnavailable: return "queue unavailable"
         case .heldForAccount: return "held for another account"
+        case .heldOutsideServerWindow: return "outside server time window"
         }
     }
 }
@@ -98,6 +104,33 @@ enum ImprovementQueueCopy {
     /// P1: the file read but did not decode (for example written by a newer build). It is kept, never deleted.
     static let queueUnreadableByThisVersion = "Queue can't be read by this app version. Events are kept on this iPhone."
     static let signInToVerifyAccount = "Sign in again to verify which account these events belong to."
+    /// Round 6 Riley P2: a damaged (non-JSON / non-outbox) queue file was moved aside, not deleted.
+    static let damagedQueueSetAside = "A damaged queue file was set aside on this iPhone (not deleted)."
+    /// A queue file this version couldn't decode was set aside by the user (`.unreadable-` sibling), not deleted.
+    static let unreadableQueueSetAside = "A queue file this app version couldn't read was set aside on this iPhone (not deleted)."
+    /// `setAsideUnreadableQueueFile` refused because the file is no longer the one the user confirmed.
+    static let unreadableQueueFileChanged = "The queue file changed since this was shown. Nothing was moved and collection is unchanged. Check the queue and try again."
+    /// Why a recorded event has no capture identity: the sign-in was absent or could not be read at record time.
+    static let noIdentityPhrase = "recorded when this iPhone couldn't confirm the signed-in account"
+    /// Retention contract (no expiry, round 6 Riley P3): the only two ways an unsent event leaves this iPhone.
+    static let unsentRetention = "Unsent events stay on this iPhone until they are uploaded or until you turn off collection and confirm deletion."
+    /// Mirrors `ImprovementEventOutbox.serverEventWindow` (current server: 90 days back, 5 minutes ahead).
+    static let outsideServerWindowPhrase = "outside the server's accepted time window (older than 90 days or dated in the future)"
+
+    /// Round 6 Astra P3: one count covers both too-old and future-dated events, so the copy names both.
+    static func outsideServerWindowLabel(_ count: Int) -> String {
+        "\(eventCount(count)) \(count == 1 ? "is" : "are") \(outsideServerWindowPhrase). \(count == 1 ? "It stays" : "They stay") on this iPhone and \(count == 1 ? "isn't" : "aren't") uploaded while outside it."
+    }
+
+    /// Opt-out while the queue file can't be read by this version: the file is moved aside on this iPhone, not
+    /// deleted, and collection turns off.
+    static func unreadableOptOutMessage(count: Int) -> String {
+        "Turns off collection and sets the unreadable queue file (\(eventCount(count))) aside on this iPhone. It is not deleted and is not uploaded."
+    }
+
+    static func unreadableOptOutButton(count: Int) -> String {
+        "Turn off and set aside \(queuedEventCount(count))"
+    }
 
     static func unavailableMessage(_ reason: ImprovementQueueUnavailableReason?) -> String {
         reason == .unreadableByThisVersion ? queueUnreadableByThisVersion : queueUnavailable
@@ -129,8 +162,21 @@ enum ImprovementQueueCopy {
             : "Upload \(count) earlier events as \(accountLabel)?"
     }
 
+    /// Events queued before this build recorded capture identities (legacy).
     static func legacyConfirmMessage(count: Int) -> String {
-        "\(count == 1 ? "This event was" : "These events were") queued before this iPhone recorded which account captured them. Confirm only if they were captured while signed in as this account. Nothing is deleted if you choose Not now."
+        "\(count == 1 ? "This event was" : "These events were") queued before this iPhone recorded which account captured them. Confirm only if they were captured while signed in as this account. If you choose Not now, \(count == 1 ? "it stays" : "they stay") on this iPhone until uploaded or until you turn off collection and confirm deletion."
+    }
+
+    /// Round 6 Riley P3: the confirmation states accurately which kind of unstamped events it covers.
+    static func unstampedConfirmMessage(legacyCount: Int, noIdentityCount: Int) -> String {
+        guard noIdentityCount > 0 else { return legacyConfirmMessage(count: legacyCount) }
+        let notNow = "If you choose Not now, \(legacyCount + noIdentityCount == 1 ? "it stays" : "they stay") on this iPhone until uploaded or until you turn off collection and confirm deletion."
+        let noIdentity = "\(noIdentityCount == 1 ? "1 event was" : "\(noIdentityCount) events were") \(noIdentityPhrase)"
+        guard legacyCount > 0 else {
+            return "\(noIdentityCount == 1 ? "This event was" : "These events were") \(noIdentityPhrase). Confirm only if they were captured by this account. \(notNow)"
+        }
+        let legacy = "\(legacyCount == 1 ? "1 event was" : "\(legacyCount) events were") queued before this iPhone recorded which account captured them"
+        return "\(legacy); \(noIdentity). Confirm only if they were captured by this account. \(notNow)"
     }
 
     static func heldLabel(_ count: Int) -> String {
@@ -139,6 +185,16 @@ enum ImprovementQueueCopy {
 
     static func awaitingLabel(_ count: Int) -> String {
         "\(eventCount(count)) awaiting account confirmation"
+    }
+
+    /// Legacy part of the awaiting count.
+    static func awaitingLegacyLabel(_ count: Int) -> String {
+        "\(eventCount(count)) queued before this iPhone recorded which account captured them"
+    }
+
+    /// No-identity part of the awaiting count (signed out, or the saved session could not be read at record time).
+    static func awaitingNoIdentityLabel(_ count: Int) -> String {
+        "\(eventCount(count)) \(noIdentityPhrase)"
     }
 }
 

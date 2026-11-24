@@ -80,44 +80,85 @@ final class ImprovementCaptureIdentityTests: XCTestCase {
         }
     }
 
-    func testCaptureIdentityIsStableAcrossRefreshButDiffersBySubjectTenantAccountAndBackend() throws {
+    func testCaptureIdentityIsStableAcrossRefreshButDiffersBySubjectTenantAndBackend() throws {
         let backend = "https://improvement-a.example.test"
         let base = try XCTUnwrap(ImprovementCaptureIdentity.hash(
-            backendURL: backend, accountIdentifier: "synthetic-account-a", accessToken: SyntheticJWT.entra(oid: "synthetic-oid-a")
+            backendURL: backend, accessToken: SyntheticJWT.entra(oid: "synthetic-oid-a")
         ))
         XCTAssertEqual(base.count, 64)
         XCTAssertFalse(base.contains("synthetic"), "only the digest is stored")
 
-        // Refreshed token (same oid/tid), backend spelled with case/trailing slash, account with whitespace: same identity.
+        // Refreshed token (same oid/tid), backend spelled with case/trailing slash: same identity.
         XCTAssertEqual(ImprovementCaptureIdentity.hash(
-            backendURL: " https://IMPROVEMENT-A.example.test/ ", accountIdentifier: " synthetic-account-a\n",
+            backendURL: " https://IMPROVEMENT-A.example.test/ ",
             accessToken: SyntheticJWT.entra(oid: "synthetic-oid-a", nonce: "refreshed")
         ), base)
 
         let different: [String?] = [
-            ImprovementCaptureIdentity.hash(backendURL: backend, accountIdentifier: "synthetic-account-a", accessToken: SyntheticJWT.entra(oid: "synthetic-oid-b")),
-            ImprovementCaptureIdentity.hash(backendURL: backend, accountIdentifier: "synthetic-account-a", accessToken: SyntheticJWT.entra(oid: "synthetic-oid-a", tid: "synthetic-tenant-2")),
-            ImprovementCaptureIdentity.hash(backendURL: backend, accountIdentifier: "synthetic-account-b", accessToken: SyntheticJWT.entra(oid: "synthetic-oid-a")),
-            ImprovementCaptureIdentity.hash(backendURL: "https://improvement-b.example.test", accountIdentifier: "synthetic-account-a", accessToken: SyntheticJWT.entra(oid: "synthetic-oid-a")),
+            ImprovementCaptureIdentity.hash(backendURL: backend, accessToken: SyntheticJWT.entra(oid: "synthetic-oid-b")),
+            ImprovementCaptureIdentity.hash(backendURL: backend, accessToken: SyntheticJWT.entra(oid: "synthetic-oid-a", tid: "synthetic-tenant-2")),
+            ImprovementCaptureIdentity.hash(backendURL: "https://improvement-b.example.test", accessToken: SyntheticJWT.entra(oid: "synthetic-oid-a")),
             // Same value as a `sub` instead of an `oid` is a different subject kind.
-            ImprovementCaptureIdentity.hash(backendURL: backend, accountIdentifier: "synthetic-account-a", accessToken: SyntheticJWT.make(["sub": "synthetic-oid-a", "tid": "synthetic-tenant"]))
+            ImprovementCaptureIdentity.hash(backendURL: backend, accessToken: SyntheticJWT.make(["sub": "synthetic-oid-a", "tid": "synthetic-tenant"]))
         ]
         for value in different {
             XCTAssertNotNil(value)
             XCTAssertNotEqual(value, base)
         }
 
-        // No verifiable identity: empty backend/account or undecodable subject.
-        XCTAssertNil(ImprovementCaptureIdentity.hash(backendURL: "", accountIdentifier: "synthetic-account-a", accessToken: SyntheticJWT.entra(oid: "o")))
-        XCTAssertNil(ImprovementCaptureIdentity.hash(backendURL: backend, accountIdentifier: "  ", accessToken: SyntheticJWT.entra(oid: "o")))
-        XCTAssertNil(ImprovementCaptureIdentity.hash(backendURL: backend, accountIdentifier: "synthetic-account-a", accessToken: "synthetic-opaque-token"))
-        XCTAssertNil(ImprovementCaptureIdentity.hash(backendURL: backend, accountIdentifier: "synthetic-account-a", accessToken: nil))
+        // No verifiable identity: empty backend or undecodable subject.
+        XCTAssertNil(ImprovementCaptureIdentity.hash(backendURL: "", accessToken: SyntheticJWT.entra(oid: "o")))
+        XCTAssertNil(ImprovementCaptureIdentity.hash(backendURL: "  ", accessToken: SyntheticJWT.entra(oid: "o")))
+        XCTAssertNil(ImprovementCaptureIdentity.hash(backendURL: backend, accessToken: "synthetic-opaque-token"))
+        XCTAssertNil(ImprovementCaptureIdentity.hash(backendURL: backend, accessToken: nil))
 
         // The hasher is injectable (Linux harness / tests).
         XCTAssertEqual(ImprovementCaptureIdentity.hash(
-            backendURL: backend, accountIdentifier: "synthetic-account-a",
+            backendURL: backend,
             accessToken: SyntheticJWT.entra(oid: "synthetic-oid-a"), sha256: { _ in "injected" }
         ), "injected")
+
+        // Domain-separated, length-prefixed input over backend, tenant and subject only (v2; no account label).
+        var hashedInput = ""
+        _ = ImprovementCaptureIdentity.hash(
+            backendURL: backend, accessToken: SyntheticJWT.entra(oid: "synthetic-oid-a", tid: "synthetic-tenant"),
+            sha256: { hashedInput = String(decoding: $0, as: UTF8.self); return "x" }
+        )
+        XCTAssertEqual(
+            hashedInput,
+            "35:ccm.improvement-capture-identity.v2\n34:https://improvement-a.example.test\n16:synthetic-tenant\n19:oid:synthetic-oid-a"
+        )
+    }
+
+    /// Round 6 Riley P3: the editable "Local account label" never feeds the capture identity. Editing and re-saving it
+    /// (same backend, same signed-in subject) keeps the identity, so queued events stay eligible.
+    func testEditingAndResavingLocalAccountLabelDoesNotChangeCaptureIdentity() throws {
+        let backend = "https://improvement-a.example.test"
+        let token = SyntheticJWT.entra(oid: "synthetic-oid-a")
+        let before = ImprovementUploadConnectionIdentity(backendURL: backend, accountIdentifier: "synthetic-label-a", accessToken: token)
+        let edited = ImprovementUploadConnectionIdentity(backendURL: backend, accountIdentifier: "synthetic-label-renamed", accessToken: token)
+        let cleared = ImprovementUploadConnectionIdentity(backendURL: backend, accountIdentifier: "", accessToken: token)
+        XCTAssertNotNil(before.captureIdentity)
+        XCTAssertEqual(edited.captureIdentity, before.captureIdentity)
+        XCTAssertEqual(cleared.captureIdentity, before.captureIdentity)
+        XCTAssertEqual(before.captureIdentity, ImprovementCaptureIdentity.hash(backendURL: backend, accessToken: token))
+        // In-run change detection still sees the edit (the run stops; events stay eligible for the next run).
+        XCTAssertNotEqual(edited, before)
+
+        // Live path: re-saving the label in UserDefaults leaves `savedConnectionHash()` unchanged.
+        let suite = "ImprovementCaptureIdentityTests.label.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sessionStore = LabelTestSessionStore(session: WebCDLSyncOIDCTokenSession(
+            accessToken: token, refreshToken: "synthetic-refresh-a",
+            expiresAt: Date(timeIntervalSince1970: 2_000_000_000), tokenType: "Bearer", scope: nil
+        ))
+        defaults.set(backend, forKey: WebCDLSyncConnectionSettings.backendURLDefaultsKey)
+        defaults.set("synthetic-label-a", forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey)
+        let savedBefore = try XCTUnwrap(ImprovementCaptureIdentity.savedConnectionHash(defaults: defaults, sessionStore: sessionStore))
+        defaults.set("synthetic-label-renamed", forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey)
+        XCTAssertEqual(ImprovementCaptureIdentity.savedConnectionHash(defaults: defaults, sessionStore: sessionStore), savedBefore)
+        XCTAssertEqual(savedBefore, before.captureIdentity)
     }
 
     /// Round 3 P2: scheme and host are case-insensitive; the path prefix is case-sensitive (the HTTP client keeps it).
@@ -131,13 +172,13 @@ final class ImprovementCaptureIdentityTests: XCTestCase {
 
         let token = SyntheticJWT.entra(oid: "synthetic-oid-a")
         let base = try XCTUnwrap(ImprovementCaptureIdentity.hash(
-            backendURL: "https://improvement-a.example.test/ClinicA", accountIdentifier: "synthetic-account-a", accessToken: token
+            backendURL: "https://improvement-a.example.test/ClinicA", accessToken: token
         ))
         XCTAssertEqual(ImprovementCaptureIdentity.hash(
-            backendURL: "HTTPS://IMPROVEMENT-A.EXAMPLE.TEST/ClinicA/", accountIdentifier: "synthetic-account-a", accessToken: token
+            backendURL: "HTTPS://IMPROVEMENT-A.EXAMPLE.TEST/ClinicA/", accessToken: token
         ), base, "a host/scheme case change keeps the identity")
         let pathCaseChanged = try XCTUnwrap(ImprovementCaptureIdentity.hash(
-            backendURL: "https://improvement-a.example.test/clinica", accountIdentifier: "synthetic-account-a", accessToken: token
+            backendURL: "https://improvement-a.example.test/clinica", accessToken: token
         ))
         XCTAssertNotEqual(pathCaseChanged, base, "a path case change is another deployment")
     }
@@ -164,16 +205,16 @@ final class ImprovementCaptureIdentityTests: XCTestCase {
         let tokenB = SyntheticJWT.make([
             "oid": "synthetic-oid-b", "tid": "synthetic-tenant", "preferred_username": "synthetic-user-b@example.test"
         ])
-        let shown = try XCTUnwrap(ImprovementCaptureIdentity.account(backendURL: backend, accountIdentifier: savedLabelA, accessToken: tokenB))
+        let shown = try XCTUnwrap(ImprovementCaptureIdentity.account(backendURL: backend, accessToken: tokenB))
         XCTAssertEqual(shown.accountDisplay, "synthetic-user-b@example.test")
-        XCTAssertEqual(shown.identity, ImprovementCaptureIdentity.hash(backendURL: backend, accountIdentifier: savedLabelA, accessToken: tokenB))
+        XCTAssertEqual(shown.identity, ImprovementCaptureIdentity.hash(backendURL: backend, accessToken: tokenB))
         let title = ImprovementQueueCopy.legacyConfirmTitle(count: 4_425, accountLabel: shown.accountDisplay)
         XCTAssertEqual(title, "Upload 4425 earlier events as synthetic-user-b@example.test?")
         XCTAssertFalse(title.contains(savedLabelA))
 
         // No sign-in name claim: the generic text, still never the local label.
         let unnamed = try XCTUnwrap(ImprovementCaptureIdentity.account(
-            backendURL: backend, accountIdentifier: savedLabelA, accessToken: SyntheticJWT.entra(oid: "synthetic-oid-b")
+            backendURL: backend, accessToken: SyntheticJWT.entra(oid: "synthetic-oid-b")
         ))
         XCTAssertEqual(unnamed.accountDisplay, "your signed-in Microsoft account")
         XCTAssertFalse(ImprovementQueueCopy.legacyConfirmTitle(count: 1, accountLabel: unnamed.accountDisplay).contains(savedLabelA))
@@ -184,13 +225,13 @@ final class ImprovementCaptureIdentityTests: XCTestCase {
         ])
         let tokenC = SyntheticJWT.make(["oid": "synthetic-oid-c", "tid": "synthetic-tenant", "preferred_username": "synthetic-user-b@example.test"])
         XCTAssertTrue(ImprovementCaptureIdentity.confirmationStillValid(
-            shown: shown, current: ImprovementCaptureIdentity.account(backendURL: backend, accountIdentifier: savedLabelA, accessToken: refreshedB)
+            shown: shown, current: ImprovementCaptureIdentity.account(backendURL: backend, accessToken: refreshedB)
         ))
         XCTAssertFalse(ImprovementCaptureIdentity.confirmationStillValid(
-            shown: shown, current: ImprovementCaptureIdentity.account(backendURL: backend, accountIdentifier: savedLabelA, accessToken: tokenC)
+            shown: shown, current: ImprovementCaptureIdentity.account(backendURL: backend, accessToken: tokenC)
         ), "a different subject with the same display name is refused")
         XCTAssertFalse(ImprovementCaptureIdentity.confirmationStillValid(shown: shown, current: nil))
-        XCTAssertNil(ImprovementCaptureIdentity.account(backendURL: backend, accountIdentifier: savedLabelA, accessToken: "synthetic-opaque-token"))
+        XCTAssertNil(ImprovementCaptureIdentity.account(backendURL: backend, accessToken: "synthetic-opaque-token"))
     }
 
     func testConnectionIdentityCarriesCaptureIdentity() {
@@ -203,7 +244,7 @@ final class ImprovementCaptureIdentityTests: XCTestCase {
         XCTAssertEqual(identity.accountIdentifier, "synthetic-account-a")
         XCTAssertEqual(
             identity.captureIdentity,
-            ImprovementCaptureIdentity.hash(backendURL: "https://improvement-a.example.test", accountIdentifier: "synthetic-account-a", accessToken: token)
+            ImprovementCaptureIdentity.hash(backendURL: "https://improvement-a.example.test", accessToken: token)
         )
         XCTAssertNil(ImprovementUploadConnectionIdentity(
             backendURL: "https://improvement-a.example.test", accountIdentifier: "synthetic-account-a", accessToken: "synthetic-opaque"
@@ -253,4 +294,12 @@ final class ImprovementCaptureIdentityTests: XCTestCase {
             return XCTFail("expected subjectUnavailable")
         }
     }
+}
+
+private final class LabelTestSessionStore: WebCDLSyncOIDCSessionStoring {
+    private var session: WebCDLSyncOIDCTokenSession?
+    init(session: WebCDLSyncOIDCTokenSession?) { self.session = session }
+    func loadSession() throws -> WebCDLSyncOIDCTokenSession? { session }
+    func saveSession(_ session: WebCDLSyncOIDCTokenSession) throws { self.session = session }
+    func deleteSession() throws { session = nil }
 }

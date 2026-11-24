@@ -4,13 +4,15 @@ import Foundation
 ///
 /// Holds no token. `sessionFingerprint` is an in-process hash of the saved access token (`Hasher` is seeded per
 /// process and is never persisted or sent), so a different sign-in can be detected without keeping the token.
-/// `captureIdentity` is the persistent local capture identity (SHA-256 of backend, account and Entra subject; see
+/// `captureIdentity` is the persistent local capture identity (SHA-256 of backend and Entra tenant/subject; see
 /// `ImprovementCaptureIdentity`) used to select which queued events this run may upload. It is never sent.
+/// `accountIdentifier` (the editable local label) is kept only for in-run change detection: editing it during a run
+/// stops that run with `.connectionChanged`, but it never feeds `captureIdentity`, so queued events stay eligible.
 struct ImprovementUploadConnectionIdentity: Equatable, Sendable {
     let backendURL: String
     let accountIdentifier: String
     let sessionFingerprint: Int?
-    /// Nil when the token's subject cannot be read (or backend/account is empty): the run uploads nothing.
+    /// Nil when the token's subject cannot be read (or backend is empty): the run uploads nothing.
     let captureIdentity: String?
 
     init(backendURL: String, accountIdentifier: String, accessToken: String?) {
@@ -19,7 +21,6 @@ struct ImprovementUploadConnectionIdentity: Equatable, Sendable {
         self.sessionFingerprint = Self.fingerprint(ofAccessToken: accessToken)
         self.captureIdentity = ImprovementCaptureIdentity.hash(
             backendURL: backendURL,
-            accountIdentifier: self.accountIdentifier,
             accessToken: accessToken
         )
     }
@@ -102,7 +103,6 @@ final class ImprovementUploadConnectionBinding: @unchecked Sendable {
         guard let boundCaptureIdentity = expected.captureIdentity,
               ImprovementCaptureIdentity.hash(
                   backendURL: expected.backendURL,
-                  accountIdentifier: expected.accountIdentifier,
                   accessToken: token
               ) == boundCaptureIdentity else {
             throw ImprovementUploadConnectionChangedError()

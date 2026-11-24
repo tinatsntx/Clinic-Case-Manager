@@ -181,32 +181,37 @@ enum ImprovementSHA256 {
     ]
 }
 
-/// Local capture identity: which saved web sync connection (backend + saved account + Entra subject) recorded an
-/// improvement event.
+/// Local capture identity: which saved web sync connection (normalized backend + Entra tenant + subject) recorded
+/// an improvement event.
 ///
 /// - Stored only on this device, in the outbox's side map; never part of `ImprovementEventEnvelopeV1`, a batch,
 ///   or any request.
-/// - Stable across access-token refreshes (the subject and tenant do not change), different for another account,
-///   another backend, or another Entra user signed in under the same saved account label.
+/// - Stable across access-token refreshes (the subject and tenant do not change), different for another backend or
+///   another Entra user.
+/// - Built only from stable values. The saved "Local account label" (`WebCDLSyncConnectionSettings.accountIdentifier`)
+///   is user-editable, so it is deliberately NOT an input (#162 round 6, Riley P3): editing and re-saving it must
+///   not move queued events into "held from another account". No stable, non-editable account ID exists today.
+/// - Domain `v2` (round 6) replaced `v1`, which also hashed the editable label. A v1 stamp cannot be recomputed
+///   without the label it was made with, so it never equals a v2 identity: events stamped by a pre-round-6 build of
+///   this draft PR show as "held from another account". They are kept (never deleted) and leave only via upload by a
+///   matching identity (none) or the confirmed opt-out. Stamping has not shipped outside #162 builds.
 enum ImprovementCaptureIdentity {
-    static let domain = "ccm.improvement-capture-identity.v1"
+    static let domain = "ccm.improvement-capture-identity.v2"
 
-    /// Nil when the backend or account is empty or the token's subject cannot be read: the identity is then
-    /// unavailable, so events are not stamped (they await confirmation) and nothing is uploaded.
+    /// Nil when the backend is empty or the token's subject cannot be read: the identity is then unavailable, so
+    /// events are not stamped (they await confirmation) and nothing is uploaded.
     static func hash(
         backendURL: String,
-        accountIdentifier: String,
         accessToken: String?,
         sha256: (Data) -> String = ImprovementSHA256.hexDigest
     ) -> String? {
         let backend = normalizedBackendURL(backendURL)
-        let account = accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !backend.isEmpty, !account.isEmpty,
+        guard !backend.isEmpty,
               let subject = ImprovementJWTSubjectDecoder.subject(fromAccessToken: accessToken) else {
             return nil
         }
         // Length-prefixed fields so no combination of values can collide with another.
-        let fields = [domain, backend, account, subject.tenant ?? "", "\(subject.kind):\(subject.value)"]
+        let fields = [domain, backend, subject.tenant ?? "", "\(subject.kind):\(subject.value)"]
         let input = fields.map { "\($0.utf8.count):\($0)" }.joined(separator: "\n")
         return sha256(Data(input.utf8))
     }
@@ -247,13 +252,11 @@ extension ImprovementCaptureIdentity {
     /// else the generic text.
     static func account(
         backendURL: String,
-        accountIdentifier: String,
         accessToken: String?,
         sha256: (Data) -> String = ImprovementSHA256.hexDigest
     ) -> ImprovementCaptureAccount? {
         guard let identity = hash(
             backendURL: backendURL,
-            accountIdentifier: accountIdentifier,
             accessToken: accessToken,
             sha256: sha256
         ) else {

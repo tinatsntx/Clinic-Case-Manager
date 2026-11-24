@@ -3,7 +3,8 @@ import Foundation
 /// App-side reads of the saved web sync connection for capture-identity stamping. Kept apart from the pure logic in
 /// `ImprovementCaptureIdentity.swift` because it touches the keychain-backed session store.
 extension ImprovementCaptureIdentity {
-    /// Hash of the saved backend URL, saved account identifier and saved Microsoft Entra session subject.
+    /// Hash of the saved backend URL and the saved Microsoft Entra session's tenant and subject. The editable local
+    /// account label is not an input (see `ImprovementCaptureIdentity`).
     ///
     /// Reads only `UserDefaults` and the keychain (no `@Published` state), so it is safe on any thread; the outbox
     /// calls it outside its lock when recording an event and when computing status. A keychain read failure, a
@@ -23,10 +24,9 @@ extension ImprovementCaptureIdentity {
         sessionStore: WebCDLSyncOIDCSessionStoring = WebCDLSyncOIDCKeychainSessionStore()
     ) -> ImprovementCaptureAccount? {
         guard let backendURL = defaults.string(forKey: WebCDLSyncConnectionSettings.backendURLDefaultsKey),
-              let accountIdentifier = defaults.string(forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey),
               let session = try? sessionStore.loadSession() else {
             return nil
         }
-        return account(backendURL: backendURL, accountIdentifier: accountIdentifier, accessToken: session.accessToken)
+        return account(backendURL: backendURL, accessToken: session.accessToken)
     }
 }

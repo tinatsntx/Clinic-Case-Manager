@@ -161,7 +161,7 @@ const upstreamResponseSchema = z
     fixtureSetVersion: z.literal(CASEPROOF_SYNTHETIC_VISION_FIXTURE_SET_VERSION),
     fixtureId: z.enum(CASEPROOF_SYNTHETIC_VISION_FIXTURE_IDS),
     fixtureVersion: z.string().regex(/^[A-Za-z0-9._:-]{1,80}$/u),
-    requestNonce: z.string().uuid(),
+    requestNonce: z.string().guid(),
     assetReceipts: z
       .array(
         z
@@ -351,7 +351,7 @@ const observationBodySchema = z.object({
     Object.values(value.comprehensionAssessmentCounts).reduce((total, count) => total + count, 0) === 6,
   { message: "Assessment counts must match the fixed four-packet fixture set." }
 );
-const observationReceiptParamsSchema = z.object({ receiptId: z.string().uuid() }).strict();
+const observationReceiptParamsSchema = z.object({ receiptId: z.string().guid() }).strict();
 const assetAcceptanceBodySchema = z.object({
   schemaVersion: z.literal(1),
   fixtureSetVersion: z.literal(CASEPROOF_SYNTHETIC_VISION_OBSERVATION_FIXTURE_SET_VERSION),

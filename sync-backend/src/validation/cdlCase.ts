@@ -15,7 +15,7 @@ const patientIdentifier = z
 
 export const cdlCaseRecordSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.string().guid(),
     caseDate: isoDateTime,
     direction: z.enum(["Incoming", "Outgoing"]),
     status: z.enum(["intake", "at-CDL", "completed", "rework", "partial-return"]),
@@ -49,7 +49,7 @@ export const cdlCaseRecordSchema = z
 
 export const cdlCaseSyncSchema = z
   .object({
-    stableId: z.string().uuid(),
+    stableId: z.string().guid(),
     syncVersion: z.number().int().min(0).max(2_147_483_647),
     createdAt: isoDateTime,
     updatedAt: isoDateTime,

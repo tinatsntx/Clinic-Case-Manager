@@ -202,8 +202,8 @@ export const improvementDurationBucketSchema = z.enum([
 export const improvementEventInputSchema = z
   .object({
     schemaVersion: z.literal(improvementEventSchemaVersion),
-    eventId: z.string().uuid(),
-    workflowRunId: z.string().uuid(),
+    eventId: z.string().guid(),
+    workflowRunId: z.string().guid(),
     occurredAt: isoTimestampSchema,
     appSurface: improvementAppSurfaceSchema,
     workflow: improvementWorkflowSchema,
@@ -249,8 +249,8 @@ export const improvementConfigValuesSchema = z
 export const improvementCandidateInputSchema = z
   .object({
     schemaVersion: z.literal(improvementSchemaVersion),
-    candidateId: z.string().uuid(),
-    evaluationReceiptId: z.string().uuid(),
+    candidateId: z.string().guid(),
+    evaluationReceiptId: z.string().guid(),
     observedProblemCode: z.enum([
       "low_completion",
       "high_correction",
@@ -319,8 +319,8 @@ export const improvementCandidateInputSchema = z
 export const improvementReleaseInputSchema = z
   .object({
     schemaVersion: z.literal(improvementSchemaVersion),
-    releaseId: z.string().uuid(),
-    candidateId: z.string().uuid(),
+    releaseId: z.string().guid(),
+    candidateId: z.string().guid(),
     stage: z.enum(["synthetic", "percent_10", "percent_25", "percent_100"]),
     expectedCandidateRevision: z.number().int().min(1),
     expiresAt: isoTimestampSchema
@@ -330,8 +330,8 @@ export const improvementReleaseInputSchema = z
 export const improvementRollbackInputSchema = z
   .object({
     schemaVersion: z.literal(improvementSchemaVersion),
-    rollbackId: z.string().uuid(),
-    releaseId: z.string().uuid(),
+    rollbackId: z.string().guid(),
+    releaseId: z.string().guid(),
     expectedReleaseRevision: z.number().int().min(1),
     targetConfigVersion: versionTokenSchema,
     reasonCode: z.enum([
@@ -349,7 +349,7 @@ export const improvementRollbackInputSchema = z
 export const improvementSafetySignalSchema = z
   .object({
     schemaVersion: z.literal("ccm.improvementSafetySignal.v1"),
-    signalId: z.string().uuid(),
+    signalId: z.string().guid(),
     occurredAt: isoTimestampSchema,
     configurationVersion: versionTokenSchema,
     signalType: improvementSafetySignalTypeSchema,

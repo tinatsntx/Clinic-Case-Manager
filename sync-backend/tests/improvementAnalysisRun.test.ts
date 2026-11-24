@@ -4,6 +4,7 @@ import {
   improvementAnalysisMaxConfigurationVersions,
   improvementAnalysisDataPosture,
   improvementAnalysisReadableEventColumns,
+  improvementAnalysisVersion,
   planImprovementAnalysis,
   runImprovementAnalysis,
   type ImprovementAnalysisCandidateRecord,
@@ -12,7 +13,11 @@ import {
   type ImprovementOpportunitySnapshot
 } from "../src/platform/improvementAnalysisRun";
 import { improvementRuntimeProposalVersions } from "../src/platform/improvementCandidateAnalysis";
-import { improvementAnalysisRunInputSchema, improvementSchemaVersion } from "../src/platform/improvementContracts";
+import {
+  improvementAnalysisRunInputSchema,
+  improvementAnalysisRunSchemaVersion,
+  improvementSchemaVersion
+} from "../src/platform/improvementContracts";
 import type { ImprovementAccountScope, ImprovementAnalysisSession, ImprovementStore } from "../src/platform/improvementStore";
 import { improvementAnalysisBehaviorOnlyDatasetPolicy, type ImprovementAnalysisDatasetApproval } from "../src/config";
 import {
@@ -328,14 +333,26 @@ describe("improvement analysis planner", () => {
     expect(result.result.status).toBe("stale_evidence_hold");
   });
 
-  it("holds non-synthetic accounts at posture_hold (no persistence) when no approval is configured", () => {
+  it("holds non-synthetic accounts at posture_hold with no derived metrics when no approval is configured", () => {
     expect(improvementAnalysisDataPosture(realScope)).toBeNull();
     expect(improvementAnalysisDataPosture(realScope, [])).toBeNull();
     const held = plan(snapshot([lowCompletionBaseline, improvedCandidate]), realScope);
     expect(held.kind).toBe("hold");
-    expect(held.result).toMatchObject({ status: "posture_hold", candidate: null, released: false });
-    expect(held.result.opportunity?.selectedProblem).toBe("low_completion");
-    expect(held.result.comparison?.status).toBe("passed");
+    expect(held.result).toEqual({
+      schemaVersion: improvementAnalysisRunSchemaVersion,
+      analysisVersion: improvementAnalysisVersion,
+      status: "posture_hold",
+      opportunity: null,
+      comparison: null,
+      candidateEvidence: null,
+      candidate: null,
+      released: false
+    });
+    // The posture check precedes every evidence hold: an unapproved account never learns whether its
+    // events would have been no_data, ambiguous, or stale.
+    for (const rows of [[], [{ ...lowCompletionBaseline, lastEventAt: "2000-01-01T00:00:00.000Z" }]]) {
+      expect(plan(snapshot(rows), realScope).result).toMatchObject({ status: "posture_hold", opportunity: null });
+    }
 
     const syntheticStillRecords = plan(snapshot([lowCompletionBaseline]));
     expect(syntheticStillRecords.kind).toBe("record");
@@ -393,7 +410,7 @@ describe("improvement analysis planner", () => {
       readonly ImprovementAnalysisDatasetApproval[];
     expect(improvementAnalysisDataPosture(approvedAccountScope, forged)).toBeNull();
     const held = planImprovementAnalysis(approvedAccountScope, snapshot([lowCompletionBaseline, improvedCandidate]), syntheticAnalysisNow, forged);
-    expect(held.result.status).toBe("posture_hold");
+    expect(held.result).toMatchObject({ status: "posture_hold", opportunity: null, comparison: null, candidateEvidence: null });
   });
 
   it("synthetic accounts are unaffected by approvals", () => {
@@ -658,6 +675,67 @@ describe("improvement analysis run orchestration", () => {
     const store = new ScriptedAnalysisStore(snapshot([lowCompletionBaseline, improvedCandidate]));
     expect(await run(store, realScope)).toMatchObject({ status: "posture_hold", candidate: null, released: false });
     expect(store.records).toEqual([]);
+  });
+
+  it("never calls the store for an unapproved non-synthetic account: no lock, no snapshot, no metrics", async () => {
+    const forged = [{ accountId: approvedAccountScope.accountId, datasetPolicy: "all_improvement_events.v1" }] as unknown as
+      readonly ImprovementAnalysisDatasetApproval[];
+    const cases: Array<[ImprovementAccountScope, readonly ImprovementAnalysisDatasetApproval[] | undefined]> = [
+      [realScope, undefined],
+      [approvedAccountScope, []],
+      [otherAccountScope, onlyAccountApproval],
+      [approvedAccountScope, forged]
+    ];
+    for (const [scope, approvals] of cases) {
+      const calls: string[] = [];
+      const clockReads: number[] = [];
+      const untouchable = new Proxy({} as ImprovementStore, {
+        get(_target, property) {
+          calls.push(String(property));
+          throw new Error(`store.${String(property)} must not be touched for an unapproved account`);
+        }
+      });
+      const result = await runImprovementAnalysis(
+        untouchable,
+        scope,
+        () => {
+          clockReads.push(Date.now());
+          return syntheticAnalysisNow;
+        },
+        approvals
+      );
+      expect(result).toEqual({
+        schemaVersion: improvementAnalysisRunSchemaVersion,
+        analysisVersion: improvementAnalysisVersion,
+        status: "posture_hold",
+        opportunity: null,
+        comparison: null,
+        candidateEvidence: null,
+        candidate: null,
+        released: false
+      });
+      expect(calls).toEqual([]);
+      expect(clockReads).toEqual([]);
+    }
+  });
+
+  it("still opens the analysis session for synthetic and approved accounts", async () => {
+    for (const [scope, approvals] of [
+      [syntheticAdminScope, undefined],
+      [syntheticAdminScope, onlyAccountApproval],
+      [approvedAccountScope, onlyAccountApproval]
+    ] as const) {
+      const store = new ScriptedAnalysisStore(snapshot([lowCompletionBaseline, improvedCandidate]));
+      let sessions = 0;
+      const openSession = store.withExclusiveAnalysisRun.bind(store);
+      store.withExclusiveAnalysisRun = async (scopeArg, operation) => {
+        sessions += 1;
+        return openSession(scopeArg, operation);
+      };
+      const result = await runImprovementAnalysis(store as unknown as ImprovementStore, scope, () => syntheticAnalysisNow, approvals);
+      expect(sessions).toBe(1);
+      expect(result).toMatchObject({ status: "candidate_created", opportunity: { selectedProblem: "low_completion" } });
+    }
   });
 
   it("passes blocked writes through", async () => {

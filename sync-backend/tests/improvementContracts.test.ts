@@ -136,6 +136,35 @@ describe("bounded improvement public contracts", () => {
     }
   });
 
+  it("aborts at the length bound: an oversized timestamp reports only too_big (no datetime or refinement check runs)", () => {
+    const oversizedInvalid = "x".repeat(maxClientTimestampLength + 1);
+    const oversizedWellFormed = `2000-01-01T00:00:00.${"0".repeat(200)}Z`;
+    const issueCodes = (result: { success: boolean; error?: { issues: Array<{ code: string; path: PropertyKey[] }> } }, field: string) =>
+      result.error?.issues.filter((issue) => issue.path.at(-1) === field).map((issue) => issue.code);
+    for (const value of [oversizedInvalid, oversizedWellFormed]) {
+      expect(issueCodes(improvementEventInputSchema.safeParse({ ...validEvent(), occurredAt: value }), "occurredAt")).toEqual([
+        "too_big"
+      ]);
+      expect(
+        issueCodes(
+          improvementReleaseInputSchema.safeParse({
+            schemaVersion: "1.0.0",
+            releaseId: "90000000-0000-4000-8000-000000000009",
+            candidateId: "50000000-0000-4000-8000-000000000005",
+            stage: "synthetic",
+            expectedCandidateRevision: 1,
+            expiresAt: value
+          }),
+          "expiresAt"
+        )
+      ).toEqual(["too_big"]);
+    }
+    // A short invalid literal still reaches the datetime check.
+    expect(issueCodes(improvementEventInputSchema.safeParse({ ...validEvent(), occurredAt: "2026-01-01Tbad" }), "occurredAt")).toContain(
+      "invalid_format"
+    );
+  });
+
   it("rejects a generic or mismatched batch schema", () => {
     expect(
       improvementEventBatchSchema.safeParse({ schemaVersion: "1.0.0", events: [validEvent()] }).success

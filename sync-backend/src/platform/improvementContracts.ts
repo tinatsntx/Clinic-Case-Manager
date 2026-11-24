@@ -43,10 +43,11 @@ export function postgresTimestamptzRepresentable(value: string): boolean {
   return Number.isFinite(Date.parse(value));
 }
 
-// Length is checked first so the datetime regex never runs on an oversized literal.
+// Length is checked first and ABORTS on failure (Zod 4 otherwise keeps running later checks after a
+// failed .max()), so neither the datetime regex nor the refinement ever runs on an oversized literal.
 const isoTimestampSchema = z
   .string()
-  .max(maxClientTimestampLength)
+  .max(maxClientTimestampLength, { abort: true })
   .datetime({ offset: true })
   .refine(postgresTimestamptzRepresentable, "Expected a timestamp PostgreSQL can store.");
 

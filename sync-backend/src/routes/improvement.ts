@@ -176,7 +176,8 @@ export function registerImprovementRoutes(
   // Owner/admin-triggered analysis run: reads only this account's enum-only event metadata, records at
   // most one evaluated candidate, and never releases. No scheduler; a human triggers each run.
   // Non-synthetic accounts persist only with an IMPROVEMENT_ANALYSIS_DATASET_APPROVALS entry for that
-  // exact account and dataset policy; every other non-synthetic account gets posture_hold.
+  // exact account and dataset policy; every other non-synthetic account gets posture_hold with no
+  // metrics, decided before the store is called (no lock, no snapshot read).
   app.post("/v1/improvement/admin/analysis-runs", { onRequest, preHandler }, async (request, reply) => {
     const parsed = improvementAnalysisRunInputSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: "invalid_improvement_analysis_run" });

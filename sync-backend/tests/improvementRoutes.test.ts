@@ -1742,10 +1742,24 @@ describe("admin-triggered improvement analysis runs", () => {
       }
       return app.inject({ method: "POST", url: "/v1/improvement/admin/analysis-runs", headers, payload: analysisRunBody });
     };
+    let analysisSessions = 0;
+    const openSession = store.withExclusiveAnalysisRun.bind(store);
+    store.withExclusiveAnalysisRun = async (scopeArg, operation) => {
+      analysisSessions += 1;
+      return openSession(scopeArg, operation);
+    };
     try {
       const other = await runFor(otherAccountId);
       expect(other.statusCode).toBe(200);
-      expect(other.json()).toMatchObject({ status: "posture_hold", candidate: null, released: false });
+      expect(other.json()).toMatchObject({
+        status: "posture_hold",
+        opportunity: null,
+        comparison: null,
+        candidateEvidence: null,
+        candidate: null,
+        released: false
+      });
+      expect(analysisSessions).toBe(0);
       expect(store.analysisWrites).toBe(0);
       expect(store.datasets.size).toBe(0);
 
@@ -1758,6 +1772,7 @@ describe("admin-triggered improvement analysis runs", () => {
         candidate: { status: "evaluated", releasable: false }
       });
       expect(store.analysisWrites).toBe(1);
+      expect(analysisSessions).toBe(1);
       expect([...store.datasets.values()].map((dataset) => dataset.dataPosture)).toEqual(["approved_deidentified"]);
       expect(store.candidates.size).toBe(1);
       expect(store.receipts.size).toBe(1);
@@ -1765,7 +1780,8 @@ describe("admin-triggered improvement analysis runs", () => {
 
       // Rerunning the unapproved account still holds and adds nothing.
       const otherAgain = await runFor(otherAccountId, false);
-      expect(otherAgain.json()).toMatchObject({ status: "posture_hold", candidate: null });
+      expect(otherAgain.json()).toMatchObject({ status: "posture_hold", opportunity: null, candidate: null });
+      expect(analysisSessions).toBe(1);
       expect(store.analysisWrites).toBe(1);
       expect(store.candidates.size).toBe(1);
     } finally {
@@ -1776,7 +1792,7 @@ describe("admin-triggered improvement analysis runs", () => {
   it.each([
     ["10000000-0000-4000-8000-0000000000c1"],
     ["10000000-0000-4000-8000-0000000000c2"]
-  ])("returns posture_hold and persists nothing for non-synthetic account %s when no approval is configured", async (targetAccountId) => {
+  ])("returns posture_hold without metrics and never queries the store for non-synthetic account %s when no approval is configured", async (targetAccountId) => {
     const accounts = new FakeAccountStore();
     accounts.memberships = [
       { ...membership("owner"), accountId: targetAccountId, accountKind: "dental_lab", synthetic: false }
@@ -1797,14 +1813,28 @@ describe("admin-triggered improvement analysis runs", () => {
         });
         expect(accepted.statusCode).toBe(202);
       }
+      const touched: string[] = [];
+      store.withExclusiveAnalysisRun = async () => {
+        touched.push("withExclusiveAnalysisRun");
+        throw new Error("analysis session must not open for an unapproved account");
+      };
+      store.getOpportunitySnapshot = async () => {
+        touched.push("getOpportunitySnapshot");
+        throw new Error("snapshot must not be read for an unapproved account");
+      };
       const analysis = await app.inject({ method: "POST", url: "/v1/improvement/admin/analysis-runs", headers, payload: analysisRunBody });
       expect(analysis.statusCode).toBe(200);
-      expect(analysis.json()).toMatchObject({
+      expect(analysis.json()).toEqual({
+        schemaVersion: "ccm.improvementAnalysisRun.v1",
+        analysisVersion: "analysis.v1",
         status: "posture_hold",
-        opportunity: { selectedProblem: "low_completion" },
+        opportunity: null,
+        comparison: null,
+        candidateEvidence: null,
         candidate: null,
         released: false
       });
+      expect(touched).toEqual([]);
       expect(store.analysisWrites).toBe(0);
       expect(store.candidates.size).toBe(0);
       expect(store.datasets.size).toBe(0);

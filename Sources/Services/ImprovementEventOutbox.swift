@@ -248,8 +248,8 @@ struct ImprovementOutboxStatus: Equatable, Sendable {
 ///     (`setCollectionEnabled(false, ...)`) never touches it and throws `storageUnavailable` while it is in place.
 ///   - Not JSON (truncated, garbage, empty) or JSON that is not an outbox-shaped object: moved aside byte-identical to
 ///     a sibling `<name>.corrupt-<UTC yyyyMMdd'T'HHmmss'Z'>-<short uuid>.<ext>` (never overwriting an existing file,
-///     never deleting), `recoveredCorruptionCount` + 1 (saturating), then an empty queue and the outbox becomes
-///     available. If the move fails the outbox stays unavailable and writes nothing.
+///     never deleting), `recoveredCorruptionCount` = max(salvaged counter + 1, in-memory counter + 1, `.corrupt-`
+///     siblings present) (saturating), then an empty queue and the outbox becomes available. If the move fails the outbox stays unavailable and writes nothing.
 ///   - Set-aside counts (`corruptFileSetAsideCount`, `unreadableFileSetAsideCount`) are derived from the sibling
 ///     files present in the directory, not from a persisted counter.
 final class ImprovementEventOutbox {
@@ -644,11 +644,12 @@ final class ImprovementEventOutbox {
     ///
     /// Under the lock it re-reads the file at the queue path (ignoring the retry interval) and proceeds only if the
     /// queue is not loaded and the bytes are STILL outbox-shaped JSON that this version cannot decode, with exactly
-    /// `confirmedEventCount` entries in `events` and, when `expectedDigest` is given, the same SHA-256 as the file shown
-    /// to the user (`ImprovementOutboxStatus.unreadableFileDigest`). Otherwise (the queue loads now, the file is missing,
-    /// damaged, or its count or bytes differ) it throws `unreadableQueueFileChanged` and changes nothing; a read failure
-    /// throws `storageUnavailable` and changes nothing; a failed move throws its error and changes nothing.
-    func setAsideUnreadableQueueFile(confirmedEventCount: Int, expectedDigest: String? = nil) throws {
+    /// `confirmedEventCount` entries in `events` and the same SHA-256 as `expectedDigest`, the digest of the file shown
+    /// to the user (`ImprovementOutboxStatus.unreadableFileDigest`); the digest is required and always compared.
+    /// Otherwise (the queue loads now, the file is missing, damaged, or its count or bytes differ) it throws
+    /// `unreadableQueueFileChanged` and changes nothing; a read failure throws `storageUnavailable` and changes nothing;
+    /// a failed move throws its error and changes nothing.
+    func setAsideUnreadableQueueFile(confirmedEventCount: Int, expectedDigest: String) throws {
         lock.lock()
         defer { lock.unlock() }
         // A loaded queue is readable: this path must never touch it (the ordinary opt-out owns deletion).
@@ -668,7 +669,7 @@ final class ImprovementEventOutbox {
         if (try? decoder.decode(PersistedState.self, from: data)) != nil {
             stillUnreadable = false
         } else if case let .unreadableByThisVersion(eventCount, _) = Self.classifyUndecodable(data) {
-            stillUnreadable = eventCount == confirmedEventCount && (expectedDigest == nil || expectedDigest == digest)
+            stillUnreadable = eventCount == confirmedEventCount && expectedDigest == digest
         } else {
             stillUnreadable = false
         }
@@ -734,8 +735,8 @@ final class ImprovementEventOutbox {
 
     /// Counts the distinct `<name>.corrupt-*.<ext>` and `<name>.unreadable-*.<ext>` siblings of the queue file
     /// (written only by `quarantineFileLocked`). Read-only; 0 when the directory cannot be listed.
-    private func setAsideFileCountsLocked() -> (corrupt: Int, unreadable: Int) {
-        guard let url = fileURL ?? configuredFileURL ?? (try? Self.defaultFileURL()),
+    private func setAsideFileCountsLocked(near queueURL: URL? = nil) -> (corrupt: Int, unreadable: Int) {
+        guard let url = queueURL ?? fileURL ?? configuredFileURL ?? (try? Self.defaultFileURL()),
               let names = try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path) else {
             return (0, 0)
         }
@@ -874,7 +875,13 @@ final class ImprovementEventOutbox {
             // the outbox stays unavailable without writing.
             _ = try quarantineFileLocked(at: resolvedURL, label: "corrupt")
             loadedState = PersistedState()
-            loadedState.recoveredCorruptionCount = Self.saturatingIncrement(previousRecoveredCount)
+            // A non-JSON file salvages no counter, so also count up from the in-memory counter and never report fewer
+            // recoveries than `.corrupt-` files present (successive recoveries must not reset to 1).
+            loadedState.recoveredCorruptionCount = max(
+                Self.saturatingIncrement(previousRecoveredCount),
+                Self.saturatingIncrement(state.recoveredCorruptionCount),
+                setAsideFileCountsLocked(near: resolvedURL).corrupt
+            )
             setAside = true
         }
         var loadedStamps: [UUID: String] = [:]

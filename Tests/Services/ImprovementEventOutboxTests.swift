@@ -523,10 +523,11 @@ final class ImprovementEventOutboxTests: XCTestCase {
         let first = Data("synthetic-damaged-first".utf8)
         let second = Data("synthetic-damaged-second".utf8)
         try first.write(to: fileURL)
-        _ = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults, now: { Self.quarantineClock })
-        // Same second: the short UUID keeps the names apart.
+        let firstOutbox = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults, now: { Self.quarantineClock })
+        XCTAssertEqual(firstOutbox.status().recoveredCorruptionCount, 1)
+        // Same second: the short UUID keeps the names apart. Non-JSON again, so no counter is salvaged from the file.
         try second.write(to: fileURL)
-        _ = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults, now: { Self.quarantineClock })
+        let secondOutbox = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults, now: { Self.quarantineClock })
 
         let setAside = try siblingNames(directoryURL, prefix: "events.corrupt-\(Self.quarantineTimestamp)-")
         XCTAssertEqual(setAside.count, 2)
@@ -534,6 +535,11 @@ final class ImprovementEventOutboxTests: XCTestCase {
             Set(try setAside.map { try Data(contentsOf: directoryURL.appendingPathComponent($0)) }),
             [first, second]
         )
+        XCTAssertEqual(secondOutbox.status().recoveredCorruptionCount, 2, "two recoveries, two set-aside files")
+        XCTAssertEqual(secondOutbox.status().corruptFileSetAsideCount, 2)
+        let reopened = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults)
+        XCTAssertEqual(reopened.status().recoveredCorruptionCount, 2, "the counter survives reopen")
+        XCTAssertEqual(reopened.status().corruptFileSetAsideCount, 2)
 
         // Even if the chosen destination is occupied, nothing is overwritten: the move fails and both files stay.
         let third = Data("synthetic-damaged-third".utf8)
@@ -608,7 +614,7 @@ final class ImprovementEventOutboxTests: XCTestCase {
         XCTAssertFalse(outbox.record(try makeEvent()), "collection is off")
         XCTAssertEqual(try onDiskEventIDs(fileURL).queued, [])
         // Loaded now: the move-only op refuses to touch a readable queue.
-        XCTAssertThrowsError(try outbox.setAsideUnreadableQueueFile(confirmedEventCount: 0)) { error in
+        XCTAssertThrowsError(try outbox.setAsideUnreadableQueueFile(confirmedEventCount: 0, expectedDigest: digest)) { error in
             XCTAssertEqual(error as? ImprovementOutboxError, .unreadableQueueFileChanged)
         }
         // Survives relaunch (derived from the sibling file).
@@ -640,7 +646,7 @@ final class ImprovementEventOutboxTests: XCTestCase {
         let readable = [try makeEvent(occurredAt: clock), try makeEvent(occurredAt: clock)]
         try writeState(events: readable, to: fileURL)
         let readableBytes = try Data(contentsOf: fileURL)
-        for digest: String? in [shown.unreadableFileDigest, nil] {
+        for digest in [try XCTUnwrap(shown.unreadableFileDigest), ImprovementEventOutbox.sha256Hex(readableBytes)] {
             XCTAssertThrowsError(try outbox.setAsideUnreadableQueueFile(confirmedEventCount: 2, expectedDigest: digest)) { error in
                 XCTAssertEqual(error as? ImprovementOutboxError, .unreadableQueueFileChanged)
             }
@@ -688,10 +694,14 @@ final class ImprovementEventOutboxTests: XCTestCase {
             XCTAssertEqual(error as? ImprovementOutboxError, .unreadableQueueFileChanged)
         }
         XCTAssertEqual(try Data(contentsOf: fileURL), changed)
+        XCTAssertNotEqual(ImprovementEventOutbox.sha256Hex(changed), digest)
+        XCTAssertEqual(try siblingNames(directoryURL, prefix: "events.unreadable-"), [], "nothing moved")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directoryURL.path), ["events.json"])
+        XCTAssertNil(defaults.object(forKey: "improvement.collection-enabled.v1"), "collection is unchanged")
 
         // Damaged now: refused (normal load will set it aside as corrupt, not via this op).
         try Data("synthetic-damaged".utf8).write(to: fileURL)
-        XCTAssertThrowsError(try outbox.setAsideUnreadableQueueFile(confirmedEventCount: 2)) { error in
+        XCTAssertThrowsError(try outbox.setAsideUnreadableQueueFile(confirmedEventCount: 2, expectedDigest: digest)) { error in
             XCTAssertEqual(error as? ImprovementOutboxError, .unreadableQueueFileChanged)
         }
         XCTAssertEqual(try siblingNames(directoryURL, prefix: "events.unreadable-"), [])
@@ -701,9 +711,10 @@ final class ImprovementEventOutboxTests: XCTestCase {
         try FileManager.default.createDirectory(at: missingURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try bytes.write(to: missingURL)
         let missing = ImprovementEventOutbox(retryingFileURL: missingURL, defaults: defaults, retryInterval: 3, now: { Self.quarantineClock })
+        let missingDigest = try XCTUnwrap(missing.status().unreadableFileDigest)
         XCTAssertEqual(missing.status().unreadableEventCount, 2)
         try FileManager.default.removeItem(at: missingURL)
-        XCTAssertThrowsError(try missing.setAsideUnreadableQueueFile(confirmedEventCount: 2)) { error in
+        XCTAssertThrowsError(try missing.setAsideUnreadableQueueFile(confirmedEventCount: 2, expectedDigest: missingDigest)) { error in
             XCTAssertEqual(error as? ImprovementOutboxError, .unreadableQueueFileChanged)
         }
         XCTAssertNil(defaults.object(forKey: "improvement.collection-enabled.v1"))

@@ -12,7 +12,7 @@ struct ImprovementSettingsView: View {
 
     private struct UnreadableSetAside: Equatable {
         let count: Int
-        let digest: String?
+        let digest: String
     }
     @ObservedObject private var runner = ImprovementUploadRunner.shared
 
@@ -136,12 +136,17 @@ struct ImprovementSettingsView: View {
                     // The only way an unreadable file leaves its place: moved aside on this iPhone, never deleted.
                     Button("Turn off collection and set queue aside", role: .destructive) {
                         updateError = nil
+                        // The digest is required: without it the exact file shown cannot be confirmed.
+                        guard let digest = status.unreadableFileDigest else {
+                            runner.refreshStatus()
+                            return
+                        }
                         pendingUnreadableSetAside = UnreadableSetAside(
                             count: status.unreadableEventCount,
-                            digest: status.unreadableFileDigest
+                            digest: digest
                         )
                     }
-                    .disabled(runner.isUploading)
+                    .disabled(runner.isUploading || status.unreadableFileDigest == nil)
                 }
             } else {
                 LabeledContent(

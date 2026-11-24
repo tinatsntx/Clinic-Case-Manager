@@ -1047,7 +1047,7 @@ A `401` only proves the gate is open. It does not prove the schema or the member
 
 ## Step 5 — Read-Only Account And Schema Check [TINA YES: prod DB read]
 
-Tina, or someone she names, opens a `psql` session to the PHI production database and runs only the statements below. Apart from `BEGIN READ ONLY`, `SET LOCAL statement_timeout`, and `ROLLBACK`, every statement is a `SHOW` or a `SELECT`. All `SELECT`s of 5.2 run inside a read-only transaction that ends with `ROLLBACK`. Nothing selects account IDs, display names, or user IDs. 5f returns one boolean only.
+Tina, or someone she names, runs only the statements below against the PHI production database, as one noninteractive `psql -f` run of one private file (5.0c), never pasted into an interactive session. Apart from `BEGIN READ ONLY`, `SET LOCAL statement_timeout`, and `ROLLBACK`, every statement is a `SHOW` or a `SELECT`. All `SELECT`s of 5.2 run inside a read-only transaction that ends with `ROLLBACK`. Nothing selects account IDs, display names, or user IDs. 5f returns one boolean only.
 
 Each run of Step 5 is its own yes. The early run before Step 1, and the repeat after Step 7, each need a fresh **[TINA YES: prod DB read]**.
 
@@ -1066,19 +1066,19 @@ Rules for this session:
 - **Only the unquoted form `\bind :name`.** psql replaces `:name` in a `\bind` argument with the raw value, as one parameter, even with spaces or quotes in it (checked locally). Never write `:'name'` or `:"name"` anywhere in these blocks. In SQL text that form would put the value into the statement as a literal, which is exactly what this step must avoid. In a `\bind` argument it would send the value wrapped in extra quotes, so nothing would match.
 - **No semicolon before `\bind`.** A semicolon sends the statement at once, without the parameters. The server then answers `ERROR: there is no parameter $1`. No value has been sent at that point, but the error aborts the transaction, so end the session with `ROLLBACK` and start the block again.
 - **Values compared as `text` only.** Every placeholder is cast to `text` (`$1::text`), and columns of type `uuid` are compared through their text form (`account.id::text`). PostgreSQL quotes the bad input in the error message when a cast fails (checked locally: `invalid input syntax for type integer: "…"`). A failed cast of a typed value would therefore log that value. Comparing as text means a mistyped or empty value gives `false` or zero rows, never a cast error.
-- Enter the values only with the `\prompt` lines in 5.1. psql keeps the `\prompt` line in its command history but not the typed answer. It keeps `\bind :name` as typed, without the value. Do not use `\set` with a literal value. Do not pass the values with `-v` on the command line, because the shell keeps a history.
+- Enter the values only with the `\prompt` lines of the step's file (5.1, 6.1, 6.4). In a `psql -f` run (5.0c), psql reads each `\prompt` answer from its standard input, never from the next line of the file (checked locally with psql 17). So standard input must be the private terminal: start the run from that terminal, with no `<`, pipe, or here-document. If standard input is at end of file, `\prompt` fails (`\prompt: could not read value for variable`) and `ON_ERROR_STOP` ends the run before anything after it is sent (checked locally: exit status 3). A `psql -f` run saves no command history, so neither the `\prompt` line nor the typed answer is kept. The file holds `\bind :name` as written, without the value. Do not use `\set` with a literal value. Do not pass the values with `-v` on the command line, because the shell keeps a history.
 - The terminal shows the value while it is typed. Use a private screen. Do not screen share or record.
-- **A verified direct or session-pooled connection, before 5.0a.** Connect to the direct (non-pooled) host of the PHI production database: the same host that the backend's `DATABASE_URL` uses and `PHI_DATABASE_HOST` declares (Step 1A), or, if `psql` runs outside Render's private network, the other direct hostname that the same resource's Render connection details list. Never use a pooler or "pooled connection" URL. Under **transaction or statement pooling** (for example a PgBouncer-style pooled URL), each transaction can be assigned a different PostgreSQL backend, and psql reports no reconnect. 5.0a could then pass on one backend while 5.2, 6.1, 6.4, or Step 7 sends the `sub` and the account ID to another backend whose logging and plan settings were never checked. So, after connecting and before 5.0a, confirm the mode with a check that holds no identifiers: in this `psql -X` session, run `SELECT pg_backend_pid();` at least twice, each as its own statement in psql's default autocommit mode (no `BEGIN` around them). The pid must be the same each time. If it changes without a psql reconnect message, this is transaction or statement pooling: stop. If you cannot tell that the connection is direct or session-pooled, stop and ask Tina. A single matching pair can coincide on a busy transaction pooler, so the direct host is the primary control. The pid check confirms the session; it does not replace using the direct host.
-- Start `psql` with **`-X`**, and without `-a`, `-e`, `-E`, or `-L`. Do not set `ECHO` to `queries` or `all`. `-X` makes psql skip its startup files (`~/.psqlrc`, the file named by `PSQLRC`, and the system-wide `psqlrc`). A startup file runs before the first statement you type. It could `LOAD 'auto_explain'` and set `auto_explain.log_min_duration = 0`, which changes none of the preload lists and creates no `pg_extension` row, or it could set `ECHO` or other options. A session started without `-X` does not count for 5.0a, even if its startup file is believed to be empty.
-- Do not run `LOAD` or `\c` in the session, and no `SET` other than the `SET LOCAL statement_timeout` and `SET LOCAL lock_timeout` lines that the blocks themselves contain. 5.0a checks the backend that runs the identifier-bearing statements, so those statements must run on that **same** connection. If psql reports that the connection was lost and it reconnects (for example `The connection to the server was lost. Attempting reset: Succeeded.`), the new backend has not been checked, and neither has the connection mode: stop before any further identifier-bearing statement, start a new session from 5.0, verify the connection mode again (the direct host and the `pg_backend_pid()` check above), and then re-run 5.0a.
+- **A verified direct or session-pooled connection, before 5.0a.** Connect to the direct (non-pooled) host of the PHI production database: the same host that the backend's `DATABASE_URL` uses and `PHI_DATABASE_HOST` declares (Step 1A), or, if `psql` runs outside Render's private network, the other direct hostname that the same resource's Render connection details list. Never use a pooler or "pooled connection" URL. Under **transaction or statement pooling** (for example a PgBouncer-style pooled URL), each transaction can be assigned a different PostgreSQL backend, and psql reports no reconnect. 5.0a could then pass on one backend while 5.2, 6.1, 6.4, or Step 7 sends the `sub` and the account ID to another backend whose logging and plan settings were never checked. So, after connecting and before 5.0a, confirm the mode with a check that holds no identifiers: part P1 of the step's file (5.0c) runs `SELECT pg_backend_pid()` twice, each as its own statement in psql's default autocommit mode (no `BEGIN` around them), saves the first pid as `checked_pid`, and ends the run with a `STOP:` line if the second differs. The pid must be the same each time. If it changes without a psql reconnect, this is transaction or statement pooling: stop. If you cannot tell that the connection is direct or session-pooled, stop and ask Tina. A single matching pair can coincide on a busy transaction pooler, so the direct host is the primary control. The pid check confirms the session; it does not replace using the direct host.
+- Start `psql` with **`-X -v ON_ERROR_STOP=1 -f <file>`** (5.0c), and without `-a`, `-e`, `-E`, `-L`, or `-1`. Do not set `ECHO` to `queries` or `all`. `-X` makes psql skip its startup files (`~/.psqlrc`, the file named by `PSQLRC`, and the system-wide `psqlrc`). A startup file runs before the first statement you type. It could `LOAD 'auto_explain'` and set `auto_explain.log_min_duration = 0`, which changes none of the preload lists and creates no `pg_extension` row, or it could set `ECHO` or other options. A session started without `-X` does not count for 5.0a, even if its startup file is believed to be empty.
+- Do not run `LOAD` or `\c` in the session, and no `SET` other than the `SET LOCAL statement_timeout` and `SET LOCAL lock_timeout` lines that the blocks themselves contain. 5.0a checks the backend that runs the identifier-bearing statements, so those statements must run on that **same** backend. The file enforces this with a backend guard immediately before each identifier-bearing statement (5.0c). In a `psql -f` run, psql does not reconnect: a lost connection ends the run (5.0c). If psql ever reports that the connection was lost and it reconnects (for example `The connection to the server was lost. Attempting reset: Succeeded.`, which an interactive session prints), if a backend guard prints a `STOP:` line, or if the run ends with `connection to server was lost`, the new backend has not been checked, and neither has the connection mode: stop before any further identifier-bearing statement, start a new session from 5.0, verify the connection mode again (the direct host and the `pg_backend_pid()` check above), and then run the whole file again, from P1 and 5.0a.
 
-The values still reach the server, as bind parameters. The server can write bind values to its log in three ways: as a `DETAIL: parameters: $1 = '…'` line under a logged statement, in the context of an error report, and inside a dumped plan tree when `debug_print_plan` is on (the custom plan holds each bound value as a constant). Some extensions and managed features can capture them as well. So **before entering any value**, verify the connection mode (above), run the 5.0a check, and then the 5.0b self-check. If anything there is unsafe, unknown, or refused, **stop before 5.1** and ask Tina. Changing these settings is a separate database-configuration change, and it is outside this runbook.
+The values still reach the server, as bind parameters. The server can write bind values to its log in three ways: as a `DETAIL: parameters: $1 = '…'` line under a logged statement, in the context of an error report, and inside a dumped plan tree when `debug_print_plan` is on (the custom plan holds each bound value as a constant). Some extensions and managed features can capture them as well. So **before entering any value**, verify the connection mode (above), run the 5.0a check, and then the 5.0b self-check. If anything there is unsafe, unknown, or refused, **stop before 5.1**: answer anything other than `yes` at the P4 prompt (5.0c), and ask Tina. Changing these settings is a separate database-configuration change, and it is outside this runbook.
 
-A small read-only Node script that uses the `pg` package with `$1` parameters (`client.query(text, values)`, which also uses the extended protocol) can stand in for psql `\bind`. That is allowed only if the script is written, reviewed, and approved separately before use. It must be run by Tina, contain only the same `SELECT`s in a read-only transaction, and use one `pg` `Client`, not a `Pool`, connected to the same verified direct or session-pooled host. On that client it must first pass the same connection-mode check (`SELECT pg_backend_pid()` at least twice as separate autocommit queries, the same pid each time; a changed pid or an unknown mode is a stop) and then the same 5.0a and 5.0b checks, and run every identifier-bearing query on that same client. If the connection is lost, the new backend is unchecked: stop and start again from 5.0. This runbook contains no such script.
+A small read-only Node script that uses the `pg` package with `$1` parameters (`client.query(text, values)`, which also uses the extended protocol) can stand in for psql `\bind`. That is allowed only if the script is written, reviewed, and approved separately before use. It must be run by Tina, contain only the same `SELECT`s in a read-only transaction, and use one `pg` `Client`, not a `Pool`, connected to the same verified direct or session-pooled host. On that client it must first pass the same connection-mode check (`SELECT pg_backend_pid()` at least twice as separate autocommit queries, the same pid each time; a changed pid or an unknown mode is a stop) and then the same 5.0a and 5.0b checks, and run every identifier-bearing query on that same client. Immediately before each identifier-bearing query, it must re-read `pg_backend_pid()` and stop without sending that query if the pid differs from the one the connection-mode check saved (the 5.0c backend guard). If the connection is lost, the new backend is unchecked: stop and start again from 5.0. This runbook contains no such script.
 
 ### 5.0a Logging And Capture Check, Before Entering Values
 
-Run these statements on their own in the same session (started with `psql -X` on a verified direct or session-pooled connection (Step 5.0)), after the connection-mode check and before 5.1. They run on the same backend that later runs the identifier-bearing statements. They contain no identifiers. An error here (for example "unrecognized configuration parameter" or "permission denied") cannot leak the values, because they have not been entered yet.
+These statements are part P2 of the step's file (5.0c), run with `psql -X -v ON_ERROR_STOP=1 -f` on a verified direct or session-pooled connection (Step 5.0), right after the connection-mode check (P1) and before 5.1. They run on the same backend that later runs the identifier-bearing statements. They contain no identifiers. An error here (for example "unrecognized configuration parameter" or "permission denied") cannot leak the values, because they have not been entered yet.
 
 ```sql
 \echo psql client version :VERSION_NUM
@@ -1133,7 +1133,7 @@ Notes:
 
 ### 5.0b Bind Self-Check, Before Entering Values
 
-This proves, on this server and with this psql, that a bind value reaches the server and does not appear in the statement text that `pg_stat_activity` tracks. It reads only the session's own `pg_stat_activity` row. The value is a fixed synthetic word, not an identifier. Paste it as a whole:
+This proves, on this server and with this psql, that a bind value reaches the server and does not appear in the statement text that `pg_stat_activity` tracks. It reads only the session's own `pg_stat_activity` row. The value is a fixed synthetic word, not an identifier. It is part P3 of the step's file (5.0c), copied as written:
 
 ```sql
 SELECT length($1::text) = 19 AS bind_value_received,
@@ -1144,11 +1144,101 @@ WHERE activity.pid = pg_backend_pid()
 \g
 ```
 
-Expected: one row, both `t` (checked locally on PostgreSQL 16). `ERROR: there is no parameter $1` means the block was not sent as written (for example a semicolon was added): fix it and re-run. Any other result, or an error saying `\bind` is unknown, is a stop.
+Expected: one row, both `t` (checked locally on PostgreSQL 16). `ERROR: there is no parameter $1` means the block was not copied as written (for example a semicolon was added). `ON_ERROR_STOP` ends the run there, before any value is entered: fix the file and start again from 5.0. Any other result is a stop: answer anything other than `yes` at the P4 prompt. An error saying `\bind` is unknown ends the run, and it is also a stop.
+
+### 5.0c One File, One Noninteractive `psql -f` Run
+
+**Never paste a block of Step 5, 6.1, or 6.4 into an interactive `psql` session.** Pasted lines wait in psql's input buffer. An interactive psql that loses its connection resets it and goes on reading them. So if the connection drops during 5e, the already-pasted 5f can send the `sub` and the account ID to the new backend, which 5.0a never checked, before anyone can stop it (checked locally, below). The direct host and the P1 pid check verify the session that was opened. The file below is what keeps a lost session from being used.
+
+Each of Steps 5, 6.1, and 6.4 runs as **one** noninteractive invocation of **one** private file, on the verified direct or session-pooled host:
+
+```
+psql -X -v ON_ERROR_STOP=1 -f <file>
+```
+
+The operator adds the connection options for that host the same way as for Step 5.0. This runbook gives no host, URL, user name, or password, and the file must not contain one either. Rules:
+
+- **The file.** A plain local text file, made by copying the blocks listed below in order, unchanged, and kept somewhere private on the operator's machine. It holds no identifier, no database URL, no hostname, no user name, and no password: the identifiers are typed at its `\prompt` lines while it runs. It contains no `\c`, `\connect`, `LOAD`, `\o`, `\w`, `\!`, or `\set` with a value. Do not change it while it runs.
+- **Standard input is the private terminal.** Start the run from that terminal, with no `<`, pipe, or here-document (5.0). psql then reads each `\prompt` answer from the terminal, never from the next line of the file. That also removes the old risk that a pasted line after a `\prompt` was taken as its answer.
+- **`ON_ERROR_STOP`.** Any SQL error or failed `\prompt` ends the run at once. Nothing after it is sent. psql exits with status 3, and the open read-only transaction is rolled back when the connection closes. Do not add `-1` (`--single-transaction`): P1 must run in autocommit mode, and each block has its own `BEGIN READ ONLY` … `ROLLBACK`.
+- **`\if` guards still skip, not stop.** In 5.2, a missing migration ledger or missing account tables makes `\if` skip only the statements that need them. That is not an error, so `ON_ERROR_STOP` does not end the run, and the later checks still run (checked locally, below).
+- **A lost connection ends the run.** In a `psql -f` run, psql does not try to reconnect. The next statement fails with `connection to server was lost`, and psql exits with status 2. Nothing after it in the file is sent (checked locally, below).
+- **The backend guard, before every identifier-bearing statement.** `ON_ERROR_STOP` alone is not enough. A session that goes on running on a different backend raises no SQL error: an auto-reconnect, or a pooler that hands the session another backend. So P1 saves the checked backend's pid as `checked_pid`. Immediately before **each** identifier-bearing statement (5e, 5f, 6a, 6b, 6c, 6d), the file runs this guard. The guard holds no identifier:
+
+  ```sql
+  SELECT pg_backend_pid() = :checked_pid AS same_backend
+  \gset
+  \if :same_backend
+  \else
+  \echo STOP: not the backend that 5.0a checked. Nothing more is sent. Start again from 5.0 in a new session.
+  \quit
+  \endif
+  ```
+
+  If the pid differs, the guard prints its `STOP:` line and `\quit` ends the run before the identifier-bearing statement after it is sent. If the connection is gone, the guard's own `SELECT` fails, and the run ends the same way. If `same_backend` is somehow not a boolean, `\if` treats it as false and takes the `STOP:` branch (checked locally). `:checked_pid` is the only psql variable that these blocks put into SQL text. It holds the backend pid that P1 read from the server, never an identifier.
+- **After any stop**, whether a `STOP:` line, `connection to server was lost`, or any other error: do not re-run the rest of the file. Start a new session from 5.0: verify the connection mode, then run the whole file again from P1. A psql-reported reconnect is a stop in the same way.
+- **The run passed only if** it printed the file's final `… complete on backend …` line and psql exited with status 0. A `STOP:` line exits with status 0 too, so the final line is what counts.
+- **Stopping on purpose.** At the P4 prompt, answer anything other than `yes`. At an identifier `\prompt`, press Ctrl-D: `\prompt` fails and the run ends (status 3), and nothing after it is sent.
+
+**File layout.** Every Step 5, 6.1, and 6.4 file starts with the same four parts, in this order:
+
+1. **P1**, the connection-mode check (below);
+2. **P2**, the 5.0a statements (5.0a);
+3. **P3**, the 5.0b self-check (5.0b);
+4. **P4**, a backend guard and the go/no-go prompt (below).
+
+Then comes the step's own part: for Step 5, the 5.1 `\prompt` lines and the 5.2 block; for Step 6.1, its `\prompt` line and its block; for Step 6.4, its two `\prompt` lines and its block.
+
+P1:
+
+```sql
+-- P1. Connection mode (Step 5.0). Two separate autocommit statements. No identifiers.
+SELECT pg_backend_pid() AS checked_pid
+\gset
+SELECT pg_backend_pid() = :checked_pid AS mode_check_same_pid
+\gset
+\echo P1 backend pid :checked_pid, same pid on a second separate statement: :mode_check_same_pid
+\if :mode_check_same_pid
+\else
+\echo STOP: the backend pid changed between two separate statements. This is transaction or statement pooling.
+\quit
+\endif
+```
+
+P4:
+
+```sql
+-- P4. Still on the checked backend after 5.0a and 5.0b? Then the go/no-go. No identifier yet.
+SELECT pg_backend_pid() = :checked_pid AS same_backend
+\gset
+\if :same_backend
+\else
+\echo STOP: the backend changed during 5.0a or 5.0b. No identifier was entered.
+\quit
+\endif
+\prompt 'Type yes only if the host is direct or session-pooled, every 5.0a row holds, and 5.0b printed two t. Anything else stops: ' preflight_ok
+\if :preflight_ok
+\else
+\echo STOP: preflight not confirmed. No identifier was entered.
+\quit
+\endif
+```
+
+Read the P1, P2, and P3 output on the screen before answering P4. An answer that is not a psql boolean (for example `nope`, or just Enter) prints an `unrecognized value` error and takes the `STOP:` branch (checked locally).
+
+Checked locally on Nov 23, 2026, on a disposable PostgreSQL 16.16 cluster with psql 17.12, with synthetic values and minimal synthetic account tables only. On that cluster only, `log_statement = all` and `log_parameter_max_length = -1` were set, so that any value that reached any backend would show in its log. The file was built from the P1–P4, 5.1, and 5.2 blocks of this runbook, and psql ran with standard input on a pseudo-terminal:
+
+- **Drop between 5e and 5f.** A demo copy had one extra `\prompt` pause after 5e. During that pause, a separate session ran `pg_terminate_backend` on the checked backend. The run printed `connection to server was lost` at the `SELECT` of the guard before 5f and exited with status 2. The log showed 5e with the synthetic `sub` on the checked backend, then the termination. It showed no later statement from any client backend, no 5f, and the synthetic account ID nowhere. The same test on the 6.4 file, with the pause after 6c, ended at the guard before 6d with status 2; the log held no 6d statement and no synthetic candidate ID. The 6.1 and 6.4 files, run in full, printed their two `t` results and their `… complete on backend …` lines with status 0.
+- **Changed pid.** A demo copy set `checked_pid` to a wrong pid after the 5.1 prompts. The guard before 5e printed its `STOP:` line, the run ended, and the log held neither synthetic value.
+- **Contrast: the old interactive paste.** The previous 5.2 text, with a `pg_sleep(3)` added after 5e, was pasted as one buffer into an interactive psql session on the pseudo-terminal, after the two `\prompt` answers. The backend was terminated during the sleep. psql printed `The connection to the server was lost. Attempting reset: Succeeded.` and then ran the pasted 5f on the new backend. The new backend's log line showed both synthetic values as `parameters:`. That is the gap this section closes.
+- **Normal runs.** The full Step 5 file printed `5.2 complete on backend …` with status 0. A matching synthetic `sub` and account gave one 5e row and 5f `t`. On a database with neither the ledger nor the account tables, 5c, 5e, and 5f were skipped with their `\echo` lines, and the run still reached `5.2 complete` with status 0.
+- **Prompts.** Ctrl-D at the `sub` prompt ended the run with status 3 before `BEGIN`; the log held no synthetic value. At P4, `no` took the `STOP:` branch; `nope` and an empty answer printed `unrecognized value … Boolean expected` and also took it.
+
+These results are not a substitute for 5.0a on production.
 
 ### 5.1 Enter The Two Values
 
-Type these two lines one at a time, and answer each prompt before the next line. Do not paste them as part of the block below. `\prompt` reads its answer from the terminal, so a pasted line that follows it could be taken as the answer.
+These two lines come right after P4 in the Step 5 file. When the run reaches each line, psql shows the prompt and waits. Type the answer and press Enter. psql reads the answer from the terminal, not from the next line of the file (5.0c).
 
 ```sql
 \prompt 'OIDC sub (answer is not saved in history): ' oidc_user_id
@@ -1159,7 +1249,7 @@ These are client-side `psql` commands. Nothing is sent to the server until the b
 
 ### 5.2 The Read-Only Block
 
-Paste this block as a whole. The `\if` guards mean a missing migration ledger or missing account tables skips only the statements that need them. Nothing errors, so the transaction is not aborted and the later checks still run. 5e and 5f end with `\bind` and `\g`, not with a semicolon (5.0).
+This block ends the Step 5 file, right after the 5.1 lines. Never paste it into an interactive session (5.0c). The `\if` guards mean a missing migration ledger or missing account tables skips only the statements that need them. Nothing errors, so `ON_ERROR_STOP` does not end the run, the transaction is not aborted, and the later checks still run. 5e and 5f end with `\bind` and `\g`, not with a semicolon (5.0). Each of them comes right after a backend guard (5.0c).
 
 ```sql
 BEGIN READ ONLY;
@@ -1205,6 +1295,15 @@ SELECT to_regclass('public.caseproof_account_memberships_account_user_active_idx
   AS active_scope_index_present;
 
 \if :has_account_tables
+-- Backend guard (5.0c) before 5e.
+SELECT pg_backend_pid() = :checked_pid AS same_backend
+\gset
+\if :same_backend
+\else
+\echo STOP: not the backend that 5.0a checked. Nothing more is sent. Start again from 5.0 in a new session.
+\quit
+\endif
+
 -- 5e. Active memberships for Tina's OIDC user, using the same join and filters the server uses.
 --     $1 = oidc_user_id, sent as a bind parameter.
 SELECT membership.role,
@@ -1225,6 +1324,15 @@ WHERE membership.user_id = $1::text
 GROUP BY membership.role, account.kind, account.environment, account.synthetic
 \bind :oidc_user_id
 \g
+
+-- Backend guard (5.0c) before 5f.
+SELECT pg_backend_pid() = :checked_pid AS same_backend
+\gset
+\if :same_backend
+\else
+\echo STOP: not the backend that 5.0a checked. Nothing more is sent. Start again from 5.0 in a new session.
+\quit
+\endif
 
 -- 5f. Is the sole active membership in the intended production account? One boolean only.
 --     $1 = oidc_user_id, $2 = target_account_id, both sent as bind parameters.
@@ -1250,6 +1358,7 @@ WHERE membership.user_id = $1::text
 \endif
 
 ROLLBACK;
+\echo 5.2 complete on backend :checked_pid
 ```
 
 `account.id` is a `uuid`. 5f compares its text form with the typed value as `text`, so a mistyped or empty value gives `false` instead of a cast error. This block was run on a disposable local PostgreSQL 16 database built from this repository's migrations, with synthetic rows only: a matching synthetic `sub` and account gave one 5e row and 5f `t`; an empty account gave 5f `f`; an unknown `sub` and a non-UUID account gave zero 5e rows and 5f `f`, with no error.
@@ -1258,7 +1367,8 @@ Why 5f is needed: on `bd83734`, on `main`, and on the release branch, the server
 
 Expected:
 
-- Connection mode (5.0): the direct database host, not a pooled URL, and `pg_backend_pid()` the same across at least two separate statements, before 5.0a. A changed pid or an unknown mode is a stop.
+- Connection mode (5.0): the direct database host, not a pooled URL, and `pg_backend_pid()` the same across at least two separate statements, before 5.0a (P1). A changed pid or an unknown mode is a stop.
+- Run (5.0c): one `psql -X -v ON_ERROR_STOP=1 -f` run of the Step 5 file, with standard input on the private terminal, that printed `5.2 complete on backend …` and exited with status 0. A `STOP:` line, `connection to server was lost`, any other error, or a psql-reported reconnect is a stop: start again from 5.0 in a new session and run the whole file again.
 - 5.0a: `psql` was started with `-X`, every logging and capture line holds (including `debug_print_plan = off` and `auto_explain.log_min_duration` `absent` or `-1`), and 5.0b gives two `t`, both confirmed before 5.1, or stop.
 - 5a: all twelve tables `present = true`. If any `improvement_*` table is missing, 035 is not applied. Stop, roll back (or keep the flag off), and plan a separate migration window.
 - 5b/5c: if the ledger exists, 5c shows rows for `18` and `35`. Rows for `39`, `40`, `41`, and `42` are expected only after Step 1B.2 (option A). On the early run they are normally absent; if any is present then, stop (Step 1B.1). If the ledger does not exist, 5c is skipped and the other checks still run.
@@ -1308,10 +1418,11 @@ Preconditions for both orderings:
    - Absent: expected. Continue.
    - Present: stop and ask Tina. An entry already exists, and its account list must be reviewed before anything is added. Never append blindly.
 2. **Database, booleans only.** Use the same session rules as Step 5 (5.0):
-   - Verify the connection mode first: the direct database host and the `pg_backend_pid()` check (Step 5.0). If the mode is unknown or the pid changes, stop. Then do 5.0a (the logging and capture check) and 5.0b (the bind self-check), in this session. If anything is unsafe or unknown, stop.
-   - Enter the ID only with `\prompt`. Start `psql` 16 or later with `-X` and without `-a`, `-e`, `-E`, or `-L`. 5.0a's `auto_explain.log_min_duration` row must show `absent` or `-1` in this session.
-   - The ID is sent only as a bind parameter: each statement below has `$1` in its text, no semicolon, and ends with `\bind :target_account_id` and `\g`. Never use `:'target_account_id'`.
+   - **One file, one `psql -X -v ON_ERROR_STOP=1 -f` run (5.0c), never pasted into an interactive session.** The 6.1 file is P1–P4 (5.0c), then the `\prompt` line below, then the block below, in that order, unchanged. Use `psql` 16 or later, on the verified direct database host (Step 5.0), with standard input on the private terminal, and without `-a`, `-e`, `-E`, `-L`, or `-1`.
+   - P1 verifies the connection mode (an unknown mode or a changed pid is a stop). P2 and P3 are 5.0a (the logging and capture check) and 5.0b (the bind self-check), in this same backend. 5.0a's `auto_explain.log_min_duration` row must show `absent` or `-1`. If anything is unsafe or unknown, answer anything other than `yes` at the P4 prompt.
+   - Enter the ID only with `\prompt`. The ID is sent only as a bind parameter: each statement below has `$1` in its text, no semicolon, and ends with `\bind :target_account_id` and `\g`. Never use `:'target_account_id'`. A backend guard (5.0c) comes right before each of 6a and 6b.
    - Enter the same established `target_account_id` as in Step 5. Copy it from the provisioning or change record, not from the database.
+   - The run passed only if it printed `6.1 complete on backend …` and exited with status 0. A `STOP:` line, `connection to server was lost`, any other error, or a psql-reported reconnect is a stop: start again from 5.0 in a new session and run the whole file again.
 
 ```sql
 \prompt 'Target account ID (answer is not saved in history): ' target_account_id
@@ -1321,12 +1432,30 @@ Preconditions for both orderings:
 BEGIN READ ONLY;
 SET LOCAL statement_timeout = '10s';
 
+-- Backend guard (5.0c) before 6a.
+SELECT pg_backend_pid() = :checked_pid AS same_backend
+\gset
+\if :same_backend
+\else
+\echo STOP: not the backend that 5.0a checked. Nothing more is sent. Start again from 5.0 in a new session.
+\quit
+\endif
+
 -- 6a. Is the typed ID already in the exact form the server accepts (lowercase canonical UUID)?
 --     $1 = target_account_id, sent as a bind parameter.
 SELECT $1::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
        AS typed_id_is_canonical_lowercase
 \bind :target_account_id
 \g
+
+-- Backend guard (5.0c) before 6b.
+SELECT pg_backend_pid() = :checked_pid AS same_backend
+\gset
+\if :same_backend
+\else
+\echo STOP: not the backend that 5.0a checked. Nothing more is sent. Start again from 5.0 in a new session.
+\quit
+\endif
 
 -- 6b. Is it one active, non-deleted, non-synthetic PRODUCTION account? One boolean only.
 --     $1 = target_account_id, sent as a bind parameter.
@@ -1341,9 +1470,10 @@ WHERE account.id::text = $1::text
 \g
 
 ROLLBACK;
+\echo 6.1 complete on backend :checked_pid
 ```
 
-Continue only if both are `true`.
+Continue only if the run printed `6.1 complete on backend …` and both are `true`.
 
 - 6a `false`: the typed value is not lowercase canonical. Fix the source record's formatting and re-run. Do not hand-edit the ID in the env value.
 - 6b `false`: stop. Do not adjust the query to make it pass.
@@ -1478,7 +1608,7 @@ So a `candidate_existing` result may have written nothing new at all, or only th
 
 **Adverse evidence also changes earlier candidates.** If a run actually evaluated the proposed configuration and the result is not releasable (any gate failed or regressed, or a safety signal was seen), it marks every **earlier, still-open, passing, analysis-generated** candidate for the same account, the same baseline configuration, and the same proposed configuration as `rejected`, and bumps its revision. "Still open" means status `evaluated` or `released` and not expired. A rejected candidate can no longer be released. This happens on `candidate_existing` too, not only on `candidate_created`: the rejections run **before** the equivalent-candidate return (step 3 above), so a run that writes no new dataset, receipt, or candidate can still reject earlier candidates. It never rejects the candidate it returns, because an equivalent candidate has the same, adverse, result class and only passing candidates are rejected. It affects only analysis-generated candidates, not manually created ones. This plan has not checked how a candidate that was already `released` and is then marked `rejected` affects a release that is active at the time. Before any re-run after a release exists, review that separately. On the first run, before any analysis candidate exists, there is nothing to reject.
 
-4. **[TINA YES: prod DB read]** Confirm the stored posture with booleans only. Use the same session rules as 6.1: `psql` started with `-X` on a verified direct or session-pooled connection (Step 5.0), with the connection-mode check first (an unknown mode or a changed pid is a stop); in this session, 5.0a (including `auto_explain.log_min_duration` `absent` or `-1`) and 5.0b first, `\prompt` for each value, and bind parameters only (`\bind :target_account_id :candidate_id`, never `:'name'`). Enter the candidate ID from step 3 with `\prompt` as well, typed one line at a time before the block:
+4. **[TINA YES: prod DB read]** Confirm the stored posture with booleans only. Use the same session rules as 6.1: one `psql -X -v ON_ERROR_STOP=1 -f` run of one file (5.0c), never pasted into an interactive session, on a verified direct or session-pooled connection (Step 5.0), with standard input on the private terminal. The 6.4 file is P1–P4 (5.0c), then the two `\prompt` lines below, then the block below, in that order, unchanged. P1 is the connection-mode check (an unknown mode or a changed pid is a stop); P2 and P3 are 5.0a (including `auto_explain.log_min_duration` `absent` or `-1`) and 5.0b, in this same backend; `\prompt` for each value; bind parameters only (`\bind :target_account_id :candidate_id`, never `:'name'`); and a backend guard (5.0c) right before each of 6c and 6d. Enter the candidate ID from step 3 at its `\prompt` as well. The run passed only if it printed `6.4 complete on backend …` and exited with status 0; a `STOP:` line, `connection to server was lost`, any other error, or a psql-reported reconnect is a stop (5.0c).
 
 ```sql
 \prompt 'Target account ID (answer is not saved in history): ' target_account_id
@@ -1488,6 +1618,15 @@ So a `candidate_existing` result may have written nothing new at all, or only th
 ```sql
 BEGIN READ ONLY;
 SET LOCAL statement_timeout = '10s';
+
+-- Backend guard (5.0c) before 6c.
+SELECT pg_backend_pid() = :checked_pid AS same_backend
+\gset
+\if :same_backend
+\else
+\echo STOP: not the backend that 5.0a checked. Nothing more is sent. Start again from 5.0 in a new session.
+\quit
+\endif
 
 -- 6c. Did the approved account persist an approved_deidentified analysis dataset? One boolean.
 --     $1 = target_account_id, sent as a bind parameter.
@@ -1501,6 +1640,15 @@ SELECT EXISTS (
 ) AS approved_analysis_dataset_persisted
 \bind :target_account_id
 \g
+
+-- Backend guard (5.0c) before 6d.
+SELECT pg_backend_pid() = :checked_pid AS same_backend
+\gset
+\if :same_backend
+\else
+\echo STOP: not the backend that 5.0a checked. Nothing more is sent. Start again from 5.0 in a new session.
+\quit
+\endif
 
 -- 6d. Does THIS run's candidate exist exactly once, in the intended account, and join through its
 --     receipt to a frozen approved_deidentified analysis dataset in that account? One boolean.
@@ -1527,9 +1675,10 @@ WHERE candidate.candidate_id::text = lower(btrim($2::text))
 \g
 
 ROLLBACK;
+\echo 6.4 complete on backend :checked_pid
 ```
 
-Both must be `true`. If either is `false`, stop and ask Tina.
+The run must print `6.4 complete on backend …`, and both must be `true`. If either is `false`, stop and ask Tina.
 
 - 6d checks the candidate that this run returned, whether it was `candidate_created` or `candidate_existing`. For `candidate_existing`, the returned candidate may be an earlier equivalent one. It still joins through its own receipt to its own frozen analysis dataset, which may be an earlier run's dataset and receipt ("What one admin run can write"). That is expected. 6c can likewise be `true` because of an earlier run's dataset.
 - 6d does not filter by account in `WHERE`. So a candidate ID that exists in another account, or exists more than once, gives `false`.
@@ -1565,7 +1714,7 @@ A reviewed one-off SQL change has to be drafted, reviewed, and approved separate
   - the membership FK on `(account_id, account_kind, synthetic)` matches the target account. The inserted `account_kind` is the bound expected kind, the same parameter that the row lock in item 4 compares, so the inserted FK value and the locked row agree;
 - set `user_id` to the exact OIDC `sub` value;
 - send the OIDC `sub` and every account ID only as **bind parameters** (`$1`, `$2`, … with `\bind :name` and `\g` in psql 16 or later, or a separately reviewed `pg` script with `$1` parameters), never as literals in the SQL text and never with `:'name'` substitution, comparing and casting so that a mistyped value cannot raise a cast error that quotes it (Step 5.0);
-- run only after a fresh connection-mode check, then a fresh 5.0a and 5.0b check, in the same session: a `psql` session started with `-X` on a verified direct or session-pooled connection (Step 5.0); an unknown mode or a changed pid is a stop, with 5.0a's `auto_explain.log_min_duration` row `absent` or `-1`. A write is a statement that `log_statement = mod` logs, so for the write, 5.0a's `log_statement` row is stricter: `none` or `ddl`, or else `log_parameter_max_length` must be `0`. Otherwise the log holds the `INSERT` with a `parameters:` line that carries the values;
+- run only after a fresh connection-mode check, then a fresh 5.0a and 5.0b check, in the same backend: one noninteractive `psql -X -v ON_ERROR_STOP=1 -f` run of the reviewed file on a verified direct or session-pooled connection (Step 5.0), never pasted into an interactive session, with standard input on the private terminal (5.0c). The reviewed file starts with P1–P4 (5.0c) unchanged and takes every identifier with `\prompt`. It puts the 5.0c backend guard immediately before **every** statement that carries the `sub` or an account ID (the subject lock, the cross-account re-check, the target row lock, each guarded insert) and before `COMMIT`, so a lost or changed backend ends the run before the next such statement and nothing is committed. An unknown mode or a changed pid is a stop, with 5.0a's `auto_explain.log_min_duration` row `absent` or `-1`. The run counts only if it printed the file's final `… complete on backend …` line and exited with status 0; any `STOP:` line, `connection to server was lost`, other error, or psql-reported reconnect is a stop (roll back, do not retry, and re-run Step 5 in a fresh session). A write is a statement that `log_statement = mod` logs, so for the write, 5.0a's `log_statement` row is stricter: `none` or `ddl`, or else `log_parameter_max_length` must be `0`. Otherwise the log holds the `INSERT` with a `parameters:` line that carries the values;
 - **exclude every concurrent membership writer for this subject, then re-check across all accounts under that protection.** Migration 037, on `bd83734` and on `origin/main`, makes active memberships unique only **within one account** (`(account_id, user_id)`). Nothing in the schema stops one `sub` from having active memberships in two accounts. Two writers that each see zero memberships for the same `sub` can insert into different accounts and both commit; no unique index and no `ON CONFLICT` catches it. Step 5 would then find more than one row after the production write, and improvement requests would return `403`. So, in this order, before any check or insert:
   1. **Subject lock.** `SELECT pg_advisory_xact_lock(hashtext($1::text))`, with the `sub` as the bind parameter. This is exactly the single-key form that every application membership writer on both revisions takes for the signed-in actor before it reads or writes memberships: `createForActor`, `acceptInvitationForActor`, and the other actor-scoped transactions in `sync-backend/src/platform/caseProofPostgresSyntheticTrialWorkspaceStore.ts`, and `prepareForActor` in `caseProofPostgresSyntheticVisionObservationStore.ts`. Those writers create synthetic `demo` memberships, which count in 5e like any other active membership. A different key (the two-argument form, another hash, or a hash of anything other than the exact `sub` text) would not exclude them. The lock is transaction-scoped; it ends at `COMMIT` or `ROLLBACK`. `pg_locks` shows only the 32-bit hash, which the application already exposes for every actor;
   2. **Table lock.** Then `LOCK TABLE caseproof_account_memberships IN SHARE ROW EXCLUSIVE MODE`. Ad hoc SQL, another reviewed change, or a future writer does not have to take the subject lock. This mode conflicts with itself and with the `ROW EXCLUSIVE` lock that every `INSERT`, `UPDATE`, and `DELETE` on the table takes, so no other membership write can run until this transaction ends. It does not block `SELECT`, so the server's membership reads continue. Take it **after** the subject lock, the same order the application uses (subject lock, then row writes), so the two cannot deadlock;
@@ -1603,7 +1752,7 @@ A reviewed one-off SQL change has to be drafted, reviewed, and approved separate
 - leave the user with exactly one active membership across all accounts. The locks and the cross-account re-check above are what enforce this, not migration 037. The application writers listed above check only their own `demo` scope, so where those features are enabled they can still add a `demo` membership for this `sub` **after** the write commits. The Step 5 re-run catches that as more than one row, which is a stop;
 - path 1: use the target account ID from the provisioning record. Path 2: record the new account ID in the reviewed change record. Both records stay private. That record is the independent source for `target_account_id` in Step 5.
 
-This runbook deliberately contains no ready-to-run `INSERT`. After the write, re-run Step 5 in a fresh session started with `psql -X` on a verified direct or session-pooled connection (Step 5.0), with its connection-mode check and its 5.0a and 5.0b checks (`auto_explain.log_min_duration` `absent` or `-1` included) and bind parameters only. It is read-only, and it needs its own fresh **[TINA YES: prod DB read]**. Enter the same established target in 5.1. 5e must show one row, and 5f must be `true`.
+This runbook deliberately contains no ready-to-run `INSERT`. After the write, re-run Step 5 in a fresh session: one `psql -X -v ON_ERROR_STOP=1 -f` run of the Step 5 file (5.0c) on a verified direct or session-pooled connection (Step 5.0), with its connection-mode check (P1), its 5.0a and 5.0b checks (`auto_explain.log_min_duration` `absent` or `-1` included), its backend guards, and bind parameters only. It is read-only, and it needs its own fresh **[TINA YES: prod DB read]**. Enter the same established target in 5.1. 5e must show one row, and 5f must be `true`.
 
 ## Step 8 — Upload From The Device (Tina Action)
 
@@ -1823,29 +1972,29 @@ Records that must exist first. These are not yeses, and no production action is 
 
 Before switch-on:
 
-- [ ] **Prod DB read: membership and account check** — the read-only Step 5 SQL, early, before Step 1 (recommended), in psql 16 or later, started with `-X` (no startup file), on a verified direct or session-pooled connection to the direct database host, never a pooled URL: `pg_backend_pid()` the same across at least two separate statements before 5.0a, and an unknown mode is a stop (Step 5.0). The 5.0a logging and capture check must hold in that same backend, including `debug_print_plan = off` (a plan-tree dump would log the bound values as constants) and `auto_explain.log_min_duration` `absent` or `-1` (a session-loaded `auto_explain`, for example from a startup file, would log the plan with the bound values even with `debug_print_plan = off`), and the 5.0b bind self-check must give two `t`, before any value is entered. The `sub` and account ID travel only as bind parameters (`\bind :name`, then `\g`), never as SQL literals (Step 5).
+- [ ] **Prod DB read: membership and account check** — the read-only Step 5 SQL, early, before Step 1 (recommended), in psql 16 or later, started with `-X` (no startup file), as one `psql -X -v ON_ERROR_STOP=1 -f` run of the step's file with standard input on the private terminal, never pasted into an interactive session, with the backend guard (`pg_backend_pid()` equal to P1's `checked_pid`) right before every identifier-bearing statement; a `STOP:` line, a lost connection, or a missing final `… complete` line is a stop (Step 5.0c), on a verified direct or session-pooled connection to the direct database host, never a pooled URL: `pg_backend_pid()` the same across at least two separate statements before 5.0a, and an unknown mode is a stop (Step 5.0). The 5.0a logging and capture check must hold in that same backend, including `debug_print_plan = off` (a plan-tree dump would log the bound values as constants) and `auto_explain.log_min_duration` `absent` or `-1` (a session-loaded `auto_explain`, for example from a startup file, would log the plan with the bound values even with `debug_print_plan = off`), and the 5.0b bind self-check must give two `t`, before any value is entered. The `sub` and account ID travel only as bind parameters (`\bind :name`, then `\g`), never as SQL literals (Step 5).
 - [ ] **Migration window (if needed)** — only if Step 5 shows 035 (or 018) missing. It is a separately approved window outside this runbook ("Migration-On-Start Flags").
-- [ ] **Prod DB write: membership (only if needed)** — a separately reviewed one-off SQL, only if a Step 5 run found zero rows in 5e. Identifiers only as bind parameters, in a `psql -X` session on a verified direct or session-pooled connection (Step 5.0), after a fresh connection-mode check and a fresh 5.0a/5.0b check in that same backend (`auto_explain.log_min_duration` `absent` or `-1`) with the stricter write rule for `log_statement` (Step 7). It takes the subject advisory lock and the `SHARE ROW EXCLUSIVE` table lock, re-checks memberships across all accounts under them, and holds the target account row `FOR SHARE` through commit, selected by the bound account ID **and the bound expected `kind`** from the provisioning record. It runs inside an **enforced account-change window**: a named technical control stops every other account or membership mutation before it is parsed, and a counts-only drain check shows no other session holding or awaiting a lock on either table before the subject lock. A note that no change is scheduled does not count. Its change record holds the synthetic single-session, two-session race, and log-safety evidence, including a spaces-only display name on path 2, a committed `va_clinic` → `doctor_office` change that gives row-lock count `0`, and the window acceptance test, in which a competing account change is stopped before it reaches the FK and neither session logs an identifier (Step 7). It is membership-only in the independently established target account. A new account is allowed only after Tina separately confirms in writing that a new account is intended (Step 7).
-- [ ] **Prod DB read: membership re-check (if Step 7 ran)** — a fresh yes for re-running Step 5 after the write, with the same established target, in a fresh `psql -X` session on a verified direct or session-pooled connection (Step 5.0), with the connection-mode check, then 5.0a (`auto_explain.log_min_duration` `absent` or `-1`) and 5.0b first. 5e must show one row, and 5f must be `true` (Step 7).
+- [ ] **Prod DB write: membership (only if needed)** — a separately reviewed one-off SQL, only if a Step 5 run found zero rows in 5e. Identifiers only as bind parameters, as one `psql -X -v ON_ERROR_STOP=1 -f` run of the reviewed file with standard input on the private terminal, never pasted into an interactive session, with the backend guard (`pg_backend_pid()` equal to P1's `checked_pid`) right before every identifier-bearing statement; a `STOP:` line, a lost connection, or a missing final `… complete` line is a stop (Step 5.0c), on a verified direct or session-pooled connection (Step 5.0), after a fresh connection-mode check and a fresh 5.0a/5.0b check in that same backend (`auto_explain.log_min_duration` `absent` or `-1`) with the stricter write rule for `log_statement` (Step 7). It takes the subject advisory lock and the `SHARE ROW EXCLUSIVE` table lock, re-checks memberships across all accounts under them, and holds the target account row `FOR SHARE` through commit, selected by the bound account ID **and the bound expected `kind`** from the provisioning record. It runs inside an **enforced account-change window**: a named technical control stops every other account or membership mutation before it is parsed, and a counts-only drain check shows no other session holding or awaiting a lock on either table before the subject lock. A note that no change is scheduled does not count. Its change record holds the synthetic single-session, two-session race, and log-safety evidence, including a spaces-only display name on path 2, a committed `va_clinic` → `doctor_office` change that gives row-lock count `0`, and the window acceptance test, in which a competing account change is stopped before it reaches the FK and neither session logs an identifier (Step 7). It is membership-only in the independently established target account. A new account is allowed only after Tina separately confirms in writing that a new account is intended (Step 7).
+- [ ] **Prod DB read: membership re-check (if Step 7 ran)** — a fresh yes for re-running Step 5 after the write, with the same established target, in a fresh session, as one `psql -X -v ON_ERROR_STOP=1 -f` run of the Step 5 file with standard input on the private terminal, never pasted into an interactive session, with the backend guard (`pg_backend_pid()` equal to P1's `checked_pid`) right before every identifier-bearing statement; a `STOP:` line, a lost connection, or a missing final `… complete` line is a stop (Step 5.0c), on a verified direct or session-pooled connection (Step 5.0), with the connection-mode check, then 5.0a (`auto_explain.log_min_duration` `absent` or `-1`) and 5.0b first. 5e must show one row, and 5f must be `true` (Step 7).
 - [ ] **Secret entry: `IMPROVEMENT_HASH_SECRET`** — after Release Branch Verification passes and save-without-deploy is confirmed, Tina generates the secret and enters it in the Render dashboard herself (Step 1).
 - [ ] **Prod DB read: migrations 039–042 pre-check** — the read-only Step 1B.1 block: ledger shape, receipts from `035` on, the `improvement_events_expiry` definition, the `cdl_cases.sync_xid` column, the `cdl_cases_sync_feed_idx` index, one emptiness boolean for each of the ten 035 improvement tables, and whether the `improvement_event_replay_keys` table and its retention index exist. No values are entered, and no row content or count is returned. Any ledger version above `38`, an existing replay-key table or index, or any non-empty improvement table is a stop (Step 1B.1).
 - [ ] **Prod DB schema write: migrations 039–042** — **BLOCKED** until the release-cut decision. Under option A: in one approved PHI migration window with a confirmed backup, the release head's runner applies `039` (nullable `cdl_cases.sync_xid`; an `ACCESS EXCLUSIVE` lock on `cdl_cases` held from its first `ALTER TABLE` through the ledger insert and `COMMIT`; `lock_timeout = '5s'` bounds only the acquire wait and `statement_timeout = '30s'` only each statement, so production case reads and writes can be blocked for longer than five seconds and the window must allow for that), `040` (concurrent index, outside a transaction, with a reviewed recovery for an invalid index), `041` (two-form constraint), and `042` (the `improvement_event_replay_keys` table, its FK to `caseproof_accounts`, which takes a `SHARE ROW EXCLUSIVE` lock on `caseproof_accounts` from `042`'s `CREATE TABLE` through the backfill, the coverage check, the ledger insert, and `COMMIT`, so every account insert, update, and delete waits for that whole time while plain `SELECT`s on accounts still run, and the window must allow for account writes being blocked too; `lock_timeout = '5s'` again bounds only the acquire wait; its retention index; and a **backfill** of one key from every existing `improvement_events` row in every account, in one statement with a coverage check that refuses and rolls back `042` alone if a retained aggregate is not covered by raw rows; expected zero rows and a passing check because the 1B.1 emptiness check passed; a refusal is a stop). The current release runner applies all four, so a yes that names only `039`–`041` does not cover running it. The yes names the option, the four migrations, `042`'s backfill and coverage check and their scope, the window, and the backup. Never by hand in `psql`, never by a hand-written ledger row, never through `RUN_MIGRATIONS_ON_START=true` (Step 1B.2).
 - [ ] **Prod DB read: migrations 039–042 post-check** — the same Step 1B.1 block after the write: ledger `1..42` without gaps, receipts for `039`, `040`, `041`, and `042` with the reviewed file names, the two-form constraint definition, the column present, the `040` index present and valid, the replay-key table and its retention index present with the expected definition and valid, the replay-key table empty, and all ten improvement tables still empty. This must be `pass` before the deploy box (Step 1B.3).
 - [ ] **Env flag: `IMPROVEMENT_SYSTEM_ENABLED=true`** — only after the Step 1A record exists. Saved without deploying (Step 2).
-- [ ] **Prod DB read: posture pre-check** — Step 6.1 (Render names-only check, plus 6a/6b booleans, in a `psql -X` session on a verified direct or session-pooled connection (Step 5.0), after the connection-mode check, 5.0a (`auto_explain.log_min_duration` `absent` or `-1`) and 5.0b in the same session, with the account ID as a bind parameter only). Under ordering B, run it before Step 1A; under ordering A, run it after Step 5.
+- [ ] **Prod DB read: posture pre-check** — Step 6.1 (Render names-only check, plus 6a/6b booleans, as one `psql -X -v ON_ERROR_STOP=1 -f` run of the 6.1 file with standard input on the private terminal, never pasted into an interactive session, with the backend guard (`pg_backend_pid()` equal to P1's `checked_pid`) right before every identifier-bearing statement; a `STOP:` line, a lost connection, or a missing final `… complete` line is a stop (Step 5.0c), on a verified direct or session-pooled connection (Step 5.0), after the connection-mode check, 5.0a (`auto_explain.log_min_duration` `absent` or `-1`) and 5.0b in the same session, with the account ID as a bind parameter only). Under ordering B, run it before Step 1A; under ordering A, run it after Step 5.
 - [ ] **Env: `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` (posture write)** — exactly one `<target_account_id>:behavior_only_improvement_events.v1` entry, saved without deploying, only after 6.1 passes (Step 6.2). Under ordering B, this is saved before the deploy below.
 - [ ] **Deploy `RELEASE_HEAD_SHA_PLACEHOLDER`** — only after the release-cut decision is recorded and the migrations post-check is `pass`. Manual Deploy > Deploy a specific commit, with the full SHA. Never latest, `main`, or `bd83734` (Step 3). Under ordering B, the yes names all three env changes this deploy loads. The yes also covers retention maintenance, which starts at boot and every 15 minutes deletes expired improvement events in every account (carrying forward their replay keys into `improvement_event_replay_keys` while the aggregate day is retained), deletes expired daily aggregates in every account, deletes replay keys in every account once both their raw and aggregate expiry have passed, and marks expired releases and candidates `expired` (Step 3).
 - [ ] **Prod DB read: membership and account check, after deploy** — the read-only Step 5 SQL after Step 4, if the early run was skipped or is out of date (Step 5).
 - [ ] **Deploy `RELEASE_HEAD_SHA_PLACEHOLDER` again to load the posture variable (ordering A only)** — the same SHA, the same method (Step 6.3).
 - [ ] **Admin analysis run (production DB write)** — Tina's own `POST /v1/improvement/admin/analysis-runs` from a private terminal. **Prerequisite, before every POST including each re-run:** in the same terminal session, `GET https://api.cliniccasemanager.app/v1/me` with the **same** bearer token printed `match`, meaning its backend-returned `id` equals the Step 5 `sub`, compared privately without printing either value. `no match`, an error, or a new token without a fresh check is a stop (Step 6.4 step 2). It never releases. In one transaction, a `candidate_created`/`candidate_existing` run can write a frozen `approved_deidentified` evaluation dataset, an evaluation receipt, workflow configuration rows (the proposed version, and `builtin.v1` if missing), and an `evaluated` candidate. If its evidence is adverse, it also marks earlier still-open passing analysis candidates for the same account and configuration `rejected`, so they can no longer be released, including on `candidate_existing`. A `candidate_existing` result can instead return an earlier equivalent candidate before inserting anything, even when this run's planned dataset differs. It then reuses the earlier run's dataset and receipt, and the rejections can still have happened before that return. Holds and `409` write nothing. `posture_hold` (approval not in effect) comes before any analysis query and carries no metrics; with the reviewed #165, any other hold means the approval is in effect. The same effects apply to **every re-run**, and each re-run is its own yes (Step 6.4, "What one admin run can write").
-- [ ] **Prod DB read: posture verify** — the 6c/6d booleans after a `201`/`200 candidate_*` result, in a `psql -X` session on a verified direct or session-pooled connection (Step 5.0), after the connection-mode check, 5.0a (`auto_explain.log_min_duration` `absent` or `-1`) and 5.0b in the same session, with the account and candidate IDs as bind parameters only. 6d checks the candidate ID that this run returned against the intended account. For `candidate_existing` that candidate, its receipt, and its dataset may be from an earlier run (Step 6.4).
+- [ ] **Prod DB read: posture verify** — the 6c/6d booleans after a `201`/`200 candidate_*` result, as one `psql -X -v ON_ERROR_STOP=1 -f` run of the 6.4 file with standard input on the private terminal, never pasted into an interactive session, with the backend guard (`pg_backend_pid()` equal to P1's `checked_pid`) right before every identifier-bearing statement; a `STOP:` line, a lost connection, or a missing final `… complete` line is a stop (Step 5.0c), on a verified direct or session-pooled connection (Step 5.0), after the connection-mode check, 5.0a (`auto_explain.log_min_duration` `absent` or `-1`) and 5.0b in the same session, with the account and candidate IDs as bind parameters only. 6d checks the candidate ID that this run returned against the intended account. For `candidate_existing` that candidate, its receipt, and its dataset may be from an earlier run (Step 6.4).
 
 Device:
 
 - [ ] **Device session matches the Step 5 subject** — before the first tap, Tina privately confirms from the device's existing backend-verified sign-in evidence that the role is `viewer` or higher and the saved user ID equals the Step 5 `sub`. Record `match`, `no match`, or `unavailable`, no values. If it is not `match`, do not tap and leave the queue untouched (Step 8.0).
 - [ ] **Upload taps (production DB writes)** — Tina's own action, only after the production backend is verified to be the reviewed release head that includes #165 (`/health` `buildCommit` = `RELEASE_HEAD_SHA_PLACEHOLDER`, checked with the exact pre-check command after Step 3 and Step 4 and again right before the first tap of each upload session; never `bd83734`, against which old-event batches fail whole with `400`), 5f is `true`, and the device-session check is `match` (Step 8, prerequisites 1–3). **180-day cap:** with the capture-age-cap follow-up, each otherwise valid event older than 180 days is rejected per item and counted in `duplicates` (shown as `already received`): no raw row, replay key, or aggregate, and the device clears it after a verified `202` receipt. Tina's oldest queued events reach that age around **February 16, 2027**; everything still on the phone must be uploaded before then (Step 8.1, "Upload deadline"). The yes covers, for every tap: the config fetch, a separate request that commits on its own (it can insert `builtin.v1` and a canary assignment), and, in one transaction per accepted batch (every `202`, including a batch whose events are all over the 180-day cap, `accepted: 0`), a **delete** of the caller's account's expired events with a **carry-forward** of their replay keys into `improvement_event_replay_keys` (while the aggregate day is retained), a **delete** of expired daily aggregates in **every** account (no account filter), a **delete** of the caller's account's replay keys whose raw and aggregate expiry have **both** passed, a replay-key **claim** (insert) for each new event within the cap, the event inserts, and the daily-aggregate updates (only for events whose `occurredAt` day is within 13 months). Each claimed key stays in production after its event row expires, until both expiry conditions pass (about 13 months after the event's day), and survives a rollback of the flag (Step 8.1, Rollback). A replay conflict (`409`) rolls back the batch transaction, deletes and key writes included. A batch `400` or `403` writes nothing in the batch request. **Neither undoes the config fetch's writes**: the `builtin.v1` row and any canary assignment stay in production after a failed batch. If "The upload result could not be verified…" appears again after the clock check, record **cause and commit status unknown** (not "invalid", not "rejected"), stop tapping, and leave the queue untouched. The message can follow a pre-POST config problem, a rejected batch, or a batch the server committed while the device failed to record it. No queue repair is proposed until the specific failure and its commit status are confirmed independently (Step 8.1, "What each upload tap writes in production" and "When a tap keeps failing").
 - [ ] **Prod DB read: migrations diagnostic re-read (if an upload fails)** — a fresh yes for re-running the Step 1B.1 block unchanged, only if uploads fail with "Improvement upload is unavailable…" after a `401` probe and a schema cause is suspected. The 1B.1 and 1B.3 yeses do not cover it. Expected: the 1B.3 schema results (the emptiness booleans are informational after uploads), else stop tapping and go to Rollback (Step 1B.4).
-- [ ] **Prod DB read (if a device `403` occurs)** — a fresh yes for re-running Step 5 (a `psql -X` session on a verified direct or session-pooled connection (Step 5.0), the connection-mode check, then 5.0a with `auto_explain.log_min_duration` `absent` or `-1` and 5.0b first), only after existing device-session evidence confirms viewer-or-higher and the same `sub`. If that evidence is missing, the diagnosis stays open. No re-sign-in (Step 8, "Diagnosing a `403`").
+- [ ] **Prod DB read (if a device `403` occurs)** — a fresh yes for re-running Step 5 (as one `psql -X -v ON_ERROR_STOP=1 -f` run of the Step 5 file with standard input on the private terminal, never pasted into an interactive session, with the backend guard (`pg_backend_pid()` equal to P1's `checked_pid`) right before every identifier-bearing statement; a `STOP:` line, a lost connection, or a missing final `… complete` line is a stop (Step 5.0c), on a verified direct or session-pooled connection (Step 5.0), the connection-mode check, then 5.0a with `auto_explain.log_min_duration` `absent` or `-1` and 5.0b first), only after existing device-session evidence confirms viewer-or-higher and the same `sub`. If that evidence is missing, the diagnosis stays open. No re-sign-in (Step 8, "Diagnosing a `403`").
 - [ ] **Device re-sign-in (conditional, only if separately chosen)** — a separate yes, given before signing in, that names what build 617 does first: it uploads a dashboard snapshot of the device's local case data to production, and it changes sync settings (approves snapshot sync, resumes sync, turns on automatic and background sync). No other box covers this ("Re-Signing In On The Device").
 - [ ] **iOS CI on the exact iOS draft head (blocker for every new-build box below)** — **BLOCKED.** Tina's self-hosted Mac runner is offline (0 registered on Nov 23, 2026), so iOS Tests and Build iOS IPA (unsigned) have not been shown green on any improvement iOS draft head. Before any new-build yes below, record both workflows green on that build's exact head SHA. A missing, queued, or never-started run is not a pass, and `CI-verified` does not mean device-verified. This box does not authorize any workflow, runner, or billing change ("Blocked: iOS CI On The Improvement iOS Drafts").
 - [ ] **New iOS build: session evidence (conditional)** — a reviewed build that shows the backend-verified role and subject without uploading anything, if Step 8.0 is `unavailable` and Tina chooses this way (Step 8.0).

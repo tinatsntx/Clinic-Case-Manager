@@ -1,6 +1,9 @@
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 type PhiGateModule = typeof import("../../scripts/web-sync-phi-production-gate.mjs");
@@ -74,6 +77,36 @@ async function run(overrides: Record<string, string | undefined> = {}) {
 
 function failureNames(result: { failures: Array<{ name: string }> }) {
   return result.failures.map((failure) => failure.name);
+}
+
+const gateScriptPath = fileURLToPath(new URL("../../scripts/web-sync-phi-production-gate.mjs", import.meta.url));
+
+function envFileText(fileEnv: Record<string, string | undefined>, extraLines: string[] = []) {
+  const lines = Object.entries(fileEnv)
+    .filter(([, value]) => value !== undefined)
+    .map(([key, value]) => `${key}=${value}`);
+  return `${[...lines, ...extraLines].join("\n")}\n`;
+}
+
+// Runs the gate CLI with --env-file holding `fileText` verbatim and only PATH plus `shellEnv` as the reviewer's shell.
+function runGateCli(fileText: string, shellEnv: Record<string, string>) {
+  const directory = mkdtempSync(join(tmpdir(), "ccm-phi-gate-cli-"));
+  try {
+    const envFile = join(directory, "target.env");
+    writeFileSync(envFile, fileText);
+    const result = spawnSync(process.execPath, [gateScriptPath, "--env-file", envFile], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH ?? "", ...shellEnv }
+    });
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+function cliFailureNames(stdout: string) {
+  const failed = stdout.split("Failed checks:")[1] ?? "";
+  return [...failed.matchAll(/^- ([A-Z0-9_]+):/gmu)].map((match) => match[1]);
 }
 
 describe("PHI production resource gate", () => {
@@ -667,6 +700,87 @@ describe("PHI production resource gate", () => {
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
+  });
+
+  // Astra round 11 P1: with --env-file on the enabled path, the reviewed file alone must supply the hash secret and
+  // the other improvement-relevant variables; a shell-only value fails by name and never prints its value.
+  it("fails an enabled --env-file target when only the reviewer's shell supplies an improvement-relevant variable", () => {
+    const enabledFile: Record<string, string | undefined> = validEnv({
+      IMPROVEMENT_SYSTEM_ENABLED: "true",
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+    });
+
+    const control = runGateCli(envFileText(enabledFile), {});
+    expect(control.status, control.stdout + control.stderr).toBe(0);
+    expect(control.stdout).toContain("Status: PASS");
+
+    // The Astra repro: the file omits the secret and only the shell has a valid one.
+    const shellSecret = runGateCli(envFileText({ ...enabledFile, IMPROVEMENT_HASH_SECRET: undefined }), {
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+    });
+    expect(shellSecret.status, shellSecret.stdout).toBe(1);
+    expect(cliFailureNames(shellSecret.stdout)).toEqual(["IMPROVEMENT_HASH_SECRET", "IMPROVEMENT_HASH_SECRET"]);
+    expect(shellSecret.stdout).toContain("IMPROVEMENT_HASH_SECRET is set only in the reviewer's shell");
+    expect(shellSecret.stdout + shellSecret.stderr).not.toContain(syntheticImprovementHashSecret);
+
+    // A shell-only flag, PHI target, database declaration, or DATABASE_URL also fails and is named first.
+    for (const name of [
+      "IMPROVEMENT_SYSTEM_ENABLED",
+      "PHI_API_ORIGIN",
+      "PHI_WEB_ORIGIN",
+      "PHI_CORS_ORIGIN",
+      "PHI_ENTRA_REDIRECT_URI",
+      "PHI_BACKEND_ORIGIN",
+      "PHI_DATABASE_NAME",
+      "PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND"
+    ]) {
+      const value = enabledFile[name] as string;
+      const outcome = runGateCli(envFileText({ ...enabledFile, [name]: undefined }), { [name]: value });
+      expect(outcome.status, name + outcome.stdout).toBe(1);
+      expect(cliFailureNames(outcome.stdout)[0], name).toBe(name);
+    }
+    const shellDatabaseUrl = ["postgres://ccm_sync_phi", "synthetic-db-password@db.example.invalid:5432/ccm"].join(":");
+    const shellOnlyDatabase = runGateCli(envFileText(enabledFile), { DATABASE_URL: shellDatabaseUrl, PGHOST: "db.example.invalid" });
+    expect(cliFailureNames(shellOnlyDatabase.stdout)).toEqual(["DATABASE_URL", "PGHOST"]);
+    for (const fragment of ["synthetic-db-password", "db.example.invalid", "ccm_sync_phi"]) {
+      expect(shellOnlyDatabase.stdout + shellOnlyDatabase.stderr).not.toContain(fragment);
+    }
+
+    // The disabled path keeps the documented merge.
+    const disabled = runGateCli(envFileText(validEnv()), { IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret, PGHOST: "db.example.invalid" });
+    expect(disabled.status, disabled.stdout + disabled.stderr).toBe(0);
+  });
+
+  // Astra round 11 P1: the gate parses --env-file with the backend's own dotenv, so an unquoted inline comment does
+  // not count toward IMPROVEMENT_HASH_SECRET's length, while a quoted secret keeps its literal "#".
+  it("parses --env-file with the backend's dotenv semantics for inline comments and quoted '#'", async () => {
+    const { loadEnvFile } = await loadGate();
+    const dotenv = createRequire(import.meta.url)("dotenv") as { parse: (source: string) => Record<string, string> };
+    const shortSecret = "s5ynt";
+    const hashQuotedSecret = "synthetic#improvement#hash#secret-0001";
+    const commentLine = `IMPROVEMENT_HASH_SECRET=${shortSecret} # synthetic comment that is long enough to pass the old length check`;
+    const quotedLine = `IMPROVEMENT_HASH_SECRET="${hashQuotedSecret}"`;
+
+    const directory = mkdtempSync(join(tmpdir(), "ccm-phi-gate-dotenv-"));
+    try {
+      for (const line of [commentLine, quotedLine, "A=abc#def", "export B='x#y' # comment"]) {
+        const envFile = join(directory, "target.env");
+        writeFileSync(envFile, `${line}\n`);
+        expect(loadEnvFile(envFile), line).toEqual(dotenv.parse(`${line}\n`));
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+
+    const enabledFile = validEnv({ IMPROVEMENT_SYSTEM_ENABLED: "true" });
+    const inlineComment = runGateCli(envFileText(enabledFile, [commentLine]), {});
+    expect(inlineComment.status, inlineComment.stdout).toBe(1);
+    expect(cliFailureNames(inlineComment.stdout)).toEqual(["IMPROVEMENT_HASH_SECRET"]);
+    expect(inlineComment.stdout + inlineComment.stderr).not.toContain(shortSecret);
+
+    const quoted = runGateCli(envFileText(enabledFile, [quotedLine]), {});
+    expect(quoted.status, quoted.stdout + quoted.stderr).toBe(0);
+    expect(quoted.stdout + quoted.stderr).not.toContain(hashQuotedSecret);
   });
 
   it("does not print secret values in reports", async () => {

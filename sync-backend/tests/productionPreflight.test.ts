@@ -129,13 +129,22 @@ const preflightScriptPath = fileURLToPath(new URL("../../scripts/web-sync-produc
 // Runs the preflight CLI with --env-file pointing at a temporary file holding `fileEnv` (undefined values are
 // omitted) and with only PATH plus `shellEnv` as the reviewer's process environment.
 function runPreflightCli(fileEnv: Record<string, string | undefined>, shellEnv: Record<string, string>) {
+  return runPreflightCliWithFileText(envFileText(fileEnv), shellEnv);
+}
+
+function envFileText(fileEnv: Record<string, string | undefined>, extraLines: string[] = []) {
+  const lines = Object.entries(fileEnv)
+    .filter(([, value]) => value !== undefined)
+    .map(([key, value]) => `${key}=${value}`);
+  return `${[...lines, ...extraLines].join("\n")}\n`;
+}
+
+// Same as runPreflightCli, but writes `fileText` verbatim so tests control quoting and inline comments.
+function runPreflightCliWithFileText(fileText: string, shellEnv: Record<string, string>) {
   const directory = mkdtempSync(join(tmpdir(), "ccm-preflight-env-file-"));
   try {
     const envFile = join(directory, "target.env");
-    const lines = Object.entries(fileEnv)
-      .filter(([, value]) => value !== undefined)
-      .map(([key, value]) => `${key}=${value}`);
-    writeFileSync(envFile, `${lines.join("\n")}\n`);
+    writeFileSync(envFile, fileText);
     const result = spawnSync(process.execPath, [preflightScriptPath, "--env-file", envFile], {
       encoding: "utf8",
       env: { PATH: process.env.PATH ?? "", ...shellEnv }
@@ -1009,9 +1018,10 @@ describe("web sync production preflight", () => {
     // The Astra repro: only the reviewer's shell supplies the matching PGHOST; the backend would use localhost.
     // (The merged environment alone would pass, which is why the CLI binds the fallbacks to the file.)
     expect(runPreflight(mergePreflightEnv(reviewerShell, targetFile)).ok).toBe(true);
+    // Astra round 11: the shell-only PGHOST is also reported by name (never its value).
     const shellHost = runPreflightCli(targetFile, reviewerShell);
     expect(shellHost.status, shellHost.stdout + shellHost.stderr).toBe(1);
-    expect(cliFailureNames(shellHost.stdout)).toEqual(["DATABASE_URL"]);
+    expect(cliFailureNames(shellHost.stdout)).toEqual(["PGHOST", "DATABASE_URL"]);
     expect(shellHost.stdout).not.toContain("db.example.invalid");
 
     // The same for the port, role, and database: each comes only from the shell, so each fails closed.
@@ -1028,7 +1038,9 @@ describe("web sync production preflight", () => {
     for (const { file, shell } of shellOnlyCases) {
       const outcome = runPreflightCli({ ...targetFile, ...file }, shell);
       expect(outcome.status, JSON.stringify({ file, shell })).toBe(1);
-      expect(cliFailureNames(outcome.stdout), JSON.stringify({ file, shell })).toEqual(["DATABASE_URL"]);
+      // A shell-only PG* variable is also reported by name; USER is not an improvement-relevant variable.
+      const shellOnlyNames = Object.keys(shell).filter((name) => name.startsWith("PG"));
+      expect(cliFailureNames(outcome.stdout), JSON.stringify({ file, shell })).toEqual([...shellOnlyNames, "DATABASE_URL"]);
       // Supplying the same value from the env file passes.
       const fromFile = runPreflightCli({ ...targetFile, ...file, ...shell }, {});
       expect(fromFile.status, JSON.stringify({ file, shell }) + fromFile.stdout).toBe(shell.USER ? 1 : 0);
@@ -1047,12 +1059,23 @@ describe("web sync production preflight", () => {
       expect(cliFailureNames(outcome.stdout), JSON.stringify(file)).toEqual(["DATABASE_URL"]);
     }
 
-    // A URL that names every part needs no PG* fallback, and mismatching shell PG* values are ignored.
-    const explicit = runPreflightCli(
-      { ...targetFile, DATABASE_URL: explicitUrl, PGUSER: undefined, PGPORT: undefined },
-      { PGHOST: "warehouse.example.invalid", PGPORT: "6543", PGUSER: "ccm_sync_prod_rehearsal", PGDATABASE: "analytics" }
-    );
+    // A URL that names every part needs no PG* fallback and passes on its own.
+    const explicitFile = { ...targetFile, DATABASE_URL: explicitUrl, PGUSER: undefined, PGPORT: undefined };
+    const explicit = runPreflightCli(explicitFile, {});
     expect(explicit.status, explicit.stdout + explicit.stderr).toBe(0);
+    // Astra round 11: on the enabled path, shell-only PG* values are no longer silently ignored; each is reported
+    // by name (never its value) so the reviewer sees the target is not the file alone.
+    const explicitWithShellPg = runPreflightCli(explicitFile, {
+      PGHOST: "warehouse.example.invalid",
+      PGPORT: "6543",
+      PGUSER: "ccm_sync_prod_rehearsal",
+      PGDATABASE: "analytics"
+    });
+    expect(explicitWithShellPg.status, explicitWithShellPg.stdout).toBe(1);
+    expect(cliFailureNames(explicitWithShellPg.stdout)).toEqual(["PGDATABASE", "PGHOST", "PGPORT", "PGUSER"]);
+    for (const fragment of ["warehouse.example.invalid", "6543", "ccm_sync_prod_rehearsal", "analytics"]) {
+      expect(explicitWithShellPg.stdout + explicitWithShellPg.stderr).not.toContain(fragment);
+    }
 
     // The file's own non-matching fallback still fails, and nothing about the database target is reported.
     const wrongFileHost = runPreflightCli({ ...targetFile, PGHOST: "warehouse.example.invalid" }, reviewerShell);
@@ -1067,6 +1090,140 @@ describe("web sync production preflight", () => {
     const merged = mergePreflightEnv(reviewerShell, targetFile);
     expect(runPreflight(merged, { databaseFallbackEnv: targetFile }).ok).toBe(false);
     expect(runPreflight(merged, { databaseFallbackEnv: { ...targetFile, PGHOST: "db.example.invalid" } }).ok).toBe(true);
+  });
+
+  // Astra round 11 P1: with --env-file on the enabled path, the reviewed file alone must supply the hash secret, the
+  // database target, and every other improvement-relevant variable. A value only the reviewer's shell supplies is
+  // removed from the evaluated target and reported by name, never by value.
+  it("fails an enabled --env-file target when only the reviewer's shell supplies an improvement-relevant variable", async () => {
+    const databaseUrl = syntheticDatabaseUrl("postgres", "ccm_sync_phi", "synthetic-db-password", "db.example.invalid:5432/ccm");
+    const targetFile: Record<string, string | undefined> = validEnv({
+      ...enabledOnPhiTarget,
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+      DATABASE_URL: databaseUrl
+    });
+
+    // Positive control: the complete file passes with an empty shell, and a matching shell copy is harmless.
+    const control = runPreflightCli(targetFile, {});
+    expect(control.status, control.stdout + control.stderr).toBe(0);
+    expect(runPreflightCli(targetFile, { IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret }).status).toBe(0);
+
+    // The Astra repro: the file omits IMPROVEMENT_HASH_SECRET and only the shell has a valid one.
+    const shellSecret = runPreflightCli({ ...targetFile, IMPROVEMENT_HASH_SECRET: undefined }, {
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+    });
+    expect(shellSecret.status, shellSecret.stdout).toBe(1);
+    expect(cliFailureNames(shellSecret.stdout)).toEqual(["IMPROVEMENT_HASH_SECRET", "IMPROVEMENT_HASH_SECRET"]);
+    expect(shellSecret.stdout).toContain("IMPROVEMENT_HASH_SECRET is set only in the reviewer's shell");
+    expect(shellSecret.stdout + shellSecret.stderr).not.toContain(syntheticImprovementHashSecret);
+
+    // The file omits DATABASE_URL and only the shell has the matching PHI URL.
+    const shellDatabaseUrl = runPreflightCli({ ...targetFile, DATABASE_URL: undefined }, { DATABASE_URL: databaseUrl });
+    expect(shellDatabaseUrl.status, shellDatabaseUrl.stdout).toBe(1);
+    expect(cliFailureNames(shellDatabaseUrl.stdout)[0]).toBe("DATABASE_URL");
+    expect(new Set(cliFailureNames(shellDatabaseUrl.stdout))).toEqual(new Set(["DATABASE_URL"]));
+    expect(shellDatabaseUrl.stdout).toContain("DATABASE_URL is set only in the reviewer's shell");
+    for (const fragment of [databaseUrl, "synthetic-db-password", "db.example.invalid", "ccm_sync_phi", "postgres:"]) {
+      expect(shellDatabaseUrl.stdout + shellDatabaseUrl.stderr).not.toContain(fragment);
+    }
+
+    // Every other improvement-relevant variable: moving it from the file to the shell fails and names it first.
+    for (const name of [
+      "IMPROVEMENT_SYSTEM_ENABLED",
+      "PGUSER",
+      "PHI_DATABASE_HOST",
+      "PHI_DATABASE_DB_NAME",
+      "PHI_DATABASE_NAME",
+      "VITE_API_BASE_URL",
+      "CORS_ORIGIN",
+      "VITE_OIDC_REDIRECT_URI",
+      "CSP_CONNECT_SRC",
+      "PHI_API_ORIGIN",
+      "PHI_WEB_ORIGIN",
+      "PHI_CORS_ORIGIN",
+      "PHI_ENTRA_REDIRECT_URI",
+      "PHI_BACKEND_ORIGIN"
+    ]) {
+      const value = targetFile[name];
+      expect(value, name).toBeTruthy();
+      const outcome = runPreflightCli({ ...targetFile, [name]: undefined }, { [name]: value as string });
+      expect(outcome.status, name + outcome.stdout).toBe(1);
+      expect(cliFailureNames(outcome.stdout)[0], name).toBe(name);
+      expect(outcome.stdout, name).toContain(`${name} is set only in the reviewer's shell`);
+    }
+    // PHI_DATABASE_PORT is optional; a shell-only declaration still fails by name.
+    const shellPort = runPreflightCli(targetFile, { PHI_DATABASE_PORT: "5432" });
+    expect(cliFailureNames(shellPort.stdout)).toEqual(["PHI_DATABASE_PORT"]);
+
+    // The disabled path keeps the documented merge: an explicit false in the file passes with shell-only values.
+    const disabledFile = validEnv({ DATABASE_URL: undefined });
+    const disabled = runPreflightCli(disabledFile, {
+      DATABASE_URL: "postgres://db.example.invalid/ccm",
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+      PGHOST: "db.example.invalid"
+    });
+    expect(disabled.status, disabled.stdout + disabled.stderr).toBe(0);
+
+    // A shell-only IMPROVEMENT_SYSTEM_ENABLED=false does not count as the disabled path for a file that omits it.
+    const shellFalse = runPreflightCli(validEnv({ IMPROVEMENT_SYSTEM_ENABLED: undefined }), { IMPROVEMENT_SYSTEM_ENABLED: "false" });
+    expect(shellFalse.status).toBe(0);
+  });
+
+  // Astra round 11 P1: --env-file must read values exactly as the backend's dotenv does. An unquoted inline comment
+  // is not part of the value, and a quoted value keeps a literal "#".
+  it("parses --env-file with the backend's dotenv semantics for inline comments and quoted '#'", async () => {
+    const { loadEnvFile } = await loadPreflight();
+    const backendRequire = createRequire(import.meta.url);
+    const dotenv = backendRequire("dotenv") as { parse: (source: string) => Record<string, string> };
+    const shortSecret = "s5ynt";
+    const hashQuotedSecret = "synthetic#improvement#hash#secret-0001";
+    const fileLines = [
+      `IMPROVEMENT_HASH_SECRET=${shortSecret} # synthetic comment that is long enough to pass the old length check`,
+      `QUOTED_HASH_SECRET="${hashQuotedSecret}"`,
+      `UNSPACED_COMMENT=abc#def`,
+      `SINGLE_QUOTED='${hashQuotedSecret}'`,
+      `export EXPORTED_VALUE=synthetic-exported`
+    ];
+    const directory = mkdtempSync(join(tmpdir(), "ccm-preflight-dotenv-"));
+    try {
+      const envFile = join(directory, "target.env");
+      writeFileSync(envFile, `${fileLines.join("\n")}\n`);
+      const loaded = loadEnvFile(envFile);
+      expect(loaded).toEqual(dotenv.parse(`${fileLines.join("\n")}\n`));
+      expect(loaded.IMPROVEMENT_HASH_SECRET).toBe(shortSecret);
+      expect(loaded.QUOTED_HASH_SECRET).toBe(hashQuotedSecret);
+      expect(loaded.UNSPACED_COMMENT).toBe("abc");
+      expect(loaded.SINGLE_QUOTED).toBe(hashQuotedSecret);
+      expect(loaded.EXPORTED_VALUE).toBe("synthetic-exported");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+
+    // With --env-file, pg's default port is not assumed, so the file sets PGPORT for validEnv's portless URL.
+    const enabledFile = validEnv({ ...enabledOnPhiTarget, PGPORT: "5432", IMPROVEMENT_HASH_SECRET: undefined });
+    // The Astra repro: a five-character secret followed by an unquoted comment. config.ts reads five characters.
+    const inlineComment = runPreflightCliWithFileText(envFileText(enabledFile, [fileLines[0]]), {});
+    expect(inlineComment.status, inlineComment.stdout).toBe(1);
+    expect(cliFailureNames(inlineComment.stdout)).toEqual(["IMPROVEMENT_HASH_SECRET"]);
+    expect(inlineComment.stdout + inlineComment.stderr).not.toContain(shortSecret);
+    // An unspaced "#" also starts a dotenv comment in an unquoted value.
+    const unspaced = runPreflightCliWithFileText(
+      envFileText(enabledFile, [`IMPROVEMENT_HASH_SECRET=s5ynt#${"x".repeat(40)}`]),
+      {}
+    );
+    expect(cliFailureNames(unspaced.stdout)).toEqual(["IMPROVEMENT_HASH_SECRET"]);
+    // A quoted secret keeps its literal "#" characters and passes at full length.
+    for (const line of [`IMPROVEMENT_HASH_SECRET="${hashQuotedSecret}"`, `IMPROVEMENT_HASH_SECRET='${hashQuotedSecret}' # comment`]) {
+      const quoted = runPreflightCliWithFileText(envFileText(enabledFile, [line]), {});
+      expect(quoted.status, line + quoted.stdout + quoted.stderr).toBe(0);
+      expect(quoted.stdout + quoted.stderr).not.toContain(hashQuotedSecret);
+    }
+    // A quoted value whose length reaches 32 only through a trailing comment still fails.
+    const quotedShort = runPreflightCliWithFileText(
+      envFileText(enabledFile, [`IMPROVEMENT_HASH_SECRET="s5#yn" # synthetic comment that is long enough to pass`]),
+      {}
+    );
+    expect(cliFailureNames(quotedShort.stdout)).toEqual(["IMPROVEMENT_HASH_SECRET"]);
   });
 
   // Astra round 10 P1: pg forwards startup options from the URL `options` parameter or PGOPTIONS, so a permitted
@@ -1127,8 +1284,13 @@ describe("web sync production preflight", () => {
     for (const fragment of secretFragments) {
       expect(fromFile.stdout + fromFile.stderr).not.toContain(fragment);
     }
+    // Astra round 11: a shell-only PGOPTIONS cannot reach the evaluated target, and it is reported by name.
     const fromShell = runPreflightCli(targetFile, { PGOPTIONS: "-c role=ccm_sync_prod_rehearsal" });
-    expect(fromShell.status, fromShell.stdout + fromShell.stderr).toBe(0);
+    expect(fromShell.status, fromShell.stdout + fromShell.stderr).toBe(1);
+    expect(cliFailureNames(fromShell.stdout)).toEqual(["PGOPTIONS"]);
+    for (const fragment of secretFragments) {
+      expect(fromShell.stdout + fromShell.stderr).not.toContain(fragment);
+    }
   });
 
   // Astra round 10 P2: the parser copy drops uselibpqcompat with the certificate-file parameters, so the driver's

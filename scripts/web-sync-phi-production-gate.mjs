@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { createRequire } from "node:module";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);
@@ -83,21 +84,30 @@ function isExplicitFalse(value) {
   return FALSE_VALUES.has(normalized(value));
 }
 
-function parseEnvLine(line) {
-  const trimmed = line.trim();
-  if (!trimmed || trimmed.startsWith("#")) return undefined;
+let cachedBackendDotenvParse;
 
-  const separator = trimmed.indexOf("=");
-  if (separator === -1) return undefined;
-
-  const key = trimmed.slice(0, separator).trim();
-  let value = trimmed.slice(separator + 1).trim();
-  if (!key) return undefined;
-
-  if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-    value = value.slice(1, -1);
+// The backend loads .env files with its own installed dotenv package (sync-backend/src/server.ts imports
+// "dotenv/config"), so --env-file is parsed with that same package: an unquoted value ends at "#" (an inline
+// comment), a quoted value keeps a literal "#", and quotes, escapes, `export`, and multiline values follow dotenv.
+// A hand-rolled parser would count an inline comment toward IMPROVEMENT_HASH_SECRET's length and approve a value
+// config.ts rejects at boot. When the package cannot be resolved the CLI fails closed instead of guessing.
+function loadBackendDotenvParse() {
+  if (cachedBackendDotenvParse) return cachedBackendDotenvParse;
+  const backendPackage = resolve(dirname(fileURLToPath(import.meta.url)), "..", "sync-backend", "package.json");
+  let dotenv;
+  try {
+    dotenv = createRequire(backendPackage)("dotenv");
+  } catch {
+    dotenv = undefined;
   }
-  return [key, value];
+  const parse = typeof dotenv?.parse === "function" ? dotenv.parse : dotenv?.default?.parse;
+  if (typeof parse !== "function") {
+    throw new Error(
+      "Cannot load sync-backend's dotenv package to parse --env-file the way the backend does. Run npm ci in sync-backend first."
+    );
+  }
+  cachedBackendDotenvParse = parse;
+  return parse;
 }
 
 export function loadEnvFile(filePath) {
@@ -106,19 +116,70 @@ export function loadEnvFile(filePath) {
     throw new Error(`Env file not found: ${resolved}`);
   }
 
+  const parse = loadBackendDotenvParse();
   const values = {};
-  for (const line of readFileSync(resolved, "utf8").split(/\r?\n/)) {
-    const parsed = parseEnvLine(line);
-    if (parsed) {
-      const [key, value] = parsed;
-      values[key] = value;
-    }
+  for (const [key, value] of Object.entries(parse(readFileSync(resolved)))) {
+    if (typeof value === "string") values[key] = value;
   }
   return values;
 }
 
 export function mergeGateEnv(baseEnv, fileEnv = {}) {
   return { ...baseEnv, ...fileEnv };
+}
+
+// Variables that decide whether and where the bounded improvement runtime runs: the IMPROVEMENT_* settings, the
+// database target (DATABASE_URL, pg's PG* fallbacks, and the PHI_DATABASE_* declarations), and the API, web, CORS,
+// redirect, and CSP targets the preflight binds to the PHI declarations.
+const IMPROVEMENT_REVIEWED_TARGET_PREFIXES = ["IMPROVEMENT_", "PG", "PHI_DATABASE_"];
+const IMPROVEMENT_REVIEWED_TARGET_NAMES = new Set([
+  "DATABASE_URL",
+  "VITE_API_BASE_URL",
+  "CORS_ORIGIN",
+  "VITE_OIDC_REDIRECT_URI",
+  "CSP_CONNECT_SRC",
+  "WEB_CSP_CONNECT_SRC",
+  "RENDER_CSP_CONNECT_SRC",
+  "PHI_BACKEND_ORIGIN",
+  "PHI_WEB_ORIGIN",
+  "PHI_API_ORIGIN",
+  "PHI_CORS_ORIGIN",
+  "PHI_ENTRA_REDIRECT_URI",
+  "PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND"
+]);
+
+export function isImprovementReviewedTargetVariable(name) {
+  return (
+    IMPROVEMENT_REVIEWED_TARGET_NAMES.has(name) ||
+    IMPROVEMENT_REVIEWED_TARGET_PREFIXES.some((prefix) => name.startsWith(prefix))
+  );
+}
+
+// With --env-file, the file is the reviewed target environment. Unless the merged IMPROVEMENT_SYSTEM_ENABLED is an
+// explicit false (the disabled path keeps the documented "file overrides shell" merge), every improvement-relevant
+// variable must come from the file: a value present only in the reviewer's shell is removed from the environment the
+// gate evaluates (so the target is validated as the file describes it) and reported as its own failure that names
+// the variable, never its value. Shared by both CLIs.
+export function reviewEnvFileTarget(baseEnv, fileEnv) {
+  const env = mergeGateEnv(baseEnv, fileEnv);
+  const failures = [];
+  if (isExplicitFalse(env.IMPROVEMENT_SYSTEM_ENABLED)) return { env, failures };
+  for (const name of Object.keys(baseEnv).sort()) {
+    if (Object.hasOwn(fileEnv, name) || typeof baseEnv[name] !== "string") continue;
+    if (!isImprovementReviewedTargetVariable(name)) continue;
+    delete env[name];
+    failures.push({
+      name,
+      action: `${name} is set only in the reviewer's shell, not in the --env-file under review. Unless IMPROVEMENT_SYSTEM_ENABLED=false, the IMPROVEMENT_* settings, DATABASE_URL, PG*, PHI_DATABASE_*, and the API, web, CORS, redirect, and CSP targets are read only from the reviewed env file: add ${name} to the file or unset it in the shell.`
+    });
+  }
+  return { env, failures };
+}
+
+// Prepends reviewEnvFileTarget's shell-only findings to a gate result.
+export function withReviewFailures(result, reviewFailures) {
+  if (!reviewFailures.length) return result;
+  return { ...result, ok: false, failures: [...reviewFailures, ...result.failures] };
 }
 
 function pushIf(failures, condition, name, action) {
@@ -577,7 +638,10 @@ function usage() {
     "Usage: node scripts/web-sync-phi-production-gate.mjs [--env-file <path>]",
     "",
     "Validates that the target PHI production environment uses separate clean resources.",
-    "When --env-file is supplied, file values override same-named process environment values.",
+    "When --env-file is supplied, it is parsed with sync-backend's dotenv package and file values override",
+    "same-named process environment values. Unless IMPROVEMENT_SYSTEM_ENABLED=false, IMPROVEMENT_*, DATABASE_URL,",
+    "PG*, PHI_DATABASE_*, and the API/web/CORS/redirect/CSP targets must come from the env file; a value set only",
+    "in the shell fails and is reported by name.",
     "The script prints only variable names, safe service names, safe hostnames, and actions."
   ].join("\n");
 }
@@ -608,8 +672,13 @@ export function main(argv = process.argv.slice(2), baseEnv = process.env) {
     return 0;
   }
 
-  const fileEnv = args.envFile ? loadEnvFile(args.envFile) : {};
-  const result = runPhiProductionGate(args.envFile ? mergeGateEnv(baseEnv, fileEnv) : { ...baseEnv });
+  let result;
+  if (args.envFile) {
+    const reviewed = reviewEnvFileTarget(baseEnv, loadEnvFile(args.envFile));
+    result = withReviewFailures(runPhiProductionGate(reviewed.env), reviewed.failures);
+  } else {
+    result = runPhiProductionGate({ ...baseEnv });
+  }
   process.stdout.write(formatReport(result));
   return result.ok ? 0 : 1;
 }

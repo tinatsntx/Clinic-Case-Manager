@@ -1,12 +1,18 @@
-import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   containsBlockedResourceTerm,
   isKnownNonPhiResource,
-  runPhiProductionGate
+  loadEnvFile,
+  reviewEnvFileTarget,
+  runPhiProductionGate,
+  withReviewFailures
 } from "./web-sync-phi-production-gate.mjs";
+
+// --env-file is parsed with sync-backend's own dotenv package (shared with the PHI gate), so inline comments,
+// quotes, and escapes read exactly as the backend reads them.
+export { loadEnvFile };
 
 const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);
 const FALSE_VALUES = new Set(["0", "false", "no", "off"]);
@@ -71,40 +77,6 @@ function parseUrl(name, value, failures, { requireHttps = true, blockLocal = tru
     failures.push({ name, action: `${name} must not point at localhost or loopback for PHI production.` });
   }
   return parsed;
-}
-
-function parseEnvLine(line) {
-  const trimmed = line.trim();
-  if (!trimmed || trimmed.startsWith("#")) return undefined;
-
-  const separator = trimmed.indexOf("=");
-  if (separator === -1) return undefined;
-
-  const key = trimmed.slice(0, separator).trim();
-  let value = trimmed.slice(separator + 1).trim();
-  if (!key) return undefined;
-
-  if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-    value = value.slice(1, -1);
-  }
-  return [key, value];
-}
-
-export function loadEnvFile(filePath) {
-  const resolved = resolve(filePath);
-  if (!existsSync(resolved)) {
-    throw new Error(`Env file not found: ${resolved}`);
-  }
-
-  const values = {};
-  for (const line of readFileSync(resolved, "utf8").split(/\r?\n/)) {
-    const parsed = parseEnvLine(line);
-    if (parsed) {
-      const [key, value] = parsed;
-      values[key] = value;
-    }
-  }
-  return values;
 }
 
 function extractConnectSources(value) {
@@ -906,7 +878,10 @@ function usage() {
     "Usage: node scripts/web-sync-production-preflight.mjs [--env-file <path>]",
     "",
     "The script reads process environment variables plus an optional local .env file.",
-    "When --env-file is supplied, file values override same-named process environment values.",
+    "When --env-file is supplied, it is parsed with sync-backend's dotenv package and file values override",
+    "same-named process environment values. Unless IMPROVEMENT_SYSTEM_ENABLED=false, IMPROVEMENT_*, DATABASE_URL,",
+    "PG*, PHI_DATABASE_*, and the API/web/CORS/redirect/CSP targets must come from the env file; a value set only",
+    "in the shell fails and is reported by name.",
     "With IMPROVEMENT_SYSTEM_ENABLED=true and --env-file, DATABASE_URL's PGHOST/PGPORT/PGUSER/PGDATABASE fallbacks",
     "and PGOPTIONS are read only from the env file; a part neither the URL nor the file sets fails closed.",
     "Values are validated but secret values are never printed."
@@ -936,12 +911,18 @@ export function main(argv = process.argv.slice(2), baseEnv = process.env) {
     return 0;
   }
 
-  const fileEnv = args.envFile ? loadEnvFile(args.envFile) : {};
-  // With --env-file the file is the reviewed target environment: the reviewer's shell must not supply the PG*
-  // fallbacks pg would use for parts DATABASE_URL omits.
-  const result = args.envFile
-    ? runPreflight(mergePreflightEnv(baseEnv, fileEnv), { databaseFallbackEnv: fileEnv })
-    : runPreflight({ ...baseEnv });
+  let result;
+  if (args.envFile) {
+    // With --env-file the file is the reviewed target environment: the reviewer's shell must not supply the PG*
+    // fallbacks pg would use for parts DATABASE_URL omits, and on the enabled path it must not supply any
+    // improvement-relevant variable (IMPROVEMENT_*, DATABASE_URL, PG*, PHI_DATABASE_*, or the API/web/CORS/
+    // redirect/CSP targets); reviewEnvFileTarget removes and reports those by name.
+    const fileEnv = loadEnvFile(args.envFile);
+    const reviewed = reviewEnvFileTarget(baseEnv, fileEnv);
+    result = withReviewFailures(runPreflight(reviewed.env, { databaseFallbackEnv: fileEnv }), reviewed.failures);
+  } else {
+    result = runPreflight({ ...baseEnv });
+  }
   process.stdout.write(formatReport(result));
   return result.ok ? 0 : 1;
 }

@@ -93,6 +93,9 @@ describe("bounded improvement PHI production switch-on docs", () => {
       for (const name of ["--env-file", "options", "PGOPTIONS", "uselibpqcompat=true", "sslmode=verify-ca"]) {
         expect(doc, `${path} ${name}`).toContain(`\`${name}\``);
       }
+      // Astra round 11: shell-only improvement-relevant variables fail by name, and both gates use dotenv parsing.
+      expect(doc, path).toContain("a value set only in the reviewer's shell is dropped from the evaluated target");
+      expect(doc, path).toContain("parse `--env-file` with `sync-backend`'s own `dotenv` package");
     }
     const runbook = readRepoFile("docs/web-sync/phi-production-runbook.md");
     // Both gates accept padded false through isExplicitFalse; only a padded truthy value is rejected.
@@ -121,6 +124,11 @@ describe("bounded improvement PHI production switch-on docs", () => {
     const preflight = readRepoFile("scripts/web-sync-production-preflight.mjs");
     expect(preflight).toContain("!runPhiProductionGate(env).ok");
     expect(preflight).toContain("validateImprovementTargetsMatchPhiDeclarations(env, failures, options)");
+    // Astra round 11: both CLIs share the dotenv-based loader and the reviewed-file check.
+    expect(preflight).toContain("reviewEnvFileTarget(baseEnv, fileEnv)");
+    const gate = readRepoFile("scripts/web-sync-phi-production-gate.mjs");
+    expect(gate).toContain('createRequire(backendPackage)("dotenv")');
+    expect(gate).toContain("reviewEnvFileTarget(baseEnv, loadEnvFile(args.envFile))");
   });
 
   it("keeps synthetic admission preflights pinned off", () => {

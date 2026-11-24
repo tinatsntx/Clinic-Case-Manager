@@ -74,8 +74,22 @@ protocol ImprovementEventOutboxUploading: AnyObject {
     func queuedEventCount(matching eventIDs: Set<UUID>) -> Int
 }
 
+/// A leniently decoded, exact-scope-checked config plus the raw response body it came from.
+struct ImprovementFetchedRemoteConfigV1: Sendable {
+    let config: ImprovementRemoteConfigV1
+    let rawBody: Data
+}
+
+/// Config-apply transport. Separate from `ImprovementEventRemoteClient` so the upload pre-check
+/// stays lenient; `ImprovementConfigurationService` runs the exact top-level key check on
+/// `rawBody` before anything is applied.
+protocol ImprovementConfigurationRemoteClient {
+    func fetchImprovementConfigResponse() async throws -> ImprovementFetchedRemoteConfigV1
+}
+
 extension ImprovementEventOutbox: ImprovementEventOutboxUploading {}
 extension WebCDLSyncClient: ImprovementEventRemoteClient {}
+extension WebCDLSyncClient: ImprovementConfigurationRemoteClient {}
 
 enum ImprovementUploadOutcome: Equatable, Sendable {
     case uploaded(accepted: Int, duplicates: Int)

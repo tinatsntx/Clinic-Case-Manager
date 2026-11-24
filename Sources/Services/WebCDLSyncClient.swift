@@ -308,21 +308,34 @@ struct WebCDLSyncClient {
         }
     }
 
+    /// Upload pre-check. Lenient about unknown top-level keys, so an additive server field never
+    /// halts event uploads.
     func fetchImprovementConfig() async throws -> ImprovementRemoteConfigV1 {
+        try await fetchImprovementConfigResponse().config
+    }
+
+    /// Size bound, lenient typed decode (unknown top-level keys ignored) and exact-scope check,
+    /// returning the raw body too so the config-apply path can enforce the exact key set itself.
+    func fetchImprovementConfigResponse() async throws -> ImprovementFetchedRemoteConfigV1 {
         let urlRequest = try await buildAuthorizedRequest(path: "/v1/improvement/config", method: "GET")
         let (data, response) = try await self.data(for: urlRequest)
         guard response.statusCode == 200 else {
             try Self.validateSuccess(response)
             throw WebCDLSyncError.invalidResponse
         }
-        do {
-            let config = try WebCDLSyncCoding.makeDecoder().decode(ImprovementRemoteConfigV1.self, from: data)
-            guard config.isValidExactScopeResponse else { throw WebCDLSyncError.invalidResponse }
-            return config
-        } catch let error as WebCDLSyncError {
-            throw error
-        } catch {
+        // Defense in depth only: this bounds decoding, not the download, which `data(for:)` has
+        // already buffered. Accepted risk: the response comes from the single approved HTTPS
+        // backend host behind the OIDC bearer, so an unbounded streaming read is not implemented.
+        switch ImprovementConfigurationValidator.decodeRemote(
+            data,
+            decoder: WebCDLSyncCoding.makeDecoder(),
+            enforcingExactTopLevelKeys: false
+        ) {
+        case .failure:
             throw WebCDLSyncError.invalidResponse
+        case let .success(config):
+            guard config.isValidExactScopeResponse else { throw WebCDLSyncError.invalidResponse }
+            return ImprovementFetchedRemoteConfigV1(config: config, rawBody: data)
         }
     }
 

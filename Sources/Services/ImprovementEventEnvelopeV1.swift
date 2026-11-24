@@ -224,15 +224,20 @@ struct ImprovementEventEnvelopeV1: Codable, Equatable, Identifiable, Sendable {
         )
     }
 
-    static func importEvent(for metric: String, count: Int, workflowRunId: UUID) -> ImprovementEventEnvelopeV1? {
+    static func importEvent(
+        for metric: String,
+        count: Int,
+        workflowRunId: UUID,
+        configurationStore: ImprovementConfigurationStore = .shared
+    ) -> ImprovementEventEnvelopeV1? {
+        let configurationVersion = configurationStore.eventConfigurationVersion
         guard let appVersion = bundleVersion(for: "CFBundleShortVersionString"),
-              let buildVersion = bundleVersion(for: "CFBundleVersion"),
-              let configurationVersion = try? ImprovementVersionToken("local-foundation-v1") else { return nil }
+              let buildVersion = bundleVersion(for: "CFBundleVersion") else { return nil }
 
         let event: (ImprovementStageV1, ImprovementEventTypeV1, ImprovementOutcomeCodeV1?, ImprovementErrorCodeV1?, ImprovementVersionToken?)
         switch metric {
         case ImportTelemetryService.parserMissingFields:
-            event = (.parse, .parserMissedField, .partial, nil, try? ImprovementVersionToken("parser-v1"))
+            event = (.parse, .parserMissedField, .partial, nil, ImprovementParserVersion.token)
         case ImportTelemetryService.aiFallbackInvoked:
             event = (.aiReview, .aiRequested, .notMeasured, nil, nil)
         case ImportTelemetryService.aiFieldsApplied:

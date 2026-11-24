@@ -1456,15 +1456,26 @@ describe("web sync production preflight", () => {
     const nulSecret = runPreflightCli({ ...targetFile, IMPROVEMENT_HASH_SECRET: `${beforeNul}\u0000${afterNul}` }, {});
     expect(nulSecret.status, nulSecret.stdout + nulSecret.stderr).toBe(1);
     expect(nulSecret.stdout).not.toContain("Status: PASS");
-    expect(nulSecret.stderr).toContain("FAIL: The --env-file value of IMPROVEMENT_HASH_SECRET contains a NUL or other control character.");
+    expect(nulSecret.stderr).toContain("FAIL: The --env-file value of IMPROVEMENT_HASH_SECRET contains a NUL character.");
     for (const fragment of [beforeNul, afterNul, "\u0000", "synthetic-db-password"]) {
       expect(nulSecret.stdout + nulSecret.stderr).not.toContain(fragment);
     }
 
-    // The disabled path uses the same loader, so a control character in any value fails there too.
-    const disabled = runPreflightCliWithFileText(envFileText(validEnv(), ["SYNTHETIC_FLAG=a\u0001b"]), {});
-    expect(disabled.status).toBe(1);
-    expect(disabled.stderr).toContain("FAIL: The --env-file value of SYNTHETIC_FLAG contains a NUL or other control character.");
+    // Astra round 20 P2: other control characters survive into process.env and satisfy config.ts, so a secret
+    // holding U+0001, U+007F, and U+0085 passes the enabled path.
+    const controlSecret = `${afterNul.slice(0, 16)}\u0001\u007f${afterNul.slice(16)}\u0085`;
+    const controlSecretRun = runPreflightCli({ ...targetFile, IMPROVEMENT_HASH_SECRET: controlSecret }, {});
+    expect(controlSecretRun.status, controlSecretRun.stdout + controlSecretRun.stderr).toBe(0);
+    expect(controlSecretRun.stdout + controlSecretRun.stderr).not.toContain(afterNul.slice(0, 16));
+
+    // The disabled path uses the same loader: a NUL in an unrelated value fails, other control characters do not.
+    const disabledNul = runPreflightCliWithFileText(envFileText(validEnv(), ["SYNTHETIC_FLAG=a\u0000b"]), {});
+    expect(disabledNul.status).toBe(1);
+    expect(disabledNul.stderr).toContain("FAIL: The --env-file value of SYNTHETIC_FLAG contains a NUL character.");
+    for (const line of ["SYNTHETIC_FLAG=a\u0001b", "SYNTHETIC_DEL=a\u007fb", "SYNTHETIC_C1=a\u0085b"]) {
+      const disabled = runPreflightCliWithFileText(envFileText(validEnv(), [line]), {});
+      expect(disabled.status, line + disabled.stdout + disabled.stderr).toBe(0);
+    }
   });
 
   // Astra round 12 P1: on the enabled --env-file path EVERY check (not only the improvement-relevant ones) is

@@ -957,8 +957,10 @@ describe("PHI production resource gate", () => {
 
   // Astra round 19 P1: dotenv.parse keeps an embedded NUL while the backend's dotenv.populate truncates the value at
   // that byte, so a secret measured as 36 characters by the gate would be 3 characters in config.ts. The shared
-  // loader rejects NUL (and other control characters) in any value, naming only the variable.
-  it("rejects an --env-file value containing NUL or another control character, naming only the variable", async () => {
+  // loader rejects NUL in any value, naming only the variable.
+  // Astra round 20 P2: only NUL is rejected. Other control characters (U+0001, U+007F, U+0085, ...) survive into
+  // process.env intact and config.ts accepts them, so the loader must accept them too.
+  it("rejects an --env-file value containing NUL, naming only the variable, and accepts other control characters", async () => {
     const { loadEnvFile } = await loadGate();
     const beforeNul = "q7z";
     const afterNul = "synthetic-after-nul-value-000032";
@@ -974,28 +976,35 @@ describe("PHI production resource gate", () => {
     const nulSecret = runGateCli(envFileText({ ...enabledFile, IMPROVEMENT_HASH_SECRET: `${beforeNul}\u0000${afterNul}` }), {});
     expect(nulSecret.status, nulSecret.stdout + nulSecret.stderr).toBe(1);
     expect(nulSecret.stdout).not.toContain("Status: PASS");
-    expect(nulSecret.stderr).toContain("FAIL: The --env-file value of IMPROVEMENT_HASH_SECRET contains a NUL or other control character.");
+    expect(nulSecret.stderr).toContain("FAIL: The --env-file value of IMPROVEMENT_HASH_SECRET contains a NUL character.");
     for (const fragment of [beforeNul, afterNul, "\u0000"]) {
       expect(nulSecret.stdout + nulSecret.stderr).not.toContain(fragment);
     }
 
-    // Any other control character in any value, quoted or not, is rejected the same way and named by variable.
+    // A backend-valid secret holding U+0001, U+007F, and U+0085 (trimmed length 34) passes the enabled gate.
+    const controlSecret = `${afterNul.slice(0, 16)}\u0001\u007f${afterNul.slice(16)}\u0085`;
+    expect(controlSecret.trim()).toHaveLength(35);
+    const controlSecretRun = runGateCli(envFileText({ ...enabledFile, IMPROVEMENT_HASH_SECRET: controlSecret }), {});
+    expect(controlSecretRun.status, controlSecretRun.stdout + controlSecretRun.stderr).toBe(0);
+    expect(controlSecretRun.stdout).toContain("Status: PASS");
+    expect(controlSecretRun.stdout + controlSecretRun.stderr).not.toContain(afterNul.slice(0, 16));
+
+    // Non-NUL control characters in any value, quoted or not, load unchanged.
     const directory = mkdtempSync(join(tmpdir(), "ccm-phi-gate-control-"));
     try {
       const envFile = join(directory, "target.env");
-      for (const [line, name] of [
-        ["SYNTHETIC_FLAG=a\u0001b", "SYNTHETIC_FLAG"],
-        ['PHI_API_ORIGIN="https://api.example.invalid\u001b"', "PHI_API_ORIGIN"],
-        ["SYNTHETIC_DEL='x\u007fy'", "SYNTHETIC_DEL"],
-        ["SYNTHETIC_C1=x\u0085y", "SYNTHETIC_C1"]
+      for (const [line, name, expected] of [
+        ["SYNTHETIC_FLAG=a\u0001b", "SYNTHETIC_FLAG", "a\u0001b"],
+        ['SYNTHETIC_ESC="x\u001by"', "SYNTHETIC_ESC", "x\u001by"],
+        ["SYNTHETIC_DEL='x\u007fy'", "SYNTHETIC_DEL", "x\u007fy"],
+        ["SYNTHETIC_C1=x\u0085y", "SYNTHETIC_C1", "x\u0085y"]
       ]) {
         writeFileSync(envFile, `OK_VALUE=fine\n${line}\n`);
-        expect(() => loadEnvFile(envFile), line).toThrow(
-          `The --env-file value of ${name} contains a NUL or other control character.`
-        );
+        expect(loadEnvFile(envFile), line).toEqual({ OK_VALUE: "fine", [name]: expected });
       }
-      writeFileSync(envFile, `A=x\u0000y\nB=fine\nC="p\u0002q"\n`);
-      expect(() => loadEnvFile(envFile)).toThrow("The --env-file value of A, C contains");
+      // Only the NUL-bearing variables are named; the control-character value C does not make the list.
+      writeFileSync(envFile, `A=x\u0000y\nB=fine\nC="p\u0002q"\nD=r\u0000s\n`);
+      expect(() => loadEnvFile(envFile)).toThrow("The --env-file value of A, D contains a NUL character.");
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

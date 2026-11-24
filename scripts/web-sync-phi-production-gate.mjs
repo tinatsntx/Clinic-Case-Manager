@@ -112,10 +112,9 @@ function loadBackendDotenvParse() {
 
 // dotenv.parse keeps an embedded NUL, but the backend's dotenv.populate(process.env, ...) truncates the value at that
 // byte, so the gates would measure a different value than config.ts reads (a secret approved at 36 characters boots
-// as 3). Every --env-file value is therefore rejected when it contains NUL or any other control character, except
-// tab and the line breaks a quoted multiline dotenv value carries intact: C0 controls, DEL, and C1 controls.
-// eslint-disable-next-line no-control-regex
-const ENV_FILE_VALUE_CONTROL_CHARACTER = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/u;
+// as 3). Every --env-file value is therefore rejected when it contains NUL. Only NUL is rejected: every other control
+// character (for example U+0001, U+007F, U+0085) survives into process.env intact, so the backend reads the same
+// value the gates check and rejecting it would refuse a backend-valid file.
 
 export function loadEnvFile(filePath) {
   const resolved = resolve(filePath);
@@ -128,7 +127,7 @@ export function loadEnvFile(filePath) {
   const rejected = [];
   for (const [key, value] of Object.entries(parse(readFileSync(resolved)))) {
     if (typeof value !== "string") continue;
-    if (ENV_FILE_VALUE_CONTROL_CHARACTER.test(value)) {
+    if (value.includes("\0")) {
       rejected.push(key);
       continue;
     }
@@ -137,9 +136,9 @@ export function loadEnvFile(filePath) {
   if (rejected.length > 0) {
     // Only the variable names are reported; no part of any value is printed.
     throw new Error(
-      `The --env-file value of ${rejected.join(", ")} contains a NUL or other control character. The backend's ` +
-        "process environment would not hold the value the gates check (a NUL truncates it), so the file is rejected: " +
-        "remove the control character from the value."
+      `The --env-file value of ${rejected.join(", ")} contains a NUL character. The backend's process ` +
+        "environment would not hold the value the gates check (a NUL truncates it), so the file is rejected: " +
+        "remove the NUL from the value."
     );
   }
   return values;

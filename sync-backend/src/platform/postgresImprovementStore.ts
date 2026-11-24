@@ -11,7 +11,8 @@ import type {
 import {
   builtinImprovementConfig,
   improvementSafetySignalSchema,
-  improvementSchemaVersion
+  improvementSchemaVersion,
+  partitionImprovementEventsByCaptureAge
 } from "./improvementContracts";
 import {
   improvementAnalysisBaselineConfigVersion,
@@ -104,7 +105,7 @@ export const improvementOpportunitySnapshotEventColumns: readonly string[] = Obj
  *   - the run's earliest occurred_at AND the server's receipt of its first event are both at or
  *     after the release's stage start and the contributor's assignment (so a workflow that happened
  *     before the contributor was served the release never counts, even when uploaded afterwards;
- *     ingestion accepts events of any age);
+ *     ingestion stores events up to the 180-day capture-age cap, so a delivered backlog can be old);
  *   - the run's latest occurred_at AND the server's receipt of its last event are both before the
  *     release's active window ended: its expiry, or, once no longer active, the earliest of its
  *     status transition (updated_at), any rollback receipt, and any successor stage start.
@@ -367,7 +368,14 @@ function expiredPrunedFrom(rows: readonly Record<string, unknown>[]): number {
 export class PostgresImprovementStore implements ImprovementStore {
   private maintenanceTimer: ReturnType<typeof setInterval> | null = null;
 
-  constructor(private readonly pool: ImprovementConnectionProvider) {}
+  /**
+   * `nowMs` is the server clock the capture-age cap (improvementMaxCaptureAgeMs) is measured on.
+   * Production uses the process clock, the same one the ingest route checks; tests may pin it.
+   */
+  constructor(
+    private readonly pool: ImprovementConnectionProvider,
+    private readonly nowMs: () => number = () => Date.now()
+  ) {}
 
   async runMaintenance(): Promise<void> {
     await this.pool.query(improvementEventRetentionGlobalSql);
@@ -406,6 +414,12 @@ export class PostgresImprovementStore implements ImprovementStore {
     // arrives instead of arriving already expired. The analysis snapshot selects by that same
     // expiry, so every event retention keeps is also analyzed. The pre-insert prune below only
     // removes rows whose expiry has already passed; it can never remove an event of this batch.
+    //
+    // Capture-age cap (improvementContracts): an event more than 180 days old on the server clock is
+    // rejected per item HERE as well as in the route, so a direct appendEvents call cannot bypass it.
+    // It gets no replay key, no raw row and no aggregate, and is counted in `duplicates` only so the
+    // receipt still sums to the batch size (a capture-age rejection, not a stored duplicate).
+    const { withinCap } = partitionImprovementEventsByCaptureAge(events, this.nowMs());
     return this.withTransaction(async (client) => {
       const expired = await client.query(improvementEventRetentionAccountSql, [scope.accountId]);
       await client.query(
@@ -414,7 +428,7 @@ export class PostgresImprovementStore implements ImprovementStore {
       await client.query(improvementEventReplayKeyRetentionAccountSql, [scope.accountId]);
 
       let accepted = 0;
-      for (const event of events) {
+      for (const event of withinCap) {
         const eventFingerprint = improvementEventFingerprint(event);
         // Replay key first (migration 042). It outlives the raw row for as long as the occurred-day
         // aggregate is retained, so a retry that arrives after the raw row expired (a device that
@@ -493,12 +507,13 @@ export class PostgresImprovementStore implements ImprovementStore {
         }
 
         accepted += 1;
-        // The raw event above is kept (receipt-anchored expiry) for analysis, but its occurred-day
-        // aggregate is written only while that day is inside the 13-month aggregate retention: for
-        // an older event the row's generated expires_on (aggregate_day + 13 months) has already
-        // passed, and the prune above ran before this insert, so writing it would leave an expired
-        // aggregate until a later cleanup. The WHERE is that same expiry, evaluated in the same
-        // statement against the same CURRENT_DATE the prune uses.
+        // The raw event above is kept (receipt-anchored expiry) for analysis, and its occurred-day
+        // aggregate is written only while that day is inside the 13-month aggregate retention. With
+        // the 180-day capture-age cap no stored event can be that old, so this WHERE is now a
+        // defensive guard: for an older event the row's generated expires_on (aggregate_day + 13
+        // months) would already have passed, and the prune above ran before this insert, so writing
+        // it would leave an expired aggregate until a later cleanup. The WHERE is that same expiry,
+        // evaluated in the same statement against the same CURRENT_DATE the prune uses.
         await client.query(
           `INSERT INTO improvement_daily_aggregates (
              account_id, account_kind, synthetic, aggregate_day, app_surface, workflow, stage,
@@ -532,6 +547,7 @@ export class PostgresImprovementStore implements ImprovementStore {
 
       return Object.freeze({
         accepted,
+        // Replay-key / stored duplicates plus capture-age rejections (never stored).
         duplicates: events.length - accepted,
         expiredPruned: expiredPrunedFrom(expired.rows)
       });

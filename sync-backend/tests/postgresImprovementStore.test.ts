@@ -2051,12 +2051,25 @@ describe("Postgres improvement store: dataset version collision (migration 035 U
 });
 
 describe("Postgres improvement store: daily aggregates for old events", () => {
-  it("keeps the raw event but writes its daily aggregate only while the aggregate's 13-month expiry is still ahead", async () => {
+  it("age-rejects a 400-day-old event outright and keeps the 13-month aggregate guard as a defensive WHERE", async () => {
     const pool = new EventPool();
     const store = new PostgresImprovementStore(pool);
     const dayMs = 24 * 60 * 60 * 1_000;
-    const result = await store.appendEvents(scope, "a".repeat(64), [
+    // Past the 180-day capture-age cap: no replay key, no raw row, no aggregate; counted as a duplicate.
+    const rejected = await store.appendEvents(scope, "a".repeat(64), [
       { ...event(), eventId: "30000000-0000-4000-8000-0000000000f1", occurredAt: new Date(Date.now() - 400 * dayMs).toISOString() }
+    ]);
+    expect(rejected).toMatchObject({ accepted: 0, duplicates: 1 });
+    expect(
+      pool.transaction.queries.filter(
+        (query) =>
+          query.text === improvementEventReplayKeyInsertSql ||
+          /INSERT INTO improvement_events|INSERT INTO improvement_daily_aggregates/u.test(query.text)
+      )
+    ).toEqual([]);
+
+    const result = await store.appendEvents(scope, "a".repeat(64), [
+      { ...event(), eventId: "30000000-0000-4000-8000-0000000000f2", occurredAt: new Date(Date.now() - 179 * dayMs).toISOString() }
     ]);
     expect(result).toMatchObject({ accepted: 1, duplicates: 0 });
     const texts = pool.transaction.queries.map((query) => query.text);
@@ -2069,5 +2082,75 @@ describe("Postgres improvement store: daily aggregates for old events", () => {
     expect(aggregate).toMatch(/SELECT \$1::uuid,[\s\S]*\$4::timestamptz::date,[\s\S]*WHERE \(\$4::timestamptz::date \+ INTERVAL '13 months'\)::date > CURRENT_DATE\s+ON CONFLICT/u);
     expect(aggregate).not.toMatch(/\bVALUES\b/u);
     expect(texts.at(-1)).toBe("COMMIT");
+  });
+});
+
+describe("Postgres improvement store: 180-day capture-age cap", () => {
+  const dayMs = 24 * 60 * 60 * 1_000;
+  const pinnedNow = Date.parse("2026-11-23T12:00:00.000Z");
+  const ago = (ms: number) => new Date(pinnedNow - ms).toISOString();
+  const withId = (suffix: string, occurredAt: string) => ({
+    ...event(),
+    eventId: `30000000-0000-4000-8000-${suffix.padStart(12, "0")}`,
+    occurredAt
+  });
+  const inserts = (pool: EventPool, pattern: RegExp | "replay_key") =>
+    pool.transaction.queries.filter((query) =>
+      pattern === "replay_key" ? query.text === improvementEventReplayKeyInsertSql : pattern.test(query.text)
+    );
+
+  it("stores a ~95-day-old event with receipt-anchored expiry", async () => {
+    const pool = new EventPool();
+    const store = new PostgresImprovementStore(pool, () => pinnedNow);
+    expect(await store.appendEvents(scope, "a".repeat(64), [withId("95", ago(95 * dayMs))])).toMatchObject({ accepted: 1, duplicates: 0 });
+    const raw = inserts(pool, /INSERT INTO improvement_events/u);
+    expect(raw).toHaveLength(1);
+    expect(raw[0].text).toContain("GREATEST($7::timestamptz, CURRENT_TIMESTAMP) + INTERVAL '90 days'");
+  });
+
+  it("accepts exactly 180 days and age-rejects 180 days + 1 ms with no replay key, raw row, or aggregate", async () => {
+    const pool = new EventPool();
+    const store = new PostgresImprovementStore(pool, () => pinnedNow);
+    const boundary = withId("b0", ago(180 * dayMs));
+    const past = withId("b1", ago(180 * dayMs + 1));
+    const pastSecond = withId("b2", ago(180 * dayMs + 1_000));
+    const result = await store.appendEvents(scope, "a".repeat(64), [past, boundary, pastSecond]);
+    expect(result).toMatchObject({ accepted: 1, duplicates: 2 });
+    expect(result.accepted + result.duplicates).toBe(3);
+    const keyed = inserts(pool, "replay_key");
+    expect(keyed.map((query) => query.values?.[3])).toEqual([boundary.eventId]);
+    expect(inserts(pool, /INSERT INTO improvement_events/u).map((query) => query.values?.[3])).toEqual([boundary.eventId]);
+    expect(inserts(pool, /INSERT INTO improvement_daily_aggregates/u)).toHaveLength(1);
+    expect(pool.transaction.queries.at(-1)?.text).toBe("COMMIT");
+  });
+
+  it("stores the ~95-day and fresh events of a mixed batch and age-rejects the >180-day one; a replay of it stays rejected", async () => {
+    const pool = new EventPool();
+    const store = new PostgresImprovementStore(pool, () => pinnedNow);
+    const batch = [withId("a1", ago(95 * dayMs)), withId("a2", ago(181 * dayMs)), withId("a3", ago(60_000))];
+    const result = await store.appendEvents(scope, "a".repeat(64), batch);
+    expect(result).toMatchObject({ accepted: 2, duplicates: 1 });
+    expect(result.accepted + result.duplicates).toBe(batch.length);
+    expect(inserts(pool, /INSERT INTO improvement_events/u).map((query) => query.values?.[3])).toEqual([batch[0].eventId, batch[2].eventId]);
+
+    const later = withId("a4", ago(1_000));
+    const replay = await store.appendEvents(scope, "a".repeat(64), [batch[1], later]);
+    expect(replay).toMatchObject({ accepted: 1, duplicates: 1 });
+    expect(inserts(pool, "replay_key").map((query) => query.values?.[3])).not.toContain(batch[1].eventId);
+    expect(inserts(pool, /INSERT INTO improvement_events/u).map((query) => query.values?.[3])).toEqual([
+      batch[0].eventId,
+      batch[2].eventId,
+      later.eventId
+    ]);
+  });
+
+  it("uses the process clock by default", async () => {
+    const pool = new EventPool();
+    const store = new PostgresImprovementStore(pool);
+    const now = Date.now();
+    expect(await store.appendEvents(scope, "a".repeat(64), [
+      { ...event(), eventId: "30000000-0000-4000-8000-0000000000e1", occurredAt: new Date(now - 181 * dayMs).toISOString() },
+      { ...event(), eventId: "30000000-0000-4000-8000-0000000000e2", occurredAt: new Date(now - 179 * dayMs).toISOString() }
+    ])).toMatchObject({ accepted: 1, duplicates: 1 });
   });
 });

@@ -321,38 +321,133 @@ describe.runIf(live)("proof's own disposable cluster (live PostgreSQL)", () => {
     expect(before).toMatchObject({ datasets: 1, receipts: 0, candidates: 0 });
   }, 60_000);
 
-  it("keeps a 400-day-old raw event but leaves no expired daily aggregate; PostgreSQL itself rejects year 0000", async () => {
+  const liveEventBase = {
+    schemaVersion: improvementEventSchemaVersion,
+    appSurface: "web",
+    workflow: "case_management",
+    stage: "capture",
+    eventType: "workflow_started",
+    appVersion: "0.1.0",
+    buildVersion: "1",
+    configurationVersion: "builtin.v1"
+  } as const;
+  const liveDayMs = 86_400_000;
+  const accountEventState = async (accountId: string) =>
+    (
+      await pool.query(
+        `SELECT
+           (SELECT COUNT(*) FROM improvement_events WHERE account_id = $1)::int AS raw_events,
+           (SELECT COUNT(*) FROM improvement_events WHERE account_id = $1 AND expires_at > CURRENT_TIMESTAMP)::int AS raw_retained,
+           (SELECT COUNT(*) FROM improvement_event_replay_keys WHERE account_id = $1)::int AS replay_keys,
+           (SELECT COUNT(*) FROM improvement_daily_aggregates WHERE account_id = $1)::int AS aggregates,
+           (SELECT COUNT(*) FROM improvement_daily_aggregates WHERE account_id = $1 AND expires_on <= CURRENT_DATE)::int AS expired_aggregates`,
+        [accountId]
+      )
+    ).rows[0];
+
+  it("age-rejects 400-day-old and year-0001 events per item (no row, key, or aggregate) and keeps the fresh one; PostgreSQL itself rejects year 0000", async () => {
     const accountId = randomUUID();
     await insertProofAccount(accountId);
     const scope: ImprovementAccountScope = { accountId, accountKind: "demo", userId: "synthetic-proof-aggregate", membershipRole: "operator", synthetic: true };
     const store = new PostgresImprovementStore(pool as never);
-    const base = {
-      schemaVersion: improvementEventSchemaVersion,
-      appSurface: "web",
-      workflow: "case_management",
-      stage: "capture",
-      eventType: "workflow_started",
-      appVersion: "0.1.0",
-      buildVersion: "1",
-      configurationVersion: "builtin.v1"
-    } as const;
+    const fresh = { ...liveEventBase, eventId: randomUUID(), workflowRunId: randomUUID(), occurredAt: new Date(Date.now() - 60_000).toISOString() };
     const result = await store.appendEvents(scope, "d".repeat(64), [
-      { ...base, eventId: randomUUID(), workflowRunId: randomUUID(), occurredAt: new Date(Date.now() - 400 * 86_400_000).toISOString() },
-      { ...base, eventId: randomUUID(), workflowRunId: randomUUID(), occurredAt: "0001-01-01T00:00:00Z" },
-      { ...base, eventId: randomUUID(), workflowRunId: randomUUID(), occurredAt: new Date(Date.now() - 60_000).toISOString() }
+      { ...liveEventBase, eventId: randomUUID(), workflowRunId: randomUUID(), occurredAt: new Date(Date.now() - 400 * liveDayMs).toISOString() },
+      { ...liveEventBase, eventId: randomUUID(), workflowRunId: randomUUID(), occurredAt: "0001-01-01T00:00:00Z" },
+      fresh
     ] as ImprovementEventInput[]);
-    expect(result).toMatchObject({ accepted: 3, duplicates: 0 });
-    const rows = await pool.query(
-      `SELECT
-         (SELECT COUNT(*) FROM improvement_events WHERE account_id = $1 AND expires_at > CURRENT_TIMESTAMP)::int AS raw_retained,
-         (SELECT COUNT(*) FROM improvement_daily_aggregates WHERE account_id = $1)::int AS aggregates,
-         (SELECT COUNT(*) FROM improvement_daily_aggregates WHERE account_id = $1 AND expires_on <= CURRENT_DATE)::int AS expired_aggregates`,
-      [accountId]
-    );
-    expect(rows.rows[0]).toEqual({ raw_retained: 3, aggregates: 1, expired_aggregates: 0 });
+    // 202-shaped receipt: the two too-old events are acknowledged (duplicates) so the batch sums.
+    expect(result).toMatchObject({ accepted: 1, duplicates: 2 });
+    expect(await accountEventState(accountId)).toEqual({ raw_events: 1, raw_retained: 1, replay_keys: 1, aggregates: 1, expired_aggregates: 0 });
+    const stored = await pool.query("SELECT event_id FROM improvement_events WHERE account_id = $1", [accountId]);
+    expect(stored.rows.map((row) => row.event_id)).toEqual([fresh.eventId]);
+    // Year 0001 is still representable (the schema bound); only the capture-age cap rejects it.
+    expect((await pool.query("SELECT '0001-01-01T00:00:00Z'::timestamptz IS NOT NULL AS ok")).rows[0].ok).toBe(true);
     await expect(pool.query("SELECT '0000-01-01T00:00:00Z'::timestamptz")).rejects.toThrow(/out of range/u);
     await expect(pool.query("SELECT '2026-01-01T00:00:00+16:00'::timestamptz")).rejects.toThrow(/out of range/u);
     expect((await pool.query("SELECT '2026-01-01T00:00:00+15:59'::timestamptz IS NOT NULL AS ok")).rows[0].ok).toBe(true);
+  }, 60_000);
+
+  it("applies the 180-day capture-age cap on real PostgreSQL: ~95 days and exactly 180 days stored, 180 days + 1 s rejected, replay still rejected", async () => {
+    const accountId = randomUUID();
+    await insertProofAccount(accountId);
+    const scope: ImprovementAccountScope = { accountId, accountKind: "demo", userId: "synthetic-proof-capture-age", membershipRole: "operator", synthetic: true };
+    // Pin the capture-age clock so the exact boundary is deterministic; receipt time stays PostgreSQL's.
+    const pinnedNow = Date.now();
+    const store = new PostgresImprovementStore(pool as never, () => pinnedNow);
+    const at = (ageMs: number) => ({ ...liveEventBase, eventId: randomUUID(), workflowRunId: randomUUID(), occurredAt: new Date(pinnedNow - ageMs).toISOString() });
+    const ninetyFive = at(95 * liveDayMs);
+    const boundary = at(180 * liveDayMs);
+    const pastBoundary = at(180 * liveDayMs + 1_000);
+    const fresh = at(60_000);
+    const batch = [ninetyFive, pastBoundary, boundary, fresh] as ImprovementEventInput[];
+    const result = await store.appendEvents(scope, "e".repeat(64), batch);
+    expect(result).toMatchObject({ accepted: 3, duplicates: 1 });
+    expect(result.accepted + result.duplicates).toBe(batch.length);
+    const stored = await pool.query(
+      "SELECT event_id, expires_at > received_at + INTERVAL '89 days' AS receipt_anchored FROM improvement_events WHERE account_id = $1",
+      [accountId]
+    );
+    expect(new Set(stored.rows.map((row) => row.event_id))).toEqual(new Set([ninetyFive.eventId, boundary.eventId, fresh.eventId]));
+    // Receipt-anchored expiry (migration 041) is unchanged for the ~95-day-old event.
+    expect(stored.rows.every((row) => row.receipt_anchored === true)).toBe(true);
+    const keys = await pool.query("SELECT event_id FROM improvement_event_replay_keys WHERE account_id = $1 AND event_id = $2", [accountId, pastBoundary.eventId]);
+    expect(keys.rows).toEqual([]);
+
+    // A replay of the age-rejected event is age-rejected again; a later valid event in the same batch stores.
+    const later = at(1_000);
+    expect(await store.appendEvents(scope, "e".repeat(64), [pastBoundary, later] as ImprovementEventInput[])).toMatchObject({ accepted: 1, duplicates: 1 });
+    expect(await accountEventState(accountId)).toMatchObject({ raw_events: 4, replay_keys: 4 });
+    const rejectedRow = await pool.query("SELECT COUNT(*)::int AS rows FROM improvement_events WHERE account_id = $1 AND event_id = $2", [accountId, pastBoundary.eventId]);
+    expect(rejectedRow.rows[0].rows).toBe(0);
+  }, 60_000);
+
+  it("keeps and analyzes a ~120-day-old delivered backlog on real PostgreSQL (counted as baseline evidence)", async () => {
+    const accountId = randomUUID();
+    await insertProofAccount(accountId);
+    const scope: ImprovementAccountScope = { accountId, accountKind: "demo", userId: "synthetic-proof-kept-analyzed", membershipRole: "owner", synthetic: true };
+    const store = new PostgresImprovementStore(pool as never);
+    const oldOccurredAt = new Date(Date.now() - 120 * liveDayMs).toISOString();
+    const events: ImprovementEventInput[] = [];
+    const add = (eventType: ImprovementEventInput["eventType"], run: number, stage: ImprovementEventInput["stage"]) =>
+      events.push({
+        ...liveEventBase,
+        eventId: randomUUID(),
+        workflowRunId: `${String(run).padStart(8, "0")}-0000-4000-8000-${accountId.slice(-12)}`,
+        occurredAt: oldOccurredAt,
+        stage,
+        eventType
+      } as ImprovementEventInput);
+    for (let run = 0; run < 130; run += 1) add("workflow_started", run, "capture");
+    for (let run = 0; run < 110; run += 1) add("workflow_completed", run, "human_check");
+    for (let run = 0; run < 20; run += 1) add("sync_succeeded", run, "transport");
+    for (let index = 0; index < events.length; index += 100) {
+      const slice = events.slice(index, index + 100);
+      expect(await store.appendEvents(scope, "f".repeat(64), slice)).toMatchObject({ accepted: slice.length, duplicates: 0 });
+    }
+    // Kept: receipt-anchored expiry, so the server's own retention statement deletes none of them.
+    await store.runMaintenance();
+    expect(await accountEventState(accountId)).toMatchObject({ raw_events: 260, raw_retained: 260 });
+
+    // Analyzed: the real snapshot SQL counts every old run as builtin.v1 baseline evidence. (A
+    // mutation that adds an occurred_at 90-day bound to the snapshot SQL makes these counts 0.)
+    const snapshot = await store.withExclusiveAnalysisRun(scope, (session) => session.getOpportunitySnapshot());
+    const baseline = snapshot.rows.find((row) => row.configurationVersion === "builtin.v1");
+    expect(baseline).toMatchObject({
+      startedWorkflows: 130,
+      completedWorkflows: 110,
+      successfulOperations: 20,
+      inconsistentWorkflows: 0,
+      excludedUnverifiedWorkflows: 0,
+      servedReleaseStartedAt: null
+    });
+    expect(Date.parse(baseline!.lastEventAt!)).toBe(Date.parse(oldOccurredAt));
+    // The plan sees the opportunity from the old runs (then holds it: the newest evidence is old).
+    const plan = planImprovementAnalysis(scope, snapshot, new Date());
+    expect(plan).toMatchObject({
+      kind: "hold",
+      result: { status: "stale_evidence_hold", opportunity: { status: "opportunity", selectedProblem: "low_completion" } }
+    });
   }, 60_000);
 
   // Migration 042 cutover (upgrade path): a separate scratch database in this same disposable cluster

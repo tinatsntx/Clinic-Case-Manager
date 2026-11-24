@@ -33,7 +33,9 @@ const maxPostgresUtcOffsetMinutes = 15 * 60 + 59;
  *   - a literal of 150+ characters (unbounded fractional-second digits);
  *   - year 0000 (PostgreSQL's input has no year zero: 1 BC precedes 1 AD);
  *   - a UTC offset beyond +/-15:59 (the validator accepts up to +/-23:59).
- * Old values are still accepted down to 0001-01-01T00:00:00Z.
+ * Representability is checked down to 0001-01-01T00:00:00Z. That is a schema bound only: an EVENT
+ * older than improvementMaxCaptureAgeMs passes the schema but is then rejected per item by the
+ * capture-age cap below (acknowledged, never stored).
  */
 export function postgresTimestamptzRepresentable(value: string): boolean {
   if (value.length > maxClientTimestampLength) return false;
@@ -41,6 +43,39 @@ export function postgresTimestamptzRepresentable(value: string): boolean {
   if (!match || Number(match[1]) < 1) return false;
   if (match[2] !== undefined && Number(match[3]) * 60 + Number(match[4]) > maxPostgresUtcOffsetMinutes) return false;
   return Number.isFinite(Date.parse(value));
+}
+
+/**
+ * Server-side capture-age cap for improvement events (Casey, relaying Tina's standing trust, option
+ * (b), 9:28 PM CT 2026-11-23): an event whose capture age (server clock now - occurredAt) is MORE
+ * than 180 days is not stored, not aggregated, not analyzed, and gets no replay key. Exactly 180
+ * days is still accepted. Resolution is milliseconds (Date.parse).
+ *
+ * This is deliberately NOT a whole-batch 400. The deployed iOS client keeps and resends the same
+ * reserved batch on any non-202 and on any 202 whose accepted + duplicates differs from the batch
+ * size, so a too-old event is acknowledged on the unchanged receipt by counting it in `duplicates`.
+ * That count is a capture-age rejection, not a stored event or a replay-key hit: nothing about the
+ * event is persisted, so a retry of it is age-rejected the same way again.
+ *
+ * The route and every ImprovementStore (PostgreSQL, and the in-memory / fake test stores) apply it
+ * through partitionImprovementEventsByCaptureAge, so a direct store.appendEvents call cannot bypass it.
+ */
+export const improvementMaxCaptureAgeDays = 180;
+export const improvementMaxCaptureAgeMs = improvementMaxCaptureAgeDays * 24 * 60 * 60 * 1_000;
+
+/** True when `occurredAt` is more than improvementMaxCaptureAgeMs before `nowMs` (or unparseable). */
+export function exceedsImprovementCaptureAge(occurredAt: string, nowMs: number): boolean {
+  const occurredMs = Date.parse(occurredAt);
+  return !Number.isFinite(occurredMs) || nowMs - occurredMs > improvementMaxCaptureAgeMs;
+}
+
+/** Splits a batch, preserving order, into events within the capture-age cap and age-rejected events. */
+export function partitionImprovementEventsByCaptureAge<T extends { occurredAt: string }>(
+  events: readonly T[],
+  nowMs: number
+): { withinCap: T[]; ageRejected: number } {
+  const withinCap = events.filter((event) => !exceedsImprovementCaptureAge(event.occurredAt, nowMs));
+  return { withinCap, ageRejected: events.length - withinCap.length };
 }
 
 // Three stages, each in its own schema joined by .pipe(): length, then the datetime format, then the

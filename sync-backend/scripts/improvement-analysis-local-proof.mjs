@@ -1319,11 +1319,11 @@ async function runProofSteps(db, databaseUrl, postmasterPid, cluster) {
       JSON.stringify(probes)
     );
 
-    // 18g. An event older than the 13-month aggregate retention (400 days) and one at the earliest
-    //      timestamp PostgreSQL represents in this form (year 0001) are accepted with their batch;
-    //      the raw events are kept (receipt-anchored expiry, for analysis), but NO daily aggregate
-    //      is written for their already-expired days, so no expired aggregate exists even before the
-    //      next cleanup.
+    // 18g. 180-day capture-age cap: an event older than the cap (400 days) and one at the earliest
+    //      timestamp PostgreSQL represents in this form (year 0001) are acknowledged PER ITEM with
+    //      their batch (202, counted in duplicates so accepted + duplicates = the batch size, which
+    //      the deployed iOS client requires to clear them) but are NOT stored: no raw row, no replay
+    //      key, no daily aggregate. The fresh event of the same batch is stored and aggregated.
     const aggregateAccountId = randomUUID();
     const aggregateOwner = `synthetic-proof-aggregate-owner-${aggregateAccountId}`;
     await insertAccount(db, aggregateAccountId, PROOF_AGGREGATE_ACCOUNT_NAME, aggregateOwner, "owner");
@@ -1339,23 +1339,26 @@ async function runProofSteps(db, databaseUrl, postmasterPid, cluster) {
       `SELECT
          (SELECT COUNT(*) FROM improvement_events WHERE account_id = $1)::int AS raw_events,
          (SELECT COUNT(*) FROM improvement_events WHERE account_id = $1 AND expires_at > CURRENT_TIMESTAMP)::int AS raw_retained,
+         (SELECT COUNT(*) FROM improvement_event_replay_keys WHERE account_id = $1)::int AS replay_keys,
          (SELECT COUNT(*) FROM improvement_daily_aggregates WHERE account_id = $1)::int AS aggregates,
          (SELECT COUNT(*) FROM improvement_daily_aggregates WHERE account_id = $1 AND expires_on <= CURRENT_DATE)::int AS expired_aggregates`,
       [aggregateAccountId]
     );
     check(
       oldBatch.status === 202 &&
-        oldBatch.json?.accepted === 3 &&
-        JSON.stringify(aggregateRows.rows[0]) === JSON.stringify({ raw_events: 3, raw_retained: 3, aggregates: 1, expired_aggregates: 0 }),
-      "18g 400-day-old and year-0001 events accepted with a fresh one: 3 raw events retained, only the fresh day aggregated, 0 expired aggregates",
-      `${oldBatch.status} accepted ${oldBatch.json?.accepted}; ${JSON.stringify(aggregateRows.rows[0])}`
+        oldBatch.json?.accepted === 1 &&
+        oldBatch.json?.duplicates === 2 &&
+        JSON.stringify(aggregateRows.rows[0]) === JSON.stringify({ raw_events: 1, raw_retained: 1, replay_keys: 1, aggregates: 1, expired_aggregates: 0 }),
+      "18g 400-day-old and year-0001 events age-rejected per item (202, accepted 1 + duplicates 2 = 3): only the fresh event stored, keyed, and aggregated",
+      `${oldBatch.status} accepted ${oldBatch.json?.accepted} duplicates ${oldBatch.json?.duplicates}; ${JSON.stringify(aggregateRows.rows[0])}`
     );
 
     // 18h. A timestamp the contract's validator accepts but PostgreSQL cannot represent (year 0000,
     //      or a UTC offset beyond +/-15:59) rejects its batch with 400 BEFORE the store runs, never a
     //      500 rollback; a valid old event sent alongside it is not stored, and the same old event in
     //      its own batch is accepted.
-    const validOld = syntheticEvents(aggregateAccountId, "unrepresentable-valid-old", "builtin.v1", { started: 1, completed: 0, succeeded: 0 }, fourteenMonthsAgo);
+    // The valid old event is inside the 180-day capture-age cap, so it is stored when sent alone.
+    const validOld = syntheticEvents(aggregateAccountId, "unrepresentable-valid-old", "builtin.v1", { started: 1, completed: 0, succeeded: 0 }, new Date(Date.now() - 120 * DAY_MS).toISOString());
     const yearZero = syntheticEvents(aggregateAccountId, "unrepresentable-year-zero", "builtin.v1", { started: 1, completed: 0, succeeded: 0 }, "0000-01-01T00:00:00Z");
     const farOffset = syntheticEvents(aggregateAccountId, "unrepresentable-offset", "builtin.v1", { started: 1, completed: 0, succeeded: 0 }, "2026-01-01T00:00:00+16:00");
     const withYearZero = await api("POST", "/v1/improvement/events/batch", {
@@ -1377,11 +1380,11 @@ async function runProofSteps(db, databaseUrl, postmasterPid, cluster) {
         withYearZero.json?.error === "invalid_improvement_event_batch" &&
         withFarOffset.status === 400 &&
         withFarOffset.json?.error === "invalid_improvement_event_batch" &&
-        afterUnrepresentable.rows[0].rows === 3 &&
+        afterUnrepresentable.rows[0].rows === 1 &&
         validOldAlone.status === 202 &&
         validOldAlone.json?.accepted === 1 &&
-        afterValidOld.rows[0].rows === 4,
-      "18h year-0000 / +16:00-offset event -> 400 before the store (nothing stored); the valid old event alone -> 202",
+        afterValidOld.rows[0].rows === 2,
+      "18h year-0000 / +16:00-offset event -> 400 before the store (nothing stored); the valid 120-day-old event alone -> 202, stored",
       `${withYearZero.status}/${withFarOffset.status}, rows ${afterUnrepresentable.rows[0].rows}; alone ${validOldAlone.status}, rows ${afterValidOld.rows[0].rows}`
     );
 

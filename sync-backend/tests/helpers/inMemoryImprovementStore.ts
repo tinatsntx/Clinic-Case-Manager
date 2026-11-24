@@ -20,6 +20,7 @@ import { improvementRuntimeProposalVersions } from "../../src/platform/improveme
 import {
   builtinImprovementConfig,
   improvementSchemaVersion,
+  partitionImprovementEventsByCaptureAge,
   type ImprovementCandidateInput,
   type ImprovementConfigResponse,
   type ImprovementEventInput,
@@ -104,8 +105,12 @@ export class InMemoryImprovementStore implements ImprovementStore {
     events: readonly ImprovementEventInput[]
   ): Promise<ImprovementEventWriteResult> {
     this.runReplayKeyRetention();
+    // Mirrors the PostgreSQL store's capture-age cap. The client clock is modeled as in sync with the
+    // store clock at receipt (see occurredAtStoreMs), so capture age is the real clock minus occurredAt.
+    // Age-rejected events get no replay key and no row, and count in `duplicates` only.
+    const { withinCap } = partitionImprovementEventsByCaptureAge(events, this.now() - this.clockOffsetMs);
     let accepted = 0;
-    for (const event of events) {
+    for (const event of withinCap) {
       const key = `${scope.accountId}:${event.eventId}`;
       const fingerprint = createHash("sha256").update(JSON.stringify(event)).digest("hex");
       const existingKey = this.replayKeys.get(key);

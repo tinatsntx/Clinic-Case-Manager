@@ -11,11 +11,17 @@ import {
   builtinImprovementConfig,
   improvementEventBatchSchema,
   improvementEventBatchSchemaVersion,
+  improvementConfigValuesSchema,
   improvementEventSchemaVersion,
+  improvementMaxCaptureAgeDays,
+  improvementMaxCaptureAgeMs,
   improvementSchemaVersion,
   maxClientTimestampLength,
+  partitionImprovementEventsByCaptureAge,
   postgresTimestamptzRepresentable,
   type ImprovementCandidateInput,
+  type ImprovementConfigResponse,
+  type ImprovementEventInput,
   type ImprovementReleaseInput,
   type ImprovementRollbackInput
 } from "../src/platform/improvementContracts";
@@ -42,6 +48,7 @@ import {
   syntheticAdminScope,
   syntheticAnalysisNow
 } from "./helpers/improvementAnalysisFixtures";
+import { PostgresImprovementStore } from "../src/platform/postgresImprovementStore";
 import { InMemoryImprovementStore } from "./helpers/inMemoryImprovementStore";
 
 const actorId = "synthetic-user-1";
@@ -73,7 +80,7 @@ class FakeAccountStore implements CaseProofAccountStore {
 
 class FakeImprovementStore implements ImprovementStore {
   appendError: Error | null = null;
-  appendCalls: Array<{ scope: ImprovementAccountScope; contributorHash: string; eventCount: number }> = [];
+  appendCalls: Array<{ scope: ImprovementAccountScope; contributorHash: string; eventCount: number; eventIds: string[] }> = [];
   summaryCalls: ImprovementAccountScope[] = [];
   configCalls: Array<{ scope: ImprovementAccountScope; contributorHash: string }> = [];
   candidateCalls: ImprovementCandidateInput[] = [];
@@ -83,11 +90,13 @@ class FakeImprovementStore implements ImprovementStore {
   async appendEvents(
     scope: ImprovementAccountScope,
     contributorHash: string,
-    events: readonly unknown[]
+    events: readonly ImprovementEventInput[]
   ): Promise<ImprovementEventWriteResult> {
-    this.appendCalls.push({ scope, contributorHash, eventCount: events.length });
+    this.appendCalls.push({ scope, contributorHash, eventCount: events.length, eventIds: events.map((sent) => sent.eventId) });
     if (this.appendError) throw this.appendError;
-    return { accepted: events.length, duplicates: 0, expiredPruned: 2 };
+    // Same capture-age cap as every real store: too-old events are counted as duplicates, never accepted.
+    const { withinCap } = partitionImprovementEventsByCaptureAge(events, Date.now());
+    return { accepted: withinCap.length, duplicates: events.length - withinCap.length, expiredPruned: 2 };
   }
   async getSummary(scope: ImprovementAccountScope) {
     this.summaryCalls.push(scope);
@@ -505,7 +514,8 @@ describe("bounded improvement routes", () => {
         caseProofAccountStore: accounts,
         improvementStore: improvements
       });
-      const validOld = event({ eventId: "30000000-0000-4000-8000-0000000000d1", occurredAt: "2000-01-01T00:00:00Z" });
+      // A valid old event inside the 180-day capture-age cap, so it is stored when sent alone.
+      const validOld = event({ eventId: "30000000-0000-4000-8000-0000000000d1", occurredAt: new Date(Date.now() - 120 * 24 * 60 * 60 * 1_000).toISOString() });
       const unrepresentable = event({ eventId: "30000000-0000-4000-8000-0000000000d2", occurredAt });
       // Zod's bare datetime validator and Date.parse both accept the value; only the shared
       // representability bound in the contract schema rejects it.
@@ -539,7 +549,7 @@ describe("bounded improvement routes", () => {
     }
   );
 
-  it("treats the earliest PostgreSQL-representable timestamps as valid old events", () => {
+  it("treats the earliest PostgreSQL-representable timestamps as schema-valid (the capture-age cap then rejects old events per item)", () => {
     for (const occurredAt of [
       "0001-01-01T00:00:00Z",
       "0001-01-01T00:00:00+14:00",
@@ -1844,3 +1854,280 @@ describe("admin-triggered improvement analysis runs", () => {
     }
   });
 });
+
+describe("180-day capture-age cap (per-item, never a whole-batch 400)", () => {
+  const dayMs = 24 * 60 * 60 * 1_000;
+  // A pinned server clock so the exact-boundary cases are deterministic: the route, the in-memory
+  // store, and the fake store all read Date.now().
+  const pinnedNow = Date.parse("2026-11-23T12:00:00.000Z");
+  const ago = (ms: number) => new Date(pinnedNow - ms).toISOString();
+  const id = (suffix: string) => `30000000-0000-4000-8000-${suffix.padStart(12, "0")}`;
+  const post = (app: ReturnType<typeof buildApp>, events: unknown[]) =>
+    app.inject({
+      method: "POST",
+      url: "/v1/improvement/events/batch",
+      headers,
+      payload: { schemaVersion: improvementEventBatchSchemaVersion, events }
+    });
+  const withPinnedClock = async (body: () => Promise<void>) => {
+    const spy = vi.spyOn(Date, "now").mockReturnValue(pinnedNow);
+    try {
+      await body();
+    } finally {
+      spy.mockRestore();
+    }
+  };
+
+  it("is exactly 180 days in milliseconds, shared from the contract", () => {
+    expect(improvementMaxCaptureAgeDays).toBe(180);
+    expect(improvementMaxCaptureAgeMs).toBe(180 * dayMs);
+    const split = partitionImprovementEventsByCaptureAge(
+      [{ occurredAt: ago(180 * dayMs) }, { occurredAt: ago(180 * dayMs + 1) }, { occurredAt: ago(0) }],
+      pinnedNow
+    );
+    expect(split).toEqual({ withinCap: [{ occurredAt: ago(180 * dayMs) }, { occurredAt: ago(0) }], ageRejected: 1 });
+  });
+
+  it("accepts and stores a ~95-day-old event (202, counted in accepted)", async () => {
+    await withPinnedClock(async () => {
+      const store = new InMemoryImprovementStore();
+      const { app } = analysisApp("operator", store);
+      try {
+        const sent = event({ eventId: id("95"), occurredAt: ago(95 * dayMs) });
+        const response = await post(app, [sent]);
+        expect(response.statusCode).toBe(202);
+        expect(response.json()).toEqual({ schemaVersion: improvementEventBatchSchemaVersion, accepted: 1, duplicates: 0, expiredPruned: 0 });
+        const stored = store.events.get(`${accountId}:${sent.eventId}`)!;
+        expect(stored.event.occurredAt).toBe(sent.occurredAt);
+        // Receipt-anchored expiry (migration 041) is unchanged: 90 days after receipt.
+        expect(stored.expiresAt).toBe(stored.receivedAt + 90 * dayMs);
+      } finally {
+        await app.close();
+      }
+    });
+  });
+
+  it("rejects an event older than 180 days per item: 202, not stored, no replay key, accepted + duplicates = batch size", async () => {
+    await withPinnedClock(async () => {
+      const store = new InMemoryImprovementStore();
+      const { app } = analysisApp("operator", store);
+      try {
+        for (const [suffix, age] of [["181", 181 * dayMs], ["400", 400 * dayMs]] as const) {
+          const sent = event({ eventId: id(suffix), occurredAt: ago(age) });
+          const response = await post(app, [sent]);
+          expect(response.statusCode).toBe(202);
+          expect(response.json()).toEqual({ schemaVersion: improvementEventBatchSchemaVersion, accepted: 0, duplicates: 1, expiredPruned: 0 });
+          expect(store.events.has(`${accountId}:${sent.eventId}`)).toBe(false);
+          expect(store.replayKeys.has(`${accountId}:${sent.eventId}`)).toBe(false);
+        }
+        // The year-0001 timestamp is schema-valid (PostgreSQL-representable) but far past the cap.
+        const yearOne = event({ eventId: id("1"), occurredAt: "0001-01-01T00:00:00Z" });
+        const response = await post(app, [yearOne]);
+        expect(response.statusCode).toBe(202);
+        expect(response.json()).toMatchObject({ accepted: 0, duplicates: 1 });
+        expect(store.events.size).toBe(0);
+        expect(store.replayKeys.size).toBe(0);
+        // Analysis sees nothing.
+        expect((await store.getOpportunitySnapshot(syntheticAdminScopeFor(accountId))).rows).toEqual([]);
+      } finally {
+        await app.close();
+      }
+    });
+  });
+
+  it("accepts an event exactly 180 days old and rejects one 1 ms or 1 second past it", async () => {
+    await withPinnedClock(async () => {
+      const store = new InMemoryImprovementStore();
+      const { app } = analysisApp("operator", store);
+      try {
+        const boundary = event({ eventId: id("b0"), occurredAt: ago(180 * dayMs) });
+        const pastByMs = event({ eventId: id("b1"), occurredAt: ago(180 * dayMs + 1) });
+        const pastBySecond = event({ eventId: id("b2"), occurredAt: ago(180 * dayMs + 1_000) });
+        const response = await post(app, [boundary, pastByMs, pastBySecond]);
+        expect(response.statusCode).toBe(202);
+        expect(response.json()).toEqual({ schemaVersion: improvementEventBatchSchemaVersion, accepted: 1, duplicates: 2, expiredPruned: 0 });
+        expect([...store.events.keys()]).toEqual([`${accountId}:${boundary.eventId}`]);
+      } finally {
+        await app.close();
+      }
+    });
+  });
+
+  it("stores the ~95-day and fresh events of a mixed batch and age-rejects only the >180-day one", async () => {
+    await withPinnedClock(async () => {
+      const store = new InMemoryImprovementStore();
+      const { app } = analysisApp("operator", store);
+      try {
+        const batch = [
+          event({ eventId: id("a1"), occurredAt: ago(95 * dayMs) }),
+          event({ eventId: id("a2"), occurredAt: ago(200 * dayMs) }),
+          event({ eventId: id("a3"), occurredAt: ago(60_000) })
+        ];
+        const response = await post(app, batch);
+        expect(response.statusCode).toBe(202);
+        const receipt = response.json();
+        expect(receipt).toEqual({ schemaVersion: improvementEventBatchSchemaVersion, accepted: 2, duplicates: 1, expiredPruned: 0 });
+        expect(receipt.accepted + receipt.duplicates).toBe(batch.length);
+        expect(store.events.has(`${accountId}:${id("a1")}`)).toBe(true);
+        expect(store.events.has(`${accountId}:${id("a2")}`)).toBe(false);
+        expect(store.events.has(`${accountId}:${id("a3")}`)).toBe(true);
+      } finally {
+        await app.close();
+      }
+    });
+  });
+
+  it("age-rejects a replayed too-old event again while a later valid event in the same batch stores", async () => {
+    await withPinnedClock(async () => {
+      const store = new InMemoryImprovementStore();
+      const { app } = analysisApp("operator", store);
+      try {
+        const tooOld = event({ eventId: id("c1"), occurredAt: ago(250 * dayMs) });
+        expect((await post(app, [tooOld])).json()).toMatchObject({ accepted: 0, duplicates: 1 });
+        const later = event({ eventId: id("c2"), occurredAt: ago(5 * 60_000) });
+        const replay = await post(app, [tooOld, later]);
+        expect(replay.statusCode).toBe(202);
+        expect(replay.json()).toEqual({ schemaVersion: improvementEventBatchSchemaVersion, accepted: 1, duplicates: 1, expiredPruned: 0 });
+        expect(store.events.has(`${accountId}:${tooOld.eventId}`)).toBe(false);
+        expect(store.replayKeys.has(`${accountId}:${tooOld.eventId}`)).toBe(false);
+        expect(store.events.has(`${accountId}:${later.eventId}`)).toBe(true);
+      } finally {
+        await app.close();
+      }
+    });
+  });
+
+  it("never passes a too-old event to the store, skips the store for an all-too-old batch, and the receipt still sums", async () => {
+    await withPinnedClock(async () => {
+      const accounts = new FakeAccountStore();
+      accounts.memberships = [membership()];
+      const improvements = new FakeImprovementStore();
+      const app = buildApp({
+        config: testConfig({ improvementSystemEnabled: true, improvementHashSecret: hashSecret }),
+        caseProofAccountStore: accounts,
+        improvementStore: improvements
+      });
+      try {
+        const mixed = await post(app, [
+          event({ eventId: id("f1"), occurredAt: ago(181 * dayMs) }),
+          event({ eventId: id("f2"), occurredAt: ago(120 * dayMs) })
+        ]);
+        expect(mixed.statusCode).toBe(202);
+        expect(mixed.json()).toEqual({ schemaVersion: improvementEventBatchSchemaVersion, accepted: 1, duplicates: 1, expiredPruned: 2 });
+        expect(improvements.appendCalls.map((call) => call.eventIds)).toEqual([[id("f2")]]);
+
+        const allOld = await post(app, [
+          event({ eventId: id("f3"), occurredAt: ago(300 * dayMs) }),
+          event({ eventId: id("f4"), occurredAt: "0001-01-01T00:00:00+14:00" })
+        ]);
+        expect(allOld.statusCode).toBe(202);
+        expect(allOld.json()).toEqual({ schemaVersion: improvementEventBatchSchemaVersion, accepted: 0, duplicates: 2, expiredPruned: 0 });
+        expect(improvements.appendCalls).toHaveLength(1);
+        // Membership is still required before any acknowledgement.
+        expect(accounts.lookups).toEqual([actorId, actorId]);
+      } finally {
+        await app.close();
+      }
+    });
+  });
+
+  it("applies the cap inside the in-memory store too, so a direct appendEvents call cannot bypass it", async () => {
+    await withPinnedClock(async () => {
+      const store = new InMemoryImprovementStore();
+      const scope = syntheticAdminScopeFor(accountId);
+      const result = await store.appendEvents(scope, "a".repeat(64), [
+        event({ eventId: id("d1"), occurredAt: ago(181 * dayMs) }),
+        event({ eventId: id("d2"), occurredAt: ago(180 * dayMs) })
+      ] as ImprovementEventInput[]);
+      expect(result).toEqual({ accepted: 1, duplicates: 1, expiredPruned: 0 });
+      expect([...store.events.keys()]).toEqual([`${accountId}:${id("d2")}`]);
+      expect([...store.replayKeys.keys()]).toEqual([`${accountId}:${id("d2")}`]);
+    });
+  });
+});
+
+function syntheticAdminScopeFor(scopeAccountId: string): ImprovementAccountScope {
+  return { accountId: scopeAccountId, accountKind: "demo", userId: actorId, membershipRole: "owner", synthetic: true };
+}
+
+describe("GET /v1/improvement/config response keys", () => {
+  // Exactly the ImprovementConfigResponse keys beyond ImprovementConfigValues. `satisfies` makes the
+  // type checker fail if the interface gains or drops one of these; the value keys come from the
+  // runtime schema itself.
+  const responseOnlyKeys = {
+    schemaVersion: true,
+    configVersion: true,
+    source: true,
+    activeReleaseId: true,
+    rollbackAvailable: true
+  } satisfies Record<Exclude<keyof ImprovementConfigResponse, keyof z.infer<typeof improvementConfigValuesSchema>>, true>;
+  const expectedKeys = [...Object.keys(responseOnlyKeys), ...Object.keys(improvementConfigValuesSchema.shape)].sort();
+
+  it("pins the expected key set to the contract", () => {
+    expect(expectedKeys).toEqual(
+      [
+        "activeReleaseId",
+        "configVersion",
+        "defaultSort",
+        "defaultTab",
+        "layoutDensity",
+        "optionalShortcuts",
+        "rollbackAvailable",
+        "schemaVersion",
+        "source",
+        "workflowPresentation"
+      ]
+    );
+  });
+
+  it("returns exactly the contract's own keys for the builtin and a served release (no extras, none missing)", async () => {
+    const builtinStore = new FakeImprovementStore();
+    const releaseStore = new PostgresImprovementStore(releaseConfigPool());
+    for (const [label, improvements, source] of [
+      ["builtin", builtinStore, "builtin"],
+      ["served release (PostgreSQL store)", releaseStore, "release"]
+    ] as const) {
+      const accounts = new FakeAccountStore();
+      accounts.memberships = [membership()];
+      const app = buildApp({
+        config: testConfig({ improvementSystemEnabled: true, improvementHashSecret: hashSecret }),
+        caseProofAccountStore: accounts,
+        improvementStore: improvements
+      });
+      try {
+        const response = await app.inject({ method: "GET", url: "/v1/improvement/config", headers });
+        expect(response.statusCode, label).toBe(200);
+        const body = response.json();
+        expect(Object.keys(body).sort(), label).toEqual(expectedKeys);
+        expect(body.source, label).toBe(source);
+      } finally {
+        await app.close();
+      }
+    }
+  });
+});
+
+/** A synthetic pool whose active-release query returns one percent_100 release row (served to everyone). */
+function releaseConfigPool() {
+  const query = async (text: string) =>
+    /FROM improvement_releases release/u.test(text)
+      ? {
+          rows: [
+            {
+              release_id: "90000000-0000-4000-8000-000000000009",
+              stage: "percent_100",
+              config_version: "candidate.v1",
+              layout_density: "compact",
+              default_tab: "cases",
+              default_sort: "updated_desc",
+              optional_shortcuts: ["new_case"],
+              workflow_presentation: "guided"
+            }
+          ]
+        }
+      : { rows: [] };
+  return {
+    query,
+    connect: async () => ({ query, release: () => undefined })
+  } as never;
+}

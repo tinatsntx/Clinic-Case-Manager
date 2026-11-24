@@ -10,6 +10,7 @@ import {
   improvementCandidateInputSchema,
   improvementEventBatchSchema,
   improvementReleaseInputSchema,
+  partitionImprovementEventsByCaptureAge,
   improvementRollbackInputSchema
 } from "../platform/improvementContracts";
 import {
@@ -64,11 +65,17 @@ async function exactScope(
 }
 
 /**
- * Ingest accepts behavior-only events of any age: there is deliberately no lower bound on
- * occurredAt. The deployed iOS client treats any non-202 (and any receipt where accepted +
- * duplicates != the batch size) as keep-and-retry and resends the same reserved batch, so rejecting
- * a batch because one queued event is old would block every later upload permanently. Old events
- * are stored with receipt-anchored retention (migration 041) and are analyzed while retained.
+ * Capture age: an event older than the server-side cap (improvementMaxCaptureAgeMs, 180 days on the
+ * server clock, see improvementContracts) is rejected PER ITEM, never as a whole batch. The deployed
+ * iOS client treats any non-202 (and any receipt where accepted + duplicates != the batch size) as
+ * keep-and-retry and resends the same reserved batch, so a whole-batch rejection for one queued old
+ * event would block every later upload permanently. A too-old event is instead left out of the store
+ * call (not stored, not aggregated, not analyzed, no replay key) and counted in the receipt's
+ * `duplicates`, so accepted + duplicates still equals the batch size and the client clears it. That
+ * count is a capture-age rejection, not a stored-event or replay-key duplicate. Events up to and
+ * including 180 days old are stored with receipt-anchored retention (migration 041) and analyzed
+ * while retained. Every store applies the same cap itself, so a direct appendEvents call cannot
+ * bypass it.
  *
  * The +5 minute future clock-skew bound stays a whole-batch 400, not a per-item result: the
  * deployed receipt contract has no per-item field (a partial receipt would also be retried
@@ -79,7 +86,7 @@ async function exactScope(
  */
 const maxFutureClockSkewMs = 5 * 60 * 1_000;
 
-function notInFuture(occurredAt: string, now = Date.now()): boolean {
+function notInFuture(occurredAt: string, now: number): boolean {
   const timestamp = Date.parse(occurredAt);
   return Number.isFinite(timestamp) && timestamp <= now + maxFutureClockSkewMs;
 }
@@ -114,9 +121,10 @@ export function registerImprovementRoutes(
 
   app.post("/v1/improvement/events/batch", { onRequest, preHandler }, async (request, reply) => {
     const parsed = improvementEventBatchSchema.safeParse(request.body);
+    const now = Date.now();
     if (
       !parsed.success ||
-      parsed.data.events.some((event) => !notInFuture(event.occurredAt))
+      parsed.data.events.some((event) => !notInFuture(event.occurredAt, now))
     ) {
       return reply.code(400).send({ error: "invalid_improvement_event_batch" });
     }
@@ -124,13 +132,25 @@ export function registerImprovementRoutes(
     if (!scope) return;
     if (!store) return reply.code(503).send({ error: "improvement_store_unavailable" });
 
+    // Per-item capture-age rejection (see the comment above notInFuture): too-old events never reach
+    // the store and are acknowledged in `duplicates`. The store re-applies the same cap on its own
+    // clock, and anything it rejects is likewise counted in its own `duplicates`.
+    const { withinCap, ageRejected } = partitionImprovementEventsByCaptureAge(parsed.data.events, now);
     try {
-      const result = await store.appendEvents(
-        scope,
-        deriveImprovementContributorHash(config.improvementHashSecret!, scope.accountId, request.actor!.id),
-        parsed.data.events
-      );
-      return reply.code(202).send({ schemaVersion: parsed.data.schemaVersion, ...result });
+      const result =
+        withinCap.length === 0
+          ? { accepted: 0, duplicates: 0, expiredPruned: 0 }
+          : await store.appendEvents(
+              scope,
+              deriveImprovementContributorHash(config.improvementHashSecret!, scope.accountId, request.actor!.id),
+              withinCap
+            );
+      return reply.code(202).send({
+        schemaVersion: parsed.data.schemaVersion,
+        accepted: result.accepted,
+        duplicates: result.duplicates + ageRejected,
+        expiredPruned: result.expiredPruned
+      });
     } catch (error) {
       if (error instanceof ImprovementEventReplayConflictError) {
         return reply.code(409).send({ error: "improvement_event_replay_conflict" });

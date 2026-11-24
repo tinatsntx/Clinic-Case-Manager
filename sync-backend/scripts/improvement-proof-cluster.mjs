@@ -15,6 +15,13 @@
 // stop() shuts the cluster down (fast, then immediate, then kill) and removes the whole directory;
 // stopSync() is the same for process-exit paths. Children get a minimal environment (no PG*
 // variables), so nothing from the caller's environment can redirect them.
+//
+// Signal safety: a caller creates createProofClusterCleanup() and installs its exit/SIGINT/SIGTERM
+// handlers BEFORE calling startProofCluster({ cleanup }). startProofCluster hands the registry the
+// directory immediately after mkdtemp and the postmaster immediately after spawn (no await between
+// either step and its registration), so a signal at any point during startup (initdb, database
+// creation, readiness wait, socket verification) still stops the postmaster and removes the
+// directory.
 // No shebang: this file must stay importable by Vitest/vite-node.
 
 import { spawn, spawnSync } from "node:child_process";
@@ -78,12 +85,113 @@ function readPostmasterPid(dataDir) {
 
 const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
 
+/** Blocks the thread for `ms` (process-exit and signal paths cannot await). */
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * True while `pid` is a live process. A zombie (exited, not yet reaped: Node cannot reap a child
+ * while a synchronous exit or signal handler runs) counts as gone. Uses procfs where present.
+ */
+export function processAlive(pid) {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const state = stat.slice(stat.lastIndexOf(")") + 2).charAt(0);
+    return state !== "Z" && state !== "X";
+  } catch {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+function waitForExitSync(pid, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (processAlive(pid)) {
+    if (Date.now() >= deadline) return false;
+    sleepSync(25);
+  }
+  return true;
+}
+
+/**
+ * Cleanup registry for one proof cluster. Create it (and install the process exit/signal handlers
+ * that call stopSync) before startProofCluster, which registers each resource as soon as it exists:
+ *   trackRoot(root, dataDir, pgBin) right after mkdtemp;
+ *   trackChild(child) right after spawning the postmaster.
+ * stopSync() is synchronous and idempotent: it stops the postmaster (SIGQUIT, waiting for it to
+ * exit, SIGKILL if it does not), stops any postmaster still recorded in <dataDir>/postmaster.pid,
+ * and removes the whole directory.
+ */
+export function createProofClusterCleanup() {
+  let root = null;
+  let dataDir = null;
+  let pgBin = null;
+  let child = null;
+  let removed = false;
+  const childRunning = () => child !== null && child.exitCode === null && child.signalCode === null && processAlive(child.pid);
+  const removeRoot = () => {
+    if (root === null || removed) return;
+    removed = true;
+    rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  };
+  return {
+    trackRoot(trackedRoot, trackedDataDir, trackedPgBin) {
+      root = trackedRoot;
+      dataDir = trackedDataDir;
+      pgBin = trackedPgBin;
+    },
+    trackChild(trackedChild) {
+      child = trackedChild;
+    },
+    get root() {
+      return root;
+    },
+    get child() {
+      return child;
+    },
+    childRunning,
+    removeRoot,
+    stopSync() {
+      if (childRunning()) {
+        // Immediate shutdown; the postmaster takes its backends down with it before it exits.
+        try {
+          child.kill("SIGQUIT");
+        } catch {
+          // already gone
+        }
+        if (!waitForExitSync(child.pid, 10_000)) {
+          try {
+            child.kill("SIGKILL");
+          } catch {
+            // already gone
+          }
+          waitForExitSync(child.pid, 5_000);
+        }
+      }
+      if (dataDir !== null && pgBin !== null && existsSync(join(dataDir, "postmaster.pid"))) {
+        spawnSync(join(pgBin, "pg_ctl"), ["stop", "-D", dataDir, "-m", "immediate", "-w", "-t", "10"], { env: clusterEnv(), stdio: "ignore" });
+      }
+      removeRoot();
+    }
+  };
+}
+
 /**
  * Starts a fresh disposable cluster (see file header). Resolves with
  * { root, dataDir, socketDir, port, user, database, databaseUrl, postmasterPid, stop, stopSync }.
  * On any failure the directory is removed and the postmaster (if started) is stopped first.
  */
-export async function startProofCluster({ pgBin, database = proofDatabaseNamePrefix, timeoutMs = 60_000 } = {}) {
+export async function startProofCluster({
+  pgBin,
+  database = proofDatabaseNamePrefix,
+  timeoutMs = 60_000,
+  cleanup = createProofClusterCleanup()
+} = {}) {
   const binRefusal = checkPgBin(pgBin);
   if (binRefusal) throw new ProofClusterError(binRefusal);
   if (!database.startsWith(proofDatabaseNamePrefix) || !/^[a-z0-9_]+$/u.test(database)) {
@@ -91,30 +199,15 @@ export async function startProofCluster({ pgBin, database = proofDatabaseNamePre
   }
 
   const root = mkdtempSync(join(tmpdir(), proofClusterDirPrefix));
-  chmodSync(root, 0o700);
   const dataDir = join(root, "data");
+  // Registered before anything else can happen: a signal from here on removes the directory.
+  cleanup.trackRoot(root, dataDir, pgBin);
+  chmodSync(root, 0o700);
   let child = null;
   let stderr = "";
-  let removed = false;
 
-  const removeRoot = () => {
-    if (removed) return;
-    removed = true;
-    rmSync(root, { recursive: true, force: true });
-  };
-  const running = () => child !== null && child.exitCode === null && child.signalCode === null;
-  const stopSync = () => {
-    if (running()) {
-      // Immediate shutdown; the postmaster takes its backends down with it.
-      try {
-        child.kill("SIGQUIT");
-      } catch {
-        // already gone
-      }
-      spawnSync(join(pgBin, "pg_ctl"), ["stop", "-D", dataDir, "-m", "immediate", "-w", "-t", "10"], { env: clusterEnv(), stdio: "ignore" });
-    }
-    removeRoot();
-  };
+  const running = () => cleanup.childRunning();
+  const stopSync = () => cleanup.stopSync();
   const stop = async () => {
     if (running()) {
       const exited = new Promise((resolveExit) => child.once("exit", resolveExit));
@@ -128,7 +221,7 @@ export async function startProofCluster({ pgBin, database = proofDatabaseNamePre
         }
       }
     }
-    removeRoot();
+    cleanup.stopSync();
   };
 
   try {
@@ -170,6 +263,8 @@ export async function startProofCluster({ pgBin, database = proofDatabaseNamePre
       ],
       { env: clusterEnv(), stdio: ["ignore", "ignore", "pipe"] }
     );
+    // Registered in the same synchronous step as the spawn: a signal from here on stops it.
+    cleanup.trackChild(child);
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk) => {
       stderr = `${stderr}${chunk}`.slice(-4_000);

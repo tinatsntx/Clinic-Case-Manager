@@ -42,7 +42,7 @@ import {
   // @ts-expect-error -- plain .mjs dev-only proof guard without type declarations
 } from "../scripts/improvement-proof-db-guard.mjs";
 // @ts-expect-error -- plain .mjs dev-only proof cluster helper without type declarations
-import { checkPgBin, ProofClusterError, startProofCluster } from "../scripts/improvement-proof-cluster.mjs";
+import { checkPgBin, processAlive, ProofClusterError, startProofCluster } from "../scripts/improvement-proof-cluster.mjs";
 
 // Synthetic, local-only endpoint pieces. Socket URLs carry no userinfo, and the TCP URLs are built
 // by concatenation, so no source line holds a credentialed database URL literal (the Web Sync CI
@@ -810,6 +810,117 @@ describe("improvement proof disposable cluster helper", () => {
       rmSync(scratch, { recursive: true, force: true });
     }
   });
+});
+
+/**
+ * Spawns the proof script with TMPDIR=`scratch` (so its fresh cluster directory lands there) and
+ * `pgBin`, then resolves once `ready(scratch)` returns a value, with that value and the child.
+ */
+async function spawnProofUntil<T>(scratch: string, pgBin: string, ready: (scratch: string) => T | null, timeoutMs = 30_000) {
+  const child = spawn(process.execPath, ["scripts/improvement-analysis-local-proof.mjs"], {
+    cwd: backendRoot,
+    env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? tmpdir(), TMPDIR: scratch, IMPROVEMENT_PROOF_PG_BIN: pgBin },
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  let output = "";
+  child.stdout!.on("data", (chunk) => (output += String(chunk)));
+  child.stderr!.on("data", (chunk) => (output += String(chunk)));
+  const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolveExit) =>
+    child.once("exit", (code, signal) => resolveExit({ code, signal }))
+  );
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = ready(scratch);
+    if (value !== null) return { child, value, exited, output: () => output };
+    if (child.exitCode !== null || Date.now() > deadline) {
+      child.kill("SIGKILL");
+      throw new Error(`proof never reached the startup window: ${output.slice(-600)}`);
+    }
+    await new Promise((resolveSleep) => setTimeout(resolveSleep, 25));
+  }
+}
+
+async function waitUntilGone(pid: number, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (processAlive(pid) && Date.now() < deadline) await new Promise((resolveSleep) => setTimeout(resolveSleep, 25));
+  return !processAlive(pid);
+}
+
+describe("improvement proof cleans up when terminated during cluster startup", () => {
+  it.each([
+    ["SIGTERM", 143],
+    ["SIGINT", 130]
+  ] as const)(
+    "%s after the postmaster is spawned but before readiness verification stops it and removes its directory",
+    async (signal, exitCode) => {
+      // Fake cluster binaries: initdb only creates the data directory; single-user database creation
+      // succeeds; the server-mode "postmaster" records its pid and then never becomes ready (it writes
+      // no postmaster.pid), so the proof stays inside startProofCluster's readiness wait.
+      const bin = mkdtempSync(join(tmpdir(), "ccm-proof-bin-"));
+      const scratch = realpathSync(mkdtempSync(join(tmpdir(), "ccm-proof-signal-")));
+      writeFileSync(join(bin, "initdb"), '#!/bin/sh\nmkdir -p "$2"\n', { mode: 0o755 });
+      writeFileSync(join(bin, "pg_ctl"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      writeFileSync(
+        join(bin, "postgres"),
+        '#!/bin/sh\nif [ "$1" = "--single" ]; then cat >/dev/null; exit 0; fi\necho $$ > "$2/synthetic-postmaster-pid.tmp"\nmv "$2/synthetic-postmaster-pid.tmp" "$2/synthetic-postmaster-pid"\nexec sleep 600\n',
+        { mode: 0o755 }
+      );
+      let postmasterPid = 0;
+      try {
+        const run = await spawnProofUntil(scratch, bin, (dir) => {
+          for (const entry of readdirSync(dir)) {
+            const pidFile = join(dir, entry, "data", "synthetic-postmaster-pid");
+            if (existsSync(pidFile)) return { root: join(dir, entry), pid: Number(readFileSync(pidFile, "utf8").trim()) };
+          }
+          return null;
+        });
+        postmasterPid = run.value.pid;
+        expect(run.value.root.startsWith(join(scratch, "ccm-improvement-proof-"))).toBe(true);
+        expect(processAlive(postmasterPid)).toBe(true);
+        expect(existsSync(run.value.root)).toBe(true);
+        // Still in startup: the readiness wait has not finished, so no proof step has run.
+        expect(run.output()).not.toContain("00 started");
+
+        run.child.kill(signal);
+        const exit = await run.exited;
+        expect(exit).toEqual({ code: exitCode, signal: null });
+        expect(await waitUntilGone(postmasterPid)).toBe(true);
+        expect(existsSync(run.value.root)).toBe(false);
+        expect(readdirSync(scratch)).toEqual([]);
+      } finally {
+        if (postmasterPid > 0 && processAlive(postmasterPid)) process.kill(postmasterPid, "SIGKILL");
+        rmSync(bin, { recursive: true, force: true });
+        rmSync(scratch, { recursive: true, force: true });
+      }
+    },
+    60_000
+  );
+
+  it("SIGTERM while initdb is still running (directory exists, no postmaster yet) removes the directory", async () => {
+    const bin = mkdtempSync(join(tmpdir(), "ccm-proof-bin-"));
+    const scratch = realpathSync(mkdtempSync(join(tmpdir(), "ccm-proof-signal-")));
+    // initdb marks that it started, then takes a while; the proof is blocked in startProofCluster.
+    writeFileSync(join(bin, "initdb"), '#!/bin/sh\nmkdir -p "$2"\ntouch "$2/synthetic-initdb-started"\nsleep 2\n', { mode: 0o755 });
+    writeFileSync(join(bin, "pg_ctl"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    writeFileSync(join(bin, "postgres"), '#!/bin/sh\nif [ "$1" = "--single" ]; then cat >/dev/null; exit 0; fi\nexec sleep 600\n', { mode: 0o755 });
+    try {
+      const run = await spawnProofUntil(scratch, bin, (dir) => {
+        for (const entry of readdirSync(dir)) {
+          if (existsSync(join(dir, entry, "data", "synthetic-initdb-started"))) return join(dir, entry);
+        }
+        return null;
+      });
+      run.child.kill("SIGTERM");
+      const exit = await run.exited;
+      expect(exit).toEqual({ code: 143, signal: null });
+      expect(existsSync(run.value)).toBe(false);
+      expect(readdirSync(scratch)).toEqual([]);
+      expect(run.output()).not.toContain("00 started");
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  }, 60_000);
 });
 
 describe("dotenv stays out of imported modules", () => {

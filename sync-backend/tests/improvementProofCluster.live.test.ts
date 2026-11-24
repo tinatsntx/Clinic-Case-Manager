@@ -3,9 +3,9 @@
 // postgres (locally: the embedded-postgres native bin); otherwise every test is skipped. Each run
 // starts a fresh cluster in a private mkdtemp directory (no TCP, socket in that directory only) and
 // removes it afterwards. Nothing here connects to any other database.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdtempSync, chmodSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, chmodSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { connect as netConnect, createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -15,12 +15,18 @@ import { buildApp } from "../src/app";
 import { testConfig } from "../src/config";
 import { runMigrations } from "../src/db/migrate";
 import type { CaseProofAccountMembershipRecord, CaseProofAccountStore } from "../src/platform/caseProofAccountStoreContract";
-import { improvementEventSchemaVersion, improvementSchemaVersion, type ImprovementEventInput } from "../src/platform/improvementContracts";
+import {
+  improvementEventBatchSchemaVersion,
+  improvementEventSchemaVersion,
+  improvementSchemaVersion,
+  maxClientTimestampLength,
+  type ImprovementEventInput
+} from "../src/platform/improvementContracts";
 import { planImprovementAnalysis } from "../src/platform/improvementAnalysisRun";
 import type { ImprovementAccountScope } from "../src/platform/improvementStore";
 import { PostgresImprovementStore } from "../src/platform/postgresImprovementStore";
 // @ts-expect-error -- plain .mjs dev-only proof cluster helper without type declarations
-import { startProofCluster } from "../scripts/improvement-proof-cluster.mjs";
+import { processAlive, startProofCluster } from "../scripts/improvement-proof-cluster.mjs";
 import {
   checkProofDatabaseContent,
   guardEnvironment,
@@ -348,4 +354,212 @@ describe.runIf(live)("proof's own disposable cluster (live PostgreSQL)", () => {
     await expect(pool.query("SELECT '2026-01-01T00:00:00+16:00'::timestamptz")).rejects.toThrow(/out of range/u);
     expect((await pool.query("SELECT '2026-01-01T00:00:00+15:59'::timestamptz IS NOT NULL AS ok")).rows[0].ok).toBe(true);
   }, 60_000);
+
+  it("rejects a mixed event batch and admin writes whose timestamp exceeds PostgreSQL's parser buffer with 400 and zero rows", async () => {
+    const accountId = randomUUID();
+    const actorId = `synthetic-proof-timestamp-admin-${accountId}`;
+    await insertProofAccount(accountId);
+    const overlong = `2000-01-01T00:00:00.${"0".repeat(200)}Z`;
+    // Control on real PostgreSQL 16: the literal Zod and Date.parse accept is invalid input here, so
+    // an unguarded INSERT would fail and roll the whole batch back as a server error.
+    await expect(pool.query("SELECT $1::timestamptz", [overlong])).rejects.toThrow(/invalid input syntax/u);
+    const atLimit = `2000-01-01T00:00:00.${"0".repeat(maxClientTimestampLength - 21)}Z`;
+    expect((await pool.query("SELECT $1::timestamptz IS NOT NULL AS ok", [atLimit])).rows[0].ok).toBe(true);
+
+    const counts = async () =>
+      (
+        await pool.query(
+          `SELECT
+             (SELECT COUNT(*) FROM improvement_events WHERE account_id = $1)::int AS events,
+             (SELECT COUNT(*) FROM improvement_daily_aggregates WHERE account_id = $1)::int AS aggregates,
+             (SELECT COUNT(*) FROM improvement_candidates WHERE account_id = $1)::int AS candidates,
+             (SELECT COUNT(*) FROM improvement_releases WHERE account_id = $1)::int AS releases`,
+          [accountId]
+        )
+      ).rows[0];
+    const membership: CaseProofAccountMembershipRecord = {
+      membershipId: randomUUID(),
+      accountId,
+      accountKind: "demo",
+      userId: actorId,
+      role: "admin",
+      membershipStatus: "active",
+      synthetic: true,
+      createdAt: "2026-08-20T00:00:00.000Z",
+      updatedAt: "2026-08-20T00:00:00.000Z",
+      deletedAt: null,
+      deleted: false,
+      active: true
+    };
+    const accounts = {
+      listMembershipsForUser: async () => [membership],
+      getAccountById: async () => null,
+      getMembership: async () => null,
+      getMembershipForUser: async () => null
+    } as unknown as CaseProofAccountStore;
+    const app = buildApp({
+      config: testConfig({ improvementSystemEnabled: true, improvementHashSecret: hashSecret }),
+      caseProofAccountStore: accounts,
+      improvementStore: new PostgresImprovementStore(pool as never)
+    });
+    const headers = { "x-dev-user": actorId, "x-dev-role": "viewer" };
+    const event = (occurredAt: string) => ({
+      schemaVersion: improvementEventSchemaVersion,
+      eventId: randomUUID(),
+      workflowRunId: randomUUID(),
+      occurredAt,
+      appSurface: "web",
+      workflow: "case_management",
+      stage: "capture",
+      eventType: "workflow_started",
+      appVersion: "0.1.0",
+      buildVersion: "1",
+      configurationVersion: "builtin.v1"
+    });
+    try {
+      const valid = event(new Date(Date.now() - 60_000).toISOString());
+      const mixed = await app.inject({
+        method: "POST",
+        url: "/v1/improvement/events/batch",
+        headers,
+        payload: { schemaVersion: improvementEventBatchSchemaVersion, events: [valid, event(overlong)] }
+      });
+      expect(mixed.statusCode).toBe(400);
+      expect(mixed.json()).toEqual({ error: "invalid_improvement_event_batch" });
+      expect(await counts()).toEqual({ events: 0, aggregates: 0, candidates: 0, releases: 0 });
+
+      for (const [url, payload, error] of [
+        [
+          "/v1/improvement/admin/candidates",
+          {
+            schemaVersion: improvementSchemaVersion,
+            candidateId: randomUUID(),
+            evaluationReceiptId: randomUUID(),
+            observedProblemCode: "low_completion",
+            hypothesisCode: "simplify_layout",
+            changeKind: "runtime_configuration",
+            targetMetric: "completion_rate",
+            riskClass: "nonclinical_runtime",
+            baselineConfigVersion: "builtin.v1",
+            candidateConfigVersion: "candidate.v1",
+            rollbackConfigVersion: "builtin.v1",
+            proposedConfig: {
+              layoutDensity: "compact",
+              defaultTab: "cases",
+              defaultSort: "updated_desc",
+              optionalShortcuts: ["new_case"],
+              workflowPresentation: "guided"
+            },
+            baselineMetricBasisPoints: 8000,
+            candidateMetricBasisPoints: 8500,
+            sampleCount: 100,
+            hardGateStatus: "passed",
+            dataQualityStatus: "clear",
+            correctionRegressionStatus: "clear",
+            reworkRegressionStatus: "clear",
+            errorRegressionStatus: "clear",
+            abandonmentRegressionStatus: "clear",
+            expiresAt: overlong
+          },
+          "invalid_improvement_candidate"
+        ],
+        [
+          "/v1/improvement/admin/releases",
+          {
+            schemaVersion: improvementSchemaVersion,
+            releaseId: randomUUID(),
+            candidateId: randomUUID(),
+            stage: "synthetic",
+            expectedCandidateRevision: 1,
+            expiresAt: "2026-09-20T00:00:00+16:00"
+          },
+          "invalid_improvement_release"
+        ]
+      ] as const) {
+        const response = await app.inject({ method: "POST", url, headers, payload });
+        expect(response.statusCode, url).toBe(400);
+        expect(response.json(), url).toEqual({ error });
+      }
+      expect(await counts()).toEqual({ events: 0, aggregates: 0, candidates: 0, releases: 0 });
+
+      // The same valid event alone is stored, so the 400 above came from the bound, not the fixture.
+      const alone = await app.inject({
+        method: "POST",
+        url: "/v1/improvement/events/batch",
+        headers,
+        payload: { schemaVersion: improvementEventBatchSchemaVersion, events: [valid] }
+      });
+      expect(alone.statusCode).toBe(202);
+      expect(await counts()).toMatchObject({ events: 1, candidates: 0, releases: 0 });
+    } finally {
+      await app.close();
+    }
+  }, 60_000);
+});
+
+describe.runIf(live)("proof terminated while its real PostgreSQL cluster is starting (live PostgreSQL)", () => {
+  it("SIGTERM after a real postmaster is up but before the proof's readiness verification stops it and removes its directory", async () => {
+    // initdb and pg_ctl are the real binaries. The server-mode "postgres" wrapper runs the real
+    // postmaster as its own child instead of exec'ing it, so postmaster.pid never names the proof's
+    // direct child and the proof stays in startProofCluster's readiness wait with a real, ready
+    // postmaster and its data directory on disk.
+    const realBin = realpathSync(pgBin);
+    const bin = mkdtempSync(join(tmpdir(), "ccm-proof-live-bin-"));
+    const scratch = realpathSync(mkdtempSync(join(tmpdir(), "ccm-proof-live-signal-")));
+    writeFileSync(join(bin, "initdb"), `#!/bin/sh\nexec "${realBin}/initdb" "$@"\n`, { mode: 0o755 });
+    writeFileSync(join(bin, "pg_ctl"), `#!/bin/sh\nexec "${realBin}/pg_ctl" "$@"\n`, { mode: 0o755 });
+    writeFileSync(
+      join(bin, "postgres"),
+      `#!/bin/sh\nif [ "$1" = "--single" ]; then exec "${realBin}/postgres" "$@"; fi\n"${realBin}/postgres" "$@" &\nwait\n`,
+      { mode: 0o755 }
+    );
+    const proof = spawn(process.execPath, ["scripts/improvement-analysis-local-proof.mjs"], {
+      cwd: backendRoot,
+      env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? tmpdir(), TMPDIR: scratch, IMPROVEMENT_PROOF_PG_BIN: bin },
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    let output = "";
+    proof.stdout!.on("data", (chunk) => (output += String(chunk)));
+    proof.stderr!.on("data", (chunk) => (output += String(chunk)));
+    const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolveExit) =>
+      proof.once("exit", (code, signal) => resolveExit({ code, signal }))
+    );
+    let postmasterPid = 0;
+    let root = "";
+    try {
+      const deadline = Date.now() + 60_000;
+      while (postmasterPid === 0) {
+        for (const entry of readdirSync(scratch)) {
+          try {
+            const lines = readFileSync(join(scratch, entry, "data", "postmaster.pid"), "utf8").split("\n");
+            if ((lines[7] ?? "").trim() === "ready") {
+              postmasterPid = Number(lines[0]);
+              root = join(scratch, entry);
+            }
+          } catch {
+            // not written yet
+          }
+        }
+        if (postmasterPid === 0) {
+          if (proof.exitCode !== null || Date.now() > deadline) throw new Error(`no ready postmaster: ${output.slice(-600)}`);
+          await new Promise((resolveSleep) => setTimeout(resolveSleep, 25));
+        }
+      }
+      expect(processAlive(postmasterPid)).toBe(true);
+      expect(output).not.toContain("00 started");
+
+      proof.kill("SIGTERM");
+      expect(await exited).toEqual({ code: 143, signal: null });
+      const goneBy = Date.now() + 15_000;
+      while (processAlive(postmasterPid) && Date.now() < goneBy) await new Promise((resolveSleep) => setTimeout(resolveSleep, 25));
+      expect(processAlive(postmasterPid)).toBe(false);
+      expect(existsSync(root)).toBe(false);
+      expect(readdirSync(scratch)).toEqual([]);
+    } finally {
+      if (proof.exitCode === null) proof.kill("SIGKILL");
+      if (postmasterPid > 0 && processAlive(postmasterPid)) process.kill(postmasterPid, "SIGKILL");
+      rmSync(bin, { recursive: true, force: true });
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  }, 120_000);
 });

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { APP_LOG_REDACTION_PATHS, buildApp } from "../src/app";
 import { testConfig } from "../src/config";
 import type {
@@ -12,6 +13,8 @@ import {
   improvementEventBatchSchemaVersion,
   improvementEventSchemaVersion,
   improvementSchemaVersion,
+  maxClientTimestampLength,
+  postgresTimestamptzRepresentable,
   type ImprovementCandidateInput,
   type ImprovementReleaseInput,
   type ImprovementRollbackInput
@@ -40,7 +43,6 @@ import {
   syntheticAnalysisNow
 } from "./helpers/improvementAnalysisFixtures";
 import { InMemoryImprovementStore } from "./helpers/inMemoryImprovementStore";
-import { postgresTimestamptzRepresentable } from "../src/routes/improvement";
 
 const actorId = "synthetic-user-1";
 const accountId = "10000000-0000-4000-8000-000000000001";
@@ -205,6 +207,34 @@ function event(overrides: Record<string, unknown> = {}) {
     modelLabel: "safe-model.v1",
     count: 1,
     ...overrides
+  };
+}
+
+/** "2000-01-01T00:00:00.<zeros>Z" padded to exactly `length` characters (length >= 22). */
+function fractionLiteral(length: number): string {
+  return `2000-01-01T00:00:00.${"0".repeat(length - 21)}Z`;
+}
+
+/** Astra's reproduction: accepted by Zod and Date.parse, beyond PostgreSQL 16's 149-character parser limit. */
+const overlongFractionLiteral = `2000-01-01T00:00:00.${"0".repeat(200)}Z`;
+
+const unrepresentableTimestamps: Array<[string, string]> = [
+  ["year 0000 (PostgreSQL has no year zero)", "0000-01-01T00:00:00Z"],
+  ["year 0000 with an offset that lands in year 0001 UTC", "0000-12-31T23:00:00-02:00"],
+  ["a UTC offset beyond +15:59", "2026-01-01T00:00:00+16:00"],
+  ["a UTC offset beyond -15:59", "2026-01-01T00:00:00-23:59"],
+  ["a 200-digit fractional second (overlong literal)", overlongFractionLiteral],
+  ["one character beyond the shared length bound", fractionLiteral(maxClientTimestampLength + 1)]
+];
+
+function releaseInput(): ImprovementReleaseInput {
+  return {
+    schemaVersion: improvementSchemaVersion,
+    releaseId: "90000000-0000-4000-8000-000000000009",
+    candidateId: "50000000-0000-4000-8000-000000000005",
+    stage: "synthetic",
+    expectedCandidateRevision: 1,
+    expiresAt: "2026-09-20T00:00:00.000Z"
   };
 }
 
@@ -464,12 +494,7 @@ describe("bounded improvement routes", () => {
     }
   });
 
-  it.each([
-    ["year 0000 (PostgreSQL has no year zero)", "0000-01-01T00:00:00Z"],
-    ["year 0000 with an offset that lands in year 0001 UTC", "0000-12-31T23:00:00-02:00"],
-    ["a UTC offset beyond +15:59", "2026-01-01T00:00:00+16:00"],
-    ["a UTC offset beyond -15:59", "2026-01-01T00:00:00-23:59"]
-  ])(
+  it.each(unrepresentableTimestamps)(
     "rejects a batch whose event timestamp PostgreSQL cannot represent (%s) with 400 before membership or storage, alongside a valid old event",
     async (_label, occurredAt) => {
       const accounts = new FakeAccountStore();
@@ -482,10 +507,11 @@ describe("bounded improvement routes", () => {
       });
       const validOld = event({ eventId: "30000000-0000-4000-8000-0000000000d1", occurredAt: "2000-01-01T00:00:00Z" });
       const unrepresentable = event({ eventId: "30000000-0000-4000-8000-0000000000d2", occurredAt });
-      // The contract validator alone accepts both (and Date.parse is finite), which is why the route
-      // must check PostgreSQL representability itself.
-      expect(improvementEventBatchSchema.safeParse({ schemaVersion: improvementEventBatchSchemaVersion, events: [validOld, unrepresentable] }).success).toBe(true);
+      // Zod's bare datetime validator and Date.parse both accept the value; only the shared
+      // representability bound in the contract schema rejects it.
+      expect(z.string().datetime({ offset: true }).safeParse(occurredAt).success).toBe(true);
       expect(Number.isFinite(Date.parse(occurredAt))).toBe(true);
+      expect(improvementEventBatchSchema.safeParse({ schemaVersion: improvementEventBatchSchemaVersion, events: [validOld, unrepresentable] }).success).toBe(false);
       try {
         const rejected = await app.inject({
           method: "POST",
@@ -521,12 +547,53 @@ describe("bounded improvement routes", () => {
       "2026-01-01T00:00:00+15:59",
       "2026-01-01T00:00:00-15:59",
       "2026-01-01T00:00:00-00:00",
-      new Date().toISOString()
+      new Date().toISOString(),
+      fractionLiteral(maxClientTimestampLength)
     ]) {
       expect(postgresTimestamptzRepresentable(occurredAt), occurredAt).toBe(true);
     }
-    for (const occurredAt of ["0000-01-01T00:00:00Z", "0000-06-30T12:00:00+01:00", "2026-01-01T00:00:00+16:00", "2026-01-01T00:00:00-16:01", "not-a-time"]) {
-      expect(postgresTimestamptzRepresentable(occurredAt), occurredAt).toBe(false);
+    for (const occurredAt of [
+      "0000-01-01T00:00:00Z",
+      "0000-06-30T12:00:00+01:00",
+      "2026-01-01T00:00:00+16:00",
+      "2026-01-01T00:00:00-16:01",
+      "not-a-time",
+      fractionLiteral(maxClientTimestampLength + 1),
+      overlongFractionLiteral
+    ]) {
+      expect(postgresTimestamptzRepresentable(occurredAt), occurredAt.slice(0, 40)).toBe(false);
+    }
+  });
+
+  it.each([
+    ["candidate", "/v1/improvement/admin/candidates"],
+    ["release", "/v1/improvement/admin/releases"]
+  ] as const)("rejects an admin %s whose expiresAt PostgreSQL cannot represent with 400 before membership or storage", async (kind, url) => {
+    const accounts = new FakeAccountStore();
+    accounts.memberships = [membership("admin")];
+    const improvements = new FakeImprovementStore();
+    const app = buildApp({
+      config: testConfig({ improvementSystemEnabled: true, improvementHashSecret: hashSecret }),
+      caseProofAccountStore: accounts,
+      improvementStore: improvements
+    });
+    const body = (expiresAt: string) => (kind === "candidate" ? { ...candidate(), expiresAt } : { ...releaseInput(), expiresAt });
+    try {
+      for (const [label, expiresAt] of unrepresentableTimestamps) {
+        expect(z.string().datetime({ offset: true }).safeParse(expiresAt).success, label).toBe(true);
+        const response = await app.inject({ method: "POST", url, headers, payload: body(expiresAt) });
+        expect(response.statusCode, label).toBe(400);
+        expect(response.json(), label).toEqual({ error: `invalid_improvement_${kind}` });
+      }
+      expect(accounts.lookups).toEqual([]);
+      expect(improvements.candidateCalls).toEqual([]);
+      expect(improvements.releaseCalls).toEqual([]);
+
+      const accepted = await app.inject({ method: "POST", url, headers, payload: body("2026-09-20T00:00:00.000+15:59") });
+      expect(accepted.statusCode).toBe(201);
+      expect(improvements.candidateCalls.length + improvements.releaseCalls.length).toBe(1);
+    } finally {
+      await app.close();
     }
   });
 

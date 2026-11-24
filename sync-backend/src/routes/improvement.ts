@@ -73,32 +73,15 @@ async function exactScope(
  * The +5 minute future clock-skew bound stays a whole-batch 400, not a per-item result: the
  * deployed receipt contract has no per-item field (a partial receipt would also be retried
  * forever), and a skewed timestamp stops being "future" once the server clock passes it, so the
- * client's unchanged retry later succeeds. Full schema validation is unchanged.
+ * client's unchanged retry later succeeds. Full schema validation is unchanged; it includes the
+ * shared PostgreSQL-representability and length bound (postgresTimestamptzRepresentable in
+ * improvementContracts), so an unstorable timestamp is also a whole-batch 400 before any write.
  */
 const maxFutureClockSkewMs = 5 * 60 * 1_000;
 
 function notInFuture(occurredAt: string, now = Date.now()): boolean {
   const timestamp = Date.parse(occurredAt);
   return Number.isFinite(timestamp) && timestamp <= now + maxFutureClockSkewMs;
-}
-
-/** PostgreSQL 16 timestamptz input accepts UTC offsets up to +/-15:59 (minutes). */
-const maxPostgresUtcOffsetMinutes = 15 * 60 + 59;
-
-/**
- * True when PostgreSQL can store `occurredAt` (already a valid ISO-8601 datetime per the contract
- * schema) as timestamptz. The validator and Date.parse accept two forms PostgreSQL rejects, which
- * would otherwise fail the INSERT and roll the whole batch back as a server error:
- *   - year 0000 (PostgreSQL's input has no year zero: 1 BC precedes 1 AD);
- *   - a UTC offset beyond +/-15:59 (the validator accepts up to +/-23:59).
- * Like the future-skew bound this is a whole-batch 400 checked before the store runs. Old events
- * are still accepted down to 0001-01-01T00:00:00Z (see the age note above).
- */
-export function postgresTimestamptzRepresentable(occurredAt: string): boolean {
-  const match = /^(\d{4})-\d{2}-\d{2}T[^Zz+-]+(?:[Zz]|([+-])(\d{2}):?(\d{2}))$/u.exec(occurredAt);
-  if (!match || Number(match[1]) < 1) return false;
-  if (match[2] !== undefined && Number(match[3]) * 60 + Number(match[4]) > maxPostgresUtcOffsetMinutes) return false;
-  return Number.isFinite(Date.parse(occurredAt));
 }
 
 function adminAllowed(scope: ImprovementAccountScope, reply: FastifyReply): boolean {
@@ -133,7 +116,7 @@ export function registerImprovementRoutes(
     const parsed = improvementEventBatchSchema.safeParse(request.body);
     if (
       !parsed.success ||
-      parsed.data.events.some((event) => !notInFuture(event.occurredAt) || !postgresTimestamptzRepresentable(event.occurredAt))
+      parsed.data.events.some((event) => !notInFuture(event.occurredAt))
     ) {
       return reply.code(400).send({ error: "invalid_improvement_event_batch" });
     }

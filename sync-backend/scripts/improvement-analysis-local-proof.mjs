@@ -53,7 +53,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
-import { checkPgBin, proofClusterDatabaseUrl, startProofCluster } from "./improvement-proof-cluster.mjs";
+import { checkPgBin, createProofClusterCleanup, proofClusterDatabaseUrl, startProofCluster } from "./improvement-proof-cluster.mjs";
 import {
   checkProofDatabaseContent,
   checkSocketDirectory,
@@ -536,21 +536,33 @@ async function main() {
   if (parentRefusal) refuse(parentRefusal);
 
   console.log("Synthetic improvement analysis local proof (its own disposable cluster only).");
-  const cluster = await startProofCluster({ pgBin: process.env.IMPROVEMENT_PROOF_PG_BIN });
-  const stopClusterSync = () => cluster.stopSync();
-  process.once("exit", stopClusterSync);
-  for (const signal of ["SIGINT", "SIGTERM"]) {
-    process.once(signal, () => {
-      cluster.stopSync();
-      process.exit(130);
-    });
+  // Cleanup is installed BEFORE startup: startProofCluster registers the directory right after
+  // mkdtemp and the postmaster right after spawn, so a signal while the cluster is still starting
+  // (initdb, readiness wait, socket verification) stops the postmaster and removes the directory.
+  const cleanup = createProofClusterCleanup();
+  const stopClusterSync = () => cleanup.stopSync();
+  const signalHandlers = new Map();
+  for (const [signal, exitCode] of [["SIGINT", 130], ["SIGTERM", 143]]) {
+    const handler = () => {
+      cleanup.stopSync();
+      process.exit(exitCode);
+    };
+    signalHandlers.set(signal, handler);
+    process.once(signal, handler);
   }
+  process.once("exit", stopClusterSync);
   try {
-    await runProof(cluster);
+    const cluster = await startProofCluster({ pgBin: process.env.IMPROVEMENT_PROOF_PG_BIN, cleanup });
+    try {
+      await runProof(cluster);
+    } finally {
+      await cluster.stop();
+      console.log(`Disposable cluster stopped and removed (${cluster.root}).`);
+    }
   } finally {
-    await cluster.stop();
+    cleanup.stopSync();
     process.removeListener("exit", stopClusterSync);
-    console.log(`Disposable cluster stopped and removed (${cluster.root}).`);
+    for (const [signal, handler] of signalHandlers) process.removeListener(signal, handler);
   }
 }
 
@@ -1351,6 +1363,77 @@ async function runProofSteps(db, databaseUrl, postmasterPid, cluster) {
         afterValidOld.rows[0].rows === 4,
       "18h year-0000 / +16:00-offset event -> 400 before the store (nothing stored); the valid old event alone -> 202",
       `${withYearZero.status}/${withFarOffset.status}, rows ${afterUnrepresentable.rows[0].rows}; alone ${validOldAlone.status}, rows ${afterValidOld.rows[0].rows}`
+    );
+
+    // 18i. A timestamp literal longer than PostgreSQL's datetime parser buffer (Zod and Date.parse
+    //      accept 200 fractional-second zeroes) rejects its mixed batch with 400 and zero writes; the
+    //      same shared bound covers admin candidate and release expiresAt (400 before any write).
+    const overlongTimestamp = `2000-01-01T00:00:00.${"0".repeat(200)}Z`;
+    const overlongValid = syntheticEvents(aggregateAccountId, "overlong-valid", "builtin.v1", { started: 1, completed: 0, succeeded: 0 });
+    const overlongEvent = syntheticEvents(aggregateAccountId, "overlong-literal", "builtin.v1", { started: 1, completed: 0, succeeded: 0 }, overlongTimestamp);
+    const writeCounts = async () =>
+      (
+        await db.query(
+          `SELECT
+             (SELECT COUNT(*) FROM improvement_events WHERE account_id = $1)::int AS events,
+             (SELECT COUNT(*) FROM improvement_candidates WHERE account_id = $1)::int AS candidates,
+             (SELECT COUNT(*) FROM improvement_releases WHERE account_id = $1)::int AS releases`,
+          [aggregateAccountId]
+        )
+      ).rows[0];
+    const beforeOverlong = await writeCounts();
+    const overlongBatch = await api("POST", "/v1/improvement/events/batch", {
+      user: aggregateOwner,
+      body: { schemaVersion: BATCH_SCHEMA, events: [...overlongValid, ...overlongEvent] }
+    });
+    const overlongCandidate = await api("POST", "/v1/improvement/admin/candidates", {
+      user: aggregateOwner,
+      body: {
+        schemaVersion: SCHEMA_VERSION,
+        candidateId: randomUUID(),
+        evaluationReceiptId: randomUUID(),
+        observedProblemCode: "low_completion",
+        hypothesisCode: "simplify_layout",
+        changeKind: "runtime_configuration",
+        targetMetric: "completion_rate",
+        riskClass: "nonclinical_runtime",
+        baselineConfigVersion: "builtin.v1",
+        candidateConfigVersion: "candidate.v1",
+        rollbackConfigVersion: "builtin.v1",
+        proposedConfig: {
+          layoutDensity: "compact",
+          defaultTab: "cases",
+          defaultSort: "updated_desc",
+          optionalShortcuts: ["new_case"],
+          workflowPresentation: "guided"
+        },
+        baselineMetricBasisPoints: 8000,
+        candidateMetricBasisPoints: 8500,
+        sampleCount: 100,
+        hardGateStatus: "passed",
+        dataQualityStatus: "clear",
+        correctionRegressionStatus: "clear",
+        reworkRegressionStatus: "clear",
+        errorRegressionStatus: "clear",
+        abandonmentRegressionStatus: "clear",
+        expiresAt: overlongTimestamp
+      }
+    });
+    const farOffsetRelease = await api("POST", "/v1/improvement/admin/releases", {
+      user: aggregateOwner,
+      body: { ...releaseBody(randomUUID(), 1, "synthetic", randomUUID()), expiresAt: "2026-09-20T00:00:00+16:00" }
+    });
+    const afterOverlong = await writeCounts();
+    check(
+      overlongBatch.status === 400 &&
+        overlongBatch.json?.error === "invalid_improvement_event_batch" &&
+        overlongCandidate.status === 400 &&
+        overlongCandidate.json?.error === "invalid_improvement_candidate" &&
+        farOffsetRelease.status === 400 &&
+        farOffsetRelease.json?.error === "invalid_improvement_release" &&
+        JSON.stringify(afterOverlong) === JSON.stringify(beforeOverlong),
+      "18i 200-zero fractional literal in a mixed batch -> 400, zero writes; overlong candidate / +16:00 release expiresAt -> 400, zero writes",
+      `${overlongBatch.status}/${overlongCandidate.status}/${farOffsetRelease.status}; before ${JSON.stringify(beforeOverlong)} after ${JSON.stringify(afterOverlong)}`
     );
   } catch (error) {
     fail("unexpected error", error instanceof Error ? error.message : String(error));

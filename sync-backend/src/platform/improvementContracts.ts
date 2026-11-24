@@ -12,7 +12,43 @@ const versionTokenSchema = z
   .regex(/^[A-Za-z0-9][A-Za-z0-9.:-]*$/u, "Expected a bounded version token.")
   .refine((value) => /\d/u.test(value) || value === "web.local", "Expected a versioned token.");
 
-const isoTimestampSchema = z.string().datetime({ offset: true });
+/**
+ * Longest client timestamp literal accepted anywhere an improvement contract sends one to SQL.
+ * PostgreSQL 16's datetime parser rejects literals of 150+ characters as invalid syntax (its work
+ * buffer is MAXDATELEN + MAXDATEFIELDS), while the Zod datetime validator and Date.parse accept any
+ * number of fractional-second digits. A canonical "YYYY-MM-DDTHH:MM:SS.ffffff+HH:MM" literal is 32
+ * characters, so 64 leaves room for extra precision with a wide margin below PostgreSQL's limit.
+ */
+export const maxClientTimestampLength = 64;
+
+/** PostgreSQL 16 timestamptz input accepts UTC offsets up to +/-15:59 (minutes). */
+const maxPostgresUtcOffsetMinutes = 15 * 60 + 59;
+
+/**
+ * True when PostgreSQL 16 can store `value` (an ISO-8601 datetime string) as timestamptz. This is the
+ * single shared bound for every client timestamp that reaches SQL (event and safety-signal
+ * occurredAt, candidate and release expiresAt). The Zod validator and Date.parse accept three forms
+ * PostgreSQL rejects, any of which would otherwise fail the INSERT and surface as a 500 (rolling a
+ * whole event batch back):
+ *   - a literal of 150+ characters (unbounded fractional-second digits);
+ *   - year 0000 (PostgreSQL's input has no year zero: 1 BC precedes 1 AD);
+ *   - a UTC offset beyond +/-15:59 (the validator accepts up to +/-23:59).
+ * Old values are still accepted down to 0001-01-01T00:00:00Z.
+ */
+export function postgresTimestamptzRepresentable(value: string): boolean {
+  if (value.length > maxClientTimestampLength) return false;
+  const match = /^(\d{4})-\d{2}-\d{2}T[^Zz+-]+(?:[Zz]|([+-])(\d{2}):?(\d{2}))$/u.exec(value);
+  if (!match || Number(match[1]) < 1) return false;
+  if (match[2] !== undefined && Number(match[3]) * 60 + Number(match[4]) > maxPostgresUtcOffsetMinutes) return false;
+  return Number.isFinite(Date.parse(value));
+}
+
+// Length is checked first so the datetime regex never runs on an oversized literal.
+const isoTimestampSchema = z
+  .string()
+  .max(maxClientTimestampLength)
+  .datetime({ offset: true })
+  .refine(postgresTimestamptzRepresentable, "Expected a timestamp PostgreSQL can store.");
 
 export const improvementAppSurfaceSchema = z.enum(["iphone", "web", "caseproof", "ai_proxy"]);
 export const improvementWorkflowSchema = z.enum([

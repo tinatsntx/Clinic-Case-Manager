@@ -3,7 +3,10 @@ import {
   improvementEventBatchSchema,
   improvementEventBatchSchemaVersion,
   improvementEventInputSchema,
-  improvementEventSchemaVersion
+  improvementEventSchemaVersion,
+  improvementReleaseInputSchema,
+  improvementSafetySignalSchema,
+  maxClientTimestampLength
 } from "../src/platform/improvementContracts";
 import { deriveImprovementContributorHash } from "../src/platform/improvementStore";
 
@@ -97,6 +100,40 @@ describe("bounded improvement public contracts", () => {
         events: [event]
       }).success
     ).toBe(false);
+  });
+
+  it("applies one PostgreSQL-representability and length bound to every client timestamp field", () => {
+    const signal = {
+      schemaVersion: "ccm.improvementSafetySignal.v1",
+      signalId: "60000000-0000-4000-8000-000000000006",
+      occurredAt: "2026-01-01T00:00:00Z",
+      configurationVersion: "bounded.v1",
+      signalType: "data_ambiguity_detected",
+      evaluatorVersion: "evaluator.v1"
+    };
+    const release = {
+      schemaVersion: "1.0.0",
+      releaseId: "90000000-0000-4000-8000-000000000009",
+      candidateId: "50000000-0000-4000-8000-000000000005",
+      stage: "synthetic",
+      expectedCandidateRevision: 1,
+      expiresAt: "2026-09-20T00:00:00Z"
+    };
+    const atLimit = `2000-01-01T00:00:00.${"0".repeat(maxClientTimestampLength - 21)}Z`;
+    expect(atLimit).toHaveLength(maxClientTimestampLength);
+    const cases: Array<[string, (value: string) => boolean]> = [
+      ["event occurredAt", (value) => improvementEventInputSchema.safeParse({ ...validEvent(), occurredAt: value }).success],
+      ["safety signal occurredAt", (value) => improvementSafetySignalSchema.safeParse({ ...signal, occurredAt: value }).success],
+      ["release expiresAt", (value) => improvementReleaseInputSchema.safeParse({ ...release, expiresAt: value }).success]
+    ];
+    for (const [label, accepts] of cases) {
+      expect(accepts("2026-01-01T00:00:00Z"), label).toBe(true);
+      expect(accepts(atLimit), label).toBe(true);
+      expect(accepts(`${atLimit.slice(0, -1)}0Z`), label).toBe(false);
+      expect(accepts(`2000-01-01T00:00:00.${"0".repeat(200)}Z`), label).toBe(false);
+      expect(accepts("0000-01-01T00:00:00Z"), label).toBe(false);
+      expect(accepts("2026-01-01T00:00:00+16:00"), label).toBe(false);
+    }
   });
 
   it("rejects a generic or mismatched batch schema", () => {

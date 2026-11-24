@@ -249,6 +249,11 @@ git diff --name-only "$M164" "$PR164" -- scripts/      # expect exactly these tw
 #      The upgrade script and its test on the release must be byte-identical to $PR165 (main's
 #      no-transaction handling that 040 needs, plus #165's parser fix). #165 must change no other
 #      .github/ path.
+#      caseproofControlledPilotRehearsal.test.ts must also be the $PR165 file (identical to main's):
+#      bd83734's copy mocks every query that contains `indexdef` with catalog rows, so the pinned
+#      upgrade script's 040 replay check (`AS sync_feed_index_verified`, which calls
+#      pg_get_indexdef) gets no `t` and throws
+#      synthetic_migration_replay_index_mismatch:040_cdl_case_sync_feed_index.sql in the backend job.
 #      The workflow on the release must NOT be a copy of $PR165's workflow: $PR165 is based on main
 #      and also adds two steps that run root scripts bd83734 does not have
 #      (test-case-sync-late-commit.cjs, assert-caseproof-holdout-isolation.mjs). Those steps would
@@ -258,11 +263,12 @@ git diff --name-only "$M164" "$PR164" -- scripts/      # expect exactly these tw
 git diff --name-only "$M" "$PR165" -- .github/          # expect exactly this one line:
                                                         # .github/workflows/web-sync-ci.yml
 for p in scripts/web-sync-caseproof-synthetic-migration-upgrade.mjs \
-         sync-backend/tests/caseproofSyntheticMigrationUpgrade.test.ts; do
+         sync-backend/tests/caseproofSyntheticMigrationUpgrade.test.ts \
+         sync-backend/tests/caseproofControlledPilotRehearsal.test.ts; do
   want=$(git rev-parse --verify --quiet "$PR165:$p") || want=
   got=$(git rev-parse --verify --quiet "$REL:$p") || got=
   if test -n "$want" && test "$got" = "$want"; then echo "ci-pinned-ok $p"; else echo "CI-PINNED-MISMATCH $p"; fi
-done                                                    # expect: two ci-pinned-ok lines, no CI-PINNED-MISMATCH
+done                                                    # expect: three ci-pinned-ok lines, no CI-PINNED-MISMATCH
                                                         # (a path missing on either side is a mismatch, never a match)
 test "$(git rev-parse "$REL:.github/workflows/web-sync-ci.yml")" != "$(git rev-parse "$PR165:.github/workflows/web-sync-ci.yml")" && echo ci-workflow-not-copied-from-165
                                                         # expect: ci-workflow-not-copied-from-165
@@ -414,7 +420,7 @@ What R6 proves on the release tree itself:
 - 18j: a retry of an already-accepted event **after its raw row has expired** and been removed by retention is answered `202` as `already received`, and the daily aggregate count does not change, because the replay key outlives the raw row. The same event ID with a changed payload gets `409`. This is the case `042` exists for. If the reviewed #165 renames 18j, the reviewer updates the label here before the run; a run with no replay-after-expiry `PASS` line is a stop.
 - 18g: the 180-day capture-age cap, through the real route. One batch holds a synthetic event 400 days old, one at year `0001`, and one fresh event. It is answered `202` with `accepted` `1` and `duplicates` `2`, and the account then has exactly one raw row (retained), one replay key, and one daily aggregate (not expired): the two over-cap events are acknowledged but not stored, keyed, or aggregated. The 18a–18d events are 121 days old, so 18g is the only R6 step over the cap. As of #165 `1712ebaf` (`sync-backend/scripts/improvement-analysis-local-proof.mjs`) the label starts `18g 400-day-old and year-0001 events age-rejected per item`, and the block requires a `PASS 18g` line containing `age-rejected per item`. Before the cap (for example at `5ad40444`), 18g asserted the opposite, that such events are stored, so a bare `PASS 18g` is not enough. If the reviewed #165 renames or renumbers it, the reviewer updates the id and that text here before the run; a run with no capture-age `PASS` line is a stop. The reviewer also confirms on `PR165_REVIEWED_SHA_PLACEHOLDER` that the #165 tests cover a batch whose events are **all** over the cap reaching `appendEvents` (`202`, `accepted: 0`, retention still run), and records only `covered` or `not covered`. `not covered` is a stop.
 
-Continue only if every line gives the expected result. Any other result means the head is not the reviewed release, so stop. In particular, any path that R3 prints, a `git apply` error or any output from `diff-index` in R3b, a `PINNED-MISMATCH` in R3c, a migration change other than the four added files, a `039` or `040` that differs from `main`, a missing `pr165-not-on-main`, `pr164-not-on-main`, `gate-base-match`, `main-runner-unchanged`, `main-039-040-match`, `build-unchanged`, or `github-unchanged-except-web-sync-ci`, any `.github/` line in R4's name-status other than the one `M` line for `web-sync-ci.yml`, a #165 `.github/` list other than that one file, a `CI-PINNED-MISMATCH`, fewer than two `ci-pinned-ok` lines, a missing `ci-workflow-not-copied-from-165`, a leftover 38- or 40-row test or a main-only CI script in the release workflow, a `$BASE`…`$REL` workflow diff that is not the single 42-row hunk, or a ledger-assertion count other than `1` in R3e, no `workflow_dispatch` run of Web Sync CI on `$REL` that ended `completed success` with all four jobs `success` in R7, a `GATE-PINNED-MISMATCH`, fewer than six `gate-pinned-ok` lines, a missing `gate-helper-new-in-164`, or a different #164 script list in R3d, any `STOP` or `EXTRACT-MISMATCH` line, fewer than two matched tests, a failed test, or a missing `r3d-neg-ok` in R3d-neg, or a missing `r6-env-ok`, any `FAIL` line, a `REFUSED:` line that is not directly followed by a guard self-check `PASS 0…` line, a missing `PASS` line for 18a, 18b, 18c, 18d, 18g, or 18j, a `STOP: R6 18g is not the capture-age rejection`, a last line other than `RESULT: PASS`, or a missing `r6-ok` in R6, or a non-zero `release-tree checks exit status`, is a stop.
+Continue only if every line gives the expected result. Any other result means the head is not the reviewed release, so stop. In particular, any path that R3 prints, a `git apply` error or any output from `diff-index` in R3b, a `PINNED-MISMATCH` in R3c, a migration change other than the four added files, a `039` or `040` that differs from `main`, a missing `pr165-not-on-main`, `pr164-not-on-main`, `gate-base-match`, `main-runner-unchanged`, `main-039-040-match`, `build-unchanged`, or `github-unchanged-except-web-sync-ci`, any `.github/` line in R4's name-status other than the one `M` line for `web-sync-ci.yml`, a #165 `.github/` list other than that one file, a `CI-PINNED-MISMATCH`, fewer than three `ci-pinned-ok` lines, a missing `ci-workflow-not-copied-from-165`, a leftover 38- or 40-row test or a main-only CI script in the release workflow, a `$BASE`…`$REL` workflow diff that is not the single 42-row hunk, or a ledger-assertion count other than `1` in R3e, no `workflow_dispatch` run of Web Sync CI on `$REL` that ended `completed success` with all four jobs `success` in R7, a `GATE-PINNED-MISMATCH`, fewer than six `gate-pinned-ok` lines, a missing `gate-helper-new-in-164`, or a different #164 script list in R3d, any `STOP` or `EXTRACT-MISMATCH` line, fewer than two matched tests, a failed test, or a missing `r3d-neg-ok` in R3d-neg, or a missing `r6-env-ok`, any `FAIL` line, a `REFUSED:` line that is not directly followed by a guard self-check `PASS 0…` line, a missing `PASS` line for 18a, 18b, 18c, 18d, 18g, or 18j, a `STOP: R6 18g is not the capture-age rejection`, a last line other than `RESULT: PASS`, or a missing `r6-ok` in R6, or a non-zero `release-tree checks exit status`, is a stop.
 
 Why R3b and R3c compare blob IDs. R3, R4, and R5 check only paths, the SQL blob, and route declarations. A release could pass them while carrying `041` together with an **older** upload route and store. The old route still rejects every batch with an event more than 90 days old (`400`), and the old store still writes the 035 expiry. R3b compares every `sync-backend/src` file and every #165 improvement script with the expected tree, so any content or position difference shows up. R3c pins the five files the upload depends on directly to the reviewed #165 commit. (`041` and `042` are new files, and the pinned store names `042`'s table on the upload and retention paths, so a release that carried the store without `042`, or an older `042`, fails R3c and R4.) (`routes/improvement.ts` and `postgresImprovementStore.ts` are byte-identical at `bd83734` and at `$M`, so the release file must equal the #165 file exactly. `migrate.ts` under option A is `main`'s file plus the #165 hunk, which is the #165 file.) `git apply` uses the hunk context, so it places each #165 change at the same spot in the `bd83734` file even where the line numbers differ from `main` (`config.ts` and `improvementContracts.ts` also differ between `bd83734` and `main`). It refuses a hunk whose context does not match. R6 then checks the behavior, not just the bytes.
 
@@ -423,11 +429,11 @@ Why R3d pins the gate scripts. R3 allows both root gate scripts to change, and R
 **Why R3e and R7: the Web Sync CI ledger count.** The CI job "Prove migration ledger rerun and mutation guards" counts `ccm_schema_migrations` rows after startup and a rerun. At `bd83734`, `.github/workflows/web-sync-ci.yml` requires exactly **38**; on `main` (`9f1c40e9`) it requires **40**. An option A tree applies `001`–`042`, so it has **42** rows. A release that kept `bd83734`'s workflow file would therefore fail Web Sync CI on a correct tree, and R4 as written before this revision (`.github/` unchanged from `$BASE`) would fail any release that carried the fix. Reviewed #165 at `87cb9996` changes the assertion to 42. It also changes `scripts/web-sync-caseproof-synthetic-migration-upgrade.mjs` (its synthetic upgrade rehearsal) and `sync-backend/tests/caseproofSyntheticMigrationUpgrade.test.ts`. So:
 
 - R3 allows exactly those two non-`sync-backend/` paths (`.github/workflows/web-sync-ci.yml` and the upgrade script). The test file is under `sync-backend/tests/`, which R3 already allows.
-- R3e pins the upgrade script and its test to the reviewed #165 head, `$PR165`, blob for blob (main's no-transaction handling that `040` needs, plus #165's parser fix). A missing file on either side is a mismatch. It also checks that #165 itself changes no other `.github/` path. The workflow on the release is **not** copied from `$PR165`: `$PR165`'s `web-sync-ci.yml` is `main`'s file plus the 42 change, and `main`'s file also adds two steps that run root scripts `bd83734` does not have (`scripts/test-case-sync-late-commit.cjs`, `scripts/assert-caseproof-holdout-isolation.mjs`). Those steps would fail on an option A tree, and R3 does not allow either script on the release. So the release workflow is `$BASE` plus only the reviewed 42-row assertion (the `if [ "$ledger_count" != "42" ]` block that also appears once in `$PR165`), replacing `test "$ledger_count" = "38"`. R3e requires `ci-workflow-not-copied-from-165`, the 42 check once, no leftover 38 or 40 test, those two main-only scripts absent, and a `$BASE`…`$REL` diff of exactly that one hunk.
+- R3e pins the upgrade script and its test to the reviewed #165 head, `$PR165`, blob for blob (main's no-transaction handling that `040` needs, plus #165's parser fix). A missing file on either side is a mismatch. R3e pins `sync-backend/tests/caseproofControlledPilotRehearsal.test.ts` to `$PR165` the same way. That test drives the upgrade script with a mocked `psql`, and `bd83734`'s copy answers every query that contains `indexdef` with catalog rows. The pinned script's `040` replay query (`pg_catalog.pg_get_indexdef(...)`, read back as `AS sync_feed_index_verified`) must return exactly `t`, or the script throws `synthetic_migration_replay_index_mismatch:040_cdl_case_sync_feed_index.sql`. So with `bd83734`'s test the backend job of Web Sync CI fails on the recut SHA (R7). `main` (`9f1c40e9`) answers `AS sync_feed_index_verified` with `t` before the generic `indexdef` match and adds a failure-path test (46 added lines). #165 does not change the file against `main`. It also checks that #165 itself changes no other `.github/` path. The workflow on the release is **not** copied from `$PR165`: `$PR165`'s `web-sync-ci.yml` is `main`'s file plus the 42 change, and `main`'s file also adds two steps that run root scripts `bd83734` does not have (`scripts/test-case-sync-late-commit.cjs`, `scripts/assert-caseproof-holdout-isolation.mjs`). Those steps would fail on an option A tree, and R3 does not allow either script on the release. So the release workflow is `$BASE` plus only the reviewed 42-row assertion (the `if [ "$ledger_count" != "42" ]` block that also appears once in `$PR165`), replacing `test "$ledger_count" = "38"`. R3e requires `ci-workflow-not-copied-from-165`, the 42 check once, no leftover 38 or 40 test, those two main-only scripts absent, and a `$BASE`…`$REL` diff of exactly that one hunk.
 - R4 still requires everything else to equal `$BASE`: `sync-backend/package.json`, `package-lock.json`, `Dockerfile`, `tsconfig.json`, `deploy/` (`build-unchanged`), and every `.github/` path other than `web-sync-ci.yml` (`github-unchanged-except-web-sync-ci`, plus a name-status list of exactly one `M` line). No other workflow, runner label, or build setting can change on the release. That includes `ios-tests.yml` and `build-ios-ipa.yml`, which `main` has changed since `bd83734` (#161, self-hosted Mac runner).
 - R7 requires Web Sync CI to be green on the **exact** recut release SHA, `RELEASE_HEAD_SHA_PLACEHOLDER`. CI on `$PR165` alone does **not** count: `$PR165` is based on `main`, not on `bd83734`, so its tree is not the release tree. Only a `workflow_dispatch` run on `eddie/improvement-release-bd83734` counts. A `pull_request` run does not count, even when its `headSha` is `$REL`, because GitHub checks out a merge of the head with the pull request's base, not `$REL`'s own tree. (Web Sync CI runs on `pull_request`, on `push` to `main` only, and on `workflow_dispatch`. A push to the release branch alone starts no run.) Starting that run is an outward action with its own authorization. This runbook does not start it, and R7 only reads the result. The placeholder stays until the recut exists.
 
-**How the recut must treat the workflow (verified Nov 23, 2026, against `bd83734` and reviewed #165 head `87cb9996`).** Do not copy `$PR165`'s `web-sync-ci.yml` onto the release. That file is `main`'s workflow plus the 42 change, and would fail Web Sync CI on an option A tree for the two main-only steps named in R3e. The recut takes `$BASE`'s workflow and replaces only `test "$ledger_count" = "38"` with the reviewed 42-row check. The upgrade script on the release is the `$PR165` file, which includes `main`'s no-transaction handling that `040` needs. This PR changes no workflow file. R7 then reads whether Web Sync CI is green on the exact recut SHA; it does not start that run.
+**How the recut must treat the workflow (verified Nov 23, 2026, against `bd83734` and reviewed #165 head `87cb9996`).** Do not copy `$PR165`'s `web-sync-ci.yml` onto the release. That file is `main`'s workflow plus the 42 change, and would fail Web Sync CI on an option A tree for the two main-only steps named in R3e. The recut takes `$BASE`'s workflow and replaces only `test "$ledger_count" = "38"` with the reviewed 42-row check. The upgrade script on the release is the `$PR165` file, which includes `main`'s no-transaction handling that `040` needs. The recut also takes `$PR165`'s `sync-backend/tests/caseproofControlledPilotRehearsal.test.ts` (identical to `main`'s), blob for blob, in place of `bd83734`'s. Keeping `bd83734`'s copy fails the backend job on the recut SHA, as R3e explains. Checked Nov 24, 2026: that file is blob `621087ef` at `bd83734` and blob `0b6f9d3e` at both `main` `9f1c40e9` and #165 `cf3f1f8d`. A missing file or a blob mismatch is a stop (R3e, `CI-PINNED-MISMATCH`). `sync-backend/tests/caseproofSyntheticMigrationExecution.test.ts` is new on `main` (absent at `bd83734`) and adds more `040` coverage. The recut may carry it as optional coverage, but it is not a recut requirement, and R3e does not check it. This PR changes no workflow file. R7 then reads whether Web Sync CI is green on the exact recut SHA; it does not start that run.
 
 R3b assumes `PR165_REVIEWED_SHA_PLACEHOLDER` is not yet on `main` (the `pr165-not-on-main` line). If it is already an ancestor of `origin/main`, its merge base is itself, the diff is empty, and R3b checks nothing. That is a stop. Re-describe the reviewed #165 base commit here before running R3b. The same holds for `PR164_REVIEWED_SHA_PLACEHOLDER` and R3d (the `pr164-not-on-main` line).
 
@@ -582,13 +588,37 @@ So against the real production env, both scripts are expected to `PASS`. Step 2 
 
    **Path B: migrating a file that already exists.** Do not copy it, and do not run Path A first: Path A would leave empty files at the destinations, and a move onto an occupied name can be skipped silently (`mv -n` on some systems), so the checks would then pass on the empty files while the credential-bearing original stayed in the checkout. Path B creates only the private directory (if it is not there yet) and never creates a destination file.
 
-   Before the block, Tina looks at each existing file where it is now, with the same file conditions as the check below. If it is a symlink, has more than one link, or is owned by another user, stop and ask Tina; do not update or move it. If it passes every part except the mode (it is wider than `600`), Tina runs `chmod 600` on it and decides herself whether the values in it need rotation, because another local account could have read them. Then she runs this block once per existing file, editing only the `SRC` line to that file's absolute path:
+   Before the block, Tina looks at each existing file where it is now, with the same file conditions as the check below. If it is a symlink, has more than one link, is owned by another user, or carries an ACL entry that grants access (on macOS, an `allow` line under `/bin/ls -lde` on it), stop and ask Tina; do not update or move it. Removing the ACL, and deciding whether its values need rotation, is Tina's decision. If it passes every part except the mode (it is wider than `600`), Tina runs `chmod 600` on it and decides herself whether the values in it need rotation, because another local account could have read them. Then she runs this block once per existing file, editing only the `SRC` line to that file's absolute path:
 
    ```sh
    ( set -euo pipefail
      PHI_GATE_DIR="$HOME/.ccm-phi-gate-private"
      SRC=/absolute/path/to/the/existing/.env.phi-production.local   # edit this line only
      umask 077
+     # ACL helper. The mode checks do not see ACLs: on macOS an ACL entry can still grant another user
+     # traversal or read access. acl_clear passes only when no entry grants access (deny-only entries are
+     # allowed) and fails whenever the ACL state cannot be read. It prints names and modes only, never contents.
+     acl_clear() {
+       local out first entries
+       case "$(uname -s)" in
+         Darwin)
+           out=$(/bin/ls -lde "$1") || return 1
+           first=$(head -n 1 <<<"$out") || return 1
+           entries=$(sed 1d <<<"$out") || return 1
+           if test -z "$entries"; then
+             case "$first" in ??????????+*) return 1;; esac
+             return 0
+           fi
+           grep -q ' allow ' <<<"$entries" && return 1
+           grep -Evq '^ *[0-9]+: .* deny ' <<<"$entries" && return 1
+           return 0;;
+         Linux)
+           out=$(ls -ld "$1") || return 1
+           case "$out" in ??????????+*) return 1;; esac
+           return 0;;
+         *) return 1;;
+       esac
+     }
      case "$SRC" in /?*) ;; *) echo 'STOP: SRC is not an absolute path'; exit 1;; esac
      NAME=$(basename "$SRC") || exit 1
      case "$NAME" in .env.phi-production-preflight.local|.env.phi-production.local) ;;
@@ -597,10 +627,12 @@ So against the real production env, both scripts are expected to `PASS`. Step 2 
      # 1. The source is a regular file, owned by Tina's user, mode 600, one link (no symlink, no hard link).
      test -n "$(find "$SRC" -maxdepth 0 -type f -user "$(id -u)" -perm 600 -links 1 -print 2>/dev/null)" \
        || { echo "SOURCE-NOT-PRIVATE $NAME"; exit 1; }
+     acl_clear "$SRC" || { echo "SOURCE-ACL-NOT-CLEAR $NAME"; exit 1; }   # checked before anything is moved
      # 2. Only the directory is created here, and only if nothing is at that path. Otherwise it must pass the check.
      if test ! -e "$PHI_GATE_DIR" && test ! -L "$PHI_GATE_DIR"; then mkdir "$PHI_GATE_DIR" || exit 1; fi
      test -n "$(find "$PHI_GATE_DIR" -maxdepth 0 -type d -user "$(id -u)" -perm 700 -print)" \
        || { echo DIR-NOT-PRIVATE; exit 1; }
+     acl_clear "$PHI_GATE_DIR" || { echo DIR-ACL-NOT-CLEAR; exit 1; }
      # 3. The destination must be absent: no file (not even an empty one), no symlink, no directory.
      { test ! -e "$DST" && test ! -L "$DST"; } || { echo "STOP: $NAME already exists in the private directory"; exit 1; }
      # 4. Fingerprint the source in memory (never printed), move it, then prove the move really happened.
@@ -609,12 +641,13 @@ So against the real production env, both scripts are expected to `PASS`. Step 2 
      { test ! -e "$SRC" && test ! -L "$SRC"; } || { echo "MOVE-SKIPPED $NAME: the original is still in place"; exit 1; }
      test -n "$(find "$DST" -maxdepth 0 -type f -user "$(id -u)" -perm 600 -links 1 -print 2>/dev/null)" \
        || { echo "DEST-NOT-PRIVATE $NAME"; exit 1; }
+     acl_clear "$DST" || { echo "DEST-ACL-NOT-CLEAR $NAME"; exit 1; }
      AFTER=$(cksum < "$DST") || exit 1
      test "$AFTER" = "$BEFORE" || { echo "DEST-NOT-THE-MOVED-FILE $NAME"; exit 1; }
      echo "migrate-ok $NAME" )                             # expect: migrate-ok and the file name
    ```
 
-   `migrate-ok` means all of these held: the original name no longer exists, the destination is a private regular file, and its content checksum equals the checksum the source had just before the move, so it is the checked file and not an empty or substituted one. The checksum stays in a shell variable inside the subshell and is never printed. `MOVE-SKIPPED`, `DEST-NOT-PRIVATE`, or `DEST-NOT-THE-MOVED-FILE` is a stop: ask Tina, and do not edit either file. If only one of the two files existed, Tina creates the other one afterwards, empty, with this block (it refuses an existing name and never touches the migrated file):
+   `migrate-ok` means all of these held: the original name no longer exists, the destination is a private regular file, and its content checksum equals the checksum the source had just before the move, so it is the checked file and not an empty or substituted one. The checksum stays in a shell variable inside the subshell and is never printed. `MOVE-SKIPPED`, `DEST-NOT-PRIVATE`, or `DEST-NOT-THE-MOVED-FILE` is a stop: ask Tina, and do not edit either file. `SOURCE-ACL-NOT-CLEAR` and `DIR-ACL-NOT-CLEAR` stop the block before anything is moved, and `DEST-ACL-NOT-CLEAR` stops it after the move. Each is a stop: ask Tina. The ACL check is explained under "Checking them" below. If only one of the two files existed, Tina creates the other one afterwards, empty, with this block (it refuses an existing name and never touches the migrated file):
 
    ```sh
    ( set -euo pipefail
@@ -630,23 +663,49 @@ So against the real production env, both scripts are expected to `PASS`. Step 2 
      echo "create-ok $NAME" )                              # expect: create-ok and the file name
    ```
 
-   **Checking them (after Path A or Path B, before every update, and again before every gate run).** The check confirms that the directory is a real directory owned by Tina's user with mode `700`, that each file is a regular file (not a symlink), owned by Tina's user, mode `600`, with exactly one link, and that the directory holds nothing else:
+   **Checking them (after Path A or Path B, before every update, and again before every gate run).** The check confirms that the directory is a real directory owned by Tina's user with mode `700`, that each file is a regular file (not a symlink), owned by Tina's user, mode `600`, with exactly one link, that neither the directory nor either file carries an ACL entry that grants access, and that the directory holds nothing else. The mode checks alone are not enough on macOS: `find -perm 700` and `-perm 600` read only the mode bits, so an extended ACL that still lets another user traverse the directory or read a file passes them, and that file holds the production database password and `IMPROVEMENT_HASH_SECRET`. On macOS, `acl_clear` lists the entries with `/bin/ls -lde` (the system `ls`, not a GNU `ls` earlier on `PATH`). It fails on any `allow` entry, on any line it cannot read as a `deny` entry, and on an ACL flag (`+`) with no listed entry. `deny` entries are allowed because they never grant access. On Linux it fails on the `+` that `ls` shows for any POSIX ACL. On any other system, or if `ls` fails, it fails. It prints no contents and no values. Written for the macOS `ls -e` output format; its macOS branch has not yet been run on a Mac (the Linux branch and the parsing were checked locally with synthetic files, Nov 24, 2026):
 
    ```sh
    ( set -euo pipefail
      PHI_GATE_DIR="$HOME/.ccm-phi-gate-private"
+     # ACL helper. The mode checks do not see ACLs: on macOS an ACL entry can still grant another user
+     # traversal or read access. acl_clear passes only when no entry grants access (deny-only entries are
+     # allowed) and fails whenever the ACL state cannot be read. It prints names and modes only, never contents.
+     acl_clear() {
+       local out first entries
+       case "$(uname -s)" in
+         Darwin)
+           out=$(/bin/ls -lde "$1") || return 1
+           first=$(head -n 1 <<<"$out") || return 1
+           entries=$(sed 1d <<<"$out") || return 1
+           if test -z "$entries"; then
+             case "$first" in ??????????+*) return 1;; esac
+             return 0
+           fi
+           grep -q ' allow ' <<<"$entries" && return 1
+           grep -Evq '^ *[0-9]+: .* deny ' <<<"$entries" && return 1
+           return 0;;
+         Linux)
+           out=$(ls -ld "$1") || return 1
+           case "$out" in ??????????+*) return 1;; esac
+           return 0;;
+         *) return 1;;
+       esac
+     }
      test -n "$(find "$PHI_GATE_DIR" -maxdepth 0 -type d -user "$(id -u)" -perm 700 -print)" \
        || { echo DIR-NOT-PRIVATE; exit 1; }
+     acl_clear "$PHI_GATE_DIR" || { echo DIR-ACL-NOT-CLEAR; exit 1; }
      for f in .env.phi-production-preflight.local .env.phi-production.local; do
        test -n "$(find "$PHI_GATE_DIR/$f" -maxdepth 0 -type f -user "$(id -u)" -perm 600 -links 1 -print 2>/dev/null)" \
          || { echo "FILE-NOT-PRIVATE $f"; exit 1; }
+       acl_clear "$PHI_GATE_DIR/$f" || { echo "FILE-ACL-NOT-CLEAR $f"; exit 1; }
      done
      entries=$(ls -A "$PHI_GATE_DIR" | wc -l | tr -d ' ') || exit 1
      test "$entries" = 2 || { echo 'UNEXPECTED-ENTRIES: run ls -A on the directory (names only)'; exit 1; }
      echo private-check-ok )                               # expect: private-check-ok
    ```
 
-   Any other result is a stop: do not type a value into a file that fails the check. If an editor leaves a backup or swap file in the directory, delete it, then re-run the check. An editor that saves by replacing the file can change its mode, which is why the check runs again before every gate run (item 3 runs it itself). After a Path B migration, the original location no longer holds the file; never move or copy it back.
+   Any other result, including `DIR-ACL-NOT-CLEAR` or `FILE-ACL-NOT-CLEAR`, is a stop: do not type a value into a file that fails the check. An ACL result is a stop whether an entry was found or the ACL state could not be read; ask Tina. Removing an ACL (on macOS, `chmod -N` on the path) and deciding whether values already in the file need rotation are Tina's decisions. If an editor leaves a backup or swap file in the directory, delete it, then re-run the check. An editor that saves by replacing the file can change its mode, which is why the check runs again before every gate run (item 3 runs it itself). After a Path B migration, the original location no longer holds the file; never move or copy it back.
 
 
    Each file holds the current production values from their three sources (see "Manual file-to-production match" below: the backend service env, the web static site's build env, and the deployed web CSP), plus the proposed changes: `IMPROVEMENT_SYSTEM_ENABLED=true` and the Step 1 `IMPROVEMENT_HASH_SECRET`. If Step 6 ordering B is chosen, add the proposed `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` value too, so that the files match the proposed env. Tina enters the values herself. Nobody else sees them, and the files are never committed, attached, or pasted anywhere.
@@ -697,11 +756,37 @@ So against the real production env, both scripts are expected to `PASS`. Step 2 
      done
      test -d "$GATE_TMP/sync-backend/node_modules" || { echo 'STOP: npm ci has not run in the extraction'; exit 1; }
      # 2. The item 2 private-file check. Any failure ends the block here.
+     # ACL helper. The mode checks do not see ACLs: on macOS an ACL entry can still grant another user
+     # traversal or read access. acl_clear passes only when no entry grants access (deny-only entries are
+     # allowed) and fails whenever the ACL state cannot be read. It prints names and modes only, never contents.
+     acl_clear() {
+       local out first entries
+       case "$(uname -s)" in
+         Darwin)
+           out=$(/bin/ls -lde "$1") || return 1
+           first=$(head -n 1 <<<"$out") || return 1
+           entries=$(sed 1d <<<"$out") || return 1
+           if test -z "$entries"; then
+             case "$first" in ??????????+*) return 1;; esac
+             return 0
+           fi
+           grep -q ' allow ' <<<"$entries" && return 1
+           grep -Evq '^ *[0-9]+: .* deny ' <<<"$entries" && return 1
+           return 0;;
+         Linux)
+           out=$(ls -ld "$1") || return 1
+           case "$out" in ??????????+*) return 1;; esac
+           return 0;;
+         *) return 1;;
+       esac
+     }
      test -n "$(find "$PHI_GATE_DIR" -maxdepth 0 -type d -user "$(id -u)" -perm 700 -print)" \
        || { echo DIR-NOT-PRIVATE; exit 1; }
+     acl_clear "$PHI_GATE_DIR" || { echo DIR-ACL-NOT-CLEAR; exit 1; }
      for f in .env.phi-production-preflight.local .env.phi-production.local; do
        test -n "$(find "$PHI_GATE_DIR/$f" -maxdepth 0 -type f -user "$(id -u)" -perm 600 -links 1 -print 2>/dev/null)" \
          || { echo "FILE-NOT-PRIVATE $f"; exit 1; }
+       acl_clear "$PHI_GATE_DIR/$f" || { echo "FILE-ACL-NOT-CLEAR $f"; exit 1; }
      done
      entries=$(ls -A "$PHI_GATE_DIR" | wc -l | tr -d ' ') || exit 1
      test "$entries" = 2 || { echo 'UNEXPECTED-ENTRIES: run ls -A on the directory (names only)'; exit 1; }
@@ -721,12 +806,13 @@ So against the real production env, both scripts are expected to `PASS`. Step 2 
      env -i PATH="$PATH" node "$PREFLIGHT" --env-file "$PHI_GATE_DIR/.env.phi-production-preflight.local" || pre_rc=$?
      gate_rc=0
      env -i PATH="$PATH" node "$PHI_GATE" --env-file "$PHI_GATE_DIR/.env.phi-production.local" || gate_rc=$?
-     echo "preflight exit status: $pre_rc; PHI gate exit status: $gate_rc" )
+     echo "preflight exit status: $pre_rc; PHI gate exit status: $gate_rc"
+     test "$pre_rc" -eq 0 && test "$gate_rc" -eq 0 )        # the block's own status agrees with the printed result
    ```
 
-   Expect, in order: two `extract-ok` lines, `private-check-ok`, the sanity check 1 names (`PATH`, plus at most a few launcher names such as `PWD`), `scrub-ok`, the preflight report, the PHI gate report, and `preflight exit status: 0; PHI gate exit status: 0`. Step 1A passes only if both reports say `PASS` and both exit statuses are `0`.
+   Expect, in order: two `extract-ok` lines, `private-check-ok`, the sanity check 1 names (`PATH`, plus at most a few launcher names such as `PWD`), `scrub-ok`, the preflight report, the PHI gate report, and `preflight exit status: 0; PHI gate exit status: 0`. Step 1A passes only if both reports say `PASS` and both exit statuses are `0`. The block itself ends with status `0` only when both are `0`, and with a non-zero status otherwise, so a caller that checks the block's status sees the same result as the printed line. Both reports are still printed first.
 
-   - **Nothing reads an env file before the checks pass.** The block runs in a subshell with `set -euo pipefail`, and every check has its own `|| exit 1`, so a failed blob check, a failed private-file check, a failed `cd`, or a launcher that injects a checked name ends the block before either env file is named to `node`. Any `STOP`, `EXTRACT-MISMATCH`, `DIR-NOT-PRIVATE`, `FILE-NOT-PRIVATE`, or `UNEXPECTED-ENTRIES` line is a stop. An unset `REL`, `GATE_TMP`, or `HOME` also ends it (`set -u`). Ending the subshell does not close Tina's terminal.
+   - **Nothing reads an env file before the checks pass.** The block runs in a subshell with `set -euo pipefail`, and every check has its own `|| exit 1`, so a failed blob check, a failed private-file check (mode, owner, link count, or ACL), a failed `cd`, or a launcher that injects a checked name ends the block before either env file is named to `node`. Any `STOP`, `EXTRACT-MISMATCH`, `DIR-NOT-PRIVATE`, `DIR-ACL-NOT-CLEAR`, `FILE-NOT-PRIVATE`, `FILE-ACL-NOT-CLEAR`, or `UNEXPECTED-ENTRIES` line is a stop. An unset `REL`, `GATE_TMP`, or `HOME` also ends it (`set -u`). Ending the subshell does not close Tina's terminal.
    - **Absolute script paths.** Both scripts are invoked as `"$GATE_TMP/scripts/…"`, the same files the blob check just verified, never as a relative `../scripts/` path. So even if the block were started from a working-tree `sync-backend/`, it could not run working-tree code with the credential files. The `cd` into the extraction is kept only so that the scripts' working directory is the extraction too.
    - The shell expands `$PHI_GATE_DIR`, `$PREFLIGHT`, and `$PHI_GATE` before `env -i` runs, so each script receives absolute paths, and none of these variables is passed to `node`.
    - The two gate runs are the only commands that open an env file, and each is allowed to fail without stopping the other, so both reports are shown. A non-zero exit status is a `FAIL` (see the rules below).
@@ -1977,8 +2063,8 @@ Each box is a separate yes, given at the time of the step. A box marked *(if nee
 Records that must exist first. These are not yeses, and no production action is involved:
 
 - [ ] **Release-cut decision** — **BLOCKED until Tina decides.** Option (A) carry `main`'s `039`, `040`, and runner change on the release, together with #165's `041` and `042`; (B) wait and ship from `main` under a separately reviewed plan; or (C) another reviewed reconciliation plan that passes the gap-free 1B.3 post-check (through `42`, with the replay-key table and its retention index), leaves a ledger on which a later `main` test migration (`043`) applies, and passes R6 including 18g and 18j. Record the date, the option, and the reviewer. This is a decision, not a yes for any action ("Blocked: Release Cut Decision").
-- [ ] **Release Branch Verification** — R1–R7 pass for `RELEASE_HEAD_SHA_PLACEHOLDER` in the option A form: R3b (every `sync-backend/src` file and #165 improvement script equals `bd83734` plus `main`'s `migrate.ts`, `039`, `040`, plus the reviewed `PR165_REVIEWED_SHA_PLACEHOLDER` diff), R3c (`routes/improvement.ts`, `postgresImprovementStore.ts`, `migrate.ts`, `041`, and `042` equal the pinned #165 blobs), R3d (both root gate scripts, the three #164 test files, and the shared test helper `sync-backend/tests/helpers/caseInsensitiveEnv.ts` equal the pinned `PR164_REVIEWED_SHA_PLACEHOLDER` blobs: six `gate-pinned-ok` lines, plus `gate-base-match` and `gate-helper-new-in-164`), R3d-neg (on the release tree, with synthetic fixtures only, a mismatched PHI database target fails and a matching one passes: `r3d-neg-ok`), R3e (the upgrade script and its test equal the pinned `PR165_REVIEWED_SHA_PLACEHOLDER` blobs: two `ci-pinned-ok` lines; the workflow is `$BASE` plus only the 42-row assertion, `ci-workflow-not-copied-from-165`, and the `$BASE`…release diff is that one hunk), R4 (migrations `001`–`038` unchanged, plus `main`'s `039`/`040` byte for byte, plus the reviewed `041` and `042`, 42 files, no gap; `build-unchanged`; `github-unchanged-except-web-sync-ci`, so no other workflow, runner, or `.github/` change), R7 (a `workflow_dispatch` run of Web Sync CI on exactly `RELEASE_HEAD_SHA_PLACEHOLDER` ended `completed success`, with `backend`, `web`, `synthetic-staging`, and `security-scan` each `success`; CI on `PR165_REVIEWED_SHA_PLACEHOLDER` or a `pull_request` merge run does not count; R7 is not replaced by CI on `PR165_REVIEWED_SHA_PLACEHOLDER`), and R6 (the synthetic 121-day-old upload proof passes on the exact release tree, on local Linux with readable procfs as a non-root user (`r6-env-ok`), with `DATABASE_URL` unset and the proof's own disposable cluster from `IMPROVEMENT_PROOF_PG_BIN`: exit status `0`, `PASS` for 18a–18d, 18g (a 400-day-old and a year-`0001` event in one batch with a fresh one: `202`, `accepted` `1`, `duplicates` `2`, exactly one raw row, one replay key, and one aggregate), and 18j (retry after raw-event expiry), `RESULT: PASS`, `r6-ok`; plus the reviewer's `covered` for an all-over-cap batch reaching `appendEvents`). R3d-neg and R6 count only from the one fail-fast block on a fresh extraction of the release tree (six `extract-ok` lines, `release-tree checks exit status: 0`), never from a working tree. R3d and R3d-neg are recorded before Step 1A runs either script with the proposed production env. No occurrence of any of the three placeholders is left in the copy of this plan in use. Under option B or C, the revised plan's checks replace this box.
-- [ ] **Step 1A result** — only after the Release Branch Verification box (R3d and R3d-neg included) is recorded; from a fresh `git archive` extraction of `RELEASE_HEAD_SHA_PLACEHOLDER` (two `extract-ok` lines, never a working tree), with both env files in the owner-only directory passing the private-file check (`private-check-ok`, printed only after the directory, both files, and the two-entry count pass), against the proposed env with the real `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`: both scripts `PASS` under `env -i PATH="$PATH"` (no `npm run`, no inherited shell env), the manual `DATABASE_URL` match is `pass` (the `PHI_DATABASE_HOST`/`PHI_DATABASE_DB_NAME`/`PHI_DATABASE_PORT` declarations come from the PHI database's connection details, and the host is the one `DATABASE_URL` actually uses), and all three manual file-to-production matches are `pass`: (a) backend values against the backend service, (b) `VITE_*` values against the deployed web static site's build settings, with no env change saved after its live deploy, and (c) `CSP_CONNECT_SRC` against the live `connect-src` header. Record the date, the SHA, and the results only, no values. This record must exist before the flag box.
+- [ ] **Release Branch Verification** — R1–R7 pass for `RELEASE_HEAD_SHA_PLACEHOLDER` in the option A form: R3b (every `sync-backend/src` file and #165 improvement script equals `bd83734` plus `main`'s `migrate.ts`, `039`, `040`, plus the reviewed `PR165_REVIEWED_SHA_PLACEHOLDER` diff), R3c (`routes/improvement.ts`, `postgresImprovementStore.ts`, `migrate.ts`, `041`, and `042` equal the pinned #165 blobs), R3d (both root gate scripts, the three #164 test files, and the shared test helper `sync-backend/tests/helpers/caseInsensitiveEnv.ts` equal the pinned `PR164_REVIEWED_SHA_PLACEHOLDER` blobs: six `gate-pinned-ok` lines, plus `gate-base-match` and `gate-helper-new-in-164`), R3d-neg (on the release tree, with synthetic fixtures only, a mismatched PHI database target fails and a matching one passes: `r3d-neg-ok`), R3e (the upgrade script, its test, and `caseproofControlledPilotRehearsal.test.ts` equal the pinned `PR165_REVIEWED_SHA_PLACEHOLDER` blobs: three `ci-pinned-ok` lines; the workflow is `$BASE` plus only the 42-row assertion, `ci-workflow-not-copied-from-165`, and the `$BASE`…release diff is that one hunk), R4 (migrations `001`–`038` unchanged, plus `main`'s `039`/`040` byte for byte, plus the reviewed `041` and `042`, 42 files, no gap; `build-unchanged`; `github-unchanged-except-web-sync-ci`, so no other workflow, runner, or `.github/` change), R7 (a `workflow_dispatch` run of Web Sync CI on exactly `RELEASE_HEAD_SHA_PLACEHOLDER` ended `completed success`, with `backend`, `web`, `synthetic-staging`, and `security-scan` each `success`; CI on `PR165_REVIEWED_SHA_PLACEHOLDER` or a `pull_request` merge run does not count; R7 is not replaced by CI on `PR165_REVIEWED_SHA_PLACEHOLDER`), and R6 (the synthetic 121-day-old upload proof passes on the exact release tree, on local Linux with readable procfs as a non-root user (`r6-env-ok`), with `DATABASE_URL` unset and the proof's own disposable cluster from `IMPROVEMENT_PROOF_PG_BIN`: exit status `0`, `PASS` for 18a–18d, 18g (a 400-day-old and a year-`0001` event in one batch with a fresh one: `202`, `accepted` `1`, `duplicates` `2`, exactly one raw row, one replay key, and one aggregate), and 18j (retry after raw-event expiry), `RESULT: PASS`, `r6-ok`; plus the reviewer's `covered` for an all-over-cap batch reaching `appendEvents`). R3d-neg and R6 count only from the one fail-fast block on a fresh extraction of the release tree (six `extract-ok` lines, `release-tree checks exit status: 0`), never from a working tree. R3d and R3d-neg are recorded before Step 1A runs either script with the proposed production env. No occurrence of any of the three placeholders is left in the copy of this plan in use. Under option B or C, the revised plan's checks replace this box.
+- [ ] **Step 1A result** — only after the Release Branch Verification box (R3d and R3d-neg included) is recorded; from a fresh `git archive` extraction of `RELEASE_HEAD_SHA_PLACEHOLDER` (two `extract-ok` lines, never a working tree), with both env files in the owner-only directory passing the private-file check (`private-check-ok`, printed only after the directory, both files, their ACL checks, and the two-entry count pass), against the proposed env with the real `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`: both scripts `PASS` under `env -i PATH="$PATH"` (no `npm run`, no inherited shell env), the manual `DATABASE_URL` match is `pass` (the `PHI_DATABASE_HOST`/`PHI_DATABASE_DB_NAME`/`PHI_DATABASE_PORT` declarations come from the PHI database's connection details, and the host is the one `DATABASE_URL` actually uses), and all three manual file-to-production matches are `pass`: (a) backend values against the backend service, (b) `VITE_*` values against the deployed web static site's build settings, with no env change saved after its live deploy, and (c) `CSP_CONNECT_SRC` against the live `connect-src` header. Record the date, the SHA, and the results only, no values. This record must exist before the flag box.
 - [x] **Gate decision** — resolved by Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT (relayed by Casey), implemented in #164. Nothing to approve now ("Resolved: The iPhone Gate Conflict").
 - [ ] **Step 6 ordering** — A (separate posture deploy) or B (one deploy). This is a choice, not a yes for any action.
 

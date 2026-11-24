@@ -326,7 +326,9 @@ const replayKeyExpiredPredicate = "raw_expires_at <= CURRENT_TIMESTAMP AND aggre
  * its aggregate is still retained. Every key this server writes already exists from ingest; the
  * carry-over covers rows an older server version inserted without a key (after migration 042's
  * backfill, e.g. during a rolling deploy), so no raw row can disappear while a retry could still
- * double count its aggregate. Returns the deleted event ids.
+ * double count its aggregate. Returns ONE row, `expired_pruned` (bigint), the number of deleted raw rows:
+ * a cleanup after downtime can delete a cross-account backlog, and no caller needs the ids, so they
+ * are never shipped to the API process. The carry-over stays in this same statement.
  */
 function improvementEventRetentionSql(accountScoped: boolean): string {
   const where = accountScoped ? "account_id = $1 AND expires_at <= CURRENT_TIMESTAMP" : "expires_at <= CURRENT_TIMESTAMP";
@@ -343,7 +345,7 @@ function improvementEventRetentionSql(accountScoped: boolean): string {
   WHERE (occurred_at::date + INTERVAL '13 months')::date > CURRENT_DATE
   ON CONFLICT (account_id, event_id) DO NOTHING
 )
-SELECT event_id FROM expired`;
+SELECT COUNT(*) AS expired_pruned FROM expired`;
 }
 
 /** Global raw-event retention (scheduled maintenance and the in-transaction admin retention). */
@@ -352,6 +354,15 @@ export const improvementEventRetentionGlobalSql = improvementEventRetentionSql(f
 export const improvementEventRetentionAccountSql = improvementEventRetentionSql(true);
 export const improvementEventReplayKeyRetentionGlobalSql = `DELETE FROM improvement_event_replay_keys WHERE ${replayKeyExpiredPredicate}`;
 export const improvementEventReplayKeyRetentionAccountSql = `DELETE FROM improvement_event_replay_keys WHERE account_id = $1 AND ${replayKeyExpiredPredicate}`;
+
+/** The single scalar the raw-event retention statement returns (bigint: pg yields a decimal string). */
+function expiredPrunedFrom(rows: readonly Record<string, unknown>[]): number {
+  if (rows.length !== 1) throw new Error("Improvement event retention must return exactly one count row.");
+  const raw = rows[0].expired_pruned;
+  const count = typeof raw === "string" && /^\d+$/u.test(raw) ? Number(raw) : typeof raw === "number" ? raw : Number.NaN;
+  if (!Number.isSafeInteger(count) || count < 0) throw new Error("Improvement event retention returned an invalid count.");
+  return count;
+}
 
 export class PostgresImprovementStore implements ImprovementStore {
   private maintenanceTimer: ReturnType<typeof setInterval> | null = null;
@@ -522,7 +533,7 @@ export class PostgresImprovementStore implements ImprovementStore {
       return Object.freeze({
         accepted,
         duplicates: events.length - accepted,
-        expiredPruned: expired.rows.length
+        expiredPruned: expiredPrunedFrom(expired.rows)
       });
     });
   }
@@ -1307,7 +1318,8 @@ export class PostgresImprovementStore implements ImprovementStore {
   }
 }
 
-function improvementEventFingerprint(event: ImprovementEventInput): string {
+/** SHA-256 of one event's client fields (no account or contributor); exported for the live migration tests. */
+export function improvementEventFingerprint(event: ImprovementEventInput): string {
   return createHash("sha256")
     .update(JSON.stringify([
       event.schemaVersion,

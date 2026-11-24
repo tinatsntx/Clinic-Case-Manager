@@ -112,7 +112,7 @@ const EVENT_RETENTION_SQL = `WITH expired AS (
   WHERE (occurred_at::date + INTERVAL '13 months')::date > CURRENT_DATE
   ON CONFLICT (account_id, event_id) DO NOTHING
 )
-SELECT event_id FROM expired`;
+SELECT COUNT(*) AS expired_pruned FROM expired`;
 const LISTENING_PREFIX = "IMPROVEMENT_PROOF_LISTENING ";
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
@@ -1247,7 +1247,7 @@ async function runProofSteps(db, databaseUrl, postmasterPid, cluster) {
     check(
       keptBacklog.rows[0].rows === 280,
       "18c retention run now keeps every backlog row (receipt-anchored expiry)",
-      `retention deleted ${retention.rowCount} expired row(s) elsewhere; account D keeps ${keptBacklog.rows[0].rows}`
+      `retention deleted ${retention.rows[0]?.expired_pruned} expired row(s) elsewhere; account D keeps ${keptBacklog.rows[0].rows}`
     );
     const backlogRun = await api("POST", "/v1/improvement/admin/analysis-runs", {
       user: backlogOwner,

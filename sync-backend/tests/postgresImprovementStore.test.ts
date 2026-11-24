@@ -88,8 +88,8 @@ class EventTransaction implements ImprovementTransactionClient {
 
   async query(text: string, values?: unknown[]) {
     this.queries.push({ text, values });
-    if (/DELETE FROM improvement_events/iu.test(text) && /RETURNING event_id/iu.test(text)) {
-      return { rows: [{ event_id: "expired" }] };
+    if (/DELETE FROM improvement_events/iu.test(text) && /COUNT\(\*\) AS expired_pruned FROM expired/u.test(text)) {
+      return { rows: [{ expired_pruned: "1" }] };
     }
     if (text === improvementEventReplayKeyInsertSql) {
       const eventId = String(values?.[3]);
@@ -652,8 +652,9 @@ class AnalysisTransaction implements ImprovementTransactionClient {
       return { rows: [] };
     }
     if (/DELETE FROM improvement_events WHERE expires_at <= CURRENT_TIMESTAMP/u.test(text)) {
+      const before = this.tables.events.length;
       this.tables.events = this.tables.events.filter((row) => row.expires_at.getTime() > Date.now());
-      return { rows: [] };
+      return { rows: [{ expired_pruned: String(before - this.tables.events.length) }] };
     }
     if (text === improvementAnalysisOpenCandidatesSql) return { rows: this.openRows };
     if (text === improvementAnalysisSupersedeCandidateSql) {
@@ -955,6 +956,29 @@ describe("Postgres improvement store", () => {
     }
     expect(improvementEventRetentionAccountSql).toContain("DELETE FROM improvement_events WHERE account_id = $1 AND expires_at <= CURRENT_TIMESTAMP");
     expect(improvementEventRetentionGlobalSql).toContain("DELETE FROM improvement_events WHERE expires_at <= CURRENT_TIMESTAMP");
+  });
+
+  it("returns one COUNT(*) scalar from raw retention, never the deleted event ids (carry-over in the same statement)", async () => {
+    for (const retention of [improvementEventRetentionGlobalSql, improvementEventRetentionAccountSql]) {
+      // The statement's only output is a single aggregate row; the deleted ids stay inside PostgreSQL.
+      expect(retention).toMatch(/\)\nSELECT COUNT\(\*\) AS expired_pruned FROM expired$/u);
+      expect(retention).not.toMatch(/SELECT event_id FROM expired/u);
+      // Exactly one RETURNING (the CTE feeding the count and the carry-over), no ids returned to Node.
+      expect(retention.match(/\bRETURNING\b/gu)).toHaveLength(1);
+      expect(retention.indexOf("INSERT INTO improvement_event_replay_keys")).toBeLessThan(retention.indexOf("SELECT COUNT(*)"));
+    }
+    // The ingest receipt's expiredPruned is that scalar, not a row count.
+    const pool = new EventPool();
+    const store = new PostgresImprovementStore(pool);
+    const original = pool.transaction.query.bind(pool.transaction);
+    pool.transaction.query = async (text: string, values?: unknown[]) =>
+      text === improvementEventRetentionAccountSql ? (pool.transaction.queries.push({ text, values }), { rows: [{ expired_pruned: "4321" }] }) : original(text, values);
+    // COUNT(*) is bigint, which pg returns as a decimal string; the receipt carries it as a number.
+    expect(await store.appendEvents(scope, "a".repeat(64), [event()])).toEqual({ accepted: 1, duplicates: 0, expiredPruned: 4_321 });
+    // A malformed result (e.g. an id list from an older statement shape) fails closed and rolls back.
+    pool.transaction.query = async (text: string, values?: unknown[]) =>
+      text === improvementEventRetentionAccountSql ? { rows: [{ event_id: "x" }, { event_id: "y" }] } : original(text, values);
+    await expect(store.appendEvents(scope, "a".repeat(64), [event()])).rejects.toThrow("exactly one count row");
   });
 
   it("stores a batch mixing a 120-day-old queued event with fresh events, with receipt-anchored expiry", async () => {

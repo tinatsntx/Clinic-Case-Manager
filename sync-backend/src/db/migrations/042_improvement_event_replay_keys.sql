@@ -16,6 +16,23 @@
 -- existing is rewritten, deleted, or extended. The backfill reads improvement_events under ACCESS
 -- SHARE only, so ingest is not blocked; rows an older server version inserts after this migration
 -- are carried over when retention deletes them (postgresImprovementStore prune statements).
+--
+-- CUTOVER GUARD (refuse, not a new aggregate generation). The backfill can recover a key only for an
+-- event whose raw row still exists. If a raw row was pruned BEFORE this migration while the daily
+-- aggregate it was counted into is still retained, no key can be recovered for it, and a late retry
+-- would add its count to that aggregate a second time. So the backfill and a coverage check run as
+-- ONE statement (one snapshot): for every still-retained aggregate row (expires_on > CURRENT_DATE;
+-- an expired one can never be written again), the summed event_count of the raw rows with the same
+-- account, occurred day and dimensions must be at least the aggregate's count. Any uncovered row
+-- makes the migration RAISE (non-identifying message: a row count only), which rolls the whole
+-- migration back, so no table, key, or ledger row is left behind.
+--   * First switch-on (production has never run with IMPROVEMENT_SYSTEM_ENABLED=true): both tables
+--     are empty, the check passes trivially, and the backfill inserts nothing.
+--   * A database with prior collection whose raw rows are all retained: passes; every key is backfilled.
+--   * A database with prior collection and already-pruned raw rows: refused. An operator decides how
+--     to retire those aggregate rows (docs/bounded-continuous-improvement.md, "Migration 042 cutover"),
+--     then reruns the migration. A separately identified aggregate generation was not chosen: it would
+--     add a generation dimension to every aggregate read and write for a case production cannot reach.
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
 
@@ -36,10 +53,45 @@ CREATE TABLE IF NOT EXISTS improvement_event_replay_keys (
 CREATE INDEX IF NOT EXISTS improvement_event_replay_keys_retention_idx
   ON improvement_event_replay_keys (aggregate_expires_on, raw_expires_at);
 
-INSERT INTO improvement_event_replay_keys (
-  account_id, account_kind, synthetic, event_id, event_fingerprint, raw_expires_at, aggregate_expires_on
-)
-SELECT account_id, account_kind, synthetic, event_id, event_fingerprint, expires_at,
-       (occurred_at::date + INTERVAL '13 months')::date
-FROM improvement_events
-ON CONFLICT (account_id, event_id) DO NOTHING;
+DO $replay_key_cutover$
+DECLARE
+  uncovered_aggregate_rows bigint;
+BEGIN
+  WITH backfill AS (
+    INSERT INTO improvement_event_replay_keys (
+      account_id, account_kind, synthetic, event_id, event_fingerprint, raw_expires_at, aggregate_expires_on
+    )
+    SELECT account_id, account_kind, synthetic, event_id, event_fingerprint, expires_at,
+           (occurred_at::date + INTERVAL '13 months')::date
+    FROM improvement_events
+    ON CONFLICT (account_id, event_id) DO NOTHING
+    RETURNING event_id
+  ), raw_coverage AS (
+    SELECT account_id, occurred_at::date AS aggregate_day, app_surface, workflow, stage, event_type,
+           role_class, outcome_code, error_code, SUM(event_count) AS raw_event_count
+    FROM improvement_events
+    GROUP BY account_id, occurred_at::date, app_surface, workflow, stage, event_type,
+             role_class, outcome_code, error_code
+  )
+  SELECT COUNT(*) INTO uncovered_aggregate_rows
+  FROM improvement_daily_aggregates aggregate
+  LEFT JOIN raw_coverage raw
+    ON raw.account_id = aggregate.account_id
+   AND raw.aggregate_day = aggregate.aggregate_day
+   AND raw.app_surface = aggregate.app_surface
+   AND raw.workflow = aggregate.workflow
+   AND raw.stage = aggregate.stage
+   AND raw.event_type = aggregate.event_type
+   AND raw.role_class = aggregate.role_class
+   AND raw.outcome_code = aggregate.outcome_code
+   AND raw.error_code = aggregate.error_code
+  WHERE aggregate.expires_on > CURRENT_DATE
+    AND aggregate.event_count > COALESCE(raw.raw_event_count, 0);
+
+  IF uncovered_aggregate_rows > 0 THEN
+    RAISE EXCEPTION 'migration 042 refused: % retained improvement daily aggregate row(s) count events whose raw rows were already pruned, so their replay keys cannot be recovered', uncovered_aggregate_rows
+      USING ERRCODE = 'check_violation',
+            HINT = 'See docs/bounded-continuous-improvement.md, "Migration 042 cutover".';
+  END IF;
+END
+$replay_key_cutover$;

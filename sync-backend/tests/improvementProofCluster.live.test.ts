@@ -5,7 +5,7 @@
 // removes it afterwards. Nothing here connects to any other database.
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdtempSync, chmodSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdtempSync, chmodSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { connect as netConnect, createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -24,7 +24,7 @@ import {
 } from "../src/platform/improvementContracts";
 import { planImprovementAnalysis } from "../src/platform/improvementAnalysisRun";
 import type { ImprovementAccountScope } from "../src/platform/improvementStore";
-import { PostgresImprovementStore } from "../src/platform/postgresImprovementStore";
+import { improvementEventFingerprint, PostgresImprovementStore } from "../src/platform/postgresImprovementStore";
 // @ts-expect-error -- plain .mjs dev-only proof cluster helper without type declarations
 import { processAlive, startProofCluster } from "../scripts/improvement-proof-cluster.mjs";
 import {
@@ -354,6 +354,183 @@ describe.runIf(live)("proof's own disposable cluster (live PostgreSQL)", () => {
     await expect(pool.query("SELECT '2026-01-01T00:00:00+16:00'::timestamptz")).rejects.toThrow(/out of range/u);
     expect((await pool.query("SELECT '2026-01-01T00:00:00+15:59'::timestamptz IS NOT NULL AS ok")).rows[0].ok).toBe(true);
   }, 60_000);
+
+  // Migration 042 cutover (upgrade path): a separate scratch database in this same disposable cluster
+  // is migrated through 041 only (the schema a pre-042 server runs on), seeded the way the deployed
+  // bd83734 store writes (raw row + occurred-day aggregate in one transaction, expires_at =
+  // occurred_at + 90 days), then the full migration set (including 042) is applied.
+  const migrationsRoot = resolve(backendRoot, "src", "db", "migrations");
+  async function scratchDatabaseThrough041(name: string) {
+    await pool.query(`CREATE DATABASE ${name}`);
+    const url = cluster.databaseUrl.replace(`/${encodeURIComponent(cluster.database)}?`, `/${name}?`);
+    expect(url).not.toBe(cluster.databaseUrl);
+    const through041 = mkdtempSync(join(tmpdir(), "ccm-improvement-042-upgrade-"));
+    try {
+      for (const file of readdirSync(migrationsRoot).filter((entry) => /^\d{3}_.+\.sql$/u.test(entry) && Number(entry.slice(0, 3)) <= 41)) {
+        copyFileSync(join(migrationsRoot, file), join(through041, file));
+      }
+      await runMigrations(url, { migrationsDir: through041, createPool: (target) => new Pool({ connectionString: target, max: 1 }) as never });
+    } finally {
+      rmSync(through041, { recursive: true, force: true });
+    }
+    const db = new Pool({ connectionString: url, max: 2 });
+    const migrateAll = () => runMigrations(url, { createPool: (target) => new Pool({ connectionString: target, max: 1 }) as never });
+    const state = async () =>
+      (
+        await db.query(
+          `SELECT to_regclass('public.improvement_event_replay_keys') IS NOT NULL AS key_table,
+                  (SELECT MAX(version) FROM public.ccm_schema_migrations)::int AS ledger_version,
+                  (SELECT COUNT(*) FROM improvement_events)::int AS raw_rows,
+                  (SELECT COALESCE(SUM(event_count), 0) FROM improvement_daily_aggregates)::int AS aggregate_count`
+        )
+      ).rows[0];
+    return { db, migrateAll, state, drop: async () => { await db.end(); await pool.query(`DROP DATABASE ${name}`); } };
+  }
+  function bd83734Event(occurredAt: string, eventType = "workflow_started"): ImprovementEventInput {
+    return {
+      schemaVersion: improvementEventSchemaVersion,
+      eventId: randomUUID(),
+      workflowRunId: randomUUID(),
+      occurredAt,
+      appSurface: "web",
+      workflow: "case_management",
+      stage: "capture",
+      eventType,
+      appVersion: "0.1.0",
+      buildVersion: "1",
+      configurationVersion: "builtin.v1"
+    } as ImprovementEventInput;
+  }
+  /** The deployed bd83734 ingest for one event: raw row (occurred + 90 days) and its aggregate. */
+  async function bd83734Ingest(db: Pool, accountId: string, event: ImprovementEventInput) {
+    await db.query(
+      `INSERT INTO improvement_events (
+         account_id, account_kind, synthetic, event_id, workflow_run_id, schema_version, occurred_at, expires_at,
+         contributor_hash, role_class, app_surface, workflow, stage, event_type, app_version, build_version,
+         configuration_version, event_fingerprint
+       ) VALUES ($1, 'demo', TRUE, $2, $3, $4, $5, $5::timestamptz + INTERVAL '90 days', $6, 'operator',
+                 $7, $8, $9, $10, $11, $12, $13, $14)`,
+      [accountId, event.eventId, event.workflowRunId, event.schemaVersion, event.occurredAt, "c".repeat(64),
+       event.appSurface, event.workflow, event.stage, event.eventType, event.appVersion, event.buildVersion,
+       event.configurationVersion, improvementEventFingerprint(event)]
+    );
+    await db.query(
+      `INSERT INTO improvement_daily_aggregates (
+         account_id, account_kind, synthetic, aggregate_day, app_surface, workflow, stage,
+         event_type, role_class, outcome_code, error_code, event_count, last_event_at
+       ) VALUES ($1, 'demo', TRUE, $2::timestamptz::date, $3, $4, $5, $6, 'operator', 'not_measured', 'none', 1, $2)
+       ON CONFLICT (account_id, aggregate_day, app_surface, workflow, stage, event_type, role_class, outcome_code, error_code)
+       DO UPDATE SET event_count = improvement_daily_aggregates.event_count + EXCLUDED.event_count`,
+      [accountId, event.occurredAt, event.appSurface, event.workflow, event.stage, event.eventType]
+    );
+  }
+  async function scratchAccount(db: Pool) {
+    const accountId = randomUUID();
+    await db.query(
+      `INSERT INTO caseproof_accounts (id, kind, display_name, environment, synthetic, status, created_at, updated_at)
+       VALUES ($1, 'demo', $2, 'test', TRUE, 'active', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+      [accountId, proofAccountDisplayNames[0]]
+    );
+    return accountId;
+  }
+
+  it("042 on a first switch-on (both improvement tables empty) applies and backfills nothing", async () => {
+    const scratch = await scratchDatabaseThrough041("ccm_proof_042_empty");
+    try {
+      expect(await scratch.state()).toEqual({ key_table: false, ledger_version: 41, raw_rows: 0, aggregate_count: 0 });
+      await scratch.migrateAll();
+      expect(await scratch.state()).toEqual({ key_table: true, ledger_version: 42, raw_rows: 0, aggregate_count: 0 });
+      expect((await scratch.db.query("SELECT COUNT(*)::int AS keys FROM improvement_event_replay_keys")).rows[0].keys).toBe(0);
+    } finally {
+      await scratch.drop();
+    }
+  }, 120_000);
+
+  it("042 refuses a retained aggregate whose raw row was already pruned (rolled back, nothing left), then applies once those rows are retired", async () => {
+    const scratch = await scratchDatabaseThrough041("ccm_proof_042_upgrade");
+    try {
+      const accountId = await scratchAccount(scratch.db);
+      const day = 86_400_000;
+      // Day A (30 days ago): two events counted into ONE aggregate row; one raw row retained, the
+      // other pruned already (as if its receipt were older). Day B (100 days ago): its only raw row
+      // was pruned by the pre-042 90-day retention while its 13-month aggregate survives.
+      // Day C (14 months ago): an EXPIRED aggregate with no raw rows: never written again, ignored.
+      const dayA = new Date(Date.now() - 30 * day).toISOString();
+      const retained = bd83734Event(dayA);
+      const prunedSameDay = bd83734Event(dayA);
+      const prunedDayB = bd83734Event(new Date(Date.now() - 100 * day).toISOString(), "workflow_completed");
+      for (const event of [retained, prunedSameDay, prunedDayB]) await bd83734Ingest(scratch.db, accountId, event);
+      await scratch.db.query(
+        `INSERT INTO improvement_daily_aggregates (
+           account_id, account_kind, synthetic, aggregate_day, app_surface, workflow, stage,
+           event_type, role_class, outcome_code, error_code, event_count, last_event_at
+         ) VALUES ($1, 'demo', TRUE, (CURRENT_DATE - INTERVAL '14 months')::date, 'web', 'case_management', 'capture',
+                   'workflow_abandoned', 'operator', 'not_measured', 'none', 5, CURRENT_TIMESTAMP - INTERVAL '14 months')`,
+        [accountId]
+      );
+      await scratch.db.query("DELETE FROM improvement_events WHERE account_id = $1 AND event_id = ANY($2::uuid[])", [
+        accountId,
+        [prunedSameDay.eventId, prunedDayB.eventId]
+      ]);
+      const before = await scratch.state();
+      expect(before).toEqual({ key_table: false, ledger_version: 41, raw_rows: 1, aggregate_count: 8 });
+
+      // Refused: two retained aggregate rows (day A short by one, day B with no raw rows) are
+      // uncovered. The message is a row count only: no account, event, or day.
+      const failure = await scratch.migrateAll().then(
+        () => null,
+        (error: unknown) => error as Error & { cause?: Error & { code?: string; hint?: string } }
+      );
+      expect(failure?.message).toBe("Migration 042_improvement_event_replay_keys.sql failed.");
+      const refusal = failure?.cause;
+      expect(refusal?.hint).toBe('See docs/bounded-continuous-improvement.md, "Migration 042 cutover".');
+      expect(refusal?.message).toMatch(
+        /^migration 042 refused: 2 retained improvement daily aggregate row\(s\) count events whose raw rows were already pruned, so their replay keys cannot be recovered$/u
+      );
+      expect(refusal?.code).toBe("23514");
+      for (const identifier of [accountId, retained.eventId, prunedSameDay.eventId, prunedDayB.eventId, dayA.slice(0, 10)]) {
+        expect(refusal?.message).not.toContain(identifier);
+      }
+      // The whole migration rolled back: no key table, ledger still at 041, rows untouched.
+      expect(await scratch.state()).toEqual(before);
+
+      // Control (why it refuses): had 042 applied, a late retry of the pruned day-B event would find
+      // neither a raw row nor a key and be counted a second time. Retiring the uncovered aggregate
+      // rows (an operator decision; synthetic scratch DB only) makes coverage exact; the expired day-C
+      // row does not block. 042 then applies and backfills the one recoverable key.
+      await scratch.db.query(
+        "DELETE FROM improvement_daily_aggregates WHERE account_id = $1 AND expires_on > CURRENT_DATE AND event_type = 'workflow_completed'",
+        [accountId]
+      );
+      await scratch.db.query(
+        "UPDATE improvement_daily_aggregates SET event_count = 1 WHERE account_id = $1 AND aggregate_day = $2::timestamptz::date",
+        [accountId, dayA]
+      );
+      await scratch.migrateAll();
+      expect(await scratch.state()).toEqual({ key_table: true, ledger_version: 42, raw_rows: 1, aggregate_count: 6 });
+      const keys = await scratch.db.query(
+        `SELECT key.event_id::text, key.raw_expires_at = event.expires_at AS raw_matches,
+                key.aggregate_expires_on = (event.occurred_at::date + INTERVAL '13 months')::date AS aggregate_matches
+         FROM improvement_event_replay_keys key
+         JOIN improvement_events event USING (account_id, event_id)`
+      );
+      expect(keys.rows).toEqual([{ event_id: retained.eventId, raw_matches: true, aggregate_matches: true }]);
+
+      // After cutover the backfilled key makes a retry of the retained event a duplicate.
+      const store = new PostgresImprovementStore(scratch.db as never);
+      const scope: ImprovementAccountScope = { accountId, accountKind: "demo", userId: "synthetic-proof-042", membershipRole: "operator", synthetic: true };
+      // (The ingest-path prune also removes the expired day-C aggregate, leaving only day A.)
+      expect(await store.appendEvents(scope, "c".repeat(64), [retained])).toEqual({ accepted: 0, duplicates: 1, expiredPruned: 0 });
+      expect(await scratch.state()).toEqual({ key_table: true, ledger_version: 42, raw_rows: 1, aggregate_count: 1 });
+      const dayACount = await scratch.db.query(
+        "SELECT event_count::int FROM improvement_daily_aggregates WHERE account_id = $1 AND aggregate_day = $2::timestamptz::date",
+        [accountId, dayA]
+      );
+      expect(dayACount.rows).toEqual([{ event_count: 1 }]);
+    } finally {
+      await scratch.drop();
+    }
+  }, 120_000);
 
   it("acknowledges a retry after raw expiry (202 duplicate) without changing the daily count; control without the key double counts", async () => {
     const accountId = randomUUID();

@@ -225,7 +225,7 @@ describe("improvement event replay-key migration (042)", () => {
 
   it("is additive: backfills keys from existing events with their exact raw and aggregate expiry, rewriting nothing", () => {
     expect(statements).toMatch(
-      /INSERT INTO improvement_event_replay_keys \([\s\S]*SELECT account_id, account_kind, synthetic, event_id, event_fingerprint, expires_at,\s+\(occurred_at::date \+ INTERVAL '13 months'\)::date\s+FROM improvement_events\s+ON CONFLICT \(account_id, event_id\) DO NOTHING;/u
+      /INSERT INTO improvement_event_replay_keys \([\s\S]*SELECT account_id, account_kind, synthetic, event_id, event_fingerprint, expires_at,\s+\(occurred_at::date \+ INTERVAL '13 months'\)::date\s+FROM improvement_events\s+ON CONFLICT \(account_id, event_id\) DO NOTHING\s+RETURNING event_id\s+\), raw_coverage AS \(/u
     );
     // The FK's referential actions are the only UPDATE/DELETE words; no statement rewrites or deletes.
     const withoutFkActions = statements.replace("ON UPDATE RESTRICT ON DELETE RESTRICT", "");
@@ -233,6 +233,31 @@ describe("improvement event replay-key migration (042)", () => {
     expect(statements.match(/\bCREATE\b/gu)).toHaveLength(2);
     expect(statements).toContain("SET LOCAL lock_timeout = '5s';");
     expect(replay.split("\n", 1)[0]).not.toBe("-- ccm:no-transaction");
+  });
+
+  it("runs the backfill and the cutover coverage check as ONE statement and refuses uncovered retained aggregates", () => {
+    // One DO block holds both, so the coverage check reads the same snapshot the backfill copied
+    // keys from: a raw row pruned between two statements could not slip through uncovered.
+    const block = statements.slice(statements.indexOf("DO $replay_key_cutover$"), statements.lastIndexOf("$replay_key_cutover$;"));
+    expect(block).toMatch(/^DO \$replay_key_cutover\$\nDECLARE[\s\S]*BEGIN\n {2}WITH backfill AS \(\n {4}INSERT INTO improvement_event_replay_keys/u);
+    expect(statements.match(/INSERT INTO improvement_event_replay_keys/gu)).toHaveLength(1);
+    expect(block).toContain("SELECT COUNT(*) INTO uncovered_aggregate_rows");
+    // Every retained aggregate row must be covered by at least its count of raw rows with the same
+    // account, occurred day, and all eight key dimensions; an expired aggregate is never written again.
+    for (const column of ["account_id", "aggregate_day", "app_surface", "workflow", "stage", "event_type", "role_class", "outcome_code", "error_code"]) {
+      expect(block).toContain(`raw.${column} = aggregate.${column}`);
+    }
+    expect(block).toContain("occurred_at::date AS aggregate_day");
+    expect(block).toContain("WHERE aggregate.expires_on > CURRENT_DATE");
+    expect(block).toContain("AND aggregate.event_count > COALESCE(raw.raw_event_count, 0);");
+    // Refuses (whole migration rolls back) with a non-identifying message: a row count only.
+    expect(block).toMatch(/IF uncovered_aggregate_rows > 0 THEN\s+RAISE EXCEPTION 'migration 042 refused: % retained improvement daily aggregate row\(s\) count events whose raw rows were already pruned, so their replay keys cannot be recovered', uncovered_aggregate_rows\s+USING ERRCODE = 'check_violation',/u);
+    const raise = block.slice(block.indexOf("RAISE EXCEPTION"), block.indexOf("END IF;"));
+    expect(raise).not.toMatch(/account_id|event_id|aggregate_day|display_name|::text/u);
+    // The documented recovery the hint names exists.
+    const docs = readFileSync(resolve(process.cwd(), "..", "docs", "bounded-continuous-improvement.md"), "utf8");
+    expect(block).toContain('HINT = \'See docs/bounded-continuous-improvement.md, "Migration 042 cutover".\'');
+    expect(docs).toContain("### Migration 042 cutover");
   });
 
   it("applies after 041 on a database at 038 (gapless 039..042)", async () => {

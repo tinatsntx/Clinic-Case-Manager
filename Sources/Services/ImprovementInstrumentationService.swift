@@ -61,9 +61,11 @@ enum AIImportHumanDecisionClassifier {
 }
 
 enum ImprovementInstrumentationService {
-    /// Bundled fallback; events are stamped with the active configuration version read from the
-    /// injected `ImprovementConfigurationStore` (default `.shared`) at record time. That read is
-    /// total (falls back to this value), so recording is never blocked by the store.
+    /// Bundled fallback; events are stamped with the session-effective configuration version (the
+    /// configuration the app is running this session, not one applied or rolled back since, which
+    /// takes effect at the next launch) read from the injected `ImprovementConfigurationStore`
+    /// (default `.shared`) at record time. That read is total (falls back to this value), so
+    /// recording is never blocked by the store.
     static let configurationVersion = ImprovementConfigurationSnapshot.bundledVersion
 
     static func recordAIHumanDecisions(

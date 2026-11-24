@@ -395,7 +395,8 @@ final class ImprovementConfigurationStoreTests: XCTestCase {
         XCTAssertEqual(store.rollbackToPrevious(), .persistenceFailed)
         XCTAssertEqual(store.resetToBundledDefault(), .persistenceFailed)
         XCTAssertEqual(store.active.configVersion.rawValue, "2026.11.23-r1")
-        XCTAssertEqual(store.eventConfigurationVersion.rawValue, "2026.11.23-r1")
+        // The session launched on the bundled default; the mid-session apply takes effect next launch.
+        XCTAssertEqual(store.eventConfigurationVersion.rawValue, "local-foundation-v1")
 
         try FileManager.default.removeItem(at: directoryURL)
         try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
@@ -436,6 +437,32 @@ final class ImprovementConfigurationStoreTests: XCTestCase {
         XCTAssertEqual(try makeStore().active.configVersion.rawValue, "2026.11.23-r1")
     }
 
+    func testFileUnreadableAtLaunchKeepsBundledStampForTheSessionAfterRetryLoads() throws {
+        XCTAssertEqual(try makeStore().apply(remote: try releaseRemote(version: "2026.11.23-r1", releaseId: Self.releaseA)), .applied)
+        let storedBytes = try Data(contentsOf: configURL)
+
+        // The saved file cannot be read when this session's store starts (a directory stands in).
+        let parkedURL = directoryURL.appendingPathComponent("parked-config.json")
+        try FileManager.default.moveItem(at: configURL, to: parkedURL)
+        try FileManager.default.createDirectory(at: configURL, withIntermediateDirectories: true)
+        let store = try makeStore()
+        XCTAssertEqual(store.sessionEffective, .bundledDefault)
+        XCTAssertEqual(store.eventConfigurationVersion.rawValue, "local-foundation-v1")
+
+        // The retry loads the stored configuration, but the session already runs the bundled default.
+        try FileManager.default.removeItem(at: configURL)
+        try FileManager.default.moveItem(at: parkedURL, to: configURL)
+        XCTAssertEqual(store.active.configVersion.rawValue, "2026.11.23-r1")
+        XCTAssertEqual(store.sessionEffective, .bundledDefault)
+        XCTAssertEqual(store.eventConfigurationVersion.rawValue, "local-foundation-v1")
+        XCTAssertEqual(try Data(contentsOf: configURL), storedBytes, "The retry must not rewrite the file")
+
+        // The next launch runs, and stamps, the stored configuration.
+        let relaunched = try makeStore()
+        XCTAssertEqual(relaunched.sessionEffective.configVersion.rawValue, "2026.11.23-r1")
+        XCTAssertEqual(relaunched.eventConfigurationVersion.rawValue, "2026.11.23-r1")
+    }
+
     // MARK: Rollback
 
     func testRollbackToPreviousPersistsAcrossReloadAndReportsStatus() throws {
@@ -447,9 +474,11 @@ final class ImprovementConfigurationStoreTests: XCTestCase {
         XCTAssertEqual(store.active.configVersion.rawValue, "2026.11.23-r1")
         XCTAssertEqual(store.previous?.configVersion.rawValue, "2026.11.24-r2")
         XCTAssertEqual(store.labels().rollback, "Rolled back to 2026.11.23-r1 from 2026.11.24-r2")
-        XCTAssertEqual(store.eventConfigurationVersion.rawValue, "2026.11.23-r1")
+        // Stamp stays the launch (session-effective) version until relaunch.
+        XCTAssertEqual(store.eventConfigurationVersion.rawValue, "local-foundation-v1")
 
         let reloaded = try makeStore()
+        XCTAssertEqual(reloaded.eventConfigurationVersion.rawValue, "2026.11.23-r1")
         XCTAssertEqual(reloaded.active.configVersion.rawValue, "2026.11.23-r1")
         XCTAssertEqual(reloaded.previous?.configVersion.rawValue, "2026.11.24-r2")
         XCTAssertEqual(reloaded.lastTransition, .rolledBack)
@@ -459,6 +488,7 @@ final class ImprovementConfigurationStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.rollbackToPrevious(), .rolledBack)
         XCTAssertEqual(reloaded.active.configVersion.rawValue, "2026.11.24-r2")
         XCTAssertEqual(reloaded.labels().rollback, "Rolled back to 2026.11.24-r2 from 2026.11.23-r1")
+        XCTAssertEqual(reloaded.eventConfigurationVersion.rawValue, "2026.11.23-r1")
         XCTAssertEqual(try makeStore().active.configVersion.rawValue, "2026.11.24-r2")
     }
 
@@ -564,15 +594,33 @@ final class ImprovementConfigurationStoreTests: XCTestCase {
 
     // MARK: Event stamping and launch mapping
 
-    func testEventConfigurationVersionFollowsActiveAndFallsBack() throws {
+    func testEventConfigurationVersionIsSessionEffectiveUntilRelaunchAndFallsBack() throws {
+        // Codex P2 (#163): a mid-session apply, rollback or reset changes the stored configuration
+        // only; the stamp stays the version the session launched with until a new store loads it.
         let store = try makeStore()
         XCTAssertEqual(store.eventConfigurationVersion.rawValue, "local-foundation-v1")
         XCTAssertEqual(store.apply(remote: try releaseRemote(version: "2026.11.23-r1", releaseId: Self.releaseA)), .applied)
-        XCTAssertEqual(store.eventConfigurationVersion.rawValue, "2026.11.23-r1")
-        XCTAssertEqual(store.apply(remote: try builtinRemote()), .applied)
-        XCTAssertEqual(store.eventConfigurationVersion.rawValue, "builtin.v1")
-        XCTAssertEqual(store.rollbackToPrevious(), .rolledBack)
-        XCTAssertEqual(store.eventConfigurationVersion.rawValue, "2026.11.23-r1")
+        XCTAssertEqual(store.active.configVersion.rawValue, "2026.11.23-r1")
+        XCTAssertEqual(store.sessionEffective, .bundledDefault)
+        XCTAssertEqual(store.eventConfigurationVersion.rawValue, "local-foundation-v1")
+
+        let second = try makeStore()
+        XCTAssertEqual(second.sessionEffective, second.active)
+        XCTAssertEqual(second.eventConfigurationVersion.rawValue, "2026.11.23-r1")
+        XCTAssertEqual(second.apply(remote: try builtinRemote()), .applied)
+        XCTAssertEqual(second.eventConfigurationVersion.rawValue, "2026.11.23-r1")
+
+        let third = try makeStore()
+        XCTAssertEqual(third.eventConfigurationVersion.rawValue, "builtin.v1")
+        XCTAssertEqual(third.rollbackToPrevious(), .rolledBack)
+        XCTAssertEqual(third.active.configVersion.rawValue, "2026.11.23-r1")
+        XCTAssertEqual(third.eventConfigurationVersion.rawValue, "builtin.v1")
+
+        let fourth = try makeStore()
+        XCTAssertEqual(fourth.eventConfigurationVersion.rawValue, "2026.11.23-r1")
+        XCTAssertEqual(fourth.resetToBundledDefault(), .rolledBack)
+        XCTAssertEqual(fourth.eventConfigurationVersion.rawValue, "2026.11.23-r1")
+        XCTAssertEqual(try makeStore().eventConfigurationVersion.rawValue, "local-foundation-v1")
 
         // A store whose storage cannot be written still provides the bundled stamp.
         let blockedParent = directoryURL.appendingPathComponent("blocked")

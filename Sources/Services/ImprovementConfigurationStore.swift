@@ -351,6 +351,9 @@ enum ImprovementConfigurationRollbackResult: Equatable, Sendable {
     case noPrevious
     case alreadyBundledDefault
     case persistenceFailed
+    /// The current identity could not be read (for example, the keychain is locked), so the
+    /// account that owns the stored configuration could not be confirmed. Nothing was written.
+    case identityUnavailable
 }
 
 enum ImprovementConfigurationCheckResult: String, Codable, Equatable, Sendable {
@@ -426,11 +429,21 @@ struct ImprovementConfigurationLabels: Equatable, Sendable {
 /// Stored in its own file (`Application Support/ClinicCaseManager/improvement-config-v1.json`).
 /// This type never opens, reads, writes or deletes the improvement events file.
 ///
+/// Session-effective configuration: `sessionEffective` is the configuration this store instance
+/// loaded at init (after identity reconciliation), i.e. the one the app runs for this process.
+/// `apply`, `rollbackToPrevious`, `resetToBundledDefault` and a later successful retry of an
+/// unreadable file change only the stored configuration, which takes effect at the next launch
+/// (the next store instance). Events are stamped with the session-effective version, not the
+/// stored one, so they name the configuration the app was actually running.
+///
 /// Account scoping: an applied configuration is bound to the identity digest it was applied
 /// under (`ImprovementConfigurationIdentity`). On load, on every read (labels, active version,
-/// event stamp) and before every mutation, the current identity is compared; if it differs
-/// (another account or backend, or signed out after disconnect) the store resets to the bundled
-/// default and records `identityChanged`. An unreadable identity (`.unavailable`) never resets.
+/// session-effective configuration, event stamp) and before every mutation, the current identity
+/// is compared; if it differs (another account or backend, or signed out after disconnect) the
+/// store resets to the bundled default, records `identityChanged`, and also resets the
+/// session-effective configuration to the bundled default, so a version applied under another
+/// identity is never stamped on events recorded after the switch. An unreadable identity
+/// (`.unavailable`) never resets, and refuses apply, rollback and reset.
 final class ImprovementConfigurationStore: @unchecked Sendable {
     typealias IdentityProvider = () -> ImprovementConfigurationIdentityReading
 
@@ -452,6 +465,7 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
             ImprovementConfigurationStore(unavailableStorage: ())
     }()
 
+    /// The shared store's session-effective configuration version (see `eventConfigurationVersion`).
     /// Total: always returns a version token, so event recording is never blocked by this store.
     static func activeEventConfigurationVersion() -> ImprovementVersionToken {
         shared.eventConfigurationVersion
@@ -476,6 +490,9 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
     /// of them is reset before it is exposed, even if that identity is current again.
     private var invalidatedOwnerHashesPendingLoad: Set<String> = []
     private let identityProvider: IdentityProvider
+    /// The configuration this process runs: set once at the end of `init`, then changed only by
+    /// an identity reset (to `.bundledDefault`). See `sessionEffective`.
+    private var sessionEffectiveSnapshot: ImprovementConfigurationSnapshot = .bundledDefault
 
     /// - Parameter identityProvider: the current account identity. The default is unscoped
     ///   (always `.unscoped`), used by tests; `shared` uses `liveIdentityProvider`.
@@ -491,6 +508,9 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
         state = .initial
         adoptLocked(Self.load(from: resolvedURL, decoder: decoder))
         reconcileIdentityLocked(identityProvider())
+        // An unreadable file (`pendingReload`) leaves the bundled default in effect for this
+        // session even if a later retry loads the stored configuration.
+        sessionEffectiveSnapshot = state.active
     }
 
     private init(unavailableStorage _: Void) {
@@ -499,6 +519,7 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
         encoder = ImprovementEventOutbox.wireEncoder()
         decoder = ImprovementEventOutbox.wireDecoder()
         state = .initial
+        // `sessionEffectiveSnapshot` keeps its `.bundledDefault` initial value.
     }
 
     // MARK: Reads
@@ -529,8 +550,20 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
         return recoveredFromUnreadableFile
     }
 
+    /// The configuration the app runs for this session: what this store loaded at init, not what
+    /// was applied, rolled back or reset since (that is `active`, which takes effect at the next
+    /// launch). Exception: an identity reset (account or backend switch, sign-out, or
+    /// `invalidateConfiguration`) sets it to `.bundledDefault`, so another identity's
+    /// configuration is never reported for this session. `ImprovementConfigurationModel.effective`
+    /// reads this at init, so the launch tab and the event stamp come from one source.
+    var sessionEffective: ImprovementConfigurationSnapshot {
+        withLock { _ in sessionEffectiveSnapshot }
+    }
+
+    /// The version events are stamped with: `sessionEffective.configVersion`. Total; reconciles
+    /// with the current identity on every read.
     var eventConfigurationVersion: ImprovementVersionToken {
-        withLock { $0.active.configVersion }
+        withLock { _ in sessionEffectiveSnapshot.configVersion }
     }
 
     func labels() -> ImprovementConfigurationLabels {
@@ -541,7 +574,8 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
 
     /// Validates, then applies under one lock. A rejection is recorded as the last check (best
     /// effort: persisted when possible, otherwise kept in memory) while the active configuration,
-    /// history, `appliedAt` and transition are left untouched.
+    /// history, `appliedAt` and transition are left untouched. Changes the stored configuration
+    /// only; `sessionEffective` and the event stamp are unchanged until the next launch.
     ///
     /// - Parameter honoringDeviceRollback: when true (server checks), a version the user rolled
     ///   back or reset away from on this device is not re-applied; `.keptRolledBack` is returned.
@@ -605,11 +639,14 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
         }
     }
 
+    /// Changes the stored configuration only; `sessionEffective` and the event stamp are unchanged
+    /// until the next launch. Returns `.identityUnavailable` without writing when the current
+    /// identity cannot be read, since the account owning the stored configuration is unconfirmed.
     @discardableResult
     func rollbackToPrevious(now: Date = Date()) -> ImprovementConfigurationRollbackResult {
         lock.lock()
         defer { lock.unlock() }
-        prepareLocked()
+        guard prepareLocked() != .unavailable else { return .identityUnavailable }
         guard !pendingIdentityReset else { return .persistenceFailed }
         guard let previous = state.previous else { return .noPrevious }
         var next = state
@@ -621,11 +658,14 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
         return commitLocked(next) ? .rolledBack : .persistenceFailed
     }
 
+    /// Changes the stored configuration only; `sessionEffective` and the event stamp are unchanged
+    /// until the next launch. Returns `.identityUnavailable` without writing when the current
+    /// identity cannot be read.
     @discardableResult
     func resetToBundledDefault(now: Date = Date()) -> ImprovementConfigurationRollbackResult {
         lock.lock()
         defer { lock.unlock() }
-        prepareLocked()
+        guard prepareLocked() != .unavailable else { return .identityUnavailable }
         guard !pendingIdentityReset else { return .persistenceFailed }
         guard state.active != .bundledDefault else { return .alreadyBundledDefault }
         var next = state
@@ -807,7 +847,10 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
         resetForIdentityChangeLocked()
     }
 
+    /// Also resets `sessionEffectiveSnapshot`: after an identity change the previous identity's
+    /// configuration must not be stamped on new events, even for the rest of this session.
     private func resetForIdentityChangeLocked() {
+        sessionEffectiveSnapshot = .bundledDefault
         var next = PersistedState.initial
         next.lastCheck = ImprovementConfigurationCheckRecord(at: Date(), result: .identityChanged, rejection: nil)
         if !commitLocked(next) {

@@ -49,6 +49,7 @@ import {
   syntheticAnalysisNow
 } from "./helpers/improvementAnalysisFixtures";
 import { PostgresImprovementStore } from "../src/platform/postgresImprovementStore";
+import { offsetDatetimeStringSchema } from "../src/validation/offsetDatetime";
 import { InMemoryImprovementStore } from "./helpers/inMemoryImprovementStore";
 
 const actorId = "synthetic-user-1";
@@ -517,9 +518,9 @@ describe("bounded improvement routes", () => {
       // A valid old event inside the 180-day capture-age cap, so it is stored when sent alone.
       const validOld = event({ eventId: "30000000-0000-4000-8000-0000000000d1", occurredAt: new Date(Date.now() - 120 * 24 * 60 * 60 * 1_000).toISOString() });
       const unrepresentable = event({ eventId: "30000000-0000-4000-8000-0000000000d2", occurredAt });
-      // Zod's bare datetime validator and Date.parse both accept the value; only the shared
+      // The shared datetime format stage and Date.parse both accept the value; only the shared
       // representability bound in the contract schema rejects it.
-      expect(z.string().datetime({ offset: true }).safeParse(occurredAt).success).toBe(true);
+      expect(offsetDatetimeStringSchema.safeParse(occurredAt).success).toBe(true);
       expect(Number.isFinite(Date.parse(occurredAt))).toBe(true);
       expect(improvementEventBatchSchema.safeParse({ schemaVersion: improvementEventBatchSchemaVersion, events: [validOld, unrepresentable] }).success).toBe(false);
       try {
@@ -590,7 +591,7 @@ describe("bounded improvement routes", () => {
     const body = (expiresAt: string) => (kind === "candidate" ? { ...candidate(), expiresAt } : { ...releaseInput(), expiresAt });
     try {
       for (const [label, expiresAt] of unrepresentableTimestamps) {
-        expect(z.string().datetime({ offset: true }).safeParse(expiresAt).success, label).toBe(true);
+        expect(offsetDatetimeStringSchema.safeParse(expiresAt).success, label).toBe(true);
         const response = await app.inject({ method: "POST", url, headers, payload: body(expiresAt) });
         expect(response.statusCode, label).toBe(400);
         expect(response.json(), label).toEqual({ error: `invalid_improvement_${kind}` });

@@ -4,6 +4,7 @@ import { buildApp } from "../src/app";
 import { testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
 import type { CDLCaseSyncEnvelope } from "../src/types";
+import { zod3AcceptedOffsetDatetimes, zod3RejectedOffsetDatetimes } from "./helpers/zod3OffsetDatetimeCases";
 
 const viewerHeaders = {
   "x-dev-user": "synthetic-viewer",
@@ -1020,6 +1021,28 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
       }
     });
     await app.close();
+  });
+
+  // capturedAt keeps the Zod 3.25.76 datetime({ offset: true }) acceptance set across the zod 4 upgrade.
+  it("accepts and rejects iPhone dashboard capturedAt exactly as Zod 3.25.76 datetime({ offset: true }) did", async () => {
+    const app = appWithStore();
+    try {
+      for (const [label, capturedAt] of zod3AcceptedOffsetDatetimes) {
+        for (const payload of [dashboardSnapshot({ capturedAt }), dashboardSnapshotV2({ capturedAt })]) {
+          const response = await app.inject({ method: "PUT", url: "/v1/sync/iphone-dashboard", headers: operatorHeaders, payload });
+          expect(response.statusCode, label).toBe(200);
+        }
+      }
+      for (const [label, capturedAt] of zod3RejectedOffsetDatetimes) {
+        for (const payload of [dashboardSnapshot({ capturedAt }), dashboardSnapshotV2({ capturedAt })]) {
+          const response = await app.inject({ method: "PUT", url: "/v1/sync/iphone-dashboard", headers: operatorHeaders, payload });
+          expect(response.statusCode, label).toBe(400);
+          expect(response.json(), label).toEqual({ error: "validation_failed" });
+        }
+      }
+    } finally {
+      await app.close();
+    }
   });
 
   it("rejects unsafe iPhone dashboard snapshots without echoing payload values", async () => {

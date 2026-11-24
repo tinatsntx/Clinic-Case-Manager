@@ -9,6 +9,8 @@ import {
   maxClientTimestampLength
 } from "../src/platform/improvementContracts";
 import { deriveImprovementContributorHash } from "../src/platform/improvementStore";
+import { offsetDatetimeStringSchema } from "../src/validation/offsetDatetime";
+import { zod3AcceptedOffsetDatetimes, zod3RejectedOffsetDatetimes } from "./helpers/zod3OffsetDatetimeCases";
 
 function validEvent() {
   return {
@@ -162,13 +164,28 @@ describe("bounded improvement public contracts", () => {
       ).toEqual(["too_big"]);
     }
     // A short invalid literal still reaches the datetime check: exactly one issue, the datetime
-    // format failure (Zod 3 code "invalid_string", Zod 4 code "invalid_format"), never too_big.
+    // format failure (invalid_format from the shared Zod 3.25.76-equivalent regex), never too_big.
     const shortInvalid = issueCodes(improvementEventInputSchema.safeParse({ ...validEvent(), occurredAt: "2026-01-01Tbad" }), "occurredAt");
-    expect(shortInvalid).toHaveLength(1);
-    expect(["invalid_string", "invalid_format"]).toContain(shortInvalid?.[0]);
+    expect(shortInvalid).toEqual(["invalid_format"]);
     // A short, well-formed but unstorable literal reaches the refinement ("custom" on both majors).
     expect(issueCodes(improvementEventInputSchema.safeParse({ ...validEvent(), occurredAt: "0000-01-01T00:00:00Z" }), "occurredAt")).toEqual([
       "custom"
+    ]);
+  });
+
+  // The zod 3.25.76 -> 4 upgrade must not change which timestamps are accepted: Zod 4's own
+  // datetime({ offset: true }) rejects the no-seconds and colonless-offset forms Zod 3 accepted.
+  it.each(zod3AcceptedOffsetDatetimes)("accepts the Zod 3.25.76 datetime form: %s", (_label, value) => {
+    expect(offsetDatetimeStringSchema.safeParse(value).success).toBe(true);
+    expect(improvementEventInputSchema.safeParse({ ...validEvent(), occurredAt: value }).success).toBe(true);
+  });
+
+  it.each(zod3RejectedOffsetDatetimes)("rejects, with exactly one invalid_format issue, the form Zod 3.25.76 rejected: %s", (_label, value) => {
+    expect(offsetDatetimeStringSchema.safeParse(value).success).toBe(false);
+    const result = improvementEventInputSchema.safeParse({ ...validEvent(), occurredAt: value });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.filter((issue) => issue.path.at(-1) === "occurredAt").map((issue) => issue.code)).toEqual([
+      "invalid_format"
     ]);
   });
 

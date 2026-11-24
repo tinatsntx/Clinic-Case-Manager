@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireRole } from "../auth/auth";
 import type { AppConfig } from "../config";
 import { CDLCaseSyncService, SyncApiError } from "../services/cdlCaseSyncService";
+import { offsetDatetimeStringSchema } from "../validation/offsetDatetime";
 
 function disabled(reply: FastifyReply) {
   return reply.code(404).send({ error: "not_found" });
@@ -48,7 +49,7 @@ export function registerSyncRoutes(
   }).strict();
   const iphoneDashboardSnapshotBaseSchema = z.object({
     source: z.literal("iphone_dashboard"),
-    capturedAt: z.string().datetime({ offset: true }),
+    capturedAt: offsetDatetimeStringSchema,
     deviceId: z.string().trim().min(1).max(120).nullable().optional(),
     counts: dashboardCountsSchema
   });

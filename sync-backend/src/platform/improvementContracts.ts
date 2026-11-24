@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { offsetDatetimeStringSchema } from "../validation/offsetDatetime";
 import type { AccountScope } from "./accountIsolation";
 
 export const improvementSchemaVersion = "1.0.0" as const;
@@ -32,7 +33,7 @@ const maxPostgresUtcOffsetMinutes = 15 * 60 + 59;
  * whole event batch back):
  *   - a literal of 150+ characters (unbounded fractional-second digits);
  *   - year 0000 (PostgreSQL's input has no year zero: 1 BC precedes 1 AD);
- *   - a UTC offset beyond +/-15:59 (the validator accepts up to +/-23:59).
+ *   - a UTC offset beyond +/-15:59 (the validator accepts any two-digit offset hours and minutes).
  * Representability is checked down to 0001-01-01T00:00:00Z. That is a schema bound only: an EVENT
  * older than improvementMaxCaptureAgeMs passes the schema but is then rejected per item by the
  * capture-age cap below (acknowledged, never stored).
@@ -82,17 +83,16 @@ export function partitionImprovementEventsByCaptureAge<T extends { occurredAt: s
 }
 
 // Three stages, each in its own schema joined by .pipe(): length, then the datetime format, then the
-// PostgreSQL-representable refinement. .pipe() hands the value on only when the previous stage
-// passed (Zod 3.25's ZodPipeline returns on a dirty input; Zod 4's pipe aborts on any input issue),
-// so the datetime regex never runs on an oversized literal and the refinement never runs on an
-// invalid one: every rejection reports exactly one issue (too_big, the datetime format code, or
-// custom). Only APIs present and identical in Zod 3.25.x and 4.x are used: a release branch built
-// from bd83734 pins zod 3.25.76, main pins zod 4. (Zod 4-only options such as { abort: true } would
-// not type-check on 3.25.)
+// PostgreSQL-representable refinement. Zod 4's pipe aborts on any input issue, so the datetime regex
+// never runs on an oversized literal and the refinement never runs on an invalid one: every
+// rejection reports exactly one issue (too_big, invalid_format, or custom). The format stage is
+// offsetDatetimeStringSchema, the literal Zod 3.25.76 datetime({ offset: true }) regex, not Zod 4's
+// datetime(), which is narrower (no "HH:MM" without seconds, no colonless offset); the zod 4 upgrade
+// therefore changes no accepted or rejected timestamp.
 const isoTimestampSchema = z
   .string()
   .max(maxClientTimestampLength)
-  .pipe(z.string().datetime({ offset: true }))
+  .pipe(offsetDatetimeStringSchema)
   .pipe(z.string().refine(postgresTimestamptzRepresentable, "Expected a timestamp PostgreSQL can store."));
 
 export const improvementAppSurfaceSchema = z.enum(["iphone", "web", "caseproof", "ai_proxy"]);

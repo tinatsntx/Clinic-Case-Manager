@@ -528,6 +528,14 @@ Rotate only when there is a reason to, such as suspected exposure, and record th
 
 ## Step 1A — Gate And Preflight PASS From The Release Head (Prerequisite For Step 2)
 
+**Shell: Bash, for all of Step 1A.** Every Step 1A block is written for Bash and runs in one Bash session, from the check below to the end of Step 1A. zsh, the macOS default shell, is not supported: an interactive zsh has its `INTERACTIVE_COMMENTS` option off by default, so a `#` in a pasted line does not start a comment. The words after it are read as more of the command, for example as extra words of the Path B `SRC=` line (item 2). Before pasting any Step 1A block, Tina starts Bash: she opens a terminal whose shell is Bash, or types `bash` and presses Return. In that Bash session she sets `REL` again with the same `REL=` line as R1, because a variable set in the earlier shell is not passed to the new one. Then she runs this check, which has no comment in it:
+
+```bash
+test -n "${BASH_VERSION:-}" && echo bash-ok || echo 'STOP: this shell is not Bash'
+```
+
+Expect `bash-ok`. Anything else is a stop: start Bash and run the check again. If the Bash session closes before Step 1A is recorded, `GATE_TMP` is gone with it: start a new Bash session the same way, run the check, and start again from item 1. The blocks were checked locally in Bash 5.2 on Linux. They have not yet been run in the macOS system Bash (`/bin/bash`, version 3.2).
+
 At `bd83734` and on `main`, `scripts/web-sync-phi-production-gate.mjs` and `scripts/web-sync-production-preflight.mjs` FAIL unless `IMPROVEMENT_SYSTEM_ENABLED=false`. Both are in `phi-production-runbook.md` "Required Sequence" (steps 4 and 9).
 
 The release branch contains #164, which changes both scripts:
@@ -545,7 +553,7 @@ So against the real production env, both scripts are expected to `PASS`. Step 2 
 
 1. **Run the gates from a fresh extraction of the verified release commit, never from a working tree.** `git rev-parse HEAD` does not cover uncommitted edits: an unstaged change to either gate script leaves `HEAD` unchanged, and the script that reads the production credentials would then not be the file R3d verified. So Tina extracts the exact release tree into a new private temporary directory, as R3d-neg does, and runs both scripts from there. In the clone where Release Branch Verification passed, with `REL` set as in R1:
 
-   ```sh
+   ```bash
    GATE_TMP=$(mktemp -d)                                   # a new directory that only Tina's user can read
    ( set -euo pipefail
      case "$GATE_TMP" in /?*) ;; *) echo 'STOP: mktemp gave no absolute directory'; exit 1;; esac
@@ -571,11 +579,11 @@ So against the real production env, both scripts are expected to `PASS`. Step 2 
    - `.env.phi-production-preflight.local` is for the preflight.
    - `.env.phi-production.local` is for the PHI gate.
 
-   There are two separate paths: **creating** new files (Path A) and **migrating** a file that already exists (Path B). Use Path A only when neither file exists anywhere on the machine. If either one exists, for example from earlier `phi-production-runbook.md` work at a checkout root, use Path B for it, and never run Path A. Each block below runs in its own subshell with `set -euo pipefail` and an explicit `|| exit 1` on every step that matters, so the first failed step ends that block, prints a `STOP` or upper-case finding, and runs nothing after it, without closing Tina's terminal. The blocks run in Bash and in zsh (the macOS default). They print names only, never file contents.
+   There are two separate paths: **creating** new files (Path A) and **migrating** a file that already exists (Path B). Use Path A only when neither file exists anywhere on the machine. If either one exists, for example from earlier `phi-production-runbook.md` work at a checkout root, use Path B for it, and never run Path A. Each block below runs in its own subshell with `set -euo pipefail` and an explicit `|| exit 1` on every step that matters, so the first failed step ends that block, prints a `STOP` or upper-case finding, and runs nothing after it, without closing Tina's terminal. Like every Step 1A block, they run in the Bash session started at the top of Step 1A, never in zsh. They print names only, never file contents.
 
    **Path A: creating them (before any value is typed).** On her own machine, Tina creates the directory and two empty files with owner-only permissions. `mkdir` fails if the directory already exists, and `set -C` makes `>` fail if a file already exists, so nothing existing is truncated or followed:
 
-   ```sh
+   ```bash
    ( set -euo pipefail
      PHI_GATE_DIR="$HOME/.ccm-phi-gate-private"
      umask 077
@@ -590,7 +598,7 @@ So against the real production env, both scripts are expected to `PASS`. Step 2 
 
    Before the block, Tina looks at each existing file where it is now, with the same file conditions as the check below. If it is a symlink, has more than one link, is owned by another user, or carries an ACL entry that grants access (on macOS, an `allow` line under `/bin/ls -lde` on it), stop and ask Tina; do not update or move it. Removing the ACL, and deciding whether its values need rotation, is Tina's decision. If it passes every part except the mode (it is wider than `600`), Tina runs `chmod 600` on it and decides herself whether the values in it need rotation, because another local account could have read them. Then she runs this block once per existing file, editing only the `SRC` line to that file's absolute path:
 
-   ```sh
+   ```bash
    ( set -euo pipefail
      PHI_GATE_DIR="$HOME/.ccm-phi-gate-private"
      SRC=/absolute/path/to/the/existing/.env.phi-production.local   # edit this line only
@@ -649,7 +657,7 @@ So against the real production env, both scripts are expected to `PASS`. Step 2 
 
    `migrate-ok` means all of these held: the original name no longer exists, the destination is a private regular file, and its content checksum equals the checksum the source had just before the move, so it is the checked file and not an empty or substituted one. The checksum stays in a shell variable inside the subshell and is never printed. `MOVE-SKIPPED`, `DEST-NOT-PRIVATE`, or `DEST-NOT-THE-MOVED-FILE` is a stop: ask Tina, and do not edit either file. `SOURCE-ACL-NOT-CLEAR` and `DIR-ACL-NOT-CLEAR` stop the block before anything is moved, and `DEST-ACL-NOT-CLEAR` stops it after the move. Each is a stop: ask Tina. The ACL check is explained under "Checking them" below. If only one of the two files existed, Tina creates the other one afterwards, empty, with this block (it refuses an existing name and never touches the migrated file):
 
-   ```sh
+   ```bash
    ( set -euo pipefail
      PHI_GATE_DIR="$HOME/.ccm-phi-gate-private"
      NAME=.env.phi-production.local                        # edit: the one name that did not exist anywhere
@@ -665,7 +673,7 @@ So against the real production env, both scripts are expected to `PASS`. Step 2 
 
    **Checking them (after Path A or Path B, before every update, and again before every gate run).** The check confirms that the directory is a real directory owned by Tina's user with mode `700`, that each file is a regular file (not a symlink), owned by Tina's user, mode `600`, with exactly one link, that neither the directory nor either file carries an ACL entry that grants access, and that the directory holds nothing else. The mode checks alone are not enough on macOS: `find -perm 700` and `-perm 600` read only the mode bits, so an extended ACL that still lets another user traverse the directory or read a file passes them, and that file holds the production database password and `IMPROVEMENT_HASH_SECRET`. On macOS, `acl_clear` lists the entries with `/bin/ls -lde` (the system `ls`, not a GNU `ls` earlier on `PATH`). It fails on any `allow` entry, on any line it cannot read as a `deny` entry, and on an ACL flag (`+`) with no listed entry. `deny` entries are allowed because they never grant access. On Linux it fails on the `+` that `ls` shows for any POSIX ACL. On any other system, or if `ls` fails, it fails. It prints no contents and no values. Written for the macOS `ls -e` output format; its macOS branch has not yet been run on a Mac (the Linux branch and the parsing were checked locally with synthetic files, Nov 24, 2026):
 
-   ```sh
+   ```bash
    ( set -euo pipefail
      PHI_GATE_DIR="$HOME/.ccm-phi-gate-private"
      # ACL helper. The mode checks do not see ACLs: on macOS an ACL entry can still grant another user
@@ -740,7 +748,7 @@ So against the real production env, both scripts are expected to `PASS`. Step 2 
 
    Run the block in the same terminal session as item 1 (so `REL` and `GATE_TMP` are still set), from the clone where item 1 ran. It does not matter which directory that is: every path in the block is absolute.
 
-   ```sh
+   ```bash
    ( set -euo pipefail
      PHI_GATE_DIR="$HOME/.ccm-phi-gate-private"
      case "$GATE_TMP" in /?*) ;; *) echo 'STOP: GATE_TMP is not an absolute path'; exit 1;; esac
@@ -845,7 +853,7 @@ Record only `pass` or `fail`. If it cannot be confirmed, it is `fail`. Never wri
 
 To get the list of names the scripts read, run this on the fresh extraction (Step 1A, item 1), so the list comes from the verified scripts. It prints names only, from the scripts' source, and touches no env file. Some entries are plain words such as `PASS` or `FAIL`. They are not in production and can be ignored.
 
-```sh
+```bash
 grep -ohE '\b[A-Z][A-Z0-9_]{3,}\b' "$GATE_TMP/scripts/web-sync-production-preflight.mjs" "$GATE_TMP/scripts/web-sync-phi-production-gate.mjs" | sort -u
 ```
 
@@ -863,7 +871,7 @@ Rules for each source:
 - **(b) Web build.** The scripts check these values, but the backend never reads them. They are baked into the static site's JavaScript bundle **at build time**. So the file value must equal the static site's build setting, and that setting must be the one the live bundle was built with. Tina checks the static site's Events list: if any environment change was saved after the static site's currently live deploy, the live bundle may have been built with older values, and the result is `fail`. Every source (b) name that is set on the static site is in the file with the same value, and every source (b) name in the file is set there with the same value. There are no allowed differences for source (b).
 - **(c) CSP.** `CSP_CONNECT_SRC` in the file must list exactly the sources of the live header's `connect-src` directive, in any order, with nothing added or left out. Read the live header with one unauthenticated, read-only request. It sends no data, and the header is public:
 
-  ```sh
+  ```bash
   curl -q -sS -I --proto '=https' --max-redirs 0 https://www.cliniccasemanager.app/ | grep -iE '^(HTTP/[0-9.]+ |content-security-policy:)' | grep -oiE '^HTTP/[0-9.]+ [0-9]{3}|connect-src[^;]*'
   ```
 
@@ -1204,7 +1212,7 @@ Continue to 5.0b only if **every** line below holds:
 | `log_min_error_statement` | any value, given the row above is `0` | It logs the text of a failed statement. Here that text holds only `$1`/`$2`, and the row above keeps the values out of the error report. (Earlier versions of this plan put the values in the SQL text and so needed `panic` here.) |
 | `debug_print_plan` | `off` | When it is on, the server writes the full plan tree of every statement to its log at level `LOG`, and the default `log_min_messages` (`warning`) lets `LOG` lines through. For a statement sent with bind parameters, as psql's unnamed `\bind` statement is, PostgreSQL plans with the bound values and puts each into the plan tree as a constant (`:constvalue N [ … ]`, the value's bytes in decimal). Nothing in the log line names it as a parameter, and `log_parameter_max_length = 0` and the rows above do not suppress it. 5.0b checks only the statement text in `pg_stat_activity`, so it cannot see this. Checked locally on PostgreSQL 16.16: with `debug_print_plan = on`, a membership-shaped `SELECT` with two `\bind` values left both values' bytes in the log; the statement text held only `$1`/`$2`. Any value other than `off`, or unknown, is a stop. |
 | `debug_print_parse`, `debug_print_rewritten` | any value; record them | They are not required to be `off`. They dump the parse tree and the rewritten tree, which PostgreSQL builds when it receives the statement text, before the values are bound. For these blocks those trees hold the placeholders as parameter nodes (`PARAM`), never the values. Checked locally on PostgreSQL 16.16 with the same statement and values as the row above: with each of them on, the log held neither value, as text or as bytes. The plan tree is the one built after the values are known, so only `debug_print_plan` is required `off`. |
-| `track_activities`, `track_activity_query_size` | any value; record them | They decide whether, and how much of, the current statement text appears in `pg_stat_activity`. That text holds only the placeholders, and 5.0b checks it on this server. |
+| `track_activities`, `track_activity_query_size` | any value here; record them (5.0b stops if tracking is off or the limit cuts its statement) | They decide whether, and how much of, the current statement text appears in `pg_stat_activity`. That text holds only the placeholders, and 5.0b checks it on this server. If tracking is off or the text is cut short, 5.0b's third column is not `t`: a stop. |
 | `shared_preload_libraries`, `session_preload_libraries`, `local_preload_libraries` | none lists `pgaudit` or `auto_explain` | `pgaudit` can log statements with their parameters (`pgaudit.log_parameter`). `auto_explain` logs query text with plans, and from PostgreSQL 16 its `auto_explain.log_parameter_max_length` logs bind values in full by default. `pg_stat_statements` in these lists is allowed (next row). |
 | `pg_extension` query | no `pgaudit` row | An installed `pgaudit` may be logging statements with their parameters. A `pg_stat_statements` row is allowed: it stores the normalized statement text, and here the identifiers are bind parameters, which it never stores. The docs' warning that queries "may be observed with constant values" is about constants written in the SQL text. These blocks write no identifier as a constant. |
 | `auto_explain.log_min_duration` (the `auto_explain_log_min_duration` column) | `absent` or `-1` | `auto_explain` can be loaded into a session without appearing in any preload list or in `pg_extension`: by `LOAD 'auto_explain'`, for example from a psql startup file (which `-X` skips, Step 5.0). `auto_explain` adds no `pg_extension` row in any case. Once it is loaded, `auto_explain.log_min_duration = 0` logs the plan of every statement, and a membership query sent with bind values is planned with those values as constants, so its plan can hold the identifiers even when `debug_print_plan = off`. From PostgreSQL 16 it also logs bind values in full by default (`auto_explain.log_parameter_max_length`). The check runs in the same backend that runs 5e and 5f (and 6a–6d, and the Step 7 statements). `absent` means the parameter is unrecognized because `auto_explain` is not loaded in this backend: a pass. `-1` (the module's default) means it is loaded but logs nothing: a pass. Any other value (for example `0` or `250ms`, or a value set as a placeholder without the module loaded), an error other than "unrecognized configuration parameter", or an unknown result is a stop. Checked locally on a disposable PostgreSQL 16.16 cluster with psql 17, no identifiers: a startup file holding `LOAD 'auto_explain';` and `SET auto_explain.log_min_duration = 0;` made this query print `0` while `session_preload_libraries` and `shared_preload_libraries` stayed empty and `pg_extension` had no `auto_explain` row; with `-X` the same file was skipped and the query printed `absent`; `LOAD` alone printed `-1`. |
@@ -1220,18 +1228,22 @@ Notes:
 
 ### 5.0b Bind Self-Check, Before Entering Values
 
-This proves, on this server and with this psql, that a bind value reaches the server and does not appear in the statement text that `pg_stat_activity` tracks. It reads only the session's own `pg_stat_activity` row. The value is a fixed synthetic word, not an identifier. It is part P3 of the step's file (5.0c), copied as written:
+This proves, on this server and with this psql, that a bind value reaches the server and does not appear in the statement text that `pg_stat_activity` tracks, and that the tracked text is the complete statement. It reads only the session's own `pg_stat_activity` row. The value is a fixed synthetic word, not an identifier. It is part P3 of the step's file (5.0c), copied as written:
 
 ```sql
 SELECT length($1::text) = 19 AS bind_value_received,
-       position($1::text IN activity.query) = 0 AS value_absent_from_tracked_text
+       position($1::text IN activity.query) = 0 AS value_absent_from_tracked_text,
+       position(('ccm_p3_' || 'statement_end') IN activity.query) > 0 AS complete_statement_tracked
 FROM pg_stat_activity activity
 WHERE activity.pid = pg_backend_pid()
+  AND '' <> 'ccm_p3_statement_end'
 \bind ccm-bind-self-check
 \g
 ```
 
-Expected: one row, both `t` (checked locally on PostgreSQL 16). `ERROR: there is no parameter $1` means the block was not copied as written (for example a semicolon was added). `ON_ERROR_STOP` ends the run there, before any value is entered: fix the file and start again from 5.0. Any other result is a stop: answer anything other than `yes` at the P4 prompt. An error saying `\bind` is unknown ends the run, and it is also a stop.
+Expected: one row, all three columns `t` (checked locally on PostgreSQL 16). `ERROR: there is no parameter $1` means the block was not copied as written (for example a semicolon was added). `ON_ERROR_STOP` ends the run there, before any value is entered: fix the file and start again from 5.0. Any other result is a stop, including a third column that is `f` or empty (the tracked text did not reach the end of the statement): answer anything other than `yes` at the P4 prompt. An error saying `\bind` is unknown ends the run, and it is also a stop.
+
+The third column is there because the second one alone cannot tell a clean statement text from a missing one. `pg_stat_activity.query` holds at most `track_activity_query_size` bytes of the statement, and nothing when `track_activities` is off. A cut-off prefix, or an empty text, does not contain the value either, so the second column would still be `t`. The marker `ccm_p3_statement_end` is a string literal in the statement's own SQL, not a `--` comment (which might be dropped before the text is tracked). It is the last thing in the statement: only its closing quote follows it. The third column looks for it, and it spells it as two pieces (`'ccm_p3_' || 'statement_end'`), so the only complete copy in the statement text is the one at the end. So the third column is `t` only if the tracked text reaches the end of the statement. The marker does not contain the bind value, so it cannot turn the second column `f`. Checked locally on a disposable PostgreSQL 16.16 cluster with psql 17, synthetic values only: with `track_activity_query_size = 1024` (the default), the block printed `t`, `t`, `t`; with `track_activity_query_size = 100` (a prefix of 99 bytes) it printed `t`, `t`, `f`; with `track_activities = off` (an empty text) it printed `t`, `t`, `f`, where the earlier two-column version of this check printed `t`, `t`. A limit that cut only the final closing quote still gave `t`; one byte more cut the marker and gave `f`.
 
 ### 5.0c One File, One Noninteractive `psql -f` Run
 
@@ -1303,7 +1315,7 @@ SELECT pg_backend_pid() = :checked_pid AS same_backend
 \echo STOP: the backend changed during 5.0a or 5.0b. No identifier was entered.
 \quit
 \endif
-\prompt 'Type yes only if the host is direct or session-pooled, every 5.0a row holds, and 5.0b printed two t. Anything else stops: ' preflight_answer
+\prompt 'Type yes only if the host is direct or session-pooled, every 5.0a row holds, and 5.0b printed three t. Anything else stops: ' preflight_answer
 \set preflight_yes_:preflight_answer
 \if :{?preflight_yes_yes}
 \else
@@ -1463,7 +1475,7 @@ Expected:
 
 - Connection mode (5.0): the direct database host, not a pooled URL, and `pg_backend_pid()` the same across at least two separate statements, before 5.0a (P1). A changed pid or an unknown mode is a stop.
 - Run (5.0c): one `psql -X -v ON_ERROR_STOP=1 -f` run of the Step 5 file, with standard input on the private terminal, that printed `5.2 complete on backend …` and exited with status 0. A `STOP:` line, `connection to server was lost`, any other error, or a psql-reported reconnect is a stop: start again from 5.0 in a new session and run the whole file again.
-- 5.0a: `psql` was started with `-X`, every logging and capture line holds (including `debug_print_plan = off` and `auto_explain.log_min_duration` `absent` or `-1`), and 5.0b gives two `t`, both confirmed before 5.1, or stop.
+- 5.0a: `psql` was started with `-X`, every logging and capture line holds (including `debug_print_plan = off` and `auto_explain.log_min_duration` `absent` or `-1`), and 5.0b gives three `t`, all confirmed before 5.1, or stop.
 - 5a: all twelve tables `present = true`. If any `improvement_*` table is missing, 035 is not applied. Stop, roll back (or keep the flag off), and plan a separate migration window.
 - 5b/5c: if the ledger exists, 5c shows rows for `18` and `35`. Rows for `39`, `40`, `41`, and `42` are expected only after Step 1B.2 (option A). On the early run they are normally absent; if any is present then, stop (Step 1B.1). If the ledger does not exist, 5c is skipped and the other checks still run.
 - 5e: exactly **one** row with `active_rows = 1` and `role` of `viewer`, `operator`, `admin`, or `owner`. The admin routes need `owner` or `admin`. For this PHI production database, expect `environment = production` and `synthetic = false`.
@@ -2070,7 +2082,7 @@ Records that must exist first. These are not yeses, and no production action is 
 
 Before switch-on:
 
-- [ ] **Prod DB read: membership and account check** — the read-only Step 5 SQL, early, before Step 1 (recommended), in psql 16 or later, started with `-X` (no startup file), as one `psql -X -v ON_ERROR_STOP=1 -f` run of the step's file with standard input on the private terminal, never pasted into an interactive session, with the backend guard (`pg_backend_pid()` equal to P1's `checked_pid`) right before every identifier-bearing statement; a `STOP:` line, a lost connection, or a missing final `… complete` line is a stop (Step 5.0c), on a verified direct or session-pooled connection to the direct database host, never a pooled URL: `pg_backend_pid()` the same across at least two separate statements before 5.0a, and an unknown mode is a stop (Step 5.0). The 5.0a logging and capture check must hold in that same backend, including `debug_print_plan = off` (a plan-tree dump would log the bound values as constants) and `auto_explain.log_min_duration` `absent` or `-1` (a session-loaded `auto_explain`, for example from a startup file, would log the plan with the bound values even with `debug_print_plan = off`), and the 5.0b bind self-check must give two `t`, before any value is entered. The `sub` and account ID travel only as bind parameters (`\bind :name`, then `\g`), never as SQL literals (Step 5).
+- [ ] **Prod DB read: membership and account check** — the read-only Step 5 SQL, early, before Step 1 (recommended), in psql 16 or later, started with `-X` (no startup file), as one `psql -X -v ON_ERROR_STOP=1 -f` run of the step's file with standard input on the private terminal, never pasted into an interactive session, with the backend guard (`pg_backend_pid()` equal to P1's `checked_pid`) right before every identifier-bearing statement; a `STOP:` line, a lost connection, or a missing final `… complete` line is a stop (Step 5.0c), on a verified direct or session-pooled connection to the direct database host, never a pooled URL: `pg_backend_pid()` the same across at least two separate statements before 5.0a, and an unknown mode is a stop (Step 5.0). The 5.0a logging and capture check must hold in that same backend, including `debug_print_plan = off` (a plan-tree dump would log the bound values as constants) and `auto_explain.log_min_duration` `absent` or `-1` (a session-loaded `auto_explain`, for example from a startup file, would log the plan with the bound values even with `debug_print_plan = off`), and the 5.0b bind self-check must give three `t` (a missing end-of-statement marker is a stop at P4), before any value is entered. The `sub` and account ID travel only as bind parameters (`\bind :name`, then `\g`), never as SQL literals (Step 5).
 - [ ] **Migration window (if needed)** — only if Step 5 shows 035 (or 018) missing. It is a separately approved window outside this runbook ("Migration-On-Start Flags").
 - [ ] **Prod DB write: membership (only if needed)** — a separately reviewed one-off SQL, only if a Step 5 run found zero rows in 5e. Identifiers only as bind parameters, as one `psql -X -v ON_ERROR_STOP=1 -f` run of the reviewed file with standard input on the private terminal, never pasted into an interactive session, with the backend guard (`pg_backend_pid()` equal to P1's `checked_pid`) right before every identifier-bearing statement; a `STOP:` line, a lost connection, or a missing final `… complete` line is a stop (Step 5.0c), on a verified direct or session-pooled connection (Step 5.0), after a fresh connection-mode check and a fresh 5.0a/5.0b check in that same backend (`auto_explain.log_min_duration` `absent` or `-1`) with the stricter write rule for `log_statement` (Step 7). It takes the subject advisory lock and the `SHARE ROW EXCLUSIVE` table lock, re-checks memberships across all accounts under them, and holds the target account row `FOR SHARE` through commit, selected by the bound account ID **and the bound expected `kind`** from the provisioning record. It runs inside an **enforced account-change window**: a named technical control stops every other account or membership mutation before it is parsed, and a counts-only drain check shows no other session holding or awaiting a lock on either table before the subject lock. A note that no change is scheduled does not count. Its change record holds the synthetic single-session, two-session race, and log-safety evidence, including a spaces-only display name on path 2, a committed `va_clinic` → `doctor_office` change that gives row-lock count `0`, and the window acceptance test, in which a competing account change is stopped before it reaches the FK and neither session logs an identifier (Step 7). It is membership-only in the independently established target account. A new account is allowed only after Tina separately confirms in writing that a new account is intended (Step 7).
 - [ ] **Prod DB read: membership re-check (if Step 7 ran)** — a fresh yes for re-running Step 5 after the write, with the same established target, in a fresh session, as one `psql -X -v ON_ERROR_STOP=1 -f` run of the Step 5 file with standard input on the private terminal, never pasted into an interactive session, with the backend guard (`pg_backend_pid()` equal to P1's `checked_pid`) right before every identifier-bearing statement; a `STOP:` line, a lost connection, or a missing final `… complete` line is a stop (Step 5.0c), on a verified direct or session-pooled connection (Step 5.0), with the connection-mode check, then 5.0a (`auto_explain.log_min_duration` `absent` or `-1`) and 5.0b first. 5e must show one row, and 5f must be `true` (Step 7).

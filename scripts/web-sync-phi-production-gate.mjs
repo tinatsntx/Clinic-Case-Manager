@@ -52,12 +52,13 @@ const REQUIRED_TRUE_FLAGS = [
   ]
 ];
 
-// Owner data-classification determination. Provenance: the two statements were typed by Tina Whatley in her own chat
-// with Casey on Nov 24, 2026 (Central Time), as relayed verbatim by Casey, including her spelling "HIPPA". Casey
-// reports that she told Tina partial identifiers tied to treatment details can still count as PHI under HIPAA and
-// that the call is Tina's. This records HER determination only. It is NOT a Business Associate Agreement (BAA) and
-// never claims, implies, or sets one. effectiveAt is the later statement (10:40 AM CT); a record is valid only at or
-// after that instant.
+// Owner data-classification determination. Provenance: the 10:14 AM CT statement was typed by Tina Whatley; the
+// 10:40 AM CT answer was picked by Tina on a card answering Casey's question (whether real patient names or
+// identifiers are in production). Both are from her own chat with Casey on Nov 24, 2026 (Central Time), as relayed
+// verbatim by Casey, including her spelling "HIPPA". Casey reports that she told Tina partial identifiers tied to
+// treatment details can still count as PHI under HIPAA and that the call is Tina's. This records HER determination
+// only. It is NOT a Business Associate Agreement (BAA) and never claims, implies, or sets one. effectiveAt is the
+// later statement (10:40 AM CT); a record is valid only at or after that instant.
 export const OWNER_DATA_CLASSIFICATION_DETERMINATION = Object.freeze({
   date: "2026-11-24",
   effectiveAt: "2026-11-24T16:40:00.000Z",

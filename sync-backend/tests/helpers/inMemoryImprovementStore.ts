@@ -77,6 +77,11 @@ export class InMemoryImprovementStore implements ImprovementStore {
       contributorHash: string;
     }
   >();
+  /**
+   * Mirrors migration 042: `${accountId}:${eventId}` -> replay key that outlives the raw row until
+   * both the raw expiry and the occurred-day aggregate expiry (UTC day + 13 months) have passed.
+   */
+  readonly replayKeys = new Map<string, { fingerprint: string; rawExpiresAt: number; aggregateExpiresAt: number }>();
   /** `${releaseId}\0${contributorHash}` -> assigned_at, written only when getConfig serves a release. */
   readonly assignments = new Map<string, number>();
   readonly datasets = new Map<string, ImprovementAnalysisCandidateRecord["dataset"] & { status: "frozen" | "retired" }>();
@@ -98,23 +103,28 @@ export class InMemoryImprovementStore implements ImprovementStore {
     contributorHash: string,
     events: readonly ImprovementEventInput[]
   ): Promise<ImprovementEventWriteResult> {
+    this.runReplayKeyRetention();
     let accepted = 0;
     for (const event of events) {
       const key = `${scope.accountId}:${event.eventId}`;
       const fingerprint = createHash("sha256").update(JSON.stringify(event)).digest("hex");
-      const existing = this.events.get(key);
-      if (existing) {
-        if (existing.fingerprint !== fingerprint) throw new ImprovementEventReplayConflictError();
+      const existingKey = this.replayKeys.get(key);
+      if (existingKey) {
+        if (existingKey.fingerprint !== fingerprint) throw new ImprovementEventReplayConflictError();
         continue;
       }
       const receivedAt = this.now();
       const occurredAtStoreMs = Date.parse(event.occurredAt) + this.clockOffsetMs;
+      const expiresAt = Math.max(occurredAtStoreMs, receivedAt) + improvementAnalysisWindowDays * dayMs;
+      const occurredDay = new Date(occurredAtStoreMs);
+      const aggregateExpiresAt = Date.UTC(occurredDay.getUTCFullYear(), occurredDay.getUTCMonth() + 13, occurredDay.getUTCDate());
+      this.replayKeys.set(key, { fingerprint, rawExpiresAt: expiresAt, aggregateExpiresAt });
       this.events.set(key, {
         fingerprint,
         event: { ...event },
         receivedAt,
         occurredAtStoreMs,
-        expiresAt: Math.max(occurredAtStoreMs, receivedAt) + improvementAnalysisWindowDays * dayMs,
+        expiresAt,
         contributorHash
       });
       accepted += 1;
@@ -128,6 +138,18 @@ export class InMemoryImprovementStore implements ImprovementStore {
     for (const [key, record] of this.events) {
       if (record.expiresAt <= this.now()) {
         this.events.delete(key);
+        deleted += 1;
+      }
+    }
+    return deleted;
+  }
+
+  /** Mirrors migration 042's key retention: delete only once both the raw and aggregate expiry passed. */
+  runReplayKeyRetention(): number {
+    let deleted = 0;
+    for (const [key, replayKey] of this.replayKeys) {
+      if (replayKey.rawExpiresAt <= this.now() && replayKey.aggregateExpiresAt <= this.now()) {
+        this.replayKeys.delete(key);
         deleted += 1;
       }
     }

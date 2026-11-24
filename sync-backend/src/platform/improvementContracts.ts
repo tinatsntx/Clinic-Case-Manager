@@ -43,13 +43,19 @@ export function postgresTimestamptzRepresentable(value: string): boolean {
   return Number.isFinite(Date.parse(value));
 }
 
-// Length is checked first and ABORTS on failure (Zod 4 otherwise keeps running later checks after a
-// failed .max()), so neither the datetime regex nor the refinement ever runs on an oversized literal.
+// Three stages, each in its own schema joined by .pipe(): length, then the datetime format, then the
+// PostgreSQL-representable refinement. .pipe() hands the value on only when the previous stage
+// passed (Zod 3.25's ZodPipeline returns on a dirty input; Zod 4's pipe aborts on any input issue),
+// so the datetime regex never runs on an oversized literal and the refinement never runs on an
+// invalid one: every rejection reports exactly one issue (too_big, the datetime format code, or
+// custom). Only APIs present and identical in Zod 3.25.x and 4.x are used: a release branch built
+// from bd83734 pins zod 3.25.76, main pins zod 4. (Zod 4-only options such as { abort: true } would
+// not type-check on 3.25.)
 const isoTimestampSchema = z
   .string()
-  .max(maxClientTimestampLength, { abort: true })
-  .datetime({ offset: true })
-  .refine(postgresTimestamptzRepresentable, "Expected a timestamp PostgreSQL can store.");
+  .max(maxClientTimestampLength)
+  .pipe(z.string().datetime({ offset: true }))
+  .pipe(z.string().refine(postgresTimestamptzRepresentable, "Expected a timestamp PostgreSQL can store."));
 
 export const improvementAppSurfaceSchema = z.enum(["iphone", "web", "caseproof", "ai_proxy"]);
 export const improvementWorkflowSchema = z.enum([

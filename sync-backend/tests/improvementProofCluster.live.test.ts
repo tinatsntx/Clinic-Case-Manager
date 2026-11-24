@@ -355,6 +355,139 @@ describe.runIf(live)("proof's own disposable cluster (live PostgreSQL)", () => {
     expect((await pool.query("SELECT '2026-01-01T00:00:00+15:59'::timestamptz IS NOT NULL AS ok")).rows[0].ok).toBe(true);
   }, 60_000);
 
+  it("acknowledges a retry after raw expiry (202 duplicate) without changing the daily count; control without the key double counts", async () => {
+    const accountId = randomUUID();
+    const actorId = `synthetic-proof-late-retry-${accountId}`;
+    await insertProofAccount(accountId);
+    const store = new PostgresImprovementStore(pool as never);
+    const membership: CaseProofAccountMembershipRecord = {
+      membershipId: randomUUID(),
+      accountId,
+      accountKind: "demo",
+      userId: actorId,
+      role: "operator",
+      membershipStatus: "active",
+      synthetic: true,
+      createdAt: "2026-08-20T00:00:00.000Z",
+      updatedAt: "2026-08-20T00:00:00.000Z",
+      deletedAt: null,
+      deleted: false,
+      active: true
+    };
+    const accounts = {
+      listMembershipsForUser: async () => [membership],
+      getAccountById: async () => null,
+      getMembership: async () => null,
+      getMembershipForUser: async () => null
+    } as unknown as CaseProofAccountStore;
+    const app = buildApp({
+      config: testConfig({ improvementSystemEnabled: true, improvementHashSecret: hashSecret }),
+      caseProofAccountStore: accounts,
+      improvementStore: store
+    });
+    const headers = { "x-dev-user": actorId, "x-dev-role": "viewer" };
+    // Occurred 100 days ago: its occurred-day aggregate is retained for 13 months.
+    const occurredAt = new Date(Date.now() - 100 * 86_400_000).toISOString();
+    // A retry resends the identical payload: the run id is fixed per event id.
+    const runIds = new Map<string, string>();
+    const lateEvent = (eventId: string, eventType = "workflow_started") => ({
+      schemaVersion: improvementEventSchemaVersion,
+      eventId,
+      workflowRunId: runIds.get(eventId) ?? runIds.set(eventId, randomUUID()).get(eventId)!,
+      occurredAt,
+      appSurface: "web",
+      workflow: "case_management",
+      stage: "capture",
+      eventType,
+      appVersion: "0.1.0",
+      buildVersion: "1",
+      configurationVersion: "builtin.v1"
+    });
+    const post = (events: unknown[]) =>
+      app.inject({
+        method: "POST",
+        url: "/v1/improvement/events/batch",
+        headers,
+        payload: { schemaVersion: improvementEventBatchSchemaVersion, events }
+      });
+    const state = async (eventId: string) =>
+      (
+        await pool.query(
+          `SELECT
+             (SELECT COUNT(*) FROM improvement_events WHERE account_id = $1 AND event_id = $2)::int AS raw_rows,
+             (SELECT COUNT(*) FROM improvement_event_replay_keys WHERE account_id = $1 AND event_id = $2)::int AS replay_keys,
+             (SELECT COALESCE(SUM(event_count), 0) FROM improvement_daily_aggregates
+                WHERE account_id = $1 AND aggregate_day = $3::timestamptz::date)::int AS day_count`,
+          [accountId, eventId, occurredAt]
+        )
+      ).rows[0];
+    // Simulates the receipt having happened 100 days ago (raw row and key together, inside the 041
+    // CHECK), then runs the real scheduled maintenance, which deletes the expired raw row.
+    const expireRawRow = async (eventId: string) => {
+      await pool.query(
+        "UPDATE improvement_events SET received_at = occurred_at, expires_at = occurred_at + INTERVAL '90 days' WHERE account_id = $1 AND event_id = $2",
+        [accountId, eventId]
+      );
+      await pool.query(
+        "UPDATE improvement_event_replay_keys SET raw_expires_at = $3::timestamptz + INTERVAL '90 days' WHERE account_id = $1 AND event_id = $2",
+        [accountId, eventId, occurredAt]
+      );
+      await store.runMaintenance();
+    };
+    try {
+      const eventId = randomUUID();
+      const first = await post([lateEvent(eventId)]);
+      expect(first.statusCode).toBe(202);
+      expect(first.json()).toMatchObject({ accepted: 1, duplicates: 0 });
+      expect(await state(eventId)).toEqual({ raw_rows: 1, replay_keys: 1, day_count: 1 });
+      const key = await pool.query(
+        `SELECT raw_expires_at = event.expires_at AS raw_matches,
+                aggregate_expires_on = (SELECT expires_on FROM improvement_daily_aggregates aggregate
+                  WHERE aggregate.account_id = key.account_id AND aggregate.aggregate_day = event.occurred_at::date) AS aggregate_matches
+         FROM improvement_event_replay_keys key
+         INNER JOIN improvement_events event ON event.account_id = key.account_id AND event.event_id = key.event_id
+         WHERE key.account_id = $1 AND key.event_id = $2`,
+        [accountId, eventId]
+      );
+      expect(key.rows[0]).toEqual({ raw_matches: true, aggregate_matches: true });
+
+      await expireRawRow(eventId);
+      expect(await state(eventId)).toEqual({ raw_rows: 0, replay_keys: 1, day_count: 1 });
+
+      // The late retry is acknowledged as a duplicate; the 13-month aggregate is not incremented.
+      const retry = await post([lateEvent(eventId)]);
+      expect(retry.statusCode).toBe(202);
+      expect(retry.json()).toEqual({ schemaVersion: improvementEventBatchSchemaVersion, accepted: 0, duplicates: 1, expiredPruned: 0 });
+      expect(await state(eventId)).toEqual({ raw_rows: 0, replay_keys: 1, day_count: 1 });
+
+      // A different payload under the same event id is still a replay conflict, with no writes.
+      const conflict = await post([lateEvent(eventId, "workflow_abandoned")]);
+      expect(conflict.statusCode).toBe(409);
+      expect(conflict.json()).toEqual({ error: "improvement_event_replay_conflict" });
+      expect(await state(eventId)).toEqual({ raw_rows: 0, replay_keys: 1, day_count: 1 });
+
+      // Legacy carry-over: a raw row an older server wrote WITHOUT a key gets one when retention
+      // deletes it, so its late retry is also a duplicate.
+      const legacyId = randomUUID();
+      expect((await post([lateEvent(legacyId)])).statusCode).toBe(202);
+      await pool.query("DELETE FROM improvement_event_replay_keys WHERE account_id = $1 AND event_id = $2", [accountId, legacyId]);
+      expect(await state(legacyId)).toMatchObject({ raw_rows: 1, replay_keys: 0 });
+      await expireRawRow(legacyId);
+      expect(await state(legacyId)).toMatchObject({ raw_rows: 0, replay_keys: 1 });
+      expect((await post([lateEvent(legacyId)])).json()).toMatchObject({ accepted: 0, duplicates: 1 });
+      expect(await state(legacyId)).toEqual({ raw_rows: 0, replay_keys: 1, day_count: 2 });
+
+      // Control (the pre-042 behavior): with the key gone as well, the same late retry is accepted
+      // again and the shared occurred-day aggregate counts it twice.
+      await pool.query("DELETE FROM improvement_event_replay_keys WHERE account_id = $1 AND event_id = $2", [accountId, eventId]);
+      const unkeyed = await post([lateEvent(eventId)]);
+      expect(unkeyed.json()).toMatchObject({ accepted: 1, duplicates: 0 });
+      expect(await state(eventId)).toMatchObject({ raw_rows: 1, day_count: 3 });
+    } finally {
+      await app.close();
+    }
+  }, 60_000);
+
   it("rejects a mixed event batch and admin writes whose timestamp exceeds PostgreSQL's parser buffer with 400 and zero rows", async () => {
     const accountId = randomUUID();
     const actorId = `synthetic-proof-timestamp-admin-${accountId}`;

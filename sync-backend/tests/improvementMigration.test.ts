@@ -200,3 +200,68 @@ describe("migration runner ordering for 041 (release branch vs main)", () => {
     expect(applied).toEqual(["SELECT 39;", "SELECT 40;", "SELECT 41;"]);
   });
 });
+
+describe("improvement event replay-key migration (042)", () => {
+  const replay = readFileSync(resolve(process.cwd(), "src", "db", "migrations", "042_improvement_event_replay_keys.sql"), "utf8");
+  const statements = replay
+    .split("\n")
+    .filter((line) => !line.trim().startsWith("--"))
+    .join("\n");
+
+  it("adds one account-scoped key table (event UUID + enum-only fingerprint) with both retention bounds", () => {
+    expect(statements).toContain("CREATE TABLE IF NOT EXISTS improvement_event_replay_keys (");
+    expect(statements).toContain("PRIMARY KEY (account_id, event_id)");
+    expect(statements).toContain("FOREIGN KEY (account_id, account_kind, synthetic)");
+    expect(statements).toContain("REFERENCES caseproof_accounts (id, kind, synthetic) ON UPDATE RESTRICT ON DELETE RESTRICT");
+    expect(statements).toContain("event_fingerprint char(64) NOT NULL CHECK (event_fingerprint ~ '^[0-9a-f]{64}$')");
+    expect(statements).toContain("raw_expires_at timestamptz NOT NULL");
+    expect(statements).toContain("aggregate_expires_on date NOT NULL");
+    // No event content: only ids, fingerprint, retention bounds, and the account FK columns.
+    const table = statements.slice(statements.indexOf("CREATE TABLE"), statements.indexOf(");", statements.indexOf("CREATE TABLE")));
+    for (const column of ["workflow_run_id", "contributor_hash", "event_type", "configuration_version", "role_class", "occurred_at"]) {
+      expect(table).not.toContain(column);
+    }
+  });
+
+  it("is additive: backfills keys from existing events with their exact raw and aggregate expiry, rewriting nothing", () => {
+    expect(statements).toMatch(
+      /INSERT INTO improvement_event_replay_keys \([\s\S]*SELECT account_id, account_kind, synthetic, event_id, event_fingerprint, expires_at,\s+\(occurred_at::date \+ INTERVAL '13 months'\)::date\s+FROM improvement_events\s+ON CONFLICT \(account_id, event_id\) DO NOTHING;/u
+    );
+    // The FK's referential actions are the only UPDATE/DELETE words; no statement rewrites or deletes.
+    const withoutFkActions = statements.replace("ON UPDATE RESTRICT ON DELETE RESTRICT", "");
+    expect(withoutFkActions).not.toMatch(/\b(?:UPDATE|DELETE|TRUNCATE|ALTER|DROP|RENAME)\b/iu);
+    expect(statements.match(/\bCREATE\b/gu)).toHaveLength(2);
+    expect(statements).toContain("SET LOCAL lock_timeout = '5s';");
+    expect(replay.split("\n", 1)[0]).not.toBe("-- ccm:no-transaction");
+  });
+
+  it("applies after 041 on a database at 038 (gapless 039..042)", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "ccm-improvement-042-order-"));
+    try {
+      for (let version = 1; version <= 42; version += 1) {
+        writeFileSync(join(directory, `${String(version).padStart(3, "0")}_synthetic_step.sql`), `SELECT ${version};`);
+      }
+      const ledger = Array.from({ length: 38 }, (_, index) => {
+        const filename = `${String(index + 1).padStart(3, "0")}_synthetic_step.sql`;
+        return {
+          version: index + 1,
+          filename,
+          checksum_sha256: createHash("sha256").update(readFileSync(join(directory, filename), "utf8"), "utf8").digest("hex")
+        };
+      });
+      const query = vi.fn(async (statement: string) => ({
+        rows: statement.includes("AS columns_valid")
+          ? [{ columns_valid: true, constraints_valid: true, mutation_trigger_valid: true, truncate_trigger_valid: true }]
+          : statement.includes("FROM public.ccm_schema_migrations")
+            ? ledger
+            : []
+      }));
+      const createPool = vi.fn(() => ({ connect: async () => ({ query, release: vi.fn() }), end: async () => undefined }));
+      await runMigrations("postgresql://synthetic-unused", { migrationsDir: directory, createPool });
+      const applied = query.mock.calls.map(([statement]) => String(statement)).filter((statement) => /^SELECT \d+;$/u.test(statement));
+      expect(applied).toEqual(["SELECT 39;", "SELECT 40;", "SELECT 41;", "SELECT 42;"]);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});

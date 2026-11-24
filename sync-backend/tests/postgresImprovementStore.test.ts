@@ -27,6 +27,11 @@ import {
   improvementAnalysisRunLockKey,
   improvementAnalysisStoredDatasetSql,
   improvementAnalysisSupersedeCandidateSql,
+  improvementEventReplayKeyFingerprintSql,
+  improvementEventReplayKeyInsertSql,
+  improvementEventReplayKeyRetentionAccountSql,
+  improvementEventRetentionAccountSql,
+  improvementEventRetentionGlobalSql,
   improvementOpportunitySnapshotEventColumns,
   improvementOpportunitySnapshotEventsSql,
   improvementOpportunitySnapshotSafetySql,
@@ -75,13 +80,26 @@ function event(): ImprovementEventInput {
 
 class EventTransaction implements ImprovementTransactionClient {
   readonly queries: Array<{ text: string; values?: unknown[] }> = [];
+  /** Raw improvement_events rows (event_id -> fingerprint); tests clear it to simulate raw expiry. */
   readonly eventFingerprints = new Map<string, string>();
+  /** improvement_event_replay_keys rows (event_id -> fingerprint), retained past raw expiry. */
+  readonly replayKeys = new Map<string, string>();
   releaseCount = 0;
 
   async query(text: string, values?: unknown[]) {
     this.queries.push({ text, values });
     if (/DELETE FROM improvement_events/iu.test(text) && /RETURNING event_id/iu.test(text)) {
       return { rows: [{ event_id: "expired" }] };
+    }
+    if (text === improvementEventReplayKeyInsertSql) {
+      const eventId = String(values?.[3]);
+      if (this.replayKeys.has(eventId)) return { rows: [] };
+      this.replayKeys.set(eventId, String(values?.[4]));
+      return { rows: [{ event_id: eventId }] };
+    }
+    if (text === improvementEventReplayKeyFingerprintSql) {
+      const fingerprint = this.replayKeys.get(String(values?.[1]));
+      return { rows: fingerprint ? [{ event_fingerprint: fingerprint }] : [] };
     }
     if (/INSERT INTO improvement_events/iu.test(text)) {
       const eventId = String(values?.[3]);
@@ -877,7 +895,9 @@ describe("Postgres improvement store", () => {
     const result = await store.appendEvents(scope, "a".repeat(64), [event(), event()]);
 
     expect(result).toEqual({ accepted: 1, duplicates: 1, expiredPruned: 1 });
-    expect(pool.transaction.queries.filter((query) => /INSERT INTO improvement_events/iu.test(query.text))).toHaveLength(2);
+    // The in-batch duplicate stops at its replay key: one raw insert, one aggregate insert.
+    expect(pool.transaction.queries.filter((query) => query.text === improvementEventReplayKeyInsertSql)).toHaveLength(2);
+    expect(pool.transaction.queries.filter((query) => /INSERT INTO improvement_events/iu.test(query.text))).toHaveLength(1);
     expect(pool.transaction.queries.filter((query) => /INSERT INTO improvement_daily_aggregates/iu.test(query.text))).toHaveLength(1);
     const insert = pool.transaction.queries.find((query) => /INSERT INTO improvement_events/iu.test(query.text));
     expect(insert?.values).toContain("ccm.improvementEvent.v1");
@@ -893,6 +913,48 @@ describe("Postgres improvement store", () => {
     expect(prune).toBeGreaterThanOrEqual(0);
     expect(prune).toBeLessThan(texts.findIndex((text) => /INSERT INTO improvement_events/u.test(text)));
     expect(pool.transaction.releaseCount).toBe(1);
+  });
+
+  it("acknowledges a retry after the raw row expired as a duplicate and never re-adds it to the daily aggregate", async () => {
+    // Scenario: the server committed the batch, the device missed the 202, and retried 91+ days later,
+    // after raw retention removed the event row (and its raw (account_id, event_id) key). The replay
+    // key (migration 042) is still retained because the occurred-day aggregate still is.
+    const pool = new EventPool();
+    const store = new PostgresImprovementStore(pool);
+    const aggregateInserts = () =>
+      pool.transaction.queries.filter((query) => /INSERT INTO improvement_daily_aggregates/iu.test(query.text)).length;
+    expect(await store.appendEvents(scope, "a".repeat(64), [event()])).toMatchObject({ accepted: 1, duplicates: 0 });
+    expect(aggregateInserts()).toBe(1);
+
+    pool.transaction.eventFingerprints.clear(); // raw retention ran: the raw row is gone
+    const rawInsertsBefore = pool.transaction.queries.filter((query) => /INSERT INTO improvement_events/iu.test(query.text)).length;
+    expect(await store.appendEvents(scope, "a".repeat(64), [event()])).toMatchObject({ accepted: 0, duplicates: 1 });
+    expect(aggregateInserts()).toBe(1);
+    expect(pool.transaction.queries.filter((query) => /INSERT INTO improvement_events/iu.test(query.text))).toHaveLength(rawInsertsBefore);
+
+    // A different payload under the same event id after raw expiry is still a replay conflict.
+    await expect(store.appendEvents(scope, "a".repeat(64), [{ ...event(), eventType: "ai_failed" }])).rejects.toBeInstanceOf(
+      ImprovementEventReplayConflictError
+    );
+    expect(aggregateInserts()).toBe(1);
+  });
+
+  it("keeps replay keys until both raw and aggregate retention passed, and carries legacy rows' keys over on prune", () => {
+    // Key expiry uses exactly the raw row's and the aggregate row's expiry expressions.
+    expect(improvementEventReplayKeyInsertSql).toContain("GREATEST($6::timestamptz, CURRENT_TIMESTAMP) + INTERVAL '90 days'");
+    expect(improvementEventReplayKeyInsertSql).toContain("($6::timestamptz::date + INTERVAL '13 months')::date");
+    expect(improvementEventReplayKeyInsertSql).toMatch(/ON CONFLICT \(account_id, event_id\) DO NOTHING\s+RETURNING event_id$/u);
+    expect(improvementEventReplayKeyRetentionAccountSql).toBe(
+      "DELETE FROM improvement_event_replay_keys WHERE account_id = $1 AND raw_expires_at <= CURRENT_TIMESTAMP AND aggregate_expires_on <= CURRENT_DATE"
+    );
+    for (const retention of [improvementEventRetentionGlobalSql, improvementEventRetentionAccountSql]) {
+      expect(retention).toMatch(/^WITH expired AS \(\s+DELETE FROM improvement_events WHERE /u);
+      expect(retention).toContain("INSERT INTO improvement_event_replay_keys");
+      expect(retention).toContain("WHERE (occurred_at::date + INTERVAL '13 months')::date > CURRENT_DATE");
+      expect(retention).toContain("ON CONFLICT (account_id, event_id) DO NOTHING");
+    }
+    expect(improvementEventRetentionAccountSql).toContain("DELETE FROM improvement_events WHERE account_id = $1 AND expires_at <= CURRENT_TIMESTAMP");
+    expect(improvementEventRetentionGlobalSql).toContain("DELETE FROM improvement_events WHERE expires_at <= CURRENT_TIMESTAMP");
   });
 
   it("stores a batch mixing a 120-day-old queued event with fresh events, with receipt-anchored expiry", async () => {

@@ -70,6 +70,7 @@ import {
 
 export {
   ANALYSIS_RUN_LOCK_KEY,
+  EVENT_RETENTION_SQL,
   guardProofParentEnvironment,
   loopbackHttpRequest,
   proofApiRequest,
@@ -93,6 +94,25 @@ const BATCH_SCHEMA = "ccm.improvementEventBatch.v1";
 const CANDIDATE_VERSION = "runtime.completion-guided.v1";
 /** Must equal improvementAnalysisRunLockKey in src/platform/postgresImprovementStore.ts (unit-tested). */
 const ANALYSIS_RUN_LOCK_KEY = "analysis-run";
+/**
+ * Must equal improvementEventRetentionGlobalSql in src/platform/postgresImprovementStore.ts
+ * (unit-tested): the raw-event retention runMaintenance runs, which carries each deleted row's
+ * replay key (migration 042) over while its daily aggregate is still retained.
+ */
+const EVENT_RETENTION_SQL = `WITH expired AS (
+  DELETE FROM improvement_events WHERE expires_at <= CURRENT_TIMESTAMP
+  RETURNING event_id, account_id, account_kind, synthetic, event_fingerprint, occurred_at, expires_at
+), carried AS (
+  INSERT INTO improvement_event_replay_keys (
+    account_id, account_kind, synthetic, event_id, event_fingerprint, raw_expires_at, aggregate_expires_on
+  )
+  SELECT account_id, account_kind, synthetic, event_id, event_fingerprint, expires_at,
+         (occurred_at::date + INTERVAL '13 months')::date
+  FROM expired
+  WHERE (occurred_at::date + INTERVAL '13 months')::date > CURRENT_DATE
+  ON CONFLICT (account_id, event_id) DO NOTHING
+)
+SELECT event_id FROM expired`;
 const LISTENING_PREFIX = "IMPROVEMENT_PROOF_LISTENING ";
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
@@ -1222,7 +1242,7 @@ async function runProofSteps(db, databaseUrl, postmasterPid, cluster) {
       JSON.stringify(storedBacklog.rows[0])
     );
     // The exact event-retention statement runMaintenance runs (global, as on any server; disposable DB).
-    const retention = await db.query("DELETE FROM improvement_events WHERE expires_at <= CURRENT_TIMESTAMP");
+    const retention = await db.query(EVENT_RETENTION_SQL);
     const keptBacklog = await db.query("SELECT COUNT(*)::int AS rows FROM improvement_events WHERE account_id = $1", [backlogAccountId]);
     check(
       keptBacklog.rows[0].rows === 280,
@@ -1434,6 +1454,68 @@ async function runProofSteps(db, databaseUrl, postmasterPid, cluster) {
         JSON.stringify(afterOverlong) === JSON.stringify(beforeOverlong),
       "18i 200-zero fractional literal in a mixed batch -> 400, zero writes; overlong candidate / +16:00 release expiresAt -> 400, zero writes",
       `${overlongBatch.status}/${overlongCandidate.status}/${farOffsetRelease.status}; before ${JSON.stringify(beforeOverlong)} after ${JSON.stringify(afterOverlong)}`
+    );
+
+    // 18j. Late retry after raw expiry (migration 042, real SQL through the route): the server
+    //      committed a batch, the device missed the 202 and retried after raw retention removed the
+    //      event row. DEV-ONLY CLOCK SHORTCUT (disposable DB only): the event's receipt is backdated
+    //      100 days (raw row and replay key, together, within the 041 CHECK), then the exact
+    //      maintenance retention statement deletes the raw row. The retry is acknowledged (202,
+    //      duplicate) and the occurred-day aggregate count is unchanged; a different payload under
+    //      the same event id is still a 409 replay conflict.
+    const lateOccurredAt = new Date(Date.now() - 100 * DAY_MS).toISOString();
+    const lateEvents = syntheticEvents(aggregateAccountId, "late-retry", "builtin.v1", { started: 1, completed: 0, succeeded: 0 }, lateOccurredAt);
+    const lateEventId = lateEvents[0].eventId;
+    const lateState = async () =>
+      (
+        await db.query(
+          `SELECT
+             (SELECT COUNT(*) FROM improvement_events WHERE account_id = $1 AND event_id = $2)::int AS raw_rows,
+             (SELECT COUNT(*) FROM improvement_event_replay_keys WHERE account_id = $1 AND event_id = $2)::int AS replay_keys,
+             (SELECT COALESCE(SUM(event_count), 0) FROM improvement_daily_aggregates
+                WHERE account_id = $1 AND aggregate_day = $3::timestamptz::date)::int AS day_count`,
+          [aggregateAccountId, lateEventId, lateOccurredAt]
+        )
+      ).rows[0];
+    const lateFirst = await api("POST", "/v1/improvement/events/batch", {
+      user: aggregateOwner,
+      body: { schemaVersion: BATCH_SCHEMA, events: lateEvents }
+    });
+    const afterLateFirst = await lateState();
+    await db.query(
+      "UPDATE improvement_events SET received_at = occurred_at, expires_at = occurred_at + INTERVAL '90 days' WHERE account_id = $1 AND event_id = $2",
+      [aggregateAccountId, lateEventId]
+    );
+    await db.query(
+      "UPDATE improvement_event_replay_keys SET raw_expires_at = $3::timestamptz + INTERVAL '90 days' WHERE account_id = $1 AND event_id = $2",
+      [aggregateAccountId, lateEventId, lateOccurredAt]
+    );
+    await db.query(EVENT_RETENTION_SQL);
+    const afterLateExpiry = await lateState();
+    const lateRetry = await api("POST", "/v1/improvement/events/batch", {
+      user: aggregateOwner,
+      body: { schemaVersion: BATCH_SCHEMA, events: lateEvents }
+    });
+    const afterLateRetry = await lateState();
+    const lateConflict = await api("POST", "/v1/improvement/events/batch", {
+      user: aggregateOwner,
+      body: { schemaVersion: BATCH_SCHEMA, events: [{ ...lateEvents[0], eventType: "workflow_abandoned", stage: "human_check" }] }
+    });
+    const afterLateConflict = await lateState();
+    check(
+      lateFirst.status === 202 &&
+        lateFirst.json?.accepted === 1 &&
+        JSON.stringify(afterLateFirst) === JSON.stringify({ raw_rows: 1, replay_keys: 1, day_count: 1 }) &&
+        JSON.stringify(afterLateExpiry) === JSON.stringify({ raw_rows: 0, replay_keys: 1, day_count: 1 }) &&
+        lateRetry.status === 202 &&
+        lateRetry.json?.accepted === 0 &&
+        lateRetry.json?.duplicates === 1 &&
+        JSON.stringify(afterLateRetry) === JSON.stringify({ raw_rows: 0, replay_keys: 1, day_count: 1 }) &&
+        lateConflict.status === 409 &&
+        lateConflict.json?.error === "improvement_event_replay_conflict" &&
+        JSON.stringify(afterLateConflict) === JSON.stringify(afterLateRetry),
+      "18j retry after raw expiry -> 202 duplicate, daily count unchanged (replay key outlives the raw row); changed payload -> 409",
+      `first ${lateFirst.status} ${JSON.stringify(afterLateFirst)}; expired ${JSON.stringify(afterLateExpiry)}; retry ${lateRetry.status} ${JSON.stringify(lateRetry.json)} ${JSON.stringify(afterLateRetry)}; conflict ${lateConflict.status}`
     );
   } catch (error) {
     fail("unexpected error", error instanceof Error ? error.message : String(error));

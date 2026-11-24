@@ -75,6 +75,7 @@ export const proofDataTables = Object.freeze([
   "caseproof_accounts",
   "caseproof_account_memberships",
   "improvement_events",
+  "improvement_event_replay_keys",
   "improvement_daily_aggregates",
   "improvement_safety_signals",
   "improvement_workflow_configs",

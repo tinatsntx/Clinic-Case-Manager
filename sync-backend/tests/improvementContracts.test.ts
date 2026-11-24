@@ -136,7 +136,9 @@ describe("bounded improvement public contracts", () => {
     }
   });
 
-  it("aborts at the length bound: an oversized timestamp reports only too_big (no datetime or refinement check runs)", () => {
+  // Valid on both Zod 3.25.x (release branch from bd83734 pins 3.25.76) and Zod 4 (main): the
+  // oversized literal stops at the length schema, so the only issue is too_big on either major.
+  it("stops at the length bound: an oversized timestamp reports only too_big (no datetime or refinement check runs)", () => {
     const oversizedInvalid = "x".repeat(maxClientTimestampLength + 1);
     const oversizedWellFormed = `2000-01-01T00:00:00.${"0".repeat(200)}Z`;
     const issueCodes = (result: { success: boolean; error?: { issues: Array<{ code: string; path: PropertyKey[] }> } }, field: string) =>
@@ -159,10 +161,15 @@ describe("bounded improvement public contracts", () => {
         )
       ).toEqual(["too_big"]);
     }
-    // A short invalid literal still reaches the datetime check.
-    expect(issueCodes(improvementEventInputSchema.safeParse({ ...validEvent(), occurredAt: "2026-01-01Tbad" }), "occurredAt")).toContain(
-      "invalid_format"
-    );
+    // A short invalid literal still reaches the datetime check: exactly one issue, the datetime
+    // format failure (Zod 3 code "invalid_string", Zod 4 code "invalid_format"), never too_big.
+    const shortInvalid = issueCodes(improvementEventInputSchema.safeParse({ ...validEvent(), occurredAt: "2026-01-01Tbad" }), "occurredAt");
+    expect(shortInvalid).toHaveLength(1);
+    expect(["invalid_string", "invalid_format"]).toContain(shortInvalid?.[0]);
+    // A short, well-formed but unstorable literal reaches the refinement ("custom" on both majors).
+    expect(issueCodes(improvementEventInputSchema.safeParse({ ...validEvent(), occurredAt: "0000-01-01T00:00:00Z" }), "occurredAt")).toEqual([
+      "custom"
+    ]);
   });
 
   it("rejects a generic or mismatched batch schema", () => {

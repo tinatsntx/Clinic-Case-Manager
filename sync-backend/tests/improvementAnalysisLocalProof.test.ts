@@ -21,9 +21,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AppConfig } from "../src/config";
 import { runMigrations } from "../src/db/migrate";
 import { launchProofServer, type ProofServerDependencies } from "../scripts/improvement-analysis-proof-server";
-import { improvementAnalysisRunLockKey } from "../src/platform/postgresImprovementStore";
+import { improvementAnalysisRunLockKey, improvementEventRetentionGlobalSql } from "../src/platform/postgresImprovementStore";
 import {
   ANALYSIS_RUN_LOCK_KEY,
+  EVENT_RETENTION_SQL,
   checkProofDatabaseContent,
   checkSocketDirectory,
   checkSocketHeldByPostmaster,
@@ -273,6 +274,10 @@ function launcherDeps(pool: ScriptedProofPool, overrides: Partial<ProofServerDep
 describe("improvement analysis local proof guards", () => {
   it("holds the same account analysis-run lock key the Postgres store takes", () => {
     expect(ANALYSIS_RUN_LOCK_KEY).toBe(improvementAnalysisRunLockKey);
+  });
+
+  it("runs exactly the raw-event retention statement (with replay-key carry-over) scheduled maintenance runs", () => {
+    expect(EVENT_RETENTION_SQL).toBe(improvementEventRetentionGlobalSql);
   });
 
   it("accepts only the explicit Unix-socket URL form for a disposable database outside production", () => {

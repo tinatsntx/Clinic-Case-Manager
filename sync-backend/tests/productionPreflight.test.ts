@@ -283,8 +283,19 @@ describe("web sync production preflight", () => {
       });
 
       expect(result.ok).toBe(false);
-      expect(failureNames(result)).toEqual(["IMPROVEMENT_SYSTEM_ENABLED"]);
+      // The gate failure no longer hides the gate's own findings or the target checks (no-hide fix): the
+      // IMPROVEMENT_SYSTEM_ENABLED finding comes first, then each "PHI gate:" finding and the target findings.
+      expect(failureNames(result)[0]).toBe("IMPROVEMENT_SYSTEM_ENABLED");
       expect(result.failures[0].action).toContain("verified PHI production target");
+      expect(result.failures.filter((failure) => failure.name === "IMPROVEMENT_SYSTEM_ENABLED")).toHaveLength(1);
+      expect(result.failures.some((failure) => failure.action.startsWith("PHI gate: "))).toBe(true);
+      expect(failureNames(result)).toEqual(
+        expect.arrayContaining(
+          target === syntheticRehearsalTargetEnv
+            ? ["PHI_BACKEND_SERVICE_NAME", "PHI_WEB_SERVICE_NAME", "PHI_DATABASE_NAME"]
+            : ["VITE_API_BASE_URL", "CORS_ORIGIN", "VITE_OIDC_REDIRECT_URI", "PHI_DATABASE_HOST", "PHI_DATABASE_DB_NAME"]
+        )
+      );
       expect((await run({ ...target, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret })).ok).toBe(true);
     }
   });
@@ -1379,7 +1390,15 @@ describe("web sync production preflight", () => {
       IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
     });
     expect(shellSecret.status, shellSecret.stdout).toBe(1);
-    expect(cliFailureNames(shellSecret.stdout)).toEqual(["IMPROVEMENT_HASH_SECRET", "IMPROVEMENT_HASH_SECRET"]);
+    // The short-secret finding no longer returns early, so the embedded gate runs, fails on the same secret, and
+    // adds IMPROVEMENT_SYSTEM_ENABLED plus its own hash-secret finding, once, with the "PHI gate: " prefix.
+    expect(cliFailureNames(shellSecret.stdout)).toEqual([
+      "IMPROVEMENT_HASH_SECRET",
+      "IMPROVEMENT_HASH_SECRET",
+      "IMPROVEMENT_SYSTEM_ENABLED",
+      "IMPROVEMENT_HASH_SECRET"
+    ]);
+    expect(shellSecret.stdout.match(/- IMPROVEMENT_HASH_SECRET: PHI gate: /g)).toHaveLength(1);
     expect(shellSecret.stdout).toContain("IMPROVEMENT_HASH_SECRET is set only in the reviewer's shell");
     expect(shellSecret.stdout + shellSecret.stderr).not.toContain(syntheticImprovementHashSecret);
 
@@ -1493,18 +1512,25 @@ describe("web sync production preflight", () => {
 
     // The Astra repro: the file omits NODE_ENV (the backend would default to development) and only the shell says
     // production. The shell value is ignored, the production check fails, and the shell-only variable is named.
-    // Since Astra round 13 the embedded PHI gate also requires NODE_ENV=production, so the enabled flag fails too.
+    // Since Astra round 13 the embedded PHI gate also requires NODE_ENV=production, so the enabled flag fails too,
+    // and (no-hide fix) the gate's own NODE_ENV finding is reported as well.
     const shellNodeEnv = runPreflightCli({ ...targetFile, NODE_ENV: undefined }, { NODE_ENV: "production" });
     expect(shellNodeEnv.status, shellNodeEnv.stdout).toBe(1);
-    expect(cliFailureNames(shellNodeEnv.stdout)).toEqual(["NODE_ENV", "NODE_ENV", "IMPROVEMENT_SYSTEM_ENABLED"]);
+    expect(cliFailureNames(shellNodeEnv.stdout)).toEqual(["NODE_ENV", "NODE_ENV", "IMPROVEMENT_SYSTEM_ENABLED", "NODE_ENV"]);
+    expect(shellNodeEnv.stdout).toContain("- NODE_ENV: PHI gate: Set NODE_ENV=production;");
     expect(shellNodeEnv.stdout).toContain("NODE_ENV is set only in the reviewer's shell");
     expect(shellNodeEnv.stdout).toContain("Set NODE_ENV=production.");
 
     // The file omits the per-deploy owner go/no-go and only the shell confirms it. The embedded PHI gate sees no
-    // approval, so the enabled flag fails too, and the shell-only approval is named first.
+    // approval, so the enabled flag fails too, and the shell-only approval is named first. The gate's own go/no-go
+    // finding now follows as a "PHI gate:" finding (no-hide fix).
     const shellGoNoGo = runPreflightCli({ ...targetFile, PHI_OWNER_GO_NO_GO_CONFIRMED: undefined }, { PHI_OWNER_GO_NO_GO_CONFIRMED: "true" });
     expect(shellGoNoGo.status, shellGoNoGo.stdout).toBe(1);
-    expect(cliFailureNames(shellGoNoGo.stdout)).toEqual(["PHI_OWNER_GO_NO_GO_CONFIRMED", "IMPROVEMENT_SYSTEM_ENABLED"]);
+    expect(cliFailureNames(shellGoNoGo.stdout)).toEqual([
+      "PHI_OWNER_GO_NO_GO_CONFIRMED",
+      "IMPROVEMENT_SYSTEM_ENABLED",
+      "PHI_OWNER_GO_NO_GO_CONFIRMED"
+    ]);
     expect(shellGoNoGo.stdout).toContain("PHI_OWNER_GO_NO_GO_CONFIRMED is set only in the reviewer's shell");
 
     // A file value still overrides a conflicting shell value with no finding (the variable is in the file).
@@ -1564,14 +1590,17 @@ describe("web sync production preflight", () => {
     // The Astra repro: a five-character secret followed by an unquoted comment. config.ts reads five characters.
     const inlineComment = runPreflightCliWithFileText(envFileText(enabledFile, [fileLines[0]]), {});
     expect(inlineComment.status, inlineComment.stdout).toBe(1);
-    expect(cliFailureNames(inlineComment.stdout)).toEqual(["IMPROVEMENT_HASH_SECRET"]);
+    // The short secret no longer returns early: the embedded gate also fails on it, adding IMPROVEMENT_SYSTEM_ENABLED
+    // and its own "PHI gate:" hash-secret finding.
+    const shortSecretNames = ["IMPROVEMENT_HASH_SECRET", "IMPROVEMENT_SYSTEM_ENABLED", "IMPROVEMENT_HASH_SECRET"];
+    expect(cliFailureNames(inlineComment.stdout)).toEqual(shortSecretNames);
     expect(inlineComment.stdout + inlineComment.stderr).not.toContain(shortSecret);
     // An unspaced "#" also starts a dotenv comment in an unquoted value.
     const unspaced = runPreflightCliWithFileText(
       envFileText(enabledFile, [`IMPROVEMENT_HASH_SECRET=s5ynt#${"x".repeat(40)}`]),
       {}
     );
-    expect(cliFailureNames(unspaced.stdout)).toEqual(["IMPROVEMENT_HASH_SECRET"]);
+    expect(cliFailureNames(unspaced.stdout)).toEqual(shortSecretNames);
     // A quoted secret keeps its literal "#" characters and passes at full length.
     for (const line of [`IMPROVEMENT_HASH_SECRET="${hashQuotedSecret}"`, `IMPROVEMENT_HASH_SECRET='${hashQuotedSecret}' # comment`]) {
       const quoted = runPreflightCliWithFileText(envFileText(enabledFile, [line]), {});
@@ -1583,7 +1612,7 @@ describe("web sync production preflight", () => {
       envFileText(enabledFile, [`IMPROVEMENT_HASH_SECRET="s5#yn" # synthetic comment that is long enough to pass`]),
       {}
     );
-    expect(cliFailureNames(quotedShort.stdout)).toEqual(["IMPROVEMENT_HASH_SECRET"]);
+    expect(cliFailureNames(quotedShort.stdout)).toEqual(shortSecretNames);
   });
 
   // Astra round 10 P1: pg forwards startup options from the URL `options` parameter or PGOPTIONS, so a permitted
@@ -1771,8 +1800,10 @@ describe("web sync production preflight", () => {
       const result = await run({ ...enabled, IPHONE_BIDIRECTIONAL_SYNC_ENABLED: flag });
 
       expect(result.ok, JSON.stringify(flag)).toBe(false);
-      expect(failureNames(result)).toEqual(["IMPROVEMENT_SYSTEM_ENABLED"]);
+      // The gate's own finding is now reported too (no-hide fix).
+      expect(failureNames(result)).toEqual(["IMPROVEMENT_SYSTEM_ENABLED", "IPHONE_BIDIRECTIONAL_SYNC_ENABLED"]);
       expect(result.failures[0].action).toContain("verified PHI production target");
+      expect(result.failures[1].action).toMatch(/^PHI gate: /);
     }
   });
 
@@ -1811,8 +1842,13 @@ describe("web sync production preflight", () => {
       const result = await run({ ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: secret });
 
       expect(result.ok).toBe(false);
-      expect(failureNames(result)).toContain("IMPROVEMENT_HASH_SECRET");
-      expect(failureNames(result)).not.toContain("IMPROVEMENT_SYSTEM_ENABLED");
+      // The missing secret no longer returns early: the embedded gate runs, fails on the same secret, and adds the
+      // IMPROVEMENT_SYSTEM_ENABLED finding and its own hash-secret finding with the "PHI gate: " prefix.
+      expect(failureNames(result)).toEqual(["IMPROVEMENT_HASH_SECRET", "IMPROVEMENT_SYSTEM_ENABLED", "IMPROVEMENT_HASH_SECRET"]);
+      expect(result.failures[0].action).not.toMatch(/^PHI gate: /);
+      expect(result.failures[2].action).toBe(
+        "PHI gate: Set IMPROVEMENT_HASH_SECRET to a server-only secret of at least 32 characters, or set IMPROVEMENT_SYSTEM_ENABLED=false."
+      );
     }
   });
 
@@ -2284,5 +2320,531 @@ describe("web sync production preflight", () => {
       "DEV_AUTH_ENABLED",
       "VITE_DEV_AUTH_ENABLED"
     ]));
+  });
+});
+
+// Riley's synthetic probe: each effective target differs from the valid synthetic PHI declarations in one way.
+// [label, override, the target finding(s) the probe must produce]
+const targetProbes: Array<[string, Record<string, string>, string[]]> = [
+  ["wrong DB host", { DATABASE_URL: "postgres://db-other.example.invalid/ccm" }, ["DATABASE_URL"]],
+  ["rehearsal DB name", { DATABASE_URL: "postgres://db.example.invalid/ccm_sync_prod_rehearsal" }, ["DATABASE_URL"]],
+  ["?host= override", { DATABASE_URL: "postgres://db.example.invalid/ccm?host=db-other.example.invalid" }, ["DATABASE_URL"]],
+  ["wrong redirect", { VITE_OIDC_REDIRECT_URI: "https://ccm.example.invalid/other/callback" }, ["VITE_OIDC_REDIRECT_URI"]],
+  ["extra CORS origin", { CORS_ORIGIN: "https://ccm.example.invalid/,https://ccm-other.example.invalid" }, ["CORS_ORIGIN"]],
+  [
+    "wrong CORS origin",
+    { CORS_ORIGIN: "https://ccm-other.example.invalid", VITE_OIDC_REDIRECT_URI: "https://ccm-other.example.invalid/auth/callback" },
+    ["CORS_ORIGIN", "VITE_OIDC_REDIRECT_URI"]
+  ],
+  [
+    "wrong API origin",
+    {
+      VITE_API_BASE_URL: "https://api-other.example.invalid",
+      CSP_CONNECT_SRC: "'self' https://api-other.example.invalid https://idp.example.invalid"
+    },
+    ["VITE_API_BASE_URL"]
+  ]
+];
+
+const enabledPhi = { ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret };
+
+// Strict-path (CCM_DATA_CLASSIFICATION unset) envs built from the existing synthetic fixtures.
+const strictInvarianceCases: Array<[string, Record<string, string | undefined>]> = [
+  ["disabled generic", {}],
+  ["disabled PHI target", syntheticPhiTargetEnv],
+  ["enabled generic", { IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret }],
+  [
+    "enabled rehearsal target",
+    { ...syntheticRehearsalTargetEnv, IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret }
+  ],
+  ["enabled PHI target", enabledPhi],
+  ["enabled PHI target, BAA unset", { ...enabledPhi, PHI_VENDOR_BAA_CONFIRMED: undefined }],
+  [
+    "enabled PHI target, BAA and go/no-go unset",
+    { ...enabledPhi, PHI_VENDOR_BAA_CONFIRMED: undefined, PHI_OWNER_GO_NO_GO_CONFIRMED: undefined }
+  ],
+  ["enabled PHI target, short secret", { ...enabledPhi, IMPROVEMENT_HASH_SECRET: "too-short" }],
+  ["enabled PHI target, missing secret", { ...enabledPhi, IMPROVEMENT_HASH_SECRET: undefined }],
+  ["enabled PHI target, padded flag", { ...enabledPhi, IMPROVEMENT_SYSTEM_ENABLED: " true " }],
+  ["enabled PHI target, unrecognized flag", { ...enabledPhi, IMPROVEMENT_SYSTEM_ENABLED: "maybe" }],
+  ["enabled PHI target, iPhone bidirectional flag unset", { ...enabledPhi, IPHONE_BIDIRECTIONAL_SYNC_ENABLED: undefined }],
+  ["enabled PHI target, NODE_ENV staging", { ...enabledPhi, NODE_ENV: "staging" }],
+  ...targetProbes.map(([label, override]): [string, Record<string, string | undefined>] => [`gate passing, ${label}`, { ...enabledPhi, ...override }]),
+  ...targetProbes.map(([label, override]): [string, Record<string, string | undefined>] => [
+    `BAA unset, ${label}`,
+    { ...enabledPhi, PHI_VENDOR_BAA_CONFIRMED: undefined, ...override }
+  ]),
+  ["short secret, wrong DB host", { ...enabledPhi, IMPROVEMENT_HASH_SECRET: "too-short", ...targetProbes[0][1] }]
+];
+
+// Release behaviour: the failure names each strict-path case produced at release commit 10b3239f. Captured by
+// extracting `git show 10b3239f:scripts/web-sync-production-preflight.mjs` and the matching PHI gate into a temporary
+// directory under /tmp (with sync-backend/package.json and a node_modules symlink so imports resolved), running these
+// exact fixtures through that release runPreflight once, and deleting the directory. Do not regenerate it from the
+// current scripts.
+const releaseFindingNames: Record<string, string[]> = {
+  "disabled generic": [],
+  "disabled PHI target": [],
+  "enabled generic": ["IMPROVEMENT_SYSTEM_ENABLED"],
+  "enabled rehearsal target": ["IMPROVEMENT_SYSTEM_ENABLED"],
+  "enabled PHI target": [],
+  "enabled PHI target, BAA unset": ["IMPROVEMENT_SYSTEM_ENABLED"],
+  "enabled PHI target, BAA and go/no-go unset": ["IMPROVEMENT_SYSTEM_ENABLED"],
+  "enabled PHI target, short secret": ["IMPROVEMENT_HASH_SECRET"],
+  "enabled PHI target, missing secret": ["IMPROVEMENT_HASH_SECRET"],
+  "enabled PHI target, padded flag": ["IMPROVEMENT_SYSTEM_ENABLED"],
+  "enabled PHI target, unrecognized flag": ["IMPROVEMENT_SYSTEM_ENABLED"],
+  "enabled PHI target, iPhone bidirectional flag unset": ["IMPROVEMENT_SYSTEM_ENABLED"],
+  "enabled PHI target, NODE_ENV staging": ["NODE_ENV", "IMPROVEMENT_SYSTEM_ENABLED"],
+  "gate passing, wrong DB host": ["DATABASE_URL"],
+  "gate passing, rehearsal DB name": ["DATABASE_URL"],
+  "gate passing, ?host= override": ["DATABASE_URL"],
+  "gate passing, wrong redirect": ["VITE_OIDC_REDIRECT_URI"],
+  "gate passing, extra CORS origin": ["CORS_ORIGIN"],
+  "gate passing, wrong CORS origin": ["CORS_ORIGIN", "VITE_OIDC_REDIRECT_URI"],
+  "gate passing, wrong API origin": ["VITE_API_BASE_URL"],
+  "BAA unset, wrong DB host": ["IMPROVEMENT_SYSTEM_ENABLED"],
+  "BAA unset, rehearsal DB name": ["IMPROVEMENT_SYSTEM_ENABLED"],
+  "BAA unset, ?host= override": ["IMPROVEMENT_SYSTEM_ENABLED"],
+  "BAA unset, wrong redirect": ["IMPROVEMENT_SYSTEM_ENABLED"],
+  "BAA unset, extra CORS origin": ["IMPROVEMENT_SYSTEM_ENABLED"],
+  "BAA unset, wrong CORS origin": ["IMPROVEMENT_SYSTEM_ENABLED"],
+  "BAA unset, wrong API origin": ["IMPROVEMENT_SYSTEM_ENABLED"],
+  "short secret, wrong DB host": ["IMPROVEMENT_HASH_SECRET"]
+};
+
+// Post-change behaviour: the failure names each strict-path case produces with the no-hide fix (every embedded PHI
+// gate failure listed as its own "PHI gate:" finding, and the target checks always run). Every case keeps its
+// release pass/fail verdict, and failing cases only gain findings.
+const expectedFindingNames: Record<string, string[]> = {
+  "disabled generic": [],
+  "disabled PHI target": [],
+  "enabled generic": ["IMPROVEMENT_SYSTEM_ENABLED", "PHI_PRODUCTION_RESOURCE_CONFIRMATION", "PHI_OWNER_GO_NO_GO_CONFIRMED", "PHI_VENDOR_BAA_CONFIRMED", "PHI_BACKUP_RESTORE_CONFIRMED", "PHI_LOG_REVIEW_CONFIRMED", "PHI_DATABASE_CLEAN_START_CONFIRMED", "PHI_DATABASE_HAS_NO_SYNTHETIC_REHEARSAL_ROWS", "PHI_DATABASE_HAS_NO_REHEARSAL_AUDIT_ROWS", "PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND", "IPHONE_SYNC_ENABLED", "IPHONE_BIDIRECTIONAL_SYNC_ENABLED", "PHI_BACKEND_SERVICE_NAME", "PHI_WEB_SERVICE_NAME", "PHI_DATABASE_NAME", "PHI_BACKEND_ORIGIN", "PHI_WEB_ORIGIN", "PHI_API_ORIGIN", "PHI_CORS_ORIGIN", "PHI_ENTRA_REDIRECT_URI", "OIDC_AUTH_DIAGNOSTICS_ENABLED", "VITE_API_BASE_URL", "CORS_ORIGIN", "VITE_OIDC_REDIRECT_URI", "PHI_DATABASE_HOST", "PHI_DATABASE_DB_NAME", "DATABASE_URL"],
+  "enabled rehearsal target": ["IMPROVEMENT_SYSTEM_ENABLED", "PHI_BACKEND_SERVICE_NAME", "PHI_BACKEND_SERVICE_NAME", "PHI_WEB_SERVICE_NAME", "PHI_WEB_SERVICE_NAME", "PHI_DATABASE_NAME", "PHI_DATABASE_NAME", "DATABASE_URL"],
+  "enabled PHI target": [],
+  "enabled PHI target, BAA unset": ["IMPROVEMENT_SYSTEM_ENABLED", "PHI_VENDOR_BAA_CONFIRMED"],
+  "enabled PHI target, BAA and go/no-go unset": ["IMPROVEMENT_SYSTEM_ENABLED", "PHI_OWNER_GO_NO_GO_CONFIRMED", "PHI_VENDOR_BAA_CONFIRMED"],
+  // The hash secret appears twice on purpose: the preflight's own finding, then the embedded gate's "PHI gate:" one.
+  "enabled PHI target, short secret": ["IMPROVEMENT_HASH_SECRET", "IMPROVEMENT_SYSTEM_ENABLED", "IMPROVEMENT_HASH_SECRET"],
+  "enabled PHI target, missing secret": ["IMPROVEMENT_HASH_SECRET", "IMPROVEMENT_SYSTEM_ENABLED", "IMPROVEMENT_HASH_SECRET"],
+  "enabled PHI target, padded flag": ["IMPROVEMENT_SYSTEM_ENABLED"],
+  "enabled PHI target, unrecognized flag": ["IMPROVEMENT_SYSTEM_ENABLED"],
+  "enabled PHI target, iPhone bidirectional flag unset": ["IMPROVEMENT_SYSTEM_ENABLED", "IPHONE_BIDIRECTIONAL_SYNC_ENABLED"],
+  "enabled PHI target, NODE_ENV staging": ["NODE_ENV", "IMPROVEMENT_SYSTEM_ENABLED", "NODE_ENV"],
+  "gate passing, wrong DB host": ["DATABASE_URL"],
+  "gate passing, rehearsal DB name": ["DATABASE_URL"],
+  "gate passing, ?host= override": ["DATABASE_URL"],
+  "gate passing, wrong redirect": ["VITE_OIDC_REDIRECT_URI"],
+  "gate passing, extra CORS origin": ["CORS_ORIGIN"],
+  "gate passing, wrong CORS origin": ["CORS_ORIGIN", "VITE_OIDC_REDIRECT_URI"],
+  "gate passing, wrong API origin": ["VITE_API_BASE_URL"],
+  "BAA unset, wrong DB host": ["IMPROVEMENT_SYSTEM_ENABLED", "PHI_VENDOR_BAA_CONFIRMED", "DATABASE_URL"],
+  "BAA unset, rehearsal DB name": ["IMPROVEMENT_SYSTEM_ENABLED", "PHI_VENDOR_BAA_CONFIRMED", "DATABASE_URL"],
+  "BAA unset, ?host= override": ["IMPROVEMENT_SYSTEM_ENABLED", "PHI_VENDOR_BAA_CONFIRMED", "DATABASE_URL"],
+  "BAA unset, wrong redirect": ["IMPROVEMENT_SYSTEM_ENABLED", "PHI_VENDOR_BAA_CONFIRMED", "VITE_OIDC_REDIRECT_URI"],
+  "BAA unset, extra CORS origin": ["IMPROVEMENT_SYSTEM_ENABLED", "PHI_VENDOR_BAA_CONFIRMED", "CORS_ORIGIN"],
+  "BAA unset, wrong CORS origin": ["IMPROVEMENT_SYSTEM_ENABLED", "PHI_VENDOR_BAA_CONFIRMED", "CORS_ORIGIN", "VITE_OIDC_REDIRECT_URI"],
+  "BAA unset, wrong API origin": ["IMPROVEMENT_SYSTEM_ENABLED", "PHI_VENDOR_BAA_CONFIRMED", "VITE_API_BASE_URL"],
+  "short secret, wrong DB host": ["IMPROVEMENT_HASH_SECRET", "IMPROVEMENT_SYSTEM_ENABLED", "IMPROVEMENT_HASH_SECRET", "DATABASE_URL"]
+};
+
+const syntheticOwnerDeterminationRecord = "2026-11-24:synthetic owner determination record for tests";
+
+// The enabled synthetic PHI fixture on the owner-determination path: the four replaced PHI_* attestations and
+// PHI_VENDOR_BAA_CONFIRMED are unset, and the CCM_* confirmations and the record are set.
+const enabledOwnerNotPhi: Record<string, string | undefined> = {
+  ...enabledPhi,
+  PHI_PRODUCTION_RESOURCE_CONFIRMATION: undefined,
+  PHI_OWNER_GO_NO_GO_CONFIRMED: undefined,
+  PHI_VENDOR_BAA_CONFIRMED: undefined,
+  PHI_BACKUP_RESTORE_CONFIRMED: undefined,
+  PHI_LOG_REVIEW_CONFIRMED: undefined,
+  CCM_DATA_CLASSIFICATION: "owner_determined_not_phi",
+  CCM_DATA_CLASSIFICATION_RECORD: syntheticOwnerDeterminationRecord,
+  CCM_PRODUCTION_RESOURCE_CONFIRMED: "true",
+  CCM_OWNER_GO_NO_GO_CONFIRMED: "true",
+  CCM_BACKUP_RESTORE_CONFIRMED: "true",
+  CCM_LOG_REVIEW_CONFIRMED: "true"
+};
+
+const strictGateFailureAction =
+  "IMPROVEMENT_SYSTEM_ENABLED=true is allowed only for a verified PHI production target: this same env must pass scripts/web-sync-phi-production-gate.mjs. Set IMPROVEMENT_SYSTEM_ENABLED=false for generic and rehearsal production runs.";
+const ownerNotPhiGateFailureAction =
+  "IMPROVEMENT_SYSTEM_ENABLED=true is allowed only for a verified production target: this same env must pass scripts/web-sync-phi-production-gate.mjs (here with the owner's recorded not-PHI determination, CCM_DATA_CLASSIFICATION=owner_determined_not_phi). Set IMPROVEMENT_SYSTEM_ENABLED=false for generic and rehearsal production runs.";
+const hashSecretAction =
+  "Set IMPROVEMENT_HASH_SECRET to a server-only secret of at least 32 characters, or set IMPROVEMENT_SYSTEM_ENABLED=false.";
+const preflightDataClassificationLine =
+  "Data classification: owner determination recorded (CCM_DATA_CLASSIFICATION_RECORD), not a BAA attestation; see the PHI gate report.";
+
+describe("web sync production preflight: owner data-classification option and no-hide target checks", () => {
+  it("passes the enabled synthetic PHI fixture on the owner-determination path and notes the record in the report", async () => {
+    const { formatReport, runPreflight } = await loadPreflight();
+    const result = runPreflight(validEnv(enabledOwnerNotPhi));
+
+    expect(result.ok, JSON.stringify(result.failures)).toBe(true);
+    expect(result.failures).toEqual([]);
+    expect(result.dataClassification).toEqual({ mode: "owner_determined_not_phi", recordValid: true });
+    const report = formatReport(result);
+    expect(report.split("\n").slice(0, 2)).toEqual([expect.stringMatching(/^PASS: /), preflightDataClassificationLine]);
+    expect(report + JSON.stringify(result)).not.toContain(syntheticOwnerDeterminationRecord.slice("2026-11-24:".length));
+
+    // PHI_VENDOR_BAA_CONFIRMED=false is accepted too.
+    expect(runPreflight(validEnv({ ...enabledOwnerNotPhi, PHI_VENDOR_BAA_CONFIRMED: "false" })).ok).toBe(true);
+
+    // A synthetic secret-like source never reaches the preflight result or report, valid or not.
+    for (const [record, ok] of [
+      ["2026-11-24:synthetic api key sk_test_0000000000", true],
+      ["2026-11-24:synthetic api key sk_test_0000000000 ", false],
+      ["2026-11-24:synthetic BAA api key sk_test_0000000000", false]
+    ] as Array<[string, boolean]>) {
+      for (const flag of ["true", "false"]) {
+        const secretLike = runPreflight(validEnv({ ...enabledOwnerNotPhi, IMPROVEMENT_SYSTEM_ENABLED: flag, CCM_DATA_CLASSIFICATION_RECORD: record }));
+        // With the flag false the gate does not run, but the shared record check still applies.
+        expect(secretLike.ok, `${record} ${flag}`).toBe(ok);
+        for (const fragment of ["sk_test", "0000000000", "api key"]) {
+          expect(JSON.stringify(secretLike) + formatReport(secretLike), `${record} ${flag}`).not.toContain(fragment);
+        }
+      }
+    }
+
+    // The same option through --env-file passes and prints the line.
+    const cli = runPreflightCli(validEnv({ ...enabledOwnerNotPhi, PGPORT: "5432" }), {});
+    expect(cli.status, cli.stdout + cli.stderr).toBe(0);
+    expect(cli.stdout).toContain(preflightDataClassificationLine);
+
+    // The strict path report is unchanged: no data-classification line.
+    const strict = runPreflight(validEnv(enabledPhi));
+    expect(strict.ok).toBe(true);
+    expect(formatReport(strict)).not.toContain("Data classification");
+    expect(formatReport(await run())).not.toContain("Data classification");
+
+    // An invalid record fails, and the preflight line is not printed.
+    const invalidRecord = runPreflight(validEnv({ ...enabledOwnerNotPhi, CCM_DATA_CLASSIFICATION_RECORD: "2026-11-23:synthetic owner record" }));
+    expect(failureNames(invalidRecord)).toEqual(["IMPROVEMENT_SYSTEM_ENABLED", "CCM_DATA_CLASSIFICATION_RECORD"]);
+    expect(invalidRecord.failures[0].action).toBe(ownerNotPhiGateFailureAction);
+    expect(formatReport(invalidRecord)).not.toContain("Data classification");
+  });
+
+  it("reports each Riley probe target finding on the owner-determination path", async () => {
+    for (const [label, override, expectedNames] of targetProbes) {
+      const result = await run({ ...enabledOwnerNotPhi, ...override });
+      expect(result.ok, label).toBe(false);
+      expect(failureNames(result), label).toEqual(expectedNames);
+    }
+
+    // A second missing flag is its own finding, after the reworded IMPROVEMENT_SYSTEM_ENABLED finding.
+    const missingGoNoGo = await run({ ...enabledOwnerNotPhi, CCM_OWNER_GO_NO_GO_CONFIRMED: undefined });
+    expect(failureNames(missingGoNoGo)).toEqual(["IMPROVEMENT_SYSTEM_ENABLED", "CCM_OWNER_GO_NO_GO_CONFIRMED"]);
+    expect(missingGoNoGo.failures[0].action).toBe(ownerNotPhiGateFailureAction);
+    expect(missingGoNoGo.failures[1].action).toBe("PHI gate: Owner go/no-go must be signed for this production switch-on.");
+
+    // ...and it never hides a probe target finding.
+    for (const [label, override, expectedNames] of targetProbes) {
+      const result = await run({ ...enabledOwnerNotPhi, CCM_OWNER_GO_NO_GO_CONFIRMED: undefined, ...override });
+      expect(failureNames(result), label).toEqual(["IMPROVEMENT_SYSTEM_ENABLED", "CCM_OWNER_GO_NO_GO_CONFIRMED", ...expectedNames]);
+    }
+
+    // The Riley combination: wrong DB host, wrong redirect, and a second missing flag together.
+    const combined = await run({
+      ...enabledOwnerNotPhi,
+      CCM_OWNER_GO_NO_GO_CONFIRMED: undefined,
+      CCM_LOG_REVIEW_CONFIRMED: undefined,
+      ...targetProbes[0][1],
+      ...targetProbes[3][1]
+    });
+    expect(failureNames(combined)).toEqual([
+      "IMPROVEMENT_SYSTEM_ENABLED",
+      "CCM_OWNER_GO_NO_GO_CONFIRMED",
+      "CCM_LOG_REVIEW_CONFIRMED",
+      "VITE_OIDC_REDIRECT_URI",
+      "DATABASE_URL"
+    ]);
+  });
+
+  it("reports each Riley probe target finding on the strict path when the PHI gate fails", async () => {
+    for (const [label, override, expectedNames] of targetProbes) {
+      const result = await run({ ...enabledPhi, PHI_VENDOR_BAA_CONFIRMED: undefined, ...override });
+      expect(result.ok, label).toBe(false);
+      expect(failureNames(result), label).toEqual(["IMPROVEMENT_SYSTEM_ENABLED", "PHI_VENDOR_BAA_CONFIRMED", ...expectedNames]);
+      // The existing strict-path text is unchanged.
+      expect(result.failures[0].action, label).toBe(strictGateFailureAction);
+      expect(result.failures[1].action, label).toBe(
+        "PHI gate: Confirm Render, Microsoft/Entra, logs, backups, and any processors are covered."
+      );
+    }
+
+    // BAA and the owner go/no-go both unset: both names are reported.
+    const twoMissing = await run({ ...enabledPhi, PHI_VENDOR_BAA_CONFIRMED: undefined, PHI_OWNER_GO_NO_GO_CONFIRMED: undefined });
+    expect(failureNames(twoMissing)).toEqual(["IMPROVEMENT_SYSTEM_ENABLED", "PHI_OWNER_GO_NO_GO_CONFIRMED", "PHI_VENDOR_BAA_CONFIRMED"]);
+  });
+
+  it("no longer lets a short hash secret hide the PHI gate or the target checks", async () => {
+    for (const [label, override, expectedNames] of targetProbes) {
+      const result = await run({ ...enabledPhi, IMPROVEMENT_HASH_SECRET: "too-short", ...override });
+      expect(result.ok, label).toBe(false);
+      expect(failureNames(result), label).toEqual([
+        "IMPROVEMENT_HASH_SECRET",
+        "IMPROVEMENT_SYSTEM_ENABLED",
+        "IMPROVEMENT_HASH_SECRET",
+        ...expectedNames
+      ]);
+      // The preflight's own hash-secret finding once without the prefix, and the gate's once with it.
+      const hashActions = result.failures.filter((failure) => failure.name === "IMPROVEMENT_HASH_SECRET").map((failure) => failure.action);
+      expect(hashActions, label).toEqual([hashSecretAction, `PHI gate: ${hashSecretAction}`]);
+    }
+    const ownerPath = await run({ ...enabledOwnerNotPhi, IMPROVEMENT_HASH_SECRET: "too-short", ...targetProbes[0][1] });
+    expect(failureNames(ownerPath)).toEqual(["IMPROVEMENT_HASH_SECRET", "IMPROVEMENT_SYSTEM_ENABLED", "IMPROVEMENT_HASH_SECRET", "DATABASE_URL"]);
+    expect(JSON.stringify(ownerPath)).not.toContain("too-short");
+  });
+
+  it("reports every embedded PHI gate failure exactly once with the PHI gate: prefix", async () => {
+    const gateModule = (await import("../../scripts/web-sync-phi-production-gate.mjs")) as typeof import("../../scripts/web-sync-phi-production-gate.mjs");
+    const ownerCases: Array<[string, Record<string, string | undefined>]> = [
+      ["owner path, go/no-go unset", { ...enabledOwnerNotPhi, CCM_OWNER_GO_NO_GO_CONFIRMED: undefined }],
+      ["owner path, short secret", { ...enabledOwnerNotPhi, IMPROVEMENT_HASH_SECRET: "too-short" }],
+      ["owner path, NODE_ENV staging", { ...enabledOwnerNotPhi, NODE_ENV: "staging" }],
+      ["owner path, padded selector", { ...enabledOwnerNotPhi, CCM_DATA_CLASSIFICATION: " owner_determined_not_phi" }],
+      ["owner path, BAA true", { ...enabledOwnerNotPhi, PHI_VENDOR_BAA_CONFIRMED: "yes" }],
+      ["owner path, record missing", { ...enabledOwnerNotPhi, CCM_DATA_CLASSIFICATION_RECORD: undefined }],
+      ["owner path, record malformed", { ...enabledOwnerNotPhi, CCM_DATA_CLASSIFICATION_RECORD: "2026-11-24 synthetic record without a colon" }]
+    ];
+    let checked = 0;
+    for (const [label, override] of [...strictInvarianceCases, ...ownerCases]) {
+      const env = validEnv(override);
+      if (env.IMPROVEMENT_SYSTEM_ENABLED !== "true") continue;
+      const gate = gateModule.runPhiProductionGate(env);
+      const result = await run(override);
+      for (const gateFailure of gate.failures) {
+        const prefixed = result.failures.filter(
+          (failure) => failure.name === gateFailure.name && failure.action === `PHI gate: ${gateFailure.action}`
+        );
+        expect(prefixed, `${label}: ${gateFailure.name}`).toHaveLength(1);
+        checked += 1;
+      }
+      // No unprefixed copy of a gate-only finding (the selector pairing is reported by the gate on this path).
+      for (const name of ["CCM_DATA_CLASSIFICATION", "CCM_DATA_CLASSIFICATION_RECORD"]) {
+        expect(result.failures.filter((failure) => failure.name === name && !failure.action.startsWith("PHI gate: ")), label).toEqual([]);
+      }
+    }
+    expect(checked).toBeGreaterThan(40);
+
+    // The padded selector on the enabled path: one prefixed CCM_DATA_CLASSIFICATION finding, then the strict path.
+    const padded = await run({ ...enabledOwnerNotPhi, CCM_DATA_CLASSIFICATION: "owner_determined_not_phi " });
+    expect(padded.failures.filter((failure) => failure.name === "CCM_DATA_CLASSIFICATION")).toEqual([
+      {
+        name: "CCM_DATA_CLASSIFICATION",
+        action: "PHI gate: CCM_DATA_CLASSIFICATION must be unset (strict PHI path) or exactly owner_determined_not_phi."
+      }
+    ]);
+    expect(padded.failures[0].action).toBe(strictGateFailureAction);
+  });
+
+  it("checks the CCM_DATA_CLASSIFICATION selector/record pairing when the embedded gate does not run", async () => {
+    const { formatReport, runPreflight } = await loadPreflight();
+    const gateModule = (await import("../../scripts/web-sync-phi-production-gate.mjs")) as typeof import("../../scripts/web-sync-phi-production-gate.mjs");
+    const gateTexts = (env: Record<string, string | undefined>, now?: Date) => {
+      const failures: Array<{ name: string; action: string }> = [];
+      gateModule.resolveDataClassification(env, failures, now);
+      return failures;
+    };
+    const selectorAction = "CCM_DATA_CLASSIFICATION must be unset (strict PHI path) or exactly owner_determined_not_phi.";
+    const strayAction =
+      "CCM_DATA_CLASSIFICATION_RECORD is set but CCM_DATA_CLASSIFICATION is not owner_determined_not_phi; unset it or set the option.";
+    const missingRecordAction =
+      "Set CCM_DATA_CLASSIFICATION_RECORD=YYYY-MM-DD:<source> recording the owner's determination (date 2026-11-24) when CCM_DATA_CLASSIFICATION=owner_determined_not_phi.";
+    const recordDateAction =
+      "CCM_DATA_CLASSIFICATION_RECORD must be YYYY-MM-DD:<source> whose date is a real calendar date equal to the recorded owner determination date 2026-11-24, and it is valid only at or after 2026-11-24T16:40:00.000Z (10:40 AM CT, the later owner statement).";
+    const recordSourceAction =
+      "CCM_DATA_CLASSIFICATION_RECORD <source> (after YYYY-MM-DD:) must be 10-160 characters from letters, digits, spaces, and . , ; : ( ) ' / _ - and must not start or end with a space.";
+    const recordForbiddenAction =
+      "CCM_DATA_CLASSIFICATION_RECORD <source> must not mention a BAA, business associate, or HIPAA; it records only where the owner's determination was made.";
+
+    // Existing fixtures without CCM_* variables are unaffected.
+    expect((await run()).failures).toEqual([]);
+    expect((await run(syntheticPhiTargetEnv)).failures).toEqual([]);
+
+    for (const [label, override, expected] of [
+      ["invalid selector", { CCM_DATA_CLASSIFICATION: "not_phi" }, [{ name: "CCM_DATA_CLASSIFICATION", action: selectorAction }]],
+      ["empty selector", { CCM_DATA_CLASSIFICATION: "" }, [{ name: "CCM_DATA_CLASSIFICATION", action: selectorAction }]],
+      ["blank selector", { CCM_DATA_CLASSIFICATION: "   " }, [{ name: "CCM_DATA_CLASSIFICATION", action: selectorAction }]],
+      ["padded selector", { CCM_DATA_CLASSIFICATION: " owner_determined_not_phi " }, [{ name: "CCM_DATA_CLASSIFICATION", action: selectorAction }]],
+      ["stray record", { CCM_DATA_CLASSIFICATION_RECORD: syntheticOwnerDeterminationRecord }, [{ name: "CCM_DATA_CLASSIFICATION_RECORD", action: strayAction }]],
+      ["empty stray record", { CCM_DATA_CLASSIFICATION_RECORD: "" }, [{ name: "CCM_DATA_CLASSIFICATION_RECORD", action: strayAction }]],
+      [
+        "invalid selector and record",
+        { CCM_DATA_CLASSIFICATION: "Owner_Determined_Not_PHI", CCM_DATA_CLASSIFICATION_RECORD: syntheticOwnerDeterminationRecord },
+        [
+          { name: "CCM_DATA_CLASSIFICATION", action: selectorAction },
+          { name: "CCM_DATA_CLASSIFICATION_RECORD", action: strayAction }
+        ]
+      ],
+      ["exact selector, no record", { CCM_DATA_CLASSIFICATION: "owner_determined_not_phi" }, [{ name: "CCM_DATA_CLASSIFICATION_RECORD", action: missingRecordAction }]],
+      [
+        "exact selector, empty record",
+        { CCM_DATA_CLASSIFICATION: "owner_determined_not_phi", CCM_DATA_CLASSIFICATION_RECORD: "" },
+        [{ name: "CCM_DATA_CLASSIFICATION_RECORD", action: missingRecordAction }]
+      ],
+      [
+        "exact selector, malformed record",
+        { CCM_DATA_CLASSIFICATION: "owner_determined_not_phi", CCM_DATA_CLASSIFICATION_RECORD: "2026-11-24 synthetic record without a colon" },
+        [{ name: "CCM_DATA_CLASSIFICATION_RECORD", action: recordDateAction }]
+      ],
+      [
+        "exact selector, wrong record date",
+        { CCM_DATA_CLASSIFICATION: "owner_determined_not_phi", CCM_DATA_CLASSIFICATION_RECORD: "2026-11-23:synthetic owner determination record" },
+        [{ name: "CCM_DATA_CLASSIFICATION_RECORD", action: recordDateAction }]
+      ],
+      [
+        "exact selector, record source too short",
+        { CCM_DATA_CLASSIFICATION: "owner_determined_not_phi", CCM_DATA_CLASSIFICATION_RECORD: "2026-11-24:short" },
+        [{ name: "CCM_DATA_CLASSIFICATION_RECORD", action: recordSourceAction }]
+      ],
+      [
+        "exact selector, record source mentions a business associate",
+        { CCM_DATA_CLASSIFICATION: "owner_determined_not_phi", CCM_DATA_CLASSIFICATION_RECORD: "2026-11-24:business-associate agreement signed" },
+        [{ name: "CCM_DATA_CLASSIFICATION_RECORD", action: recordForbiddenAction }]
+      ],
+      [
+        "exact selector and record",
+        { CCM_DATA_CLASSIFICATION: "owner_determined_not_phi", CCM_DATA_CLASSIFICATION_RECORD: syntheticOwnerDeterminationRecord },
+        []
+      ]
+    ] as Array<[string, Record<string, string | undefined>, Array<{ name: string; action: string }>]>) {
+      // Disabled (explicit false), on both the generic and the PHI-target fixtures.
+      for (const base of [{}, syntheticPhiTargetEnv]) {
+        const env = validEnv({ ...base, ...override });
+        const result = runPreflight(env);
+        expect(result.failures, label).toEqual(expected);
+        expect(result.failures, label).toEqual(gateTexts(env));
+        expect(result.ok, label).toBe(expected.length === 0);
+        expect(result.dataClassification, label).toBeUndefined();
+        expect(formatReport(result), label).not.toContain("Data classification");
+        expect(JSON.stringify(result) + formatReport(result), label).not.toContain(syntheticOwnerDeterminationRecord);
+      }
+      // The flag padded, unset, or unrecognized: the gate does not run either, so the pairing is still checked once.
+      for (const flag of [" true ", undefined, "maybe"]) {
+        const result = await run({ ...override, IMPROVEMENT_SYSTEM_ENABLED: flag, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret });
+        expect(result.failures.filter((failure) => failure.name.startsWith("CCM_")), `${label} ${JSON.stringify(flag)}`).toEqual(expected);
+        expect(result.failures.some((failure) => failure.action.startsWith("PHI gate: ")), label).toBe(false);
+      }
+    }
+
+    // effectiveAt on the disabled preflight: a valid record fails one millisecond before 10:40 AM CT and passes at it.
+    const exactRecord = { CCM_DATA_CLASSIFICATION: "owner_determined_not_phi", CCM_DATA_CLASSIFICATION_RECORD: syntheticOwnerDeterminationRecord };
+    for (const base of [{}, syntheticPhiTargetEnv]) {
+      for (const flag of ["false", " true ", undefined, "maybe"]) {
+        const env = validEnv({ ...base, ...exactRecord, IMPROVEMENT_SYSTEM_ENABLED: flag, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret });
+        const early = new Date("2026-11-24T16:39:59.999Z");
+        const onTime = new Date("2026-11-24T16:40:00Z");
+        const ccmFindings = (now: Date) => runPreflight(env, { now }).failures.filter((failure) => failure.name.startsWith("CCM_"));
+        expect(ccmFindings(early), `${JSON.stringify(flag)} early`).toEqual([{ name: "CCM_DATA_CLASSIFICATION_RECORD", action: recordDateAction }]);
+        expect(ccmFindings(early), `${JSON.stringify(flag)} early`).toEqual(gateTexts(env, early));
+        expect(ccmFindings(onTime), `${JSON.stringify(flag)} on time`).toEqual([]);
+        if (flag === "false") expect(runPreflight(env, { now: onTime }).ok).toBe(true);
+        expect(JSON.stringify(runPreflight(env, { now: early })), JSON.stringify(flag)).not.toContain(syntheticOwnerDeterminationRecord);
+      }
+    }
+
+    // --env-file with an explicit IMPROVEMENT_SYSTEM_ENABLED=false: the file-overrides-shell merge applies, so a
+    // shell-only selector counts and is validated, and a file value overrides the shell.
+    const disabledFile = validEnv();
+    const shellSelector = runPreflightCli(disabledFile, { CCM_DATA_CLASSIFICATION: "not_phi" });
+    expect(shellSelector.status, shellSelector.stdout).toBe(1);
+    expect(cliFailureNames(shellSelector.stdout)).toEqual(["CCM_DATA_CLASSIFICATION"]);
+    expect(shellSelector.stdout).toContain(`- CCM_DATA_CLASSIFICATION: ${selectorAction}`);
+    // The shell record's source carries a unique synthetic marker, so redaction is checked independently of the date.
+    const shellRecordMarker = "SYNTHETIC_SHELL_RECORD_MARKER_7Q3Z";
+    const shellRecord = runPreflightCli(disabledFile, { CCM_DATA_CLASSIFICATION_RECORD: `2026-11-24:synthetic owner chat ${shellRecordMarker}` });
+    expect(cliFailureNames(shellRecord.stdout)).toEqual(["CCM_DATA_CLASSIFICATION_RECORD"]);
+    expect(shellRecord.stdout).not.toContain(shellRecordMarker);
+    expect(shellRecord.stderr).not.toContain(shellRecordMarker);
+    const fileOverrides = runPreflightCli(
+      { ...disabledFile, CCM_DATA_CLASSIFICATION: "owner_determined_not_phi", CCM_DATA_CLASSIFICATION_RECORD: syntheticOwnerDeterminationRecord },
+      { CCM_DATA_CLASSIFICATION: "not_phi" }
+    );
+    expect(fileOverrides.status, fileOverrides.stdout).toBe(0);
+    // The exact selector in the file without a record fails on the disabled path too.
+    const noRecord = runPreflightCli({ ...disabledFile, CCM_DATA_CLASSIFICATION: "owner_determined_not_phi" }, {});
+    expect(noRecord.status, noRecord.stdout).toBe(1);
+    expect(cliFailureNames(noRecord.stdout)).toEqual(["CCM_DATA_CLASSIFICATION_RECORD"]);
+    expect(noRecord.stdout).toContain(`- CCM_DATA_CLASSIFICATION_RECORD: ${missingRecordAction}`);
+    expect(runPreflightCli(disabledFile, {}).status).toBe(0);
+  });
+
+  it("reports any unrecognized shell-only CCM_* name on the enabled --env-file path", async () => {
+    const { runPreflight } = await loadPreflight();
+    const { evaluateEnvFileTarget } = (await import("../../scripts/web-sync-phi-production-gate.mjs")) as typeof import("../../scripts/web-sync-phi-production-gate.mjs");
+    for (const [label, fixture] of [
+      ["strict path", validEnv({ ...enabledPhi, PGPORT: "5432" })],
+      ["owner path", validEnv({ ...enabledOwnerNotPhi, PGPORT: "5432" })]
+    ] as Array<[string, Record<string, string | undefined>]>) {
+      const fileEnv = Object.fromEntries(Object.entries(fixture).filter(([, value]) => value !== undefined)) as Record<string, string>;
+      expect(runPreflightCli(fixture, {}).status, label).toBe(0);
+      for (const name of ["CCM_LOG_REVIEW_CONFIRM", "CCM_SYNTHETIC_UNKNOWN_SETTING"]) {
+        // Evaluator: no check reads the name, yet it is reported first and the env fails.
+        const evaluated = evaluateEnvFileTarget({ [name]: "true" }, fileEnv, (env: Record<string, string | undefined>, context: { targetEnv: Record<string, string | undefined> }) =>
+          runPreflight(env, { databaseFallbackEnv: context.targetEnv })
+        );
+        expect(evaluated.ok, `${label} ${name}`).toBe(false);
+        expect(failureNames(evaluated), `${label} ${name}`).toEqual([name]);
+        // CLI.
+        const outcome = runPreflightCli(fixture, { [name]: "true" });
+        expect(outcome.status, `${label} ${name}`).toBe(1);
+        expect(cliFailureNames(outcome.stdout), `${label} ${name}`).toEqual([name]);
+        expect(outcome.stdout, `${label} ${name}`).toContain(`${name} is set only in the reviewer's shell`);
+      }
+    }
+    // With an explicit IMPROVEMENT_SYSTEM_ENABLED=false the documented merge applies and an unread name is ignored.
+    expect(runPreflightCli(validEnv(), { CCM_LOG_REVIEW_CONFIRM: "true" }).status).toBe(0);
+  });
+
+  it("escapes control and non-ASCII characters in shell-only variable names in the preflight report", async () => {
+    const { formatReport, runPreflight } = await loadPreflight();
+    const { evaluateEnvFileTarget } = (await import("../../scripts/web-sync-phi-production-gate.mjs")) as typeof import("../../scripts/web-sync-phi-production-gate.mjs");
+    const fixture = validEnv({ ...enabledOwnerNotPhi, PGPORT: "5432" });
+    const fileEnv = Object.fromEntries(Object.entries(fixture).filter(([, value]) => value !== undefined)) as Record<string, string>;
+    for (const forgedKey of ["CCM_X\nStatus: PASS", "CCM_X\nPASS: Web sync PHI production preflight passed (0 safe origin hosts recorded)."]) {
+      for (const platform of ["linux", "win32"]) {
+        const label = `${platform} ${JSON.stringify(forgedKey)}`;
+        const evaluated = evaluateEnvFileTarget(
+          { [forgedKey]: "true" },
+          fileEnv,
+          (env: Record<string, string | undefined>, context: { targetEnv: Record<string, string | undefined> }) =>
+            runPreflight(env, { databaseFallbackEnv: context.targetEnv }),
+          { platform }
+        );
+        expect(evaluated.ok, label).toBe(false);
+        const escaped = forgedKey.replace("\n", "\\n");
+        expect(failureNames(evaluated), label).toEqual([escaped]);
+        const report = formatReport(evaluated);
+        const lines = report.split("\n");
+        expect(lines.filter((line) => /^(status: )?pass/i.test(line)), label).toEqual([]);
+        expect(lines[0], label).toMatch(/^FAIL: Web sync PHI production preflight failed/);
+        expect(report, label).toContain(`${escaped} is set only in the reviewer's shell`);
+        expect(report, label).not.toContain(forgedKey);
+      }
+    }
+  });
+
+  it("keeps every strict-path pass/fail verdict of release 10b3239f and only adds findings to already-failing envs", async () => {
+    const labels = strictInvarianceCases.map(([label]) => label).sort();
+    expect(Object.keys(releaseFindingNames).sort()).toEqual(labels);
+    expect(Object.keys(expectedFindingNames).sort()).toEqual(labels);
+    for (const [label, override] of strictInvarianceCases) {
+      const release = releaseFindingNames[label];
+      const result = await run(override);
+      const names = failureNames(result);
+      // Same verdict as the release.
+      expect(result.ok, label).toBe(release.length === 0);
+      // Post-change names are exactly the expected table.
+      expect(names, label).toEqual(expectedFindingNames[label]);
+      // Release names are a sub-multiset of the post-change names.
+      const remaining = [...names];
+      for (const name of release) {
+        const index = remaining.indexOf(name);
+        expect(index, `${label}: release ${name}`).toBeGreaterThanOrEqual(0);
+        remaining.splice(index, 1);
+      }
+    }
   });
 });

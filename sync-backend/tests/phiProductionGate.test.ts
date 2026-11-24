@@ -1035,3 +1035,520 @@ describe("PHI production resource gate", () => {
     expect(report).toContain("No secrets were printed.");
   });
 });
+
+const syntheticOwnerDeterminationRecord = "2026-11-24:synthetic owner determination record for tests";
+
+// validEnv on the owner-determination path: the four replaced PHI_* attestations and PHI_VENDOR_BAA_CONFIRMED are
+// unset; the CCM_* confirmations and the record are set. Every other variable is the strict fixture's.
+function ownerNotPhiEnv(overrides: Record<string, string | undefined> = {}) {
+  return validEnv({
+    PHI_PRODUCTION_RESOURCE_CONFIRMATION: undefined,
+    PHI_OWNER_GO_NO_GO_CONFIRMED: undefined,
+    PHI_VENDOR_BAA_CONFIRMED: undefined,
+    PHI_BACKUP_RESTORE_CONFIRMED: undefined,
+    PHI_LOG_REVIEW_CONFIRMED: undefined,
+    CCM_DATA_CLASSIFICATION: "owner_determined_not_phi",
+    CCM_DATA_CLASSIFICATION_RECORD: syntheticOwnerDeterminationRecord,
+    CCM_PRODUCTION_RESOURCE_CONFIRMED: "true",
+    CCM_OWNER_GO_NO_GO_CONFIRMED: "true",
+    CCM_BACKUP_RESTORE_CONFIRMED: "true",
+    CCM_LOG_REVIEW_CONFIRMED: "true",
+    ...overrides
+  });
+}
+
+const validRecordLine =
+  "- Record: CCM_DATA_CLASSIFICATION_RECORD is valid and dated 2026-11-24 (its source text stays in the reviewed env file and is not printed).";
+const invalidRecordLine = "- Record: invalid; see failed checks.";
+
+function ownerDeterminationBlock(recordLine = validRecordLine) {
+  return [
+    "Data classification: owner determination, not a BAA attestation",
+    "- CCM_DATA_CLASSIFICATION=owner_determined_not_phi",
+    recordLine,
+    '- Tina Whatley, Nov 24, 2026, 10:14 AM CT: "CCM isn\'t PHI and doesn\'t need HIPPA workspace."',
+    '- Tina Whatley, Nov 24, 2026, 10:40 AM CT, on whether real patient names or identifiers are in production: "not full names and not full ids"',
+    "- This records the owner's own determination. It is not a Business Associate Agreement (BAA) and does not claim or imply one. PHI_VENDOR_BAA_CONFIRMED is not required and must be absent or false."
+  ].join("\n");
+}
+
+const replacedPhiAttestations = [
+  "PHI_PRODUCTION_RESOURCE_CONFIRMATION",
+  "PHI_OWNER_GO_NO_GO_CONFIRMED",
+  "PHI_VENDOR_BAA_CONFIRMED",
+  "PHI_BACKUP_RESTORE_CONFIRMED",
+  "PHI_LOG_REVIEW_CONFIRMED"
+];
+
+describe("PHI production resource gate: owner data-classification option", () => {
+  it("leaves the strict PHI path unchanged when CCM_DATA_CLASSIFICATION is unset", async () => {
+    const { formatReport } = await loadGate();
+    const passing = await run();
+    expect(passing.dataClassification).toEqual({ mode: "strict_phi", recordValid: false });
+    // The complete strict report, byte for byte as before the option existed (values taken from the fixture).
+    const fixture = validEnv();
+    const host = (name: keyof typeof fixture) => new URL(fixture[name] as string).hostname;
+    expect(formatReport(passing)).toBe(
+      [
+        "PHI Production Resource Gate",
+        "Status: PASS",
+        "",
+        "Verified:",
+        `- backend service: ${fixture.PHI_BACKEND_SERVICE_NAME}`,
+        `- web service: ${fixture.PHI_WEB_SERVICE_NAME}`,
+        `- database: ${fixture.PHI_DATABASE_NAME}`,
+        `- backend host: ${host("PHI_BACKEND_ORIGIN")}`,
+        `- web host: ${host("PHI_WEB_ORIGIN")}`,
+        `- API host: ${host("PHI_API_ORIGIN")}`,
+        `- CORS host: ${host("PHI_CORS_ORIGIN")}`,
+        `- Entra callback host: ${host("PHI_ENTRA_REDIRECT_URI")}`,
+        "",
+        "No secrets were printed.",
+        ""
+      ].join("\n")
+    );
+
+    for (const option of [undefined]) {
+      for (const baa of [undefined, "false"]) {
+        const result = await run({ CCM_DATA_CLASSIFICATION: option, PHI_VENDOR_BAA_CONFIRMED: baa });
+        expect(result.ok, `${JSON.stringify(option)} ${baa}`).toBe(false);
+        expect(failureNames(result)).toEqual(["PHI_VENDOR_BAA_CONFIRMED"]);
+        expect(result.failures[0].action).toBe("Confirm Render, Microsoft/Entra, logs, backups, and any processors are covered.");
+        const report = formatReport(result);
+        expect(report).not.toContain("Data classification");
+        expect(report).toContain("Status: FAIL\n\nSafe values inspected:");
+      }
+    }
+  });
+
+  it("passes the owner-determination path without any BAA attestation and prints the determination block", async () => {
+    const { formatReport, runPhiProductionGate } = await loadGate();
+    // Only absent (undefined) or an explicit false passes; "" and blank values fail (see the next-but-one test).
+    for (const baa of [undefined, "false", "FALSE", "0", "no", "off"]) {
+      const result = runPhiProductionGate(ownerNotPhiEnv({ PHI_VENDOR_BAA_CONFIRMED: baa }));
+      expect(result.ok, `${baa} ${JSON.stringify(result.failures)}`).toBe(true);
+      expect(result.failures).toEqual([]);
+      expect(result.dataClassification).toEqual({ mode: "owner_determined_not_phi", recordValid: true });
+
+      const report = formatReport(result);
+      expect(report).toContain(`Status: PASS\n\n${ownerDeterminationBlock()}\n\nVerified:\n`);
+      expect(report).not.toContain(syntheticOwnerDeterminationRecord.slice("2026-11-24:".length));
+      expect(report.match(/Data classification/g)).toHaveLength(1);
+      for (const claim of ["BAA confirmed", "BAA attested", "BAA signed", "BAA in place", "is covered by a BAA", "_BAA_CONFIRMED=true", "=true"]) {
+        expect(report, claim).not.toContain(claim);
+      }
+    }
+
+    // With the improvement runtime enabled it passes too, and setting the ignored PHI_* originals is harmless.
+    const enabled = runPhiProductionGate(
+      ownerNotPhiEnv({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret })
+    );
+    expect(enabled.ok, JSON.stringify(enabled.failures)).toBe(true);
+    const originalsSet = runPhiProductionGate(
+      ownerNotPhiEnv({
+        PHI_PRODUCTION_RESOURCE_CONFIRMATION: "true",
+        PHI_OWNER_GO_NO_GO_CONFIRMED: "false",
+        PHI_BACKUP_RESTORE_CONFIRMED: "maybe",
+        PHI_LOG_REVIEW_CONFIRMED: "true"
+      })
+    );
+    expect(originalsSet.ok, JSON.stringify(originalsSet.failures)).toBe(true);
+
+    // The record is valid from the later statement, 2026-11-24T16:40:00Z (10:40 AM CT), not from midnight UTC.
+    expect(runPhiProductionGate(ownerNotPhiEnv(), { now: new Date("2026-11-24T16:40:00.000Z") }).ok).toBe(true);
+    expect(runPhiProductionGate(ownerNotPhiEnv(), { now: new Date("2099-01-01T00:00:00.000Z") }).ok).toBe(true);
+    for (const early of ["2026-11-24T16:39:59.999Z", "2026-11-24T00:00:00.000Z", "2026-11-23T23:59:59.000Z"]) {
+      const result = runPhiProductionGate(ownerNotPhiEnv(), { now: new Date(early) });
+      expect(result.failures, early).toEqual([
+        {
+          name: "CCM_DATA_CLASSIFICATION_RECORD",
+          action:
+            "CCM_DATA_CLASSIFICATION_RECORD must be YYYY-MM-DD:<source> whose date is a real calendar date equal to the recorded owner determination date 2026-11-24, and it is valid only at or after 2026-11-24T16:40:00.000Z (10:40 AM CT, the later owner statement)."
+        }
+      ]);
+      expect(result.dataClassification, early).toEqual({ mode: "owner_determined_not_phi", recordValid: false });
+    }
+  });
+
+  it("fails a missing or malformed CCM_DATA_CLASSIFICATION_RECORD by name without echoing the value", async () => {
+    const { formatReport, runPhiProductionGate } = await loadGate();
+    const longSource = "s".repeat(161);
+    const cases: Array<[string, string | undefined]> = [
+      ["missing", undefined],
+      ["empty", ""],
+      ["blank", "   "],
+      ["no colon", "2026-11-24 synthetic owner determination record"],
+      ["no date", ":synthetic owner determination record"],
+      ["impossible date", "2026-02-30:synthetic owner determination record"],
+      ["impossible month", "2026-13-01:synthetic owner determination record"],
+      ["future date", "2099-01-01:synthetic owner determination record"],
+      ["wrong date", "2026-11-23:synthetic owner determination record"],
+      ["short date", "2026-1-24:synthetic owner determination record"],
+      ["too-short source", "2026-11-24:shortsrc9"],
+      ["too-long source", `2026-11-24:${longSource}`],
+      ["leading space source", "2026-11-24: synthetic owner determination record"],
+      ["trailing space source", "2026-11-24:synthetic owner determination record "],
+      ["x plus nine spaces", `2026-11-24:x${" ".repeat(9)}`],
+      ["padding at the 160 boundary", `2026-11-24:${"s".repeat(159)} `],
+      ["BAA mention", "2026-11-24:synthetic owner chat, BAA pending"],
+      ["lowercase baa mention", "2026-11-24:synthetic owner chat (baa)"],
+      ["business associate mention", "2026-11-24:synthetic Business Associate note"],
+      ["HIPAA mention", "2026-11-24:synthetic owner chat about hipaa"],
+      ["hyphenated business associate", "2026-11-24:business-associate agreement signed"],
+      ["double-spaced Business Associate", "2026-11-24:Business  Associate Agreement signed"],
+      ["underscored business associate", "2026-11-24:synthetic business_associate note"],
+      ["mixed separators business associate", "2026-11-24:synthetic Business -_ Associate note"],
+      ["uppercase HIPAA", "2026-11-24:synthetic owner chat, HIPAA scope"],
+      ["dotted B.A.A. acronym", "2026-11-24:B.A.A. signed"],
+      ["dotted H.I.P.A.A. acronym", "2026-11-24:H.I.P.A.A. compliant"],
+      ["hyphenated b-a-a acronym", "2026-11-24:b-a-a ok synthetic"],
+      ["parenthesized B.A.A. acronym", "2026-11-24:Agreement signed (B.A.A.)"],
+      ["hyphen-joined H.I.P.A.A. acronym", "2026-11-24:H.I.P.A.A.-compliant"],
+      ["parenthesized H.I.P.A.A. acronym", "2026-11-24:synthetic note (H.I.P.A.A.)"],
+      ["semicolon after B.A.A. acronym", "2026-11-24:synthetic B.A.A.; signed"],
+      ["at sign", "2026-11-24:synthetic-owner@example.invalid record"],
+      ["newline", "2026-11-24:synthetic owner record\nSYNTHETIC_SECOND_LINE=1"],
+      ["credentialed URL", ["2026-11-24:postgres", "//u:p@h/db"].join(":")],
+      ["surrounding whitespace", " 2026-11-24:synthetic owner determination record"],
+      ["tab", "2026-11-24:synthetic owner\tdetermination record"]
+    ];
+    for (const [label, record] of cases) {
+      const result = runPhiProductionGate(ownerNotPhiEnv({ CCM_DATA_CLASSIFICATION_RECORD: record }));
+      expect(result.ok, label).toBe(false);
+      expect(new Set(failureNames(result)), label).toEqual(new Set(["CCM_DATA_CLASSIFICATION_RECORD"]));
+      expect(result.dataClassification, label).toEqual({ mode: "owner_determined_not_phi", recordValid: false });
+      const report = formatReport(result);
+      expect(report, label).toContain(`\n${invalidRecordLine}\n`);
+      expect(report, label).not.toContain(validRecordLine);
+      const source = record?.slice(record.indexOf(":") + 1).trim();
+      if (source && source.length >= 5) {
+        expect(report, label).not.toContain(source);
+        expect(JSON.stringify(result.failures), label).not.toContain(source);
+      }
+      for (const fragment of ["u:p@h", "@example.invalid", "SYNTHETIC_SECOND_LINE"]) expect(report, label).not.toContain(fragment);
+    }
+
+    // A BAA/HIPAA mention gets its own finding (the source is otherwise well formed).
+    const baaMention = runPhiProductionGate(ownerNotPhiEnv({ CCM_DATA_CLASSIFICATION_RECORD: "2026-11-24:synthetic owner chat, BAA pending" }));
+    expect(baaMention.failures).toEqual([
+      {
+        name: "CCM_DATA_CLASSIFICATION_RECORD",
+        action:
+          "CCM_DATA_CLASSIFICATION_RECORD <source> must not mention a BAA, business associate, or HIPAA; it records only where the owner's determination was made."
+      }
+    ]);
+    // Each normalized variant (case folded; runs of spaces, hyphens, and underscores collapsed) gets only that finding.
+    for (const source of [
+      "business-associate agreement signed",
+      "Business  Associate Agreement signed",
+      "synthetic business_associate note",
+      "synthetic Business -_ Associate note"
+    ]) {
+      const variant = runPhiProductionGate(ownerNotPhiEnv({ CCM_DATA_CLASSIFICATION_RECORD: `2026-11-24:${source}` }));
+      expect(variant.failures, source).toEqual(baaMention.failures);
+    }
+    // Punctuated acronyms: a token (split on anything but letters, digits, and "."; dots removed) or a joined token
+    // (split on anything but letters, digits, ".", "-", and "_"; those removed) that is "baa" or "hipaa".
+    for (const source of [
+      "B.A.A. signed",
+      "H.I.P.A.A. compliant",
+      "b-a-a ok synthetic",
+      "synthetic note b_a_a",
+      "Agreement signed (B.A.A.)",
+      "H.I.P.A.A.-compliant",
+      "synthetic note (H.I.P.A.A.)",
+      "synthetic B.A.A.; signed"
+    ]) {
+      const variant = runPhiProductionGate(ownerNotPhiEnv({ CCM_DATA_CLASSIFICATION_RECORD: `2026-11-24:${source}` }));
+      expect(variant.failures, source).toEqual(baaMention.failures);
+    }
+    // Her spelling "HIPPA", an ordinary source, and ordinary words that merely contain the letters are not forbidden.
+    for (const source of [
+      "synthetic chat, HIPPA workspace",
+      "H.I.P.P.A. workspace note",
+      "owner chat with Casey 10:14 and 10:40 AM CT",
+      "synthetic bazaar notes, abacus ref"
+    ]) {
+      const allowed = runPhiProductionGate(ownerNotPhiEnv({ CCM_DATA_CLASSIFICATION_RECORD: `2026-11-24:${source}` }));
+      expect(allowed.ok, `${source}: ${JSON.stringify(allowed.failures)}`).toBe(true);
+    }
+
+    // Boundary lengths: 10 and 160 source characters pass, and an inner space is fine.
+    for (const source of ["s".repeat(10), "s".repeat(160), `x${" ".repeat(8)}y`, `${"s".repeat(80)} ${"s".repeat(79)}`, "Owner chat (synthetic); ref 01/02, item_3 - ok.'"]) {
+      expect(runPhiProductionGate(ownerNotPhiEnv({ CCM_DATA_CLASSIFICATION_RECORD: `2026-11-24:${source}` })).ok, source).toBe(true);
+    }
+  });
+
+  it("never prints or returns the CCM_DATA_CLASSIFICATION_RECORD value or its source", async () => {
+    const { formatReport, runPhiProductionGate } = await loadGate();
+    const secretLikeSource = "synthetic api key sk_test_0000000000";
+    const secretLikeRecord = `2026-11-24:${secretLikeSource}`;
+    const records = [
+      secretLikeRecord,
+      syntheticOwnerDeterminationRecord,
+      "2026-11-24:synthetic owner chat, BAA pending",
+      "2026-11-23:synthetic wrong-date record value",
+      "2026-11-24:synthetic trailing space value "
+    ];
+    for (const record of records) {
+      const source = record.slice("2026-11-24:".length).trim();
+      const results = [
+        runPhiProductionGate(ownerNotPhiEnv({ CCM_DATA_CLASSIFICATION_RECORD: record })),
+        runPhiProductionGate(ownerNotPhiEnv({ CCM_DATA_CLASSIFICATION_RECORD: record }), { now: new Date("2026-11-24T16:39:59.999Z") }),
+        runPhiProductionGate(validEnv({ CCM_DATA_CLASSIFICATION_RECORD: record })),
+        runPhiProductionGate(validEnv({ CCM_DATA_CLASSIFICATION: "not_phi", CCM_DATA_CLASSIFICATION_RECORD: record }))
+      ];
+      for (const result of results) {
+        expect(Object.keys(result.dataClassification).sort(), record).toEqual(["mode", "recordValid"]);
+        for (const text of [JSON.stringify(result), formatReport(result)]) {
+          expect(text, record).not.toContain(record);
+          expect(text, record).not.toContain(source);
+        }
+      }
+    }
+    // The secret-like source is well formed, so it passes, and the report says only that the record is valid.
+    const passing = runPhiProductionGate(ownerNotPhiEnv({ CCM_DATA_CLASSIFICATION_RECORD: secretLikeRecord }));
+    expect(passing.ok, JSON.stringify(passing.failures)).toBe(true);
+    expect(passing.dataClassification).toEqual({ mode: "owner_determined_not_phi", recordValid: true });
+    for (const fragment of ["sk_test", "0000000000", "api key"]) {
+      expect(formatReport(passing), fragment).not.toContain(fragment);
+      expect(JSON.stringify(passing), fragment).not.toContain(fragment);
+    }
+    // The CLI output and usage text never contain it either.
+    const cli = runGateCli(envFileText(ownerNotPhiEnv({ CCM_DATA_CLASSIFICATION_RECORD: secretLikeRecord })), {});
+    expect(cli.status, cli.stdout).toBe(0);
+    expect(cli.stdout + cli.stderr).not.toContain("sk_test");
+    expect(cli.stdout).toContain(validRecordLine);
+  });
+
+  // The one place PHI_VENDOR_BAA_CONFIRMED is set to a truthy value together with the option: it must fail. A
+  // present-but-empty or blank value is not "absent" and fails the same way.
+  it("fails the owner-determination path when PHI_VENDOR_BAA_CONFIRMED is present and anything but false", async () => {
+    const { formatReport, runPhiProductionGate } = await loadGate();
+    for (const baa of ["true", "1", "yes", "on", "maybe", "", "   "]) {
+      const result = runPhiProductionGate(ownerNotPhiEnv({ PHI_VENDOR_BAA_CONFIRMED: baa }));
+      expect(result.ok, baa).toBe(false);
+      expect(failureNames(result), baa).toEqual(["PHI_VENDOR_BAA_CONFIRMED"]);
+      expect(result.failures[0].action).toBe(
+        "PHI_VENDOR_BAA_CONFIRMED must be absent or false (an empty or blank value fails) with CCM_DATA_CLASSIFICATION=owner_determined_not_phi; the owner determination is not a BAA attestation and cannot be combined with one."
+      );
+      expect(formatReport(result)).toContain("Status: FAIL");
+    }
+    // The same through --env-file: an empty line value (PHI_VENDOR_BAA_CONFIRMED=) is present, so it fails.
+    const emptyBaa = runGateCli(envFileText(ownerNotPhiEnv(), ["PHI_VENDOR_BAA_CONFIRMED="]), {});
+    expect(emptyBaa.status, emptyBaa.stdout).toBe(1);
+    expect(cliFailureNames(emptyBaa.stdout)).toEqual(["PHI_VENDOR_BAA_CONFIRMED"]);
+  });
+
+  it("never requires the replaced PHI_* attestations on the option path and requires each CCM_* confirmation", async () => {
+    const { runPhiProductionGate } = await loadGate();
+    const passing = runPhiProductionGate(ownerNotPhiEnv());
+    expect(passing.ok).toBe(true);
+    for (const name of replacedPhiAttestations) expect(failureNames(passing)).not.toContain(name);
+
+    for (const [name, action] of [
+      [
+        "CCM_PRODUCTION_RESOURCE_CONFIRMED",
+        "Confirm the CCM production backend, web/static service, database, and env/secrets are the intended production resources, separate from rehearsal and staging."
+      ],
+      ["CCM_OWNER_GO_NO_GO_CONFIRMED", "Owner go/no-go must be signed for this production switch-on."],
+      ["CCM_BACKUP_RESTORE_CONFIRMED", "Confirm the production backup/restore path is approved."],
+      ["CCM_LOG_REVIEW_CONFIRMED", "Confirm production logs were reviewed and access/retention ownership is approved."]
+    ]) {
+      for (const value of [undefined, "", "false", "maybe"]) {
+        const result = runPhiProductionGate(ownerNotPhiEnv({ [name]: value }));
+        expect(result.ok, `${name}=${value}`).toBe(false);
+        expect(result.failures, `${name}=${value}`).toEqual([{ name, action }]);
+      }
+    }
+    // The PHI_* originals never substitute for a missing CCM_* confirmation.
+    const original = runPhiProductionGate(
+      ownerNotPhiEnv({ CCM_OWNER_GO_NO_GO_CONFIRMED: undefined, PHI_OWNER_GO_NO_GO_CONFIRMED: "true" })
+    );
+    expect(failureNames(original)).toEqual(["CCM_OWNER_GO_NO_GO_CONFIRMED"]);
+
+    // The rehearsal-contamination and routing confirmations stay required on both paths.
+    for (const name of [
+      "PHI_DATABASE_CLEAN_START_CONFIRMED",
+      "PHI_DATABASE_HAS_NO_SYNTHETIC_REHEARSAL_ROWS",
+      "PHI_DATABASE_HAS_NO_REHEARSAL_AUDIT_ROWS",
+      "PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND"
+    ]) {
+      expect(failureNames(runPhiProductionGate(ownerNotPhiEnv({ [name]: undefined }))), name).toContain(name);
+    }
+    // Every other check is identical on the option path (for example resource names, AUTH_MODE, and CaseProof flags).
+    expect(failureNames(runPhiProductionGate(ownerNotPhiEnv({ PHI_DATABASE_NAME: "clinic-case-manager-sync-prod-rehearsal-db" })))).toContain(
+      "PHI_DATABASE_NAME"
+    );
+    expect(failureNames(runPhiProductionGate(ownerNotPhiEnv({ AUTH_MODE: "token" })))).toEqual(["AUTH_MODE"]);
+    expect(failureNames(runPhiProductionGate(ownerNotPhiEnv({ CASEPROOF_ACCOUNTS_ENABLED: "true" })))).toEqual(["CASEPROOF_ACCOUNTS_ENABLED"]);
+    expect(
+      failureNames(runPhiProductionGate(ownerNotPhiEnv({ IMPROVEMENT_SYSTEM_ENABLED: "true", NODE_ENV: "staging", IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret })))
+    ).toEqual(["NODE_ENV"]);
+  });
+
+  it("fails closed with the strict PHI requirements for any other CCM_DATA_CLASSIFICATION value", async () => {
+    const { formatReport, runPhiProductionGate } = await loadGate();
+    const action = "CCM_DATA_CLASSIFICATION must be unset (strict PHI path) or exactly owner_determined_not_phi.";
+    for (const option of [
+      "something_else",
+      "Owner_Determined_Not_PHI",
+      "owner_determined_not_phi,strict",
+      "not_phi",
+      "",
+      " ",
+      "   ",
+      " owner_determined_not_phi",
+      "owner_determined_not_phi ",
+      "  owner_determined_not_phi  ",
+      "owner_determined_not_phi\n",
+      "\towner_determined_not_phi"
+    ]) {
+      const strictFixture = runPhiProductionGate(validEnv({ CCM_DATA_CLASSIFICATION: option }));
+      expect(strictFixture.failures, JSON.stringify(option)).toEqual([{ name: "CCM_DATA_CLASSIFICATION", action }]);
+      expect(strictFixture.dataClassification).toEqual({ mode: "strict_phi", recordValid: false });
+      expect(formatReport(strictFixture)).not.toContain("Data classification");
+
+      const optionFixture = runPhiProductionGate(ownerNotPhiEnv({ CCM_DATA_CLASSIFICATION: option }));
+      expect(failureNames(optionFixture), JSON.stringify(option)).toEqual([
+        "CCM_DATA_CLASSIFICATION",
+        "CCM_DATA_CLASSIFICATION_RECORD",
+        ...replacedPhiAttestations
+      ]);
+    }
+  });
+
+  it("fails a CCM_DATA_CLASSIFICATION_RECORD that is set without the option", async () => {
+    const { runPhiProductionGate } = await loadGate();
+    const strayAction =
+      "CCM_DATA_CLASSIFICATION_RECORD is set but CCM_DATA_CLASSIFICATION is not owner_determined_not_phi; unset it or set the option.";
+    for (const option of [undefined, "", "   ", "something_else", " owner_determined_not_phi"]) {
+      for (const record of [syntheticOwnerDeterminationRecord, "", "   "]) {
+        const label = `${JSON.stringify(option)} ${JSON.stringify(record)}`;
+        const result = runPhiProductionGate(validEnv({ CCM_DATA_CLASSIFICATION: option, CCM_DATA_CLASSIFICATION_RECORD: record }));
+        expect(result.ok, label).toBe(false);
+        expect(result.failures, label).toContainEqual({ name: "CCM_DATA_CLASSIFICATION_RECORD", action: strayAction });
+        expect(failureNames(result), label).toEqual(
+          option === undefined ? ["CCM_DATA_CLASSIFICATION_RECORD"] : ["CCM_DATA_CLASSIFICATION", "CCM_DATA_CLASSIFICATION_RECORD"]
+        );
+      }
+    }
+  });
+
+  it("applies the option only from the reviewed --env-file on the enabled path", () => {
+    const enabledFile: Record<string, string | undefined> = ownerNotPhiEnv({
+      IMPROVEMENT_SYSTEM_ENABLED: "true",
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+    });
+    const control = runGateCli(envFileText(enabledFile), {});
+    expect(control.status, control.stdout + control.stderr).toBe(0);
+    expect(control.stdout).toContain(`Status: PASS\n\n${ownerDeterminationBlock()}\n\nVerified:\n`);
+    expect(control.stdout).not.toContain(syntheticOwnerDeterminationRecord);
+
+    // CCM_DATA_CLASSIFICATION only in the shell: reported by name, and the strict PHI path applies.
+    const shellOption = runGateCli(envFileText({ ...enabledFile, CCM_DATA_CLASSIFICATION: undefined }), {
+      CCM_DATA_CLASSIFICATION: "owner_determined_not_phi"
+    });
+    expect(shellOption.status, shellOption.stdout).toBe(1);
+    expect(cliFailureNames(shellOption.stdout)).toEqual([
+      "CCM_DATA_CLASSIFICATION",
+      "CCM_DATA_CLASSIFICATION_RECORD",
+      ...replacedPhiAttestations
+    ]);
+    expect(shellOption.stdout).toContain("CCM_DATA_CLASSIFICATION is set only in the reviewer's shell");
+    expect(shellOption.stdout).not.toContain("Data classification");
+
+    // Every option variable (and every other variable) of the passing file fails when only the shell has it.
+    for (const [name, value] of Object.entries(enabledFile)) {
+      if (value === undefined) continue;
+      const outcome = runGateCli(envFileText({ ...enabledFile, [name]: undefined }), { [name]: value });
+      expect(outcome.status, name + outcome.stdout).toBe(1);
+      expect(cliFailureNames(outcome.stdout)[0], name).toBe(name);
+      expect(outcome.stdout, name).toContain(`${name} is set only in the reviewer's shell`);
+    }
+    // A shell-only record's source (a unique synthetic marker, checked independently of the date) is never printed,
+    // on the enabled path (reported by name) or the disabled path (merged and validated).
+    const shellRecordMarker = "SYNTHETIC_SHELL_RECORD_MARKER_7Q3Z";
+    const markerRecord = `2026-11-24:synthetic owner chat ${shellRecordMarker}`;
+    for (const [label, file] of [
+      ["enabled", { ...enabledFile, CCM_DATA_CLASSIFICATION_RECORD: undefined }],
+      ["disabled", { ...ownerNotPhiEnv(), IMPROVEMENT_SYSTEM_ENABLED: "false", CCM_DATA_CLASSIFICATION_RECORD: undefined }]
+    ] as Array<[string, Record<string, string | undefined>]>) {
+      const outcome = runGateCli(envFileText(file), { CCM_DATA_CLASSIFICATION_RECORD: markerRecord });
+      if (label === "enabled") expect(outcome.status, label + outcome.stdout).toBe(1);
+      expect(outcome.stdout, label).not.toContain(shellRecordMarker);
+      expect(outcome.stderr, label).not.toContain(shellRecordMarker);
+    }
+    // A shell-only CCM_* variable is reported even on the strict path, where no check reads it.
+    for (const name of [
+      "CCM_DATA_CLASSIFICATION_RECORD",
+      "CCM_PRODUCTION_RESOURCE_CONFIRMED",
+      "CCM_OWNER_GO_NO_GO_CONFIRMED",
+      "CCM_BACKUP_RESTORE_CONFIRMED",
+      "CCM_LOG_REVIEW_CONFIRMED"
+    ]) {
+      const strictFile = envFileText(validEnv({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret }));
+      const outcome = runGateCli(strictFile, { [name]: "true" });
+      expect(cliFailureNames(outcome.stdout)[0], name).toBe(name);
+      expect(outcome.status, name).toBe(1);
+    }
+  });
+
+  it("reports any unrecognized shell-only CCM_* name on the enabled --env-file path", async () => {
+    const { evaluateEnvFileTarget, isImprovementReviewedTargetVariable, runPhiProductionGate } = await loadGate();
+    const unrecognized = ["CCM_LOG_REVIEW_CONFIRM", "CCM_SYNTHETIC_UNKNOWN_SETTING"];
+    for (const name of unrecognized) expect(isImprovementReviewedTargetVariable(name), name).toBe(true);
+    // Not a CCM_ prefix: an unrelated shell variable stays unreported unless a check reads it.
+    expect(isImprovementReviewedTargetVariable("XCCM_LOG_REVIEW_CONFIRMED")).toBe(false);
+
+    const enabled = { IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret };
+    for (const [label, fileEnv] of [
+      ["strict path", validEnv(enabled)],
+      ["owner path", ownerNotPhiEnv(enabled)]
+    ] as Array<[string, Record<string, string | undefined>]>) {
+      const fileOnly = Object.fromEntries(Object.entries(fileEnv).filter(([, value]) => value !== undefined)) as Record<string, string>;
+      expect(runGateCli(envFileText(fileEnv), {}).status, label).toBe(0);
+      for (const name of unrecognized) {
+        // Evaluator: no check reads the name, yet it is reported first and the env fails.
+        const evaluated = evaluateEnvFileTarget({ [name]: "true" }, fileOnly, (env: Record<string, string | undefined>) => runPhiProductionGate(env));
+        expect(evaluated.ok, `${label} ${name}`).toBe(false);
+        expect(failureNames(evaluated), `${label} ${name}`).toEqual([name]);
+        // CLI.
+        const outcome = runGateCli(envFileText(fileEnv), { [name]: "true" });
+        expect(outcome.status, `${label} ${name}`).toBe(1);
+        expect(cliFailureNames(outcome.stdout), `${label} ${name}`).toEqual([name]);
+        expect(outcome.stdout, `${label} ${name}`).toContain(`${name} is set only in the reviewer's shell`);
+      }
+    }
+    // With an explicit IMPROVEMENT_SYSTEM_ENABLED=false the documented merge applies and an unread name is ignored.
+    expect(runGateCli(envFileText(ownerNotPhiEnv()), { CCM_LOG_REVIEW_CONFIRM: "true" }).status).toBe(0);
+  });
+
+  it("escapes control and non-ASCII characters in shell-only variable names before reporting them", async () => {
+    const { escapeEnvNameForReport, evaluateEnvFileTarget, formatReport, runPhiProductionGate } = await loadGate();
+    expect(escapeEnvNameForReport("CCM_X\nStatus: PASS")).toBe("CCM_X\\nStatus: PASS");
+    expect(escapeEnvNameForReport("CCM_\r\t\u0007\u00e9\\Y")).toBe("CCM_\\r\\t\\u0007\\u00E9\\\\Y");
+    expect(escapeEnvNameForReport("CCM_PLAIN_NAME")).toBe("CCM_PLAIN_NAME");
+
+    const forgedKey = "CCM_X\nStatus: PASS";
+    const fileEnv = Object.fromEntries(
+      Object.entries(ownerNotPhiEnv({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret })).filter(
+        ([, value]) => value !== undefined
+      )
+    ) as Record<string, string>;
+    for (const platform of ["linux", "win32"]) {
+      const evaluated = evaluateEnvFileTarget({ [forgedKey]: "true" }, fileEnv, (env: Record<string, string | undefined>) => runPhiProductionGate(env), {
+        platform
+      });
+      expect(evaluated.ok, platform).toBe(false);
+      // Matching used the raw key (CCM_ prefix); the reported name is the escaped form.
+      expect(failureNames(evaluated), platform).toEqual(["CCM_X\\nStatus: PASS"]);
+      const report = formatReport(evaluated);
+      const lines = report.split("\n");
+      expect(lines.filter((line) => /^status: pass/i.test(line)), platform).toEqual([]);
+      expect(lines.filter((line) => line.startsWith("Status: ")), platform).toEqual(["Status: FAIL"]);
+      expect(report, platform).toContain("CCM_X\\nStatus: PASS is set only in the reviewer's shell");
+      expect(report, platform).not.toContain(forgedKey);
+    }
+  });
+});

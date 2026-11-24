@@ -51,6 +51,81 @@ const REQUIRED_TRUE_FLAGS = [
     "Confirm the configured API origin routes to the separate clean PHI production backend."
   ]
 ];
+
+// Owner data-classification determination. Provenance: the two statements were typed by Tina Whatley in her own chat
+// with Casey on Nov 24, 2026 (Central Time), as relayed verbatim by Casey, including her spelling "HIPPA". Casey
+// reports that she told Tina partial identifiers tied to treatment details can still count as PHI under HIPAA and
+// that the call is Tina's. This records HER determination only. It is NOT a Business Associate Agreement (BAA) and
+// never claims, implies, or sets one. effectiveAt is the later statement (10:40 AM CT); a record is valid only at or
+// after that instant.
+export const OWNER_DATA_CLASSIFICATION_DETERMINATION = Object.freeze({
+  date: "2026-11-24",
+  effectiveAt: "2026-11-24T16:40:00.000Z",
+  owner: "Tina Whatley",
+  statements: Object.freeze([
+    Object.freeze({ time: "10:14 AM CT", text: "CCM isn't PHI and doesn't need HIPPA workspace." }),
+    Object.freeze({
+      time: "10:40 AM CT",
+      context: "on whether real patient names or identifiers are in production",
+      text: "not full names and not full ids"
+    })
+  ])
+});
+const DATA_CLASSIFICATION_STRICT_PHI = "strict_phi";
+const DATA_CLASSIFICATION_OWNER_NOT_PHI = "owner_determined_not_phi";
+const DATA_CLASSIFICATION_DATE_LABEL = "Nov 24, 2026";
+// CCM_DATA_CLASSIFICATION_RECORD source: 10-160 characters from a fixed set (no newlines, @, or other URL credential
+// syntax); the first and last characters are not spaces. The source is never printed or kept in a result object.
+const DATA_CLASSIFICATION_RECORD_SOURCE = /^[A-Za-z0-9.,;:()'\/_-][A-Za-z0-9 .,;:()'\/_-]{8,158}[A-Za-z0-9.,;:()'\/_-]$/;
+// The record says only where the owner's determination was made; it must not read as a BAA or HIPAA claim. The source
+// is lowercased and each run of spaces, hyphens, and underscores becomes one space before matching, so
+// "Business-Associate", "business_associate", and "Business  Associate" are caught too. Punctuated acronyms are
+// caught as well, with two tokenizations of the lowercased source: (1) split on runs of any character other than a
+// letter, digit, or ".", then remove every "." from each token, so "(B.A.A.)", "B.A.A.;", and "H.I.P.A.A.-compliant"
+// yield "baa" or "hipaa"; and (2) split on runs of any character other than a letter, digit, ".", "-", or "_", then
+// remove every ".", "-", and "_", so "b-a-a" and "b_a_a" yield "baa". A token equal to "baa" or "hipaa" is rejected;
+// "HIPPA", "H.I.P.P.A.", "bazaar", and "abacus" are not.
+const DATA_CLASSIFICATION_RECORD_FORBIDDEN_SOURCE = /baa|business associate|hipaa/;
+const DATA_CLASSIFICATION_RECORD_FORBIDDEN_TOKENS = new Set(["baa", "hipaa"]);
+
+function normalizedRecordSourceForForbiddenWords(source) {
+  return source.toLowerCase().replace(/[\s_-]+/g, " ");
+}
+
+function recordSourceMentionsBaa(source) {
+  if (DATA_CLASSIFICATION_RECORD_FORBIDDEN_SOURCE.test(normalizedRecordSourceForForbiddenWords(source))) return true;
+  const lower = source.toLowerCase();
+  const dotTokens = lower.split(/[^a-z0-9.]+/).map((token) => token.replace(/\./g, ""));
+  const joinedTokens = lower.split(/[^a-z0-9._-]+/).map((token) => token.replace(/[._-]/g, ""));
+  return [...dotTokens, ...joinedTokens].some((token) => DATA_CLASSIFICATION_RECORD_FORBIDDEN_TOKENS.has(token));
+}
+const DATA_CLASSIFICATION_RECORD_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+// On CCM_DATA_CLASSIFICATION=owner_determined_not_phi, REQUIRED_TRUE_FLAGS is replaced per item: the four PHI_*
+// attestations below are not read; CCM_* confirmations of the same production facts (without the "clean PHI" or
+// "before PHI entry" claims) are required instead, PHI_VENDOR_BAA_CONFIRMED must be absent or false, and every
+// other item (rehearsal contamination and API routing) is required unchanged.
+const OWNER_NOT_PHI_REPLACED_FLAGS = new Map([
+  [
+    "PHI_PRODUCTION_RESOURCE_CONFIRMATION",
+    [
+      "CCM_PRODUCTION_RESOURCE_CONFIRMED",
+      "Confirm the CCM production backend, web/static service, database, and env/secrets are the intended production resources, separate from rehearsal and staging."
+    ]
+  ],
+  [
+    "PHI_OWNER_GO_NO_GO_CONFIRMED",
+    ["CCM_OWNER_GO_NO_GO_CONFIRMED", "Owner go/no-go must be signed for this production switch-on."]
+  ],
+  ["PHI_VENDOR_BAA_CONFIRMED", undefined],
+  ["PHI_BACKUP_RESTORE_CONFIRMED", ["CCM_BACKUP_RESTORE_CONFIRMED", "Confirm the production backup/restore path is approved."]],
+  [
+    "PHI_LOG_REVIEW_CONFIRMED",
+    ["CCM_LOG_REVIEW_CONFIRMED", "Confirm production logs were reviewed and access/retention ownership is approved."]
+  ]
+]);
+const OWNER_NOT_PHI_BAA_ACTION =
+  "PHI_VENDOR_BAA_CONFIRMED must be absent or false (an empty or blank value fails) with CCM_DATA_CLASSIFICATION=owner_determined_not_phi; the owner determination is not a BAA attestation and cannot be combined with one.";
 const REQUIRED_RESOURCE_NAMES = [
   "PHI_BACKEND_SERVICE_NAME",
   "PHI_WEB_SERVICE_NAME",
@@ -199,10 +274,13 @@ export function mergeGateEnv(baseEnv, fileEnv = {}, options = {}) {
 
 // Variables that decide whether and where the bounded improvement runtime runs: the IMPROVEMENT_* settings, the
 // database target (DATABASE_URL, pg's PG* fallbacks, and the PHI_DATABASE_* declarations), and the API, web, CORS,
-// redirect, and CSP targets the preflight binds to the PHI declarations. On the enabled --env-file path a shell-only
+// redirect, and CSP targets the preflight binds to the PHI declarations, plus the owner data-classification option
+// (CCM_DATA_CLASSIFICATION, its record, the CCM_* confirmations it requires, and any other CCM_* name). On the enabled --env-file path a shell-only
 // value of one of these is reported even when no check happens to read it (for example DATABASE_URL in the PHI
 // gate), because the backend reads them at runtime.
-const IMPROVEMENT_REVIEWED_TARGET_PREFIXES = ["IMPROVEMENT_", "PG", "PHI_DATABASE_"];
+// "CCM_" covers every CCM_* name, including a mistyped confirmation such as CCM_LOG_REVIEW_CONFIRM, so a shell-only
+// CCM_* value is always reported on the enabled --env-file path; the explicit CCM_* names below are kept for clarity.
+const IMPROVEMENT_REVIEWED_TARGET_PREFIXES = ["IMPROVEMENT_", "PG", "PHI_DATABASE_", "CCM_"];
 const IMPROVEMENT_REVIEWED_TARGET_NAMES = new Set([
   "DATABASE_URL",
   "VITE_API_BASE_URL",
@@ -216,7 +294,13 @@ const IMPROVEMENT_REVIEWED_TARGET_NAMES = new Set([
   "PHI_API_ORIGIN",
   "PHI_CORS_ORIGIN",
   "PHI_ENTRA_REDIRECT_URI",
-  "PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND"
+  "PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND",
+  "CCM_DATA_CLASSIFICATION",
+  "CCM_DATA_CLASSIFICATION_RECORD",
+  "CCM_PRODUCTION_RESOURCE_CONFIRMED",
+  "CCM_OWNER_GO_NO_GO_CONFIRMED",
+  "CCM_BACKUP_RESTORE_CONFIRMED",
+  "CCM_LOG_REVIEW_CONFIRMED"
 ]);
 
 export function isImprovementReviewedTargetVariable(name) {
@@ -257,9 +341,29 @@ function recordingEnv(target, readNames) {
   });
 }
 
-function shellOnlyAction(name, key) {
+// A shell variable name is reviewer-controlled text, so before it goes into a report line every backslash and every
+// character outside printable ASCII (newlines and other control characters included) is escaped (\\, \n, \r, \t,
+// or \uXXXX per UTF-16 code unit). A name can then never start a forged report line. Matching uses the raw name.
+export function escapeEnvNameForReport(name) {
+  let escaped = "";
+  for (let index = 0; index < name.length; index += 1) {
+    const char = name[index];
+    const code = name.charCodeAt(index);
+    if (char === "\\") escaped += "\\\\";
+    else if (char === "\n") escaped += "\\n";
+    else if (char === "\r") escaped += "\\r";
+    else if (char === "\t") escaped += "\\t";
+    else if (code < 0x20 || code > 0x7e) escaped += `\\u${code.toString(16).toUpperCase().padStart(4, "0")}`;
+    else escaped += char;
+  }
+  return escaped;
+}
+
+function shellOnlyAction(rawName, rawKey) {
+  const name = escapeEnvNameForReport(rawName);
+  const key = escapeEnvNameForReport(rawKey);
   const spelling =
-    name === key
+    rawName === rawKey
       ? ""
       : ` Windows environment names ignore case, so the shell's ${name} is ${key} to pg, dotenv, and the backend.`;
   return `${name} is set only in the reviewer's shell, not in the --env-file under review.${spelling} Unless IMPROVEMENT_SYSTEM_ENABLED=false, every variable the gates check (including NODE_ENV, the PHI owner go/no-go and other approval or confirmation flags, the targets, and the secrets) is read only from the reviewed env file, and the shell value is ignored: add ${key} to the file or unset ${name} in the shell.`;
@@ -296,7 +400,10 @@ export function evaluateEnvFileTarget(baseEnv, fileEnv, evaluate, options = {}) 
     .filter((name) => typeof baseEnv[name] === "string" && !fileKeys.has(keyOf(name)))
     .filter((name) => isImprovementReviewedTargetVariable(keyOf(name)) || readKeys.has(keyOf(name)))
     .sort();
-  const reviewFailures = reported.map((name) => ({ name, action: shellOnlyAction(name, keyOf(name)) }));
+  const reviewFailures = reported.map((name) => ({
+    name: escapeEnvNameForReport(name),
+    action: shellOnlyAction(name, keyOf(name))
+  }));
   return withReviewFailures(result, reviewFailures);
 }
 
@@ -394,6 +501,109 @@ function validateTrueFlag(env, failures, name, action) {
 
 function validateFalseFlag(env, failures, name, action) {
   pushIf(failures, !isExplicitFalse(env[name]), name, action);
+}
+
+function isRealCalendarDate(year, month, day) {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+// Returns true when the record is valid, otherwise false after pushing findings that name the variable only (neither
+// the value nor its source is ever printed or returned). The raw value is checked, so surrounding whitespace or a
+// newline fails.
+function validateDataClassificationRecord(env, failures, now) {
+  const name = "CCM_DATA_CLASSIFICATION_RECORD";
+  const determination = OWNER_DATA_CLASSIFICATION_DETERMINATION;
+  const raw = typeof env[name] === "string" ? env[name] : "";
+  if (!trim(raw)) {
+    failures.push({
+      name,
+      action: `Set ${name}=YYYY-MM-DD:<source> recording the owner's determination (date ${determination.date}) when CCM_DATA_CLASSIFICATION=owner_determined_not_phi.`
+    });
+    return false;
+  }
+  const separator = raw.indexOf(":");
+  const datePart = separator === -1 ? raw : raw.slice(0, separator);
+  const source = separator === -1 ? "" : raw.slice(separator + 1);
+  const dateMatch = separator === -1 ? null : datePart.match(DATA_CLASSIFICATION_RECORD_DATE);
+  const dateValid =
+    Boolean(dateMatch) &&
+    isRealCalendarDate(Number(dateMatch[1]), Number(dateMatch[2]), Number(dateMatch[3])) &&
+    datePart === determination.date &&
+    now.getTime() >= Date.parse(determination.effectiveAt);
+  const sourceFormatValid = DATA_CLASSIFICATION_RECORD_SOURCE.test(source);
+  const sourceMentionsBaa = recordSourceMentionsBaa(source);
+  pushIf(
+    failures,
+    !dateValid,
+    name,
+    `${name} must be YYYY-MM-DD:<source> whose date is a real calendar date equal to the recorded owner determination date ${determination.date}, and it is valid only at or after ${determination.effectiveAt} (10:40 AM CT, the later owner statement).`
+  );
+  pushIf(
+    failures,
+    separator !== -1 && !sourceFormatValid,
+    name,
+    `${name} <source> (after YYYY-MM-DD:) must be 10-160 characters from letters, digits, spaces, and . , ; : ( ) ' / _ - and must not start or end with a space.`
+  );
+  pushIf(
+    failures,
+    separator !== -1 && sourceMentionsBaa,
+    name,
+    `${name} <source> must not mention a BAA, business associate, or HIPAA; it records only where the owner's determination was made.`
+  );
+  return dateValid && sourceFormatValid && !sourceMentionsBaa;
+}
+
+// Selector/record pairing (used by resolveDataClassification, below). The RAW CCM_DATA_CLASSIFICATION is compared: absent (undefined) is the
+// strict PHI path; exactly owner_determined_not_phi (case-sensitive, no trimming) is the owner-determination path;
+// anything else, including an empty, blank, or padded value, fails and the strict PHI requirements still apply
+// (fail closed). A CCM_DATA_CLASSIFICATION_RECORD that is present at all (even empty) without the exact selector
+// fails too, so a half-configured env never passes. Returns true only for the exact selector.
+export function validateDataClassificationSelector(env, failures) {
+  const option = env.CCM_DATA_CLASSIFICATION;
+  if (option === DATA_CLASSIFICATION_OWNER_NOT_PHI) return true;
+  pushIf(
+    failures,
+    option !== undefined,
+    "CCM_DATA_CLASSIFICATION",
+    "CCM_DATA_CLASSIFICATION must be unset (strict PHI path) or exactly owner_determined_not_phi."
+  );
+  pushIf(
+    failures,
+    env.CCM_DATA_CLASSIFICATION_RECORD !== undefined,
+    "CCM_DATA_CLASSIFICATION_RECORD",
+    "CCM_DATA_CLASSIFICATION_RECORD is set but CCM_DATA_CLASSIFICATION is not owner_determined_not_phi; unset it or set the option."
+  );
+  return false;
+}
+
+// Selector/record pairing plus, for the exact selector, the full record rules (presence, format, date, effectiveAt, and
+// source). Shared with the preflight, which calls it only when it does not run this gate, so the finding texts are
+// identical and never duplicated. Result shape: { mode, recordValid }. The record's value and source are never kept.
+export function resolveDataClassification(env, failures, now = new Date()) {
+  if (!validateDataClassificationSelector(env, failures)) {
+    return { mode: DATA_CLASSIFICATION_STRICT_PHI, recordValid: false };
+  }
+  return { mode: DATA_CLASSIFICATION_OWNER_NOT_PHI, recordValid: validateDataClassificationRecord(env, failures, now) };
+}
+
+function validateRequiredTrueFlags(env, failures, dataClassification) {
+  const ownerNotPhi = dataClassification.mode === DATA_CLASSIFICATION_OWNER_NOT_PHI;
+  for (const [name, action] of REQUIRED_TRUE_FLAGS) {
+    if (!ownerNotPhi || !OWNER_NOT_PHI_REPLACED_FLAGS.has(name)) {
+      validateTrueFlag(env, failures, name, action);
+      continue;
+    }
+    const replacement = OWNER_NOT_PHI_REPLACED_FLAGS.get(name);
+    if (replacement) {
+      validateTrueFlag(env, failures, replacement[0], replacement[1]);
+      continue;
+    }
+    // PHI_VENDOR_BAA_CONFIRMED: not required on this path, and only absent (undefined) or an explicit false is
+    // accepted; a present-but-empty or blank value fails.
+    const baa = env.PHI_VENDOR_BAA_CONFIRMED;
+    pushIf(failures, baa !== undefined && !isExplicitFalse(baa), "PHI_VENDOR_BAA_CONFIRMED", OWNER_NOT_PHI_BAA_ACTION);
+  }
 }
 
 const IMPROVEMENT_HASH_SECRET_MIN_LENGTH = 32;
@@ -537,15 +747,14 @@ function validateApiBackendCutover(failures, urls) {
 }
 
 // Reads inputEnv in place and never mutates it (no copy), so evaluateEnvFileTarget's recording view sees every
-// variable the checks look up.
-export function runPhiProductionGate(inputEnv = process.env) {
+// variable the checks look up. options.now (tests only): the current time for the record's effectiveAt check.
+export function runPhiProductionGate(inputEnv = process.env, options = {}) {
   const env = inputEnv;
   const failures = [];
   const safe = {};
 
-  for (const [name, action] of REQUIRED_TRUE_FLAGS) {
-    validateTrueFlag(env, failures, name, action);
-  }
+  const dataClassification = resolveDataClassification(env, failures, options.now ?? new Date());
+  validateRequiredTrueFlags(env, failures, dataClassification);
   validateFalseFlag(env, failures, "IPHONE_SYNC_ENABLED", "Set IPHONE_SYNC_ENABLED=false; iPhone sync is not approved for this gate.");
   validateIphoneBidirectionalSyncRuntime(env, failures);
   validateLabWorkLogRuntimeFlags(env, failures);
@@ -720,6 +929,7 @@ export function runPhiProductionGate(inputEnv = process.env) {
     ok: failures.length === 0,
     failures,
     safe,
+    dataClassification,
     checkedAt: new Date().toISOString()
   };
 }
@@ -735,6 +945,25 @@ export function redactSensitive(value) {
 export function formatReport(result) {
   const lines = ["PHI Production Resource Gate"];
   lines.push(`Status: ${result.ok ? "PASS" : "FAIL"}`);
+
+  if (result.dataClassification?.mode === DATA_CLASSIFICATION_OWNER_NOT_PHI) {
+    const determination = OWNER_DATA_CLASSIFICATION_DETERMINATION;
+    lines.push("");
+    lines.push("Data classification: owner determination, not a BAA attestation");
+    lines.push(`- CCM_DATA_CLASSIFICATION=${DATA_CLASSIFICATION_OWNER_NOT_PHI}`);
+    lines.push(
+      result.dataClassification.recordValid
+        ? `- Record: CCM_DATA_CLASSIFICATION_RECORD is valid and dated ${determination.date} (its source text stays in the reviewed env file and is not printed).`
+        : "- Record: invalid; see failed checks."
+    );
+    for (const statement of determination.statements) {
+      const context = statement.context ? `, ${statement.context}` : "";
+      lines.push(`- ${determination.owner}, ${DATA_CLASSIFICATION_DATE_LABEL}, ${statement.time}${context}: "${statement.text}"`);
+    }
+    lines.push(
+      "- This records the owner's own determination. It is not a Business Associate Agreement (BAA) and does not claim or imply one. PHI_VENDOR_BAA_CONFIRMED is not required and must be absent or false."
+    );
+  }
 
   const safeEntries = [
     ["backend service", result.safe.PHI_BACKEND_SERVICE_NAME],
@@ -779,7 +1008,22 @@ function usage() {
     "or API/web/CORS/redirect/CSP target) that is set only in the shell never satisfies a check, fails, and is",
     "reported by name.",
     "On Windows, variable names match case-insensitively, as process.env does (a shell pgoptions is PGOPTIONS).",
-    "The script prints only variable names, safe service names, safe hostnames, and actions."
+    "",
+    "CCM_DATA_CLASSIFICATION: unset (default) applies the strict PHI requirements. owner_determined_not_phi records",
+    "the owner's own data-classification determination (Nov 24, 2026); it is NOT a BAA attestation. It then requires",
+    "CCM_DATA_CLASSIFICATION_RECORD=2026-11-24:<source> and CCM_PRODUCTION_RESOURCE_CONFIRMED,",
+    "CCM_OWNER_GO_NO_GO_CONFIRMED, CCM_BACKUP_RESTORE_CONFIRMED, and CCM_LOG_REVIEW_CONFIRMED in place of the",
+    "matching PHI_* attestations; PHI_VENDOR_BAA_CONFIRMED must be absent or false (empty fails). Every other check is",
+    "unchanged.",
+    "The record is valid only at or after 2026-11-24T16:40:00Z (10:40 AM CT); its <source> is never printed and must",
+    "not mention a BAA, business associate, or HIPAA. Any other CCM_DATA_CLASSIFICATION value (including an empty or",
+    "padded one) fails, and a CCM_DATA_CLASSIFICATION_RECORD without the exact option fails.",
+    "On the enabled path (IMPROVEMENT_SYSTEM_ENABLED not false), every CCM_* variable follows the same --env-file rule:",
+    "a shell-only value never applies and is reported by name. With an explicit IMPROVEMENT_SYSTEM_ENABLED=false, the",
+    "documented file-overrides-shell merge applies to them too, as to every other variable.",
+    "",
+    "The script prints only variable names, safe service names, safe hostnames, the fixed owner-determination text,",
+    "and actions; it never prints the CCM_DATA_CLASSIFICATION_RECORD value."
   ].join("\n");
 }
 

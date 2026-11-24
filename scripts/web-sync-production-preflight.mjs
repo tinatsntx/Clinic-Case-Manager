@@ -7,6 +7,7 @@ import {
   isKnownNonPhiResource,
   loadEnvFile,
   mergeGateEnv,
+  resolveDataClassification,
   runPhiProductionGate
 } from "./web-sync-phi-production-gate.mjs";
 
@@ -144,17 +145,43 @@ function isConfigEnabledValue(value) {
 // the bounded improvement runtime may be enabled for PHI production only, with a valid
 // server-only hash secret. This preflight is shared with generic and rehearsal production runs,
 // so `true` is accepted only when the same env also passes the PHI resource gate
-// (scripts/web-sync-phi-production-gate.mjs); every other run still requires an explicit false.
+// (scripts/web-sync-phi-production-gate.mjs, strict PHI path or the owner's recorded not-PHI determination,
+// CCM_DATA_CLASSIFICATION=owner_determined_not_phi); every other run still requires an explicit false.
 // Mirrors sync-backend/src/config.ts. Never report the secret value or its length.
+// On the enabled path a short hash secret or a failing PHI gate never hides a later check: each is recorded, every
+// gate failure is reported as its own "PHI gate:" finding, and the API, CORS, redirect, and database targets are
+// always compared with the PHI declarations. Returns the embedded gate's data classification when it ran. When the
+// gate does not run (IMPROVEMENT_SYSTEM_ENABLED false, padded, unset, or unrecognized), the CCM_DATA_CLASSIFICATION
+// selector/record pairing and, for the exact owner_determined_not_phi selector, the record itself (presence, format,
+// date, effectiveAt, and source) are still checked with the gate's own helper and texts (never both, so never
+// duplicated).
+const STRICT_PHI_GATE_ACTION =
+  "IMPROVEMENT_SYSTEM_ENABLED=true is allowed only for a verified PHI production target: this same env must pass scripts/web-sync-phi-production-gate.mjs. Set IMPROVEMENT_SYSTEM_ENABLED=false for generic and rehearsal production runs.";
+const OWNER_NOT_PHI_GATE_ACTION =
+  "IMPROVEMENT_SYSTEM_ENABLED=true is allowed only for a verified production target: this same env must pass scripts/web-sync-phi-production-gate.mjs (here with the owner's recorded not-PHI determination, CCM_DATA_CLASSIFICATION=owner_determined_not_phi). Set IMPROVEMENT_SYSTEM_ENABLED=false for generic and rehearsal production runs.";
+
+function pushUnlessDuplicate(failures, failure) {
+  if (!failures.some((existing) => existing.name === failure.name && existing.action === failure.action)) {
+    failures.push(failure);
+  }
+}
+
 function validateImprovementRuntime(env, failures, options) {
-  if (isExplicitFalse(env.IMPROVEMENT_SYSTEM_ENABLED)) return;
+  const gateResult = validateImprovementRuntimeWithGate(env, failures, options);
+  if (!gateResult.gateRan) resolveDataClassification(env, failures, options.now ?? new Date());
+  return gateResult.dataClassification;
+}
+
+function validateImprovementRuntimeWithGate(env, failures, options) {
+  const notRun = { gateRan: false, dataClassification: undefined };
+  if (isExplicitFalse(env.IMPROVEMENT_SYSTEM_ENABLED)) return notRun;
   if (boolValue(env.IMPROVEMENT_SYSTEM_ENABLED, false) && !isConfigEnabledValue(env.IMPROVEMENT_SYSTEM_ENABLED)) {
     failures.push({
       name: "IMPROVEMENT_SYSTEM_ENABLED",
       action:
         "Remove surrounding whitespace from IMPROVEMENT_SYSTEM_ENABLED; sync-backend/src/config.ts reads a padded value as disabled. Use exactly true or false."
     });
-    return;
+    return notRun;
   }
   if (!boolValue(env.IMPROVEMENT_SYSTEM_ENABLED, false)) {
     failures.push({
@@ -162,25 +189,30 @@ function validateImprovementRuntime(env, failures, options) {
       action:
         "Set IMPROVEMENT_SYSTEM_ENABLED explicitly: false, or true together with a valid IMPROVEMENT_HASH_SECRET on a verified PHI production target."
     });
-    return;
+    return notRun;
   }
+  // A short secret is reported here unprefixed and again by the embedded gate as "PHI gate: ..." below; that pair is
+  // intentional attribution (both checks failed), not a duplicate.
   if (trim(env.IMPROVEMENT_HASH_SECRET).length < IMPROVEMENT_HASH_SECRET_MIN_LENGTH) {
     failures.push({
       name: "IMPROVEMENT_HASH_SECRET",
       action:
         "Set IMPROVEMENT_HASH_SECRET to a server-only secret of at least 32 characters, or set IMPROVEMENT_SYSTEM_ENABLED=false."
     });
-    return;
   }
-  if (!runPhiProductionGate(env).ok) {
-    failures.push({
-      name: "IMPROVEMENT_SYSTEM_ENABLED",
-      action:
-        "IMPROVEMENT_SYSTEM_ENABLED=true is allowed only for a verified PHI production target: this same env must pass scripts/web-sync-phi-production-gate.mjs. Set IMPROVEMENT_SYSTEM_ENABLED=false for generic and rehearsal production runs."
-    });
-    return;
+  const gate = runPhiProductionGate(env, { now: options.now });
+  if (!gate.ok) {
+    const ownerNotPhi = gate.dataClassification?.mode === "owner_determined_not_phi";
+    failures.push({ name: "IMPROVEMENT_SYSTEM_ENABLED", action: ownerNotPhi ? OWNER_NOT_PHI_GATE_ACTION : STRICT_PHI_GATE_ACTION });
+    // Every embedded gate failure appears exactly once with the "PHI gate: " prefix, even when the preflight has its
+    // own unprefixed finding for the same variable (for example IMPROVEMENT_HASH_SECRET or NODE_ENV). Only an exact
+    // duplicate of a prefixed entry is skipped.
+    for (const gateFailure of gate.failures) {
+      pushUnlessDuplicate(failures, { name: gateFailure.name, action: `PHI gate: ${gateFailure.action}` });
+    }
   }
   validateImprovementTargetsMatchPhiDeclarations(env, failures, options);
+  return { gateRan: true, dataClassification: gate.dataClassification };
 }
 
 // Postgres database names/users the non-PHI blueprints in deploy/render/ provision. Exact match only:
@@ -206,9 +238,9 @@ function corsOriginEntries(value) {
   return String(value ?? "").split(",").map((origin) => origin.trim());
 }
 
-// Only reached when IMPROVEMENT_SYSTEM_ENABLED=true, a valid secret is present, and the PHI_* declarations
-// pass the PHI gate. The PHI gate validates those declarations on their own, so the targets this env
-// actually runs against must also be the declared PHI resources.
+// Reached whenever IMPROVEMENT_SYSTEM_ENABLED is exactly enabled, even when the hash secret or the PHI gate failed
+// (those are reported separately and never hide these checks). The PHI gate validates the PHI_* declarations on
+// their own, so the targets this env actually runs against must also be the declared PHI resources.
 function validateImprovementTargetsMatchPhiDeclarations(env, failures, options) {
   const declared = {
     api: parsedUrlOrUndefined(env.PHI_API_ORIGIN),
@@ -653,6 +685,8 @@ function validateLabWorkLogRuntimeFlags(env, failures) {
 // options.databaseFallbackEnv: the reviewed target environment (the CLI passes the --env-file values). On the
 // enabled path, DATABASE_URL's PG* fallbacks and PGOPTIONS are then read only from it and pg defaults are not
 // assumed (see validateImprovementDatabaseTarget).
+// options.now (tests only): the current time for the CCM_DATA_CLASSIFICATION_RECORD effectiveAt check, passed to the
+// embedded PHI gate or, when that gate does not run, to the shared record check.
 // Reads inputEnv in place and never mutates it (no copy), so the --env-file recording view sees every variable the
 // checks look up, including those the embedded PHI gate reads.
 export function runPreflight(inputEnv = process.env, options = {}) {
@@ -803,7 +837,7 @@ export function runPreflight(inputEnv = process.env, options = {}) {
     "OPERATIONAL_ASSET_SYNC_ENABLED",
     "Set OPERATIONAL_ASSET_SYNC_ENABLED=false until the operational-asset sync API is owner-approved for production."
   );
-  validateImprovementRuntime(env, failures, options);
+  const dataClassification = validateImprovementRuntime(env, failures, options);
   pushIf(
     failures,
     !isExplicitFalse(env.AI_EXTRACT_ENABLED) && !boolValue(env.AI_EXTRACT_OWNER_APPROVED_WINDOW, false),
@@ -876,6 +910,7 @@ export function runPreflight(inputEnv = process.env, options = {}) {
     ok: failures.length === 0,
     failures,
     safe,
+    ...(dataClassification ? { dataClassification } : {}),
     checkedAt: new Date().toISOString()
   };
 }
@@ -886,6 +921,11 @@ export function formatReport(result) {
     lines.push(`PASS: Web sync PHI production preflight passed (${Object.keys(result.safe).length} safe origin hosts recorded).`);
   } else {
     lines.push(`FAIL: Web sync PHI production preflight failed (${result.failures.length} check${result.failures.length === 1 ? "" : "s"}).`);
+  }
+  if (result.dataClassification?.mode === "owner_determined_not_phi" && result.dataClassification.recordValid === true) {
+    lines.push(
+      "Data classification: owner determination recorded (CCM_DATA_CLASSIFICATION_RECORD), not a BAA attestation; see the PHI gate report."
+    );
   }
 
   const safeEntries = [

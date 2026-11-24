@@ -966,7 +966,10 @@ export function main(argv = process.argv.slice(2), baseEnv = process.env) {
     const fileEnv = loadEnvFile(args.envFile);
     result = evaluateEnvFileTarget(baseEnv, fileEnv, (env) => runPreflight(env, { databaseFallbackEnv: fileEnv }));
   } else {
-    result = runPreflight({ ...baseEnv });
+    // Pass the process environment itself, never a copy: on Windows process.env is case-insensitive (pg's
+    // process.env.PGUSER also finds a "pguser" entry), and spreading it into a plain object would lose that lookup,
+    // so a lowercase PG* variable pg honors would be missed. runPreflight never mutates its input.
+    result = runPreflight(baseEnv);
   }
   process.stdout.write(formatReport(result));
   return result.ok ? 0 : 1;

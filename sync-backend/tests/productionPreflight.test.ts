@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 type PreflightModule = typeof import("../../scripts/web-sync-production-preflight.mjs");
 
@@ -1056,6 +1056,70 @@ describe("web sync production preflight", () => {
     for (const platform of ["linux", "win32"]) {
       expect(check({ PGUSER: "ccm_sync_phi" }, platform).ok).toBe(true);
     }
+  });
+
+  // Astra round 17 P1: on Windows process.env is case-insensitive, so pg's process.env.PGUSER finds a lowercase
+  // "pguser" entry. The CLI's process-environment path must check that environment itself, not a plain-object copy
+  // that loses the case-insensitive lookup and lets the OS-user fallback approve a role pg will not use.
+  it("checks the CLI process environment in place so a case-insensitive lowercase pguser is honored", async () => {
+    const { main } = await loadPreflight();
+
+    // Models Windows' process.env: keys keep their spelling, but every lookup ignores case.
+    const caseInsensitiveEnv = (entries: Record<string, string | undefined>) => {
+      const byName = new Map<string, [string, string]>();
+      for (const [key, value] of Object.entries(entries)) {
+        if (value !== undefined) byName.set(key.toUpperCase(), [key, value]);
+      }
+      const lookup = (prop: string | symbol) => (typeof prop === "string" ? byName.get(prop.toUpperCase()) : undefined);
+      return new Proxy({} as NodeJS.ProcessEnv, {
+        get: (_target, prop) => lookup(prop)?.[1],
+        has: (_target, prop) => lookup(prop) !== undefined,
+        ownKeys: () => [...byName.values()].map(([key]) => key),
+        getOwnPropertyDescriptor: (_target, prop) => {
+          const entry = lookup(prop);
+          return entry ? { value: entry[1], writable: true, enumerable: true, configurable: true } : undefined;
+        }
+      });
+    };
+
+    // The Astra repro: a user-less DATABASE_URL, no uppercase PGUSER, lowercase pguser naming a non-PHI role, and
+    // the OS user variable naming the PHI role (USER and USERNAME both set, so the case holds on every host platform).
+    const userless = (overrides: Record<string, string | undefined>) =>
+      caseInsensitiveEnv(
+        validEnv({ ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret, PGUSER: undefined, ...overrides })
+      );
+    const rehearsalPgUser = userless({ pguser: "ccm_sync_prod_rehearsal", USER: "ccm_sync_phi", USERNAME: "ccm_sync_phi" });
+    expect(rehearsalPgUser.PGUSER).toBe("ccm_sync_prod_rehearsal");
+    expect(validEnv().DATABASE_URL).toBe("postgres://db.example.invalid/ccm");
+
+    const runCli = (env: NodeJS.ProcessEnv) => {
+      let stdout = "";
+      const write = vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array) => {
+        stdout += String(chunk);
+        return true;
+      });
+      try {
+        return { status: main([], env), stdout };
+      } finally {
+        write.mockRestore();
+      }
+    };
+
+    const rejected = runCli(rehearsalPgUser);
+    expect(rejected.status, rejected.stdout).toBe(1);
+    expect(cliFailureNames(rejected.stdout)).toEqual(["DATABASE_URL"]);
+    expect(rejected.stdout).not.toContain("ccm_sync_prod_rehearsal");
+    expect(rejected.stdout).not.toContain("ccm_sync_phi");
+
+    // The lowercase variable is honored in the other direction too: it names the PHI role while the OS user
+    // variables name a non-PHI role, so pg connects as the PHI role and the check passes.
+    const phiPgUser = userless({ pguser: "ccm_sync_phi", USER: "ccm_sync_prod_rehearsal", USERNAME: "ccm_sync_prod_rehearsal" });
+    const accepted = runCli(phiPgUser);
+    expect(accepted.status, accepted.stdout).toBe(0);
+
+    // Control: without the lowercase entry the PHI OS user is the effective role and the CLI passes.
+    const osUserOnly = runCli(userless({ USER: "ccm_sync_phi", USERNAME: "ccm_sync_phi" }));
+    expect(osUserOnly.status, osUserOnly.stdout).toBe(0);
   });
 
   // Astra round 9 P1: when DATABASE_URL omits the host or database name, pg uses PGHOST (then localhost) and

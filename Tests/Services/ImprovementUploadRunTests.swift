@@ -109,6 +109,29 @@ final class ImprovementUploadRunTests: XCTestCase {
         XCTAssertEqual(ImprovementQueueCopy.optOutButton(count: 2), "Turn off and delete 2 queued events")
     }
 
+    /// NEW-1: the confirmed opt-out also removes set-aside queue files, so the dialog names M (omitted when 0).
+    func testOptOutCopyNamesSetAsideQueueFiles() {
+        let message = ImprovementQueueCopy.optOutMessage(count: 4_425, setAsideFileCount: 2)
+        XCTAssertTrue(message.hasPrefix("Deletes 4425 queued events from this iPhone and 2 set-aside queue files."), message)
+        XCTAssertTrue(message.contains("Events already sent may have reached the server."), message)
+        XCTAssertTrue(
+            ImprovementQueueCopy.optOutMessage(count: 1, setAsideFileCount: 1)
+                .hasPrefix("Deletes 1 queued event from this iPhone and 1 set-aside queue file.")
+        )
+        XCTAssertEqual(
+            ImprovementQueueCopy.optOutMessage(count: 3, setAsideFileCount: 0),
+            ImprovementQueueCopy.optOutMessage(count: 3)
+        )
+        XCTAssertFalse(ImprovementQueueCopy.optOutMessage(count: 3).contains("set-aside"))
+        XCTAssertEqual(ImprovementQueueCopy.optOutButton(count: 2, setAsideFileCount: 0), "Turn off and delete 2 queued events")
+        XCTAssertEqual(
+            ImprovementQueueCopy.optOutButton(count: 2, setAsideFileCount: 3),
+            "Turn off and delete 2 queued events and 3 set-aside queue files"
+        )
+        XCTAssertEqual(ImprovementQueueCopy.optOutButton(count: 0, setAsideFileCount: 1), "Turn off and delete 1 set-aside queue file")
+        XCTAssertTrue(ImprovementQueueCopy.setAsideRemovalFailed(1).contains("1 set-aside queue file could not be removed"))
+    }
+
     func testLegacyConfirmTitleStatesCountAndAccountLabel() {
         XCTAssertEqual(
             ImprovementQueueCopy.legacyConfirmTitle(count: 4_425, accountLabel: "synthetic-account-a"),
@@ -163,22 +186,34 @@ final class ImprovementUploadRunTests: XCTestCase {
     /// Round 6 Riley P3 / Astra P3: no expiry wording anywhere in queue copy; the out-of-window count names both
     /// too-old and future-dated events; the dedicated stop reason never blames another account.
     func testRetentionAndServerWindowCopyMatchNoExpiryContract() {
+        // P3 (expectation changed): the promise is scoped to the live queue; set-aside files are bounded separately.
         XCTAssertEqual(
             ImprovementQueueCopy.unsentRetention,
-            "Unsent events stay on this iPhone until they are uploaded or until you turn off collection and confirm deletion."
+            "Unsent events in this iPhone's improvement queue stay there until they are uploaded or until you turn off collection and confirm deletion."
+        )
+        XCTAssertEqual(
+            ImprovementQueueCopy.setAsideRetention,
+            "Set-aside files are kept on this iPhone only up to 3 of each kind and 20 MB in total (the oldest are removed first when a new one is set aside), and are removed when you turn off collection and confirm. A newly set-aside file larger than 20 MB on its own is still kept until a newer file is set aside or you turn off collection and confirm."
+        )
+        // P3: the 20 MB ceiling is not presented as strict; the oversized newest-file exception is disclosed.
+        XCTAssertTrue(ImprovementQueueCopy.setAsideRetention.contains("larger than 20 MB on its own is still kept"))
+        let setAsideMessage = ImprovementQueueCopy.unreadableOptOutMessage(count: 2)
+        XCTAssertEqual(
+            setAsideMessage,
+            "Turns off collection and sets the unreadable queue file (2 events) aside on this iPhone. It is not deleted now and is not uploaded. \(ImprovementQueueCopy.setAsideRetention)"
         )
         XCTAssertEqual(
             ImprovementQueueCopy.outsideServerWindowLabel(3),
-            "3 events are outside the server's accepted time window (older than 90 days or dated in the future). They stay on this iPhone and aren't uploaded while outside it."
+            "3 events are outside the server's accepted time window (older than 180 days or dated in the future). They stay on this iPhone and aren't uploaded while outside it."
         )
         XCTAssertEqual(
             ImprovementQueueCopy.outsideServerWindowLabel(1),
-            "1 event is outside the server's accepted time window (older than 90 days or dated in the future). It stays on this iPhone and isn't uploaded while outside it."
+            "1 event is outside the server's accepted time window (older than 180 days or dated in the future). It stays on this iPhone and isn't uploaded while outside it."
         )
         let windowSentence = ImprovementUploadStopReason.heldOutsideServerWindow.sentence
         XCTAssertEqual(
             windowSentence,
-            "This account's queued events are outside the server's accepted time window (older than 90 days or dated in the future) and stay on this iPhone."
+            "This account's queued events are outside the server's accepted time window (older than 180 days or dated in the future) and stay on this iPhone."
         )
         XCTAssertFalse(windowSentence.contains("another account"))
         XCTAssertFalse(windowSentence.contains("confirmation"))

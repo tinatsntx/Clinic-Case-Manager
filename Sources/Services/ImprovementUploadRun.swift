@@ -112,10 +112,17 @@ enum ImprovementQueueCopy {
     static let unreadableQueueFileChanged = "The queue file changed since this was shown. Nothing was moved and collection is unchanged. Check the queue and try again."
     /// Why a recorded event has no capture identity: the sign-in was absent or could not be read at record time.
     static let noIdentityPhrase = "recorded when this iPhone couldn't confirm the signed-in account"
-    /// Retention contract (no expiry, round 6 Riley P3): the only two ways an unsent event leaves this iPhone.
-    static let unsentRetention = "Unsent events stay on this iPhone until they are uploaded or until you turn off collection and confirm deletion."
-    /// Mirrors `ImprovementEventOutbox.serverEventWindow` (current server: 90 days back, 5 minutes ahead).
-    static let outsideServerWindowPhrase = "outside the server's accepted time window (older than 90 days or dated in the future)"
+    /// Retention contract (no expiry, round 6 Riley P3): the only two ways an unsent event leaves the LIVE queue.
+    /// Scoped to the queue: set-aside files have their own bounded retention (`setAsideRetention`).
+    static let unsentRetention = "Unsent events in this iPhone's improvement queue stay there until they are uploaded or until you turn off collection and confirm deletion."
+    /// Disclosed when the user chooses to set a file aside. Mirrors `ImprovementEventOutbox.setAsideFileLimitPerKind`
+    /// and `setAsideByteLimit`.
+    static var setAsideRetention: String {
+        let megabytes = ImprovementEventOutbox.setAsideByteLimit / (1024 * 1024)
+        return "Set-aside files are kept on this iPhone only up to \(ImprovementEventOutbox.setAsideFileLimitPerKind) of each kind and \(megabytes) MB in total (the oldest are removed first when a new one is set aside), and are removed when you turn off collection and confirm. A newly set-aside file larger than \(megabytes) MB on its own is still kept until a newer file is set aside or you turn off collection and confirm."
+    }
+    /// Mirrors `ImprovementEventOutbox.serverEventWindow` (180 days back, 5 minutes ahead).
+    static let outsideServerWindowPhrase = "outside the server's accepted time window (older than 180 days or dated in the future)"
 
     /// Round 6 Astra P3: one count covers both too-old and future-dated events, so the copy names both.
     static func outsideServerWindowLabel(_ count: Int) -> String {
@@ -125,7 +132,7 @@ enum ImprovementQueueCopy {
     /// Opt-out while the queue file can't be read by this version: the file is moved aside on this iPhone, not
     /// deleted, and collection turns off.
     static func unreadableOptOutMessage(count: Int) -> String {
-        "Turns off collection and sets the unreadable queue file (\(eventCount(count))) aside on this iPhone. It is not deleted and is not uploaded."
+        "Turns off collection and sets the unreadable queue file (\(eventCount(count))) aside on this iPhone. It is not deleted now and is not uploaded. \(setAsideRetention)"
     }
 
     static func unreadableOptOutButton(count: Int) -> String {
@@ -146,12 +153,39 @@ enum ImprovementQueueCopy {
 
     /// Opt-out confirmation (F3). A reserved batch may already have been stored by the server even though this
     /// device never received the confirmation, so the copy never claims nothing was uploaded.
-    static func optOutMessage(count: Int) -> String {
-        "Deletes \(queuedEventCount(count)) from this iPhone. Events already sent may have reached the server. Choose Keep collecting to leave collection on and keep the queue."
+    /// NEW-1: `setAsideFileCount` (`corruptFileSetAsideCount` + `unreadableFileSetAsideCount`) is named when > 0,
+    /// because the confirmed opt-out removes those files too.
+    static func optOutMessage(count: Int, setAsideFileCount: Int = 0) -> String {
+        let setAside = setAsideFileCount > 0 ? " and \(setAsideQueueFileCount(setAsideFileCount))" : ""
+        return "Deletes \(queuedEventCount(count)) from this iPhone\(setAside). Events already sent may have reached the server. Choose Keep collecting to leave collection on and keep the queue."
     }
 
-    static func optOutButton(count: Int) -> String {
-        "Turn off and delete \(queuedEventCount(count))"
+    static func optOutButton(count: Int, setAsideFileCount: Int = 0) -> String {
+        guard setAsideFileCount > 0 else { return "Turn off and delete \(queuedEventCount(count))" }
+        return count == 0
+            ? "Turn off and delete \(setAsideQueueFileCount(setAsideFileCount))"
+            : "Turn off and delete \(queuedEventCount(count)) and \(setAsideQueueFileCount(setAsideFileCount))"
+    }
+
+    static func setAsideQueueFileCount(_ count: Int) -> String {
+        count == 1 ? "1 set-aside queue file" : "\(count) set-aside queue files"
+    }
+
+    /// The opt-out succeeded but some set-aside files could not be removed.
+    static func setAsideRemovalFailed(_ count: Int) -> String {
+        "Collection is off and queued events were deleted, but \(setAsideQueueFileCount(count)) could not be removed from this iPhone. Turn collection on and off again to retry."
+    }
+
+    /// The opt-out succeeded but the folder could not be checked, so set-aside files may remain (none were removed).
+    static let setAsideListingFailed = "Collection is off and queued events were deleted, but this iPhone couldn't check for set-aside queue files, so any may still be on this iPhone. Turn collection on and off again to retry."
+
+    /// Retry copy for an incomplete set-aside cleanup; nil when cleanup completed.
+    static func setAsideCleanupIncomplete(_ outcome: ImprovementOptOutOutcome) -> String? {
+        if outcome.setAsideListingFailed { return setAsideListingFailed }
+        // A file whose metadata couldn't be read was not removed either.
+        let notRemoved = outcome.failedSetAsideFileCount + outcome.indeterminateSetAsideFileCount
+        if notRemoved > 0 { return setAsideRemovalFailed(notRemoved) }
+        return nil
     }
 
     /// `accountLabel` is `ImprovementCaptureAccount.accountDisplay` (the token's sign-in name or the generic text),

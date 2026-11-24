@@ -4,7 +4,8 @@ import UIKit
 struct ImprovementSettingsView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var updateError: String?
-    @State private var pendingOptOutCount: Int?
+    /// The live queued count and exact set-aside file names the opt-out dialog shows; passed back for revalidation.
+    @State private var pendingOptOut: ImprovementOptOutConfirmation?
     @State private var pendingLegacyConfirmation: LegacyConfirmation?
     /// Move-only set-aside of a queue file this version can't read (never deletes). Carries the count and bytes
     /// digest shown, so only that exact file is moved.
@@ -58,16 +59,19 @@ struct ImprovementSettingsView: View {
             "Turn off collection?",
             isPresented: optOutDialogBinding,
             titleVisibility: .visible,
-            presenting: pendingOptOutCount
-        ) { count in
-            Button(ImprovementQueueCopy.optOutButton(count: count), role: .destructive) {
-                confirmOptOut(count)
+            presenting: pendingOptOut
+        ) { pending in
+            Button(
+                ImprovementQueueCopy.optOutButton(count: pending.queuedEventCount, setAsideFileCount: pending.setAsideFileNames.count),
+                role: .destructive
+            ) {
+                confirmOptOut(pending)
             }
             Button("Keep collecting", role: .cancel) {
-                pendingOptOutCount = nil
+                pendingOptOut = nil
             }
-        } message: { count in
-            Text(ImprovementQueueCopy.optOutMessage(count: count))
+        } message: { pending in
+            Text(ImprovementQueueCopy.optOutMessage(count: pending.queuedEventCount, setAsideFileCount: pending.setAsideFileNames.count))
         }
         .confirmationDialog(
             pendingLegacyConfirmation.map {
@@ -269,17 +273,20 @@ struct ImprovementSettingsView: View {
                     applyCollectionChange { try ImprovementEventOutbox.shared.setCollectionEnabled(true) }
                     return
                 }
-                let counts = ImprovementEventOutbox.shared.uploadCounts(eligibility: .unrestricted)
-                guard !counts.storageUnavailable else {
+                // Live count and exact set-aside names, captured together (never the cached snapshot).
+                guard let confirmation = ImprovementEventOutbox.shared.optOutConfirmation() else {
                     updateError = unavailableMessage
                     runner.refreshStatus()
                     return
                 }
-                if counts.queued == 0 {
+                if confirmation.queuedEventCount == 0 && confirmation.setAsideFileNames.isEmpty {
+                    // No dialog: the outbox re-checks under the lock and refuses (setAsideFilesChanged) if any
+                    // event or set-aside file appeared, which re-shows the dialog below.
                     applyCollectionChange { try ImprovementEventOutbox.shared.setCollectionEnabled(false) }
                 } else {
-                    // Toggle stays on (getter reads status) until the user confirms deletion.
-                    pendingOptOutCount = counts.queued
+                    // Toggle stays on (getter reads status) until the user confirms deletion. Set-aside files are
+                    // removed only through this confirmed dialog, which names exactly them.
+                    pendingOptOut = confirmation
                 }
             }
         )
@@ -287,9 +294,9 @@ struct ImprovementSettingsView: View {
 
     private var optOutDialogBinding: Binding<Bool> {
         Binding(
-            get: { pendingOptOutCount != nil },
+            get: { pendingOptOut != nil },
             set: { isPresented in
-                if !isPresented { pendingOptOutCount = nil }
+                if !isPresented { pendingOptOut = nil }
             }
         )
     }
@@ -394,23 +401,41 @@ struct ImprovementSettingsView: View {
         runner.refreshStatus()
     }
 
-    private func confirmOptOut(_ count: Int) {
-        pendingOptOutCount = nil
+    /// Passes back exactly what the dialog showed; the outbox revalidates the count and the set-aside names.
+    private func confirmOptOut(_ pending: ImprovementOptOutConfirmation) {
+        pendingOptOut = nil
         applyCollectionChange {
-            try ImprovementEventOutbox.shared.setCollectionEnabled(false, confirmedDeletionOfQueuedEventCount: count)
+            try ImprovementEventOutbox.shared.setCollectionEnabled(
+                false,
+                confirmedDeletionOfQueuedEventCount: pending.queuedEventCount,
+                expectedSetAsideFileNames: pending.setAsideFileNames
+            )
         }
     }
 
-    private func applyCollectionChange(_ change: () throws -> Void) {
-        do {
-            try change()
-            updateError = nil
-        } catch let ImprovementOutboxError.queuedEventDeletionNotConfirmed(queuedEventCount) {
-            // The queue changed since the dialog was shown; nothing was deleted. Ask again with the current count.
-            updateError = nil
-            DispatchQueue.main.async {
-                pendingOptOutCount = queuedEventCount > 0 ? queuedEventCount : nil
+    /// Re-shows the opt-out dialog with fresh numbers and names after a refusal (nothing was changed).
+    private func reaskOptOut(_ fresh: ImprovementOptOutConfirmation?) {
+        updateError = nil
+        DispatchQueue.main.async {
+            guard let fresh, fresh.queuedEventCount > 0 || !fresh.setAsideFileNames.isEmpty else {
+                pendingOptOut = nil
+                return
             }
+            pendingOptOut = fresh
+        }
+    }
+
+    private func applyCollectionChange(_ change: () throws -> ImprovementOptOutOutcome) {
+        do {
+            let outcome = try change()
+            // An incomplete set-aside cleanup (removal or folder listing failed) gets a retry message.
+            updateError = ImprovementQueueCopy.setAsideCleanupIncomplete(outcome)
+        } catch ImprovementOutboxError.queuedEventDeletionNotConfirmed(_) {
+            // The queue changed since the dialog was shown; nothing was deleted. Ask again with fresh values.
+            reaskOptOut(ImprovementEventOutbox.shared.optOutConfirmation())
+        } catch let ImprovementOutboxError.setAsideFilesChanged(current) {
+            // The set-aside files changed (or appeared on the no-dialog path); nothing was deleted or turned off.
+            reaskOptOut(current)
         } catch ImprovementOutboxError.storageUnavailable {
             updateError = unavailableMessage
         } catch {

@@ -17,6 +17,18 @@ enum ImprovementOutboxError: Error, Equatable {
     /// (it now loads, is missing or damaged, or its event count or bytes changed). Nothing was moved, written or
     /// turned off; refresh the status and ask again.
     case unreadableQueueFileChanged
+    /// The opt-out refused because the set-aside sibling files present now are not exactly the ones the dialog named
+    /// (`expectedSetAsideFileNames`), or the unconfirmed (no-dialog) opt-out found set-aside files. Nothing was
+    /// deleted or turned off; re-show the dialog with `current`.
+    case setAsideFilesChanged(current: ImprovementOptOutConfirmation)
+}
+
+/// What the opt-out dialog names, captured together under the outbox lock: the live queued count and the sorted
+/// names of the set-aside sibling files. Passed back to `setCollectionEnabled(false, ...)`, which revalidates both.
+struct ImprovementOptOutConfirmation: Equatable, Sendable {
+    let queuedEventCount: Int
+    /// Sorted file names (last path components) of the validated set-aside siblings of the queue file.
+    let setAsideFileNames: [String]
 }
 
 /// Why the queue is currently unavailable. In both cases the file is kept exactly as it is and loading is retried.
@@ -121,7 +133,7 @@ struct ImprovementOutboxStatus: Equatable, Sendable {
     /// The queue is at its count or byte cap, so new events are refused. Nothing was deleted and the opt-in flag is
     /// unchanged; it clears once acknowledged uploads bring the queue back under the caps. Derived, not persisted.
     let collectionPausedForStorage: Bool
-    /// Queued events (any stamp) whose `occurredAt` is outside the server's accepted window (older than 90 days, or
+    /// Queued events (any stamp) whose `occurredAt` is outside the server's accepted window (older than 180 days, or
     /// more than 5 minutes in the future). They are kept on the phone and never reserved or uploaded. Overlaps the
     /// identity counts above; `eligibleEventCount` excludes them. Derived, not persisted.
     let heldOutsideServerWindowCount: Int
@@ -131,11 +143,12 @@ struct ImprovementOutboxStatus: Equatable, Sendable {
     /// ... and unstamped events this build recorded when it couldn't confirm the signed-in account (signed out or a
     /// session read failure; no verifiable identity).
     let awaitingNoIdentityEventCount: Int
-    /// Damaged (`.corrupt-`) queue files set aside next to the queue file on this iPhone (never deleted). Derived from
-    /// the sibling files present in the directory, so it survives relaunch and a failed write of the fresh queue.
+    /// Damaged (`.corrupt-`) queue files set aside next to the queue file on this iPhone. Derived from the sibling
+    /// files present in the directory, so it survives relaunch and a failed write of the fresh queue. Removed only by
+    /// the count-confirmed opt-out or the set-aside retention bound (see `ImprovementEventOutbox`).
     let corruptFileSetAsideCount: Int
-    /// Unreadable-by-this-version (`.unreadable-`) queue files the user set aside on this iPhone (never deleted).
-    /// Derived from the directory like `corruptFileSetAsideCount`.
+    /// Unreadable-by-this-version (`.unreadable-`) queue files the user set aside on this iPhone. Derived from the
+    /// directory and removed like `corruptFileSetAsideCount`.
     let unreadableFileSetAsideCount: Int
     /// While `storageUnavailableReason == .unreadableByThisVersion`: the number of entries in the unreadable file's
     /// `events` array, which `setAsideUnreadableQueueFile` must be confirmed with. 0 otherwise.
@@ -143,6 +156,9 @@ struct ImprovementOutboxStatus: Equatable, Sendable {
     /// While `storageUnavailableReason == .unreadableByThisVersion`: SHA-256 (hex) of the unreadable file's bytes as
     /// last read, passed back to `setAsideUnreadableQueueFile` so only the file the user saw is moved. Nil otherwise.
     let unreadableFileDigest: String?
+    /// Sorted names of the set-aside sibling files counted above (both kinds). Informational; the opt-out dialog
+    /// captures its own copy live via `ImprovementEventOutbox.optOutConfirmation()`.
+    let setAsideFileNames: [String]
 
     init(
         collectionEnabled: Bool,
@@ -171,8 +187,10 @@ struct ImprovementOutboxStatus: Equatable, Sendable {
         corruptFileSetAsideCount: Int = 0,
         unreadableFileSetAsideCount: Int = 0,
         unreadableEventCount: Int = 0,
-        unreadableFileDigest: String? = nil
+        unreadableFileDigest: String? = nil,
+        setAsideFileNames: [String] = []
     ) {
+        self.setAsideFileNames = setAsideFileNames
         self.collectionPausedForStorage = collectionPausedForStorage
         self.heldOutsideServerWindowCount = heldOutsideServerWindowCount
         self.awaitingNoIdentityEventCount = awaitingNoIdentityEventCount
@@ -203,7 +221,28 @@ struct ImprovementOutboxStatus: Equatable, Sendable {
     }
 }
 
+/// What the count-confirmed opt-out did with the set-aside (`.corrupt-` / `.unreadable-`) sibling files.
+struct ImprovementOptOutOutcome: Equatable, Sendable {
+    var removedSetAsideFileCount = 0
+    /// Set-aside files that could not be removed and are still on this iPhone. The opt-out itself (queue purge,
+    /// collection off) has already succeeded; turning collection on and off again retries.
+    var failedSetAsideFileCount = 0
+    /// The directory could not be listed, so set-aside files could not be checked or removed (none were removed).
+    /// Cleanup is incomplete; turning collection on and off again retries.
+    var setAsideListingFailed = false
+    /// Listed entries with an exact set-aside name whose file metadata could not be read, so they could not be
+    /// validated and were not removed (they may still be on this iPhone). Cleanup is incomplete; retry as above.
+    var indeterminateSetAsideFileCount = 0
+
+    /// True when set-aside cleanup did not fully happen and the user should be told to retry.
+    var cleanupIncomplete: Bool {
+        failedSetAsideFileCount > 0 || setAsideListingFailed || indeterminateSetAsideFileCount > 0
+    }
+}
+
 /// Local, bounded queue of enum-only improvement events.
+///
+/// Sign-out does not touch the queue or the set-aside files: both are held across sign-out by design.
 ///
 /// Capture-identity binding (#162 F1):
 /// - Each newly recorded event is stamped with the capture identity of the saved connection at record time
@@ -218,7 +257,9 @@ struct ImprovementOutboxStatus: Equatable, Sendable {
 /// - Unsent events (queued or inside the active reservation) leave ONLY via acknowledgement of a server-accepted
 ///   batch whose reservation ID and event IDs match exactly, or via the count-confirmed opt-out
 ///   (`setCollectionEnabled(false, confirmedDeletionOfQueuedEventCount:)`). There is no time-based expiry: an event
-///   recorded long ago is kept until one of those two paths removes it. The 5 MB bound and "Queue storage" measure
+///   recorded long ago is kept until one of those two paths removes it. This promise covers the LIVE queue only: a
+///   damaged or unreadable file that was set aside (which may hold unsent events) follows the bounded set-aside
+///   retention below, which the set-aside confirmation discloses. The 5 MB bound and "Queue storage" measure
 ///   the full file as written, side map included.
 /// - Bounds (10,000 events / 5 MB) never evict an event that is already queued (#162 round 4, P1/P2); the storage cap
 ///   pauses collection instead:
@@ -233,8 +274,8 @@ struct ImprovementOutboxStatus: Equatable, Sendable {
 ///   - `dequeueBatch` never evicts. A reservation duplicates its events in the file, so reserving may take the file
 ///     past the byte bound; that is allowed (the load path no longer evicts) and the excess is temporary: it is
 ///     removed when the batch is acknowledged.
-/// - Server window (#162 round 5, P1): the server rejects a whole batch if any event's `occurredAt` is <= now - 90 days
-///   or > now + 5 minutes. `dequeueBatch` therefore reserves only events inside that window (by the injectable `now`
+/// - Server window (#162 round 5, P1; widened to 180 days): the server rejects a whole batch if any event's
+///   `occurredAt` is <= now - 180 days or > now + 5 minutes (see `serverEventWindow` for the release-order note). `dequeueBatch` therefore reserves only events inside that window (by the injectable `now`
 ///   clock) and releases a persisted reservation containing an out-of-window event. Out-of-window events are HELD on
 ///   the phone with their stamps (never deleted, evicted or rewritten) and counted in
 ///   `ImprovementOutboxStatus.heldOutsideServerWindowCount`; they leave only via the confirmed opt-out.
@@ -248,10 +289,23 @@ struct ImprovementOutboxStatus: Equatable, Sendable {
 ///     (`setCollectionEnabled(false, ...)`) never touches it and throws `storageUnavailable` while it is in place.
 ///   - Not JSON (truncated, garbage, empty) or JSON that is not an outbox-shaped object: moved aside byte-identical to
 ///     a sibling `<name>.corrupt-<UTC yyyyMMdd'T'HHmmss'Z'>-<short uuid>.<ext>` (never overwriting an existing file,
-///     never deleting), `recoveredCorruptionCount` = max(salvaged counter + 1, in-memory counter + 1, `.corrupt-`
-///     siblings present) (saturating), then an empty queue and the outbox becomes available. If the move fails the outbox stays unavailable and writes nothing.
+///     never deleting), `recoveredCorruptionCount` = max(previous cumulative counter + 1, salvaged counter + 1,
+///     `.corrupt-` siblings present before this move + 1) (saturating), then an empty queue and the outbox becomes
+///     available. The cumulative counter is also kept in `UserDefaults`, independent of the queue file and of the
+///     (pruned) sibling files, so it is never derived downward from surviving files. If the move fails the outbox
+///     stays unavailable and writes nothing.
 ///   - Set-aside counts (`corruptFileSetAsideCount`, `unreadableFileSetAsideCount`) are derived from the sibling
-///     files present in the directory, not from a persisted counter.
+///     files present in the directory, not from a persisted counter. Only regular, non-symlink files with the exact
+///     quarantine name (`<name>.<corrupt|unreadable>-<canonical UTC yyyyMMdd'T'HHmmss'Z'>-<8 lowercase hex>.<ext>`)
+///     count as set-aside files; only those are ever removed or marked.
+///   - Set-aside files are excluded from device backup (the live queue file is not: a restore must keep queued events),
+///     both right after a set-aside and for existing set-aside files on every successful load.
+///   - Set-aside retention (NEW-1): right after a new set-aside file is created, only the newest
+///     `setAsideFileLimitPerKind` files of each kind are kept (by the UTC timestamp in the name, then modification
+///     date), then the oldest set-aside files are removed until their total is <= `setAsideByteLimit`. The file just
+///     created and the live queue file are never removed; a failed removal is ignored and retried at the next set-aside.
+///   - The count-confirmed opt-out also removes the set-aside siblings, after the queue purge has succeeded, but only
+///     when the current set equals exactly the names the dialog showed (`ImprovementOptOutConfirmation`).
 final class ImprovementEventOutbox {
     static let shared = ImprovementEventOutbox(
         retryingFileURL: nil,
@@ -261,14 +315,46 @@ final class ImprovementEventOutbox {
     static let maximumEventCount = 10_000
     static let maximumByteCount = 5 * 1024 * 1024
     static let defaultRetryInterval: TimeInterval = 3
+    /// Newest set-aside files kept per kind (`.corrupt-`, `.unreadable-`).
+    static let setAsideFileLimitPerKind = 3
+    /// Total bytes of set-aside files kept (oldest removed first; never the file just created).
+    static let setAsideByteLimit = 20 * 1024 * 1024
 
     typealias DataReader = (URL) throws -> Data
     typealias CaptureIdentityProvider = () -> String?
     /// Moves a file (source, destination). Must fail rather than overwrite an existing destination, like
     /// `FileManager.moveItem(at:to:)`. Injectable so tests can simulate a failed move.
     typealias FileMover = (URL, URL) throws -> Void
+    /// Removes one set-aside file. Never called with the live queue file. Injectable so tests can simulate a failure.
+    typealias FileRemover = (URL) throws -> Void
+    /// Lists the names in the queue file's directory. Injectable so tests can simulate a listing failure.
+    typealias DirectoryLister = (URL) throws -> [String]
+    static let defaultDirectoryLister: DirectoryLister = { try FileManager.default.contentsOfDirectory(atPath: $0.path) }
+    /// The entry metadata used to validate a set-aside sibling (never follows a symlink's target).
+    struct FileMetadata: Equatable, Sendable {
+        var isRegularFile: Bool
+        var isSymbolicLink: Bool
+        var byteCount: Int
+        var modificationDate: Date?
+    }
+    /// Reads one listed entry's metadata. Injectable so tests can simulate an unreadable entry.
+    typealias FileMetadataReader = (URL) throws -> FileMetadata
+    static let defaultFileMetadataReader: FileMetadataReader = { url in
+        let values = try url.resourceValues(forKeys: [
+            .isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey
+        ])
+        return FileMetadata(
+            isRegularFile: values.isRegularFile == true,
+            isSymbolicLink: values.isSymbolicLink == true,
+            byteCount: values.fileSize ?? 0,
+            modificationDate: values.contentModificationDate
+        )
+    }
 
     private static let collectionEnabledDefaultsKey = "improvement.collection-enabled.v1"
+    /// Cumulative damaged-file recoveries, kept apart from the queue file (which is what gets damaged) and from the
+    /// pruned sibling files.
+    private static let recoveredCorruptionCountDefaultsKey = "improvement.recovered-corruption-count.v1"
     /// Configured URL; nil means the default Application Support location, resolved when loading.
     private let configuredFileURL: URL?
     private var fileURL: URL?
@@ -292,6 +378,12 @@ final class ImprovementEventOutbox {
     /// `PersistedState.noIdentityEventIDs`. An unstamped event NOT in this set was queued before stamping existed.
     private var noIdentityIDs: Set<UUID> = []
     private let moveFile: FileMover
+    private let removeFile: FileRemover
+    private let listDirectory: DirectoryLister
+    private let readFileMetadata: FileMetadataReader
+    /// `setAsideFileLimitPerKind` / `setAsideByteLimit` in the app; injectable for tests.
+    private let setAsideCountLimit: Int
+    private let setAsideBytesLimit: Int
     /// `events` count of the file that is `unreadableByThisVersion`, for `setAsideUnreadableQueueFile`. Nil otherwise.
     private var unreadableEventCount: Int?
     /// SHA-256 hex of that file's bytes as last read. Nil otherwise.
@@ -312,12 +404,22 @@ final class ImprovementEventOutbox {
         maximumByteCount: Int = ImprovementEventOutbox.maximumByteCount,
         maximumEventCount: Int = ImprovementEventOutbox.maximumEventCount,
         now: @escaping () -> Date = Date.init,
-        moveFile: @escaping FileMover = { try FileManager.default.moveItem(at: $0, to: $1) }
+        moveFile: @escaping FileMover = { try FileManager.default.moveItem(at: $0, to: $1) },
+        setAsideFileLimitPerKind: Int = ImprovementEventOutbox.setAsideFileLimitPerKind,
+        setAsideByteLimit: Int = ImprovementEventOutbox.setAsideByteLimit,
+        removeFile: @escaping FileRemover = { try FileManager.default.removeItem(at: $0) },
+        listDirectory: @escaping DirectoryLister = ImprovementEventOutbox.defaultDirectoryLister,
+        readFileMetadata: @escaping FileMetadataReader = ImprovementEventOutbox.defaultFileMetadataReader
     ) throws {
         self.configuredFileURL = fileURL
         self.defaults = defaults
         self.readData = readData
         self.moveFile = moveFile
+        self.removeFile = removeFile
+        self.listDirectory = listDirectory
+        self.readFileMetadata = readFileMetadata
+        self.setAsideCountLimit = max(1, setAsideFileLimitPerKind)
+        self.setAsideBytesLimit = max(0, setAsideByteLimit)
         self.captureIdentity = captureIdentity
         self.byteLimit = maximumByteCount
         self.eventCountLimit = maximumEventCount
@@ -341,12 +443,22 @@ final class ImprovementEventOutbox {
         now: @escaping () -> Date = Date.init,
         maximumByteCount: Int = ImprovementEventOutbox.maximumByteCount,
         maximumEventCount: Int = ImprovementEventOutbox.maximumEventCount,
-        moveFile: @escaping FileMover = { try FileManager.default.moveItem(at: $0, to: $1) }
+        moveFile: @escaping FileMover = { try FileManager.default.moveItem(at: $0, to: $1) },
+        setAsideFileLimitPerKind: Int = ImprovementEventOutbox.setAsideFileLimitPerKind,
+        setAsideByteLimit: Int = ImprovementEventOutbox.setAsideByteLimit,
+        removeFile: @escaping FileRemover = { try FileManager.default.removeItem(at: $0) },
+        listDirectory: @escaping DirectoryLister = ImprovementEventOutbox.defaultDirectoryLister,
+        readFileMetadata: @escaping FileMetadataReader = ImprovementEventOutbox.defaultFileMetadataReader
     ) {
         self.configuredFileURL = fileURL
         self.defaults = defaults
         self.readData = readData
         self.moveFile = moveFile
+        self.removeFile = removeFile
+        self.listDirectory = listDirectory
+        self.readFileMetadata = readFileMetadata
+        self.setAsideCountLimit = max(1, setAsideFileLimitPerKind)
+        self.setAsideBytesLimit = max(0, setAsideByteLimit)
         self.captureIdentity = captureIdentity
         self.byteLimit = maximumByteCount
         self.eventCountLimit = maximumEventCount
@@ -604,7 +716,22 @@ final class ImprovementEventOutbox {
     /// While the queue file cannot be read both directions throw `storageUnavailable` and change nothing, so an
     /// opt-out can never flip the flag while the unread events remain on disk. This includes a file that is
     /// `unreadableByThisVersion`; only `setAsideUnreadableQueueFile` may move that file (it never deletes).
-    func setCollectionEnabled(_ enabled: Bool, confirmedDeletionOfQueuedEventCount confirmedCount: Int? = nil) throws {
+    ///
+    /// NEW-1: set-aside `.corrupt-` / `.unreadable-` siblings are bound to the dialog. Under the lock, before anything
+    /// changes, the current validated sibling set must equal `expectedSetAsideFileNames` (the names the dialog showed;
+    /// default none) when `confirmedDeletionOfQueuedEventCount` is given, and must be empty for the unconfirmed
+    /// (no-dialog) opt-out. Otherwise it throws `setAsideFilesChanged(current:)` and changes nothing. After the purge
+    /// is persisted and collection is off, exactly those siblings are removed; nothing else in the directory is
+    /// touched. A failed removal, an exact-pattern sibling whose metadata cannot be read (named in the dialog's set but
+    /// never removed), or a directory that cannot be listed (nothing removed), does not throw (the opt-out already
+    /// succeeded); it is reported in the returned outcome as incomplete cleanup. A queue directory that definitely does
+    /// not exist yet lists as empty (complete cleanup).
+    @discardableResult
+    func setCollectionEnabled(
+        _ enabled: Bool,
+        confirmedDeletionOfQueuedEventCount confirmedCount: Int? = nil,
+        expectedSetAsideFileNames: [String] = []
+    ) throws -> ImprovementOptOutOutcome {
         lock.lock()
         defer { lock.unlock() }
         guard ensureLoadedLocked() else {
@@ -612,12 +739,25 @@ final class ImprovementEventOutbox {
         }
         guard !enabled else {
             defaults.set(true, forKey: Self.collectionEnabledDefaultsKey)
-            return
+            return ImprovementOptOutOutcome()
         }
         let queuedEventCount = state.events.count
         let isConfirmed = confirmedCount.map { $0 == queuedEventCount } ?? (queuedEventCount == 0)
         guard isConfirmed else {
             throw ImprovementOutboxError.queuedEventDeletionNotConfirmed(queuedEventCount: queuedEventCount)
+        }
+        // Nil when the directory cannot be listed: the opt-out still proceeds (it must never be blocked), removes no
+        // sibling and reports incomplete cleanup. Names whose metadata could not be read are bound to the dialog too,
+        // but are never removed (they could not be validated) and make cleanup incomplete.
+        let currentListing = setAsideListingLocked()
+        if let currentListing {
+            let currentNames = currentListing.sortedNames
+            let expectedNames = confirmedCount == nil ? [] : expectedSetAsideFileNames.sorted()
+            guard currentNames == expectedNames else {
+                throw ImprovementOutboxError.setAsideFilesChanged(current: ImprovementOptOutConfirmation(
+                    queuedEventCount: queuedEventCount, setAsideFileNames: currentNames
+                ))
+            }
         }
         let previousState = state
         let previousStamps = stamps
@@ -637,6 +777,34 @@ final class ImprovementEventOutbox {
         }
         recomputeStoragePauseLocked()
         defaults.set(false, forKey: Self.collectionEnabledDefaultsKey)
+        var outcome = ImprovementOptOutOutcome()
+        guard let currentListing else {
+            outcome.setAsideListingFailed = true
+            return outcome
+        }
+        outcome.indeterminateSetAsideFileCount = currentListing.indeterminate.count
+        // Exactly the validated set that equals the names the dialog showed (empty for the unconfirmed path).
+        for file in currentListing.files {
+            if removeSetAsideFileLocked(file.url) {
+                outcome.removedSetAsideFileCount += 1
+            } else {
+                outcome.failedSetAsideFileCount += 1
+            }
+        }
+        return outcome
+    }
+
+    /// The live queued count and sorted set-aside sibling names, captured together under the lock, for the opt-out
+    /// dialog. Nil while the queue is unavailable. Read-only. A directory that cannot be listed yields no names; the
+    /// opt-out then reports incomplete cleanup (or refuses with fresh names if they become listable).
+    func optOutConfirmation() -> ImprovementOptOutConfirmation? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard ensureLoadedLocked() else { return nil }
+        return ImprovementOptOutConfirmation(
+            queuedEventCount: state.events.count,
+            setAsideFileNames: setAsideListingLocked()?.sortedNames ?? []
+        )
     }
 
     /// Move-only (never deletes, clears or rewrites events): sets the queue file that this app version cannot read
@@ -678,7 +846,8 @@ final class ImprovementEventOutbox {
             lastLoadAttempt = nil
             throw ImprovementOutboxError.unreadableQueueFileChanged
         }
-        _ = try quarantineFileLocked(at: resolvedURL, label: "unreadable")
+        let setAsideURL = try quarantineFileLocked(at: resolvedURL, label: "unreadable")
+        pruneSetAsideFilesLocked(keeping: setAsideURL, near: resolvedURL)
         fileURL = resolvedURL
         state = PersistedState()
         stamps = [:]
@@ -700,7 +869,11 @@ final class ImprovementEventOutbox {
         defer { lock.unlock() }
         let available = ensureLoadedLocked()
         let counts = available ? identityCountsLocked(currentIdentity: currentIdentity) : IdentityCounts()
-        let setAside = setAsideFileCountsLocked()
+        let setAsideListing = setAsideListingLocked() ?? SetAsideListing()
+        let setAside = (
+            corrupt: setAsideListing.count(of: .corrupt),
+            unreadable: setAsideListing.count(of: .unreadable)
+        )
         let showUnreadable = !available && unavailableReason == .unreadableByThisVersion
         return ImprovementOutboxStatus(
             collectionEnabled: available && collectionEnabledLocked(),
@@ -708,7 +881,7 @@ final class ImprovementEventOutbox {
             queuedByteCount: encodedByteCountLocked(),
             activeBatchEventCount: state.activeReservation?.batch.events.count ?? 0,
             droppedEventCount: state.droppedEventCount,
-            recoveredCorruptionCount: state.recoveredCorruptionCount,
+            recoveredCorruptionCount: cumulativeRecoveryCountLocked(),
             configurationVersion: "local-foundation-v1",
             appVersion: bundleValue(for: "CFBundleShortVersionString"),
             buildVersion: bundleValue(for: "CFBundleVersion"),
@@ -729,39 +902,265 @@ final class ImprovementEventOutbox {
             corruptFileSetAsideCount: setAside.corrupt,
             unreadableFileSetAsideCount: setAside.unreadable,
             unreadableEventCount: showUnreadable ? (unreadableEventCount ?? 0) : 0,
-            unreadableFileDigest: showUnreadable ? unreadableFileDigest : nil
+            unreadableFileDigest: showUnreadable ? unreadableFileDigest : nil,
+            setAsideFileNames: setAsideListing.sortedNames
         )
     }
 
-    /// Counts the distinct `<name>.corrupt-*.<ext>` and `<name>.unreadable-*.<ext>` siblings of the queue file
-    /// (written only by `quarantineFileLocked`). Read-only; 0 when the directory cannot be listed.
-    private func setAsideFileCountsLocked(near queueURL: URL? = nil) -> (corrupt: Int, unreadable: Int) {
-        guard let url = queueURL ?? fileURL ?? configuredFileURL ?? (try? Self.defaultFileURL()),
-              let names = try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path) else {
-            return (0, 0)
-        }
-        let base = url.deletingPathExtension().lastPathComponent
-        let suffix = "." + (url.pathExtension.isEmpty ? "json" : url.pathExtension)
-        var corrupt = 0
-        var unreadable = 0
-        for name in Set(names) where name.hasSuffix(suffix) {
-            if name.hasPrefix("\(base).corrupt-") {
-                corrupt += 1
-            } else if name.hasPrefix("\(base).unreadable-") {
-                unreadable += 1
-            }
-        }
-        return (corrupt, unreadable)
+    /// Cumulative damaged-file recoveries: the larger of the queue file's counter and the independent copy in
+    /// `UserDefaults` (negative treated as 0). Never derived from the surviving sibling files.
+    private func cumulativeRecoveryCountLocked() -> Int {
+        max(state.recoveredCorruptionCount, defaults.integer(forKey: Self.recoveredCorruptionCountDefaultsKey), 0)
     }
 
-    /// Client copy of the CURRENT server `validEventWindow`: an event is accepted iff
-    /// now - `maximumAge` < occurredAt <= now + `maximumFutureSkew` (90 days back, 5 minutes ahead). This is the single
-    /// definition used for reserving, counting and copy.
+    private enum SetAsideKind: String, CaseIterable {
+        case corrupt
+        case unreadable
+    }
+
+    private struct SetAsideFile {
+        let url: URL
+        let kind: SetAsideKind
+        /// The UTC timestamp in the name.
+        let nameDate: Date
+        let modificationDate: Date?
+        let byteCount: Int
+    }
+
+    /// The files next to the queue file whose name is exactly what `quarantineFileLocked` writes
+    /// (`<name>.<corrupt|unreadable>-<canonical UTC yyyyMMdd'T'HHmmss'Z'>-<8 lowercase hex>.<ext>`) and that are
+    /// regular files, not symlinks (see `validatedSetAsideFileLocked`). Never includes the queue file itself or anything
+    /// else in the directory. Read-only; nil when the directory cannot be listed.
+    private func setAsideFilesLocked(near queueURL: URL? = nil) -> [SetAsideFile]? {
+        setAsideListingLocked(near: queueURL)?.files
+    }
+
+    /// One directory listing classified into validated set-aside files and exact-pattern names whose metadata could
+    /// not be read (indeterminate: never removed or marked, but bound to the opt-out dialog and reported as incomplete
+    /// cleanup).
+    private struct SetAsideListing {
+        var files: [SetAsideFile] = []
+        var indeterminate: [(name: String, kind: SetAsideKind)] = []
+
+        var sortedNames: [String] { (files.map(\.url.lastPathComponent) + indeterminate.map(\.name)).sorted() }
+
+        func count(of kind: SetAsideKind) -> Int {
+            files.filter { $0.kind == kind }.count + indeterminate.filter { $0.kind == kind }.count
+        }
+    }
+
+    /// Read-only. Nil when the directory cannot be listed (access or I/O error). A directory that definitely does
+    /// not exist (no such file) cannot contain siblings and lists as empty.
+    private func setAsideListingLocked(near queueURL: URL? = nil) -> SetAsideListing? {
+        guard let url = queueURL ?? fileURL ?? configuredFileURL ?? (try? Self.defaultFileURL()) else { return nil }
+        let names: [String]
+        do {
+            names = try listDirectory(url.deletingLastPathComponent())
+        } catch where Self.isDefiniteFileNotFound(error) {
+            names = []
+        } catch {
+            return nil
+        }
+        let formatter = Self.setAsideTimestampFormatter()
+        var listing = SetAsideListing()
+        for name in Set(names) {
+            switch setAsideEntryLocked(named: name, near: url, formatter: formatter) {
+            case let .file(file):
+                listing.files.append(file)
+            case let .indeterminate(kind):
+                listing.indeterminate.append((name, kind))
+            case .notSetAside:
+                break
+            }
+        }
+        return listing
+    }
+
+    private enum SetAsideEntry {
+        case file(SetAsideFile)
+        /// Exact set-aside name, but its metadata could not be read (other than "no such file").
+        case indeterminate(SetAsideKind)
+        case notSetAside
+    }
+
+    /// The set-aside file `name` next to `queueURL`, or nil unless the name has the exact quarantine pattern with a
+    /// canonical timestamp, it is not the queue file, and the entry itself is a regular file and not a symbolic link.
+    /// Checked when listing and again right before any removal or backup marking.
+    private func validatedSetAsideFileLocked(named name: String, near queueURL: URL, formatter: DateFormatter) -> SetAsideFile? {
+        guard case let .file(file) = setAsideEntryLocked(named: name, near: queueURL, formatter: formatter) else { return nil }
+        return file
+    }
+
+    /// Classifies `name`: a validated set-aside file; `indeterminate` when the name is exact but its metadata read
+    /// failed (other than a definite "no such file", which means it is gone); otherwise not a set-aside file.
+    private func setAsideEntryLocked(named name: String, near queueURL: URL, formatter: DateFormatter) -> SetAsideEntry {
+        guard name != queueURL.lastPathComponent else { return .notSetAside }
+        let base = queueURL.deletingPathExtension().lastPathComponent
+        let suffix = "." + (queueURL.pathExtension.isEmpty ? "json" : queueURL.pathExtension)
+        for kind in SetAsideKind.allCases {
+            guard let nameDate = Self.setAsideNameDate(
+                name, prefix: "\(base).\(kind.rawValue)-", suffix: suffix, formatter: formatter
+            ) else { continue }
+            let fileURL = queueURL.deletingLastPathComponent().appendingPathComponent(name)
+            let metadata: FileMetadata
+            do {
+                metadata = try readFileMetadata(fileURL)
+            } catch where Self.isDefiniteFileNotFound(error) {
+                return .notSetAside
+            } catch {
+                return .indeterminate(kind)
+            }
+            guard metadata.isRegularFile, !metadata.isSymbolicLink else { return .notSetAside }
+            return .file(SetAsideFile(
+                url: fileURL,
+                kind: kind,
+                nameDate: nameDate,
+                modificationDate: metadata.modificationDate,
+                byteCount: metadata.byteCount
+            ))
+        }
+        return .notSetAside
+    }
+
+    /// The name's UTC timestamp if `name` is `<prefix><yyyyMMdd'T'HHmmss'Z'>-<8 lowercase hex><suffix>` with exact
+    /// ASCII digits, the literal `T` and `Z`, and a timestamp that formats back to exactly the same 16 characters
+    /// (so `20300230T...`, `20300101T246000Z` or non-ASCII digits are rejected), else nil.
+    private static func setAsideNameDate(_ name: String, prefix: String, suffix: String, formatter: DateFormatter) -> Date? {
+        // Scalar-exact (not canonical-equivalence) prefix and suffix match.
+        let scalars = Array(name.unicodeScalars)
+        let prefixScalars = Array(prefix.unicodeScalars)
+        let suffixScalars = Array(suffix.unicodeScalars)
+        let prefixCount = prefixScalars.count
+        let suffixCount = suffixScalars.count
+        guard scalars.count == prefixCount + 16 + 1 + 8 + suffixCount,
+              Array(scalars[0..<prefixCount]) == prefixScalars,
+              Array(scalars[(scalars.count - suffixCount)...]) == suffixScalars else { return nil }
+        let middle = Array(scalars[prefixCount..<(scalars.count - suffixCount)])
+        func isDigit(_ scalar: Unicode.Scalar) -> Bool { scalar.value >= 0x30 && scalar.value <= 0x39 }
+        func isLowerHex(_ scalar: Unicode.Scalar) -> Bool { isDigit(scalar) || (scalar.value >= 0x61 && scalar.value <= 0x66) }
+        guard middle[0..<8].allSatisfy(isDigit), middle[8] == "T",
+              middle[9..<15].allSatisfy(isDigit), middle[15] == "Z",
+              middle[16] == "-", middle[17...].allSatisfy(isLowerHex) else { return nil }
+        var timestamp = String.UnicodeScalarView()
+        timestamp.append(contentsOf: middle[0..<16])
+        let text = String(timestamp)
+        guard let date = formatter.date(from: text), formatter.string(from: date) == text else { return nil }
+        return date
+    }
+
+    private static func setAsideTimestampFormatter() -> DateFormatter {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
+        return formatter
+    }
+
+    /// True when `url` is still a validated set-aside sibling of the queue file (exact name pattern with a canonical
+    /// timestamp, regular file, not a symlink) and is not the live queue file. Re-checked right before removal or
+    /// backup marking.
+    private func isStillSetAsideFileLocked(_ url: URL, near queueURL: URL?) -> Bool {
+        guard let queueURL = queueURL ?? fileURL ?? configuredFileURL ?? (try? Self.defaultFileURL()) else { return false }
+        let path = url.standardizedFileURL.path
+        if queueURL.standardizedFileURL.path == path { return false }
+        if let liveURL = fileURL ?? configuredFileURL, liveURL.standardizedFileURL.path == path { return false }
+        guard url.deletingLastPathComponent().standardizedFileURL.path
+                == queueURL.deletingLastPathComponent().standardizedFileURL.path,
+              let file = validatedSetAsideFileLocked(
+                named: url.lastPathComponent, near: queueURL, formatter: Self.setAsideTimestampFormatter()
+              ) else { return false }
+        return file.url.standardizedFileURL.path == path
+    }
+
+    /// Removes one set-aside file after re-validating it (never the live queue file, a symlink or a look-alike name).
+    /// Returns false when it is no longer a set-aside file or the removal failed (the file stays).
+    private func removeSetAsideFileLocked(_ url: URL, near queueURL: URL? = nil) -> Bool {
+        guard isStillSetAsideFileLocked(url, near: queueURL) else { return false }
+        do {
+            try removeFile(url)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Best-effort backup exclusion for one re-validated set-aside file.
+    private func excludeSetAsideFileFromBackupLocked(_ url: URL, near queueURL: URL?) {
+        guard isStillSetAsideFileLocked(url, near: queueURL) else { return }
+        Self.excludeFromBackup(url)
+    }
+
+    /// Applies the set-aside retention bound right after `kept` was created next to `queueURL`: newest
+    /// `setAsideCountLimit` per kind, then oldest-first removal until the total is <= `setAsideBytesLimit`. Never
+    /// removes `kept` or the queue file; never reads or writes queued events. Removal failures are ignored. Also marks
+    /// every remaining set-aside file excluded from backup (best effort).
+    private func pruneSetAsideFilesLocked(keeping kept: URL, near queueURL: URL) {
+        let keptPath = kept.standardizedFileURL.path
+        let queuePath = queueURL.standardizedFileURL.path
+        func isKept(_ file: SetAsideFile) -> Bool { file.url.standardizedFileURL.path == keptPath }
+        // Newest first, with the file just created always first.
+        let files = (setAsideFilesLocked(near: queueURL) ?? []).sorted { lhs, rhs in
+            if isKept(lhs) != isKept(rhs) { return isKept(lhs) }
+            if lhs.nameDate != rhs.nameDate { return lhs.nameDate > rhs.nameDate }
+            let lhsModified = lhs.modificationDate ?? .distantPast
+            let rhsModified = rhs.modificationDate ?? .distantPast
+            if lhsModified != rhsModified { return lhsModified > rhsModified }
+            return lhs.url.lastPathComponent > rhs.url.lastPathComponent
+        }
+        var survivors: [SetAsideFile] = []
+        var keptPerKind: [SetAsideKind: Int] = [:]
+        for file in files {
+            if !isKept(file), file.url.standardizedFileURL.path != queuePath,
+               keptPerKind[file.kind, default: 0] >= setAsideCountLimit,
+               removeSetAsideFileLocked(file.url, near: queueURL) {
+                continue
+            }
+            keptPerKind[file.kind, default: 0] += 1
+            survivors.append(file)
+        }
+        var totalBytes = survivors.reduce(0) { total, file in
+            let (sum, overflow) = total.addingReportingOverflow(file.byteCount)
+            return overflow ? Int.max : sum
+        }
+        var remaining: [SetAsideFile] = []
+        for file in survivors.reversed() {
+            if totalBytes > setAsideBytesLimit, !isKept(file), file.url.standardizedFileURL.path != queuePath,
+               removeSetAsideFileLocked(file.url, near: queueURL) {
+                totalBytes -= file.byteCount
+                continue
+            }
+            remaining.append(file)
+        }
+        for file in remaining { excludeSetAsideFileFromBackupLocked(file.url, near: queueURL) }
+    }
+
+    /// Best-effort backup exclusion for every existing validated set-aside sibling (P3: set-asides created by an
+    /// earlier build or before a healthy relaunch would otherwise stay eligible for backup). Never touches the live
+    /// queue file; never removes anything.
+    private func excludeExistingSetAsideFilesFromBackupLocked(near queueURL: URL) {
+        for file in setAsideFilesLocked(near: queueURL) ?? [] {
+            excludeSetAsideFileFromBackupLocked(file.url, near: queueURL)
+        }
+    }
+
+    /// Best effort; a failure is ignored. Only ever called for set-aside files, never the live queue file.
+    private static func excludeFromBackup(_ url: URL) {
+        #if canImport(Darwin)
+        var url = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
+        #endif
+    }
+
+    /// Client copy of the server `validEventWindow`: an event is accepted iff
+    /// now - `maximumAge` < occurredAt <= now + `maximumFutureSkew` (180 days back, 5 minutes ahead). This is the
+    /// single definition used for reserving, counting and copy. Events outside it are HELD on the phone (never deleted).
     ///
-    /// A pending server change may remove the lower (90-day) bound. When that ships, relax `maximumAge` here (or drop
-    /// the lower check) so held old events become uploadable; until then the client must match the deployed server,
-    /// or a whole batch is rejected.
-    static let serverEventWindow: (maximumAge: TimeInterval, maximumFutureSkew: TimeInterval) = (90 * 24 * 60 * 60, 5 * 60)
+    /// Release order: 180 days is the server's planned capture-age cap. Today's main server still rejects events
+    /// older than 90 days (and then rejects the whole batch), so the server must accept events up to 180 days old
+    /// before upload is enabled with this build.
+    static let serverEventWindow: (maximumAge: TimeInterval, maximumFutureSkew: TimeInterval) = (180 * 24 * 60 * 60, 5 * 60)
 
     /// Mirrors the server's `validEventWindow` (see `serverEventWindow`).
     static func isInsideServerWindow(_ occurredAt: Date, now: Date) -> Bool {
@@ -865,6 +1264,11 @@ final class ImprovementEventOutbox {
         switch try Self.loadState(from: resolvedURL, decoder: decoder, readData: readData) {
         case let .decoded(decoded):
             loadedState = decoded
+            // Seed the independent copy from a healthy queue (for example one written before the copy existed), so
+            // the cumulative count survives if this queue file is later damaged. Only ever raised, never lowered.
+            if decoded.recoveredCorruptionCount > defaults.integer(forKey: Self.recoveredCorruptionCountDefaultsKey) {
+                defaults.set(decoded.recoveredCorruptionCount, forKey: Self.recoveredCorruptionCountDefaultsKey)
+            }
         case let .unreadableByThisVersion(eventCount, digest):
             // Kept in place, byte-identical; only `setAsideUnreadableQueueFile` may move it.
             unreadableEventCount = eventCount
@@ -873,15 +1277,21 @@ final class ImprovementEventOutbox {
         case let .damaged(previousRecoveredCount):
             // Round 6 Riley P2: not JSON or not outbox-shaped. Move it aside (never delete); a failed move throws and
             // the outbox stays unavailable without writing.
-            _ = try quarantineFileLocked(at: resolvedURL, label: "corrupt")
+            // `.corrupt-` siblings present before this move (each is an earlier recovery).
+            let corruptBefore = setAsideListingLocked(near: resolvedURL)?.count(of: .corrupt) ?? 0
+            let setAsideURL = try quarantineFileLocked(at: resolvedURL, label: "corrupt")
             loadedState = PersistedState()
-            // A non-JSON file salvages no counter, so also count up from the in-memory counter and never report fewer
-            // recoveries than `.corrupt-` files present (successive recoveries must not reset to 1).
-            loadedState.recoveredCorruptionCount = max(
+            // A non-JSON file salvages no counter, so count up from the cumulative counter (in memory, and the copy
+            // in UserDefaults that survives a damaged queue file in a fresh process), the salvaged counter and the
+            // earlier `.corrupt-` files. Never derived downward from the files that survive the retention bound.
+            let recovered = max(
+                Self.saturatingIncrement(cumulativeRecoveryCountLocked()),
                 Self.saturatingIncrement(previousRecoveredCount),
-                Self.saturatingIncrement(state.recoveredCorruptionCount),
-                setAsideFileCountsLocked(near: resolvedURL).corrupt
+                Self.saturatingIncrement(corruptBefore)
             )
+            loadedState.recoveredCorruptionCount = recovered
+            defaults.set(recovered, forKey: Self.recoveredCorruptionCountDefaultsKey)
+            pruneSetAsideFilesLocked(keeping: setAsideURL, near: resolvedURL)
             setAside = true
         }
         var loadedStamps: [UUID: String] = [:]
@@ -904,17 +1314,14 @@ final class ImprovementEventOutbox {
         // After setting a damaged file aside, the empty queue (with the counters) is written to the original path.
         if setAside { try? persistLocked() }
         recomputeStoragePauseLocked()
+        excludeExistingSetAsideFilesFromBackupLocked(near: resolvedURL)
     }
 
     /// Moves `url` to a new sibling `<name>.<label>-<UTC yyyyMMdd'T'HHmmss'Z'>-<short uuid>.<ext>` with its bytes
     /// unchanged. Never overwrites (an existing destination is refused, and the mover must refuse too) and never
     /// deletes. Throws if the move fails; the file then stays where it was.
     private func quarantineFileLocked(at url: URL, label: String) throws -> URL {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        formatter.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
-        let timestamp = formatter.string(from: now())
+        let timestamp = Self.setAsideTimestampFormatter().string(from: now())
         let shortID = UUID().uuidString.prefix(8).lowercased()
         let pathExtension = url.pathExtension.isEmpty ? "json" : url.pathExtension
         let name = "\(url.deletingPathExtension().lastPathComponent).\(label)-\(timestamp)-\(shortID).\(pathExtension)"

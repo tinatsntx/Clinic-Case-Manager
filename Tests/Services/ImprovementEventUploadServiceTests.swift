@@ -1054,7 +1054,7 @@ final class ImprovementEventUploadServiceTests: XCTestCase {
         let backendA = "https://improvement-a.example.test"
         let identityA = try captureIdentity(backendA, "synthetic-account-a", Self.tokenA)
         let inWindow = try makeEvents(3)
-        let tooOld = try makeEvent(occurredAt: Date().addingTimeInterval(-100 * 24 * 60 * 60))
+        let tooOld = try makeEvent(occurredAt: Date().addingTimeInterval(-200 * 24 * 60 * 60))
         let future = try makeEvent(occurredAt: Date().addingTimeInterval(60 * 60))
         try writeOutboxState(groups: [(identityA, [tooOld] + inWindow + [future])], fileName: "window.json")
         let connection = FakeSyncConnection(backendURL: backendA, accountIdentifier: "synthetic-account-a", accessToken: Self.tokenA)
@@ -1077,6 +1077,31 @@ final class ImprovementEventUploadServiceTests: XCTestCase {
         XCTAssertEqual(next, .failed(.heldOutsideServerWindow, remainingEventCount: 2))
         XCTAssertEqual(recorder.sent.count, sentBefore)
         XCTAssertEqual(outbox.status().queuedEventCount, 2)
+    }
+
+    /// NEW-2: the window is 180 days back, so a 120-day-old event is reserved, posted, acknowledged and leaves.
+    @MainActor
+    func testEventAged120DaysIsReservedAndUploaded() async throws {
+        let backendA = "https://improvement-a.example.test"
+        let identityA = try captureIdentity(backendA, "synthetic-account-a", Self.tokenA)
+        let aged = try makeEvent(occurredAt: Date().addingTimeInterval(-120 * 24 * 60 * 60))
+        try writeOutboxState(groups: [(identityA, [aged])], fileName: "aged-120.json")
+        let connection = FakeSyncConnection(backendURL: backendA, accountIdentifier: "synthetic-account-a", accessToken: Self.tokenA)
+        let outbox = try makeOutbox(fileName: "aged-120.json", captureIdentity: { connection.captureIdentity })
+        let counts = outbox.uploadCounts(eligibility: .captureIdentity(identityA))
+        XCTAssertEqual(counts.heldOutsideServerWindow, 0)
+        XCTAssertEqual(counts.eligible, 1)
+        let server = try ContractImprovementServer()
+        let recorder = RequestRecorder()
+
+        let outcome = await makeBoundService(outbox: outbox, connection: connection, server: server, recorder: recorder).uploadAll()
+
+        XCTAssertEqual(outcome, .completed(progress(1, 1, 0, 0)))
+        XCTAssertEqual(server.postedEventIDs, [[aged.eventId]], "reserved and posted")
+        XCTAssertEqual(outbox.queuedEventCount(matching: [aged.eventId]), 0, "acknowledged and removed")
+        XCTAssertEqual(outbox.status().activeBatchEventCount, 0)
+        let reopened = try makeOutbox(fileName: "aged-120.json")
+        XCTAssertEqual(reopened.status().queuedEventCount, 0)
     }
 
     private func makeEvent(occurredAt: Date) throws -> ImprovementEventEnvelopeV1 {

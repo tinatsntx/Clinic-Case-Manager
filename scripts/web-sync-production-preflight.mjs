@@ -485,10 +485,17 @@ function pgEnvFallback(env, name) {
   return typeof value === "string" && value ? value : undefined;
 }
 
-// pg's default user is process.env.USER (USERNAME on Windows) of the backend process. The preflight cannot know
-// the runtime platform, so every present candidate is checked; with none, the role is unknown and fails closed.
-function osUserCandidates(env) {
-  return [...new Set(["USER", "USERNAME"].map((name) => pgEnvFallback(env, name)).filter(Boolean))];
+// pg's default user (pg/lib/defaults.js) is process.env.USERNAME on win32 and process.env.USER on every other
+// platform; pg never reads the other variable. The checked environment is this process's, so the same
+// platform-specific variable is selected (options.platform overrides process.platform for tests). When it is absent
+// or empty, the role is unknown and fails closed, even if the other variable is set.
+function osUserVariable(platform) {
+  return platform === "win32" ? "USERNAME" : "USER";
+}
+
+function osUserCandidates(env, platform) {
+  const osUser = pgEnvFallback(env, osUserVariable(platform));
+  return osUser ? [osUser] : [];
 }
 
 function isBlockedDatabaseRole(role) {
@@ -520,7 +527,7 @@ function isBlockedDatabaseName(databaseName) {
 function validateImprovementDatabaseTarget(env, failures, options = {}) {
   const declared = declaredPhiDatabaseTarget(env, failures);
   const action =
-    "With IMPROVEMENT_SYSTEM_ENABLED=true, DATABASE_URL must be the declared PHI production database: a postgres URL whose effective host, port, and database name (as pg selects them, including PGHOST, PGPORT, PGUSER, and PGDATABASE fallbacks when the URL omits a part; with --env-file those fallbacks come only from the env file, and a host, port, user, or database that neither the URL nor the file's PG* variable sets fails closed) equal PHI_DATABASE_HOST (case-insensitive; a trailing root dot must match too; the host as pg supplies it may contain only letters, digits, dots, and hyphens or be a valid bracketed IPv6 literal, with no percent escapes), PHI_DATABASE_PORT (default 5432), and PHI_DATABASE_DB_NAME, with an effective role that is known (URL user, PGUSER, or the OS user) and not a non-PHI role, no startup options (options query parameter or PGOPTIONS), no whitespace or control characters, no malformed percent escapes, no target-changing query parameters (host, hostaddr, port, user, database, dbname, service, servicefile), no uselibpqcompat=true with sslmode=verify-ca and no sslrootcert (pg refuses it before connecting), not a Unix socket path, not loopback, and not a known non-PHI (rehearsal, synthetic, staging, test, dev, or generic) host, user, or database.";
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, DATABASE_URL must be the declared PHI production database: a postgres URL whose effective host, port, and database name (as pg selects them, including PGHOST, PGPORT, PGUSER, and PGDATABASE fallbacks when the URL omits a part; with --env-file those fallbacks come only from the env file, and a host, port, user, or database that neither the URL nor the file's PG* variable sets fails closed) equal PHI_DATABASE_HOST (case-insensitive; a trailing root dot must match too; the host as pg supplies it may contain only letters, digits, dots, and hyphens with no brackets or percent escapes; for an IPv6 database address, omit the host from DATABASE_URL and set PGHOST to the unbracketed IPv6 literal), PHI_DATABASE_PORT (default 5432), and PHI_DATABASE_DB_NAME, with an effective role that is known (URL user, PGUSER, or the OS user variable pg reads on this platform: USER, or USERNAME on Windows; with --env-file, the URL user or the file's PGUSER) and not a non-PHI role, no startup options (options query parameter or PGOPTIONS), no whitespace or control characters, no malformed percent escapes, no target-changing query parameters (host, hostaddr, port, user, database, dbname, service, servicefile), no uselibpqcompat=true with sslmode=verify-ca and no sslrootcert (pg refuses it before connecting), not a Unix socket path, not loopback, and not a known non-PHI (rehearsal, synthetic, staging, test, dev, or generic) host, user, or database.";
   const fail = () => {
     failures.push({ name: "DATABASE_URL", action });
   };
@@ -562,7 +569,13 @@ function validateImprovementDatabaseTarget(env, failures, options = {}) {
       ? undefined
       : DEFAULT_POSTGRES_PORT;
   const pgUser = pgEnvFallback(fallbackEnv, "PGUSER");
-  const effectiveUsers = urlUser ? [urlUser] : pgUser ? [pgUser] : targetOnlyFallbacks ? [] : osUserCandidates(env);
+  const effectiveUsers = urlUser
+    ? [urlUser]
+    : pgUser
+      ? [pgUser]
+      : targetOnlyFallbacks
+        ? []
+        : osUserCandidates(env, options.platform ?? process.platform);
   const pgDatabase = pgEnvFallback(fallbackEnv, "PGDATABASE");
   const effectiveDatabases = urlDatabaseName
     ? [urlDatabaseName]
@@ -634,6 +647,8 @@ function validateLabWorkLogRuntimeFlags(env, failures) {
 
 // options.pgConnectionStringParse (tests only): override the resolved pg-connection-string parse function;
 // null simulates an unresolvable parser.
+// options.platform (tests only): override process.platform when selecting the OS user variable pg defaults to
+// (USER, or USERNAME on win32) for process-environment checks.
 // options.databaseFallbackEnv: the reviewed target environment (the CLI passes the --env-file values). On the
 // enabled path, DATABASE_URL's PG* fallbacks and PGOPTIONS are then read only from it and pg defaults are not
 // assumed (see validateImprovementDatabaseTarget).

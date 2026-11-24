@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -688,14 +688,28 @@ describe("web sync production preflight", () => {
     // passes "[2001:db8::1]" to net.connect, which treats it as a hostname to look up.
     expect(pgConnectionString.parse("postgres://[2001:db8::1]/ccm").host).toBe("[2001:db8::1]");
     for (const declaredHost of ["2001:db8::1", "2001:DB8:0::1"]) {
-      await expectOnlyEnabledFailure(
-        { ...phiDatabaseDeclaration(declaredHost, "ccm"), DATABASE_URL: "postgres://[2001:db8::1]/ccm" },
-        "DATABASE_URL"
-      );
-      await expectOnlyEnabledFailure(
-        { ...phiDatabaseDeclaration(declaredHost, "ccm"), DATABASE_URL: "postgres:///ccm", PGHOST: "[2001:db8::1]" },
-        "DATABASE_URL"
-      );
+      const bracketedFailures = [
+        await expectOnlyEnabledFailure(
+          { ...phiDatabaseDeclaration(declaredHost, "ccm"), DATABASE_URL: "postgres://[2001:db8::1]/ccm" },
+          "DATABASE_URL"
+        ),
+        await expectOnlyEnabledFailure(
+          { ...phiDatabaseDeclaration(declaredHost, "ccm"), DATABASE_URL: "postgres:///ccm", PGHOST: "[2001:db8::1]" },
+          "DATABASE_URL"
+        )
+      ];
+      // Astra round 16 P2: the finding steers IPv6 operators to the accepted form (URL host omitted, unbracketed
+      // PGHOST) and no longer claims a bracketed IPv6 literal is accepted. It still never echoes the host.
+      for (const { result, report } of bracketedFailures) {
+        const action = result.failures[0].action;
+        expect(action).not.toContain("valid bracketed IPv6 literal");
+        expect(action).toContain("no brackets");
+        expect(action).toContain(
+          "for an IPv6 database address, omit the host from DATABASE_URL and set PGHOST to the unbracketed IPv6 literal"
+        );
+        expect(report).toContain("set PGHOST to the unbracketed IPv6 literal");
+        expect(report).not.toContain("2001:db8::1");
+      }
     }
     // Positive controls: the declared host still passes case-insensitively (ASCII case only), and a valid
     // unbracketed IPv6 PGHOST still passes against an unbracketed declaration in any hex case or compression.
@@ -957,8 +971,10 @@ describe("web sync production preflight", () => {
         expect(report).not.toContain(fragment);
         expect(JSON.stringify(result)).not.toContain(fragment);
       }
-      // Without URL user or PGUSER, pg falls back to the OS user.
-      for (const osUser of [{ USER: role }, { USERNAME: role }, { USER: "ccm_sync_phi", USERNAME: role }]) {
+      // Without URL user or PGUSER, pg falls back to the OS user variable for this platform (USER, or USERNAME on
+      // win32); both are set here so the case holds on any test host. Platform-specific selection is covered by
+      // the Astra round 16 test below.
+      for (const osUser of [{ USER: role, USERNAME: role }]) {
         const { result: osResult, report: osReport } = await expectOnlyEnabledFailure(
           { PGUSER: "", ...osUser },
           "DATABASE_URL"
@@ -989,7 +1005,57 @@ describe("web sync production preflight", () => {
       expect(urlUserReport).not.toContain(fragment);
     }
     // A PHI OS user passes when the URL and PGUSER name none.
-    expect((await run({ ...enabled, PGUSER: "", USER: "ccm_sync_phi" })).ok).toBe(true);
+    expect((await run({ ...enabled, PGUSER: "", USER: "ccm_sync_phi", USERNAME: "ccm_sync_phi" })).ok).toBe(true);
+  });
+
+  // Astra round 16 P1: pg reads only process.env.USER on POSIX and only process.env.USERNAME on win32
+  // (pg/lib/defaults.js). The process-environment check selects the same platform-specific variable and fails
+  // closed when it is absent, instead of accepting whichever of the two is present.
+  it("takes the default role only from the OS user variable pg reads on the runtime platform", async () => {
+    const { runPreflight } = await loadPreflight();
+    const pgDefaultsSource = readFileSync(createRequire(import.meta.url).resolve("pg/lib/defaults.js"), "utf8");
+    expect(pgDefaultsSource).toContain("process.platform === 'win32' ? process.env.USERNAME : process.env.USER");
+
+    // The user-less synthetic PHI fixture with no PGUSER, so pg would fall back to the OS user.
+    const userless = (osUser: Record<string, string | undefined>) =>
+      validEnv({ ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret, PGUSER: undefined, ...osUser });
+    const check = (osUser: Record<string, string | undefined>, platform: string) => {
+      const result = runPreflight(userless(osUser), { platform });
+      return { ok: result.ok, names: failureNames(result), result };
+    };
+
+    // The Astra repro: Linux, only USERNAME names the PHI role, so pg's role would be undefined.
+    for (const platform of ["linux", "darwin"]) {
+      for (const osUser of [{ USERNAME: "ccm_sync_phi" }, { USER: "", USERNAME: "ccm_sync_phi" }]) {
+        const outcome = check(osUser, platform);
+        expect(outcome.ok, `${platform} ${JSON.stringify(osUser)}`).toBe(false);
+        expect(outcome.names).toEqual(["DATABASE_URL"]);
+        expect(JSON.stringify(outcome.result)).not.toContain("ccm_sync_phi");
+      }
+      // USER is the variable pg reads here: a PHI USER passes even when USERNAME names a non-PHI role, and a
+      // non-PHI USER fails even when USERNAME names the PHI role.
+      expect(check({ USER: "ccm_sync_phi", USERNAME: "ccm_sync_prod_rehearsal" }, platform).ok).toBe(true);
+      expect(check({ USER: "ccm_sync_phi" }, platform).ok).toBe(true);
+      expect(check({ USER: "ccm_sync_prod_rehearsal", USERNAME: "ccm_sync_phi" }, platform).names).toEqual(["DATABASE_URL"]);
+    }
+
+    // win32 mirrors it: only USERNAME counts.
+    expect(check({ USER: "ccm_sync_phi" }, "win32").names).toEqual(["DATABASE_URL"]);
+    expect(check({ USER: "ccm_sync_phi", USERNAME: "" }, "win32").names).toEqual(["DATABASE_URL"]);
+    expect(check({ USERNAME: "ccm_sync_phi" }, "win32").ok).toBe(true);
+    expect(check({ USER: "ccm_sync_prod_rehearsal", USERNAME: "ccm_sync_phi" }, "win32").ok).toBe(true);
+    expect(check({ USER: "ccm_sync_phi", USERNAME: "ccm_sync_prod_rehearsal" }, "win32").names).toEqual(["DATABASE_URL"]);
+
+    // Without an option the check uses this process's platform, exactly as the installed pg does.
+    const hostVariable = process.platform === "win32" ? "USERNAME" : "USER";
+    const otherVariable = hostVariable === "USER" ? "USERNAME" : "USER";
+    expect(runPreflight(userless({ [hostVariable]: "ccm_sync_phi" })).ok).toBe(true);
+    expect(failureNames(runPreflight(userless({ [otherVariable]: "ccm_sync_phi" })))).toEqual(["DATABASE_URL"]);
+
+    // A URL user or PGUSER still wins over the OS user on every platform.
+    for (const platform of ["linux", "win32"]) {
+      expect(check({ PGUSER: "ccm_sync_phi" }, platform).ok).toBe(true);
+    }
   });
 
   // Astra round 9 P1: when DATABASE_URL omits the host or database name, pg uses PGHOST (then localhost) and
@@ -1156,18 +1222,19 @@ describe("web sync production preflight", () => {
       // URL omits the user; only the shell sets PGUSER (or the OS user).
       { file: { DATABASE_URL: "postgres://db.example.invalid:5432/ccm", PGUSER: undefined }, shell: { PGUSER: "ccm_sync_phi" } },
       { file: { DATABASE_URL: "postgres://db.example.invalid:5432/ccm", PGUSER: undefined }, shell: { USER: "ccm_sync_phi" } },
+      { file: { DATABASE_URL: "postgres://db.example.invalid:5432/ccm", PGUSER: undefined }, shell: { USERNAME: "ccm_sync_phi" } },
       // URL omits the database; only the shell sets PGDATABASE.
       { file: { DATABASE_URL: "postgres://db.example.invalid:5432" }, shell: { PGDATABASE: "ccm" } }
     ];
     for (const { file, shell } of shellOnlyCases) {
       const outcome = runPreflightCli({ ...targetFile, ...file }, shell);
       expect(outcome.status, JSON.stringify({ file, shell })).toBe(1);
-      // A shell-only PG* variable is also reported by name; USER is not an improvement-relevant variable.
+      // A shell-only PG* variable is also reported by name; USER and USERNAME are not improvement-relevant variables.
       const shellOnlyNames = Object.keys(shell).filter((name) => name.startsWith("PG"));
       expect(cliFailureNames(outcome.stdout), JSON.stringify({ file, shell })).toEqual([...shellOnlyNames, "DATABASE_URL"]);
       // Supplying the same value from the env file passes.
       const fromFile = runPreflightCli({ ...targetFile, ...file, ...shell }, {});
-      expect(fromFile.status, JSON.stringify({ file, shell }) + fromFile.stdout).toBe(shell.USER ? 1 : 0);
+      expect(fromFile.status, JSON.stringify({ file, shell }) + fromFile.stdout).toBe(shell.USER || shell.USERNAME ? 1 : 0);
     }
 
     // pg defaults are not assumed for the target: no PGHOST (localhost), no PGPORT (5432), no PGUSER (the OS user,
@@ -1176,6 +1243,8 @@ describe("web sync production preflight", () => {
       { DATABASE_URL: "postgres:///ccm" },
       { DATABASE_URL: "postgres://db.example.invalid/ccm", PGPORT: undefined },
       { DATABASE_URL: "postgres://db.example.invalid:5432/ccm", PGUSER: undefined, USER: "ccm_sync_phi" },
+      { DATABASE_URL: "postgres://db.example.invalid:5432/ccm", PGUSER: undefined, USERNAME: "ccm_sync_phi" },
+      { DATABASE_URL: "postgres://db.example.invalid:5432/ccm", PGUSER: undefined, USER: "ccm_sync_phi", USERNAME: "ccm_sync_phi" },
       { DATABASE_URL: "postgres://db.example.invalid:5432", PGUSER: "ccm" }
     ] as Array<Record<string, string | undefined>>) {
       const outcome = runPreflightCli({ ...targetFile, ...file }, {});

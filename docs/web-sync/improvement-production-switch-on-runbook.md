@@ -395,45 +395,113 @@ So against the real production env, both scripts are expected to `PASS`. Step 2 
 1. **Run the gates from a fresh extraction of the verified release commit, never from a working tree.** `git rev-parse HEAD` does not cover uncommitted edits: an unstaged change to either gate script leaves `HEAD` unchanged, and the script that reads the production credentials would then not be the file R3d verified. So Tina extracts the exact release tree into a new private temporary directory, as R3d-neg does, and runs both scripts from there. In the clone where Release Branch Verification passed, with `REL` set as in R1:
 
    ```sh
-   git cat-file -t "$REL"                                  # expect: commit
-   git rev-parse origin/eddie/improvement-release-bd83734  # expect: equals $REL (the reviewed head)
    GATE_TMP=$(mktemp -d)                                   # a new directory that only Tina's user can read
-   git archive "$REL" sync-backend scripts | tar -x -C "$GATE_TMP"
-                                                           # expect: no output
-   for p in scripts/web-sync-phi-production-gate.mjs scripts/web-sync-production-preflight.mjs; do
-     if test "$(git hash-object --no-filters "$GATE_TMP/$p")" = "$(git rev-parse "$REL:$p")"; then echo "extract-ok $p"; else echo "EXTRACT-MISMATCH $p"; fi
-   done                                                    # expect: two extract-ok lines, no EXTRACT-MISMATCH
-   (cd "$GATE_TMP/sync-backend" && npm ci)                 # installs the release lockfile's dotenv and pg parser
+   ( set -euo pipefail
+     case "$GATE_TMP" in /?*) ;; *) echo 'STOP: mktemp gave no absolute directory'; exit 1;; esac
+     rel_commit=$(git rev-parse --verify --quiet "$REL^{commit}") || { echo 'STOP: REL is not a commit in this clone'; exit 1; }
+     branch_head=$(git rev-parse --verify --quiet 'origin/eddie/improvement-release-bd83734^{commit}') \
+       || { echo 'STOP: release branch not fetched'; exit 1; }
+     test "$branch_head" = "$rel_commit" || { echo 'STOP: release branch head is not the reviewed REL'; exit 1; }
+     git archive "$rel_commit" sync-backend scripts | tar -x -C "$GATE_TMP" || exit 1
+     for p in scripts/web-sync-phi-production-gate.mjs scripts/web-sync-production-preflight.mjs; do
+       want=$(git rev-parse --verify --quiet "$rel_commit:$p") || { echo "EXTRACT-MISMATCH $p"; exit 1; }
+       got=$(git hash-object --no-filters "$GATE_TMP/$p") || { echo "EXTRACT-MISMATCH $p"; exit 1; }
+       { test -n "$want" && test "$got" = "$want"; } || { echo "EXTRACT-MISMATCH $p"; exit 1; }
+       echo "extract-ok $p"
+     done
+     cd "$GATE_TMP/sync-backend" || exit 1
+     npm ci || exit 1                                      # installs the release lockfile's dotenv and pg parser
+     echo extraction-ready )
+                                                           # expect: two extract-ok lines, npm ci output, then extraction-ready
    ```
 
-   Do not use a checkout of `main`, `bd83734`, or the #164 branch alone, and do not run either gate script from any working tree, including one at the release head. An `EXTRACT-MISMATCH` is a stop. Both scripts load `dotenv` and the `pg` parser from `../sync-backend/node_modules` relative to their own location, so in the extraction they load the packages that `npm ci` just installed from the release lockfile. `npm ci` runs before any env file exists or is read. The scripts are not in the Render Docker image, so this step does not change what is deployed. When Step 1A is recorded, remove the extraction (`rm -rf "$GATE_TMP"`); it never holds an env file.
+   Do not use a checkout of `main`, `bd83734`, or the #164 branch alone, and do not run either gate script from any working tree, including one at the release head. Any `STOP` or `EXTRACT-MISMATCH` line, or a missing `extraction-ready`, is a stop. The block runs in a subshell with `set -euo pipefail` and an explicit `|| exit 1` on every step, so the first failed step ends the block without closing Tina's terminal, and nothing after it runs. An empty blob ID never counts as a match. Only `GATE_TMP` stays set in the session, for items 3 and later; it is not a credential. Both scripts load `dotenv` and the `pg` parser from `../sync-backend/node_modules` relative to their own location, so in the extraction they load the packages that `npm ci` just installed from the release lockfile. `npm ci` runs before any env file exists or is read. The scripts are not in the Render Docker image, so this step does not change what is deployed. When Step 1A is recorded, remove the extraction (`rm -rf "$GATE_TMP"`); it never holds an env file.
 2. **Owner-only env files, outside every checkout.** The two gate env files hold the production `DATABASE_URL` (with its password) and the new `IMPROVEMENT_HASH_SECRET`. `.gitignore` only keeps a file out of ordinary Git staging. It gives no protection against other local users or processes. So the files live in their own directory, outside every Git checkout and outside any folder that syncs to a cloud service, readable and writable only by Tina's user. The names stay the ones `phi-production-runbook.md` uses:
    - `.env.phi-production-preflight.local` is for the preflight.
    - `.env.phi-production.local` is for the PHI gate.
 
-   **Creating them (before any value is typed).** On her own machine, Tina creates the directory and two empty files with owner-only permissions. `mkdir` fails if the directory already exists, and `set -C` makes `>` fail if a file already exists, so nothing existing is truncated or followed:
+   There are two separate paths: **creating** new files (Path A) and **migrating** a file that already exists (Path B). Use Path A only when neither file exists anywhere on the machine. If either one exists, for example from earlier `phi-production-runbook.md` work at a checkout root, use Path B for it, and never run Path A. Each block below runs in its own subshell with `set -euo pipefail` and an explicit `|| exit 1` on every step that matters, so the first failed step ends that block, prints a `STOP` or upper-case finding, and runs nothing after it, without closing Tina's terminal. The blocks run in Bash and in zsh (the macOS default). They print names only, never file contents.
+
+   **Path A: creating them (before any value is typed).** On her own machine, Tina creates the directory and two empty files with owner-only permissions. `mkdir` fails if the directory already exists, and `set -C` makes `>` fail if a file already exists, so nothing existing is truncated or followed:
 
    ```sh
-   PHI_GATE_DIR="$HOME/.ccm-phi-gate-private"
-   (umask 077 && mkdir "$PHI_GATE_DIR")                    # expect: no output (an error: the directory exists; use the checks below)
-   (umask 077 && set -C && : > "$PHI_GATE_DIR/.env.phi-production-preflight.local" \
-     && : > "$PHI_GATE_DIR/.env.phi-production.local")     # expect: no output
+   ( set -euo pipefail
+     PHI_GATE_DIR="$HOME/.ccm-phi-gate-private"
+     umask 077
+     mkdir "$PHI_GATE_DIR" || { echo 'STOP: the directory already exists; use Path B, not Path A'; exit 1; }
+     set -C
+     : > "$PHI_GATE_DIR/.env.phi-production-preflight.local" || exit 1
+     : > "$PHI_GATE_DIR/.env.phi-production.local" || exit 1
+     echo create-ok )                                      # expect: create-ok
    ```
 
-   **Checking them (before every update, and again before every gate run).** The check prints names only, never contents. It confirms that the directory is a real directory owned by Tina's user with mode `700`, and that each file is a regular file (not a symlink), owned by Tina's user, mode `600`, with exactly one link:
+   **Path B: migrating a file that already exists.** Do not copy it, and do not run Path A first: Path A would leave empty files at the destinations, and a move onto an occupied name can be skipped silently (`mv -n` on some systems), so the checks would then pass on the empty files while the credential-bearing original stayed in the checkout. Path B creates only the private directory (if it is not there yet) and never creates a destination file.
+
+   Before the block, Tina looks at each existing file where it is now, with the same file conditions as the check below. If it is a symlink, has more than one link, or is owned by another user, stop and ask Tina; do not update or move it. If it passes every part except the mode (it is wider than `600`), Tina runs `chmod 600` on it and decides herself whether the values in it need rotation, because another local account could have read them. Then she runs this block once per existing file, editing only the `SRC` line to that file's absolute path:
 
    ```sh
-   PHI_GATE_DIR="$HOME/.ccm-phi-gate-private"
-   test -n "$(find "$PHI_GATE_DIR" -maxdepth 0 -type d -user "$(id -u)" -perm 700 -print)" && echo dir-private-ok
-   for f in .env.phi-production-preflight.local .env.phi-production.local; do
-     if test -n "$(find "$PHI_GATE_DIR/$f" -maxdepth 0 -type f -user "$(id -u)" -perm 600 -links 1 -print 2>/dev/null)"; then echo "file-private-ok $f"; else echo "FILE-NOT-PRIVATE $f"; fi
-   done                                                    # expect: dir-private-ok, two file-private-ok lines
-   ls -A "$PHI_GATE_DIR"                                   # expect: exactly the two file names
+   ( set -euo pipefail
+     PHI_GATE_DIR="$HOME/.ccm-phi-gate-private"
+     SRC=/absolute/path/to/the/existing/.env.phi-production.local   # edit this line only
+     umask 077
+     case "$SRC" in /?*) ;; *) echo 'STOP: SRC is not an absolute path'; exit 1;; esac
+     NAME=$(basename "$SRC") || exit 1
+     case "$NAME" in .env.phi-production-preflight.local|.env.phi-production.local) ;;
+       *) echo 'STOP: SRC is not one of the two gate env file names'; exit 1;; esac
+     DST="$PHI_GATE_DIR/$NAME"
+     # 1. The source is a regular file, owned by Tina's user, mode 600, one link (no symlink, no hard link).
+     test -n "$(find "$SRC" -maxdepth 0 -type f -user "$(id -u)" -perm 600 -links 1 -print 2>/dev/null)" \
+       || { echo "SOURCE-NOT-PRIVATE $NAME"; exit 1; }
+     # 2. Only the directory is created here, and only if nothing is at that path. Otherwise it must pass the check.
+     if test ! -e "$PHI_GATE_DIR" && test ! -L "$PHI_GATE_DIR"; then mkdir "$PHI_GATE_DIR" || exit 1; fi
+     test -n "$(find "$PHI_GATE_DIR" -maxdepth 0 -type d -user "$(id -u)" -perm 700 -print)" \
+       || { echo DIR-NOT-PRIVATE; exit 1; }
+     # 3. The destination must be absent: no file (not even an empty one), no symlink, no directory.
+     { test ! -e "$DST" && test ! -L "$DST"; } || { echo "STOP: $NAME already exists in the private directory"; exit 1; }
+     # 4. Fingerprint the source in memory (never printed), move it, then prove the move really happened.
+     BEFORE=$(cksum < "$SRC") || exit 1
+     mv -n "$SRC" "$DST" || exit 1
+     { test ! -e "$SRC" && test ! -L "$SRC"; } || { echo "MOVE-SKIPPED $NAME: the original is still in place"; exit 1; }
+     test -n "$(find "$DST" -maxdepth 0 -type f -user "$(id -u)" -perm 600 -links 1 -print 2>/dev/null)" \
+       || { echo "DEST-NOT-PRIVATE $NAME"; exit 1; }
+     AFTER=$(cksum < "$DST") || exit 1
+     test "$AFTER" = "$BEFORE" || { echo "DEST-NOT-THE-MOVED-FILE $NAME"; exit 1; }
+     echo "migrate-ok $NAME" )                             # expect: migrate-ok and the file name
    ```
 
-   Any other result is a stop: do not type a value into a file that fails the check. If an editor leaves a backup or swap file in the directory, delete it, then re-run the check. An editor that saves by replacing the file can change its mode, which is why the check runs again before every gate run.
+   `migrate-ok` means all of these held: the original name no longer exists, the destination is a private regular file, and its content checksum equals the checksum the source had just before the move, so it is the checked file and not an empty or substituted one. The checksum stays in a shell variable inside the subshell and is never printed. `MOVE-SKIPPED`, `DEST-NOT-PRIVATE`, or `DEST-NOT-THE-MOVED-FILE` is a stop: ask Tina, and do not edit either file. If only one of the two files existed, Tina creates the other one afterwards, empty, with this block (it refuses an existing name and never touches the migrated file):
 
-   **Files that already exist** (for example from earlier `phi-production-runbook.md` work at a checkout root). Do not copy them. Run the same check on each file where it is now, with `PHI_GATE_DIR` set to the directory that holds it (there, only the two file lines count; a checkout root is not expected to pass `dir-private-ok`). If a file is a symlink, has more than one link, or is owned by another user, stop and ask Tina; do not update or move it. If it passes every part except the mode (it is wider than `600`), Tina runs `chmod 600` on it, re-runs the check, and decides herself whether the values in it need rotation, because another local account could have read them. Then she moves it into the private directory with `mv -n` (it refuses to overwrite) and re-runs the check there. Only then does she update it.
+   ```sh
+   ( set -euo pipefail
+     PHI_GATE_DIR="$HOME/.ccm-phi-gate-private"
+     NAME=.env.phi-production.local                        # edit: the one name that did not exist anywhere
+     case "$NAME" in .env.phi-production-preflight.local|.env.phi-production.local) ;;
+       *) echo 'STOP: not a gate env file name'; exit 1;; esac
+     test -n "$(find "$PHI_GATE_DIR" -maxdepth 0 -type d -user "$(id -u)" -perm 700 -print)" \
+       || { echo DIR-NOT-PRIVATE; exit 1; }
+     umask 077
+     set -C
+     : > "$PHI_GATE_DIR/$NAME" || { echo "STOP: $NAME already exists"; exit 1; }
+     echo "create-ok $NAME" )                              # expect: create-ok and the file name
+   ```
+
+   **Checking them (after Path A or Path B, before every update, and again before every gate run).** The check confirms that the directory is a real directory owned by Tina's user with mode `700`, that each file is a regular file (not a symlink), owned by Tina's user, mode `600`, with exactly one link, and that the directory holds nothing else:
+
+   ```sh
+   ( set -euo pipefail
+     PHI_GATE_DIR="$HOME/.ccm-phi-gate-private"
+     test -n "$(find "$PHI_GATE_DIR" -maxdepth 0 -type d -user "$(id -u)" -perm 700 -print)" \
+       || { echo DIR-NOT-PRIVATE; exit 1; }
+     for f in .env.phi-production-preflight.local .env.phi-production.local; do
+       test -n "$(find "$PHI_GATE_DIR/$f" -maxdepth 0 -type f -user "$(id -u)" -perm 600 -links 1 -print 2>/dev/null)" \
+         || { echo "FILE-NOT-PRIVATE $f"; exit 1; }
+     done
+     entries=$(ls -A "$PHI_GATE_DIR" | wc -l | tr -d ' ') || exit 1
+     test "$entries" = 2 || { echo 'UNEXPECTED-ENTRIES: run ls -A on the directory (names only)'; exit 1; }
+     echo private-check-ok )                               # expect: private-check-ok
+   ```
+
+   Any other result is a stop: do not type a value into a file that fails the check. If an editor leaves a backup or swap file in the directory, delete it, then re-run the check. An editor that saves by replacing the file can change its mode, which is why the check runs again before every gate run (item 3 runs it itself). After a Path B migration, the original location no longer holds the file; never move or copy it back.
 
 
    Each file holds the current production values from their three sources (see "Manual file-to-production match" below: the backend service env, the web static site's build env, and the deployed web CSP), plus the proposed changes: `IMPROVEMENT_SYSTEM_ENABLED=true` and the Step 1 `IMPROVEMENT_HASH_SECRET`. If Step 6 ordering B is chosen, add the proposed `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` value too, so that the files match the proposed env. Tina enters the values herself. Nobody else sees them, and the files are never committed, attached, or pasted anywhere.
@@ -445,43 +513,82 @@ So against the real production env, both scripts are expected to `PASS`. Step 2 
 
      How the preflight treats a `%` in the database-name part of `DATABASE_URL` (#164 at `80195638`; re-check on `PR164_REVIEWED_SHA_PLACEHOLDER`): a raw space, a control character, or a **malformed** escape (a `%` not followed by two hex digits) anywhere in the URL fails. A **well-formed** escape passes when the database name that the installed `pg` parser resolves from the URL equals the declaration. For example, a URL that spells a hyphen as `%2D` passes against a declaration typed with a plain `-`. That is a parser-resolved match, and it is correct: it is the name the backend connects to. If the parser cannot be loaded, any `%` in the database-name part fails closed.
 
-     A malformed escape and a target mismatch (a different host, port, or database name) give the same `DATABASE_URL` finding, by name only. If the preflight reports it, Tina compares privately, on her own screen, the declaration she typed with the connection details. If the declaration differs, she fixes the declaration. If the declaration matches the connection details, the problem is in `DATABASE_URL` itself (a malformed escape, or it points at another database): stop and ask Tina. Never edit `DATABASE_URL`, and never change the declaration away from what Render displays, to make the check pass.
+     **One finding name, many causes.** The preflight reports every rejected database setting as the same `DATABASE_URL` finding, by name only. A malformed escape and a target mismatch (a different host, port, or database name) are two of the causes, but not the only ones. At #164 head `446853ab`, the same finding also comes from settings that can be present even when the declarations match Render, the URL is well formed, and it points at the correct database. Examples: startup options (an `options` query parameter, or `PGOPTIONS` in the env file); `uselibpqcompat=true` together with `sslmode=verify-ca` and no `sslrootcert` (the installed `pg` refuses that before connecting); a target-changing query parameter (`host`, `hostaddr`, `port`, `user`, `database`, `dbname`, `service`, `servicefile`); an effective role that is unknown or a non-PHI role; or a host, port, user, or database that neither the URL nor the file's `PG*` variable sets. The full list of failure criteria is the action text the preflight prints on the `DATABASE_URL` line under "Failed checks". It names conditions only, never a value. Re-check it on `PR164_REVIEWED_SHA_PLACEHOLDER`.
+
+     If the preflight reports the `DATABASE_URL` finding:
+     1. Tina compares privately, on her own screen, the three declarations she typed with the connection details. If a declaration differs, she fixes the declaration, re-runs the item 2 check, and re-runs the gates.
+     2. If the declarations match the connection details, she reads the **full** failure criteria (the printed action text) and checks privately, against the backend's actual `DATABASE_URL` and any `PG*` value in the file, which criterion it meets. Only after the other criteria are ruled out does she treat it as a malformed URL or a wrong database.
+     3. Whatever the cause, stop and ask Tina before Step 2. There is no waiver path. Never edit `DATABASE_URL`, never add, remove, or change a query parameter or a `PG*` value in the file away from the backend's actual values, and never change a declaration away from what Render displays, to make the check pass. A cause that is a real production setting (for example startup options on the backend's `DATABASE_URL`) is a separate decision for Tina, outside this runbook.
    - `PHI_DATABASE_PORT`: optional. Leave it out when the port for the chosen hostname is `5432`, which is the default. Otherwise set it to the port shown for that same hostname.
 
    Copy these three from the connection-detail fields. Never build them by cutting pieces out of a copied `DATABASE_URL`. The full `DATABASE_URL`, with its password, goes **only** into the untracked env file, as a current backend value. It is never copied, pasted, or typed anywhere else: not into chat, a note, a ticket, a screenshot, or another file. The three declarations are not secrets, but they are still not written down outside the env file. They are gate-only declarations: they are not set on any Render service.
 
    **PHI gate values in the preflight file too.** With the flag `true`, the preflight runs the PHI gate itself, on the preflight file. On the enabled `--env-file` path (item 3), it reads nothing from the shell. So `.env.phi-production-preflight.local` must also hold every PHI gate attestation, approval, and owner-window marker that `.env.phi-production.local` holds, with the same values. That includes `PHI_OWNER_GO_NO_GO_CONFIRMED` and the other `PHI_*_CONFIRMED` names. Both files must also hold `NODE_ENV=production` (the backend value, source (a) below). A gate value that is missing from a file is not filled in from anywhere: it fails, by name.
-3. From `"$GATE_TMP/sync-backend"` (the fresh extraction, item 1), run both scripts **with a scrubbed environment**, passing each private env file by absolute path (item 2). At the last committed #164 head checked here (`6b7c16d5`), only the improvement-relevant values come from the env file alone, and every other value is the file merged **over** the invoking process env (`{ ...process.env, ...fileEnv }`). The #164 revision being prepared for review generalizes this. Re-check all of the following on `PR164_REVIEWED_SHA_PLACEHOLDER` (R3d pins the files):
+3. Run both scripts from the fresh extraction (item 1) **with a scrubbed environment**, invoking each one by its verified absolute path under `"$GATE_TMP/scripts/"` and passing each private env file by absolute path (item 2). **Verified at #164 head `446853ab`:** both CLIs send `--env-file` through the same `evaluateEnvFileTarget` function (defined in `scripts/web-sync-phi-production-gate.mjs` and imported by the preflight), and it gives the behavior in the bullets below. The PHI gate calls it with `runPhiProductionGate`. The preflight calls it with `runPreflight`, and passes the file-only view as the database fallback environment, so its `PG*` fallbacks are read from the file too. #164 is still being revised (the env-file loader; see "Parsing" below), and the release pins whichever head is reviewed. So re-check all of the following on `PR164_REVIEWED_SHA_PLACEHOLDER` (R3d pins the files), not only on `446853ab`:
    - **Enabled `--env-file` path: the file alone.** Unless `IMPROVEMENT_SYSTEM_ENABLED` is an explicit `false`, **every** check of both scripts is evaluated against the reviewed env file alone. That includes `NODE_ENV=production`, the auth settings, the PHI owner go/no-go flag (`PHI_OWNER_GO_NO_GO_CONFIRMED`) and every other approval, confirmation, and owner-window flag, the resource and URL targets, the `PG*` and `PHI_DATABASE_*` database target, and the secrets. The shell is not merged in.
    - **Shell-only values never pass.** A variable that a check reads and that only the invoking shell sets never satisfies that check. It is reported as its own failure, by name only, never by value, and the result is `FAIL`. The same holds for any shell-only improvement-relevant variable.
    - **The disabled path is unchanged.** With an explicit `IMPROVEMENT_SYSTEM_ENABLED=false`, the file is still merged over the shell. This step never uses that path: the files hold `true`.
-   - **Parsing.** The env file is parsed with the `dotenv` package installed in `sync-backend/node_modules`, the one the backend itself loads. So an unquoted `#` starts an inline comment, a quoted `#` stays literal, and quotes, escapes, `export`, and multiline values follow `dotenv`. The scripts check the value the backend would read from the same text. If that package cannot be loaded, the script fails closed and asks for `npm ci` in `sync-backend/` (below).
+   - **Parsing.** The env file is parsed with the `dotenv` package installed in `sync-backend/node_modules`, the one the backend itself loads. So an unquoted `#` starts an inline comment, a quoted `#` stays literal, and quotes, escapes, `export`, and multiline values follow `dotenv`. The scripts check the value the backend would read from the same text. If that package cannot be loaded, the script fails closed and asks for `npm ci` in `sync-backend/` (below). At `446853ab`, the loader also rejects the whole file, naming only the variable, when a parsed value contains a NUL or another control character. The #164 revision in progress narrows that rejection to NUL only. Check which rule the reviewed head has; either way, the error names the variable and prints no value.
 
    If the reviewed #164 does **not** evaluate every enabled-path check against the file alone, or does not fail a shell-only value by name, stop: this plan describes a different gate, and it must be revised and reviewed again before Step 1A.
 
    The scrubbed run stays required anyway. It is defence in depth, and it is what lets the sanity checks below show that nothing came from the shell at all. `env -i` starts `node` with an empty environment. Only `PATH` is passed, so the shell can find `node`. Call `node` directly, not `npm run`, because npm adds its own `npm_*` variables to the environment.
 
+   Run the block in the same terminal session as item 1 (so `REL` and `GATE_TMP` are still set), from the clone where item 1 ran. It does not matter which directory that is: every path in the block is absolute.
+
    ```sh
-   cd "$GATE_TMP/sync-backend"                             # the fresh extraction, never a working tree
-   PHI_GATE_DIR="$HOME/.ccm-phi-gate-private"              # absolute; re-run the item 2 check first
-   # Sanity check 1: names (not values) that node still sees in the scrubbed environment.
-   env -i PATH="$PATH" node -e 'console.log(Object.keys(process.env).sort().join("\n"))'
-                                                        # expect: PATH, plus at most a few launcher names such as PWD
-   # Sanity check 2: none of those names is one the scripts read. Names only.
-   comm -12 \
-     <(env -i PATH="$PATH" node -e 'console.log(Object.keys(process.env).sort().join("\n"))' | sort) \
-     <(grep -ohE '\b[A-Z][A-Z0-9_]{3,}\b' ../scripts/web-sync-production-preflight.mjs ../scripts/web-sync-phi-production-gate.mjs | sort -u)
-                                                        # expect: no output
-   env -i PATH="$PATH" node ../scripts/web-sync-production-preflight.mjs --env-file "$PHI_GATE_DIR/.env.phi-production-preflight.local"
-   env -i PATH="$PATH" node ../scripts/web-sync-phi-production-gate.mjs --env-file "$PHI_GATE_DIR/.env.phi-production.local"
-   cd - >/dev/null
+   ( set -euo pipefail
+     PHI_GATE_DIR="$HOME/.ccm-phi-gate-private"
+     case "$GATE_TMP" in /?*) ;; *) echo 'STOP: GATE_TMP is not an absolute path'; exit 1;; esac
+     PREFLIGHT="$GATE_TMP/scripts/web-sync-production-preflight.mjs"
+     PHI_GATE="$GATE_TMP/scripts/web-sync-phi-production-gate.mjs"
+     # 1. Blob check of the exact files about to run. A mismatch or a lookup error ends the block here.
+     for p in "$PREFLIGHT" "$PHI_GATE"; do
+       rel_path="scripts/${p##*/}"
+       want=$(git rev-parse --verify --quiet "$REL:$rel_path") || { echo "EXTRACT-MISMATCH $rel_path"; exit 1; }
+       got=$(git hash-object --no-filters "$p") || { echo "EXTRACT-MISMATCH $rel_path"; exit 1; }
+       { test -n "$want" && test "$got" = "$want"; } || { echo "EXTRACT-MISMATCH $rel_path"; exit 1; }
+       echo "extract-ok $rel_path"
+     done
+     test -d "$GATE_TMP/sync-backend/node_modules" || { echo 'STOP: npm ci has not run in the extraction'; exit 1; }
+     # 2. The item 2 private-file check. Any failure ends the block here.
+     test -n "$(find "$PHI_GATE_DIR" -maxdepth 0 -type d -user "$(id -u)" -perm 700 -print)" \
+       || { echo DIR-NOT-PRIVATE; exit 1; }
+     for f in .env.phi-production-preflight.local .env.phi-production.local; do
+       test -n "$(find "$PHI_GATE_DIR/$f" -maxdepth 0 -type f -user "$(id -u)" -perm 600 -links 1 -print 2>/dev/null)" \
+         || { echo "FILE-NOT-PRIVATE $f"; exit 1; }
+     done
+     entries=$(ls -A "$PHI_GATE_DIR" | wc -l | tr -d ' ') || exit 1
+     test "$entries" = 2 || { echo 'UNEXPECTED-ENTRIES: run ls -A on the directory (names only)'; exit 1; }
+     echo private-check-ok
+     # 3. Into the fresh extraction. A failed cd ends the block here.
+     cd "$GATE_TMP/sync-backend" || exit 1
+     # 4. Sanity check 1: names (not values) that node still sees in the scrubbed environment.
+     env -i PATH="$PATH" node -e 'console.log(Object.keys(process.env).sort().join("\n"))' || exit 1
+     # 5. Sanity check 2: none of those names is one the scripts read. Names only. Any name ends the block here.
+     seen=$(env -i PATH="$PATH" node -e 'console.log(Object.keys(process.env).sort().join("\n"))' | sort) || exit 1
+     read_names=$(grep -ohE '\b[A-Z][A-Z0-9_]{3,}\b' "$PREFLIGHT" "$PHI_GATE" | sort -u) || exit 1
+     leak=$(comm -12 <(printf '%s\n' "$seen") <(printf '%s\n' "$read_names")) || exit 1
+     test -z "$leak" || { printf 'STOP: the node launcher injects checked name(s):\n%s\n' "$leak"; exit 1; }
+     echo scrub-ok
+     # 6. The two gates, by absolute path. Each exit status is printed; a FAIL does not skip the other report.
+     pre_rc=0
+     env -i PATH="$PATH" node "$PREFLIGHT" --env-file "$PHI_GATE_DIR/.env.phi-production-preflight.local" || pre_rc=$?
+     gate_rc=0
+     env -i PATH="$PATH" node "$PHI_GATE" --env-file "$PHI_GATE_DIR/.env.phi-production.local" || gate_rc=$?
+     echo "preflight exit status: $pre_rc; PHI gate exit status: $gate_rc" )
    ```
 
-   The shell expands `$PHI_GATE_DIR` before `env -i` runs, so each script receives an absolute path and the variable itself is not passed to `node`.
+   Expect, in order: two `extract-ok` lines, `private-check-ok`, the sanity check 1 names (`PATH`, plus at most a few launcher names such as `PWD`), `scrub-ok`, the preflight report, the PHI gate report, and `preflight exit status: 0; PHI gate exit status: 0`. Step 1A passes only if both reports say `PASS` and both exit statuses are `0`.
+
+   - **Nothing reads an env file before the checks pass.** The block runs in a subshell with `set -euo pipefail`, and every check has its own `|| exit 1`, so a failed blob check, a failed private-file check, a failed `cd`, or a launcher that injects a checked name ends the block before either env file is named to `node`. Any `STOP`, `EXTRACT-MISMATCH`, `DIR-NOT-PRIVATE`, `FILE-NOT-PRIVATE`, or `UNEXPECTED-ENTRIES` line is a stop. An unset `REL`, `GATE_TMP`, or `HOME` also ends it (`set -u`). Ending the subshell does not close Tina's terminal.
+   - **Absolute script paths.** Both scripts are invoked as `"$GATE_TMP/scripts/…"`, the same files the blob check just verified, never as a relative `../scripts/` path. So even if the block were started from a working-tree `sync-backend/`, it could not run working-tree code with the credential files. The `cd` into the extraction is kept only so that the scripts' working directory is the extraction too.
+   - The shell expands `$PHI_GATE_DIR`, `$PREFLIGHT`, and `$PHI_GATE` before `env -i` runs, so each script receives absolute paths, and none of these variables is passed to `node`.
+   - The two gate runs are the only commands that open an env file, and each is allowed to fail without stopping the other, so both reports are shown. A non-zero exit status is a `FAIL` (see the rules below).
 
    These are the same scripts that `npm run preflight:production` and `npm run preflight:phi-production` call (`sync-backend/package.json`). Do not use the `npm run` forms for this step.
 
-   Sanity check 1 can show a few extra names besides `PATH`, because some `node` launchers (version-manager shims or wrapper scripts) set their own variables. That is acceptable only if sanity check 2 prints nothing. If sanity check 2 prints any name, for example `NODE_ENV`, the launcher is injecting a value the scripts check: stop, and use a `node` binary that does not. A `PASS` from a run that was not scrubbed does not count for Step 1A.
+   Sanity check 1 can show a few extra names besides `PATH`, because some `node` launchers (version-manager shims or wrapper scripts) set their own variables. That is acceptable only if sanity check 2 finds none of them in the scripts (the block prints `scrub-ok`). If sanity check 2 finds any name, for example `NODE_ENV`, the block prints it after `STOP: the node launcher injects checked name(s)` and ends before either env file is opened: the launcher is injecting a value the scripts check, so use a `node` binary that does not. A `PASS` from a run that was not scrubbed does not count for Step 1A.
 
    This was tried while the plan was written, on a local simulation of the release head with an empty synthetic env file. Both scripts ran in this form and reported `FAIL` (for example `NODE_ENV` and `AUTH_MODE` unset), which shows that nothing leaked in from the shell. A `FAIL` that names a variable as "set only in the reviewer's shell" means the scrub did not work or the file is missing that name: add the name to the file with its production value (source (a), (b), or (c) below, or a gate-only marker), or fix the scrub. Never add it to the shell.
 
@@ -1144,8 +1251,10 @@ Run this after the deploy that loaded the variable (6.3 under ordering A; Step 4
    set +x +v +a
    case $- in *[xva]*) echo 'shell tracing or allexport still on: stop'; exit 1;; esac
    unset CCM_TOKEN CCM_SUB
-   read -rs -p 'Bearer token (not echoed): ' CCM_TOKEN; echo
-   read -rs -p 'Step 5 OIDC sub (not echoed): ' CCM_SUB; echo
+   read -rs -p 'Bearer token (not echoed): ' CCM_TOKEN || { echo; echo 'no token read: stop'; exit 1; }; echo
+   read -rs -p 'Step 5 OIDC sub (not echoed): ' CCM_SUB || { echo; echo 'no sub read: stop'; exit 1; }; echo
+   test -n "$CCM_TOKEN" && test -n "$CCM_SUB" || { echo 'empty token or sub: stop'; exit 1; }
+   set -o pipefail
    curl -q -sS --proto '=https' --max-redirs 0 \
      -K <(printf 'header = "Authorization: Bearer %s"\n' "$CCM_TOKEN") \
      https://api.cliniccasemanager.app/v1/me \
@@ -1159,6 +1268,7 @@ Run this after the deploy that loaded the variable (6.3 under ordering A; Step 4
    ```
 
    - The block is for Bash (`read -s -p` and `<(…)` are Bash features).
+   - **Every failed step stops.** The block is not wrapped in a subshell, because the POST in step 3 must reuse the same `CCM_TOKEN` in the same session. So each step that can fail has its own `|| exit 1` instead: tracing or `allexport` still on, a `read` that ends without input, or an empty token or subject. `exit` ends this terminal session, which also discards both variables; open a clean one and start the step again. `set -o pipefail` makes a failed `curl` fail the pipeline too. The `node` side already prints `no match` for anything that is not a `/v1/me` body, so a failed request can never print `match`.
    - `set +x +v +a` comes **before** the token is read. With shell tracing (`set -x`, `xtrace`) on, the shell prints each command after expansion, so the `printf` line would print the expanded bearer token to the terminal or to a trace file (`BASH_XTRACEFD`). With `allexport` (`set -a`) on, every variable the shell assigns, including the two `read`s, is exported, so `CCM_TOKEN` and `CCM_SUB` would land in the environment of `curl`, `node`, and every later child process, where a crash report, a debug option, or another process's view of the environment could expose them. Turning tracing off does not turn `allexport` off; `+a` does. The `case` line stops if tracing or `allexport` is still on. If the session was started with either (for example `bash -x`, or a profile that sets `set -a`), close it and open a clean one. Do not turn either back on in this session.
    - `unset CCM_TOKEN CCM_SUB` comes after `+a` and before the `read`s. A variable inherited from the parent environment (or exported earlier in the session) keeps its export attribute when `read` assigns it, even with `allexport` off. `unset` removes the variable together with that attribute, so the values read next are plain shell variables that no child process inherits.
    - The subject reaches `node` only through file descriptor 3 (`3< <(printf '%s' "$CCM_SUB")`), the same private-pipe pattern as the header. It is not on any command line and not in `node`'s environment. `printf` is a shell built-in. An empty subject never prints `match`.

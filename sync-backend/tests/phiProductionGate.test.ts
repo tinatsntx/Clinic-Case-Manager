@@ -1206,6 +1206,13 @@ describe("PHI production resource gate: owner data-classification option", () =>
       ["hyphen-joined H.I.P.A.A. acronym", "2026-11-24:H.I.P.A.A.-compliant"],
       ["parenthesized H.I.P.A.A. acronym", "2026-11-24:synthetic note (H.I.P.A.A.)"],
       ["semicolon after B.A.A. acronym", "2026-11-24:synthetic B.A.A.; signed"],
+      ["spaced B A A acronym", "2026-11-24:synthetic B A A note"],
+      ["slash-joined Business/Associate", "2026-11-24:synthetic Business/Associate note"],
+      ["hyphen-joined b-a-a-confirmed", "2026-11-24:synthetic b-a-a-confirmed note"],
+      ["dotted plural B.A.A.s", "2026-11-24:synthetic B.A.A.s on file"],
+      ["plural BAAs", "2026-11-24:synthetic BAAs on file"],
+      ["possessive BAA's", "2026-11-24:synthetic BAA's scope"],
+      ["hyphen-joined HIPAA-covered", "2026-11-24:synthetic HIPAA-covered note"],
       ["at sign", "2026-11-24:synthetic-owner@example.invalid record"],
       ["newline", "2026-11-24:synthetic owner record\nSYNTHETIC_SECOND_LINE=1"],
       ["credentialed URL", ["2026-11-24:postgres", "//u:p@h/db"].join(":")],
@@ -1237,7 +1244,7 @@ describe("PHI production resource gate: owner data-classification option", () =>
           "CCM_DATA_CLASSIFICATION_RECORD <source> must not mention a BAA, business associate, or HIPAA; it records only where the owner's determination was made."
       }
     ]);
-    // Each normalized variant (case folded; runs of spaces, hyphens, and underscores collapsed) gets only that finding.
+    // Each case and separator variant of "business associate" gets only that finding.
     for (const source of [
       "business-associate agreement signed",
       "Business  Associate Agreement signed",
@@ -1247,8 +1254,8 @@ describe("PHI production resource gate: owner data-classification option", () =>
       const variant = runPhiProductionGate(ownerNotPhiEnv({ CCM_DATA_CLASSIFICATION_RECORD: `2026-11-24:${source}` }));
       expect(variant.failures, source).toEqual(baaMention.failures);
     }
-    // Punctuated acronyms: a token (split on anything but letters, digits, and "."; dots removed) or a joined token
-    // (split on anything but letters, digits, ".", "-", and "_"; those removed) that is "baa" or "hipaa".
+    // Letters-only check: with every character other than a-z removed (after lowercasing), the source must not contain
+    // "baa", "hipaa", or "businessassociate", so spaced, punctuated, joined, plural, and possessive forms all fail.
     for (const source of [
       "B.A.A. signed",
       "H.I.P.A.A. compliant",
@@ -1257,7 +1264,14 @@ describe("PHI production resource gate: owner data-classification option", () =>
       "Agreement signed (B.A.A.)",
       "H.I.P.A.A.-compliant",
       "synthetic note (H.I.P.A.A.)",
-      "synthetic B.A.A.; signed"
+      "synthetic B.A.A.; signed",
+      "synthetic B A A note",
+      "synthetic Business/Associate note",
+      "synthetic b-a-a-confirmed note",
+      "synthetic B.A.A.s on file",
+      "synthetic BAAs on file",
+      "synthetic BAA's scope",
+      "synthetic HIPAA-covered note"
     ]) {
       const variant = runPhiProductionGate(ownerNotPhiEnv({ CCM_DATA_CLASSIFICATION_RECORD: `2026-11-24:${source}` }));
       expect(variant.failures, source).toEqual(baaMention.failures);
@@ -1265,13 +1279,21 @@ describe("PHI production resource gate: owner data-classification option", () =>
     // Her spelling "HIPPA", an ordinary source, and ordinary words that merely contain the letters are not forbidden.
     for (const source of [
       "synthetic chat, HIPPA workspace",
+      "HIPPA workspace",
       "H.I.P.P.A. workspace note",
       "owner chat with Casey 10:14 and 10:40 AM CT",
-      "synthetic bazaar notes, abacus ref"
-    ]) {
+      "synthetic bazaar notes, abacus ref",
+      "bazaar",
+      "abacus"
+    ].map((source) => (source.length < 10 ? `synthetic ${source}` : source))) {
       const allowed = runPhiProductionGate(ownerNotPhiEnv({ CCM_DATA_CLASSIFICATION_RECORD: `2026-11-24:${source}` }));
       expect(allowed.ok, `${source}: ${JSON.stringify(allowed.failures)}`).toBe(true);
     }
+    // Accepted false positive (fail closed by design): "Baader" contains the letters "baa", so it fails. The source is
+    // never printed, so the operator only has to reword the note.
+    const falsePositive = runPhiProductionGate(ownerNotPhiEnv({ CCM_DATA_CLASSIFICATION_RECORD: "2026-11-24:owner chat Baader" }));
+    expect(falsePositive.ok).toBe(false);
+    expect(falsePositive.failures).toEqual(baaMention.failures);
 
     // Boundary lengths: 10 and 160 source characters pass, and an inner space is fine.
     for (const source of ["s".repeat(10), "s".repeat(160), `x${" ".repeat(8)}y`, `${"s".repeat(80)} ${"s".repeat(79)}`, "Owner chat (synthetic); ref 01/02, item_3 - ok.'"]) {
@@ -1330,7 +1352,7 @@ describe("PHI production resource gate: owner data-classification option", () =>
       expect(result.ok, baa).toBe(false);
       expect(failureNames(result), baa).toEqual(["PHI_VENDOR_BAA_CONFIRMED"]);
       expect(result.failures[0].action).toBe(
-        "PHI_VENDOR_BAA_CONFIRMED must be absent or false (an empty or blank value fails) with CCM_DATA_CLASSIFICATION=owner_determined_not_phi; the owner determination is not a BAA attestation and cannot be combined with one."
+        "PHI_VENDOR_BAA_CONFIRMED must be absent or an explicit false value (false, 0, no, or off; false is recommended) with CCM_DATA_CLASSIFICATION=owner_determined_not_phi; an empty or blank value fails. The owner determination is not a BAA attestation and cannot be combined with one."
       );
       expect(formatReport(result)).toContain("Status: FAIL");
     }

@@ -181,7 +181,7 @@ SEED_SYNTHETIC_DATA=false
 RUN_MIGRATIONS_ON_START=false
 ```
 
-Owner data-classification option: Tina Whatley recorded on Nov 24, 2026 her own determination that CCM is not PHI (quoted in `improvement-production-switch-on-runbook.md`, "The iPhone Gate Conflict"). It is not a BAA. To use it, replace the first five lines of the block above with these lines and leave `PHI_VENDOR_BAA_CONFIRMED` out (or set it to `false`; any other value fails, including an empty `PHI_VENDOR_BAA_CONFIRMED=` line). Every other line stays as above, and the gate must still print `PASS`. The gate prints that the record is valid and its date, never the record's source text.
+Owner data-classification option: Tina Whatley recorded on Nov 24, 2026 her own determination that CCM is not PHI (quoted in `improvement-production-switch-on-runbook.md`, "The iPhone Gate Conflict"). It is not a BAA. To use it, replace the first five lines of the block above with these lines and leave `PHI_VENDOR_BAA_CONFIRMED` out or set it to an explicit false value (`false`, `0`, `no`, or `off`; `false` is recommended). An empty or blank value, including an empty `PHI_VENDOR_BAA_CONFIRMED=` line, fails. Every other line stays as above, and the gate must still print `PASS`. The gate prints that the record is valid and its date, never the record's source text.
 
 ```text
 CCM_DATA_CLASSIFICATION=owner_determined_not_phi

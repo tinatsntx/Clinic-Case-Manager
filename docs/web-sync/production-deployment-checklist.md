@@ -234,7 +234,7 @@ SEED_SYNTHETIC_DATA=false
 RUN_MIGRATIONS_ON_START=false
 ```
 
-Owner data-classification option (`CCM_DATA_CLASSIFICATION=owner_determined_not_phi`): this records the owner's own Nov 24, 2026 determination that CCM is not PHI. It is not a BAA attestation. Instead of `PHI_PRODUCTION_RESOURCE_CONFIRMATION`, `PHI_OWNER_GO_NO_GO_CONFIRMED`, `PHI_VENDOR_BAA_CONFIRMED`, `PHI_BACKUP_RESTORE_CONFIRMED`, and `PHI_LOG_REVIEW_CONFIRMED`, the file then sets the lines below, with `PHI_VENDOR_BAA_CONFIRMED` absent or `false` (an empty or blank value fails). All other values above are unchanged, and the gate must still print `PASS`. The gate prints that the record is valid and its date, never the record's source text.
+Owner data-classification option (`CCM_DATA_CLASSIFICATION=owner_determined_not_phi`): this records the owner's own Nov 24, 2026 determination that CCM is not PHI. It is not a BAA attestation. Instead of `PHI_PRODUCTION_RESOURCE_CONFIRMATION`, `PHI_OWNER_GO_NO_GO_CONFIRMED`, `PHI_VENDOR_BAA_CONFIRMED`, `PHI_BACKUP_RESTORE_CONFIRMED`, and `PHI_LOG_REVIEW_CONFIRMED`, the file then sets the lines below, with `PHI_VENDOR_BAA_CONFIRMED` absent or an explicit false value (`false`, `0`, `no`, or `off`; `false` is recommended); an empty or blank value fails. All other values above are unchanged, and the gate must still print `PASS`. The gate prints that the record is valid and its date, never the record's source text.
 
 ```text
 CCM_DATA_CLASSIFICATION=owner_determined_not_phi

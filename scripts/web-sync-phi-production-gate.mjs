@@ -77,34 +77,24 @@ const DATA_CLASSIFICATION_DATE_LABEL = "Nov 24, 2026";
 // CCM_DATA_CLASSIFICATION_RECORD source: 10-160 characters from a fixed set (no newlines, @, or other URL credential
 // syntax); the first and last characters are not spaces. The source is never printed or kept in a result object.
 const DATA_CLASSIFICATION_RECORD_SOURCE = /^[A-Za-z0-9.,;:()'\/_-][A-Za-z0-9 .,;:()'\/_-]{8,158}[A-Za-z0-9.,;:()'\/_-]$/;
-// The record says only where the owner's determination was made; it must not read as a BAA or HIPAA claim. The source
-// is lowercased and each run of spaces, hyphens, and underscores becomes one space before matching, so
-// "Business-Associate", "business_associate", and "Business  Associate" are caught too. Punctuated acronyms are
-// caught as well, with two tokenizations of the lowercased source: (1) split on runs of any character other than a
-// letter, digit, or ".", then remove every "." from each token, so "(B.A.A.)", "B.A.A.;", and "H.I.P.A.A.-compliant"
-// yield "baa" or "hipaa"; and (2) split on runs of any character other than a letter, digit, ".", "-", or "_", then
-// remove every ".", "-", and "_", so "b-a-a" and "b_a_a" yield "baa". A token equal to "baa" or "hipaa" is rejected;
-// "HIPPA", "H.I.P.P.A.", "bazaar", and "abacus" are not.
-const DATA_CLASSIFICATION_RECORD_FORBIDDEN_SOURCE = /baa|business associate|hipaa/;
-const DATA_CLASSIFICATION_RECORD_FORBIDDEN_TOKENS = new Set(["baa", "hipaa"]);
-
-function normalizedRecordSourceForForbiddenWords(source) {
-  return source.toLowerCase().replace(/[\s_-]+/g, " ");
-}
-
+// The record says only where the owner's determination was made; it must not read as a BAA or HIPAA claim. The check
+// is a fail-closed letters-only match: lowercase the source, delete every character that is not a-z, and reject if
+// what remains contains "baa", "hipaa", or "businessassociate" anywhere. That catches every spacing, punctuation,
+// and plural variant ("B A A", "b-a-a-confirmed", "B.A.A.s", "BAA's", "Business/Associate", "HIPAA-covered"), and it
+// also rejects some innocent sources (such as "Baader", or "Alba Avenue" across a word boundary). That trade-off is
+// deliberate: the source is never printed, so a false positive only makes the operator reword the note, while a
+// false negative would let the record read as a BAA/HIPAA claim. "HIPPA", "H.I.P.P.A.", "bazaar", and "abacus" pass.
 function recordSourceMentionsBaa(source) {
-  if (DATA_CLASSIFICATION_RECORD_FORBIDDEN_SOURCE.test(normalizedRecordSourceForForbiddenWords(source))) return true;
-  const lower = source.toLowerCase();
-  const dotTokens = lower.split(/[^a-z0-9.]+/).map((token) => token.replace(/\./g, ""));
-  const joinedTokens = lower.split(/[^a-z0-9._-]+/).map((token) => token.replace(/[._-]/g, ""));
-  return [...dotTokens, ...joinedTokens].some((token) => DATA_CLASSIFICATION_RECORD_FORBIDDEN_TOKENS.has(token));
+  const letters = source.toLowerCase().replace(/[^a-z]/g, "");
+  return letters.includes("baa") || letters.includes("hipaa") || letters.includes("businessassociate");
 }
 const DATA_CLASSIFICATION_RECORD_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 // On CCM_DATA_CLASSIFICATION=owner_determined_not_phi, REQUIRED_TRUE_FLAGS is replaced per item: the four PHI_*
 // attestations below are not read; CCM_* confirmations of the same production facts (without the "clean PHI" or
-// "before PHI entry" claims) are required instead, PHI_VENDOR_BAA_CONFIRMED must be absent or false, and every
-// other item (rehearsal contamination and API routing) is required unchanged.
+// "before PHI entry" claims) are required instead, PHI_VENDOR_BAA_CONFIRMED must be absent or an explicit false value
+// (false, 0, no, or off; an empty or blank value fails), and every other item (rehearsal contamination and API
+// routing) is required unchanged.
 const OWNER_NOT_PHI_REPLACED_FLAGS = new Map([
   [
     "PHI_PRODUCTION_RESOURCE_CONFIRMATION",
@@ -125,7 +115,7 @@ const OWNER_NOT_PHI_REPLACED_FLAGS = new Map([
   ]
 ]);
 const OWNER_NOT_PHI_BAA_ACTION =
-  "PHI_VENDOR_BAA_CONFIRMED must be absent or false (an empty or blank value fails) with CCM_DATA_CLASSIFICATION=owner_determined_not_phi; the owner determination is not a BAA attestation and cannot be combined with one.";
+  "PHI_VENDOR_BAA_CONFIRMED must be absent or an explicit false value (false, 0, no, or off; false is recommended) with CCM_DATA_CLASSIFICATION=owner_determined_not_phi; an empty or blank value fails. The owner determination is not a BAA attestation and cannot be combined with one.";
 const REQUIRED_RESOURCE_NAMES = [
   "PHI_BACKEND_SERVICE_NAME",
   "PHI_WEB_SERVICE_NAME",
@@ -599,8 +589,8 @@ function validateRequiredTrueFlags(env, failures, dataClassification) {
       validateTrueFlag(env, failures, replacement[0], replacement[1]);
       continue;
     }
-    // PHI_VENDOR_BAA_CONFIRMED: not required on this path, and only absent (undefined) or an explicit false is
-    // accepted; a present-but-empty or blank value fails.
+    // PHI_VENDOR_BAA_CONFIRMED: not required on this path, and only absent (undefined) or an explicit false value
+    // (false, 0, no, or off) is accepted; a present-but-empty or blank value fails.
     const baa = env.PHI_VENDOR_BAA_CONFIRMED;
     pushIf(failures, baa !== undefined && !isExplicitFalse(baa), "PHI_VENDOR_BAA_CONFIRMED", OWNER_NOT_PHI_BAA_ACTION);
   }
@@ -1013,8 +1003,8 @@ function usage() {
     "the owner's own data-classification determination (Nov 24, 2026); it is NOT a BAA attestation. It then requires",
     "CCM_DATA_CLASSIFICATION_RECORD=2026-11-24:<source> and CCM_PRODUCTION_RESOURCE_CONFIRMED,",
     "CCM_OWNER_GO_NO_GO_CONFIRMED, CCM_BACKUP_RESTORE_CONFIRMED, and CCM_LOG_REVIEW_CONFIRMED in place of the",
-    "matching PHI_* attestations; PHI_VENDOR_BAA_CONFIRMED must be absent or false (empty fails). Every other check is",
-    "unchanged.",
+    "matching PHI_* attestations. PHI_VENDOR_BAA_CONFIRMED must be absent or an explicit false value (false, 0, no,",
+    "or off; false is recommended); an empty or blank value fails. Every other check is unchanged.",
     "The record is valid only at or after 2026-11-24T16:40:00Z (10:40 AM CT); its <source> is never printed and must",
     "not mention a BAA, business associate, or HIPAA. Any other CCM_DATA_CLASSIFICATION value (including an empty or",
     "padded one) fails, and a CCM_DATA_CLASSIFICATION_RECORD without the exact option fails.",

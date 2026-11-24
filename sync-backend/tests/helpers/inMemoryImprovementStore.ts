@@ -104,11 +104,14 @@ export class InMemoryImprovementStore implements ImprovementStore {
     contributorHash: string,
     events: readonly ImprovementEventInput[]
   ): Promise<ImprovementEventWriteResult> {
+    // Mirrors the PostgreSQL store: one capture-age decision per call, on the clock read once here
+    // (the receipt time). The client clock is modeled as in sync with the store clock at receipt (see
+    // occurredAtStoreMs), so capture age is the real clock minus occurredAt. Age-rejected events get
+    // no replay key and no row, and count in `duplicates` only. Retention still runs for an
+    // all-too-old batch.
+    const receiptRealNowMs = this.now() - this.clockOffsetMs;
     this.runReplayKeyRetention();
-    // Mirrors the PostgreSQL store's capture-age cap. The client clock is modeled as in sync with the
-    // store clock at receipt (see occurredAtStoreMs), so capture age is the real clock minus occurredAt.
-    // Age-rejected events get no replay key and no row, and count in `duplicates` only.
-    const { withinCap } = partitionImprovementEventsByCaptureAge(events, this.now() - this.clockOffsetMs);
+    const { withinCap } = partitionImprovementEventsByCaptureAge(events, receiptRealNowMs);
     let accepted = 0;
     for (const event of withinCap) {
       const key = `${scope.accountId}:${event.eventId}`;

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app";
 import { testConfig } from "../src/config";
 import type { CaseProofAccountMembershipRecord, CaseProofAccountStore } from "../src/platform/caseProofAccountStoreContract";
@@ -11,7 +11,9 @@ import {
   type ImprovementAnalysisCandidateRecord
 } from "../src/platform/improvementAnalysisRun";
 import {
+  improvementEventBatchSchemaVersion,
   improvementEventSchemaVersion,
+  improvementMaxCaptureAgeMs,
   improvementSchemaVersion,
   type ImprovementCandidateInput,
   type ImprovementEventInput
@@ -2142,6 +2144,113 @@ describe("Postgres improvement store: 180-day capture-age cap", () => {
       batch[2].eventId,
       later.eventId
     ]);
+  });
+
+  it("runs the transaction, retention included, for an all-too-old batch and returns accepted 0 / duplicates N", async () => {
+    const pool = new EventPool();
+    const store = new PostgresImprovementStore(pool, () => pinnedNow);
+    const batch = [withId("d1", ago(181 * dayMs)), withId("d2", ago(400 * dayMs)), withId("d3", "0001-01-01T00:00:00.000Z")];
+    expect(await store.appendEvents(scope, "a".repeat(64), batch)).toEqual({ accepted: 0, duplicates: 3, expiredPruned: 1 });
+    const texts = pool.transaction.queries.map((query) => query.text);
+    expect(texts).toContain(improvementEventRetentionAccountSql);
+    expect(texts).toContain(improvementEventReplayKeyRetentionAccountSql);
+    expect(inserts(pool, "replay_key")).toEqual([]);
+    expect(inserts(pool, /INSERT INTO improvement_events|INSERT INTO improvement_daily_aggregates/u)).toEqual([]);
+    expect(texts.at(-1)).toBe("COMMIT");
+  });
+
+  it("reads its clock exactly once per appendEvents call", async () => {
+    const pool = new EventPool();
+    let reads = 0;
+    // Each read moves the clock 1 ms; with one read the boundary event is judged at pinnedNow exactly.
+    const store = new PostgresImprovementStore(pool, () => pinnedNow + reads++);
+    const boundary = withId("e8", ago(180 * dayMs));
+    const fresh = withId("e9", ago(1_000));
+    expect(await store.appendEvents(scope, "a".repeat(64), [boundary, fresh])).toMatchObject({ accepted: 2, duplicates: 0 });
+    expect(reads).toBe(1);
+  });
+
+  describe("route to store: the boundary is decided on the store clock at appendEvents, not the route's earlier clock", () => {
+    const routeActorId = "synthetic-capture-age-route-user";
+    const routeMembership: CaseProofAccountMembershipRecord = {
+      membershipId: "20000000-0000-4000-8000-0000000000c1",
+      accountId,
+      accountKind: "demo",
+      userId: routeActorId,
+      role: "operator",
+      membershipStatus: "active",
+      synthetic: true,
+      createdAt: "2026-08-20T00:00:00.000Z",
+      updatedAt: "2026-08-20T00:00:00.000Z",
+      deletedAt: null,
+      deleted: false,
+      active: true
+    };
+    // The HTTP route reads Date.now() for the future-skew check, then awaits the account lookup
+    // (which advances the clock here), then calls appendEvents on a default-clock (Date.now) store.
+    const postThroughRoute = async (events: ImprovementEventInput[], lookupAdvanceMs: number) => {
+      let clock = pinnedNow;
+      const storeClockReads: number[] = [];
+      const spy = vi.spyOn(Date, "now").mockImplementation(() => clock);
+      const pool = new EventPool();
+      const store = new PostgresImprovementStore(pool, () => {
+        const now = Date.now();
+        storeClockReads.push(now);
+        return now;
+      });
+      const accounts = {
+        listMembershipsForUser: async () => {
+          clock += lookupAdvanceMs;
+          return [routeMembership];
+        },
+        getAccountById: async () => null,
+        getMembership: async () => null,
+        getMembershipForUser: async () => null
+      } as unknown as CaseProofAccountStore;
+      const app = buildApp({
+        config: testConfig({ improvementSystemEnabled: true, improvementHashSecret: "synthetic-improvement-hash-secret-for-tests" }),
+        caseProofAccountStore: accounts,
+        improvementStore: store
+      });
+      try {
+        const response = await app.inject({
+          method: "POST",
+          url: "/v1/improvement/events/batch",
+          headers: { "x-dev-user": routeActorId, "x-dev-role": "viewer" },
+          payload: { schemaVersion: improvementEventBatchSchemaVersion, events }
+        });
+        return { response, pool, storeClockReads };
+      } finally {
+        spy.mockRestore();
+        await app.close();
+      }
+    };
+
+    it("stores an event that is exactly 180 days old at appendEvents (180 days - 5 ms at validation, 5 ms lookup)", async () => {
+      const sent = withId("c0", ago(180 * dayMs - 5));
+      const { response, pool, storeClockReads } = await postThroughRoute([sent], 5);
+      expect(storeClockReads).toEqual([pinnedNow + 5]);
+      expect(storeClockReads[0] - Date.parse(sent.occurredAt)).toBe(improvementMaxCaptureAgeMs);
+      expect(response.statusCode).toBe(202);
+      expect(response.json()).toEqual({ schemaVersion: improvementEventBatchSchemaVersion, accepted: 1, duplicates: 0, expiredPruned: 1 });
+      expect(inserts(pool, "replay_key").map((query) => query.values?.[3])).toEqual([sent.eventId]);
+      expect(inserts(pool, /INSERT INTO improvement_events/u).map((query) => query.values?.[3])).toEqual([sent.eventId]);
+    });
+
+    it("age-rejects an event exactly 180 days old at validation that crossed the cutoff during a 1 ms lookup", async () => {
+      const sent = withId("c1", ago(180 * dayMs));
+      const { response, pool, storeClockReads } = await postThroughRoute([sent], 1);
+      // The route forwarded it to the store; the store's single clock read put it 1 ms past the cap.
+      expect(storeClockReads).toEqual([pinnedNow + 1]);
+      expect(storeClockReads[0] - Date.parse(sent.occurredAt)).toBe(improvementMaxCaptureAgeMs + 1);
+      expect(response.statusCode).toBe(202);
+      expect(response.json()).toEqual({ schemaVersion: improvementEventBatchSchemaVersion, accepted: 0, duplicates: 1, expiredPruned: 1 });
+      expect(inserts(pool, "replay_key")).toEqual([]);
+      expect(inserts(pool, /INSERT INTO improvement_events|INSERT INTO improvement_daily_aggregates/u)).toEqual([]);
+      // The store path still ran (retention, commit) for the all-too-old batch.
+      expect(pool.transaction.queries.map((query) => query.text)).toContain(improvementEventRetentionAccountSql);
+      expect(pool.transaction.queries.at(-1)?.text).toBe("COMMIT");
+    });
   });
 
   it("uses the process clock by default", async () => {

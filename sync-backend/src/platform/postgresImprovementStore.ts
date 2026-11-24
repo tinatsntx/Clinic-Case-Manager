@@ -415,11 +415,15 @@ export class PostgresImprovementStore implements ImprovementStore {
     // expiry, so every event retention keeps is also analyzed. The pre-insert prune below only
     // removes rows whose expiry has already passed; it can never remove an event of this batch.
     //
-    // Capture-age cap (improvementContracts): an event more than 180 days old on the server clock is
-    // rejected per item HERE as well as in the route, so a direct appendEvents call cannot bypass it.
-    // It gets no replay key, no raw row and no aggregate, and is counted in `duplicates` only so the
-    // receipt still sums to the batch size (a capture-age rejection, not a stored duplicate).
-    const { withinCap } = partitionImprovementEventsByCaptureAge(events, this.nowMs());
+    // Capture-age cap (improvementContracts): this is the ONE authoritative capture-age decision for
+    // both the HTTP route (which forwards every schema-valid, not-in-future event and never
+    // pre-filters by age) and direct callers. The clock is read exactly once, here, as the receipt
+    // time, so a boundary event cannot be judged on two different clocks. An event more than 180 days
+    // old at that instant gets no replay key, no raw row and no aggregate, and is counted in
+    // `duplicates` only so the receipt still sums to the batch size (a capture-age rejection, not a
+    // stored duplicate). An all-too-old batch still runs the transaction below, retention included.
+    const receiptNowMs = this.nowMs();
+    const { withinCap } = partitionImprovementEventsByCaptureAge(events, receiptNowMs);
     return this.withTransaction(async (client) => {
       const expired = await client.query(improvementEventRetentionAccountSql, [scope.accountId]);
       await client.query(

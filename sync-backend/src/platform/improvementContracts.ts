@@ -57,8 +57,11 @@ export function postgresTimestamptzRepresentable(value: string): boolean {
  * That count is a capture-age rejection, not a stored event or a replay-key hit: nothing about the
  * event is persisted, so a retry of it is age-rejected the same way again.
  *
- * The route and every ImprovementStore (PostgreSQL, and the in-memory / fake test stores) apply it
- * through partitionImprovementEventsByCaptureAge, so a direct store.appendEvents call cannot bypass it.
+ * The decision is made once per batch, inside ImprovementStore.appendEvents, on the store clock read
+ * once at the start of that call: every store (PostgreSQL, and the in-memory / fake test stores)
+ * applies it through partitionImprovementEventsByCaptureAge. The HTTP route does not pre-filter by
+ * capture age; it forwards every schema-valid, not-in-future event, so HTTP and direct callers get
+ * the same decision and a boundary event is never judged on two different clocks.
  */
 export const improvementMaxCaptureAgeDays = 180;
 export const improvementMaxCaptureAgeMs = improvementMaxCaptureAgeDays * 24 * 60 * 60 * 1_000;

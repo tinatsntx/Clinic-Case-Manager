@@ -1997,7 +1997,7 @@ describe("180-day capture-age cap (per-item, never a whole-batch 400)", () => {
     });
   });
 
-  it("never passes a too-old event to the store, skips the store for an all-too-old batch, and the receipt still sums", async () => {
+  it("forwards every schema-valid event to the store (no route pre-filter), runs the store for an all-too-old batch, and the receipt still sums", async () => {
     await withPinnedClock(async () => {
       const accounts = new FakeAccountStore();
       accounts.memberships = [membership()];
@@ -2014,20 +2014,77 @@ describe("180-day capture-age cap (per-item, never a whole-batch 400)", () => {
         ]);
         expect(mixed.statusCode).toBe(202);
         expect(mixed.json()).toEqual({ schemaVersion: improvementEventBatchSchemaVersion, accepted: 1, duplicates: 1, expiredPruned: 2 });
-        expect(improvements.appendCalls.map((call) => call.eventIds)).toEqual([[id("f2")]]);
 
         const allOld = await post(app, [
           event({ eventId: id("f3"), occurredAt: ago(300 * dayMs) }),
           event({ eventId: id("f4"), occurredAt: "0001-01-01T00:00:00+14:00" })
         ]);
         expect(allOld.statusCode).toBe(202);
-        expect(allOld.json()).toEqual({ schemaVersion: improvementEventBatchSchemaVersion, accepted: 0, duplicates: 2, expiredPruned: 0 });
-        expect(improvements.appendCalls).toHaveLength(1);
+        // The store path (and its retention, reported in expiredPruned) runs even when nothing is kept.
+        expect(allOld.json()).toEqual({ schemaVersion: improvementEventBatchSchemaVersion, accepted: 0, duplicates: 2, expiredPruned: 2 });
+        // The store receives the too-old events too: it alone makes the capture-age decision.
+        expect(improvements.appendCalls.map((call) => call.eventIds)).toEqual([
+          [id("f1"), id("f2")],
+          [id("f3"), id("f4")]
+        ]);
         // Membership is still required before any acknowledgement.
         expect(accounts.lookups).toEqual([actorId, actorId]);
       } finally {
         await app.close();
       }
+    });
+  });
+
+  describe("one capture-age decision on the store's receipt clock, even if the clock moves during account lookup", () => {
+    // The route validates (schema + future skew) on its clock, then awaits the account lookup, then
+    // calls appendEvents. The documented boundary is evaluated against the store's clock at the start
+    // of appendEvents (the receipt time), never against the route's earlier reading.
+    const runWithLookupDelay = async (occurredAt: string, lookupAdvanceMs: number) => {
+      let clock = pinnedNow;
+      const spy = vi.spyOn(Date, "now").mockImplementation(() => clock);
+      const store = new InMemoryImprovementStore();
+      const storeCalls: Array<{ clockAtAppend: number; eventIds: string[] }> = [];
+      const append = store.appendEvents.bind(store);
+      store.appendEvents = async (scope, contributorHash, events) => {
+        storeCalls.push({ clockAtAppend: Date.now(), eventIds: events.map((sent) => sent.eventId) });
+        return append(scope, contributorHash, events);
+      };
+      const { app, accounts } = analysisApp("operator", store);
+      const lookup = accounts.listMembershipsForUser.bind(accounts);
+      accounts.listMembershipsForUser = async (userId: string) => {
+        clock += lookupAdvanceMs;
+        return lookup(userId);
+      };
+      try {
+        const sent = event({ eventId: id("e0"), occurredAt });
+        const response = await post(app, [sent]);
+        return { response, store, storeCalls, sent };
+      } finally {
+        spy.mockRestore();
+        await app.close();
+      }
+    };
+
+    it("stores an event that is exactly 180 days old at appendEvents (it was 180 days - 5 ms at validation)", async () => {
+      const { response, store, storeCalls, sent } = await runWithLookupDelay(ago(180 * dayMs - 5), 5);
+      expect(storeCalls).toEqual([{ clockAtAppend: pinnedNow + 5, eventIds: [sent.eventId] }]);
+      expect(storeCalls[0].clockAtAppend - Date.parse(sent.occurredAt)).toBe(improvementMaxCaptureAgeMs);
+      expect(response.statusCode).toBe(202);
+      expect(response.json()).toEqual({ schemaVersion: improvementEventBatchSchemaVersion, accepted: 1, duplicates: 0, expiredPruned: 0 });
+      expect(store.events.has(`${accountId}:${sent.eventId}`)).toBe(true);
+      expect(store.replayKeys.has(`${accountId}:${sent.eventId}`)).toBe(true);
+    });
+
+    it("age-rejects an event that was exactly 180 days at validation but crossed the cutoff during lookup", async () => {
+      const { response, store, storeCalls, sent } = await runWithLookupDelay(ago(180 * dayMs), 1);
+      // The route forwarded it (no route-side decision on the earlier clock) ...
+      expect(storeCalls).toEqual([{ clockAtAppend: pinnedNow + 1, eventIds: [sent.eventId] }]);
+      expect(storeCalls[0].clockAtAppend - Date.parse(sent.occurredAt)).toBe(improvementMaxCaptureAgeMs + 1);
+      // ... and the store's single decision rejected it: counted in duplicates, not stored, not keyed.
+      expect(response.statusCode).toBe(202);
+      expect(response.json()).toEqual({ schemaVersion: improvementEventBatchSchemaVersion, accepted: 0, duplicates: 1, expiredPruned: 0 });
+      expect(store.events.size).toBe(0);
+      expect(store.replayKeys.size).toBe(0);
     });
   });
 

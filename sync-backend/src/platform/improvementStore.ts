@@ -51,6 +51,12 @@ export interface ImprovementAnalysisSession {
 }
 
 export interface ImprovementStore {
+  /**
+   * Receives every schema-valid, not-in-future event of a batch (the route never pre-filters by
+   * capture age). The implementation reads its clock once at the start and makes the single
+   * capture-age decision against it (partitionImprovementEventsByCaptureAge); age-rejected events
+   * are not stored, get no replay key, and are counted in `duplicates`.
+   */
   appendEvents(
     scope: ImprovementAccountScope,
     contributorHash: string,

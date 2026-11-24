@@ -10,7 +10,6 @@ import {
   improvementCandidateInputSchema,
   improvementEventBatchSchema,
   improvementReleaseInputSchema,
-  partitionImprovementEventsByCaptureAge,
   improvementRollbackInputSchema
 } from "../platform/improvementContracts";
 import {
@@ -69,13 +68,19 @@ async function exactScope(
  * server clock, see improvementContracts) is rejected PER ITEM, never as a whole batch. The deployed
  * iOS client treats any non-202 (and any receipt where accepted + duplicates != the batch size) as
  * keep-and-retry and resends the same reserved batch, so a whole-batch rejection for one queued old
- * event would block every later upload permanently. A too-old event is instead left out of the store
- * call (not stored, not aggregated, not analyzed, no replay key) and counted in the receipt's
- * `duplicates`, so accepted + duplicates still equals the batch size and the client clears it. That
- * count is a capture-age rejection, not a stored-event or replay-key duplicate. Events up to and
- * including 180 days old are stored with receipt-anchored retention (migration 041) and analyzed
- * while retained. Every store applies the same cap itself, so a direct appendEvents call cannot
- * bypass it.
+ * event would block every later upload permanently. A too-old event is instead not stored, not
+ * aggregated, not analyzed, given no replay key, and counted in the receipt's `duplicates`, so
+ * accepted + duplicates still equals the batch size and the client clears it. That count is a
+ * capture-age rejection, not a stored-event or replay-key duplicate. Events up to and including 180
+ * days old are stored with receipt-anchored retention (migration 041) and analyzed while retained.
+ *
+ * There is exactly ONE capture-age decision per batch, and it is made inside store.appendEvents on
+ * the store's clock, read once at the start of that call (the receipt time). The route does not
+ * partition by capture age and never skips the store, even when every event is too old: it forwards
+ * every schema-valid, not-in-future event. A route-side pre-filter on an earlier clock (before the
+ * account lookup) could disagree with the store's later decision for an event at the exact
+ * boundary, and the client would then clear an event the route had treated as within the cap. HTTP
+ * and direct appendEvents callers therefore get the same decision.
  *
  * The +5 minute future clock-skew bound stays a whole-batch 400, not a per-item result: the
  * deployed receipt contract has no per-item field (a partial receipt would also be retried
@@ -132,23 +137,19 @@ export function registerImprovementRoutes(
     if (!scope) return;
     if (!store) return reply.code(503).send({ error: "improvement_store_unavailable" });
 
-    // Per-item capture-age rejection (see the comment above notInFuture): too-old events never reach
-    // the store and are acknowledged in `duplicates`. The store re-applies the same cap on its own
-    // clock, and anything it rejects is likewise counted in its own `duplicates`.
-    const { withinCap, ageRejected } = partitionImprovementEventsByCaptureAge(parsed.data.events, now);
+    // Every schema-valid, not-in-future event goes to the store, which makes the single capture-age
+    // decision on its own clock (see the comment above notInFuture). Age-rejected events are already
+    // counted in the store's `duplicates`, so the receipt is forwarded as-is.
     try {
-      const result =
-        withinCap.length === 0
-          ? { accepted: 0, duplicates: 0, expiredPruned: 0 }
-          : await store.appendEvents(
-              scope,
-              deriveImprovementContributorHash(config.improvementHashSecret!, scope.accountId, request.actor!.id),
-              withinCap
-            );
+      const result = await store.appendEvents(
+        scope,
+        deriveImprovementContributorHash(config.improvementHashSecret!, scope.accountId, request.actor!.id),
+        parsed.data.events
+      );
       return reply.code(202).send({
         schemaVersion: parsed.data.schemaVersion,
         accepted: result.accepted,
-        duplicates: result.duplicates + ageRejected,
+        duplicates: result.duplicates,
         expiredPruned: result.expiredPruned
       });
     } catch (error) {

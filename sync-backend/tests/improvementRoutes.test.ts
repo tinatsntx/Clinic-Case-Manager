@@ -8,6 +8,7 @@ import type {
 } from "../src/platform/caseProofAccountStoreContract";
 import {
   builtinImprovementConfig,
+  improvementEventBatchSchema,
   improvementEventBatchSchemaVersion,
   improvementEventSchemaVersion,
   improvementSchemaVersion,
@@ -39,6 +40,7 @@ import {
   syntheticAnalysisNow
 } from "./helpers/improvementAnalysisFixtures";
 import { InMemoryImprovementStore } from "./helpers/inMemoryImprovementStore";
+import { postgresTimestamptzRepresentable } from "../src/routes/improvement";
 
 const actorId = "synthetic-user-1";
 const accountId = "10000000-0000-4000-8000-000000000001";
@@ -459,6 +461,72 @@ describe("bounded improvement routes", () => {
       expect(improvements.appendCalls).toEqual([]);
     } finally {
       await app.close();
+    }
+  });
+
+  it.each([
+    ["year 0000 (PostgreSQL has no year zero)", "0000-01-01T00:00:00Z"],
+    ["year 0000 with an offset that lands in year 0001 UTC", "0000-12-31T23:00:00-02:00"],
+    ["a UTC offset beyond +15:59", "2026-01-01T00:00:00+16:00"],
+    ["a UTC offset beyond -15:59", "2026-01-01T00:00:00-23:59"]
+  ])(
+    "rejects a batch whose event timestamp PostgreSQL cannot represent (%s) with 400 before membership or storage, alongside a valid old event",
+    async (_label, occurredAt) => {
+      const accounts = new FakeAccountStore();
+      accounts.memberships = [membership()];
+      const improvements = new FakeImprovementStore();
+      const app = buildApp({
+        config: testConfig({ improvementSystemEnabled: true, improvementHashSecret: hashSecret }),
+        caseProofAccountStore: accounts,
+        improvementStore: improvements
+      });
+      const validOld = event({ eventId: "30000000-0000-4000-8000-0000000000d1", occurredAt: "2000-01-01T00:00:00Z" });
+      const unrepresentable = event({ eventId: "30000000-0000-4000-8000-0000000000d2", occurredAt });
+      // The contract validator alone accepts both (and Date.parse is finite), which is why the route
+      // must check PostgreSQL representability itself.
+      expect(improvementEventBatchSchema.safeParse({ schemaVersion: improvementEventBatchSchemaVersion, events: [validOld, unrepresentable] }).success).toBe(true);
+      expect(Number.isFinite(Date.parse(occurredAt))).toBe(true);
+      try {
+        const rejected = await app.inject({
+          method: "POST",
+          url: "/v1/improvement/events/batch",
+          headers,
+          payload: { schemaVersion: improvementEventBatchSchemaVersion, events: [validOld, unrepresentable] }
+        });
+        expect(rejected.statusCode).toBe(400);
+        expect(rejected.json()).toEqual({ error: "invalid_improvement_event_batch" });
+        expect(accounts.lookups).toEqual([]);
+        expect(improvements.appendCalls).toEqual([]);
+
+        const accepted = await app.inject({
+          method: "POST",
+          url: "/v1/improvement/events/batch",
+          headers,
+          payload: { schemaVersion: improvementEventBatchSchemaVersion, events: [validOld] }
+        });
+        expect(accepted.statusCode).toBe(202);
+        expect(improvements.appendCalls).toHaveLength(1);
+        expect(improvements.appendCalls[0].eventCount).toBe(1);
+      } finally {
+        await app.close();
+      }
+    }
+  );
+
+  it("treats the earliest PostgreSQL-representable timestamps as valid old events", () => {
+    for (const occurredAt of [
+      "0001-01-01T00:00:00Z",
+      "0001-01-01T00:00:00+14:00",
+      "2000-01-01T00:00:00.123456Z",
+      "2026-01-01T00:00:00+15:59",
+      "2026-01-01T00:00:00-15:59",
+      "2026-01-01T00:00:00-00:00",
+      new Date().toISOString()
+    ]) {
+      expect(postgresTimestamptzRepresentable(occurredAt), occurredAt).toBe(true);
+    }
+    for (const occurredAt of ["0000-01-01T00:00:00Z", "0000-06-30T12:00:00+01:00", "2026-01-01T00:00:00+16:00", "2026-01-01T00:00:00-16:01", "not-a-time"]) {
+      expect(postgresTimestamptzRepresentable(occurredAt), occurredAt).toBe(false);
     }
   });
 

@@ -3,15 +3,20 @@
 // build the same app and listen on 127.0.0.1 with an OS-assigned port. It reports the bound
 // address on stdout as one line; the proof verifies it before seeding anything.
 //
-// The launcher protects its own database, also when invoked directly: it applies the same guard as
-// the parent (scripts/improvement-proof-db-guard.mjs: a Unix-socket-only DATABASE_URL whose socket
-// directory is owned by the current uid and not group/world-writable; any TCP host, loopback
-// included, is refused before a connection is opened), verifies a probe connection (Unix-socket
-// connection, port, database, user, and a local postgres backend owned by the current uid) before
-// migrations, verifies EVERY migration connection the same way before its first statement, and
-// requires the app config to use that identical URL before the app is built. On the probe
-// connection, before any migration, it also refuses a database that is not empty or proof-only
-// (checkProofDatabaseContent; the guard also refuses a name not starting with ccm_improvement_proof).
+// The parent starts its own disposable cluster (scripts/improvement-proof-cluster.mjs) and passes
+// its socket URL and postmaster pid (IMPROVEMENT_PROOF_POSTMASTER_PID). The launcher protects its
+// own database, also when invoked directly: it applies the same guard as the parent
+// (scripts/improvement-proof-db-guard.mjs), which BEFORE any connection requires a Unix-socket-only
+// DATABASE_URL (any TCP host, loopback included, is refused) whose private socket directory is the
+// proof cluster's (postmaster cwd <socket dir>/data, lock file naming it) and whose socket is held by
+// that postmaster alone; so an operator-supplied URL to any other cluster, or a pre-existing
+// forwarding socket, is refused without being connected to. It then verifies a probe connection
+// (Unix-socket connection, port, database, user, and a local postgres backend owned by the current
+// uid whose parent is that postmaster) before migrations, verifies EVERY migration connection the
+// same way before its first statement, and requires the app config to use that identical URL before
+// the app is built. On the probe connection, before any migration, it also refuses a database that
+// is not empty or proof-only (checkProofDatabaseContent; the guard also refuses a name not starting
+// with ccm_improvement_proof).
 // Never use this for staging or production. It does not load .env files, and nothing it imports
 // does (src/db/migrate.ts loads dotenv only in its own CLI entry), so a working-directory .env can
 // never supply the disposable confirmation, the database URL, or the migration setting.
@@ -34,15 +39,28 @@ interface ProofDbPool {
 }
 
 type ProcessOwner = (pid: number) => { uid: number; command: string } | null;
+type ProcessParent = (pid: number) => number | null;
+
+/** Pre-connection socket/process checks (guardEnvironment's fsOps); see improvement-proof-db-guard.mjs. */
+export interface ProofGuardFsOps {
+  lstat(path: string): { uid: number; mode: number; isDirectory(): boolean; isSocket(): boolean; isSymbolicLink(): boolean };
+  readFile(path: string): string;
+  getuid(): number | undefined;
+  processOwner: ProcessOwner;
+  processCwd(pid: number): string | null;
+  realpath(path: string): string;
+  unixSocketListeners(socketPath: string): { listeners: number; holders: number[] } | null;
+}
 
 interface ProofDbGuard {
-  guardEnvironment(env: NodeJS.ProcessEnv): string | null;
+  guardEnvironment(env: NodeJS.ProcessEnv, fsOps?: ProofGuardFsOps): string | null;
   verifyConnectedDatabase(
     client: ProofDbClient,
     databaseUrl: string,
-    deps?: { processOwner: ProcessOwner; getuid: () => number | undefined }
+    deps?: { processOwner: ProcessOwner; processParent: ProcessParent; getuid: () => number | undefined; postmasterPid: number }
   ): Promise<string | null>;
   localProcessOwner: ProcessOwner;
+  localProcessParent: ProcessParent;
   checkProofDatabaseContent(client: ProofDbClient): Promise<string | null>;
 }
 
@@ -53,6 +71,10 @@ export interface ProofServerDependencies {
   startApp(config: AppConfig): Promise<void>;
   /** TEST SEAM ONLY: resolves the connection's backend pid to a local process owner. */
   processOwner?: ProcessOwner;
+  /** TEST SEAM ONLY: resolves the connection's backend pid to its parent pid. */
+  processParent?: ProcessParent;
+  /** TEST SEAM ONLY: pre-connection socket/process checks for guardEnvironment. */
+  guardFs?: ProofGuardFsOps;
 }
 
 export type ProofServerOutcome = { status: "started" } | { status: "refused"; reason: string };
@@ -69,14 +91,20 @@ async function loadGuard(): Promise<ProofDbGuard> {
 }
 
 /** Wraps a pool so every connection is verified against the URL before the caller can use it. */
-function verifiedPool(guard: ProofDbGuard, pool: ProofDbPool, databaseUrl: string, processOwner: ProcessOwner): ProofDbPool {
+interface ConnectionIdentity {
+  processOwner: ProcessOwner;
+  processParent: ProcessParent;
+  postmasterPid: number;
+}
+
+function verifiedPool(guard: ProofDbGuard, pool: ProofDbPool, databaseUrl: string, identity: ConnectionIdentity): ProofDbPool {
   const getuid = () => (typeof process.getuid === "function" ? process.getuid() : undefined);
   return {
     async connect() {
       const client = await pool.connect();
       let refusal: string | null;
       try {
-        refusal = await guard.verifyConnectedDatabase(client, databaseUrl, { processOwner, getuid });
+        refusal = await guard.verifyConnectedDatabase(client, databaseUrl, { ...identity, getuid });
       } catch (error) {
         client.release();
         throw error;
@@ -97,16 +125,22 @@ function verifiedPool(guard: ProofDbGuard, pool: ProofDbPool, databaseUrl: strin
  */
 export async function launchProofServer(env: NodeJS.ProcessEnv, deps: ProofServerDependencies): Promise<ProofServerOutcome> {
   const guard = await loadGuard();
-  const envRefusal = guard.guardEnvironment(env);
+  // Every pre-connection check, including that the socket is held by the proof cluster's postmaster
+  // alone, runs here; a refusal means no connection was ever opened.
+  const envRefusal = deps.guardFs ? guard.guardEnvironment(env, deps.guardFs) : guard.guardEnvironment(env);
   if (envRefusal) return { status: "refused", reason: envRefusal };
   const databaseUrl = env.DATABASE_URL as string;
-  const processOwner = deps.processOwner ?? guard.localProcessOwner;
+  const identity: ConnectionIdentity = {
+    processOwner: deps.processOwner ?? guard.localProcessOwner,
+    processParent: deps.processParent ?? guard.localProcessParent,
+    postmasterPid: Number(env.IMPROVEMENT_PROOF_POSTMASTER_PID)
+  };
 
   let config: AppConfig;
   try {
     // 1. Probe the exact endpoint before anything else touches it.
     //    Then, on that verified connection, refuse a database that is not empty or proof-only.
-    const probe = verifiedPool(guard, deps.createPool(databaseUrl), databaseUrl, processOwner);
+    const probe = verifiedPool(guard, deps.createPool(databaseUrl), databaseUrl, identity);
     let contentRefusal: string | null;
     try {
       const client = await probe.connect();
@@ -131,7 +165,7 @@ export async function launchProofServer(env: NodeJS.ProcessEnv, deps: ProofServe
       await deps.runMigrations(databaseUrl, {
         createPool: (url) => {
           if (url !== databaseUrl) throw new ProofDatabaseRefusal("migration runner asked for a different database URL");
-          return verifiedPool(guard, deps.createPool(url), url, processOwner);
+          return verifiedPool(guard, deps.createPool(url), url, identity);
         }
       });
     }

@@ -401,11 +401,20 @@ export class PostgresImprovementStore implements ImprovementStore {
         }
 
         accepted += 1;
+        // The raw event above is kept (receipt-anchored expiry) for analysis, but its occurred-day
+        // aggregate is written only while that day is inside the 13-month aggregate retention: for
+        // an older event the row's generated expires_on (aggregate_day + 13 months) has already
+        // passed, and the prune above ran before this insert, so writing it would leave an expired
+        // aggregate until a later cleanup. The WHERE is that same expiry, evaluated in the same
+        // statement against the same CURRENT_DATE the prune uses.
         await client.query(
           `INSERT INTO improvement_daily_aggregates (
              account_id, account_kind, synthetic, aggregate_day, app_surface, workflow, stage,
              event_type, role_class, outcome_code, error_code, event_count, last_event_at
-           ) VALUES ($1, $2, $3, $4::timestamptz::date, $5, $6, $7, $8, $9, $10, $11, $12, $4)
+           )
+           SELECT $1::uuid, $2::text, $3::boolean, $4::timestamptz::date, $5::text, $6::text, $7::text,
+                  $8::text, $9::text, $10::text, $11::text, $12::bigint, $4::timestamptz
+           WHERE ($4::timestamptz::date + INTERVAL '13 months')::date > CURRENT_DATE
            ON CONFLICT (
              account_id, aggregate_day, app_surface, workflow, stage, event_type,
              role_class, outcome_code, error_code
@@ -716,7 +725,7 @@ export class PostgresImprovementStore implements ImprovementStore {
       `INSERT INTO improvement_evaluation_datasets (
          account_id, account_kind, synthetic, dataset_id, dataset_version, data_posture, fixture_count, status
        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'frozen')
-       ON CONFLICT (account_id, dataset_id) DO NOTHING`,
+       ON CONFLICT DO NOTHING`,
       [
         scope.accountId,
         scope.accountKind,
@@ -727,8 +736,12 @@ export class PostgresImprovementStore implements ImprovementStore {
         dataset.fixtureCount
       ]
     );
-    // A deterministic dataset id may already exist (replay). Accept it only when the stored row is
-    // the same frozen dataset; a retired, draft, or different row rolls the whole write back.
+    // ON CONFLICT DO NOTHING covers BOTH unique keys of migration 035: (account_id, dataset_id) and
+    // (account_id, dataset_version). A deterministic dataset id may already exist (replay): accept it
+    // only when the stored row is the same frozen dataset. If the planned version already belongs to
+    // a DIFFERENT dataset id, nothing was inserted and no row has the planned id, so the lookup below
+    // finds nothing and the whole write rolls back as blocked (409), not a unique-violation 500.
+    // A retired, draft, or different row rolls the whole write back the same way.
     const storedDataset = await client.query(improvementAnalysisStoredDatasetSql, [scope.accountId, dataset.datasetId]);
     if (storedDataset.rows.length !== 1 || !analysisDatasetMatches(storedDataset.rows[0], record)) {
       throw new ImprovementAnalysisBlockedRollback();

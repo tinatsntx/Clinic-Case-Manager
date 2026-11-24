@@ -1,5 +1,17 @@
-import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from "node:fs";
 import { createServer as createHttpServer, type IncomingHttpHeaders, type Server as HttpServer } from "node:http";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
@@ -14,14 +26,23 @@ import {
   ANALYSIS_RUN_LOCK_KEY,
   checkProofDatabaseContent,
   checkSocketDirectory,
+  checkSocketHeldByPostmaster,
   guardEnvironment,
+  guardProofParentEnvironment,
   loopbackHttpRequest,
   parseProofDatabaseUrl,
   verifyConnectedDatabase
   // @ts-expect-error -- plain .mjs dev-only proof script without type declarations
 } from "../scripts/improvement-analysis-local-proof.mjs";
-// @ts-expect-error -- plain .mjs dev-only proof guard without type declarations
-import { proofDatabaseStructureSql } from "../scripts/improvement-proof-db-guard.mjs";
+import {
+  localProcessCwd,
+  localProcessOwner,
+  localUnixSocketListeners,
+  proofDatabaseStructureSql
+  // @ts-expect-error -- plain .mjs dev-only proof guard without type declarations
+} from "../scripts/improvement-proof-db-guard.mjs";
+// @ts-expect-error -- plain .mjs dev-only proof cluster helper without type declarations
+import { checkPgBin, ProofClusterError, startProofCluster } from "../scripts/improvement-proof-cluster.mjs";
 
 // Synthetic, local-only endpoint pieces. Socket URLs carry no userinfo, and the TCP URLs are built
 // by concatenation, so no source line holds a credentialed database URL literal (the Web Sync CI
@@ -44,16 +65,26 @@ const backendRoot = resolve(__dirname, "..");
 const tsxBin = join(backendRoot, "node_modules", ".bin", "tsx");
 const uid = process.getuid?.() ?? -1;
 
-// A real private socket directory (mode 700, owned by us) holding a real Unix socket named for the
-// port. Nothing listens behind it as PostgreSQL; the launcher tests script every connection.
+// A real private socket directory (mode 700, owned by us) laid out like the proof cluster's: a real
+// listening Unix socket named for the port, a data/ directory, and a lock file. Nothing behind it is
+// PostgreSQL: THIS test process holds the socket, and guardOps (below) vouches for this process as
+// the "postmaster" (command and cwd), so the real procfs holder check is what runs against it. The
+// launcher tests script every connection. Connections the socket receives are counted.
 let privateDir = "";
 let socketServer: Server;
+let socketConnections = 0;
 let localUrl = "";
+const postmasterPid = process.pid;
 
 beforeAll(async () => {
   privateDir = mkdtempSync(join(tmpdir(), "ccm-proof-sock-"));
   chmodSync(privateDir, 0o700);
-  socketServer = createServer((socket) => socket.destroy());
+  mkdirSync(join(privateDir, "data"), { mode: 0o700 });
+  writeFileSync(join(privateDir, `.s.PGSQL.${port}.lock`), `${postmasterPid}\n${join(privateDir, "data")}\n`);
+  socketServer = createServer((socket) => {
+    socketConnections += 1;
+    socket.destroy();
+  });
   await new Promise<void>((resolveListen) => socketServer.listen(join(privateDir, `.s.PGSQL.${port}`), resolveListen));
   localUrl = socketUrl(privateDir);
 });
@@ -64,8 +95,29 @@ afterAll(async () => {
 });
 
 function env(overrides: Record<string, string | undefined> = {}) {
-  return { IMPROVEMENT_PROOF_DISPOSABLE_DB: "yes", NODE_ENV: "development", DATABASE_URL: localUrl, ...overrides };
+  return {
+    IMPROVEMENT_PROOF_DISPOSABLE_DB: "yes",
+    NODE_ENV: "development",
+    DATABASE_URL: localUrl,
+    IMPROVEMENT_PROOF_POSTMASTER_PID: String(postmasterPid),
+    ...overrides
+  };
 }
+
+/**
+ * Real filesystem and procfs checks, except that THIS process is reported as a "postgres" process
+ * whose cwd is <privateDir>/data (it is the stand-in postmaster holding the test socket).
+ */
+const guardOps = {
+  lstat: (path: string) => lstatSync(path),
+  readFile: (path: string) => readFileSync(path, "utf8"),
+  getuid: () => process.getuid?.(),
+  processOwner: (pid: number) => (pid === postmasterPid ? { uid, command: "postgres" } : localProcessOwner(pid)),
+  processCwd: (pid: number) => (pid === postmasterPid ? realpathSync(join(privateDir, "data")) : localProcessCwd(pid)),
+  realpath: (path: string) => realpathSync(path),
+  unixSocketListeners: (path: string) => localUnixSocketListeners(path)
+};
+const guard = (environment: Record<string, string | undefined>) => guardEnvironment(environment, guardOps);
 
 function fakeClient(row: Record<string, unknown>) {
   return { query: async () => ({ rows: [row] }) };
@@ -81,7 +133,9 @@ const localIdentity = {
 };
 /** Resolves only the scripted backend pid to a local postgres process owned by the current uid. */
 const localOwner = (pid: number) => (pid === localBackendPid ? { uid, command: "postgres" } : null);
-const connectionDeps = { processOwner: localOwner, getuid: () => uid };
+/** The scripted backend is a child of the stand-in postmaster. */
+const localParent = (pid: number) => (pid === localBackendPid ? postmasterPid : null);
+const connectionDeps = { processOwner: localOwner, processParent: localParent, getuid: () => uid, postmasterPid };
 
 /** Fake lstat results for checkSocketDirectory. */
 function fakeStat(kind: "dir" | "socket" | "symlink" | "file", statUid: number, mode: number) {
@@ -174,11 +228,11 @@ function contentClient(options: {
           })
         };
       }
-      const exists = /SELECT EXISTS \(SELECT 1 FROM "([^"]+)"\."([^"]+)"\)/u.exec(sql);
+      const exists = /SELECT EXISTS \(SELECT 1 FROM ONLY "([^"]+)"\."([^"]+)"\)/u.exec(sql);
       if (exists) return { rows: [{ has_rows: populated.has(`${exists[1]}.${exists[2]}`) }] };
-      if (/FROM public\.caseproof_accounts WHERE NOT/u.test(sql)) return { rows: [{ count: String(options.nonProof?.accounts ?? 0) }] };
-      if (/FROM public\.caseproof_account_memberships/u.test(sql)) return { rows: [{ count: String(options.nonProof?.memberships ?? 0) }] };
-      const improvement = /FROM public\.(improvement_[a-z_]+)/u.exec(sql);
+      if (/FROM ONLY public\.caseproof_accounts WHERE NOT/u.test(sql)) return { rows: [{ count: String(options.nonProof?.accounts ?? 0) }] };
+      if (/FROM ONLY public\.caseproof_account_memberships/u.test(sql)) return { rows: [{ count: String(options.nonProof?.memberships ?? 0) }] };
+      const improvement = /FROM ONLY public\.(improvement_[a-z_]+)/u.exec(sql);
       if (improvement) return { rows: [{ count: String(options.nonProof?.improvement?.[improvement[1]] ?? 0) }] };
       return { rows: [] };
     }
@@ -209,6 +263,8 @@ function launcherDeps(pool: ScriptedProofPool, overrides: Partial<ProofServerDep
       calls.started += 1;
     },
     processOwner: localOwner,
+    processParent: localParent,
+    guardFs: guardOps,
     ...overrides
   };
   return { deps, calls };
@@ -220,24 +276,24 @@ describe("improvement analysis local proof guards", () => {
   });
 
   it("accepts only the explicit Unix-socket URL form for a disposable database outside production", () => {
-    expect(guardEnvironment(env())).toBeNull();
+    expect(guard(env())).toBeNull();
     expect(parseProofDatabaseUrl(localUrl)).toEqual({ socketDir: privateDir, port, user: syntheticUser, database });
-    expect(guardEnvironment(env({ IMPROVEMENT_PROOF_DISPOSABLE_DB: undefined }))).toMatch(/DISPOSABLE/u);
-    expect(guardEnvironment(env({ NODE_ENV: "production" }))).toMatch(/production/u);
-    expect(guardEnvironment(env({ DATABASE_URL: undefined }))).toMatch(/required/u);
+    expect(guard(env({ IMPROVEMENT_PROOF_DISPOSABLE_DB: undefined }))).toMatch(/DISPOSABLE/u);
+    expect(guard(env({ NODE_ENV: "production" }))).toMatch(/production/u);
+    expect(guard(env({ DATABASE_URL: undefined }))).toMatch(/required/u);
     // Every endpoint part must be explicit, so PG* environment fallbacks never pick another cluster.
-    expect(guardEnvironment(env({ DATABASE_URL: socketUrl(privateDir, { port: undefined }) }))).toMatch(/explicit port/u);
-    expect(guardEnvironment(env({ DATABASE_URL: socketUrl(privateDir, { user: undefined }) }))).toMatch(/explicit user/u);
-    expect(guardEnvironment(env({ DATABASE_URL: socketUrl(privateDir, { host: undefined }) }))).toMatch(/explicit host/u);
-    expect(guardEnvironment(env({ DATABASE_URL: socketUrl(privateDir).replace(`/${database}?`, "/?") }))).toMatch(/one database/u);
+    expect(guard(env({ DATABASE_URL: socketUrl(privateDir, { port: undefined }) }))).toMatch(/explicit port/u);
+    expect(guard(env({ DATABASE_URL: socketUrl(privateDir, { user: undefined }) }))).toMatch(/explicit user/u);
+    expect(guard(env({ DATABASE_URL: socketUrl(privateDir, { host: undefined }) }))).toMatch(/explicit host/u);
+    expect(guard(env({ DATABASE_URL: socketUrl(privateDir).replace(`/${database}?`, "/?") }))).toMatch(/one database/u);
     // No other libpq/pg override keys, no duplicates, no relative or list hosts, no fragment.
-    expect(guardEnvironment(env({ DATABASE_URL: socketUrl(privateDir, { sslmode: "disable" }) }))).toMatch(/not allowed/u);
-    expect(guardEnvironment(env({ DATABASE_URL: socketUrl(privateDir, { options: "-c search_path=x" }) }))).toMatch(/not allowed/u);
-    expect(guardEnvironment(env({ DATABASE_URL: `${localUrl}&port=5432` }))).toMatch(/once/u);
-    expect(guardEnvironment(env({ DATABASE_URL: socketUrl("relative/sock") }))).toMatch(/absolute/u);
-    expect(guardEnvironment(env({ DATABASE_URL: socketUrl(`${privateDir}/../x`) }))).toMatch(/normalized/u);
-    expect(guardEnvironment(env({ DATABASE_URL: socketUrl(`${privateDir},/tmp`) }))).toMatch(/absolute/u);
-    expect(guardEnvironment(env({ DATABASE_URL: `${localUrl}#frag` }))).toMatch(/fragment/u);
+    expect(guard(env({ DATABASE_URL: socketUrl(privateDir, { sslmode: "disable" }) }))).toMatch(/not allowed/u);
+    expect(guard(env({ DATABASE_URL: socketUrl(privateDir, { options: "-c search_path=x" }) }))).toMatch(/not allowed/u);
+    expect(guard(env({ DATABASE_URL: `${localUrl}&port=5432` }))).toMatch(/once/u);
+    expect(guard(env({ DATABASE_URL: socketUrl("relative/sock") }))).toMatch(/absolute/u);
+    expect(guard(env({ DATABASE_URL: socketUrl(`${privateDir}/../x`) }))).toMatch(/normalized/u);
+    expect(guard(env({ DATABASE_URL: socketUrl(`${privateDir},/tmp`) }))).toMatch(/absolute/u);
+    expect(guard(env({ DATABASE_URL: `${localUrl}#frag` }))).toMatch(/fragment/u);
   });
 
   it("refuses every TCP endpoint, loopback included, before opening any connection", () => {
@@ -250,7 +306,7 @@ describe("improvement analysis local proof guards", () => {
       `${tcpUrl(`127.0.0.1:${port}/${database}`)}?host=${privateDir}`,
       `${scheme}127.0.0.1:${port}/${database}?user=${syntheticUser}`
     ]) {
-      expect(guardEnvironment(env({ DATABASE_URL: url }))).toMatch(/TCP/u);
+      expect(guard(env({ DATABASE_URL: url }))).toMatch(/TCP/u);
     }
   });
 
@@ -275,9 +331,9 @@ describe("improvement analysis local proof guards", () => {
     const openDir = mkdtempSync(join(tmpdir(), "ccm-proof-open-"));
     try {
       chmodSync(openDir, 0o777);
-      expect(guardEnvironment(env({ DATABASE_URL: socketUrl(openDir) }))).toMatch(/group- or world-writable/u);
+      expect(guard(env({ DATABASE_URL: socketUrl(openDir) }))).toMatch(/group- or world-writable/u);
       chmodSync(openDir, 0o700);
-      expect(guardEnvironment(env({ DATABASE_URL: socketUrl(openDir) }))).toMatch(/no PostgreSQL socket/u);
+      expect(guard(env({ DATABASE_URL: socketUrl(openDir) }))).toMatch(/no PostgreSQL socket/u);
     } finally {
       rmSync(openDir, { recursive: true, force: true });
     }
@@ -303,10 +359,25 @@ describe("improvement analysis local proof guards", () => {
     expect(await verifyConnectedDatabase(fakeClient({ ...localIdentity, backend_pid: 7 }), localUrl, connectionDeps)).toMatch(
       /not a local postgres process/u
     );
-    const foreignOwner = { processOwner: () => ({ uid: uid + 1, command: "postgres" }), getuid: () => uid };
+    const foreignOwner = { ...connectionDeps, processOwner: () => ({ uid: uid + 1, command: "postgres" }) };
     expect(await verifyConnectedDatabase(fakeClient(localIdentity), localUrl, foreignOwner)).toMatch(/not a local postgres process/u);
-    const notPostgres = { processOwner: () => ({ uid, command: "ssh" }), getuid: () => uid };
+    const notPostgres = { ...connectionDeps, processOwner: () => ({ uid, command: "ssh" }) };
     expect(await verifyConnectedDatabase(fakeClient(localIdentity), localUrl, notPostgres)).toMatch(/not a local postgres process/u);
+  });
+
+  it("after connecting, refuses an unrelated local postgres process whose pid merely matches the remote backend's", async () => {
+    // A forwarded remote server reports ITS backend pid; a local postgres of ours can share that pid
+    // number. It is not a child of the proof cluster's postmaster, so it is refused.
+    const unrelatedLocalPostgres = { ...connectionDeps, processParent: () => postmasterPid + 1 };
+    expect(await verifyConnectedDatabase(fakeClient(localIdentity), localUrl, unrelatedLocalPostgres)).toMatch(
+      /not a child of the proof cluster's postmaster/u
+    );
+    expect(await verifyConnectedDatabase(fakeClient(localIdentity), localUrl, { ...connectionDeps, processParent: () => null })).toMatch(
+      /not a child of the proof cluster's postmaster/u
+    );
+    // Without the cluster's postmaster pid nothing can be verified, so nothing is queried.
+    const silent = { query: async () => { throw new Error("must not query"); } };
+    expect(await verifyConnectedDatabase(silent, localUrl, { ...connectionDeps, postmasterPid: undefined })).toMatch(/postmaster pid is required/u);
   });
 });
 
@@ -315,12 +386,12 @@ describe("improvement analysis proof database content guard", () => {
     for (const name of ["postgres", "ccm_sync", "caseproof", "CCM_IMPROVEMENT_PROOF", "ccm_improvement_proof-x", "xccm_improvement_proof"]) {
       const url = socketUrl(privateDir).replace(`/${database}?`, `/${encodeURIComponent(name)}?`);
       expect(parseProofDatabaseUrl(url).reason).toMatch(/must start with ccm_improvement_proof/u);
-      expect(guardEnvironment(env({ DATABASE_URL: url }))).toMatch(/must start with ccm_improvement_proof/u);
+      expect(guard(env({ DATABASE_URL: url }))).toMatch(/must start with ccm_improvement_proof/u);
     }
     for (const name of ["ccm_improvement_proof", "ccm_improvement_proof_round6"]) {
       const url = socketUrl(privateDir).replace(`/${database}?`, `/${name}?`);
       expect(parseProofDatabaseUrl(url)).toMatchObject({ database: name });
-      expect(guardEnvironment(env({ DATABASE_URL: url }))).toBeNull();
+      expect(guard(env({ DATABASE_URL: url }))).toBeNull();
     }
   });
 
@@ -384,6 +455,52 @@ describe("improvement analysis proof database content guard", () => {
     expect(await checkProofDatabaseContent(client)).toBeNull();
     expect(client.statements[0]).toBe(proofDatabaseStructureSql);
     expect(client.statements.findIndex((sql) => /SELECT EXISTS/u.test(sql))).toBeGreaterThan(0);
+  });
+});
+
+describe("improvement analysis proof content probes never scan a child attached after the catalog check", () => {
+  it("reads every relation-content probe, including the account and membership subqueries, FROM ONLY", async () => {
+    const client = contentClient({ tables: [...proofOnlyTables, "public.cdl_cases"], populated: proofOnlyTables });
+    expect(await checkProofDatabaseContent(client)).toBeNull();
+    const catalog = (sql: string) => sql === proofDatabaseStructureSql || /FROM pg_class/u.test(sql);
+    const probes = client.statements.filter((sql) => !catalog(sql));
+    expect(probes.length).toBeGreaterThan(proofOnlyTables.length);
+    for (const sql of probes) {
+      // Every FROM in a content probe is FROM ONLY; no bare parent scan anywhere (subqueries included).
+      const froms = sql.match(/\bFROM\s+\S+/gu) ?? [];
+      expect(froms.length, sql).toBeGreaterThan(0);
+      for (const from of froms) expect(from, sql).toMatch(/^FROM\s+ONLY$/u);
+    }
+    expect(probes.some((sql) => /FROM ONLY public\.caseproof_account_memberships[\s\S]*FROM ONLY public\.caseproof_accounts/u.test(sql))).toBe(true);
+    expect(probes.some((sql) => /FROM ONLY public\.improvement_events[\s\S]*FROM ONLY public\.caseproof_accounts/u.test(sql))).toBe(true);
+  });
+
+  it("re-runs the catalog check after the probes and refuses a partition or child attached meanwhile", async () => {
+    // First catalog answer is clean; a foreign partition is attached while the probes run.
+    let structureCalls = 0;
+    const base = contentClient({ tables: proofOnlyTables, populated: ["public.ccm_schema_migrations"] });
+    const client = {
+      statements: base.statements,
+      query: async (sql: string) => {
+        if (sql === proofDatabaseStructureSql) {
+          structureCalls += 1;
+          base.statements.push(sql);
+          return {
+            rows: [{
+              foreign_tables: structureCalls === 1 ? "0" : "1",
+              foreign_servers: structureCalls === 1 ? "0" : "1",
+              partitioned_tables: structureCalls === 1 ? "0" : "2",
+              inheritance_links: structureCalls === 1 ? "0" : "1",
+              row_security_tables: "0"
+            }]
+          };
+        }
+        return base.query(sql);
+      }
+    };
+    expect(await checkProofDatabaseContent(client)).toMatch(/foreign table or foreign server.*appeared during the content check/u);
+    expect(structureCalls).toBe(2);
+    expect(client.statements.at(-1)).toBe(proofDatabaseStructureSql);
   });
 });
 
@@ -510,6 +627,188 @@ describe("improvement analysis proof launcher (also when invoked directly)", () 
     expect(calls.pools).toEqual([localUrl, localUrl]);
     expect(calls.started).toBe(1);
     expect(pool.statements).toHaveLength(2);
+  });
+});
+
+/** A private directory laid out like the proof cluster's, whose socket is a counting trap (a relay stand-in). */
+async function startTrapSocketDir(prefix: string) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  chmodSync(dir, 0o700);
+  mkdirSync(join(dir, "data"), { mode: 0o700 });
+  let connections = 0;
+  const server = createServer((socket) => {
+    connections += 1;
+    socket.destroy();
+  });
+  await new Promise<void>((resolveListen) => server.listen(join(dir, `.s.PGSQL.${port}`), resolveListen));
+  return {
+    dir,
+    url: socketUrl(dir),
+    connections: () => connections,
+    close: async () => {
+      await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+}
+
+/**
+ * A local process whose command name is "postgres" (a symlink named postgres to the system sleep
+ * binary; Node renames its own main thread, so it cannot stand in), owned by us, with cwd `cwd`:
+ * exactly what the old pid-and-name check accepted. It holds no socket.
+ */
+function startFakePostgres(cwd: string): { child: ChildProcess; dir: string } {
+  const sleepBin = spawnSync("sh", ["-c", "command -v sleep"], { encoding: "utf8" }).stdout.trim();
+  const dir = mkdtempSync(join(tmpdir(), "ccm-proof-fake-pg-"));
+  symlinkSync(sleepBin, join(dir, "postgres"));
+  const child = spawn(join(dir, "postgres"), ["120"], { cwd, stdio: "ignore" });
+  return { child, dir };
+}
+
+async function waitForCommand(pid: number, command: string) {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (localProcessOwner(pid)?.command === command) return;
+    await new Promise((resolveWait) => setTimeout(resolveWait, 50));
+  }
+  throw new Error(`process ${pid} never reported command ${command}`);
+}
+
+describe("a pre-existing forwarding socket is never connected to", () => {
+  const procfs = existsSync("/proc/net/unix");
+
+  it("checkSocketHeldByPostmaster refuses every socket the named postmaster does not hold alone (scripted ops)", () => {
+    const dir = "/synthetic/proof";
+    const ops = (overrides: Record<string, unknown> = {}) => ({
+      getuid: () => 1000,
+      processOwner: () => ({ uid: 1000, command: "postgres" }),
+      processCwd: () => "/synthetic/proof/data",
+      realpath: (path: string) => path,
+      readFile: () => "4242\n/synthetic/proof/data\n",
+      unixSocketListeners: () => ({ listeners: 1, holders: [4242] }),
+      lstat: () => {
+        throw new Error("unused");
+      },
+      ...overrides
+    });
+    expect(checkSocketHeldByPostmaster(dir, port, 4242, ops())).toBeNull();
+    expect(checkSocketHeldByPostmaster(dir, port, Number.NaN, ops())).toMatch(/IMPROVEMENT_PROOF_POSTMASTER_PID/u);
+    expect(checkSocketHeldByPostmaster(dir, port, 4242, ops({ processOwner: () => null }))).toMatch(/not a local postgres process/u);
+    expect(checkSocketHeldByPostmaster(dir, port, 4242, ops({ processOwner: () => ({ uid: 0, command: "postgres" }) }))).toMatch(/not a local postgres process/u);
+    expect(checkSocketHeldByPostmaster(dir, port, 4242, ops({ processOwner: () => ({ uid: 1000, command: "socat" }) }))).toMatch(/not a local postgres process/u);
+    expect(checkSocketHeldByPostmaster(dir, port, 4242, ops({ processCwd: () => "/elsewhere/data" }))).toMatch(/does not serve the proof cluster's data directory/u);
+    expect(checkSocketHeldByPostmaster(dir, port, 4242, ops({ readFile: () => "999\n" }))).toMatch(/lock file .* does not name postmaster pid 4242/u);
+    expect(checkSocketHeldByPostmaster(dir, port, 4242, ops({ unixSocketListeners: () => null }))).toMatch(/needs Linux \/proc.*before connecting/u);
+    // A relay holds the socket; or the postmaster's socket was replaced (two listeners on the path).
+    expect(checkSocketHeldByPostmaster(dir, port, 4242, ops({ unixSocketListeners: () => ({ listeners: 1, holders: [777] }) }))).toMatch(/not held by the proof cluster's postmaster/u);
+    expect(checkSocketHeldByPostmaster(dir, port, 4242, ops({ unixSocketListeners: () => ({ listeners: 2, holders: [777, 4242] }) }))).toMatch(/not held by the proof cluster's postmaster/u);
+    expect(checkSocketHeldByPostmaster(dir, port, 4242, ops({ unixSocketListeners: () => ({ listeners: 0, holders: [] }) }))).toMatch(/holders none/u);
+  });
+
+  it.runIf(procfs)("procfs reports the real holder of a listening Unix socket (positive control for the check)", () => {
+    expect(localUnixSocketListeners(join(privateDir, `.s.PGSQL.${port}`))).toEqual({ listeners: 1, holders: [process.pid] });
+    expect(localUnixSocketListeners(join(privateDir, ".s.PGSQL.1"))).toEqual({ listeners: 0, holders: [] });
+    expect(guard(env())).toBeNull();
+  });
+
+  it.runIf(procfs)(
+    "refuses a pre-existing user-owned socket held by a relay, even when the named pid is a local 'postgres' with the right cwd and lock file, without connecting",
+    async () => {
+      const trap = await startTrapSocketDir("ccm-proof-relay-");
+      const fake = startFakePostgres(join(trap.dir, "data"));
+      try {
+        const fakePid = fake.child.pid!;
+        await waitForCommand(fakePid, "postgres");
+        writeFileSync(join(trap.dir, `.s.PGSQL.${port}.lock`), `${fakePid}\n${join(trap.dir, "data")}\n`);
+        const relayEnv = env({ DATABASE_URL: trap.url, IMPROVEMENT_PROOF_POSTMASTER_PID: String(fakePid) });
+        // REAL default ops (no test seam): the old pid/name/owner checks all pass for fakePid.
+        expect(localProcessOwner(fakePid)).toEqual({ uid, command: "postgres" });
+        expect(localProcessCwd(fakePid)).toBe(realpathSync(join(trap.dir, "data")));
+        expect(guardEnvironment(relayEnv)).toMatch(/not held by the proof cluster's postmaster pid/u);
+        // The launcher invoked directly refuses the same way and never listens.
+        const launched = spawnSync(tsxBin, ["scripts/improvement-analysis-proof-server.ts"], {
+          cwd: backendRoot,
+          env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? tmpdir(), ...relayEnv, RUN_MIGRATIONS_ON_START: "true", IMPROVEMENT_SYSTEM_ENABLED: "true" },
+          encoding: "utf8",
+          timeout: 60_000
+        });
+        expect(launched.status).toBe(2);
+        expect(launched.stderr).toMatch(/REFUSED: socket .* is not held by the proof cluster's postmaster/u);
+        expect(launched.stdout).not.toContain("IMPROVEMENT_PROOF_LISTENING");
+        expect(trap.connections()).toBe(0);
+      } finally {
+        fake.child.kill("SIGKILL");
+        rmSync(fake.dir, { recursive: true, force: true });
+        await trap.close();
+      }
+    },
+    60_000
+  );
+
+  it("the proof script refuses ANY operator-supplied DATABASE_URL before starting or connecting to anything", async () => {
+    const trap = await startTrapSocketDir("ccm-proof-operator-url-");
+    try {
+      expect(guardProofParentEnvironment({ DATABASE_URL: trap.url, IMPROVEMENT_PROOF_PG_BIN: "/synthetic/bin" })).toMatch(/DATABASE_URL is set/u);
+      expect(guardProofParentEnvironment({ DATABASE_URL: "" })).toMatch(/DATABASE_URL is set/u);
+      expect(guardProofParentEnvironment({ NODE_ENV: "production", IMPROVEMENT_PROOF_PG_BIN: "/synthetic/bin" })).toMatch(/production/u);
+      expect(guardProofParentEnvironment({})).toMatch(/IMPROVEMENT_PROOF_PG_BIN/u);
+      expect(guardProofParentEnvironment({ IMPROVEMENT_PROOF_PG_BIN: "relative/bin" })).toMatch(/absolute/u);
+      const result = spawnSync(process.execPath, ["scripts/improvement-analysis-local-proof.mjs"], {
+        cwd: backendRoot,
+        env: {
+          PATH: process.env.PATH ?? "",
+          HOME: process.env.HOME ?? tmpdir(),
+          NODE_ENV: "development",
+          IMPROVEMENT_PROOF_DISPOSABLE_DB: "yes",
+          IMPROVEMENT_PROOF_PG_BIN: "/synthetic/bin",
+          DATABASE_URL: trap.url
+        },
+        encoding: "utf8",
+        timeout: 60_000
+      });
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain("REFUSED: DATABASE_URL is set");
+      expect(result.stdout).not.toContain("disposable cluster");
+      expect(trap.connections()).toBe(0);
+    } finally {
+      await trap.close();
+    }
+  }, 60_000);
+});
+
+describe("improvement proof disposable cluster helper", () => {
+  it("requires an absolute IMPROVEMENT_PROOF_PG_BIN holding initdb, pg_ctl, and postgres", () => {
+    const bin = mkdtempSync(join(tmpdir(), "ccm-proof-bin-"));
+    try {
+      expect(checkPgBin(undefined)).toMatch(/IMPROVEMENT_PROOF_PG_BIN/u);
+      expect(checkPgBin("relative")).toMatch(/absolute/u);
+      expect(checkPgBin(join(bin, "missing"))).toMatch(/does not exist/u);
+      for (const name of ["initdb", "pg_ctl"]) writeFileSync(join(bin, name), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      expect(checkPgBin(bin)).toMatch(/no executable postgres/u);
+      writeFileSync(join(bin, "postgres"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      expect(checkPgBin(bin)).toBeNull();
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
+  it("removes its fresh private directory when the cluster cannot be created", async () => {
+    const bin = mkdtempSync(join(tmpdir(), "ccm-proof-bin-"));
+    const scratch = mkdtempSync(join(tmpdir(), "ccm-proof-scratch-"));
+    const previousTmp = process.env.TMPDIR;
+    try {
+      for (const name of ["initdb", "pg_ctl", "postgres"]) writeFileSync(join(bin, name), "#!/bin/sh\necho synthetic failure >&2\nexit 1\n", { mode: 0o755 });
+      process.env.TMPDIR = scratch;
+      await expect(startProofCluster({ pgBin: bin })).rejects.toBeInstanceOf(ProofClusterError);
+      await expect(startProofCluster({ pgBin: bin })).rejects.toThrow(/initdb failed: synthetic failure/u);
+      expect(readdirSync(scratch)).toEqual([]);
+      await expect(startProofCluster({ pgBin: bin, database: "postgres" })).rejects.toThrow(/must start with ccm_improvement_proof/u);
+      expect(readdirSync(scratch)).toEqual([]);
+    } finally {
+      if (previousTmp === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previousTmp;
+      rmSync(bin, { recursive: true, force: true });
+      rmSync(scratch, { recursive: true, force: true });
+    }
   });
 });
 

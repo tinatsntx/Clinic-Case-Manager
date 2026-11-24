@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { buildApp } from "../src/app";
+import { testConfig } from "../src/config";
+import type { CaseProofAccountMembershipRecord, CaseProofAccountStore } from "../src/platform/caseProofAccountStoreContract";
 import {
   improvementAnalysisReadableEventColumns,
   planImprovementAnalysis,
@@ -15,7 +18,8 @@ import {
 } from "../src/platform/improvementContracts";
 import {
   ImprovementEventReplayConflictError,
-  type ImprovementAccountScope
+  type ImprovementAccountScope,
+  type ImprovementAnalysisSession
 } from "../src/platform/improvementStore";
 import {
   improvementAnalysisOpenCandidatesSql,
@@ -1822,5 +1826,162 @@ describe("Postgres improvement store", () => {
       } as never)
     ).toEqual({ status: "blocked", revision: null });
     expect(pool.transaction.queries).toEqual([]);
+  });
+});
+
+/**
+ * AnalysisTransaction that also enforces migration 035's SECOND unique key on datasets,
+ * (account_id, dataset_version), the way PostgreSQL does: an INSERT whose ON CONFLICT names only
+ * (account_id, dataset_id) raises unique_violation 23505 when the version already belongs to a
+ * different dataset id; a bare ON CONFLICT DO NOTHING skips the row instead.
+ */
+class VersionUniqueTransaction extends AnalysisTransaction {
+  constructor(existingDataset: { datasetId: string; datasetVersion: string }) {
+    super();
+    this.tables.datasets.set(existingDataset.datasetId, {
+      dataset_version: existingDataset.datasetVersion,
+      data_posture: "synthetic",
+      fixture_count: 1,
+      status: "frozen"
+    });
+  }
+  override async query(text: string, values: unknown[] = []) {
+    if (/INSERT INTO improvement_evaluation_datasets/iu.test(text)) {
+      const datasetId = String(values[3]);
+      const versionTaken = [...this.tables.datasets.entries()].some(
+        ([id, row]) => id !== datasetId && row.dataset_version === values[4]
+      );
+      if (versionTaken) {
+        this.queries.push({ text, values });
+        if (/ON CONFLICT \(account_id, dataset_id\)/u.test(text)) {
+          throw Object.assign(new Error("duplicate key value violates unique constraint"), { code: "23505" });
+        }
+        return { rows: [] };
+      }
+    }
+    return super.query(text, values);
+  }
+}
+
+const collidingDatasetId = "60000000-0000-4000-8000-0000000000d1";
+
+describe("Postgres improvement store: dataset version collision (migration 035 UNIQUE (account_id, dataset_version))", () => {
+  it("rolls the whole analysis write back as blocked, with no partial writes, when the planned version belongs to another dataset id", async () => {
+    const record = analysisRecord();
+    const transaction = new VersionUniqueTransaction({ datasetId: collidingDatasetId, datasetVersion: record.dataset.datasetVersion });
+    const store = new PostgresImprovementStore(new AnalysisPool(transaction));
+    expect(await store.recordAnalysisCandidate(syntheticAdminScope, record)).toEqual({ status: "blocked" });
+    const texts = transaction.queries.map((query) => query.text);
+    const datasetInsert = texts.find((text) => /INSERT INTO improvement_evaluation_datasets/u.test(text));
+    expect(datasetInsert).toMatch(/ON CONFLICT DO NOTHING/u);
+    expect(datasetInsert).not.toMatch(/ON CONFLICT \(/u);
+    expect(texts.at(-1)).toBe("ROLLBACK");
+    expect(texts).not.toContain("COMMIT");
+    // Nothing staged survives: only the pre-existing colliding dataset remains.
+    expect([...transaction.datasets.keys()]).toEqual([collidingDatasetId]);
+    expect(transaction.receipts.size).toBe(0);
+    expect(transaction.candidates.size).toBe(0);
+    expect(transaction.tables.configs.size).toBe(0);
+    expect(texts.some((text) => /INSERT INTO improvement_evaluation_receipts|INSERT INTO improvement_candidates/u.test(text))).toBe(false);
+  });
+
+  it("returns 409 from the analysis-run route (not a 500) with no partial writes for a same-version, different-id collision", async () => {
+    const accountId = "10000000-0000-4000-8000-0000000000e9";
+    const actorId = "synthetic-analysis-route-admin";
+    const routeScope: ImprovementAccountScope = { accountId, accountKind: "demo", userId: actorId, membershipRole: "owner", synthetic: true };
+    const fixture = analysisSnapshot([lowCompletionBaseline, improvedCandidate]);
+    // The route plans with the clock read inside the run; the dataset version depends only on the
+    // evidence, so planning the same fixture now yields the version the route will write.
+    const plan = planImprovementAnalysis(routeScope, fixture, new Date());
+    if (plan.kind !== "record") throw new Error("fixture must produce a record");
+    const transaction = new VersionUniqueTransaction({ datasetId: collidingDatasetId, datasetVersion: plan.record.dataset.datasetVersion });
+
+    /** The real Postgres store write path; only the snapshot read is replaced by the synthetic fixture. */
+    class FixtureSnapshotStore extends PostgresImprovementStore {
+      override async withExclusiveAnalysisRun<T>(scope: ImprovementAccountScope, operation: (session: ImprovementAnalysisSession) => Promise<T>) {
+        return super.withExclusiveAnalysisRun(scope, (session) =>
+          operation(Object.freeze({ ...session, getOpportunitySnapshot: async () => fixture }))
+        );
+      }
+    }
+    const membership: CaseProofAccountMembershipRecord = {
+      membershipId: "20000000-0000-4000-8000-0000000000e9",
+      accountId,
+      accountKind: "demo",
+      userId: actorId,
+      role: "owner",
+      membershipStatus: "active",
+      synthetic: true,
+      createdAt: "2026-08-20T00:00:00.000Z",
+      updatedAt: "2026-08-20T00:00:00.000Z",
+      deletedAt: null,
+      deleted: false,
+      active: true
+    };
+    const accounts = {
+      listMembershipsForUser: async () => [membership],
+      getAccountById: async () => null,
+      getMembership: async () => null,
+      getMembershipForUser: async () => null
+    } as unknown as CaseProofAccountStore;
+    const app = buildApp({
+      config: testConfig({ improvementSystemEnabled: true, improvementHashSecret: "synthetic-improvement-hash-secret-for-tests" }),
+      caseProofAccountStore: accounts,
+      improvementStore: new FixtureSnapshotStore(new AnalysisPool(transaction))
+    });
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/v1/improvement/admin/analysis-runs",
+        headers: { "x-dev-user": actorId, "x-dev-role": "viewer" },
+        payload: { schemaVersion: improvementSchemaVersion }
+      });
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({ error: "improvement_transition_blocked" });
+    } finally {
+      await app.close();
+    }
+    const texts = transaction.queries.map((query) => query.text);
+    expect(texts.some((text) => /INSERT INTO improvement_evaluation_datasets/u.test(text))).toBe(true);
+    expect(texts.at(-1)).toBe("ROLLBACK");
+    expect(texts).not.toContain("COMMIT");
+    expect([...transaction.datasets.keys()]).toEqual([collidingDatasetId]);
+    expect(transaction.receipts.size).toBe(0);
+    expect(transaction.candidates.size).toBe(0);
+    expect(transaction.tables.configs.size).toBe(0);
+    expect(transaction.releaseCount).toBe(1);
+  });
+
+  it("control: the previous (account_id, dataset_id)-only conflict target raises unique_violation on the same collision", async () => {
+    const record = analysisRecord();
+    const transaction = new VersionUniqueTransaction({ datasetId: collidingDatasetId, datasetVersion: record.dataset.datasetVersion });
+    await expect(
+      transaction.query(
+        "INSERT INTO improvement_evaluation_datasets (account_id) VALUES ($1) ON CONFLICT (account_id, dataset_id) DO NOTHING",
+        [syntheticAdminScope.accountId, "demo", true, record.dataset.datasetId, record.dataset.datasetVersion, "synthetic", 1]
+      )
+    ).rejects.toMatchObject({ code: "23505" });
+  });
+});
+
+describe("Postgres improvement store: daily aggregates for old events", () => {
+  it("keeps the raw event but writes its daily aggregate only while the aggregate's 13-month expiry is still ahead", async () => {
+    const pool = new EventPool();
+    const store = new PostgresImprovementStore(pool);
+    const dayMs = 24 * 60 * 60 * 1_000;
+    const result = await store.appendEvents(scope, "a".repeat(64), [
+      { ...event(), eventId: "30000000-0000-4000-8000-0000000000f1", occurredAt: new Date(Date.now() - 400 * dayMs).toISOString() }
+    ]);
+    expect(result).toMatchObject({ accepted: 1, duplicates: 0 });
+    const texts = pool.transaction.queries.map((query) => query.text);
+    expect(texts.filter((text) => /INSERT INTO improvement_events/u.test(text))).toHaveLength(1);
+    const aggregate = texts.find((text) => /INSERT INTO improvement_daily_aggregates/u.test(text)) ?? "";
+    // The guard is the generated expires_on expression of migration 035 (aggregate_day + 13 months)
+    // compared with the same CURRENT_DATE the prune uses ("expires_on <= CURRENT_DATE" is expired).
+    const migration = readFileSync(resolve(__dirname, "../src/db/migrations/035_bounded_improvement_system.sql"), "utf8");
+    expect(migration).toContain("expires_on date GENERATED ALWAYS AS ((aggregate_day + INTERVAL '13 months')::date) STORED");
+    expect(aggregate).toMatch(/SELECT \$1::uuid,[\s\S]*\$4::timestamptz::date,[\s\S]*WHERE \(\$4::timestamptz::date \+ INTERVAL '13 months'\)::date > CURRENT_DATE\s+ON CONFLICT/u);
+    expect(aggregate).not.toMatch(/\bVALUES\b/u);
+    expect(texts.at(-1)).toBe("COMMIT");
   });
 });

@@ -498,6 +498,74 @@ async function assertActiveMembershipMigrationAdoption(
   );
 }
 
+// Blank out `--` and nested `/* */` comments before contract scanning so prose
+// such as "CHECK constraint from 035" cannot become a schema object name.
+// String literals, quoted identifiers, and dollar-quoted bodies are copied
+// verbatim (same lexing rules as hasSingleStatement); newlines are preserved so
+// the line-based column parser keeps its structure. Fail closed on unterminated
+// comments/literals instead of guessing.
+export function stripSqlComments(sql) {
+  const identifier = /[\p{L}\p{N}_$]/u;
+  const blank = (text) => text.replace(/[^\r\n]/gu, " ");
+  let out = "";
+  for (let i = 0; i < sql.length;) {
+    if (sql.startsWith("--", i)) {
+      const end = sql.indexOf("\n", i + 2);
+      const stop = end < 0 ? sql.length : end;
+      out += blank(sql.slice(i, stop));
+      i = stop;
+      continue;
+    }
+    if (sql.startsWith("/*", i)) {
+      const start = i;
+      let depth = 1;
+      i += 2;
+      while (i < sql.length && depth > 0) {
+        if (sql.startsWith("/*", i)) { depth++; i += 2; }
+        else if (sql.startsWith("*/", i)) { depth--; i += 2; }
+        else i++;
+      }
+      if (depth > 0) throw new Error("caseproof_upgrade_sql_unterminated_comment");
+      out += blank(sql.slice(start, i));
+      continue;
+    }
+    const escapedString = /[eE]/u.test(sql[i]) && sql[i + 1] === "'" &&
+      (i === 0 || !identifier.test(sql[i - 1]));
+    const quoteAt = escapedString ? i + 1 : i;
+    if (sql[quoteAt] === "'" || sql[quoteAt] === '"') {
+      const start = i;
+      const quote = sql[quoteAt];
+      let j = quoteAt + 1;
+      let closed = false;
+      while (j < sql.length) {
+        if (sql[j] === "\\" && quote === "'" && escapedString) j += 2;
+        else if (sql[j] === quote) {
+          j++;
+          if (sql[j] === quote) j++;
+          else { closed = true; break; }
+        } else j++;
+      }
+      if (!closed) throw new Error("caseproof_upgrade_sql_unterminated_literal");
+      out += sql.slice(start, j);
+      i = j;
+      continue;
+    }
+    if (sql[i] === "$" && (i === 0 || !identifier.test(sql[i - 1]))) {
+      const delimiter = /^(?:\$\$|\$[\p{L}_][\p{L}\p{N}_]*\$)/u.exec(sql.slice(i))?.[0];
+      if (delimiter) {
+        const end = sql.indexOf(delimiter, i + delimiter.length);
+        if (end < 0) throw new Error("caseproof_upgrade_sql_unterminated_literal");
+        out += sql.slice(i, end + delimiter.length);
+        i = end + delimiter.length;
+        continue;
+      }
+    }
+    out += sql[i];
+    i++;
+  }
+  return out;
+}
+
 export function caseProofSchemaContractFromMigrationSql(sqlSources) {
   const tableNames = new Set();
   const columnKeys = new Set();
@@ -510,7 +578,8 @@ export function caseProofSchemaContractFromMigrationSql(sqlSources) {
   const indexPattern = /CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\s+([a-z][a-z0-9_]+)/giu;
   const alterColumnPattern = /ALTER\s+TABLE\s+([a-z][a-z0-9_]*)\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+([a-z][a-z0-9_]*)/giu;
   const nonColumnKeywords = new Set(["constraint", "primary", "unique", "check", "foreign"]);
-  for (const source of sqlSources) {
+  for (const rawSource of sqlSources) {
+    const source = stripSqlComments(rawSource);
     for (const match of source.matchAll(tablePattern)) tableNames.add(match[1].toLowerCase());
     for (const match of source.matchAll(constraintPattern)) constraintNames.add(match[1].toLowerCase());
     for (const match of source.matchAll(indexPattern)) indexNames.add(match[1].toLowerCase());

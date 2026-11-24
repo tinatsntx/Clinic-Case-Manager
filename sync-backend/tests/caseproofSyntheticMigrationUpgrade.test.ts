@@ -488,4 +488,61 @@ describe("CaseProof synthetic migration upgrade contract", () => {
       })
     ).toThrow("caseproof_follow_up_retest_schema_contract_changed");
   });
+
+  it("does not scan SQL comments for constraint, index, or table names", async () => {
+    const { caseProofSchemaContractFromMigrationSql } = await loadMigration();
+    const migration041 = readFileSync(
+      resolve(process.cwd(), "src/db/migrations", "041_improvement_event_receipt_retention.sql"),
+      "utf8"
+    );
+    const migration042 = readFileSync(
+      resolve(process.cwd(), "src/db/migrations", "042_improvement_event_replay_keys.sql"),
+      "utf8"
+    );
+    // Guard the fixture: 041 prose must still contain the phrases that used to leak.
+    expect(migration041).toMatch(/CHECK constraint from 035/u);
+    expect(migration041).toMatch(/ADD CONSTRAINT take an/u);
+
+    for (const sources of [[migration041], [migration041, migration042], upgradeSqlSources()]) {
+      const contract = caseProofSchemaContractFromMigrationSql(sources);
+      expect(contract.constraintNames).not.toContain("from");
+      expect(contract.constraintNames).not.toContain("take");
+      expect(contract.constraintNames).toContain("improvement_events_expiry");
+    }
+    const full = caseProofSchemaContractFromMigrationSql(upgradeSqlSources());
+    expect(full.constraintNames).toContain("improvement_event_replay_keys_account_fk");
+    expect(full.constraintNames.every((name) => name.includes("_"))).toBe(true);
+  });
+
+  it("strips line and nested block comments but keeps literals and dollar bodies", async () => {
+    const { caseProofSchemaContractFromMigrationSql, stripSqlComments } = await loadMigration();
+    const sql = [
+      "-- CREATE TABLE IF NOT EXISTS caseproof_comment_only_table (id text);",
+      "/* outer /* CONSTRAINT nested_fake */ CREATE INDEX IF NOT EXISTS block_fake_idx */",
+      "CREATE TABLE IF NOT EXISTS caseproof_fixture (",
+      "  -- CONSTRAINT inline_fake CHECK (true)",
+      "  id text PRIMARY KEY, -- CONSTRAINT trailing_fake",
+      "  note text NOT NULL DEFAULT '-- not a comment',",
+      "  CONSTRAINT caseproof_fixture_note_check CHECK (note <> '/* still text */')",
+      ");",
+      "CREATE INDEX IF NOT EXISTS caseproof_fixture_note_idx ON caseproof_fixture (note);",
+      "DO $body$ BEGIN RAISE NOTICE '%', '-- kept'; END $body$;"
+    ].join("\n");
+    const stripped = stripSqlComments(sql);
+    expect(stripped.split("\n")).toHaveLength(sql.split("\n").length);
+    expect(stripped).toContain("DEFAULT '-- not a comment'");
+    expect(stripped).toContain("'/* still text */'");
+    expect(stripped).toContain("$body$ BEGIN RAISE NOTICE '%', '-- kept'; END $body$");
+    expect(stripped).not.toMatch(/fake/u);
+
+    const contract = caseProofSchemaContractFromMigrationSql([sql]);
+    expect(contract.tableNames).toEqual(["caseproof_fixture"]);
+    expect(contract.constraintNames).toEqual(["caseproof_fixture_note_check"]);
+    expect(contract.indexNames).toEqual(["caseproof_fixture_note_idx"]);
+    expect(contract.columnKeys).toEqual(["caseproof_fixture.id", "caseproof_fixture.note"]);
+
+    expect(() => stripSqlComments("SELECT 1; /* open")).toThrow("caseproof_upgrade_sql_unterminated_comment");
+    expect(() => stripSqlComments("SELECT 'open")).toThrow("caseproof_upgrade_sql_unterminated_literal");
+    expect(() => stripSqlComments("SELECT $x$ open")).toThrow("caseproof_upgrade_sql_unterminated_literal");
+  });
 });

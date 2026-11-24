@@ -80,6 +80,12 @@ describe("bounded improvement PHI production switch-on docs", () => {
       }
       expect(doc, path).toContain("default `5432`");
       expect(doc, path).not.toContain("cannot be compared for equality");
+      // Astra round 9: the root dot is part of the endpoint spelling pg uses, and PG* fallbacks are bound.
+      expect(doc, path).not.toContain("ignores a trailing root dot");
+      expect(doc, path).toContain("a trailing root dot must match too");
+      for (const name of ["PGHOST", "PGPORT", "PGUSER", "PGDATABASE", "sslrootcert"]) {
+        expect(doc, `${path} ${name}`).toContain(`\`${name}\``);
+      }
     }
     const runbook = readRepoFile("docs/web-sync/phi-production-runbook.md");
     // Both gates accept padded false through isExplicitFalse; only a padded truthy value is rejected.

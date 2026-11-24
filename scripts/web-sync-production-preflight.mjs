@@ -329,13 +329,38 @@ function loadPgConnectionStringParse() {
   return cachedPgConnectionStringParse;
 }
 
-// Returns the database name pg itself would select for this DATABASE_URL, null when the parser is unavailable,
-// or undefined when the parser rejects the URL. Never surfaces the URL or parser error text.
-function pgSelectedDatabaseName(rawDatabaseUrl, parse) {
+// pg-connection-string synchronously reads the files named by sslcert, sslkey, and sslrootcert while parsing, so
+// a valid deployment URL would fail on a review machine without the certificate mounts (and the preflight would
+// read local files). uselibpqcompat is dropped with them because its sslmode=verify-ca check throws once the CA
+// file content is gone. None of these parameters changes the host, port, user, or database pg selects.
+const DATABASE_URL_PARSER_FILE_READING_PARAMETERS = new Set(["sslcert", "sslkey", "sslrootcert", "uselibpqcompat"]);
+
+// Returns a copy of an already validated DATABASE_URL without the file-reading TLS parameters. The query is cut
+// where WHATWG URL parsing cuts it (first "?" before any "#"), and each pair's key is decoded the way
+// URLSearchParams (and so pg-connection-string) decodes it; every other byte is kept unchanged.
+function databaseUrlForTargetParse(rawDatabaseUrl) {
+  const hashIndex = rawDatabaseUrl.indexOf("#");
+  const beforeHash = hashIndex === -1 ? rawDatabaseUrl : rawDatabaseUrl.slice(0, hashIndex);
+  const fragment = hashIndex === -1 ? "" : rawDatabaseUrl.slice(hashIndex);
+  const queryIndex = beforeHash.indexOf("?");
+  if (queryIndex === -1) return rawDatabaseUrl;
+  const keptPairs = beforeHash
+    .slice(queryIndex + 1)
+    .split("&")
+    .filter((pair) => {
+      const [key] = new URLSearchParams(pair).keys();
+      return key === undefined || !DATABASE_URL_PARSER_FILE_READING_PARAMETERS.has(key);
+    });
+  return `${beforeHash.slice(0, queryIndex)}${keptPairs.length ? `?${keptPairs.join("&")}` : ""}${fragment}`;
+}
+
+// Returns pg's own parse of this DATABASE_URL (without file-reading parameters): null when the parser is
+// unavailable, undefined when the parser rejects the URL. Never surfaces the URL or parser error text.
+function pgParsedDatabaseUrl(rawDatabaseUrl, parse) {
   if (!parse) return null;
   try {
-    const database = parse(rawDatabaseUrl)?.database;
-    return typeof database === "string" ? database : undefined;
+    const parsed = parse(databaseUrlForTargetParse(rawDatabaseUrl));
+    return parsed && typeof parsed === "object" ? parsed : undefined;
   } catch {
     return undefined;
   }
@@ -367,19 +392,26 @@ function isCanonicalIpv6Loopback(host) {
 // otherwise 5432. The approved PHI Postgres declarations default to the same 5432.
 const DEFAULT_POSTGRES_PORT = 5432;
 
-// Lowercases, strips IPv6 brackets and trailing DNS root dots, and canonicalizes with WHATWG special-scheme
-// host parsing (numeric IPv4 shorthands become dotted quads, IPv6 is compressed hex). Returns undefined when
-// the value is not a bare host (no port, credentials, path, query, or fragment).
-function canonicalDatabaseHost(value) {
-  const bare = String(value).toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+// Lowercases, strips IPv6 brackets, and canonicalizes with WHATWG special-scheme host parsing (numeric IPv4
+// shorthands become dotted quads, IPv6 is compressed hex). Returns { endpoint, name }:
+// - endpoint keeps the trailing DNS root dot(s) exactly as spelled. pg passes the host spelling to the resolver
+//   unchanged, and `db.` is absolute while `db` may resolve through a search suffix, so endpoint equality with the
+//   declaration must preserve the dot (exact, case-insensitive).
+// - name drops the root dot(s) and is used only for loopback and blocked-name checks (localhost. is localhost).
+// Returns undefined when the value is not a bare host (no port, credentials, path, query, or fragment).
+function databaseHostForms(value) {
+  const lowered = String(value).toLowerCase().replace(/^\[|\]$/g, "");
+  const rootDots = lowered.match(/\.+$/)?.[0] ?? "";
+  const bare = lowered.slice(0, lowered.length - rootDots.length);
   if (!bare || /[\s/\\@?#]/.test(bare)) return undefined;
   try {
     const parsed = new URL(`http://${bare.includes(":") ? `[${bare}]` : bare}`);
     if (parsed.port || parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) {
       return undefined;
     }
-    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
-    return host || undefined;
+    const name = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (!name || name.endsWith(".")) return undefined;
+    return { endpoint: `${name}${rootDots}`, name };
   } catch {
     return undefined;
   }
@@ -400,7 +432,7 @@ function declaredPhiDatabaseTarget(env, failures) {
   const rawHost = trim(env.PHI_DATABASE_HOST);
   const rawDatabaseName = trim(env.PHI_DATABASE_DB_NAME);
   const rawPort = trim(env.PHI_DATABASE_PORT);
-  const host = rawHost ? canonicalDatabaseHost(rawHost) : undefined;
+  const host = rawHost ? databaseHostForms(rawHost)?.endpoint : undefined;
   const port = rawPort ? parsePort(rawPort) : DEFAULT_POSTGRES_PORT;
   pushIf(
     failures,
@@ -430,92 +462,120 @@ function declaredPhiDatabaseTarget(env, failures) {
   return { host, databaseName: rawDatabaseName, port };
 }
 
-// The effective DATABASE_URL target must be the declared PHI Postgres endpoint (host case-insensitive and
-// canonicalized, port, and exact database name) and must also pass the non-PHI resource checks the PHI gate
-// applies to PHI_DATABASE_NAME, so a declaration that itself names a non-PHI database still fails.
-// Never report any part of DATABASE_URL (credentials, host, user, or database name): name only.
+// pg's ConnectionParameters takes each setting from the parsed connection string when truthy, then the PG*
+// environment variable when truthy, then pg's defaults (host localhost, port 5432, user = the backend process's
+// OS user, database = the user). An empty value falls through exactly as it does in pg.
+function pgEnvFallback(env, name) {
+  const value = env[name];
+  return typeof value === "string" && value ? value : undefined;
+}
+
+// pg's default user is process.env.USER (USERNAME on Windows) of the backend process. The preflight cannot know
+// the runtime platform, so every present candidate is checked; with none, the role is unknown and fails closed.
+function osUserCandidates(env) {
+  return [...new Set(["USER", "USERNAME"].map((name) => pgEnvFallback(env, name)).filter(Boolean))];
+}
+
+function isBlockedDatabaseRole(role) {
+  const normalized = role.trim().toLowerCase();
+  return !normalized || KNOWN_NON_PHI_DATABASE_IDENTIFIERS.has(normalized) || Boolean(containsBlockedResourceTerm(normalized));
+}
+
+function isBlockedDatabaseName(databaseName) {
+  const normalized = databaseName.trim().toLowerCase();
+  return (
+    !normalized ||
+    KNOWN_NON_PHI_DATABASE_IDENTIFIERS.has(normalized) ||
+    Boolean(isKnownNonPhiResource(normalized)) ||
+    Boolean(containsBlockedResourceTerm(normalized))
+  );
+}
+
+// The effective DATABASE_URL target must be the declared PHI Postgres endpoint and must also pass the non-PHI
+// resource checks the PHI gate applies to PHI_DATABASE_NAME, so a declaration that itself names a non-PHI database
+// still fails. The effective host, port, user, and database are resolved the way pg resolves them: the URL value,
+// then PGHOST/PGPORT/PGUSER/PGDATABASE, then pg's defaults (localhost, 5432, the OS user, the user name).
+// Host equality is case-insensitive, canonicalized, and keeps a trailing root dot; the database name is exact.
+// Never report any part of DATABASE_URL or the PG* values (credentials, host, user, or database name): name only.
 function validateImprovementDatabaseTarget(env, failures, options = {}) {
   const declared = declaredPhiDatabaseTarget(env, failures);
   const action =
-    "With IMPROVEMENT_SYSTEM_ENABLED=true, DATABASE_URL must be the declared PHI production database: a postgres URL whose effective host, port, and database name (as pg selects it) equal PHI_DATABASE_HOST, PHI_DATABASE_PORT (default 5432), and PHI_DATABASE_DB_NAME, with no whitespace or control characters, no malformed percent escapes, no target-changing query parameters (host, hostaddr, port, user, database, dbname, service, servicefile), not a Unix socket path, not loopback, and not a known non-PHI (rehearsal, synthetic, staging, test, dev, or generic) host, user, or database.";
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, DATABASE_URL must be the declared PHI production database: a postgres URL whose effective host, port, and database name (as pg selects them, including PGHOST, PGPORT, PGUSER, and PGDATABASE fallbacks when the URL omits a part) equal PHI_DATABASE_HOST (a trailing root dot must match too), PHI_DATABASE_PORT (default 5432), and PHI_DATABASE_DB_NAME, with an effective role that is known (URL user, PGUSER, or the OS user) and not a non-PHI role, no whitespace or control characters, no malformed percent escapes, no target-changing query parameters (host, hostaddr, port, user, database, dbname, service, servicefile), not a Unix socket path, not loopback, and not a known non-PHI (rehearsal, synthetic, staging, test, dev, or generic) host, user, or database.";
+  const fail = () => {
+    failures.push({ name: "DATABASE_URL", action });
+  };
   const rawDatabaseUrl = String(env.DATABASE_URL ?? "");
   if (DATABASE_URL_RAW_WHITESPACE_OR_CONTROL.test(rawDatabaseUrl) || DATABASE_URL_MALFORMED_PERCENT_ESCAPE.test(rawDatabaseUrl)) {
-    failures.push({ name: "DATABASE_URL", action });
-    return;
+    return fail();
   }
   const url = parsedUrlOrUndefined(rawDatabaseUrl);
-  if (!url || !["postgres:", "postgresql:"].includes(url.protocol)) {
-    failures.push({ name: "DATABASE_URL", action });
-    return;
-  }
+  if (!url || !["postgres:", "postgresql:"].includes(url.protocol)) return fail();
   const overridesTarget = [...url.searchParams.keys()].some((key) =>
     DATABASE_URL_TARGET_QUERY_PARAMETERS.has(key.trim().toLowerCase())
   );
-  let databaseName = "";
-  let exactDatabaseName = "";
-  let user = "";
-  let host = "";
+  let urlDatabaseName = "";
+  let urlDatabaseNameForBlockedChecks = "";
+  let urlUser = "";
+  let urlHost = "";
   try {
-    databaseName = decodeURIComponent(url.pathname.replace(/^\/+/, "")).toLowerCase();
     // pg-connection-string sends pathname.slice(1) through decodeURI, case preserved.
-    exactDatabaseName = decodeURI(url.pathname.slice(1));
-    user = decodeURIComponent(url.username).toLowerCase();
+    urlDatabaseName = decodeURI(url.pathname.slice(1));
+    urlDatabaseNameForBlockedChecks = decodeURIComponent(url.pathname.replace(/^\/+/, ""));
+    urlUser = decodeURIComponent(url.username);
     // postgres: is not a WHATWG special scheme, so hostname stays percent-encoded; pg decodes it.
-    host = decodeURIComponent(url.hostname).toLowerCase().replace(/^\[|\]$/g, "");
+    urlHost = decodeURIComponent(url.hostname);
   } catch {
-    failures.push({ name: "DATABASE_URL", action });
-    return;
+    return fail();
   }
-  // pg treats a decoded host containing a path separator (for example %2Fvar%2Frun%2Fpostgresql) as a local
-  // Unix socket directory, never a network host.
-  const isSocketPath = /[/\\]/.test(host);
-  // A trailing DNS root dot names the same host (localhost. is localhost), so strip it before host checks.
-  host = host.replace(/\.+$/, "");
-  // The OS resolver accepts numeric IPv4 shorthands (2130706433, 0x7f000001, 127.1, 0177.0.0.1) as loopback
-  // without DNS, so canonicalize with WHATWG special-scheme host parsing before loopback/blocked-term checks.
-  // A host that cannot be canonicalized is rejected.
-  if (host && !isSocketPath) {
-    try {
-      host = new URL(`http://${host.includes(":") ? `[${host}]` : host}`).hostname
-        .toLowerCase()
-        .replace(/^\[|\]$/g, "")
-        .replace(/\.+$/, "");
-    } catch {
-      failures.push({ name: "DATABASE_URL", action });
-      return;
-    }
-  }
-  const rawEffectivePort = url.port || trim(env.PGPORT);
-  const effectivePort = rawEffectivePort ? parsePort(rawEffectivePort) : DEFAULT_POSTGRES_PORT;
+
+  const effectiveHost = urlHost || pgEnvFallback(env, "PGHOST") || "localhost";
+  const rawEffectivePort = url.port || pgEnvFallback(env, "PGPORT");
+  const effectivePort = rawEffectivePort ? parsePort(trim(rawEffectivePort)) : DEFAULT_POSTGRES_PORT;
+  const pgUser = pgEnvFallback(env, "PGUSER");
+  const effectiveUsers = urlUser ? [urlUser] : pgUser ? [pgUser] : osUserCandidates(env);
+  const pgDatabase = pgEnvFallback(env, "PGDATABASE");
+  const effectiveDatabases = urlDatabaseName ? [urlDatabaseName] : pgDatabase ? [pgDatabase] : effectiveUsers;
+  const databaseNamesForBlockedChecks = urlDatabaseName
+    ? [urlDatabaseName, urlDatabaseNameForBlockedChecks]
+    : effectiveDatabases;
+
+  // pg treats a host containing a path separator (for example a decoded %2Fvar%2Frun%2Fpostgresql, or a PGHOST
+  // directory) as a local Unix socket directory, never a network host. A host that cannot be canonicalized (the
+  // OS resolver accepts numeric IPv4 shorthands such as 2130706433 or 127.1 as loopback without DNS) is rejected.
+  const hostForms = /[/\\]/.test(effectiveHost) ? undefined : databaseHostForms(effectiveHost);
+  if (!hostForms) return fail();
+
   const nonPhi =
     overridesTarget ||
-    isSocketPath ||
-    !host ||
-    isLocalHost(host) ||
-    (host.includes(":") && isCanonicalIpv6Loopback(host)) ||
-    Boolean(isKnownNonPhiResource(host)) ||
-    Boolean(containsBlockedResourceTerm(host)) ||
-    !databaseName ||
-    KNOWN_NON_PHI_DATABASE_IDENTIFIERS.has(databaseName) ||
-    Boolean(isKnownNonPhiResource(databaseName)) ||
-    Boolean(containsBlockedResourceTerm(databaseName)) ||
-    KNOWN_NON_PHI_DATABASE_IDENTIFIERS.has(user) ||
-    Boolean(containsBlockedResourceTerm(user));
+    isLocalHost(hostForms.name) ||
+    (hostForms.name.includes(":") && isCanonicalIpv6Loopback(hostForms.name)) ||
+    Boolean(isKnownNonPhiResource(hostForms.name)) ||
+    Boolean(containsBlockedResourceTerm(hostForms.name)) ||
+    effectivePort === undefined ||
+    effectiveUsers.length === 0 ||
+    effectiveUsers.some(isBlockedDatabaseRole) ||
+    effectiveDatabases.length === 0 ||
+    databaseNamesForBlockedChecks.some(isBlockedDatabaseName);
+  // Cross-check with pg's own parser so the compared URL host, port, user, and database name are the ones the
+  // backend connects with. When the parser cannot be resolved, any "%" in the database-name segment fails closed.
+  const parse = "pgConnectionStringParse" in options ? options.pgConnectionStringParse : loadPgConnectionStringParse();
+  const pgParsed = pgParsedDatabaseUrl(rawDatabaseUrl, parse);
+  const pgParseMismatch =
+    pgParsed === null
+      ? url.pathname.includes("%")
+      : pgParsed === undefined ||
+        (pgParsed.database || "") !== urlDatabaseName ||
+        (pgParsed.host || "") !== urlHost ||
+        (pgParsed.user || "") !== urlUser ||
+        String(pgParsed.port || "") !== url.port;
   // Without valid declarations the declaration finding already fails closed; DATABASE_URL is then reported only
   // for its own non-PHI problems.
-  // Cross-check with pg's own parser so the compared database name is the one the backend connects to. When
-  // the parser cannot be resolved, any "%" in the database-name segment fails closed.
-  const parse = "pgConnectionStringParse" in options ? options.pgConnectionStringParse : loadPgConnectionStringParse();
-  const pgDatabaseName = pgSelectedDatabaseName(rawDatabaseUrl, parse);
-  const pgDatabaseNameMismatch =
-    pgDatabaseName === null ? url.pathname.includes("%") : pgDatabaseName !== exactDatabaseName;
   const mismatchesDeclaration =
     Boolean(declared) &&
-    (host !== declared.host ||
+    (hostForms.endpoint !== declared.host ||
       effectivePort !== declared.port ||
-      exactDatabaseName !== declared.databaseName ||
-      (pgDatabaseName !== null && pgDatabaseName !== declared.databaseName));
-  pushIf(failures, nonPhi || pgDatabaseNameMismatch || mismatchesDeclaration, "DATABASE_URL", action);
+      effectiveDatabases.some((databaseName) => databaseName !== declared.databaseName));
+  pushIf(failures, nonPhi || pgParseMismatch || mismatchesDeclaration, "DATABASE_URL", action);
 }
 
 function validateLabWorkLogRuntimeFlags(env, failures) {

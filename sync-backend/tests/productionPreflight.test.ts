@@ -41,7 +41,10 @@ const syntheticRehearsalTargetEnv = {
 
 const enabledOnPhiTarget = {
   ...syntheticPhiTargetEnv,
-  IMPROVEMENT_SYSTEM_ENABLED: "true"
+  IMPROVEMENT_SYSTEM_ENABLED: "true",
+  // validEnv's DATABASE_URL names no user, so pg would connect as PGUSER (then the OS user); the enabled path
+  // fails closed when that effective role is unknown, so the fixture declares a synthetic PHI role.
+  PGUSER: "ccm_sync_phi"
 };
 
 // Declares the approved PHI Postgres endpoint for an enabled fixture that uses a different synthetic DATABASE_URL.
@@ -522,22 +525,59 @@ describe("web sync production preflight", () => {
         expect(JSON.stringify(result)).not.toContain(fragment);
       }
     }
-    // A trailing root dot on a real network host is still accepted.
-    expect(
-      (
-        await run({
-          ...enabledOnPhiTarget,
-          IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
-          ...phiDatabaseDeclaration("dpg-example-a.oregon-postgres.render.com", "ccm_sync_phi_production"),
-          DATABASE_URL: syntheticDatabaseUrl(
-            "postgres",
-            "ccm_sync_phi",
-            "synthetic-db-password",
-            "dpg-example-a.oregon-postgres.render.com./ccm_sync_phi_production"
-          )
-        })
-      ).ok
-    ).toBe(true);
+    // A trailing root dot on a real network host is accepted when the declaration spells the same absolute host.
+    for (const declaredHost of ["dpg-example-a.oregon-postgres.render.com.", "DPG-Example-A.oregon-postgres.render.com."]) {
+      const passed = await run({
+        ...enabledOnPhiTarget,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        ...phiDatabaseDeclaration(declaredHost, "ccm_sync_phi_production"),
+        DATABASE_URL: syntheticDatabaseUrl(
+          "postgres",
+          "ccm_sync_phi",
+          "synthetic-db-password",
+          "dpg-example-a.oregon-postgres.render.com./ccm_sync_phi_production"
+        )
+      });
+      expect(passed.ok, declaredHost).toBe(true);
+      expect(passed.failures, declaredHost).toEqual([]);
+    }
+  });
+
+  // Astra round 9 P1: `db.` is absolute while `db` may resolve through a resolver search suffix, and pg keeps the
+  // spelling, so the root dot must match between the declaration and the effective connection host.
+  it("fails an enabled improvement runtime whose DATABASE_URL host differs from the declaration only by a root dot", async () => {
+    const relativeHost = "dpg-example-a.oregon-postgres.render.com";
+    for (const [declaredHost, connectionHost] of [
+      // Absolute declaration, relative connection host.
+      [`${relativeHost}.`, relativeHost],
+      [`${relativeHost}.`.toUpperCase(), relativeHost],
+      // Relative declaration, absolute connection host.
+      [relativeHost, `${relativeHost}.`],
+      [relativeHost, `${relativeHost}..`],
+      ["dpg-example-a", "dpg-example-a."],
+      ["dpg-example-a.", "dpg-example-a"],
+      ["10.0.0.5", "10.0.0.5."]
+    ]) {
+      const databaseUrl = syntheticDatabaseUrl(
+        "postgres",
+        "ccm_sync_phi",
+        "synthetic-db-password",
+        `${connectionHost}/ccm_sync_phi_production`
+      );
+      const { result, report } = await expectOnlyEnabledFailure(
+        { ...phiDatabaseDeclaration(declaredHost, "ccm_sync_phi_production"), DATABASE_URL: databaseUrl },
+        "DATABASE_URL"
+      );
+      for (const fragment of [databaseUrl, relativeHost, "dpg-example-a", "10.0.0.5", "synthetic-db-password"]) {
+        expect(report).not.toContain(fragment);
+        expect(JSON.stringify(result)).not.toContain(fragment);
+      }
+    }
+    // The same rule applies to a PGHOST fallback when DATABASE_URL omits the host.
+    await expectOnlyEnabledFailure(
+      { DATABASE_URL: "postgres:///ccm", PGHOST: "db.example.invalid." },
+      "DATABASE_URL"
+    );
   });
 
   it("fails an enabled improvement runtime whose comma-separated CORS_ORIGIN adds another origin", async () => {
@@ -577,8 +617,8 @@ describe("web sync production preflight", () => {
           "synthetic-db-password",
           "dpg-example-a.oregon-postgres.render.com:5432/ccm_sync_phi_production?sslmode=require"
         ),
-        // Host is case-insensitive and a trailing root dot is normalized; the default port is 5432.
-        phiDatabaseDeclaration("DPG-Example-A.oregon-postgres.render.com.", "ccm_sync_phi_production")
+        // Host is case-insensitive (a trailing root dot must match exactly); the default port is 5432.
+        phiDatabaseDeclaration("DPG-Example-A.oregon-postgres.render.com", "ccm_sync_phi_production")
       ],
       [
         syntheticDatabaseUrl("postgres", "ccm_sync_phi", "synthetic-db-password", "dpg-example-a:6543/ccm_sync_phi_production"),
@@ -740,6 +780,179 @@ describe("web sync production preflight", () => {
     ).toBe(true);
   });
 
+  // Astra round 9 P1: pg takes the role from the URL user, then PGUSER, then the OS user (USER, or USERNAME on
+  // Windows), so the non-PHI role checks must apply to that effective role, not only to the URL user.
+  it("applies the non-PHI role checks to the role pg selects when DATABASE_URL omits the user", async () => {
+    const blockedRoles = ["ccm_sync_prod_rehearsal", "ccm_sync_rehearsal", "CCM_SYNC", "caseproof_synthetic_staging", "ccm_dev_reader"];
+    for (const role of blockedRoles) {
+      // The Astra repro: user-less synthetic PHI fixture URL plus a non-PHI PGUSER.
+      const { result, report } = await expectOnlyEnabledFailure({ PGUSER: role }, "DATABASE_URL");
+      for (const fragment of [role, "db.example.invalid"]) {
+        expect(report).not.toContain(fragment);
+        expect(JSON.stringify(result)).not.toContain(fragment);
+      }
+      // Without URL user or PGUSER, pg falls back to the OS user.
+      for (const osUser of [{ USER: role }, { USERNAME: role }, { USER: "ccm_sync_phi", USERNAME: role }]) {
+        const { result: osResult, report: osReport } = await expectOnlyEnabledFailure(
+          { PGUSER: "", ...osUser },
+          "DATABASE_URL"
+        );
+        expect(osReport).not.toContain(role);
+        expect(JSON.stringify(osResult)).not.toContain(role);
+      }
+    }
+    // With no URL user, PGUSER, or OS user the effective role is unknown and fails closed.
+    await expectOnlyEnabledFailure({ PGUSER: "" }, "DATABASE_URL");
+
+    const enabled = { ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret };
+    // A URL user wins over PGUSER and the OS user, exactly as in pg.
+    const withPhiUser = syntheticDatabaseUrl("postgres", "ccm_sync_phi", "synthetic-db-password", "db.example.invalid/ccm");
+    for (const fallbacks of [{ PGUSER: "ccm_sync_prod_rehearsal" }, { PGUSER: "", USER: "ccm_sync_prod_rehearsal" }]) {
+      const passed = await run({ ...enabled, ...fallbacks, DATABASE_URL: withPhiUser });
+      expect(passed.ok, JSON.stringify(fallbacks)).toBe(true);
+    }
+    // A blocked URL user still fails even when PGUSER names a PHI role.
+    const withRehearsalUser = syntheticDatabaseUrl(
+      "postgres",
+      "ccm_sync_prod_rehearsal",
+      "synthetic-db-password",
+      "db.example.invalid/ccm"
+    );
+    const { report: urlUserReport } = await expectOnlyEnabledFailure({ DATABASE_URL: withRehearsalUser }, "DATABASE_URL");
+    for (const fragment of [withRehearsalUser, "ccm_sync_prod_rehearsal", "synthetic-db-password"]) {
+      expect(urlUserReport).not.toContain(fragment);
+    }
+    // A PHI OS user passes when the URL and PGUSER name none.
+    expect((await run({ ...enabled, PGUSER: "", USER: "ccm_sync_phi" })).ok).toBe(true);
+  });
+
+  // Astra round 9 P1: when DATABASE_URL omits the host or database name, pg uses PGHOST (then localhost) and
+  // PGDATABASE (then the effective user name), so those fallbacks must match the PHI_DATABASE_* declarations.
+  it("binds the PGHOST and PGDATABASE fallbacks pg uses when DATABASE_URL omits the host or database", async () => {
+    const enabled = { ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret };
+    for (const fallbacks of [
+      { DATABASE_URL: "postgres:///ccm", PGHOST: "db.example.invalid" },
+      { DATABASE_URL: "postgres:///ccm", PGHOST: "DB.Example.Invalid" },
+      { DATABASE_URL: "postgres://db.example.invalid", PGDATABASE: "ccm" },
+      { DATABASE_URL: "postgres://db.example.invalid/", PGDATABASE: "ccm" },
+      // pg defaults the database name to the effective user name.
+      { DATABASE_URL: "postgres://db.example.invalid", PGUSER: "ccm" },
+      { DATABASE_URL: "postgres:///ccm", PGHOST: "db.example.invalid", PGPORT: "5432" },
+      // URL parts win over the PG* fallbacks.
+      { DATABASE_URL: "postgres://db.example.invalid/ccm", PGHOST: "warehouse.example.invalid", PGDATABASE: "analytics" }
+    ]) {
+      const passed = await run({ ...enabled, ...fallbacks });
+      expect(passed.ok, JSON.stringify(fallbacks)).toBe(true);
+      expect(passed.failures, JSON.stringify(fallbacks)).toEqual([]);
+    }
+
+    for (const fallbacks of [
+      // No PGHOST: pg connects to localhost.
+      { DATABASE_URL: "postgres:///ccm" },
+      { DATABASE_URL: "postgres:///ccm", PGHOST: "" },
+      { DATABASE_URL: "postgres:///ccm", PGHOST: "warehouse.example.invalid" },
+      { DATABASE_URL: "postgres:///ccm", PGHOST: "127.0.0.1" },
+      { DATABASE_URL: "postgres:///ccm", PGHOST: "/var/run/postgresql" },
+      { DATABASE_URL: "postgres:///ccm", PGHOST: "db.example.invalid:5432" },
+      { DATABASE_URL: "postgres:///ccm", PGHOST: " db.example.invalid" },
+      { DATABASE_URL: "postgres:///ccm", PGHOST: "dpg-rehearsal-host-a" },
+      { DATABASE_URL: "postgres:///ccm", PGHOST: "db.example.invalid", PGPORT: "6543" },
+      { DATABASE_URL: "postgres:///ccm", PGHOST: "db.example.invalid", PGPORT: "not-a-port" },
+      // No PGDATABASE: pg uses the effective user name (ccm_sync_phi), which is not the declared ccm.
+      { DATABASE_URL: "postgres://db.example.invalid" },
+      { DATABASE_URL: "postgres://db.example.invalid", PGDATABASE: "analytics" },
+      { DATABASE_URL: "postgres://db.example.invalid", PGDATABASE: "CCM" },
+      { DATABASE_URL: "postgres://db.example.invalid", PGDATABASE: "ccm_sync_prod_rehearsal" },
+      // The user-name default is checked as a database name too.
+      { DATABASE_URL: "postgres://db.example.invalid", PHI_DATABASE_DB_NAME: "ccm_sync_rehearsal", PGUSER: "ccm_sync_rehearsal" }
+    ] as Array<Record<string, string>>) {
+      const { result, report } = await expectOnlyEnabledFailure(fallbacks, "DATABASE_URL");
+      for (const fragment of ["warehouse.example.invalid", "analytics", "dpg-rehearsal-host-a", "not-a-port", "/var/run/postgresql"]) {
+        expect(report, JSON.stringify(fallbacks)).not.toContain(fragment);
+        expect(JSON.stringify(result), JSON.stringify(fallbacks)).not.toContain(fragment);
+      }
+    }
+  });
+
+  // Astra round 9 P2: pg-connection-string reads sslcert/sslkey/sslrootcert files while parsing, so the preflight
+  // parses a copy without them; a valid deployment URL must not fail on a review machine without the mounts.
+  it("parses DATABASE_URL without reading sslcert, sslkey, or sslrootcert files", async () => {
+    const { runPreflight } = await loadPreflight();
+    const absentCertPath = "/nonexistent/ccm-synthetic-review/root-ca.pem";
+    const enabledEnv = (databaseUrl: string, overrides: Record<string, string> = {}) =>
+      validEnv({
+        ...enabledOnPhiTarget,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        ...phiDatabaseDeclaration("dpg-example-a", "ccm_sync_phi_production"),
+        DATABASE_URL: databaseUrl,
+        ...overrides
+      });
+    const certQueries = [
+      `sslmode=verify-full&sslrootcert=${absentCertPath}`,
+      `sslrootcert=${encodeURIComponent(absentCertPath)}&sslmode=require`,
+      `sslcert=/nonexistent/ccm-synthetic-review/client.crt&sslkey=/nonexistent/ccm-synthetic-review/client.key`,
+      `uselibpqcompat=true&sslmode=verify-ca&sslrootcert=${absentCertPath}`,
+      `application_name=ccm-sync&ssl%72ootcert=${absentCertPath}&sslmode=verify-full`
+    ];
+    for (const query of certQueries) {
+      const databaseUrl = syntheticDatabaseUrl(
+        "postgres",
+        "ccm_sync_phi",
+        "synthetic-db-password",
+        `dpg-example-a/ccm_sync_phi_production?${query}`
+      );
+      // The installed pg-connection-string accepts the declared target without touching the absent files.
+      const passed = runPreflight(enabledEnv(databaseUrl));
+      expect(passed.ok, query).toBe(true);
+      expect(passed.failures, query).toEqual([]);
+
+      // The parser receives a copy without the file-reading parameters; everything else is kept.
+      const seen: string[] = [];
+      const recordingParse = (value: string) => {
+        seen.push(value);
+        const parsed = new URL(value);
+        return {
+          host: decodeURIComponent(parsed.hostname),
+          port: parsed.port,
+          user: decodeURIComponent(parsed.username),
+          database: decodeURI(parsed.pathname.slice(1)) || null
+        };
+      };
+      expect(runPreflight(enabledEnv(databaseUrl), { pgConnectionStringParse: recordingParse }).ok, query).toBe(true);
+      expect(seen).toHaveLength(1);
+      const keys = [...new URL(seen[0]).searchParams.keys()];
+      for (const key of ["sslcert", "sslkey", "sslrootcert", "uselibpqcompat"]) {
+        expect(keys, query).not.toContain(key);
+      }
+      expect(seen[0]).not.toContain("nonexistent");
+      expect(seen[0].startsWith(syntheticDatabaseUrl("postgres", "ccm_sync_phi", "synthetic-db-password", "dpg-example-a/ccm_sync_phi_production"))).toBe(true);
+
+      // A wrong database with the same cert parameters still fails with a redacted DATABASE_URL finding.
+      const wrongDatabaseUrl = databaseUrl.replace("/ccm_sync_phi_production?", "/analytics?");
+      const { result, report } = await expectOnlyEnabledFailure(
+        { ...phiDatabaseDeclaration("dpg-example-a", "ccm_sync_phi_production"), DATABASE_URL: wrongDatabaseUrl },
+        "DATABASE_URL"
+      );
+      for (const fragment of [wrongDatabaseUrl, "analytics", "dpg-example-a", "synthetic-db-password", "nonexistent", "root-ca.pem"]) {
+        expect(report, query).not.toContain(fragment);
+        expect(JSON.stringify(result), query).not.toContain(fragment);
+      }
+    }
+    // Target-changing parameters are still rejected alongside the stripped ones.
+    await expectOnlyEnabledFailure(
+      {
+        ...phiDatabaseDeclaration("dpg-example-a", "ccm_sync_phi_production"),
+        DATABASE_URL: syntheticDatabaseUrl(
+          "postgres",
+          "ccm_sync_phi",
+          "synthetic-db-password",
+          `dpg-example-a/ccm_sync_phi_production?sslrootcert=${absentCertPath}&host=warehouse.example.invalid`
+        )
+      },
+      "DATABASE_URL"
+    );
+  });
+
   it("fails an enabled improvement runtime closed when a PHI database declaration is missing or malformed", async () => {
     const enabled = { ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret };
     const { formatReport, runPreflight } = await loadPreflight();
@@ -818,6 +1031,7 @@ describe("web sync production preflight", () => {
     for (const flag of ["TRUE", "True", "1", "yes", "ON"]) {
       const result = await run({
         ...syntheticPhiTargetEnv,
+        PGUSER: enabledOnPhiTarget.PGUSER,
         IMPROVEMENT_SYSTEM_ENABLED: flag,
         IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
       });

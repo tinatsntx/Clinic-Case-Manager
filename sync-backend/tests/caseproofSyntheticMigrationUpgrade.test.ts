@@ -514,7 +514,7 @@ describe("CaseProof synthetic migration upgrade contract", () => {
     expect(full.constraintNames.every((name) => name.includes("_"))).toBe(true);
   });
 
-  it("strips line and nested block comments but keeps literals and dollar bodies", async () => {
+  it("strips line and nested block comments but keeps top-level literals and DO body code", async () => {
     const { caseProofSchemaContractFromMigrationSql, stripSqlComments } = await loadMigration();
     const sql = [
       "-- CREATE TABLE IF NOT EXISTS caseproof_comment_only_table (id text);",
@@ -532,7 +532,8 @@ describe("CaseProof synthetic migration upgrade contract", () => {
     expect(stripped.split("\n")).toHaveLength(sql.split("\n").length);
     expect(stripped).toContain("DEFAULT '-- not a comment'");
     expect(stripped).toContain("'/* still text */'");
-    expect(stripped).toContain("$body$ BEGIN RAISE NOTICE '%', '-- kept'; END $body$");
+    // DO body code is kept; its string literal contents are blanked (quotes and length kept).
+    expect(stripped).toContain("$body$ BEGIN RAISE NOTICE ' ', '       '; END $body$");
     expect(stripped).not.toMatch(/fake/u);
 
     const contract = caseProofSchemaContractFromMigrationSql([sql]);
@@ -544,5 +545,88 @@ describe("CaseProof synthetic migration upgrade contract", () => {
     expect(() => stripSqlComments("SELECT 1; /* open")).toThrow("caseproof_upgrade_sql_unterminated_comment");
     expect(() => stripSqlComments("SELECT 'open")).toThrow("caseproof_upgrade_sql_unterminated_literal");
     expect(() => stripSqlComments("SELECT $x$ open")).toThrow("caseproof_upgrade_sql_unterminated_literal");
+  });
+
+  it("does not scan comments or literal text inside DO bodies but keeps their executable DDL", async () => {
+    const { caseProofSchemaContractFromMigrationSql, stripSqlComments } = await loadMigration();
+    const sql = [
+      "CREATE TABLE IF NOT EXISTS caseproof_fixture (",
+      "  id text PRIMARY KEY,",
+      "  CONSTRAINT caseproof_fixture_id_check CHECK (id <> '')",
+      ");",
+      "DO $body$",
+      "BEGIN",
+      "  -- CHECK constraint from 035; ADD CONSTRAINT take an ACCESS EXCLUSIVE lock",
+      "  -- ALTER TABLE caseproof_fixture ADD CONSTRAINT body_line_comment_fake CHECK (true);",
+      "  /* outer /* CONSTRAINT body_nested_comment_fake */ CREATE INDEX IF NOT EXISTS body_block_fake_idx */",
+      "  RAISE NOTICE 'CONSTRAINT body_literal_fake';",
+      "  PERFORM E'CONSTRAINT body_escaped_fake \\' CONSTRAINT body_escaped_tail_fake';",
+      "  EXECUTE $inner$ALTER TABLE caseproof_fixture ADD CONSTRAINT body_dollar_fake CHECK (true)$inner$;",
+      "  ALTER TABLE caseproof_fixture ADD CONSTRAINT caseproof_fixture_body_check CHECK (id <> ''); -- CONSTRAINT body_trailing_fake",
+      "END",
+      "$body$;",
+      "DO LANGUAGE plpgsql $$ BEGIN /* CONSTRAINT lang_comment_fake */",
+      "  ALTER TABLE caseproof_fixture ADD CONSTRAINT caseproof_fixture_lang_check CHECK (true);",
+      "  RAISE NOTICE 'CONSTRAINT lang_literal_fake'; END $$;"
+    ].join("\n");
+    const stripped = stripSqlComments(sql);
+    expect(stripped.split("\n")).toHaveLength(sql.split("\n").length);
+    expect(stripped).not.toMatch(/fake|from 035|take an/u);
+    expect(stripped).toContain("$inner$");
+    expect(stripped).toContain("ADD CONSTRAINT caseproof_fixture_body_check CHECK (id <> '')");
+
+    const contract = caseProofSchemaContractFromMigrationSql([sql]);
+    expect(contract.constraintNames).toEqual([
+      "caseproof_fixture_body_check",
+      "caseproof_fixture_id_check",
+      "caseproof_fixture_lang_check"
+    ]);
+    expect(contract.indexNames).toEqual([]);
+    expect(contract.tableNames).toEqual(["caseproof_fixture"]);
+  });
+
+  it("keeps 041 prose out of the contract when it is moved into a 037/042-style DO block", async () => {
+    const { caseProofSchemaContractFromMigrationSql } = await loadMigration();
+    const read = (fileName: string) =>
+      readFileSync(resolve(process.cwd(), "src/db/migrations", fileName), "utf8");
+    const migration037 = read("037_caseproof_account_membership_active_scope.sql");
+    const migration041 = read("041_improvement_event_receipt_retention.sql");
+    const migration042 = read("042_improvement_event_replay_keys.sql");
+    expect(migration037).toMatch(/^DO \$caseproof_active_membership_scope\$$/mu);
+    expect(migration042).toMatch(/^DO \$replay_key_cutover\$$/mu);
+
+    const proseLines = migration041.split("\n").filter((line) => line.startsWith("--"));
+    const ddl = migration041.split("\n").filter((line) => !line.startsWith("--")).join("\n");
+    expect(proseLines.join("\n")).toMatch(/CHECK constraint from 035/u);
+    expect(proseLines.join("\n")).toMatch(/ADD CONSTRAINT take an/u);
+    const movedIntoBody = [
+      "DO $moved_prose$",
+      "BEGIN",
+      ...proseLines.map((line) => `  ${line}`),
+      "  RAISE NOTICE 'CHECK constraint from 035; ADD CONSTRAINT take an';",
+      "  NULL;",
+      "END",
+      "$moved_prose$;",
+      ddl
+    ].join("\n");
+
+    for (const sources of [
+      [movedIntoBody],
+      [movedIntoBody, migration042],
+      [migration037, movedIntoBody, migration042]
+    ]) {
+      const contract = caseProofSchemaContractFromMigrationSql(sources);
+      expect(contract.constraintNames).not.toContain("from");
+      expect(contract.constraintNames).not.toContain("take");
+      expect(contract.constraintNames).toContain("improvement_events_expiry");
+    }
+
+    // The live DO-block migrations still yield their real names.
+    expect(caseProofSchemaContractFromMigrationSql([migration037]).indexNames).toEqual([
+      "caseproof_account_memberships_account_user_active_idx"
+    ]);
+    const contract042 = caseProofSchemaContractFromMigrationSql([migration042]);
+    expect(contract042.constraintNames).toEqual(["improvement_event_replay_keys_account_fk"]);
+    expect(contract042.indexNames).toEqual(["improvement_event_replay_keys_retention_idx"]);
   });
 });

@@ -370,7 +370,16 @@ struct SettingsView: View {
                 SettingsDirectoryRow(route: .storageBackup, detail: casePhotoStorageLocation.title)
             }
             NavigationLink(value: SettingsRoute.improvement) {
-                SettingsDirectoryRow(route: .improvement, detail: ImprovementEventOutbox.shared.status().collectionEnabled ? "Local collection on" : "Collection off")
+                SettingsDirectoryRow(route: .improvement, detail: { () -> String in
+                    // Cheap flag read (no queue encoding); an unreadable queue is not reported as "Collection off".
+                    switch ImprovementEventOutbox.shared.collectionState() {
+                    case .on: return "Local collection on"
+                    case .off: return "Collection off"
+                    case .storageUnavailable: return "Queue temporarily unavailable"
+                    case .unreadableByThisVersion: return "Queue kept; update app to read it"
+                    case .pausedForStorage: return "Paused: queue full; upload to resume"
+                    }
+                }())
             }
             NavigationLink(value: SettingsRoute.about) {
                 SettingsDirectoryRow(route: .about, detail: appVersionLine)

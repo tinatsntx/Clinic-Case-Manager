@@ -115,16 +115,72 @@ final class ImprovementInstrumentationServiceTests: XCTestCase {
         XCTAssertEqual(recorder.events[3].stage, .persistence)
     }
 
-    func testEventsCarryActiveConfigurationVersionAfterApply() throws {
+    func testEventsRecordedAfterMidSessionApplyCarryLaunchVersionUntilRelaunch() throws {
         let directoryURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("ImprovementInstrumentationConfig-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directoryURL) }
-        let store = try ImprovementConfigurationStore(
-            fileURL: directoryURL.appendingPathComponent(ImprovementConfigurationStore.fileName)
-        )
+        let fileURL = directoryURL.appendingPathComponent(ImprovementConfigurationStore.fileName)
+        let store = try ImprovementConfigurationStore(fileURL: fileURL)
         XCTAssertEqual(store.eventConfigurationVersion.rawValue, "local-foundation-v1")
 
-        let remote = ImprovementRemoteConfigV1(
+        // Before apply: every normal entry point stamps the bundled version from the store.
+        let beforeApply = recordThroughAllEntryPoints(store: store)
+        XCTAssertEqual(beforeApply.count, 8)
+        XCTAssertEqual(Set(beforeApply.map(\.configurationVersion.rawValue)), ["local-foundation-v1"])
+
+        XCTAssertEqual(store.apply(remote: try Self.releaseRemote()), .applied)
+
+        // After a mid-session apply the app still runs the launch configuration (Codex P2, #163),
+        // so events recorded before relaunch keep the launch version, not the stored one.
+        let afterApply = recordThroughAllEntryPoints(store: store)
+        XCTAssertEqual(afterApply.count, 8)
+        XCTAssertEqual(Set(afterApply.map(\.configurationVersion.rawValue)), ["local-foundation-v1"])
+        XCTAssertEqual(
+            afterApply.first(where: { $0.eventType == .parserMissedField })?.parserVersion?.rawValue,
+            ImprovementParserVersion.current
+        )
+
+        // A relaunched store (new instance on the same file) runs and stamps the applied version.
+        let relaunched = try ImprovementConfigurationStore(fileURL: fileURL)
+        let afterRelaunch = recordThroughAllEntryPoints(store: relaunched)
+        XCTAssertEqual(afterRelaunch.count, 8)
+        XCTAssertEqual(Set(afterRelaunch.map(\.configurationVersion.rawValue)), ["2026.11.23-r1"])
+    }
+
+    func testEventsRecordedAfterMidSessionRollbackOrResetCarryLaunchVersionUntilRelaunch() throws {
+        let directoryURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ImprovementInstrumentationConfig-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directoryURL) }
+        let fileURL = directoryURL.appendingPathComponent(ImprovementConfigurationStore.fileName)
+        XCTAssertEqual(try ImprovementConfigurationStore(fileURL: fileURL).apply(remote: try Self.releaseRemote()), .applied)
+
+        // Session launched on 2026.11.23-r1; a rollback to the bundled default must not make
+        // events recorded before relaunch claim the bundled version.
+        let releaseSession = try ImprovementConfigurationStore(fileURL: fileURL)
+        XCTAssertEqual(releaseSession.rollbackToPrevious(), .rolledBack)
+        XCTAssertEqual(releaseSession.active, .bundledDefault)
+        XCTAssertEqual(Set(recordThroughAllEntryPoints(store: releaseSession).map(\.configurationVersion.rawValue)), ["2026.11.23-r1"])
+
+        // Session launched on the bundled default; rolling back to the release keeps bundled stamps.
+        let bundledSession = try ImprovementConfigurationStore(fileURL: fileURL)
+        XCTAssertEqual(Set(recordThroughAllEntryPoints(store: bundledSession).map(\.configurationVersion.rawValue)), ["local-foundation-v1"])
+        XCTAssertEqual(bundledSession.rollbackToPrevious(), .rolledBack)
+        XCTAssertEqual(bundledSession.active.configVersion.rawValue, "2026.11.23-r1")
+        XCTAssertEqual(Set(recordThroughAllEntryPoints(store: bundledSession).map(\.configurationVersion.rawValue)), ["local-foundation-v1"])
+
+        // Session launched on the release again; "Use bundled default" keeps release stamps.
+        let resetSession = try ImprovementConfigurationStore(fileURL: fileURL)
+        XCTAssertEqual(Set(recordThroughAllEntryPoints(store: resetSession).map(\.configurationVersion.rawValue)), ["2026.11.23-r1"])
+        XCTAssertEqual(resetSession.resetToBundledDefault(), .rolledBack)
+        XCTAssertEqual(resetSession.active, .bundledDefault)
+        XCTAssertEqual(Set(recordThroughAllEntryPoints(store: resetSession).map(\.configurationVersion.rawValue)), ["2026.11.23-r1"])
+
+        let afterReset = try ImprovementConfigurationStore(fileURL: fileURL)
+        XCTAssertEqual(Set(recordThroughAllEntryPoints(store: afterReset).map(\.configurationVersion.rawValue)), ["local-foundation-v1"])
+    }
+
+    private static func releaseRemote() throws -> ImprovementRemoteConfigV1 {
+        ImprovementRemoteConfigV1(
             schemaVersion: ImprovementRemoteConfigV1.schemaVersion,
             configVersion: try ImprovementVersionToken("2026.11.23-r1"),
             source: .release,
@@ -136,33 +192,6 @@ final class ImprovementInstrumentationServiceTests: XCTestCase {
             optionalShortcuts: [],
             workflowPresentation: .standard
         )
-        // Before apply: every normal entry point stamps the bundled version from the store.
-        let beforeApply = recordThroughAllEntryPoints(store: store)
-        XCTAssertEqual(Set(beforeApply.map(\.configurationVersion.rawValue)), ["local-foundation-v1"])
-
-        XCTAssertEqual(store.apply(remote: remote), .applied)
-
-        // After apply: no version is passed in; the instrumentation boundary reads the store.
-        let afterApply = recordThroughAllEntryPoints(store: store)
-        XCTAssertEqual(afterApply.count, 8)
-        XCTAssertEqual(Set(afterApply.map(\.configurationVersion.rawValue)), ["2026.11.23-r1"])
-        XCTAssertEqual(
-            afterApply.first(where: { $0.eventType == .parserMissedField })?.parserVersion?.rawValue,
-            ImprovementParserVersion.current
-        )
-
-        // After rollback: the same entry points follow the store back to the bundled version.
-        XCTAssertEqual(store.rollbackToPrevious(), .rolledBack)
-        let afterRollback = recordThroughAllEntryPoints(store: store)
-        XCTAssertEqual(afterRollback.count, 8)
-        XCTAssertEqual(Set(afterRollback.map(\.configurationVersion.rawValue)), ["local-foundation-v1"])
-
-        // A fresh store reading the persisted file stamps the same way across relaunch.
-        XCTAssertEqual(store.rollbackToPrevious(), .rolledBack)
-        let relaunched = try ImprovementConfigurationStore(
-            fileURL: directoryURL.appendingPathComponent(ImprovementConfigurationStore.fileName)
-        )
-        XCTAssertEqual(Set(recordThroughAllEntryPoints(store: relaunched).map(\.configurationVersion.rawValue)), ["2026.11.23-r1"])
     }
 
     /// Records through every production entry point with an injected store and no explicit

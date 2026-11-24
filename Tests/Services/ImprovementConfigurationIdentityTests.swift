@@ -44,7 +44,10 @@ final class ImprovementConfigurationIdentityTests: XCTestCase {
         let box = IdentityBox(.identity(Self.identityA))
         let store = try makeStore(box)
         XCTAssertEqual(store.apply(remote: try releaseRemote(version: "2026.11.23-r1")), .applied)
-        XCTAssertEqual(store.eventConfigurationVersion.rawValue, "2026.11.23-r1")
+        // Mid-session apply: the stamp stays the launch version; a relaunch under A stamps the new one.
+        XCTAssertEqual(store.eventConfigurationVersion.rawValue, "local-foundation-v1")
+        let relaunchedA = try makeStore(box)
+        XCTAssertEqual(relaunchedA.eventConfigurationVersion.rawValue, "2026.11.23-r1")
 
         box.reading = .identity(Self.identityB)
 
@@ -60,6 +63,9 @@ final class ImprovementConfigurationIdentityTests: XCTestCase {
         XCTAssertEqual(store.lastCheck?.result, .identityChanged)
         XCTAssertNil(store.lastCheck?.rejection)
         XCTAssertEqual(store.eventConfigurationVersion.rawValue, "local-foundation-v1")
+        // The session that launched on A's configuration stops stamping it after the switch.
+        XCTAssertEqual(relaunchedA.eventConfigurationVersion.rawValue, "local-foundation-v1")
+        XCTAssertEqual(relaunchedA.sessionEffective, .bundledDefault)
 
         // Persisted: a relaunch under either identity starts from the bundled default.
         let reloadedB = try makeStore(box)
@@ -121,6 +127,109 @@ final class ImprovementConfigurationIdentityTests: XCTestCase {
         // Once the identity is readable again and unchanged, the configuration is still there.
         box.reading = .identity(Self.identityA)
         XCTAssertEqual(store.active.configVersion.rawValue, "2026.11.23-r1")
+    }
+
+    func testRollbackAndResetRefuseAndWriteNothingWhileIdentityUnavailable() throws {
+        // Bugbot (#163): rollback and reset must follow the same "unreadable identity neither
+        // resets nor applies" rule as apply.
+        let box = IdentityBox(.identity(Self.identityA))
+        let store = try makeStore(box)
+        let appliedAt = Date(timeIntervalSince1970: 1_900_000_000)
+        XCTAssertEqual(store.apply(remote: try releaseRemote(version: "2026.11.23-r1"), now: appliedAt), .applied)
+        let bytesBefore = try Data(contentsOf: configURL)
+
+        box.reading = .unavailable
+
+        let later = Date(timeIntervalSince1970: 1_900_000_500)
+        XCTAssertEqual(store.rollbackToPrevious(now: later), .identityUnavailable)
+        XCTAssertEqual(store.resetToBundledDefault(now: later), .identityUnavailable)
+        let relaunched = try makeStore(box)
+        XCTAssertEqual(relaunched.rollbackToPrevious(now: later), .identityUnavailable)
+        XCTAssertEqual(relaunched.resetToBundledDefault(now: later), .identityUnavailable)
+        let relaunchedAgain = try makeStore(box)
+        for (label, candidate) in [("in memory", store), ("relaunched", relaunched), ("relaunched again", relaunchedAgain)] {
+            XCTAssertEqual(candidate.active.configVersion.rawValue, "2026.11.23-r1", label)
+            XCTAssertEqual(candidate.previous, .bundledDefault, label)
+            XCTAssertEqual(candidate.lastTransition, .applied, label)
+            XCTAssertEqual(candidate.appliedAt, appliedAt, label)
+        }
+        XCTAssertEqual(try Data(contentsOf: configURL), bytesBefore)
+
+        // Once A is readable again, both work.
+        box.reading = .identity(Self.identityA)
+        XCTAssertEqual(store.resetToBundledDefault(now: later), .rolledBack)
+        XCTAssertEqual(store.active, .bundledDefault)
+        XCTAssertEqual(store.previous?.configVersion.rawValue, "2026.11.23-r1")
+        XCTAssertEqual(store.rollbackToPrevious(now: later), .rolledBack)
+        XCTAssertEqual(store.active.configVersion.rawValue, "2026.11.23-r1")
+        let afterReturn = try makeStore(box)
+        XCTAssertEqual(afterReturn.active.configVersion.rawValue, "2026.11.23-r1")
+        XCTAssertEqual(afterReturn.lastTransition, .rolledBack)
+        XCTAssertEqual(afterReturn.appliedAt, later)
+    }
+
+    func testUnavailableIdentityAtInitRunsBundledForThatSessionAndKeepsTheFile() throws {
+        // Astra P2 (4d15467c): ownership of an identity-bound configuration cannot be verified
+        // while the identity is unreadable at launch, so that session does not run it.
+        let box = IdentityBox(.identity(Self.identityA))
+        XCTAssertEqual(try makeStore(box).apply(remote: try releaseRemote(version: "2026.11.23-r1")), .applied)
+        let bytesBefore = try Data(contentsOf: configURL)
+
+        box.reading = .unavailable
+        let session = try makeStore(box)
+
+        XCTAssertEqual(session.sessionEffective, .bundledDefault)
+        XCTAssertEqual(session.eventConfigurationVersion.rawValue, "local-foundation-v1")
+        XCTAssertEqual(recordLabTaskStarted(store: session)?.configurationVersion.rawValue, "local-foundation-v1")
+        // Not a reset: the stored configuration and the file are unchanged.
+        XCTAssertEqual(session.active.configVersion.rawValue, "2026.11.23-r1")
+        XCTAssertEqual(try Data(contentsOf: configURL), bytesBefore)
+
+        // A becomes readable later in the same session: this instance stays on the bundled default.
+        box.reading = .identity(Self.identityA)
+        XCTAssertEqual(session.sessionEffective, .bundledDefault)
+        XCTAssertEqual(session.eventConfigurationVersion.rawValue, "local-foundation-v1")
+        XCTAssertEqual(session.active.configVersion.rawValue, "2026.11.23-r1")
+        XCTAssertNotEqual(session.lastCheck?.result, .identityChanged)
+        XCTAssertEqual(try Data(contentsOf: configURL), bytesBefore)
+
+        // The next launch with A readable runs the saved configuration as before.
+        let relaunched = try makeStore(box)
+        XCTAssertEqual(relaunched.sessionEffective.configVersion.rawValue, "2026.11.23-r1")
+        XCTAssertEqual(relaunched.eventConfigurationVersion.rawValue, "2026.11.23-r1")
+        XCTAssertEqual(try Data(contentsOf: configURL), bytesBefore)
+    }
+
+    func testIdentityChangeMidSessionStampsBundledOnEventsRecordedAfterIt() throws {
+        // Codex P2 (#163) account-scoping exception: a session that launched on A's configuration
+        // stamps the bundled default once A is no longer the owner, never A's version.
+        let identityA = Self.identityA
+        let identityB = Self.identityB
+        let switches: [(String, (IdentityBox, ImprovementConfigurationStore) -> Void)] = [
+            ("switch to B", { box, _ in box.reading = .identity(identityB) }),
+            ("signed out", { box, _ in box.reading = .signedOut }),
+            ("invalidated while A is current", { _, store in
+                XCTAssertTrue(store.invalidateConfiguration(ownedBy: identityA))
+            })
+        ]
+        for (label, performSwitch) in switches {
+            try? FileManager.default.removeItem(at: configURL)
+            let box = IdentityBox(.identity(identityA))
+            XCTAssertEqual(try makeStore(box).apply(remote: try releaseRemote(version: "2026.11.23-r1")), .applied, label)
+            let session = try makeStore(box)
+            XCTAssertEqual(session.sessionEffective.configVersion.rawValue, "2026.11.23-r1", label)
+            XCTAssertEqual(recordLabTaskStarted(store: session)?.configurationVersion.rawValue, "2026.11.23-r1", label)
+
+            performSwitch(box, session)
+
+            XCTAssertEqual(session.sessionEffective, .bundledDefault, label)
+            XCTAssertEqual(session.eventConfigurationVersion.rawValue, "local-foundation-v1", label)
+            XCTAssertEqual(recordLabTaskStarted(store: session)?.configurationVersion.rawValue, "local-foundation-v1", label)
+            // A returning later in the same session does not bring A's version back.
+            box.reading = .identity(identityA)
+            XCTAssertEqual(session.eventConfigurationVersion.rawValue, "local-foundation-v1", label)
+            XCTAssertEqual(try makeStore(box).eventConfigurationVersion.rawValue, "local-foundation-v1", label)
+        }
     }
 
     func testApplyWithMismatchedExpectedIdentityChangesNothing() throws {
@@ -483,6 +592,13 @@ final class ImprovementConfigurationIdentityTests: XCTestCase {
 
     private func makeStore(_ box: IdentityBox) throws -> ImprovementConfigurationStore {
         try ImprovementConfigurationStore(fileURL: configURL, identityProvider: { box.reading })
+    }
+
+    /// Records one event through the production instrumentation boundary with `store` injected.
+    private func recordLabTaskStarted(store: ImprovementConfigurationStore) -> ImprovementEventEnvelopeV1? {
+        let recorder = CapturingImprovementEventRecorder()
+        ImprovementInstrumentationService.recordLabTaskAction(.labTaskStarted, configurationStore: store, recorder: recorder)
+        return recorder.events.first
     }
 
     private func reading(

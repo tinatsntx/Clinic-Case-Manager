@@ -114,13 +114,9 @@ struct ImprovementOutboxStatus: Equatable, Sendable {
     let activeBatchEventCount: Int
     let droppedEventCount: Int
     let recoveredCorruptionCount: Int
-    let configurationVersion: String
     let appVersion: String
     let buildVersion: String
-    let parserVersion: String
-    let modelLabel: String
     let uploadStatus: String
-    let rollbackStatus: String
     /// The queue file could not be read yet; events on disk are kept and loading is retried.
     let storageUnavailable: Bool
     /// Set when `storageUnavailable` is true.
@@ -167,13 +163,9 @@ struct ImprovementOutboxStatus: Equatable, Sendable {
         activeBatchEventCount: Int,
         droppedEventCount: Int,
         recoveredCorruptionCount: Int,
-        configurationVersion: String,
         appVersion: String,
         buildVersion: String,
-        parserVersion: String,
-        modelLabel: String,
         uploadStatus: String,
-        rollbackStatus: String,
         storageUnavailable: Bool = false,
         currentIdentityAvailable: Bool = false,
         eligibleEventCount: Int = 0,
@@ -206,13 +198,9 @@ struct ImprovementOutboxStatus: Equatable, Sendable {
         self.activeBatchEventCount = activeBatchEventCount
         self.droppedEventCount = droppedEventCount
         self.recoveredCorruptionCount = recoveredCorruptionCount
-        self.configurationVersion = configurationVersion
         self.appVersion = appVersion
         self.buildVersion = buildVersion
-        self.parserVersion = parserVersion
-        self.modelLabel = modelLabel
         self.uploadStatus = uploadStatus
-        self.rollbackStatus = rollbackStatus
         self.storageUnavailable = storageUnavailable
         self.currentIdentityAvailable = currentIdentityAvailable
         self.eligibleEventCount = eligibleEventCount
@@ -884,13 +872,9 @@ final class ImprovementEventOutbox {
             activeBatchEventCount: state.activeReservation?.batch.events.count ?? 0,
             droppedEventCount: state.droppedEventCount,
             recoveredCorruptionCount: cumulativeRecoveryCountLocked(),
-            configurationVersion: "local-foundation-v1",
             appVersion: bundleValue(for: "CFBundleShortVersionString"),
             buildVersion: bundleValue(for: "CFBundleVersion"),
-            parserVersion: "parser-v1",
-            modelLabel: "Not configured",
             uploadStatus: "Manual only; verified account scope required",
-            rollbackStatus: "No local configuration deployment",
             storageUnavailable: !available,
             currentIdentityAvailable: currentIdentity != nil,
             eligibleEventCount: counts.eligible,

@@ -2,14 +2,17 @@ import SwiftUI
 
 /// Observable wrapper around `ImprovementConfigurationStore` for SwiftUI.
 ///
-/// `effective` is read once from `store.sessionEffective` at init (at launch), so a configuration
-/// applied or rolled back mid-session never changes the visible app until the next launch, and
-/// the launch tab and the event stamp come from the same session-effective configuration.
+/// `effective` reads `store.sessionEffective` on every access. That is fixed at launch, so a
+/// configuration applied or rolled back mid-session never changes the visible app until the next
+/// launch, and the launch tab and the event stamp come from the same session-effective
+/// configuration; because it is not cached here, a later read also sees an identity reset to the
+/// bundled default.
 final class ImprovementConfigurationModel: ObservableObject {
     static let shared = ImprovementConfigurationModel()
 
-    /// The configuration the app is using for this session.
-    let effective: ImprovementConfigurationSnapshot
+    /// The configuration the app is using for this session (`store.sessionEffective`). Not
+    /// published: reading it does not trigger view updates.
+    var effective: ImprovementConfigurationSnapshot { store.sessionEffective }
 
     @Published private(set) var stored: ImprovementConfigurationSnapshot
     @Published private(set) var previous: ImprovementConfigurationSnapshot?
@@ -31,7 +34,6 @@ final class ImprovementConfigurationModel: ObservableObject {
         } else {
             self.makeService = { ImprovementConfigurationService.live(store: store) }
         }
-        effective = store.sessionEffective
         stored = store.active
         previous = store.previous
         labels = store.labels()

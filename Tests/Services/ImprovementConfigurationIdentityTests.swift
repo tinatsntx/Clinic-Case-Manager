@@ -168,6 +168,38 @@ final class ImprovementConfigurationIdentityTests: XCTestCase {
         XCTAssertEqual(afterReturn.appliedAt, later)
     }
 
+    func testUnavailableIdentityAtInitRunsBundledForThatSessionAndKeepsTheFile() throws {
+        // Astra P2 (4d15467c): ownership of an identity-bound configuration cannot be verified
+        // while the identity is unreadable at launch, so that session does not run it.
+        let box = IdentityBox(.identity(Self.identityA))
+        XCTAssertEqual(try makeStore(box).apply(remote: try releaseRemote(version: "2026.11.23-r1")), .applied)
+        let bytesBefore = try Data(contentsOf: configURL)
+
+        box.reading = .unavailable
+        let session = try makeStore(box)
+
+        XCTAssertEqual(session.sessionEffective, .bundledDefault)
+        XCTAssertEqual(session.eventConfigurationVersion.rawValue, "local-foundation-v1")
+        XCTAssertEqual(recordLabTaskStarted(store: session)?.configurationVersion.rawValue, "local-foundation-v1")
+        // Not a reset: the stored configuration and the file are unchanged.
+        XCTAssertEqual(session.active.configVersion.rawValue, "2026.11.23-r1")
+        XCTAssertEqual(try Data(contentsOf: configURL), bytesBefore)
+
+        // A becomes readable later in the same session: this instance stays on the bundled default.
+        box.reading = .identity(Self.identityA)
+        XCTAssertEqual(session.sessionEffective, .bundledDefault)
+        XCTAssertEqual(session.eventConfigurationVersion.rawValue, "local-foundation-v1")
+        XCTAssertEqual(session.active.configVersion.rawValue, "2026.11.23-r1")
+        XCTAssertNotEqual(session.lastCheck?.result, .identityChanged)
+        XCTAssertEqual(try Data(contentsOf: configURL), bytesBefore)
+
+        // The next launch with A readable runs the saved configuration as before.
+        let relaunched = try makeStore(box)
+        XCTAssertEqual(relaunched.sessionEffective.configVersion.rawValue, "2026.11.23-r1")
+        XCTAssertEqual(relaunched.eventConfigurationVersion.rawValue, "2026.11.23-r1")
+        XCTAssertEqual(try Data(contentsOf: configURL), bytesBefore)
+    }
+
     func testIdentityChangeMidSessionStampsBundledOnEventsRecordedAfterIt() throws {
         // Codex P2 (#163) account-scoping exception: a session that launched on A's configuration
         // stamps the bundled default once A is no longer the owner, never A's version.

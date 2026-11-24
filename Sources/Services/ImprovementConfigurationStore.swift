@@ -443,7 +443,10 @@ struct ImprovementConfigurationLabels: Equatable, Sendable {
 /// store resets to the bundled default, records `identityChanged`, and also resets the
 /// session-effective configuration to the bundled default, so a version applied under another
 /// identity is never stamped on events recorded after the switch. An unreadable identity
-/// (`.unavailable`) never resets, and refuses apply, rollback and reset.
+/// (`.unavailable`) never resets, and refuses apply, rollback and reset. If it is unreadable at
+/// init while the loaded configuration is identity-bound, ownership cannot be verified, so that
+/// session runs the bundled default; the file is kept, and a later launch with a readable
+/// identity uses the saved configuration as before.
 final class ImprovementConfigurationStore: @unchecked Sendable {
     typealias IdentityProvider = () -> ImprovementConfigurationIdentityReading
 
@@ -490,8 +493,9 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
     /// of them is reset before it is exposed, even if that identity is current again.
     private var invalidatedOwnerHashesPendingLoad: Set<String> = []
     private let identityProvider: IdentityProvider
-    /// The configuration this process runs: set once at the end of `init`, then changed only by
-    /// an identity reset (to `.bundledDefault`). See `sessionEffective`.
+    /// The configuration this process runs: set once at the end of `init` (`.bundledDefault` when
+    /// the identity was unreadable there and the loaded state is identity-bound), then changed
+    /// only by an identity reset (to `.bundledDefault`). See `sessionEffective`.
     private var sessionEffectiveSnapshot: ImprovementConfigurationSnapshot = .bundledDefault
 
     /// - Parameter identityProvider: the current account identity. The default is unscoped
@@ -507,10 +511,17 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
         decoder = ImprovementEventOutbox.wireDecoder()
         state = .initial
         adoptLocked(Self.load(from: resolvedURL, decoder: decoder))
-        reconcileIdentityLocked(identityProvider())
+        let launchReading = identityProvider()
+        reconcileIdentityLocked(launchReading)
         // An unreadable file (`pendingReload`) leaves the bundled default in effect for this
-        // session even if a later retry loads the stored configuration.
-        sessionEffectiveSnapshot = state.active
+        // session even if a later retry loads the stored configuration. So does an unreadable
+        // identity while the loaded state is identity-bound: its owner cannot be verified. That
+        // is not a reset; the file is kept and a later launch with a readable identity uses it.
+        if launchReading == .unavailable, state.hasIdentityBoundContent {
+            sessionEffectiveSnapshot = .bundledDefault
+        } else {
+            sessionEffectiveSnapshot = state.active
+        }
     }
 
     private init(unavailableStorage _: Void) {
@@ -552,10 +563,12 @@ final class ImprovementConfigurationStore: @unchecked Sendable {
 
     /// The configuration the app runs for this session: what this store loaded at init, not what
     /// was applied, rolled back or reset since (that is `active`, which takes effect at the next
-    /// launch). Exception: an identity reset (account or backend switch, sign-out, or
-    /// `invalidateConfiguration`) sets it to `.bundledDefault`, so another identity's
-    /// configuration is never reported for this session. `ImprovementConfigurationModel.effective`
-    /// reads this at init, so the launch tab and the event stamp come from one source.
+    /// launch). Exceptions, each `.bundledDefault` for the rest of this session: the identity was
+    /// unreadable at init while the loaded configuration was identity-bound (ownership could not
+    /// be verified; the file is kept for a later launch), or an identity reset (account or backend
+    /// switch, sign-out, or `invalidateConfiguration`), so another identity's configuration is
+    /// never reported for this session. `ImprovementConfigurationModel.effective` reads this on
+    /// every access, so the launch tab and the event stamp come from one source.
     var sessionEffective: ImprovementConfigurationSnapshot {
         withLock { _ in sessionEffectiveSnapshot }
     }

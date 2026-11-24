@@ -39,7 +39,7 @@ Synthetic examples only. Do not put real names, patient identifiers, OIDC user I
 - Public API: `https://api.cliniccasemanager.app`
 - Live commit: `bd83734ad374e3650861c6f634242e5142edf01d`, from a deploy on Aug 23, 2026. Its Render deploy ID is written here only as `LIVE_DEPLOY_ID_PRIVATE`. This comes from the Nov 23, 2026 read-only diagnosis (Render GET calls plus a `/health` probe). It is not re-read by this plan.
 - Commit to deploy: `RELEASE_HEAD_SHA_PLACEHOLDER`, the head of `eddie/improvement-release-bd83734` (Step 3).
-- **No Render service or deploy IDs in this file.** `BACKEND_SERVICE_ID_PRIVATE`, `WEB_STATIC_SITE_ID_PRIVATE`, and `LIVE_DEPLOY_ID_PRIVATE` are labels, not placeholders to fill in. Unlike the three SHA placeholders, nobody replaces them in this file, in chat, in tickets, or in commits. Wherever a step names one, Tina checks the target privately: on her own screen, she compares the ID that the Render dashboard shows for the service (or deploy) she has open with the approved deployment record for the PHI production service. She also checks the service name and that the custom domain `api.cliniccasemanager.app` is attached to it. She records only `match` or `no match`. `no match`, or no approved deployment record to compare with, is a stop.
+- **No Render service or deploy IDs in this file.** `BACKEND_SERVICE_ID_PRIVATE`, `WEB_STATIC_SITE_ID_PRIVATE`, and `LIVE_DEPLOY_ID_PRIVATE` are labels, not placeholders to fill in. Unlike the SHA placeholders, nobody replaces them in this file, in chat, in tickets, or in commits. Wherever a step names one, Tina checks the target privately: on her own screen, she compares the ID that the Render dashboard shows for the service (or deploy) she has open with the approved deployment record for the PHI production service. She also checks the service name and that the custom domain `api.cliniccasemanager.app` is attached to it. She records only `match` or `no match`. `no match`, or no approved deployment record to compare with, is a stop.
 - `autoDeploy` is off for this service (`deploy/render/web-sync-phi-production.yaml`).
 - The Render build is the `sync-backend/Dockerfile`. Its only start command is `node dist/server.js`.
 
@@ -232,25 +232,45 @@ R2B_PRIV=docs/bounded-continuous-improvement.md
 R2B_RUNBOOK=docs/web-sync/improvement-production-switch-on-runbook.md
 R2B_PRIV_BLOB=cbccec70a0467304a6b9e5c7a12d3a87ab513292  # fixed: the reviewed privacy doc after 6f8694aa
 git cat-file -t "$R2B_PRIV_BLOB"                        # expect: blob
-git diff --name-only "$DEP_TO" "$REL" | grep -vxF -e "$R2B_PRIV" -e "$R2B_RUNBOOK"
+R2B_PRIV_ENTRY=$(printf '100644 blob %s\t%s' "$R2B_PRIV_BLOB" "$R2B_PRIV")
+R2B_RB166=$(git ls-tree "$PR166" -- "$R2B_RUNBOOK") || R2B_RB166=
+case "$R2B_RB166" in "100644 blob "*) ;; *) R2B_RB166= ;; esac   # empty = no usable #166 pin: every check fails
+if R2B_DIFF=$(git diff --name-only "$DEP_TO" "$REL"); then
+  while IFS= read -r p; do
+    case "$p" in "" | "$R2B_PRIV" | "$R2B_RUNBOOK") ;; *) echo "R2B-PATH-MISMATCH $p" ;; esac
+  done <<< "$R2B_DIFF"
+else echo R2B-DIFF-FAILED; fi
                                                         # expect: no output (no other path differs from DEP_TO)
-R2B_LIST=$(git rev-list "$DEP_TO..$REL") && echo r2b-range-listed || echo R2B-RANGE-FAILED
-                                                        # expect: r2b-range-listed
 R2B_N=0
 R2B_BAD=0
+if R2B_LIST=$(git rev-list "$DEP_TO..$REL"); then echo r2b-range-listed; else echo R2B-RANGE-FAILED; R2B_BAD=1; fi
+                                                        # expect: r2b-range-listed
 for c in $R2B_LIST; do
   R2B_N=$((R2B_N + 1))
-  R2B_OTHER=$(git diff-tree --no-commit-id --name-only -r "$c" | grep -vxF -e "$R2B_PRIV" -e "$R2B_RUNBOOK")
-  if test -n "$R2B_OTHER"; then echo "R2B-COMMIT-MISMATCH $c: $R2B_OTHER"; R2B_BAD=1; fi
+  if R2B_PATHS=$(git diff-tree --no-commit-id --name-only -r "$c"); then :; else
+    echo "R2B-COMMIT-MISMATCH $c: git diff-tree failed"; R2B_BAD=1; continue; fi
+  while IFS= read -r p; do
+    case "$p" in
+      "") continue ;;
+      "$R2B_PRIV") R2B_WANT=$R2B_PRIV_ENTRY ;;
+      "$R2B_RUNBOOK") R2B_WANT=$R2B_RB166 ;;
+      *) echo "R2B-COMMIT-MISMATCH $c: $p"; R2B_BAD=1; continue ;;
+    esac
+    if R2B_GOT=$(git ls-tree "$c" -- "$p") && test -n "$R2B_WANT" && test "$R2B_GOT" = "$R2B_WANT"; then :; else
+      echo "R2B-COMMIT-MISMATCH $c: $p is not the pinned 100644 blob"; R2B_BAD=1; fi
+  done <<< "$R2B_PATHS"
 done
-test "$R2B_BAD" = 0 && echo "r2b-commits-ok $R2B_N"
+if test "$R2B_BAD" = 0; then echo "r2b-commits-ok $R2B_N"; fi
                                                         # expect: r2b-commits-ok N, where N is the number of commits
                                                         # R2 lists after DEP_TO; no R2B-COMMIT-MISMATCH (merges are
-                                                        # already 0 in R2). N = 0 passes only with both pins below.
-if test "$(git ls-tree "$REL" -- "$R2B_PRIV")" = "$(printf '100644 blob %s\t%s' "$R2B_PRIV_BLOB" "$R2B_PRIV")"; then
+                                                        # already 0 in R2). Every commit that changes one of the two
+                                                        # docs must leave it equal to its pin, so no unreviewed
+                                                        # version (other content, a symlink, a deletion) can sit in
+                                                        # between and be restored later. N = 0 passes only with both
+                                                        # pins below. A Git failure prints a mismatch, never ok.
+if R2B_GOT=$(git ls-tree "$REL" -- "$R2B_PRIV") && test "$R2B_GOT" = "$R2B_PRIV_ENTRY"; then
   echo privacy-doc-pinned-ok; else echo PRIVACY-DOC-MISMATCH; fi
                                                         # expect: privacy-doc-pinned-ok (mode 100644, pinned blob)
-R2B_RB166=$(git ls-tree "$PR166" -- "$R2B_RUNBOOK")
 case "$R2B_RB166" in
   "100644 blob "*) if test "$(git ls-tree "$REL" -- "$R2B_RUNBOOK")" = "$R2B_RB166"; then
                      echo runbook-pinned-ok; else echo RUNBOOK-MISMATCH; fi ;;
@@ -610,7 +630,7 @@ What was checked while this plan was written (Nov 23, 2026, local clone, no netw
 - The two gate scripts and the two gate test files (`phiProductionGate.test.ts`, `productionPreflight.test.ts`) are byte-identical at `bd83734` and at `main` `9f1c40e9`, the base of #164 (`gate-base-match`), and #165 does not touch them. `improvementProductionGateDocs.test.ts` and `sync-backend/tests/helpers/caseInsensitiveEnv.ts` exist at neither commit. At #164 head `329ce7f4` (merge base with `main` still `9f1c40e9`), both gate test files import `caseInsensitiveEnv`, `reportFailureNames`, or `runCliInProcess` from that helper (blob `b8199b98`), so R3d pins it as its sixth file. That blob describes `329ce7f4` only. At #164 head `ebbab18f`, `git diff --name-only 9f1c40e9 ebbab18f -- scripts/` lists exactly the two gate scripts. Against the local release draft `3f7cdf44` (#164 squashed at the older `25d6eb45`), R3d would print `GATE-PINNED-MISMATCH` for the preflight script, `productionPreflight.test.ts`, and `improvementProductionGateDocs.test.ts`. #164 is being revised again (Step 1A), so the reviewer pins the reviewed head in `PR164_REVIEWED_SHA_PLACEHOLDER`.
 - The two R3d-neg tests were run by name in the #164 worktree (head `ebbab18f`, with that revision's uncommitted changes in progress, so not a reviewed tree), with synthetic fixtures and no database: 2 passed.
 - The fail-fast R3d-neg and R6 block was tried in two halves, because no tree yet carries both reviewed heads (Linux, non-root user, Nov 23, 2026, synthetic data only, no production access). With `REL` set to #164 head `329ce7f4` and the proof script removed from the extraction list (that head does not carry it), it printed five `extract-ok` lines, `Tests  2 passed | 90 skipped (92)` for the named run, `Tests  161 passed (161)` for both gate test files, `r3d-neg-ok`, and exit status `0`. With `REL` set to #165 head `5ad40444` and only the R6 part, it printed `r6-env-ok`, `PASS` lines for 18a, 18b, 18c, 18d, and 18j, four expected guard self-check `REFUSED:` lines (each followed by its `PASS 0b`–`PASS 0e` line), `RESULT: PASS` as the last proof line, `r6-ok`, and exit status `0`. That run predates the 180-day cap. Its proof had an 18g step with the opposite meaning (`18g 400-day-old and year-0001 events accepted with a fresh one: 3 raw events retained …`), and the block then checked no 18g marker. The block above now requires an 18g `PASS` line that names the per-item age rejection, so `5ad40444` would stop there. With `REL` unset, set to a non-commit, or set to `329ce7f4` with the full extraction list, the block stopped at the first failed step (`STOP: REL is not a commit in this clone`, or `EXTRACT-MISMATCH sync-backend/scripts/improvement-analysis-local-proof.mjs`) with exit status `1`, and ran no test and no proof. None of these is a release head, so they do not replace R3d-neg or R6 on `RELEASE_HEAD_SHA_PLACEHOLDER`.
-- Nov 24, 2026, local clone after `git fetch`, read-only, no network during the run: the R1–R5 block above (without `git fetch` and R7) was run with `REL` = the pushed release branch head `8834ab00fd817d08c0805ebc420a9de9abc4f99b`, `PR165` = `cf3f1f8d`, `PR164` = `329ce7f4`, and the fixed `DEP_FROM` and `DEP_TO`. Every line gave its expected result: R1 (`origin/eddie/improvement-release-bd83734` equals `REL`); R2 (`base-ok`, `no-main-commits`, `0` merges, and seven commits: `8834ab00`, `adebb752`, `fac09c5e`, `905733e6`, `a0a7fb87`, `ab98f77d`, `48a8f0e4`); R2b (`dep-from-before-dep-to`, `dep-to-in-release`, the four named commits, nothing changed outside `docs/` after `DEP_TO`, and the 25 named paths); R3 and R3b no output; R3c five `pinned-ok` lines and `main-runner-unchanged`; R3d `gate-base-match`, `gate-helper-new-in-164`, six `gate-pinned-ok` lines, and the two scripts; R3e as written; R4 the four added migrations, `main-039-040-match`, `42`, `build-config-unchanged`, `packages-match-approved-patch`, the 16 named `package.json` lines, `github-unchanged-except-web-sync-ci`, and one `M` line; R5 seven routes, each with `{ onRequest`. Two negative checks: the same R3b index compared with `a0a7fb87` (the tree before the patch) printed the 17 `sync-backend/src` paths of the patch, and the full block with `REL` = `a0a7fb87` printed neither `dep-to-in-release` nor `packages-match-approved-patch`. The previous R2–R4 (before the anchors) rejected `8834ab00`: R3 printed 20 patch paths, R3b printed 17, and R4 printed no `build-unchanged`. `8834ab00` is not the final release head (docs-only commits follow), R3d-neg, R6, and R7 were not run, and this bullet does not replace any check on the final release head (next bullet).
+- Nov 24, 2026, local clone after `git fetch`, read-only, no network during the run: the **round-one** R1–R5 block (before R2b gained the `PR166` pin, the two document pins, and the per-commit loop; without `git fetch` and R7) was run with `REL` = the pushed release branch head `8834ab00fd817d08c0805ebc420a9de9abc4f99b`, `PR165` = `cf3f1f8d`, `PR164` = `329ce7f4`, and the fixed `DEP_FROM` and `DEP_TO`. Every line gave its expected result: R1 (`origin/eddie/improvement-release-bd83734` equals `REL`); R2 (`base-ok`, `no-main-commits`, `0` merges, and seven commits: `8834ab00`, `adebb752`, `fac09c5e`, `905733e6`, `a0a7fb87`, `ab98f77d`, `48a8f0e4`); R2b (`dep-from-before-dep-to`, `dep-to-in-release`, the four named commits, nothing changed outside `docs/` after `DEP_TO`, and the 25 named paths); R3 and R3b no output; R3c five `pinned-ok` lines and `main-runner-unchanged`; R3d `gate-base-match`, `gate-helper-new-in-164`, six `gate-pinned-ok` lines, and the two scripts; R3e as written; R4 the four added migrations, `main-039-040-match`, `42`, `build-config-unchanged`, `packages-match-approved-patch`, the 16 named `package.json` lines, `github-unchanged-except-web-sync-ci`, and one `M` line; R5 seven routes, each with `{ onRequest`. Two negative checks: the same R3b index compared with `a0a7fb87` (the tree before the patch) printed the 17 `sync-backend/src` paths of the patch, and the full block with `REL` = `a0a7fb87` printed neither `dep-to-in-release` nor `packages-match-approved-patch`. The previous R2–R4 (before the anchors) rejected `8834ab00`: R3 printed 20 patch paths, R3b printed 17, and R4 printed no `build-unchanged`. `8834ab00` is not the final release head (docs-only commits follow), R3d-neg, R6, and R7 were not run, and this bullet does not replace any check on the final release head (next bullet). The **revised** R2b is expected to reject `8834ab00`: `r2b-commits-ok 0`, but `PRIVACY-DOC-MISMATCH` (its privacy doc is the pre-`6f8694aa` blob `62156761`) and `RUNBOOK-MISMATCH` (its runbook is the `adebb752` copy, not the reviewed #166 head). At `6f8694aa` it is expected to print `r2b-commits-ok 1` and `privacy-doc-pinned-ok`, and still `RUNBOOK-MISMATCH` until the release carries the reviewed #166 head's copy of this file.
 - No final release head exists yet. None of R1–R7 (including R3d, R3d-neg, and R3e) has been run against `RELEASE_HEAD_SHA_PLACEHOLDER`. The local option A check ("Blocked: Release Cut Decision", unpushed tree of `bd83734` + #164 `80195638` + #165 `cf4067b9` + `main`'s `039`, `040`, and runner) is not a release head and does not replace them. They must be run on the head itself.
 
 ### Migration-On-Start Flags (Confirm With Tina, Do Not Change)

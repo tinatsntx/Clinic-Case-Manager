@@ -133,8 +133,8 @@ struct ImprovementOutboxStatus: Equatable, Sendable {
     /// The queue is at its count or byte cap, so new events are refused. Nothing was deleted and the opt-in flag is
     /// unchanged; it clears once acknowledged uploads bring the queue back under the caps. Derived, not persisted.
     let collectionPausedForStorage: Bool
-    /// Queued events (any stamp) whose `occurredAt` is outside the server's accepted window (older than 180 days, or
-    /// more than 5 minutes in the future). They are kept on the phone and never reserved or uploaded. Overlaps the
+    /// Queued events (any stamp) whose `occurredAt` is outside the client upload window (179 days or older, i.e. the
+    /// server's 180 days minus a 1-day clock margin, or more than 5 minutes in the future). They are kept on the phone and never reserved or uploaded. Overlaps the
     /// identity counts above; `eligibleEventCount` excludes them. Derived, not persisted.
     let heldOutsideServerWindowCount: Int
     /// Split of `awaitingConfirmationEventCount`: unstamped events queued before this build recorded capture
@@ -275,8 +275,9 @@ struct ImprovementOptOutOutcome: Equatable, Sendable {
 ///     past the byte bound; that is allowed (the load path no longer evicts) and the excess is temporary: it is
 ///     removed when the batch is acknowledged.
 /// - Server window (#162 round 5, P1; widened to 180 days): the server rejects a whole batch if any event's
-///   `occurredAt` is <= now - 180 days or > now + 5 minutes (see `serverEventWindow` for the release-order note). `dequeueBatch` therefore reserves only events inside that window (by the injectable `now`
-///   clock) and releases a persisted reservation containing an out-of-window event. Out-of-window events are HELD on
+///   `occurredAt` is <= now - 180 days or > now + 5 minutes (see `serverMaximumAge` for the release-order note).
+///   The client keeps a 1-day clock-lag margin (`clientClockMargin`), so `dequeueBatch` reserves only events with
+///   now - 179 days < occurredAt <= now + 5 minutes (by the injectable `now` clock) and releases a persisted reservation containing an out-of-window event. Out-of-window events are HELD on
 ///   the phone with their stamps (never deleted, evicted or rewritten) and counted in
 ///   `ImprovementOutboxStatus.heldOutsideServerWindowCount`; they leave only via the confirmed opt-out.
 /// - Undecodable file (#162 round 6, Riley P2), classified by shape:
@@ -1158,19 +1159,31 @@ final class ImprovementEventOutbox {
         #endif
     }
 
-    /// Client copy of the server `validEventWindow`: an event is accepted iff
-    /// now - `maximumAge` < occurredAt <= now + `maximumFutureSkew` (180 days back, 5 minutes ahead). This is the
-    /// single definition used for reserving, counting and copy. Events outside it are HELD on the phone (never deleted).
+    /// The server's `validEventWindow` age cap: it rejects (the whole batch) any event with
+    /// occurredAt <= serverNow - 180 days.
     ///
     /// Release order: 180 days is the server's planned capture-age cap. Today's main server still rejects events
     /// older than 90 days (and then rejects the whole batch), so the server must accept events up to 180 days old
     /// before upload is enabled with this build.
-    static let serverEventWindow: (maximumAge: TimeInterval, maximumFutureSkew: TimeInterval) = (180 * 24 * 60 * 60, 5 * 60)
+    static let serverMaximumAge: TimeInterval = 180 * 24 * 60 * 60
 
-    /// Mirrors the server's `validEventWindow` (see `serverEventWindow`).
+    /// Safety margin for a phone clock that lags the server: the client stops uploading an event 1 day before the
+    /// server would consider it too old, so a slow phone clock can't send an event the server rejects.
+    static let clientClockMargin: TimeInterval = 24 * 60 * 60
+
+    /// Effective client age cap (179 days) = `serverMaximumAge` - `clientClockMargin`.
+    static let clientMaximumAge: TimeInterval = serverMaximumAge - clientClockMargin
+
+    /// The server's future-skew cap (5 minutes); the client uses it unchanged.
+    static let maximumFutureSkew: TimeInterval = 5 * 60
+
+    /// Client upload window: an event may be reserved/uploaded iff
+    /// now - `clientMaximumAge` < occurredAt <= now + `maximumFutureSkew` (179 days back, 5 minutes ahead), i.e. the
+    /// server's window narrowed by `clientClockMargin` on the old side. This is the single definition used for
+    /// reserving, counting and copy. Events outside it are HELD on the phone (never deleted).
     static func isInsideServerWindow(_ occurredAt: Date, now: Date) -> Bool {
-        occurredAt > now.addingTimeInterval(-serverEventWindow.maximumAge) &&
-            occurredAt <= now.addingTimeInterval(serverEventWindow.maximumFutureSkew)
+        occurredAt > now.addingTimeInterval(-clientMaximumAge) &&
+            occurredAt <= now.addingTimeInterval(maximumFutureSkew)
     }
 
     // MARK: - Private

@@ -1079,7 +1079,7 @@ final class ImprovementEventUploadServiceTests: XCTestCase {
         XCTAssertEqual(outbox.status().queuedEventCount, 2)
     }
 
-    /// NEW-2: the window is 180 days back, so a 120-day-old event is reserved, posted, acknowledged and leaves.
+    /// NEW-2: the client window is 179 days back (server 180 minus a 1-day clock margin), so a 120-day-old event is reserved, posted, acknowledged and leaves.
     @MainActor
     func testEventAged120DaysIsReservedAndUploaded() async throws {
         let backendA = "https://improvement-a.example.test"

@@ -135,15 +135,40 @@ final class ImprovementEventOutboxTests: XCTestCase {
     func testServerWindowBoundariesMatchBackend() {
         let now = Date(timeIntervalSince1970: 1_900_000_000)
         let day: TimeInterval = 24 * 60 * 60
-        let maximumAge: TimeInterval = 180 * day
-        XCTAssertEqual(ImprovementEventOutbox.serverEventWindow.maximumAge, maximumAge)
-        XCTAssertEqual(ImprovementEventOutbox.serverEventWindow.maximumFutureSkew, 300)
-        XCTAssertFalse(ImprovementEventOutbox.isInsideServerWindow(now.addingTimeInterval(-maximumAge), now: now))
-        XCTAssertTrue(ImprovementEventOutbox.isInsideServerWindow(now.addingTimeInterval(-maximumAge + 1), now: now))
+        // Server cap stays visible as 180 days; the client holds back a 1-day clock-lag margin (effective 179 days).
+        XCTAssertEqual(ImprovementEventOutbox.serverMaximumAge, 180 * day)
+        XCTAssertEqual(ImprovementEventOutbox.clientClockMargin, day)
+        XCTAssertEqual(ImprovementEventOutbox.clientMaximumAge, 179 * day)
+        XCTAssertEqual(ImprovementEventOutbox.maximumFutureSkew, 300)
+        let maximumAge: TimeInterval = 179 * day
+        XCTAssertFalse(ImprovementEventOutbox.isInsideServerWindow(now.addingTimeInterval(-maximumAge), now: now), "exactly 179 days old is held")
+        XCTAssertTrue(ImprovementEventOutbox.isInsideServerWindow(now.addingTimeInterval(-maximumAge + 1), now: now), "179 days minus 1 s is eligible")
+        XCTAssertFalse(ImprovementEventOutbox.isInsideServerWindow(now.addingTimeInterval(-179.5 * day), now: now), "inside the margin is held")
         XCTAssertTrue(ImprovementEventOutbox.isInsideServerWindow(now.addingTimeInterval(-120 * day), now: now), "120 days is now inside")
         XCTAssertFalse(ImprovementEventOutbox.isInsideServerWindow(now.addingTimeInterval(-200 * day), now: now))
         XCTAssertTrue(ImprovementEventOutbox.isInsideServerWindow(now.addingTimeInterval(300), now: now))
         XCTAssertFalse(ImprovementEventOutbox.isInsideServerWindow(now.addingTimeInterval(301), now: now))
+    }
+
+    /// O1: an event 179.5 days old is still inside the server's 180 days but inside the client's 1-day clock margin,
+    /// so it is held: never reserved, still on disk after reopen.
+    func testClientMarginHoldsEventsBetween179And180DaysOld() throws {
+        let fileURL = directoryURL.appendingPathComponent("events.json")
+        let inMargin = try makeEvent(occurredAt: Self.daysAgo(179.5))
+        try writeState(events: [inMargin], to: fileURL)
+
+        let outbox = try ImprovementEventOutbox(fileURL: fileURL, defaults: defaults)
+        XCTAssertNil(try outbox.dequeueBatch())
+        XCTAssertEqual(outbox.status().heldOutsideServerWindowCount, 1)
+        XCTAssertEqual(outbox.uploadCounts(eligibility: .unrestricted).eligible, 0)
+
+        let reopened = try makeOutbox()
+        let onDisk = try onDiskEventIDs(fileURL)
+        XCTAssertEqual(onDisk.queued, [inMargin.eventId])
+        XCTAssertNil(onDisk.reserved)
+        XCTAssertEqual(reopened.queuedEventCount(matching: [inMargin.eventId]), 1)
+        XCTAssertNil(try reopened.dequeueBatch())
+        XCTAssertEqual(try onDiskEventIDs(fileURL).queued, [inMargin.eventId])
     }
 
     /// NEW-2: a 200-day-old event is held: never reserved, still on disk after reopen.
@@ -490,7 +515,11 @@ final class ImprovementEventOutboxTests: XCTestCase {
             XCTAssertEqual(reopened.status().corruptFileSetAsideCount, 1, sample.name)
             XCTAssertEqual(try siblingNames(directory, prefix: "improvement-events-v1.corrupt-").count, 1, sample.name)
         }
-        XCTAssertEqual(ImprovementQueueCopy.damagedQueueSetAside, "A damaged queue file was set aside on this iPhone (not deleted).")
+        XCTAssertEqual(
+            ImprovementQueueCopy.damagedQueueSetAside,
+            "A damaged queue file was set aside on this iPhone. Set-aside files are kept up to 3 of each kind (20 MB in total); older ones are removed."
+        )
+        XCTAssertFalse(ImprovementQueueCopy.damagedQueueSetAside.contains("not deleted"), "only the newest set-aside files are kept")
     }
 
     func testFailedMoveOfDamagedQueueKeepsBytesInPlaceAndStaysUnavailable() throws {
@@ -1255,8 +1284,9 @@ final class ImprovementEventOutboxTests: XCTestCase {
         XCTAssertTrue(ImprovementQueueCopy.unreadableOptOutMessage(count: 2).contains("It is not deleted"))
         XCTAssertEqual(
             ImprovementQueueCopy.unreadableQueueSetAside,
-            "A queue file this app version couldn't read was set aside on this iPhone (not deleted)."
+            "A queue file this app version couldn't read was set aside on this iPhone. Set-aside files are kept up to 3 of each kind (20 MB in total); older ones are removed."
         )
+        XCTAssertFalse(ImprovementQueueCopy.unreadableQueueSetAside.contains("not deleted"), "only the newest set-aside files are kept")
     }
 
     /// P1 (#162 round 7): the dialog was shown for an unreadable file, but by confirmation time the file loads (for

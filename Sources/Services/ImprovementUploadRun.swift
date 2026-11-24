@@ -104,10 +104,21 @@ enum ImprovementQueueCopy {
     /// P1: the file read but did not decode (for example written by a newer build). It is kept, never deleted.
     static let queueUnreadableByThisVersion = "Queue can't be read by this app version. Events are kept on this iPhone."
     static let signInToVerifyAccount = "Sign in again to verify which account these events belong to."
-    /// Round 6 Riley P2: a damaged (non-JSON / non-outbox) queue file was moved aside, not deleted.
-    static let damagedQueueSetAside = "A damaged queue file was set aside on this iPhone (not deleted)."
-    /// A queue file this version couldn't decode was set aside by the user (`.unreadable-` sibling), not deleted.
-    static let unreadableQueueSetAside = "A queue file this app version couldn't read was set aside on this iPhone (not deleted)."
+    /// Round 6 Riley P2: a damaged (non-JSON / non-outbox) queue file was moved aside. Only the newest set-aside files
+    /// are kept (bounded by `setAsideFileLimitPerKind` / `setAsideByteLimit`), so the copy discloses that cap.
+    static var damagedQueueSetAside: String {
+        "A damaged queue file was set aside on this iPhone. \(setAsideCapSentence)"
+    }
+    /// A queue file this version couldn't decode was set aside by the user (`.unreadable-` sibling); same bounded
+    /// retention as `damagedQueueSetAside`.
+    static var unreadableQueueSetAside: String {
+        "A queue file this app version couldn't read was set aside on this iPhone. \(setAsideCapSentence)"
+    }
+    /// Short form of `setAsideRetention` for the set-aside notices.
+    private static var setAsideCapSentence: String {
+        let megabytes = ImprovementEventOutbox.setAsideByteLimit / (1024 * 1024)
+        return "Set-aside files are kept up to \(ImprovementEventOutbox.setAsideFileLimitPerKind) of each kind (\(megabytes) MB in total); older ones are removed."
+    }
     /// `setAsideUnreadableQueueFile` refused because the file is no longer the one the user confirmed.
     static let unreadableQueueFileChanged = "The queue file changed since this was shown. Nothing was moved and collection is unchanged. Check the queue and try again."
     /// Why a recorded event has no capture identity: the sign-in was absent or could not be read at record time.
@@ -121,8 +132,9 @@ enum ImprovementQueueCopy {
         let megabytes = ImprovementEventOutbox.setAsideByteLimit / (1024 * 1024)
         return "Set-aside files are kept on this iPhone only up to \(ImprovementEventOutbox.setAsideFileLimitPerKind) of each kind and \(megabytes) MB in total (the oldest are removed first when a new one is set aside), and are removed when you turn off collection and confirm. A newly set-aside file larger than \(megabytes) MB on its own is still kept until a newer file is set aside or you turn off collection and confirm."
     }
-    /// Mirrors `ImprovementEventOutbox.serverEventWindow` (180 days back, 5 minutes ahead).
-    static let outsideServerWindowPhrase = "outside the server's accepted time window (older than 180 days or dated in the future)"
+    /// Mirrors `ImprovementEventOutbox.isInsideServerWindow`: `clientMaximumAge` (179 days = the server's 180 minus a
+    /// 1-day clock margin) back, 5 minutes ahead.
+    static let outsideServerWindowPhrase = "outside the upload time window (older than about 179 days, a 1-day margin inside the server's 180-day limit, or dated in the future)"
 
     /// Round 6 Astra P3: one count covers both too-old and future-dated events, so the copy names both.
     static func outsideServerWindowLabel(_ count: Int) -> String {

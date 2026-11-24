@@ -221,16 +221,16 @@ final class ImprovementUploadRunTests: XCTestCase {
         )
         XCTAssertEqual(
             ImprovementQueueCopy.outsideServerWindowLabel(3),
-            "3 events are outside the server's accepted time window (older than 180 days or dated in the future). They stay on this iPhone and aren't uploaded while outside it."
+            "3 events are outside the upload time window (older than about 179 days, a 1-day margin inside the server's 180-day limit, or dated in the future). They stay on this iPhone and aren't uploaded while outside it."
         )
         XCTAssertEqual(
             ImprovementQueueCopy.outsideServerWindowLabel(1),
-            "1 event is outside the server's accepted time window (older than 180 days or dated in the future). It stays on this iPhone and isn't uploaded while outside it."
+            "1 event is outside the upload time window (older than about 179 days, a 1-day margin inside the server's 180-day limit, or dated in the future). It stays on this iPhone and isn't uploaded while outside it."
         )
         let windowSentence = ImprovementUploadStopReason.heldOutsideServerWindow.sentence
         XCTAssertEqual(
             windowSentence,
-            "This account's queued events are outside the server's accepted time window (older than 180 days or dated in the future) and stay on this iPhone."
+            "This account's queued events are outside the upload time window (older than about 179 days, a 1-day margin inside the server's 180-day limit, or dated in the future) and stay on this iPhone."
         )
         XCTAssertFalse(windowSentence.contains("another account"))
         XCTAssertFalse(windowSentence.contains("confirmation"))

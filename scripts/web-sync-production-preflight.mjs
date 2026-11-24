@@ -386,34 +386,40 @@ function isCanonicalIpv6Loopback(host) {
 const DEFAULT_POSTGRES_PORT = 5432;
 
 // Characters a DNS host may contain here. pg passes a URL host (as pg-connection-string supplies it) and a PGHOST
-// value to the resolver unchanged, so any other character (for example "%", "_", "]", or non-ASCII) is rejected
-// rather than normalized: stripping or decoding it would compare a different host than the one pg connects to.
-const DATABASE_DNS_HOST = /^[a-z0-9.-]+$/i;
+// value to the resolver unchanged, so any other character (for example "%", "_", "[", "]", or non-ASCII) is
+// rejected rather than normalized: stripping or decoding it would compare a different host than the one pg
+// connects to. The check runs on the original string, before any case folding, because Unicode lowercasing maps
+// some non-ASCII characters to ASCII (the Kelvin sign U+212A becomes "k") while pg keeps the original.
+const DATABASE_DNS_HOST = /^[A-Za-z0-9.-]+$/;
+// An unbracketed IPv6 literal (hex digits, colons, and dots for an embedded IPv4 tail; no zone ID), checked on the
+// original string before case folding.
+const DATABASE_IPV6_HOST = /^[0-9A-Fa-f:.]+$/;
 
-// Returns { endpoint, name } for a database host, or undefined when the value is not a bare host:
-// - A DNS name or IPv4 address must consist only of letters, digits, dots, and hyphens. endpoint is the value
+// Returns { endpoint, name } for a database host, or undefined when the value is not a bare host. The original
+// value is validated against the ASCII character sets above before it is lowercased.
+// - A DNS name or IPv4 address must consist only of ASCII letters, digits, dots, and hyphens. endpoint is the value
 //   lowercased and otherwise exactly as spelled, including trailing DNS root dot(s): `db.` is absolute while `db`
 //   may resolve through a search suffix, so equality with the declaration is exact apart from case.
-// - An IPv6 address must be a valid literal, either wholly bracketed (as a URL host) or unbracketed (PGHOST or a
-//   declaration); no zone ID. endpoint and name are its WHATWG-canonical form without brackets.
+// - An IPv6 address must be a valid unbracketed literal (PGHOST or a declaration). Brackets are rejected: the
+//   installed pg keeps the brackets of a URL host such as postgres://[2001:db8::1]/ and passes "[2001:db8::1]" to
+//   net.connect, which treats it as a hostname to look up, not as the IPv6 address. endpoint and name are its
+//   WHATWG-canonical form without brackets.
 // - name drops the root dot(s) and canonicalizes with WHATWG special-scheme host parsing (numeric IPv4 shorthands
 //   such as 2130706433 or 127.1 become dotted quads) and is used only for loopback and blocked-name checks.
 function databaseHostForms(value) {
-  const lowered = String(value).toLowerCase();
-  const bracketed = lowered.startsWith("[") || lowered.endsWith("]");
-  if (bracketed || lowered.includes(":")) {
-    if (bracketed && !(lowered.startsWith("[") && lowered.endsWith("]"))) return undefined;
-    const literal = bracketed ? lowered.slice(1, -1) : lowered;
-    if (!/^[0-9a-f:.]+$/.test(literal) || !literal.includes(":")) return undefined;
+  const original = String(value);
+  if (original.includes(":")) {
+    if (!DATABASE_IPV6_HOST.test(original)) return undefined;
     try {
-      const parsed = new URL(`http://[${literal}]/`);
+      const parsed = new URL(`http://[${original.toLowerCase()}]/`);
       const name = parsed.hostname.replace(/^\[|\]$/g, "");
       return name ? { endpoint: name, name } : undefined;
     } catch {
       return undefined;
     }
   }
-  if (!DATABASE_DNS_HOST.test(lowered)) return undefined;
+  if (!DATABASE_DNS_HOST.test(original)) return undefined;
+  const lowered = original.toLowerCase();
   const rootDots = lowered.match(/\.+$/)?.[0] ?? "";
   const bare = lowered.slice(0, lowered.length - rootDots.length);
   if (!bare) return undefined;
@@ -453,7 +459,7 @@ function declaredPhiDatabaseTarget(env, failures) {
     failures,
     Boolean(rawHost) && !host,
     "PHI_DATABASE_HOST",
-    "With IMPROVEMENT_SYSTEM_ENABLED=true, PHI_DATABASE_HOST must be a bare host name or IP address (only letters, digits, dots, and hyphens, or a valid IPv6 literal; no scheme, port, credentials, path, or percent escapes)."
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, PHI_DATABASE_HOST must be a bare host name or IP address (only ASCII letters, digits, dots, and hyphens, or a valid unbracketed IPv6 literal; no brackets, scheme, port, credentials, path, or percent escapes)."
   );
   pushIf(
     failures,
@@ -571,7 +577,8 @@ function validateImprovementDatabaseTarget(env, failures, options = {}) {
 
   // pg treats a host containing a path separator (for example a PGHOST directory; an encoded %2F URL host is
   // already rejected above) as a local Unix socket directory, never a network host. A host with any character
-  // outside letters, digits, dots, and hyphens (other than a valid IPv6 literal), or one that cannot be
+  // outside ASCII letters, digits, dots, and hyphens (checked before case folding, other than a valid unbracketed
+  // IPv6 PGHOST literal), a bracketed URL or PGHOST host (pg passes the brackets to net.connect), or one that cannot be
   // canonicalized for the loopback checks (the OS resolver accepts numeric IPv4 shorthands such as 2130706433 or
   // 127.1 as loopback without DNS), is rejected.
   const hostForms = /[/\\]/.test(effectiveHost) ? undefined : databaseHostForms(effectiveHost);

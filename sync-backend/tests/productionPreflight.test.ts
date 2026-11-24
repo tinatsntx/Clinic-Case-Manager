@@ -532,20 +532,33 @@ describe("web sync production preflight", () => {
         expect(JSON.stringify(result)).not.toContain(fragment);
       }
     }
-    // Non-loopback IPv6 hosts, including an IPv4-mapped non-loopback address, are still accepted.
-    for (const host of ["[2001:db8::1]", "[::ffff:a00:1]"]) {
+    // Astra round 15 P1: a bracketed DATABASE_URL host fails even when it is a non-loopback IPv6 literal, because
+    // the installed pg keeps the brackets and net.connect looks "[2001:db8::1]" up as a hostname.
+    for (const host of ["2001:db8::1", "::ffff:a00:1"]) {
+      await expectOnlyEnabledFailure(
+        {
+          ...phiDatabaseDeclaration(host, "ccm_sync_phi_production"),
+          DATABASE_URL: syntheticDatabaseUrl(
+            "postgres",
+            "ccm_sync_phi",
+            "synthetic-db-password",
+            `[${host}]/ccm_sync_phi_production`
+          )
+        },
+        "DATABASE_URL"
+      );
+    }
+    // Non-loopback IPv6 hosts, including an IPv4-mapped non-loopback address, are still accepted as an unbracketed
+    // PGHOST, which pg passes to net.connect as an IP address.
+    for (const host of ["2001:db8::1", "::ffff:a00:1"]) {
       expect(
         (
           await run({
             ...enabledOnPhiTarget,
             IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
             ...phiDatabaseDeclaration(host, "ccm_sync_phi_production"),
-            DATABASE_URL: syntheticDatabaseUrl(
-              "postgres",
-              "ccm_sync_phi",
-              "synthetic-db-password",
-              `${host}/ccm_sync_phi_production`
-            )
+            DATABASE_URL: "postgres:///ccm_sync_phi_production",
+            PGHOST: host
           })
         ).ok,
         host
@@ -671,26 +684,66 @@ describe("web sync production preflight", () => {
     for (const pgHost of ["db.example.invalid]", "[db.example.invalid]", "db.example.invalid%5D", "db_example.invalid", "[2001:db8::1"]) {
       await expectOnlyEnabledFailure({ DATABASE_URL: "postgres:///ccm", PGHOST: pgHost }, "DATABASE_URL");
     }
-    // Positive controls: the declared host still passes case-insensitively, and a valid bracketed IPv6 literal
-    // still passes against a bracketed or unbracketed declaration (and as an unbracketed PGHOST).
+    // Astra round 15 P1: a bracketed effective host fails for this driver, as a URL host or as PGHOST, because pg
+    // passes "[2001:db8::1]" to net.connect, which treats it as a hostname to look up.
+    expect(pgConnectionString.parse("postgres://[2001:db8::1]/ccm").host).toBe("[2001:db8::1]");
+    for (const declaredHost of ["2001:db8::1", "2001:DB8:0::1"]) {
+      await expectOnlyEnabledFailure(
+        { ...phiDatabaseDeclaration(declaredHost, "ccm"), DATABASE_URL: "postgres://[2001:db8::1]/ccm" },
+        "DATABASE_URL"
+      );
+      await expectOnlyEnabledFailure(
+        { ...phiDatabaseDeclaration(declaredHost, "ccm"), DATABASE_URL: "postgres:///ccm", PGHOST: "[2001:db8::1]" },
+        "DATABASE_URL"
+      );
+    }
+    // Positive controls: the declared host still passes case-insensitively (ASCII case only), and a valid
+    // unbracketed IPv6 PGHOST still passes against an unbracketed declaration in any hex case or compression.
     const enabled = { ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret };
     expect((await run({ ...enabled, DATABASE_URL: "postgres://DB.Example.Invalid/ccm" })).ok).toBe(true);
-    for (const declaredHost of ["[2001:db8::1]", "2001:DB8:0::1"]) {
-      expect(
-        (await run({ ...enabled, ...phiDatabaseDeclaration(declaredHost, "ccm"), DATABASE_URL: "postgres://[2001:db8::1]/ccm" })).ok,
-        declaredHost
-      ).toBe(true);
+    for (const declaredHost of ["2001:db8::1", "2001:DB8:0::1"]) {
+      for (const pgHost of ["2001:db8::1", "2001:DB8:0:0::1"]) {
+        expect(
+          (await run({ ...enabled, ...phiDatabaseDeclaration(declaredHost, "ccm"), DATABASE_URL: "postgres:///ccm", PGHOST: pgHost })).ok,
+          `${declaredHost} ${pgHost}`
+        ).toBe(true);
+      }
     }
-    expect(
-      (
-        await run({
-          ...enabled,
-          ...phiDatabaseDeclaration("[2001:db8::1]", "ccm"),
-          DATABASE_URL: "postgres:///ccm",
-          PGHOST: "2001:db8::1"
-        })
-      ).ok
-    ).toBe(true);
+  });
+
+  // Astra round 15 P1: Unicode lowercasing maps some non-ASCII characters to ASCII (the Kelvin sign U+212A becomes
+  // "k"), while pg passes the original PGHOST to the resolver. The original host string is validated against the
+  // ASCII character set before any case folding.
+  it("fails an enabled improvement runtime whose effective host only matches the declaration after Unicode case folding", async () => {
+    const kelvin = "\u212a";
+    expect(`db.${kelvin}.invalid`.toLowerCase()).toBe("db.k.invalid");
+    const declaration = phiDatabaseDeclaration("db.k.invalid", "ccm");
+    // The Astra repro: PGHOST fallback with a Kelvin sign against the ASCII declaration.
+    for (const pgHost of [`db.${kelvin}.invalid`, `DB.${kelvin}.INVALID`, `db.${kelvin}.invalid.`]) {
+      const { result, report } = await expectOnlyEnabledFailure(
+        { ...declaration, DATABASE_URL: "postgres:///ccm", PGHOST: pgHost },
+        "DATABASE_URL"
+      );
+      for (const fragment of [pgHost, "db.k.invalid"]) {
+        expect(report).not.toContain(fragment);
+        expect(JSON.stringify(result)).not.toContain(fragment);
+      }
+    }
+    // The URL form is percent-encoded by the URL parser and already fails on "%".
+    await expectOnlyEnabledFailure({ ...declaration, DATABASE_URL: `postgres://db.${kelvin}.invalid/ccm` }, "DATABASE_URL");
+    // A declaration that only becomes ASCII after case folding is malformed.
+    const { formatReport, runPreflight } = await loadPreflight();
+    const enabled = { ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret };
+    const declared = runPreflight(
+      validEnv({ ...enabled, ...phiDatabaseDeclaration(`db.${kelvin}.invalid`, "ccm"), DATABASE_URL: "postgres:///ccm", PGHOST: "db.k.invalid" })
+    );
+    expect(declared.ok).toBe(false);
+    expect(failureNames(declared)).toEqual(["PHI_DATABASE_HOST"]);
+    expect(formatReport(declared)).not.toContain("db.k.invalid");
+    // Positive control: ASCII case differences still match.
+    for (const pgHost of ["db.k.invalid", "DB.K.INVALID"]) {
+      expect((await run({ ...enabled, ...declaration, DATABASE_URL: "postgres:///ccm", PGHOST: pgHost })).ok, pgHost).toBe(true);
+    }
   });
 
   it("fails an enabled improvement runtime whose comma-separated CORS_ORIGIN adds another origin", async () => {
@@ -1488,6 +1541,10 @@ describe("web sync production preflight", () => {
       [{ PHI_DATABASE_HOST: "db.example.invalid%5D" }, ["PHI_DATABASE_HOST"]],
       [{ PHI_DATABASE_HOST: "db_example.invalid" }, ["PHI_DATABASE_HOST"]],
       [{ PHI_DATABASE_HOST: "[2001:db8::1" }, ["PHI_DATABASE_HOST"]],
+      // Astra round 15: no bracketed IPv6 declaration (the driver never connects to a bracketed host), and no
+      // non-ASCII character that only becomes ASCII after case folding.
+      [{ PHI_DATABASE_HOST: "[2001:db8::1]" }, ["PHI_DATABASE_HOST"]],
+      [{ PHI_DATABASE_HOST: "db.example.invalid\u212a" }, ["PHI_DATABASE_HOST"]],
       [{ PHI_DATABASE_PORT: "not-a-port" }, ["PHI_DATABASE_PORT"]],
       [{ PHI_DATABASE_PORT: "70000" }, ["PHI_DATABASE_PORT"]]
     ] as Array<[Record<string, string | undefined>, string[]]>) {

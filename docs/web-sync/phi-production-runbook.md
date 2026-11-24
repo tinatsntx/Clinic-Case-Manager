@@ -181,6 +181,17 @@ SEED_SYNTHETIC_DATA=false
 RUN_MIGRATIONS_ON_START=false
 ```
 
+Owner data-classification option: Tina Whatley recorded on Nov 24, 2026 her own determination that CCM is not PHI (quoted in `improvement-production-switch-on-runbook.md`, "The iPhone Gate Conflict"). It is not a BAA. To use it, replace the first five lines of the block above with these lines and leave `PHI_VENDOR_BAA_CONFIRMED` out or set it to an explicit false value (`false`, `0`, `no`, or `off`; `false` is recommended). An empty or blank value, including an empty `PHI_VENDOR_BAA_CONFIRMED=` line, fails. Every other line stays as above, and the gate must still print `PASS`. The gate prints that the record is valid and its date, never the record's source text.
+
+```text
+CCM_DATA_CLASSIFICATION=owner_determined_not_phi
+CCM_DATA_CLASSIFICATION_RECORD=2026-11-24:<where the determination is recorded, 10-160 plain characters, no leading or trailing space, no mention of a BAA, business associate, or HIPAA>
+CCM_PRODUCTION_RESOURCE_CONFIRMED=true
+CCM_OWNER_GO_NO_GO_CONFIRMED=true
+CCM_BACKUP_RESTORE_CONFIRMED=true
+CCM_LOG_REVIEW_CONFIRMED=true
+```
+
 Only set `LAB_WORKLOG_OWNER_APPROVED_WINDOW=true` when the owner has separately approved a lab row sync/import window for this exact backend/account/device scope. Do not put PHI, patient identifiers, notes, or case details in the approval variable.
 
 Run this only after production preflight, smoke, restore proof, log review, and owner evidence review are complete:

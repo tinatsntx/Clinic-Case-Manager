@@ -135,7 +135,9 @@ describe("bounded improvement PHI production switch-on docs", () => {
       expect(script, path).toContain("Remove surrounding whitespace from IMPROVEMENT_SYSTEM_ENABLED");
     }
     const preflight = readRepoFile("scripts/web-sync-production-preflight.mjs");
-    expect(preflight).toContain("!runPhiProductionGate(env).ok");
+    // The embedded PHI gate result is kept so each gate failure is reported (no-hide fix), not only its ok flag.
+    expect(preflight).toContain("const gate = runPhiProductionGate(env, { now: options.now });");
+    expect(preflight).toContain("if (!gate.ok) {");
     expect(preflight).toContain("validateImprovementTargetsMatchPhiDeclarations(env, failures, options)");
     // Astra rounds 11-12: both CLIs share the dotenv-based loader and the file-only enabled-path evaluation.
     // Round 18: the preflight's PG* fallbacks come from evaluateEnvFileTarget's tracked targetEnv, not the raw file.

@@ -385,26 +385,42 @@ function isCanonicalIpv6Loopback(host) {
 // otherwise 5432. The approved PHI Postgres declarations default to the same 5432.
 const DEFAULT_POSTGRES_PORT = 5432;
 
-// Lowercases, strips IPv6 brackets, and canonicalizes with WHATWG special-scheme host parsing (numeric IPv4
-// shorthands become dotted quads, IPv6 is compressed hex). Returns { endpoint, name }:
-// - endpoint keeps the trailing DNS root dot(s) exactly as spelled. pg passes the host spelling to the resolver
-//   unchanged, and `db.` is absolute while `db` may resolve through a search suffix, so endpoint equality with the
-//   declaration must preserve the dot (exact, case-insensitive).
-// - name drops the root dot(s) and is used only for loopback and blocked-name checks (localhost. is localhost).
-// Returns undefined when the value is not a bare host (no port, credentials, path, query, or fragment).
+// Characters a DNS host may contain here. pg passes a URL host (as pg-connection-string supplies it) and a PGHOST
+// value to the resolver unchanged, so any other character (for example "%", "_", "]", or non-ASCII) is rejected
+// rather than normalized: stripping or decoding it would compare a different host than the one pg connects to.
+const DATABASE_DNS_HOST = /^[a-z0-9.-]+$/i;
+
+// Returns { endpoint, name } for a database host, or undefined when the value is not a bare host:
+// - A DNS name or IPv4 address must consist only of letters, digits, dots, and hyphens. endpoint is the value
+//   lowercased and otherwise exactly as spelled, including trailing DNS root dot(s): `db.` is absolute while `db`
+//   may resolve through a search suffix, so equality with the declaration is exact apart from case.
+// - An IPv6 address must be a valid literal, either wholly bracketed (as a URL host) or unbracketed (PGHOST or a
+//   declaration); no zone ID. endpoint and name are its WHATWG-canonical form without brackets.
+// - name drops the root dot(s) and canonicalizes with WHATWG special-scheme host parsing (numeric IPv4 shorthands
+//   such as 2130706433 or 127.1 become dotted quads) and is used only for loopback and blocked-name checks.
 function databaseHostForms(value) {
-  const lowered = String(value).toLowerCase().replace(/^\[|\]$/g, "");
-  const rootDots = lowered.match(/\.+$/)?.[0] ?? "";
-  const bare = lowered.slice(0, lowered.length - rootDots.length);
-  if (!bare || /[\s/\\@?#]/.test(bare)) return undefined;
-  try {
-    const parsed = new URL(`http://${bare.includes(":") ? `[${bare}]` : bare}`);
-    if (parsed.port || parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) {
+  const lowered = String(value).toLowerCase();
+  const bracketed = lowered.startsWith("[") || lowered.endsWith("]");
+  if (bracketed || lowered.includes(":")) {
+    if (bracketed && !(lowered.startsWith("[") && lowered.endsWith("]"))) return undefined;
+    const literal = bracketed ? lowered.slice(1, -1) : lowered;
+    if (!/^[0-9a-f:.]+$/.test(literal) || !literal.includes(":")) return undefined;
+    try {
+      const parsed = new URL(`http://[${literal}]/`);
+      const name = parsed.hostname.replace(/^\[|\]$/g, "");
+      return name ? { endpoint: name, name } : undefined;
+    } catch {
       return undefined;
     }
-    const name = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  }
+  if (!DATABASE_DNS_HOST.test(lowered)) return undefined;
+  const rootDots = lowered.match(/\.+$/)?.[0] ?? "";
+  const bare = lowered.slice(0, lowered.length - rootDots.length);
+  if (!bare) return undefined;
+  try {
+    const name = new URL(`http://${bare}/`).hostname;
     if (!name || name.endsWith(".")) return undefined;
-    return { endpoint: `${name}${rootDots}`, name };
+    return { endpoint: lowered, name };
   } catch {
     return undefined;
   }
@@ -437,7 +453,7 @@ function declaredPhiDatabaseTarget(env, failures) {
     failures,
     Boolean(rawHost) && !host,
     "PHI_DATABASE_HOST",
-    "With IMPROVEMENT_SYSTEM_ENABLED=true, PHI_DATABASE_HOST must be a bare host name or IP address (no scheme, port, credentials, or path)."
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, PHI_DATABASE_HOST must be a bare host name or IP address (only letters, digits, dots, and hyphens, or a valid IPv6 literal; no scheme, port, credentials, path, or percent escapes)."
   );
   pushIf(
     failures,
@@ -492,12 +508,13 @@ function isBlockedDatabaseName(databaseName) {
 // (and PGOPTIONS) are then read only from it, never from the reviewer's shell, and pg's defaults are not assumed:
 // a host, port, user, or database omitted from DATABASE_URL and not set by the target's PG* variable fails closed,
 // because the reviewing machine cannot know what the backend process would default to.
-// Host equality is case-insensitive, canonicalized, and keeps a trailing root dot; the database name is exact.
+// Host equality is case-insensitive on the host as pg supplies it (no decoding) and keeps a trailing root dot; the
+// database name is exact.
 // Never report any part of DATABASE_URL or the PG* values (credentials, host, user, or database name): name only.
 function validateImprovementDatabaseTarget(env, failures, options = {}) {
   const declared = declaredPhiDatabaseTarget(env, failures);
   const action =
-    "With IMPROVEMENT_SYSTEM_ENABLED=true, DATABASE_URL must be the declared PHI production database: a postgres URL whose effective host, port, and database name (as pg selects them, including PGHOST, PGPORT, PGUSER, and PGDATABASE fallbacks when the URL omits a part; with --env-file those fallbacks come only from the env file, and a host, port, user, or database that neither the URL nor the file's PG* variable sets fails closed) equal PHI_DATABASE_HOST (a trailing root dot must match too), PHI_DATABASE_PORT (default 5432), and PHI_DATABASE_DB_NAME, with an effective role that is known (URL user, PGUSER, or the OS user) and not a non-PHI role, no startup options (options query parameter or PGOPTIONS), no whitespace or control characters, no malformed percent escapes, no target-changing query parameters (host, hostaddr, port, user, database, dbname, service, servicefile), no uselibpqcompat=true with sslmode=verify-ca and no sslrootcert (pg refuses it before connecting), not a Unix socket path, not loopback, and not a known non-PHI (rehearsal, synthetic, staging, test, dev, or generic) host, user, or database.";
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, DATABASE_URL must be the declared PHI production database: a postgres URL whose effective host, port, and database name (as pg selects them, including PGHOST, PGPORT, PGUSER, and PGDATABASE fallbacks when the URL omits a part; with --env-file those fallbacks come only from the env file, and a host, port, user, or database that neither the URL nor the file's PG* variable sets fails closed) equal PHI_DATABASE_HOST (case-insensitive; a trailing root dot must match too; the host as pg supplies it may contain only letters, digits, dots, and hyphens or be a valid bracketed IPv6 literal, with no percent escapes), PHI_DATABASE_PORT (default 5432), and PHI_DATABASE_DB_NAME, with an effective role that is known (URL user, PGUSER, or the OS user) and not a non-PHI role, no startup options (options query parameter or PGOPTIONS), no whitespace or control characters, no malformed percent escapes, no target-changing query parameters (host, hostaddr, port, user, database, dbname, service, servicefile), no uselibpqcompat=true with sslmode=verify-ca and no sslrootcert (pg refuses it before connecting), not a Unix socket path, not loopback, and not a known non-PHI (rehearsal, synthetic, staging, test, dev, or generic) host, user, or database.";
   const fail = () => {
     failures.push({ name: "DATABASE_URL", action });
   };
@@ -519,8 +536,11 @@ function validateImprovementDatabaseTarget(env, failures, options = {}) {
     urlDatabaseName = decodeURI(url.pathname.slice(1));
     urlDatabaseNameForBlockedChecks = decodeURIComponent(url.pathname.replace(/^\/+/, ""));
     urlUser = decodeURIComponent(url.username);
-    // postgres: is not a WHATWG special scheme, so hostname stays percent-encoded; pg decodes it.
-    urlHost = decodeURIComponent(url.hostname);
+    // postgres: is not a WHATWG special scheme, so the hostname is opaque: kept as spelled, percent escapes still
+    // encoded (and non-ASCII percent-encoded), then decoded once by pg-connection-string. Any "%" in the host is
+    // rejected, so the compared host is exactly the one pg supplies (no decoding, double-decoding, or stripping).
+    if (url.hostname.includes("%")) return fail();
+    urlHost = url.hostname;
   } catch {
     return fail();
   }
@@ -549,9 +569,11 @@ function validateImprovementDatabaseTarget(env, failures, options = {}) {
     ? [urlDatabaseName, urlDatabaseNameForBlockedChecks]
     : effectiveDatabases;
 
-  // pg treats a host containing a path separator (for example a decoded %2Fvar%2Frun%2Fpostgresql, or a PGHOST
-  // directory) as a local Unix socket directory, never a network host. A host that cannot be canonicalized (the
-  // OS resolver accepts numeric IPv4 shorthands such as 2130706433 or 127.1 as loopback without DNS) is rejected.
+  // pg treats a host containing a path separator (for example a PGHOST directory; an encoded %2F URL host is
+  // already rejected above) as a local Unix socket directory, never a network host. A host with any character
+  // outside letters, digits, dots, and hyphens (other than a valid IPv6 literal), or one that cannot be
+  // canonicalized for the loopback checks (the OS resolver accepts numeric IPv4 shorthands such as 2130706433 or
+  // 127.1 as loopback without DNS), is rejected.
   const hostForms = /[/\\]/.test(effectiveHost) ? undefined : databaseHostForms(effectiveHost);
   if (!hostForms) return fail();
 

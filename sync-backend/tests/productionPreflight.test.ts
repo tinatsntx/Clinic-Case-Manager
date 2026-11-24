@@ -622,6 +622,77 @@ describe("web sync production preflight", () => {
     );
   });
 
+  // Astra round 14 P1: pg-connection-string keeps an unmatched bracket (`db.example.invalid%5D` connects to
+  // `db.example.invalid]`) and decodes a host once, so the gate must neither strip brackets nor decode a second
+  // time. The host is compared exactly as pg supplies it, and any "%" in the URL host fails closed.
+  it("fails an enabled improvement runtime whose DATABASE_URL host is malformed or percent-encoded", async () => {
+    const backendRequire = createRequire(import.meta.url);
+    const pgConnectionString = createRequire(backendRequire.resolve("pg"))("pg-connection-string") as {
+      parse: (value: string) => { host?: string | null };
+    };
+    // Document the driver behavior the gate must not paper over (no credentials in these URLs).
+    expect(pgConnectionString.parse("postgres://db.example.invalid%5D/ccm").host).toBe("db.example.invalid]");
+    expect(pgConnectionString.parse("postgres://db%252Eexample.invalid/ccm").host).toBe("db%2Eexample.invalid");
+
+    for (const host of [
+      // The Astra repro: unmatched encoded closing bracket.
+      "db.example.invalid%5D",
+      "db.example.invalid%5d",
+      "%5Bdb.example.invalid%5D",
+      "%5Bdb.example.invalid",
+      // Double-encoded: pg decodes once (db%2Eexample.invalid); the gate must not decode it again.
+      "db%252Eexample.invalid",
+      "db.example.invalid%252E",
+      // Single-encoded escapes and percent-encoded non-ASCII are rejected too (no decoding at all).
+      "db%2Eexample.invalid",
+      "%64b.example.invalid",
+      "d\u00e9.example.invalid",
+      // Characters outside letters, digits, dots, and hyphens.
+      "db_example.invalid",
+      "db.example.invalid!",
+      "db.example.invalid$"
+    ]) {
+      const databaseUrl = ["postgres://", host, "/ccm"].join("");
+      const { result, report } = await expectOnlyEnabledFailure({ DATABASE_URL: databaseUrl }, "DATABASE_URL");
+      for (const fragment of [databaseUrl, host, "db.example.invalid"]) {
+        expect(report).not.toContain(fragment);
+        expect(JSON.stringify(result)).not.toContain(fragment);
+      }
+    }
+    // Credentialed variant of the repro (built without a credentialed source literal).
+    await expectOnlyEnabledFailure(
+      {
+        ...phiDatabaseDeclaration("dpg-example-a", "ccm_sync_phi_production"),
+        DATABASE_URL: syntheticDatabaseUrl("postgres", "ccm_sync_phi", "synthetic-db-password", "dpg-example-a%5D/ccm_sync_phi_production")
+      },
+      "DATABASE_URL"
+    );
+    // The same character rule applies to a PGHOST fallback, which pg passes to the resolver unchanged.
+    for (const pgHost of ["db.example.invalid]", "[db.example.invalid]", "db.example.invalid%5D", "db_example.invalid", "[2001:db8::1"]) {
+      await expectOnlyEnabledFailure({ DATABASE_URL: "postgres:///ccm", PGHOST: pgHost }, "DATABASE_URL");
+    }
+    // Positive controls: the declared host still passes case-insensitively, and a valid bracketed IPv6 literal
+    // still passes against a bracketed or unbracketed declaration (and as an unbracketed PGHOST).
+    const enabled = { ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret };
+    expect((await run({ ...enabled, DATABASE_URL: "postgres://DB.Example.Invalid/ccm" })).ok).toBe(true);
+    for (const declaredHost of ["[2001:db8::1]", "2001:DB8:0::1"]) {
+      expect(
+        (await run({ ...enabled, ...phiDatabaseDeclaration(declaredHost, "ccm"), DATABASE_URL: "postgres://[2001:db8::1]/ccm" })).ok,
+        declaredHost
+      ).toBe(true);
+    }
+    expect(
+      (
+        await run({
+          ...enabled,
+          ...phiDatabaseDeclaration("[2001:db8::1]", "ccm"),
+          DATABASE_URL: "postgres:///ccm",
+          PGHOST: "2001:db8::1"
+        })
+      ).ok
+    ).toBe(true);
+  });
+
   it("fails an enabled improvement runtime whose comma-separated CORS_ORIGIN adds another origin", async () => {
     const rehearsalWeb = "https://clinic-case-manager-web-prod-rehearsal.example.invalid";
     for (const corsOrigin of [
@@ -1411,6 +1482,12 @@ describe("web sync production preflight", () => {
       [{ PHI_DATABASE_HOST: undefined, PHI_DATABASE_DB_NAME: undefined }, ["PHI_DATABASE_HOST", "PHI_DATABASE_DB_NAME"]],
       [{ PHI_DATABASE_HOST: "db.example.invalid:5432" }, ["PHI_DATABASE_HOST"]],
       [{ PHI_DATABASE_HOST: "postgres://db.example.invalid" }, ["PHI_DATABASE_HOST"]],
+      // Astra round 14: a declaration may not carry brackets around a DNS name, percent escapes, or other characters.
+      [{ PHI_DATABASE_HOST: "db.example.invalid]" }, ["PHI_DATABASE_HOST"]],
+      [{ PHI_DATABASE_HOST: "[db.example.invalid]" }, ["PHI_DATABASE_HOST"]],
+      [{ PHI_DATABASE_HOST: "db.example.invalid%5D" }, ["PHI_DATABASE_HOST"]],
+      [{ PHI_DATABASE_HOST: "db_example.invalid" }, ["PHI_DATABASE_HOST"]],
+      [{ PHI_DATABASE_HOST: "[2001:db8::1" }, ["PHI_DATABASE_HOST"]],
       [{ PHI_DATABASE_PORT: "not-a-port" }, ["PHI_DATABASE_PORT"]],
       [{ PHI_DATABASE_PORT: "70000" }, ["PHI_DATABASE_PORT"]]
     ] as Array<[Record<string, string | undefined>, string[]]>) {

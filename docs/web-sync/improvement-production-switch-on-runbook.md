@@ -20,11 +20,11 @@ Synthetic examples only. Do not put real names, patient identifiers, OIDC user I
 
 ## Target
 
-- Render service: `clinic-case-manager-sync-backend-phi-production` (`srv-d8es4ahkh4rs73ccgldg`)
+- Render service: `clinic-case-manager-sync-backend-phi-production`, called "the backend service" below. Its Render service ID is written here only as `BACKEND_SERVICE_ID_PRIVATE`.
 - Public API: `https://api.cliniccasemanager.app`
-- Live commit: `bd83734ad374e3650861c6f634242e5142edf01d`, deploy `dep-da59u5qjobas73e1qi5g`, Aug 23, 2026. This comes from the Nov 23, 2026 read-only diagnosis (Render GET calls plus a `/health` probe). It is not re-read by this plan.
+- Live commit: `bd83734ad374e3650861c6f634242e5142edf01d`, from a deploy on Aug 23, 2026. Its Render deploy ID is written here only as `LIVE_DEPLOY_ID_PRIVATE`. This comes from the Nov 23, 2026 read-only diagnosis (Render GET calls plus a `/health` probe). It is not re-read by this plan.
 - Commit to deploy: `RELEASE_HEAD_SHA_PLACEHOLDER`, the head of `eddie/improvement-release-bd83734` (Step 3).
-- The Render service ID and deploy ID above are non-secret infrastructure IDs. They are kept on purpose so the target can be checked exactly. They are not secrets, account IDs, or patient data.
+- **No Render service or deploy IDs in this file.** `BACKEND_SERVICE_ID_PRIVATE`, `WEB_STATIC_SITE_ID_PRIVATE`, and `LIVE_DEPLOY_ID_PRIVATE` are labels, not placeholders to fill in. Unlike the three SHA placeholders, nobody replaces them in this file, in chat, in tickets, or in commits. Wherever a step names one, Tina checks the target privately: on her own screen, she compares the ID that the Render dashboard shows for the service (or deploy) she has open with the approved deployment record for the PHI production service. She also checks the service name and that the custom domain `api.cliniccasemanager.app` is attached to it. She records only `match` or `no match`. `no match`, or no approved deployment record to compare with, is a stop.
 - `autoDeploy` is off for this service (`deploy/render/web-sync-phi-production.yaml`).
 - The Render build is the `sync-backend/Dockerfile`. Its only start command is `node dist/server.js`.
 
@@ -42,9 +42,9 @@ The facts below are from commit `bd83734`. The improvement route, the improvemen
 
 What the release branch adds, from the draft #165 diff (branch `eddie/improvement-analysis-job`). Re-check it on the release head ("Release Branch Verification"):
 
-- `POST /v1/improvement/admin/analysis-runs`. It uses the same flag hook, the same `viewer` role check, the same exact-membership scope, and the same owner-or-admin check as the other admin routes. A human triggers each run. Nothing schedules it, and it never releases.
+- `POST /v1/improvement/admin/analysis-runs`. It uses the same flag hook, the same `viewer` role check, the same exact-membership scope, and the same owner-or-admin check as the other admin routes. A human triggers each run. Nothing schedules it, and it never releases. For a non-synthetic account that `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` does not approve, the #165 revision being prepared for review answers `posture_hold` before any analysis query, with no metrics, and writes nothing (Step 6).
 - `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS`. It is empty by default. `loadConfig()` parses it at **every** boot, **even when `IMPROVEMENT_SYSTEM_ENABLED` is off**. A malformed value stops the server from booting, so the service does not go live (Step 6.2 lists the rules). At `bd83734` the variable is not read at all.
-- Old behavior-only events are accepted. `POST /v1/improvement/events/batch` no longer rejects a batch because an event's `occurredAt` is more than 90 days old. Events of any age pass, as long as they pass the full schema validation. Three things still make the whole batch fail with `400`, checked before any write: a schema failure; an event more than 5 minutes in the future; and a schema-valid `occurredAt` that PostgreSQL cannot store as `timestamptz`, for example year `0000` (PostgreSQL has no year zero) or a UTC offset beyond `±15:59` (the schema validator allows up to `±23:59`). The #165 revision being prepared for review applies one shared timestamp bound, a length limit (64 characters in the draft) plus that PostgreSQL check, to every client timestamp that reaches SQL, including the admin candidate and release `expiresAt`, also as a `400` before any write. Re-check the bound on `PR165_REVIEWED_SHA_PLACEHOLDER`. The future-time `400` is temporary: the same event is accepted once the server clock passes it. The other two are permanent: the same batch fails the same way on every retry (Step 8.1, "When a tap keeps failing"). Inside an accepted batch, each event is stored on its own: an event ID the account already has counts as `already received` (`ON CONFLICT DO NOTHING`), and the rest are inserted. If a stored event with the same ID has different content, the whole batch rolls back with `409 improvement_event_replay_conflict`.
+- Old behavior-only events are accepted. `POST /v1/improvement/events/batch` no longer rejects a batch because an event's `occurredAt` is more than 90 days old. Events of any age pass, as long as they pass the full schema validation. Three things still make the whole batch fail with `400`, checked before any write: a schema failure; an event more than 5 minutes in the future; and a schema-valid `occurredAt` that PostgreSQL cannot store as `timestamptz`, for example year `0000` (PostgreSQL has no year zero) or a UTC offset beyond `±15:59` (the schema validator allows up to `±23:59`). The #165 revision being prepared for review applies one shared timestamp bound, a length limit (64 characters in the draft) plus that PostgreSQL check, to every client timestamp that reaches SQL, including the admin candidate and release `expiresAt`, also as a `400` before any write. Re-check the bound on `PR165_REVIEWED_SHA_PLACEHOLDER`. The future-time `400` is temporary: the same event is accepted once the server clock passes it. The other two are permanent: the same batch fails the same way on every retry. The device shows the same message for these and for several unrelated outcomes, so the message alone never shows which (Step 8.1, "When a tap keeps failing"). Inside an accepted batch, each event is stored on its own: an event ID the account already has counts as `already received` (`ON CONFLICT DO NOTHING`), and the rest are inserted. If a stored event with the same ID has different content, the whole batch rolls back with `409 improvement_event_replay_conflict`.
 - Retention is anchored on server receipt. Each new event row gets `received_at` = the server's insert time and `expires_at` = the later of `occurredAt` and `received_at`, plus 90 days. So an event that waited on the phone for more than 90 days is kept for 90 days after it reaches the server. Before, it arrived already expired.
 - **An accepted upload batch deletes rows before it inserts.** This is unchanged from `bd83734` and is still in current #165 (`PostgresImprovementStore.appendEvents`). Each accepted batch runs in **one** database transaction (`BEGIN` … `COMMIT` on one connection). In order, it: (1) deletes the **caller's account's** expired events (`improvement_events` where `expires_at` is at or before the transaction's start time); (2) deletes expired daily aggregates in **every account** (`improvement_daily_aggregates` where `expires_on`, which is the aggregate day plus 13 months, is at or before today), with no account filter; (3) inserts each new event; (4) adds each newly inserted event to its account's daily aggregate for the event's `occurredAt` day, **only if** that day plus 13 months is later than the database's `CURRENT_DATE`. An older event is stored, with its receipt-based expiry, but adds nothing to any daily aggregate, because that aggregate row would already be expired. If any event hits a replay conflict, the whole transaction rolls back, deletes included, and the device gets `409`. A batch rejected with `400` (schema, future time, or a timestamp PostgreSQL cannot store) or `403` writes nothing. The config fetch that precedes each batch on the device is a separate request: what it already wrote (`builtin.v1`, a canary assignment) stays committed when the batch then fails (Step 8.1). Scheduled retention maintenance (at boot and every 15 minutes, while the flag is on) also deletes expired events and expired daily aggregates in every account, and marks expired releases and candidates `expired`. Step 8.1 lists what the upload yes must cover.
 - **Analysis and the summary use different windows.** The summary (`GET /v1/improvement/summary`) did not move. It is an `occurredAt` view: daily aggregates for days in the last 90 days, and contributor counts from events whose `occurredAt` is in the last 90 days. The analysis snapshot **did** move. In current #165 it selects every retained event of the account, `expires_at > statement_timestamp()`, which is the retention rule itself. So a 120-day-old event received today is in the analysis snapshot for 90 days after it arrives, even though its `occurredAt` is outside the summary's 90-day window. Two later checks still limit what that old event can do: it can count only as baseline (`builtin.v1`) evidence, never as canary evidence (the served-release check compares both `occurred_at` and `received_at` with the release's stage start and the contributor's assignment); and a run whose newest counted `occurredAt` is more than 90 days old stops with `stale_evidence_hold` and persists nothing (the candidate expiry is the start of that UTC day plus 90 days). Step 8.1 gives the effect on the device backlog.
@@ -125,7 +125,7 @@ If `buildCommit` is anything else, stop. This plan assumes `bd83734` is live bef
 
 **Blocked until the release-cut decision.** The checks below are written in the **option A** form ("Blocked: Release Cut Decision"). Under the current rule (no `039`/`040`), no release head can both pass these checks and have a migration directory its runner can apply, so stop. Under option B or C these checks do not apply as written. The plan is revised and reviewed again first.
 
-R1–R5 (with R3b, R3c, and R3d) are local, read-only `git` checks. R3d-neg runs the release tree's own preflight tests on synthetic fixtures. R6 is a local proof on a disposable Postgres cluster that the proof starts and removes itself, with synthetic data only. None of them needs a yes: no production host, database, or service is touched, and no production env file is read. Anyone can run them in any clone of `tinatsntx/Clinic-Case-Manager`. They check that `RELEASE_HEAD_SHA_PLACEHOLDER` is the commit this plan describes, that its gate scripts really are the reviewed #164, and that its upload path really is current #165. All of them, R3d and R3d-neg included, come before Step 1A, the first time either gate script sees the proposed production env.
+R1–R5 (with R3b, R3c, and R3d) are local, read-only `git` checks. R3d-neg runs the release tree's own preflight tests on synthetic fixtures. R6 is a local proof on a disposable Postgres cluster that the proof starts and removes itself, with synthetic data only. None of them needs a yes: no production host, database, or service is touched, and no production env file is read. Anyone can run R1–R5 and R3d-neg in any clone of `tinatsntx/Clinic-Case-Manager`. R6 needs a local Linux machine with procfs, run as a non-root user (below). They check that `RELEASE_HEAD_SHA_PLACEHOLDER` is the commit this plan describes, that its gate scripts really are the reviewed #164, and that its upload path really is current #165. All of them, R3d and R3d-neg included, come before Step 1A, the first time either gate script sees the proposed production env.
 
 ```sh
 git fetch origin
@@ -232,7 +232,15 @@ R3d-neg and R6 run on one extracted copy of the exact release tree, with synthet
 
 **R3d-neg, the negative synthetic database-target check.** It runs the pinned #164 preflight tests (R3d) against the release tree's own preflight script. One test is the positive control: synthetic `DATABASE_URL`s that match the synthetic `PHI_DATABASE_HOST`, `PHI_DATABASE_DB_NAME`, and `PHI_DATABASE_PORT` declarations pass. The other is the negative check: a synthetic `DATABASE_URL` whose host or database name differs from the declarations fails with only the `DATABASE_URL` finding, and the report holds none of the URL's parts. All values are `example.invalid` fixtures inside the test file. No env file is read, and nothing connects to any database. If the reviewed #164 renames either test, the reviewer updates both names here before the run. A run that matches fewer than two tests is a stop.
 
-**R6, the synthetic upload proof.** It uses the #165 proof script that the release itself carries (R3b checks it is the reviewed file). The script never uses a database it did not create. It **refuses to run when `DATABASE_URL` is set at all** (it prints `REFUSED` and exits non-zero before opening any connection), so leave `DATABASE_URL` unset; the `env -u` below makes sure. It starts its **own** disposable PostgreSQL cluster in a fresh private temporary directory (trust auth, no TCP listener, a private Unix socket only) from the binaries in `IMPROVEMENT_PROOF_PG_BIN`, and it stops and removes that cluster at the end, also on failure or refusal. Set `IMPROVEMENT_PROOF_PG_BIN` to the absolute path of a local directory that holds `initdb`, `pg_ctl`, and `postgres` (for example a PostgreSQL 16 `bin` directory on your own machine). No other database setup is needed, and no shared, staging, or production database is involved.
+**R6, the synthetic upload proof.** It uses the #165 proof script that the release itself carries (R3b checks it is the reviewed file). The script never uses a database it did not create. It **refuses to run when `DATABASE_URL` is set at all** (it prints `REFUSED` and exits non-zero before opening any connection), so leave `DATABASE_URL` unset; the `env -u` below makes sure. It starts its **own** disposable PostgreSQL cluster in a fresh private temporary directory (trust auth, no TCP listener, a private Unix socket only) from the binaries in `IMPROVEMENT_PROOF_PG_BIN`, and it stops and removes that cluster at the end, also on failure or refusal. Set `IMPROVEMENT_PROOF_PG_BIN` to the absolute path of a local directory that holds `initdb`, `pg_ctl`, and `postgres` (for example a PostgreSQL 16 `bin` directory on that Linux machine). No other database setup is needed, and no shared, staging, or production database is involved.
+
+**Where R6 can run: local Linux with procfs, as a non-root user.** Installing PostgreSQL binaries is not enough on its own. Before it opens any connection, the #165 proof guard checks that the cluster's socket is held by the proof's own postmaster. It reads that from Linux procfs: `/proc/net/unix`, `/proc/<pid>/fd`, `/proc/<pid>/stat`, `/proc/<pid>/cwd`, and `/proc/<pid>/comm`, for processes of the current user. When it cannot read them, it prints `REFUSED: … cannot verify which process holds the proof socket (needs Linux /proc); refusing before connecting` and exits non-zero. So:
+
+- Run R6 on a **local Linux** machine, VM, or container, with `/proc` mounted and readable for the user's own processes. macOS has no `/proc`, so a macOS reviewer cannot pass R6 on macOS itself. Use a local Linux VM or container instead. Do not use a shared host or a CI runner.
+- Run it as a **non-root** user. `initdb` refuses to run as root, and the guard compares socket, directory, and process owners with the current user ID. A container that runs as root by default needs a non-root user for this step.
+- The environment check in the block below must print `r6-env-ok` first. If it does not, stop: R6 has not run, and a refusal is not a pass.
+
+These requirements do not relax R6. It still needs exit status `0`, no `FAIL` or `REFUSED` line, `PASS` lines for 18a, 18b, 18c, and 18d, and `RESULT: PASS`.
 
 ```sh
 REL_TMP=$(mktemp -d)
@@ -248,6 +256,10 @@ npx vitest run tests/productionPreflight.test.ts tests/phiProductionGate.test.ts
                                                         # expect: exit status 0, no failed test
 
 # R6. Synthetic upload of a 121-day-old backlog on the exact release tree (the proof's own disposable cluster).
+#     Local Linux with readable procfs, non-root user (see "Where R6 can run").
+test "$(uname -s)" = Linux && test -r /proc/net/unix && test -r "/proc/$$/stat" && test -d "/proc/$$/fd" \
+  && test "$(id -u)" != 0 && echo r6-env-ok
+                                                        # expect: r6-env-ok (anything else: stop, R6 cannot run here)
 env -u DATABASE_URL IMPROVEMENT_PROOF_PG_BIN=/abs/path/to/postgres/bin NODE_ENV=development \
   node scripts/improvement-analysis-local-proof.mjs
                                                         # expect: exit status 0, no line starting FAIL or REFUSED,
@@ -263,7 +275,7 @@ What R6 proves on the release tree itself:
 - 18c: the server's own expired-event retention statement keeps every one of those rows.
 - 18d: an analysis run counts the old rows as baseline evidence and creates a candidate, and releases nothing.
 
-Continue only if every line gives the expected result. Any other result means the head is not the reviewed release, so stop. In particular, any path that R3 prints, a `git apply` error or any output from `diff-index` in R3b, a `PINNED-MISMATCH` in R3c, a migration change other than the three added files, a `039` or `040` that differs from `main`, a missing `pr165-not-on-main`, `pr164-not-on-main`, `gate-base-match`, `main-runner-unchanged`, `main-039-040-match`, or `build-unchanged`, a `GATE-PINNED-MISMATCH` or a different #164 script list in R3d, fewer than two matched tests, a failed test, or a non-zero exit in R3d-neg, or any `FAIL`, `REFUSED`, missing `RESULT: PASS`, or non-zero exit in R6 is a stop.
+Continue only if every line gives the expected result. Any other result means the head is not the reviewed release, so stop. In particular, any path that R3 prints, a `git apply` error or any output from `diff-index` in R3b, a `PINNED-MISMATCH` in R3c, a migration change other than the three added files, a `039` or `040` that differs from `main`, a missing `pr165-not-on-main`, `pr164-not-on-main`, `gate-base-match`, `main-runner-unchanged`, `main-039-040-match`, or `build-unchanged`, a `GATE-PINNED-MISMATCH` or a different #164 script list in R3d, fewer than two matched tests, a failed test, or a non-zero exit in R3d-neg, or a missing `r6-env-ok`, any `FAIL`, `REFUSED`, missing `RESULT: PASS`, or non-zero exit in R6 is a stop.
 
 Why R3b and R3c compare blob IDs. R3, R4, and R5 check only paths, the SQL blob, and route declarations. A release could pass them while carrying `041` together with an **older** upload route and store. The old route still rejects every batch with an event more than 90 days old (`400`), and the old store still writes the 035 expiry. R3b compares every `sync-backend/src` file and every #165 improvement script with the expected tree, so any content or position difference shows up. R3c pins the four files the upload depends on directly to the reviewed #165 commit. (`routes/improvement.ts` and `postgresImprovementStore.ts` are byte-identical at `bd83734` and at `$M`, so the release file must equal the #165 file exactly. `migrate.ts` under option A is `main`'s file plus the #165 hunk, which is the #165 file.) `git apply` uses the hunk context, so it places each #165 change at the same spot in the `bd83734` file even where the line numbers differ from `main` (`config.ts` and `improvementContracts.ts` also differ between `bd83734` and `main`). It refuses a hunk whose context does not match. R6 then checks the behavior, not just the bytes.
 
@@ -319,7 +331,7 @@ What this means for migration 035 (`035_bounded_improvement_system.sql`) and for
 
 On Jun 2, 2026, a saved env change on this service started a deploy of the then-current `main` (`phi-production-runbook.md`, cutover status). `main` is not the code that should run (see Step 3). The service's linked branch stays `main` through this whole plan, because Step 3 deploys a specific commit and does not change the linked branch. So any deploy that an env save triggers would build `main`, not the release.
 
-Before Tina saves **any** env change in this runbook, she first opens the Render Environment editor and confirms that it offers a save option that does not start a deploy. She confirms this before typing or pasting a value. "Any env change" means all of these:
+Before Tina saves **any** env change in this runbook, she first checks privately that the service she has open is the backend service named by the approved deployment record (`BACKEND_SERVICE_ID_PRIVATE`, "Target"). Then she opens the Render Environment editor and confirms that it offers a save option that does not start a deploy. She confirms this before typing or pasting a value. "Any env change" means all of these:
 
 - the secret (Step 1);
 - the flag (Step 2);
@@ -359,7 +371,8 @@ The release branch contains #164, which changes both scripts:
 - Both accept `IMPROVEMENT_SYSTEM_ENABLED=true` when `IMPROVEMENT_HASH_SECRET` is at least 32 characters after trimming. The same rule is in `config.ts`.
 - With the flag `true`, the preflight runs the PHI gate. It also runs four target checks:
   - `VITE_API_BASE_URL`, `CORS_ORIGIN`, and `VITE_OIDC_REDIRECT_URI` must match `PHI_API_ORIGIN`, `PHI_WEB_ORIGIN`/`PHI_CORS_ORIGIN`, and `PHI_ENTRA_REDIRECT_URI`.
-  - The effective `DATABASE_URL` host, port, and database name must equal three non-secret declarations: `PHI_DATABASE_HOST`, `PHI_DATABASE_PORT` (optional, default `5432`), and `PHI_DATABASE_DB_NAME`. The host match ignores case and a trailing root dot. A missing or malformed declaration fails and names only that variable.
+  - The effective `DATABASE_URL` host, port, and database name must equal three non-secret declarations: `PHI_DATABASE_HOST`, `PHI_DATABASE_PORT` (optional, default `5432`), and `PHI_DATABASE_DB_NAME`. The host match ignores case, but **not** a trailing DNS root dot. The preflight keeps the root dot as spelled, because `pg` passes the host spelling to the resolver as is. So `db.example.invalid.` and `db.example.invalid` do **not** match, and the #164 regression test fails a declaration and a connection host that differ only by that dot. The declaration must use the same root-dot spelling as the host in `DATABASE_URL` (Step 1A, item 2). A missing or malformed declaration fails and names only that variable.
+  - In the #164 draft, the effective host, port, user, and database are the ones `pg` would select, including the `PGHOST`, `PGPORT`, `PGUSER`, and `PGDATABASE` fallbacks when the URL leaves a part out. On the `--env-file` path, those fallbacks come only from the env file. A part that neither the URL nor the file sets fails closed. Startup options (`options` or `PGOPTIONS`) and target-changing query parameters (`host`, `hostaddr`, `port`, `user`, `database`, `dbname`, `service`, `servicefile`) also fail. Re-check this list on `PR164_REVIEWED_SHA_PLACEHOLDER`.
   - `DATABASE_URL` fails if it contains a raw space, a control character, or a malformed percent escape. A percent escape in its database-name part also fails, unless the database name that `pg` itself would select equals the declaration. (The preflight loads the `pg-connection-string` parser from `sync-backend/node_modules` for that check. If the parser is not installed, any `%` in the database-name part fails closed.)
   - A `DATABASE_URL` that is a Unix socket, loopback, or a known non-PHI host, user, or database still fails. Database findings name the variable only, never a value.
 - The PHI gate accepts `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true` or `false` (Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT, relayed by Casey). A padded or unset value fails.
@@ -375,16 +388,22 @@ So against the real production env, both scripts are expected to `PASS`. Step 2 
 
    **Database declarations (preflight file).** With the flag `true`, the preflight also needs the three non-secret PHI database declarations in `.env.phi-production-preflight.local`. The PHI gate does not read them. Tina reads them herself in the Render dashboard, from the **connection details of the PHI production database resource** that `PHI_DATABASE_NAME` names:
 
-   - `PHI_DATABASE_HOST`: the bare hostname only, with no scheme, port, user, password, or path. Render lists an **internal** and an **external** hostname for the database. Use the one that the backend's **actual** `DATABASE_URL` on `srv-d8es4ahkh4rs73ccgldg` uses. Tina checks which one privately, by looking at the host part of that `DATABASE_URL` on her own screen. Do not assume either one. (A Blueprint `fromDatabase` connection string is normally the internal one, but that is not proof.) If the host in `DATABASE_URL` is neither of the two listed hostnames, stop: the backend is not pointed at that database resource.
+   - `PHI_DATABASE_HOST`: the bare hostname only, with no scheme, port, user, password, or path. Spell its end exactly as the host in `DATABASE_URL` ends: with a trailing root dot (`.`) only if that host has one, and without one only if it has none (normally none). Case does not matter; the dot does. If the connection-details hostname and the `DATABASE_URL` host differ only by that dot, stop and ask Tina. Do not edit `DATABASE_URL` to make them match. Render lists an **internal** and an **external** hostname for the database. Use the one that the backend's **actual** `DATABASE_URL` on the backend service (`BACKEND_SERVICE_ID_PRIVATE`, checked privately as in "Target") uses. Tina checks which one privately, by looking at the host part of that `DATABASE_URL` on her own screen. Do not assume either one. (A Blueprint `fromDatabase` connection string is normally the internal one, but that is not proof.) If the host in `DATABASE_URL` is neither of the two listed hostnames, stop: the backend is not pointed at that database resource.
    - `PHI_DATABASE_DB_NAME`: the Postgres database name, exactly as the connection details show it, typed as plain text. It is **not** the Render resource name in `PHI_DATABASE_NAME`. Do not percent-encode it. The preflight rejects raw spaces and percent escapes in the database name. If the real database name contains a space or a `%`, stop and ask Tina. Do not edit `DATABASE_URL` or the declaration to make the check pass.
    - `PHI_DATABASE_PORT`: optional. Leave it out when the port for the chosen hostname is `5432`, which is the default. Otherwise set it to the port shown for that same hostname.
 
    Copy these three from the connection-detail fields. Never build them by cutting pieces out of a copied `DATABASE_URL`. The full `DATABASE_URL`, with its password, goes **only** into the untracked env file, as a current backend value. It is never copied, pasted, or typed anywhere else: not into chat, a note, a ticket, a screenshot, or another file. The three declarations are not secrets, but they are still not written down outside the env file. They are gate-only declarations: they are not set on any Render service.
-3. From `sync-backend/` in that checkout, run both scripts **with a scrubbed environment**. On the release head, both scripts build their input as the invoking process env with the file merged **over** it (`{ ...process.env, ...fileEnv }`). The #164 revision being prepared for review narrows this for `--env-file` runs in two ways. Re-check both on `PR164_REVIEWED_SHA_PLACEHOLDER` (R3d pins the files):
-   - Unless the flag is an explicit `false`, the improvement-relevant values come **only** from the reviewed env file, never from the invoking shell. In the draft these are every `IMPROVEMENT_*`, `PG*`, and `PHI_DATABASE_*` variable, plus `DATABASE_URL`, the API, web, CORS, redirect, and CSP targets (`VITE_API_BASE_URL`, `CORS_ORIGIN`, `VITE_OIDC_REDIRECT_URI`, the `*CSP_CONNECT_SRC` variables), and the `PHI_*` origin and redirect declarations. A value that only the shell sets is dropped and reported as its own failure, by name only.
-   - The env file is parsed with the `dotenv` package installed in `sync-backend/node_modules`, the one the backend itself loads. So an unquoted `#` starts an inline comment, a quoted `#` stays literal, and quotes, escapes, `export`, and multiline values follow `dotenv`. The scripts check the value the backend would read from the same text. If that package cannot be loaded, the script fails closed and asks for `npm ci` in `sync-backend/` (below).
 
-   Every **other** value the scripts check is still merged over the invoking process env. So with a normal shell, a variable that is missing from both Render and the file could still be supplied by Tina's shell, and the script could report `PASS` on a value production does not have. `env -i` starts `node` with an empty environment. Only `PATH` is passed, so the shell can find `node`. Everything else the scripts check comes from the reviewed env file. Call `node` directly, not `npm run`, because npm adds its own `npm_*` variables to the environment.
+   **PHI gate values in the preflight file too.** With the flag `true`, the preflight runs the PHI gate itself, on the preflight file. On the enabled `--env-file` path (item 3), it reads nothing from the shell. So `.env.phi-production-preflight.local` must also hold every PHI gate attestation, approval, and owner-window marker that `.env.phi-production.local` holds, with the same values. That includes `PHI_OWNER_GO_NO_GO_CONFIRMED` and the other `PHI_*_CONFIRMED` names. Both files must also hold `NODE_ENV=production` (the backend value, source (a) below). A gate value that is missing from a file is not filled in from anywhere: it fails, by name.
+3. From `sync-backend/` in that checkout, run both scripts **with a scrubbed environment**. At the last committed #164 head checked here (`6b7c16d5`), only the improvement-relevant values come from the env file alone, and every other value is the file merged **over** the invoking process env (`{ ...process.env, ...fileEnv }`). The #164 revision being prepared for review generalizes this. Re-check all of the following on `PR164_REVIEWED_SHA_PLACEHOLDER` (R3d pins the files):
+   - **Enabled `--env-file` path: the file alone.** Unless `IMPROVEMENT_SYSTEM_ENABLED` is an explicit `false`, **every** check of both scripts is evaluated against the reviewed env file alone. That includes `NODE_ENV=production`, the auth settings, the PHI owner go/no-go flag (`PHI_OWNER_GO_NO_GO_CONFIRMED`) and every other approval, confirmation, and owner-window flag, the resource and URL targets, the `PG*` and `PHI_DATABASE_*` database target, and the secrets. The shell is not merged in.
+   - **Shell-only values never pass.** A variable that a check reads and that only the invoking shell sets never satisfies that check. It is reported as its own failure, by name only, never by value, and the result is `FAIL`. The same holds for any shell-only improvement-relevant variable.
+   - **The disabled path is unchanged.** With an explicit `IMPROVEMENT_SYSTEM_ENABLED=false`, the file is still merged over the shell. This step never uses that path: the files hold `true`.
+   - **Parsing.** The env file is parsed with the `dotenv` package installed in `sync-backend/node_modules`, the one the backend itself loads. So an unquoted `#` starts an inline comment, a quoted `#` stays literal, and quotes, escapes, `export`, and multiline values follow `dotenv`. The scripts check the value the backend would read from the same text. If that package cannot be loaded, the script fails closed and asks for `npm ci` in `sync-backend/` (below).
+
+   If the reviewed #164 does **not** evaluate every enabled-path check against the file alone, or does not fail a shell-only value by name, stop: this plan describes a different gate, and it must be revised and reviewed again before Step 1A.
+
+   The scrubbed run stays required anyway. It is defence in depth, and it is what lets the sanity checks below show that nothing came from the shell at all. `env -i` starts `node` with an empty environment. Only `PATH` is passed, so the shell can find `node`. Call `node` directly, not `npm run`, because npm adds its own `npm_*` variables to the environment.
 
    ```sh
    # Sanity check 1: names (not values) that node still sees in the scrubbed environment.
@@ -403,7 +422,7 @@ So against the real production env, both scripts are expected to `PASS`. Step 2 
 
    Sanity check 1 can show a few extra names besides `PATH`, because some `node` launchers (version-manager shims or wrapper scripts) set their own variables. That is acceptable only if sanity check 2 prints nothing. If sanity check 2 prints any name, for example `NODE_ENV`, the launcher is injecting a value the scripts check: stop, and use a `node` binary that does not. A `PASS` from a run that was not scrubbed does not count for Step 1A.
 
-   This was tried while the plan was written, on a local simulation of the release head with an empty synthetic env file. Both scripts ran in this form and reported `FAIL` (for example `NODE_ENV` and `AUTH_MODE` unset), which shows that nothing leaked in from the shell.
+   This was tried while the plan was written, on a local simulation of the release head with an empty synthetic env file. Both scripts ran in this form and reported `FAIL` (for example `NODE_ENV` and `AUTH_MODE` unset), which shows that nothing leaked in from the shell. A `FAIL` that names a variable as "set only in the reviewer's shell" means the scrub did not work or the file is missing that name: add the name to the file with its production value (source (a), (b), or (c) below, or a gate-only marker), or fix the scrub. Never add it to the shell.
 
    Run `npm ci` in `sync-backend/` of that checkout first, so the preflight can load the `pg-connection-string` parser for its database-name check, and both scripts can load the backend's `dotenv` parser for `--env-file`. This installs packages on Tina's machine only. It touches no production service.
 
@@ -419,7 +438,7 @@ Rules for this step:
 **Manual `DATABASE_URL` match (required).** The preflight now compares the effective `DATABASE_URL` host, port, and database name with `PHI_DATABASE_HOST`, `PHI_DATABASE_PORT`, and `PHI_DATABASE_DB_NAME`. That check is only as good as the declarations. The preflight cannot tie them to `PHI_DATABASE_NAME`, because that is a Render resource name. So Tina also confirms, privately, both of these:
 
 - the three declarations were read from the connection details of the PHI production database resource that `PHI_DATABASE_NAME` names, and not from `DATABASE_URL` or from any other database;
-- `PHI_DATABASE_HOST` is the hostname (internal or external) that `DATABASE_URL` on `srv-d8es4ahkh4rs73ccgldg` actually uses.
+- `PHI_DATABASE_HOST` is the hostname (internal or external) that `DATABASE_URL` on the backend service (`BACKEND_SERVICE_ID_PRIVATE`) actually uses, spelled the same way, including whether it ends in a root dot.
 
 Record only `pass` or `fail`. If it cannot be confirmed, it is `fail`. Never write down, paste, screenshot, or read aloud any value, host, user, or database name.
 
@@ -435,8 +454,8 @@ Sort each name on that list into exactly one source:
 
 | Source | Names | Where Tina compares, privately |
 | --- | --- | --- |
-| **(a) Backend runtime env** | Every name that is a service env var of the backend, for example `NODE_ENV`, `AUTH_MODE`, `CORS_ORIGIN`, `DATABASE_URL`, the `OIDC_*` names, the feature flags, `IMPROVEMENT_*` | The Environment tab of the backend service `clinic-case-manager-sync-backend-phi-production` (`srv-d8es4ahkh4rs73ccgldg`) |
-| **(b) Web build env** | Every `VITE_*` name the scripts read: `VITE_API_BASE_URL`, `VITE_AUTH_MODE`, `VITE_DEV_AUTH_ENABLED`, `VITE_OIDC_AUTHORITY`, `VITE_OIDC_CLIENT_ID`, `VITE_OIDC_REDIRECT_URI`, and any other `VITE_*` name on the list | The Environment (build) settings of the deployed web static site `clinic-case-manager-web-phi-production`. The Nov 23 diagnosis lists the sibling web service as `srv-d8es4b42m8qs7399dp00`. Tina confirms in the dashboard that this is that static site before comparing. |
+| **(a) Backend runtime env** | Every name that is a service env var of the backend, for example `NODE_ENV`, `AUTH_MODE`, `CORS_ORIGIN`, `DATABASE_URL`, the `OIDC_*` names, the feature flags, `IMPROVEMENT_*` | The Environment tab of the backend service `clinic-case-manager-sync-backend-phi-production` (`BACKEND_SERVICE_ID_PRIVATE`, checked privately as in "Target") |
+| **(b) Web build env** | Every `VITE_*` name the scripts read: `VITE_API_BASE_URL`, `VITE_AUTH_MODE`, `VITE_DEV_AUTH_ENABLED`, `VITE_OIDC_AUTHORITY`, `VITE_OIDC_CLIENT_ID`, `VITE_OIDC_REDIRECT_URI`, and any other `VITE_*` name on the list | The Environment (build) settings of the deployed web static site `clinic-case-manager-web-phi-production`. Its Render ID is written here only as `WEB_STATIC_SITE_ID_PRIVATE`. Before comparing, Tina checks privately, as in "Target", that the site she has open is the one the approved deployment record names for the PHI production web origin. |
 | **(c) Deployed web CSP** | `CSP_CONNECT_SRC` (use only this name; leave `WEB_CSP_CONNECT_SRC` and `RENDER_CSP_CONNECT_SRC` out of the file) | The `connect-src` directive of the `Content-Security-Policy` header that the live web origin actually serves (command below) |
 
 Rules for each source:
@@ -606,7 +625,7 @@ Prerequisites: Tina's release-cut decision is recorded (option A for this step a
 
 Tina deploys exactly `RELEASE_HEAD_SHA_PLACEHOLDER` from the Render dashboard:
 
-1. Open `srv-d8es4ahkh4rs73ccgldg`.
+1. Open the backend service, and check privately that its ID matches the approved deployment record (`BACKEND_SERVICE_ID_PRIVATE`, "Target"). Record `match`. `no match` is a stop.
 2. Choose **Manual Deploy > Deploy a specific commit**.
 3. Paste the **full** 40-character SHA, `RELEASE_HEAD_SHA_PLACEHOLDER`. Do not type a short SHA, and do not pick a commit from the branch list by its message. Before confirming, check that the SHA shown equals the one recorded in Step 1A.
 
@@ -658,7 +677,7 @@ A `401` only proves the gate is open. It does not prove the schema or the member
 
 ## Step 5 — Read-Only Account And Schema Check [TINA YES: prod DB read]
 
-Tina, or someone she names, opens a `psql` session to the PHI production database and runs only the statements below. Apart from `BEGIN READ ONLY`, `SET LOCAL statement_timeout`, and `ROLLBACK`, every statement is a `SHOW` or a `SELECT`. All `SELECT`s run inside a read-only transaction that ends with `ROLLBACK`. Nothing selects account IDs, display names, or user IDs. 5f returns one boolean only.
+Tina, or someone she names, opens a `psql` session to the PHI production database and runs only the statements below. Apart from `BEGIN READ ONLY`, `SET LOCAL statement_timeout`, and `ROLLBACK`, every statement is a `SHOW` or a `SELECT`. All `SELECT`s of 5.2 run inside a read-only transaction that ends with `ROLLBACK`. Nothing selects account IDs, display names, or user IDs. 5f returns one boolean only.
 
 Each run of Step 5 is its own yes. The early run before Step 1, and the repeat after Step 7, each need a fresh **[TINA YES: prod DB read]**.
 
@@ -669,50 +688,83 @@ The block needs two private values:
 - `oidc_user_id`: Tina's OIDC `sub` value. That is the raw value of the claim named by `OIDC_USER_ID_CLAIM`.
 - `target_account_id`: the `caseproof_accounts` ID of the account the uploads are meant to land in. It must come from a source other than this query: the account's own provisioning record, or the reviewed Step 7 change record if Step 7 created a new account after separate confirmation. If no such record exists, stop. Reading the ID off the one membership found in the database would not be independent. It is also not independent to adopt a new account ID only because 5e found no membership (Step 7). On the early run, if no target record exists yet, press Enter to leave it empty. 5f then returns `false`. That is expected on that run.
 
-psql substitutes both values into the SQL text it sends to the server. To keep them out of history and logs:
+**The values travel only as bind parameters, never in SQL text.** Every identifier-bearing statement in this runbook (5e and 5f here, 6a and 6b in Step 6.1, 6c and 6d in Step 6.4, and the Step 5 re-run after Step 7) is written with `$1`/`$2` placeholders in its text. It has **no semicolon** at the end. The line after it is `\bind :name …`, and the next line is `\g`. psql then uses the extended query protocol: it sends the statement text, which holds only the placeholders, and it sends the values separately, as bind parameters. So the text that the server tracks in `pg_stat_activity` (visible to monitoring roles), records in `pg_stat_statements`, and writes on any statement or error log line holds `$1`/`$2`, not the values. This was checked on a disposable local PostgreSQL 16 cluster with synthetic values, using psql 17: `pg_stat_activity.query` showed the placeholder text only.
 
-- Enter them only with the `\prompt` lines in 5.1. psql keeps the `\prompt` line in its command history but not the typed answer. Do not use `\set` with a literal value. Do not pass them with `-v` on the command line, because the shell keeps a history.
+Rules for this session:
+
+- **psql 16 or later.** `\bind` was added in psql 16. 5.0a prints the client version first. An older psql cannot run these blocks: stop. Do not fall back to `:'name'` substitution. The server may be any version that 5.0a accepts.
+- **Only the unquoted form `\bind :name`.** psql replaces `:name` in a `\bind` argument with the raw value, as one parameter, even with spaces or quotes in it (checked locally). Never write `:'name'` or `:"name"` anywhere in these blocks. In SQL text that form would put the value into the statement as a literal, which is exactly what this step must avoid. In a `\bind` argument it would send the value wrapped in extra quotes, so nothing would match.
+- **No semicolon before `\bind`.** A semicolon sends the statement at once, without the parameters. The server then answers `ERROR: there is no parameter $1`. No value has been sent at that point, but the error aborts the transaction, so end the session with `ROLLBACK` and start the block again.
+- **Values compared as `text` only.** Every placeholder is cast to `text` (`$1::text`), and columns of type `uuid` are compared through their text form (`account.id::text`). PostgreSQL quotes the bad input in the error message when a cast fails (checked locally: `invalid input syntax for type integer: "…"`). A failed cast of a typed value would therefore log that value. Comparing as text means a mistyped or empty value gives `false` or zero rows, never a cast error.
+- Enter the values only with the `\prompt` lines in 5.1. psql keeps the `\prompt` line in its command history but not the typed answer. It keeps `\bind :name` as typed, without the value. Do not use `\set` with a literal value. Do not pass the values with `-v` on the command line, because the shell keeps a history.
 - The terminal shows the value while it is typed. Use a private screen. Do not screen share or record.
-- Start `psql` without `-a`, `-e`, `-E`, or `-L`. Do not set `ECHO` to `queries` or `all`. Any of these would print or log the substituted SQL.
-- Steps 5e and 5f still send both values to the server as SQL literals. Even a successful read can be captured, by sampling, auditing, or query capture. A failed one can be captured too. So **before entering any value**, confirm the logging setup in 5.0a. If anything there is unsafe, unknown, or refused, **stop before 5.1** and ask Tina. Changing these settings is a separate database-configuration change, and it is outside this runbook.
+- Start `psql` without `-a`, `-e`, `-E`, or `-L`. Do not set `ECHO` to `queries` or `all`.
 
-### 5.0a Logging Check, Before Entering Values
+The values still reach the server, as bind parameters. The server can write bind values to its log in two ways: as a `DETAIL: parameters: $1 = '…'` line under a logged statement, and in the context of an error report. Some extensions and managed features can capture them as well. So **before entering any value**, run the 5.0a check, and then the 5.0b self-check. If anything there is unsafe, unknown, or refused, **stop before 5.1** and ask Tina. Changing these settings is a separate database-configuration change, and it is outside this runbook.
+
+A small read-only Node script that uses the `pg` package with `$1` parameters (`client.query(text, values)`, which also uses the extended protocol) can stand in for psql `\bind`. That is allowed only if the script is written, reviewed, and approved separately before use. It must be run by Tina, contain only the same `SELECT`s in a read-only transaction, and follow the same 5.0a and 5.0b checks first. This runbook contains no such script.
+
+### 5.0a Logging And Capture Check, Before Entering Values
 
 Run these statements on their own in the same session, before 5.1. They contain no identifiers. An error here (for example "unrecognized configuration parameter" or "permission denied") cannot leak the values, because they have not been entered yet.
 
 ```sql
+\echo psql client version :VERSION_NUM
 SHOW server_version;
 SHOW log_statement;
 SHOW log_min_duration_statement;
 SHOW log_min_duration_sample;
 SHOW log_transaction_sample_rate;
+SHOW log_parameter_max_length;
+SHOW log_parameter_max_length_on_error;
 SHOW log_min_error_statement;
+SHOW track_activities;
+SHOW track_activity_query_size;
 SHOW shared_preload_libraries;
 SHOW session_preload_libraries;
 SHOW local_preload_libraries;
 SELECT extname FROM pg_extension WHERE extname IN ('pgaudit', 'pg_stat_statements', 'auto_explain') ORDER BY extname;
 ```
 
-Continue to 5.1 only if **every** line below holds:
+Continue to 5.0b only if **every** line below holds:
 
 | Setting | Required | Why |
 | --- | --- | --- |
-| `log_statement` | `none`, `ddl`, or `mod` | None of these log a plain `SELECT`. `all` does. |
-| `log_min_duration_statement` | `-1` | Any other value logs statements that run at least that long. `0` logs every statement. |
-| `log_min_duration_sample` | `-1`, or "unrecognized" before PostgreSQL 13 | It samples completed statements over a duration. It was added in PostgreSQL 13. |
-| `log_transaction_sample_rate` | `0` | Any value above `0` logs every statement of a sampled fraction of transactions, in full. |
-| `log_min_error_statement` | `panic` | It logs the text of a failed statement at or above this level. The default is `error`. Statement timeouts and Ctrl-C cancels are `ERROR`-level, so with the default, the block's own `statement_timeout` could put both literals in the log. Only `panic` excludes `ERROR` and `FATAL`. |
-| `shared_preload_libraries`, `session_preload_libraries`, `local_preload_libraries` | none of them lists `pgaudit`, `auto_explain`, or `pg_stat_statements` | `pgaudit` can log statement text. `auto_explain` can log query text with plans. |
-| `pg_extension` query | no rows | An installed `pgaudit` or `pg_stat_statements` may be capturing statements. |
-| Managed query capture | Tina confirms in the Render dashboard that no query capture or query-insight feature is on for this database | This plan has not checked what Render captures. If it is unknown, it counts as on. |
+| psql client version | `160000` or higher | `\bind` exists from psql 16 on. |
+| `server_version` | 13 or later | `log_parameter_max_length` and `log_parameter_max_length_on_error` exist from PostgreSQL 13 on. On an older server they show "unrecognized", so they cannot be checked: stop. |
+| `log_statement` | `none`, `ddl`, or `mod` | None of these logs a plain `SELECT`. `all` does, with a `parameters:` detail line unless `log_parameter_max_length` is `0`. |
+| `log_min_duration_statement` | `-1` | Any other value logs statements that run at least that long, with their bind values. `0` logs every statement. |
+| `log_min_duration_sample` | `-1` | It samples completed statements over a duration, with their bind values. |
+| `log_transaction_sample_rate` | `0` | Any value above `0` logs every statement of a sampled fraction of transactions, with their bind values. |
+| `log_parameter_max_length` | `0`; or, only if the four rows above all hold, any value | It decides whether a logged statement gets a `parameters: $1 = '…'` detail line. `-1`, the default, logs bind values in full, and a positive value logs that many bytes of each. With the four rows above, no statement of this step is logged at all, so there is no line for it to attach to. If any row above fails, this row does not save it. Checked locally: with `log_statement = all` and `-1`, the log held each value; with `0`, it held only the placeholder text. |
+| `log_parameter_max_length_on_error` | `0` | It decides whether an error report includes the bind values. `0`, the default, shows `parameter $1 = '...'` with no value (checked locally). Any other value would log the values if a statement here fails, for example on the `statement_timeout`. |
+| `log_min_error_statement` | any value, given the row above is `0` | It logs the text of a failed statement. Here that text holds only `$1`/`$2`, and the row above keeps the values out of the error report. (Earlier versions of this plan put the values in the SQL text and so needed `panic` here.) |
+| `track_activities`, `track_activity_query_size` | any value; record them | They decide whether, and how much of, the current statement text appears in `pg_stat_activity`. That text holds only the placeholders, and 5.0b checks it on this server. |
+| `shared_preload_libraries`, `session_preload_libraries`, `local_preload_libraries` | none lists `pgaudit` or `auto_explain` | `pgaudit` can log statements with their parameters (`pgaudit.log_parameter`). `auto_explain` logs query text with plans, and from PostgreSQL 16 its `auto_explain.log_parameter_max_length` logs bind values in full by default. `pg_stat_statements` in these lists is allowed (next row). |
+| `pg_extension` query | no `pgaudit` row | An installed `pgaudit` may be logging statements with their parameters. A `pg_stat_statements` row is allowed: it stores the normalized statement text, and here the identifiers are bind parameters, which it never stores. The docs' warning that queries "may be observed with constant values" is about constants written in the SQL text. These blocks write no identifier as a constant. |
+| Managed query capture | Tina confirms in the Render dashboard that no query capture, query-insight, or statement-logging feature is on for this database | This plan has not checked what Render captures, or whether such a feature records bind values. If it is unknown, it counts as on. |
 
 Notes:
 
 - `SHOW` reports the effective value for this session, including any per-role or per-database overrides.
 - A non-superuser may get `permission denied` on `shared_preload_libraries`. That counts as unknown: stop.
-- **`pg_stat_statements` is not treated as safe.** The PostgreSQL docs say it normally replaces constants with symbols such as `$1`. The same docs also say that queries "may be observed with constant values" (for example, when entries are deallocated at a high rate). Its presence is a stop, and Tina decides.
-- On a server with default settings, `log_min_error_statement` is `error`. So expect this check to **stop the run** until Tina decides how to proceed.
-- If any statement in the 5.2 block errors anyway, assume the values may be in the server log, and tell Tina.
+- A server with default logging settings (`log_statement = none`, both duration settings `-1`, sample rate `0`, `log_parameter_max_length_on_error = 0`) passes the PostgreSQL rows. The library, extension, and managed-capture rows still have to hold.
+- If any identifier-bearing statement errors anyway, tell Tina. Its logged text holds only placeholders, and with the rows above its values are not in the report, but she decides.
+
+### 5.0b Bind Self-Check, Before Entering Values
+
+This proves, on this server and with this psql, that a bind value reaches the server and does not appear in the statement text that `pg_stat_activity` tracks. It reads only the session's own `pg_stat_activity` row. The value is a fixed synthetic word, not an identifier. Paste it as a whole:
+
+```sql
+SELECT length($1::text) = 19 AS bind_value_received,
+       position($1::text IN activity.query) = 0 AS value_absent_from_tracked_text
+FROM pg_stat_activity activity
+WHERE activity.pid = pg_backend_pid()
+\bind ccm-bind-self-check
+\g
+```
+
+Expected: one row, both `t` (checked locally on PostgreSQL 16). `ERROR: there is no parameter $1` means the block was not sent as written (for example a semicolon was added): fix it and re-run. Any other result, or an error saying `\bind` is unknown, is a stop.
 
 ### 5.1 Enter The Two Values
 
@@ -723,11 +775,11 @@ Type these two lines one at a time, and answer each prompt before the next line.
 \prompt 'Target account ID, or Enter if none yet: ' target_account_id
 ```
 
-These are client-side `psql` commands. Nothing is sent to the server until the block below runs.
+These are client-side `psql` commands. Nothing is sent to the server until the block below runs, and then only as bind parameters.
 
 ### 5.2 The Read-Only Block
 
-Paste this block as a whole. The `\if` guards mean a missing migration ledger or missing account tables skips only the statements that need them. Nothing errors, so the transaction is not aborted and the later checks still run.
+Paste this block as a whole. The `\if` guards mean a missing migration ledger or missing account tables skips only the statements that need them. Nothing errors, so the transaction is not aborted and the later checks still run. 5e and 5f end with `\bind` and `\g`, not with a semicolon (5.0).
 
 ```sql
 BEGIN READ ONLY;
@@ -774,6 +826,7 @@ SELECT to_regclass('public.caseproof_account_memberships_account_user_active_idx
 
 \if :has_account_tables
 -- 5e. Active memberships for Tina's OIDC user, using the same join and filters the server uses.
+--     $1 = oidc_user_id, sent as a bind parameter.
 SELECT membership.role,
        account.kind AS account_kind,
        account.environment,
@@ -784,16 +837,19 @@ INNER JOIN caseproof_accounts account
   ON membership.account_id = account.id
  AND membership.account_kind = account.kind
  AND membership.synthetic = account.synthetic
-WHERE membership.user_id = :'oidc_user_id'
+WHERE membership.user_id = $1::text
   AND membership.deleted_at IS NULL
   AND membership.status = 'active'
   AND account.deleted_at IS NULL
   AND account.status = 'active'
-GROUP BY membership.role, account.kind, account.environment, account.synthetic;
+GROUP BY membership.role, account.kind, account.environment, account.synthetic
+\bind :oidc_user_id
+\g
 
 -- 5f. Is the sole active membership in the intended production account? One boolean only.
+--     $1 = oidc_user_id, $2 = target_account_id, both sent as bind parameters.
 SELECT COUNT(*) = 1
-       AND COALESCE(bool_and(account.id::text = lower(btrim(:'target_account_id'))
+       AND COALESCE(bool_and(account.id::text = lower(btrim($2::text))
                              AND account.environment = 'production'
                              AND account.synthetic = false), false)
        AS intended_production_account
@@ -802,11 +858,13 @@ INNER JOIN caseproof_accounts account
   ON membership.account_id = account.id
  AND membership.account_kind = account.kind
  AND membership.synthetic = account.synthetic
-WHERE membership.user_id = :'oidc_user_id'
+WHERE membership.user_id = $1::text
   AND membership.deleted_at IS NULL
   AND membership.status = 'active'
   AND account.deleted_at IS NULL
-  AND account.status = 'active';
+  AND account.status = 'active'
+\bind :oidc_user_id :target_account_id
+\g
 \else
 \echo 5e and 5f skipped: account tables are missing, so migration 018 is not applied.
 \endif
@@ -814,13 +872,13 @@ WHERE membership.user_id = :'oidc_user_id'
 ROLLBACK;
 ```
 
-`account.id` is a `uuid`. 5f compares its text form with the typed value, so a mistyped or empty value gives `false` instead of a cast error.
+`account.id` is a `uuid`. 5f compares its text form with the typed value as `text`, so a mistyped or empty value gives `false` instead of a cast error. This block was run on a disposable local PostgreSQL 16 database built from this repository's migrations, with synthetic rows only: a matching synthetic `sub` and account gave one 5e row and 5f `t`; an empty account gave 5f `f`; an unknown `sub` and a non-UUID account gave zero 5e rows and 5f `f`, with no error.
 
 Why 5f is needed: on `bd83734`, on `main`, and on the release branch, the server takes the account ID from the user's one active membership and stores uploads under it. Exactly one membership proves uniqueness. It does not prove that the membership is in the right account. Two production accounts can have the same kind, environment, and `synthetic` value.
 
 Expected:
 
-- 5.0a: every logging line holds, confirmed before 5.1, or stop.
+- 5.0a: every logging and capture line holds, and 5.0b gives two `t`, both confirmed before 5.1, or stop.
 - 5a: all twelve tables `present = true`. If any `improvement_*` table is missing, 035 is not applied. Stop, roll back (or keep the flag off), and plan a separate migration window.
 - 5b/5c: if the ledger exists, 5c shows rows for `18` and `35`. Rows for `39`, `40`, and `41` are expected only after Step 1B.2 (option A). On the early run they are normally absent; if any is present then, stop (Step 1B.1). If the ledger does not exist, 5c is skipped and the other checks still run.
 - 5e: exactly **one** row with `active_rows = 1` and `role` of `viewer`, `operator`, `admin`, or `owner`. The admin routes need `owner` or `admin`. For this PHI production database, expect `environment = production` and `synthetic = false`.
@@ -830,7 +888,7 @@ Expected:
 
 ## Step 6 — Approve Analysis Persistence For One Account And One Dataset Policy [TINA YES: prod DB read] [TINA YES: env change] [TINA YES: deploy] [TINA YES: admin analysis run]
 
-What this does: it lets `POST /v1/improvement/admin/analysis-runs` persist its evaluated candidate for **one** non-synthetic account, with dataset posture `approved_deidentified`, for the dataset policy `behavior_only_improvement_events.v1`. That policy is the enum-only improvement event metadata the analysis already reads. Every other non-synthetic account keeps getting `posture_hold`, which persists nothing. The approval changes only the posture label and whether the candidate is stored. It does not change any evidence rule or hold. It releases nothing; releases stay the separate human step. It does not turn on `IMPROVEMENT_SYSTEM_ENABLED`. Saving the approval is not a database write. The admin runs it enables **are** database writes: they persist a dataset, a receipt, configuration rows, and a candidate, and they can mark earlier candidates `rejected` (6.4).
+What this does: it lets `POST /v1/improvement/admin/analysis-runs` persist its evaluated candidate for **one** non-synthetic account, with dataset posture `approved_deidentified`, for the dataset policy `behavior_only_improvement_events.v1`. That policy is the enum-only improvement event metadata the analysis already reads. Every other non-synthetic account keeps getting `posture_hold`, which persists nothing. In the #165 revision being prepared for review, an unapproved non-synthetic account gets `posture_hold` **before any analysis query**: the run reads no improvement event or aggregate, computes nothing, persists nothing, and the response carries no metrics. (At the last committed #165 head checked here, `fa12a72b`, the posture check still came after the evidence holds, so an unapproved account's events were read and its response could carry metrics. Re-check the order on `PR165_REVIEWED_SHA_PLACEHOLDER`. If the reviewed head does not return `posture_hold` before the analysis query, stop: this plan describes a different route.) For the approved account, the approval decides that the analysis runs at all, which posture label it gets, and whether the candidate is stored. It does not change any evidence rule or hold. It releases nothing; releases stay the separate human step. It does not turn on `IMPROVEMENT_SYSTEM_ENABLED`. Saving the approval is not a database write. The admin runs it enables **are** database writes: they persist a dataset, a receipt, configuration rows, and a candidate, and they can mark earlier candidates `rejected` (6.4).
 
 Basis: Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT (relayed by Casey), approving analysis of behavior-only improvement events. This step still needs its own **[TINA YES: prod DB read]** for the 6.1 check, its own **[TINA YES: env change]** for the one account ID entered, and a deploy that loads it. The 6.4 admin run is a production database write with its own **[TINA YES: admin analysis run]**, and the 6.4 verify read has its own **[TINA YES: prod DB read]**. Each is a separate yes.
 
@@ -865,12 +923,13 @@ Preconditions for both orderings:
 
 ### 6.1 Read-Only Check Before The Write [TINA YES: prod DB read]
 
-1. **Render, names only.** Open the env-var list of `srv-d8es4ahkh4rs73ccgldg`. Do not reveal any value. Note whether a variable named `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` already exists.
+1. **Render, names only.** Open the env-var list of the backend service, after checking privately that its ID matches the approved deployment record (`BACKEND_SERVICE_ID_PRIVATE`, "Target"). Do not reveal any value. Note whether a variable named `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` already exists.
    - Absent: expected. Continue.
    - Present: stop and ask Tina. An entry already exists, and its account list must be reviewed before anything is added. Never append blindly.
-2. **Database, booleans only.** Use the same session rules as Step 5:
-   - Do 5.0 and 5.0a first (the logging check). If anything is unsafe or unknown, stop.
-   - Enter the ID only with `\prompt`. Start `psql` without `-a`, `-e`, `-E`, or `-L`.
+2. **Database, booleans only.** Use the same session rules as Step 5 (5.0):
+   - Do 5.0a (the logging and capture check) and 5.0b (the bind self-check) first, in this session. If anything is unsafe or unknown, stop.
+   - Enter the ID only with `\prompt`. Start `psql` 16 or later without `-a`, `-e`, `-E`, or `-L`.
+   - The ID is sent only as a bind parameter: each statement below has `$1` in its text, no semicolon, and ends with `\bind :target_account_id` and `\g`. Never use `:'target_account_id'`.
    - Enter the same established `target_account_id` as in Step 5. Copy it from the provisioning or change record, not from the database.
 
 ```sql
@@ -882,17 +941,23 @@ BEGIN READ ONLY;
 SET LOCAL statement_timeout = '10s';
 
 -- 6a. Is the typed ID already in the exact form the server accepts (lowercase canonical UUID)?
-SELECT :'target_account_id' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-       AS typed_id_is_canonical_lowercase;
+--     $1 = target_account_id, sent as a bind parameter.
+SELECT $1::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+       AS typed_id_is_canonical_lowercase
+\bind :target_account_id
+\g
 
 -- 6b. Is it one active, non-deleted, non-synthetic PRODUCTION account? One boolean only.
+--     $1 = target_account_id, sent as a bind parameter.
 SELECT COUNT(*) = 1 AS approval_target_is_production_non_synthetic
 FROM caseproof_accounts account
-WHERE account.id::text = :'target_account_id'
+WHERE account.id::text = $1::text
   AND account.environment = 'production'
   AND account.synthetic = false
   AND account.status = 'active'
-  AND account.deleted_at IS NULL;
+  AND account.deleted_at IS NULL
+\bind :target_account_id
+\g
 
 ROLLBACK;
 ```
@@ -981,11 +1046,11 @@ Run this after the deploy that loaded the variable (6.3 under ordering A; Step 4
    - Never echo, log, or paste the token.
    - This is the only API write in this step, and it is a **production database write**. It never releases. See "What one admin run can write" below. The yes must cover those effects, and each re-run needs its own yes and its own step 2 `match` first.
    - `201` `candidate_created`, or `200` `candidate_existing`, with `"released": false`: the approval is in effect. Continue to 4. The response body holds `candidate.candidateId`. Tina keeps it on her own screen for 6d. She does not paste, record, or share it.
-   - `200` `posture_hold`: the approval is **not** in effect. Stop. Check the variable name, the exact ID (6a/6b), and the deployed commit. Nothing was persisted.
-   - `200` `no_data`, `low_volume_hold`, `no_opportunity`, `data_ambiguity_hold`, or `stale_evidence_hold`: the run stopped before the posture check, so it proves neither way, and nothing was persisted. Before the Step 8 uploads, `no_data` is expected. Re-verify later, once more events are uploaded. Each re-run is Tina's own action again, with its own yes.
+   - `200` `posture_hold`: the approval is **not** in effect for the account of this token. Stop. Check the variable name, the exact ID (6a/6b), and the deployed commit. Nothing was read for analysis or persisted, and the response holds no metrics (reviewed #165, above).
+   - `200` `no_data`, `low_volume_hold`, `no_opportunity`, `data_ambiguity_hold`, or `stale_evidence_hold`: nothing was persisted. With the reviewed #165, these come only **after** the posture check passed, so for this non-synthetic account they show that the approval is in effect. The run then found too little or unsuitable evidence. Before the Step 8 uploads, `no_data` is expected, and it is enough to confirm the approval. Skip 6c/6d for these results: there is no candidate. Re-run later, once more events are uploaded, to get a candidate. Each re-run is Tina's own action again, with its own yes. (If the reviewed head still checks posture after these holds, they prove neither way; that is the stop case above.)
    - `403` or `409`: stop and ask Tina. A `409` (`improvement_transition_blocked` or `improvement_analysis_input_refused`) rolls the whole run back, so it persists nothing.
 
-**What one admin run can write** (from the current #165 code, `runImprovementAnalysis` and `PostgresImprovementStore.recordAnalysisCandidateWithClient`; re-check on the release head). Everything below happens in one database transaction, under an account-scoped advisory lock. It touches only the caller's account, and only the 035 tables. Holds (`posture_hold`, `no_data`, and the other hold statuses) and `409` results write nothing. A `candidate_created` or `candidate_existing` result can have written:
+**What one admin run can write** (from the current #165 code, `runImprovementAnalysis` and `PostgresImprovementStore.recordAnalysisCandidateWithClient`; re-check on the release head). Everything below happens in one database transaction, under an account-scoped advisory lock. It touches only the caller's account, and only the 035 tables. Holds (`posture_hold`, `no_data`, and the other hold statuses) and `409` results write nothing. `posture_hold` also reads nothing for analysis (reviewed #165). A `candidate_created` or `candidate_existing` result can have written:
 
 - the built-in `builtin.v1` row in `improvement_workflow_configs`, if the account does not have it yet;
 - one **frozen** row in `improvement_evaluation_datasets`, with `data_posture = 'approved_deidentified'` and a `dataset_version` starting `analysis-v1.`;
@@ -1007,7 +1072,7 @@ So a `candidate_existing` result may have written nothing new at all, or only th
 
 **Adverse evidence also changes earlier candidates.** If a run actually evaluated the proposed configuration and the result is not releasable (any gate failed or regressed, or a safety signal was seen), it marks every **earlier, still-open, passing, analysis-generated** candidate for the same account, the same baseline configuration, and the same proposed configuration as `rejected`, and bumps its revision. "Still open" means status `evaluated` or `released` and not expired. A rejected candidate can no longer be released. This happens on `candidate_existing` too, not only on `candidate_created`: the rejections run **before** the equivalent-candidate return (step 3 above), so a run that writes no new dataset, receipt, or candidate can still reject earlier candidates. It never rejects the candidate it returns, because an equivalent candidate has the same, adverse, result class and only passing candidates are rejected. It affects only analysis-generated candidates, not manually created ones. This plan has not checked how a candidate that was already `released` and is then marked `rejected` affects a release that is active at the time. Before any re-run after a release exists, review that separately. On the first run, before any analysis candidate exists, there is nothing to reject.
 
-4. **[TINA YES: prod DB read]** Confirm the stored posture with booleans only. Use the same session rules and `\prompt` as 6.1. Enter the candidate ID from step 3 with `\prompt` as well, typed one line at a time before the block:
+4. **[TINA YES: prod DB read]** Confirm the stored posture with booleans only. Use the same session rules as 6.1: in this session, 5.0a and 5.0b first, `\prompt` for each value, and bind parameters only (`\bind :target_account_id :candidate_id`, never `:'name'`). Enter the candidate ID from step 3 with `\prompt` as well, typed one line at a time before the block:
 
 ```sql
 \prompt 'Target account ID (answer is not saved in history): ' target_account_id
@@ -1019,19 +1084,23 @@ BEGIN READ ONLY;
 SET LOCAL statement_timeout = '10s';
 
 -- 6c. Did the approved account persist an approved_deidentified analysis dataset? One boolean.
+--     $1 = target_account_id, sent as a bind parameter.
 SELECT EXISTS (
   SELECT 1 FROM improvement_evaluation_datasets dataset
-  WHERE dataset.account_id::text = :'target_account_id'
+  WHERE dataset.account_id::text = $1::text
     AND dataset.synthetic = false
     AND dataset.data_posture = 'approved_deidentified'
     AND dataset.status = 'frozen'
     AND dataset.dataset_version LIKE 'analysis-v1.%'
-) AS approved_analysis_dataset_persisted;
+) AS approved_analysis_dataset_persisted
+\bind :target_account_id
+\g
 
 -- 6d. Does THIS run's candidate exist exactly once, in the intended account, and join through its
 --     receipt to a frozen approved_deidentified analysis dataset in that account? One boolean.
+--     $1 = target_account_id, $2 = candidate_id, both sent as bind parameters.
 SELECT COUNT(*) = 1
-       AND COALESCE(bool_and(candidate.account_id::text = :'target_account_id'
+       AND COALESCE(bool_and(candidate.account_id::text = $1::text
                              AND candidate.synthetic = false
                              AND receipt.receipt_id IS NOT NULL
                              AND dataset.dataset_id IS NOT NULL
@@ -1047,7 +1116,9 @@ LEFT JOIN improvement_evaluation_receipts receipt
 LEFT JOIN improvement_evaluation_datasets dataset
   ON dataset.account_id = receipt.account_id
  AND dataset.dataset_id = receipt.dataset_id
-WHERE candidate.candidate_id::text = lower(btrim(:'candidate_id'));
+WHERE candidate.candidate_id::text = lower(btrim($2::text))
+\bind :target_account_id :candidate_id
+\g
 
 ROLLBACK;
 ```
@@ -1086,11 +1157,13 @@ A reviewed one-off SQL change has to be drafted, reviewed, and approved separate
   - path 2 only: account `kind` is one of `va_clinic`, `doctor_office`, `dental_lab`, `platform_admin`; `environment = 'production'`, `synthetic = false`, `status = 'active'`; `display_name` is 1 to 160 characters;
   - the membership FK on `(account_id, account_kind, synthetic)` matches the target account;
 - set `user_id` to the exact OIDC `sub` value;
+- send the OIDC `sub` and every account ID only as **bind parameters** (`$1`, `$2`, … with `\bind :name` and `\g` in psql 16 or later, or a separately reviewed `pg` script with `$1` parameters), never as literals in the SQL text and never with `:'name'` substitution, comparing and casting so that a mistyped value cannot raise a cast error that quotes it (Step 5.0);
+- run only after a fresh 5.0a and 5.0b check in the same session. A write is a statement that `log_statement = mod` logs, so for the write, 5.0a's `log_statement` row is stricter: `none` or `ddl`, or else `log_parameter_max_length` must be `0`. Otherwise the log holds the `INSERT` with a `parameters:` line that carries the values;
 - set the membership role to `viewer` or higher (`owner` or `admin` if the admin routes are wanted);
 - leave the user with exactly one active membership across all accounts;
 - path 1: use the target account ID from the provisioning record. Path 2: record the new account ID in the reviewed change record. Both records stay private. That record is the independent source for `target_account_id` in Step 5.
 
-This runbook deliberately contains no ready-to-run `INSERT`. After the write, re-run Step 5. It is read-only, and it needs its own fresh **[TINA YES: prod DB read]**. Enter the same established target in 5.1. 5e must show one row, and 5f must be `true`.
+This runbook deliberately contains no ready-to-run `INSERT`. After the write, re-run Step 5 in a fresh session, with its 5.0a and 5.0b checks and bind parameters only. It is read-only, and it needs its own fresh **[TINA YES: prod DB read]**. Enter the same established target in 5.1. 5e must show one row, and 5f must be `true`.
 
 ## Step 8 — Upload From The Device (Tina Action)
 
@@ -1164,15 +1237,33 @@ What the device messages mean:
 | --- | --- | --- |
 | "Improvement upload is unavailable…" | `404` (flag off), `429`, or `5xx` | Run the Step 4 probe. If config is `404`, the flag is off. If it is `5xx`, check Step 5 or roll back. |
 | "…could not verify one exact account scope…" | `403`. This is either `insufficient_role` or `exact_active_membership_required`. The device shows the same message for both. | First check the app role, then membership. See below. |
-| "The upload result could not be verified. Queued events remain on this device." | Build 617 shows this for a batch `400` (`invalid_improvement_event_batch`), a `409` replay conflict, a `413`, or an unreadable response. | See "When a tap keeps failing" below. |
+| "The upload result could not be verified. Queued events remain on this device." | **Cause and commit status unknown.** `uploadNow()` (the same on `bd83734`, in build 617, and on `origin/main`) returns this one message for many different outcomes, before and after the batch POST (list below). It does not say which one happened, or whether the server committed the batch. | See "When a tap keeps failing" below. |
 | "…Sign in again before uploading." | `401` with a token | Stop tapping. A sign-in needs its own separate yes, because it uploads a dashboard snapshot and changes sync settings first ("Re-Signing In On The Device"). After any sign-in, redo Step 8.0 before the next tap. |
 
-**When a tap keeps failing ("The upload result could not be verified…").** The device keeps the reserved batch and re-sends the **same** batch on the next tap, so one bad batch blocks the whole queue. The causes fall into two groups:
+**When a tap keeps failing ("The upload result could not be verified…").** This message proves neither that the batch is invalid nor that the batch POST failed. Read-only in iOS source, `ImprovementEventUploadService.uploadNow()` and its error mapping (the same on `bd83734`, in build 617, and on `origin/main`) return it for all of these:
 
-- **Temporary: future clock skew.** An event more than 5 minutes ahead of the server clock. The same event is accepted once the server clock passes it. Check that the iPhone uses automatic date and time. If it does not, set it to automatic. Then wait at least as long as the clock was ahead (if unknown, wait a few hours) and tap once more. If that tap succeeds, continue.
-- **Permanent: the batch can never be accepted.** A schema failure; a schema-valid timestamp that PostgreSQL cannot store (year `0000`, a UTC offset beyond `±15:59`, or, in the #165 revision under review, a timestamp longer than the shared length bound); or a `409` replay conflict. Retrying sends the same bytes and fails the same way, at any time.
+- **Before any batch POST:**
+  - `GET /v1/improvement/config` answered, but the response is not a valid exact-scope config. No batch is reserved or posted in that tap.
+  - a local error while reserving or encoding the batch on the device.
+- **The batch POST was rejected or unreadable:**
+  - `400` (`invalid_improvement_event_batch`): a schema failure, an event more than 5 minutes in the future, or a timestamp PostgreSQL cannot store (or, in the #165 revision under review, one longer than the shared length bound);
+  - `409` replay conflict;
+  - `413`;
+  - a response the app cannot read.
+- **After the server may have committed the batch:**
+  - the `202` receipt does not match the batch's event count;
+  - the local acknowledgement fails after the server accepted the batch.
 
-The device message is the same for every cause, so tell them apart by behavior only. If the same message persists after the clock check and the wait above, treat the batch as **permanently invalid**. Then: stop tapping; leave the queue untouched; do not turn off Collection, disconnect, reinstall, or delete app data (see "Device Don'ts"). Record only `upload blocked: same batch fails after clock check`, with the date, and no values. A batch `400` or `409` wrote nothing in the batch request (the config fetch may have, above), so nothing in production needs undoing. Clearing a permanently invalid batch needs an iOS change that drops or repairs it, which is another worker's scope and needs its own **[TINA YES: new build]**. It is not a schema problem: do not run Step 1B.4 for it, and do not change server settings to make it pass.
+So the same message can mean that nothing was sent, that the server rejected the batch, or that the server **stored** the batch and only the device did not record it. Some of these clear on a later tap: for example, a batch the server already stored is re-sent and counted as `already received`. Some do not. The message alone cannot tell them apart, and neither can repeating it.
+
+What to do:
+
+1. **One harmless check first: the device clock.** Check that the iPhone uses automatic date and time. If it does not, set it to automatic. Then wait at least as long as the clock was ahead (if unknown, wait a few hours) and tap once more. If that tap succeeds, continue. This tap is covered by the upload yes like any other.
+2. **If the same message appears again, stop.** Record only `upload blocked: same message after clock check; cause and commit status unknown`, with the date, and no values. Do **not** record or treat the batch as invalid, rejected, or uncommitted. Nobody knows that yet.
+3. **Preserve the queue.** Stop tapping. Leave the queue untouched. Do not turn off Collection, disconnect, reinstall, or delete app data (see "Device Don'ts").
+4. **No queue repair without independent confirmation.** Before any change that drops, repairs, or re-sends queue content is proposed, the **specific** failure, and whether the server committed the batch, must be confirmed from evidence other than this message. Examples: the HTTP status codes of that tap's config and batch requests, read privately by Tina from the backend's request logs (status codes and paths only, no bodies, under its own yes); or a reviewed iOS build that reports the specific outcome without uploading anything (another worker's scope, **[TINA YES: new build]**). This runbook prescribes no queue repair, and no repair is reviewed on the strength of the message alone.
+
+Nothing in production needs undoing in either case. A batch the server committed is the intended write, and a re-send of it counts as `already received`. A rejected batch wrote nothing in the batch request (the config fetch of the same tap may have written, above). This message is not the `5xx` case of Step 1B.4: do not run Step 1B.4 for it, and do not change server settings to make an upload pass.
 
 **Diagnosing a `403`.** On `bd83734`, on `main`, and on the release branch, every improvement route runs the app-role check (`requireRole(config, "viewer")`, which returns `403 {"error":"insufficient_role"}`) before it looks up any membership. So a `403` can mean either cause:
 
@@ -1278,34 +1369,34 @@ Each box is a separate yes, given at the time of the step. A box marked *(if nee
 Records that must exist first. These are not yeses, and no production action is involved:
 
 - [ ] **Release-cut decision** — **BLOCKED until Tina decides.** Option (A) carry `main`'s `039`, `040`, and runner change on the release; (B) wait and ship from `main` under a separately reviewed plan; or (C) another reviewed reconciliation plan that passes the gap-free 1B.3 post-check, leaves a ledger on which a later `main` migration applies, and passes R6. Record the date, the option, and the reviewer. This is a decision, not a yes for any action ("Blocked: Release Cut Decision").
-- [ ] **Release Branch Verification** — R1–R6 pass for `RELEASE_HEAD_SHA_PLACEHOLDER` in the option A form: R3b (every `sync-backend/src` file and #165 improvement script equals `bd83734` plus `main`'s `migrate.ts`, `039`, `040`, plus the reviewed `PR165_REVIEWED_SHA_PLACEHOLDER` diff), R3c (`routes/improvement.ts`, `postgresImprovementStore.ts`, `migrate.ts`, and `041` equal the pinned #165 blobs), R3d (both root gate scripts and the three #164 test files equal the pinned `PR164_REVIEWED_SHA_PLACEHOLDER` blobs), R3d-neg (on the release tree, with synthetic fixtures only, a mismatched PHI database target fails and a matching one passes), R4 (migrations `001`–`038` unchanged, plus `main`'s `039`/`040` byte for byte, plus the reviewed `041`, no gap), and R6 (the synthetic 121-day-old upload proof passes on the exact release tree, with `DATABASE_URL` unset and the proof's own disposable cluster from `IMPROVEMENT_PROOF_PG_BIN`: exit status `0`, `PASS` for 18a–18d). R3d and R3d-neg are recorded before Step 1A runs either script with the proposed production env. No occurrence of any of the three placeholders is left in the copy of this plan in use. Under option B or C, the revised plan's checks replace this box.
+- [ ] **Release Branch Verification** — R1–R6 pass for `RELEASE_HEAD_SHA_PLACEHOLDER` in the option A form: R3b (every `sync-backend/src` file and #165 improvement script equals `bd83734` plus `main`'s `migrate.ts`, `039`, `040`, plus the reviewed `PR165_REVIEWED_SHA_PLACEHOLDER` diff), R3c (`routes/improvement.ts`, `postgresImprovementStore.ts`, `migrate.ts`, and `041` equal the pinned #165 blobs), R3d (both root gate scripts and the three #164 test files equal the pinned `PR164_REVIEWED_SHA_PLACEHOLDER` blobs), R3d-neg (on the release tree, with synthetic fixtures only, a mismatched PHI database target fails and a matching one passes), R4 (migrations `001`–`038` unchanged, plus `main`'s `039`/`040` byte for byte, plus the reviewed `041`, no gap), and R6 (the synthetic 121-day-old upload proof passes on the exact release tree, on local Linux with readable procfs as a non-root user (`r6-env-ok`), with `DATABASE_URL` unset and the proof's own disposable cluster from `IMPROVEMENT_PROOF_PG_BIN`: exit status `0`, `PASS` for 18a–18d, `RESULT: PASS`). R3d and R3d-neg are recorded before Step 1A runs either script with the proposed production env. No occurrence of any of the three placeholders is left in the copy of this plan in use. Under option B or C, the revised plan's checks replace this box.
 - [ ] **Step 1A result** — only after the Release Branch Verification box (R3d and R3d-neg included) is recorded; from a checkout of `RELEASE_HEAD_SHA_PLACEHOLDER`, against the proposed env with the real `IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true`: both scripts `PASS` under `env -i PATH="$PATH"` (no `npm run`, no inherited shell env), the manual `DATABASE_URL` match is `pass` (the `PHI_DATABASE_HOST`/`PHI_DATABASE_DB_NAME`/`PHI_DATABASE_PORT` declarations come from the PHI database's connection details, and the host is the one `DATABASE_URL` actually uses), and all three manual file-to-production matches are `pass`: (a) backend values against the backend service, (b) `VITE_*` values against the deployed web static site's build settings, with no env change saved after its live deploy, and (c) `CSP_CONNECT_SRC` against the live `connect-src` header. Record the date, the SHA, and the results only, no values. This record must exist before the flag box.
 - [x] **Gate decision** — resolved by Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT (relayed by Casey), implemented in #164. Nothing to approve now ("Resolved: The iPhone Gate Conflict").
 - [ ] **Step 6 ordering** — A (separate posture deploy) or B (one deploy). This is a choice, not a yes for any action.
 
 Before switch-on:
 
-- [ ] **Prod DB read: membership and account check** — the read-only Step 5 SQL, early, before Step 1 (recommended). The 5.0a logging check must hold before any value is entered (Step 5).
+- [ ] **Prod DB read: membership and account check** — the read-only Step 5 SQL, early, before Step 1 (recommended), in psql 16 or later. The 5.0a logging and capture check must hold, and the 5.0b bind self-check must give two `t`, before any value is entered. The `sub` and account ID travel only as bind parameters (`\bind :name`, then `\g`), never as SQL literals (Step 5).
 - [ ] **Migration window (if needed)** — only if Step 5 shows 035 (or 018) missing. It is a separately approved window outside this runbook ("Migration-On-Start Flags").
-- [ ] **Prod DB write: membership (only if needed)** — a separately reviewed one-off SQL, only if a Step 5 run found zero rows in 5e. It is membership-only in the independently established target account. A new account is allowed only after Tina separately confirms in writing that a new account is intended (Step 7).
+- [ ] **Prod DB write: membership (only if needed)** — a separately reviewed one-off SQL, only if a Step 5 run found zero rows in 5e. Identifiers only as bind parameters, after a fresh 5.0a/5.0b check with the stricter write rule for `log_statement` (Step 7). It is membership-only in the independently established target account. A new account is allowed only after Tina separately confirms in writing that a new account is intended (Step 7).
 - [ ] **Prod DB read: membership re-check (if Step 7 ran)** — a fresh yes for re-running Step 5 after the write, with the same established target. 5e must show one row, and 5f must be `true` (Step 7).
 - [ ] **Secret entry: `IMPROVEMENT_HASH_SECRET`** — after Release Branch Verification passes and save-without-deploy is confirmed, Tina generates the secret and enters it in the Render dashboard herself (Step 1).
 - [ ] **Prod DB read: migrations 039–041 pre-check** — the read-only Step 1B.1 block: ledger shape, receipts from `035` on, the `improvement_events_expiry` definition, the `cdl_cases.sync_xid` column, and the `cdl_cases_sync_feed_idx` index. No values are entered. Any ledger version above `38` is a stop (Step 1B.1).
 - [ ] **Prod DB schema write: migrations 039–041** — **BLOCKED** until the release-cut decision. Under option A: in one approved PHI migration window with a confirmed backup, the release head's runner applies `039` (nullable `cdl_cases.sync_xid`, brief `ACCESS EXCLUSIVE` lock on `cdl_cases`), `040` (concurrent index, outside a transaction, with a reviewed recovery for an invalid index), and `041` (two-form constraint). The yes names the option, the three migrations, the window, and the backup. Never by hand in `psql`, never by a hand-written ledger row, never through `RUN_MIGRATIONS_ON_START=true` (Step 1B.2).
 - [ ] **Prod DB read: migrations 039–041 post-check** — the same Step 1B.1 block after the write: ledger `1..41` without gaps, receipts for `039`, `040`, and `041` with the reviewed file names, the two-form constraint definition, the column present, and the index present and valid. This must be `pass` before the deploy box (Step 1B.3).
 - [ ] **Env flag: `IMPROVEMENT_SYSTEM_ENABLED=true`** — only after the Step 1A record exists. Saved without deploying (Step 2).
-- [ ] **Prod DB read: posture pre-check** — Step 6.1 (Render names-only check, plus 6a/6b booleans). Under ordering B, run it before Step 1A; under ordering A, run it after Step 5.
+- [ ] **Prod DB read: posture pre-check** — Step 6.1 (Render names-only check, plus 6a/6b booleans, after 5.0a and 5.0b in the same session, with the account ID as a bind parameter only). Under ordering B, run it before Step 1A; under ordering A, run it after Step 5.
 - [ ] **Env: `IMPROVEMENT_ANALYSIS_DATASET_APPROVALS` (posture write)** — exactly one `<target_account_id>:behavior_only_improvement_events.v1` entry, saved without deploying, only after 6.1 passes (Step 6.2). Under ordering B, this is saved before the deploy below.
 - [ ] **Deploy `RELEASE_HEAD_SHA_PLACEHOLDER`** — only after the release-cut decision is recorded and the migrations post-check is `pass`. Manual Deploy > Deploy a specific commit, with the full SHA. Never latest, `main`, or `bd83734` (Step 3). Under ordering B, the yes names all three env changes this deploy loads. The yes also covers retention maintenance, which starts at boot and every 15 minutes deletes expired improvement events and expired daily aggregates in every account and marks expired releases and candidates `expired` (Step 3).
 - [ ] **Prod DB read: membership and account check, after deploy** — the read-only Step 5 SQL after Step 4, if the early run was skipped or is out of date (Step 5).
 - [ ] **Deploy `RELEASE_HEAD_SHA_PLACEHOLDER` again to load the posture variable (ordering A only)** — the same SHA, the same method (Step 6.3).
-- [ ] **Admin analysis run (production DB write)** — Tina's own `POST /v1/improvement/admin/analysis-runs` from a private terminal. **Prerequisite, before every POST including each re-run:** in the same terminal session, `GET https://api.cliniccasemanager.app/v1/me` with the **same** bearer token printed `match`, meaning its backend-returned `id` equals the Step 5 `sub`, compared privately without printing either value. `no match`, an error, or a new token without a fresh check is a stop (Step 6.4 step 2). It never releases. In one transaction, a `candidate_created`/`candidate_existing` run can write a frozen `approved_deidentified` evaluation dataset, an evaluation receipt, workflow configuration rows (the proposed version, and `builtin.v1` if missing), and an `evaluated` candidate. If its evidence is adverse, it also marks earlier still-open passing analysis candidates for the same account and configuration `rejected`, so they can no longer be released, including on `candidate_existing`. A `candidate_existing` result can instead return an earlier equivalent candidate before inserting anything, even when this run's planned dataset differs. It then reuses the earlier run's dataset and receipt, and the rejections can still have happened before that return. Holds and `409` write nothing. The same effects apply to **every re-run**, and each re-run is its own yes (Step 6.4, "What one admin run can write").
-- [ ] **Prod DB read: posture verify** — the 6c/6d booleans after a `201`/`200 candidate_*` result. 6d checks the candidate ID that this run returned against the intended account. For `candidate_existing` that candidate, its receipt, and its dataset may be from an earlier run (Step 6.4).
+- [ ] **Admin analysis run (production DB write)** — Tina's own `POST /v1/improvement/admin/analysis-runs` from a private terminal. **Prerequisite, before every POST including each re-run:** in the same terminal session, `GET https://api.cliniccasemanager.app/v1/me` with the **same** bearer token printed `match`, meaning its backend-returned `id` equals the Step 5 `sub`, compared privately without printing either value. `no match`, an error, or a new token without a fresh check is a stop (Step 6.4 step 2). It never releases. In one transaction, a `candidate_created`/`candidate_existing` run can write a frozen `approved_deidentified` evaluation dataset, an evaluation receipt, workflow configuration rows (the proposed version, and `builtin.v1` if missing), and an `evaluated` candidate. If its evidence is adverse, it also marks earlier still-open passing analysis candidates for the same account and configuration `rejected`, so they can no longer be released, including on `candidate_existing`. A `candidate_existing` result can instead return an earlier equivalent candidate before inserting anything, even when this run's planned dataset differs. It then reuses the earlier run's dataset and receipt, and the rejections can still have happened before that return. Holds and `409` write nothing. `posture_hold` (approval not in effect) comes before any analysis query and carries no metrics; with the reviewed #165, any other hold means the approval is in effect. The same effects apply to **every re-run**, and each re-run is its own yes (Step 6.4, "What one admin run can write").
+- [ ] **Prod DB read: posture verify** — the 6c/6d booleans after a `201`/`200 candidate_*` result, after 5.0a and 5.0b in the same session, with the account and candidate IDs as bind parameters only. 6d checks the candidate ID that this run returned against the intended account. For `candidate_existing` that candidate, its receipt, and its dataset may be from an earlier run (Step 6.4).
 
 Device:
 
 - [ ] **Device session matches the Step 5 subject** — before the first tap, Tina privately confirms from the device's existing backend-verified sign-in evidence that the role is `viewer` or higher and the saved user ID equals the Step 5 `sub`. Record `match`, `no match`, or `unavailable`, no values. If it is not `match`, do not tap and leave the queue untouched (Step 8.0).
-- [ ] **Upload taps (production DB writes)** — Tina's own action, only after 5f is `true` and the device-session check is `match` (Step 8). The yes covers, for every tap: the config fetch, a separate request that commits on its own (it can insert `builtin.v1` and a canary assignment), and, in one transaction per accepted batch, a **delete** of the caller's account's expired events, a **delete** of expired daily aggregates in **every** account (no account filter), the event inserts, and the daily-aggregate updates (only for events whose `occurredAt` day is within 13 months). A replay conflict (`409`) rolls back the batch transaction, deletes included. A batch `400` or `403` writes nothing in the batch request. **Neither undoes the config fetch's writes**: the `builtin.v1` row and any canary assignment stay in production after a failed batch. A batch that keeps failing with "The upload result could not be verified…" after the clock check is permanently invalid: stop tapping and leave the queue untouched (Step 8.1, "What each upload tap writes in production" and "When a tap keeps failing").
+- [ ] **Upload taps (production DB writes)** — Tina's own action, only after 5f is `true` and the device-session check is `match` (Step 8). The yes covers, for every tap: the config fetch, a separate request that commits on its own (it can insert `builtin.v1` and a canary assignment), and, in one transaction per accepted batch, a **delete** of the caller's account's expired events, a **delete** of expired daily aggregates in **every** account (no account filter), the event inserts, and the daily-aggregate updates (only for events whose `occurredAt` day is within 13 months). A replay conflict (`409`) rolls back the batch transaction, deletes included. A batch `400` or `403` writes nothing in the batch request. **Neither undoes the config fetch's writes**: the `builtin.v1` row and any canary assignment stay in production after a failed batch. If "The upload result could not be verified…" appears again after the clock check, record **cause and commit status unknown** (not "invalid", not "rejected"), stop tapping, and leave the queue untouched. The message can follow a pre-POST config problem, a rejected batch, or a batch the server committed while the device failed to record it. No queue repair is proposed until the specific failure and its commit status are confirmed independently (Step 8.1, "What each upload tap writes in production" and "When a tap keeps failing").
 - [ ] **Prod DB read: migrations diagnostic re-read (if an upload fails)** — a fresh yes for re-running the Step 1B.1 block unchanged, only if uploads fail with "Improvement upload is unavailable…" after a `401` probe and a schema cause is suspected. The 1B.1 and 1B.3 yeses do not cover it. Expected: the 1B.3 results, else stop tapping and go to Rollback (Step 1B.4).
 - [ ] **Prod DB read (if a device `403` occurs)** — a fresh yes for re-running Step 5, only after existing device-session evidence confirms viewer-or-higher and the same `sub`. If that evidence is missing, the diagnosis stays open. No re-sign-in (Step 8, "Diagnosing a `403`").
 - [ ] **Device re-sign-in (conditional, only if separately chosen)** — a separate yes, given before signing in, that names what build 617 does first: it uploads a dashboard snapshot of the device's local case data to production, and it changes sync settings (approves snapshot sync, resumes sync, turns on automatic and background sync). No other box covers this ("Re-Signing In On The Device").

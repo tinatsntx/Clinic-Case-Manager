@@ -20,6 +20,7 @@ import { improvementRuntimeProposalVersions } from "../../src/platform/improveme
 import {
   builtinImprovementConfig,
   improvementSchemaVersion,
+  partitionImprovementEventsByCaptureAge,
   type ImprovementCandidateInput,
   type ImprovementConfigResponse,
   type ImprovementEventInput,
@@ -72,9 +73,16 @@ export class InMemoryImprovementStore implements ImprovementStore {
        * as in sync with the store clock at receipt: occurredAt + the offset when received.
        */
       occurredAtStoreMs: number;
+      /** Mirrors migration 041: GREATEST(occurred_at, received_at) + 90 days on the store clock. */
+      expiresAt: number;
       contributorHash: string;
     }
   >();
+  /**
+   * Mirrors migration 042: `${accountId}:${eventId}` -> replay key that outlives the raw row until
+   * both the raw expiry and the occurred-day aggregate expiry (UTC day + 13 months) have passed.
+   */
+  readonly replayKeys = new Map<string, { fingerprint: string; rawExpiresAt: number; aggregateExpiresAt: number }>();
   /** `${releaseId}\0${contributorHash}` -> assigned_at, written only when getConfig serves a release. */
   readonly assignments = new Map<string, number>();
   readonly datasets = new Map<string, ImprovementAnalysisCandidateRecord["dataset"] & { status: "frozen" | "retired" }>();
@@ -96,25 +104,64 @@ export class InMemoryImprovementStore implements ImprovementStore {
     contributorHash: string,
     events: readonly ImprovementEventInput[]
   ): Promise<ImprovementEventWriteResult> {
+    // Mirrors the PostgreSQL store: one capture-age decision per call, on the clock read once here
+    // (the receipt time). The client clock is modeled as in sync with the store clock at receipt (see
+    // occurredAtStoreMs), so capture age is the real clock minus occurredAt. Age-rejected events get
+    // no replay key and no row, and count in `duplicates` only. Retention still runs for an
+    // all-too-old batch.
+    const receiptRealNowMs = this.now() - this.clockOffsetMs;
+    this.runReplayKeyRetention();
+    const { withinCap } = partitionImprovementEventsByCaptureAge(events, receiptRealNowMs);
     let accepted = 0;
-    for (const event of events) {
+    for (const event of withinCap) {
       const key = `${scope.accountId}:${event.eventId}`;
       const fingerprint = createHash("sha256").update(JSON.stringify(event)).digest("hex");
-      const existing = this.events.get(key);
-      if (existing) {
-        if (existing.fingerprint !== fingerprint) throw new ImprovementEventReplayConflictError();
+      const existingKey = this.replayKeys.get(key);
+      if (existingKey) {
+        if (existingKey.fingerprint !== fingerprint) throw new ImprovementEventReplayConflictError();
         continue;
       }
+      const receivedAt = this.now();
+      const occurredAtStoreMs = Date.parse(event.occurredAt) + this.clockOffsetMs;
+      const expiresAt = Math.max(occurredAtStoreMs, receivedAt) + improvementAnalysisWindowDays * dayMs;
+      const occurredDay = new Date(occurredAtStoreMs);
+      const aggregateExpiresAt = Date.UTC(occurredDay.getUTCFullYear(), occurredDay.getUTCMonth() + 13, occurredDay.getUTCDate());
+      this.replayKeys.set(key, { fingerprint, rawExpiresAt: expiresAt, aggregateExpiresAt });
       this.events.set(key, {
         fingerprint,
         event: { ...event },
-        receivedAt: this.now(),
-        occurredAtStoreMs: Date.parse(event.occurredAt) + this.clockOffsetMs,
+        receivedAt,
+        occurredAtStoreMs,
+        expiresAt,
         contributorHash
       });
       accepted += 1;
     }
     return { accepted, duplicates: events.length - accepted, expiredPruned: 0 };
+  }
+
+  /** Mirrors runMaintenance's event retention: DELETE FROM improvement_events WHERE expires_at <= now. */
+  runEventRetention(): number {
+    let deleted = 0;
+    for (const [key, record] of this.events) {
+      if (record.expiresAt <= this.now()) {
+        this.events.delete(key);
+        deleted += 1;
+      }
+    }
+    return deleted;
+  }
+
+  /** Mirrors migration 042's key retention: delete only once both the raw and aggregate expiry passed. */
+  runReplayKeyRetention(): number {
+    let deleted = 0;
+    for (const [key, replayKey] of this.replayKeys) {
+      if (replayKey.rawExpiresAt <= this.now() && replayKey.aggregateExpiresAt <= this.now()) {
+        this.replayKeys.delete(key);
+        deleted += 1;
+      }
+    }
+    return deleted;
   }
 
   async getSummary(scope: ImprovementAccountScope): Promise<ImprovementSummary> {
@@ -294,11 +341,11 @@ export class InMemoryImprovementStore implements ImprovementStore {
         contributors: Set<string>;
       }
     >();
-    const windowStart = this.now() - improvementAnalysisWindowDays * dayMs;
-    for (const { event, receivedAt, occurredAtStoreMs, contributorHash } of this.accountEventRecords(scope)) {
+    // Mirrors the SQL window: the retention predicate (expires_at > now), receipt-anchored.
+    for (const { event, receivedAt, occurredAtStoreMs, expiresAt, contributorHash } of this.accountEventRecords(scope)) {
       if (!analysisVersions.includes(event.configurationVersion)) continue;
+      if (expiresAt <= this.now()) continue;
       const occurred = Date.parse(event.occurredAt);
-      if (occurred < windowStart) continue;
       const key = `${event.configurationVersion}\0${event.workflowRunId}`;
       const run = runs.get(key) ?? {
         version: event.configurationVersion,

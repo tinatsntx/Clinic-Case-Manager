@@ -88,13 +88,17 @@ const noImprovementAnalysisDatasetApprovals: readonly ImprovementAnalysisDataset
  * IMPROVEMENT_ANALYSIS_DATASET_APPROVALS holds an approval for exactly that account id and the
  * dataset policy "behavior_only_improvement_events.v1" (the enum-only event metadata listed in
  * improvementAnalysisReadableEventColumns, the only data this run reads). Every other non-synthetic
- * account gets the decision back with status "posture_hold" and NOTHING is persisted (no dataset,
- * receipt, configuration, or candidate). Unset config means every non-synthetic account holds.
+ * account gets status "posture_hold" with NO derived metrics (opportunity, comparison, and
+ * candidateEvidence are null) and NOTHING is read or persisted: runImprovementAnalysis checks the
+ * posture before it opens the analysis session, so the event snapshot query never runs, and
+ * planImprovementAnalysis checks it before evaluating any row. Unset config means every
+ * non-synthetic account holds.
  *
  * Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT (relayed by Casey) approving analysis of
  * behavior-only improvement events is what this per-account, per-policy approval expresses. An
- * approval only changes the posture label and whether the evaluated candidate persists. It does not
- * release anything, change any evidence rule, enable IMPROVEMENT_SYSTEM_ENABLED, or deploy anything.
+ * approval only changes the posture label and whether the account's events are analyzed at all. It
+ * does not change any evidence rule, release anything, enable IMPROVEMENT_SYSTEM_ENABLED, or deploy
+ * anything.
  */
 export function improvementAnalysisDataPosture(
   scope: ImprovementAccountScope,
@@ -386,7 +390,7 @@ function hold(
   opportunity: ImprovementAnalysisRunResult["opportunity"] = null,
   comparison: ImprovementAnalysisRunResult["comparison"] = null,
   candidateEvidence: ImprovementAnalysisRunResult["candidateEvidence"] = null
-): ImprovementAnalysisPlan {
+): Extract<ImprovementAnalysisPlan, { kind: "hold" }> {
   return {
     kind: "hold",
     result: {
@@ -505,6 +509,10 @@ export function planImprovementAnalysis(
   now: Date,
   datasetApprovals: readonly ImprovementAnalysisDatasetApproval[] = noImprovementAnalysisDatasetApprovals
 ): ImprovementAnalysisPlan {
+  // Analysis approval is per account: an unapproved non-synthetic account's rows are never evaluated,
+  // so no derived metric (opportunity, comparison, evidence counts) can leave this function.
+  const dataPosture = improvementAnalysisDataPosture(scope, datasetApprovals);
+  if (dataPosture === null) return hold("posture_hold");
   if (snapshot.rows.length > improvementAnalysisMaxConfigurationVersions) return hold("data_ambiguity_hold");
 
   // Explicit baseline: only runs labeled builtin.v1 count. Other non-proposal versions (for example
@@ -568,9 +576,6 @@ export function planImprovementAnalysis(
   const expiresAtMs = utcStartOfDay(Math.max(...lastEventTimes)) + improvementAnalysisCandidateTtlDays * dayMs;
   if (expiresAtMs <= now.getTime()) return hold("stale_evidence_hold", opportunity, comparison, candidateEvidence);
   const expiresAt = new Date(expiresAtMs).toISOString();
-
-  const dataPosture = improvementAnalysisDataPosture(scope, datasetApprovals);
-  if (dataPosture === null) return hold("posture_hold", opportunity, comparison, candidateEvidence);
 
   const fingerprint = createHash("sha256")
     .update(
@@ -672,6 +677,10 @@ export function improvementAnalysisReceiptIdForDataset(datasetId: string): strin
  * queued behind another run across a candidate's expiry therefore plans and reports with the time
  * it actually ran, never with the time it was requested (the store's snapshot and open-candidate
  * expiry predicates use statement time for the same reason).
+ *
+ * The dataset posture is decided from server config BEFORE the session opens: an unapproved
+ * non-synthetic account returns posture_hold (no metrics) without the store ever being called, so
+ * no lock is taken and no event row is read for it.
  */
 export async function runImprovementAnalysis(
   store: ImprovementStore,
@@ -679,6 +688,7 @@ export async function runImprovementAnalysis(
   clock: () => Date = () => new Date(),
   datasetApprovals: readonly ImprovementAnalysisDatasetApproval[] = noImprovementAnalysisDatasetApprovals
 ): Promise<ImprovementAnalysisRunOutcome> {
+  if (improvementAnalysisDataPosture(scope, datasetApprovals) === null) return hold("posture_hold").result;
   return store.withExclusiveAnalysisRun(scope, async (session) => {
     const snapshot = await session.getOpportunitySnapshot();
     const refusal = improvementSnapshotRefusal(snapshot);

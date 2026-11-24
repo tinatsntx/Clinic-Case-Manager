@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { buildApp } from "../src/app";
+import { testConfig } from "../src/config";
+import type { CaseProofAccountMembershipRecord, CaseProofAccountStore } from "../src/platform/caseProofAccountStoreContract";
 import {
   improvementAnalysisReadableEventColumns,
   planImprovementAnalysis,
@@ -8,14 +11,17 @@ import {
   type ImprovementAnalysisCandidateRecord
 } from "../src/platform/improvementAnalysisRun";
 import {
+  improvementEventBatchSchemaVersion,
   improvementEventSchemaVersion,
+  improvementMaxCaptureAgeMs,
   improvementSchemaVersion,
   type ImprovementCandidateInput,
   type ImprovementEventInput
 } from "../src/platform/improvementContracts";
 import {
   ImprovementEventReplayConflictError,
-  type ImprovementAccountScope
+  type ImprovementAccountScope,
+  type ImprovementAnalysisSession
 } from "../src/platform/improvementStore";
 import {
   improvementAnalysisOpenCandidatesSql,
@@ -23,6 +29,11 @@ import {
   improvementAnalysisRunLockKey,
   improvementAnalysisStoredDatasetSql,
   improvementAnalysisSupersedeCandidateSql,
+  improvementEventReplayKeyFingerprintSql,
+  improvementEventReplayKeyInsertSql,
+  improvementEventReplayKeyRetentionAccountSql,
+  improvementEventRetentionAccountSql,
+  improvementEventRetentionGlobalSql,
   improvementOpportunitySnapshotEventColumns,
   improvementOpportunitySnapshotEventsSql,
   improvementOpportunitySnapshotSafetySql,
@@ -71,13 +82,26 @@ function event(): ImprovementEventInput {
 
 class EventTransaction implements ImprovementTransactionClient {
   readonly queries: Array<{ text: string; values?: unknown[] }> = [];
+  /** Raw improvement_events rows (event_id -> fingerprint); tests clear it to simulate raw expiry. */
   readonly eventFingerprints = new Map<string, string>();
+  /** improvement_event_replay_keys rows (event_id -> fingerprint), retained past raw expiry. */
+  readonly replayKeys = new Map<string, string>();
   releaseCount = 0;
 
   async query(text: string, values?: unknown[]) {
     this.queries.push({ text, values });
-    if (/DELETE FROM improvement_events/iu.test(text) && /RETURNING event_id/iu.test(text)) {
-      return { rows: [{ event_id: "expired" }] };
+    if (/DELETE FROM improvement_events/iu.test(text) && /COUNT\(\*\) AS expired_pruned FROM expired/u.test(text)) {
+      return { rows: [{ expired_pruned: "1" }] };
+    }
+    if (text === improvementEventReplayKeyInsertSql) {
+      const eventId = String(values?.[3]);
+      if (this.replayKeys.has(eventId)) return { rows: [] };
+      this.replayKeys.set(eventId, String(values?.[4]));
+      return { rows: [{ event_id: eventId }] };
+    }
+    if (text === improvementEventReplayKeyFingerprintSql) {
+      const fingerprint = this.replayKeys.get(String(values?.[1]));
+      return { rows: fingerprint ? [{ event_fingerprint: fingerprint }] : [] };
     }
     if (/INSERT INTO improvement_events/iu.test(text)) {
       const eventId = String(values?.[3]);
@@ -630,8 +654,9 @@ class AnalysisTransaction implements ImprovementTransactionClient {
       return { rows: [] };
     }
     if (/DELETE FROM improvement_events WHERE expires_at <= CURRENT_TIMESTAMP/u.test(text)) {
+      const before = this.tables.events.length;
       this.tables.events = this.tables.events.filter((row) => row.expires_at.getTime() > Date.now());
-      return { rows: [] };
+      return { rows: [{ expired_pruned: String(before - this.tables.events.length) }] };
     }
     if (text === improvementAnalysisOpenCandidatesSql) return { rows: this.openRows };
     if (text === improvementAnalysisSupersedeCandidateSql) {
@@ -873,16 +898,118 @@ describe("Postgres improvement store", () => {
     const result = await store.appendEvents(scope, "a".repeat(64), [event(), event()]);
 
     expect(result).toEqual({ accepted: 1, duplicates: 1, expiredPruned: 1 });
-    expect(pool.transaction.queries.filter((query) => /INSERT INTO improvement_events/iu.test(query.text))).toHaveLength(2);
+    // The in-batch duplicate stops at its replay key: one raw insert, one aggregate insert.
+    expect(pool.transaction.queries.filter((query) => query.text === improvementEventReplayKeyInsertSql)).toHaveLength(2);
+    expect(pool.transaction.queries.filter((query) => /INSERT INTO improvement_events/iu.test(query.text))).toHaveLength(1);
     expect(pool.transaction.queries.filter((query) => /INSERT INTO improvement_daily_aggregates/iu.test(query.text))).toHaveLength(1);
     const insert = pool.transaction.queries.find((query) => /INSERT INTO improvement_events/iu.test(query.text));
     expect(insert?.values).toContain("ccm.improvementEvent.v1");
     expect(insert?.values).toContain("20400");
     expect(insert?.values).toContain("safe-model.v1");
     expect(insert?.values).not.toContain(scope.userId);
-    expect(insert?.text).toContain("$7::timestamptz + INTERVAL '90 days'");
+    expect(insert?.text).toContain("GREATEST($7::timestamptz, CURRENT_TIMESTAMP) + INTERVAL '90 days'");
+    expect(insert?.text).not.toContain("$7::timestamptz + INTERVAL '90 days'");
     expect(pool.transaction.queries.some((query) => /expires_on <= CURRENT_DATE/iu.test(query.text))).toBe(true);
+    // The request-path prune removes only rows already past their expiry, BEFORE this batch's inserts.
+    const texts = pool.transaction.queries.map((query) => query.text);
+    const prune = texts.findIndex((text) => /DELETE FROM improvement_events WHERE account_id = \$1 AND expires_at <= CURRENT_TIMESTAMP/u.test(text));
+    expect(prune).toBeGreaterThanOrEqual(0);
+    expect(prune).toBeLessThan(texts.findIndex((text) => /INSERT INTO improvement_events/u.test(text)));
     expect(pool.transaction.releaseCount).toBe(1);
+  });
+
+  it("acknowledges a retry after the raw row expired as a duplicate and never re-adds it to the daily aggregate", async () => {
+    // Scenario: the server committed the batch, the device missed the 202, and retried 91+ days later,
+    // after raw retention removed the event row (and its raw (account_id, event_id) key). The replay
+    // key (migration 042) is still retained because the occurred-day aggregate still is.
+    const pool = new EventPool();
+    const store = new PostgresImprovementStore(pool);
+    const aggregateInserts = () =>
+      pool.transaction.queries.filter((query) => /INSERT INTO improvement_daily_aggregates/iu.test(query.text)).length;
+    expect(await store.appendEvents(scope, "a".repeat(64), [event()])).toMatchObject({ accepted: 1, duplicates: 0 });
+    expect(aggregateInserts()).toBe(1);
+
+    pool.transaction.eventFingerprints.clear(); // raw retention ran: the raw row is gone
+    const rawInsertsBefore = pool.transaction.queries.filter((query) => /INSERT INTO improvement_events/iu.test(query.text)).length;
+    expect(await store.appendEvents(scope, "a".repeat(64), [event()])).toMatchObject({ accepted: 0, duplicates: 1 });
+    expect(aggregateInserts()).toBe(1);
+    expect(pool.transaction.queries.filter((query) => /INSERT INTO improvement_events/iu.test(query.text))).toHaveLength(rawInsertsBefore);
+
+    // A different payload under the same event id after raw expiry is still a replay conflict.
+    await expect(store.appendEvents(scope, "a".repeat(64), [{ ...event(), eventType: "ai_failed" }])).rejects.toBeInstanceOf(
+      ImprovementEventReplayConflictError
+    );
+    expect(aggregateInserts()).toBe(1);
+  });
+
+  it("keeps replay keys until both raw and aggregate retention passed, and carries legacy rows' keys over on prune", () => {
+    // Key expiry uses exactly the raw row's and the aggregate row's expiry expressions.
+    expect(improvementEventReplayKeyInsertSql).toContain("GREATEST($6::timestamptz, CURRENT_TIMESTAMP) + INTERVAL '90 days'");
+    expect(improvementEventReplayKeyInsertSql).toContain("($6::timestamptz::date + INTERVAL '13 months')::date");
+    expect(improvementEventReplayKeyInsertSql).toMatch(/ON CONFLICT \(account_id, event_id\) DO NOTHING\s+RETURNING event_id$/u);
+    expect(improvementEventReplayKeyRetentionAccountSql).toBe(
+      "DELETE FROM improvement_event_replay_keys WHERE account_id = $1 AND raw_expires_at <= CURRENT_TIMESTAMP AND aggregate_expires_on <= CURRENT_DATE"
+    );
+    for (const retention of [improvementEventRetentionGlobalSql, improvementEventRetentionAccountSql]) {
+      expect(retention).toMatch(/^WITH expired AS \(\s+DELETE FROM improvement_events WHERE /u);
+      expect(retention).toContain("INSERT INTO improvement_event_replay_keys");
+      expect(retention).toContain("WHERE (occurred_at::date + INTERVAL '13 months')::date > CURRENT_DATE");
+      expect(retention).toContain("ON CONFLICT (account_id, event_id) DO NOTHING");
+    }
+    expect(improvementEventRetentionAccountSql).toContain("DELETE FROM improvement_events WHERE account_id = $1 AND expires_at <= CURRENT_TIMESTAMP");
+    expect(improvementEventRetentionGlobalSql).toContain("DELETE FROM improvement_events WHERE expires_at <= CURRENT_TIMESTAMP");
+  });
+
+  it("returns one COUNT(*) scalar from raw retention, never the deleted event ids (carry-over in the same statement)", async () => {
+    for (const retention of [improvementEventRetentionGlobalSql, improvementEventRetentionAccountSql]) {
+      // The statement's only output is a single aggregate row; the deleted ids stay inside PostgreSQL.
+      expect(retention).toMatch(/\)\nSELECT COUNT\(\*\) AS expired_pruned FROM expired$/u);
+      expect(retention).not.toMatch(/SELECT event_id FROM expired/u);
+      // Exactly one RETURNING (the CTE feeding the count and the carry-over), no ids returned to Node.
+      expect(retention.match(/\bRETURNING\b/gu)).toHaveLength(1);
+      expect(retention.indexOf("INSERT INTO improvement_event_replay_keys")).toBeLessThan(retention.indexOf("SELECT COUNT(*)"));
+    }
+    // The ingest receipt's expiredPruned is that scalar, not a row count.
+    const pool = new EventPool();
+    const store = new PostgresImprovementStore(pool);
+    const original = pool.transaction.query.bind(pool.transaction);
+    pool.transaction.query = async (text: string, values?: unknown[]) =>
+      text === improvementEventRetentionAccountSql ? (pool.transaction.queries.push({ text, values }), { rows: [{ expired_pruned: "4321" }] }) : original(text, values);
+    // COUNT(*) is bigint, which pg returns as a decimal string; the receipt carries it as a number.
+    expect(await store.appendEvents(scope, "a".repeat(64), [event()])).toEqual({ accepted: 1, duplicates: 0, expiredPruned: 4_321 });
+    // A malformed result (e.g. an id list from an older statement shape) fails closed and rolls back.
+    pool.transaction.query = async (text: string, values?: unknown[]) =>
+      text === improvementEventRetentionAccountSql ? { rows: [{ event_id: "x" }, { event_id: "y" }] } : original(text, values);
+    await expect(store.appendEvents(scope, "a".repeat(64), [event()])).rejects.toThrow("exactly one count row");
+  });
+
+  it("stores a batch mixing a 120-day-old queued event with fresh events, with receipt-anchored expiry", async () => {
+    const pool = new EventPool();
+    const store = new PostgresImprovementStore(pool);
+    const dayMs = 24 * 60 * 60 * 1_000;
+    const events = [
+      { ...event(), eventId: "30000000-0000-4000-8000-0000000000c1", occurredAt: new Date(Date.now() - 124 * dayMs).toISOString() },
+      { ...event(), eventId: "30000000-0000-4000-8000-0000000000c2", occurredAt: new Date(Date.now() - 95 * dayMs).toISOString() },
+      { ...event(), eventId: "30000000-0000-4000-8000-0000000000c3", occurredAt: new Date(Date.now() - 60_000).toISOString() }
+    ];
+    const result = await store.appendEvents(scope, "a".repeat(64), events);
+
+    // expiredPruned counts the fake's one pre-existing expired row, never an event of this batch.
+    expect(result).toEqual({ accepted: 3, duplicates: 0, expiredPruned: 1 });
+    const inserts = pool.transaction.queries.filter((query) => /INSERT INTO improvement_events/iu.test(query.text));
+    expect(inserts.map((query) => query.values?.[6])).toEqual(events.map((sent) => sent.occurredAt));
+    for (const insert of inserts) {
+      // Expiry is 90 days after the later of occurredAt and server receipt, never occurredAt alone,
+      // so an old event is not stored already expired; received_at is the same transaction time.
+      expect(insert.text).toMatch(/occurred_at, received_at, expires_at,/u);
+      expect(insert.text).toContain("$7, CURRENT_TIMESTAMP,");
+      expect(insert.text).toContain("GREATEST($7::timestamptz, CURRENT_TIMESTAMP) + INTERVAL '90 days'");
+    }
+    expect(pool.transaction.queries.filter((query) => /INSERT INTO improvement_daily_aggregates/iu.test(query.text))).toHaveLength(3);
+    const texts = pool.transaction.queries.map((query) => query.text);
+    const lastDelete = texts.reduce((last, text, index) => (/^\s*DELETE\b/iu.test(text) ? index : last), -1);
+    expect(lastDelete).toBeLessThan(texts.findIndex((text) => /INSERT INTO improvement_events/u.test(text)));
+    expect(pool.transaction.queries.some((query) => query.text === "COMMIT")).toBe(true);
   });
 
   it("rolls back a conflicting replay instead of treating it as an idempotent duplicate", async () => {
@@ -1484,8 +1611,11 @@ describe("Postgres improvement store", () => {
   it("judges snapshot window/retention and open-candidate expiry at statement time, not transaction start", () => {
     // Inside an analysis session these statements run after the account analysis-run lock wait;
     // CURRENT_TIMESTAMP would still be the (earlier) BEGIN time of a run that queued across an expiry.
-    expect(improvementOpportunitySnapshotEventsSql).toContain("AND occurred_at >= statement_timestamp() - INTERVAL '90 days'");
     expect(improvementOpportunitySnapshotEventsSql).toContain("AND expires_at > statement_timestamp()");
+    // The window IS the receipt-anchored retention predicate (migration 041): no separate occurred_at
+    // lower bound, so a retained backlog event (delivered today, occurred 120 days ago) is analyzed.
+    expect(improvementOpportunitySnapshotEventsSql).not.toMatch(/occurred_at\s*>=?\s*statement_timestamp\(\)/u);
+    expect(improvementOpportunitySnapshotEventsSql).not.toContain("INTERVAL '90 days'");
     expect(improvementOpportunitySnapshotEventsSql).not.toContain("CURRENT_TIMESTAMP");
     expect(improvementAnalysisOpenCandidatesSql).toContain("candidate.expires_at > statement_timestamp()");
     expect(improvementAnalysisOpenCandidatesSql).not.toContain("CURRENT_TIMESTAMP");
@@ -1784,5 +1914,352 @@ describe("Postgres improvement store", () => {
       } as never)
     ).toEqual({ status: "blocked", revision: null });
     expect(pool.transaction.queries).toEqual([]);
+  });
+});
+
+/**
+ * AnalysisTransaction that also enforces migration 035's SECOND unique key on datasets,
+ * (account_id, dataset_version), the way PostgreSQL does: an INSERT whose ON CONFLICT names only
+ * (account_id, dataset_id) raises unique_violation 23505 when the version already belongs to a
+ * different dataset id; a bare ON CONFLICT DO NOTHING skips the row instead.
+ */
+class VersionUniqueTransaction extends AnalysisTransaction {
+  constructor(existingDataset: { datasetId: string; datasetVersion: string }) {
+    super();
+    this.tables.datasets.set(existingDataset.datasetId, {
+      dataset_version: existingDataset.datasetVersion,
+      data_posture: "synthetic",
+      fixture_count: 1,
+      status: "frozen"
+    });
+  }
+  override async query(text: string, values: unknown[] = []) {
+    if (/INSERT INTO improvement_evaluation_datasets/iu.test(text)) {
+      const datasetId = String(values[3]);
+      const versionTaken = [...this.tables.datasets.entries()].some(
+        ([id, row]) => id !== datasetId && row.dataset_version === values[4]
+      );
+      if (versionTaken) {
+        this.queries.push({ text, values });
+        if (/ON CONFLICT \(account_id, dataset_id\)/u.test(text)) {
+          throw Object.assign(new Error("duplicate key value violates unique constraint"), { code: "23505" });
+        }
+        return { rows: [] };
+      }
+    }
+    return super.query(text, values);
+  }
+}
+
+const collidingDatasetId = "60000000-0000-4000-8000-0000000000d1";
+
+describe("Postgres improvement store: dataset version collision (migration 035 UNIQUE (account_id, dataset_version))", () => {
+  it("rolls the whole analysis write back as blocked, with no partial writes, when the planned version belongs to another dataset id", async () => {
+    const record = analysisRecord();
+    const transaction = new VersionUniqueTransaction({ datasetId: collidingDatasetId, datasetVersion: record.dataset.datasetVersion });
+    const store = new PostgresImprovementStore(new AnalysisPool(transaction));
+    expect(await store.recordAnalysisCandidate(syntheticAdminScope, record)).toEqual({ status: "blocked" });
+    const texts = transaction.queries.map((query) => query.text);
+    const datasetInsert = texts.find((text) => /INSERT INTO improvement_evaluation_datasets/u.test(text));
+    expect(datasetInsert).toMatch(/ON CONFLICT DO NOTHING/u);
+    expect(datasetInsert).not.toMatch(/ON CONFLICT \(/u);
+    expect(texts.at(-1)).toBe("ROLLBACK");
+    expect(texts).not.toContain("COMMIT");
+    // Nothing staged survives: only the pre-existing colliding dataset remains.
+    expect([...transaction.datasets.keys()]).toEqual([collidingDatasetId]);
+    expect(transaction.receipts.size).toBe(0);
+    expect(transaction.candidates.size).toBe(0);
+    expect(transaction.tables.configs.size).toBe(0);
+    expect(texts.some((text) => /INSERT INTO improvement_evaluation_receipts|INSERT INTO improvement_candidates/u.test(text))).toBe(false);
+  });
+
+  it("returns 409 from the analysis-run route (not a 500) with no partial writes for a same-version, different-id collision", async () => {
+    const accountId = "10000000-0000-4000-8000-0000000000e9";
+    const actorId = "synthetic-analysis-route-admin";
+    const routeScope: ImprovementAccountScope = { accountId, accountKind: "demo", userId: actorId, membershipRole: "owner", synthetic: true };
+    const fixture = analysisSnapshot([lowCompletionBaseline, improvedCandidate]);
+    // The route plans with the clock read inside the run; the dataset version depends only on the
+    // evidence, so planning the same fixture now yields the version the route will write.
+    const plan = planImprovementAnalysis(routeScope, fixture, new Date());
+    if (plan.kind !== "record") throw new Error("fixture must produce a record");
+    const transaction = new VersionUniqueTransaction({ datasetId: collidingDatasetId, datasetVersion: plan.record.dataset.datasetVersion });
+
+    /** The real Postgres store write path; only the snapshot read is replaced by the synthetic fixture. */
+    class FixtureSnapshotStore extends PostgresImprovementStore {
+      override async withExclusiveAnalysisRun<T>(scope: ImprovementAccountScope, operation: (session: ImprovementAnalysisSession) => Promise<T>) {
+        return super.withExclusiveAnalysisRun(scope, (session) =>
+          operation(Object.freeze({ ...session, getOpportunitySnapshot: async () => fixture }))
+        );
+      }
+    }
+    const membership: CaseProofAccountMembershipRecord = {
+      membershipId: "20000000-0000-4000-8000-0000000000e9",
+      accountId,
+      accountKind: "demo",
+      userId: actorId,
+      role: "owner",
+      membershipStatus: "active",
+      synthetic: true,
+      createdAt: "2026-08-20T00:00:00.000Z",
+      updatedAt: "2026-08-20T00:00:00.000Z",
+      deletedAt: null,
+      deleted: false,
+      active: true
+    };
+    const accounts = {
+      listMembershipsForUser: async () => [membership],
+      getAccountById: async () => null,
+      getMembership: async () => null,
+      getMembershipForUser: async () => null
+    } as unknown as CaseProofAccountStore;
+    const app = buildApp({
+      config: testConfig({ improvementSystemEnabled: true, improvementHashSecret: "synthetic-improvement-hash-secret-for-tests" }),
+      caseProofAccountStore: accounts,
+      improvementStore: new FixtureSnapshotStore(new AnalysisPool(transaction))
+    });
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/v1/improvement/admin/analysis-runs",
+        headers: { "x-dev-user": actorId, "x-dev-role": "viewer" },
+        payload: { schemaVersion: improvementSchemaVersion }
+      });
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({ error: "improvement_transition_blocked" });
+    } finally {
+      await app.close();
+    }
+    const texts = transaction.queries.map((query) => query.text);
+    expect(texts.some((text) => /INSERT INTO improvement_evaluation_datasets/u.test(text))).toBe(true);
+    expect(texts.at(-1)).toBe("ROLLBACK");
+    expect(texts).not.toContain("COMMIT");
+    expect([...transaction.datasets.keys()]).toEqual([collidingDatasetId]);
+    expect(transaction.receipts.size).toBe(0);
+    expect(transaction.candidates.size).toBe(0);
+    expect(transaction.tables.configs.size).toBe(0);
+    expect(transaction.releaseCount).toBe(1);
+  });
+
+  it("control: the previous (account_id, dataset_id)-only conflict target raises unique_violation on the same collision", async () => {
+    const record = analysisRecord();
+    const transaction = new VersionUniqueTransaction({ datasetId: collidingDatasetId, datasetVersion: record.dataset.datasetVersion });
+    await expect(
+      transaction.query(
+        "INSERT INTO improvement_evaluation_datasets (account_id) VALUES ($1) ON CONFLICT (account_id, dataset_id) DO NOTHING",
+        [syntheticAdminScope.accountId, "demo", true, record.dataset.datasetId, record.dataset.datasetVersion, "synthetic", 1]
+      )
+    ).rejects.toMatchObject({ code: "23505" });
+  });
+});
+
+describe("Postgres improvement store: daily aggregates for old events", () => {
+  it("age-rejects a 400-day-old event outright and keeps the 13-month aggregate guard as a defensive WHERE", async () => {
+    const pool = new EventPool();
+    const store = new PostgresImprovementStore(pool);
+    const dayMs = 24 * 60 * 60 * 1_000;
+    // Past the 180-day capture-age cap: no replay key, no raw row, no aggregate; counted as a duplicate.
+    const rejected = await store.appendEvents(scope, "a".repeat(64), [
+      { ...event(), eventId: "30000000-0000-4000-8000-0000000000f1", occurredAt: new Date(Date.now() - 400 * dayMs).toISOString() }
+    ]);
+    expect(rejected).toMatchObject({ accepted: 0, duplicates: 1 });
+    expect(
+      pool.transaction.queries.filter(
+        (query) =>
+          query.text === improvementEventReplayKeyInsertSql ||
+          /INSERT INTO improvement_events|INSERT INTO improvement_daily_aggregates/u.test(query.text)
+      )
+    ).toEqual([]);
+
+    const result = await store.appendEvents(scope, "a".repeat(64), [
+      { ...event(), eventId: "30000000-0000-4000-8000-0000000000f2", occurredAt: new Date(Date.now() - 179 * dayMs).toISOString() }
+    ]);
+    expect(result).toMatchObject({ accepted: 1, duplicates: 0 });
+    const texts = pool.transaction.queries.map((query) => query.text);
+    expect(texts.filter((text) => /INSERT INTO improvement_events/u.test(text))).toHaveLength(1);
+    const aggregate = texts.find((text) => /INSERT INTO improvement_daily_aggregates/u.test(text)) ?? "";
+    // The guard is the generated expires_on expression of migration 035 (aggregate_day + 13 months)
+    // compared with the same CURRENT_DATE the prune uses ("expires_on <= CURRENT_DATE" is expired).
+    const migration = readFileSync(resolve(__dirname, "../src/db/migrations/035_bounded_improvement_system.sql"), "utf8");
+    expect(migration).toContain("expires_on date GENERATED ALWAYS AS ((aggregate_day + INTERVAL '13 months')::date) STORED");
+    expect(aggregate).toMatch(/SELECT \$1::uuid,[\s\S]*\$4::timestamptz::date,[\s\S]*WHERE \(\$4::timestamptz::date \+ INTERVAL '13 months'\)::date > CURRENT_DATE\s+ON CONFLICT/u);
+    expect(aggregate).not.toMatch(/\bVALUES\b/u);
+    expect(texts.at(-1)).toBe("COMMIT");
+  });
+});
+
+describe("Postgres improvement store: 180-day capture-age cap", () => {
+  const dayMs = 24 * 60 * 60 * 1_000;
+  const pinnedNow = Date.parse("2026-11-23T12:00:00.000Z");
+  const ago = (ms: number) => new Date(pinnedNow - ms).toISOString();
+  const withId = (suffix: string, occurredAt: string) => ({
+    ...event(),
+    eventId: `30000000-0000-4000-8000-${suffix.padStart(12, "0")}`,
+    occurredAt
+  });
+  const inserts = (pool: EventPool, pattern: RegExp | "replay_key") =>
+    pool.transaction.queries.filter((query) =>
+      pattern === "replay_key" ? query.text === improvementEventReplayKeyInsertSql : pattern.test(query.text)
+    );
+
+  it("stores a ~95-day-old event with receipt-anchored expiry", async () => {
+    const pool = new EventPool();
+    const store = new PostgresImprovementStore(pool, () => pinnedNow);
+    expect(await store.appendEvents(scope, "a".repeat(64), [withId("95", ago(95 * dayMs))])).toMatchObject({ accepted: 1, duplicates: 0 });
+    const raw = inserts(pool, /INSERT INTO improvement_events/u);
+    expect(raw).toHaveLength(1);
+    expect(raw[0].text).toContain("GREATEST($7::timestamptz, CURRENT_TIMESTAMP) + INTERVAL '90 days'");
+  });
+
+  it("accepts exactly 180 days and age-rejects 180 days + 1 ms with no replay key, raw row, or aggregate", async () => {
+    const pool = new EventPool();
+    const store = new PostgresImprovementStore(pool, () => pinnedNow);
+    const boundary = withId("b0", ago(180 * dayMs));
+    const past = withId("b1", ago(180 * dayMs + 1));
+    const pastSecond = withId("b2", ago(180 * dayMs + 1_000));
+    const result = await store.appendEvents(scope, "a".repeat(64), [past, boundary, pastSecond]);
+    expect(result).toMatchObject({ accepted: 1, duplicates: 2 });
+    expect(result.accepted + result.duplicates).toBe(3);
+    const keyed = inserts(pool, "replay_key");
+    expect(keyed.map((query) => query.values?.[3])).toEqual([boundary.eventId]);
+    expect(inserts(pool, /INSERT INTO improvement_events/u).map((query) => query.values?.[3])).toEqual([boundary.eventId]);
+    expect(inserts(pool, /INSERT INTO improvement_daily_aggregates/u)).toHaveLength(1);
+    expect(pool.transaction.queries.at(-1)?.text).toBe("COMMIT");
+  });
+
+  it("stores the ~95-day and fresh events of a mixed batch and age-rejects the >180-day one; a replay of it stays rejected", async () => {
+    const pool = new EventPool();
+    const store = new PostgresImprovementStore(pool, () => pinnedNow);
+    const batch = [withId("a1", ago(95 * dayMs)), withId("a2", ago(181 * dayMs)), withId("a3", ago(60_000))];
+    const result = await store.appendEvents(scope, "a".repeat(64), batch);
+    expect(result).toMatchObject({ accepted: 2, duplicates: 1 });
+    expect(result.accepted + result.duplicates).toBe(batch.length);
+    expect(inserts(pool, /INSERT INTO improvement_events/u).map((query) => query.values?.[3])).toEqual([batch[0].eventId, batch[2].eventId]);
+
+    const later = withId("a4", ago(1_000));
+    const replay = await store.appendEvents(scope, "a".repeat(64), [batch[1], later]);
+    expect(replay).toMatchObject({ accepted: 1, duplicates: 1 });
+    expect(inserts(pool, "replay_key").map((query) => query.values?.[3])).not.toContain(batch[1].eventId);
+    expect(inserts(pool, /INSERT INTO improvement_events/u).map((query) => query.values?.[3])).toEqual([
+      batch[0].eventId,
+      batch[2].eventId,
+      later.eventId
+    ]);
+  });
+
+  it("runs the transaction, retention included, for an all-too-old batch and returns accepted 0 / duplicates N", async () => {
+    const pool = new EventPool();
+    const store = new PostgresImprovementStore(pool, () => pinnedNow);
+    const batch = [withId("d1", ago(181 * dayMs)), withId("d2", ago(400 * dayMs)), withId("d3", "0001-01-01T00:00:00.000Z")];
+    expect(await store.appendEvents(scope, "a".repeat(64), batch)).toEqual({ accepted: 0, duplicates: 3, expiredPruned: 1 });
+    const texts = pool.transaction.queries.map((query) => query.text);
+    expect(texts).toContain(improvementEventRetentionAccountSql);
+    expect(texts).toContain(improvementEventReplayKeyRetentionAccountSql);
+    expect(inserts(pool, "replay_key")).toEqual([]);
+    expect(inserts(pool, /INSERT INTO improvement_events|INSERT INTO improvement_daily_aggregates/u)).toEqual([]);
+    expect(texts.at(-1)).toBe("COMMIT");
+  });
+
+  it("reads its clock exactly once per appendEvents call", async () => {
+    const pool = new EventPool();
+    let reads = 0;
+    // Each read moves the clock 1 ms; with one read the boundary event is judged at pinnedNow exactly.
+    const store = new PostgresImprovementStore(pool, () => pinnedNow + reads++);
+    const boundary = withId("e8", ago(180 * dayMs));
+    const fresh = withId("e9", ago(1_000));
+    expect(await store.appendEvents(scope, "a".repeat(64), [boundary, fresh])).toMatchObject({ accepted: 2, duplicates: 0 });
+    expect(reads).toBe(1);
+  });
+
+  describe("route to store: the boundary is decided on the store clock at appendEvents, not the route's earlier clock", () => {
+    const routeActorId = "synthetic-capture-age-route-user";
+    const routeMembership: CaseProofAccountMembershipRecord = {
+      membershipId: "20000000-0000-4000-8000-0000000000c1",
+      accountId,
+      accountKind: "demo",
+      userId: routeActorId,
+      role: "operator",
+      membershipStatus: "active",
+      synthetic: true,
+      createdAt: "2026-08-20T00:00:00.000Z",
+      updatedAt: "2026-08-20T00:00:00.000Z",
+      deletedAt: null,
+      deleted: false,
+      active: true
+    };
+    // The HTTP route reads Date.now() for the future-skew check, then awaits the account lookup
+    // (which advances the clock here), then calls appendEvents on a default-clock (Date.now) store.
+    const postThroughRoute = async (events: ImprovementEventInput[], lookupAdvanceMs: number) => {
+      let clock = pinnedNow;
+      const storeClockReads: number[] = [];
+      const spy = vi.spyOn(Date, "now").mockImplementation(() => clock);
+      const pool = new EventPool();
+      const store = new PostgresImprovementStore(pool, () => {
+        const now = Date.now();
+        storeClockReads.push(now);
+        return now;
+      });
+      const accounts = {
+        listMembershipsForUser: async () => {
+          clock += lookupAdvanceMs;
+          return [routeMembership];
+        },
+        getAccountById: async () => null,
+        getMembership: async () => null,
+        getMembershipForUser: async () => null
+      } as unknown as CaseProofAccountStore;
+      const app = buildApp({
+        config: testConfig({ improvementSystemEnabled: true, improvementHashSecret: "synthetic-improvement-hash-secret-for-tests" }),
+        caseProofAccountStore: accounts,
+        improvementStore: store
+      });
+      try {
+        const response = await app.inject({
+          method: "POST",
+          url: "/v1/improvement/events/batch",
+          headers: { "x-dev-user": routeActorId, "x-dev-role": "viewer" },
+          payload: { schemaVersion: improvementEventBatchSchemaVersion, events }
+        });
+        return { response, pool, storeClockReads };
+      } finally {
+        spy.mockRestore();
+        await app.close();
+      }
+    };
+
+    it("stores an event that is exactly 180 days old at appendEvents (180 days - 5 ms at validation, 5 ms lookup)", async () => {
+      const sent = withId("c0", ago(180 * dayMs - 5));
+      const { response, pool, storeClockReads } = await postThroughRoute([sent], 5);
+      expect(storeClockReads).toEqual([pinnedNow + 5]);
+      expect(storeClockReads[0] - Date.parse(sent.occurredAt)).toBe(improvementMaxCaptureAgeMs);
+      expect(response.statusCode).toBe(202);
+      expect(response.json()).toEqual({ schemaVersion: improvementEventBatchSchemaVersion, accepted: 1, duplicates: 0, expiredPruned: 1 });
+      expect(inserts(pool, "replay_key").map((query) => query.values?.[3])).toEqual([sent.eventId]);
+      expect(inserts(pool, /INSERT INTO improvement_events/u).map((query) => query.values?.[3])).toEqual([sent.eventId]);
+    });
+
+    it("age-rejects an event exactly 180 days old at validation that crossed the cutoff during a 1 ms lookup", async () => {
+      const sent = withId("c1", ago(180 * dayMs));
+      const { response, pool, storeClockReads } = await postThroughRoute([sent], 1);
+      // The route forwarded it to the store; the store's single clock read put it 1 ms past the cap.
+      expect(storeClockReads).toEqual([pinnedNow + 1]);
+      expect(storeClockReads[0] - Date.parse(sent.occurredAt)).toBe(improvementMaxCaptureAgeMs + 1);
+      expect(response.statusCode).toBe(202);
+      expect(response.json()).toEqual({ schemaVersion: improvementEventBatchSchemaVersion, accepted: 0, duplicates: 1, expiredPruned: 1 });
+      expect(inserts(pool, "replay_key")).toEqual([]);
+      expect(inserts(pool, /INSERT INTO improvement_events|INSERT INTO improvement_daily_aggregates/u)).toEqual([]);
+      // The store path still ran (retention, commit) for the all-too-old batch.
+      expect(pool.transaction.queries.map((query) => query.text)).toContain(improvementEventRetentionAccountSql);
+      expect(pool.transaction.queries.at(-1)?.text).toBe("COMMIT");
+    });
+  });
+
+  it("uses the process clock by default", async () => {
+    const pool = new EventPool();
+    const store = new PostgresImprovementStore(pool);
+    const now = Date.now();
+    expect(await store.appendEvents(scope, "a".repeat(64), [
+      { ...event(), eventId: "30000000-0000-4000-8000-0000000000e1", occurredAt: new Date(now - 181 * dayMs).toISOString() },
+      { ...event(), eventId: "30000000-0000-4000-8000-0000000000e2", occurredAt: new Date(now - 179 * dayMs).toISOString() }
+    ])).toMatchObject({ accepted: 1, duplicates: 1 });
   });
 });

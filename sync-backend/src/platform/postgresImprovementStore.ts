@@ -11,7 +11,8 @@ import type {
 import {
   builtinImprovementConfig,
   improvementSafetySignalSchema,
-  improvementSchemaVersion
+  improvementSchemaVersion,
+  partitionImprovementEventsByCaptureAge
 } from "./improvementContracts";
 import {
   improvementAnalysisBaselineConfigVersion,
@@ -84,8 +85,15 @@ export const improvementOpportunitySnapshotEventColumns: readonly string[] = Obj
 ]);
 
 /**
- * Per-configuration workflow counts over the account's 90-day event window, restricted to the
+ * Per-configuration workflow counts over the account's retained events, restricted to the
  * explicit baseline ($3) and the finite proposal versions ($2 holds both; $5 holds proposals only).
+ * The window is the retention predicate itself (expires_at > statement time), so analysis sees
+ * exactly what retention keeps: rows written since migration 041 expire 90 days after the later of
+ * occurred_at and server receipt (a backlog event delivered today with occurred_at 120 days ago is
+ * analyzed for 90 days), and older 035 rows keep expires_at = occurred_at + 90 days (the previous
+ * occurred_at window). The served-release checks below still compare occurred_at AND received_at,
+ * so an old event can only count as baseline evidence, never as canary evidence for a release that
+ * started after it occurred.
  * Runs are grouped by (configuration_version, workflow_run_id); the run UUID and contributor hash
  * never leave the database, and only aggregate counts are returned.
  *
@@ -97,7 +105,7 @@ export const improvementOpportunitySnapshotEventColumns: readonly string[] = Obj
  *   - the run's earliest occurred_at AND the server's receipt of its first event are both at or
  *     after the release's stage start and the contributor's assignment (so a workflow that happened
  *     before the contributor was served the release never counts, even when uploaded afterwards;
- *     ingestion accepts events up to 90 days old);
+ *     ingestion stores events up to the 180-day capture-age cap, so a delivered backlog can be old);
  *   - the run's latest occurred_at AND the server's receipt of its last event are both before the
  *     release's active window ended: its expiry, or, once no longer active, the earliest of its
  *     status transition (updated_at), any rollback receipt, and any successor stage start.
@@ -130,7 +138,6 @@ export const improvementOpportunitySnapshotEventsSql = `WITH runs AS (
   FROM improvement_events
   WHERE account_id = $1
     AND configuration_version = ANY($2::text[])
-    AND occurred_at >= statement_timestamp() - INTERVAL '90 days'
     AND expires_at > statement_timestamp()
   GROUP BY configuration_version, workflow_run_id
 ),
@@ -285,14 +292,95 @@ const storedCandidateColumns = `candidate_id, revision, status, change_kind, ris
        data_quality_status, correction_regression_status, rework_regression_status,
        error_regression_status, abandonment_regression_status, expires_at`;
 
+/**
+ * Replay keys (migration 042) outlive the raw event row so a late retry cannot count an event twice
+ * in its occurred-day aggregate. The raw row (and its (account_id, event_id) key) expires 90 days
+ * after receipt, but the aggregate it was counted into lives until aggregate_day + 13 months; a key
+ * is kept while EITHER retention is still ahead, i.e. for as long as a retry could still update that
+ * aggregate. raw_expires_at and aggregate_expires_on use exactly the expressions of
+ * improvement_events.expires_at and improvement_daily_aggregates.expires_on, in the same statement
+ * time and session TimeZone as the event and aggregate writes. A key holds only the client event
+ * UUID and the enum-only event fingerprint.
+ *
+ * The key is inserted FIRST for each event: the primary key serializes concurrent retries of one
+ * event (a second inserter waits for the first to commit, then conflicts), so exactly one of them
+ * writes the raw row and the aggregate.
+ */
+export const improvementEventReplayKeyInsertSql = `INSERT INTO improvement_event_replay_keys (
+  account_id, account_kind, synthetic, event_id, event_fingerprint, raw_expires_at, aggregate_expires_on
+) VALUES (
+  $1, $2, $3, $4, $5,
+  GREATEST($6::timestamptz, CURRENT_TIMESTAMP) + INTERVAL '90 days',
+  ($6::timestamptz::date + INTERVAL '13 months')::date
+)
+ON CONFLICT (account_id, event_id) DO NOTHING
+RETURNING event_id`;
+
+export const improvementEventReplayKeyFingerprintSql =
+  "SELECT event_fingerprint FROM improvement_event_replay_keys WHERE account_id = $1 AND event_id = $2";
+
+/** A key is deleted only once both the raw retention and the aggregate retention have passed. */
+const replayKeyExpiredPredicate = "raw_expires_at <= CURRENT_TIMESTAMP AND aggregate_expires_on <= CURRENT_DATE";
+
+/**
+ * Raw-event retention that carries each deleted row's replay key over (ON CONFLICT DO NOTHING) while
+ * its aggregate is still retained. Every key this server writes already exists from ingest; the
+ * carry-over covers a keyless row (one inserted after migration 042's backfill) only when THIS
+ * statement deletes it. A pre-042 server's own retention DELETE saves no key, so legacy ingest and
+ * maintenance must be drained before 042 on a database with prior collection (docs/bounded-continuous-improvement.md, "Rolling deploys"). Returns ONE row, `expired_pruned` (bigint), the number of deleted raw rows:
+ * a cleanup after downtime can delete a cross-account backlog, and no caller needs the ids, so they
+ * are never shipped to the API process. The carry-over stays in this same statement.
+ */
+function improvementEventRetentionSql(accountScoped: boolean): string {
+  const where = accountScoped ? "account_id = $1 AND expires_at <= CURRENT_TIMESTAMP" : "expires_at <= CURRENT_TIMESTAMP";
+  return `WITH expired AS (
+  DELETE FROM improvement_events WHERE ${where}
+  RETURNING event_id, account_id, account_kind, synthetic, event_fingerprint, occurred_at, expires_at
+), carried AS (
+  INSERT INTO improvement_event_replay_keys (
+    account_id, account_kind, synthetic, event_id, event_fingerprint, raw_expires_at, aggregate_expires_on
+  )
+  SELECT account_id, account_kind, synthetic, event_id, event_fingerprint, expires_at,
+         (occurred_at::date + INTERVAL '13 months')::date
+  FROM expired
+  WHERE (occurred_at::date + INTERVAL '13 months')::date > CURRENT_DATE
+  ON CONFLICT (account_id, event_id) DO NOTHING
+)
+SELECT COUNT(*) AS expired_pruned FROM expired`;
+}
+
+/** Global raw-event retention (scheduled maintenance and the in-transaction admin retention). */
+export const improvementEventRetentionGlobalSql = improvementEventRetentionSql(false);
+/** Account-scoped raw-event retention on the ingest path. */
+export const improvementEventRetentionAccountSql = improvementEventRetentionSql(true);
+export const improvementEventReplayKeyRetentionGlobalSql = `DELETE FROM improvement_event_replay_keys WHERE ${replayKeyExpiredPredicate}`;
+export const improvementEventReplayKeyRetentionAccountSql = `DELETE FROM improvement_event_replay_keys WHERE account_id = $1 AND ${replayKeyExpiredPredicate}`;
+
+/** The single scalar the raw-event retention statement returns (bigint: pg yields a decimal string). */
+function expiredPrunedFrom(rows: readonly Record<string, unknown>[]): number {
+  if (rows.length !== 1) throw new Error("Improvement event retention must return exactly one count row.");
+  const raw = rows[0].expired_pruned;
+  const count = typeof raw === "string" && /^\d+$/u.test(raw) ? Number(raw) : typeof raw === "number" ? raw : Number.NaN;
+  if (!Number.isSafeInteger(count) || count < 0) throw new Error("Improvement event retention returned an invalid count.");
+  return count;
+}
+
 export class PostgresImprovementStore implements ImprovementStore {
   private maintenanceTimer: ReturnType<typeof setInterval> | null = null;
 
-  constructor(private readonly pool: ImprovementConnectionProvider) {}
+  /**
+   * `nowMs` is the server clock the capture-age cap (improvementMaxCaptureAgeMs) is measured on.
+   * Production uses the process clock, the same one the ingest route checks; tests may pin it.
+   */
+  constructor(
+    private readonly pool: ImprovementConnectionProvider,
+    private readonly nowMs: () => number = () => Date.now()
+  ) {}
 
   async runMaintenance(): Promise<void> {
-    await this.pool.query("DELETE FROM improvement_events WHERE expires_at <= CURRENT_TIMESTAMP");
+    await this.pool.query(improvementEventRetentionGlobalSql);
     await this.pool.query("DELETE FROM improvement_daily_aggregates WHERE expires_on <= CURRENT_DATE");
+    await this.pool.query(improvementEventReplayKeyRetentionGlobalSql);
     await this.pool.query(
       "UPDATE improvement_releases SET status = 'expired', updated_at = CURRENT_TIMESTAMP WHERE status = 'active' AND expires_at <= CURRENT_TIMESTAMP"
     );
@@ -320,27 +408,60 @@ export class PostgresImprovementStore implements ImprovementStore {
     contributorHash: string,
     events: readonly ImprovementEventInput[]
   ): Promise<ImprovementEventWriteResult> {
+    // Retention is anchored on server receipt (migration 041): expires_at = GREATEST(occurredAt,
+    // received_at) + 90 days, with received_at and expires_at taken from the same transaction
+    // timestamp, so an event that waited in a device outbox for 90+ days is kept for 90 days after it
+    // arrives instead of arriving already expired. The analysis snapshot selects by that same
+    // expiry, so every event retention keeps is also analyzed. The pre-insert prune below only
+    // removes rows whose expiry has already passed; it can never remove an event of this batch.
+    //
+    // Capture-age cap (improvementContracts): this is the ONE authoritative capture-age decision for
+    // both the HTTP route (which forwards every schema-valid, not-in-future event and never
+    // pre-filters by age) and direct callers. The clock is read exactly once, here, as the receipt
+    // time, so a boundary event cannot be judged on two different clocks. An event more than 180 days
+    // old at that instant gets no replay key, no raw row and no aggregate, and is counted in
+    // `duplicates` only so the receipt still sums to the batch size (a capture-age rejection, not a
+    // stored duplicate). An all-too-old batch still runs the transaction below, retention included.
+    const receiptNowMs = this.nowMs();
+    const { withinCap } = partitionImprovementEventsByCaptureAge(events, receiptNowMs);
     return this.withTransaction(async (client) => {
-      const expired = await client.query(
-        "DELETE FROM improvement_events WHERE account_id = $1 AND expires_at <= CURRENT_TIMESTAMP RETURNING event_id",
-        [scope.accountId]
-      );
+      const expired = await client.query(improvementEventRetentionAccountSql, [scope.accountId]);
       await client.query(
         "DELETE FROM improvement_daily_aggregates WHERE expires_on <= CURRENT_DATE"
       );
+      await client.query(improvementEventReplayKeyRetentionAccountSql, [scope.accountId]);
 
       let accepted = 0;
-      for (const event of events) {
+      for (const event of withinCap) {
         const eventFingerprint = improvementEventFingerprint(event);
+        // Replay key first (migration 042). It outlives the raw row for as long as the occurred-day
+        // aggregate is retained, so a retry that arrives after the raw row expired (a device that
+        // missed the 202) is still acknowledged as a duplicate and never adds its count again.
+        const keyed = await client.query(improvementEventReplayKeyInsertSql, [
+          scope.accountId,
+          scope.accountKind,
+          scope.synthetic,
+          event.eventId,
+          eventFingerprint,
+          event.occurredAt
+        ]);
+        if (keyed.rows.length !== 1) {
+          const existingKey = await client.query(improvementEventReplayKeyFingerprintSql, [scope.accountId, event.eventId]);
+          if (existingKey.rows.length !== 1 || existingKey.rows[0].event_fingerprint !== eventFingerprint) {
+            throw new ImprovementEventReplayConflictError();
+          }
+          continue;
+        }
         const inserted = await client.query(
           `INSERT INTO improvement_events (
              account_id, account_kind, synthetic, event_id, workflow_run_id, schema_version,
-             occurred_at, expires_at, contributor_hash, role_class, app_surface, workflow, stage, event_type,
+             occurred_at, received_at, expires_at, contributor_hash, role_class, app_surface, workflow, stage, event_type,
              app_version, build_version, configuration_version, field_key, disposition, confidence_band,
              outcome_code, error_code, event_count, duration_bucket, prompt_version,
              parser_version, model_label, evaluator_version, event_fingerprint
            ) VALUES (
-             $1, $2, $3, $4, $5, $6, $7, $7::timestamptz + INTERVAL '90 days', $8, $9, $10, $11, $12, $13,
+             $1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP,
+             GREATEST($7::timestamptz, CURRENT_TIMESTAMP) + INTERVAL '90 days', $8, $9, $10, $11, $12, $13,
              $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28
            )
            ON CONFLICT (account_id, event_id) DO NOTHING
@@ -377,6 +498,8 @@ export class PostgresImprovementStore implements ImprovementStore {
           ]
         );
         if (inserted.rows.length !== 1) {
+          // A raw row without a replay key: written by an older server version before this key
+          // existed. The key just inserted now covers it; the fingerprint decides duplicate vs conflict.
           const existing = await client.query(
             "SELECT event_fingerprint FROM improvement_events WHERE account_id = $1 AND event_id = $2",
             [scope.accountId, event.eventId]
@@ -388,11 +511,21 @@ export class PostgresImprovementStore implements ImprovementStore {
         }
 
         accepted += 1;
+        // The raw event above is kept (receipt-anchored expiry) for analysis, and its occurred-day
+        // aggregate is written only while that day is inside the 13-month aggregate retention. With
+        // the 180-day capture-age cap no stored event can be that old, so this WHERE is now a
+        // defensive guard: for an older event the row's generated expires_on (aggregate_day + 13
+        // months) would already have passed, and the prune above ran before this insert, so writing
+        // it would leave an expired aggregate until a later cleanup. The WHERE is that same expiry,
+        // evaluated in the same statement against the same CURRENT_DATE the prune uses.
         await client.query(
           `INSERT INTO improvement_daily_aggregates (
              account_id, account_kind, synthetic, aggregate_day, app_surface, workflow, stage,
              event_type, role_class, outcome_code, error_code, event_count, last_event_at
-           ) VALUES ($1, $2, $3, $4::timestamptz::date, $5, $6, $7, $8, $9, $10, $11, $12, $4)
+           )
+           SELECT $1::uuid, $2::text, $3::boolean, $4::timestamptz::date, $5::text, $6::text, $7::text,
+                  $8::text, $9::text, $10::text, $11::text, $12::bigint, $4::timestamptz
+           WHERE ($4::timestamptz::date + INTERVAL '13 months')::date > CURRENT_DATE
            ON CONFLICT (
              account_id, aggregate_day, app_surface, workflow, stage, event_type,
              role_class, outcome_code, error_code
@@ -418,12 +551,16 @@ export class PostgresImprovementStore implements ImprovementStore {
 
       return Object.freeze({
         accepted,
+        // Replay-key / stored duplicates plus capture-age rejections (never stored).
         duplicates: events.length - accepted,
-        expiredPruned: expired.rows.length
+        expiredPruned: expiredPrunedFrom(expired.rows)
       });
     });
   }
 
+  // The summary stays an occurred_at view ("what happened in the last 90 days"): the daily aggregates
+  // are keyed by occurred day and carry no receipt time. Analysis uses the receipt-anchored retention
+  // window instead (improvementOpportunitySnapshotEventsSql).
   async getSummary(scope: ImprovementAccountScope): Promise<ImprovementSummary> {
     const [totals, byType, cohort, byRole] = await Promise.all([
       this.pool.query(
@@ -700,7 +837,7 @@ export class PostgresImprovementStore implements ImprovementStore {
       `INSERT INTO improvement_evaluation_datasets (
          account_id, account_kind, synthetic, dataset_id, dataset_version, data_posture, fixture_count, status
        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'frozen')
-       ON CONFLICT (account_id, dataset_id) DO NOTHING`,
+       ON CONFLICT DO NOTHING`,
       [
         scope.accountId,
         scope.accountKind,
@@ -711,8 +848,12 @@ export class PostgresImprovementStore implements ImprovementStore {
         dataset.fixtureCount
       ]
     );
-    // A deterministic dataset id may already exist (replay). Accept it only when the stored row is
-    // the same frozen dataset; a retired, draft, or different row rolls the whole write back.
+    // ON CONFLICT DO NOTHING covers BOTH unique keys of migration 035: (account_id, dataset_id) and
+    // (account_id, dataset_version). A deterministic dataset id may already exist (replay): accept it
+    // only when the stored row is the same frozen dataset. If the planned version already belongs to
+    // a DIFFERENT dataset id, nothing was inserted and no row has the planned id, so the lookup below
+    // finds nothing and the whole write rolls back as blocked (409), not a unique-violation 500.
+    // A retired, draft, or different row rolls the whole write back the same way.
     const storedDataset = await client.query(improvementAnalysisStoredDatasetSql, [scope.accountId, dataset.datasetId]);
     if (storedDataset.rows.length !== 1 || !analysisDatasetMatches(storedDataset.rows[0], record)) {
       throw new ImprovementAnalysisBlockedRollback();
@@ -1197,7 +1338,8 @@ export class PostgresImprovementStore implements ImprovementStore {
   }
 }
 
-function improvementEventFingerprint(event: ImprovementEventInput): string {
+/** SHA-256 of one event's client fields (no account or contributor); exported for the live migration tests. */
+export function improvementEventFingerprint(event: ImprovementEventInput): string {
   return createHash("sha256")
     .update(JSON.stringify([
       event.schemaVersion,
@@ -1270,8 +1412,9 @@ async function readOpportunitySnapshot(
 }
 
 async function runRetention(client: ImprovementQueryClient): Promise<void> {
-  await client.query("DELETE FROM improvement_events WHERE expires_at <= CURRENT_TIMESTAMP");
+  await client.query(improvementEventRetentionGlobalSql);
   await client.query("DELETE FROM improvement_daily_aggregates WHERE expires_on <= CURRENT_DATE");
+  await client.query(improvementEventReplayKeyRetentionGlobalSql);
 }
 
 async function ensureBuiltinConfig(client: ImprovementQueryClient, scope: ImprovementAccountScope): Promise<void> {

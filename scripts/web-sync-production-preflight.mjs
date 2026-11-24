@@ -1,12 +1,18 @@
-import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   containsBlockedResourceTerm,
+  evaluateEnvFileTarget,
   isKnownNonPhiResource,
+  loadEnvFile,
+  mergeGateEnv,
   runPhiProductionGate
 } from "./web-sync-phi-production-gate.mjs";
+
+// --env-file is parsed with sync-backend's own dotenv package (shared with the PHI gate), so inline comments,
+// quotes, and escapes read exactly as the backend reads them.
+export { loadEnvFile };
 
 const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);
 const FALSE_VALUES = new Set(["0", "false", "no", "off"]);
@@ -71,40 +77,6 @@ function parseUrl(name, value, failures, { requireHttps = true, blockLocal = tru
     failures.push({ name, action: `${name} must not point at localhost or loopback for PHI production.` });
   }
   return parsed;
-}
-
-function parseEnvLine(line) {
-  const trimmed = line.trim();
-  if (!trimmed || trimmed.startsWith("#")) return undefined;
-
-  const separator = trimmed.indexOf("=");
-  if (separator === -1) return undefined;
-
-  const key = trimmed.slice(0, separator).trim();
-  let value = trimmed.slice(separator + 1).trim();
-  if (!key) return undefined;
-
-  if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-    value = value.slice(1, -1);
-  }
-  return [key, value];
-}
-
-export function loadEnvFile(filePath) {
-  const resolved = resolve(filePath);
-  if (!existsSync(resolved)) {
-    throw new Error(`Env file not found: ${resolved}`);
-  }
-
-  const values = {};
-  for (const line of readFileSync(resolved, "utf8").split(/\r?\n/)) {
-    const parsed = parseEnvLine(line);
-    if (parsed) {
-      const [key, value] = parsed;
-      values[key] = value;
-    }
-  }
-  return values;
 }
 
 function extractConnectSources(value) {
@@ -329,13 +301,60 @@ function loadPgConnectionStringParse() {
   return cachedPgConnectionStringParse;
 }
 
-// Returns the database name pg itself would select for this DATABASE_URL, null when the parser is unavailable,
-// or undefined when the parser rejects the URL. Never surfaces the URL or parser error text.
-function pgSelectedDatabaseName(rawDatabaseUrl, parse) {
+// pg-connection-string synchronously reads the files named by sslcert, sslkey, and sslrootcert while parsing, so
+// a valid deployment URL would fail on a review machine without the certificate mounts (and the preflight would
+// read local files). uselibpqcompat is dropped with them because its sslmode=verify-ca check throws once the CA
+// file content is gone. None of these parameters changes the host, port, user, or database pg selects. Because
+// the stripped copy can no longer reproduce that verify-ca throw, pgParserRejectsLibpqCompatVerifyCa checks the
+// original query for it first.
+const DATABASE_URL_PARSER_FILE_READING_PARAMETERS = new Set(["sslcert", "sslkey", "sslrootcert", "uselibpqcompat"]);
+
+// pg-connection-string copies every query pair into its config (the last duplicate wins), and with
+// uselibpqcompat=true and sslmode=verify-ca it throws before connecting unless sslrootcert names a CA file. The
+// installed driver would therefore never connect with such a DATABASE_URL, so the enabled path rejects it without
+// reading any certificate file. `url` is the WHATWG parse of the already whitespace- and escape-checked URL, which
+// is what pg-connection-string parses too.
+function pgParserRejectsLibpqCompatVerifyCa(url) {
+  const lastValue = (key) => url.searchParams.getAll(key).at(-1);
+  return lastValue("uselibpqcompat") === "true" && lastValue("sslmode") === "verify-ca" && !lastValue("sslrootcert");
+}
+
+// pg forwards startup options (`options` from the connection string, else PGOPTIONS) to the server, so a permitted
+// login with membership in another role can select it (for example -c role=...) after the role checks pass. The
+// enabled path accepts no startup options; this preflight has no validator for them.
+function hasDatabaseStartupOptions(url, fallbackEnv) {
+  const urlOptions = [...url.searchParams.entries()].some(
+    ([key, value]) => key.trim().toLowerCase() === "options" && value !== ""
+  );
+  return urlOptions || pgEnvFallback(fallbackEnv, "PGOPTIONS") !== undefined;
+}
+
+// Returns a copy of an already validated DATABASE_URL without the file-reading TLS parameters. The query is cut
+// where WHATWG URL parsing cuts it (first "?" before any "#"), and each pair's key is decoded the way
+// URLSearchParams (and so pg-connection-string) decodes it; every other byte is kept unchanged.
+function databaseUrlForTargetParse(rawDatabaseUrl) {
+  const hashIndex = rawDatabaseUrl.indexOf("#");
+  const beforeHash = hashIndex === -1 ? rawDatabaseUrl : rawDatabaseUrl.slice(0, hashIndex);
+  const fragment = hashIndex === -1 ? "" : rawDatabaseUrl.slice(hashIndex);
+  const queryIndex = beforeHash.indexOf("?");
+  if (queryIndex === -1) return rawDatabaseUrl;
+  const keptPairs = beforeHash
+    .slice(queryIndex + 1)
+    .split("&")
+    .filter((pair) => {
+      const [key] = new URLSearchParams(pair).keys();
+      return key === undefined || !DATABASE_URL_PARSER_FILE_READING_PARAMETERS.has(key);
+    });
+  return `${beforeHash.slice(0, queryIndex)}${keptPairs.length ? `?${keptPairs.join("&")}` : ""}${fragment}`;
+}
+
+// Returns pg's own parse of this DATABASE_URL (without file-reading parameters): null when the parser is
+// unavailable, undefined when the parser rejects the URL. Never surfaces the URL or parser error text.
+function pgParsedDatabaseUrl(rawDatabaseUrl, parse) {
   if (!parse) return null;
   try {
-    const database = parse(rawDatabaseUrl)?.database;
-    return typeof database === "string" ? database : undefined;
+    const parsed = parse(databaseUrlForTargetParse(rawDatabaseUrl));
+    return parsed && typeof parsed === "object" ? parsed : undefined;
   } catch {
     return undefined;
   }
@@ -367,19 +386,48 @@ function isCanonicalIpv6Loopback(host) {
 // otherwise 5432. The approved PHI Postgres declarations default to the same 5432.
 const DEFAULT_POSTGRES_PORT = 5432;
 
-// Lowercases, strips IPv6 brackets and trailing DNS root dots, and canonicalizes with WHATWG special-scheme
-// host parsing (numeric IPv4 shorthands become dotted quads, IPv6 is compressed hex). Returns undefined when
-// the value is not a bare host (no port, credentials, path, query, or fragment).
-function canonicalDatabaseHost(value) {
-  const bare = String(value).toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
-  if (!bare || /[\s/\\@?#]/.test(bare)) return undefined;
-  try {
-    const parsed = new URL(`http://${bare.includes(":") ? `[${bare}]` : bare}`);
-    if (parsed.port || parsed.username || parsed.password || parsed.pathname !== "/" || parsed.search || parsed.hash) {
+// Characters a DNS host may contain here. pg passes a URL host (as pg-connection-string supplies it) and a PGHOST
+// value to the resolver unchanged, so any other character (for example "%", "_", "[", "]", or non-ASCII) is
+// rejected rather than normalized: stripping or decoding it would compare a different host than the one pg
+// connects to. The check runs on the original string, before any case folding, because Unicode lowercasing maps
+// some non-ASCII characters to ASCII (the Kelvin sign U+212A becomes "k") while pg keeps the original.
+const DATABASE_DNS_HOST = /^[A-Za-z0-9.-]+$/;
+// An unbracketed IPv6 literal (hex digits, colons, and dots for an embedded IPv4 tail; no zone ID), checked on the
+// original string before case folding.
+const DATABASE_IPV6_HOST = /^[0-9A-Fa-f:.]+$/;
+
+// Returns { endpoint, name } for a database host, or undefined when the value is not a bare host. The original
+// value is validated against the ASCII character sets above before it is lowercased.
+// - A DNS name or IPv4 address must consist only of ASCII letters, digits, dots, and hyphens. endpoint is the value
+//   lowercased and otherwise exactly as spelled, including trailing DNS root dot(s): `db.` is absolute while `db`
+//   may resolve through a search suffix, so equality with the declaration is exact apart from case.
+// - An IPv6 address must be a valid unbracketed literal (PGHOST or a declaration). Brackets are rejected: the
+//   installed pg keeps the brackets of a URL host such as postgres://[2001:db8::1]/ and passes "[2001:db8::1]" to
+//   net.connect, which treats it as a hostname to look up, not as the IPv6 address. endpoint and name are its
+//   WHATWG-canonical form without brackets.
+// - name drops the root dot(s) and canonicalizes with WHATWG special-scheme host parsing (numeric IPv4 shorthands
+//   such as 2130706433 or 127.1 become dotted quads) and is used only for loopback and blocked-name checks.
+function databaseHostForms(value) {
+  const original = String(value);
+  if (original.includes(":")) {
+    if (!DATABASE_IPV6_HOST.test(original)) return undefined;
+    try {
+      const parsed = new URL(`http://[${original.toLowerCase()}]/`);
+      const name = parsed.hostname.replace(/^\[|\]$/g, "");
+      return name ? { endpoint: name, name } : undefined;
+    } catch {
       return undefined;
     }
-    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
-    return host || undefined;
+  }
+  if (!DATABASE_DNS_HOST.test(original)) return undefined;
+  const lowered = original.toLowerCase();
+  const rootDots = lowered.match(/\.+$/)?.[0] ?? "";
+  const bare = lowered.slice(0, lowered.length - rootDots.length);
+  if (!bare) return undefined;
+  try {
+    const name = new URL(`http://${bare}/`).hostname;
+    if (!name || name.endsWith(".")) return undefined;
+    return { endpoint: lowered, name };
   } catch {
     return undefined;
   }
@@ -400,7 +448,7 @@ function declaredPhiDatabaseTarget(env, failures) {
   const rawHost = trim(env.PHI_DATABASE_HOST);
   const rawDatabaseName = trim(env.PHI_DATABASE_DB_NAME);
   const rawPort = trim(env.PHI_DATABASE_PORT);
-  const host = rawHost ? canonicalDatabaseHost(rawHost) : undefined;
+  const host = rawHost ? databaseHostForms(rawHost)?.endpoint : undefined;
   const port = rawPort ? parsePort(rawPort) : DEFAULT_POSTGRES_PORT;
   pushIf(
     failures,
@@ -412,7 +460,7 @@ function declaredPhiDatabaseTarget(env, failures) {
     failures,
     Boolean(rawHost) && !host,
     "PHI_DATABASE_HOST",
-    "With IMPROVEMENT_SYSTEM_ENABLED=true, PHI_DATABASE_HOST must be a bare host name or IP address (no scheme, port, credentials, or path)."
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, PHI_DATABASE_HOST must be a bare host name or IP address (only ASCII letters, digits, dots, and hyphens, or a valid unbracketed IPv6 literal; no brackets, scheme, port, credentials, path, or percent escapes)."
   );
   pushIf(
     failures,
@@ -430,92 +478,160 @@ function declaredPhiDatabaseTarget(env, failures) {
   return { host, databaseName: rawDatabaseName, port };
 }
 
-// The effective DATABASE_URL target must be the declared PHI Postgres endpoint (host case-insensitive and
-// canonicalized, port, and exact database name) and must also pass the non-PHI resource checks the PHI gate
-// applies to PHI_DATABASE_NAME, so a declaration that itself names a non-PHI database still fails.
-// Never report any part of DATABASE_URL (credentials, host, user, or database name): name only.
+// pg's ConnectionParameters takes each setting from the parsed connection string when truthy, then the PG*
+// environment variable when truthy, then pg's defaults (host localhost, port 5432, user = the backend process's
+// OS user, database = the user). An empty value falls through exactly as it does in pg.
+function pgEnvFallback(env, name) {
+  const value = env[name];
+  return typeof value === "string" && value ? value : undefined;
+}
+
+// pg's default user (pg/lib/defaults.js) is process.env.USERNAME on win32 and process.env.USER on every other
+// platform; pg never reads the other variable. The checked environment is this process's, so the same
+// platform-specific variable is selected (options.platform overrides process.platform for tests). When it is absent
+// or empty, the role is unknown and fails closed, even if the other variable is set.
+function osUserVariable(platform) {
+  return platform === "win32" ? "USERNAME" : "USER";
+}
+
+function osUserCandidates(env, platform) {
+  const osUser = pgEnvFallback(env, osUserVariable(platform));
+  return osUser ? [osUser] : [];
+}
+
+function isBlockedDatabaseRole(role) {
+  const normalized = role.trim().toLowerCase();
+  return !normalized || KNOWN_NON_PHI_DATABASE_IDENTIFIERS.has(normalized) || Boolean(containsBlockedResourceTerm(normalized));
+}
+
+function isBlockedDatabaseName(databaseName) {
+  const normalized = databaseName.trim().toLowerCase();
+  return (
+    !normalized ||
+    KNOWN_NON_PHI_DATABASE_IDENTIFIERS.has(normalized) ||
+    Boolean(isKnownNonPhiResource(normalized)) ||
+    Boolean(containsBlockedResourceTerm(normalized))
+  );
+}
+
+// The effective DATABASE_URL target must be the declared PHI Postgres endpoint and must also pass the non-PHI
+// resource checks the PHI gate applies to PHI_DATABASE_NAME, so a declaration that itself names a non-PHI database
+// still fails. The effective host, port, user, and database are resolved the way pg resolves them: the URL value,
+// then PGHOST/PGPORT/PGUSER/PGDATABASE, then pg's defaults (localhost, 5432, the OS user, the user name).
+// options.databaseFallbackEnv (set by the CLI for --env-file): the reviewed target environment. The PG* fallbacks
+// (and PGOPTIONS) are then read only from it, never from the reviewer's shell, and pg's defaults are not assumed:
+// a host, port, user, or database omitted from DATABASE_URL and not set by the target's PG* variable fails closed,
+// because the reviewing machine cannot know what the backend process would default to.
+// Host equality is case-insensitive on the host as pg supplies it (no decoding) and keeps a trailing root dot; the
+// database name is exact.
+// Never report any part of DATABASE_URL or the PG* values (credentials, host, user, or database name): name only.
 function validateImprovementDatabaseTarget(env, failures, options = {}) {
   const declared = declaredPhiDatabaseTarget(env, failures);
   const action =
-    "With IMPROVEMENT_SYSTEM_ENABLED=true, DATABASE_URL must be the declared PHI production database: a postgres URL whose effective host, port, and database name (as pg selects it) equal PHI_DATABASE_HOST, PHI_DATABASE_PORT (default 5432), and PHI_DATABASE_DB_NAME, with no whitespace or control characters, no malformed percent escapes, no target-changing query parameters (host, hostaddr, port, user, database, dbname, service, servicefile), not a Unix socket path, not loopback, and not a known non-PHI (rehearsal, synthetic, staging, test, dev, or generic) host, user, or database.";
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, DATABASE_URL must be the declared PHI production database: a postgres URL whose effective host, port, and database name (as pg selects them, including PGHOST, PGPORT, PGUSER, and PGDATABASE fallbacks when the URL omits a part; with --env-file those fallbacks come only from the env file, and a host, port, user, or database that neither the URL nor the file's PG* variable sets fails closed) equal PHI_DATABASE_HOST (case-insensitive; a trailing root dot must match too; the host as pg supplies it may contain only letters, digits, dots, and hyphens with no brackets or percent escapes; for an IPv6 database address, omit the host from DATABASE_URL and set PGHOST to the unbracketed IPv6 literal), PHI_DATABASE_PORT (default 5432), and PHI_DATABASE_DB_NAME, with an effective role that is known (URL user, PGUSER, or the OS user variable pg reads on this platform: USER, or USERNAME on Windows; with --env-file, the URL user or the file's PGUSER) and not a non-PHI role, no startup options (options query parameter or PGOPTIONS), no whitespace or control characters, no malformed percent escapes, no target-changing query parameters (host, hostaddr, port, user, database, dbname, service, servicefile), no uselibpqcompat=true with sslmode=verify-ca and no sslrootcert (pg refuses it before connecting), not a Unix socket path, not loopback, and not a known non-PHI (rehearsal, synthetic, staging, test, dev, or generic) host, user, or database.";
+  const fail = () => {
+    failures.push({ name: "DATABASE_URL", action });
+  };
   const rawDatabaseUrl = String(env.DATABASE_URL ?? "");
   if (DATABASE_URL_RAW_WHITESPACE_OR_CONTROL.test(rawDatabaseUrl) || DATABASE_URL_MALFORMED_PERCENT_ESCAPE.test(rawDatabaseUrl)) {
-    failures.push({ name: "DATABASE_URL", action });
-    return;
+    return fail();
   }
   const url = parsedUrlOrUndefined(rawDatabaseUrl);
-  if (!url || !["postgres:", "postgresql:"].includes(url.protocol)) {
-    failures.push({ name: "DATABASE_URL", action });
-    return;
-  }
+  if (!url || !["postgres:", "postgresql:"].includes(url.protocol)) return fail();
   const overridesTarget = [...url.searchParams.keys()].some((key) =>
     DATABASE_URL_TARGET_QUERY_PARAMETERS.has(key.trim().toLowerCase())
   );
-  let databaseName = "";
-  let exactDatabaseName = "";
-  let user = "";
-  let host = "";
+  let urlDatabaseName = "";
+  let urlDatabaseNameForBlockedChecks = "";
+  let urlUser = "";
+  let urlHost = "";
   try {
-    databaseName = decodeURIComponent(url.pathname.replace(/^\/+/, "")).toLowerCase();
     // pg-connection-string sends pathname.slice(1) through decodeURI, case preserved.
-    exactDatabaseName = decodeURI(url.pathname.slice(1));
-    user = decodeURIComponent(url.username).toLowerCase();
-    // postgres: is not a WHATWG special scheme, so hostname stays percent-encoded; pg decodes it.
-    host = decodeURIComponent(url.hostname).toLowerCase().replace(/^\[|\]$/g, "");
+    urlDatabaseName = decodeURI(url.pathname.slice(1));
+    urlDatabaseNameForBlockedChecks = decodeURIComponent(url.pathname.replace(/^\/+/, ""));
+    urlUser = decodeURIComponent(url.username);
+    // postgres: is not a WHATWG special scheme, so the hostname is opaque: kept as spelled, percent escapes still
+    // encoded (and non-ASCII percent-encoded), then decoded once by pg-connection-string. Any "%" in the host is
+    // rejected, so the compared host is exactly the one pg supplies (no decoding, double-decoding, or stripping).
+    if (url.hostname.includes("%")) return fail();
+    urlHost = url.hostname;
   } catch {
-    failures.push({ name: "DATABASE_URL", action });
-    return;
+    return fail();
   }
-  // pg treats a decoded host containing a path separator (for example %2Fvar%2Frun%2Fpostgresql) as a local
-  // Unix socket directory, never a network host.
-  const isSocketPath = /[/\\]/.test(host);
-  // A trailing DNS root dot names the same host (localhost. is localhost), so strip it before host checks.
-  host = host.replace(/\.+$/, "");
-  // The OS resolver accepts numeric IPv4 shorthands (2130706433, 0x7f000001, 127.1, 0177.0.0.1) as loopback
-  // without DNS, so canonicalize with WHATWG special-scheme host parsing before loopback/blocked-term checks.
-  // A host that cannot be canonicalized is rejected.
-  if (host && !isSocketPath) {
-    try {
-      host = new URL(`http://${host.includes(":") ? `[${host}]` : host}`).hostname
-        .toLowerCase()
-        .replace(/^\[|\]$/g, "")
-        .replace(/\.+$/, "");
-    } catch {
-      failures.push({ name: "DATABASE_URL", action });
-      return;
-    }
-  }
-  const rawEffectivePort = url.port || trim(env.PGPORT);
-  const effectivePort = rawEffectivePort ? parsePort(rawEffectivePort) : DEFAULT_POSTGRES_PORT;
+
+  const targetOnlyFallbacks = options.databaseFallbackEnv !== undefined && options.databaseFallbackEnv !== null;
+  const fallbackEnv = targetOnlyFallbacks ? options.databaseFallbackEnv : env;
+  const effectiveHost = urlHost || pgEnvFallback(fallbackEnv, "PGHOST") || (targetOnlyFallbacks ? "" : "localhost");
+  if (!effectiveHost) return fail();
+  const rawEffectivePort = url.port || pgEnvFallback(fallbackEnv, "PGPORT");
+  const effectivePort = rawEffectivePort
+    ? parsePort(trim(rawEffectivePort))
+    : targetOnlyFallbacks
+      ? undefined
+      : DEFAULT_POSTGRES_PORT;
+  const pgUser = pgEnvFallback(fallbackEnv, "PGUSER");
+  const effectiveUsers = urlUser
+    ? [urlUser]
+    : pgUser
+      ? [pgUser]
+      : targetOnlyFallbacks
+        ? []
+        : osUserCandidates(env, options.platform ?? process.platform);
+  const pgDatabase = pgEnvFallback(fallbackEnv, "PGDATABASE");
+  const effectiveDatabases = urlDatabaseName
+    ? [urlDatabaseName]
+    : pgDatabase
+      ? [pgDatabase]
+      : targetOnlyFallbacks
+        ? []
+        : effectiveUsers;
+  const databaseNamesForBlockedChecks = urlDatabaseName
+    ? [urlDatabaseName, urlDatabaseNameForBlockedChecks]
+    : effectiveDatabases;
+
+  // pg treats a host containing a path separator (for example a PGHOST directory; an encoded %2F URL host is
+  // already rejected above) as a local Unix socket directory, never a network host. A host with any character
+  // outside ASCII letters, digits, dots, and hyphens (checked before case folding, other than a valid unbracketed
+  // IPv6 PGHOST literal), a bracketed URL or PGHOST host (pg passes the brackets to net.connect), or one that cannot be
+  // canonicalized for the loopback checks (the OS resolver accepts numeric IPv4 shorthands such as 2130706433 or
+  // 127.1 as loopback without DNS), is rejected.
+  const hostForms = /[/\\]/.test(effectiveHost) ? undefined : databaseHostForms(effectiveHost);
+  if (!hostForms) return fail();
+
   const nonPhi =
     overridesTarget ||
-    isSocketPath ||
-    !host ||
-    isLocalHost(host) ||
-    (host.includes(":") && isCanonicalIpv6Loopback(host)) ||
-    Boolean(isKnownNonPhiResource(host)) ||
-    Boolean(containsBlockedResourceTerm(host)) ||
-    !databaseName ||
-    KNOWN_NON_PHI_DATABASE_IDENTIFIERS.has(databaseName) ||
-    Boolean(isKnownNonPhiResource(databaseName)) ||
-    Boolean(containsBlockedResourceTerm(databaseName)) ||
-    KNOWN_NON_PHI_DATABASE_IDENTIFIERS.has(user) ||
-    Boolean(containsBlockedResourceTerm(user));
+    hasDatabaseStartupOptions(url, fallbackEnv) ||
+    pgParserRejectsLibpqCompatVerifyCa(url) ||
+    isLocalHost(hostForms.name) ||
+    (hostForms.name.includes(":") && isCanonicalIpv6Loopback(hostForms.name)) ||
+    Boolean(isKnownNonPhiResource(hostForms.name)) ||
+    Boolean(containsBlockedResourceTerm(hostForms.name)) ||
+    effectivePort === undefined ||
+    effectiveUsers.length === 0 ||
+    effectiveUsers.some(isBlockedDatabaseRole) ||
+    effectiveDatabases.length === 0 ||
+    databaseNamesForBlockedChecks.some(isBlockedDatabaseName);
+  // Cross-check with pg's own parser so the compared URL host, port, user, and database name are the ones the
+  // backend connects with. When the parser cannot be resolved, any "%" in the database-name segment fails closed.
+  const parse = "pgConnectionStringParse" in options ? options.pgConnectionStringParse : loadPgConnectionStringParse();
+  const pgParsed = pgParsedDatabaseUrl(rawDatabaseUrl, parse);
+  const pgParseMismatch =
+    pgParsed === null
+      ? url.pathname.includes("%")
+      : pgParsed === undefined ||
+        (pgParsed.database || "") !== urlDatabaseName ||
+        (pgParsed.host || "") !== urlHost ||
+        (pgParsed.user || "") !== urlUser ||
+        String(pgParsed.port || "") !== url.port ||
+        Boolean(pgParsed.options);
   // Without valid declarations the declaration finding already fails closed; DATABASE_URL is then reported only
   // for its own non-PHI problems.
-  // Cross-check with pg's own parser so the compared database name is the one the backend connects to. When
-  // the parser cannot be resolved, any "%" in the database-name segment fails closed.
-  const parse = "pgConnectionStringParse" in options ? options.pgConnectionStringParse : loadPgConnectionStringParse();
-  const pgDatabaseName = pgSelectedDatabaseName(rawDatabaseUrl, parse);
-  const pgDatabaseNameMismatch =
-    pgDatabaseName === null ? url.pathname.includes("%") : pgDatabaseName !== exactDatabaseName;
   const mismatchesDeclaration =
     Boolean(declared) &&
-    (host !== declared.host ||
+    (hostForms.endpoint !== declared.host ||
       effectivePort !== declared.port ||
-      exactDatabaseName !== declared.databaseName ||
-      (pgDatabaseName !== null && pgDatabaseName !== declared.databaseName));
-  pushIf(failures, nonPhi || pgDatabaseNameMismatch || mismatchesDeclaration, "DATABASE_URL", action);
+      effectiveDatabases.some((databaseName) => databaseName !== declared.databaseName));
+  pushIf(failures, nonPhi || pgParseMismatch || mismatchesDeclaration, "DATABASE_URL", action);
 }
 
 function validateLabWorkLogRuntimeFlags(env, failures) {
@@ -532,8 +648,15 @@ function validateLabWorkLogRuntimeFlags(env, failures) {
 
 // options.pgConnectionStringParse (tests only): override the resolved pg-connection-string parse function;
 // null simulates an unresolvable parser.
+// options.platform (tests only): override process.platform when selecting the OS user variable pg defaults to
+// (USER, or USERNAME on win32) for process-environment checks.
+// options.databaseFallbackEnv: the reviewed target environment (the CLI passes the --env-file values). On the
+// enabled path, DATABASE_URL's PG* fallbacks and PGOPTIONS are then read only from it and pg defaults are not
+// assumed (see validateImprovementDatabaseTarget).
+// Reads inputEnv in place and never mutates it (no copy), so the --env-file recording view sees every variable the
+// checks look up, including those the embedded PHI gate reads.
 export function runPreflight(inputEnv = process.env, options = {}) {
-  const env = { ...inputEnv };
+  const env = inputEnv;
   const failures = [];
   const safe = {};
 
@@ -792,8 +915,9 @@ export function formatReport(result) {
   return `${lines.join("\n")}\n`;
 }
 
-export function mergePreflightEnv(baseEnv, fileEnv = {}) {
-  return { ...baseEnv, ...fileEnv };
+// The shared "file overrides shell" merge, under the platform's env-name rule (case-insensitive on Windows).
+export function mergePreflightEnv(baseEnv, fileEnv = {}, options = {}) {
+  return mergeGateEnv(baseEnv, fileEnv, options);
 }
 
 function usage() {
@@ -801,7 +925,14 @@ function usage() {
     "Usage: node scripts/web-sync-production-preflight.mjs [--env-file <path>]",
     "",
     "The script reads process environment variables plus an optional local .env file.",
-    "When --env-file is supplied, file values override same-named process environment values.",
+    "When --env-file is supplied, it is parsed with sync-backend's dotenv package and file values override",
+    "same-named process environment values. Unless IMPROVEMENT_SYSTEM_ENABLED=false, every check is evaluated",
+    "against the env file alone: a variable a check reads (or any IMPROVEMENT_*, DATABASE_URL, PG*, PHI_DATABASE_*,",
+    "or API/web/CORS/redirect/CSP target) that is set only in the shell never satisfies a check, fails, and is",
+    "reported by name.",
+    "On Windows, variable names match case-insensitively, as process.env does (a shell pgoptions is PGOPTIONS).",
+    "With IMPROVEMENT_SYSTEM_ENABLED=true and --env-file, DATABASE_URL's PGHOST/PGPORT/PGUSER/PGDATABASE fallbacks",
+    "and PGOPTIONS are read only from the env file; a part neither the URL nor the file sets fails closed.",
     "Values are validated but secret values are never printed."
   ].join("\n");
 }
@@ -822,15 +953,35 @@ function parseArgs(argv) {
   return args;
 }
 
-export function main(argv = process.argv.slice(2), baseEnv = process.env) {
+// options.platform (tests only): override process.platform for the env-name rule and the OS user variable.
+export function main(argv = process.argv.slice(2), baseEnv = process.env, options = {}) {
   const args = parseArgs(argv);
   if (args.help) {
     process.stdout.write(`${usage()}\n`);
     return 0;
   }
 
-  const fileEnv = args.envFile ? loadEnvFile(args.envFile) : {};
-  const result = runPreflight(args.envFile ? mergePreflightEnv(baseEnv, fileEnv) : { ...baseEnv });
+  let result;
+  if (args.envFile) {
+    // With --env-file the file is the reviewed target environment. The reviewer's shell never supplies the PG*
+    // fallbacks pg would use for parts DATABASE_URL omits, and on the enabled path evaluateEnvFileTarget runs every
+    // check (including NODE_ENV, the embedded PHI gate's approval flags, targets, and secrets) against the file
+    // alone, reporting by name each variable a check read that only the shell sets. The PG* fallbacks are read from
+    // evaluateEnvFileTarget's targetEnv (the file alone, under the shared env-name rule; on the enabled path the
+    // recording view itself), so a PGOPTIONS lookup is tracked like every other read.
+    const fileEnv = loadEnvFile(args.envFile);
+    result = evaluateEnvFileTarget(
+      baseEnv,
+      fileEnv,
+      (env, { targetEnv }) => runPreflight(env, { databaseFallbackEnv: targetEnv, platform: options.platform }),
+      { platform: options.platform }
+    );
+  } else {
+    // Pass the process environment itself, never a copy: on Windows process.env is case-insensitive (pg's
+    // process.env.PGUSER also finds a "pguser" entry), and spreading it into a plain object would lose that lookup,
+    // so a lowercase PG* variable pg honors would be missed. runPreflight never mutates its input.
+    result = runPreflight(baseEnv, { platform: options.platform });
+  }
   process.stdout.write(formatReport(result));
   return result.ok ? 0 : 1;
 }

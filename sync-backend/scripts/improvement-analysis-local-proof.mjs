@@ -1,63 +1,67 @@
 // DEV-ONLY end-to-end proof for the admin-triggered bounded improvement analysis run.
-// SYNTHETIC DATA ONLY. Never point this at a shared, staging, or production database.
+// SYNTHETIC DATA ONLY. It never connects to a database it did not create.
 //
-// Requires a DISPOSABLE PostgreSQL cluster that YOU started locally, listening on a private Unix
-// socket directory (mode 700, owned by you). TCP is refused, loopback included. Example:
+// The proof starts its OWN disposable PostgreSQL cluster (scripts/improvement-proof-cluster.mjs) and
+// removes it at the end, also on failure or refusal. Point IMPROVEMENT_PROOF_PG_BIN at a directory
+// holding initdb, pg_ctl, and postgres:
 //
-//   mkdir -m 700 /abs/path/pgsock
-//   postgres -D /abs/path/pgdata -k /abs/path/pgsock -p 5544 -c listen_addresses=''
 //   cd sync-backend
 //   npm ci
-//   IMPROVEMENT_PROOF_DISPOSABLE_DB=yes \
-//   NODE_ENV=development \
-//   DATABASE_URL='postgres:///ccm_improvement_proof?host=/abs/path/pgsock&port=5544&user=<user>&password=<password>' \
-//   node scripts/improvement-analysis-local-proof.mjs
+//   IMPROVEMENT_PROOF_PG_BIN=/abs/path/to/postgres/bin NODE_ENV=development \
+//     node scripts/improvement-analysis-local-proof.mjs
 //
-// Refuses to run unless ALL of these hold (scripts/improvement-proof-db-guard.mjs):
-//   - IMPROVEMENT_PROOF_DISPOSABLE_DB=yes, and NODE_ENV is not "production";
-//   - DATABASE_URL has the one socket form above: no TCP host/port/userinfo, explicit host (an
-//     absolute socket directory), port, user, and database, and no other query keys or fragment
-//     (so PGHOST/PGPORT/PGDATABASE/PGUSER fallbacks can never pick a different cluster);
-//   - BEFORE connecting: the socket directory is not a symlink, is owned by the current uid, and is
-//     not group/world-writable, and .s.PGSQL.<port> in it is a Unix socket owned by the current uid;
-//   - after connecting, BEFORE any migration or write: inet_server_addr() IS NULL (Unix-socket
-//     connection), the server port, current_database(), and current_user equal the URL's, and
-//     pg_backend_pid() is a local "postgres" process owned by the current uid. A same-port SSH
-//     forward to a remote server's loopback is therefore refused (it needs a TCP host).
-//   - the database name starts with "ccm_improvement_proof" (refused before connecting), and on the
-//     verified connection, BEFORE the launcher migrates anything, the database is empty or holds
-//     only rows an earlier proof run wrote (proof-marked synthetic demo accounts with fixed display
-//     names, "synthetic-proof-" memberships, improvement rows they own, migration bookkeeping).
-//     Parent and launcher both run this check. RESIDUAL RISK: this is a mitigation, not a
-//     proof-owned cluster. A wrong database that is empty or proof-only and named
-//     ccm_improvement_proof* is still accepted, and migrations would add the schema to it. Any
-//     database holding a non-proof row is refused before the first migration statement.
-// It passes that exact DATABASE_URL string to scripts/improvement-analysis-proof-server.ts, which
-// re-runs the same guard itself (also when invoked directly), verifies a probe connection and then
-// each migration connection before its first statement, requires the app to use the same URL, and
-// only then builds the app and listens on 127.0.0.1 with an OS-assigned port (src/server.ts
-// always binds 0.0.0.0). The parent verifies the reported bound address is 127.0.0.1 before
-// seeding anything. All proof HTTP (API calls and health checks) goes through loopbackHttpRequest:
-// node:http with a private per-request Agent straight to 127.0.0.1, never global fetch or the global
-// agent, so an inherited HTTP_PROXY/NODE_USE_ENV_PROXY can never route the synthetic payloads or
-// dev-auth headers through a proxy; any redirect is refused. Parent, migration runner, and app all
-// use the same socket URL.
-// It inserts synthetic demo accounts with fresh random UUIDs and per-account actor ids, so reruns
-// never collide or accumulate memberships. It never deletes data.
+// The cluster lives in a fresh mkdtemp directory (mode 700): initdb with trust auth (no password
+// anywhere), the proof database created in single-user mode, and a postmaster started with
+// listen_addresses='' (no TCP) and unix_socket_directories set to that fresh directory ONLY.
+// Before any connection the proof verifies that the postmaster it spawned alone holds the listening
+// socket there. Parent, migration runner, and app all use that one socket URL.
+//
+// Refuses to run when:
+//   - DATABASE_URL is set at all: an operator-supplied database is never used or connected to (a
+//     user-owned socket can forward to another host's server, which would receive the login);
+//   - NODE_ENV is "production", or IMPROVEMENT_PROOF_PG_BIN is missing or incomplete.
+// Defence in depth (scripts/improvement-proof-db-guard.mjs, run by the parent and by the launcher
+// scripts/improvement-analysis-proof-server.ts, also when the launcher is invoked directly):
+//   - BEFORE connecting: Unix-socket-only URL with every endpoint part explicit; private socket
+//     directory and socket owned by the current uid; the postmaster (IMPROVEMENT_PROOF_POSTMASTER_PID)
+//     is our local postgres, serves <socket dir>/data, is named by the socket lock file, and alone
+//     holds the listening socket (a pre-existing forwarding socket is refused unconnected, step 0e);
+//   - after connecting, BEFORE any migration or write: inet_server_addr() IS NULL, the port,
+//     current_database(), and current_user equal the URL's, and pg_backend_pid() is a local postgres
+//     process whose parent is that postmaster;
+//   - the database name starts with "ccm_improvement_proof", and it is empty or holds only rows an
+//     earlier proof run wrote, checked from catalog metadata first (no foreign table/server,
+//     partitioning, inheritance, or row-level security) and then with FROM ONLY content probes.
+// The launcher builds the app and listens on 127.0.0.1 with an OS-assigned port (src/server.ts
+// always binds 0.0.0.0); the parent verifies the reported bound address before seeding anything.
+// All proof HTTP (API calls and health checks) goes through loopbackHttpRequest: node:http with a
+// private per-request Agent straight to 127.0.0.1, never global fetch or the global agent, so an
+// inherited HTTP_PROXY/NODE_USE_ENV_PROXY can never route the synthetic payloads or dev-auth headers
+// through a proxy; any redirect is refused.
+// It inserts synthetic demo accounts with fresh random UUIDs and per-account actor ids. It deletes
+// nothing itself except in step 18c, which runs the server's own expired-event retention statement
+// (the one scheduled maintenance runs) to show receipt-anchored retention keeps a delivered
+// 121-day-old backlog, and the whole disposable cluster at the end.
 // No shebang: this file must stay importable by Vitest/vite-node.
 
 import { spawn } from "node:child_process";
 import { createHash, createHmac, randomUUID } from "node:crypto";
+import { chmodSync, copyFileSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { Agent as HttpAgent, request as httpRequest } from "node:http";
+import { connect as netConnect, createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { checkPgBin, createProofClusterCleanup, proofClusterDatabaseUrl, startProofCluster } from "./improvement-proof-cluster.mjs";
 import {
   checkProofDatabaseContent,
   checkSocketDirectory,
+  checkSocketHeldByPostmaster,
   databaseNameFromUrl,
   guardEnvironment,
+  localProcessOwner,
+  localProcessParent,
   parseProofDatabaseUrl,
   proofAccountDisplayNames,
   proofDatabaseIdentitySql,
@@ -66,18 +70,22 @@ import {
 
 export {
   ANALYSIS_RUN_LOCK_KEY,
+  EVENT_RETENTION_SQL,
+  guardProofParentEnvironment,
   loopbackHttpRequest,
   proofApiRequest,
   proofHealthy,
   checkProofDatabaseContent,
   checkSocketDirectory,
+  checkSocketHeldByPostmaster,
   databaseNameFromUrl,
   guardEnvironment,
   parseProofDatabaseUrl,
   verifyConnectedDatabase
 };
 
-const [PROOF_ACCOUNT_NAME, PROOF_ISOLATION_ACCOUNT_NAME, PROOF_CANARY_ACCOUNT_NAME] = proofAccountDisplayNames;
+const [PROOF_ACCOUNT_NAME, PROOF_ISOLATION_ACCOUNT_NAME, PROOF_CANARY_ACCOUNT_NAME, PROOF_BACKLOG_ACCOUNT_NAME, PROOF_AGGREGATE_ACCOUNT_NAME] =
+  proofAccountDisplayNames;
 
 const DUMMY_HASH_SECRET = "synthetic-local-proof-hash-secret-0000";
 const SCHEMA_VERSION = "1.0.0";
@@ -86,6 +94,25 @@ const BATCH_SCHEMA = "ccm.improvementEventBatch.v1";
 const CANDIDATE_VERSION = "runtime.completion-guided.v1";
 /** Must equal improvementAnalysisRunLockKey in src/platform/postgresImprovementStore.ts (unit-tested). */
 const ANALYSIS_RUN_LOCK_KEY = "analysis-run";
+/**
+ * Must equal improvementEventRetentionGlobalSql in src/platform/postgresImprovementStore.ts
+ * (unit-tested): the raw-event retention runMaintenance runs, which carries each deleted row's
+ * replay key (migration 042) over while its daily aggregate is still retained.
+ */
+const EVENT_RETENTION_SQL = `WITH expired AS (
+  DELETE FROM improvement_events WHERE expires_at <= CURRENT_TIMESTAMP
+  RETURNING event_id, account_id, account_kind, synthetic, event_fingerprint, occurred_at, expires_at
+), carried AS (
+  INSERT INTO improvement_event_replay_keys (
+    account_id, account_kind, synthetic, event_id, event_fingerprint, raw_expires_at, aggregate_expires_on
+  )
+  SELECT account_id, account_kind, synthetic, event_id, event_fingerprint, expires_at,
+         (occurred_at::date + INTERVAL '13 months')::date
+  FROM expired
+  WHERE (occurred_at::date + INTERVAL '13 months')::date > CURRENT_DATE
+  ON CONFLICT (account_id, event_id) DO NOTHING
+)
+SELECT COUNT(*) AS expired_pruned FROM expired`;
 const LISTENING_PREFIX = "IMPROVEMENT_PROOF_LISTENING ";
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
@@ -108,9 +135,29 @@ function check(condition, label, detail = "") {
   return condition;
 }
 
+class ProofRefusal extends Error {
+  constructor(reason) {
+    super(reason);
+    this.name = "ProofRefusal";
+  }
+}
+
+/** Throws; main's caller prints REFUSED, stops and removes the cluster, and exits 2. */
 function refuse(message) {
-  console.error(`REFUSED: ${message}`);
-  process.exit(2);
+  throw new ProofRefusal(message);
+}
+
+/**
+ * Parent-side refusal, checked before anything is started or connected: the proof only ever uses the
+ * cluster it starts itself, so ANY operator-supplied DATABASE_URL is refused (never parsed, never
+ * connected to), as is production, or a missing/incomplete IMPROVEMENT_PROOF_PG_BIN.
+ */
+function guardProofParentEnvironment(env = process.env) {
+  if (env.DATABASE_URL !== undefined) {
+    return "DATABASE_URL is set; the proof never uses an operator-supplied database (it starts its own disposable cluster from IMPROVEMENT_PROOF_PG_BIN). Unset DATABASE_URL.";
+  }
+  if (env.NODE_ENV === "production") return "NODE_ENV=production is not allowed";
+  return checkPgBin(env.IMPROVEMENT_PROOF_PG_BIN);
 }
 
 function contributorHash(accountId, actorId) {
@@ -136,9 +183,9 @@ function syntheticActor(accountId, prefix, accept) {
 }
 
 /** Spawns the launcher directly with `databaseUrl` and resolves with its exit code (or null on timeout). */
-function launcherExitCode(databaseUrl, timeoutMs = 60_000) {
+function launcherExitCode(databaseUrl, postmasterPid, timeoutMs = 60_000) {
   return new Promise((resolveExit) => {
-    const child = startServer(databaseUrl);
+    const child = startServer(databaseUrl, postmasterPid);
     let listened = false;
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {
@@ -288,7 +335,7 @@ function healthy() {
   return proofHealthy(baseUrl);
 }
 
-function startServer(databaseUrl) {
+function startServer(databaseUrl, postmasterPid) {
   const env = {
     PATH: process.env.PATH ?? "",
     HOME: process.env.HOME ?? tmpdir(),
@@ -300,6 +347,7 @@ function startServer(databaseUrl) {
     NODE_ENV: "development",
     PORT: "0",
     DATABASE_URL: databaseUrl,
+    IMPROVEMENT_PROOF_POSTMASTER_PID: String(postmasterPid),
     DEV_AUTH_ENABLED: "true",
     AUTH_MODE: "token",
     SYNC_API_TOKEN: "",
@@ -453,35 +501,142 @@ async function seedSyntheticEvaluationCandidate(db, accountId) {
   return seedCandidateId;
 }
 
+/**
+ * A forwarding Unix socket at <fresh private dir>/.s.PGSQL.<port> that relays every connection to
+ * `targetSocketPath` (what socat or ssh -L to another host's PostgreSQL socket looks like). Counts
+ * the connections it receives. Resolves with { dir, url, connections(), close() }.
+ */
+async function startForwardingSocket(targetSocketPath, port, database, user) {
+  const dir = mkdtempSync(join(tmpdir(), "ccm-improvement-proof-forward-"));
+  chmodSync(dir, 0o700);
+  let connections = 0;
+  const server = createNetServer((inbound) => {
+    connections += 1;
+    const outbound = netConnect(targetSocketPath);
+    inbound.pipe(outbound).pipe(inbound);
+    inbound.on("error", () => outbound.destroy());
+    outbound.on("error", () => inbound.destroy());
+  });
+  await new Promise((resolveListen, rejectListen) => {
+    server.once("error", rejectListen);
+    server.listen(join(dir, `.s.PGSQL.${port}`), resolveListen);
+  });
+  return {
+    dir,
+    url: proofClusterDatabaseUrl(dir, database, port, user),
+    connections: () => connections,
+    close: async () => {
+      await new Promise((resolveClose) => server.close(() => resolveClose()));
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+}
+
+/** Spawns this proof script itself with `env` and resolves with its exit code. */
+function proofScriptExitCode(env, timeoutMs = 30_000) {
+  return new Promise((resolveExit) => {
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url)], { cwd: backendRoot, env, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    child.stdout.on("data", (chunk) => {
+      output += String(chunk);
+    });
+    child.stderr.on("data", (chunk) => {
+      output += String(chunk);
+    });
+    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      resolveExit({ code, output });
+    });
+  });
+}
+
 async function main() {
-  const refusal = guardEnvironment();
-  if (refusal) refuse(refusal);
-  const databaseUrl = process.env.DATABASE_URL;
+  const parentRefusal = guardProofParentEnvironment(process.env);
+  if (parentRefusal) refuse(parentRefusal);
 
-  console.log("Synthetic improvement analysis local proof (disposable DB only).");
+  console.log("Synthetic improvement analysis local proof (its own disposable cluster only).");
+  // Cleanup is installed BEFORE startup: startProofCluster registers the directory right after
+  // mkdtemp and the postmaster right after spawn, so a signal while the cluster is still starting
+  // (initdb, readiness wait, socket verification) stops the postmaster and removes the directory.
+  const cleanup = createProofClusterCleanup();
+  const stopClusterSync = () => cleanup.stopSync();
+  const signalHandlers = new Map();
+  for (const [signal, exitCode] of [["SIGINT", 130], ["SIGTERM", 143]]) {
+    const handler = () => {
+      cleanup.stopSync();
+      process.exit(exitCode);
+    };
+    signalHandlers.set(signal, handler);
+    process.once(signal, handler);
+  }
+  process.once("exit", stopClusterSync);
+  try {
+    const cluster = await startProofCluster({ pgBin: process.env.IMPROVEMENT_PROOF_PG_BIN, cleanup });
+    try {
+      await runProof(cluster);
+    } finally {
+      await cluster.stop();
+      console.log(`Disposable cluster stopped and removed (${cluster.root}).`);
+    }
+  } finally {
+    cleanup.stopSync();
+    process.removeListener("exit", stopClusterSync);
+    for (const [signal, handler] of signalHandlers) process.removeListener(signal, handler);
+  }
+}
 
-  // 0. Verify the database BEFORE the server child runs migrations or anything is written.
+/** The guard-relevant part of the launcher's environment for `url` on the proof cluster. */
+function launcherGuardEnv(url, postmasterPid) {
+  return {
+    IMPROVEMENT_PROOF_DISPOSABLE_DB: "yes",
+    NODE_ENV: "development",
+    DATABASE_URL: url,
+    IMPROVEMENT_PROOF_POSTMASTER_PID: String(postmasterPid)
+  };
+}
+
+async function runProof(cluster) {
+  const databaseUrl = cluster.databaseUrl;
+  const postmasterPid = cluster.postmasterPid;
+  pass(
+    "00 started the proof's own disposable cluster",
+    `fresh private dir (700), listen_addresses='', socket dir = that dir only, postmaster pid ${postmasterPid}`
+  );
+  const launcherEnv = (url) => launcherGuardEnv(url, postmasterPid);
+
+  // 0. Verify the endpoint BEFORE connecting (socket held by our postmaster alone), then the
+  //    connection itself, then the database content, all before any migration or write.
+  const preConnect = guardEnvironment(launcherEnv(databaseUrl));
+  if (preConnect) refuse(preConnect);
   const db = new pg.Client({ connectionString: databaseUrl });
   await db.connect();
-  const dbRefusal = await verifyConnectedDatabase(db, databaseUrl);
-  if (dbRefusal) {
+  try {
+    const dbRefusal = await verifyConnectedDatabase(db, databaseUrl, {
+      processOwner: localProcessOwner,
+      processParent: localProcessParent,
+      getuid: () => process.getuid(),
+      postmasterPid
+    });
+    if (dbRefusal) refuse(dbRefusal);
+    const where = await db.query(proofDatabaseIdentitySql);
+    pass("0 socket verified as our postmaster's before connecting; connection is local and matches the URL", JSON.stringify(where.rows[0]));
+    const contentRefusal = await checkProofDatabaseContent(db);
+    if (contentRefusal) refuse(contentRefusal);
+    pass("0a database is empty or holds only rows from earlier proof runs (checked before any migration)");
+    await runProofSteps(db, databaseUrl, postmasterPid, cluster);
+  } finally {
     await db.end().catch(() => undefined);
-    refuse(dbRefusal);
   }
-  const where = await db.query(proofDatabaseIdentitySql);
-  pass("0 database is local and matches the URL", JSON.stringify(where.rows[0]));
-  const contentRefusal = await checkProofDatabaseContent(db);
-  if (contentRefusal) {
-    await db.end().catch(() => undefined);
-    refuse(contentRefusal);
-  }
-  pass("0a database is empty or holds only rows from earlier proof runs (checked before any migration)");
+}
 
+async function runProofSteps(db, databaseUrl, postmasterPid, cluster) {
+  const launcherEnv = (url) => launcherGuardEnv(url, postmasterPid);
   // 0b. The launcher guards itself when invoked directly: a socket URL without an explicit port is
   //     refused (exit 2) before it opens any connection, migrates, or listens.
   const noPortUrl = new URL(databaseUrl);
   noPortUrl.searchParams.delete("port");
-  const direct = await launcherExitCode(noPortUrl.toString());
+  const direct = await launcherExitCode(noPortUrl.toString(), postmasterPid);
   check(
     direct.code === 2 && !direct.listened,
     "0b launcher invoked directly refuses a socket URL without an explicit port (no migration, no listener)",
@@ -495,10 +650,9 @@ async function main() {
   const tcpUrl = new URL("postgres://127.0.0.1");
   tcpUrl.port = parts.port;
   tcpUrl.username = parts.user;
-  tcpUrl.password = new URL(databaseUrl).searchParams.get("password") ?? "";
   tcpUrl.pathname = `/${encodeURIComponent(parts.database)}`;
-  const tcpRefusal = guardEnvironment({ ...process.env, DATABASE_URL: tcpUrl.toString() });
-  const tcpDirect = await launcherExitCode(tcpUrl.toString());
+  const tcpRefusal = guardEnvironment({ IMPROVEMENT_PROOF_DISPOSABLE_DB: "yes", DATABASE_URL: tcpUrl.toString() });
+  const tcpDirect = await launcherExitCode(tcpUrl.toString(), postmasterPid);
   check(
     /TCP/u.test(tcpRefusal ?? "") && tcpDirect.code === 2 && !tcpDirect.listened,
     "0c TCP loopback URL for the same port/user/db refused by parent guard and by the launcher (no connection, no listener)",
@@ -509,19 +663,77 @@ async function main() {
   //     name before any connection, by the parent guard and by the launcher invoked directly.
   const otherDbUrl = new URL(databaseUrl);
   otherDbUrl.pathname = "/postgres";
-  const otherDbRefusal = guardEnvironment({ ...process.env, DATABASE_URL: otherDbUrl.toString() });
-  const otherDbDirect = await launcherExitCode(otherDbUrl.toString());
+  const otherDbRefusal = guardEnvironment({ IMPROVEMENT_PROOF_DISPOSABLE_DB: "yes", DATABASE_URL: otherDbUrl.toString() });
+  const otherDbDirect = await launcherExitCode(otherDbUrl.toString(), postmasterPid);
   check(
     /must start with ccm_improvement_proof/u.test(otherDbRefusal ?? "") && otherDbDirect.code === 2 && !otherDbDirect.listened,
     "0d a non-proof database name on the same socket refused by parent guard and by the launcher (no connection, no listener)",
     `parent: ${otherDbRefusal}; launcher exit ${otherDbDirect.code}`
   );
 
-  const server = startServer(databaseUrl);
+  // 0e. A pre-existing FORWARDING socket (a relay to a genuine PostgreSQL socket, as socat or
+  //     ssh -L to another host would be) in its own private directory owned by us, dressed up as the
+  //     proof cluster: a data/ symlink to the real data directory (so the postmaster-cwd check
+  //     matches) and a copy of the real lock file naming the real postmaster. It is refused before
+  //     connecting, by the guard and by the launcher invoked directly: the relay, not the
+  //     postmaster, holds that socket. The relay receives ZERO connections, so no login ever leaves.
+  const forward = await startForwardingSocket(join(cluster.socketDir, `.s.PGSQL.${cluster.port}`), cluster.port, cluster.database, cluster.user);
+  try {
+    symlinkSync(cluster.dataDir, join(forward.dir, "data"));
+    copyFileSync(join(cluster.socketDir, `.s.PGSQL.${cluster.port}.lock`), join(forward.dir, `.s.PGSQL.${cluster.port}.lock`));
+    const forwardRefusal = guardEnvironment(launcherEnv(forward.url));
+    const forwardDirect = await launcherExitCode(forward.url, postmasterPid);
+    const refusedUnconnected = forward.connections();
+    // 0f. The parent proof script itself refuses ANY operator-supplied DATABASE_URL, here the relay's.
+    const parentDirect = await proofScriptExitCode({
+      PATH: process.env.PATH ?? "",
+      HOME: process.env.HOME ?? tmpdir(),
+      NODE_ENV: "development",
+      IMPROVEMENT_PROOF_PG_BIN: process.env.IMPROVEMENT_PROOF_PG_BIN ?? "",
+      DATABASE_URL: forward.url
+    });
+    const afterParent = forward.connections();
+    check(
+      /not held by the proof cluster's postmaster/u.test(forwardRefusal ?? "") &&
+        forwardDirect.code === 2 &&
+        !forwardDirect.listened &&
+        refusedUnconnected === 0,
+      "0e pre-existing forwarding socket (relay to a real PostgreSQL socket) refused before connecting by guard and launcher: relay received 0 connections",
+      `guard: ${forwardRefusal}; launcher exit ${forwardDirect.code}; relay connections ${refusedUnconnected}`
+    );
+    check(
+      parentDirect.code === 2 && /REFUSED: DATABASE_URL is set/u.test(parentDirect.output) && afterParent === 0,
+      "0f proof script with an operator-supplied DATABASE_URL (the relay) refuses before starting anything: relay received 0 connections",
+      `exit ${parentDirect.code}; relay connections ${afterParent}`
+    );
+    // Positive control: the relay really forwards. A client that skipped the pre-connection check
+    // would have reached (and authenticated to) whatever server the relay points at.
+    const control = new pg.Client({ connectionString: forward.url });
+    await control.connect();
+    const reached = await control.query("SELECT current_database() AS database_name");
+    await control.end();
+    check(
+      reached.rows[0]?.database_name === cluster.database && forward.connections() === 1,
+      "0g control: a client that skips the check DOES reach a server through the relay (1 relay connection)",
+      `reached ${reached.rows[0]?.database_name}`
+    );
+  } finally {
+    await forward.close();
+  }
+
+  const server = startServer(databaseUrl, postmasterPid);
   const stopServer = () => {
     if (server.exitCode === null) server.kill("SIGTERM");
   };
   process.on("exit", stopServer);
+  // The app must be gone before the cluster is stopped (a fast shutdown waits for no client, but
+  // this keeps the app from logging connection errors into the proof log).
+  const stopServerAndWait = async () => {
+    if (server.exitCode !== null || server.signalCode !== null) return;
+    const exited = new Promise((resolveExit) => server.once("exit", resolveExit));
+    server.kill("SIGTERM");
+    await Promise.race([exited, new Promise((resolveWait) => setTimeout(resolveWait, 10_000))]);
+  };
 
   try {
     // 1. Proof listener bound to 127.0.0.1 only (verified before any seeding).
@@ -985,16 +1197,348 @@ async function main() {
     } finally {
       await releaseProofLock().catch(() => undefined);
     }
+
+    // 18. Delivered backlog (migration 041, account D, real SQL): a mixed batch of 121-day-old and
+    //     fresh synthetic events is accepted whole, stored with receipt-anchored expiry, KEPT by the
+    //     server's own retention statement, and COUNTED by analysis (the fresh runs alone, 8
+    //     completed, are far below the 100-workflow minimum, so a candidate proves the old runs counted).
+    const backlogAccountId = randomUUID();
+    const backlogOwner = `synthetic-proof-backlog-owner-${backlogAccountId}`;
+    await insertAccount(db, backlogAccountId, PROOF_BACKLOG_ACCOUNT_NAME, backlogOwner, "owner");
+    const oldOccurredAt = new Date(Date.now() - 121 * DAY_MS).toISOString();
+    const oldBacklog = syntheticEvents(backlogAccountId, "backlog-old", "builtin.v1", { started: 130, completed: 110, succeeded: 20 }, oldOccurredAt);
+    const freshBacklog = syntheticEvents(backlogAccountId, "backlog-fresh", "builtin.v1", { started: 10, completed: 8, succeeded: 2 });
+    const mixedBacklog = [...oldBacklog.slice(0, 50), ...freshBacklog, ...oldBacklog.slice(50, 80), ...oldBacklog.slice(80)];
+    const mixedFirst = await api("POST", "/v1/improvement/events/batch", {
+      user: backlogOwner,
+      body: { schemaVersion: BATCH_SCHEMA, events: mixedBacklog.slice(0, 100) }
+    });
+    const backlogRest = await postEvents(backlogOwner, mixedBacklog.slice(100));
+    check(
+      mixedFirst.status === 202 &&
+        mixedFirst.json?.accepted === 100 &&
+        mixedFirst.json?.duplicates === 0 &&
+        backlogRest.allAccepted &&
+        backlogRest.accepted === 180,
+      "18a mixed 121-day-old + fresh batch accepted whole (202, no batch 400 for age); remaining old backlog accepted",
+      `first ${mixedFirst.status} accepted ${mixedFirst.json?.accepted}; rest accepted ${backlogRest.accepted}`
+    );
+    const storedBacklog = await db.query(
+      `SELECT
+         COUNT(*)::int AS stored,
+         COUNT(*) FILTER (WHERE occurred_at = $2::timestamptz)::int AS old_rows,
+         COUNT(*) FILTER (
+           WHERE occurred_at = $2::timestamptz
+             AND expires_at = received_at + INTERVAL '90 days'
+             AND occurred_at + INTERVAL '90 days' < CURRENT_TIMESTAMP
+         )::int AS old_receipt_anchored,
+         COUNT(*) FILTER (WHERE expires_at = GREATEST(occurred_at, received_at) + INTERVAL '90 days')::int AS receipt_anchored
+       FROM improvement_events WHERE account_id = $1`,
+      [backlogAccountId, oldOccurredAt]
+    );
+    check(
+      JSON.stringify(storedBacklog.rows[0]) === JSON.stringify({ stored: 280, old_rows: 260, old_receipt_anchored: 260, receipt_anchored: 280 }),
+      "18b all 280 rows stored; the 260 old rows expire at received_at + 90 days (their occurred_at + 90 days is already past)",
+      JSON.stringify(storedBacklog.rows[0])
+    );
+    // The exact event-retention statement runMaintenance runs (global, as on any server; disposable DB).
+    const retention = await db.query(EVENT_RETENTION_SQL);
+    const keptBacklog = await db.query("SELECT COUNT(*)::int AS rows FROM improvement_events WHERE account_id = $1", [backlogAccountId]);
+    check(
+      keptBacklog.rows[0].rows === 280,
+      "18c retention run now keeps every backlog row (receipt-anchored expiry)",
+      `retention deleted ${retention.rows[0]?.expired_pruned} expired row(s) elsewhere; account D keeps ${keptBacklog.rows[0].rows}`
+    );
+    const backlogRun = await api("POST", "/v1/improvement/admin/analysis-runs", {
+      user: backlogOwner,
+      body: { schemaVersion: SCHEMA_VERSION }
+    });
+    check(
+      backlogRun.status === 201 &&
+        backlogRun.json?.status === "candidate_created" &&
+        backlogRun.json?.opportunity?.selectedProblem === "low_completion" &&
+        backlogRun.json?.comparison?.baselineMetricBasisPoints === Math.round((118 / 140) * 10_000) &&
+        backlogRun.json?.released === false,
+      "18d analysis counts the old backlog: 140 started / 118 completed baseline runs -> candidate created, nothing released",
+      `${backlogRun.status} ${backlogRun.json?.status} baseline ${backlogRun.json?.comparison?.baselineMetricBasisPoints}bp`
+    );
+    const skewed = await api("POST", "/v1/improvement/events/batch", {
+      user: backlogOwner,
+      body: {
+        schemaVersion: BATCH_SCHEMA,
+        events: [
+          ...syntheticEvents(backlogAccountId, "skew-ok", "builtin.v1", { started: 1, completed: 0, succeeded: 0 }),
+          ...syntheticEvents(backlogAccountId, "skew-future", "builtin.v1", { started: 1, completed: 0, succeeded: 0 }, new Date(Date.now() + 10 * 60 * 1_000).toISOString())
+        ]
+      }
+    });
+    const afterSkew = await db.query("SELECT COUNT(*)::int AS rows FROM improvement_events WHERE account_id = $1", [backlogAccountId]);
+    check(
+      skewed.status === 400 && skewed.json?.error === "invalid_improvement_event_batch" && afterSkew.rows[0].rows === 280,
+      "18e an event beyond the +5 minute future skew still rejects its batch (nothing stored)",
+      `${skewed.status} ${skewed.json?.error}; rows ${afterSkew.rows[0].rows}`
+    );
+    // Migration 041's CHECK on real PostgreSQL, inside a rolled-back transaction: the 035 form and the
+    // receipt-anchored form are admitted; any other expiry is refused (check_violation 23514).
+    const constraintProbe = async (expiresSql) => {
+      await db.query("SAVEPOINT expiry_probe");
+      try {
+        await db.query(
+          `INSERT INTO improvement_events (
+             account_id, account_kind, synthetic, event_id, workflow_run_id, event_fingerprint,
+             occurred_at, received_at, expires_at, contributor_hash, role_class, app_surface, workflow, stage, event_type,
+             app_version, build_version, configuration_version
+           ) VALUES ($1, 'demo', TRUE, $2, $3, $4, $5::timestamptz, $5::timestamptz + INTERVAL '120 days', ${expiresSql}, $6,
+                     'operator', 'web', 'case_management', 'capture', 'workflow_started', '0.1.0', '1', 'builtin.v1')`,
+          [backlogAccountId, randomUUID(), randomUUID(), "0".repeat(64), oldOccurredAt, "1".repeat(64)]
+        );
+        await db.query("RELEASE SAVEPOINT expiry_probe");
+        return "admitted";
+      } catch (error) {
+        await db.query("ROLLBACK TO SAVEPOINT expiry_probe");
+        return error?.code ?? "error";
+      }
+    };
+    await db.query("BEGIN");
+    let probes;
+    try {
+      probes = {
+        legacy: await constraintProbe("$5::timestamptz + INTERVAL '90 days'"),
+        receiptAnchored: await constraintProbe("$5::timestamptz + INTERVAL '210 days'"),
+        other: await constraintProbe("$5::timestamptz + INTERVAL '211 days'")
+      };
+    } finally {
+      await db.query("ROLLBACK");
+    }
+    const ledger041 = await db.query(
+      "SELECT COUNT(*)::int AS rows FROM public.ccm_schema_migrations WHERE version = 41 AND filename = '041_improvement_event_receipt_retention.sql'"
+    );
+    check(
+      JSON.stringify(probes) === JSON.stringify({ legacy: "admitted", receiptAnchored: "admitted", other: "23514" }) && ledger041.rows[0].rows === 1,
+      "18f migration 041 applied: CHECK admits the 035 and receipt-anchored expiry forms and refuses any other (rolled back)",
+      JSON.stringify(probes)
+    );
+
+    // 18g. 180-day capture-age cap: an event older than the cap (400 days) and one at the earliest
+    //      timestamp PostgreSQL represents in this form (year 0001) are acknowledged PER ITEM with
+    //      their batch (202, counted in duplicates so accepted + duplicates = the batch size, which
+    //      the deployed iOS client requires to clear them) but are NOT stored: no raw row, no replay
+    //      key, no daily aggregate. The fresh event of the same batch is stored and aggregated.
+    const aggregateAccountId = randomUUID();
+    const aggregateOwner = `synthetic-proof-aggregate-owner-${aggregateAccountId}`;
+    await insertAccount(db, aggregateAccountId, PROOF_AGGREGATE_ACCOUNT_NAME, aggregateOwner, "owner");
+    const fourteenMonthsAgo = new Date(Date.now() - 400 * DAY_MS).toISOString();
+    const veryOld = syntheticEvents(aggregateAccountId, "aggregate-old", "builtin.v1", { started: 1, completed: 0, succeeded: 0 }, fourteenMonthsAgo);
+    const yearOne = syntheticEvents(aggregateAccountId, "aggregate-year-one", "builtin.v1", { started: 1, completed: 0, succeeded: 0 }, "0001-01-01T00:00:00Z");
+    const fresh = syntheticEvents(aggregateAccountId, "aggregate-fresh", "builtin.v1", { started: 1, completed: 0, succeeded: 0 });
+    const oldBatch = await api("POST", "/v1/improvement/events/batch", {
+      user: aggregateOwner,
+      body: { schemaVersion: BATCH_SCHEMA, events: [...veryOld, ...yearOne, ...fresh] }
+    });
+    const aggregateRows = await db.query(
+      `SELECT
+         (SELECT COUNT(*) FROM improvement_events WHERE account_id = $1)::int AS raw_events,
+         (SELECT COUNT(*) FROM improvement_events WHERE account_id = $1 AND expires_at > CURRENT_TIMESTAMP)::int AS raw_retained,
+         (SELECT COUNT(*) FROM improvement_event_replay_keys WHERE account_id = $1)::int AS replay_keys,
+         (SELECT COUNT(*) FROM improvement_daily_aggregates WHERE account_id = $1)::int AS aggregates,
+         (SELECT COUNT(*) FROM improvement_daily_aggregates WHERE account_id = $1 AND expires_on <= CURRENT_DATE)::int AS expired_aggregates`,
+      [aggregateAccountId]
+    );
+    check(
+      oldBatch.status === 202 &&
+        oldBatch.json?.accepted === 1 &&
+        oldBatch.json?.duplicates === 2 &&
+        JSON.stringify(aggregateRows.rows[0]) === JSON.stringify({ raw_events: 1, raw_retained: 1, replay_keys: 1, aggregates: 1, expired_aggregates: 0 }),
+      "18g 400-day-old and year-0001 events age-rejected per item (202, accepted 1 + duplicates 2 = 3): only the fresh event stored, keyed, and aggregated",
+      `${oldBatch.status} accepted ${oldBatch.json?.accepted} duplicates ${oldBatch.json?.duplicates}; ${JSON.stringify(aggregateRows.rows[0])}`
+    );
+
+    // 18h. A timestamp the contract's validator accepts but PostgreSQL cannot represent (year 0000,
+    //      or a UTC offset beyond +/-15:59) rejects its batch with 400 BEFORE the store runs, never a
+    //      500 rollback; a valid old event sent alongside it is not stored, and the same old event in
+    //      its own batch is accepted.
+    // The valid old event is inside the 180-day capture-age cap, so it is stored when sent alone.
+    const validOld = syntheticEvents(aggregateAccountId, "unrepresentable-valid-old", "builtin.v1", { started: 1, completed: 0, succeeded: 0 }, new Date(Date.now() - 120 * DAY_MS).toISOString());
+    const yearZero = syntheticEvents(aggregateAccountId, "unrepresentable-year-zero", "builtin.v1", { started: 1, completed: 0, succeeded: 0 }, "0000-01-01T00:00:00Z");
+    const farOffset = syntheticEvents(aggregateAccountId, "unrepresentable-offset", "builtin.v1", { started: 1, completed: 0, succeeded: 0 }, "2026-01-01T00:00:00+16:00");
+    const withYearZero = await api("POST", "/v1/improvement/events/batch", {
+      user: aggregateOwner,
+      body: { schemaVersion: BATCH_SCHEMA, events: [...validOld, ...yearZero] }
+    });
+    const withFarOffset = await api("POST", "/v1/improvement/events/batch", {
+      user: aggregateOwner,
+      body: { schemaVersion: BATCH_SCHEMA, events: [...validOld, ...farOffset] }
+    });
+    const afterUnrepresentable = await db.query("SELECT COUNT(*)::int AS rows FROM improvement_events WHERE account_id = $1", [aggregateAccountId]);
+    const validOldAlone = await api("POST", "/v1/improvement/events/batch", {
+      user: aggregateOwner,
+      body: { schemaVersion: BATCH_SCHEMA, events: validOld }
+    });
+    const afterValidOld = await db.query("SELECT COUNT(*)::int AS rows FROM improvement_events WHERE account_id = $1", [aggregateAccountId]);
+    check(
+      withYearZero.status === 400 &&
+        withYearZero.json?.error === "invalid_improvement_event_batch" &&
+        withFarOffset.status === 400 &&
+        withFarOffset.json?.error === "invalid_improvement_event_batch" &&
+        afterUnrepresentable.rows[0].rows === 1 &&
+        validOldAlone.status === 202 &&
+        validOldAlone.json?.accepted === 1 &&
+        afterValidOld.rows[0].rows === 2,
+      "18h year-0000 / +16:00-offset event -> 400 before the store (nothing stored); the valid 120-day-old event alone -> 202, stored",
+      `${withYearZero.status}/${withFarOffset.status}, rows ${afterUnrepresentable.rows[0].rows}; alone ${validOldAlone.status}, rows ${afterValidOld.rows[0].rows}`
+    );
+
+    // 18i. A timestamp literal longer than PostgreSQL's datetime parser buffer (Zod and Date.parse
+    //      accept 200 fractional-second zeroes) rejects its mixed batch with 400 and zero writes; the
+    //      same shared bound covers admin candidate and release expiresAt (400 before any write).
+    const overlongTimestamp = `2000-01-01T00:00:00.${"0".repeat(200)}Z`;
+    const overlongValid = syntheticEvents(aggregateAccountId, "overlong-valid", "builtin.v1", { started: 1, completed: 0, succeeded: 0 });
+    const overlongEvent = syntheticEvents(aggregateAccountId, "overlong-literal", "builtin.v1", { started: 1, completed: 0, succeeded: 0 }, overlongTimestamp);
+    const writeCounts = async () =>
+      (
+        await db.query(
+          `SELECT
+             (SELECT COUNT(*) FROM improvement_events WHERE account_id = $1)::int AS events,
+             (SELECT COUNT(*) FROM improvement_candidates WHERE account_id = $1)::int AS candidates,
+             (SELECT COUNT(*) FROM improvement_releases WHERE account_id = $1)::int AS releases`,
+          [aggregateAccountId]
+        )
+      ).rows[0];
+    const beforeOverlong = await writeCounts();
+    const overlongBatch = await api("POST", "/v1/improvement/events/batch", {
+      user: aggregateOwner,
+      body: { schemaVersion: BATCH_SCHEMA, events: [...overlongValid, ...overlongEvent] }
+    });
+    const overlongCandidate = await api("POST", "/v1/improvement/admin/candidates", {
+      user: aggregateOwner,
+      body: {
+        schemaVersion: SCHEMA_VERSION,
+        candidateId: randomUUID(),
+        evaluationReceiptId: randomUUID(),
+        observedProblemCode: "low_completion",
+        hypothesisCode: "simplify_layout",
+        changeKind: "runtime_configuration",
+        targetMetric: "completion_rate",
+        riskClass: "nonclinical_runtime",
+        baselineConfigVersion: "builtin.v1",
+        candidateConfigVersion: "candidate.v1",
+        rollbackConfigVersion: "builtin.v1",
+        proposedConfig: {
+          layoutDensity: "compact",
+          defaultTab: "cases",
+          defaultSort: "updated_desc",
+          optionalShortcuts: ["new_case"],
+          workflowPresentation: "guided"
+        },
+        baselineMetricBasisPoints: 8000,
+        candidateMetricBasisPoints: 8500,
+        sampleCount: 100,
+        hardGateStatus: "passed",
+        dataQualityStatus: "clear",
+        correctionRegressionStatus: "clear",
+        reworkRegressionStatus: "clear",
+        errorRegressionStatus: "clear",
+        abandonmentRegressionStatus: "clear",
+        expiresAt: overlongTimestamp
+      }
+    });
+    const farOffsetRelease = await api("POST", "/v1/improvement/admin/releases", {
+      user: aggregateOwner,
+      body: { ...releaseBody(randomUUID(), 1, "synthetic", randomUUID()), expiresAt: "2026-09-20T00:00:00+16:00" }
+    });
+    const afterOverlong = await writeCounts();
+    check(
+      overlongBatch.status === 400 &&
+        overlongBatch.json?.error === "invalid_improvement_event_batch" &&
+        overlongCandidate.status === 400 &&
+        overlongCandidate.json?.error === "invalid_improvement_candidate" &&
+        farOffsetRelease.status === 400 &&
+        farOffsetRelease.json?.error === "invalid_improvement_release" &&
+        JSON.stringify(afterOverlong) === JSON.stringify(beforeOverlong),
+      "18i 200-zero fractional literal in a mixed batch -> 400, zero writes; overlong candidate / +16:00 release expiresAt -> 400, zero writes",
+      `${overlongBatch.status}/${overlongCandidate.status}/${farOffsetRelease.status}; before ${JSON.stringify(beforeOverlong)} after ${JSON.stringify(afterOverlong)}`
+    );
+
+    // 18j. Late retry after raw expiry (migration 042, real SQL through the route): the server
+    //      committed a batch, the device missed the 202 and retried after raw retention removed the
+    //      event row. DEV-ONLY CLOCK SHORTCUT (disposable DB only): the event's receipt is backdated
+    //      100 days (raw row and replay key, together, within the 041 CHECK), then the exact
+    //      maintenance retention statement deletes the raw row. The retry is acknowledged (202,
+    //      duplicate) and the occurred-day aggregate count is unchanged; a different payload under
+    //      the same event id is still a 409 replay conflict.
+    const lateOccurredAt = new Date(Date.now() - 100 * DAY_MS).toISOString();
+    const lateEvents = syntheticEvents(aggregateAccountId, "late-retry", "builtin.v1", { started: 1, completed: 0, succeeded: 0 }, lateOccurredAt);
+    const lateEventId = lateEvents[0].eventId;
+    const lateState = async () =>
+      (
+        await db.query(
+          `SELECT
+             (SELECT COUNT(*) FROM improvement_events WHERE account_id = $1 AND event_id = $2)::int AS raw_rows,
+             (SELECT COUNT(*) FROM improvement_event_replay_keys WHERE account_id = $1 AND event_id = $2)::int AS replay_keys,
+             (SELECT COALESCE(SUM(event_count), 0) FROM improvement_daily_aggregates
+                WHERE account_id = $1 AND aggregate_day = $3::timestamptz::date)::int AS day_count`,
+          [aggregateAccountId, lateEventId, lateOccurredAt]
+        )
+      ).rows[0];
+    const lateFirst = await api("POST", "/v1/improvement/events/batch", {
+      user: aggregateOwner,
+      body: { schemaVersion: BATCH_SCHEMA, events: lateEvents }
+    });
+    const afterLateFirst = await lateState();
+    await db.query(
+      "UPDATE improvement_events SET received_at = occurred_at, expires_at = occurred_at + INTERVAL '90 days' WHERE account_id = $1 AND event_id = $2",
+      [aggregateAccountId, lateEventId]
+    );
+    await db.query(
+      "UPDATE improvement_event_replay_keys SET raw_expires_at = $3::timestamptz + INTERVAL '90 days' WHERE account_id = $1 AND event_id = $2",
+      [aggregateAccountId, lateEventId, lateOccurredAt]
+    );
+    await db.query(EVENT_RETENTION_SQL);
+    const afterLateExpiry = await lateState();
+    const lateRetry = await api("POST", "/v1/improvement/events/batch", {
+      user: aggregateOwner,
+      body: { schemaVersion: BATCH_SCHEMA, events: lateEvents }
+    });
+    const afterLateRetry = await lateState();
+    const lateConflict = await api("POST", "/v1/improvement/events/batch", {
+      user: aggregateOwner,
+      body: { schemaVersion: BATCH_SCHEMA, events: [{ ...lateEvents[0], eventType: "workflow_abandoned", stage: "human_check" }] }
+    });
+    const afterLateConflict = await lateState();
+    check(
+      lateFirst.status === 202 &&
+        lateFirst.json?.accepted === 1 &&
+        JSON.stringify(afterLateFirst) === JSON.stringify({ raw_rows: 1, replay_keys: 1, day_count: 1 }) &&
+        JSON.stringify(afterLateExpiry) === JSON.stringify({ raw_rows: 0, replay_keys: 1, day_count: 1 }) &&
+        lateRetry.status === 202 &&
+        lateRetry.json?.accepted === 0 &&
+        lateRetry.json?.duplicates === 1 &&
+        JSON.stringify(afterLateRetry) === JSON.stringify({ raw_rows: 0, replay_keys: 1, day_count: 1 }) &&
+        lateConflict.status === 409 &&
+        lateConflict.json?.error === "improvement_event_replay_conflict" &&
+        JSON.stringify(afterLateConflict) === JSON.stringify(afterLateRetry),
+      "18j retry after raw expiry -> 202 duplicate, daily count unchanged (replay key outlives the raw row); changed payload -> 409",
+      `first ${lateFirst.status} ${JSON.stringify(afterLateFirst)}; expired ${JSON.stringify(afterLateExpiry)}; retry ${lateRetry.status} ${JSON.stringify(lateRetry.json)} ${JSON.stringify(afterLateRetry)}; conflict ${lateConflict.status}`
+    );
   } catch (error) {
     fail("unexpected error", error instanceof Error ? error.message : String(error));
   } finally {
-    await db.end().catch(() => undefined);
-    stopServer();
+    await stopServerAndWait();
   }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  await main();
+  try {
+    await main();
+  } catch (error) {
+    if (error instanceof ProofRefusal) {
+      console.error(`REFUSED: ${error.message}`);
+      process.exit(2);
+    }
+    console.log(`FAIL unexpected error - ${error instanceof Error ? error.message : String(error)}`);
+    console.log("RESULT: FAIL (proof aborted)");
+    process.exit(1);
+  }
   console.log(failures === 0 ? "RESULT: PASS" : `RESULT: FAIL (${failures} failing step(s))`);
   process.exit(failures === 0 ? 0 : 1);
 }

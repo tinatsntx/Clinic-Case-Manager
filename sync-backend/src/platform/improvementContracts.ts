@@ -12,7 +12,88 @@ const versionTokenSchema = z
   .regex(/^[A-Za-z0-9][A-Za-z0-9.:-]*$/u, "Expected a bounded version token.")
   .refine((value) => /\d/u.test(value) || value === "web.local", "Expected a versioned token.");
 
-const isoTimestampSchema = z.string().datetime({ offset: true });
+/**
+ * Longest client timestamp literal accepted anywhere an improvement contract sends one to SQL.
+ * PostgreSQL 16's datetime parser rejects literals of 150+ characters as invalid syntax (its work
+ * buffer is MAXDATELEN + MAXDATEFIELDS), while the Zod datetime validator and Date.parse accept any
+ * number of fractional-second digits. A canonical "YYYY-MM-DDTHH:MM:SS.ffffff+HH:MM" literal is 32
+ * characters, so 64 leaves room for extra precision with a wide margin below PostgreSQL's limit.
+ */
+export const maxClientTimestampLength = 64;
+
+/** PostgreSQL 16 timestamptz input accepts UTC offsets up to +/-15:59 (minutes). */
+const maxPostgresUtcOffsetMinutes = 15 * 60 + 59;
+
+/**
+ * True when PostgreSQL 16 can store `value` (an ISO-8601 datetime string) as timestamptz. This is the
+ * single shared bound for every client timestamp that reaches SQL (event and safety-signal
+ * occurredAt, candidate and release expiresAt). The Zod validator and Date.parse accept three forms
+ * PostgreSQL rejects, any of which would otherwise fail the INSERT and surface as a 500 (rolling a
+ * whole event batch back):
+ *   - a literal of 150+ characters (unbounded fractional-second digits);
+ *   - year 0000 (PostgreSQL's input has no year zero: 1 BC precedes 1 AD);
+ *   - a UTC offset beyond +/-15:59 (the validator accepts up to +/-23:59).
+ * Representability is checked down to 0001-01-01T00:00:00Z. That is a schema bound only: an EVENT
+ * older than improvementMaxCaptureAgeMs passes the schema but is then rejected per item by the
+ * capture-age cap below (acknowledged, never stored).
+ */
+export function postgresTimestamptzRepresentable(value: string): boolean {
+  if (value.length > maxClientTimestampLength) return false;
+  const match = /^(\d{4})-\d{2}-\d{2}T[^Zz+-]+(?:[Zz]|([+-])(\d{2}):?(\d{2}))$/u.exec(value);
+  if (!match || Number(match[1]) < 1) return false;
+  if (match[2] !== undefined && Number(match[3]) * 60 + Number(match[4]) > maxPostgresUtcOffsetMinutes) return false;
+  return Number.isFinite(Date.parse(value));
+}
+
+/**
+ * Server-side capture-age cap for improvement events (Casey, relaying Tina's standing trust, option
+ * (b), 9:28 PM CT 2026-11-23): an event whose capture age (server clock now - occurredAt) is MORE
+ * than 180 days is not stored, not aggregated, not analyzed, and gets no replay key. Exactly 180
+ * days is still accepted. Resolution is milliseconds (Date.parse).
+ *
+ * This is deliberately NOT a whole-batch 400. The deployed iOS client keeps and resends the same
+ * reserved batch on any non-202 and on any 202 whose accepted + duplicates differs from the batch
+ * size, so a too-old event is acknowledged on the unchanged receipt by counting it in `duplicates`.
+ * That count is a capture-age rejection, not a stored event or a replay-key hit: nothing about the
+ * event is persisted, so a retry of it is age-rejected the same way again.
+ *
+ * The decision is made once per batch, inside ImprovementStore.appendEvents, on the store clock read
+ * once at the start of that call: every store (PostgreSQL, and the in-memory / fake test stores)
+ * applies it through partitionImprovementEventsByCaptureAge. The HTTP route does not pre-filter by
+ * capture age; it forwards every schema-valid, not-in-future event, so HTTP and direct callers get
+ * the same decision and a boundary event is never judged on two different clocks.
+ */
+export const improvementMaxCaptureAgeDays = 180;
+export const improvementMaxCaptureAgeMs = improvementMaxCaptureAgeDays * 24 * 60 * 60 * 1_000;
+
+/** True when `occurredAt` is more than improvementMaxCaptureAgeMs before `nowMs` (or unparseable). */
+export function exceedsImprovementCaptureAge(occurredAt: string, nowMs: number): boolean {
+  const occurredMs = Date.parse(occurredAt);
+  return !Number.isFinite(occurredMs) || nowMs - occurredMs > improvementMaxCaptureAgeMs;
+}
+
+/** Splits a batch, preserving order, into events within the capture-age cap and age-rejected events. */
+export function partitionImprovementEventsByCaptureAge<T extends { occurredAt: string }>(
+  events: readonly T[],
+  nowMs: number
+): { withinCap: T[]; ageRejected: number } {
+  const withinCap = events.filter((event) => !exceedsImprovementCaptureAge(event.occurredAt, nowMs));
+  return { withinCap, ageRejected: events.length - withinCap.length };
+}
+
+// Three stages, each in its own schema joined by .pipe(): length, then the datetime format, then the
+// PostgreSQL-representable refinement. .pipe() hands the value on only when the previous stage
+// passed (Zod 3.25's ZodPipeline returns on a dirty input; Zod 4's pipe aborts on any input issue),
+// so the datetime regex never runs on an oversized literal and the refinement never runs on an
+// invalid one: every rejection reports exactly one issue (too_big, the datetime format code, or
+// custom). Only APIs present and identical in Zod 3.25.x and 4.x are used: a release branch built
+// from bd83734 pins zod 3.25.76, main pins zod 4. (Zod 4-only options such as { abort: true } would
+// not type-check on 3.25.)
+const isoTimestampSchema = z
+  .string()
+  .max(maxClientTimestampLength)
+  .pipe(z.string().datetime({ offset: true }))
+  .pipe(z.string().refine(postgresTimestamptzRepresentable, "Expected a timestamp PostgreSQL can store."));
 
 export const improvementAppSurfaceSchema = z.enum(["iphone", "web", "caseproof", "ai_proxy"]);
 export const improvementWorkflowSchema = z.enum([

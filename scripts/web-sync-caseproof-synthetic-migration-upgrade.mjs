@@ -72,6 +72,9 @@ const COMMAND_TIMEOUT_MS = 120_000;
 const POSTGRES_IDENTIFIER_MAX_BYTES = 63;
 const SAFE_FAILURE_CODES = new Set([
   "synthetic_migration_command_failed",
+  "synthetic_migration_nontransactional_statement_invalid",
+  "synthetic_migration_replay_unsupported",
+  "synthetic_migration_replay_index_mismatch",
   "synthetic_migration_failure_not_detected",
   "synthetic_migration_unexpected_failure",
   "unsafe_synthetic_migration_services",
@@ -311,10 +314,104 @@ export function transactionalMigrationSql(sql) {
   return `BEGIN;\n${sql.trim()}\nCOMMIT;\n`;
 }
 
-async function executeMigrationFiles(executor, containerId, database, fileNames) {
+// Keep this parser in parity with migrate.ts; the focused fixture tests run both.
+// Count top-level statements, not semicolons inside PostgreSQL literals/comments.
+// Fail closed on incomplete tokens and ambiguous legacy backslash strings.
+function hasSingleStatement(sql) {
+  let statements = 0;
+  let hasContent = false;
+  const identifier = /[\p{L}\p{N}_$]/u;
+  for (let i = 0; i < sql.length;) {
+    if (/\s/u.test(sql[i])) { i++; continue; }
+    if (sql.startsWith("--", i)) {
+      const end = sql.indexOf("\n", i + 2);
+      i = end < 0 ? sql.length : end + 1;
+      continue;
+    }
+    if (sql.startsWith("/*", i)) {
+      let depth = 1;
+      i += 2;
+      while (i < sql.length && depth > 0) {
+        if (sql.startsWith("/*", i)) { depth++; i += 2; }
+        else if (sql.startsWith("*/", i)) { depth--; i += 2; }
+        else i++;
+      }
+      if (depth > 0) return false;
+      continue;
+    }
+    if (sql[i] === ";") {
+      if (hasContent) statements++;
+      hasContent = false;
+      i++;
+      continue;
+    }
+    hasContent = true;
+    const escapedString = /[eE]/u.test(sql[i]) && sql[i + 1] === "'" &&
+      (i === 0 || !identifier.test(sql[i - 1]));
+    if (escapedString) i++;
+    if (sql[i] === "'" || sql[i] === '"') {
+      const quote = sql[i++];
+      let closed = false;
+      while (i < sql.length) {
+        if (sql[i] === "\\" && quote === "'") {
+          if (!escapedString) return false;
+          i += 2;
+        } else if (sql[i] === quote) {
+          i++;
+          if (sql[i] === quote) i++;
+          else { closed = true; break; }
+        } else i++;
+      }
+      if (!closed) return false;
+      continue;
+    }
+    if (sql[i] === "$" && (i === 0 || !identifier.test(sql[i - 1]))) {
+      const delimiter = /^(?:\$\$|\$[\p{L}_][\p{L}\p{N}_]*\$)/u.exec(sql.slice(i))?.[0];
+      if (delimiter) {
+        const end = sql.indexOf(delimiter, i + delimiter.length);
+        if (end < 0) return false;
+        i = end + delimiter.length;
+        continue;
+      }
+    }
+    i++;
+  }
+  return statements + Number(hasContent) === 1;
+}
+
+function concurrentIndexReplaySql(fileName, sql) {
+  const statement = "CREATE INDEX CONCURRENTLY cdl_cases_sync_feed_idx ON cdl_cases ((COALESCE(sync_xid, '0'::xid8)), stable_id);";
+  // Unknown or changed marked migrations need an explicit postcondition before
+  // replay can skip them. Never use IF NOT EXISTS to accept a leftover index.
+  if (fileName !== "040_cdl_case_sync_feed_index.sql" || sql.split("\n").slice(1).join("\n").trim() !== statement) {
+    throw new Error(`synthetic_migration_replay_unsupported:${fileName}`);
+  }
+  return `SELECT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_index
+    WHERE indexrelid = to_regclass('public.cdl_cases_sync_feed_idx')
+      AND indrelid = to_regclass('public.cdl_cases')
+      AND indisvalid AND indisready
+      AND pg_catalog.pg_get_indexdef(indexrelid) =
+        'CREATE INDEX cdl_cases_sync_feed_idx ON public.cdl_cases USING btree (COALESCE(sync_xid, ''0''::xid8), stable_id)'
+  ) AS sync_feed_index_verified;`;
+}
+
+export async function executeMigrationFiles(executor, containerId, database, fileNames, options = {}) {
+  const readMigrationFile = options.readMigrationFile ??
+    ((fileName) => readFile(resolve(MIGRATIONS_DIR, fileName), "utf8"));
   for (const fileName of fileNames) {
-    const sql = await readFile(resolve(MIGRATIONS_DIR, fileName), "utf8");
-    await executeSql(executor, containerId, database, transactionalMigrationSql(sql));
+    if (!MIGRATION_FILE_PATTERN.test(fileName)) throw new Error("migration_plan_invalid");
+    const sql = (await readMigrationFile(fileName)).replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n");
+    const noTransaction = sql.split("\n", 1)[0] === "-- ccm:no-transaction";
+    if (noTransaction && !hasSingleStatement(sql)) {
+      throw new Error(`synthetic_migration_nontransactional_statement_invalid:${fileName}`);
+    }
+    if (options.replay && noTransaction) {
+      const verified = await executeSql(executor, containerId, database, concurrentIndexReplaySql(fileName, sql));
+      if (verified !== "t") throw new Error(`synthetic_migration_replay_index_mismatch:${fileName}`);
+    } else {
+      await executeSql(executor, containerId, database, noTransaction ? sql : transactionalMigrationSql(sql));
+    }
   }
 }
 
@@ -401,6 +498,103 @@ async function assertActiveMembershipMigrationAdoption(
   );
 }
 
+// Blank out `--` and nested `/* */` comments before contract scanning so prose
+// such as "CHECK constraint from 035" cannot become a schema object name.
+// Top-level string literals, quoted identifiers, and non-DO dollar-quoted bodies
+// are copied verbatim (same lexing rules as hasSingleStatement). The body of a
+// `DO [LANGUAGE x] $tag$ ... $tag$` block is executable PL/pgSQL, so it is lexed
+// again as code: its comments are blanked AND its string/dollar-quoted literal
+// contents are blanked (delimiters kept), while the PL/pgSQL statements that
+// could carry real DDL stay scannable. Newlines are preserved so the line-based
+// column parser keeps its structure. Fail closed on unterminated
+// comments/literals instead of guessing.
+const SQL_IDENTIFIER_CHAR = /[\p{L}\p{N}_$]/u;
+const DOLLAR_QUOTE_DELIMITER = /^(?:\$\$|\$[\p{L}_][\p{L}\p{N}_]*\$)/u;
+// `out` is already comment-blanked, so only whitespace can sit between DO,
+// an optional LANGUAGE clause, and the opening dollar quote.
+const DO_BODY_PREFIX =
+  /(?:^|[^\p{L}\p{N}_$])DO(?:\s+LANGUAGE\s+(?:[\p{L}_][\p{L}\p{N}_$]*|'[^']*'|"[^"]*"))?\s*$/iu;
+
+function blankSqlText(text) {
+  return text.replace(/[^\r\n]/gu, " ");
+}
+
+function lexSqlForContract(sql, { executableBody }) {
+  let out = "";
+  for (let i = 0; i < sql.length;) {
+    if (sql.startsWith("--", i)) {
+      const end = sql.indexOf("\n", i + 2);
+      const stop = end < 0 ? sql.length : end;
+      out += blankSqlText(sql.slice(i, stop));
+      i = stop;
+      continue;
+    }
+    if (sql.startsWith("/*", i)) {
+      const start = i;
+      let depth = 1;
+      i += 2;
+      while (i < sql.length && depth > 0) {
+        if (sql.startsWith("/*", i)) { depth++; i += 2; }
+        else if (sql.startsWith("*/", i)) { depth--; i += 2; }
+        else i++;
+      }
+      if (depth > 0) throw new Error("caseproof_upgrade_sql_unterminated_comment");
+      out += blankSqlText(sql.slice(start, i));
+      continue;
+    }
+    const escapedString = /[eE]/u.test(sql[i]) && sql[i + 1] === "'" &&
+      (i === 0 || !SQL_IDENTIFIER_CHAR.test(sql[i - 1]));
+    const quoteAt = escapedString ? i + 1 : i;
+    if (sql[quoteAt] === "'" || sql[quoteAt] === '"') {
+      const start = i;
+      const quote = sql[quoteAt];
+      let j = quoteAt + 1;
+      let closed = false;
+      while (j < sql.length) {
+        if (sql[j] === "\\" && quote === "'" && escapedString) j += 2;
+        else if (sql[j] === quote) {
+          j++;
+          if (sql[j] === quote) j++;
+          else { closed = true; break; }
+        } else j++;
+      }
+      if (!closed) throw new Error("caseproof_upgrade_sql_unterminated_literal");
+      if (executableBody && quote === "'") {
+        // String literal text inside a DO body (RAISE messages, catalog names,
+        // EXECUTE strings) is data, not DDL the contract may trust.
+        out += sql.slice(start, quoteAt + 1) + blankSqlText(sql.slice(quoteAt + 1, j - 1)) + quote;
+      } else {
+        out += sql.slice(start, j);
+      }
+      i = j;
+      continue;
+    }
+    if (sql[i] === "$" && (i === 0 || !SQL_IDENTIFIER_CHAR.test(sql[i - 1]))) {
+      const delimiter = DOLLAR_QUOTE_DELIMITER.exec(sql.slice(i))?.[0];
+      if (delimiter) {
+        const bodyStart = i + delimiter.length;
+        const end = sql.indexOf(delimiter, bodyStart);
+        if (end < 0) throw new Error("caseproof_upgrade_sql_unterminated_literal");
+        const body = sql.slice(bodyStart, end);
+        let scannedBody;
+        if (executableBody) scannedBody = blankSqlText(body); // nested dollar quote = literal
+        else if (DO_BODY_PREFIX.test(out)) scannedBody = lexSqlForContract(body, { executableBody: true });
+        else scannedBody = body;
+        out += delimiter + scannedBody + delimiter;
+        i = end + delimiter.length;
+        continue;
+      }
+    }
+    out += sql[i];
+    i++;
+  }
+  return out;
+}
+
+export function stripSqlComments(sql) {
+  return lexSqlForContract(sql, { executableBody: false });
+}
+
 export function caseProofSchemaContractFromMigrationSql(sqlSources) {
   const tableNames = new Set();
   const columnKeys = new Set();
@@ -413,7 +607,8 @@ export function caseProofSchemaContractFromMigrationSql(sqlSources) {
   const indexPattern = /CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\s+([a-z][a-z0-9_]+)/giu;
   const alterColumnPattern = /ALTER\s+TABLE\s+([a-z][a-z0-9_]*)\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+([a-z][a-z0-9_]*)/giu;
   const nonColumnKeywords = new Set(["constraint", "primary", "unique", "check", "foreign"]);
-  for (const source of sqlSources) {
+  for (const rawSource of sqlSources) {
+    const source = stripSqlComments(rawSource);
     for (const match of source.matchAll(tablePattern)) tableNames.add(match[1].toLowerCase());
     for (const match of source.matchAll(constraintPattern)) constraintNames.add(match[1].toLowerCase());
     for (const match of source.matchAll(indexPattern)) indexNames.add(match[1].toLowerCase());
@@ -1579,7 +1774,7 @@ export async function runSyntheticMigrationUpgradeRehearsal(options = {}) {
     checks.push("caseproof_upgrade");
     checks.push("handoff_rehearsal_schema_catalog");
 
-    await executeMigrationFiles(executor, containerId, SYNTHETIC_MIGRATION_REHEARSAL_DATABASE, plan.migrations.all);
+    await executeMigrationFiles(executor, containerId, SYNTHETIC_MIGRATION_REHEARSAL_DATABASE, plan.migrations.all, { replay: true });
     await assertCaseProofSchema(executor, containerId, expectedSchema, expectedFingerprints);
     checks.push("idempotent_replay");
 

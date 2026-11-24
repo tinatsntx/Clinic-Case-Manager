@@ -13,7 +13,7 @@ import {
   writeFileSync
 } from "node:fs";
 import { createServer as createHttpServer, type IncomingHttpHeaders, type Server as HttpServer } from "node:http";
-import { createServer, type Server } from "node:net";
+import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -635,26 +635,101 @@ describe("improvement analysis proof launcher (also when invoked directly)", () 
   });
 });
 
-/** A private directory laid out like the proof cluster's, whose socket is a counting trap (a relay stand-in). */
+const trapBarrierMarker = "ccm-proof-trap-barrier\n";
+
+/**
+ * A private directory laid out like the proof cluster's, whose socket is a counting trap (a relay
+ * stand-in). The trap counts in an accept callback on THIS process's event loop, so a raw count is
+ * only meaningful once that loop has run every pending accept. `settle()` is the only way to read
+ * the count: it connects a marked barrier client and resolves, once the trap has identified that
+ * barrier, with the number of other connections accepted. A Unix stream socket's backlog is FIFO and
+ * Node accepts it in order, so every connection a child made before it exited (even one it closed
+ * at once) is counted before the barrier is. Launch children with `runChild` (never spawnSync, which
+ * blocks this loop) and call `settle()` after they exit.
+ */
 async function startTrapSocketDir(prefix: string) {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   chmodSync(dir, 0o700);
   mkdirSync(join(dir, "data"), { mode: 0o700 });
-  let connections = 0;
+  const socketPath = join(dir, `.s.PGSQL.${port}`);
+  const open = new Set<Socket>();
+  let accepted = 0;
+  let barriers = 0;
+  let barrierSeen: ((connections: number) => void) | null = null;
   const server = createServer((socket) => {
-    connections += 1;
-    socket.destroy();
+    accepted += 1;
+    open.add(socket);
+    socket.on("error", () => undefined);
+    socket.once("close", () => open.delete(socket));
+    socket.once("end", () => socket.destroy());
+    socket.once("data", (chunk) => {
+      socket.destroy();
+      if (String(chunk) !== trapBarrierMarker) return;
+      barriers += 1;
+      const seen = barrierSeen;
+      barrierSeen = null;
+      seen?.(accepted - barriers);
+    });
   });
-  await new Promise<void>((resolveListen) => server.listen(join(dir, `.s.PGSQL.${port}`), resolveListen));
+  await new Promise<void>((resolveListen) => server.listen(socketPath, resolveListen));
   return {
     dir,
+    socketPath,
     url: socketUrl(dir),
-    connections: () => connections,
+    /** The raw count, without settling: the round-14 reading, kept only for the positive control. */
+    unsettledConnections: () => accepted - barriers,
+    settle: () =>
+      new Promise<number>((resolveSettle, rejectSettle) => {
+        if (barrierSeen !== null) {
+          rejectSettle(new Error("trap settle() is already in progress"));
+          return;
+        }
+        barrierSeen = resolveSettle;
+        const client = createConnection(socketPath, () => client.write(trapBarrierMarker));
+        // After the trap identifies the barrier it destroys the socket; late errors are moot then.
+        client.on("error", (error) => {
+          if (barrierSeen === resolveSettle) {
+            barrierSeen = null;
+            rejectSettle(error);
+          }
+        });
+      }),
     close: async () => {
+      for (const socket of open) socket.destroy();
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
       rmSync(dir, { recursive: true, force: true });
     }
   };
+}
+
+/**
+ * Launches a child WITHOUT blocking this event loop (spawnSync would starve the trap's accept
+ * callback until after the test had already read the count) and resolves once it has exited and
+ * its output is drained. SIGKILLs it after `timeoutMs`.
+ */
+function runChild(
+  command: string,
+  args: string[],
+  options: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs?: number }
+): Promise<{ status: number | null; signal: NodeJS.Signals | null; stdout: string; stderr: string }> {
+  return new Promise((resolveRun, rejectRun) => {
+    const child = spawn(command, args, { cwd: options.cwd, env: options.env, stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => (stdout += chunk));
+    child.stderr.on("data", (chunk: string) => (stderr += chunk));
+    const killer = setTimeout(() => child.kill("SIGKILL"), options.timeoutMs ?? 60_000);
+    child.once("error", (error) => {
+      clearTimeout(killer);
+      rejectRun(error);
+    });
+    child.once("close", (status, signal) => {
+      clearTimeout(killer);
+      resolveRun({ status, signal, stdout, stderr });
+    });
+  });
 }
 
 /**
@@ -784,11 +859,10 @@ describe("a pre-existing forwarding socket is never connected to", () => {
         expect(localProcessCwd(fakePid)).toBe(realpathSync(join(trap.dir, "data")));
         expect(guardEnvironment(relayEnv)).toMatch(/not held by the proof cluster's postmaster pid/u);
         // The launcher invoked directly refuses the same way and never listens.
-        const launched = spawnSync(tsxBin, ["scripts/improvement-analysis-proof-server.ts"], {
+        // Launched asynchronously so the trap's accept callback can run while the launcher does.
+        const launched = await runChild(tsxBin, ["scripts/improvement-analysis-proof-server.ts"], {
           cwd: backendRoot,
-          env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? tmpdir(), ...relayEnv, RUN_MIGRATIONS_ON_START: "true", IMPROVEMENT_SYSTEM_ENABLED: "true" },
-          encoding: "utf8",
-          timeout: 60_000
+          env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? tmpdir(), ...relayEnv, RUN_MIGRATIONS_ON_START: "true", IMPROVEMENT_SYSTEM_ENABLED: "true" }
         });
         // Which pre-connect check refuses first depends on the host. On GitHub's Ubuntu runner
         // (Node 20) the launcher, a separate process from this test, refused at the earlier
@@ -800,7 +874,7 @@ describe("a pre-existing forwarding socket is never connected to", () => {
         expect(launched.stderr).toMatch(preConnectRefusal);
         expect(launched.stderr).not.toMatch(postConnectRefusal);
         expect(launched.stdout).not.toContain("IMPROVEMENT_PROOF_LISTENING");
-        expect(trap.connections()).toBe(0);
+        expect(await trap.settle()).toBe(0);
       } finally {
         fake.child.kill("SIGKILL");
         rmSync(fake.dir, { recursive: true, force: true });
@@ -818,7 +892,7 @@ describe("a pre-existing forwarding socket is never connected to", () => {
       expect(guardProofParentEnvironment({ NODE_ENV: "production", IMPROVEMENT_PROOF_PG_BIN: "/synthetic/bin" })).toMatch(/production/u);
       expect(guardProofParentEnvironment({})).toMatch(/IMPROVEMENT_PROOF_PG_BIN/u);
       expect(guardProofParentEnvironment({ IMPROVEMENT_PROOF_PG_BIN: "relative/bin" })).toMatch(/absolute/u);
-      const result = spawnSync(process.execPath, ["scripts/improvement-analysis-local-proof.mjs"], {
+      const result = await runChild(process.execPath, ["scripts/improvement-analysis-local-proof.mjs"], {
         cwd: backendRoot,
         env: {
           PATH: process.env.PATH ?? "",
@@ -827,14 +901,53 @@ describe("a pre-existing forwarding socket is never connected to", () => {
           IMPROVEMENT_PROOF_DISPOSABLE_DB: "yes",
           IMPROVEMENT_PROOF_PG_BIN: "/synthetic/bin",
           DATABASE_URL: trap.url
-        },
-        encoding: "utf8",
-        timeout: 60_000
+        }
       });
       expect(result.status).toBe(2);
       expect(result.stderr).toContain("REFUSED: DATABASE_URL is set");
       expect(result.stdout).not.toContain("disposable cluster");
-      expect(trap.connections()).toBe(0);
+      expect(await trap.settle()).toBe(0);
+    } finally {
+      await trap.close();
+    }
+  }, 60_000);
+
+  // Positive control for both zero-connection refusal tests above: a child that connects to the
+  // trap, closes the socket at once, then prints the refusals those tests expect and exits 2 would
+  // satisfy every assertion they make except the connection count, so the count must catch it.
+  it("control: the trap counts a child that connects, closes, and then prints an expected refusal", async () => {
+    const trap = await startTrapSocketDir("ccm-proof-trap-control-");
+    const connectThenRefuse = [
+      'const { createConnection } = require("node:net");',
+      "const socket = createConnection(process.argv[1], () => {",
+      "  socket.destroy();",
+      '  process.stderr.write("REFUSED: DATABASE_URL is set\\nREFUSED: no PostgreSQL socket /synthetic/.s.PGSQL.0\\n");',
+      "  process.exitCode = 2;",
+      "});",
+      'socket.on("error", (error) => { process.stderr.write(`control could not connect: ${error.message}\\n`); process.exitCode = 3; });'
+    ].join("\n");
+    const childEnv = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? tmpdir() };
+    try {
+      const result = await runChild(process.execPath, ["-e", connectThenRefuse, trap.socketPath], { cwd: backendRoot, env: childEnv });
+      // Everything the refusal tests check on the child's output passes for this connecting child...
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain("REFUSED: DATABASE_URL is set");
+      expect(result.stderr).toMatch(preConnectRefusal);
+      expect(result.stderr).not.toMatch(postConnectRefusal);
+      // ...so only the settled count separates it from a real refusal, and it does.
+      expect(await trap.settle()).toBe(1);
+
+      // Why spawnSync was not enough: it blocks this event loop, so a count read right after it
+      // returns cannot include the child's connection (still unaccepted); settling then finds it.
+      const blocking = spawnSync(process.execPath, ["-e", connectThenRefuse, trap.socketPath], {
+        cwd: backendRoot,
+        env: childEnv,
+        encoding: "utf8",
+        timeout: 60_000
+      });
+      expect(blocking.status).toBe(2);
+      expect(trap.unsettledConnections()).toBe(1);
+      expect(await trap.settle()).toBe(2);
     } finally {
       await trap.close();
     }

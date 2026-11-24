@@ -86,6 +86,13 @@ describe("bounded improvement PHI production switch-on docs", () => {
       for (const name of ["PGHOST", "PGPORT", "PGUSER", "PGDATABASE", "sslrootcert"]) {
         expect(doc, `${path} ${name}`).toContain(`\`${name}\``);
       }
+      // Astra round 10: --env-file fallbacks come only from the file, startup options fail, and the driver's
+      // uselibpqcompat verify-ca refusal is checked.
+      expect(doc, path).toContain("never from the reviewer's shell");
+      expect(doc, path).toContain("`PGPORT=5432` in the file");
+      for (const name of ["--env-file", "options", "PGOPTIONS", "uselibpqcompat=true", "sslmode=verify-ca"]) {
+        expect(doc, `${path} ${name}`).toContain(`\`${name}\``);
+      }
     }
     const runbook = readRepoFile("docs/web-sync/phi-production-runbook.md");
     // Both gates accept padded false through isExplicitFalse; only a padded truthy value is rejected.

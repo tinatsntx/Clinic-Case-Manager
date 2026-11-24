@@ -1,3 +1,9 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 type PreflightModule = typeof import("../../scripts/web-sync-production-preflight.mjs");
@@ -116,6 +122,33 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
 async function run(overrides: Record<string, string | undefined> = {}) {
   const { runPreflight } = await loadPreflight();
   return runPreflight(validEnv(overrides));
+}
+
+const preflightScriptPath = fileURLToPath(new URL("../../scripts/web-sync-production-preflight.mjs", import.meta.url));
+
+// Runs the preflight CLI with --env-file pointing at a temporary file holding `fileEnv` (undefined values are
+// omitted) and with only PATH plus `shellEnv` as the reviewer's process environment.
+function runPreflightCli(fileEnv: Record<string, string | undefined>, shellEnv: Record<string, string>) {
+  const directory = mkdtempSync(join(tmpdir(), "ccm-preflight-env-file-"));
+  try {
+    const envFile = join(directory, "target.env");
+    const lines = Object.entries(fileEnv)
+      .filter(([, value]) => value !== undefined)
+      .map(([key, value]) => `${key}=${value}`);
+    writeFileSync(envFile, `${lines.join("\n")}\n`);
+    const result = spawnSync(process.execPath, [preflightScriptPath, "--env-file", envFile], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH ?? "", ...shellEnv }
+    });
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+function cliFailureNames(stdout: string) {
+  const failed = stdout.split("Failed checks:")[1] ?? "";
+  return [...failed.matchAll(/^- ([A-Z0-9_]+):/gmu)].map((match) => match[1]);
 }
 
 function failureNames(result: { failures: Array<{ name: string }> }) {
@@ -951,6 +984,207 @@ describe("web sync production preflight", () => {
       },
       "DATABASE_URL"
     );
+  });
+
+  // Astra round 10 P1: with --env-file the file is the reviewed target environment. The reviewer's shell must not
+  // supply the PGHOST/PGPORT/PGUSER/PGDATABASE fallbacks pg uses when DATABASE_URL omits a part, and a part neither
+  // the URL nor the file's PG* variable sets fails closed instead of assuming pg's defaults.
+  it("resolves omitted DATABASE_URL parts only from the --env-file target, never the reviewer's shell", async () => {
+    const { mergePreflightEnv, runPreflight } = await loadPreflight();
+    // Hostless synthetic URL; the file supplies every other omitted part, and the matching PGHOST only in the shell.
+    const targetFile = validEnv({
+      ...enabledOnPhiTarget,
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+      DATABASE_URL: "postgres:///ccm",
+      PGUSER: "ccm_sync_phi",
+      PGPORT: "5432"
+    });
+    const reviewerShell = { PGHOST: "db.example.invalid" };
+
+    // Positive control: the same target passes when the env file itself sets PGHOST.
+    const control = runPreflightCli({ ...targetFile, PGHOST: "db.example.invalid" }, {});
+    expect(control.status, control.stdout + control.stderr).toBe(0);
+    expect(control.stdout).toContain("PASS:");
+
+    // The Astra repro: only the reviewer's shell supplies the matching PGHOST; the backend would use localhost.
+    // (The merged environment alone would pass, which is why the CLI binds the fallbacks to the file.)
+    expect(runPreflight(mergePreflightEnv(reviewerShell, targetFile)).ok).toBe(true);
+    const shellHost = runPreflightCli(targetFile, reviewerShell);
+    expect(shellHost.status, shellHost.stdout + shellHost.stderr).toBe(1);
+    expect(cliFailureNames(shellHost.stdout)).toEqual(["DATABASE_URL"]);
+    expect(shellHost.stdout).not.toContain("db.example.invalid");
+
+    // The same for the port, role, and database: each comes only from the shell, so each fails closed.
+    const explicitUrl = syntheticDatabaseUrl("postgres", "ccm_sync_phi", "synthetic-db-password", "db.example.invalid:5432/ccm");
+    const shellOnlyCases: Array<{ file: Record<string, string | undefined>; shell: Record<string, string> }> = [
+      // URL omits the port; only the shell sets PGPORT.
+      { file: { DATABASE_URL: "postgres://db.example.invalid/ccm", PGPORT: undefined }, shell: { PGPORT: "5432" } },
+      // URL omits the user; only the shell sets PGUSER (or the OS user).
+      { file: { DATABASE_URL: "postgres://db.example.invalid:5432/ccm", PGUSER: undefined }, shell: { PGUSER: "ccm_sync_phi" } },
+      { file: { DATABASE_URL: "postgres://db.example.invalid:5432/ccm", PGUSER: undefined }, shell: { USER: "ccm_sync_phi" } },
+      // URL omits the database; only the shell sets PGDATABASE.
+      { file: { DATABASE_URL: "postgres://db.example.invalid:5432" }, shell: { PGDATABASE: "ccm" } }
+    ];
+    for (const { file, shell } of shellOnlyCases) {
+      const outcome = runPreflightCli({ ...targetFile, ...file }, shell);
+      expect(outcome.status, JSON.stringify({ file, shell })).toBe(1);
+      expect(cliFailureNames(outcome.stdout), JSON.stringify({ file, shell })).toEqual(["DATABASE_URL"]);
+      // Supplying the same value from the env file passes.
+      const fromFile = runPreflightCli({ ...targetFile, ...file, ...shell }, {});
+      expect(fromFile.status, JSON.stringify({ file, shell }) + fromFile.stdout).toBe(shell.USER ? 1 : 0);
+    }
+
+    // pg defaults are not assumed for the target: no PGHOST (localhost), no PGPORT (5432), no PGUSER (the OS user,
+    // even one set in the file), and no PGDATABASE (the role name) each fail closed with nothing in the shell.
+    for (const file of [
+      { DATABASE_URL: "postgres:///ccm" },
+      { DATABASE_URL: "postgres://db.example.invalid/ccm", PGPORT: undefined },
+      { DATABASE_URL: "postgres://db.example.invalid:5432/ccm", PGUSER: undefined, USER: "ccm_sync_phi" },
+      { DATABASE_URL: "postgres://db.example.invalid:5432", PGUSER: "ccm" }
+    ] as Array<Record<string, string | undefined>>) {
+      const outcome = runPreflightCli({ ...targetFile, ...file }, {});
+      expect(outcome.status, JSON.stringify(file)).toBe(1);
+      expect(cliFailureNames(outcome.stdout), JSON.stringify(file)).toEqual(["DATABASE_URL"]);
+    }
+
+    // A URL that names every part needs no PG* fallback, and mismatching shell PG* values are ignored.
+    const explicit = runPreflightCli(
+      { ...targetFile, DATABASE_URL: explicitUrl, PGUSER: undefined, PGPORT: undefined },
+      { PGHOST: "warehouse.example.invalid", PGPORT: "6543", PGUSER: "ccm_sync_prod_rehearsal", PGDATABASE: "analytics" }
+    );
+    expect(explicit.status, explicit.stdout + explicit.stderr).toBe(0);
+
+    // The file's own non-matching fallback still fails, and nothing about the database target is reported.
+    const wrongFileHost = runPreflightCli({ ...targetFile, PGHOST: "warehouse.example.invalid" }, reviewerShell);
+    expect(cliFailureNames(wrongFileHost.stdout)).toEqual(["DATABASE_URL"]);
+    for (const outcome of [shellHost, wrongFileHost]) {
+      for (const fragment of ["warehouse.example.invalid", "db.example.invalid", "ccm_sync_phi", "postgres:"]) {
+        expect(outcome.stdout + outcome.stderr).not.toContain(fragment);
+      }
+    }
+
+    // The in-process option behaves the same way: fallbacks come only from databaseFallbackEnv.
+    const merged = mergePreflightEnv(reviewerShell, targetFile);
+    expect(runPreflight(merged, { databaseFallbackEnv: targetFile }).ok).toBe(false);
+    expect(runPreflight(merged, { databaseFallbackEnv: { ...targetFile, PGHOST: "db.example.invalid" } }).ok).toBe(true);
+  });
+
+  // Astra round 10 P1: pg forwards startup options from the URL `options` parameter or PGOPTIONS, so a permitted
+  // login that is a member of a rehearsal role could select it (-c role=...) after the role checks pass.
+  it("rejects DATABASE_URL startup options and PGOPTIONS on the enabled path without reporting them", async () => {
+    const base = syntheticDatabaseUrl("postgres", "ccm_sync_phi", "synthetic-db-password", "db.example.invalid/ccm");
+    const roleOption = "-c%20role%3Dccm_sync_prod_rehearsal";
+    const urlCases = [
+      `${base}?options=${roleOption}`,
+      `${base}?sslmode=verify-full&options=${roleOption}`,
+      `${base}?opt%69ons=${roleOption}`,
+      `${base}?options=&options=${roleOption}`,
+      `${base}?options=--search_path%3Drehearsal_schema`,
+      `${base}?OPTIONS=${roleOption}`
+    ];
+    const secretFragments = ["ccm_sync_prod_rehearsal", "role=", "role%3D", "search_path", "rehearsal_schema", "synthetic-db-password", "db.example.invalid"];
+    for (const databaseUrl of urlCases) {
+      const { result, report } = await expectOnlyEnabledFailure({ DATABASE_URL: databaseUrl }, "DATABASE_URL");
+      for (const fragment of [databaseUrl, ...secretFragments]) {
+        expect(report, databaseUrl).not.toContain(fragment);
+        expect(JSON.stringify(result), databaseUrl).not.toContain(fragment);
+      }
+    }
+    for (const pgOptions of ["-c role=ccm_sync_prod_rehearsal", "--search_path=rehearsal_schema", " "]) {
+      const { result, report } = await expectOnlyEnabledFailure({ PGOPTIONS: pgOptions }, "DATABASE_URL");
+      for (const fragment of secretFragments) {
+        expect(report, pgOptions).not.toContain(fragment);
+        expect(JSON.stringify(result), pgOptions).not.toContain(fragment);
+      }
+    }
+
+    // An empty options parameter or PGOPTIONS passes no startup options, as in pg.
+    const enabled = { ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret };
+    expect((await run({ ...enabled, DATABASE_URL: `${base}?options=` })).ok).toBe(true);
+    expect((await run({ ...enabled, PGOPTIONS: "" })).ok).toBe(true);
+
+    // pg's own parse is also checked for startup options.
+    const { runPreflight } = await loadPreflight();
+    const parseWithOptions = (value: string) => {
+      const parsed = new URL(value);
+      return {
+        host: decodeURIComponent(parsed.hostname),
+        port: parsed.port,
+        user: decodeURIComponent(parsed.username),
+        database: decodeURI(parsed.pathname.slice(1)) || null,
+        options: "-c role=ccm_sync_prod_rehearsal"
+      };
+    };
+    const env = validEnv({ ...enabled, DATABASE_URL: base });
+    expect(runPreflight(env).ok).toBe(true);
+    expect(failureNames(runPreflight(env, { pgConnectionStringParse: parseWithOptions }))).toEqual(["DATABASE_URL"]);
+
+    // With --env-file, PGOPTIONS counts only from the target file; the reviewer's shell does not reach the backend.
+    const targetFile = validEnv({ ...enabled, DATABASE_URL: syntheticDatabaseUrl("postgres", "ccm_sync_phi", "synthetic-db-password", "db.example.invalid:5432/ccm") });
+    const fromFile = runPreflightCli({ ...targetFile, PGOPTIONS: "-c role=ccm_sync_prod_rehearsal" }, {});
+    expect(fromFile.status, fromFile.stdout + fromFile.stderr).toBe(1);
+    expect(cliFailureNames(fromFile.stdout)).toEqual(["DATABASE_URL"]);
+    for (const fragment of secretFragments) {
+      expect(fromFile.stdout + fromFile.stderr).not.toContain(fragment);
+    }
+    const fromShell = runPreflightCli(targetFile, { PGOPTIONS: "-c role=ccm_sync_prod_rehearsal" });
+    expect(fromShell.status, fromShell.stdout + fromShell.stderr).toBe(0);
+  });
+
+  // Astra round 10 P2: the parser copy drops uselibpqcompat with the certificate-file parameters, so the driver's
+  // "sslmode=verify-ca requires sslrootcert" refusal must be checked on the original query first.
+  it("fails a DATABASE_URL the installed driver refuses for uselibpqcompat verify-ca without sslrootcert", async () => {
+    const { runPreflight } = await loadPreflight();
+    const backendRequire = createRequire(import.meta.url);
+    const pgConnectionString = createRequire(backendRequire.resolve("pg"))("pg-connection-string") as {
+      parse: (value: string) => unknown;
+    };
+    const declaration = phiDatabaseDeclaration("dpg-example-a", "ccm_sync_phi_production");
+    const target = (query: string) =>
+      syntheticDatabaseUrl("postgres", "ccm_sync_phi", "synthetic-db-password", `dpg-example-a/ccm_sync_phi_production?${query}`);
+
+    const refused = [
+      "uselibpqcompat=true&sslmode=verify-ca",
+      "sslmode=verify-ca&uselibpqcompat=true",
+      "uselibpqcompat=true&sslmode=require&sslmode=verify-ca",
+      "uselibpqcompat=true&sslrootcert=&sslmode=verify-ca",
+      "uselibpq%63ompat=true&ssl%6dode=verify-ca",
+      "uselibpqcompat=false&uselibpqcompat=true&sslmode=verify-ca"
+    ];
+    for (const query of refused) {
+      const databaseUrl = target(query);
+      // The installed driver refuses this URL before connecting (no certificate file is involved).
+      expect(() => pgConnectionString.parse(databaseUrl), query).toThrow(/verify-ca/);
+      const { result, report } = await expectOnlyEnabledFailure({ ...declaration, DATABASE_URL: databaseUrl }, "DATABASE_URL");
+      // The finding is the fixed DATABASE_URL guidance (which names the parameters, not their values); no part of the
+      // URL is reported.
+      for (const fragment of [databaseUrl, query, "dpg-example-a", "ccm_sync_phi_production", "synthetic-db-password"]) {
+        expect(report, query).not.toContain(fragment);
+        expect(JSON.stringify(result), query).not.toContain(fragment);
+      }
+      // It also fails when pg's parser cannot be resolved.
+      const enabledEnv = validEnv({
+        ...enabledOnPhiTarget,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        ...declaration,
+        DATABASE_URL: databaseUrl
+      });
+      expect(failureNames(runPreflight(enabledEnv, { pgConnectionStringParse: null })), query).toEqual(["DATABASE_URL"]);
+    }
+
+    // Combinations the driver accepts without reading a file still pass.
+    const enabled = { ...enabledOnPhiTarget, IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret, ...declaration };
+    for (const query of [
+      "uselibpqcompat=true&sslmode=verify-full",
+      "uselibpqcompat=true&sslmode=require",
+      "uselibpqcompat=false&sslmode=verify-ca",
+      "sslmode=verify-ca",
+      "uselibpqcompat=true&sslmode=verify-ca&uselibpqcompat=false"
+    ]) {
+      expect(() => pgConnectionString.parse(target(query)), query).not.toThrow();
+      const passed = await run({ ...enabled, DATABASE_URL: target(query) });
+      expect(passed.ok, query).toBe(true);
+    }
   });
 
   it("fails an enabled improvement runtime closed when a PHI database declaration is missing or malformed", async () => {

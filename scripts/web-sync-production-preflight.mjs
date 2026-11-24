@@ -332,8 +332,30 @@ function loadPgConnectionStringParse() {
 // pg-connection-string synchronously reads the files named by sslcert, sslkey, and sslrootcert while parsing, so
 // a valid deployment URL would fail on a review machine without the certificate mounts (and the preflight would
 // read local files). uselibpqcompat is dropped with them because its sslmode=verify-ca check throws once the CA
-// file content is gone. None of these parameters changes the host, port, user, or database pg selects.
+// file content is gone. None of these parameters changes the host, port, user, or database pg selects. Because
+// the stripped copy can no longer reproduce that verify-ca throw, pgParserRejectsLibpqCompatVerifyCa checks the
+// original query for it first.
 const DATABASE_URL_PARSER_FILE_READING_PARAMETERS = new Set(["sslcert", "sslkey", "sslrootcert", "uselibpqcompat"]);
+
+// pg-connection-string copies every query pair into its config (the last duplicate wins), and with
+// uselibpqcompat=true and sslmode=verify-ca it throws before connecting unless sslrootcert names a CA file. The
+// installed driver would therefore never connect with such a DATABASE_URL, so the enabled path rejects it without
+// reading any certificate file. `url` is the WHATWG parse of the already whitespace- and escape-checked URL, which
+// is what pg-connection-string parses too.
+function pgParserRejectsLibpqCompatVerifyCa(url) {
+  const lastValue = (key) => url.searchParams.getAll(key).at(-1);
+  return lastValue("uselibpqcompat") === "true" && lastValue("sslmode") === "verify-ca" && !lastValue("sslrootcert");
+}
+
+// pg forwards startup options (`options` from the connection string, else PGOPTIONS) to the server, so a permitted
+// login with membership in another role can select it (for example -c role=...) after the role checks pass. The
+// enabled path accepts no startup options; this preflight has no validator for them.
+function hasDatabaseStartupOptions(url, fallbackEnv) {
+  const urlOptions = [...url.searchParams.entries()].some(
+    ([key, value]) => key.trim().toLowerCase() === "options" && value !== ""
+  );
+  return urlOptions || pgEnvFallback(fallbackEnv, "PGOPTIONS") !== undefined;
+}
 
 // Returns a copy of an already validated DATABASE_URL without the file-reading TLS parameters. The query is cut
 // where WHATWG URL parsing cuts it (first "?" before any "#"), and each pair's key is decoded the way
@@ -495,12 +517,16 @@ function isBlockedDatabaseName(databaseName) {
 // resource checks the PHI gate applies to PHI_DATABASE_NAME, so a declaration that itself names a non-PHI database
 // still fails. The effective host, port, user, and database are resolved the way pg resolves them: the URL value,
 // then PGHOST/PGPORT/PGUSER/PGDATABASE, then pg's defaults (localhost, 5432, the OS user, the user name).
+// options.databaseFallbackEnv (set by the CLI for --env-file): the reviewed target environment. The PG* fallbacks
+// (and PGOPTIONS) are then read only from it, never from the reviewer's shell, and pg's defaults are not assumed:
+// a host, port, user, or database omitted from DATABASE_URL and not set by the target's PG* variable fails closed,
+// because the reviewing machine cannot know what the backend process would default to.
 // Host equality is case-insensitive, canonicalized, and keeps a trailing root dot; the database name is exact.
 // Never report any part of DATABASE_URL or the PG* values (credentials, host, user, or database name): name only.
 function validateImprovementDatabaseTarget(env, failures, options = {}) {
   const declared = declaredPhiDatabaseTarget(env, failures);
   const action =
-    "With IMPROVEMENT_SYSTEM_ENABLED=true, DATABASE_URL must be the declared PHI production database: a postgres URL whose effective host, port, and database name (as pg selects them, including PGHOST, PGPORT, PGUSER, and PGDATABASE fallbacks when the URL omits a part) equal PHI_DATABASE_HOST (a trailing root dot must match too), PHI_DATABASE_PORT (default 5432), and PHI_DATABASE_DB_NAME, with an effective role that is known (URL user, PGUSER, or the OS user) and not a non-PHI role, no whitespace or control characters, no malformed percent escapes, no target-changing query parameters (host, hostaddr, port, user, database, dbname, service, servicefile), not a Unix socket path, not loopback, and not a known non-PHI (rehearsal, synthetic, staging, test, dev, or generic) host, user, or database.";
+    "With IMPROVEMENT_SYSTEM_ENABLED=true, DATABASE_URL must be the declared PHI production database: a postgres URL whose effective host, port, and database name (as pg selects them, including PGHOST, PGPORT, PGUSER, and PGDATABASE fallbacks when the URL omits a part; with --env-file those fallbacks come only from the env file, and a host, port, user, or database that neither the URL nor the file's PG* variable sets fails closed) equal PHI_DATABASE_HOST (a trailing root dot must match too), PHI_DATABASE_PORT (default 5432), and PHI_DATABASE_DB_NAME, with an effective role that is known (URL user, PGUSER, or the OS user) and not a non-PHI role, no startup options (options query parameter or PGOPTIONS), no whitespace or control characters, no malformed percent escapes, no target-changing query parameters (host, hostaddr, port, user, database, dbname, service, servicefile), no uselibpqcompat=true with sslmode=verify-ca and no sslrootcert (pg refuses it before connecting), not a Unix socket path, not loopback, and not a known non-PHI (rehearsal, synthetic, staging, test, dev, or generic) host, user, or database.";
   const fail = () => {
     failures.push({ name: "DATABASE_URL", action });
   };
@@ -528,13 +554,26 @@ function validateImprovementDatabaseTarget(env, failures, options = {}) {
     return fail();
   }
 
-  const effectiveHost = urlHost || pgEnvFallback(env, "PGHOST") || "localhost";
-  const rawEffectivePort = url.port || pgEnvFallback(env, "PGPORT");
-  const effectivePort = rawEffectivePort ? parsePort(trim(rawEffectivePort)) : DEFAULT_POSTGRES_PORT;
-  const pgUser = pgEnvFallback(env, "PGUSER");
-  const effectiveUsers = urlUser ? [urlUser] : pgUser ? [pgUser] : osUserCandidates(env);
-  const pgDatabase = pgEnvFallback(env, "PGDATABASE");
-  const effectiveDatabases = urlDatabaseName ? [urlDatabaseName] : pgDatabase ? [pgDatabase] : effectiveUsers;
+  const targetOnlyFallbacks = options.databaseFallbackEnv !== undefined && options.databaseFallbackEnv !== null;
+  const fallbackEnv = targetOnlyFallbacks ? options.databaseFallbackEnv : env;
+  const effectiveHost = urlHost || pgEnvFallback(fallbackEnv, "PGHOST") || (targetOnlyFallbacks ? "" : "localhost");
+  if (!effectiveHost) return fail();
+  const rawEffectivePort = url.port || pgEnvFallback(fallbackEnv, "PGPORT");
+  const effectivePort = rawEffectivePort
+    ? parsePort(trim(rawEffectivePort))
+    : targetOnlyFallbacks
+      ? undefined
+      : DEFAULT_POSTGRES_PORT;
+  const pgUser = pgEnvFallback(fallbackEnv, "PGUSER");
+  const effectiveUsers = urlUser ? [urlUser] : pgUser ? [pgUser] : targetOnlyFallbacks ? [] : osUserCandidates(env);
+  const pgDatabase = pgEnvFallback(fallbackEnv, "PGDATABASE");
+  const effectiveDatabases = urlDatabaseName
+    ? [urlDatabaseName]
+    : pgDatabase
+      ? [pgDatabase]
+      : targetOnlyFallbacks
+        ? []
+        : effectiveUsers;
   const databaseNamesForBlockedChecks = urlDatabaseName
     ? [urlDatabaseName, urlDatabaseNameForBlockedChecks]
     : effectiveDatabases;
@@ -547,6 +586,8 @@ function validateImprovementDatabaseTarget(env, failures, options = {}) {
 
   const nonPhi =
     overridesTarget ||
+    hasDatabaseStartupOptions(url, fallbackEnv) ||
+    pgParserRejectsLibpqCompatVerifyCa(url) ||
     isLocalHost(hostForms.name) ||
     (hostForms.name.includes(":") && isCanonicalIpv6Loopback(hostForms.name)) ||
     Boolean(isKnownNonPhiResource(hostForms.name)) ||
@@ -567,7 +608,8 @@ function validateImprovementDatabaseTarget(env, failures, options = {}) {
         (pgParsed.database || "") !== urlDatabaseName ||
         (pgParsed.host || "") !== urlHost ||
         (pgParsed.user || "") !== urlUser ||
-        String(pgParsed.port || "") !== url.port;
+        String(pgParsed.port || "") !== url.port ||
+        Boolean(pgParsed.options);
   // Without valid declarations the declaration finding already fails closed; DATABASE_URL is then reported only
   // for its own non-PHI problems.
   const mismatchesDeclaration =
@@ -592,6 +634,9 @@ function validateLabWorkLogRuntimeFlags(env, failures) {
 
 // options.pgConnectionStringParse (tests only): override the resolved pg-connection-string parse function;
 // null simulates an unresolvable parser.
+// options.databaseFallbackEnv: the reviewed target environment (the CLI passes the --env-file values). On the
+// enabled path, DATABASE_URL's PG* fallbacks and PGOPTIONS are then read only from it and pg defaults are not
+// assumed (see validateImprovementDatabaseTarget).
 export function runPreflight(inputEnv = process.env, options = {}) {
   const env = { ...inputEnv };
   const failures = [];
@@ -862,6 +907,8 @@ function usage() {
     "",
     "The script reads process environment variables plus an optional local .env file.",
     "When --env-file is supplied, file values override same-named process environment values.",
+    "With IMPROVEMENT_SYSTEM_ENABLED=true and --env-file, DATABASE_URL's PGHOST/PGPORT/PGUSER/PGDATABASE fallbacks",
+    "and PGOPTIONS are read only from the env file; a part neither the URL nor the file sets fails closed.",
     "Values are validated but secret values are never printed."
   ].join("\n");
 }
@@ -890,7 +937,11 @@ export function main(argv = process.argv.slice(2), baseEnv = process.env) {
   }
 
   const fileEnv = args.envFile ? loadEnvFile(args.envFile) : {};
-  const result = runPreflight(args.envFile ? mergePreflightEnv(baseEnv, fileEnv) : { ...baseEnv });
+  // With --env-file the file is the reviewed target environment: the reviewer's shell must not supply the PG*
+  // fallbacks pg would use for parts DATABASE_URL omits.
+  const result = args.envFile
+    ? runPreflight(mergePreflightEnv(baseEnv, fileEnv), { databaseFallbackEnv: fileEnv })
+    : runPreflight({ ...baseEnv });
   process.stdout.write(formatReport(result));
   return result.ok ? 0 : 1;
 }

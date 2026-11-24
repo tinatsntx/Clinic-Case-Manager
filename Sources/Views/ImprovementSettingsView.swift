@@ -37,7 +37,6 @@ struct ImprovementSettingsView: View {
             if let status = runner.statusSnapshot {
                 collectionSection(status)
                 queueSection(status)
-                configurationSection(status)
                 ImprovementConfigurationSection(outboxStatus: status)
             } else {
                 Section("Local queue") {
@@ -243,20 +242,6 @@ struct ImprovementSettingsView: View {
                     .font(.footnote)
                     .foregroundStyle(outcome.isFailure ? ClinicVAColor.statusLate : .secondary)
             }
-        }
-    }
-
-    @ViewBuilder
-    private func configurationSection(_ status: ImprovementOutboxStatus) -> some View {
-        Section("Configuration") {
-            LabeledContent("Configuration", value: status.configurationVersion)
-            LabeledContent("App version", value: status.appVersion)
-            LabeledContent("Build", value: status.buildVersion)
-            LabeledContent("Parser", value: status.parserVersion)
-            LabeledContent("Model", value: status.modelLabel)
-            LabeledContent("Rollback", value: status.rollbackStatus)
-            LabeledContent("Dropped after bounds", value: "\(status.droppedEventCount)")
-            LabeledContent("Recovered local files", value: "\(status.recoveredCorruptionCount)")
         }
     }
 

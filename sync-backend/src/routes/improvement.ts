@@ -63,9 +63,23 @@ async function exactScope(
   return Object.freeze({ ...parsed.data, synthetic: membership.synthetic });
 }
 
-function validEventWindow(occurredAt: string, now = Date.now()): boolean {
+/**
+ * Ingest accepts behavior-only events of any age: there is deliberately no lower bound on
+ * occurredAt. The deployed iOS client treats any non-202 (and any receipt where accepted +
+ * duplicates != the batch size) as keep-and-retry and resends the same reserved batch, so rejecting
+ * a batch because one queued event is old would block every later upload permanently. Old events
+ * are stored with receipt-anchored retention (migration 041) and are analyzed while retained.
+ *
+ * The +5 minute future clock-skew bound stays a whole-batch 400, not a per-item result: the
+ * deployed receipt contract has no per-item field (a partial receipt would also be retried
+ * forever), and a skewed timestamp stops being "future" once the server clock passes it, so the
+ * client's unchanged retry later succeeds. Full schema validation is unchanged.
+ */
+const maxFutureClockSkewMs = 5 * 60 * 1_000;
+
+function notInFuture(occurredAt: string, now = Date.now()): boolean {
   const timestamp = Date.parse(occurredAt);
-  return timestamp > now - 90 * 24 * 60 * 60 * 1_000 && timestamp <= now + 5 * 60 * 1_000;
+  return Number.isFinite(timestamp) && timestamp <= now + maxFutureClockSkewMs;
 }
 
 function adminAllowed(scope: ImprovementAccountScope, reply: FastifyReply): boolean {
@@ -98,7 +112,7 @@ export function registerImprovementRoutes(
 
   app.post("/v1/improvement/events/batch", { onRequest, preHandler }, async (request, reply) => {
     const parsed = improvementEventBatchSchema.safeParse(request.body);
-    if (!parsed.success || parsed.data.events.some((event) => !validEventWindow(event.occurredAt))) {
+    if (!parsed.success || parsed.data.events.some((event) => !notInFuture(event.occurredAt))) {
       return reply.code(400).send({ error: "invalid_improvement_event_batch" });
     }
     const scope = await exactScope(request, reply, accountStore);

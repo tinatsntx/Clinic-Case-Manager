@@ -20,6 +20,8 @@ import {
   verifyConnectedDatabase
   // @ts-expect-error -- plain .mjs dev-only proof script without type declarations
 } from "../scripts/improvement-analysis-local-proof.mjs";
+// @ts-expect-error -- plain .mjs dev-only proof guard without type declarations
+import { proofDatabaseStructureSql } from "../scripts/improvement-proof-db-guard.mjs";
 
 // Synthetic, local-only endpoint pieces. Socket URLs carry no userinfo, and the TCP URLs are built
 // by concatenation, so no source line holds a credentialed database URL literal (the Web Sync CI
@@ -102,6 +104,15 @@ function fakeFs(dir: ReturnType<typeof fakeStat> | null, socket: ReturnType<type
   };
 }
 
+/** proofDatabaseStructureSql's answer on a database with no foreign/partitioned/inherited/RLS tables. */
+const emptyDatabaseStructure = {
+  foreign_tables: "0",
+  foreign_servers: "0",
+  partitioned_tables: "0",
+  inheritance_links: "0",
+  row_security_tables: "0"
+};
+
 /** Each connect() hands out the next scripted server identity and records every statement. */
 class ScriptedProofPool {
   readonly statements: string[][] = [];
@@ -114,6 +125,7 @@ class ScriptedProofPool {
     return {
       query: async (sql: string) => {
         log.push(sql);
+        if (sql === proofDatabaseStructureSql) return { rows: [emptyDatabaseStructure] };
         return /inet_server_addr/u.test(sql) ? { rows: [identity] } : { rows: [] };
       },
       release: () => undefined
@@ -132,6 +144,7 @@ function contentClient(options: {
   tables?: string[];
   populated?: string[];
   nonProof?: { accounts?: number; memberships?: number; improvement?: Record<string, number> };
+  structure?: Partial<Record<"foreign_tables" | "foreign_servers" | "partitioned_tables" | "inheritance_links" | "row_security_tables", string>>;
   failOn?: RegExp;
 } = {}) {
   const statements: string[] = [];
@@ -141,6 +154,18 @@ function contentClient(options: {
     query: async (sql: string) => {
       statements.push(sql);
       if (options.failOn?.test(sql)) throw new Error("synthetic catalog failure");
+      if (sql === proofDatabaseStructureSql) {
+        return {
+          rows: [{
+            foreign_tables: "0",
+            foreign_servers: "0",
+            partitioned_tables: "0",
+            inheritance_links: "0",
+            row_security_tables: "0",
+            ...options.structure
+          }]
+        };
+      }
       if (/FROM pg_class/u.test(sql)) {
         return {
           rows: (options.tables ?? []).map((name) => {
@@ -320,9 +345,45 @@ describe("improvement analysis proof database content guard", () => {
       { tables: proofOnlyTables, populated: proofOnlyTables, nonProof: { improvement: { improvement_events: 3 } } },
       /improvement_events rows/u
     ],
-    ["a catalog it cannot read", { failOn: /pg_class/u }, /could not verify/u]
+    ["a catalog it cannot read", { failOn: /pg_class/u }, /could not verify/u],
+    ["a structure row it cannot parse", { structure: { foreign_tables: "many" } }, /could not verify/u]
   ])("refuses a database with %s", async (_label, options, reason) => {
     expect(await checkProofDatabaseContent(contentClient(options))).toMatch(reason);
+  });
+
+  it("refuses a foreign partition from catalog metadata before any relation-content query scans its parent", async () => {
+    // A partitioned improvement_events parent whose partition is a foreign table: the parent is in
+    // the table list and SELECT EXISTS on it would scan the foreign partition (a remote database).
+    const client = contentClient({
+      tables: [...proofOnlyTables, "public.improvement_events_partitioned"],
+      populated: proofOnlyTables,
+      structure: { foreign_tables: "1", partitioned_tables: "2", inheritance_links: "1" }
+    });
+    expect(await checkProofDatabaseContent(client)).toMatch(/foreign table or foreign server.*before reading any relation/u);
+    expect(client.statements).toEqual([proofDatabaseStructureSql]);
+    expect(client.statements.some((sql) => /SELECT EXISTS/u.test(sql))).toBe(false);
+    // The structure check itself reads catalogs only.
+    expect(proofDatabaseStructureSql).toMatch(/relkind = 'f'/u);
+    expect(proofDatabaseStructureSql).toMatch(/pg_catalog\.pg_inherits/u);
+    expect(proofDatabaseStructureSql).not.toMatch(/\bFROM\s+(?!pg_catalog\.)/u);
+  });
+
+  it.each([
+    ["a foreign server without a foreign table", { foreign_servers: "1" }, /foreign table or foreign server/u],
+    ["a partitioned table with local partitions only", { partitioned_tables: "3", inheritance_links: "2" }, /partitioned or inherited/u],
+    ["plain table inheritance", { inheritance_links: "1" }, /partitioned or inherited/u],
+    ["row-level security on a table", { row_security_tables: "1" }, /row-level security/u]
+  ])("refuses %s before any relation-content query", async (_label, structure, reason) => {
+    const client = contentClient({ tables: proofOnlyTables, populated: proofOnlyTables, structure });
+    expect(await checkProofDatabaseContent(client)).toMatch(reason);
+    expect(client.statements).toEqual([proofDatabaseStructureSql]);
+  });
+
+  it("checks structure first, then reads relation content, on an accepted database", async () => {
+    const client = contentClient({ tables: proofOnlyTables, populated: ["public.ccm_schema_migrations"] });
+    expect(await checkProofDatabaseContent(client)).toBeNull();
+    expect(client.statements[0]).toBe(proofDatabaseStructureSql);
+    expect(client.statements.findIndex((sql) => /SELECT EXISTS/u.test(sql))).toBeGreaterThan(0);
   });
 });
 
@@ -624,7 +685,14 @@ describe("improvement analysis proof HTTP transport", () => {
     }
   }, 30_000);
 
-  it("control: the same environment routes global fetch and the global http agent through the trap", async () => {
+  // Positive control for the zero-requests test above: it shows the trap really catches the
+  // transports the proof avoids. Environment-proxy support (NODE_USE_ENV_PROXY) is runtime-dependent:
+  // Node 20 (the CI node-version) ignores it, so there global fetch and the global agent go direct and
+  // the control has nothing to demonstrate. Support is detected from what the trap actually saw, per
+  // transport; with none the control skips with that reason, and every transport the runtime does
+  // proxy must have reached the trap and never the target. The zero-requests test runs on every
+  // version.
+  it("control: the same environment routes global fetch and the global http agent through the trap (when the runtime supports NODE_USE_ENV_PROXY)", async (context) => {
     const trap = await startRecordingServer(() => ({ status: 403 }));
     const target = await startRecordingServer(() => ({ status: 200 }));
     try {
@@ -645,12 +713,20 @@ describe("improvement analysis proof HTTP transport", () => {
       `;
       const { exitCode, output } = await runWithEnvProxy(code, loopbackOrigin(trap.server));
       expect(exitCode, output).toBe(0);
-      // Without the direct transport these are exactly the paths the proof's requests would take.
       const targetPort = new URL(base).port;
-      expect(trap.seen.map((request) => request.method)).toContain("CONNECT");
-      expect(trap.seen.find((request) => request.method === "CONNECT")?.url).toBe(`127.0.0.1:${targetPort}`);
-      expect(trap.seen.some((request) => request.method === "GET" && request.url.endsWith("/control-global-agent"))).toBe(true);
-      expect(target.seen).toEqual([]);
+      const fetchProxied = trap.seen.some((request) => request.method === "CONNECT" && request.url === `127.0.0.1:${targetPort}`);
+      const agentProxied = trap.seen.some((request) => request.method === "GET" && request.url.endsWith("/control-global-agent"));
+      if (!fetchProxied && !agentProxied) {
+        // Unsupported runtime: both requests went straight to the target, nothing reached the trap.
+        expect(trap.seen).toEqual([]);
+        expect(target.seen.map((request) => request.url).sort()).toEqual(["/control-fetch", "/control-global-agent"]);
+        context.skip(
+          `Node ${process.version} ignores NODE_USE_ENV_PROXY (neither global fetch nor the global http agent used the proxy), so this positive control cannot demonstrate the trap; the zero-requests direct-transport test above still ran`
+        );
+      }
+      // Without the direct transport these are exactly the paths the proof's requests would take.
+      if (fetchProxied) expect(target.seen.some((request) => request.url === "/control-fetch")).toBe(false);
+      if (agentProxied) expect(target.seen.some((request) => request.url === "/control-global-agent")).toBe(false);
     } finally {
       await trap.close();
       await target.close();

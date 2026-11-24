@@ -72,6 +72,8 @@ export class InMemoryImprovementStore implements ImprovementStore {
        * as in sync with the store clock at receipt: occurredAt + the offset when received.
        */
       occurredAtStoreMs: number;
+      /** Mirrors migration 041: GREATEST(occurred_at, received_at) + 90 days on the store clock. */
+      expiresAt: number;
       contributorHash: string;
     }
   >();
@@ -105,16 +107,31 @@ export class InMemoryImprovementStore implements ImprovementStore {
         if (existing.fingerprint !== fingerprint) throw new ImprovementEventReplayConflictError();
         continue;
       }
+      const receivedAt = this.now();
+      const occurredAtStoreMs = Date.parse(event.occurredAt) + this.clockOffsetMs;
       this.events.set(key, {
         fingerprint,
         event: { ...event },
-        receivedAt: this.now(),
-        occurredAtStoreMs: Date.parse(event.occurredAt) + this.clockOffsetMs,
+        receivedAt,
+        occurredAtStoreMs,
+        expiresAt: Math.max(occurredAtStoreMs, receivedAt) + improvementAnalysisWindowDays * dayMs,
         contributorHash
       });
       accepted += 1;
     }
     return { accepted, duplicates: events.length - accepted, expiredPruned: 0 };
+  }
+
+  /** Mirrors runMaintenance's event retention: DELETE FROM improvement_events WHERE expires_at <= now. */
+  runEventRetention(): number {
+    let deleted = 0;
+    for (const [key, record] of this.events) {
+      if (record.expiresAt <= this.now()) {
+        this.events.delete(key);
+        deleted += 1;
+      }
+    }
+    return deleted;
   }
 
   async getSummary(scope: ImprovementAccountScope): Promise<ImprovementSummary> {
@@ -294,11 +311,11 @@ export class InMemoryImprovementStore implements ImprovementStore {
         contributors: Set<string>;
       }
     >();
-    const windowStart = this.now() - improvementAnalysisWindowDays * dayMs;
-    for (const { event, receivedAt, occurredAtStoreMs, contributorHash } of this.accountEventRecords(scope)) {
+    // Mirrors the SQL window: the retention predicate (expires_at > now), receipt-anchored.
+    for (const { event, receivedAt, occurredAtStoreMs, expiresAt, contributorHash } of this.accountEventRecords(scope)) {
       if (!analysisVersions.includes(event.configurationVersion)) continue;
+      if (expiresAt <= this.now()) continue;
       const occurred = Date.parse(event.occurredAt);
-      if (occurred < windowStart) continue;
       const key = `${event.configurationVersion}\0${event.workflowRunId}`;
       const run = runs.get(key) ?? {
         version: event.configurationVersion,

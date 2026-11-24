@@ -880,9 +880,44 @@ describe("Postgres improvement store", () => {
     expect(insert?.values).toContain("20400");
     expect(insert?.values).toContain("safe-model.v1");
     expect(insert?.values).not.toContain(scope.userId);
-    expect(insert?.text).toContain("$7::timestamptz + INTERVAL '90 days'");
+    expect(insert?.text).toContain("GREATEST($7::timestamptz, CURRENT_TIMESTAMP) + INTERVAL '90 days'");
+    expect(insert?.text).not.toContain("$7::timestamptz + INTERVAL '90 days'");
     expect(pool.transaction.queries.some((query) => /expires_on <= CURRENT_DATE/iu.test(query.text))).toBe(true);
+    // The request-path prune removes only rows already past their expiry, BEFORE this batch's inserts.
+    const texts = pool.transaction.queries.map((query) => query.text);
+    const prune = texts.findIndex((text) => /DELETE FROM improvement_events WHERE account_id = \$1 AND expires_at <= CURRENT_TIMESTAMP/u.test(text));
+    expect(prune).toBeGreaterThanOrEqual(0);
+    expect(prune).toBeLessThan(texts.findIndex((text) => /INSERT INTO improvement_events/u.test(text)));
     expect(pool.transaction.releaseCount).toBe(1);
+  });
+
+  it("stores a batch mixing a 120-day-old queued event with fresh events, with receipt-anchored expiry", async () => {
+    const pool = new EventPool();
+    const store = new PostgresImprovementStore(pool);
+    const dayMs = 24 * 60 * 60 * 1_000;
+    const events = [
+      { ...event(), eventId: "30000000-0000-4000-8000-0000000000c1", occurredAt: new Date(Date.now() - 124 * dayMs).toISOString() },
+      { ...event(), eventId: "30000000-0000-4000-8000-0000000000c2", occurredAt: new Date(Date.now() - 95 * dayMs).toISOString() },
+      { ...event(), eventId: "30000000-0000-4000-8000-0000000000c3", occurredAt: new Date(Date.now() - 60_000).toISOString() }
+    ];
+    const result = await store.appendEvents(scope, "a".repeat(64), events);
+
+    // expiredPruned counts the fake's one pre-existing expired row, never an event of this batch.
+    expect(result).toEqual({ accepted: 3, duplicates: 0, expiredPruned: 1 });
+    const inserts = pool.transaction.queries.filter((query) => /INSERT INTO improvement_events/iu.test(query.text));
+    expect(inserts.map((query) => query.values?.[6])).toEqual(events.map((sent) => sent.occurredAt));
+    for (const insert of inserts) {
+      // Expiry is 90 days after the later of occurredAt and server receipt, never occurredAt alone,
+      // so an old event is not stored already expired; received_at is the same transaction time.
+      expect(insert.text).toMatch(/occurred_at, received_at, expires_at,/u);
+      expect(insert.text).toContain("$7, CURRENT_TIMESTAMP,");
+      expect(insert.text).toContain("GREATEST($7::timestamptz, CURRENT_TIMESTAMP) + INTERVAL '90 days'");
+    }
+    expect(pool.transaction.queries.filter((query) => /INSERT INTO improvement_daily_aggregates/iu.test(query.text))).toHaveLength(3);
+    const texts = pool.transaction.queries.map((query) => query.text);
+    const lastDelete = texts.reduce((last, text, index) => (/^\s*DELETE\b/iu.test(text) ? index : last), -1);
+    expect(lastDelete).toBeLessThan(texts.findIndex((text) => /INSERT INTO improvement_events/u.test(text)));
+    expect(pool.transaction.queries.some((query) => query.text === "COMMIT")).toBe(true);
   });
 
   it("rolls back a conflicting replay instead of treating it as an idempotent duplicate", async () => {
@@ -1484,8 +1519,11 @@ describe("Postgres improvement store", () => {
   it("judges snapshot window/retention and open-candidate expiry at statement time, not transaction start", () => {
     // Inside an analysis session these statements run after the account analysis-run lock wait;
     // CURRENT_TIMESTAMP would still be the (earlier) BEGIN time of a run that queued across an expiry.
-    expect(improvementOpportunitySnapshotEventsSql).toContain("AND occurred_at >= statement_timestamp() - INTERVAL '90 days'");
     expect(improvementOpportunitySnapshotEventsSql).toContain("AND expires_at > statement_timestamp()");
+    // The window IS the receipt-anchored retention predicate (migration 041): no separate occurred_at
+    // lower bound, so a retained backlog event (delivered today, occurred 120 days ago) is analyzed.
+    expect(improvementOpportunitySnapshotEventsSql).not.toMatch(/occurred_at\s*>=?\s*statement_timestamp\(\)/u);
+    expect(improvementOpportunitySnapshotEventsSql).not.toContain("INTERVAL '90 days'");
     expect(improvementOpportunitySnapshotEventsSql).not.toContain("CURRENT_TIMESTAMP");
     expect(improvementAnalysisOpenCandidatesSql).toContain("candidate.expires_at > statement_timestamp()");
     expect(improvementAnalysisOpenCandidatesSql).not.toContain("CURRENT_TIMESTAMP");

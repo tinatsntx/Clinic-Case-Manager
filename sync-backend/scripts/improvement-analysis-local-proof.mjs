@@ -28,7 +28,10 @@
 //     verified connection, BEFORE the launcher migrates anything, the database is empty or holds
 //     only rows an earlier proof run wrote (proof-marked synthetic demo accounts with fixed display
 //     names, "synthetic-proof-" memberships, improvement rows they own, migration bookkeeping).
-//     Parent and launcher both run this check. RESIDUAL RISK: this is a mitigation, not a
+//     Parent and launcher both run this check. It starts from catalog metadata alone: any foreign
+//     table, foreign server, partitioned or inherited table, or row-level security is refused
+//     before a single relation is read (a content probe on a parent would scan a foreign partition).
+//     RESIDUAL RISK: this is a mitigation, not a
 //     proof-owned cluster. A wrong database that is empty or proof-only and named
 //     ccm_improvement_proof* is still accepted, and migrations would add the schema to it. Any
 //     database holding a non-proof row is refused before the first migration statement.
@@ -43,7 +46,9 @@
 // dev-auth headers through a proxy; any redirect is refused. Parent, migration runner, and app all
 // use the same socket URL.
 // It inserts synthetic demo accounts with fresh random UUIDs and per-account actor ids, so reruns
-// never collide or accumulate memberships. It never deletes data.
+// never collide or accumulate memberships. It deletes nothing itself except in step 18c, which runs
+// the server's own expired-event retention statement (the one scheduled maintenance runs) on the
+// disposable DB to show receipt-anchored retention keeps a delivered 121-day-old backlog.
 // No shebang: this file must stay importable by Vitest/vite-node.
 
 import { spawn } from "node:child_process";
@@ -77,7 +82,7 @@ export {
   verifyConnectedDatabase
 };
 
-const [PROOF_ACCOUNT_NAME, PROOF_ISOLATION_ACCOUNT_NAME, PROOF_CANARY_ACCOUNT_NAME] = proofAccountDisplayNames;
+const [PROOF_ACCOUNT_NAME, PROOF_ISOLATION_ACCOUNT_NAME, PROOF_CANARY_ACCOUNT_NAME, PROOF_BACKLOG_ACCOUNT_NAME] = proofAccountDisplayNames;
 
 const DUMMY_HASH_SECRET = "synthetic-local-proof-hash-secret-0000";
 const SCHEMA_VERSION = "1.0.0";
@@ -985,6 +990,127 @@ async function main() {
     } finally {
       await releaseProofLock().catch(() => undefined);
     }
+
+    // 18. Delivered backlog (migration 041, account D, real SQL): a mixed batch of 121-day-old and
+    //     fresh synthetic events is accepted whole, stored with receipt-anchored expiry, KEPT by the
+    //     server's own retention statement, and COUNTED by analysis (the fresh runs alone, 8
+    //     completed, are far below the 100-workflow minimum, so a candidate proves the old runs counted).
+    const backlogAccountId = randomUUID();
+    const backlogOwner = `synthetic-proof-backlog-owner-${backlogAccountId}`;
+    await insertAccount(db, backlogAccountId, PROOF_BACKLOG_ACCOUNT_NAME, backlogOwner, "owner");
+    const oldOccurredAt = new Date(Date.now() - 121 * DAY_MS).toISOString();
+    const oldBacklog = syntheticEvents(backlogAccountId, "backlog-old", "builtin.v1", { started: 130, completed: 110, succeeded: 20 }, oldOccurredAt);
+    const freshBacklog = syntheticEvents(backlogAccountId, "backlog-fresh", "builtin.v1", { started: 10, completed: 8, succeeded: 2 });
+    const mixedBacklog = [...oldBacklog.slice(0, 50), ...freshBacklog, ...oldBacklog.slice(50, 80), ...oldBacklog.slice(80)];
+    const mixedFirst = await api("POST", "/v1/improvement/events/batch", {
+      user: backlogOwner,
+      body: { schemaVersion: BATCH_SCHEMA, events: mixedBacklog.slice(0, 100) }
+    });
+    const backlogRest = await postEvents(backlogOwner, mixedBacklog.slice(100));
+    check(
+      mixedFirst.status === 202 &&
+        mixedFirst.json?.accepted === 100 &&
+        mixedFirst.json?.duplicates === 0 &&
+        backlogRest.allAccepted &&
+        backlogRest.accepted === 180,
+      "18a mixed 121-day-old + fresh batch accepted whole (202, no batch 400 for age); remaining old backlog accepted",
+      `first ${mixedFirst.status} accepted ${mixedFirst.json?.accepted}; rest accepted ${backlogRest.accepted}`
+    );
+    const storedBacklog = await db.query(
+      `SELECT
+         COUNT(*)::int AS stored,
+         COUNT(*) FILTER (WHERE occurred_at = $2::timestamptz)::int AS old_rows,
+         COUNT(*) FILTER (
+           WHERE occurred_at = $2::timestamptz
+             AND expires_at = received_at + INTERVAL '90 days'
+             AND occurred_at + INTERVAL '90 days' < CURRENT_TIMESTAMP
+         )::int AS old_receipt_anchored,
+         COUNT(*) FILTER (WHERE expires_at = GREATEST(occurred_at, received_at) + INTERVAL '90 days')::int AS receipt_anchored
+       FROM improvement_events WHERE account_id = $1`,
+      [backlogAccountId, oldOccurredAt]
+    );
+    check(
+      JSON.stringify(storedBacklog.rows[0]) === JSON.stringify({ stored: 280, old_rows: 260, old_receipt_anchored: 260, receipt_anchored: 280 }),
+      "18b all 280 rows stored; the 260 old rows expire at received_at + 90 days (their occurred_at + 90 days is already past)",
+      JSON.stringify(storedBacklog.rows[0])
+    );
+    // The exact event-retention statement runMaintenance runs (global, as on any server; disposable DB).
+    const retention = await db.query("DELETE FROM improvement_events WHERE expires_at <= CURRENT_TIMESTAMP");
+    const keptBacklog = await db.query("SELECT COUNT(*)::int AS rows FROM improvement_events WHERE account_id = $1", [backlogAccountId]);
+    check(
+      keptBacklog.rows[0].rows === 280,
+      "18c retention run now keeps every backlog row (receipt-anchored expiry)",
+      `retention deleted ${retention.rowCount} expired row(s) elsewhere; account D keeps ${keptBacklog.rows[0].rows}`
+    );
+    const backlogRun = await api("POST", "/v1/improvement/admin/analysis-runs", {
+      user: backlogOwner,
+      body: { schemaVersion: SCHEMA_VERSION }
+    });
+    check(
+      backlogRun.status === 201 &&
+        backlogRun.json?.status === "candidate_created" &&
+        backlogRun.json?.opportunity?.selectedProblem === "low_completion" &&
+        backlogRun.json?.comparison?.baselineMetricBasisPoints === Math.round((118 / 140) * 10_000) &&
+        backlogRun.json?.released === false,
+      "18d analysis counts the old backlog: 140 started / 118 completed baseline runs -> candidate created, nothing released",
+      `${backlogRun.status} ${backlogRun.json?.status} baseline ${backlogRun.json?.comparison?.baselineMetricBasisPoints}bp`
+    );
+    const skewed = await api("POST", "/v1/improvement/events/batch", {
+      user: backlogOwner,
+      body: {
+        schemaVersion: BATCH_SCHEMA,
+        events: [
+          ...syntheticEvents(backlogAccountId, "skew-ok", "builtin.v1", { started: 1, completed: 0, succeeded: 0 }),
+          ...syntheticEvents(backlogAccountId, "skew-future", "builtin.v1", { started: 1, completed: 0, succeeded: 0 }, new Date(Date.now() + 10 * 60 * 1_000).toISOString())
+        ]
+      }
+    });
+    const afterSkew = await db.query("SELECT COUNT(*)::int AS rows FROM improvement_events WHERE account_id = $1", [backlogAccountId]);
+    check(
+      skewed.status === 400 && skewed.json?.error === "invalid_improvement_event_batch" && afterSkew.rows[0].rows === 280,
+      "18e an event beyond the +5 minute future skew still rejects its batch (nothing stored)",
+      `${skewed.status} ${skewed.json?.error}; rows ${afterSkew.rows[0].rows}`
+    );
+    // Migration 041's CHECK on real PostgreSQL, inside a rolled-back transaction: the 035 form and the
+    // receipt-anchored form are admitted; any other expiry is refused (check_violation 23514).
+    const constraintProbe = async (expiresSql) => {
+      await db.query("SAVEPOINT expiry_probe");
+      try {
+        await db.query(
+          `INSERT INTO improvement_events (
+             account_id, account_kind, synthetic, event_id, workflow_run_id, event_fingerprint,
+             occurred_at, received_at, expires_at, contributor_hash, role_class, app_surface, workflow, stage, event_type,
+             app_version, build_version, configuration_version
+           ) VALUES ($1, 'demo', TRUE, $2, $3, $4, $5::timestamptz, $5::timestamptz + INTERVAL '120 days', ${expiresSql}, $6,
+                     'operator', 'web', 'case_management', 'capture', 'workflow_started', '0.1.0', '1', 'builtin.v1')`,
+          [backlogAccountId, randomUUID(), randomUUID(), "0".repeat(64), oldOccurredAt, "1".repeat(64)]
+        );
+        await db.query("RELEASE SAVEPOINT expiry_probe");
+        return "admitted";
+      } catch (error) {
+        await db.query("ROLLBACK TO SAVEPOINT expiry_probe");
+        return error?.code ?? "error";
+      }
+    };
+    await db.query("BEGIN");
+    let probes;
+    try {
+      probes = {
+        legacy: await constraintProbe("$5::timestamptz + INTERVAL '90 days'"),
+        receiptAnchored: await constraintProbe("$5::timestamptz + INTERVAL '210 days'"),
+        other: await constraintProbe("$5::timestamptz + INTERVAL '211 days'")
+      };
+    } finally {
+      await db.query("ROLLBACK");
+    }
+    const ledger041 = await db.query(
+      "SELECT COUNT(*)::int AS rows FROM public.ccm_schema_migrations WHERE version = 41 AND filename = '041_improvement_event_receipt_retention.sql'"
+    );
+    check(
+      JSON.stringify(probes) === JSON.stringify({ legacy: "admitted", receiptAnchored: "admitted", other: "23514" }) && ledger041.rows[0].rows === 1,
+      "18f migration 041 applied: CHECK admits the 035 and receipt-anchored expiry forms and refuses any other (rolled back)",
+      JSON.stringify(probes)
+    );
   } catch (error) {
     fail("unexpected error", error instanceof Error ? error.message : String(error));
   } finally {

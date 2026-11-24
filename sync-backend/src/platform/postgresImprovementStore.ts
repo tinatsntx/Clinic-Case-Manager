@@ -84,8 +84,15 @@ export const improvementOpportunitySnapshotEventColumns: readonly string[] = Obj
 ]);
 
 /**
- * Per-configuration workflow counts over the account's 90-day event window, restricted to the
+ * Per-configuration workflow counts over the account's retained events, restricted to the
  * explicit baseline ($3) and the finite proposal versions ($2 holds both; $5 holds proposals only).
+ * The window is the retention predicate itself (expires_at > statement time), so analysis sees
+ * exactly what retention keeps: rows written since migration 041 expire 90 days after the later of
+ * occurred_at and server receipt (a backlog event delivered today with occurred_at 120 days ago is
+ * analyzed for 90 days), and older 035 rows keep expires_at = occurred_at + 90 days (the previous
+ * occurred_at window). The served-release checks below still compare occurred_at AND received_at,
+ * so an old event can only count as baseline evidence, never as canary evidence for a release that
+ * started after it occurred.
  * Runs are grouped by (configuration_version, workflow_run_id); the run UUID and contributor hash
  * never leave the database, and only aggregate counts are returned.
  *
@@ -97,7 +104,7 @@ export const improvementOpportunitySnapshotEventColumns: readonly string[] = Obj
  *   - the run's earliest occurred_at AND the server's receipt of its first event are both at or
  *     after the release's stage start and the contributor's assignment (so a workflow that happened
  *     before the contributor was served the release never counts, even when uploaded afterwards;
- *     ingestion accepts events up to 90 days old);
+ *     ingestion accepts events of any age);
  *   - the run's latest occurred_at AND the server's receipt of its last event are both before the
  *     release's active window ended: its expiry, or, once no longer active, the earliest of its
  *     status transition (updated_at), any rollback receipt, and any successor stage start.
@@ -130,7 +137,6 @@ export const improvementOpportunitySnapshotEventsSql = `WITH runs AS (
   FROM improvement_events
   WHERE account_id = $1
     AND configuration_version = ANY($2::text[])
-    AND occurred_at >= statement_timestamp() - INTERVAL '90 days'
     AND expires_at > statement_timestamp()
   GROUP BY configuration_version, workflow_run_id
 ),
@@ -320,6 +326,12 @@ export class PostgresImprovementStore implements ImprovementStore {
     contributorHash: string,
     events: readonly ImprovementEventInput[]
   ): Promise<ImprovementEventWriteResult> {
+    // Retention is anchored on server receipt (migration 041): expires_at = GREATEST(occurredAt,
+    // received_at) + 90 days, with received_at and expires_at taken from the same transaction
+    // timestamp, so an event that waited in a device outbox for 90+ days is kept for 90 days after it
+    // arrives instead of arriving already expired. The analysis snapshot selects by that same
+    // expiry, so every event retention keeps is also analyzed. The pre-insert prune below only
+    // removes rows whose expiry has already passed; it can never remove an event of this batch.
     return this.withTransaction(async (client) => {
       const expired = await client.query(
         "DELETE FROM improvement_events WHERE account_id = $1 AND expires_at <= CURRENT_TIMESTAMP RETURNING event_id",
@@ -335,12 +347,13 @@ export class PostgresImprovementStore implements ImprovementStore {
         const inserted = await client.query(
           `INSERT INTO improvement_events (
              account_id, account_kind, synthetic, event_id, workflow_run_id, schema_version,
-             occurred_at, expires_at, contributor_hash, role_class, app_surface, workflow, stage, event_type,
+             occurred_at, received_at, expires_at, contributor_hash, role_class, app_surface, workflow, stage, event_type,
              app_version, build_version, configuration_version, field_key, disposition, confidence_band,
              outcome_code, error_code, event_count, duration_bucket, prompt_version,
              parser_version, model_label, evaluator_version, event_fingerprint
            ) VALUES (
-             $1, $2, $3, $4, $5, $6, $7, $7::timestamptz + INTERVAL '90 days', $8, $9, $10, $11, $12, $13,
+             $1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP,
+             GREATEST($7::timestamptz, CURRENT_TIMESTAMP) + INTERVAL '90 days', $8, $9, $10, $11, $12, $13,
              $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28
            )
            ON CONFLICT (account_id, event_id) DO NOTHING
@@ -424,6 +437,9 @@ export class PostgresImprovementStore implements ImprovementStore {
     });
   }
 
+  // The summary stays an occurred_at view ("what happened in the last 90 days"): the daily aggregates
+  // are keyed by occurred day and carry no receipt time. Analysis uses the receipt-anchored retention
+  // window instead (improvementOpportunitySnapshotEventsSql).
   async getSummary(scope: ImprovementAccountScope): Promise<ImprovementSummary> {
     const [totals, byType, cohort, byRole] = await Promise.all([
       this.pool.query(

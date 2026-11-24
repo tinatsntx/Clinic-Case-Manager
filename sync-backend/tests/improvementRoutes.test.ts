@@ -391,7 +391,7 @@ describe("bounded improvement routes", () => {
     }
   });
 
-  it("rejects expired events before membership or storage access", async () => {
+  it("accepts a batch mixing a 120-day-old queued event with fresh events instead of rejecting it whole", async () => {
     const accounts = new FakeAccountStore();
     accounts.memberships = [membership()];
     const improvements = new FakeImprovementStore();
@@ -407,10 +407,54 @@ describe("bounded improvement routes", () => {
         headers,
         payload: {
           schemaVersion: improvementEventBatchSchemaVersion,
-          events: [event({ occurredAt: new Date(Date.now() - 90 * 24 * 60 * 60 * 1_000).toISOString() })]
+          events: [
+            event({
+              eventId: "30000000-0000-4000-8000-0000000000a1",
+              occurredAt: new Date(Date.now() - 125 * 24 * 60 * 60 * 1_000).toISOString()
+            }),
+            event({
+              eventId: "30000000-0000-4000-8000-0000000000a2",
+              occurredAt: new Date(Date.now() - 90 * 24 * 60 * 60 * 1_000).toISOString()
+            }),
+            event({ eventId: "30000000-0000-4000-8000-0000000000a3" })
+          ]
+        }
+      });
+      expect(response.statusCode).toBe(202);
+      expect(improvements.appendCalls).toHaveLength(1);
+      expect(improvements.appendCalls[0].eventCount).toBe(3);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("still rejects a batch with an event beyond the 5-minute future clock-skew bound before membership or storage access", async () => {
+    const accounts = new FakeAccountStore();
+    accounts.memberships = [membership()];
+    const improvements = new FakeImprovementStore();
+    const app = buildApp({
+      config: testConfig({ improvementSystemEnabled: true, improvementHashSecret: hashSecret }),
+      caseProofAccountStore: accounts,
+      improvementStore: improvements
+    });
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/v1/improvement/events/batch",
+        headers,
+        payload: {
+          schemaVersion: improvementEventBatchSchemaVersion,
+          events: [
+            event({ eventId: "30000000-0000-4000-8000-0000000000b1" }),
+            event({
+              eventId: "30000000-0000-4000-8000-0000000000b2",
+              occurredAt: new Date(Date.now() + 10 * 60 * 1_000).toISOString()
+            })
+          ]
         }
       });
       expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "invalid_improvement_event_batch" });
       expect(accounts.lookups).toEqual([]);
       expect(improvements.appendCalls).toEqual([]);
     } finally {
@@ -839,6 +883,110 @@ describe("admin-triggered improvement analysis runs", () => {
       const response = await app.inject({ method: "POST", url: "/v1/improvement/admin/analysis-runs", headers, payload: analysisRunBody });
       expect(response.statusCode).toBe(200);
       expect(response.json()).toMatchObject({ status: "no_data", candidate: null, released: false });
+      expect(store.candidates.size).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("stores a mixed 120-day-old and fresh backlog, keeps it 90 days after receipt, and analyzes it", async () => {
+    const store = new InMemoryImprovementStore();
+    const { app } = analysisApp("owner", store);
+    const dayMs = 24 * 60 * 60 * 1_000;
+    const oldOccurredAt = new Date(Date.now() - 121 * dayMs).toISOString();
+    // The old backlog alone carries enough completed workflows for a candidate; the fresh events
+    // alone (8 completed) are far below the 100-workflow minimum. A candidate therefore proves the
+    // old events were analyzed.
+    const oldEvents = syntheticEvents("builtin.v1", "c", { started: 130, completed: 110, succeeded: 20 }, oldOccurredAt);
+    const freshEvents = syntheticEvents("builtin.v1", "d", { started: 10, completed: 8, succeeded: 2 });
+    const mixed = [...oldEvents.slice(0, 50), ...freshEvents, ...oldEvents.slice(50, 80)];
+    const remainder = batches(oldEvents.slice(80));
+    expect(mixed).toHaveLength(100);
+    expect(remainder.map((batch) => batch.length)).toEqual([100, 80]);
+    const post = (batch: unknown[]) =>
+      app.inject({
+        method: "POST",
+        url: "/v1/improvement/events/batch",
+        headers,
+        payload: { schemaVersion: improvementEventBatchSchemaVersion, events: batch }
+      });
+    const runAnalysis = () =>
+      app.inject({ method: "POST", url: "/v1/improvement/admin/analysis-runs", headers, payload: analysisRunBody });
+    try {
+      // (a) Ingested: 2xx for the mixed batch, every item stored with its original occurredAt.
+      const accepted = await post(mixed);
+      expect(accepted.statusCode).toBe(202);
+      expect(accepted.json()).toEqual({
+        schemaVersion: improvementEventBatchSchemaVersion,
+        accepted: 100,
+        duplicates: 0,
+        expiredPruned: 0
+      });
+      for (const sent of mixed) {
+        expect(store.events.get(`${accountId}:${sent.eventId}`)?.event.occurredAt).toBe(sent.occurredAt);
+      }
+      // The iOS keep-and-retry resend of the same reserved batch is idempotent, not a 400.
+      const resent = await post(mixed);
+      expect(resent.statusCode).toBe(202);
+      expect(resent.json()).toMatchObject({ accepted: 0, duplicates: 100 });
+      for (const batch of remainder) {
+        const response = await post(batch);
+        expect(response.statusCode).toBe(202);
+        expect(response.json()).toMatchObject({ accepted: batch.length, duplicates: 0, expiredPruned: 0 });
+      }
+      expect(store.events.size).toBe(280);
+
+      // (b) Kept: expiry is 90 days after receipt (later than occurredAt + 90 days, already past),
+      // so a retention run now deletes nothing.
+      const oldRecord = store.events.get(`${accountId}:${oldEvents[0].eventId}`)!;
+      expect(oldRecord.expiresAt).toBe(oldRecord.receivedAt + 90 * dayMs);
+      expect(Date.parse(oldOccurredAt) + 90 * dayMs).toBeLessThan(store.now());
+      expect(store.runEventRetention()).toBe(0);
+      expect(store.events.size).toBe(280);
+
+      // (b) Analyzed: the old runs count (140 started, 118 completed), so a candidate is created.
+      const run = await runAnalysis();
+      expect(run.statusCode).toBe(201);
+      const body = run.json();
+      expect(body).toMatchObject({ status: "candidate_created", released: false });
+      expect(body.opportunity).toMatchObject({ status: "opportunity", selectedProblem: "low_completion" });
+      expect(body.comparison.baselineMetricBasisPoints).toBe(Math.round((118 / 140) * 10_000));
+      expect(body.candidate.releasable).toBe(false);
+
+      // Still kept and analyzed 89 days after receipt; gone from storage and analysis at 91 days.
+      store.clockOffsetMs = 89 * dayMs;
+      expect(store.runEventRetention()).toBe(0);
+      store.clockOffsetMs = 91 * dayMs;
+      expect(store.runEventRetention()).toBe(280);
+      const afterExpiry = await runAnalysis();
+      expect(afterExpiry.statusCode).toBe(200);
+      expect(afterExpiry.json()).toMatchObject({ status: "no_data", candidate: null, released: false });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("analyzes an old-only delivered backlog but holds it as stale instead of creating a candidate", async () => {
+    const store = new InMemoryImprovementStore();
+    const { app } = analysisApp("owner", store);
+    const oldOccurredAt = new Date(Date.now() - 121 * 24 * 60 * 60 * 1_000).toISOString();
+    const oldEvents = syntheticEvents("builtin.v1", "e", { started: 130, completed: 110, succeeded: 20 }, oldOccurredAt);
+    try {
+      for (const batch of batches(oldEvents)) {
+        const response = await app.inject({
+          method: "POST",
+          url: "/v1/improvement/events/batch",
+          headers,
+          payload: { schemaVersion: improvementEventBatchSchemaVersion, events: batch }
+        });
+        expect(response.statusCode).toBe(202);
+      }
+      const run = await app.inject({ method: "POST", url: "/v1/improvement/admin/analysis-runs", headers, payload: analysisRunBody });
+      expect(run.statusCode).toBe(200);
+      // Counted (an opportunity is found from the 110 old completed runs), but candidate expiry
+      // derives from the newest counted occurredAt, which is long past: no candidate is written.
+      expect(run.json()).toMatchObject({ status: "stale_evidence_hold", candidate: null, released: false });
+      expect(run.json().opportunity).toMatchObject({ status: "opportunity", selectedProblem: "low_completion" });
       expect(store.candidates.size).toBe(0);
     } finally {
       await app.close();

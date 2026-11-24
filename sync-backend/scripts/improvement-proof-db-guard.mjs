@@ -24,6 +24,9 @@
 // Wrong-database mitigation (a cheap stand-in for a proof-owned cluster, which the repo's dev setups
 // do not provide):
 //   - the database name must start with "ccm_improvement_proof" (checked before connecting);
+//   - on the verified connection, BEFORE migrations and before reading any relation, catalog metadata
+//     alone must show no foreign table, foreign server, partitioned/inherited table, or row-level
+//     security (proofDatabaseStructureSql), so no content probe can scan a foreign partition;
 //   - on the verified connection, BEFORE migrations, the database must be empty or hold only rows a
 //     previous proof run wrote (checkProofDatabaseContent): rows only in the migration bookkeeping,
 //     account, membership, and improvement tables; every account a proof-marked synthetic demo
@@ -51,7 +54,8 @@ export const proofDatabaseNamePrefix = "ccm_improvement_proof";
 export const proofAccountDisplayNames = Object.freeze([
   "Synthetic Improvement Proof",
   "Synthetic Improvement Proof Isolation",
-  "Synthetic Improvement Proof Canary"
+  "Synthetic Improvement Proof Canary",
+  "Synthetic Improvement Proof Backlog"
 ]);
 
 /** Every membership actor id the proof writes starts with this. */
@@ -73,6 +77,46 @@ export const proofDataTables = Object.freeze([
   "improvement_canary_assignments",
   "improvement_rollbacks"
 ]);
+
+/**
+ * Catalog-only structure check, run BEFORE any relation-content query. A content probe
+ * (SELECT EXISTS ... FROM parent) scans a partitioned or inheritance parent's children, and a child
+ * can be a foreign table, so a genuine local server could contact a remote database. The proof's
+ * own schema (migrations) has no foreign tables, foreign servers, partitioning, inheritance, or
+ * row-level security (whose policies could call functions on read), so any of them is refused from
+ * metadata alone, before a single user relation is read.
+ */
+export const proofDatabaseStructureSql = `SELECT
+  (SELECT COUNT(*) FROM pg_catalog.pg_class WHERE relkind = 'f')::text AS foreign_tables,
+  (SELECT COUNT(*) FROM pg_catalog.pg_foreign_server)::text AS foreign_servers,
+  (SELECT COUNT(*) FROM pg_catalog.pg_class c
+     INNER JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+     WHERE (c.relkind = 'p' OR c.relispartition) AND n.nspname <> 'information_schema' AND n.nspname !~ '^pg_')::text AS partitioned_tables,
+  (SELECT COUNT(*) FROM pg_catalog.pg_inherits)::text AS inheritance_links,
+  (SELECT COUNT(*) FROM pg_catalog.pg_class c
+     INNER JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+     WHERE c.relkind IN ('r', 'p') AND (c.relrowsecurity OR c.relforcerowsecurity)
+       AND n.nspname <> 'information_schema' AND n.nspname !~ '^pg_')::text AS row_security_tables`;
+
+/** Returns a refusal reason for the first unexpected structure in a proofDatabaseStructureSql row. */
+function structureRefusal(row) {
+  const counts = {};
+  for (const key of ["foreign_tables", "foreign_servers", "partitioned_tables", "inheritance_links", "row_security_tables"]) {
+    const value = row?.[key];
+    if (typeof value !== "string" || !/^\d+$/u.test(value)) return "could not verify that the database is empty or proof-only";
+    counts[key] = Number(value);
+  }
+  if (counts.foreign_tables > 0 || counts.foreign_servers > 0) {
+    return "database has a foreign table or foreign server, which the proof never creates; refusing before reading any relation (a content probe could reach a remote database)";
+  }
+  if (counts.partitioned_tables > 0 || counts.inheritance_links > 0) {
+    return "database has partitioned or inherited tables, which the proof never creates; refusing before reading any relation (a parent scan reads its children)";
+  }
+  if (counts.row_security_tables > 0) {
+    return "database has tables with row-level security, which the proof never creates; refusing before reading any relation";
+  }
+  return null;
+}
 
 /** Every ordinary or partitioned table outside the system schemas. */
 export const proofDatabaseTablesSql = `SELECT n.nspname AS schema_name, c.relname AS table_name
@@ -263,6 +307,8 @@ export async function verifyConnectedDatabase(client, databaseUrl, deps = defaul
  */
 export async function checkProofDatabaseContent(client) {
   try {
+    const structure = structureRefusal((await client.query(proofDatabaseStructureSql)).rows?.[0]);
+    if (structure) return structure;
     const tables = (await client.query(proofDatabaseTablesSql)).rows ?? [];
     const populated = new Set();
     for (const row of tables) {

@@ -1,0 +1,23 @@
+# Shared-file register
+
+Integration owner: **not yet named** (Tina names one; parallel lane edits wait until then).
+
+The integration owner records each shared-file claim here before a lane edits it, and records the release. Shared files are listed in `AGENTS.md` under "Parallel lanes". Clinic lanes go first; CaseProof waits for release.
+
+## Active claims
+
+| Paths | Lane / writer | Claimed (UTC) | Released (UTC) |
+|---|---|---|---|
+| `AGENTS.md`, `docs/lanes/` | Single writer: Claude Code (claude-opus-5-5), governance cutover | 2026-11-25 | |
+
+## Migration numbers
+
+| Number | Holder | Status |
+|---|---|---|
+| 041, 042 | `eddie/improvement-release-bd83734` (`041_improvement_event_receipt_retention.sql`, `042_improvement_event_replay_keys.sql`) | Reserved; preserve filenames, contents and checksums |
+| 043+ | Allocated by the integration owner after checking the release branch, `main` and this table | Open |
+
+## Combined candidate
+
+| Candidate SHA | Recorded (UTC) | Required clinic checks | Result |
+|---|---|---|---|

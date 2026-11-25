@@ -3,6 +3,7 @@ import type {
   ImprovementCandidateInput,
   ImprovementConfigResponse,
   ImprovementEventInput,
+  ImprovementFrictionCellFamily,
   ImprovementFrictionDigest,
   ImprovementFrictionDigestWindow,
   ImprovementFrictionRollupName,
@@ -15,6 +16,7 @@ import {
   buildImprovementFrictionDigest,
   builtinImprovementConfig,
   emptyImprovementFrictionDigestSource,
+  frictionDigestBuildVersionSqlPattern,
   improvementFrictionDigestEventBounds,
   improvementFrictionDigestMinimumContributors,
   improvementSafetySignalSchema,
@@ -42,77 +44,130 @@ export interface ImprovementConnectionProvider extends ImprovementQueryClient {
   connect(): Promise<ImprovementTransactionClient>;
 }
 
-// Friction digest SQL. Every statement is a parameterized SELECT scoped by
-// account_id = $1. contributor_hash is only ever read through
-// COUNT(DISTINCT contributor_hash); row-level IDs, role_class, and version
-// labels other than build/configuration are never selected.
+// Friction digest SQL. Every data statement is a parameterized SELECT over
+// improvement_events scoped by account_id = $1 and takes the same six
+// parameters:
+//   $1 account_id, $2 window start (inclusive, UTC midnight),
+//   $3 window end (exclusive, UTC midnight), $4 snapshot timestamp read once
+//   inside the read-only transaction, $5 granularity ('day' | 'week'),
+//   $6 minimum distinct contributors per (bucket, labels) cell.
+// contributor_hash is only ever read through COUNT(DISTINCT contributor_hash);
+// row-level IDs, role_class, and version labels other than build/configuration
+// are never selected.
 const frictionDigestEventWindow =
-  "account_id = $1 AND occurred_at >= $2::timestamptz AND occurred_at < $3::timestamptz AND expires_at > CURRENT_TIMESTAMP";
+  "account_id = $1 AND occurred_at >= $2::timestamptz AND occurred_at < $3::timestamptz AND expires_at > $4::timestamptz";
 
-export const frictionDigestContributorSql = `SELECT COUNT(DISTINCT contributor_hash)::text AS contributor_count
-FROM improvement_events
-WHERE ${frictionDigestEventWindow}`;
+/** The event's UTC calendar day, or the Monday of its UTC ISO week. */
+export const frictionDigestBucketStartSql =
+  "CASE WHEN $5::text = 'week' THEN date_trunc('week', occurred_at AT TIME ZONE 'UTC')::date ELSE (occurred_at AT TIME ZONE 'UTC')::date END";
 
-// period_start is the UTC aggregate_day, or the Monday of its ISO week; it is
-// rendered as text so no driver-side timezone conversion can shift the date.
-export const frictionDigestPeriodSql = `SELECT to_char(
-         (CASE WHEN $4::text = 'week' THEN date_trunc('week', aggregate_day::timestamp)::date ELSE aggregate_day END)::timestamp,
-         'YYYY-MM-DD'
-       ) AS period_start,
-       app_surface, workflow, stage, event_type, outcome_code, error_code,
-       SUM(event_count)::text AS event_count
-FROM improvement_daily_aggregates
-WHERE account_id = $1 AND aggregate_day >= $2::date AND aggregate_day <= $3::date
-GROUP BY period_start, app_surface, workflow, stage, event_type, outcome_code, error_code
-ORDER BY period_start ASC, app_surface ASC, workflow ASC, stage ASC, event_type ASC, outcome_code ASC, error_code ASC`;
+export const frictionDigestSnapshotSql = `SELECT to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS snapshot_at`;
 
-const frictionDigestRollupGroups: Readonly<Record<ImprovementFrictionRollupName, Readonly<{ columns: string; filter: string }>>> =
-  Object.freeze({
-    fieldFriction: Object.freeze({
-      columns: "event_type, field_key, disposition, confidence_band",
-      filter: " AND field_key IS NOT NULL"
-    }),
-    durations: Object.freeze({ columns: "workflow, stage, event_type, duration_bucket", filter: "" }),
-    builds: Object.freeze({
-      columns: "build_version, configuration_version, event_type, outcome_code, error_code",
-      filter: ""
-    })
-  });
+const frictionDigestSnapshotPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/u;
 
-function buildFrictionDigestRollupSql(name: ImprovementFrictionRollupName): Readonly<{ kept: string; suppressedCount: string }> {
-  const { columns, filter } = frictionDigestRollupGroups[name];
-  const orderColumns = columns
-    .split(", ")
-    .map((column) => `${column} ASC`)
-    .join(", ");
-  return Object.freeze({
-    kept: `SELECT ${columns},
-       SUM(event_count)::text AS event_count,
-       COUNT(DISTINCT contributor_hash)::text AS contributor_count
-FROM improvement_events
-WHERE ${frictionDigestEventWindow}${filter}
-GROUP BY ${columns}
-HAVING COUNT(DISTINCT contributor_hash) >= $4::integer
-ORDER BY SUM(event_count) DESC, ${orderColumns}`,
-    suppressedCount: `SELECT COUNT(*)::text AS suppressed_group_count
-FROM (
-  SELECT 1
+/**
+ * Builds labels are limited to `web.local` or compact dotted numeric build
+ * numbers, and configuration labels must name a server-owned workflow config
+ * for the same account. Anything else (UUIDs, hashes, timestamps, unregistered
+ * labels) never reaches a builds row.
+ */
+const frictionDigestBuildsFilter = `
+    AND (build_version = 'web.local' OR build_version ~ '${frictionDigestBuildVersionSqlPattern}')
+    AND EXISTS (
+      SELECT 1 FROM improvement_workflow_configs cfg
+      WHERE cfg.account_id = improvement_events.account_id
+        AND cfg.config_version = improvement_events.configuration_version
+    )`;
+
+const frictionDigestCellFamilies: Readonly<
+  Record<ImprovementFrictionCellFamily, Readonly<{ columns: readonly string[]; filter: string }>>
+> = Object.freeze({
+  periods: Object.freeze({
+    columns: Object.freeze(["app_surface", "workflow", "stage", "event_type", "outcome_code", "error_code"]),
+    filter: ""
+  }),
+  fieldFriction: Object.freeze({
+    columns: Object.freeze(["event_type", "field_key", "disposition", "confidence_band"]),
+    filter: "\n    AND field_key IS NOT NULL"
+  }),
+  durations: Object.freeze({
+    columns: Object.freeze(["workflow", "stage", "event_type", "duration_bucket"]),
+    filter: ""
+  }),
+  builds: Object.freeze({
+    columns: Object.freeze(["build_version", "configuration_version", "event_type", "outcome_code", "error_code"]),
+    filter: frictionDigestBuildsFilter
+  })
+});
+
+/**
+ * One row per (finalized bucket, labels) cell that passes (">=") or fails
+ * ("<") the per-bucket k threshold. Buckets never overlap within a
+ * granularity, so released cells can be summed across buckets without
+ * re-exposing a below-k cell.
+ */
+function frictionDigestPerBucketCte(columns: readonly string[], filter: string, comparator: ">=" | "<"): string {
+  const labelColumns = columns.map((column) => `, ${column}`).join("");
+  return `WITH per_bucket AS (
+  SELECT ${frictionDigestBucketStartSql} AS bucket_start${labelColumns},
+         SUM(event_count) AS bucket_event_count,
+         COUNT(DISTINCT contributor_hash) AS bucket_contributor_count
   FROM improvement_events
   WHERE ${frictionDigestEventWindow}${filter}
-  GROUP BY ${columns}
-  HAVING COUNT(DISTINCT contributor_hash) < $4::integer
-) suppressed_groups`
-  });
+  GROUP BY bucket_start${labelColumns}
+  HAVING COUNT(DISTINCT contributor_hash) ${comparator} $6::integer
+)`;
 }
 
-export const frictionDigestRollupSql: Readonly<Record<ImprovementFrictionRollupName, Readonly<{ kept: string; suppressedCount: string }>>> =
-  Object.freeze({
-    fieldFriction: buildFrictionDigestRollupSql("fieldFriction"),
-    durations: buildFrictionDigestRollupSql("durations"),
-    builds: buildFrictionDigestRollupSql("builds")
-  });
+/** Number of finalized buckets in the window with >= k distinct contributors overall. */
+export const frictionDigestQualifiedBucketSql = `${frictionDigestPerBucketCte([], "", ">=")}
+SELECT COUNT(*)::text AS qualified_bucket_count
+FROM per_bucket`;
+
+const periodColumns = frictionDigestCellFamilies.periods.columns;
+// period_start is rendered as text so no driver-side timezone conversion can shift the date.
+export const frictionDigestPeriodSql = `${frictionDigestPerBucketCte(periodColumns, "", ">=")}
+SELECT to_char(bucket_start::timestamp, 'YYYY-MM-DD') AS period_start, ${periodColumns.join(", ")},
+       bucket_event_count::text AS event_count,
+       bucket_contributor_count::text AS contributor_count
+FROM per_bucket
+ORDER BY bucket_start ASC, ${periodColumns.map((column) => `${column} ASC`).join(", ")}`;
+
+function buildFrictionDigestRollupSql(name: ImprovementFrictionRollupName): string {
+  const { columns, filter } = frictionDigestCellFamilies[name];
+  const labels = columns.join(", ");
+  return `${frictionDigestPerBucketCte(columns, filter, ">=")}
+SELECT ${labels},
+       SUM(bucket_event_count)::text AS event_count,
+       COUNT(*)::text AS published_buckets,
+       MIN(bucket_contributor_count)::text AS min_bucket_contributors
+FROM per_bucket
+GROUP BY ${labels}
+ORDER BY SUM(bucket_event_count) DESC, ${columns.map((column) => `${column} ASC`).join(", ")}`;
+}
+
+export const frictionDigestRollupSql: Readonly<Record<ImprovementFrictionRollupName, string>> = Object.freeze({
+  fieldFriction: buildFrictionDigestRollupSql("fieldFriction"),
+  durations: buildFrictionDigestRollupSql("durations"),
+  builds: buildFrictionDigestRollupSql("builds")
+});
+
+function buildFrictionDigestSuppressedGroupSql(family: ImprovementFrictionCellFamily): string {
+  const { columns, filter } = frictionDigestCellFamilies[family];
+  return `${frictionDigestPerBucketCte(columns, filter, "<")}
+SELECT EXISTS (SELECT 1 FROM per_bucket) AS has_suppressed_groups`;
+}
+
+/** A boolean per family only: never how many cells were withheld. */
+export const frictionDigestSuppressedGroupSql: Readonly<Record<ImprovementFrictionCellFamily, string>> = Object.freeze({
+  periods: buildFrictionDigestSuppressedGroupSql("periods"),
+  fieldFriction: buildFrictionDigestSuppressedGroupSql("fieldFriction"),
+  durations: buildFrictionDigestSuppressedGroupSql("durations"),
+  builds: buildFrictionDigestSuppressedGroupSql("builds")
+});
 
 const frictionDigestRollupNames: readonly ImprovementFrictionRollupName[] = ["fieldFriction", "durations", "builds"];
+const frictionDigestCellFamilyNames: readonly ImprovementFrictionCellFamily[] = ["periods", ...frictionDigestRollupNames];
 
 const adminResult = (
   status: ImprovementAdminWriteResult["status"],
@@ -318,43 +373,53 @@ export class PostgresImprovementStore implements ImprovementStore {
     window: ImprovementFrictionDigestWindow
   ): Promise<ImprovementFrictionDigest> {
     const bounds = improvementFrictionDigestEventBounds(window);
-    const eventValues = [scope.accountId, bounds.startInclusive, bounds.endExclusive];
     return this.withReadOnlySnapshot(async (client) => {
-      const cohort = await client.query(frictionDigestContributorSql, eventValues);
-      const contributorCount = cohort.rows[0]?.contributor_count ?? 0;
-      if (integerFrom(contributorCount) < improvementFrictionDigestMinimumContributors) {
-        // Whole-window suppression: no breakdown is computed at all.
-        return buildImprovementFrictionDigest(window, { ...emptyImprovementFrictionDigestSource, contributorCount });
+      const snapshot = await client.query(frictionDigestSnapshotSql);
+      const snapshotAt = snapshot.rows[0]?.snapshot_at;
+      if (typeof snapshotAt !== "string" || !frictionDigestSnapshotPattern.test(snapshotAt)) {
+        throw new Error("Friction digest snapshot timestamp is invalid.");
+      }
+      const values = [
+        scope.accountId,
+        bounds.startInclusive,
+        bounds.endExclusive,
+        snapshotAt,
+        window.granularity,
+        improvementFrictionDigestMinimumContributors
+      ];
+
+      const qualified = await client.query(frictionDigestQualifiedBucketSql, values);
+      const qualifiedBucketCount = qualified.rows[0]?.qualified_bucket_count ?? 0;
+      if (integerFrom(qualifiedBucketCount) < 1) {
+        // No finalized bucket reaches k: nothing else is queried or returned.
+        return buildImprovementFrictionDigest(window, emptyImprovementFrictionDigestSource);
       }
 
-      const periods = await client.query(frictionDigestPeriodSql, [
-        scope.accountId,
-        window.from,
-        window.to,
-        window.granularity
-      ]);
-      const rollupValues = [...eventValues, improvementFrictionDigestMinimumContributors];
-      const rollups: Record<ImprovementFrictionRollupName, Array<Record<string, unknown>>> = {
+      const periods = await client.query(frictionDigestPeriodSql, values);
+      const rollups: Record<ImprovementFrictionRollupName, QueryRow[]> = {
         fieldFriction: [],
         durations: [],
         builds: []
       };
-      const suppressedGroupCounts: Record<ImprovementFrictionRollupName, unknown> = {
-        fieldFriction: 0,
-        durations: 0,
-        builds: 0
-      };
       for (const name of frictionDigestRollupNames) {
-        rollups[name] = (await client.query(frictionDigestRollupSql[name].kept, rollupValues)).rows;
-        const suppressed = await client.query(frictionDigestRollupSql[name].suppressedCount, rollupValues);
-        suppressedGroupCounts[name] = suppressed.rows[0]?.suppressed_group_count ?? 0;
+        rollups[name] = (await client.query(frictionDigestRollupSql[name], values)).rows;
+      }
+      const suppressedGroupFlags: Record<ImprovementFrictionCellFamily, unknown> = {
+        periods: true,
+        fieldFriction: true,
+        durations: true,
+        builds: true
+      };
+      for (const family of frictionDigestCellFamilyNames) {
+        const flag = await client.query(frictionDigestSuppressedGroupSql[family], values);
+        suppressedGroupFlags[family] = flag.rows[0]?.has_suppressed_groups;
       }
 
       return buildImprovementFrictionDigest(window, {
-        contributorCount,
+        qualifiedBucketCount,
         periods: periods.rows,
         rollups,
-        suppressedGroupCounts
+        suppressedGroupFlags
       });
     });
   }

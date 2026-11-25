@@ -323,6 +323,7 @@ export const builtinImprovementConfig: ImprovementConfigResponse = Object.freeze
   workflowPresentation: "standard"
 });
 
+
 // ---------------------------------------------------------------------------
 // Friction digest: aggregate-only, account-scoped, read-only admin readout.
 // ---------------------------------------------------------------------------
@@ -336,8 +337,9 @@ export const improvementFrictionDigestDefaultSpanDays = 28;
 
 /**
  * Keys that must never appear anywhere in a friction digest response body.
- * Covers row-level identifiers, identity/cohort columns, sub-day timestamps,
- * and version labels the digest deliberately withholds.
+ * Covers row-level identifiers, identity/cohort columns, exact contributor
+ * counts, sub-day timestamps, and version labels the digest deliberately
+ * withholds.
  */
 export const frictionDigestForbiddenKeys = Object.freeze([
   "event_id",
@@ -346,6 +348,12 @@ export const frictionDigestForbiddenKeys = Object.freeze([
   "workflowRunId",
   "contributor_hash",
   "contributorHash",
+  "contributor_count",
+  "contributorCount",
+  "bucket_contributor_count",
+  "bucketContributorCount",
+  "min_bucket_contributors",
+  "minBucketContributors",
   "event_fingerprint",
   "eventFingerprint",
   "role_class",
@@ -369,6 +377,8 @@ export const frictionDigestForbiddenKeys = Object.freeze([
   "receivedAt",
   "expires_at",
   "expiresAt",
+  "snapshot_at",
+  "snapshotAt",
   "last_event_at",
   "lastEventAt",
   "prompt_version",
@@ -404,6 +414,22 @@ function calendarDateFromEpochDay(epochDay: number): string {
   return new Date(epochDay * dayMs).toISOString().slice(0, 10);
 }
 
+/** 0 = Sunday ... 6 = Saturday, for a UTC epoch day. */
+function utcWeekday(epochDay: number): number {
+  return new Date(epochDay * dayMs).getUTCDay();
+}
+
+/** The Monday that starts the ISO week containing a UTC epoch day. */
+function isoWeekMonday(epochDay: number): number {
+  return epochDay - ((utcWeekday(epochDay) + 6) % 7);
+}
+
+/** The most recent Sunday strictly before today (UTC): the end of the last complete ISO week. */
+function lastCompletedSundayUtc(today: number): number {
+  const weekday = utcWeekday(today);
+  return weekday === 0 ? today - 7 : today - weekday;
+}
+
 const frictionDigestDateSchema = z
   .string()
   .regex(calendarDatePattern, "Expected a YYYY-MM-DD UTC calendar date.")
@@ -430,10 +456,15 @@ export interface ImprovementFrictionDigestWindow {
 }
 
 /**
- * Validates the digest query against a single clock reading. Returns null for
- * any invalid query: unknown keys, malformed or impossible dates, from > to,
- * to in the future, from before the 90-day event retention window, or a span
- * longer than 90 days.
+ * Validates the digest query against a single clock reading and returns a
+ * window made only of finalized, non-overlapping buckets. Returns null for any
+ * invalid query.
+ *
+ * - `day`: `to` must be yesterday (UTC) or earlier. Default `to` = yesterday.
+ * - `week` (default): `from` must be a UTC Monday and `to` a UTC Sunday no later
+ *   than the last completed Sunday. Default `to` = last completed Sunday.
+ * - Both: default `from` = `to` - 27; `from` <= `to`; `from` >= today - 89
+ *   (inside the 90-day event retention); span <= 90 days.
  */
 export function resolveImprovementFrictionDigestWindow(
   query: unknown,
@@ -444,7 +475,9 @@ export function resolveImprovementFrictionDigestWindow(
   if (!parsed.success || !Number.isFinite(nowMs)) return null;
 
   const today = Math.floor(nowMs / dayMs);
-  const to = parsed.data.to === undefined ? today : epochDayFromCalendarDate(parsed.data.to);
+  const granularity = parsed.data.granularity ?? "week";
+  const latestTo = granularity === "day" ? today - 1 : lastCompletedSundayUtc(today);
+  const to = parsed.data.to === undefined ? latestTo : epochDayFromCalendarDate(parsed.data.to);
   if (to === null) return null;
   const from =
     parsed.data.from === undefined
@@ -455,34 +488,78 @@ export function resolveImprovementFrictionDigestWindow(
   const days = to - from + 1;
   if (
     from > to ||
-    to > today ||
+    to > latestTo ||
     from < today - (improvementFrictionDigestRetentionDays - 1) ||
     days > improvementFrictionDigestMaxSpanDays
   ) {
+    return null;
+  }
+  if (granularity === "week" && (utcWeekday(from) !== 1 || utcWeekday(to) !== 0)) {
     return null;
   }
 
   return Object.freeze({
     from: calendarDateFromEpochDay(from),
     to: calendarDateFromEpochDay(to),
-    granularity: parsed.data.granularity ?? "week",
+    granularity,
     days
   });
+}
+
+function resolvedWindowDays(window: ImprovementFrictionDigestWindow): Readonly<{ from: number; to: number }> {
+  const from = epochDayFromCalendarDate(window.from);
+  const to = epochDayFromCalendarDate(window.to);
+  if (
+    from === null ||
+    to === null ||
+    from > to ||
+    !improvementFrictionDigestGranularitySchema.safeParse(window.granularity).success
+  ) {
+    throw new Error("Friction digest window must be resolved before querying.");
+  }
+  return Object.freeze({ from, to });
 }
 
 /** UTC instant bounds for event-table filtering: [startInclusive, endExclusive). */
 export function improvementFrictionDigestEventBounds(
   window: ImprovementFrictionDigestWindow
 ): Readonly<{ startInclusive: string; endExclusive: string }> {
-  const from = epochDayFromCalendarDate(window.from);
-  const to = epochDayFromCalendarDate(window.to);
-  if (from === null || to === null || from > to) {
-    throw new Error("Friction digest window must be resolved before querying.");
-  }
+  const { from, to } = resolvedWindowDays(window);
   return Object.freeze({
     startInclusive: `${calendarDateFromEpochDay(from)}T00:00:00.000Z`,
     endExclusive: `${calendarDateFromEpochDay(to + 1)}T00:00:00.000Z`
   });
+}
+
+/** Upper bound on the number of distinct buckets (UTC days or ISO weeks) a window can touch. */
+export function improvementFrictionDigestBucketCapacity(window: ImprovementFrictionDigestWindow): number {
+  const { from, to } = resolvedWindowDays(window);
+  return window.granularity === "day" ? to - from + 1 : (isoWeekMonday(to) - isoWeekMonday(from)) / 7 + 1;
+}
+
+/**
+ * Build labels the digest may return: the web build label, or a compact dotted
+ * numeric build number such as `624`, `20400`, or `2.4.0`. UUIDs, hashes, and
+ * timestamps never match.
+ */
+export const frictionDigestBuildVersionSqlPattern = "^[0-9]{1,6}([.][0-9]{1,4}){0,2}$";
+const frictionDigestBuildVersionPattern = /^\d{1,6}(?:\.\d{1,4}){0,2}$/u;
+export const digestBuildVersionSchema = z.union([
+  z.literal("web.local"),
+  z.string().regex(frictionDigestBuildVersionPattern, "Expected a compact numeric build version.")
+]);
+
+/** Defense in depth: identifier- or timestamp-shaped substrings are never echoed as version labels. */
+const identifierLikeVersionPatterns: readonly RegExp[] = Object.freeze([
+  /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu,
+  /[0-9a-f]{32,}/iu,
+  /\d{4}-\d{2}-\d{2}T\d{2}/iu,
+  /\d{8}T\d{4}/iu,
+  /\d{10,}/u
+]);
+
+function looksLikeIdentifierOrTimestamp(value: string): boolean {
+  return identifierLikeVersionPatterns.some((pattern) => pattern.test(value));
 }
 
 type AppSurface = z.infer<typeof improvementAppSurfaceSchema>;
@@ -496,6 +573,7 @@ type OutcomeCode = z.infer<typeof improvementOutcomeCodeSchema>;
 type ErrorCode = z.infer<typeof improvementErrorCodeSchema>;
 type DurationBucket = z.infer<typeof improvementDurationBucketSchema>;
 
+/** One released (bucket, labels) cell. Every released cell had >= 5 distinct contributors in its bucket. */
 export interface ImprovementFrictionDigestPeriod {
   periodStart: string;
   appSurface: AppSurface;
@@ -507,13 +585,17 @@ export interface ImprovementFrictionDigestPeriod {
   eventCount: number;
 }
 
+/**
+ * Rollups are sums of released per-bucket cells only. `publishedBuckets` is how
+ * many buckets contributed a released cell to the row.
+ */
 export interface ImprovementFrictionFieldRollup {
   eventType: EventType;
   fieldKey: FieldKey;
   disposition: Disposition | null;
   confidenceBand: ConfidenceBand | null;
   eventCount: number;
-  contributorCount: number;
+  publishedBuckets: number;
 }
 
 export interface ImprovementFrictionDurationRollup {
@@ -522,7 +604,7 @@ export interface ImprovementFrictionDurationRollup {
   eventType: EventType;
   durationBucket: DurationBucket;
   eventCount: number;
-  contributorCount: number;
+  publishedBuckets: number;
 }
 
 export interface ImprovementFrictionBuildRollup {
@@ -532,15 +614,26 @@ export interface ImprovementFrictionBuildRollup {
   outcomeCode: OutcomeCode;
   errorCode: ErrorCode;
   eventCount: number;
-  contributorCount: number;
+  publishedBuckets: number;
+}
+
+export type ImprovementFrictionRollupName = "fieldFriction" | "durations" | "builds";
+export type ImprovementFrictionCellFamily = "periods" | ImprovementFrictionRollupName;
+
+export interface ImprovementFrictionSuppressedGroupFlags {
+  periods: boolean;
+  fieldFriction: boolean;
+  durations: boolean;
+  builds: boolean;
 }
 
 export interface ImprovementFrictionDigest {
   schemaVersion: typeof improvementFrictionDigestSchemaVersion;
   window: ImprovementFrictionDigestWindow;
   minimumContributors: typeof improvementFrictionDigestMinimumContributors;
-  contributorCount: number;
   suppressed: boolean;
+  /** Finalized buckets in the window with >= 5 distinct contributors; 0 when suppressed. */
+  publishedBucketCount: number;
   totalEventCount: number | null;
   periods: ReadonlyArray<ImprovementFrictionDigestPeriod>;
   rollups: {
@@ -548,25 +641,25 @@ export interface ImprovementFrictionDigest {
     durations: ReadonlyArray<ImprovementFrictionDurationRollup>;
     builds: ReadonlyArray<ImprovementFrictionBuildRollup>;
   };
-  suppressedGroups: { fieldFriction: number; durations: number; builds: number };
+  /** Whether any (bucket, labels) cell was withheld below k; null when the whole window is suppressed. */
+  hasSuppressedGroups: ImprovementFrictionSuppressedGroupFlags | null;
 }
 
 type DigestSourceRow = Readonly<Record<string, unknown>>;
-export type ImprovementFrictionRollupName = "fieldFriction" | "durations" | "builds";
 
 /** Raw, snake_case SQL output handed to the allow-list mapper. */
 export interface ImprovementFrictionDigestSource {
-  contributorCount: unknown;
+  qualifiedBucketCount: unknown;
   periods: readonly DigestSourceRow[];
   rollups: Readonly<Record<ImprovementFrictionRollupName, readonly DigestSourceRow[]>>;
-  suppressedGroupCounts: Readonly<Record<ImprovementFrictionRollupName, unknown>>;
+  suppressedGroupFlags: Readonly<Record<ImprovementFrictionCellFamily, unknown>>;
 }
 
 export const emptyImprovementFrictionDigestSource: ImprovementFrictionDigestSource = Object.freeze({
-  contributorCount: 0,
+  qualifiedBucketCount: 0,
   periods: [],
   rollups: Object.freeze({ fieldFriction: [], durations: [], builds: [] }),
-  suppressedGroupCounts: Object.freeze({ fieldFriction: 0, durations: 0, builds: 0 })
+  suppressedGroupFlags: Object.freeze({ periods: false, fieldFriction: false, durations: false, builds: false })
 });
 
 function digestCount(value: unknown): number | null {
@@ -576,23 +669,47 @@ function digestCount(value: unknown): number | null {
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
-function enumValue<T extends string>(schema: z.ZodType<T>, value: unknown): T | null {
+function enumValue<T>(schema: z.ZodType<T>, value: unknown): T | null {
   const parsed = schema.safeParse(value);
   return parsed.success ? parsed.data : null;
 }
 
-function nullableEnumValue<T extends string>(schema: z.ZodType<T>, value: unknown): T | null | undefined {
+function nullableEnumValue<T>(schema: z.ZodType<T>, value: unknown): T | null | undefined {
   if (value === null || value === undefined) return null;
   const parsed = schema.safeParse(value);
   return parsed.success ? parsed.data : undefined;
 }
 
-function digestPeriodStart(value: unknown): string | null {
-  return typeof value === "string" && epochDayFromCalendarDate(value) !== null ? value : null;
+function digestVersionLabel(schema: z.ZodType<string>, value: unknown): string | null {
+  const parsed = schema.safeParse(value);
+  return parsed.success && !looksLikeIdentifierOrTimestamp(parsed.data) ? parsed.data : null;
 }
 
-function mapPeriod(row: DigestSourceRow): ImprovementFrictionDigestPeriod | null {
-  const periodStart = digestPeriodStart(row.period_start);
+/** Result of mapping one SQL row: kept, withheld below k (sets hasSuppressedGroups), or dropped as malformed. */
+type CellResult<T> = { kind: "kept"; value: T } | { kind: "below_k" } | { kind: "invalid" };
+
+const invalidCell = Object.freeze({ kind: "invalid" as const });
+const belowKCell = Object.freeze({ kind: "below_k" as const });
+
+interface DigestMappingContext {
+  readonly fromDay: number;
+  readonly toDay: number;
+  readonly granularity: ImprovementFrictionDigestGranularity;
+  readonly bucketCapacity: number;
+}
+
+function digestPeriodStart(value: unknown, context: DigestMappingContext): string | null {
+  if (typeof value !== "string") return null;
+  const epochDay = epochDayFromCalendarDate(value);
+  if (epochDay === null || epochDay > context.toDay) return null;
+  if (context.granularity === "week") {
+    return utcWeekday(epochDay) === 1 && epochDay >= isoWeekMonday(context.fromDay) ? value : null;
+  }
+  return epochDay >= context.fromDay ? value : null;
+}
+
+function mapPeriod(row: DigestSourceRow, context: DigestMappingContext): CellResult<ImprovementFrictionDigestPeriod> {
+  const periodStart = digestPeriodStart(row.period_start, context);
   const appSurface = enumValue(improvementAppSurfaceSchema, row.app_surface);
   const workflow = enumValue(improvementWorkflowSchema, row.workflow);
   const stage = enumValue(improvementStageSchema, row.stage);
@@ -600,6 +717,7 @@ function mapPeriod(row: DigestSourceRow): ImprovementFrictionDigestPeriod | null
   const outcomeCode = enumValue(improvementOutcomeCodeSchema, row.outcome_code);
   const errorCode = enumValue(improvementErrorCodeSchema, row.error_code);
   const eventCount = digestCount(row.event_count);
+  const contributorCount = digestCount(row.contributor_count);
   if (
     periodStart === null ||
     appSurface === null ||
@@ -608,109 +726,130 @@ function mapPeriod(row: DigestSourceRow): ImprovementFrictionDigestPeriod | null
     eventType === null ||
     outcomeCode === null ||
     errorCode === null ||
-    eventCount === null
+    eventCount === null ||
+    contributorCount === null
   ) {
-    return null;
+    return invalidCell;
   }
-  return { periodStart, appSurface, workflow, stage, eventType, outcomeCode, errorCode, eventCount };
+  if (contributorCount < improvementFrictionDigestMinimumContributors) return belowKCell;
+  // Every event row carries event_count >= 1, so a cell can never have fewer events than contributors.
+  if (eventCount < contributorCount) return invalidCell;
+  return {
+    kind: "kept",
+    value: { periodStart, appSurface, workflow, stage, eventType, outcomeCode, errorCode, eventCount }
+  };
 }
 
-function mapFieldRollup(row: DigestSourceRow): ImprovementFrictionFieldRollup | null {
+/**
+ * Shared count checks for a rollup row: every published bucket contributed a
+ * released cell with at least min_bucket_contributors (>= 5) distinct
+ * contributors, so the row has at least publishedBuckets * 5 events.
+ */
+function rollupCounts(
+  row: DigestSourceRow,
+  context: DigestMappingContext
+): CellResult<{ eventCount: number; publishedBuckets: number }> {
+  const eventCount = digestCount(row.event_count);
+  const publishedBuckets = digestCount(row.published_buckets);
+  const minBucketContributors = digestCount(row.min_bucket_contributors);
+  if (eventCount === null || publishedBuckets === null || minBucketContributors === null) return invalidCell;
+  if (minBucketContributors < improvementFrictionDigestMinimumContributors) return belowKCell;
+  if (
+    publishedBuckets < 1 ||
+    publishedBuckets > context.bucketCapacity ||
+    eventCount < publishedBuckets * minBucketContributors
+  ) {
+    return invalidCell;
+  }
+  return { kind: "kept", value: { eventCount, publishedBuckets } };
+}
+
+function mapFieldRollup(row: DigestSourceRow, context: DigestMappingContext): CellResult<ImprovementFrictionFieldRollup> {
   const eventType = enumValue(improvementEventTypeSchema, row.event_type);
   const fieldKey = enumValue(improvementFieldKeySchema, row.field_key);
   const disposition = nullableEnumValue(improvementDispositionSchema, row.disposition);
   const confidenceBand = nullableEnumValue(improvementConfidenceBandSchema, row.confidence_band);
-  const eventCount = digestCount(row.event_count);
-  const contributorCount = digestCount(row.contributor_count);
-  if (
-    eventType === null ||
-    fieldKey === null ||
-    disposition === undefined ||
-    confidenceBand === undefined ||
-    eventCount === null ||
-    contributorCount === null
-  ) {
-    return null;
+  if (eventType === null || fieldKey === null || disposition === undefined || confidenceBand === undefined) {
+    return invalidCell;
   }
-  return { eventType, fieldKey, disposition, confidenceBand, eventCount, contributorCount };
+  const counts = rollupCounts(row, context);
+  if (counts.kind !== "kept") return counts;
+  return { kind: "kept", value: { eventType, fieldKey, disposition, confidenceBand, ...counts.value } };
 }
 
-function mapDurationRollup(row: DigestSourceRow): ImprovementFrictionDurationRollup | null {
+function mapDurationRollup(
+  row: DigestSourceRow,
+  context: DigestMappingContext
+): CellResult<ImprovementFrictionDurationRollup> {
   const workflow = enumValue(improvementWorkflowSchema, row.workflow);
   const stage = enumValue(improvementStageSchema, row.stage);
   const eventType = enumValue(improvementEventTypeSchema, row.event_type);
   const durationBucket = enumValue(improvementDurationBucketSchema, row.duration_bucket);
-  const eventCount = digestCount(row.event_count);
-  const contributorCount = digestCount(row.contributor_count);
-  if (
-    workflow === null ||
-    stage === null ||
-    eventType === null ||
-    durationBucket === null ||
-    eventCount === null ||
-    contributorCount === null
-  ) {
-    return null;
-  }
-  return { workflow, stage, eventType, durationBucket, eventCount, contributorCount };
+  if (workflow === null || stage === null || eventType === null || durationBucket === null) return invalidCell;
+  const counts = rollupCounts(row, context);
+  if (counts.kind !== "kept") return counts;
+  return { kind: "kept", value: { workflow, stage, eventType, durationBucket, ...counts.value } };
 }
 
-function mapBuildRollup(row: DigestSourceRow): ImprovementFrictionBuildRollup | null {
-  const buildVersion = enumValue(versionTokenSchema, row.build_version);
-  const configurationVersion = enumValue(versionTokenSchema, row.configuration_version);
+function mapBuildRollup(row: DigestSourceRow, context: DigestMappingContext): CellResult<ImprovementFrictionBuildRollup> {
+  const buildVersion = digestVersionLabel(digestBuildVersionSchema, row.build_version);
+  const configurationVersion = digestVersionLabel(versionTokenSchema, row.configuration_version);
   const eventType = enumValue(improvementEventTypeSchema, row.event_type);
   const outcomeCode = enumValue(improvementOutcomeCodeSchema, row.outcome_code);
   const errorCode = enumValue(improvementErrorCodeSchema, row.error_code);
-  const eventCount = digestCount(row.event_count);
-  const contributorCount = digestCount(row.contributor_count);
   if (
     buildVersion === null ||
     configurationVersion === null ||
     eventType === null ||
     outcomeCode === null ||
-    errorCode === null ||
-    eventCount === null ||
-    contributorCount === null
+    errorCode === null
   ) {
-    return null;
+    return invalidCell;
   }
-  return { buildVersion, configurationVersion, eventType, outcomeCode, errorCode, eventCount, contributorCount };
+  const counts = rollupCounts(row, context);
+  if (counts.kind !== "kept") return counts;
+  return { kind: "kept", value: { buildVersion, configurationVersion, eventType, outcomeCode, errorCode, ...counts.value } };
 }
 
 /**
- * Applies k-anonymity to one rollup: rows below the minimum contributor count
- * are dropped and counted as suppressed (defense in depth on top of the SQL
- * HAVING clause); rows with unrecognized labels or counts are dropped silently
- * rather than echoed.
+ * Maps one cell family. Rows below k are withheld and flip the family's
+ * hasSuppressedGroups flag (defense in depth on top of the SQL HAVING clause);
+ * rows with unrecognized labels or impossible counts are dropped rather than
+ * echoed. A non-boolean SQL flag fails closed to true.
  */
-function applyRollupSuppression<T extends { contributorCount: number }>(
+function mapCellFamily<T>(
   rows: readonly DigestSourceRow[],
-  sqlSuppressedCount: unknown,
-  mapRow: (row: DigestSourceRow) => T | null
-): { kept: T[]; suppressed: number } {
+  sqlFlag: unknown,
+  context: DigestMappingContext,
+  mapRow: (row: DigestSourceRow, context: DigestMappingContext) => CellResult<T>
+): { kept: T[]; hasSuppressed: boolean } {
   const kept: T[] = [];
-  let suppressed = digestCount(sqlSuppressedCount) ?? 0;
+  let hasSuppressed = sqlFlag !== false;
   for (const row of rows) {
-    const mapped = mapRow(row);
-    if (!mapped) continue;
-    if (mapped.contributorCount < improvementFrictionDigestMinimumContributors) {
-      suppressed += 1;
-      continue;
-    }
-    kept.push(mapped);
+    const mapped = mapRow(row, context);
+    if (mapped.kind === "kept") kept.push(mapped.value);
+    else if (mapped.kind === "below_k") hasSuppressed = true;
   }
-  return { kept, suppressed };
+  return { kept, hasSuppressed };
 }
 
 /**
  * Builds the digest field-by-field from raw SQL rows. Nothing from a source
  * row is copied unless it is named here and passes enum/count validation.
+ * Exact contributor counts are validated and then dropped; they are never
+ * returned.
  */
 export function buildImprovementFrictionDigest(
   window: ImprovementFrictionDigestWindow,
   source: ImprovementFrictionDigestSource
 ): ImprovementFrictionDigest {
-  const contributorCount = digestCount(source.contributorCount) ?? 0;
+  const { from, to } = resolvedWindowDays(window);
+  const context: DigestMappingContext = Object.freeze({
+    fromDay: from,
+    toDay: to,
+    granularity: window.granularity,
+    bucketCapacity: improvementFrictionDigestBucketCapacity(window)
+  });
   const resolvedWindow = Object.freeze({
     from: window.from,
     to: window.to,
@@ -718,50 +857,46 @@ export function buildImprovementFrictionDigest(
     days: window.days
   });
 
-  if (contributorCount < improvementFrictionDigestMinimumContributors) {
+  const qualified = digestCount(source.qualifiedBucketCount);
+  // Fail closed: a missing, malformed, or impossible bucket count suppresses the whole window.
+  if (qualified === null || qualified < 1 || qualified > context.bucketCapacity) {
     return Object.freeze({
       schemaVersion: improvementFrictionDigestSchemaVersion,
       window: resolvedWindow,
       minimumContributors: improvementFrictionDigestMinimumContributors,
-      contributorCount,
       suppressed: true,
+      publishedBucketCount: 0,
       totalEventCount: null,
       periods: [],
       rollups: { fieldFriction: [], durations: [], builds: [] },
-      suppressedGroups: { fieldFriction: 0, durations: 0, builds: 0 }
+      hasSuppressedGroups: null
     });
   }
 
-  const periods = source.periods.map(mapPeriod).filter((row): row is ImprovementFrictionDigestPeriod => row !== null);
-  const fieldFriction = applyRollupSuppression(
-    source.rollups.fieldFriction,
-    source.suppressedGroupCounts.fieldFriction,
-    mapFieldRollup
-  );
-  const durations = applyRollupSuppression(
-    source.rollups.durations,
-    source.suppressedGroupCounts.durations,
-    mapDurationRollup
-  );
-  const builds = applyRollupSuppression(source.rollups.builds, source.suppressedGroupCounts.builds, mapBuildRollup);
+  const flags = source.suppressedGroupFlags;
+  const periods = mapCellFamily(source.periods, flags.periods, context, mapPeriod);
+  const fieldFriction = mapCellFamily(source.rollups.fieldFriction, flags.fieldFriction, context, mapFieldRollup);
+  const durations = mapCellFamily(source.rollups.durations, flags.durations, context, mapDurationRollup);
+  const builds = mapCellFamily(source.rollups.builds, flags.builds, context, mapBuildRollup);
 
   return Object.freeze({
     schemaVersion: improvementFrictionDigestSchemaVersion,
     window: resolvedWindow,
     minimumContributors: improvementFrictionDigestMinimumContributors,
-    contributorCount,
     suppressed: false,
-    totalEventCount: periods.reduce((total, period) => total + period.eventCount, 0),
-    periods,
+    publishedBucketCount: qualified,
+    totalEventCount: periods.kept.reduce((total, period) => total + period.eventCount, 0),
+    periods: periods.kept,
     rollups: {
       fieldFriction: fieldFriction.kept,
       durations: durations.kept,
       builds: builds.kept
     },
-    suppressedGroups: {
-      fieldFriction: fieldFriction.suppressed,
-      durations: durations.suppressed,
-      builds: builds.suppressed
+    hasSuppressedGroups: {
+      periods: periods.hasSuppressed,
+      fieldFriction: fieldFriction.hasSuppressed,
+      durations: durations.hasSuppressed,
+      builds: builds.hasSuppressed
     }
   });
 }

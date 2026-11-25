@@ -94,7 +94,7 @@ Behind/ahead counts are against `faa16d76`.
 | 165 | `cf3f1f8d` | 4/22 | **NEEDED** · Backend. Admin analysis, `041`/`042`, and per-item capture age. See finding 1 | 2 (release reconcile); finding 1 now |
 | 166 | `f835399f` | 4/43 | **PARKED** · release docs. Runbook; the unchecked `ls-tree` at R2b L299 fails safe (mismatch = stop). Reconcile it against the release-line runbook | 2 |
 | 168 | `7672e4ea` | 5/1 | **REPRESENTED on main** by PR 162, which never time-prunes unsent events. Relevant only for a build-617 hotfix | — |
-| 172 | `d917fe51` | 0/1 | **NEEDED** · Backend/CaseProof tracking. Aggregate friction digest. **New since the plan appendix** | CaseProof lane |
+| 172 | `d917fe51` | 0/1 | **NEEDED** · Backend owns the paths (non-CaseProof `sync-backend/` files plus general improvement docs). Eddie (CaseProof lane, improvement tracking) is the author; the integration owner records the path claim in `shared-files.md` before it lands. Aggregate friction digest. **New since the plan appendix** | Backend, with CaseProof coordinating |
 
 Recent merges, from GitHub metadata: PR 170 was merged into `eddie/improvement-release-bd83734` on 2026-11-24 19:07 UTC. It is in `7ce4d0bd`, not main, and the appendix did not list it. PR 171 was merged into main (`faa16d76`) on 2026-11-25 19:36 UTC, and the appendix already records it.
 

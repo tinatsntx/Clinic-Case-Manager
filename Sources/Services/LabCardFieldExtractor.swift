@@ -124,12 +124,20 @@ enum LabCardFieldExtractor {
 
     static func extractEvidence(from lines: [OCRLine]) -> [LabCardFieldEvidence] {
         var evidence: [LabCardFieldEvidence] = []
-        let sortedLines = lines.sorted(by: readingOrder)
+        // Vision observations can contain multiple logical lines. Keep each
+        // fragment attached to its original observation before filtering so a
+        // newline cannot shift the following fields onto another rectangle.
+        let logicalLines = lines.sorted(by: readingOrder).flatMap { line in
+            line.normalizedText.components(separatedBy: .newlines).map { text in
+                (source: line, text: text)
+            }
+        }
+        let identityLines = patientLinesExcludingTreatment(logicalLines.map { $0.text })
 
-        for index in sortedLines.indices {
-            let line = sortedLines[index]
-            let normalized = normalizedSearchText(line.normalizedText)
-            let nextText = nextLineText(after: index, in: sortedLines)
+        for index in logicalLines.indices {
+            let line = logicalLines[index].source
+            let normalized = normalizedSearchText(identityLines[index])
+            let nextText = index + 1 < identityLines.count ? normalizedSearchText(identityLines[index + 1]) : nil
 
             if let raw = value(after: patientNameLabels, in: normalized)
                 ?? nextValue(when: isPatientNameLabel(normalized), nextText: nextText) {
@@ -139,7 +147,7 @@ enum LabCardFieldExtractor {
             if !startsWithPatientNameLabel(normalized),
                let raw = value(after: patientIdentifierLabels, in: normalized)
                 ?? nextValue(when: isPatientIdentifierLabel(normalized), nextText: nextText) {
-                evidence.append(evidenceItem(field: .patientIdentifier, rawText: raw, lines: [line.withSourceRegion(.patientIdentifier)]))
+                evidence.append(evidenceItem(field: .patientIdentifier, rawText: stopAtKnownField(raw), lines: [line.withSourceRegion(.patientIdentifier)]))
             }
 
             if let raw = value(after: dentistLabels, in: normalized)
@@ -154,6 +162,32 @@ enum LabCardFieldExtractor {
         }
 
         return evidence
+    }
+
+    /// Treatment instructions can contain names and four-digit numbers. Keep
+    /// their section out of identity matching until an explicit field resumes.
+    static func patientTextExcludingTreatment(_ text: String) -> String {
+        patientLinesExcludingTreatment(text.components(separatedBy: .newlines)).joined(separator: "\n")
+    }
+
+    /// Mapping preserves one output per logical line, including blank lines.
+    private static func patientLinesExcludingTreatment(_ lines: [String]) -> [String] {
+        var inTreatment = false
+        return lines.map { line in
+            let normalized = normalizedSearchText(line)
+            if (patientNameLabels + patientIdentifierLabels + dentistLabels + categoryLabels).contains(where: {
+                normalized == $0 || normalized.hasPrefix($0 + " ")
+            }) { inTreatment = false }
+            if let marker = line.range(
+                of: #"\b(?:TREATMENT(?:\s+PLAN)?|(?:LAB\s+)?PROCEDURES?|WORK\s+REQUESTED|RX\s+INSTRUCTIONS|INSTRUCTIONS|APPLIANCE)\b"#,
+                options: [.regularExpression, .caseInsensitive]
+            ) {
+                let prefix = inTreatment ? "" : String(line[..<marker.lowerBound])
+                inTreatment = true
+                return prefix
+            }
+            return inTreatment ? "" : line
+        }
     }
 
     private static var patientNameLabels: [String] {
@@ -323,6 +357,9 @@ enum LabCardFieldExtractor {
 
     private static func nextValue(when condition: Bool, nextText: String?) -> String? {
         guard condition, let nextText, !nextText.isEmpty else { return nil }
+        guard !(patientNameLabels + patientIdentifierLabels + dentistLabels + categoryLabels).contains(where: {
+            nextText == $0 || nextText.hasPrefix($0 + " ")
+        }) else { return nil }
         return nextText
     }
 

@@ -44,11 +44,13 @@ struct LabCaseCardScanResult: Equatable {
         self.diagnostics = diagnostics
     }
 
-    /// The final merged patient resolution takes precedence over a fallback
-    /// guess, regardless of which local/structured/AI path supplied it.
+    /// A fallback guess can only fill an unresolved, nonconflicting patient field.
     mutating func applySuggestions(doctor: String?, patient: String?) {
         suggestedDoctor = doctor ?? suggestedDoctor
-        suggestedPatient = patientResolution == nil ? patient : nil
+        let ambiguousPatient = !conflictingPatientReadings.isEmpty
+            || patientReasonCodes.contains(LabCardPatientReason.nameConflict)
+            || patientReasonCodes.contains(LabCardPatientReason.storedMatchAmbiguous)
+        suggestedPatient = patientResolution == nil && !ambiguousPatient ? patient : nil
     }
 }
 
@@ -112,6 +114,7 @@ enum LabCaseCardScanService {
         var readAINameOnly: Bool = false
         var suggestedDoctor: String? = nil
         var suggestedPatient: String? = nil
+        var conflictingReadings: [String] = []
     }
 
     private struct PatientLast4Candidate: Equatable {
@@ -181,9 +184,10 @@ enum LabCaseCardScanService {
             result.diagnostics = LabCaseCardScanDiagnostics.make(normalized: normalizedImage, result: result, panColor: panObservation, aiAssist: aiOutcome?.assistStatus ?? "not configured")
             return result
         }
-        let conflict = Array(Set(local.conflictingReadings + patientReadingConflict([structured.patientResolution, local.patientResolution, aiOutcome?.patientResolution]))).sorted()
+        let conflict = Array(Set(local.conflictingReadings + (aiOutcome?.conflictingReadings ?? []) + patientReadingConflict([structured.patientResolution, local.patientResolution, aiOutcome?.patientResolution]))).sorted()
         let savedRecordIDs = Set(local.matchedRecordIDs + [structured.patientResolution, aiOutcome?.patientResolution].compactMap { $0?.matchedExistingPatient == true ? $0?.patientRecordID : nil })
-        let storedConflict = savedRecordIDs.count > 1
+        let storedConflict = savedRecordIDs.count > 1 || !conflict.isEmpty
+            || structured.patientReasonCodes.contains(LabCardPatientReason.nameConflict)
         let aiWarnings = (aiOutcome?.warning.map { [$0] } ?? []) + conflictWarning(conflict)
         let reasons = structured.patientReasonCodes
             + (conflict.isEmpty ? [] : [LabCardPatientReason.nameConflict])
@@ -234,7 +238,7 @@ enum LabCaseCardScanService {
             doctorResolution: fallback.doctorResolution,
             warnings: resolvedStructuredWarnings(
                 structured.warnings,
-                hasPatient: patientResolutionAvoidingKnownDoctor(fallback.patientResolution, knownDoctors: knownDoctors) != nil,
+                hasPatient: !storedConflict && patientResolutionAvoidingKnownDoctor(fallback.patientResolution, knownDoctors: knownDoctors) != nil,
                 hasDoctor: fallback.doctorResolution != nil
             ) + aiWarnings,
             debugEvidence: structured.debugEvidence,
@@ -255,7 +259,8 @@ enum LabCaseCardScanService {
         let structured = LabCardSemanticResolver.resolve(evidence: evidence, patients: patients, knownDoctors: knownDoctors)
         let local = seededScanResult(from: ocrText, patients: patients, knownDoctors: knownDoctors)
         let conflict = Array(Set(local.conflictingReadings + patientReadingConflict([structured.patientResolution, local.patientResolution]))).sorted()
-        let ambiguous = structured.patientReasonCodes.contains(LabCardPatientReason.nameConflict)
+        let ambiguous = !conflict.isEmpty || Set(local.matchedRecordIDs).count > 1
+            || structured.patientReasonCodes.contains(LabCardPatientReason.nameConflict)
             || structured.patientReasonCodes.contains(LabCardPatientReason.storedMatchAmbiguous) && structured.patientResolution == nil
         let patient = patientResolutionAvoidingKnownDoctor(
             ambiguous ? nil : local.patientResolution,
@@ -278,6 +283,7 @@ enum LabCaseCardScanService {
     }
 
     static func patientResolution(from ocrText: String, patients: [Patient]) -> LabPatientResolution? {
+        let ocrText = LabCardFieldExtractor.patientTextExcludingTreatment(ocrText)
         let candidates = candidateInputs(from: ocrText)
         let existingPatient = existingPatientResolution(from: ocrText, patients: patients)
         var scored = candidates.compactMap { candidate -> ScoredCandidate? in
@@ -429,8 +435,9 @@ enum LabCaseCardScanService {
         knownDoctors: [String]
     ) -> (patientResolution: LabPatientResolution?, doctorResolution: DoctorResolution?) {
         let parsed = CDLFreeTextParser.parse(text: ocrText)
+        let patientParsed = CDLFreeTextParser.parse(text: LabCardFieldExtractor.patientTextExcludingTreatment(ocrText))
         return (
-            patientResolution: parserPatientResolution(from: parsed, patients: patients),
+            patientResolution: parserPatientResolution(from: patientParsed, patients: patients),
             doctorResolution: parserDoctorResolution(from: parsed, knownDoctors: knownDoctors)
         )
     }
@@ -593,7 +600,15 @@ enum LabCaseCardScanService {
             localDoctorResolution: localDoctorResolution,
             aiProxy: aiProxy
         ) else {
-            return nil
+            return AIEnhancedScanOutcome(
+                patientResolution: localPatientResolution, doctorResolution: localDoctorResolution,
+                warning: nil,
+                assistStatus: aiAssistAvailabilityStatus(
+                    enabled: aiProxy.fallbackEnabled,
+                    hasEndpoint: !aiProxy.endpointURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                    endpointValid: aiProxy.endpointValidationMessage() == nil
+                )
+            )
         }
 
         let needsDoctor = localDoctorResolution?.matchedKnownDoctor != true
@@ -683,7 +698,8 @@ enum LabCaseCardScanService {
                 suggestedPatient: aiPatientSuggestion(
                     value: result.values[.patientID], ocrText: aiOCRText, patients: patients,
                     metadata: result.metadata[.patientID], patientIdentityHint: mergedPatientIdentityHint
-                )
+                ),
+                conflictingReadings: patientReadingConflict([verifiedPatientResolution, localPatientResolution, aiLast4Resolution])
             )
         } catch {
             return AIEnhancedScanOutcome(
@@ -715,6 +731,13 @@ enum LabCaseCardScanService {
         default:
             return "AI handwriting assist was unavailable. Local OCR results are shown; retry or enter the fields manually."
         }
+    }
+
+    static func aiAssistAvailabilityStatus(enabled: Bool, hasEndpoint: Bool, endpointValid: Bool) -> String {
+        if !enabled { return "disabled in Settings" }
+        if !hasEndpoint { return "not configured: missing endpoint" }
+        if !endpointValid { return "not configured: invalid endpoint" }
+        return "ready"
     }
 
     private static func focusedAIOCRText(originalOCRText: String, aiAssistImage: UIImage) async -> String {
@@ -753,7 +776,7 @@ enum LabCaseCardScanService {
     ) -> PatientIdentityHint? {
         let normalizedAILast4 = String((aiLast4 ?? "").filter(\.isNumber).suffix(4))
         let localCandidates = explicitPatientLast4Candidates(
-            from: ocrText,
+            from: LabCardFieldExtractor.patientTextExcludingTreatment(ocrText),
             includeUnlabeledLongIdentifiers: false
         )
         let localLast4 = localCandidates.count == 1 ? localCandidates.first : nil
@@ -779,7 +802,7 @@ enum LabCaseCardScanService {
 
         let hasVisibleEvidence = PatientIdentityEvidenceService.hasVisibleEvidence(
             for: canonicalPatientID,
-            in: ocrText,
+            in: LabCardFieldExtractor.patientTextExcludingTreatment(ocrText),
             requireInitialEvidence: !resolution.matchedExistingPatient
         )
         let confidence = metadata?.confidence ?? 0.5
@@ -866,7 +889,7 @@ enum LabCaseCardScanService {
     static func preferredPatientResolution(_ candidates: [LabPatientResolution?]) -> LabPatientResolution? {
         let resolved = candidates.compactMap { $0 }.filter { !isBlockedPatientResolution($0) }
         let storedIDs = Set(resolved.filter(\.matchedExistingPatient).compactMap(\.patientRecordID))
-        guard storedIDs.count <= 1 else { return nil }
+        guard storedIDs.count <= 1, patientReadingConflict(resolved.map { Optional($0) }).isEmpty else { return nil }
         // Strictly greater preserves caller priority on ties.
         return resolved.reduce(Optional<LabPatientResolution>.none) { best, candidate in
             guard let best else { return candidate }
@@ -875,26 +898,34 @@ enum LabCaseCardScanService {
     }
 
     static func patientReadingConflict(_ candidates: [LabPatientResolution?]) -> [String] {
-        var output: [LabPatientResolution] = []
-        for candidate in candidates.compactMap({ $0 }) where !isBlockedPatientResolution(candidate) {
-            let value = preferredPatientFieldValue(from: candidate)
-            let duplicateOrComplement = output.contains { prior in
-                let priorValue = preferredPatientFieldValue(from: prior)
-                if priorValue == value { return true }
-                if nameOnlyDraft(from: prior) != nil || nameOnlyDraft(from: candidate) != nil {
-                    return priorValue.replacingOccurrences(of: #"[0-9]{4}|\?{4}"#, with: "", options: .regularExpression)
-                        == value.replacingOccurrences(of: #"[0-9]{4}|\?{4}"#, with: "", options: .regularExpression)
+        let resolved = candidates.compactMap { $0 }.filter { !isBlockedPatientResolution($0) }
+        var conflicts: [String] = []
+        for (index, candidate) in resolved.enumerated() {
+            for prior in resolved.prefix(index) where !patientReadingsAgree(prior, candidate) {
+                for reading in [prior, candidate].map({ preferredPatientFieldValue(from: $0) }) {
+                    if !conflicts.contains(reading) { conflicts.append(reading) }
                 }
-                if LabPatientLinkService.isPartialIdentifierResolution(prior) || LabPatientLinkService.isPartialIdentifierResolution(candidate) {
-                    let priorDigits = String(priorValue.filter(\.isNumber).suffix(4))
-                    let digits = String(value.filter(\.isNumber).suffix(4))
-                    return digits.count == 4 && priorDigits == digits
-                }
-                return false
             }
-            if !duplicateOrComplement { output.append(candidate) }
         }
-        return output.count > 1 ? output.map { preferredPatientFieldValue(from: $0) } : []
+        return conflicts
+    }
+
+    private static func patientReadingsAgree(_ prior: LabPatientResolution, _ candidate: LabPatientResolution) -> Bool {
+        let priorValue = preferredPatientFieldValue(from: prior)
+        let value = preferredPatientFieldValue(from: candidate)
+        if priorValue == value { return true }
+        if LabPatientLinkService.isPartialIdentifierResolution(prior) || LabPatientLinkService.isPartialIdentifierResolution(candidate) {
+            // Name-only and digits-only readings have no overlapping claim.
+            if nameOnlyDraft(from: prior) != nil || nameOnlyDraft(from: candidate) != nil { return true }
+            let priorDigits = String(priorValue.filter(\.isNumber).suffix(4))
+            let digits = String(value.filter(\.isNumber).suffix(4))
+            return digits.count == 4 && priorDigits == digits
+        }
+        if nameOnlyDraft(from: prior) != nil || nameOnlyDraft(from: candidate) != nil {
+            return priorValue.replacingOccurrences(of: #"[0-9]{4}|\?{4}"#, with: "", options: .regularExpression)
+                == value.replacingOccurrences(of: #"[0-9]{4}|\?{4}"#, with: "", options: .regularExpression)
+        }
+        return false
     }
 
     private static func conflictWarning(_ readings: [String]) -> [String] {
@@ -903,7 +934,7 @@ enum LabCaseCardScanService {
 
     static func mergedAIPatientResolution(verified: LabPatientResolution?, local: LabPatientResolution?, aiLast4: LabPatientResolution?) -> LabPatientResolution? {
         let savedIDs = Set([verified, local].compactMap { $0?.matchedExistingPatient == true ? $0?.patientRecordID : nil })
-        if savedIDs.count > 1 { return nil }
+        if savedIDs.count > 1 || !patientReadingConflict([verified, local, aiLast4]).isEmpty { return nil }
         if verified?.canonicalPatientID != nil { return verified }
         return preferredPatientResolution([local, verified, aiLast4])
     }

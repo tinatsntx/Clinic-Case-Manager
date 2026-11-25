@@ -483,7 +483,7 @@ enum LabCardSemanticResolver {
     }
 
     static var blockedPatientNameWords: Set<String> {
-        blockedPatientLastNameTokens.union(["NAME", "FIRST", "LAST", "MIDDLE", "MI", "SSN", "DOD", "ID", "DR", "DOCTOR", "UPPER", "LOWER", "POUR", "UP", "WAX", "RIM", "RIMS", "SET", "FINISHING", "POLISHING", "ACRYLIC"])
+        blockedPatientLastNameTokens.union(["TREATMENT", "PLAN", "INSTRUCTIONS", "NAME", "FIRST", "LAST", "MIDDLE", "MI", "SSN", "DOD", "ID", "DR", "DOCTOR", "UPPER", "LOWER", "POUR", "UP", "WAX", "RIM", "RIMS", "SET", "FINISHING", "POLISHING", "ACRYLIC"])
     }
 
     private static var blockedPatientLastNameTokens: Set<String> {

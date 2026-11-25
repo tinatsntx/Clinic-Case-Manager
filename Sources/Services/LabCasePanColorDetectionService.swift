@@ -148,7 +148,10 @@ enum LabCasePanColorDetectionService {
             let sample = metrics(from: bitmap.pixels, width: bitmap.width, height: bitmap.height, regions: regions)
             guard let candidate = bestSaturatedColorCandidate(sample, minimumCoverage: 0.12, minimumPurity: 0.34)
                 ?? bestNeutralCandidate(sample, preferredFamilies: [.metal]) ?? weakCandidate(sample) else { return nil }
-            return LabCasePanColorObservation(family: candidate.family, confidence: candidate.confidence, stripVotes: votes)
+            // A flat colored background has no visible boundary establishing a
+            // pan. Keep the possible color editable, without auto-selecting it.
+            let confidence = hasVisibleBoundary(bitmap) ? candidate.confidence : min(0.57, candidate.confidence)
+            return LabCasePanColorObservation(family: candidate.family, confidence: confidence, stripVotes: votes)
         }
         let coloredFamilies: Set<LabCasePanColorFamily> = [.red, .orange, .yellow, .green, .blue, .purple, .pink]
         let strongColorVotes = votes.filter {
@@ -204,6 +207,16 @@ enum LabCasePanColorDetectionService {
         counts[.white] = metrics.whiteCount
         guard let top = LabCasePanColorFamily.allCases.max(by: { counts[$0, default: 0] < counts[$1, default: 0] }), counts[top, default: 0] > 0 else { return nil }
         return Candidate(family: top, confidence: min(0.57, Double(counts[top, default: 0]) / Double(metrics.sampledCount) * 0.57))
+    }
+
+    private static func hasVisibleBoundary(_ bitmap: (pixels: [UInt8], width: Int, height: Int)) -> Bool {
+        guard bitmap.pixels.count >= 4 else { return false }
+        let reference = bitmap.pixels.prefix(3).map(Int.init)
+        let step = max(4, bitmap.pixels.count / 256 / 4 * 4)
+        for offset in stride(from: 0, to: bitmap.pixels.count - 3, by: step) {
+            if (0..<3).contains(where: { abs(Int(bitmap.pixels[offset + $0]) - reference[$0]) > 24 }) { return true }
+        }
+        return false
     }
 
     private static func bestNeutralCandidate(

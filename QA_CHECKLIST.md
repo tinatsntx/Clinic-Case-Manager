@@ -192,3 +192,10 @@ Use synthetic cases and a synthetic doctor whose report email is your own addres
 - Save or update an Edit row while a scan/pan observation is running. Verify both busy indicators stop and late results cannot restore old scan details or change the saved fields.
 - Follow `Tests/Fixtures/LabCards/README.md` to supply JPEG/JSON pairs using physical cards/pens/pans and invented patient/doctor data. Run **Lab card scan diagnostics**, download its artifact and inspect `index.md`, the four field crops, pan strips and OCR. Without photos, expect explicit skipped tests and an index explaining why.
 - Keep uncertain fixtures as **probe**. An unexpected pass must fail CI until reviewed/promoted to **proven**; proven fixtures must pass all future scanning changes. Do not upload real patient cards or clinical background information.
+
+## Scan reliability follow-up (fictional cards only; device QA pending)
+- Scan a fictional card with a labeled patient plus a Treatment/Lab Procedures section containing a different name and four-digit number. Only labeled identity fields may fill patient identity; unreadable last four must remain incomplete.
+- Use conflicting fictional name/identifier readings: patient identity must stay unfilled, with conflict details available. A readable doctor and nonconflicting name-only/digits-only data must remain usable.
+- Scan a colored card filling the frame, and a flat colored background without a pan. Neither may auto-select a pan/doctor. A card on a visible pan must exclude card pixels; sparse evidence must abstain.
+- In Quick Log and Edit, type manual patient/doctor corrections while scanning, replace the image, and save before a late result: manual/saved values must survive. Existing generation guards remain in force.
+- Disable AI assist, remove its endpoint, and enter an invalid endpoint (no request): Scan details must distinguish those configuration states. A mocked AI failure must retain local results and show a fixed diagnostic without provider text.

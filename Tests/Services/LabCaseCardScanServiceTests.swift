@@ -2,6 +2,21 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class LabCaseCardScanServiceTests: XCTestCase {
+    func testAmbiguousPatientPreventsConfirmationButKeepsDoctorSuggestion() {
+        for (readings, reasons) in [
+            (["SYNTHETIC, S0001", "FICTIONAL, F0002"], []),
+            ([], [LabCardPatientReason.storedMatchAmbiguous])
+        ] {
+            var result = LabCaseCardScanResult(
+                patientResolution: nil, doctorName: nil, matchedKnownDoctor: false,
+                conflictingPatientReadings: readings, patientReasonCodes: reasons
+            )
+            result.applySuggestions(doctor: "Dr Synthetic", patient: "SYNTHETIC, S0001")
+            XCTAssertNil(result.suggestedPatient)
+            XCTAssertEqual(result.suggestedDoctor, "Dr Synthetic")
+        }
+    }
+
     func testMergedAcceptedPatientSuppressesAIHintForLocalAndStructuredResults() throws {
         let accepted = try XCTUnwrap(LabPatientLinkService.resolve(input: "SYNTHETIC, S0000", patients: []))
         for structured in [false, true] {
@@ -945,10 +960,10 @@ extension LabCaseCardScanServiceTests {
         }
     }
 
-    func testConflictingPipelineReadingsKeepLabeledReadingAndWarn() {
+    func testConflictingPipelineReadingsAbstainAndWarn() {
         let labeled = LabPatientLinkService.resolve(input: "SYNTHETIC, S0000", patients: [])!
         let other = LabPatientLinkService.resolve(input: "SAMPLE, S0000", patients: [])!
-        XCTAssertEqual(LabCaseCardScanService.preferredPatientResolution([labeled, other]), labeled)
+        XCTAssertNil(LabCaseCardScanService.preferredPatientResolution([labeled, other]))
         XCTAssertEqual(LabCaseCardScanService.patientReadingConflict([labeled, other]), ["SYNTHETIC, S0000", "SAMPLE, S0000"])
         let result = LabCaseCardScanService.scanResult(from: "Patient Name SYNTHETIC SAM\nPatient Name SAMPLE SAM", patients: [], knownDoctors: [])
         XCTAssertTrue(result.warnings.joined().contains("Two different patient readings"))
@@ -988,5 +1003,82 @@ extension LabCaseCardScanServiceTests {
         let second = LabPatientLinkService.resolve(input: "SAMPLE, S0001", patients: patients)!
         XCTAssertNil(LabCaseCardScanService.preferredPatientResolution([first, second]))
         XCTAssertNil(LabCaseCardScanService.mergedAIPatientResolution(verified: second, local: first, aiLast4: nil))
+    }
+}
+
+extension LabCaseCardScanServiceTests {
+    func testTreatmentSectionCannotSupplyPatientIdentity() {
+        let result = LabCaseCardScanService.scanResult(
+            from: "Treatment\nSAMPLE, S9876\nPatient Name SYNTHETIC SAM\nSSN 0000\nDentist FICTIONAL PROVIDER",
+            patients: [], knownDoctors: ["FICTIONAL PROVIDER"]
+        )
+        XCTAssertEqual(result.patientResolution?.canonicalPatientID, "SYNTHETIC, S0000")
+        XCTAssertEqual(result.doctorName, "FICTIONAL PROVIDER")
+        XCTAssertNil(LabCaseCardScanService.patientResolution(from: "Treatment\nSAMPLE, S9876", patients: []))
+    }
+
+    func testInlineTreatmentNumberDoesNotCompleteMissingPatientIdentifier() {
+        let result = LabCaseCardScanService.scanResult(
+            from: "Patient Name SYNTHETIC SAM Treatment SAMPLE S9876\nDentist FICTIONAL PROVIDER",
+            patients: [], knownDoctors: ["FICTIONAL PROVIDER"]
+        )
+        XCTAssertNil(result.patientResolution?.canonicalPatientID)
+        XCTAssertEqual(result.patientResolution.map { LabCaseCardScanService.preferredPatientFieldValue(from: $0) }, "SYNTHETIC, S????")
+    }
+
+    func testMockedVerifiedAIAbstainsOnDifferentUnknownPatientOrDigits() throws {
+        let local = try XCTUnwrap(LabPatientLinkService.resolve(input: "SYNTHETIC, S0000", patients: []))
+        for value in ["SAMPLE, S0000", "SYNTHETIC, S0001"] {
+            let mockedAI = try XCTUnwrap(LabPatientLinkService.resolve(input: value, patients: []))
+            XCTAssertNil(LabCaseCardScanService.mergedAIPatientResolution(verified: mockedAI, local: local, aiLast4: nil))
+            XCTAssertFalse(LabCaseCardScanService.patientReadingConflict([mockedAI, local]).isEmpty)
+        }
+        let partial = LabPatientLinkService.partialIdentifierResolution(last4: "0000")
+        XCTAssertEqual(LabCaseCardScanService.mergedAIPatientResolution(verified: nil, local: local, aiLast4: partial), local)
+    }
+
+    func testUnavailableAIDiagnosticsUseFixedConfigurationStates() {
+        XCTAssertEqual(LabCaseCardScanService.aiAssistAvailabilityStatus(enabled: false, hasEndpoint: false, endpointValid: true), "disabled in Settings")
+        XCTAssertEqual(LabCaseCardScanService.aiAssistAvailabilityStatus(enabled: true, hasEndpoint: false, endpointValid: true), "not configured: missing endpoint")
+        XCTAssertEqual(LabCaseCardScanService.aiAssistAvailabilityStatus(enabled: true, hasEndpoint: true, endpointValid: false), "not configured: invalid endpoint")
+        let marker = "SYNTHETIC_PROVIDER_PRIVATE_MARKER"
+        XCTAssertFalse(LabCaseCardScanService.aiAssistWarning(for: AIProxyClientError.badStatusWithMessage(500, marker)).contains(marker))
+    }
+}
+
+extension LabCaseCardScanServiceTests {
+    func testComplementaryNameOnlyAndDigitsOnlyDoNotBecomeConflict() {
+        let name = LabPatientLinkService.nameOnlyResolution(lastName: "SYNTHETIC", firstInitial: "S")
+        let digits = LabPatientLinkService.partialIdentifierResolution(last4: "0000")
+        XCTAssertTrue(LabCaseCardScanService.patientReadingConflict([name, digits]).isEmpty)
+        XCTAssertNotNil(LabCaseCardScanService.mergedAIPatientResolution(verified: name, local: nil, aiLast4: digits))
+        XCTAssertNil(LabCaseCardScanService.patientResolution(from: "Lab Procedures\nSAMPLE, S9876", patients: []))
+    }
+}
+
+extension LabCaseCardScanServiceTests {
+    func testPartialReadingCannotHideConflictBetweenTwoFullIdentities() throws {
+        let first = try XCTUnwrap(LabPatientLinkService.resolve(input: "SYNTHETIC, S0000", patients: []))
+        let second = try XCTUnwrap(LabPatientLinkService.resolve(input: "SAMPLE, S0000", patients: []))
+        let digits = LabPatientLinkService.partialIdentifierResolution(last4: "0000")
+        for readings in [[digits, first, second], [first, digits, second], [second, first, digits]] {
+            XCTAssertEqual(Set(LabCaseCardScanService.patientReadingConflict(readings)), Set(["SYNTHETIC, S0000", "SAMPLE, S0000"]))
+            XCTAssertNil(LabCaseCardScanService.preferredPatientResolution(readings))
+        }
+    }
+}
+
+extension LabCaseCardScanServiceTests {
+    func testMockedAIIdentityCannotUseTreatmentAsLocalCorroboration() {
+        XCTAssertNil(LabCaseCardScanService.validatedAIPatientResolution(
+            from: "SAMPLE, S9876", ocrText: "Treatment\nSAMPLE, S9876", patients: [],
+            metadata: AIExtractionFieldMetadata(source: .ai, confidence: 0.9)
+        ))
+        let hint = LabCaseCardScanService.mergedAIPatientIdentityHint(
+            aiHint: PatientIdentityHint(lastName: "SYNTHETIC", firstInitial: "S", last4: nil),
+            aiLast4: nil, ocrText: "Patient Name SYNTHETIC SAM\nTreatment SSN 9876"
+        )
+        XCTAssertNil(hint?.last4)
+        XCTAssertEqual(hint?.lastName, "SYNTHETIC")
     }
 }

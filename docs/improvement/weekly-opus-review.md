@@ -19,10 +19,12 @@ Opening draft PRs is a departure from the no-PR default in `AGENTS.md` and `docs
 
 - Every Monday at 8:00 AM America/Chicago, on Eddie's box.
 - Runs headless with `claude -p --model opus`. `opus` is an alias that currently resolves to Claude Opus 5.5. If a reproducible model is required, pin the explicit model ID (`claude-opus-5-5`) instead of the alias.
-- **Skip check (daily digest since the last run):**
-  - Request `granularity=day`, `to` = yesterday (UTC), and `from` = the UTC day after the last run date, clamped so it is no earlier than today minus 89 days.
+- **Skip check (daily digest since the last covered day):**
+  - Each successful run stores the last UTC day its digests covered, in `covered-through.txt` (see Storage). That is the `to` of its daily digest, or on the first run the `to` of the default digest. A successful run is one that passed the skip check and wrote its findings. Skipped and failed runs store nothing, so their days are checked again by the next run.
+  - Request `granularity=day`, `to` = yesterday (UTC), and `from` = the stored covered-through date plus 1 day, clamped so it is no earlier than today minus 89 days.
+  - Use the stored `to` date, never the run date. A Monday run covers through Sunday, so starting the next window on the day after the run date (Tuesday) would skip a Monday.
   - If `from` would be later than `to`, there are no new finalized days. Write `FINDINGS.md` saying so, and stop.
-  - On the first run there is no last run date. Skip this separate request and use the default 4-week digest for the check instead.
+  - On the first run there is no stored date. Skip this separate request and use the default 4-week digest for the check instead.
   - If the checked digest has `suppressed: true` (so `totalEventCount` is `null`), or `totalEventCount` is below 50, write a short `FINDINGS.md` saying "skipped: too few new events" and stop.
 
 ## Inputs
@@ -32,8 +34,11 @@ Opening draft PRs is a departure from the no-PR default in `AGENTS.md` and `docs
   - the default digest with no query parameters: the last 4 complete ISO weeks, ending on the last completed Sunday.
 
   These are the only backend data the routine sees.
+- **How to read the digest:**
+  - `buildVersion` labels are echoed verbatim. There is no server-side build registry, so a build label is whatever compact build number clients sent. Treat it as a label, not as proof that the build exists. `configurationVersion` labels are server-owned.
+  - Counts can drift between runs. Digests are live, so late uploads and 90-day expiry change counts for days that an earlier run already read. A changed count for an already-covered period is not a trend. Compare runs only on the windows each one requested.
 - **A clean, read-only checkout of the repo,** used to map hotspots to code.
-- **Read-only lookups:** existing Linear issues (to avoid duplicates), and the prior run date, taken from the most recent dated folder under the storage path below.
+- **Read-only lookups:** existing Linear issues (to avoid duplicates), and the last covered day, read from `covered-through.txt` in the most recent dated folder under the storage path below that has one.
 - **Not allowed:** raw events, PHI, a database connection, or any change to the event or digest allow-lists.
 
 ## Outputs
@@ -78,6 +83,7 @@ Each run writes to `/workspace/eddie/ccm-improvement-reviews/YYYY-MM-DD/`, where
 
 - `digest.json` (the default 4-week digest) and `digest-since-last-run.json` (the daily digest, when requested). Each one is saved verbatim, exactly as returned, and only if the response was HTTP 200.
 - `FINDINGS.md`, on every run. It holds the links to any issues or PRs that were opened.
+- `covered-through.txt`, only on a successful run: one `YYYY-MM-DD` line, the last UTC day the run's digests covered (see the skip check).
 
 Tokens and credentials are never written to this folder, to logs, or to the repo.
 

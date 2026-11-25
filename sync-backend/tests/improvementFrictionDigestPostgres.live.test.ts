@@ -12,6 +12,13 @@
  *
  * All windows and timestamps are derived from the database clock, so the test
  * does not depend on the runner's timezone or clock skew.
+ *
+ * Besides bucketing, expiry, tenancy, and transaction checks, it runs live
+ * versions of the differencing scenarios in
+ * improvementFrictionDigestDifferencing.test.ts: day and week digests of one
+ * week, and periods against every breakdown family, must be sums of the same
+ * released base cells (one UTC day x one full label tuple, >= 5 distinct
+ * contributor hashes).
  */
 import { createHash, randomUUID } from "node:crypto";
 import { Pool, type PoolClient } from "pg";
@@ -119,6 +126,48 @@ const parseBuild = {
   errorCode: "none"
 };
 const allFlags = (value: boolean) => ({ periods: value, fieldFriction: value, durations: value, builds: value });
+const parseTriple = { workflow: "case_import", stage: "parse", eventType: "parser_missed_field" };
+const parseEventType = { eventType: "parser_missed_field" };
+const rollupFamilies = ["fieldFriction", "durations", "builds"] as const;
+
+/** A response row; the digest interfaces have no index signature, so helpers take plain objects. */
+type ResponseRow = object;
+const nonLabelKeys = new Set(["periodStart", "eventCount", "publishedBuckets"]);
+
+function labelKey(row: ResponseRow): string {
+  return JSON.stringify(
+    Object.entries(row)
+      .filter(([key]) => !nonLabelKeys.has(key))
+      .sort(([left], [right]) => (left < right ? -1 : 1))
+  );
+}
+
+/** Period event counts per (ISO week Monday, period labels). */
+function periodSumsByWeek(result: ImprovementFrictionDigest): Record<string, number> {
+  const sums: Record<string, number> = {};
+  for (const row of result.periods) {
+    const day = Math.floor(Date.parse(`${row.periodStart}T00:00:00.000Z`) / dayMs);
+    const key = `${day - ((weekday(day) + 6) % 7)} ${labelKey(row)}`;
+    sums[key] = (sums[key] ?? 0) + row.eventCount;
+  }
+  return sums;
+}
+
+/** Rollup event counts per label set. */
+function rollupSums(result: ImprovementFrictionDigest, family: (typeof rollupFamilies)[number]): Record<string, number> {
+  const sums: Record<string, number> = {};
+  const rows: readonly ResponseRow[] = result.rollups[family];
+  for (const row of rows) {
+    sums[labelKey(row)] = (sums[labelKey(row)] ?? 0) + Number((row as Record<string, unknown>).eventCount);
+  }
+  return sums;
+}
+
+function sumMatching(rows: readonly ResponseRow[], labels: Readonly<Record<string, unknown>>): number {
+  return rows
+    .filter((row) => Object.entries(labels).every(([key, value]) => (row as Record<string, unknown>)[key] === value))
+    .reduce((total, row) => total + Number((row as Record<string, unknown>).eventCount), 0);
+}
 
 const insertEventSql = `INSERT INTO improvement_events (
   account_id, account_kind, synthetic, event_id, workflow_run_id, event_fingerprint,
@@ -414,13 +463,16 @@ describe.skipIf(!databaseUrl)("PostgresImprovementStore.getFrictionDigest agains
     const b = await digest(accountB, weekWindow);
     expect(b.periods).toEqual([{ periodStart: dateOf(weekMonday(1)), ...parseMissPeriod, eventCount: 45 }]);
 
-    // A's fifth contributor names a configuration registered only for B: never joined into A's builds.
-    await seedCell(accountA, at, [5], { ...parseMiss, configuration_version: "bounded.v2" });
+    // A's fifth contributor releases A's own cell. Two more A cells name a configuration registered
+    // only for B: a released one (5 contributors) and a withheld one (1). Neither joins A's builds.
+    await seedCell(accountA, at, [5]);
+    await seedCell(accountA, instant(weekMonday(1) + 3, "09:00:00.000"), range(1, 5), { ...parseMiss, configuration_version: "bounded.v2" });
+    await seedCell(accountA, instant(weekMonday(1) + 4, "09:00:00.000"), [1], { ...parseMiss, configuration_version: "bounded.v2" });
     const aAfter = await digest(accountA, weekWindow);
     expect(aAfter.publishedBucketCount).toBe(1);
-    expect(aAfter.periods).toEqual([{ periodStart: dateOf(weekMonday(1)), ...parseMissPeriod, eventCount: 5 }]);
-    expect(aAfter.rollups.builds).toEqual([]);
-    expect(aAfter.hasSuppressedGroups).toEqual({ ...allFlags(false), builds: true });
+    expect(aAfter.periods).toEqual([{ periodStart: dateOf(weekMonday(1)), ...parseMissPeriod, eventCount: 10 }]);
+    expect(aAfter.rollups.builds).toEqual([{ ...parseBuild, eventCount: 5, publishedBuckets: 1 }]);
+    expect(aAfter.hasSuppressedGroups).toEqual({ ...allFlags(true), builds: false });
   });
 
   it("withholds a 4-contributor cell, releases it at 5, and reports only a boolean", async () => {
@@ -479,6 +531,67 @@ describe.skipIf(!databaseUrl)("PostgresImprovementStore.getFrictionDigest agains
       expect(moreDays.rollups).toEqual(days.rollups);
     }
   );
+
+  it("applies k once per UTC-day base cell: day and week digests of one week give identical sums", async () => {
+    const accountId = await createTenant();
+    const monday = weekMonday(1);
+    // Labels L: 5 contributors on Monday (released) and 1 event on Tuesday (withheld).
+    await seedCell(accountId, instant(monday, "09:00:00.000"), range(1, 5));
+    await seedCell(accountId, instant(monday + 1, "09:00:00.000"), [1]);
+    await seedCell(accountId, instant(monday + 2, "09:00:00.000"), range(2, 6), syncTimeout, 2);
+    // 3 + 2 contributors on two other days: 5 in the week, but no base cell reaches k.
+    await seedCell(accountId, instant(monday + 3, "09:00:00.000"), range(1, 3), toothCorrection);
+    await seedCell(accountId, instant(monday + 4, "09:00:00.000"), range(4, 5), toothCorrection);
+
+    const day = await digest(accountId, window({ granularity: "day", from: dateOf(monday), to: dateOf(monday + 6) }));
+    const week = await digest(accountId, window({ from: dateOf(monday), to: dateOf(monday + 6) }));
+    expect(periodSumsByWeek(week)).toEqual(periodSumsByWeek(day));
+    for (const family of rollupFamilies) expect(rollupSums(week, family)).toEqual(rollupSums(day, family));
+    expect(week.totalEventCount).toBe(day.totalEventCount);
+    expect(week.totalEventCount).toBe(5 + 10);
+    expect(week.periods).toEqual([
+      { periodStart: dateOf(monday), ...parseMissPeriod, eventCount: 5 },
+      expect.objectContaining({ periodStart: dateOf(monday), workflow: "sync", eventCount: 10 })
+    ]);
+    expect(day.periods.map((period) => period.periodStart)).toEqual([dateOf(monday), dateOf(monday + 2)]);
+    expect(day.publishedBucketCount).toBe(2);
+    expect(week.publishedBucketCount).toBe(1);
+    expect(day.hasSuppressedGroups).toEqual(allFlags(true));
+    expect(week.hasSuppressedGroups).toEqual(allFlags(true));
+  });
+
+  it("sums periods and every breakdown family from the same released base cells (no cross-family remainder)", async () => {
+    const accountId = await createTenant();
+    const monday = weekMonday(1);
+    const at = instant(monday + 1, "09:00:00.000");
+    await seedCell(accountId, at, range(1, 5));
+    // Sub-k variants of the released period cell, one per breakdown dimension.
+    await seedCell(accountId, at, [6], { ...parseMiss, duration_bucket: "5s_to_15s" }, 3);
+    await seedCell(accountId, at, [7], { ...parseMiss, field_key: "tooth" }, 3);
+    await seedCell(accountId, at, [8], { ...parseMiss, field_key: null, disposition: null, confidence_band: null }, 3);
+    await seedCell(accountId, at, [9], { ...parseMiss, build_version: "20500" }, 3);
+    await seedCell(accountId, at, [10], { ...parseMiss, configuration_version: "bounded.v9" }, 3);
+    // The released breakdown label sets also hold a sub-k app surface and a sub-k stage.
+    await seedCell(accountId, at, range(11, 12), { ...parseMiss, app_surface: "web" }, 4);
+    await seedCell(accountId, at, range(13, 14), { ...parseMiss, stage: "capture" }, 4);
+    await seedCell(accountId, instant(monday + 2, "09:00:00.000"), range(2, 6), syncTimeout, 2);
+
+    for (const digestWindow of [
+      window({ granularity: "day", from: dateOf(monday), to: dateOf(monday + 6) }),
+      window({ from: dateOf(monday), to: dateOf(monday + 6) })
+    ]) {
+      const result = await digest(accountId, digestWindow);
+      expect(result.totalEventCount).toBe(5 + 10);
+      expect(sumMatching(result.periods, {})).toBe(result.totalEventCount);
+      expect(sumMatching(result.rollups.durations, {})).toBe(result.totalEventCount);
+      expect(sumMatching(result.periods, parseEventType)).toBe(5);
+      expect(sumMatching(result.rollups.durations, parseTriple)).toBe(5);
+      expect(sumMatching(result.rollups.fieldFriction, parseEventType)).toBe(5);
+      expect(sumMatching(result.rollups.builds, parseEventType)).toBe(5);
+      expect(result.rollups.fieldFriction).toEqual([{ ...shadeField, eventCount: 5, publishedBuckets: 1 }]);
+      expect(result.hasSuppressedGroups).toEqual(allFlags(true));
+    }
+  });
 
   it("joins builds only to registered configurations and never returns identifier-shaped labels", async () => {
     const accountId = await createTenant();

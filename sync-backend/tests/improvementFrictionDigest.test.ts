@@ -25,6 +25,8 @@ import {
 } from "../src/platform/improvementContracts";
 import type { ImprovementAccountScope, ImprovementStore } from "../src/platform/improvementStore";
 import {
+  frictionDigestBaseCellLabelColumns,
+  frictionDigestCellsCteSql,
   frictionDigestPeriodSql,
   frictionDigestQualifiedBucketSql,
   frictionDigestRollupSql,
@@ -1147,7 +1149,7 @@ describe("friction digest allow-list mapper", () => {
     outcome_code: "partial",
     error_code: "none",
     event_count: "12",
-    contributor_count: "6"
+    min_cell_contributors: "6"
   });
   const validFieldRow = Object.freeze({
     event_type: "field_corrected",
@@ -1156,7 +1158,7 @@ describe("friction digest allow-list mapper", () => {
     confidence_band: "low",
     event_count: "15",
     published_buckets: "2",
-    min_bucket_contributors: "6"
+    min_cell_contributors: "6"
   });
   const validDurationRow = Object.freeze({
     workflow: "case_import",
@@ -1165,7 +1167,7 @@ describe("friction digest allow-list mapper", () => {
     duration_bucket: "15s_to_30s",
     event_count: "20",
     published_buckets: "1",
-    min_bucket_contributors: "5"
+    min_cell_contributors: "5"
   });
   const validBuildRow = Object.freeze({
     build_version: "20400",
@@ -1175,7 +1177,7 @@ describe("friction digest allow-list mapper", () => {
     error_code: "timeout",
     event_count: "5",
     published_buckets: "1",
-    min_bucket_contributors: "5"
+    min_cell_contributors: "5"
   });
   const pollution = Object.freeze({
     account_id: accountId,
@@ -1188,7 +1190,9 @@ describe("friction digest allow-list mapper", () => {
     snapshot_at: fixedSnapshot,
     model_label: "safe-model.v1",
     prompt_version: "prompt.v1",
-    bucket_contributor_count: "6"
+    bucket_contributor_count: "6",
+    cell_contributor_count: "6",
+    contributor_count: "6"
   });
 
   function rawSource(overrides: Partial<ImprovementFrictionDigestSource> = {}): ImprovementFrictionDigestSource {
@@ -1248,9 +1252,10 @@ describe("friction digest allow-list mapper", () => {
     ["a period start before the window", { period_start: "2026-10-19" }],
     ["a negative event count", { event_count: "-1" }],
     ["a fractional event count", { event_count: "1.5" }],
-    ["fewer events than contributors", { event_count: "5", contributor_count: "6" }],
-    ["a missing contributor count", { contributor_count: undefined }],
-    ["a non-numeric contributor count", { contributor_count: "many" }]
+    ["fewer events than its smallest base cell has contributors", { event_count: "5", min_cell_contributors: "6" }],
+    ["a missing contributor evidence count", { min_cell_contributors: undefined }],
+    ["a non-numeric contributor evidence count", { min_cell_contributors: "many" }],
+    ["only the legacy contributor_count column", { min_cell_contributors: undefined, contributor_count: "6" }]
   ])("drops a period row with %s silently (no suppression flag)", (_label, mutation) => {
     const digest = mapped(rawSource({ periods: [{ ...validPeriodRow, ...mutation }, validPeriodRow] }));
     expect(digest.periods).toEqual(mappedValidDigest.periods);
@@ -1271,8 +1276,8 @@ describe("friction digest allow-list mapper", () => {
     expect(digest.periods.map((period) => period.periodStart)).toEqual(["2026-11-17", "2026-11-18"]);
   });
 
-  it("withholds a below-k period cell and flips hasSuppressedGroups.periods even when SQL reported false", () => {
-    const digest = mapped(rawSource({ periods: [{ ...validPeriodRow, contributor_count: "4" }] }));
+  it("withholds a period row whose smallest base cell had 4 contributors and flips hasSuppressedGroups.periods even when SQL reported false", () => {
+    const digest = mapped(rawSource({ periods: [{ ...validPeriodRow, min_cell_contributors: "4" }] }));
     expect(digest.periods).toEqual([]);
     expect(digest.totalEventCount).toBe(0);
     expect(digest.hasSuppressedGroups).toEqual({ ...allFlags(false), periods: true });
@@ -1289,18 +1294,19 @@ describe("friction digest allow-list mapper", () => {
       ["an unknown label", badLabel],
       ["zero published buckets", { published_buckets: "0" }],
       ["more published buckets than the window holds", { published_buckets: "5" }],
-      ["fewer events than published buckets x minimum contributors", { event_count: String(Number(validRow.published_buckets) * Number(validRow.min_bucket_contributors) - 1) }],
+      ["fewer events than published buckets x minimum contributors", { event_count: String(Number(validRow.published_buckets) * Number(validRow.min_cell_contributors) - 1) }],
       ["a missing published bucket count", { published_buckets: undefined }],
-      ["a missing minimum contributor count", { min_bucket_contributors: undefined }]
+      ["a missing minimum contributor count", { min_cell_contributors: undefined }],
+      ["only the legacy min_bucket_contributors column", { min_cell_contributors: undefined, min_bucket_contributors: "6" }]
     ])("drops a row with %s silently", (_label, mutation) => {
       const digest = mapped(rawSource({ rollups: { ...rawSource().rollups, [family]: [{ ...validRow, ...mutation }] } }));
       expect(digest.rollups[family]).toEqual([]);
       expect(digest.hasSuppressedGroups).toEqual(allFlags(false));
     });
 
-    it("withholds a row whose smallest bucket had 4 contributors and flips its flag", () => {
+    it("withholds a row whose smallest base cell had 4 contributors and flips its flag", () => {
       const digest = mapped(
-        rawSource({ rollups: { ...rawSource().rollups, [family]: [{ ...validRow, min_bucket_contributors: "4" }] } })
+        rawSource({ rollups: { ...rawSource().rollups, [family]: [{ ...validRow, min_cell_contributors: "4" }] } })
       );
       expect(digest.rollups[family]).toEqual([]);
       expect(digest.hasSuppressedGroups).toEqual({ ...allFlags(false), [family]: true });
@@ -1395,16 +1401,34 @@ describe("Postgres friction digest store (SQL simulator)", () => {
         frictionDigestSuppressedGroupSql.builds
       ]);
       const buildsStatements = new Set([frictionDigestRollupSql.builds, frictionDigestSuppressedGroupSql.builds]);
+      const suppressedStatements = new Set(Object.values(frictionDigestSuppressedGroupSql));
       for (const { text, values } of cells) {
         expect(values).toEqual([accountId, "2026-10-26T00:00:00.000Z", "2026-11-23T00:00:00.000Z", fixedSnapshot, "week", 5]);
-        expect(text.trimStart()).toMatch(/^WITH per_bucket AS \(/u);
         expect(text).not.toMatch(/\b(INSERT|UPDATE|DELETE|MERGE|UPSERT|TRUNCATE|ALTER|DROP|CREATE|GRANT|COPY|CALL)\b/iu);
         expect(text).not.toMatch(/SELECT\s+\*/u);
         expect(text).not.toContain("${");
         expect(text).not.toContain("CURRENT_TIMESTAMP");
-        expect(text).toContain("FROM improvement_events");
         expect(text).toContain("expires_at > $4::timestamptz");
-        expect(text).toMatch(/HAVING COUNT\(DISTINCT contributor_hash\) (>=|<) \$6::integer/u);
+
+        // Every statement reads events exactly once, through the one shared released-base-cells prefix.
+        expect(text.startsWith(frictionDigestCellsCteSql)).toBe(true);
+        expect(text.split("FROM improvement_events")).toHaveLength(2);
+        expect(text.split("COUNT(DISTINCT contributor_hash)")).toHaveLength(2);
+        // k is applied exactly once, to base cells: released (>= k) and its complement, withheld (< k).
+        expect(text.match(/\$6::integer/gu)).toEqual(["$6::integer", "$6::integer"]);
+        expect(text).toContain("WHERE cell_contributor_count >= $6::integer");
+        expect(text).toContain("WHERE cell_contributor_count < $6::integer");
+        expect(text).not.toContain("HAVING");
+        // After the prefix, a statement reads released cells only, or withheld cells only inside one boolean EXISTS.
+        const outer = text.slice(frictionDigestCellsCteSql.length);
+        expect(outer).not.toMatch(/\bbase\b|improvement_events/u);
+        if (suppressedStatements.has(text)) {
+          expect(outer).toMatch(/^\s*SELECT EXISTS \(\s*SELECT 1 FROM withheld\b/u);
+          expect(outer).not.toContain("released");
+        } else {
+          expect(outer).toMatch(/\bFROM released\b/u);
+          expect(outer).not.toContain("withheld");
+        }
         expect(text).not.toMatch(
           /improvement_(daily_aggregates|canary_assignments|releases|candidates|rollbacks|safety_signals|evaluation)/u
         );
@@ -1413,11 +1437,7 @@ describe("Postgres friction digest store (SQL simulator)", () => {
 
         // Scoped by the caller's account as $1; the account column is never selected.
         expect(text).toContain("account_id = $1");
-        const withoutScope = text
-          .split("account_id = $1")
-          .join("")
-          .split("cfg.account_id = improvement_events.account_id")
-          .join("");
+        const withoutScope = text.split("cfg.account_id = $1").join("").split("account_id = $1").join("");
         expect(withoutScope).not.toContain("account_id");
 
         // contributor_hash never leaves SQL except as COUNT(DISTINCT ...).
@@ -1446,6 +1466,74 @@ describe("Postgres friction digest store (SQL simulator)", () => {
         expect(text).toMatch(/ORDER BY /u);
       }
       expect(frictionDigestRollupSql.fieldFriction).toContain("field_key IS NOT NULL");
+      expect(frictionDigestSuppressedGroupSql.fieldFriction).toContain("field_key IS NOT NULL");
+    });
+
+    it("defines base cells as one UTC day x the full label tuple of every family, and k only on those cells", () => {
+      const normalize = (sql: string) => sql.replace(/\s+/gu, " ").trim();
+      const labels = frictionDigestBaseCellLabelColumns.join(", ");
+      const day = "(occurred_at AT TIME ZONE 'UTC')::date";
+      expect(normalize(frictionDigestCellsCteSql)).toBe(
+        [
+          `WITH base AS ( SELECT ${day} AS cell_day, ${labels}, SUM(event_count) AS cell_event_count,`,
+          "COUNT(DISTINCT contributor_hash) AS cell_contributor_count FROM improvement_events",
+          "WHERE account_id = $1 AND occurred_at >= $2::timestamptz AND occurred_at < $3::timestamptz AND expires_at > $4::timestamptz",
+          `GROUP BY ${day}, ${labels} ),`,
+          "released AS ( SELECT CASE WHEN $5::text = 'week' THEN date_trunc('week', cell_day::timestamp)::date ELSE cell_day END AS bucket_start,",
+          `${labels}, cell_event_count, cell_contributor_count FROM base WHERE cell_contributor_count >= $6::integer ),`,
+          `withheld AS ( SELECT ${labels} FROM base WHERE cell_contributor_count < $6::integer )`
+        ].join(" ")
+      );
+      expect([...frictionDigestBaseCellLabelColumns].sort()).toEqual([
+        "app_surface",
+        "build_version",
+        "confidence_band",
+        "configuration_version",
+        "disposition",
+        "duration_bucket",
+        "error_code",
+        "event_type",
+        "field_key",
+        "outcome_code",
+        "stage",
+        "workflow"
+      ]);
+      // Every family groups released cells only by labels that are part of the base tuple.
+      for (const text of [frictionDigestPeriodSql, ...Object.values(frictionDigestRollupSql)]) {
+        const groupBy = /GROUP BY ([a-z_, ]+) ORDER BY/u.exec(normalize(text.slice(frictionDigestCellsCteSql.length)))?.[1];
+        expect(groupBy).toBeDefined();
+        for (const column of groupBy!.split(", ").filter((name) => name !== "bucket_start")) {
+          expect(frictionDigestBaseCellLabelColumns).toContain(column);
+        }
+      }
+    });
+
+    it("the simulator refuses SQL it does not model instead of guessing", async () => {
+      const db = newDb();
+      seedRichDataset(db);
+      const values = [accountId, "2026-10-26T00:00:00.000Z", "2026-11-23T00:00:00.000Z", fixedSnapshot, "week", 5];
+      const statements: Array<[string, RegExp]> = [
+        // The pre-fix per-bucket shape.
+        ["WITH per_bucket AS (SELECT 1 FROM improvement_events) SELECT COUNT(*)::text AS qualified_bucket_count FROM per_bucket", /unsupported statement/u],
+        // An identity column in the base cell.
+        [frictionDigestPeriodSql.replace("cell_day,", "cell_day, role_class,"), /may not be grouped or selected/u],
+        // A base GROUP BY that drops a selected label (SQLSTATE 42803).
+        [frictionDigestPeriodSql.replace(/(GROUP BY [^\n]*\n\s*)app_surface, /u, "$1"), /GROUP BY clause/u],
+        // A raw row read and an unknown outer source.
+        [`${frictionDigestCellsCteSql}\nSELECT * FROM released`, /unsupported select item/u],
+        [`${frictionDigestCellsCteSql}\nSELECT event_type FROM improvement_events`, /unsupported outer source/u],
+        // A non-aggregate column outside GROUP BY.
+        [`${frictionDigestCellsCteSql}\nSELECT event_type, SUM(cell_event_count)::text AS event_count FROM released`, /GROUP BY clause/u],
+        // A filter the simulator does not model.
+        [`${frictionDigestCellsCteSql}\nSELECT EXISTS ( SELECT 1 FROM withheld WHERE role_class = 'admin' ) AS has_suppressed_groups`, /unsupported filter/u]
+      ];
+      for (const [text, error] of statements) {
+        const client = await db.connect();
+        await client.query(readOnlyBegin);
+        await expect(client.query(text, values)).rejects.toThrow(error);
+        await client.query("ROLLBACK");
+        client.release();
+      }
     });
 
     it("reads the snapshot timestamp once from the database clock and binds it to every statement", async () => {
@@ -1473,9 +1561,12 @@ describe("Postgres friction digest store (SQL simulator)", () => {
         seedCell(db, { at: "2026-11-17T12:00:00.000Z", contributors: range(1, 9), eventCount: 50, labels: toothCorrection });
       };
       expect(await storeDigest(db)).toEqual(expected);
-      // A later digest sees the committed rows: 9 x 50 new events, which also lift the
-      // previously withheld 4-contributor tooth cell (12 events) over k.
-      expect((await storeDigest(db)).totalEventCount).toBe((expected.totalEventCount ?? 0) + 450 + 12);
+      // A later digest sees the committed rows: a new 9-contributor base cell of 9 x 50 events.
+      // The 4-contributor tooth cell on 2026-11-19 stays withheld: k applies per UTC-day base cell,
+      // so a same-label cell on another day of the week never lifts it over k.
+      const later = await storeDigest(db);
+      expect(later.totalEventCount).toBe((expected.totalEventCount ?? 0) + 450);
+      expect(later.periods).toContainEqual({ periodStart: "2026-11-16", ...toothPeriod, eventCount: 450 });
     });
 
     it.each([
@@ -1607,18 +1698,52 @@ describe("Postgres friction digest store (SQL simulator)", () => {
       ]);
     });
 
-    it("applies k per bucket of the requested granularity", async () => {
-      // 3 + 2 distinct contributors on two days of one ISO week.
+    it("applies k once, per UTC-day base cell, so a week never publishes sub-k days", async () => {
+      // 3 + 2 distinct contributors on two days of one ISO week: 5 in the week, but no base cell reaches k.
       const db = newDb();
       seedCell(db, { at: "2026-11-17T09:00:00.000Z", contributors: range(1, 3), labels: parseMiss });
       seedCell(db, { at: "2026-11-18T09:00:00.000Z", contributors: range(4, 5), labels: parseMiss });
 
       const week = await storeDigest(db, { from: "2026-11-16", to: "2026-11-22" });
-      expect(week.publishedBucketCount).toBe(1);
-      expect(week.periods).toEqual([{ periodStart: "2026-11-16", ...parseMissPeriod, eventCount: 5 }]);
-
+      expect(week).toEqual(suppressedDigest({ from: "2026-11-16", to: "2026-11-22", granularity: "week", days: 7 }));
       const day = await storeDigest(db, { granularity: "day", from: "2026-11-17", to: "2026-11-18" });
       expect(day).toEqual(suppressedDigest({ from: "2026-11-17", to: "2026-11-18", granularity: "day", days: 2 }));
+
+      // Once one day reaches k, the week shows exactly that day's released cell and nothing from the other day.
+      seedCell(db, { at: "2026-11-17T10:00:00.000Z", contributors: range(4, 5), labels: parseMiss });
+      const released = await storeDigest(db, { from: "2026-11-16", to: "2026-11-22" });
+      expect(released.publishedBucketCount).toBe(1);
+      expect(released.periods).toEqual([{ periodStart: "2026-11-16", ...parseMissPeriod, eventCount: 5 }]);
+      expect(released.hasSuppressedGroups).toEqual(allFlags(true));
+    });
+
+    it("withholds a base cell whose label tuple differs from a released cell in any one column", async () => {
+      // Same period labels and day; contributor 6's events differ only in duration, field, or build.
+      for (const variant of [
+        { duration_bucket: "5s_to_15s" },
+        { field_key: "tooth" },
+        { disposition: "corrected" },
+        { confidence_band: "low" },
+        { build_version: "20500" },
+        { configuration_version: "bounded.v9" }
+      ] as const) {
+        const db = newDb();
+        seedCell(db, { at: "2026-11-17T09:00:00.000Z", contributors: range(1, 5), labels: parseMiss });
+        seedCell(db, { at: "2026-11-17T10:00:00.000Z", contributors: [6], eventCount: 9, labels: { ...parseMiss, ...variant } });
+        const digest = await storeDigest(db, { from: "2026-11-16", to: "2026-11-22" });
+        expect(digest.totalEventCount).toBe(5);
+        expect(digest.periods).toEqual([{ periodStart: "2026-11-16", ...parseMissPeriod, eventCount: 5 }]);
+        expect(digest.rollups).toEqual({
+          fieldFriction: [{ ...shadeField, eventCount: 5, publishedBuckets: 1 }],
+          durations: [{ ...parseDuration, eventCount: 5, publishedBuckets: 1 }],
+          builds: [{ ...parseBuild, eventCount: 5, publishedBuckets: 1 }]
+        });
+        // bounded.v9 is not a registered configuration, so its withheld cell is not a builds cell.
+        expect(digest.hasSuppressedGroups).toEqual({
+          ...allFlags(true),
+          builds: !("configuration_version" in variant)
+        });
+      }
     });
   });
 
@@ -1678,9 +1803,12 @@ describe("Postgres friction digest store (SQL simulator)", () => {
         ["bounded.v2", 8]
       ]);
 
-      // A fifth accountId contributor publishes accountId's own cells only. Its event names a
-      // configuration that exists only for the other tenant, so it never joins into builds.
-      seedCell(db, { at: "2026-11-19T09:00:00.000Z", contributors: [5], labels: { ...parseMiss, configuration_version: "bounded.v2" } });
+      // A fifth accountId contributor releases accountId's own 2026-11-17 cell only. Two more
+      // accountId cells name a configuration that exists only for the other tenant: a released
+      // one (5 contributors) and a withheld one (1). Neither ever joins into accountId's builds.
+      seedCell(db, { at: "2026-11-17T10:00:00.000Z", contributors: [5], labels: parseMiss });
+      seedCell(db, { at: "2026-11-19T09:00:00.000Z", contributors: range(1, 5), labels: { ...parseMiss, configuration_version: "bounded.v2" } });
+      seedCell(db, { at: "2026-11-20T09:00:00.000Z", contributors: [1], labels: { ...parseMiss, configuration_version: "bounded.v2" } });
       const own = await storeDigest(db);
       expect(own).toEqual({
         schemaVersion: improvementFrictionDigestSchemaVersion,
@@ -1688,21 +1816,21 @@ describe("Postgres friction digest store (SQL simulator)", () => {
         minimumContributors: 5,
         suppressed: false,
         publishedBucketCount: 1,
-        totalEventCount: 5,
-        periods: [{ periodStart: "2026-11-16", ...parseMissPeriod, eventCount: 5 }],
+        totalEventCount: 10,
+        periods: [{ periodStart: "2026-11-16", ...parseMissPeriod, eventCount: 10 }],
         rollups: {
-          fieldFriction: [{ ...shadeField, eventCount: 5, publishedBuckets: 1 }],
-          durations: [{ ...parseDuration, eventCount: 5, publishedBuckets: 1 }],
-          builds: []
+          fieldFriction: [{ ...shadeField, eventCount: 10, publishedBuckets: 1 }],
+          durations: [{ ...parseDuration, eventCount: 10, publishedBuckets: 1 }],
+          builds: [{ ...parseBuild, eventCount: 5, publishedBuckets: 1 }]
         },
-        // The bounded.v1 builds cell has only 4 contributors once bounded.v2 is excluded.
-        hasSuppressedGroups: { ...allFlags(false), builds: true }
+        // The only withheld cell names bounded.v2, which is not registered for accountId, so it is not a builds cell.
+        hasSuppressedGroups: { ...allFlags(true), builds: false }
       });
       expect(cellStatements(db.lastClient).every((statement) => statement.values?.[0] === accountId)).toBe(true);
     });
   });
 
-  describe("k >= 5 distinct contributors per bucket and cell", () => {
+  describe("k >= 5 distinct contributors per released base cell", () => {
     it.each([
       [4, true],
       [5, false]
@@ -1733,7 +1861,7 @@ describe("Postgres friction digest store (SQL simulator)", () => {
     it.each([
       [4, true],
       [5, false]
-    ])("a bucket with %i distinct contributors suppresses the whole window=%s, regardless of event volume", async (count, suppressed) => {
+    ])("a window whose only base cell has %i distinct contributors is suppressed=%s, regardless of event volume", async (count, suppressed) => {
       const db = newDb();
       seedCell(db, { at: "2026-11-17T09:00:00.000Z", contributors: range(1, count), eventCount: 1000, labels: parseMiss });
       const digest = await storeDigest(db, { from: "2026-11-16", to: "2026-11-22" });

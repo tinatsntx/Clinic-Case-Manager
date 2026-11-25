@@ -8,15 +8,21 @@
  * - transaction control: digest statements must run inside a transaction;
  *   `BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY` takes a row
  *   snapshot and rejects writes with SQLSTATE 25006, like Postgres;
- * - `account_id = $1`, UTC `occurred_at` bounds `[$2, $3)`, and
- *   `expires_at > $4` (the snapshot timestamp);
- * - the UTC day / ISO-week bucket expression driven by `$5`;
- * - `GROUP BY bucket_start, <labels>` and
- *   `HAVING COUNT(DISTINCT contributor_hash) >= | < $6::integer`;
- * - the `field_key IS NOT NULL` filter, the builds `build_version` regex, and
- *   the correlated `improvement_workflow_configs` EXISTS join;
- * - the four outer shapes (qualified bucket count, periods, rollups,
- *   suppressed-group EXISTS) including ORDER BY.
+ * - the `WITH base AS (...), released AS (...), withheld AS (...)` prefix:
+ *   - `base`: `account_id = $1`, UTC `occurred_at` bounds `[$2, $3)`,
+ *     `expires_at > $4` (the snapshot timestamp), the UTC day expression, the
+ *     selected label columns, `SUM(event_count)` and
+ *     `COUNT(DISTINCT contributor_hash)`, and a GROUP BY that must list exactly
+ *     the selected non-aggregate columns (NULLs group as equal);
+ *   - `released` / `withheld`: the comparison of a base column with
+ *     `$6::integer`, the day / ISO-week bucket CASE expression driven by `$5`,
+ *     and plain column projections;
+ * - the outer statement over a CTE: plain columns, `to_char(... 'YYYY-MM-DD')`,
+ *   `SUM` / `MIN` / `MAX` / `COUNT [DISTINCT]` cast to text, WHERE conjuncts
+ *   (`IS NOT NULL`, the builds `build_version` regex, and the correlated
+ *   same-account `improvement_workflow_configs` EXISTS), GROUP BY (with the
+ *   SQLSTATE 42803 grouping rule), ORDER BY with Postgres NULL ordering, and
+ *   `SELECT EXISTS (SELECT 1 FROM <cte> [WHERE ...])`.
  *
  * Any SQL it does not recognize throws, so a changed clause fails the tests
  * instead of silently passing. Inserted rows are checked against the same
@@ -40,7 +46,6 @@ import {
   improvementWorkflowSchema
 } from "../../src/platform/improvementContracts";
 import {
-  frictionDigestBucketStartSql,
   frictionDigestSnapshotSql,
   type ImprovementConnectionProvider,
   type ImprovementTransactionClient
@@ -139,10 +144,6 @@ function normalize(sql: string): string {
   return sql.replace(/\s+/gu, " ").trim();
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-}
-
 function sqlError(message: string, code: string): Error {
   return Object.assign(new Error(message), { code });
 }
@@ -151,23 +152,22 @@ function requireLabel<T>(schema: z.ZodType<T>, value: unknown, column: string): 
   if (!schema.safeParse(value).success) throw sqlError(`simulator: CHECK violation on ${column}`, "23514");
 }
 
-function compareSql(left: unknown, right: unknown): number {
-  // Postgres default: ASC sorts NULLs last.
+/** Postgres default ordering: NULLs sort last for ASC and first for DESC. */
+function compareSql(left: unknown, right: unknown, direction: "ASC" | "DESC" = "ASC"): number {
   if (left === right) return 0;
-  if (left === null || left === undefined) return 1;
-  if (right === null || right === undefined) return -1;
-  return String(left) < String(right) ? -1 : 1;
+  const leftNull = left === null || left === undefined;
+  const rightNull = right === null || right === undefined;
+  if (leftNull || rightNull) {
+    const nullsLast = leftNull ? 1 : -1;
+    return direction === "ASC" ? nullsLast : -nullsLast;
+  }
+  const ascending =
+    typeof left === "number" && typeof right === "number" ? left - right : String(left) < String(right) ? -1 : 1;
+  return direction === "ASC" ? ascending : -ascending;
 }
 
 const writeStatementPattern =
   /^\s*(INSERT|UPDATE|DELETE|MERGE|TRUNCATE|CREATE|ALTER|DROP|GRANT|REVOKE|COPY|CALL|LOCK|VACUUM)\b|\bFOR\s+(UPDATE|SHARE)\b|\b(nextval|setval|set_config)\s*\(/iu;
-
-interface PerBucketCell {
-  bucket_start: string;
-  labels: Record<string, unknown>;
-  bucket_event_count: number;
-  bucket_contributor_count: number;
-}
 
 interface TransactionState {
   readOnly: boolean;
@@ -366,62 +366,424 @@ export class SimulatedClient implements ImprovementTransactionClient {
   }
 }
 
-const bucketSql = normalize(frictionDigestBucketStartSql);
-const perBucketPattern = new RegExp(
-  [
-    "^WITH per_bucket AS \\( ",
-    `SELECT ${escapeRegExp(bucketSql)} AS bucket_start(?<labels>(?:, [a-z_]+)*), `,
-    "SUM\\(event_count\\) AS bucket_event_count, ",
-    "COUNT\\(DISTINCT contributor_hash\\) AS bucket_contributor_count ",
-    `FROM improvement_events WHERE ${escapeRegExp(eventWindowSql)}(?<filters>.*?) `,
-    "GROUP BY bucket_start(?<groups>(?:, [a-z_]+)*) ",
-    "HAVING COUNT\\(DISTINCT contributor_hash\\) (?<op>>=|<) \\$6::integer \\) ",
-    "(?<outer>.*)$"
-  ].join(""),
-  "u"
-);
+// ---------------------------------------------------------------------------
+// Statement evaluation. Each clause is parsed from the (whitespace-normalized)
+// SQL text; anything outside the modeled grammar throws.
+// ---------------------------------------------------------------------------
 
-const fieldKeyFilter = " AND field_key IS NOT NULL";
-const buildVersionFilterPattern = /^ AND \(build_version = 'web\.local' OR build_version ~ '(?<pattern>[^']+)'\)/u;
-const registeredConfigFilter =
-  " AND EXISTS ( SELECT 1 FROM improvement_workflow_configs cfg WHERE cfg.account_id = improvement_events.account_id AND cfg.config_version = improvement_events.configuration_version )";
+type CellRow = Record<string, unknown>;
 
-type EventPredicate = (event: SyntheticImprovementEventRow, configs: readonly SyntheticWorkflowConfigRow[]) => boolean;
-
-function parseFilters(filters: string): EventPredicate[] {
-  const predicates: EventPredicate[] = [];
-  let rest = filters;
-  while (rest.length > 0) {
-    if (rest.startsWith(fieldKeyFilter)) {
-      predicates.push((event) => event.field_key !== null);
-      rest = rest.slice(fieldKeyFilter.length);
-      continue;
-    }
-    const build = buildVersionFilterPattern.exec(rest);
-    if (build?.groups) {
-      // The SQL pattern is a POSIX ERE that is also a valid JavaScript RegExp.
-      const pattern = new RegExp(build.groups.pattern, "u");
-      predicates.push((event) => event.build_version === "web.local" || pattern.test(event.build_version));
-      rest = rest.slice(build[0].length);
-      continue;
-    }
-    if (rest.startsWith(registeredConfigFilter)) {
-      predicates.push((event, configs) =>
-        configs.some((cfg) => cfg.account_id === event.account_id && cfg.config_version === event.configuration_version)
-      );
-      rest = rest.slice(registeredConfigFilter.length);
-      continue;
-    }
-    throw new Error(`simulator: unsupported filter: ${rest}`);
-  }
-  return predicates;
+interface Relation {
+  readonly name: string;
+  readonly columns: readonly string[];
+  readonly rows: readonly CellRow[];
 }
 
-function labelList(text: string | undefined): string[] {
-  return (text ?? "")
-    .split(", ")
-    .map((column) => column.trim())
-    .filter((column) => column.length > 0);
+interface StatementParams {
+  readonly accountId: string;
+  readonly start: number;
+  readonly end: number;
+  readonly snapshot: number;
+  readonly granularity: "day" | "week";
+  readonly threshold: number;
+}
+
+/** The only day expression the simulator models: the event's UTC calendar day. */
+const utcDayExpression = "(occurred_at AT TIME ZONE 'UTC')::date";
+/** The only bucket expression the simulator models: the base cell's UTC day, or its ISO-week Monday. */
+const bucketExpression =
+  "CASE WHEN $5::text = 'week' THEN date_trunc('week', cell_day::timestamp)::date ELSE cell_day END";
+
+const statementPattern =
+  /^WITH base AS \( (?<base>.+?) \), released AS \( (?<released>.+?) \), withheld AS \( (?<withheld>.+?) \) (?<outer>SELECT .+)$/u;
+const basePattern = /^SELECT (?<select>.+) FROM improvement_events WHERE (?<where>.+) GROUP BY (?<groupBy>.+)$/u;
+const derivedPattern = /^SELECT (?<select>.+) FROM (?<source>[a-z_]+) WHERE (?<where>.+)$/u;
+const thresholdPattern = /^(?<column>[a-z_]+) (?<op>>=|<=|<>|<|>|=) \$6::integer$/u;
+const existsPattern = /^SELECT EXISTS \( SELECT 1 FROM (?<source>[a-z_]+)(?: WHERE (?<where>.+))? \) AS (?<alias>[a-z_]+)$/u;
+const outerPattern =
+  /^SELECT (?<select>.+?) FROM (?<source>[a-z_]+)(?: WHERE (?<where>.+?))?(?: GROUP BY (?<groupBy>.+?))?(?: ORDER BY (?<orderBy>.+))?$/u;
+const columnPattern = /^[a-z_]+$/u;
+const dateTextPattern = /^to_char\((?<column>[a-z_]+)::timestamp, 'YYYY-MM-DD'\) AS (?<alias>[a-z_]+)$/u;
+const aggregatePattern = /^(?<fn>SUM|MIN|MAX|COUNT)\((?<distinct>DISTINCT )?(?<column>[a-z_]+)\)$/u;
+const aggregateItemPattern = /^(?<expr>(?:SUM|MIN|MAX|COUNT)\((?:DISTINCT )?[a-z_]+\))::text AS (?<alias>[a-z_]+)$/u;
+const orderItemPattern = /^(?<expr>.+) (?<direction>ASC|DESC)$/u;
+const notNullPattern = /^(?<column>[a-z_]+) IS NOT NULL$/u;
+const literalOrRegexPattern = /^\((?<column>[a-z_]+) = '(?<literal>[^']*)' OR (?<regexColumn>[a-z_]+) ~ '(?<pattern>[^']+)'\)$/u;
+const registeredConfigPattern =
+  /^EXISTS \( SELECT 1 FROM improvement_workflow_configs cfg WHERE cfg\.account_id = \$1 AND cfg\.config_version = (?<ref>[a-z_]+)\.configuration_version \)$/u;
+
+function unsupported(kind: string, text: string): Error {
+  return new Error(`simulator: unsupported ${kind}: ${text}`);
+}
+
+/** Splits on a separator outside parentheses and single-quoted literals. */
+function splitTopLevel(text: string, separator: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let quoted = false;
+  let current = "";
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (quoted) {
+      current += char;
+      if (char === "'") quoted = false;
+      continue;
+    }
+    if (char === "'") {
+      quoted = true;
+    } else if (char === "(") {
+      depth += 1;
+    } else if (char === ")") {
+      depth -= 1;
+      if (depth < 0) throw sqlError("simulator: syntax error at or near \")\"", "42601");
+    } else if (depth === 0 && text.startsWith(separator, index)) {
+      parts.push(current.trim());
+      current = "";
+      index += separator.length - 1;
+      continue;
+    }
+    current += char;
+  }
+  if (quoted || depth !== 0) throw sqlError("simulator: unterminated SQL", "42601");
+  parts.push(current.trim());
+  return parts;
+}
+
+function requireColumn(relation: Relation, column: string): void {
+  if (!relation.columns.includes(column)) {
+    throw sqlError(`simulator: column "${column}" does not exist in ${relation.name}`, "42703");
+  }
+}
+
+function requireUniqueColumns(name: string, columns: readonly string[]): void {
+  if (new Set(columns).size !== columns.length) throw sqlError(`simulator: duplicate column in ${name}`, "42701");
+}
+
+function bindParams(values: readonly unknown[]): StatementParams {
+  if (values.length !== 6) {
+    throw sqlError(`simulator: bind message supplies ${values.length} parameters, but statement requires 6`, "08P01");
+  }
+  const [accountId, startInclusive, endExclusive, snapshotAt, granularity, minimum] = values;
+  if (typeof accountId !== "string") throw new Error("simulator: $1 must be an account id");
+  if (granularity !== "day" && granularity !== "week") throw new Error("simulator: $5 must be a granularity");
+  const threshold = Number(minimum);
+  if (!Number.isInteger(threshold)) throw sqlError("simulator: invalid input syntax for type integer", "22P02");
+  return {
+    accountId,
+    start: instantMicros(startInclusive),
+    end: instantMicros(endExclusive),
+    snapshot: instantMicros(snapshotAt),
+    granularity,
+    threshold
+  };
+}
+
+/** `base`: one row per (UTC day, selected labels) over the account's unexpired events in the window. */
+function evaluateBase(body: string, params: StatementParams, transaction: TransactionState): Relation {
+  const match = basePattern.exec(body);
+  if (!match?.groups) throw unsupported("base CTE", body);
+  if (match.groups.where !== eventWindowSql) throw unsupported("base filter", match.groups.where);
+
+  type BaseItem = "day" | "sum" | "contributors" | { label: string };
+  const items: BaseItem[] = [];
+  const columns: string[] = [];
+  for (const item of splitTopLevel(match.groups.select, ", ")) {
+    if (item === `${utcDayExpression} AS cell_day`) {
+      items.push("day");
+      columns.push("cell_day");
+    } else if (item === "SUM(event_count) AS cell_event_count") {
+      items.push("sum");
+      columns.push("cell_event_count");
+    } else if (item === "COUNT(DISTINCT contributor_hash) AS cell_contributor_count") {
+      items.push("contributors");
+      columns.push("cell_contributor_count");
+    } else if (columnPattern.test(item)) {
+      if (!groupableColumns.has(item)) throw new Error(`simulator: column ${item} may not be grouped or selected`);
+      items.push({ label: item });
+      columns.push(item);
+    } else {
+      throw unsupported("base select item", item);
+    }
+  }
+  requireUniqueColumns("base", columns);
+
+  const labels = items.flatMap((item) => (typeof item === "object" ? [item.label] : []));
+  const selectsDay = items.includes("day");
+  const expectedGroups = [...(selectsDay ? [utcDayExpression] : []), ...labels];
+  const groups = splitTopLevel(match.groups.groupBy, ", ");
+  for (const selected of expectedGroups) {
+    if (!groups.includes(selected)) {
+      throw sqlError(`simulator: ${selected} must appear in the GROUP BY clause or be used in an aggregate`, "42803");
+    }
+  }
+  if (groups.length !== expectedGroups.length || groups.some((group) => !expectedGroups.includes(group))) {
+    throw unsupported("base GROUP BY (it must list exactly the selected non-aggregate columns)", match.groups.groupBy);
+  }
+
+  const cells = new Map<string, { day: string; labels: CellRow; events: number; contributors: Set<string> }>();
+  for (const event of transaction.events) {
+    const occurred = instantMicros(event.occurred_at);
+    if (
+      event.account_id !== params.accountId ||
+      occurred < params.start ||
+      occurred >= params.end ||
+      !(instantMicros(event.expires_at) > params.snapshot)
+    ) {
+      continue;
+    }
+    const day = utcDateOf(occurred);
+    const labelValues: CellRow = Object.fromEntries(
+      labels.map((column) => [column, event[column as keyof SyntheticImprovementEventRow]])
+    );
+    // GROUP BY treats NULLs as equal; JSON keeps null distinct from every enum string.
+    const key = JSON.stringify([selectsDay ? day : null, ...labels.map((column) => labelValues[column])]);
+    let cell = cells.get(key);
+    if (!cell) {
+      cell = { day, labels: labelValues, events: 0, contributors: new Set() };
+      cells.set(key, cell);
+    }
+    cell.events += event.event_count;
+    cell.contributors.add(event.contributor_hash);
+  }
+
+  const rows = [...cells.values()].map((cell) => {
+    const row: CellRow = {};
+    for (const item of items) {
+      if (item === "day") row.cell_day = cell.day;
+      else if (item === "sum") row.cell_event_count = cell.events;
+      else if (item === "contributors") row.cell_contributor_count = cell.contributors.size;
+      else row[item.label] = cell.labels[item.label];
+    }
+    return row;
+  });
+  return { name: "base", columns, rows };
+}
+
+function compareThreshold(value: number, op: string, threshold: number): boolean {
+  switch (op) {
+    case ">=":
+      return value >= threshold;
+    case "<=":
+      return value <= threshold;
+    case "<>":
+      return value !== threshold;
+    case "<":
+      return value < threshold;
+    case ">":
+      return value > threshold;
+    default:
+      return value === threshold;
+  }
+}
+
+/** `released` / `withheld`: base rows filtered by a comparison with $6, projected (with the bucket expression). */
+function evaluateDerived(
+  name: string,
+  body: string,
+  relations: ReadonlyMap<string, Relation>,
+  params: StatementParams
+): Relation {
+  const match = derivedPattern.exec(body);
+  if (!match?.groups) throw unsupported(`${name} CTE`, body);
+  const source = relations.get(match.groups.source);
+  if (!source) throw sqlError(`simulator: relation "${match.groups.source}" does not exist`, "42P01");
+  const threshold = thresholdPattern.exec(match.groups.where);
+  if (!threshold?.groups) throw unsupported(`${name} filter`, match.groups.where);
+  requireColumn(source, threshold.groups.column);
+
+  type DerivedItem = { kind: "bucket" } | { kind: "column"; column: string };
+  const items: DerivedItem[] = [];
+  const columns: string[] = [];
+  for (const item of splitTopLevel(match.groups.select, ", ")) {
+    if (item === `${bucketExpression} AS bucket_start`) {
+      requireColumn(source, "cell_day");
+      items.push({ kind: "bucket" });
+      columns.push("bucket_start");
+    } else if (columnPattern.test(item)) {
+      requireColumn(source, item);
+      items.push({ kind: "column", column: item });
+      columns.push(item);
+    } else {
+      throw unsupported(`${name} select item`, item);
+    }
+  }
+  requireUniqueColumns(name, columns);
+
+  const rows = source.rows
+    .filter((row) => compareThreshold(Number(row[threshold.groups!.column]), threshold.groups!.op, params.threshold))
+    .map((row) => {
+      const projected: CellRow = {};
+      for (const item of items) {
+        if (item.kind === "bucket") {
+          const day = String(row.cell_day);
+          projected.bucket_start = params.granularity === "week" ? isoWeekMondayOf(instantMicros(`${day}T00:00:00Z`)) : day;
+        } else {
+          projected[item.column] = row[item.column];
+        }
+      }
+      return projected;
+    });
+  return { name, columns, rows };
+}
+
+type RowPredicate = (row: CellRow) => boolean;
+
+function parseWhere(where: string | undefined, source: Relation, configs: readonly SyntheticWorkflowConfigRow[], accountId: string): RowPredicate[] {
+  if (where === undefined) return [];
+  return splitTopLevel(where, " AND ").map((conjunct): RowPredicate => {
+    const notNull = notNullPattern.exec(conjunct);
+    if (notNull?.groups) {
+      const column = notNull.groups.column;
+      requireColumn(source, column);
+      return (row) => row[column] !== null && row[column] !== undefined;
+    }
+    const literalOrRegex = literalOrRegexPattern.exec(conjunct);
+    if (literalOrRegex?.groups && literalOrRegex.groups.column === literalOrRegex.groups.regexColumn) {
+      const { column, literal } = literalOrRegex.groups;
+      requireColumn(source, column);
+      // The SQL pattern is a POSIX ERE that is also a valid JavaScript RegExp.
+      const pattern = new RegExp(literalOrRegex.groups.pattern, "u");
+      return (row) => typeof row[column] === "string" && (row[column] === literal || pattern.test(row[column] as string));
+    }
+    const registered = registeredConfigPattern.exec(conjunct);
+    if (registered?.groups) {
+      if (registered.groups.ref !== source.name) {
+        throw sqlError(`simulator: missing FROM-clause entry for table "${registered.groups.ref}"`, "42P01");
+      }
+      requireColumn(source, "configuration_version");
+      return (row) =>
+        configs.some((cfg) => cfg.account_id === accountId && cfg.config_version === row.configuration_version);
+    }
+    throw unsupported("filter", conjunct);
+  });
+}
+
+type OuterItem =
+  | { kind: "column"; column: string; alias: string }
+  | { kind: "dateText"; column: string; alias: string }
+  | { kind: "aggregate"; expr: string; alias: string };
+
+function parseAggregate(expr: string, source: Relation): { fn: string; distinct: boolean; column: string } {
+  const match = aggregatePattern.exec(expr);
+  if (!match?.groups) throw unsupported("aggregate", expr);
+  requireColumn(source, match.groups.column);
+  return { fn: match.groups.fn, distinct: match.groups.distinct !== undefined, column: match.groups.column };
+}
+
+function evaluateAggregate(expr: string, source: Relation, rows: readonly CellRow[]): number | string | null {
+  const { fn, distinct, column } = parseAggregate(expr, source);
+  const present = rows.map((row) => row[column]).filter((value) => value !== null && value !== undefined);
+  const values = distinct ? [...new Set(present)] : present;
+  if (fn === "COUNT") return values.length;
+  if (values.length === 0) return null;
+  if (fn === "SUM") return values.reduce<number>((total, value) => total + Number(value), 0);
+  const sorted = [...values].sort((left, right) => compareSql(left, right));
+  return (fn === "MIN" ? sorted[0] : sorted.at(-1)) as number | string;
+}
+
+function asText(value: unknown): unknown {
+  return value === null || value === undefined ? null : String(value);
+}
+
+function evaluateOuter(outer: string, relations: ReadonlyMap<string, Relation>, transaction: TransactionState, params: StatementParams): CellRow[] {
+  const exists = existsPattern.exec(outer);
+  if (exists?.groups) {
+    const source = relations.get(exists.groups.source);
+    if (!source) throw sqlError(`simulator: relation "${exists.groups.source}" does not exist`, "42P01");
+    const predicates = parseWhere(exists.groups.where, source, transaction.configs, params.accountId);
+    return [{ [exists.groups.alias]: source.rows.some((row) => predicates.every((predicate) => predicate(row))) }];
+  }
+
+  const match = outerPattern.exec(outer);
+  if (!match?.groups) throw unsupported("outer query", outer);
+  const source = relations.get(match.groups.source);
+  if (!source) throw unsupported("outer source (only the digest CTEs are modeled)", match.groups.source);
+  const predicates = parseWhere(match.groups.where, source, transaction.configs, params.accountId);
+
+  const items: OuterItem[] = splitTopLevel(match.groups.select, ", ").map((item): OuterItem => {
+    if (columnPattern.test(item)) {
+      requireColumn(source, item);
+      return { kind: "column", column: item, alias: item };
+    }
+    const dateText = dateTextPattern.exec(item);
+    if (dateText?.groups) {
+      requireColumn(source, dateText.groups.column);
+      return { kind: "dateText", column: dateText.groups.column, alias: dateText.groups.alias };
+    }
+    const aggregate = aggregateItemPattern.exec(item);
+    if (aggregate?.groups) {
+      parseAggregate(aggregate.groups.expr, source);
+      return { kind: "aggregate", expr: aggregate.groups.expr, alias: aggregate.groups.alias };
+    }
+    throw unsupported("select item", item);
+  });
+  requireUniqueColumns("result", items.map((item) => item.alias));
+
+  const groupColumns = match.groups.groupBy === undefined ? [] : splitTopLevel(match.groups.groupBy, ", ");
+  for (const column of groupColumns) {
+    if (!columnPattern.test(column)) throw unsupported("GROUP BY item", column);
+    requireColumn(source, column);
+  }
+  const hasAggregate = items.some((item) => item.kind === "aggregate");
+  const grouped = groupColumns.length > 0 || hasAggregate;
+  for (const item of items) {
+    if (item.kind !== "aggregate" && grouped && !groupColumns.includes(item.column)) {
+      throw sqlError(`simulator: column "${item.column}" must appear in the GROUP BY clause or be used in an aggregate`, "42803");
+    }
+  }
+
+  const filtered = source.rows.filter((row) => predicates.every((predicate) => predicate(row)));
+  // Each group is (representative row, member rows); without grouping, every row is its own group.
+  let groups: Array<{ first: CellRow; rows: CellRow[] }>;
+  if (!grouped) {
+    groups = filtered.map((row) => ({ first: row, rows: [row] }));
+  } else if (groupColumns.length === 0) {
+    groups = [{ first: {}, rows: filtered }];
+  } else {
+    const byKey = new Map<string, { first: CellRow; rows: CellRow[] }>();
+    for (const row of filtered) {
+      const key = JSON.stringify(groupColumns.map((column) => row[column] ?? null));
+      const group = byKey.get(key) ?? { first: row, rows: [] };
+      group.rows.push(row);
+      byKey.set(key, group);
+    }
+    groups = [...byKey.values()];
+  }
+
+  const orderBy = match.groups.orderBy === undefined ? [] : splitTopLevel(match.groups.orderBy, ", ");
+  const sortKeys = orderBy.map((entry) => {
+    const order = orderItemPattern.exec(entry);
+    if (!order?.groups) throw unsupported("ORDER BY item", entry);
+    const { expr } = order.groups;
+    const direction = order.groups.direction as "ASC" | "DESC";
+    if (columnPattern.test(expr)) {
+      requireColumn(source, expr);
+      if (grouped && !groupColumns.includes(expr)) {
+        throw sqlError(`simulator: column "${expr}" must appear in the GROUP BY clause or be used in an aggregate`, "42803");
+      }
+      return { direction, value: (group: { first: CellRow }) => group.first[expr] ?? null };
+    }
+    if (!grouped) throw unsupported("aggregate ORDER BY without grouping", entry);
+    parseAggregate(expr, source);
+    return { direction, value: (group: { rows: CellRow[] }) => evaluateAggregate(expr, source, group.rows) };
+  });
+  const ordered = [...groups].sort((left, right) => {
+    for (const key of sortKeys) {
+      const order = compareSql(key.value(left), key.value(right), key.direction);
+      if (order !== 0) return order;
+    }
+    return 0;
+  });
+
+  return ordered.map((group) => {
+    const row: CellRow = {};
+    for (const item of items) {
+      if (item.kind === "column") row[item.alias] = group.first[item.column] ?? null;
+      else if (item.kind === "dateText") row[item.alias] = asText(group.first[item.column]);
+      else row[item.alias] = asText(evaluateAggregate(item.expr, source, group.rows));
+    }
+    return row;
+  });
 }
 
 function evaluateCellStatement(
@@ -429,124 +791,12 @@ function evaluateCellStatement(
   values: readonly unknown[],
   transaction: TransactionState
 ): Record<string, unknown>[] {
-  const match = perBucketPattern.exec(normalize(text));
+  const match = statementPattern.exec(normalize(text));
   if (!match?.groups) throw new Error(`simulator: unsupported statement: ${text}`);
-  if (values.length !== 6) throw sqlError(`simulator: bind message supplies ${values.length} parameters, but statement requires 6`, "08P01");
-
-  const labels = labelList(match.groups.labels);
-  const groups = labelList(match.groups.groups);
-  if (labels.join(",") !== groups.join(",")) {
-    throw sqlError("simulator: selected label columns must appear in GROUP BY", "42803");
-  }
-  for (const column of labels) {
-    if (!groupableColumns.has(column)) throw new Error(`simulator: column ${column} may not be grouped or selected`);
-  }
-
-  const [accountId, startInclusive, endExclusive, snapshotAt, granularity, minimum] = values;
-  if (typeof accountId !== "string") throw new Error("simulator: $1 must be an account id");
-  if (granularity !== "day" && granularity !== "week") throw new Error("simulator: $5 must be a granularity");
-  const threshold = Number(minimum);
-  if (!Number.isInteger(threshold)) throw sqlError("simulator: invalid input syntax for type integer", "22P02");
-  const start = instantMicros(startInclusive);
-  const end = instantMicros(endExclusive);
-  const snapshot = instantMicros(snapshotAt);
-  const predicates = parseFilters(match.groups.filters);
-
-  const cells = new Map<string, PerBucketCell & { contributors: Set<string> }>();
-  for (const event of transaction.events) {
-    const occurred = instantMicros(event.occurred_at);
-    if (
-      event.account_id !== accountId ||
-      occurred < start ||
-      occurred >= end ||
-      !(instantMicros(event.expires_at) > snapshot) ||
-      !predicates.every((predicate) => predicate(event, transaction.configs))
-    ) {
-      continue;
-    }
-    const bucketStart = granularity === "week" ? isoWeekMondayOf(occurred) : utcDateOf(occurred);
-    const labelValues = Object.fromEntries(labels.map((column) => [column, event[column as keyof SyntheticImprovementEventRow]]));
-    const key = JSON.stringify([bucketStart, ...labels.map((column) => labelValues[column])]);
-    let cell = cells.get(key);
-    if (!cell) {
-      cell = { bucket_start: bucketStart, labels: labelValues, bucket_event_count: 0, bucket_contributor_count: 0, contributors: new Set() };
-      cells.set(key, cell);
-    }
-    cell.bucket_event_count += event.event_count;
-    cell.contributors.add(event.contributor_hash);
-    cell.bucket_contributor_count = cell.contributors.size;
-  }
-  const perBucket: PerBucketCell[] = [...cells.values()]
-    .filter((cell) =>
-      match.groups!.op === ">=" ? cell.bucket_contributor_count >= threshold : cell.bucket_contributor_count < threshold
-    )
-    .map(({ bucket_start, labels: cellLabels, bucket_event_count, bucket_contributor_count }) => ({
-      bucket_start,
-      labels: cellLabels,
-      bucket_event_count,
-      bucket_contributor_count
-    }));
-
-  return evaluateOuter(match.groups.outer, labels, perBucket);
-}
-
-function evaluateOuter(outer: string, labels: readonly string[], perBucket: readonly PerBucketCell[]): Record<string, unknown>[] {
-  if (outer === "SELECT COUNT(*)::text AS qualified_bucket_count FROM per_bucket") {
-    if (labels.length !== 0) throw new Error("simulator: bucket qualification must group by bucket only");
-    return [{ qualified_bucket_count: String(perBucket.length) }];
-  }
-  if (outer === "SELECT EXISTS (SELECT 1 FROM per_bucket) AS has_suppressed_groups") {
-    return [{ has_suppressed_groups: perBucket.length > 0 }];
-  }
-
-  const labelText = labels.join(", ");
-  const ascending = labels.map((column) => `${column} ASC`).join(", ");
-  const periodsOuter =
-    `SELECT to_char(bucket_start::timestamp, 'YYYY-MM-DD') AS period_start, ${labelText}, ` +
-    "bucket_event_count::text AS event_count, bucket_contributor_count::text AS contributor_count " +
-    `FROM per_bucket ORDER BY bucket_start ASC, ${ascending}`;
-  if (labels.length > 0 && outer === periodsOuter) {
-    return [...perBucket]
-      .sort(
-        (left, right) =>
-          compareSql(left.bucket_start, right.bucket_start) ||
-          labels.reduce((order, column) => order || compareSql(left.labels[column], right.labels[column]), 0)
-      )
-      .map((cell) => ({
-        period_start: cell.bucket_start,
-        ...cell.labels,
-        event_count: String(cell.bucket_event_count),
-        contributor_count: String(cell.bucket_contributor_count)
-      }));
-  }
-
-  const rollupOuter =
-    `SELECT ${labelText}, SUM(bucket_event_count)::text AS event_count, COUNT(*)::text AS published_buckets, ` +
-    "MIN(bucket_contributor_count)::text AS min_bucket_contributors " +
-    `FROM per_bucket GROUP BY ${labelText} ORDER BY SUM(bucket_event_count) DESC, ${ascending}`;
-  if (labels.length > 0 && outer === rollupOuter) {
-    const rollups = new Map<string, { labels: Record<string, unknown>; events: number; buckets: number; minContributors: number }>();
-    for (const cell of perBucket) {
-      const key = JSON.stringify(labels.map((column) => cell.labels[column]));
-      const rollup = rollups.get(key) ?? { labels: cell.labels, events: 0, buckets: 0, minContributors: Number.POSITIVE_INFINITY };
-      rollup.events += cell.bucket_event_count;
-      rollup.buckets += 1;
-      rollup.minContributors = Math.min(rollup.minContributors, cell.bucket_contributor_count);
-      rollups.set(key, rollup);
-    }
-    return [...rollups.values()]
-      .sort(
-        (left, right) =>
-          right.events - left.events ||
-          labels.reduce((order, column) => order || compareSql(left.labels[column], right.labels[column]), 0)
-      )
-      .map((rollup) => ({
-        ...rollup.labels,
-        event_count: String(rollup.events),
-        published_buckets: String(rollup.buckets),
-        min_bucket_contributors: String(rollup.minContributors)
-      }));
-  }
-
-  throw new Error(`simulator: unsupported outer query: ${outer}`);
+  const params = bindParams(values);
+  const relations = new Map<string, Relation>();
+  relations.set("base", evaluateBase(match.groups.base, params, transaction));
+  relations.set("released", evaluateDerived("released", match.groups.released, relations, params));
+  relations.set("withheld", evaluateDerived("withheld", match.groups.withheld, relations, params));
+  return evaluateOuter(match.groups.outer, relations, transaction, params);
 }

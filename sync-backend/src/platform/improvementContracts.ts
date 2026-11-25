@@ -354,6 +354,10 @@ export const frictionDigestForbiddenKeys = Object.freeze([
   "bucketContributorCount",
   "min_bucket_contributors",
   "minBucketContributors",
+  "cell_contributor_count",
+  "cellContributorCount",
+  "min_cell_contributors",
+  "minCellContributors",
   "event_fingerprint",
   "eventFingerprint",
   "role_class",
@@ -573,7 +577,11 @@ type OutcomeCode = z.infer<typeof improvementOutcomeCodeSchema>;
 type ErrorCode = z.infer<typeof improvementErrorCodeSchema>;
 type DurationBucket = z.infer<typeof improvementDurationBucketSchema>;
 
-/** One released (bucket, labels) cell. Every released cell had >= 5 distinct contributors in its bucket. */
+/**
+ * One (bucket, period labels) row: the sum of the released base cells in that
+ * bucket with these labels. A released base cell is one UTC day x one full
+ * label tuple with >= 5 distinct contributor hashes.
+ */
 export interface ImprovementFrictionDigestPeriod {
   periodStart: string;
   appSurface: AppSurface;
@@ -586,8 +594,8 @@ export interface ImprovementFrictionDigestPeriod {
 }
 
 /**
- * Rollups are sums of released per-bucket cells only. `publishedBuckets` is how
- * many buckets contributed a released cell to the row.
+ * Rollups are sums of released base cells only. `publishedBuckets` is how many
+ * buckets contain at least one released base cell that was added to the row.
  */
 export interface ImprovementFrictionFieldRollup {
   eventType: EventType;
@@ -632,7 +640,7 @@ export interface ImprovementFrictionDigest {
   window: ImprovementFrictionDigestWindow;
   minimumContributors: typeof improvementFrictionDigestMinimumContributors;
   suppressed: boolean;
-  /** Finalized buckets in the window with >= 5 distinct contributors; 0 when suppressed. */
+  /** Finalized buckets in the window that contain at least one released base cell; 0 when suppressed. */
   publishedBucketCount: number;
   totalEventCount: number | null;
   periods: ReadonlyArray<ImprovementFrictionDigestPeriod>;
@@ -641,7 +649,7 @@ export interface ImprovementFrictionDigest {
     durations: ReadonlyArray<ImprovementFrictionDurationRollup>;
     builds: ReadonlyArray<ImprovementFrictionBuildRollup>;
   };
-  /** Whether any (bucket, labels) cell was withheld below k; null when the whole window is suppressed. */
+  /** Whether any base cell that passes the family's filter was withheld below k; null when the whole window is suppressed. */
   hasSuppressedGroups: ImprovementFrictionSuppressedGroupFlags | null;
 }
 
@@ -717,7 +725,7 @@ function mapPeriod(row: DigestSourceRow, context: DigestMappingContext): CellRes
   const outcomeCode = enumValue(improvementOutcomeCodeSchema, row.outcome_code);
   const errorCode = enumValue(improvementErrorCodeSchema, row.error_code);
   const eventCount = digestCount(row.event_count);
-  const contributorCount = digestCount(row.contributor_count);
+  const minCellContributors = digestCount(row.min_cell_contributors);
   if (
     periodStart === null ||
     appSurface === null ||
@@ -727,13 +735,15 @@ function mapPeriod(row: DigestSourceRow, context: DigestMappingContext): CellRes
     outcomeCode === null ||
     errorCode === null ||
     eventCount === null ||
-    contributorCount === null
+    minCellContributors === null
   ) {
     return invalidCell;
   }
-  if (contributorCount < improvementFrictionDigestMinimumContributors) return belowKCell;
-  // Every event row carries event_count >= 1, so a cell can never have fewer events than contributors.
-  if (eventCount < contributorCount) return invalidCell;
+  // Defense in depth: SQL only sums released base cells, so this evidence is always >= k.
+  if (minCellContributors < improvementFrictionDigestMinimumContributors) return belowKCell;
+  // Every event row carries event_count >= 1, so a row can never have fewer events than
+  // its smallest base cell has contributors.
+  if (eventCount < minCellContributors) return invalidCell;
   return {
     kind: "kept",
     value: { periodStart, appSurface, workflow, stage, eventType, outcomeCode, errorCode, eventCount }
@@ -741,9 +751,9 @@ function mapPeriod(row: DigestSourceRow, context: DigestMappingContext): CellRes
 }
 
 /**
- * Shared count checks for a rollup row: every published bucket contributed a
- * released cell with at least min_bucket_contributors (>= 5) distinct
- * contributors, so the row has at least publishedBuckets * 5 events.
+ * Shared count checks for a rollup row: every published bucket contributed at
+ * least one released base cell with at least min_cell_contributors (>= 5)
+ * distinct contributors, so the row has at least publishedBuckets * 5 events.
  */
 function rollupCounts(
   row: DigestSourceRow,
@@ -751,13 +761,13 @@ function rollupCounts(
 ): CellResult<{ eventCount: number; publishedBuckets: number }> {
   const eventCount = digestCount(row.event_count);
   const publishedBuckets = digestCount(row.published_buckets);
-  const minBucketContributors = digestCount(row.min_bucket_contributors);
-  if (eventCount === null || publishedBuckets === null || minBucketContributors === null) return invalidCell;
-  if (minBucketContributors < improvementFrictionDigestMinimumContributors) return belowKCell;
+  const minCellContributors = digestCount(row.min_cell_contributors);
+  if (eventCount === null || publishedBuckets === null || minCellContributors === null) return invalidCell;
+  if (minCellContributors < improvementFrictionDigestMinimumContributors) return belowKCell;
   if (
     publishedBuckets < 1 ||
     publishedBuckets > context.bucketCapacity ||
-    eventCount < publishedBuckets * minBucketContributors
+    eventCount < publishedBuckets * minCellContributors
   ) {
     return invalidCell;
   }
@@ -813,7 +823,8 @@ function mapBuildRollup(row: DigestSourceRow, context: DigestMappingContext): Ce
 
 /**
  * Maps one cell family. Rows below k are withheld and flip the family's
- * hasSuppressedGroups flag (defense in depth on top of the SQL HAVING clause);
+ * hasSuppressedGroups flag (defense in depth on top of the SQL released-cell
+ * filter);
  * rows with unrecognized labels or impossible counts are dropped rather than
  * echoed. A non-boolean SQL flag fails closed to true.
  */

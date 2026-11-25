@@ -26,15 +26,34 @@ enum OcrParser {
             orientation: CGImagePropertyOrientation(image.imageOrientation),
             options: [:]
         )
+        return try recognizeBarcodes { request in
+            try handler.perform([request])
+            return (request.results ?? []).compactMap(\.payloadStringValue)
+        }
+    }
+
+    /// Runs the default-revision detector, then the Revision1 compatibility detector, through `detect`.
+    /// Internal seam so tests can stub Vision outcomes without real barcode images.
+    static func recognizeBarcodes(detect: (VNDetectBarcodesRequest) throws -> [String]) throws -> [String] {
         let request = VNDetectBarcodesRequest()
-        try handler.perform([request])
-        let values = (request.results ?? []).compactMap(\.payloadStringValue)
-        // One successful barcode (often DOC) does not mean the CN was found.
-        // Combine both detectors instead of stopping after the first payload.
         let compatibilityRequest = VNDetectBarcodesRequest()
         compatibilityRequest.revision = VNDetectBarcodesRequestRevision1
-        try? handler.perform([compatibilityRequest])
-        return Array(Set(values + (compatibilityRequest.results ?? []).compactMap(\.payloadStringValue))).sorted()
+        // One successful barcode (often DOC) does not mean the CN was found.
+        // Combine both detectors instead of stopping after the first payload, and
+        // keep the compatibility pass when the default revision fails (e.g. Vision Code=9).
+        var values: [String] = []
+        var primaryError: Error?
+        do {
+            values += try detect(request)
+        } catch {
+            primaryError = error
+        }
+        do {
+            values += try detect(compatibilityRequest)
+        } catch {
+            if let primaryError { throw primaryError }
+        }
+        return Array(Set(values)).sorted()
     }
 
     static func recognizeText(in image: UIImage) async throws -> String {

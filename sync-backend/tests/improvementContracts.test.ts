@@ -3,7 +3,10 @@ import {
   improvementEventBatchSchema,
   improvementEventBatchSchemaVersion,
   improvementEventInputSchema,
-  improvementEventSchemaVersion
+  improvementEventSchemaVersion,
+  improvementReleaseInputSchema,
+  improvementSafetySignalSchema,
+  maxClientTimestampLength
 } from "../src/platform/improvementContracts";
 import { deriveImprovementContributorHash } from "../src/platform/improvementStore";
 
@@ -97,6 +100,76 @@ describe("bounded improvement public contracts", () => {
         events: [event]
       }).success
     ).toBe(false);
+  });
+
+  it("applies one PostgreSQL-representability and length bound to every client timestamp field", () => {
+    const signal = {
+      schemaVersion: "ccm.improvementSafetySignal.v1",
+      signalId: "60000000-0000-4000-8000-000000000006",
+      occurredAt: "2026-01-01T00:00:00Z",
+      configurationVersion: "bounded.v1",
+      signalType: "data_ambiguity_detected",
+      evaluatorVersion: "evaluator.v1"
+    };
+    const release = {
+      schemaVersion: "1.0.0",
+      releaseId: "90000000-0000-4000-8000-000000000009",
+      candidateId: "50000000-0000-4000-8000-000000000005",
+      stage: "synthetic",
+      expectedCandidateRevision: 1,
+      expiresAt: "2026-09-20T00:00:00Z"
+    };
+    const atLimit = `2000-01-01T00:00:00.${"0".repeat(maxClientTimestampLength - 21)}Z`;
+    expect(atLimit).toHaveLength(maxClientTimestampLength);
+    const cases: Array<[string, (value: string) => boolean]> = [
+      ["event occurredAt", (value) => improvementEventInputSchema.safeParse({ ...validEvent(), occurredAt: value }).success],
+      ["safety signal occurredAt", (value) => improvementSafetySignalSchema.safeParse({ ...signal, occurredAt: value }).success],
+      ["release expiresAt", (value) => improvementReleaseInputSchema.safeParse({ ...release, expiresAt: value }).success]
+    ];
+    for (const [label, accepts] of cases) {
+      expect(accepts("2026-01-01T00:00:00Z"), label).toBe(true);
+      expect(accepts(atLimit), label).toBe(true);
+      expect(accepts(`${atLimit.slice(0, -1)}0Z`), label).toBe(false);
+      expect(accepts(`2000-01-01T00:00:00.${"0".repeat(200)}Z`), label).toBe(false);
+      expect(accepts("0000-01-01T00:00:00Z"), label).toBe(false);
+      expect(accepts("2026-01-01T00:00:00+16:00"), label).toBe(false);
+    }
+  });
+
+  // Valid on both Zod 3.25.x (release branch from bd83734 pins 3.25.76) and Zod 4 (main): the
+  // oversized literal stops at the length schema, so the only issue is too_big on either major.
+  it("stops at the length bound: an oversized timestamp reports only too_big (no datetime or refinement check runs)", () => {
+    const oversizedInvalid = "x".repeat(maxClientTimestampLength + 1);
+    const oversizedWellFormed = `2000-01-01T00:00:00.${"0".repeat(200)}Z`;
+    const issueCodes = (result: { success: boolean; error?: { issues: Array<{ code: string; path: PropertyKey[] }> } }, field: string) =>
+      result.error?.issues.filter((issue) => issue.path.at(-1) === field).map((issue) => issue.code);
+    for (const value of [oversizedInvalid, oversizedWellFormed]) {
+      expect(issueCodes(improvementEventInputSchema.safeParse({ ...validEvent(), occurredAt: value }), "occurredAt")).toEqual([
+        "too_big"
+      ]);
+      expect(
+        issueCodes(
+          improvementReleaseInputSchema.safeParse({
+            schemaVersion: "1.0.0",
+            releaseId: "90000000-0000-4000-8000-000000000009",
+            candidateId: "50000000-0000-4000-8000-000000000005",
+            stage: "synthetic",
+            expectedCandidateRevision: 1,
+            expiresAt: value
+          }),
+          "expiresAt"
+        )
+      ).toEqual(["too_big"]);
+    }
+    // A short invalid literal still reaches the datetime check: exactly one issue, the datetime
+    // format failure (Zod 3 code "invalid_string", Zod 4 code "invalid_format"), never too_big.
+    const shortInvalid = issueCodes(improvementEventInputSchema.safeParse({ ...validEvent(), occurredAt: "2026-01-01Tbad" }), "occurredAt");
+    expect(shortInvalid).toHaveLength(1);
+    expect(["invalid_string", "invalid_format"]).toContain(shortInvalid?.[0]);
+    // A short, well-formed but unstorable literal reaches the refinement ("custom" on both majors).
+    expect(issueCodes(improvementEventInputSchema.safeParse({ ...validEvent(), occurredAt: "0000-01-01T00:00:00Z" }), "occurredAt")).toEqual([
+      "custom"
+    ]);
   });
 
   it("rejects a generic or mismatched batch schema", () => {

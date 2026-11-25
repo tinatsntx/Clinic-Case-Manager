@@ -498,6 +498,103 @@ async function assertActiveMembershipMigrationAdoption(
   );
 }
 
+// Blank out `--` and nested `/* */` comments before contract scanning so prose
+// such as "CHECK constraint from 035" cannot become a schema object name.
+// Top-level string literals, quoted identifiers, and non-DO dollar-quoted bodies
+// are copied verbatim (same lexing rules as hasSingleStatement). The body of a
+// `DO [LANGUAGE x] $tag$ ... $tag$` block is executable PL/pgSQL, so it is lexed
+// again as code: its comments are blanked AND its string/dollar-quoted literal
+// contents are blanked (delimiters kept), while the PL/pgSQL statements that
+// could carry real DDL stay scannable. Newlines are preserved so the line-based
+// column parser keeps its structure. Fail closed on unterminated
+// comments/literals instead of guessing.
+const SQL_IDENTIFIER_CHAR = /[\p{L}\p{N}_$]/u;
+const DOLLAR_QUOTE_DELIMITER = /^(?:\$\$|\$[\p{L}_][\p{L}\p{N}_]*\$)/u;
+// `out` is already comment-blanked, so only whitespace can sit between DO,
+// an optional LANGUAGE clause, and the opening dollar quote.
+const DO_BODY_PREFIX =
+  /(?:^|[^\p{L}\p{N}_$])DO(?:\s+LANGUAGE\s+(?:[\p{L}_][\p{L}\p{N}_$]*|'[^']*'|"[^"]*"))?\s*$/iu;
+
+function blankSqlText(text) {
+  return text.replace(/[^\r\n]/gu, " ");
+}
+
+function lexSqlForContract(sql, { executableBody }) {
+  let out = "";
+  for (let i = 0; i < sql.length;) {
+    if (sql.startsWith("--", i)) {
+      const end = sql.indexOf("\n", i + 2);
+      const stop = end < 0 ? sql.length : end;
+      out += blankSqlText(sql.slice(i, stop));
+      i = stop;
+      continue;
+    }
+    if (sql.startsWith("/*", i)) {
+      const start = i;
+      let depth = 1;
+      i += 2;
+      while (i < sql.length && depth > 0) {
+        if (sql.startsWith("/*", i)) { depth++; i += 2; }
+        else if (sql.startsWith("*/", i)) { depth--; i += 2; }
+        else i++;
+      }
+      if (depth > 0) throw new Error("caseproof_upgrade_sql_unterminated_comment");
+      out += blankSqlText(sql.slice(start, i));
+      continue;
+    }
+    const escapedString = /[eE]/u.test(sql[i]) && sql[i + 1] === "'" &&
+      (i === 0 || !SQL_IDENTIFIER_CHAR.test(sql[i - 1]));
+    const quoteAt = escapedString ? i + 1 : i;
+    if (sql[quoteAt] === "'" || sql[quoteAt] === '"') {
+      const start = i;
+      const quote = sql[quoteAt];
+      let j = quoteAt + 1;
+      let closed = false;
+      while (j < sql.length) {
+        if (sql[j] === "\\" && quote === "'" && escapedString) j += 2;
+        else if (sql[j] === quote) {
+          j++;
+          if (sql[j] === quote) j++;
+          else { closed = true; break; }
+        } else j++;
+      }
+      if (!closed) throw new Error("caseproof_upgrade_sql_unterminated_literal");
+      if (executableBody && quote === "'") {
+        // String literal text inside a DO body (RAISE messages, catalog names,
+        // EXECUTE strings) is data, not DDL the contract may trust.
+        out += sql.slice(start, quoteAt + 1) + blankSqlText(sql.slice(quoteAt + 1, j - 1)) + quote;
+      } else {
+        out += sql.slice(start, j);
+      }
+      i = j;
+      continue;
+    }
+    if (sql[i] === "$" && (i === 0 || !SQL_IDENTIFIER_CHAR.test(sql[i - 1]))) {
+      const delimiter = DOLLAR_QUOTE_DELIMITER.exec(sql.slice(i))?.[0];
+      if (delimiter) {
+        const bodyStart = i + delimiter.length;
+        const end = sql.indexOf(delimiter, bodyStart);
+        if (end < 0) throw new Error("caseproof_upgrade_sql_unterminated_literal");
+        const body = sql.slice(bodyStart, end);
+        let scannedBody;
+        if (executableBody) scannedBody = blankSqlText(body); // nested dollar quote = literal
+        else if (DO_BODY_PREFIX.test(out)) scannedBody = lexSqlForContract(body, { executableBody: true });
+        else scannedBody = body;
+        out += delimiter + scannedBody + delimiter;
+        i = end + delimiter.length;
+        continue;
+      }
+    }
+    out += sql[i];
+    i++;
+  }
+  return out;
+}
+
+export function stripSqlComments(sql) {
+  return lexSqlForContract(sql, { executableBody: false });
+}
+
 export function caseProofSchemaContractFromMigrationSql(sqlSources) {
   const tableNames = new Set();
   const columnKeys = new Set();
@@ -510,7 +607,8 @@ export function caseProofSchemaContractFromMigrationSql(sqlSources) {
   const indexPattern = /CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\s+([a-z][a-z0-9_]+)/giu;
   const alterColumnPattern = /ALTER\s+TABLE\s+([a-z][a-z0-9_]*)\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+([a-z][a-z0-9_]*)/giu;
   const nonColumnKeywords = new Set(["constraint", "primary", "unique", "check", "foreign"]);
-  for (const source of sqlSources) {
+  for (const rawSource of sqlSources) {
+    const source = stripSqlComments(rawSource);
     for (const match of source.matchAll(tablePattern)) tableNames.add(match[1].toLowerCase());
     for (const match of source.matchAll(constraintPattern)) constraintNames.add(match[1].toLowerCase());
     for (const match of source.matchAll(indexPattern)) indexNames.add(match[1].toLowerCase());

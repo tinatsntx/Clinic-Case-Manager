@@ -85,7 +85,7 @@ Behind/ahead counts are against `faa16d76`.
 | 152 | `f5cb60d1` | 20/3 | **PARKED** · proxy. Terra model proposal; `ai-proxy/` is protected | — |
 | 154 | `78401e36` | 5/5 | **NEEDED** · iPhone. Scan identity evidence and conflict abstention | 1 (scan behavior) |
 | 155 | `bdee2928` | 10/1 | **NEEDED** · iPhone. Linked combo cases | 3 |
-| 156 | `49a47905` | 7/4 | **SUPERSEDED · iPhone; owner decision.** Main deliberately lets an open sibling win over a closed or received exact match, and matches a different open suffix. PR 156 blocks both. Decide this with the clinic lead under script 4 ("never receives the wrong case"). | 1 (scan behavior) |
+| 156 | `49a47905` | 7/4 | **SUPERSEDED as a patch · iPhone; Tina decided 2026-11-25: no.** A scan of a closed or received exact case, or of a different suffix, must not auto-select an open sibling. Main currently allows it. The iPhone lane ports PR 156's precedence onto main's six-digit design. Staff still see open siblings as choices, so main's QA rule "a received sibling must not hide an open case" holds, but nothing auto-receives. Confirm with the clinic lead under script 4. | 1 (scan behavior) |
 | 157 | `5e76610b` | 5/1 | **PARKED** · CI. Time-boxed Picomatch audit exception | 1 (dependency audits) |
 | 158 | `af41fd85` | 5/1 | **NEEDED** · Backend. Fastify and fast-uri lock refresh | 1 (dependency audits) |
 | 159 | `a369f24c` | 5/2 | **NEEDED** · iPhone tests. Keyboard dismissal and save-alert fixes for the two failing `LabDoctorPickerUITests` | 1 (UI smoke) |

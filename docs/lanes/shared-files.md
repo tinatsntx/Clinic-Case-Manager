@@ -1,6 +1,6 @@
 # Shared-file register
 
-Integration owner: **not yet named** (Tina names one; parallel lane edits wait until then).
+Integration owner: **Claude Code T3 conductor (claude-opus-5-5)**, named by Tina 2026-11-25T21:07:43Z.
 
 The integration owner records each shared-file claim here before a lane edits it, and records the release. Shared files are listed in `AGENTS.md` under "Parallel lanes". Clinic lanes go first; CaseProof waits for release.
 

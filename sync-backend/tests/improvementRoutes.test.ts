@@ -7,11 +7,14 @@ import type {
   CaseProofAccountStore
 } from "../src/platform/caseProofAccountStoreContract";
 import {
+  buildImprovementFrictionDigest,
   builtinImprovementConfig,
+  emptyImprovementFrictionDigestSource,
   improvementEventBatchSchemaVersion,
   improvementEventSchemaVersion,
   improvementSchemaVersion,
   type ImprovementCandidateInput,
+  type ImprovementFrictionDigestWindow,
   type ImprovementReleaseInput,
   type ImprovementRollbackInput
 } from "../src/platform/improvementContracts";
@@ -55,6 +58,7 @@ class FakeImprovementStore implements ImprovementStore {
   appendCalls: Array<{ scope: ImprovementAccountScope; contributorHash: string; eventCount: number }> = [];
   summaryCalls: ImprovementAccountScope[] = [];
   configCalls: Array<{ scope: ImprovementAccountScope; contributorHash: string }> = [];
+  digestCalls: Array<{ scope: ImprovementAccountScope; window: ImprovementFrictionDigestWindow }> = [];
   candidateCalls: ImprovementCandidateInput[] = [];
   releaseCalls: ImprovementReleaseInput[] = [];
   rollbackCalls: ImprovementRollbackInput[] = [];
@@ -84,6 +88,10 @@ class FakeImprovementStore implements ImprovementStore {
   async getConfig(scope: ImprovementAccountScope, contributorHash: string) {
     this.configCalls.push({ scope, contributorHash });
     return builtinImprovementConfig;
+  }
+  async getFrictionDigest(scope: ImprovementAccountScope, window: ImprovementFrictionDigestWindow) {
+    this.digestCalls.push({ scope, window });
+    return buildImprovementFrictionDigest(window, emptyImprovementFrictionDigestSource);
   }
   async createCandidate(_scope: ImprovementAccountScope, candidate: ImprovementCandidateInput) {
     this.candidateCalls.push(candidate);
@@ -395,7 +403,7 @@ describe("bounded improvement routes", () => {
       improvementStore: improvements
     });
     try {
-      for (const path of ["summary", "config"]) {
+      for (const path of ["summary", "config", "admin/friction-digest"]) {
         const response = await app.inject({
           method: "GET",
           url: `/v1/improvement/${path}?accountId=${accountId}`,

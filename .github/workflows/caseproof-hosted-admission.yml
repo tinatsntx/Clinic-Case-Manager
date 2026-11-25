@@ -41,12 +41,12 @@ jobs:
       CASEPROOF_HOSTED_OIDC_MFA_REQUIRED_VALUE: ${{ secrets.CASEPROOF_HOSTED_OIDC_MFA_REQUIRED_VALUE }}
       CASEPROOF_HOSTED_OIDC_CONFIGURATION_EVIDENCE_SHA256: ${{ secrets.CASEPROOF_HOSTED_OIDC_CONFIGURATION_EVIDENCE_SHA256 }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "20"
 

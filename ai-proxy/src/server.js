@@ -86,7 +86,7 @@ function isAuthorized(req, config) {
   return constantTimeEqual(readBearerToken(req), config.aiProxyBearerToken);
 }
 
-async function handleExtract(req, res, requestId, config, logger) {
+async function handleExtract(req, res, requestId, config, logger, admission, extract) {
   const startedAt = Date.now();
 
   if (!isAuthorized(req, config)) {
@@ -109,6 +109,17 @@ async function handleExtract(req, res, requestId, config, logger) {
     return;
   }
 
+  const now = Date.now();
+  admission.starts = admission.starts.filter((started) => now - started < 60_000);
+  if (admission.inFlight >= (config.clinicalExtractMaxConcurrent ?? 4) ||
+      admission.starts.length >= (config.clinicalExtractRequestsPerMinute ?? 60)) {
+    res.setHeader("Retry-After", "4");
+    errorResponse(res, 429, "Scan service is busy. Try again shortly.", requestId);
+    return;
+  }
+  admission.inFlight += 1;
+  admission.starts.push(now);
+
   try {
     const body = await readJsonBody(req, config.maxBodyBytes);
     const payload = validateExtractionRequest(body, {
@@ -122,7 +133,7 @@ async function handleExtract(req, res, requestId, config, logger) {
       imageBytes: payload.imageBytes
     });
 
-    const rawExtraction = await extractFieldsViaOpenAI({
+    const rawExtraction = await extract({
       payload,
       config,
       logger,
@@ -153,6 +164,8 @@ async function handleExtract(req, res, requestId, config, logger) {
     errorResponse(res, statusCode, statusCode >= 500
       ? "Extraction failed. Please retry later."
       : error?.message ?? "Invalid extraction request.", requestId);
+  } finally {
+    admission.inFlight -= 1;
   }
 }
 
@@ -479,10 +492,12 @@ export function createServer({
   logger = createLogger(config.logLevel),
   providerEvaluationVerifier = verifyProviderEvaluationOidcToken,
   providerEvaluationRunner = runProviderEvaluationOnDemand,
+  clinicalExtractor = extractFieldsViaOpenAI,
   providerEvaluationPollLeaseMs = PROVIDER_EVALUATION_POLL_LEASE_MS,
   providerEvaluationBodyTimeoutMs = PROVIDER_EVALUATION_BODY_TIMEOUT_MS
 } = {}) {
   const syntheticVisionReviewState = { inFlight: false, providerEvaluationRuns: new Map() };
+  const clinicalAdmission = { inFlight: 0, starts: [] };
   return http.createServer(async (req, res) => {
     const requestId = randomUUID();
     res.setHeader("X-Request-Id", requestId);
@@ -492,7 +507,14 @@ export function createServer({
       return;
     }
 
-    const url = new URL(req.url, `http://${req.headers.host ?? "localhost"}`);
+    let url;
+    try {
+      // Routing needs only the request target; Host is untrusted and irrelevant.
+      url = new URL(req.url, "http://localhost");
+    } catch {
+      errorResponse(res, 400, "Invalid request.", requestId);
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/health") {
       writeJson(res, 200, {
         ok: true,
@@ -503,7 +525,7 @@ export function createServer({
     }
 
     if (req.method === "POST" && url.pathname === "/v1/cdl/extract-fields") {
-      await handleExtract(req, res, requestId, config, logger);
+      await handleExtract(req, res, requestId, config, logger, clinicalAdmission, clinicalExtractor);
       return;
     }
 

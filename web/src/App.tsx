@@ -263,7 +263,7 @@ function ClinicAppContent({
   caseProofSyntheticVisionDemoEnabled,
   caseProofSyntheticTesterHostEnabled
 }: AppContentProps) {
-  const { session, canEdit, canArchive, login, logout, updateSession } = useAuth();
+  const { session, canEdit, canArchive, login, logout, updateSession, isCurrentSession, isCurrentAuthBoundary } = useAuth();
   const [route, setRouteState] = useState<AppRoute>(() =>
     routeFromLocation(window.location.pathname, window.location.search)
   );
@@ -402,11 +402,16 @@ function ClinicAppContent({
       providedApiClient ??
       createApiClient({
         baseUrl: webConfig.apiBaseUrl,
-        getSession: () => nextSession,
+        getSession: () => {
+          if (!isCurrentAuthBoundary() || (nextSession && isExpired(nextSession))) {
+            throw new ApiError(401, { error: "session_expired" });
+          }
+          return nextSession;
+        },
         devAuthEnabled,
         authMode
       }),
-    [authMode, devAuthEnabled, providedApiClient]
+    [authMode, devAuthEnabled, providedApiClient, isCurrentAuthBoundary]
   );
 
   const apiClient = useMemo(() => clientFor(session), [clientFor, session]);
@@ -814,8 +819,16 @@ function ClinicAppContent({
 
   // Replay queued envelopes when the browser comes back online.
   useEffect(() => {
+    let active = true;
+    let replaying = false;
+    const authorized = () => active && isCurrentSession() && !!session?.backendVerified && canEdit;
     async function handleOnline() {
-      const result = await replayQueued(apiClient, outbox);
+      if (!authorized() || replaying) return;
+      replaying = true;
+      let result;
+      try { result = await replayQueued(apiClient, outbox, authorized); }
+      finally { replaying = false; }
+      if (!authorized()) return;
       setOutboxCount(result.remaining);
       if (result.sent > 0 || result.conflicts > 0) {
         const parts: string[] = [];
@@ -826,8 +839,8 @@ function ClinicAppContent({
       }
     }
     window.addEventListener("online", handleOnline);
-    return () => window.removeEventListener("online", handleOnline);
-  }, [apiClient, outbox, refresh]);
+    return () => { active = false; window.removeEventListener("online", handleOnline); };
+  }, [apiClient, outbox, refresh, isCurrentSession, session?.backendVerified, canEdit]);
 
   useEffect(() => {
     void refresh();
@@ -1144,12 +1157,17 @@ function ClinicAppContent({
   }
 
   async function saveCase(payload: CDLCaseSyncEnvelope) {
+    const authorized = () => isCurrentSession() && !!session?.backendVerified && canEdit;
+    if (!authorized()) return;
     setConflict(null);
     try {
       const saved = selectedCase ? await apiClient.updateCase(payload.record.id, payload) : await apiClient.createCase(payload);
+      if (!authorized()) return;
       await refresh();
+      if (!authorized()) return;
       setRoute({ name: "detail", id: saved.record.id });
     } catch (err) {
+      if (!authorized()) return;
       if (err instanceof ApiError && isConflict(err.body)) {
         setConflict(err.body);
         return;
@@ -1163,6 +1181,7 @@ function ClinicAppContent({
       ) {
         await outbox.enqueue(payload);
         const nextCount = await outbox.count();
+        if (!authorized()) return;
         setOutboxCount(nextCount);
         setOutboxMessage(`Saved to offline outbox – will send when back online (${nextCount} queued)`);
         // Stay on the form (do not navigate) — the case is not on the backend yet.
@@ -1283,6 +1302,11 @@ function ClinicAppContent({
     const timestamp = new Date().toISOString();
 
     for (const assignment of assignments) {
+      if (!isCurrentSession() || !session?.backendVerified || !canEdit) {
+        result.failed += assignments.length - result.moved - result.conflicted - result.failed;
+        result.refreshStatus = "pending";
+        return result;
+      }
       const item = casesRef.current.find((candidate) => candidate.record.id === assignment.caseId);
       const sourceKey = doctorIdentityKey(assignment.sourceProviderName);
       const targetProviderName = assignment.targetProviderName.trim();
@@ -1328,6 +1352,7 @@ function ClinicAppContent({
       }
     }
 
+    if (!isCurrentSession()) { result.refreshStatus = "pending"; return result; }
     const refreshOutcome = await refreshWithOutcome();
     result.refreshStatus =
       refreshOutcome === "applied"
@@ -1648,18 +1673,21 @@ function CaseProofTesterContent({
   devAuthEnabled,
   caseProofSyntheticVisionDemoEnabled
 }: AppContentProps) {
-  const { session, logout } = useAuth();
+  const { session, logout, isCurrentAuthBoundary } = useAuth();
   const [route, setRouteState] = useState<AppRoute>(() =>
     routeFromLocation(window.location.pathname, window.location.search)
   );
   const apiClient = useMemo(
     () => providedApiClient ?? createApiClient({
       baseUrl: webConfig.apiBaseUrl,
-      getSession: () => session,
+      getSession: () => {
+        if (!isCurrentAuthBoundary() || (session && isExpired(session))) throw new ApiError(401, { error: "session_expired" });
+        return session;
+      },
       devAuthEnabled,
       authMode
     }),
-    [authMode, devAuthEnabled, providedApiClient, session]
+    [authMode, devAuthEnabled, providedApiClient, session, isCurrentAuthBoundary]
   );
   const visionClient = useMemo<CaseProofSyntheticVisionDemoClient | null>(() => {
     if (

@@ -8,7 +8,7 @@ The integration owner records each shared-file claim here before a lane edits it
 
 | Paths | Lane / writer | Claimed (UTC) | Released (UTC) |
 |---|---|---|---|
-| `AGENTS.md`, `docs/lanes/` | Single writer: Claude Code (claude-opus-5-5), governance cutover | 2026-11-25 | |
+| `AGENTS.md`, `docs/lanes/` | Single writer: Claude Code (claude-opus-5-5), governance cutover | 2026-11-25 | 2026-11-25 (released with the governance commit; each lane file then belongs to its lane writer) |
 
 ## Migration numbers
 

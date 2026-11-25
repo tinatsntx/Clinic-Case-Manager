@@ -24,8 +24,23 @@ Never push these refs with `--mirror`. `stash-2` holds untracked artifacts that 
 
 | Location | Files | Disposition |
 |---|---|---|
-| `codex/bounded-improvement-backend` index | 17 staged (`sync-backend/` improvement store, routes, contracts, `035`, config/app, tests) | **SUPERSEDED · Backend.** This is an early draft of the system that landed in `98bcbab6` and evolved on main. **Keep main's applied `035` (blob `f8566ada`) byte-for-byte.** The staged `035` (blob `1ab19116`) is a different draft. Worth porting as defense in depth (not a blocker): the store-level reject of already-expired events before the transaction, which must ship with its test; the six-signal client-rollback role matrix test across viewer, operator, admin and owner; and optionally `expires_at > received_at`, but only in a new migration (043+). |
+| `codex/bounded-improvement-backend` index | 17 staged paths, all preserved by the recovery ref; per-path dispositions below | **SUPERSEDED overall.** An early draft of the bounded improvement system that landed in `98bcbab6` and evolved on main. |
 | All other worktrees | none | Clean |
+
+### The 17 staged paths
+
+"Matches main history" means the staged blob equals a version that main once had (`git log origin/main --find-object=<blob>`). Main is newer in every case.
+
+| Path(s) | Lane | Disposition |
+|---|---|---|
+| `sync-backend/src/db/migrations/035_bounded_improvement_system.sql` | Backend | **SUPERSEDED. Keep main's applied `035` (blob `f8566ada`) byte-for-byte.** The staged blob `1ab19116` is a different draft. It adds `expires_at > received_at` and lacks main's fingerprint, receipt-quality and regression fields, account-kind checks and candidate foreign keys. If the `received_at` check is wanted, it goes in a new migration (043+). |
+| `sync-backend/src/platform/postgresImprovementStore.ts`, `sync-backend/src/platform/improvementContracts.ts`, `sync-backend/tests/postgresImprovementStore.test.ts` | Backend | **SUPERSEDED, with one hunk worth porting (defense in depth, not a blocker).** The store rejects already-expired events before opening a transaction, using the contract expiry helpers and `ImprovementEventExpiredError`, and has a test for it. On main only the route enforces the window. Port the guard together with its test. The staged global purge on ingest and the looser candidate/promotion checks are superseded by main's cleanup, canary and evaluation logic. |
+| `sync-backend/src/routes/improvement.ts`, `sync-backend/tests/improvementRoutes.test.ts` | Backend | **SUPERSEDED, with one test intent worth carrying.** The staged route test runs each of six forbidden client rollback signals against viewer, operator, admin and owner. Main tests them as viewer only. Carry that role matrix as a test. No production change is needed. |
+| `sync-backend/src/platform/improvementStore.ts`, `sync-backend/tests/improvementContracts.test.ts`, `sync-backend/tests/improvementMigration.test.ts` | Backend | **SUPERSEDED.** Main has stricter version-token validation, fingerprint replay conflicts and receipt-backed gates. Nothing to carry. |
+| `sync-backend/src/app.ts`, `sync-backend/src/config.ts` (shared files), `sync-backend/.env.example` | Backend (integration owner for shared files) | **SUPERSEDED.** Main's wiring and configuration evolved from these. `config.ts` and `.env.example` match main history (`6c2f791c`, `fed7a3f5`). The staged `.env.example` holds placeholders only. Nothing to carry. |
+| `sync-backend/tests/config.test.ts`, `sync-backend/tests/platformIndex.test.ts` | Backend | **REPRESENTED.** These match main history (`6c2f791c`) or are identical to main. |
+| `sync-backend/src/platform/caseProofPostgresAccountStore.ts`, `sync-backend/tests/platformPostgresAccountStore.test.ts` | CaseProof | **SUPERSEDED.** Main has fail-closed membership parsing and the exact active-account and owner/admin checks. Nothing to carry. |
+| `sync-backend/tests/caseproofLabDirectoryImportBoundary.test.ts` | CaseProof | **REPRESENTED.** Matches main history (`8f163a1a`). |
 
 ## Worktrees
 
@@ -72,11 +87,11 @@ Behind/ahead counts are against `faa16d76`.
 | 168 | `7672e4ea` | 5/1 | **REPRESENTED on main** by PR 162, which never time-prunes unsent events. Relevant only for a build-617 hotfix | — |
 | 172 | `d917fe51` | 0/1 | **NEEDED** · Backend/CaseProof tracking. Aggregate friction digest. **New since the plan appendix** | CaseProof lane |
 
-Merged since the appendix: PR 170 into `eddie/improvement-release-bd83734` (it is in `7ce4d0bd`, not main), and PR 171 into main (`faa16d76`).
+Merged since the appendix: PR 170, into `eddie/improvement-release-bd83734`, so it is in `7ce4d0bd` and not main. (The appendix already recorded PR 171 as merged into main at `faa16d76`.)
 
 ## Findings for Stage 1
 
-1. **Improvement upload stalls on main (confirmed).** The iPhone outbox reserves events up to just under 179 days old (`Sources/Services/ImprovementEventOutbox.swift` L1152–1170). Main's backend rejects the **whole batch** with a 400 if any event is ≥ 90 days old (`sync-backend/src/routes/improvement.ts` L64–66, L99–100). The client treats the 400 as retain-and-retry, so the queue stalls permanently. Main's own comment (L1149–1151) says the server must change before upload is enabled. PR 165 makes capture age per-item, and the release branch may already carry it in production. The fix belongs in the Stage 2 release reconcile. Until then, a phone build from main must not enable improvement upload against a main-built backend.
+1. **Improvement upload blocks for weeks on main (confirmed).** The iPhone outbox reserves events up to just under 179 days old (`Sources/Services/ImprovementEventOutbox.swift` L1152–1170). Main's backend rejects the **whole batch** with a 400 if any event is ≥ 90 days old (`sync-backend/src/routes/improvement.ts` L64–66, L99–100). The client treats the 400 as retain-and-retry. On each later run, `dequeueBatch` (L527–545) keeps the reservation while all its events stay inside the 179-day window. Once one ages out, it releases the reservation and re-reserves oldest first. So any queued event aged 90–179 days blocks newer uploads for up to about 89 days. After that, the event is held locally and never uploaded. Main's own comment (L1149–1151) says the server must change before upload is enabled. PR 165 makes capture age per-item, and the release branch's route is byte-identical to PR 165's. That fix belongs in the Stage 2 release reconcile. Until then, a phone build from main must not enable improvement upload against a main-built backend.
 2. **Pan-color auto-select without card bounds (confirmed).** See `stash-0` (a). This is a candidate for the Stage 1 card baseline, because a wrong pan color can auto-map a doctor.
-3. **Governance gap.** The `eddie/*` writer merged PRs 162, 163, 169 and 170 without claims in the handoff, and PR 172 was updated today. The lane rules need that writer either assigned to a lane or told to claim there.
+3. **Claims gap.** PRs 162, 163, 169 and 170 came from `eddie/*` branches and were merged by the `tinatsntx` GitHub account, with no matching claims in the handoff. PR 172 (same branch family) was updated today. Git cannot establish who operated those sessions. Under the lane rules, that work needs a lane assignment and claims in the lane files.
 4. **A possible personal document** sits in `stash-2`'s untracked artifacts (finding noted above).

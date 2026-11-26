@@ -14,7 +14,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | `.github/workflows/web-sync-ci.yml` | Backend lane: Claude Code (claude-opus-5-5), clinic CI gates in the new `clinic-postgres` job; the Web lane desk-loop step may claim it next | 2026-11-26T15:55:05Z | 2026-11-26T16:38:29Z (pushed `71cf964f`, `86c912d0`, `6bf95d11`) |
 | `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: claude-opus-5-5 delegated writer, Web batch 1 (outbox commit acknowledgement, Receive tracking isolation) | 2026-11-26T16:01:22Z | |
 | `docs/web-sync/data-contract-v1.md` (sync contract doc) | Backend lane: claude-opus-5-5 delegated writer, archive/unarchive contract | 2026-11-26T16:38:58Z | |
-| `.github/workflows/web-sync-ci.yml` (only the `synthetic-staging` ledger count, 42 -> 43 or derived) | Backend lane: claude-opus-5-5 delegated writer, migration 043 | 2026-11-26T16:39:10Z | |
+| `.github/workflows/web-sync-ci.yml` (the `synthetic-staging` ledger count, 42 -> derived; and one added `clinic-postgres` step running the live archive transition test, scope widened by the integration owner) | Backend lane: claude-opus-5-5 delegated writer, migration 043 | 2026-11-26T16:39:10Z | |
 
 ## Migration numbers
 

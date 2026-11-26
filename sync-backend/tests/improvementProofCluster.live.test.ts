@@ -455,6 +455,11 @@ describe.runIf(live)("proof's own disposable cluster (live PostgreSQL)", () => {
   // bd83734 store writes (raw row + occurred-day aggregate in one transaction, expires_at =
   // occurred_at + 90 days), then the full migration set (including 042) is applied.
   const migrationsRoot = resolve(backendRoot, "src", "db", "migrations");
+  // The full set grows past 042 (043 adds an audit action), so after migrateAll() the ledger is at the
+  // newest migration on disk, not a hardcoded 042 (migrateAll() applies 042 and everything after it).
+  const latestMigrationVersion = Math.max(
+    ...readdirSync(migrationsRoot).filter((entry) => /^\d{3}_.+\.sql$/u.test(entry)).map((entry) => Number(entry.slice(0, 3)))
+  );
   async function scratchDatabaseThrough041(name: string) {
     await pool.query(`CREATE DATABASE ${name}`);
     const url = cluster.databaseUrl.replace(`/${encodeURIComponent(cluster.database)}?`, `/${name}?`);
@@ -534,7 +539,7 @@ describe.runIf(live)("proof's own disposable cluster (live PostgreSQL)", () => {
     try {
       expect(await scratch.state()).toEqual({ key_table: false, ledger_version: 41, raw_rows: 0, aggregate_count: 0 });
       await scratch.migrateAll();
-      expect(await scratch.state()).toEqual({ key_table: true, ledger_version: 42, raw_rows: 0, aggregate_count: 0 });
+      expect(await scratch.state()).toEqual({ key_table: true, ledger_version: latestMigrationVersion, raw_rows: 0, aggregate_count: 0 });
       expect((await scratch.db.query("SELECT COUNT(*)::int AS keys FROM improvement_event_replay_keys")).rows[0].keys).toBe(0);
     } finally {
       await scratch.drop();
@@ -602,7 +607,7 @@ describe.runIf(live)("proof's own disposable cluster (live PostgreSQL)", () => {
         [accountId, dayA]
       );
       await scratch.migrateAll();
-      expect(await scratch.state()).toEqual({ key_table: true, ledger_version: 42, raw_rows: 1, aggregate_count: 6 });
+      expect(await scratch.state()).toEqual({ key_table: true, ledger_version: latestMigrationVersion, raw_rows: 1, aggregate_count: 6 });
       const keys = await scratch.db.query(
         `SELECT key.event_id::text, key.raw_expires_at = event.expires_at AS raw_matches,
                 key.aggregate_expires_on = (event.occurred_at::date + INTERVAL '13 months')::date AS aggregate_matches
@@ -616,7 +621,7 @@ describe.runIf(live)("proof's own disposable cluster (live PostgreSQL)", () => {
       const scope: ImprovementAccountScope = { accountId, accountKind: "demo", userId: "synthetic-proof-042", membershipRole: "operator", synthetic: true };
       // (The ingest-path prune also removes the expired day-C aggregate, leaving only day A.)
       expect(await store.appendEvents(scope, "c".repeat(64), [retained])).toEqual({ accepted: 0, duplicates: 1, expiredPruned: 0 });
-      expect(await scratch.state()).toEqual({ key_table: true, ledger_version: 42, raw_rows: 1, aggregate_count: 1 });
+      expect(await scratch.state()).toEqual({ key_table: true, ledger_version: latestMigrationVersion, raw_rows: 1, aggregate_count: 1 });
       const dayACount = await scratch.db.query(
         "SELECT event_count::int FROM improvement_daily_aggregates WHERE account_id = $1 AND aggregate_day = $2::timestamptz::date",
         [accountId, dayA]
@@ -668,7 +673,7 @@ describe.runIf(live)("proof's own disposable cluster (live PostgreSQL)", () => {
       const beforeCutover = nearExpiry("workflow_started");
       await bd83734Ingest(scratch.db, accountId, beforeCutover);
       await scratch.migrateAll();
-      expect((await scratch.state()).ledger_version).toBe(42);
+      expect((await scratch.state()).ledger_version).toBe(latestMigrationVersion);
       expect(await state(beforeCutover)).toEqual({ raw_rows: 1, replay_keys: 1, day_count: 1 });
 
       // Rolling upgrade (legacy NOT drained): an old instance still serving after the backfill

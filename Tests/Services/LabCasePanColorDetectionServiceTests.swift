@@ -3,6 +3,11 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class LabCasePanColorDetectionServiceTests: XCTestCase {
+    private let plasticPanCard = CGRect(x: 46, y: 146, width: 168, height: 78)
+    private let metalPanCard = CGRect(x: 48, y: 123, width: 164, height: 27)
+    private let dominantYellowCard = CGRect(x: 20, y: 30, width: 220, height: 210)
+    private let redTrayCard = CGRect(x: 48, y: 54, width: 164, height: 90)
+
     func testCardFillingFrameCannotSupplyPanColor() {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 500)).image { context in
             UIColor.yellow.setFill()
@@ -135,7 +140,8 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
 
         let result = LabCasePanColorDetectionService.detectPanColor(
             in: image,
-            configuredColorNames: ["Metal", "Red"]
+            configuredColorNames: ["Metal", "Red"],
+            cardBounds: cardBounds(plasticPanCard, in: image)
         )
 
         XCTAssertEqual(result?.panColorName, "Red")
@@ -147,7 +153,8 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
 
         let result = LabCasePanColorDetectionService.detectPanColor(
             in: image,
-            configuredColorNames: ["Metal", "Red"]
+            configuredColorNames: ["Metal", "Red"],
+            cardBounds: cardBounds(metalPanCard, in: image)
         )
 
         XCTAssertEqual(result?.panColorName, "Metal")
@@ -156,10 +163,14 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
 
     func testDoesNotGuessWhenConfiguredNamesShareDetectedFamily() {
         let image = makeMetalPanImage()
-
+        let bounds = cardBounds(metalPanCard, in: image)
+        let observation = LabCasePanColorDetectionService.observePanColor(in: image, cardBounds: bounds)
+        XCTAssertEqual(observation?.family, .metal)
+        XCTAssertTrue(observation?.isConfident == true)
         let result = LabCasePanColorDetectionService.detectPanColor(
             in: image,
-            configuredColorNames: ["Metal", "Silver"]
+            configuredColorNames: ["Metal", "Silver"],
+            cardBounds: bounds
         )
 
         XCTAssertNil(result)
@@ -170,7 +181,8 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
 
         let result = LabCasePanColorDetectionService.detectPanColor(
             in: image,
-            configuredColorNames: ["Aqua blue"]
+            configuredColorNames: ["Aqua blue"],
+            cardBounds: cardBounds(plasticPanCard, in: image)
         )
 
         XCTAssertEqual(result?.panColorName, "Aqua blue")
@@ -182,7 +194,8 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
 
         let result = LabCasePanColorDetectionService.detectPanColor(
             in: image,
-            configuredColorNames: ["Yellow", "Red"]
+            configuredColorNames: ["Yellow", "Red"],
+            cardBounds: cardBounds(dominantYellowCard, in: image)
         )
 
         XCTAssertEqual(result?.panColorName, "Red")
@@ -194,7 +207,8 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
 
         let result = LabCasePanColorDetectionService.detectPanColor(
             in: image,
-            configuredColorNames: ["Blue", "Red"]
+            configuredColorNames: ["Blue", "Red"],
+            cardBounds: cardBounds(redTrayCard, in: image)
         )
 
         XCTAssertEqual(result?.panColorName, "Red")
@@ -210,6 +224,7 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
             context.cgContext.fillEllipse(in: CGRect(x: 82, y: 164, width: 96, height: 92))
         }
 
+        XCTAssertEqual(LabCasePanColorDetectionService.observePanColor(in: image, cardBounds: nil)?.family, .white)
         let result = LabCasePanColorDetectionService.detectPanColor(
             in: image,
             configuredColorNames: ["Blue"]
@@ -223,11 +238,41 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
 
         let result = LabCasePanColorDetectionService.detectPanColor(
             in: image,
-            configuredColorNames: ["Blue", "Metal"]
+            configuredColorNames: ["Blue", "Metal"],
+            cardBounds: cardBounds(metalPanCard, in: image)
         )
 
         XCTAssertEqual(result?.panColorName, "Metal")
         XCTAssertEqual(result?.detectedFamilyName, "Metal")
+    }
+
+    func testNoCardBoundsCapsColoredAndNeutralConfidenceBelowSelection() throws {
+        let size = CGSize(width: 260, height: 340)
+        let renderer = UIGraphicsImageRenderer(size: size)
+        let flatBackground = renderer.image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        let neutral = renderer.image { context in
+            UIColor(white: 0.52, alpha: 1).setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        let fixtures: [(UIImage, LabCasePanColorFamily)] = [
+            (makeCardAndPan(pan: .green, card: .white), .green),
+            (flatBackground, .white),
+            (neutral, .metal)
+        ]
+
+        for (image, family) in fixtures {
+            let observation = try XCTUnwrap(LabCasePanColorDetectionService.observePanColor(in: image, cardBounds: nil))
+            XCTAssertEqual(observation.family, family)
+            XCTAssertLessThanOrEqual(observation.confidence, 0.57)
+            XCTAssertFalse(observation.isConfident)
+        }
+    }
+
+    private func cardBounds(_ card: CGRect, in image: UIImage) -> CGRect {
+        card.applying(CGAffineTransform(scaleX: 1 / image.size.width, y: 1 / image.size.height))
     }
 
     private func makePanImage(panColor: UIColor) -> UIImage {
@@ -240,11 +285,11 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
             context.cgContext.fill(CGRect(x: 26, y: 104, width: 208, height: 206))
 
             context.cgContext.setFillColor(UIColor.white.cgColor)
-            context.cgContext.fill(CGRect(x: 46, y: 146, width: 168, height: 78))
+            context.cgContext.fill(self.plasticPanCard)
 
             context.cgContext.setStrokeColor(UIColor(white: 0.15, alpha: 1).cgColor)
             context.cgContext.setLineWidth(2)
-            context.cgContext.stroke(CGRect(x: 46, y: 146, width: 168, height: 78))
+            context.cgContext.stroke(self.plasticPanCard)
         }
     }
 
@@ -268,6 +313,9 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
             context.cgContext.setLineWidth(4)
             context.cgContext.stroke(panRect)
 
+            context.cgContext.setFillColor(UIColor.white.cgColor)
+            context.cgContext.fill(self.metalPanCard)
+
             if blueBowl {
                 context.cgContext.setFillColor(UIColor(red: 0.05, green: 0.50, blue: 0.92, alpha: 1).cgColor)
                 context.cgContext.fillEllipse(in: CGRect(x: 72, y: 154, width: 116, height: 112))
@@ -285,7 +333,7 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
             context.cgContext.fill(CGRect(x: 20, y: 80, width: 220, height: 250))
 
             context.cgContext.setFillColor(UIColor(red: 0.96, green: 0.82, blue: 0.18, alpha: 1).cgColor)
-            context.cgContext.fill(CGRect(x: 20, y: 30, width: 220, height: 210))
+            context.cgContext.fill(self.dominantYellowCard)
 
             context.cgContext.setFillColor(UIColor(red: 0.94, green: 0.12, blue: 0.68, alpha: 1).cgColor)
             context.cgContext.fillEllipse(in: CGRect(x: 84, y: 220, width: 92, height: 54))
@@ -305,7 +353,7 @@ final class LabCasePanColorDetectionServiceTests: XCTestCase {
             context.cgContext.fillEllipse(in: CGRect(x: 52, y: 148, width: 156, height: 132))
 
             context.cgContext.setFillColor(UIColor.white.cgColor)
-            context.cgContext.fill(CGRect(x: 48, y: 54, width: 164, height: 90))
+            context.cgContext.fill(self.redTrayCard)
         }
     }
 }

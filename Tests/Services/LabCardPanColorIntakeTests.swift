@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import ClinicCaseManagerAgent
 
@@ -33,6 +34,24 @@ final class LabCardPanColorIntakeTests: XCTestCase {
         XCTAssertTrue(result.isWarning)
         XCTAssertEqual(result.suggestedPanColorName, "Green")
         XCTAssertTrue(result.message.contains("Confirm the best guess"))
+    }
+
+    func testNoBoundsObservationCannotSelectColorOrMappedDoctor() throws {
+        let size = CGSize(width: 260, height: 340)
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            UIColor.green.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        let observation = try XCTUnwrap(LabCasePanColorDetectionService.observePanColor(in: image, cardBounds: nil))
+        let result = LabCardPanColorIntake.outcome(
+            observation: observation,
+            mappings: [LabDoctorPanColorMapping(doctorName: "Sample Alpha", panColorName: "Green")]
+        )
+
+        XCTAssertNil(result.selectedPanColorName)
+        XCTAssertNil(result.mappedDoctor)
+        XCTAssertEqual(result.suggestedPanColorName, "Green")
+        XCTAssertTrue(result.isWarning)
     }
 
     func testLowConfidenceSuggestionUsesConfiguredColorName() {

@@ -42,6 +42,9 @@ struct LabCasePanColorObservation: Equatable, Codable {
 }
 
 enum LabCasePanColorDetectionService {
+    // Keep below LabCasePanColorObservation's 0.58 selection threshold.
+    private static let noCardBoundsConfidenceCap = 0.57
+
     private struct Candidate {
         let family: LabCasePanColorFamily
         let confidence: Double
@@ -148,7 +151,11 @@ enum LabCasePanColorDetectionService {
             let sample = metrics(from: bitmap.pixels, width: bitmap.width, height: bitmap.height, regions: regions)
             guard let candidate = bestSaturatedColorCandidate(sample, minimumCoverage: 0.12, minimumPurity: 0.34)
                 ?? bestNeutralCandidate(sample, preferredFamilies: [.metal]) ?? weakCandidate(sample) else { return nil }
-            return LabCasePanColorObservation(family: candidate.family, confidence: candidate.confidence, stripVotes: votes)
+            return LabCasePanColorObservation(
+                family: candidate.family,
+                confidence: min(noCardBoundsConfidenceCap, candidate.confidence),
+                stripVotes: votes
+            )
         }
         let coloredFamilies: Set<LabCasePanColorFamily> = [.red, .orange, .yellow, .green, .blue, .purple, .pink]
         let strongColorVotes = votes.filter {

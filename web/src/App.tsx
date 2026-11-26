@@ -820,8 +820,11 @@ function ClinicAppContent({
 
   // Outbox status belongs to one scope: a new scope (sign-out, another account)
   // starts with no banner and a zero count, and a count from an earlier scope
-  // never lands after it.
+  // never lands after it. currentOutboxRef lets a late offline save check that
+  // its outbox is still the current one before publishing status.
+  const currentOutboxRef = useRef(outbox);
   useEffect(() => {
+    currentOutboxRef.current = outbox;
     let current = true;
     setOutboxMessage(null);
     setOutboxCount(0);
@@ -1214,14 +1217,18 @@ function ClinicAppContent({
         err instanceof TypeError &&
         (navigator.onLine === false || !navigator.onLine)
       ) {
+        // A save that settles after sign-out or another sign-in still answers
+        // its form but publishes nothing to the next session.
+        const ownsOutbox = () => currentOutboxRef.current === outbox;
         try {
           await outbox.enqueue(payload);
         } catch {
-          setError("Save failed. Offline storage could not save the case. Your entries are still here; keep this page open and retry.");
+          if (ownsOutbox()) setError("Save failed. Offline storage could not save the case. Your entries are still here; keep this page open and retry.");
           return false;
         }
         // A failed count must not turn a committed write into an apparent failure.
         const nextCount = await outbox.count().catch(() => null);
+        if (!ownsOutbox()) return true;
         if (nextCount !== null) setOutboxCount(nextCount);
         setOutboxMessage(`Saved to offline outbox – will send when back online${nextCount === null ? "" : ` (${nextCount} queued)`}`);
         // Stay on the form (do not navigate) — the case is not on the backend yet.

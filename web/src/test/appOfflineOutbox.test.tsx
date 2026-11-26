@@ -642,6 +642,48 @@ describe("App offline outbox", () => {
     }
   });
 
+  it("an offline save that commits after another account signs in shows that account nothing", async () => {
+    const { firstOutbox, restore } = await routeSecondOperatorOutbox();
+    try {
+      vi.stubGlobal("navigator", { ...navigator, onLine: false });
+      let committed = false;
+      let commit!: (id: number) => void;
+      vi.mocked(firstOutbox.enqueue).mockImplementationOnce(() => new Promise<number>((resolve) => { commit = resolve; }));
+      vi.mocked(firstOutbox.count).mockImplementation(async () => (committed ? 1 : 0));
+      const api = makeApi({
+        createCase: vi.fn().mockRejectedValue(new TypeError("Failed to fetch")),
+        me: vi.fn().mockResolvedValue({ id: secondOperatorId, role: "operator", authMode: "dev" })
+      });
+      render(<App apiClient={api} initialSession={operatorSession} />);
+      await screen.findByText("CDL Dashboard");
+      await userEvent.click(screen.getByRole("button", { name: /New Case/i }));
+      await userEvent.type(screen.getByLabelText("Provider"), "Synthetic Provider Late");
+      await userEvent.type(screen.getByLabelText("Patient identifier"), "LATE, L9021");
+      await userEvent.type(screen.getByLabelText("Case type"), "Crown");
+      await userEvent.click(screen.getByRole("button", { name: /Save/i }));
+      await waitFor(() => expect(firstOutbox.enqueue).toHaveBeenCalledOnce());
+
+      // Sign in as the second operator while the first save is still pending
+      // (the new session keeps the New Case route, so wait for the shell).
+      await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      const user = await screen.findByLabelText("User");
+      await userEvent.clear(user);
+      await userEvent.type(user, secondOperatorId);
+      await userEvent.click(screen.getByRole("button", { name: /Enter dashboard/ }));
+      await screen.findByRole("button", { name: "Sign out" });
+      await act(async () => {
+        committed = true;
+        commit(1);
+      });
+      await flushReact();
+
+      expect(screen.queryByText(/Saved to offline outbox/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/queued offline/)).not.toBeInTheDocument();
+    } finally {
+      restore();
+    }
+  });
+
   it("overlapping online events send a queued case once and report it once", async () => {
     let finishCreate!: (envelope: CDLCaseSyncEnvelope) => void;
     const createCase = vi.fn().mockImplementationOnce(() => new Promise<CDLCaseSyncEnvelope>((resolve) => { finishCreate = resolve; }));

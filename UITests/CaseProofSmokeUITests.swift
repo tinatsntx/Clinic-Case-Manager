@@ -174,7 +174,19 @@ final class CaseProofPopulatedUITests: XCTestCase {
 
     func testSwipeDeleteCancelKeepsCase() {
         let row = requestSwipeDelete()
-        app.buttons["Cancel"].tap()
+        // On current iPhone simulators the confirmation dialog is presented as a
+        // popover with no Cancel button; tapping outside it cancels.
+        let cancel = app.buttons["Cancel"]
+        if cancel.waitForExistence(timeout: 1) {
+            cancel.tap()
+        } else {
+            let dismissRegion = app.otherElements["PopoverDismissRegion"]
+            if dismissRegion.exists {
+                dismissRegion.tap()
+            } else {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+            }
+        }
         let dismissed = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == false"), object: app.buttons["Delete Case"]
         )

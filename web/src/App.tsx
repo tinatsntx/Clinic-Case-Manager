@@ -833,30 +833,40 @@ function ClinicAppContent({
     });
   }, [outbox]);
 
-  // Replay queued envelopes when the browser comes back online.
+  // Replay queued envelopes when the browser comes back online. A running
+  // replay belongs to the session and outbox that started it (refresh changes
+  // with the session): once either changes or the page unmounts, it no longer
+  // publishes counts or errors and never refreshes with the old client.
   useEffect(() => {
+    let active = true;
     async function handleOnline() {
       try {
         const result = await replayQueued(apiClient, outbox);
+        if (!active) return;
         setOutboxCount(result.remaining);
         if (result.sent > 0 || result.conflicts > 0) {
           setOutboxMessage(replaySummary(result.sent, result.conflicts));
           await refresh();
         }
       } catch (err) {
+        if (!active) return;
         // Cases the server accepted before storage failed are still reported and listed.
         if (err instanceof OutboxReplayStorageError) {
           const { sent, conflicts } = err.partial;
           setOutboxMessage(replaySummary(sent, conflicts));
-          void outbox.count().then(setOutboxCount).catch(() => undefined);
+          void outbox.count().then((count) => { if (active) setOutboxCount(count); }).catch(() => undefined);
           await refresh();
+          if (!active) return;
         }
         // Set after the refresh so a successful list reload does not clear it.
         setError("Queued cases could not be read or updated. Keep this page open and retry when offline storage is available.");
       }
     }
     window.addEventListener("online", handleOnline);
-    return () => window.removeEventListener("online", handleOnline);
+    return () => {
+      active = false;
+      window.removeEventListener("online", handleOnline);
+    };
   }, [apiClient, outbox, refresh]);
 
   useEffect(() => {

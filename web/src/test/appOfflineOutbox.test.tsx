@@ -448,6 +448,34 @@ describe("App offline outbox", () => {
     await waitFor(() => expect(vi.mocked(api.listCases).mock.calls.length).toBeGreaterThan(listCallsBefore));
   });
 
+  it("a replay whose removal settles after sign-out does not refresh or report for the previous account", async () => {
+    const api = makeApi();
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = vi.mocked(openOutbox).mock.results.at(-1)!.value;
+    vi.mocked(outbox.listQueued).mockResolvedValueOnce([
+      { id: 1, envelope: { ...syntheticCase, sync: { ...syntheticCase.sync, stableId: "00000000-0000-4000-8000-00000000f401" } }, queuedAt: "2026-06-01T10:00:00.000Z" }
+    ]);
+    let rejectRemoval!: (error: Error) => void;
+    vi.mocked(outbox.remove).mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { rejectRemoval = reject; }));
+
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => expect(outbox.remove).toHaveBeenCalledTimes(1));
+
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(screen.queryByText("CDL Dashboard")).not.toBeInTheDocument());
+    const listCallsAfterSignOut = vi.mocked(api.listCases).mock.calls.length;
+
+    await act(async () => { rejectRemoval(new Error("synthetic quota failure")); });
+    await flushReact();
+    await flushReact();
+
+    expect(vi.mocked(api.listCases).mock.calls.length).toBe(listCallsAfterSignOut);
+    expect(screen.queryByText(/queued case sent/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Queued cases could not be read or updated/)).not.toBeInTheDocument();
+  });
+
   it("online event triggers replay and shows summary", async () => {
     vi.stubGlobal("navigator", { ...navigator, onLine: false });
 

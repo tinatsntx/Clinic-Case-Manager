@@ -10,6 +10,8 @@ The integration owner records each shared-file claim here before a lane edits it
 |---|---|---|---|
 | `AGENTS.md`, `docs/lanes/` | Single writer: Claude Code (claude-opus-5-5), governance cutover | 2026-11-25 | 2026-11-25 (released with the governance commit; each lane file then belongs to its lane writer) |
 | `sync-backend/src/config.ts`, `.github/workflows/web-sync-ci.yml` (plus Backend-lane `routes/sync.ts`, `db/migrate.ts`, `tests/cdlCaseSync.test.ts`) | Eddie (Grok bot), PR 173. **Not claimed beforehand**; recorded after the fact by the integration owner | none (merged 2026-11-26T15:25:28Z) | 2026-11-26T15:25:28Z (on merge) |
+| `sync-backend/package-lock.json` | Backend lane: Claude Code (claude-opus-5-5), PR 158 lock-only port | 2026-11-26T15:55:05Z | |
+| `.github/workflows/web-sync-ci.yml` | Backend lane: Claude Code (claude-opus-5-5), clinic CI gates in the `backend` job; the Web lane desk-loop step queues behind this | 2026-11-26T15:55:05Z | |
 
 ## Migration numbers
 

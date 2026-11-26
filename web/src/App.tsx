@@ -1251,11 +1251,15 @@ function ClinicAppContent({
   }
 
   async function archiveCase(id: string) {
+    const ownsScope = () => currentOutboxRef.current.scopeKey === outbox.scopeKey;
     try {
       await apiClient.deleteCase(id);
+      if (!ownsScope()) return;
       await refresh();
+      if (!ownsScope()) return;
       setRoute({ name: "cases" });
     } catch {
+      if (!ownsScope()) return;
       setError("Archive failed. Check your role and backend connection.");
     }
   }

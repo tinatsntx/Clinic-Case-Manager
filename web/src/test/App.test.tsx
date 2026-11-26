@@ -4209,6 +4209,32 @@ describe("Clinic Case Manager web app", () => {
     }
   }
 
+  it.each(["succeeds", "fails"] as const)("an Archive that %s after another account signs in leaves that account on its dashboard", async (outcome) => {
+    const secondOperatorId = "synthetic-operator-b";
+    let settleDelete!: () => void;
+    const api = makeApi({
+      me: vi.fn().mockResolvedValue({ id: secondOperatorId, role: "operator", authMode: "dev" }),
+      deleteCase: vi.fn().mockImplementationOnce(() => new Promise<CDLCaseSyncEnvelope>((resolve, reject) => {
+        settleDelete = () => (outcome === "succeeds" ? resolve(cases[0]) : reject(new ApiError(403, null)));
+      }))
+    });
+    render(<App apiClient={api} initialSession={adminSession} />);
+    await openAtCdlCaseDetail();
+    await userEvent.click(screen.getByRole("button", { name: /Archive/i }));
+    await waitFor(() => expect(api.deleteCase).toHaveBeenCalledTimes(1));
+
+    await signInAnotherAccountOnDashboard(secondOperatorId);
+    const pathOnDashboard = window.location.pathname;
+    vi.mocked(api.listCases).mockClear();
+
+    await flushLateWork(settleDelete);
+
+    expect(window.location.pathname).toBe(pathOnDashboard);
+    expect(screen.getByText("CDL Dashboard")).toBeInTheDocument();
+    expect(screen.queryByText(/Archive failed/i)).not.toBeInTheDocument();
+    expect(api.listCases).not.toHaveBeenCalled();
+  });
+
   it("an iPhone import that commits after another account signs in runs no refresh for it", async () => {
     const secondOperatorId = "synthetic-operator-b";
     const api = makeApi({ me: vi.fn().mockResolvedValue({ id: secondOperatorId, role: "operator", authMode: "dev" }) });

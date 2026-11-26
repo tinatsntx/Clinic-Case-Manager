@@ -3990,6 +3990,125 @@ describe("Clinic Case Manager web app", () => {
     expect(payload.sync.updateSource).toBe("web");
   });
 
+  /** Receive harness whose case list and detail reflect the committed PUT. */
+  function makeReceiveApi(overrides: Partial<ApiClient> = {}) {
+    let current = cases;
+    const updateCase = vi.fn().mockImplementation((_id: string, payload: CDLCaseSyncEnvelope) => {
+      const saved = { ...payload, sync: { ...payload.sync, syncVersion: payload.sync.syncVersion + 1 } };
+      current = current.map((item) => (item.record.id === saved.record.id ? saved : item));
+      return Promise.resolve(saved);
+    });
+    return makeApi({
+      listCases: vi.fn().mockImplementation(() => Promise.resolve(current)),
+      getCase: vi.fn().mockImplementation((id: string) => Promise.resolve(current.find((item) => item.record.id === id) ?? current[0])),
+      updateCase,
+      ...overrides
+    });
+  }
+
+  async function openAtCdlCaseDetail() {
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: /CDL Cases/i }));
+    await userEvent.click(screen.getByRole("button", { name: "All" }));
+    await userEvent.click(screen.getByRole("button", { name: "SYNTHETIC, S0000" }));
+    await screen.findByText("Sync / Activity");
+  }
+
+  const receiveButtonName = { completed: /Receive \+ close/i, rework: /Receive \+ rework/i } as const;
+  const receiveStatusLabel = { completed: "Completed", rework: "Rework" } as const;
+
+  it.each([
+    ["completed", "pending"],
+    ["completed", "rejected"],
+    ["rework", "pending"],
+    ["rework", "rejected"]
+  ] as const)("receives and displays %s status while tracking is %s", async (status, tracking) => {
+    const postImprovementEvents = vi.fn().mockImplementation(() =>
+      tracking === "pending" ? new Promise(() => {}) : Promise.reject(new Error("synthetic tracking failure"))
+    );
+    const api = makeReceiveApi({ postImprovementEvents });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await openAtCdlCaseDetail();
+
+    await userEvent.click(screen.getByRole("button", { name: receiveButtonName[status] }));
+
+    await waitFor(() => expect(screen.queryByRole("button", { name: receiveButtonName[status] })).not.toBeInTheDocument());
+    expect(api.updateCase).toHaveBeenCalledTimes(1);
+    expect((api.updateCase as ReturnType<typeof vi.fn>).mock.calls[0][1].record.status).toBe(status);
+    expect(screen.getAllByText(receiveStatusLabel[status]).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Receive failed/i)).not.toBeInTheDocument();
+    // Tracking was attempted with a bounded request and did not decide the outcome.
+    expect(postImprovementEvents).toHaveBeenCalled();
+    expect(postImprovementEvents.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("aborts a tracking POST that is still pending after its deadline", async () => {
+    const postImprovementEvents = vi.fn().mockImplementation(() => new Promise(() => {}));
+    render(<App apiClient={makeReceiveApi({ postImprovementEvents })} initialSession={operatorSession} />);
+    await openAtCdlCaseDetail();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fireEvent.click(screen.getByRole("button", { name: receiveButtonName.completed }));
+    await waitFor(() => expect(postImprovementEvents).toHaveBeenCalled());
+    const signal = postImprovementEvents.mock.calls[0][1]?.signal as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_000); });
+    expect(signal.aborted).toBe(true);
+  });
+
+  it.each(["tracking POST", "run id"] as const)("a synchronous tracking exception still permits Receive (%s)", async (source) => {
+    const postImprovementEvents = vi.fn().mockImplementation(() => {
+      throw new Error("synthetic synchronous tracking failure");
+    });
+    if (source === "run id") {
+      vi.spyOn(globalThis.crypto, "randomUUID").mockImplementation(() => {
+        throw new Error("synthetic run id failure");
+      });
+    }
+    try {
+      const api = makeReceiveApi({ postImprovementEvents });
+      render(<App apiClient={api} initialSession={operatorSession} />);
+      await openAtCdlCaseDetail();
+
+      await userEvent.click(screen.getByRole("button", { name: receiveButtonName.completed }));
+
+      await waitFor(() => expect(api.updateCase).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.queryByRole("button", { name: receiveButtonName.completed })).not.toBeInTheDocument());
+      expect(screen.getAllByText("Completed").length).toBeGreaterThan(0);
+      expect(screen.queryByText(/Receive failed/i)).not.toBeInTheDocument();
+      if (source === "tracking POST") expect(postImprovementEvents).toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("tracking failure preserves the PUT conflict outcome", async () => {
+    const postImprovementEvents = vi.fn().mockImplementation(() => {
+      throw new Error("synthetic synchronous tracking failure");
+    });
+    const updateCase = vi.fn().mockRejectedValue(
+      new ApiError(409, {
+        code: "sync_conflict",
+        stableId: cases[0].record.id,
+        serverSyncVersion: 2,
+        clientBaseSyncVersion: 1,
+        conflictingFields: ["status"],
+        serverRecord: { ...cases[0], sync: { ...cases[0].sync, syncVersion: 2 } },
+        attemptedRecord: cases[0],
+        resolutionRequired: true
+      })
+    );
+    render(<App apiClient={makeReceiveApi({ postImprovementEvents, updateCase })} initialSession={operatorSession} />);
+    await openAtCdlCaseDetail();
+
+    await userEvent.click(screen.getByRole("button", { name: receiveButtonName.rework }));
+
+    expect(await screen.findByText("Sync conflict")).toBeInTheDocument();
+    expect(screen.getByText(/Server version 2/)).toBeInTheDocument();
+    expect(screen.queryByText(/Receive failed/i)).not.toBeInTheDocument();
+    expect(updateCase).toHaveBeenCalledTimes(1);
+    expect(postImprovementEvents).toHaveBeenCalled();
+  });
+
   it("validates create form input", async () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");

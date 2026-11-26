@@ -171,6 +171,7 @@ const improvementBuildVersion = (() => {
     ? candidate
     : "web.local";
 })();
+const IMPROVEMENT_POST_DEADLINE_MS = 3_000;
 
 interface WebBuildMetadata {
   buildId: string;
@@ -415,16 +416,26 @@ function ClinicAppContent({
     [session?.userId, session?.role, session?.backendVerified]
   );
   const recordImprovement = useCallback((draft: ImprovementEventDraft) => {
-    const event = improvementOutbox.enqueue(draft);
-    if (!event || !session?.backendVerified || !apiClient.postImprovementEvents) return;
-    const batch = improvementOutbox.batchEnvelope();
-    void apiClient.postImprovementEvents(batch).then((receipt) => {
-      if (receipt.accepted + receipt.duplicates === batch.events.length) {
-        improvementOutbox.acknowledge(batch.events.map((queued) => queued.eventId));
-      }
-    }).catch(() => {
-      // The event is intentionally retained only in this browser session for a truthful retry.
-    });
+    // Optional tracking is best-effort: it must never throw into, block, or
+    // decide the workflow that records it.
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const event = improvementOutbox.enqueue(draft);
+      if (!event || !session?.backendVerified || !apiClient.postImprovementEvents) return;
+      const batch = improvementOutbox.batchEnvelope();
+      const controller = new AbortController();
+      deadline = setTimeout(() => controller.abort(), IMPROVEMENT_POST_DEADLINE_MS);
+      void apiClient.postImprovementEvents(batch, { signal: controller.signal }).then((receipt) => {
+        if (receipt.accepted + receipt.duplicates === batch.events.length) {
+          improvementOutbox.acknowledge(batch.events.map((queued) => queued.eventId));
+        }
+      }).catch(() => {
+        // The event is intentionally retained only in this browser session for a truthful retry.
+      }).finally(() => clearTimeout(deadline));
+    } catch {
+      clearTimeout(deadline);
+      // Unacknowledged events stay in this session's bounded outbox.
+    }
   }, [apiClient, improvementOutbox, session?.backendVerified]);
   const caseProofSyntheticVisionClient = useMemo<CaseProofSyntheticVisionDemoClient | undefined>(() => {
     if (
@@ -1201,7 +1212,12 @@ function ClinicAppContent({
   }
 
   async function receiveCase(item: CDLCaseSyncEnvelope, status: "completed" | "rework") {
-    const workflowRunId = createImprovementWorkflowRunId();
+    let workflowRunId: string | null = null;
+    try {
+      workflowRunId = createImprovementWorkflowRunId();
+    } catch {
+      // Tracking is optional; Receive proceeds without a run id.
+    }
     const recordCaseImprovement = (event: Omit<ImprovementEventDraft, "workflowRunId">) => {
       if (workflowRunId) recordImprovement({ workflowRunId, ...event });
     };
@@ -1236,6 +1252,8 @@ function ClinicAppContent({
     };
     try {
       const saved = await apiClient.updateCase(item.record.id, payload);
+      // The committed update is shown before any optional tracking runs.
+      setSelectedCase(saved);
       recordCaseImprovement({
         appSurface: "web",
         workflow: "case_management",
@@ -1256,7 +1274,6 @@ function ClinicAppContent({
         configurationVersion: "builtin.v1",
         outcomeCode: "success"
       });
-      setSelectedCase(saved);
       try {
         const audit = await apiClient.auditForCase(item.record.id);
         setAuditEvents(audit);

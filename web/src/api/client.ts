@@ -249,7 +249,10 @@ export interface ApiClient {
   closeCaseProofSyntheticVisionFacilitatedObservation?(
     receipt: SyntheticVisionObservationReceipt
   ): Promise<SyntheticVisionObservationReceipt>;
-  postImprovementEvents?(payload: ImprovementEventBatchV1): Promise<ImprovementBatchReceipt>;
+  postImprovementEvents?(
+    payload: ImprovementEventBatchV1,
+    init?: Pick<RequestInit, "signal">
+  ): Promise<ImprovementBatchReceipt>;
   getImprovementSummary?(): Promise<ImprovementSummary>;
   getImprovementConfig?(): Promise<ImprovementConfig>;
 }
@@ -2529,14 +2532,15 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
           }
         )
       ),
-    postImprovementEvents: async (payload) => {
+    postImprovementEvents: async (payload, init) => {
       if (payload.schemaVersion !== "ccm.improvementEventBatch.v1" || !Array.isArray(payload.events) || !payload.events.length) {
         throw new Error("Invalid improvement event batch");
       }
       const receipt = parseImprovementBatchReceipt(
         await request<unknown>("/v1/improvement/events/batch", {
           method: "POST",
-          body: JSON.stringify(payload)
+          body: JSON.stringify(payload),
+          signal: init?.signal
         })
       );
       if (receipt.accepted + receipt.duplicates !== payload.events.length) {

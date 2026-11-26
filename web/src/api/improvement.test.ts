@@ -45,6 +45,17 @@ describe("ApiClient bounded improvement", () => {
     expect(JSON.stringify(init.body)).not.toMatch(/account|actor|patient|image|ocr|note|raw/i);
   });
 
+  it("passes the caller's abort signal to fetch for the tracking POST", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(202, {
+      schemaVersion: "ccm.improvementEventBatch.v1", accepted: 1, duplicates: 0, expiredPruned: 0
+    }));
+    const controller = new AbortController();
+    await client().postImprovementEvents?.({ schemaVersion: "ccm.improvementEventBatch.v1", events: [event] }, { signal: controller.signal });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://test.local/v1/improvement/events/batch");
+    expect(init.signal).toBe(controller.signal);
+  });
+
   it("does not treat an incomplete receipt as successful", async () => {
     fetchMock.mockResolvedValue(jsonResponse(202, {
       schemaVersion: "ccm.improvementEventBatch.v1", accepted: 0, duplicates: 0, expiredPruned: 0

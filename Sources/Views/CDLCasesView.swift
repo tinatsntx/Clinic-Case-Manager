@@ -16,6 +16,7 @@ private enum CDLListFilter: String, CaseIterable, Identifiable {
     case overdue = "Overdue"
     case review = "Review"
     case receivedToday = "Received Today"
+    case inCabinet = "In Cabinet"
     case dueToday = "Due Today"
     case all = "All"
 
@@ -44,6 +45,7 @@ private struct CDLCaseListMetadata {
     let isReceivedToday: Bool
     let receivedSortDate: Date
     let sortPriority: Int
+    let comboHoldState: CDLComboHoldState?
 }
 
 private struct CDLCasesListData {
@@ -138,6 +140,7 @@ struct CDLCasesView: View {
     @State private var syncStatusRefreshToken: Int = 0
     @State private var currentSyncState: WebCDLSyncState = .empty
     @State private var didScheduleCaseMaintenance: Bool = false
+    @State private var dismissedComboSuggestionKeys: Set<String> = CDLComboCaseService.dismissedSuggestionKeys()
     @FocusState private var searchFieldFocused: Bool
 
     private var filtered: [CDLCaseLog] {
@@ -149,6 +152,10 @@ struct CDLCasesView: View {
         let listData = buildCaseListData()
         let filteredRows = listData.filteredRows
         let syncState = currentSyncState
+        let comboSuggestions = CDLComboCaseService.suggestedGroups(
+            in: rows,
+            dismissedKeys: dismissedComboSuggestionKeys
+        )
 
         NavigationStack {
             List {
@@ -199,6 +206,14 @@ struct CDLCasesView: View {
                             }
                         }
                         .pickerStyle(.menu)
+                    }
+                }
+
+                if !comboSuggestions.isEmpty {
+                    Section("Possible combo case") {
+                        ForEach(comboSuggestions) { suggestion in
+                            comboSuggestionRow(suggestion)
+                        }
                     }
                 }
 
@@ -271,6 +286,9 @@ struct CDLCasesView: View {
                                          }
                                          if metadata?.needsReview == true {
                                              labelBadge("Needs review", tint: ClinicVAColor.statusDueSoon)
+                                         }
+                                         if let comboState = metadata?.comboHoldState {
+                                             labelBadge(comboState.badgeText, tint: comboBadgeTint(comboState))
                                          }
                                          if row.isQueuedForWalkover {
                                              labelBadge("Queued walkover", tint: ClinicVAColor.primaryBlue)
@@ -613,6 +631,7 @@ struct CDLCasesView: View {
         let calendar = Calendar.current
         var metadataByID: [UUID: CDLCaseListMetadata] = [:]
         metadataByID.reserveCapacity(rows.count)
+        let comboStates = CDLComboCaseService.holdStates(in: rows)
 
         for row in rows {
             // Parsing OCR identity text can be expensive; share its result
@@ -649,7 +668,8 @@ struct CDLCasesView: View {
                 needsReview: needsReview,
                 isReceivedToday: receiveActivity.isReceivedToday,
                 receivedSortDate: receiveActivity.sortDate,
-                sortPriority: sortPriority(for: row, isOverdue: isOverdue, needsReview: needsReview)
+                sortPriority: sortPriority(for: row, isOverdue: isOverdue, needsReview: needsReview),
+                comboHoldState: comboStates[row.id]
             )
         }
 
@@ -798,6 +818,8 @@ struct CDLCasesView: View {
             return metadata.needsReview
         case .receivedToday:
             return metadata.isReceivedToday
+        case .inCabinet:
+            return metadata.comboHoldState?.isInCabinet == true
         case .dueToday:
             guard row.status.lowercased() != "completed", let due = row.requestedReturnDate else {
                 return false
@@ -853,11 +875,74 @@ struct CDLCasesView: View {
                 details: summary.isEmpty ? CDLReceiveDisposition.completed.auditSummary : summary
             )
             SheetsService.shared.autoPostIfEnabled(row: row)
+            if let comboGuidance = CDLComboCaseService.receiveGuidance(for: row, in: rows) {
+                listAlertMessage = comboGuidance
+            }
         } catch {
             listAlertMessage = "Failed to mark received: \(error.localizedDescription)"
         }
     }
 
+
+    @ViewBuilder
+    private func comboSuggestionRow(_ suggestion: CDLComboSuggestion) -> some View {
+        let suggestedRows = comboSuggestionRows(suggestion)
+        VStack(alignment: .leading, spacing: 8) {
+            Text("\(suggestedRows.count) cases for the same patient shipped the same day. Are they one combo case?")
+                .font(.subheadline)
+            Text(suggestedRows.map { $0.docCaseId ?? $0.caseType }.joined(separator: " + "))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                Button("Link as combo") {
+                    linkComboSuggestion(suggestion)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("cases.combo.link")
+                Button("Not a combo") {
+                    CDLComboCaseService.dismiss(suggestion)
+                    dismissedComboSuggestionKeys = CDLComboCaseService.dismissedSuggestionKeys()
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("cases.combo.dismiss")
+            }
+            .font(.subheadline.weight(.semibold))
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func comboSuggestionRows(_ suggestion: CDLComboSuggestion) -> [CDLCaseLog] {
+        let ids = Set(suggestion.rowIDs)
+        return CDLComboCaseService.sortedParts(rows.filter { ids.contains($0.id) })
+    }
+
+    private func linkComboSuggestion(_ suggestion: CDLComboSuggestion) {
+        let suggestedRows = comboSuggestionRows(suggestion)
+        let changed = CDLComboCaseService.link(suggestedRows, allRows: rows)
+        guard !changed.isEmpty else { return }
+        do {
+            try modelContext.save()
+            let caseNumbers = suggestedRows.map(CDLComboCaseService.caseLabel).joined(separator: ", ")
+            for row in changed {
+                CDLCaseAuditService.log(action: "combo-linked", row: row, details: "Linked as a combo case with \(caseNumbers)")
+            }
+            AppHaptics.success()
+            listAlertMessage = "Linked as one combo case. When one part comes back, the app will tell you to keep it in the doctor's cabinet until the rest is received."
+        } catch {
+            listAlertMessage = "Failed to link combo case: \(error.localizedDescription)"
+        }
+    }
+
+    private func comboBadgeTint(_ state: CDLComboHoldState) -> Color {
+        switch state {
+        case .inCabinet:
+            return ClinicVAColor.statusDueSoon
+        case .readyForBench:
+            return ClinicVAColor.statusCompleted
+        case .awaitingPart:
+            return ClinicVAColor.primaryBlue
+        }
+    }
 
     private func openReceiveSheet(prefillCaseNumber: String) {
         let trimmed = prefillCaseNumber.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3626,7 +3711,11 @@ struct ReceiveCDLCaseSheet: View {
         pickedProofPhoto = nil
         proofImage = nil
         receivedAt = .now
-        receiveAlertMessage = successMessage
+        if let comboGuidance = CDLComboCaseService.receiveGuidance(for: row, in: rows) {
+            receiveAlertMessage = "\(successMessage)\n\n\(comboGuidance)"
+        } else {
+            receiveAlertMessage = successMessage
+        }
         restoreScannerFocus()
     }
 

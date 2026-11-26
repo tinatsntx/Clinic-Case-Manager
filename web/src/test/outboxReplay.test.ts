@@ -284,6 +284,24 @@ describe("replayQueued", () => {
     expect(await replayQueued(apiClient, first)).toEqual({ sent: 1, conflicts: 0, remaining: 0 });
   });
 
+  it("keeps confirmed counts when the final queue count fails", async () => {
+    const outbox = makeFakeOutbox([
+      makeQueuedItem(1, "00000000-0000-0000-0000-000000001301"),
+      makeQueuedItem(2, "00000000-0000-0000-0000-000000001302")
+    ]);
+    vi.mocked(outbox.count).mockRejectedValueOnce(new Error("synthetic count failure"));
+    const createCase = vi.fn()
+      .mockResolvedValueOnce(makeSyntheticEnvelope("00000000-0000-0000-0000-000000001301"))
+      .mockRejectedValueOnce(new ApiError(409, { code: "sync_conflict", conflictingFields: [] }));
+    const apiClient = makeFakeApiClient(createCase);
+
+    const failure = await replayQueued(apiClient, outbox).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(OutboxReplayStorageError);
+    expect((failure as OutboxReplayStorageError).partial).toEqual({ sent: 1, conflicts: 1 });
+    expect(outbox.remove).toHaveBeenCalledTimes(2);
+  });
+
   it("returns zeros when queue is empty", async () => {
     const outbox = makeFakeOutbox([]);
     const apiClient = makeFakeApiClient((env) => Promise.resolve(env));

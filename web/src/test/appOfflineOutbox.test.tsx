@@ -427,6 +427,27 @@ describe("App offline outbox", () => {
     await waitFor(() => expect(vi.mocked(api.listCases).mock.calls.length).toBeGreaterThan(listCallsBefore));
   });
 
+  it("reports and refreshes confirmed sends when the final queue count fails", async () => {
+    const api = makeApi();
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = vi.mocked(openOutbox).mock.results.at(-1)!.value;
+    await waitFor(() => expect(outbox.count).toHaveBeenCalled());
+    vi.mocked(outbox.listQueued).mockResolvedValueOnce([
+      { id: 1, envelope: { ...syntheticCase, sync: { ...syntheticCase.sync, stableId: "00000000-0000-4000-8000-00000000f301" } }, queuedAt: "2026-06-01T10:00:00.000Z" }
+    ]);
+    vi.mocked(outbox.count).mockRejectedValueOnce(new Error("synthetic count failure"));
+    const listCallsBefore = vi.mocked(api.listCases).mock.calls.length;
+
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+
+    await screen.findByText(/1 queued case sent/);
+    expect(api.createCase).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/re-enter/)).not.toBeInTheDocument();
+    await waitFor(() => expect(vi.mocked(api.listCases).mock.calls.length).toBeGreaterThan(listCallsBefore));
+  });
+
   it("online event triggers replay and shows summary", async () => {
     vi.stubGlobal("navigator", { ...navigator, onLine: false });
 

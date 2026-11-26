@@ -6,7 +6,8 @@
  *   - Success  → remove from queue, count as sent
  *   - 409 conflict → remove from queue, count as conflict (stale stableId; user must re-enter)
  *   - Network/fetch error → stop and keep remainder in queue
- *   - Removal failure → throw OutboxReplayStorageError with the partial counts
+ *   - Removal or final count failure → throw OutboxReplayStorageError with the
+ *     counts confirmed so far
  */
 
 import { ApiError, type ApiClient } from "../api/client";
@@ -18,12 +19,19 @@ export interface ReplayResult {
   remaining: number;
 }
 
-/** Thrown when a processed item could not be removed from offline storage. */
+/**
+ * Thrown when offline storage fails after the server confirmed some items:
+ * a processed item could not be removed, or the remaining count could not be read.
+ */
 export class OutboxReplayStorageError extends Error {
   readonly partial: { sent: number; conflicts: number };
 
-  constructor(partial: { sent: number; conflicts: number }, options?: ErrorOptions) {
-    super("A queued case was processed but could not be removed from offline storage.", options);
+  constructor(
+    partial: { sent: number; conflicts: number },
+    options?: ErrorOptions,
+    message = "A queued case was processed but could not be removed from offline storage."
+  ) {
+    super(message, options);
     this.name = "OutboxReplayStorageError";
     this.partial = partial;
   }
@@ -78,6 +86,16 @@ export async function replayQueued(
     createdButNotRemoved.delete(accepted);
   }
 
-  const remaining = await outbox.count();
+  let remaining: number;
+  try {
+    remaining = await outbox.count();
+  } catch (error) {
+    // The sends and conflicts above are confirmed; keep them for the caller.
+    throw new OutboxReplayStorageError(
+      { sent, conflicts },
+      { cause: error },
+      "Queued cases were processed but the remaining offline queue could not be counted."
+    );
+  }
   return { sent, conflicts, remaining };
 }

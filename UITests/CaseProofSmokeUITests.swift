@@ -181,7 +181,7 @@ final class CaseProofPopulatedUITests: XCTestCase {
             cancel.tap()
         } else {
             let dismissRegion = app.otherElements["PopoverDismissRegion"]
-            if dismissRegion.exists {
+            if dismissRegion.exists && dismissRegion.isHittable {
                 dismissRegion.tap()
             } else {
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()

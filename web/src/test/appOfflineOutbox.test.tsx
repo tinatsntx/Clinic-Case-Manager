@@ -684,6 +684,118 @@ describe("App offline outbox", () => {
     }
   });
 
+  it("an online save that succeeds after another account signs in leaves that account where it is", async () => {
+    const { restore } = await routeSecondOperatorOutbox();
+    try {
+      let finishCreate!: (envelope: CDLCaseSyncEnvelope) => void;
+      const createCase = vi.fn().mockImplementationOnce(() => new Promise<CDLCaseSyncEnvelope>((resolve) => { finishCreate = resolve; }));
+      const api = makeApi({
+        createCase,
+        me: vi.fn().mockResolvedValue({ id: secondOperatorId, role: "operator", authMode: "dev" })
+      });
+      render(<App apiClient={api} initialSession={operatorSession} />);
+      await screen.findByText("CDL Dashboard");
+      await userEvent.click(screen.getByRole("button", { name: /New Case/i }));
+      await userEvent.type(screen.getByLabelText("Provider"), "Synthetic Provider Late Online");
+      await userEvent.type(screen.getByLabelText("Patient identifier"), "LATE, L9022");
+      await userEvent.type(screen.getByLabelText("Case type"), "Crown");
+      await userEvent.click(screen.getByRole("button", { name: /Save/i }));
+      await waitFor(() => expect(createCase).toHaveBeenCalledOnce());
+
+      await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      const user = await screen.findByLabelText("User");
+      await userEvent.clear(user);
+      await userEvent.type(user, secondOperatorId);
+      await userEvent.click(screen.getByRole("button", { name: /Enter dashboard/ }));
+      await screen.findByRole("button", { name: "Sign out" });
+      const pathAfterSignIn = window.location.pathname;
+      vi.mocked(api.getCase).mockClear();
+      await act(async () => {
+        finishCreate({ ...syntheticCase, record: { ...syntheticCase.record, id: "00000000-0000-4000-8000-00000000f522" } });
+      });
+      await flushReact();
+
+      expect(window.location.pathname).toBe(pathAfterSignIn);
+      expect(api.getCase).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
+
+  it("an online save that fails after another account signs in shows that account no error", async () => {
+    const { restore } = await routeSecondOperatorOutbox();
+    try {
+      let failCreate!: (error: Error) => void;
+      const createCase = vi.fn().mockImplementationOnce(() => new Promise<CDLCaseSyncEnvelope>((_resolve, reject) => { failCreate = reject; }));
+      const api = makeApi({
+        createCase,
+        me: vi.fn().mockResolvedValue({ id: secondOperatorId, role: "operator", authMode: "dev" })
+      });
+      render(<App apiClient={api} initialSession={operatorSession} />);
+      await screen.findByText("CDL Dashboard");
+      await userEvent.click(screen.getByRole("button", { name: /New Case/i }));
+      await userEvent.type(screen.getByLabelText("Provider"), "Synthetic Provider Late Failure");
+      await userEvent.type(screen.getByLabelText("Patient identifier"), "LATE, L9023");
+      await userEvent.type(screen.getByLabelText("Case type"), "Crown");
+      await userEvent.click(screen.getByRole("button", { name: /Save/i }));
+      await waitFor(() => expect(createCase).toHaveBeenCalledOnce());
+
+      await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      const user = await screen.findByLabelText("User");
+      await userEvent.clear(user);
+      await userEvent.type(user, secondOperatorId);
+      await userEvent.click(screen.getByRole("button", { name: /Enter dashboard/ }));
+      await screen.findByRole("button", { name: "Sign out" });
+      await act(async () => {
+        failCreate(new ApiError(500, null));
+      });
+      await flushReact();
+
+      expect(screen.queryByText(/Save failed/)).not.toBeInTheDocument();
+    } finally {
+      restore();
+    }
+  });
+
+  it("an offline save that commits after the same account signs back in shows its queued count", async () => {
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const sharedOutbox = openOutbox("synthetic-first-scope");
+    // The real openOutbox returns a new object over the same storage on each call.
+    vi.mocked(openOutbox).mockImplementation(() => ({ ...sharedOutbox }));
+    try {
+      vi.stubGlobal("navigator", { ...navigator, onLine: false });
+      let committed = false;
+      let commit!: (id: number) => void;
+      vi.mocked(sharedOutbox.enqueue).mockImplementationOnce(() => new Promise<number>((resolve) => { commit = resolve; }));
+      vi.mocked(sharedOutbox.count).mockImplementation(async () => (committed ? 1 : 0));
+      const api = makeApi({ createCase: vi.fn().mockRejectedValue(new TypeError("Failed to fetch")) });
+      render(<App apiClient={api} initialSession={operatorSession} />);
+      await screen.findByText("CDL Dashboard");
+      await userEvent.click(screen.getByRole("button", { name: /New Case/i }));
+      await userEvent.type(screen.getByLabelText("Provider"), "Synthetic Provider Same Account");
+      await userEvent.type(screen.getByLabelText("Patient identifier"), "SAME, S9024");
+      await userEvent.type(screen.getByLabelText("Case type"), "Crown");
+      await userEvent.click(screen.getByRole("button", { name: /Save/i }));
+      await waitFor(() => expect(sharedOutbox.enqueue).toHaveBeenCalledOnce());
+
+      await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      const user = await screen.findByLabelText("User");
+      await userEvent.clear(user);
+      await userEvent.type(user, operatorSession.userId);
+      await userEvent.click(screen.getByRole("button", { name: /Enter dashboard/ }));
+      await screen.findByRole("button", { name: "Sign out" });
+      await act(async () => {
+        committed = true;
+        commit(1);
+      });
+      await flushReact();
+
+      expect(await screen.findByText(/1 queued offline/)).toBeInTheDocument();
+    } finally {
+      vi.mocked(openOutbox).mockImplementation(() => sharedOutbox);
+    }
+  });
+
   it("overlapping online events send a queued case once and report it once", async () => {
     let finishCreate!: (envelope: CDLCaseSyncEnvelope) => void;
     const createCase = vi.fn().mockImplementationOnce(() => new Promise<CDLCaseSyncEnvelope>((resolve) => { finishCreate = resolve; }));

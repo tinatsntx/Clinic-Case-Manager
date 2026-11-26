@@ -820,8 +820,8 @@ function ClinicAppContent({
 
   // Outbox status belongs to one scope: a new scope (sign-out, another account)
   // starts with no banner and a zero count, and a count from an earlier scope
-  // never lands after it. currentOutboxRef lets a late offline save check that
-  // its outbox is still the current one before publishing status.
+  // never lands after it. currentOutboxRef lets a late save check that its
+  // account scope is still the current one before publishing status.
   const currentOutboxRef = useRef(outbox);
   useEffect(() => {
     currentOutboxRef.current = outbox;
@@ -1200,14 +1200,20 @@ function ClinicAppContent({
     setConflict(null);
     setError(null);
     setOutboxMessage(null);
+    // A save that settles after sign-out or another sign-in still answers its
+    // form but publishes nothing to the next session. Ownership is by account
+    // scope, so the same account signing back in still sees its own result.
+    const ownsScope = () => currentOutboxRef.current.scopeKey === outbox.scopeKey;
     try {
       const saved = selectedCase ? await apiClient.updateCase(payload.record.id, payload) : await apiClient.createCase(payload);
+      if (!ownsScope()) return true;
       await refresh();
+      if (!ownsScope()) return true;
       setRoute({ name: "detail", id: saved.record.id });
       return true;
     } catch (err) {
       if (err instanceof ApiError && isConflict(err.body)) {
-        setConflict(err.body);
+        if (ownsScope()) setConflict(err.body);
         return false;
       }
       // For new cases only: if this is a network failure (TypeError from fetch)
@@ -1217,25 +1223,22 @@ function ClinicAppContent({
         err instanceof TypeError &&
         (navigator.onLine === false || !navigator.onLine)
       ) {
-        // A save that settles after sign-out or another sign-in still answers
-        // its form but publishes nothing to the next session.
-        const ownsOutbox = () => currentOutboxRef.current === outbox;
         try {
           await outbox.enqueue(payload);
         } catch {
-          if (ownsOutbox()) setError("Save failed. Offline storage could not save the case. Your entries are still here; keep this page open and retry.");
+          if (ownsScope()) setError("Save failed. Offline storage could not save the case. Your entries are still here; keep this page open and retry.");
           return false;
         }
         // A failed count must not turn a committed write into an apparent failure.
         const nextCount = await outbox.count().catch(() => null);
-        if (!ownsOutbox()) return true;
+        if (!ownsScope()) return true;
         if (nextCount !== null) setOutboxCount(nextCount);
         setOutboxMessage(`Saved to offline outbox – will send when back online${nextCount === null ? "" : ` (${nextCount} queued)`}`);
         // Stay on the form (do not navigate) — the case is not on the backend yet.
         // The form's own setSaving(false) will be called by CaseFormPage after onSubmit resolves.
         return true;
       }
-      setError("Save failed. The backend did not accept the case.");
+      if (ownsScope()) setError("Save failed. The backend did not accept the case.");
       return false;
     }
   }

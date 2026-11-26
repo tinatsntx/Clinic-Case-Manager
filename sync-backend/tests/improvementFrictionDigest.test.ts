@@ -507,6 +507,15 @@ class SimulatedDigestStore implements ImprovementStore {
   async recordSafetySignal(): Promise<never> {
     throw new Error("not used by the digest");
   }
+  async getOpportunitySnapshot(): Promise<never> {
+    throw new Error("not used by the digest");
+  }
+  async recordAnalysisCandidate(): Promise<never> {
+    throw new Error("not used by the digest");
+  }
+  async withExclusiveAnalysisRun(): Promise<never> {
+    throw new Error("not used by the digest");
+  }
 }
 
 function enabledConfig(overrides: Partial<AppConfig> = {}): AppConfig {

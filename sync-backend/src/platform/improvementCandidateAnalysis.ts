@@ -203,6 +203,11 @@ const runtimeConfigByProblem: Readonly<
   }
 };
 
+/** Configuration versions the analysis can propose; every other version counts toward the baseline. */
+export const improvementRuntimeProposalVersions: readonly string[] = Object.freeze(
+  Object.values(runtimeConfigByProblem).map((proposal) => proposal.configVersion)
+);
+
 function deepFreeze<T>(value: T): T {
   if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
     Object.freeze(value);

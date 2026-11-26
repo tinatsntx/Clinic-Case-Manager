@@ -3,9 +3,14 @@ import {
   improvementEventBatchSchema,
   improvementEventBatchSchemaVersion,
   improvementEventInputSchema,
-  improvementEventSchemaVersion
+  improvementEventSchemaVersion,
+  improvementReleaseInputSchema,
+  improvementSafetySignalSchema,
+  maxClientTimestampLength
 } from "../src/platform/improvementContracts";
 import { deriveImprovementContributorHash } from "../src/platform/improvementStore";
+import { offsetDatetimeStringSchema } from "../src/validation/offsetDatetime";
+import { zod3AcceptedOffsetDatetimes, zod3RejectedOffsetDatetimes } from "./helpers/zod3OffsetDatetimeCases";
 
 function validEvent() {
   return {
@@ -97,6 +102,91 @@ describe("bounded improvement public contracts", () => {
         events: [event]
       }).success
     ).toBe(false);
+  });
+
+  it("applies one PostgreSQL-representability and length bound to every client timestamp field", () => {
+    const signal = {
+      schemaVersion: "ccm.improvementSafetySignal.v1",
+      signalId: "60000000-0000-4000-8000-000000000006",
+      occurredAt: "2026-01-01T00:00:00Z",
+      configurationVersion: "bounded.v1",
+      signalType: "data_ambiguity_detected",
+      evaluatorVersion: "evaluator.v1"
+    };
+    const release = {
+      schemaVersion: "1.0.0",
+      releaseId: "90000000-0000-4000-8000-000000000009",
+      candidateId: "50000000-0000-4000-8000-000000000005",
+      stage: "synthetic",
+      expectedCandidateRevision: 1,
+      expiresAt: "2026-09-20T00:00:00Z"
+    };
+    const atLimit = `2000-01-01T00:00:00.${"0".repeat(maxClientTimestampLength - 21)}Z`;
+    expect(atLimit).toHaveLength(maxClientTimestampLength);
+    const cases: Array<[string, (value: string) => boolean]> = [
+      ["event occurredAt", (value) => improvementEventInputSchema.safeParse({ ...validEvent(), occurredAt: value }).success],
+      ["safety signal occurredAt", (value) => improvementSafetySignalSchema.safeParse({ ...signal, occurredAt: value }).success],
+      ["release expiresAt", (value) => improvementReleaseInputSchema.safeParse({ ...release, expiresAt: value }).success]
+    ];
+    for (const [label, accepts] of cases) {
+      expect(accepts("2026-01-01T00:00:00Z"), label).toBe(true);
+      expect(accepts(atLimit), label).toBe(true);
+      expect(accepts(`${atLimit.slice(0, -1)}0Z`), label).toBe(false);
+      expect(accepts(`2000-01-01T00:00:00.${"0".repeat(200)}Z`), label).toBe(false);
+      expect(accepts("0000-01-01T00:00:00Z"), label).toBe(false);
+      expect(accepts("2026-01-01T00:00:00+16:00"), label).toBe(false);
+    }
+  });
+
+  // Valid on both Zod 3.25.x (release branch from bd83734 pins 3.25.76) and Zod 4 (main): the
+  // oversized literal stops at the length schema, so the only issue is too_big on either major.
+  it("stops at the length bound: an oversized timestamp reports only too_big (no datetime or refinement check runs)", () => {
+    const oversizedInvalid = "x".repeat(maxClientTimestampLength + 1);
+    const oversizedWellFormed = `2000-01-01T00:00:00.${"0".repeat(200)}Z`;
+    const issueCodes = (result: { success: boolean; error?: { issues: Array<{ code: string; path: PropertyKey[] }> } }, field: string) =>
+      result.error?.issues.filter((issue) => issue.path.at(-1) === field).map((issue) => issue.code);
+    for (const value of [oversizedInvalid, oversizedWellFormed]) {
+      expect(issueCodes(improvementEventInputSchema.safeParse({ ...validEvent(), occurredAt: value }), "occurredAt")).toEqual([
+        "too_big"
+      ]);
+      expect(
+        issueCodes(
+          improvementReleaseInputSchema.safeParse({
+            schemaVersion: "1.0.0",
+            releaseId: "90000000-0000-4000-8000-000000000009",
+            candidateId: "50000000-0000-4000-8000-000000000005",
+            stage: "synthetic",
+            expectedCandidateRevision: 1,
+            expiresAt: value
+          }),
+          "expiresAt"
+        )
+      ).toEqual(["too_big"]);
+    }
+    // A short invalid literal still reaches the datetime check: exactly one issue, the datetime
+    // format failure (invalid_format from the shared Zod 3.25.76-equivalent regex), never too_big.
+    const shortInvalid = issueCodes(improvementEventInputSchema.safeParse({ ...validEvent(), occurredAt: "2026-01-01Tbad" }), "occurredAt");
+    expect(shortInvalid).toEqual(["invalid_format"]);
+    // A short, well-formed but unstorable literal reaches the refinement ("custom" on both majors).
+    expect(issueCodes(improvementEventInputSchema.safeParse({ ...validEvent(), occurredAt: "0000-01-01T00:00:00Z" }), "occurredAt")).toEqual([
+      "custom"
+    ]);
+  });
+
+  // The zod 3.25.76 -> 4 upgrade must not change which timestamps are accepted: Zod 4's own
+  // datetime({ offset: true }) rejects the no-seconds and colonless-offset forms Zod 3 accepted.
+  it.each(zod3AcceptedOffsetDatetimes)("accepts the Zod 3.25.76 datetime form: %s", (_label, value) => {
+    expect(offsetDatetimeStringSchema.safeParse(value).success).toBe(true);
+    expect(improvementEventInputSchema.safeParse({ ...validEvent(), occurredAt: value }).success).toBe(true);
+  });
+
+  it.each(zod3RejectedOffsetDatetimes)("rejects, with exactly one invalid_format issue, the form Zod 3.25.76 rejected: %s", (_label, value) => {
+    expect(offsetDatetimeStringSchema.safeParse(value).success).toBe(false);
+    const result = improvementEventInputSchema.safeParse({ ...validEvent(), occurredAt: value });
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.filter((issue) => issue.path.at(-1) === "occurredAt").map((issue) => issue.code)).toEqual([
+      "invalid_format"
+    ]);
   });
 
   it("rejects a generic or mismatched batch schema", () => {

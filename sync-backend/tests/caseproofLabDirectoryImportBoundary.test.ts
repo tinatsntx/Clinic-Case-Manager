@@ -198,6 +198,10 @@ const approvedRuntimePlatformImports = [
     relativePath: "sync-backend/src/routes/improvement.ts"
   },
   {
+    modulePath: "../platform/improvementAnalysisRun",
+    relativePath: "sync-backend/src/routes/improvement.ts"
+  },
+  {
     modulePath: "../platform/improvementContracts",
     relativePath: "sync-backend/src/routes/improvement.ts"
   },

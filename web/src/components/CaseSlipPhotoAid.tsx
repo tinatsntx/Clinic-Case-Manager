@@ -307,7 +307,9 @@ export function CaseSlipPhotoAid({
   }, [extractAvailable]);
 
   useEffect(() => {
-    if (discardScanKey) invalidateScan();
+    if (!discardScanKey) return;
+    invalidateScan();
+    setScanError(null);
   }, [discardScanKey]);
 
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {

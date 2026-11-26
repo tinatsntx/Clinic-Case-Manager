@@ -736,6 +736,30 @@ describe("CaseFormPage scan-and-fill behaviour", () => {
     expect(screen.getByRole("button", { name: /scan photo and fill/i })).toBeEnabled();
   });
 
+  it("'Clear scan fills' during a retry notice cancels the retry and clears the notice", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const extractCaseFields = vi.fn()
+        .mockResolvedValueOnce(makeExtractResponse())
+        .mockRejectedValue(new TypeError("synthetic transient failure"));
+      renderFormPage({ apiClient: makeApiClient({ extractCaseFields }) as never });
+      fireEvent.change(screen.getByLabelText("Add case slip photo (reference only)"), { target: { files: [syntheticImageFile()] } });
+      fireEvent.click(screen.getByRole("button", { name: /scan photo and fill/i }));
+      await waitFor(() => expect(screen.getByLabelText(/Provider/i)).toHaveValue("Dr. Jones"));
+
+      fireEvent.click(screen.getByRole("button", { name: /scan photo and fill/i }));
+      await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/warming up/i));
+      fireEvent.click(screen.getByRole("button", { name: /clear scan fills/i }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(4_001); });
+
+      expect(extractCaseFields).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByLabelText(/Provider/i)).toHaveValue("");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows 'please review' hint on low-confidence (< 0.85) fields", async () => {
     await triggerScan(
       makeExtractResponse({

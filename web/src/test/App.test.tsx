@@ -19,6 +19,8 @@ import type {
   Session,
   TaskItemEnvelope
 } from "../types";
+import type { ImprovementBatchReceipt, ImprovementEventBatchV1 } from "../improvement/contracts";
+import { SessionImprovementOutbox } from "../improvement/sessionImprovementOutbox";
 
 const operatorSession: Session = {
   userId: "synthetic-operator",
@@ -4017,29 +4019,69 @@ describe("Clinic Case Manager web app", () => {
   const receiveButtonName = { completed: /Receive \+ close/i, rework: /Receive \+ rework/i } as const;
   const receiveStatusLabel = { completed: "Completed", rework: "Rework" } as const;
 
+  /** The detail header's status pill (the timeline always has a "Completed" step label). */
+  function detailStatusPill() {
+    const pill = document.querySelector(".page-header .status-cluster .status-pill");
+    if (!pill) throw new Error("detail status pill not rendered");
+    return pill;
+  }
+
   it.each([
     ["completed", "pending"],
+    ["completed", "rejected late"],
     ["completed", "rejected"],
     ["rework", "pending"],
+    ["rework", "rejected late"],
     ["rework", "rejected"]
   ] as const)("receives and displays %s status while tracking is %s", async (status, tracking) => {
-    const postImprovementEvents = vi.fn().mockImplementation(() =>
-      tracking === "pending" ? new Promise(() => {}) : Promise.reject(new Error("synthetic tracking failure"))
-    );
-    const api = makeReceiveApi({ postImprovementEvents });
-    render(<App apiClient={api} initialSession={operatorSession} />);
-    await openAtCdlCaseDetail();
+    const pending: Array<{ batch: ImprovementEventBatchV1; resolve: (receipt: ImprovementBatchReceipt) => void; reject: (error: Error) => void }> = [];
+    const postImprovementEvents = vi.fn().mockImplementation((batch: ImprovementEventBatchV1) => {
+      if (tracking === "rejected") return Promise.reject(new Error("synthetic tracking failure"));
+      return new Promise<ImprovementBatchReceipt>((resolve, reject) => { pending.push({ batch, resolve, reject }); });
+    });
+    const acknowledge = vi.spyOn(SessionImprovementOutbox.prototype, "acknowledge");
+    try {
+      const api = makeReceiveApi({ postImprovementEvents });
+      render(<App apiClient={api} initialSession={operatorSession} />);
+      await openAtCdlCaseDetail();
+      expect(detailStatusPill()).not.toHaveTextContent(receiveStatusLabel[status]);
 
-    await userEvent.click(screen.getByRole("button", { name: receiveButtonName[status] }));
+      await userEvent.click(screen.getByRole("button", { name: receiveButtonName[status] }));
 
-    await waitFor(() => expect(screen.queryByRole("button", { name: receiveButtonName[status] })).not.toBeInTheDocument());
-    expect(api.updateCase).toHaveBeenCalledTimes(1);
-    expect((api.updateCase as ReturnType<typeof vi.fn>).mock.calls[0][1].record.status).toBe(status);
-    expect(screen.getAllByText(receiveStatusLabel[status]).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/Receive failed/i)).not.toBeInTheDocument();
-    // Tracking was attempted with a bounded request and did not decide the outcome.
-    expect(postImprovementEvents).toHaveBeenCalled();
-    expect(postImprovementEvents.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
+      const expectReceived = () => {
+        expect(screen.queryByRole("button", { name: receiveButtonName[status] })).not.toBeInTheDocument();
+        expect(detailStatusPill()).toHaveTextContent(receiveStatusLabel[status]);
+        expect(screen.queryByText(/Receive failed/i)).not.toBeInTheDocument();
+        expect(api.updateCase).toHaveBeenCalledTimes(1);
+      };
+      await waitFor(expectReceived);
+      expect((api.updateCase as ReturnType<typeof vi.fn>).mock.calls[0][1].record.status).toBe(status);
+      // Tracking was attempted with a bounded request and did not decide the outcome.
+      expect(postImprovementEvents).toHaveBeenCalled();
+      expect(postImprovementEvents.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
+      expect(acknowledge).not.toHaveBeenCalled();
+
+      // Tracking that settles after Receive has published leaves the result unchanged.
+      await act(async () => {
+        for (const call of pending) {
+          if (tracking === "pending") {
+            call.resolve({ schemaVersion: "ccm.improvementEventBatch.v1", accepted: call.batch.events.length, duplicates: 0, expiredPruned: 0 });
+          } else {
+            call.reject(new Error("synthetic late tracking failure"));
+          }
+        }
+      });
+      expectReceived();
+      if (tracking === "pending") {
+        expect(pending.length).toBeGreaterThan(0);
+        for (const call of pending) expect(acknowledge).toHaveBeenCalledWith(call.batch.events.map((event) => event.eventId));
+      } else {
+        // Unacknowledged events stay in the session outbox for a later retry.
+        expect(acknowledge).not.toHaveBeenCalled();
+      }
+    } finally {
+      acknowledge.mockRestore();
+    }
   });
 
   it("aborts a tracking POST that is still pending after its deadline", async () => {
@@ -4073,7 +4115,7 @@ describe("Clinic Case Manager web app", () => {
 
       await waitFor(() => expect(api.updateCase).toHaveBeenCalledTimes(1));
       await waitFor(() => expect(screen.queryByRole("button", { name: receiveButtonName.completed })).not.toBeInTheDocument());
-      expect(screen.getAllByText("Completed").length).toBeGreaterThan(0);
+      expect(detailStatusPill()).toHaveTextContent("Completed");
       expect(screen.queryByText(/Receive failed/i)).not.toBeInTheDocument();
       if (source === "tracking POST") expect(postImprovementEvents).toHaveBeenCalled();
     } finally {

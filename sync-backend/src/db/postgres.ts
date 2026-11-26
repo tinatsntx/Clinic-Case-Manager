@@ -12,25 +12,27 @@ import type { PendingReviewBatch, PendingReviewItem, PendingReviewResolutionRequ
 import type { PatientEnvelope } from "../validation/patient";
 import type { TaskItemEnvelope } from "../validation/taskItem";
 import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
-import type {
-  CaseStore,
-  CaseSyncPage,
-  CaseSyncPageOptions,
-  DoctorContactStore,
-  ImportSessionUpdate,
-  ImportSessionUpdateOptions,
-  IPhoneImportSessionRecord,
-  LabWorkLogStore,
-  OperationalAssetStore,
-  PatientStore,
-  PendingReviewProjection,
-  PendingReviewStore,
-  SaveCaseOptions,
-  SaveLabWorkLogOptions,
-  SavePatientOptions,
-  SaveTaskItemOptions,
-  StoredResolutionRequest,
-  TaskItemStore
+import {
+  assertCaseArchiveTransitionAudit,
+  type CaseArchiveTransition,
+  type CaseStore,
+  type CaseSyncPage,
+  type CaseSyncPageOptions,
+  type DoctorContactStore,
+  type ImportSessionUpdate,
+  type ImportSessionUpdateOptions,
+  type IPhoneImportSessionRecord,
+  type LabWorkLogStore,
+  type OperationalAssetStore,
+  type PatientStore,
+  type PendingReviewProjection,
+  type PendingReviewStore,
+  type SaveCaseOptions,
+  type SaveLabWorkLogOptions,
+  type SavePatientOptions,
+  type SaveTaskItemOptions,
+  type StoredResolutionRequest,
+  type TaskItemStore
 } from "./types";
 
 type CaseRow = Record<string, unknown>;
@@ -554,6 +556,34 @@ function rowToPendingReviewItem(row: CaseRow): PendingReviewItem {
   };
 }
 
+export function caseArchiveTransitionSql(kind: CaseArchiveTransition["kind"]): string {
+  const archiveStatePredicate = kind === "archive" ? "deleted_at IS NULL" : "deleted_at IS NOT NULL";
+  const nextDeletedAt = kind === "archive" ? "$3::timestamptz" : "NULL";
+  return `WITH transitioned AS (
+      UPDATE cdl_cases SET
+        deleted_at = ${nextDeletedAt},
+        updated_at = $3::timestamptz,
+        sync_version = sync_version + 1,
+        base_sync_version = sync_version,
+        update_source = $4,
+        source_device_id = $5,
+        updated_by_user_id = $6,
+        conflict_metadata = 'null'::jsonb,
+        sync_xid = pg_current_xact_id()
+      WHERE stable_id = $1 AND sync_version = $2 AND ${archiveStatePredicate}
+      RETURNING *
+    ), transition_audit AS (
+      INSERT INTO audit_events (
+        id, actor_id, role, action, record_id, source_client, timestamp, changed_fields
+      )
+      SELECT $7, $6, $8, $9, transitioned.stable_id, $10, $3::timestamptz, $11
+      FROM transitioned
+      RETURNING id
+    )
+    SELECT transitioned.*, (SELECT count(*) FROM transition_audit) AS archive_transition_audit_rows
+    FROM transitioned`;
+}
+
 export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore {
   private readonly pool: QueryablePool;
 
@@ -778,6 +808,38 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
       values
     );
     return result.rows[0] ? rowToEnvelope(result.rows[0]) : null;
+  }
+
+  async applyCaseArchiveTransition(transition: CaseArchiveTransition): Promise<CDLCaseSyncEnvelope | null> {
+    assertCaseArchiveTransitionAudit(transition);
+    const audit = transition.audit;
+    // ONE statement: the audit row is inserted only from the UPDATE's RETURNING row, so a stale
+    // version or wrong archive state inserts nothing, and a failed audit insert (constraint or key
+    // violation) fails the whole statement and rolls the case update back.
+    const result = await this.pool.query(
+      caseArchiveTransitionSql(transition.kind),
+      [
+        transition.stableId,
+        transition.expectedSyncVersion,
+        transition.timestamp,
+        transition.updateSource,
+        transition.sourceDeviceId,
+        audit.actorId,
+        audit.id,
+        audit.role,
+        audit.action,
+        audit.sourceClient,
+        audit.changedFields
+      ]
+    );
+    const row = result.rows[0];
+    if (!row) {
+      return null;
+    }
+    if (Number(row.archive_transition_audit_rows) !== 1) {
+      throw new Error("Archive transition audit row was not written.");
+    }
+    return rowToEnvelope(row);
   }
 
   async casesSince(since?: string): Promise<CDLCaseSyncEnvelope[]> {

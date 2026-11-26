@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
 import { testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
+import { CDLCaseSyncService } from "../src/services/cdlCaseSyncService";
+import type { CaseArchiveTransition } from "../src/db/types";
 import type { CDLCaseSyncEnvelope } from "../src/types";
 import { zod3AcceptedOffsetDatetimes, zod3RejectedOffsetDatetimes } from "./helpers/zod3OffsetDatetimeCases";
 
@@ -1066,5 +1068,190 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
     expect(response.json()).toEqual({ error: "validation_failed" });
     expect(response.body).not.toContain(oversizedDeviceId);
     await app.close();
+  });
+});
+
+class ConcurrentWriteBeforeArchiveStore extends MemoryCaseStore {
+  private interleaved = false;
+
+  override async applyCaseArchiveTransition(transition: CaseArchiveTransition): Promise<CDLCaseSyncEnvelope | null> {
+    if (!this.interleaved) {
+      this.interleaved = true;
+      const current = (await this.getCase(transition.stableId))!;
+      await this.saveCase(
+        {
+          ...current,
+          record: { ...current.record, status: "rework" },
+          sync: { ...current.sync, syncVersion: current.sync.syncVersion + 1, baseSyncVersion: current.sync.syncVersion }
+        },
+        { expectedSyncVersion: current.sync.syncVersion }
+      );
+    }
+    return super.applyCaseArchiveTransition(transition);
+  }
+}
+
+describe("iPhone CDL case archive transition", () => {
+  async function push(app: ReturnType<typeof appWithStore>, change: Record<string, unknown>, headers = operatorHeaders) {
+    return app.inject({ method: "POST", url: "/v1/sync/cdl-cases/push", headers, payload: pushBody(change) });
+  }
+
+  async function pull(app: ReturnType<typeof appWithStore>, stableIds?: string[]) {
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/pull",
+      headers: viewerHeaders,
+      payload: stableIds ? { clientId: "iphone-test-device", stableIds } : { clientId: "iphone-test-device" }
+    });
+    return response.json();
+  }
+
+  function caseHistory(store: MemoryCaseStore, stableId: string) {
+    return store.listAuditEvents(stableId);
+  }
+
+  it("writes exactly one iphone_sync_archive history entry per accepted phone archive", async () => {
+    const store = new MemoryCaseStore([envelope(1), envelope(2)]);
+    const app = appWithStore(store);
+
+    const byOperator = await push(app, archiveChange(envelope(1), 1));
+    const byAdmin = await push(app, archiveChange(envelope(2), 1), adminHeaders);
+
+    expect(byOperator.json().accepted[0]).toMatchObject({ stableId: uuid(1), status: "archived", syncVersion: 2 });
+    expect(byAdmin.json().accepted[0]).toMatchObject({ stableId: uuid(2), status: "archived", syncVersion: 2 });
+    const tombstone = byOperator.json().accepted[0].tombstone;
+    expect(await caseHistory(store, uuid(1))).toEqual([
+      expect.objectContaining({
+        action: "iphone_sync_archive",
+        actorId: "synthetic-operator",
+        role: "operator",
+        sourceClient: "iphone-sync",
+        timestamp: tombstone.updatedAt,
+        changedFields: ["deletedAt"]
+      })
+    ]);
+    expect(tombstone.deletedAt).toBe(tombstone.updatedAt);
+    expect(await caseHistory(store, uuid(2))).toEqual([
+      expect.objectContaining({ action: "iphone_sync_archive", actorId: "synthetic-admin", role: "admin" })
+    ]);
+    expect((await store.getCase(uuid(1)))!.sync).toMatchObject({
+      updateSource: "iphone",
+      sourceDeviceId: "iphone-test-device",
+      updatedByUserId: "synthetic-operator"
+    });
+    await app.close();
+  });
+
+  it("treats a retried phone archive as unchanged and writes no additional history", async () => {
+    const store = new MemoryCaseStore([envelope(1)]);
+    const app = appWithStore(store);
+
+    const first = await push(app, archiveChange(envelope(1), 1));
+    const retry = await push(app, archiveChange(envelope(1), 1));
+
+    expect(first.json().accepted[0].status).toBe("archived");
+    expect(retry.json().accepted[0]).toMatchObject({ status: "unchanged", syncVersion: 2 });
+    expect(retry.json().accepted[0].tombstone).toEqual(first.json().accepted[0].tombstone);
+    expect((await caseHistory(store, uuid(1))).map((event) => event.action)).toEqual(["iphone_sync_archive"]);
+    await app.close();
+  });
+
+  it("reports a stale phone archive as a conflict without archiving or auditing it", async () => {
+    const current = envelope(1, { sync: { ...envelope(1).sync, syncVersion: 3, baseSyncVersion: 2, updatedAt: iso(30) } });
+    const store = new MemoryCaseStore([current]);
+    const app = appWithStore(store);
+
+    const stale = await push(app, archiveChange(current, 2));
+
+    expect(stale.json().accepted).toEqual([]);
+    expect(stale.json().conflicts[0]).toMatchObject({ stableId: uuid(1), operation: "archive", serverSyncVersion: 3 });
+    expect((await store.getCase(uuid(1)))!.sync).toMatchObject({ syncVersion: 3, deletedAt: null });
+    expect((await caseHistory(store, uuid(1))).map((event) => event.action)).toEqual(["iphone_sync_conflict"]);
+    await app.close();
+  });
+
+  it("never archives a newer version written after the phone's base was checked", async () => {
+    const store = new ConcurrentWriteBeforeArchiveStore([envelope(1)]);
+    const app = appWithStore(store);
+
+    const response = await push(app, archiveChange(envelope(1), 1));
+
+    expect(response.json().accepted).toEqual([]);
+    expect(response.json().conflicts[0]).toMatchObject({
+      stableId: uuid(1),
+      operation: "archive",
+      reason: "sync_version_mismatch",
+      serverSyncVersion: 2,
+      clientBaseSyncVersion: 1
+    });
+    const latest = await store.getCase(uuid(1));
+    expect(latest!.sync).toMatchObject({ syncVersion: 2, deletedAt: null });
+    expect(latest!.record.status).toBe("rework");
+    expect((await caseHistory(store, uuid(1))).map((event) => event.action)).toEqual(["iphone_sync_conflict"]);
+    await app.close();
+  });
+
+  it("emits a tombstone after archive and an active envelope after admin unarchive", async () => {
+    const store = new MemoryCaseStore([envelope(1)]);
+    const app = appWithStore(store);
+
+    const archived = await push(app, archiveChange(envelope(1), 1));
+    const afterArchive = await pull(app);
+    expect(afterArchive.tombstones).toEqual([archived.json().accepted[0].tombstone]);
+    expect(afterArchive.cases).toEqual([]);
+
+    const forbidden = await app.inject({
+      method: "POST",
+      url: `/v1/cdl-cases/${uuid(1)}/unarchive`,
+      headers: operatorHeaders,
+      payload: { baseSyncVersion: 2 }
+    });
+    expect(forbidden.statusCode).toBe(403);
+    const restored = await app.inject({
+      method: "POST",
+      url: `/v1/cdl-cases/${uuid(1)}/unarchive`,
+      headers: adminHeaders,
+      payload: { baseSyncVersion: 2 }
+    });
+    expect(restored.statusCode).toBe(200);
+
+    const resumed = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/pull",
+      headers: viewerHeaders,
+      payload: { clientId: "iphone-test-device", sinceCursor: afterArchive.nextCursor }
+    });
+    expect(resumed.json().tombstones).toEqual([]);
+    expect(resumed.json().cases).toEqual([restored.json()]);
+    expect(resumed.json().cases[0].sync).toMatchObject({ syncVersion: 3, deletedAt: null });
+    const byId = await pull(app, [uuid(1)]);
+    expect(byId.cases.map((item: CDLCaseSyncEnvelope) => item.sync.syncVersion)).toEqual([3]);
+    expect(byId.tombstones).toEqual([]);
+    expect((await caseHistory(store, uuid(1))).map((event) => event.action).sort()).toEqual([
+      "iphone_sync_archive",
+      "soft_restore"
+    ]);
+
+    const rearchived = await push(app, archiveChange(envelope(1), 3));
+    expect(rearchived.json().accepted[0]).toMatchObject({ status: "archived", syncVersion: 4 });
+    await app.close();
+  });
+});
+
+describe("iPhone archive service-layer role check", () => {
+  it("rejects a phone archive from a viewer even when the route guard is bypassed", async () => {
+    const store = new MemoryCaseStore([envelope(1)]);
+    const syncService = new CDLCaseSyncService(store, 100, 1_048_576);
+
+    const result = await syncService.push(pushBody(archiveChange(envelope(1), 1)), {
+      id: "synthetic-viewer",
+      role: "viewer",
+      authMode: "dev"
+    });
+
+    expect(result.accepted).toEqual([]);
+    expect(result.rejected).toEqual([{ stableId: uuid(1), operation: "archive", error: "insufficient_role" }]);
+    expect((await store.getCase(uuid(1)))!.sync.deletedAt).toBeNull();
+    expect((await store.listAuditEvents(uuid(1))).map((event) => event.action)).toEqual([]);
   });
 });

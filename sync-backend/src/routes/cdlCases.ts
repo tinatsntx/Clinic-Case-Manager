@@ -2,10 +2,14 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { requireRole } from "../auth/auth";
 import type { AppConfig } from "../config";
-import { CDLCaseService, NotFoundError, SyncConflictError } from "../services/cdlCaseService";
+import { CDLCaseService, ForbiddenError, NotFoundError, SyncConflictError } from "../services/cdlCaseService";
 import { batchSyncSchema, cdlCaseEnvelopeSchema, sinceQuerySchema } from "../validation/cdlCase";
 
 const idParamsSchema = z.object({ id: z.string().guid() }).strict();
+
+const unarchiveBodySchema = z
+  .object({ baseSyncVersion: z.number().int().min(0) })
+  .strict();
 
 const conflictAuditQuerySchema = z
   .object({ limit: z.coerce.number().int().min(1).max(100).default(50) })
@@ -14,6 +18,9 @@ const conflictAuditQuerySchema = z
 function handleRouteError(error: unknown, reply: FastifyReply) {
   if (error instanceof z.ZodError) {
     return reply.code(400).send({ error: "validation_failed", issues: error.issues.map((issue) => issue.message) });
+  }
+  if (error instanceof ForbiddenError) {
+    return reply.code(403).send({ error: "insufficient_role" });
   }
   if (error instanceof NotFoundError) {
     return reply.code(404).send({ error: "not_found" });
@@ -71,6 +78,20 @@ export function registerCDLCaseRoutes(
       return handleRouteError(error, reply);
     }
   });
+
+  app.post(
+    "/v1/cdl-cases/:id/unarchive",
+    { preHandler: requireRole(config, "admin") },
+    async (request, reply) => {
+      try {
+        const { id } = idParamsSchema.parse(request.params);
+        const { baseSyncVersion } = unarchiveBodySchema.parse(request.body ?? {});
+        return reply.send(await service.unarchiveCase(id, baseSyncVersion, request.actor!));
+      } catch (error) {
+        return handleRouteError(error, reply);
+      }
+    }
+  );
 
   app.get("/v1/sync/cdl-cases", { preHandler: requireRole(config, "viewer") }, async (request, reply) => {
     try {

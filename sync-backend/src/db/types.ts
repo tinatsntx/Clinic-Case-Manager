@@ -1,4 +1,4 @@
-import type { AuditEvent, CDLCaseSyncEnvelope, StoredIPhoneDashboardSnapshot } from "../types";
+import type { AuditEvent, CDLCaseSyncEnvelope, StoredIPhoneDashboardSnapshot, UpdateSource } from "../types";
 import type { LabWorkLogEnvelope } from "../validation/labWorkLog";
 import type { IPhoneBackupImportSummary } from "../services/iphoneBackupImportService";
 
@@ -62,6 +62,17 @@ export interface CaseStore {
   listCases(includeDeleted?: boolean): Promise<CDLCaseSyncEnvelope[]>;
   getCase(stableId: string): Promise<CDLCaseSyncEnvelope | null>;
   saveCase(envelope: CDLCaseSyncEnvelope, options?: SaveCaseOptions): Promise<CDLCaseSyncEnvelope | null>;
+  /**
+   * The only write that changes a case's archive state (`sync.deletedAt`). One version-checked
+   * update plus its audit row, committed together:
+   * - matches only when the row exists, `sync_version = expectedSyncVersion`, and the case is
+   *   active (archive) or archived (unarchive); otherwise returns null and writes no audit row;
+   * - on a match, sets `deletedAt` to `timestamp` (archive) or null (unarchive), increments
+   *   `syncVersion`, sets `baseSyncVersion` to the matched version, `updatedAt` to `timestamp`,
+   *   `updatedByUserId` to `audit.actorId`, and inserts `audit` in the same atomic write;
+   * - if the audit insert fails, the case update is rolled back and the error is thrown.
+   */
+  applyCaseArchiveTransition(transition: CaseArchiveTransition): Promise<CDLCaseSyncEnvelope | null>;
   casesSince(since?: string): Promise<CDLCaseSyncEnvelope[]>;
   readCaseSyncPage(options: CaseSyncPageOptions): Promise<CaseSyncPage>;
   addAuditEvent(event: AuditEvent): Promise<void>;
@@ -76,6 +87,33 @@ export interface CaseStore {
     options?: ImportSessionUpdateOptions
   ): Promise<IPhoneImportSessionRecord | null>;
   close?(): Promise<void>;
+}
+
+export type CaseArchiveTransitionKind = "archive" | "unarchive";
+
+export interface CaseArchiveTransition {
+  kind: CaseArchiveTransitionKind;
+  stableId: string;
+  expectedSyncVersion: number;
+  /** Server time; becomes `updatedAt` (and `deletedAt` for archive) and must equal `audit.timestamp`. */
+  timestamp: string;
+  updateSource: UpdateSource;
+  sourceDeviceId: string | null;
+  /** Written only if the version-checked update matches. `recordId` must equal `stableId`. */
+  audit: AuditEvent;
+}
+
+/** Throws when a transition's audit row does not describe that transition. */
+export function assertCaseArchiveTransitionAudit(transition: CaseArchiveTransition): void {
+  if (transition.audit.recordId !== transition.stableId) {
+    throw new Error("Archive transition audit must reference the transitioned case.");
+  }
+  if (transition.audit.timestamp !== transition.timestamp) {
+    throw new Error("Archive transition audit must use the transition timestamp.");
+  }
+  if (!Number.isInteger(transition.expectedSyncVersion) || transition.expectedSyncVersion < 0) {
+    throw new Error("Archive transition requires a non-negative integer expected sync version.");
+  }
 }
 
 export interface SaveCaseOptions {

@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { CaseStore, CaseSyncPage } from "../db/types";
 import type { Actor, AuditEvent, CDLCaseRecord, CDLCaseSyncEnvelope, IPhoneDashboardSnapshot, StoredIPhoneDashboardSnapshot } from "../types";
 import { cdlCaseEnvelopeSchema } from "../validation/cdlCase";
-import { CDLCaseService, SyncConflictError } from "./cdlCaseService";
+import { CDLCaseService, ForbiddenError } from "./cdlCaseService";
 
 const metadataRecordId = "00000000-0000-0000-0000-000000000000";
 const sourceClient = "iphone-sync";
@@ -392,7 +392,7 @@ export class CDLCaseSyncService {
         if ("conflict" in result) conflicts.push(result.conflict);
         if ("rejected" in result) rejected.push(result.rejected);
       } else {
-        const result = await this.applyArchive(change, rawChange, actor);
+        const result = await this.applyArchive(change, input.clientId, actor);
         if ("accepted" in result) accepted.push(result.accepted);
         if ("conflict" in result) conflicts.push(result.conflict);
         if ("rejected" in result) rejected.push(result.rejected);
@@ -410,11 +410,8 @@ export class CDLCaseSyncService {
         );
       }
     }
-    if (accepted.some((item) => item.operation === "archive" && item.status === "archived")) {
-      for (const item of accepted.filter((acceptedItem) => acceptedItem.operation === "archive" && acceptedItem.status === "archived")) {
-        await this.store.addAuditEvent(auditEvent(actor, "iphone_sync_archive", item.stableId, ["deletedAt"]));
-      }
-    }
+    // Accepted archives already wrote their one iphone_sync_archive row atomically with the case
+    // update (CDLCaseService.archiveCaseFromIPhone); nothing more is written for them here.
     await this.store.addAuditEvent(
       auditEvent(actor, "iphone_sync_push", metadataRecordId, countFields({
         accepted: accepted.length,
@@ -478,7 +475,7 @@ export class CDLCaseSyncService {
 
   private async applyArchive(
     change: PushChangeBase,
-    _rawChange: unknown,
+    clientId: string,
     actor: Actor
   ): Promise<
     | { accepted: IPhoneSyncAcceptedChange }
@@ -507,23 +504,29 @@ export class CDLCaseSyncService {
       const reason = Date.parse(current.sync.updatedAt) > Date.parse(change.clientUpdatedAt) ? "backend_newer" : "sync_version_mismatch";
       return { conflict: conflictFor(current, change, reason) };
     }
+    let saved: CDLCaseSyncEnvelope | null;
     try {
-      const saved = await this.caseService.softDeleteCase(change.stableId, actor);
-      return {
-        accepted: {
-          stableId: saved.sync.stableId,
-          operation: "archive",
-          status: "archived",
-          syncVersion: saved.sync.syncVersion,
-          tombstone: tombstoneFor(saved)
-        }
-      };
+      // Archives exactly the base version compared above; a concurrent write makes this miss.
+      saved = await this.caseService.archiveCaseFromIPhone(change.stableId, change.baseSyncVersion, actor, clientId);
     } catch (error) {
-      if (error instanceof SyncConflictError) {
-        return { conflict: conflictFor(error.response.serverRecord, change, "sync_version_mismatch") };
+      if (error instanceof ForbiddenError) {
+        return { rejected: { stableId: change.stableId, operation: change.operation, error: "insufficient_role" } };
       }
       throw error;
     }
+    if (!saved) {
+      const latest = (await this.store.getCase(change.stableId)) ?? current;
+      return { conflict: conflictFor(latest, change, latest.sync.deletedAt ? "backend_deleted" : "sync_version_mismatch") };
+    }
+    return {
+      accepted: {
+        stableId: saved.sync.stableId,
+        operation: "archive",
+        status: "archived",
+        syncVersion: saved.sync.syncVersion,
+        tombstone: tombstoneFor(saved)
+      }
+    };
   }
 
   private observeFence(page: CaseSyncPage): void {

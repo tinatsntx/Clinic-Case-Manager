@@ -1,29 +1,31 @@
-import type { AuditEvent, CDLCaseSyncEnvelope, StoredIPhoneDashboardSnapshot } from "../types";
+import { auditActions, type AuditEvent, type CDLCaseSyncEnvelope, type StoredIPhoneDashboardSnapshot } from "../types";
 import type { DoctorContactEnvelope } from "../validation/doctorContact";
 import type { LabWorkLogEnvelope } from "../validation/labWorkLog";
 import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
 import type { PatientEnvelope } from "../validation/patient";
 import type { PendingReviewBatch, PendingReviewResolutionRequest } from "../validation/pendingReview";
 import type { TaskItemEnvelope } from "../validation/taskItem";
-import type {
-  CaseStore,
-  CaseSyncPage,
-  CaseSyncPageOptions,
-  DoctorContactStore,
-  ImportSessionUpdate,
-  ImportSessionUpdateOptions,
-  IPhoneImportSessionRecord,
-  LabWorkLogStore,
-  OperationalAssetStore,
-  PatientStore,
-  PendingReviewProjection,
-  PendingReviewStore,
-  SaveCaseOptions,
-  SaveLabWorkLogOptions,
-  SavePatientOptions,
-  SaveTaskItemOptions,
-  StoredResolutionRequest,
-  TaskItemStore
+import {
+  assertCaseArchiveTransitionAudit,
+  type CaseArchiveTransition,
+  type CaseStore,
+  type CaseSyncPage,
+  type CaseSyncPageOptions,
+  type DoctorContactStore,
+  type ImportSessionUpdate,
+  type ImportSessionUpdateOptions,
+  type IPhoneImportSessionRecord,
+  type LabWorkLogStore,
+  type OperationalAssetStore,
+  type PatientStore,
+  type PendingReviewProjection,
+  type PendingReviewStore,
+  type SaveCaseOptions,
+  type SaveLabWorkLogOptions,
+  type SavePatientOptions,
+  type SaveTaskItemOptions,
+  type StoredResolutionRequest,
+  type TaskItemStore
 } from "./types";
 
 function clone<T>(value: T): T {
@@ -99,6 +101,50 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
     this.cases.set(copy.sync.stableId, copy);
     this.recordCaseSyncChange(copy.sync.stableId);
     return clone(copy);
+  }
+
+  async applyCaseArchiveTransition(transition: CaseArchiveTransition): Promise<CDLCaseSyncEnvelope | null> {
+    assertCaseArchiveTransitionAudit(transition);
+    // No await between the version check, the audit insert and the case write: one atomic step,
+    // mirroring the single PostgreSQL statement.
+    const existing = this.cases.get(transition.stableId);
+    if (!existing || existing.sync.syncVersion !== transition.expectedSyncVersion) {
+      return null;
+    }
+    const archived = Boolean(existing.sync.deletedAt);
+    if (transition.kind === "archive" ? archived : !archived) {
+      return null;
+    }
+    const next: CDLCaseSyncEnvelope = clone({
+      ...existing,
+      sync: {
+        ...existing.sync,
+        syncVersion: existing.sync.syncVersion + 1,
+        baseSyncVersion: existing.sync.syncVersion,
+        updatedAt: transition.timestamp,
+        deletedAt: transition.kind === "archive" ? transition.timestamp : null,
+        updateSource: transition.updateSource,
+        sourceDeviceId: transition.sourceDeviceId,
+        updatedByUserId: transition.audit.actorId,
+        conflict: null
+      }
+    });
+    // The audit insert runs before the case write; if it throws, the case is left unchanged.
+    this.insertTransitionAuditEvent(transition.audit);
+    this.cases.set(next.sync.stableId, next);
+    this.recordCaseSyncChange(next.sync.stableId);
+    return clone(next);
+  }
+
+  /** Mirrors the audit_events CHECK constraints. Test doubles override this to simulate failure. */
+  protected insertTransitionAuditEvent(event: AuditEvent): void {
+    if (!(auditActions as readonly string[]).includes(event.action)) {
+      throw new Error("audit_events_action_check violation");
+    }
+    if (this.auditEvents.some((candidate) => candidate.id === event.id)) {
+      throw new Error("audit_events_pkey violation");
+    }
+    this.auditEvents.push(clone(event));
   }
 
   async casesSince(since?: string): Promise<CDLCaseSyncEnvelope[]> {

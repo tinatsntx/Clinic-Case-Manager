@@ -605,3 +605,147 @@ describe("sync backend API", () => {
   });
 }
 );
+
+describe("CDL case archive and unarchive API", () => {
+  const caseId = syntheticSeedCases[1].record.id;
+
+  async function archiveAsAdmin(app: ReturnType<typeof appWithSeed>): Promise<CDLCaseSyncEnvelope> {
+    const archived = await app.inject({ method: "DELETE", url: `/v1/cdl-cases/${caseId}`, headers: adminHeaders });
+    expect(archived.statusCode).toBe(200);
+    return archived.json() as CDLCaseSyncEnvelope;
+  }
+
+  it("records one soft_delete history entry with the admin actor and keeps history readable", async () => {
+    const store = new MemoryCaseStore(syntheticSeedCases);
+    const app = appWithStore(store);
+    const archived = await archiveAsAdmin(app);
+
+    const retry = await app.inject({ method: "DELETE", url: `/v1/cdl-cases/${caseId}`, headers: adminHeaders });
+    expect(retry.statusCode).toBe(404);
+    const history = await app.inject({ method: "GET", url: `/v1/audit/cdl-cases/${caseId}`, headers: viewerHeaders });
+    expect(history.statusCode).toBe(200);
+    expect(history.json().data).toEqual([
+      expect.objectContaining({
+        action: "soft_delete",
+        actorId: "synthetic-admin",
+        role: "admin",
+        sourceClient: "web",
+        timestamp: archived.sync.updatedAt,
+        changedFields: ["deletedAt"]
+      })
+    ]);
+    await app.close();
+  });
+
+  it("unarchives for admins only with a validated baseSyncVersion", async () => {
+    const store = new MemoryCaseStore(syntheticSeedCases);
+    const app = appWithStore(store);
+    const archived = await archiveAsAdmin(app);
+    const url = `/v1/cdl-cases/${caseId}/unarchive`;
+
+    for (const headers of [viewerHeaders, operatorHeaders, caseProofTesterHeaders]) {
+      const forbidden = await app.inject({ method: "POST", url, headers, payload: { baseSyncVersion: archived.sync.syncVersion } });
+      expect(forbidden.statusCode).toBe(403);
+    }
+    for (const payload of [{}, { baseSyncVersion: -1 }, { baseSyncVersion: 1.5 }, { baseSyncVersion: "2" }, { baseSyncVersion: 2, deletedAt: null }]) {
+      const invalid = await app.inject({ method: "POST", url, headers: adminHeaders, payload });
+      expect(invalid.statusCode).toBe(400);
+      expect(invalid.json().error).toBe("validation_failed");
+    }
+    const badId = await app.inject({
+      method: "POST",
+      url: "/v1/cdl-cases/not-a-uuid/unarchive",
+      headers: adminHeaders,
+      payload: { baseSyncVersion: 1 }
+    });
+    expect(badId.statusCode).toBe(400);
+    const missing = await app.inject({
+      method: "POST",
+      url: "/v1/cdl-cases/00000000-0000-0000-0000-000000000999/unarchive",
+      headers: adminHeaders,
+      payload: { baseSyncVersion: 1 }
+    });
+    expect(missing.statusCode).toBe(404);
+    expect((await store.getCase(caseId))!.sync).toMatchObject({ syncVersion: archived.sync.syncVersion, deletedAt: archived.sync.deletedAt });
+    expect((await store.listAuditEvents(caseId)).map((event) => event.action)).toEqual(["soft_delete"]);
+
+    const restored = await app.inject({
+      method: "POST",
+      url,
+      headers: adminHeaders,
+      payload: { baseSyncVersion: archived.sync.syncVersion }
+    });
+    expect(restored.statusCode).toBe(200);
+    expect(restored.json().sync).toMatchObject({
+      deletedAt: null,
+      syncVersion: archived.sync.syncVersion + 1,
+      baseSyncVersion: archived.sync.syncVersion,
+      updatedByUserId: "synthetic-admin"
+    });
+    const detail = await app.inject({ method: "GET", url: `/v1/cdl-cases/${caseId}`, headers: viewerHeaders });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json().sync.syncVersion).toBe(archived.sync.syncVersion + 1);
+    await app.close();
+  });
+
+  it("returns the existing conflict shape for stale or repeated unarchives and writes one soft_restore", async () => {
+    const store = new MemoryCaseStore(syntheticSeedCases);
+    const app = appWithStore(store);
+    const archived = await archiveAsAdmin(app);
+    const url = `/v1/cdl-cases/${caseId}/unarchive`;
+
+    const stale = await app.inject({
+      method: "POST",
+      url,
+      headers: adminHeaders,
+      payload: { baseSyncVersion: archived.sync.syncVersion - 1 }
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json()).toMatchObject({
+      code: "sync_conflict",
+      stableId: caseId,
+      serverSyncVersion: archived.sync.syncVersion,
+      clientBaseSyncVersion: archived.sync.syncVersion - 1,
+      conflictingFields: ["deletedAt"],
+      resolutionRequired: true
+    });
+    expect(stale.json().serverRecord.sync.deletedAt).toBe(archived.sync.deletedAt);
+    expect(stale.json().attemptedRecord.sync.deletedAt).toBeNull();
+
+    const restored = await app.inject({ method: "POST", url, headers: adminHeaders, payload: { baseSyncVersion: archived.sync.syncVersion } });
+    const retry = await app.inject({ method: "POST", url, headers: adminHeaders, payload: { baseSyncVersion: archived.sync.syncVersion } });
+    expect(restored.statusCode).toBe(200);
+    expect(retry.statusCode).toBe(409);
+    expect(retry.json().serverRecord.sync).toMatchObject({ deletedAt: null, syncVersion: archived.sync.syncVersion + 1 });
+
+    const history = await app.inject({ method: "GET", url: `/v1/audit/cdl-cases/${caseId}`, headers: viewerHeaders });
+    const restores = history.json().data.filter((event: { action: string }) => event.action === "soft_restore");
+    expect(restores).toEqual([
+      expect.objectContaining({
+        actorId: "synthetic-admin",
+        role: "admin",
+        sourceClient: "web",
+        timestamp: restored.json().sync.updatedAt,
+        changedFields: ["deletedAt"]
+      })
+    ]);
+    expect(history.json().data).toHaveLength(2);
+    await app.close();
+  });
+
+  it("emits the restored case in the legacy since feed", async () => {
+    const app = appWithSeed();
+    const archived = await archiveAsAdmin(app);
+    await app.inject({
+      method: "POST",
+      url: `/v1/cdl-cases/${caseId}/unarchive`,
+      headers: adminHeaders,
+      payload: { baseSyncVersion: archived.sync.syncVersion }
+    });
+
+    const response = await app.inject({ method: "GET", url: `/v1/sync/cdl-cases?since=${new Date(Date.parse(archived.sync.updatedAt) - 1).toISOString()}`, headers: viewerHeaders });
+    const restored = response.json().data.find((item: CDLCaseSyncEnvelope) => item.sync.stableId === caseId);
+    expect(restored.sync).toMatchObject({ deletedAt: null, syncVersion: archived.sync.syncVersion + 1 });
+    await app.close();
+  });
+});

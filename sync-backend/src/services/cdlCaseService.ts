@@ -4,11 +4,39 @@ import type {
   AuditEvent,
   CDLCaseRecord,
   CDLCaseSyncEnvelope,
-  SyncConflictResponse
+  Role,
+  SyncConflictResponse,
+  UpdateSource
 } from "../types";
-import type { CaseStore } from "../db/types";
+import type { CaseArchiveTransitionKind, CaseStore } from "../db/types";
 
 export class NotFoundError extends Error {}
+
+export class ForbiddenError extends Error {}
+
+/** Archive role matrix (docs/web-sync/data-contract-v1.md, "Archive And Unarchive Authorization"). */
+export const webArchiveRoles: readonly Role[] = ["admin"];
+export const iphoneArchiveRoles: readonly Role[] = ["operator", "admin"];
+export const unarchiveRoles: readonly Role[] = ["admin"];
+
+function assertActorRole(actor: Actor, allowed: readonly Role[]): void {
+  if (!allowed.includes(actor.role)) {
+    throw new ForbiddenError("Insufficient role.");
+  }
+}
+
+type ArchiveTransitionAction = "soft_delete" | "iphone_sync_archive" | "soft_restore";
+
+interface ArchiveTransitionRequest {
+  kind: CaseArchiveTransitionKind;
+  stableId: string;
+  expectedSyncVersion: number;
+  actor: Actor;
+  action: ArchiveTransitionAction;
+  sourceClient: string;
+  updateSource: UpdateSource;
+  sourceDeviceId: string | null;
+}
 
 export class SyncConflictError extends Error {
   constructor(readonly response: SyncConflictResponse) {
@@ -108,6 +136,32 @@ function conflictFor(
   };
 }
 
+function archiveTransitionConflict(
+  latest: CDLCaseSyncEnvelope,
+  base: CDLCaseSyncEnvelope,
+  request: ArchiveTransitionRequest,
+  timestamp: string
+): SyncConflictResponse {
+  const attempted: CDLCaseSyncEnvelope = {
+    ...base,
+    sync: {
+      ...base.sync,
+      baseSyncVersion: request.expectedSyncVersion,
+      deletedAt: request.kind === "archive" ? timestamp : null
+    }
+  };
+  return {
+    code: "sync_conflict",
+    stableId: latest.sync.stableId,
+    serverSyncVersion: latest.sync.syncVersion,
+    clientBaseSyncVersion: request.expectedSyncVersion,
+    conflictingFields: ["deletedAt"],
+    serverRecord: latest,
+    attemptedRecord: attempted,
+    resolutionRequired: true
+  };
+}
+
 function assertFreshBase(current: CDLCaseSyncEnvelope, attempted: CDLCaseSyncEnvelope): void {
   if (attempted.sync.baseSyncVersion !== current.sync.syncVersion) {
     throw new SyncConflictError(conflictFor(current, attempted));
@@ -173,34 +227,68 @@ export class CDLCaseService {
     return this.persistUpdatedCase(current, input, actor, "update");
   }
 
+  /** Web archive (DELETE /v1/cdl-cases/:id). Admin only; audited as soft_delete. */
   async softDeleteCase(id: string, actor: Actor): Promise<CDLCaseSyncEnvelope> {
+    assertActorRole(actor, webArchiveRoles);
     const current = await this.store.getCase(id);
     if (!current || current.sync.deletedAt) {
       throw new NotFoundError("Case not found.");
     }
-    const timestamp = nowIso();
-    const deleted: CDLCaseSyncEnvelope = {
-      ...current,
-      sync: {
-        ...current.sync,
-        syncVersion: current.sync.syncVersion + 1,
-        baseSyncVersion: current.sync.syncVersion,
-        updatedAt: timestamp,
-        deletedAt: timestamp,
-        updateSource: "web",
-        updatedByUserId: actor.id,
-        conflict: null
-      }
-    };
-    const saved = await this.store.saveCase(deleted, { expectedSyncVersion: current.sync.syncVersion });
-    if (!saved) {
-      const latest = await this.store.getCase(current.sync.stableId);
-      throw new SyncConflictError(conflictFor(latest ?? current, deleted));
-    }
-    await this.store.addAuditEvent(
-      auditEvent(actor, "soft_delete", saved.sync.stableId, sourceClientFor(saved), ["deletedAt"])
-    );
+    return this.transitionOrConflict(current, {
+      kind: "archive",
+      stableId: id,
+      expectedSyncVersion: current.sync.syncVersion,
+      actor,
+      action: "soft_delete",
+      sourceClient: "web",
+      updateSource: "web",
+      sourceDeviceId: current.sync.sourceDeviceId
+    });
+  }
+
+  /**
+   * iPhone push `archive`. Operator or admin; audited as iphone_sync_archive. Archives only the
+   * exact `baseSyncVersion` the caller already compared against: it never rereads and archives a
+   * newer version. Returns null (and writes no audit row) when that version is no longer current
+   * or the case is no longer active.
+   */
+  async archiveCaseFromIPhone(
+    id: string,
+    baseSyncVersion: number,
+    actor: Actor,
+    clientId: string
+  ): Promise<CDLCaseSyncEnvelope | null> {
+    assertActorRole(actor, iphoneArchiveRoles);
+    const { saved } = await this.applyArchiveTransition({
+      kind: "archive",
+      stableId: id,
+      expectedSyncVersion: baseSyncVersion,
+      actor,
+      action: "iphone_sync_archive",
+      sourceClient: "iphone-sync",
+      updateSource: "iphone",
+      sourceDeviceId: clientId
+    });
     return saved;
+  }
+
+  /** Unarchive (POST /v1/cdl-cases/:id/unarchive). Admin only; audited as soft_restore. */
+  async unarchiveCase(id: string, baseSyncVersion: number, actor: Actor): Promise<CDLCaseSyncEnvelope> {
+    assertActorRole(actor, unarchiveRoles);
+    const current = await this.store.getCase(id);
+    if (!current) {
+      throw new NotFoundError("Case not found.");
+    }
+    return this.transitionOrConflict(current, {
+      kind: "unarchive",
+      stableId: id,
+      expectedSyncVersion: baseSyncVersion,
+      actor,
+      action: "soft_restore",
+      sourceClient: "web",
+      updateSource: "web",
+      sourceDeviceId: current.sync.sourceDeviceId
+    });
   }
 
   async casesSince(since?: string): Promise<CDLCaseSyncEnvelope[]> {
@@ -242,6 +330,37 @@ export class CDLCaseService {
   async recentSyncConflictAudit(limit: number): Promise<AuditEvent[]> {
     const events = await this.store.listAuditEvents();
     return events.filter((event) => event.action === "iphone_sync_conflict").slice(0, limit);
+  }
+
+  private async applyArchiveTransition(
+    request: ArchiveTransitionRequest
+  ): Promise<{ saved: CDLCaseSyncEnvelope | null; timestamp: string }> {
+    const timestamp = nowIso();
+    const saved = await this.store.applyCaseArchiveTransition({
+      kind: request.kind,
+      stableId: request.stableId,
+      expectedSyncVersion: request.expectedSyncVersion,
+      timestamp,
+      updateSource: request.updateSource,
+      sourceDeviceId: request.sourceDeviceId,
+      audit: auditEvent(request.actor, request.action, request.stableId, request.sourceClient, ["deletedAt"], timestamp)
+    });
+    return { saved, timestamp };
+  }
+
+  private async transitionOrConflict(
+    current: CDLCaseSyncEnvelope,
+    request: ArchiveTransitionRequest
+  ): Promise<CDLCaseSyncEnvelope> {
+    const { saved, timestamp } = await this.applyArchiveTransition(request);
+    if (saved) {
+      return saved;
+    }
+    const latest = await this.store.getCase(request.stableId);
+    if (!latest) {
+      throw new NotFoundError("Case not found.");
+    }
+    throw new SyncConflictError(archiveTransitionConflict(latest, current, request, timestamp));
   }
 
   private async persistUpdatedCase(

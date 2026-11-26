@@ -15,7 +15,8 @@ import type { PendingReviewBatch } from "../src/validation/pendingReview";
 import type { PatientEnvelope } from "../src/validation/patient";
 import type { TaskItemEnvelope } from "../src/validation/taskItem";
 import type { OperationalAssetEnvelope } from "../src/validation/operationalAsset";
-import type { IPhoneDashboardCounts, StoredIPhoneDashboardSnapshot } from "../src/types";
+import type { CaseArchiveTransition } from "../src/db/types";
+import type { CDLCaseSyncEnvelope, IPhoneDashboardCounts, StoredIPhoneDashboardSnapshot } from "../src/types";
 
 class CapturingPool implements QueryablePool {
   readonly queries: { text: string; values?: unknown[] }[] = [];
@@ -1042,5 +1043,173 @@ describe("case sync database snapshot page", () => {
   it("fails closed if no fence metadata is returned", async () => {
     const store = new PostgresCaseStore("postgresql://synthetic.invalid/synthetic", new ScriptedPool([[]]));
     await expect(store.readCaseSyncPage({limit: 1})).rejects.toThrow("snapshot fence is unavailable");
+  });
+});
+
+function cdlCaseRow(envelope: CDLCaseSyncEnvelope): Record<string, unknown> {
+  const { record, sync } = envelope;
+  return {
+    stable_id: sync.stableId,
+    case_date: record.caseDate,
+    direction: record.direction,
+    status: record.status,
+    provider_name: record.providerName,
+    patient_identifier: record.patientIdentifier,
+    case_type: record.caseType,
+    priority: record.priority,
+    lab_name: record.labName,
+    doctor_case_id: record.doctorCaseId,
+    needs_review: record.needsReview,
+    created_at: sync.createdAt,
+    updated_at: sync.updatedAt,
+    deleted_at: sync.deletedAt,
+    last_synced_at: sync.lastSyncedAt,
+    sync_version: sync.syncVersion,
+    base_sync_version: sync.baseSyncVersion,
+    update_source: sync.updateSource,
+    source_device_id: sync.sourceDeviceId,
+    updated_by_user_id: sync.updatedByUserId,
+    conflict_metadata: null
+  };
+}
+
+describe("PostgresCaseStore archive transitions", () => {
+  const transitionTime = iso(40);
+
+  function transition(kind: "archive" | "unarchive", overrides: Partial<CaseArchiveTransition> = {}): CaseArchiveTransition {
+    const stableId = syntheticSeedCases[0].sync.stableId;
+    return {
+      kind,
+      stableId,
+      expectedSyncVersion: 3,
+      timestamp: transitionTime,
+      updateSource: "web",
+      sourceDeviceId: null,
+      audit: {
+        id: "00000000-0000-4000-8000-0000000000b1",
+        actorId: "synthetic-admin",
+        role: "admin",
+        action: kind === "archive" ? "soft_delete" : "soft_restore",
+        recordId: stableId,
+        sourceClient: "web",
+        timestamp: transitionTime,
+        changedFields: ["deletedAt"]
+      },
+      ...overrides
+    };
+  }
+
+  function transitionedRow(kind: "archive" | "unarchive"): Record<string, unknown> {
+    return {
+      ...cdlCaseRow({
+        ...syntheticSeedCases[0],
+        sync: {
+          ...syntheticSeedCases[0].sync,
+          syncVersion: 4,
+          baseSyncVersion: 3,
+          updatedAt: transitionTime,
+          deletedAt: kind === "archive" ? transitionTime : null,
+          updateSource: "web",
+          updatedByUserId: "synthetic-admin"
+        }
+      }),
+      archive_transition_audit_rows: "1"
+    };
+  }
+
+  class FailingPool implements QueryablePool {
+    readonly queries: { text: string; values?: unknown[] }[] = [];
+
+    async query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> {
+      this.queries.push({ text, values });
+      throw Object.assign(new Error("new row for relation \"audit_events\" violates check constraint"), { code: "23514" });
+    }
+
+    async end(): Promise<void> {}
+  }
+
+  it("archives and inserts the audit row in ONE statement driven by UPDATE ... RETURNING", async () => {
+    const pool = new ScriptedPool([[transitionedRow("archive")]]);
+    const store = new PostgresCaseStore("postgresql://unused", pool);
+
+    const saved = await store.applyCaseArchiveTransition(transition("archive"));
+
+    expect(pool.queries).toHaveLength(1);
+    const sql = pool.queries[0].text.replace(/\s+/gu, " ");
+    expect(sql).toMatch(/^WITH transitioned AS \( UPDATE cdl_cases SET deleted_at = \$3::timestamptz, updated_at = \$3::timestamptz,/u);
+    expect(sql).toContain("sync_version = sync_version + 1, base_sync_version = sync_version,");
+    expect(sql).toContain("sync_xid = pg_current_xact_id()");
+    expect(sql).toContain("WHERE stable_id = $1 AND sync_version = $2 AND deleted_at IS NULL RETURNING *");
+    expect(sql).toContain(
+      "INSERT INTO audit_events ( id, actor_id, role, action, record_id, source_client, timestamp, changed_fields ) SELECT $7, $6, $8, $9, transitioned.stable_id, $10, $3::timestamptz, $11 FROM transitioned RETURNING id"
+    );
+    expect(sql).toContain("FROM transitioned");
+    expect(sql).not.toMatch(/VALUES/u);
+    expect(pool.queries[0].values).toEqual([
+      syntheticSeedCases[0].sync.stableId,
+      3,
+      transitionTime,
+      "web",
+      null,
+      "synthetic-admin",
+      "00000000-0000-4000-8000-0000000000b1",
+      "admin",
+      "soft_delete",
+      "web",
+      ["deletedAt"]
+    ]);
+    expect(saved!.sync).toMatchObject({ syncVersion: 4, baseSyncVersion: 3, deletedAt: transitionTime, updatedAt: transitionTime });
+  });
+
+  it("unarchives by clearing deleted_at only on an archived row at the expected version", async () => {
+    const pool = new ScriptedPool([[transitionedRow("unarchive")]]);
+    const store = new PostgresCaseStore("postgresql://unused", pool);
+
+    const saved = await store.applyCaseArchiveTransition(transition("unarchive"));
+
+    const sql = pool.queries[0].text.replace(/\s+/gu, " ");
+    expect(sql).toContain("UPDATE cdl_cases SET deleted_at = NULL, updated_at = $3::timestamptz,");
+    expect(sql).toContain("WHERE stable_id = $1 AND sync_version = $2 AND deleted_at IS NOT NULL RETURNING *");
+    expect(pool.queries[0].values?.[8]).toBe("soft_restore");
+    expect(saved!.sync.deletedAt).toBeNull();
+  });
+
+  it("returns null and issues no separate audit insert when the version check fails", async () => {
+    const pool = new ScriptedPool([[]]);
+    const store = new PostgresCaseStore("postgresql://unused", pool);
+
+    expect(await store.applyCaseArchiveTransition(transition("archive"))).toBeNull();
+    expect(pool.queries).toHaveLength(1);
+    expect(pool.queries.filter((query) => /^\s*INSERT INTO audit_events/u.test(query.text))).toEqual([]);
+  });
+
+  it("surfaces an audit insert failure from the single statement without a separate case write", async () => {
+    const pool = new FailingPool();
+    const store = new PostgresCaseStore("postgresql://unused", pool);
+
+    await expect(store.applyCaseArchiveTransition(transition("archive"))).rejects.toThrow(/audit_events/u);
+    expect(pool.queries).toHaveLength(1);
+    expect(pool.queries[0].text).toContain("WITH transitioned AS (");
+  });
+
+  it("fails closed if the statement returns a case row without its audit row", async () => {
+    const pool = new ScriptedPool([[{ ...transitionedRow("archive"), archive_transition_audit_rows: "0" }]]);
+    const store = new PostgresCaseStore("postgresql://unused", pool);
+
+    await expect(store.applyCaseArchiveTransition(transition("archive"))).rejects.toThrow(/audit row was not written/u);
+  });
+
+  it("refuses an audit row for a different case or time before querying", async () => {
+    const pool = new CapturingPool();
+    const store = new PostgresCaseStore("postgresql://unused", pool);
+    const base = transition("archive");
+
+    await expect(
+      store.applyCaseArchiveTransition({ ...base, audit: { ...base.audit, recordId: syntheticSeedCases[1].sync.stableId } })
+    ).rejects.toThrow(/transitioned case/u);
+    await expect(store.applyCaseArchiveTransition({ ...base, audit: { ...base.audit, timestamp: iso(41) } })).rejects.toThrow(
+      /transition timestamp/u
+    );
+    expect(pool.queries).toEqual([]);
   });
 });

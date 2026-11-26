@@ -223,7 +223,10 @@ final class CaseProofPopulatedUITests: XCTestCase {
             XCTAssertEqual(Array(actual.utf8), Array(expected.utf8))
             if pass == 0 {
                 detail.buttons["Save"].tap()
-                let saved = app.staticTexts.matching(NSPredicate(format: "label IN %@", ["Saved", "Saved changes"])).firstMatch
+                // The "Saved" toast lasts 1.5 s, which XCTest can miss. The audit
+                // trail entry is durable and also proves Save changed no field.
+                let saved = app.staticTexts["Saved case with no field changes"]
+                for _ in 0..<12 where !saved.isHittable { app.swipeUp() }
                 XCTAssertTrue(saved.waitForExistence(timeout: 5))
                 app.navigationBars.buttons["Cases"].tap()
                 XCTAssertTrue(row.waitForExistence(timeout: 5))

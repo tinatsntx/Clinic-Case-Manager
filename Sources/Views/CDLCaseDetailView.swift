@@ -535,6 +535,7 @@ struct CDLCaseDetailView: View {
     private var notesSection: some View {
         Section("Notes") {
             TextEditor(text: Binding($row.notes, default: ""))
+                .accessibilityIdentifier("case.detail.notes")
                 .frame(minHeight: 120)
         }
     }

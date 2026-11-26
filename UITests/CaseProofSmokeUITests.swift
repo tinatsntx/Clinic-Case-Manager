@@ -204,6 +204,33 @@ final class CaseProofPopulatedUITests: XCTestCase {
         XCTAssertTrue(element("cases.row.00000000-0000-0000-0004-000000000004").firstMatch.waitForExistence(timeout: 5))
     }
 
+    func testDetailOpenAndSavePreserveFormLikeUserNote() throws {
+        switchTab(named: "Cases", navigationTitle: "Cases")
+        searchCases(for: "SYN-0004")
+        let row = element("cases.row.00000000-0000-0000-0004-000000000003").firstMatch
+        for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+        let expected = "  I called the dental laboratory.\nShip date: Friday\nEnclosures: upper model\n  "
+
+        for pass in 0..<2 {
+            XCTAssertTrue(row.isHittable)
+            row.tap()
+            let detail = app.navigationBars["SYN-0004"]
+            XCTAssertTrue(detail.waitForExistence(timeout: 5))
+            let notes = app.textViews["case.detail.notes"]
+            for _ in 0..<12 where !notes.isHittable { app.swipeUp() }
+            XCTAssertTrue(notes.isHittable)
+            let actual = try XCTUnwrap(notes.value as? String)
+            XCTAssertEqual(Array(actual.utf8), Array(expected.utf8))
+            if pass == 0 {
+                detail.buttons["Save"].tap()
+                let saved = app.staticTexts.matching(NSPredicate(format: "label IN %@", ["Saved", "Saved changes"])).firstMatch
+                XCTAssertTrue(saved.waitForExistence(timeout: 5))
+                app.navigationBars.buttons["Cases"].tap()
+                XCTAssertTrue(row.waitForExistence(timeout: 5))
+            }
+        }
+    }
+
     private func requestSwipeDelete() -> XCUIElement {
         switchTab(named: "Cases", navigationTitle: "Cases")
         searchCases(for: "SYN-0004")

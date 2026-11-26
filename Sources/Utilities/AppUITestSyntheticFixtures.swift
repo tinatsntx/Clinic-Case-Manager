@@ -145,13 +145,15 @@ enum AppUITestSyntheticFixtures {
                 direction: direction,
                 status: status,
                 provider: "Dr Synthetic \((index % 8) + 1)",
-                patientId: "UITEST\(index % 20), S\(String(format: "%04d", index % 10_000))",
+                patientId: index == 3 ? "SYNTHETIC, S0003" : "UITEST\(index % 20), S\(String(format: "%04d", index % 10_000))",
                 caseType: caseTypes[caseTypeIndex],
                 priority: index % 7 == 0 ? "rush" : "routine",
                 sentToCdlAt: sentAt,
                 receivedFromCdlAt: receivedAt,
                 completedAt: completedAt,
-                notes: "Synthetic UI performance fixture",
+                notes: index == 3
+                    ? "  I called the dental laboratory.\nShip date: Friday\nEnclosures: upper model\n  "
+                    : "Synthetic UI performance fixture",
                 labName: CDLCaseLog.defaultLabName,
                 docCaseId: "SYN-\(String(format: "%04d", index + 1))",
                 product: products[caseTypeIndex],

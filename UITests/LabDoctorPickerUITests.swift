@@ -148,12 +148,21 @@ final class LabDoctorPickerUITests: XCTestCase {
         savedDoctor.tap()
         savedDoctor.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Dr Synthetic Beta".count))
         savedDoctor.typeText("Dr Synthetic Manual")
+        dismissKeyboardIfPresent()
         let save = app.buttons["Save Changes"]
         reveal(save)
         save.tap()
-        XCTAssertTrue(app.staticTexts["Lab work updated."].waitForExistence(timeout: 5))
-        app.alerts["In-House Lab"].buttons["OK"].tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let labAlert = app.alerts["In-House Lab"]
+        // The Lab screen owns the alert, which can also appear over Details.
+        let showsAlertInDetails = labAlert.waitForExistence(timeout: 2)
+        if !showsAlertInDetails {
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+        }
+        XCTAssertTrue(labAlert.staticTexts["Lab work updated."].waitForExistence(timeout: 5))
+        labAlert.buttons["OK"].tap()
+        if showsAlertInDetails {
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+        }
         reveal(row)
         row.tap()
         reveal(savedDoctor)
@@ -188,10 +197,15 @@ final class LabDoctorPickerUITests: XCTestCase {
     }
 
     private func saveQuickLog(patient: String) {
+        dismissKeyboardIfPresent()
         let patientField = app.textFields["lab.patient"]
         reveal(patientField)
         patientField.tap()
         patientField.typeText(patient)
+        let patientEntered = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", patient), object: patientField
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [patientEntered], timeout: 5), .completed)
         let task = app.buttons["lab.task.customTray"]
         reveal(task)
         task.tap()
@@ -200,6 +214,25 @@ final class LabDoctorPickerUITests: XCTestCase {
         save.tap()
         XCTAssertTrue(app.staticTexts["Lab quick log saved."].waitForExistence(timeout: 5))
         app.alerts["In-House Lab"].buttons["OK"].tap()
+    }
+
+    private func dismissKeyboardIfPresent() {
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.waitForExistence(timeout: 1) else { return }
+
+        let done = app.toolbars.buttons["Done"].firstMatch
+        if done.waitForExistence(timeout: 2) {
+            done.tap()
+        } else {
+            // Both Lab forms dismiss the keyboard on scroll. Start above it.
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.45))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.27))
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+        let keyboardDismissed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: keyboard
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [keyboardDismissed], timeout: 5), .completed, app.debugDescription)
     }
 
     private func reveal(_ control: XCUIElement, scrollDown: Bool = true) {

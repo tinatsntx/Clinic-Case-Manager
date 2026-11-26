@@ -4,6 +4,7 @@ struct ReceiveBarcodeCandidate: Equatable {
     let value: String
     let priority: Int
     var matchingRecordCount: Int = 1
+    var isUniqueOpenExactMatch: Bool = false
 }
 
 enum ReceiveCameraScanSelector {
@@ -29,11 +30,10 @@ enum ReceiveCameraScanSelector {
             }
     }
 
-    /// Auto-select among known open cases. Every candidate is already a
-    /// distinct open case, so two in view are always left to the chips: a
-    /// higher score is not proof of which card is being received.
+    /// A single candidate still needs an exact reading and a unique record.
     static func preferredKnownAutoCandidate(from ranked: [ReceiveBarcodeCandidate]) -> String? {
-        guard ranked.count == 1, ranked[0].matchingRecordCount == 1 else { return nil }
+        guard ranked.count == 1, ranked[0].matchingRecordCount == 1,
+              ranked[0].isUniqueOpenExactMatch else { return nil }
         return ranked.first?.value
     }
 
@@ -78,29 +78,42 @@ enum ReceiveCameraScanSelector {
     static func reading(from rawValues: [String], index: ReceiveKnownCaseIndex) -> ReceiveCameraScanReading {
         var bestPriorityByValue: [String: Int] = [:]
         var recordCountByValue: [String: Int] = [:]
+        // Conflicting reads in the same family still require a choice.
+        var choiceOnlyValues: Set<String> = []
         var unmatched: Set<String> = []
         for raw in rawValues {
             for observed in ReceiveBarcodeNormalizer.observedCaseKeys(in: raw) {
                 guard let lookupKey = CDLCaseSearchService.receiveLookupKey(observed.key) else { continue }
-                var stored = index.storedByKey[lookupKey] ?? []
+                var stored = index.openByLookupKey[lookupKey] ?? []
                 if stored.isEmpty, observed.isLabeled, !lookupKey.contains("-") {
-                    stored = index.storedByKey
+                    stored = index.openByLookupKey
                         .filter { $0.key.hasPrefix(lookupKey + "-") }
                         .flatMap(\.value)
                 }
                 if stored.isEmpty, observed.isLabeled { unmatched.insert("CN" + observed.key) }
                 for value in Set(stored) {
-                    let bonus = ReceiveBarcodeNormalizer.caseKey(value) == observed.key ? 1_000 : 800
+                    let storedKey = ReceiveBarcodeNormalizer.caseKey(value)
+                    let bonus = storedKey == observed.key ? 1_000 : 800
                     bestPriorityByValue[value] = max(
                         bestPriorityByValue[value] ?? Int.min, observed.priority + bonus
                     )
                     recordCountByValue[value] = stored.filter { $0 == value }.count
+                    if !index.isUniqueOpenExactMatch(storedKey: storedKey, observedKey: observed.key) {
+                        choiceOnlyValues.insert(value)
+                    }
                 }
             }
         }
 
         let candidates = bestPriorityByValue
-            .map { ReceiveBarcodeCandidate(value: $0.key, priority: $0.value, matchingRecordCount: recordCountByValue[$0.key] ?? 1) }
+            .map {
+                ReceiveBarcodeCandidate(
+                    value: $0.key,
+                    priority: $0.value,
+                    matchingRecordCount: recordCountByValue[$0.key] ?? 1,
+                    isUniqueOpenExactMatch: !choiceOnlyValues.contains($0.key)
+                )
+            }
             .sorted { lhs, rhs in
                 if lhs.priority == rhs.priority { return lhs.value < rhs.value }
                 return lhs.priority > rhs.priority
@@ -118,19 +131,51 @@ enum ReceiveCameraScanSelector {
     }
 }
 
-/// Open cases keyed once per scanner session. Rebuilding this on every camera
-/// update ran several regexes per open case many times a second.
+/// Family choices come from open cases. Full-key counts include closed and
+/// received rows so an exact number shared with any other row needs a choice.
 struct ReceiveKnownCaseIndex {
-    let storedByKey: [String: [String]]
+    let openByLookupKey: [String: [String]]
+    private let recordCountByFullKey: [String: Int]
 
     init(knownCaseNumbers: [String]) {
-        var storedByKey: [String: [String]] = [:]
-        for stored in knownCaseNumbers {
+        self.init(records: knownCaseNumbers.map { ($0, true) })
+    }
+
+    init(rows: [CDLCaseLog]) {
+        self.init(records: rows.compactMap { row in
+            guard let number = row.docCaseId else { return nil }
+            return (number, CDLCaseWorkflowService.isAwaitingCDLReturn(row))
+        })
+    }
+
+    private init(records: [(number: String, isOpen: Bool)]) {
+        var openByLookupKey: [String: [String]] = [:]
+        var recordCountByFullKey: [String: Int] = [:]
+        for (stored, isOpen) in records {
             let trimmed = stored.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let key = CDLCaseSearchService.receiveLookupKey(trimmed) else { continue }
-            storedByKey[key, default: []].append(trimmed)
+            guard let fullKey = ReceiveBarcodeNormalizer.caseKey(trimmed) else { continue }
+            recordCountByFullKey[fullKey, default: 0] += 1
+            if isOpen, let lookupKey = CDLCaseSearchService.receiveLookupKey(trimmed) {
+                openByLookupKey[lookupKey, default: []].append(trimmed)
+            }
         }
-        self.storedByKey = storedByKey
+        self.openByLookupKey = openByLookupKey
+        self.recordCountByFullKey = recordCountByFullKey
+    }
+
+    /// The caller supplies the open choice's key and the original full key.
+    func isUniqueOpenExactMatch(storedKey: String?, observedKey: String) -> Bool {
+        storedKey == observedKey && recordCountByFullKey[observedKey] == 1
+    }
+
+    static func automaticMatch(query: String, openMatches: [CDLCaseLog], rows: [CDLCaseLog]) -> CDLCaseLog? {
+        guard openMatches.count == 1, let row = openMatches.first,
+              let observedKey = ReceiveBarcodeNormalizer.caseKey(query),
+              ReceiveKnownCaseIndex(rows: rows).isUniqueOpenExactMatch(
+                storedKey: CDLCaseSearchService.receiveCaseNumber(row.docCaseId), observedKey: observedKey
+              )
+        else { return nil }
+        return row
     }
 }
 

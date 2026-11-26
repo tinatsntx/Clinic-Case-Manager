@@ -22,6 +22,54 @@ final class ReceiveKeyboardScanIntegrationTests: XCTestCase {
         XCTAssertTrue(rows.allSatisfy { $0.receivedFromCdlAt == nil })
     }
 
+    func testCameraHardwareAndTypedSubmitKeepSuffixMismatchChoiceOnly() {
+        let closed = CDLCaseLog(direction: "Outgoing", status: "Completed", provider: "Synthetic Provider",
+                                patientId: "SYNTHETIC, S0001", caseType: "Crown", docCaseId: "CN001234-01")
+        let open = CDLCaseLog(direction: "Outgoing", status: "at-CDL", provider: "Synthetic Provider",
+                              patientId: "SYNTHETIC, S0001", caseType: "Crown", docCaseId: "001234-02")
+        let longer = CDLCaseLog(direction: "Outgoing", status: "at-CDL", provider: "Synthetic Provider",
+                                patientId: "SYNTHETIC, S0001", caseType: "Crown", docCaseId: "CN0012341-02")
+        let rows = [closed, open, longer]
+        let openRows = rows.filter(CDLCaseWorkflowService.isAwaitingCDLReturn)
+        let index = ReceiveKnownCaseIndex(rows: rows)
+
+        for (number, shouldSelect) in [("001234-01", false), ("001234-09", false), ("001234", false), ("001234-02", true)] {
+            var hardware = ReceiveKeyboardScanCapture()
+            let scan = hardware.handleTextChange(previous: "", current: "]C1CN\(number)\r", now: 1)
+            guard case let .recognized(scanned, _) = scan else { return XCTFail("Expected a hardware scan for \(number)") }
+            XCTAssertEqual(scanned, "CN" + number)
+
+            var keyboard = ReceiveKeyboardScanCapture()
+            var text = ""
+            for (offset, character) in number.enumerated() {
+                let previous = text
+                text.append(character)
+                _ = keyboard.handleTextChange(previous: previous, current: text, now: Double(offset) * 0.2)
+            }
+            guard case let .typedSubmit(typed) = keyboard.handleSubmit(current: text, now: 5) else {
+                return XCTFail("Expected a typed submit for \(number)")
+            }
+            XCTAssertEqual(typed, number)
+
+            let camera = ReceiveCameraScanSelector.reading(from: [scanned], index: index)
+            XCTAssertEqual(camera.candidates.map(\.value), ["001234-02"], number)
+            XCTAssertEqual(
+                ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: camera.candidates),
+                shouldSelect ? open.docCaseId : nil,
+                number
+            )
+            for query in [scanned, typed] {
+                let matches = CDLCaseSearchService.receiveLookupMatches(query: query, rows: openRows)
+                XCTAssertEqual(matches.map(\.id), [open.id], query)
+                XCTAssertEqual(
+                    ReceiveKnownCaseIndex.automaticMatch(query: query, openMatches: matches, rows: rows)?.id,
+                    shouldSelect ? open.id : nil,
+                    query
+                )
+            }
+        }
+    }
+
     func testRapidKeystrokesEndingWithSubmitTriggerSingleReceiveIntent() {
         var engine = ReceiveKeyboardScanCapture()
         var now: TimeInterval = 500

@@ -2995,6 +2995,7 @@ struct ReceiveCDLCaseSheet: View {
     private struct QueuedReceiveScan {
         let value: String
         let source: String
+        let isExplicitChoice: Bool
     }
 
     var initialCaseNumber: String = ""
@@ -3100,7 +3101,7 @@ struct ReceiveCDLCaseSheet: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .accessibilityIdentifier("receive.scanCaseNumber")
-            Text("Workflow: take photo, scan or type the main six-digit case number, then mark received. Suffixes are ignored; choose a row if several cases match.")
+            Text("Take a photo, then scan or type the full case number, including any suffix. Choose a row if Receive asks you to confirm.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
             Text(isProcessingScanQueue || !pendingRecognizedScans.isEmpty ? "Processing case scan..." : "Ready for scanner input.")
@@ -3275,12 +3276,12 @@ struct ReceiveCDLCaseSheet: View {
 #if canImport(VisionKit)
     private var receiveBarcodeScannerSheetView: some View {
         CaseBarcodeScannerSheet(
-            knownCaseNumbers: openRows.compactMap(\.docCaseId),
+            knownCases: ReceiveKnownCaseIndex(rows: rows),
             unmatchedNotice: cameraUnmatchedNotice(for:)
-        ) { scannedValue in
+        ) { scannedValue, isExplicitChoice in
             // A selection queued just before Close must not receive anything.
             guard showBarcodeScanner else { return }
-            enqueueRecognizedScan(value: scannedValue, source: "camera")
+            enqueueRecognizedScan(value: scannedValue, source: "camera", isExplicitChoice: isExplicitChoice)
             showBarcodeScanner = false
         } onClose: {
             showBarcodeScanner = false
@@ -3373,19 +3374,19 @@ struct ReceiveCDLCaseSheet: View {
             }
             caseNumber = value
             let found = matches
-            if found.count == 1, let row = found.first {
+            if let row = ReceiveKnownCaseIndex.automaticMatch(query: value, openMatches: found, rows: rows) {
                 let selected = row.docCaseId ?? value
                 if selected != caseNumber { typedLookupAssignment = selected }
                 caseNumber = selected
-                // The keyboard check mark receives one open match, the same way
-                // a camera scan does; a missing photo or combo choice stops here.
                 if receiveIfReady(row: row, label: selected) {
                     typedLookupAssignment = nil
                 }
             } else if found.isEmpty {
                 receiveAlertMessage = CDLCaseSearchService.receiveLookupNotice(query: value, rows: rows)
-            } else {
+            } else if found.count > 1 {
                 receiveAlertMessage = "Multiple open cases matched \(value). Select a row below."
+            } else {
+                receiveAlertMessage = "Confirm the open case for \(value) by selecting the matching row below."
             }
             restoreScannerFocus()
         case let .recognized(value, diagnostics):
@@ -3412,7 +3413,7 @@ struct ReceiveCDLCaseSheet: View {
         logger.debug("[ReceiveScan] \(line, privacy: .public)")
     }
 
-    private func enqueueRecognizedScan(value: String, source: String) {
+    private func enqueueRecognizedScan(value: String, source: String, isExplicitChoice: Bool = false) {
         pendingKeyboardFinalizeTask?.cancel()
         pendingKeyboardFinalizeTask = nil
         let normalized = receiveLookupValue(value, source: source)
@@ -3423,7 +3424,7 @@ struct ReceiveCDLCaseSheet: View {
             return
         }
 
-        pendingRecognizedScans.append(QueuedReceiveScan(value: normalized, source: source))
+        pendingRecognizedScans.append(QueuedReceiveScan(value: normalized, source: source, isExplicitChoice: isExplicitChoice))
         caseNumber = ""
         restoreScannerFocus()
         drainRecognizedScanQueue()
@@ -3439,7 +3440,7 @@ struct ReceiveCDLCaseSheet: View {
 
         while !pendingRecognizedScans.isEmpty {
             let scan = pendingRecognizedScans.removeFirst()
-            let completed = handleRecognizedScan(rawValue: scan.value, source: scan.source)
+            let completed = handleRecognizedScan(scan)
             if !completed {
                 pendingRecognizedScans.removeAll()
                 return
@@ -3448,16 +3449,11 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     @discardableResult
-    private func handleRecognizedScan(rawValue: String, source: String) -> Bool {
+    private func handleRecognizedScan(_ scan: QueuedReceiveScan) -> Bool {
         pendingKeyboardFinalizeTask?.cancel()
         pendingKeyboardFinalizeTask = nil
         keyboardScanCapture.reset()
-        let normalized = receiveLookupValue(rawValue, source: source)
-        guard !normalized.isEmpty else {
-            receiveAlertMessage = "Scan did not find a CN case number. Scan the CN label or type it manually."
-            restoreScannerFocus()
-            return false
-        }
+        let normalized = scan.value
         let openMatches = openResolvedMatches(for: normalized)
         if openMatches.isEmpty {
             caseNumber = normalized
@@ -3471,9 +3467,19 @@ struct ReceiveCDLCaseSheet: View {
             receiveAlertMessage = "Multiple open cases matched \(normalized). Select a row below."
             return false
         }
-        guard let row = openMatches.first else { return false }
+        let selected: CDLCaseLog?
+        if scan.isExplicitChoice {
+            let chosenKey = ReceiveBarcodeNormalizer.caseKey(normalized)
+            selected = openMatches.first { CDLCaseSearchService.receiveCaseNumber($0.docCaseId) == chosenKey }
+        } else {
+            selected = ReceiveKnownCaseIndex.automaticMatch(query: normalized, openMatches: openMatches, rows: rows)
+        }
+        guard let row = selected else {
+            receiveAlertMessage = "Confirm the open case for \(normalized) by selecting the matching row below."
+            return false
+        }
         if scanDebugEnabled {
-            logger.debug("[ReceiveScan] source=\(source, privacy: .public) single-open-match")
+            logger.debug("[ReceiveScan] source=\(scan.source, privacy: .public) single-open-match")
         }
         return receiveIfReady(row: row, label: normalized)
     }
@@ -3869,11 +3875,11 @@ private func firstMatchGroups(in text: String, pattern: String) -> [String]? {
 #if canImport(VisionKit)
 private struct CaseBarcodeScannerSheet: View {
     @Environment(\.dismiss) private var dismiss
-    let knownCaseNumbers: [String]
+    let knownCases: ReceiveKnownCaseIndex
     /// Why a CN read by the camera is not an open case (received, closed or
     /// not in the list).
     var unmatchedNotice: (String) -> String
-    var onScanned: (String) -> Void
+    var onScanned: (String, Bool) -> Void
     var onClose: () -> Void
     @State private var candidateValues: [String] = []
     @State private var noticeText: String?
@@ -3882,9 +3888,9 @@ private struct CaseBarcodeScannerSheet: View {
         NavigationStack {
             ZStack {
                 CaseBarcodeScannerRepresentable(
-                    knownCaseNumbers: knownCaseNumbers,
+                    knownCases: knownCases,
                     onScanned: { value in
-                        handleSelection(value)
+                        handleSelection(value, isExplicitChoice: false)
                     },
                     onCandidatesChanged: { values in
                         candidateValues = values
@@ -3896,7 +3902,7 @@ private struct CaseBarcodeScannerSheet: View {
                     }
                 )
                 VStack(spacing: 14) {
-                    Text("Aim at the main six-digit case number. Suffixes are ignored. Choose a case if several match.")
+                    Text("Aim at the full case number, including any suffix. Tap a case below to confirm it.")
                         .font(.caption.weight(.semibold))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 12)
@@ -3947,7 +3953,7 @@ private struct CaseBarcodeScannerSheet: View {
                                 HStack(spacing: 8) {
                                     ForEach(candidateValues, id: \.self) { value in
                                         Button(value) {
-                                            handleSelection(value)
+                                            handleSelection(value, isExplicitChoice: true)
                                         }
                                         .buttonStyle(.borderedProminent)
                                         .controlSize(.small)
@@ -3976,23 +3982,23 @@ private struct CaseBarcodeScannerSheet: View {
             }
         }
     }
-    private func handleSelection(_ rawValue: String) {
+    private func handleSelection(_ rawValue: String, isExplicitChoice: Bool) {
         let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return }
-        onScanned(value)
+        onScanned(value, isExplicitChoice)
         dismiss()
     }
 }
 
 private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
-    let knownCaseNumbers: [String]
+    let knownCases: ReceiveKnownCaseIndex
     var onScanned: (String) -> Void
 
     var onCandidatesChanged: ([String]) -> Void
     var onUnmatchedCaseNumber: (String) -> Void
     func makeCoordinator() -> Coordinator {
         Coordinator(
-            knownCaseNumbers: knownCaseNumbers,
+            knownCases: knownCases,
             onScanned: onScanned,
             onCandidatesChanged: onCandidatesChanged,
             onUnmatchedCaseNumber: onUnmatchedCaseNumber
@@ -4036,8 +4042,7 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
         private var pendingAutoCandidate: String?
         private var pendingAutoCandidateHits: Int = 0
         private var pendingAutoCandidateIsExactLabel: Bool = false
-        // Bare numbers and suffix guesses need more agreement than an exact
-        // labeled CN match.
+        // Bare exact numbers need more agreement than labeled exact matches.
         private let autoSelectHitThreshold: Int = 3
         private let exactLabelHitThreshold: Int = 2
         // The scanner only reports an item again when it changes, so a phone
@@ -4061,12 +4066,12 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
         private var startAttemptInFlight: Bool = false
 
         init(
-            knownCaseNumbers: [String],
+            knownCases: ReceiveKnownCaseIndex,
             onScanned: @escaping (String) -> Void,
             onCandidatesChanged: @escaping ([String]) -> Void,
             onUnmatchedCaseNumber: @escaping (String) -> Void
         ) {
-            self.knownCases = ReceiveKnownCaseIndex(knownCaseNumbers: knownCaseNumbers)
+            self.knownCases = knownCases
             self.onScanned = onScanned
             self.onCandidatesChanged = onCandidatesChanged
             self.onUnmatchedCaseNumber = onUnmatchedCaseNumber
@@ -4114,8 +4119,8 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
                 return false
             }
             let reading = ReceiveCameraScanSelector.reading(from: [rawValue], index: knownCases)
-            // One tapped text item can hold two open cases; leave those to the
-            // candidate chips instead of picking the first.
+            // A tapped highlight can still be ambiguous. Use the chips to
+            // confirm a specific case when the highlight is choice-only.
             guard let candidate = ReceiveCameraScanSelector.preferredKnownAutoCandidate(
                 from: reading.candidates
             ) else {
@@ -4162,7 +4167,7 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             }
             let isExactLabel = candidates.first.map(ReceiveCameraScanSelector.isExactLabeledMatch) ?? false
             // Weaker evidence for the same case restarts the count, so a fast
-            // exact-label timer never finishes on a bare or suffix-guess read.
+            // exact-label timer never finishes on a bare read.
             if autoCandidate == pendingAutoCandidate, isExactLabel == pendingAutoCandidateIsExactLabel {
                 pendingAutoCandidateHits += 1
             } else {
@@ -4210,9 +4215,12 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
         }
 
         private func emitAutoCandidate(_ candidate: String) {
-            guard !didEmitValue else { return }
-            didEmitValue = true
+            let generation = pendingAutoCandidateGeneration
             DispatchQueue.main.async {
+                guard !self.didEmitValue, self.pendingAutoCandidateGeneration == generation,
+                      ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: self.lastReading.candidates) == candidate
+                else { return }
+                self.didEmitValue = true
                 self.onScanned(candidate)
             }
         }

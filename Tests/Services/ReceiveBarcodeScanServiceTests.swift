@@ -236,13 +236,14 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
         XCTAssertEqual(ranked.map(\.value), ["CN935702-1"])
     }
 
-    func testCameraSelectorResolvesMissingSuffixOnlyWhenKnownFamilyIsUnique() {
+    func testCameraSelectorShowsUniqueFamilyWithoutSelectingWhenSuffixIsMissing() {
         let ranked = ReceiveCameraScanSelector.rankedKnownCandidates(
             from: ["CN935702"],
             knownCaseNumbers: ["CN935702-1", "CN222222-1"]
         )
 
         XCTAssertEqual(ranked.map(\.value), ["CN935702-1"])
+        XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: ranked))
     }
 
     func testCameraSelectorShowsAmbiguousSuffixChoices() {
@@ -393,11 +394,9 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
     }
 
     func testCameraSelectorBareDigitsUseTheSameSixDigitLookup() {
-        XCTAssertEqual(
-            ReceiveCameraScanSelector.rankedKnownCandidates(
-                from: ["935702"], knownCaseNumbers: ["CN935702-1"]
-            ).map(\.value), ["CN935702-1"]
-        )
+        let result = reading(["935702"], open: ["CN935702-1"])
+        XCTAssertEqual(result.candidates.map(\.value), ["CN935702-1"])
+        XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: result.candidates))
     }
 
     func testCameraSelectorKeepsMixedStoredFormatsAmbiguous() {
@@ -411,6 +410,66 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
 
     private func reading(_ raw: [String], open: [String]) -> ReceiveCameraScanReading {
         ReceiveCameraScanSelector.reading(from: raw, index: ReceiveKnownCaseIndex(knownCaseNumbers: open))
+    }
+
+    private func receiveRow(_ number: String, status: String = "at-CDL", received: Bool = false) -> CDLCaseLog {
+        CDLCaseLog(direction: "Outgoing", status: status, provider: "Synthetic Provider",
+                   patientId: "SYNTHETIC, S0001", caseType: "Crown",
+                   receivedFromCdlAt: received ? .now : nil, docCaseId: number)
+    }
+
+    func testClosedExactKeepsOpenSiblingChoiceWithoutAutoSelecting() {
+        let index = ReceiveKnownCaseIndex(rows: [
+            receiveRow("CN001234-01", status: "Completed"),
+            receiveRow("001234-02")
+        ])
+        let result = ReceiveCameraScanSelector.reading(from: ["CN001234-01"], index: index)
+        XCTAssertEqual(result.candidates.map(\.value), ["001234-02"])
+        XCTAssertTrue(result.unmatchedCaseNumbers.isEmpty)
+        XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: result.candidates))
+    }
+
+    func testReceivedExactKeepsOpenSiblingChoiceWithoutAutoSelecting() {
+        let index = ReceiveKnownCaseIndex(rows: [
+            receiveRow("CN001234-01", received: true),
+            receiveRow("001234-02")
+        ])
+        let result = ReceiveCameraScanSelector.reading(from: ["CN001234-01"], index: index)
+        XCTAssertEqual(result.candidates.map(\.value), ["001234-02"])
+        XCTAssertTrue(result.unmatchedCaseNumbers.isEmpty)
+        XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: result.candidates))
+    }
+
+    func testDifferentSuffixOrStoredBaseIsChoiceOnly() {
+        for stored in ["CN001234", "001234-02"] {
+            let result = reading(["CN001234-01"], open: [stored, "CN0012341-01"])
+            XCTAssertEqual(result.candidates.map(\.value), [stored])
+            XCTAssertTrue(result.unmatchedCaseNumbers.isEmpty)
+            XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: result.candidates))
+        }
+    }
+
+    func testCameraConflictingFamilyReadRemovesAutomaticEligibility() {
+        let index = ReceiveKnownCaseIndex(rows: [
+            receiveRow("CN001234-01", status: "Completed"),
+            receiveRow("001234-02")
+        ])
+        let exact = ReceiveCameraScanSelector.reading(from: ["CN001234-02"], index: index)
+        XCTAssertEqual(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: exact.candidates), "001234-02")
+
+        let conflicting = ReceiveCameraScanSelector.reading(from: ["CN001234-02", "CN001234-01"], index: index)
+        XCTAssertEqual(conflicting.candidates.map(\.value), exact.candidates.map(\.value))
+        XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: conflicting.candidates))
+    }
+
+    func testCameraDuplicateCanonicalIdentifierAcrossStatusesIsChoiceOnly() {
+        let index = ReceiveKnownCaseIndex(rows: [
+            receiveRow("CN001234-02", received: true),
+            receiveRow("001234–02")
+        ])
+        let result = ReceiveCameraScanSelector.reading(from: ["CN001234-02"], index: index)
+        XCTAssertEqual(result.candidates.map(\.value), ["001234–02"])
+        XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: result.candidates))
     }
 
     func testCameraReadingReportsLabeledCaseThatIsNotOpen() {
@@ -435,6 +494,7 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
     func testCameraReadingTreatsOpenSuffixFamilyAsKnown() {
         let single = reading(["CN100200"], open: ["CN100200-1"])
         XCTAssertEqual(single.candidates.map(\.value), ["CN100200-1"])
+        XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: single.candidates))
         XCTAssertTrue(single.unmatchedCaseNumbers.isEmpty)
 
         // Two open suffixes are a choice to make, not a missing case.
@@ -445,11 +505,12 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
     }
 
     func testCameraSixDigitLookupMatchesSuffixesInBothDirections() {
-        for stored in ["CN001234", "001234-02", "CN 001234 – 3"] {
-            for observed in ["CN001234", "CN001234-1", "001234-9"] {
+        for (stored, exact) in [("CN001234", "001234"), ("001234-02", "001234-02"), ("CN 001234 – 3", "001234-3")] {
+            for observed in ["CN001234", "CN001234-1", "001234-9", exact] {
                 let result = reading([observed], open: [stored])
                 XCTAssertEqual(result.candidates.map(\.value), [stored], "\(observed) -> \(stored)")
-                XCTAssertEqual(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: result.candidates), stored)
+                let expected: String? = observed == exact || observed == "CN" + exact ? stored : nil
+                XCTAssertEqual(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: result.candidates), expected)
                 XCTAssertTrue(result.unmatchedCaseNumbers.isEmpty)
             }
         }

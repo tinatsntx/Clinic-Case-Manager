@@ -5,13 +5,14 @@
  * Processes queued envelopes one at a time:
  *   - Success  → remove from queue, count as sent
  *   - 409 conflict → remove from queue, count as conflict (stale stableId; user must re-enter)
- *   - Network/fetch error → stop and keep remainder in queue
+ *   - Network/fetch error, or no response within the create timeout → stop and
+ *     keep remainder in queue
  *   - Removal or final count failure → throw OutboxReplayStorageError with the
  *     counts confirmed so far
  */
 
 import { ApiError, type ApiClient } from "../api/client";
-import type { CaseOutbox } from "./caseOutbox";
+import type { CaseOutbox, QueuedEnvelope } from "./caseOutbox";
 
 export interface ReplayResult {
   sent: number;
@@ -47,6 +48,33 @@ function acceptedKey(outbox: CaseOutbox, entryId: number, stableId: string): str
   return JSON.stringify([outbox.scopeKey, entryId, stableId]);
 }
 
+/** How long one replayed create may wait for the server before the replay stops. */
+export const OUTBOX_REPLAY_CREATE_TIMEOUT_MS = 30_000;
+
+// Bounds a replayed create so a stalled request cannot hold the per-scope
+// replay lock (and so every later reconnect) open until the page reloads. The
+// request is aborted and the create rejects as a non-409 failure, which stops
+// the replay and keeps the item queued for the next reconnect.
+async function createWithTimeout(
+  apiClient: ApiClient,
+  envelope: QueuedEnvelope["envelope"]
+): Promise<void> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      const reason = new Error("Replayed case create timed out.");
+      controller.abort(reason);
+      reject(reason);
+    }, OUTBOX_REPLAY_CREATE_TIMEOUT_MS);
+  });
+  try {
+    await Promise.race([apiClient.createCase(envelope, { signal: controller.signal }), timedOut]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // At most one replay runs per outbox scope. A replay requested while one is
 // running joins it, so overlapping reconnects never send a queued item twice
 // (which would report the second copy as a conflict to re-enter).
@@ -78,7 +106,7 @@ async function replayOnce(
     const accepted = acceptedKey(outbox, item.id, item.envelope.sync.stableId);
     let outcome: "sent" | "conflict";
     try {
-      await apiClient.createCase(item.envelope);
+      await createWithTimeout(apiClient, item.envelope);
       outcome = "sent";
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 409)) {

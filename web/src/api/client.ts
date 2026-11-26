@@ -77,7 +77,7 @@ export interface ApiClient {
   me(): Promise<AuthenticatedActor>;
   listCases(): Promise<CDLCaseSyncEnvelope[]>;
   getCase(id: string): Promise<CDLCaseSyncEnvelope>;
-  createCase(payload: CDLCaseSyncEnvelope): Promise<CDLCaseSyncEnvelope>;
+  createCase(payload: CDLCaseSyncEnvelope, init?: Pick<RequestInit, "signal">): Promise<CDLCaseSyncEnvelope>;
   updateCase(id: string, payload: CDLCaseSyncEnvelope): Promise<CDLCaseSyncEnvelope>;
   deleteCase(id: string): Promise<CDLCaseSyncEnvelope>;
   syncSince(since?: string): Promise<CDLCaseSyncEnvelope[]>;
@@ -2245,10 +2245,11 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
     me: () => request<AuthenticatedActor>("/v1/me"),
     listCases: async () => (await request<{ data: CDLCaseSyncEnvelope[] }>("/v1/cdl-cases")).data,
     getCase: (id) => request<CDLCaseSyncEnvelope>(`/v1/cdl-cases/${id}`),
-    createCase: (payload) =>
+    createCase: (payload, init) =>
       request<CDLCaseSyncEnvelope>("/v1/cdl-cases", {
         method: "POST",
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal: init?.signal
       }),
     updateCase: (id, payload) =>
       request<CDLCaseSyncEnvelope>(`/v1/cdl-cases/${id}`, {

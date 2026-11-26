@@ -8,7 +8,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
-import { OutboxReplayStorageError, replayQueued } from "../offline/outboxReplay";
+import { OUTBOX_REPLAY_CREATE_TIMEOUT_MS, OutboxReplayStorageError, replayQueued } from "../offline/outboxReplay";
 import type { CaseOutbox, QueuedEnvelope } from "../offline/caseOutbox";
 import type { CDLCaseSyncEnvelope } from "../types";
 
@@ -318,6 +318,38 @@ describe("replayQueued", () => {
     expect(createCase).toHaveBeenCalledTimes(1);
     // Once settled, a later replay starts fresh.
     expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 0, conflicts: 0, remaining: 0 });
+  });
+
+  it("a create that never settles times out, keeps the item queued and frees the replay", async () => {
+    vi.useFakeTimers();
+    try {
+      const stableId = "00000000-0000-0000-0000-000000001501";
+      const outbox = makeFakeOutbox([makeQueuedItem(1, stableId)]);
+      let createSignal: AbortSignal | undefined;
+      const createCase = vi.fn()
+        .mockImplementationOnce((_payload: CDLCaseSyncEnvelope, init?: { signal?: AbortSignal }) => {
+          createSignal = init?.signal;
+          return new Promise<CDLCaseSyncEnvelope>(() => undefined);
+        })
+        .mockImplementation((payload: CDLCaseSyncEnvelope) => Promise.resolve(payload));
+      const apiClient = makeFakeApiClient(createCase);
+
+      const stalled = replayQueued(apiClient, outbox);
+      expect(replayQueued(apiClient, outbox)).toBe(stalled);
+      await vi.advanceTimersByTimeAsync(OUTBOX_REPLAY_CREATE_TIMEOUT_MS);
+
+      expect(await stalled).toEqual({ sent: 0, conflicts: 0, remaining: 1 });
+      expect(createSignal?.aborted).toBe(true);
+      expect(outbox.remove).not.toHaveBeenCalled();
+
+      // A later reconnect starts a new replay instead of joining the stalled one.
+      const next = replayQueued(apiClient, outbox);
+      expect(next).not.toBe(stalled);
+      expect(await next).toEqual({ sent: 1, conflicts: 0, remaining: 0 });
+      expect(createCase).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("returns zeros when queue is empty", async () => {

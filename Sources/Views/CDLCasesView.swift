@@ -298,8 +298,9 @@ struct CDLCasesView: View {
                              }
                              .swipeActions(edge: .leading, allowsFullSwipe: false) {
                                  if CDLCaseWorkflowService.isAwaitingCDLReturn(row) {
+                                     let rowID = row.id
                                      Button {
-                                         quickMarkReceived(row)
+                                         quickMarkReceived(rowID: rowID)
                                      } label: {
                                          Label("Receive + close", systemImage: "checkmark.circle")
                                      }
@@ -834,26 +835,9 @@ struct CDLCasesView: View {
         turnaroundPolicy.isOverdueAtCDL(row, asOf: asOf, calendar: calendar, evaluationContext: evaluationContext)
     }
 
-    private func quickMarkReceived(_ row: CDLCaseLog) {
-        if CDLCaseComponentService.isComboCase(row),
-           !CDLCaseComponentService.outstandingComponents(for: row).isEmpty {
-            listAlertMessage = "Combo case matched. Choose which component came back in Receive Case so the case pin stays open when only part of the case returned."
-            openReceiveSheet(prefillRowID: row.id)
-            return
-        }
-        let before = CDLCaseSnapshot(row: row)
-        let now = Date()
-        CDLCaseWorkflowService.applyReceive(
-            to: row,
-            disposition: .completed,
-            receivedAt: now,
-            note: nil
-        )
-        row.updatedAt = now
-        CDLCaseQualityService.applyReviewFlag(to: row)
-        _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
+    private func quickMarkReceived(rowID: UUID) {
         do {
-            try modelContext.save()
+            let (row, before) = try CDLCaseReceiveService.quickReceive(rowID: rowID, rows: rows, in: modelContext)
             CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: row.status)
             WebCDLSyncChangeTracker.recordUpsert(row: row)
             let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
@@ -863,6 +847,11 @@ struct CDLCasesView: View {
                 details: summary.isEmpty ? CDLReceiveDisposition.completed.auditSummary : summary
             )
             SheetsService.shared.autoPostIfEnabled(row: row)
+        } catch CDLCaseReceiveService.ReceiveError.caseUnavailable {
+            listAlertMessage = CDLCaseReceiveService.unavailableMessage
+        } catch CDLCaseReceiveService.ReceiveError.componentChoiceRequired {
+            listAlertMessage = "Combo case matched. Choose which component came back in Receive Case so the case pin stays open when only part of the case returned."
+            openReceiveSheet(prefillRowID: rowID)
         } catch {
             listAlertMessage = "Failed to mark received: \(error.localizedDescription)"
         }
@@ -3535,7 +3524,7 @@ struct ReceiveCDLCaseSheet: View {
 
     private func currentOpenReceiveRow(id: UUID) -> CDLCaseLog? {
         guard let row = ReceiveKnownCaseIndex.explicitMatch(rowID: id, rows: rows) else {
-            receiveAlertMessage = "The selected case is no longer open for Receive."
+            receiveAlertMessage = CDLCaseReceiveService.unavailableMessage
             return nil
         }
         return row
@@ -3553,21 +3542,7 @@ struct ReceiveCDLCaseSheet: View {
             focusedField = .note
             return
         }
-        let before = CDLCaseSnapshot(row: row)
-        let disposition = receiveDisposition
-        CDLCaseWorkflowService.applyReceive(
-            to: row,
-            disposition: disposition,
-            receivedAt: receivedAt,
-            note: note
-        )
-        persistReceiveUpdate(
-            row: row,
-            before: before,
-            auditAction: "received",
-            auditFallbackDetails: disposition.auditSummary,
-            successMessage: disposition.successMessage
-        )
+        persistReceiveUpdate(row: row, returned: .full(receiveDisposition))
     }
 
     private func markPartialComponentReceived(rowID: UUID, component: CDLPartialReturnComponent) {
@@ -3577,73 +3552,21 @@ struct ReceiveCDLCaseSheet: View {
             restoreScannerFocus()
             return
         }
+        persistReceiveUpdate(row: row, returned: .component(component))
+    }
+
+    private func persistReceiveUpdate(row: CDLCaseLog, returned: CDLCaseReceiveService.Return) {
         let before = CDLCaseSnapshot(row: row)
-        guard CDLCaseComponentService.recordPartialReturn(
-            componentKey: component.key,
-            on: row,
-            receivedAt: receivedAt,
-            note: note
-        ) else {
+        let savedPhoto: String?
+        do {
+            savedPhoto = try CDLCaseReceiveService.saveReturn(
+                returned, to: row, receivedAt: receivedAt, note: note, proofImage: proofImage, in: modelContext
+            )
+        } catch CDLCaseReceiveService.ReceiveError.componentUnavailable {
             receiveAlertMessage = "This component is no longer outstanding for Receive."
             restoreScannerFocus()
             return
-        }
-
-        let stillOutstanding = !CDLCaseComponentService.outstandingComponents(for: row).isEmpty
-        let fallback = stillOutstanding
-            ? "Marked \(component.label) as received and kept combo case open"
-            : "Marked final combo component as received and closed case"
-        let success = stillOutstanding
-            ? "\(component.label) received. Case pin kept open for the remaining combo component."
-            : "\(component.label) received. All combo components are back, and the case is closed."
-        persistReceiveUpdate(
-            row: row,
-            before: before,
-            auditAction: "component-received",
-            auditFallbackDetails: fallback,
-            successMessage: success
-        )
-    }
-
-    private func persistReceiveUpdate(
-        row: CDLCaseLog,
-        before: CDLCaseSnapshot,
-        auditAction: String,
-        auditFallbackDetails: String,
-        successMessage: String
-    ) {
-        row.updatedAt = .now
-        if let requested = row.requestedReturnDate, receivedAt > requested {
-            row.needsReview = true
-        }
-        let previousAttachments = row.attachments
-        let previousPhotoRecords = row.photoRecords
-        var savedPhoto: String?
-        if let image = proofImage,
-           let filename = ImageStorageService.shared.save(image: image, for: row.id) {
-            var attachments = row.attachments ?? []
-            attachments.append(filename)
-            row.attachments = attachments
-            CDLCasePhotoRecordService.appendRecord(
-                filename: filename,
-                kind: .received,
-                recordedAt: Date(),
-                to: row
-            )
-            savedPhoto = filename
-        }
-        CDLCaseQualityService.applyReviewFlag(to: row)
-        _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
-        do {
-            try modelContext.save()
         } catch {
-            // Keep the photo on screen for a retry, but leave no file or
-            // reference behind that a later save could keep half-done.
-            if let savedPhoto {
-                row.attachments = previousAttachments
-                row.photoRecords = previousPhotoRecords
-                ImageStorageService.shared.delete(filename: savedPhoto)
-            }
             AppHaptics.error()
             receiveAlertMessage = "Failed to mark case received: \(error.localizedDescription)"
             restoreScannerFocus()
@@ -3651,6 +3574,24 @@ struct ReceiveCDLCaseSheet: View {
         }
         if let savedPhoto {
             CDLCaseAuditService.log(action: "attachment", row: row, details: "Added receive photo \(savedPhoto)")
+        }
+        let auditAction: String
+        let auditFallbackDetails: String
+        let successMessage: String
+        switch returned {
+        case let .full(disposition):
+            auditAction = "received"
+            auditFallbackDetails = disposition.auditSummary
+            successMessage = disposition.successMessage
+        case let .component(component):
+            auditAction = "component-received"
+            let stillOutstanding = !CDLCaseComponentService.outstandingComponents(for: row).isEmpty
+            auditFallbackDetails = stillOutstanding
+                ? "Marked \(component.label) as received and kept combo case open"
+                : "Marked final combo component as received and closed case"
+            successMessage = stillOutstanding
+                ? "\(component.label) received. Case pin kept open for the remaining combo component."
+                : "\(component.label) received. All combo components are back, and the case is closed."
         }
         CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: row.status)
         WebCDLSyncChangeTracker.recordUpsert(row: row)

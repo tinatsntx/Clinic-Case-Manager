@@ -234,6 +234,17 @@ SEED_SYNTHETIC_DATA=false
 RUN_MIGRATIONS_ON_START=false
 ```
 
+Owner data-classification option (`CCM_DATA_CLASSIFICATION=owner_determined_not_phi`): this records the owner's own Nov 24, 2026 determination that CCM is not PHI. It is not a BAA attestation. Instead of `PHI_PRODUCTION_RESOURCE_CONFIRMATION`, `PHI_OWNER_GO_NO_GO_CONFIRMED`, `PHI_VENDOR_BAA_CONFIRMED`, `PHI_BACKUP_RESTORE_CONFIRMED`, and `PHI_LOG_REVIEW_CONFIRMED`, the file then sets the lines below, with `PHI_VENDOR_BAA_CONFIRMED` absent or an explicit false value (`false`, `0`, `no`, or `off`; `false` is recommended); an empty or blank value fails. All other values above are unchanged, and the gate must still print `PASS`. The gate prints that the record is valid and its date, never the record's source text.
+
+```text
+CCM_DATA_CLASSIFICATION=owner_determined_not_phi
+CCM_DATA_CLASSIFICATION_RECORD=2026-11-24:<where the determination is recorded, 10-160 plain characters, no leading or trailing space, no mention of a BAA, business associate, or HIPAA>
+CCM_PRODUCTION_RESOURCE_CONFIRMED=true
+CCM_OWNER_GO_NO_GO_CONFIRMED=true
+CCM_BACKUP_RESTORE_CONFIRMED=true
+CCM_LOG_REVIEW_CONFIRMED=true
+```
+
 The gate fails if any target service, database, or origin still references `prod-rehearsal`, `rehearsal`, `synthetic`, `synthetic-staging`, `staging`, `test`, or `dev`, if it matches known non-PHI resource names, if any PHI origin uses localhost or loopback, or if the Entra redirect URI is not exactly `<PHI web origin>/auth/callback`. It also fails if any `LAB_WORKLOG_*` runtime flag is not explicitly false unless `LAB_WORKLOG_OWNER_APPROVED_WINDOW=true` records a separate owner-approved lab row sync/import window for this exact backend/account/device scope. `PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND=true` is the operator confirmation that the configured API origin is already cut over to the separate clean PHI backend service, not the rehearsal backend. If `RUN_MIGRATIONS_ON_START=true` is needed for a specific first PHI production deploy, add `PHI_AUTO_MIGRATIONS_APPROVED_FOR_THIS_DEPLOY=true` only for that approved migration window and record the reason.
 
 Do not proceed to PHI smoke or PHI data entry unless this gate prints `Status: PASS`. It prints only safe service names, hostnames, variable names, and remediation text; it must not print tokens, JWTs, database URLs, connection strings, client secrets, or authorization headers.

@@ -1,4 +1,3 @@
-import "dotenv/config";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -444,7 +443,12 @@ export async function runMigrations(
   }
 }
 
+// CLI entry (`npm run migrate`, `node dist/db/migrate.js`). dotenv is loaded HERE, not at module
+// scope, so importing runMigrations (src/server.ts, scripts/improvement-analysis-proof-server.ts,
+// tests) never reads a working-directory .env as a side effect. src/server.ts loads dotenv itself.
+// `dotenv/config` keeps the exact previous behavior, including DOTENV_CONFIG_* options.
 if (require.main === module) {
+  require("dotenv/config");
   const config = loadConfig();
   if (!config.databaseUrl) {
     throw new Error("DATABASE_URL is required to run migrations.");

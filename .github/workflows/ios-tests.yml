@@ -2,6 +2,11 @@ name: iOS Tests
 
 on:
   workflow_dispatch:
+    inputs:
+      test_sha:
+        description: "Optional full commit SHA to test instead of the dispatched ref; for baselines"
+        type: string
+        required: false
   pull_request:
     paths:
       - "Sources/**"
@@ -25,7 +30,7 @@ on:
       - ".github/workflows/ios-tests.yml"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.test_sha && format('baseline-{0}', inputs.test_sha) || 'head' }}
   cancel-in-progress: true
 
 permissions:
@@ -42,8 +47,25 @@ jobs:
         shell: bash
 
     steps:
+      - name: Validate test SHA
+        env:
+          TEST_SHA: ${{ inputs.test_sha || '' }}
+        run: |
+          if [[ -n "$TEST_SHA" && ! "$TEST_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "::error::test_sha must be a full 40-hex commit SHA."
+            exit 1
+          fi
+
       - name: Checkout
+        id: checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.test_sha || '' }}
+
+      - name: Record tested commit
+        run: |
+          tested_sha=$(git rev-parse HEAD)
+          printf 'Tested commit: %s\n' "$tested_sha" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Install XcodeGen
         run: |
@@ -189,7 +211,7 @@ jobs:
             test 2>&1 | tee build/test-logs/xcodebuild-ui-test.log
 
       - name: Upload test logs
-        if: failure()
+        if: failure() && steps.checkout.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: ios-test-logs

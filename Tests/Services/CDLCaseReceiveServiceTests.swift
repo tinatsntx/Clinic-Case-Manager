@@ -7,6 +7,7 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
     private enum Failure: Error { case save }
 
     private let receivedAt = Date(timeIntervalSince1970: 1_700_000_000)
+    private let identityNote = "Patient's Name (Last, FICTIVE, Robin) ID: 9876"
 
     @MainActor
     func testFullReturnCanRetryAfterSaveFailure() throws {
@@ -38,7 +39,7 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
             }
         }
         XCTAssertThrowsError(try CDLCaseReceiveService.saveReturn(
-            .full(.completed), to: row, receivedAt: receivedAt, note: "Full return", proofImage: image, in: context
+            .full(.completed), to: row, receivedAt: receivedAt, note: identityNote, proofImage: image, in: context
         ) { _ in
             XCTAssertEqual(row.receivedFromCdlAt, self.receivedAt)
             XCTAssertEqual(row.completedAt, self.receivedAt)
@@ -69,18 +70,147 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
         XCTAssertNil(afterFailure.receivedFromCdlAt)
         XCTAssertEqual(afterFailure.notes, "Original note")
         XCTAssertEqual(try storedCase(sibling.id, in: afterFailureContext).notes, "Unrelated pending edit")
+        XCTAssertTrue(try afterFailureContext.fetch(FetchDescriptor<Patient>()).isEmpty)
         XCTAssertNotNil(ReceiveKnownCaseIndex.explicitMatch(rowID: row.id, rows: [row]))
 
         retryPhoto = try CDLCaseReceiveService.saveReturn(
-            .full(.completed), to: row, receivedAt: receivedAt, note: "Full return", proofImage: image, in: context
+            .full(.completed), to: row, receivedAt: receivedAt, note: identityNote, proofImage: image, in: context
         )
         let afterRetryContext = ModelContext(container)
         let received = try storedCase(row.id, in: afterRetryContext)
         XCTAssertEqual(received.status, "completed")
         XCTAssertEqual(received.receivedFromCdlAt, receivedAt)
         XCTAssertEqual(received.completedAt, receivedAt)
-        XCTAssertEqual(received.notes, "Original note\n\n[Received update] Full return")
+        XCTAssertEqual(received.notes, "Original note\n\n[Received update] \(identityNote)")
         XCTAssertEqual(received.attachments, ["existing.jpg", try XCTUnwrap(retryPhoto)])
+        XCTAssertEqual(try afterRetryContext.fetch(FetchDescriptor<Patient>()).map(\.displayLabel), ["FICTIVE R 9876"])
+    }
+
+    @MainActor
+    func testFailedReceiptDoesNotChangeExistingPatientOnLaterSave() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let row = makeCase()
+        let sibling = makeCase(number: "CN900001-02")
+        let patient = Patient(firstName: "Quinn", lastName: "Fictive", last4: "98-76", updatedAt: receivedAt)
+        context.insert(row)
+        context.insert(sibling)
+        context.insert(patient)
+        try context.save()
+
+        XCTAssertThrowsError(try CDLCaseReceiveService.saveReturn(
+            .full(.completed), to: row, receivedAt: receivedAt, note: identityNote, in: context
+        ) { _ in
+            throw Failure.save
+        }) { error in
+            XCTAssertEqual(error as? Failure, .save)
+        }
+        sibling.notes = "Unrelated later edit"
+        try context.save()
+
+        let afterFailure = ModelContext(container)
+        let patientsAfterFailure = try afterFailure.fetch(FetchDescriptor<Patient>())
+        XCTAssertEqual(patientsAfterFailure.map(\.id), [patient.id])
+        let storedPatient = try XCTUnwrap(patientsAfterFailure.first)
+        XCTAssertEqual(storedPatient.firstName, "Quinn")
+        XCTAssertEqual(storedPatient.lastName, "Fictive")
+        XCTAssertEqual(storedPatient.last4, "98-76")
+        XCTAssertEqual(storedPatient.updatedAt, receivedAt)
+        XCTAssertEqual(try storedCase(sibling.id, in: afterFailure).notes, "Unrelated later edit")
+
+        try CDLCaseReceiveService.saveReturn(.full(.completed), to: row, receivedAt: receivedAt, note: identityNote, in: context)
+        let afterRetry = ModelContext(container)
+        let patientsAfterRetry = try afterRetry.fetch(FetchDescriptor<Patient>())
+        XCTAssertEqual(patientsAfterRetry.map(\.id), [patient.id])
+        XCTAssertEqual(patientsAfterRetry.first?.firstName, "R")
+        XCTAssertEqual(patientsAfterRetry.first?.lastName, "FICTIVE")
+        XCTAssertEqual(patientsAfterRetry.first?.last4, "9876")
+    }
+
+    @MainActor
+    func testFailedLinkSaveKeepsReceiptAndUndoesPatientInsertOrUpdate() throws {
+        for existingPatient in [false, true] {
+            let container = try makeContainer()
+            let context = ModelContext(container)
+            let row = makeCase()
+            let sibling = makeCase(number: "CN900001-02")
+            context.insert(row)
+            context.insert(sibling)
+            if existingPatient {
+                context.insert(Patient(firstName: "Quinn", lastName: "Fictive", last4: "98-76", updatedAt: receivedAt))
+            }
+            try context.save()
+
+            var saveCount = 0
+            try CDLCaseReceiveService.saveReturn(
+                .full(.completed), to: row, receivedAt: receivedAt, note: identityNote, in: context
+            ) { savingContext in
+                saveCount += 1
+                if saveCount == 1 {
+                    try savingContext.save()
+                    return
+                }
+                let patients = try savingContext.fetch(FetchDescriptor<Patient>())
+                XCTAssertEqual(patients.map(\.displayLabel), ["FICTIVE R 9876"])
+                sibling.notes = "Pending edit during link save"
+                throw Failure.save
+            }
+            XCTAssertEqual(saveCount, 2)
+            XCTAssertEqual(try storedCase(row.id, in: ModelContext(container)).receivedFromCdlAt, receivedAt)
+            try context.save()
+
+            let afterLaterSave = ModelContext(container)
+            let patients = try afterLaterSave.fetch(FetchDescriptor<Patient>())
+            XCTAssertEqual(patients.count, existingPatient ? 1 : 0)
+            if existingPatient {
+                let patient = try XCTUnwrap(patients.first)
+                XCTAssertEqual(patient.firstName, "Quinn")
+                XCTAssertEqual(patient.lastName, "Fictive")
+                XCTAssertEqual(patient.last4, "98-76")
+                XCTAssertEqual(patient.updatedAt, receivedAt)
+            }
+            XCTAssertEqual(try storedCase(row.id, in: afterLaterSave).status, "completed")
+            XCTAssertEqual(try storedCase(sibling.id, in: afterLaterSave).notes, "Pending edit during link save")
+        }
+    }
+
+    @MainActor
+    func testPhotoStagingFailureLeavesFullAndComponentReturnsEligible() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let row = makeCase(caseType: CDLCaseClassificationService.dentureRPDComboCaseType)
+        context.insert(row)
+        try context.save()
+        let updatedAt = row.updatedAt
+        let component = try XCTUnwrap(CDLCaseComponentService.outstandingComponents(for: row).first)
+        let image = UIImage()
+        let returns: [CDLCaseReceiveService.Return] = [.full(.completed), .component(component)]
+        var staged = 0
+        for returned in returns {
+            XCTAssertThrowsError(try CDLCaseReceiveService.saveReturn(
+                returned, to: row, receivedAt: receivedAt, note: identityNote, proofImage: image, in: context,
+                stagePhoto: { stagedImage, caseID in
+                    staged += 1
+                    XCTAssertTrue(stagedImage === image)
+                    XCTAssertEqual(caseID, row.id)
+                    XCTAssertEqual(row.status, "at-CDL")
+                    XCTAssertEqual(row.notes, "Original note")
+                    XCTAssertNil(row.cdlPartialReturnRecords)
+                    return nil
+                }, save: { _ in XCTFail("Photo failure must skip saving") }
+            )) { error in
+                XCTAssertEqual(error as? CDLCaseReceiveService.ReceiveError, .proofPhotoSaveFailed)
+                XCTAssertEqual(error.localizedDescription, "The receive photo could not be saved. Try again.")
+            }
+            XCTAssertEqual(row.status, "at-CDL")
+            XCTAssertEqual(row.updatedAt, updatedAt)
+            XCTAssertNil(row.receivedFromCdlAt)
+            XCTAssertNil(row.attachments)
+            XCTAssertNil(row.photoRecords)
+            XCTAssertNotNil(ReceiveKnownCaseIndex.explicitMatch(rowID: row.id, rows: [row]))
+            XCTAssertTrue(CDLCaseComponentService.outstandingComponents(for: row).contains(component))
+        }
+        XCTAssertEqual(staged, returns.count)
     }
 
     @MainActor

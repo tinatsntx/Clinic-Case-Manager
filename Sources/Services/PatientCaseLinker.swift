@@ -48,7 +48,7 @@ enum PatientCaseLinker {
             guard !rows.isEmpty else { break }
 
             for row in rows {
-                if ensurePatientExists(for: row, in: context, patients: &patients) != nil {
+                if linkPatient(for: row, in: context, patients: &patients) != nil {
                     touched += 1
                 }
             }
@@ -66,16 +66,26 @@ enum PatientCaseLinker {
     @discardableResult
     static func ensurePatientExists(for row: CDLCaseLog, firstNameHint: String? = nil, in context: ModelContext) -> Patient? {
         var patients = (try? context.fetch(FetchDescriptor<Patient>())) ?? []
-        return ensurePatientExists(for: row, firstNameHint: firstNameHint, in: context, patients: &patients)
+        return linkPatient(for: row, firstNameHint: firstNameHint, in: context, patients: &patients)?.patient
     }
 
-    @discardableResult
-    private static func ensurePatientExists(
+    static func savePatientLink(for row: CDLCaseLog, in context: ModelContext, save: (ModelContext) throws -> Void) throws {
+        var patients = try context.fetch(FetchDescriptor<Patient>())
+        guard let undo = linkPatient(for: row, in: context, patients: &patients)?.undo else { return }
+        do {
+            try save(context)
+        } catch {
+            undo()
+            throw error
+        }
+    }
+
+    private static func linkPatient(
         for row: CDLCaseLog,
         firstNameHint: String? = nil,
         in context: ModelContext,
         patients: inout [Patient]
-    ) -> Patient? {
+    ) -> (patient: Patient, undo: (() -> Void)?)? {
         guard let c = components(from: row) else { return nil }
 
         let matches = patients.filter { patient in
@@ -89,22 +99,27 @@ enum PatientCaseLinker {
         }
 
         if let existing = matches.first {
+            let before = (
+                firstName: existing.firstName, lastName: existing.lastName,
+                last4: existing.last4, updatedAt: existing.updatedAt
+            )
             let initial = c.firstInitial.prefix(1).uppercased()
-            let existingInitial = String(existing.firstName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
-            var changed = false
-            if let resolvedFirstName = resolvedFirstName(firstNameHint, expectedInitial: initial) {
-                if existing.firstName != resolvedFirstName {
-                    existing.firstName = resolvedFirstName
-                    changed = true
-                }
-            } else if existingInitial != initial {
-                existing.firstName = initial
-                changed = true
+            let existingInitial = String(before.firstName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
+            let firstName = resolvedFirstName(firstNameHint, expectedInitial: initial)
+                ?? (existingInitial == initial ? before.firstName : initial)
+            guard firstName != before.firstName || c.lastName != before.lastName || c.last4 != before.last4 else {
+                return (existing, nil)
             }
-            if existing.lastName != c.lastName { existing.lastName = c.lastName; changed = true }
-            if existing.last4 != c.last4 { existing.last4 = c.last4; changed = true }
-            if changed { existing.updatedAt = .now }
-            return existing
+            if firstName != before.firstName { existing.firstName = firstName }
+            if c.lastName != before.lastName { existing.lastName = c.lastName }
+            if c.last4 != before.last4 { existing.last4 = c.last4 }
+            existing.updatedAt = .now
+            return (existing, {
+                existing.firstName = before.firstName
+                existing.lastName = before.lastName
+                existing.last4 = before.last4
+                existing.updatedAt = before.updatedAt
+            })
         }
 
         let newPatient = Patient(
@@ -115,7 +130,7 @@ enum PatientCaseLinker {
         )
         context.insert(newPatient)
         patients.append(newPatient)
-        return newPatient
+        return (newPatient, { context.delete(newPatient) })
     }
 
     private static func resolvedFirstName(_ value: String?, expectedInitial: String) -> String? {

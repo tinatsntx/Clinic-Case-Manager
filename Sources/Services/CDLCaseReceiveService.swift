@@ -1,6 +1,7 @@
 import Foundation
 import SwiftData
 import UIKit
+import os
 
 enum CDLCaseReceiveService {
     enum Return {
@@ -8,13 +9,24 @@ enum CDLCaseReceiveService {
         case component(CDLPartialReturnComponent)
     }
 
-    enum ReceiveError: Error {
+    enum ReceiveError: LocalizedError {
         case caseUnavailable
         case componentUnavailable
         case componentChoiceRequired
+        case proofPhotoSaveFailed
+
+        var errorDescription: String? {
+            switch self {
+            case .caseUnavailable, .componentUnavailable, .componentChoiceRequired:
+                return nil
+            case .proofPhotoSaveFailed:
+                return "The receive photo could not be saved. Try again."
+            }
+        }
     }
 
     static let unavailableMessage = "The selected case is no longer open for Receive."
+    private static let logger = Logger(subsystem: "com.tinatsntx.cliniccasemanageragent", category: "CDLCaseReceiveService")
 
     private struct Snapshot {
         let direction: String
@@ -83,8 +95,25 @@ enum CDLCaseReceiveService {
         note: String?,
         proofImage: UIImage? = nil,
         in context: ModelContext,
+        stagePhoto: (UIImage, UUID) -> String? = { ImageStorageService.shared.save(image: $0, for: $1) },
         save: (ModelContext) throws -> Void = { try $0.save() }
     ) throws -> String? {
+        let savedPhoto: String?
+        if let proofImage {
+            guard let filename = stagePhoto(proofImage, row.id) else {
+                throw ReceiveError.proofPhotoSaveFailed
+            }
+            savedPhoto = filename
+        } else {
+            savedPhoto = nil
+        }
+        var receiptSaved = false
+        defer {
+            if !receiptSaved, let savedPhoto {
+                ImageStorageService.shared.delete(filename: savedPhoto)
+            }
+        }
+
         let before = Snapshot(row: row)
         switch returned {
         case let .full(disposition):
@@ -98,23 +127,26 @@ enum CDLCaseReceiveService {
         }
 
         row.updatedAt = .now
-        let savedPhoto = proofImage.flatMap { ImageStorageService.shared.save(image: $0, for: row.id) }
         if let savedPhoto {
             row.attachments = (row.attachments ?? []) + [savedPhoto]
             CDLCasePhotoRecordService.appendRecord(filename: savedPhoto, kind: .received, recordedAt: .now, to: row)
         }
         CDLCaseQualityService.applyReviewFlag(to: row)
-        _ = PatientCaseLinker.ensurePatientExists(for: row, in: context)
 
         do {
             try save(context)
         } catch {
             // The shared context can hold other pending edits.
             before.restore(on: row)
-            if let savedPhoto {
-                ImageStorageService.shared.delete(filename: savedPhoto)
-            }
             throw error
+        }
+        receiptSaved = true
+
+        // Linking can use the Receive note, so only link after the receipt is durable.
+        do {
+            try PatientCaseLinker.savePatientLink(for: row, in: context, save: save)
+        } catch {
+            logger.error("Patient linking could not be saved after Receive.")
         }
         return savedPhoto
     }

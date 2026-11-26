@@ -8,7 +8,8 @@ import {
   improvementCandidateInputSchema,
   improvementEventBatchSchema,
   improvementReleaseInputSchema,
-  improvementRollbackInputSchema
+  improvementRollbackInputSchema,
+  resolveImprovementFrictionDigestWindow
 } from "../platform/improvementContracts";
 import {
   deriveImprovementContributorHash,
@@ -85,7 +86,8 @@ export function registerImprovementRoutes(
   app: FastifyInstance,
   config: AppConfig,
   accountStore: CaseProofAccountScopeStore | undefined,
-  store: ImprovementStore | undefined
+  store: ImprovementStore | undefined,
+  now: () => Date = () => new Date()
 ): void {
   const onRequest = async (request: FastifyRequest, reply: FastifyReply) => {
     if (!config.improvementSystemEnabled) {
@@ -141,6 +143,16 @@ export function registerImprovementRoutes(
         deriveImprovementContributorHash(config.improvementHashSecret!, scope.accountId, request.actor!.id)
       )
     );
+  });
+
+  app.get("/v1/improvement/admin/friction-digest", { onRequest, preHandler }, async (request, reply) => {
+    // Validate the whole query (one clock reading) before any membership or store access.
+    const window = resolveImprovementFrictionDigestWindow(request.query, now());
+    if (!window) return reply.code(400).send({ error: "invalid_improvement_query" });
+    const scope = await exactScope(request, reply, accountStore);
+    if (!scope || !adminAllowed(scope, reply)) return;
+    if (!store) return reply.code(503).send({ error: "improvement_store_unavailable" });
+    return reply.send(await store.getFrictionDigest(scope, window));
   });
 
   app.post("/v1/improvement/admin/candidates", { onRequest, preHandler }, async (request, reply) => {

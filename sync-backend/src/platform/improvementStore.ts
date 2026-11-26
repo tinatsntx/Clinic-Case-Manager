@@ -4,6 +4,8 @@ import type {
   ImprovementCandidateInput,
   ImprovementConfigResponse,
   ImprovementEventInput,
+  ImprovementFrictionDigest,
+  ImprovementFrictionDigestWindow,
   ImprovementReleaseInput,
   ImprovementRollbackInput,
   ImprovementSafetySignal,
@@ -42,6 +44,11 @@ export interface ImprovementStore {
   ): Promise<ImprovementEventWriteResult>;
   getSummary(scope: ImprovementAccountScope): Promise<ImprovementSummary>;
   getConfig(scope: ImprovementAccountScope, contributorHash: string): Promise<ImprovementConfigResponse>;
+  /** Read-only, aggregate-only friction digest for the scoped account and a pre-validated window. */
+  getFrictionDigest(
+    scope: ImprovementAccountScope,
+    window: ImprovementFrictionDigestWindow
+  ): Promise<ImprovementFrictionDigest>;
   createCandidate(scope: ImprovementAccountScope, candidate: ImprovementCandidateInput): Promise<ImprovementAdminWriteResult>;
   createRelease(scope: ImprovementAccountScope, release: ImprovementReleaseInput): Promise<ImprovementAdminWriteResult>;
   createRollback(scope: ImprovementAccountScope, rollback: ImprovementRollbackInput): Promise<ImprovementAdminWriteResult>;

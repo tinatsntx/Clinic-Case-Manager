@@ -158,6 +158,52 @@ final class CaseProofPopulatedUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Reports"].exists)
     }
 
+    func testSwipeDeleteCancelKeepsCase() {
+        let row = requestSwipeDelete()
+        app.buttons["Cancel"].tap()
+        let dismissed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: app.buttons["Delete Case"]
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+    }
+
+    func testSwipeDeleteConfirmationRemovesOnlyChosenCase() {
+        let row = requestSwipeDelete()
+        app.buttons["Delete Case"].tap()
+        XCTAssertTrue(app.staticTexts["No matching cases"].waitForExistence(timeout: 5))
+        XCTAssertFalse(row.exists)
+
+        searchCases(for: "SYN-0005")
+        XCTAssertTrue(element("cases.row.00000000-0000-0000-0004-000000000004").firstMatch.waitForExistence(timeout: 5))
+    }
+
+    private func requestSwipeDelete() -> XCUIElement {
+        switchTab(named: "Cases", navigationTitle: "Cases")
+        searchCases(for: "SYN-0004")
+        let row = element("cases.row.00000000-0000-0000-0004-000000000003").firstMatch
+        for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.isHittable)
+        row.swipeLeft()
+        let swipeDelete = app.buttons["Delete"]
+        XCTAssertTrue(swipeDelete.waitForExistence(timeout: 5))
+        swipeDelete.tap()
+        XCTAssertTrue(app.buttons["Delete Case"].waitForExistence(timeout: 5))
+        return row
+    }
+
+    private func searchCases(for caseNumber: String) {
+        let search = app.textFields["Search cases..."]
+        for _ in 0..<4 where !search.isHittable { app.swipeDown() }
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertTrue(search.isHittable)
+        let clear = app.buttons["cases.clearSearch"]
+        if clear.exists { clear.tap() }
+        search.tap()
+        search.typeText(caseNumber + "\n")
+    }
+
     func testCancelWalkoverDoesNotConfirmAndReopeningStartsWithFreshSelection() {
         switchTab(named: "Cases", navigationTitle: "Cases")
         for _ in 0..<2 {

@@ -135,14 +135,11 @@ struct CDLCasesView: View {
     @State private var doctorReportAutoStart: Bool = false
     @State private var doctorReportAutoStartMode: DoctorDailyReportAutoStartMode = .consolidated
     @State private var listAlertMessage: String?
+    @State private var pendingDeleteCaseIDs: Set<UUID> = []
     @State private var syncStatusRefreshToken: Int = 0
     @State private var currentSyncState: WebCDLSyncState = .empty
     @State private var didScheduleCaseMaintenance: Bool = false
     @FocusState private var searchFieldFocused: Bool
-
-    private var filtered: [CDLCaseLog] {
-        buildCaseListData().filteredRows
-    }
 
     var body: some View {
         let _ = syncStatusRefreshToken
@@ -308,15 +305,23 @@ struct CDLCasesView: View {
                                      .tint(ClinicVAColor.statusCompleted)
                                  }
                              }
+                            .accessibilityIdentifier("cases.row.\(row.id.uuidString)")
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button(role: .destructive) {
-                                    delete(row)
+                                // Keep the row visible until confirmation.
+                                Button {
+                                    pendingDeleteCaseIDs = [row.id]
                                 } label: {
                                     Label("Delete", systemImage: "trash")
                                 }
+                                .tint(.red)
                             }
                         }
-                        .onDelete(perform: delete)
+                        .onDelete { offsets in
+                            pendingDeleteCaseIDs = Set(offsets.compactMap { index in
+                                guard filteredRows.indices.contains(index) else { return nil }
+                                return filteredRows[index].id
+                            })
+                        }
                     }
                 }
             }
@@ -433,6 +438,22 @@ struct CDLCasesView: View {
             }
             .scrollDismissesKeyboard(.immediately)
         }
+        .confirmationDialog(
+            pendingDeleteCaseIDs.count == 1 ? "Delete this case?" : "Delete these cases?",
+            isPresented: Binding(
+                get: { !pendingDeleteCaseIDs.isEmpty },
+                set: { if !$0 { pendingDeleteCaseIDs = [] } }
+            ),
+            titleVisibility: .automatic,
+            presenting: pendingDeleteCaseIDs
+        ) { ids in
+            Button(ids.count == 1 ? "Delete Case" : "Delete Cases", role: .destructive) {
+                deleteCases(ids: ids)
+            }
+            Button("Cancel", role: .cancel) {
+                pendingDeleteCaseIDs = []
+            }
+        }
     }
 
     private func refreshSyncState() {
@@ -483,12 +504,14 @@ struct CDLCasesView: View {
         }
     }
 
-    private func delete(at offsets: IndexSet) {
-        let rowsToDelete = filtered
+    private func deleteCases(ids: Set<UUID>) {
+        pendingDeleteCaseIDs = []
+        let rowsToDelete = rows.filter { ids.contains($0.id) }
+        guard !rowsToDelete.isEmpty else { return }
+
         var archivedStableIds: [UUID] = []
         var photoFiles: [String] = []
-        for index in offsets {
-            let row = rowsToDelete[index]
+        for row in rowsToDelete {
             archivedStableIds.append(row.id)
             photoFiles += CasePhotoFileCleanupService.photoFilenames(of: row)
             CDLCaseAuditService.log(action: "deleted", row: row, details: "Deleted case from list")
@@ -499,20 +522,6 @@ struct CDLCasesView: View {
             for stableId in archivedStableIds {
                 WebCDLSyncChangeTracker.recordArchive(stableId: stableId)
             }
-            CasePhotoFileCleanupService.deleteFilesNoLongerReferenced(photoFiles, in: modelContext)
-        } catch {
-            listAlertMessage = "Failed to delete case: \(error.localizedDescription)"
-        }
-    }
-
-    private func delete(_ row: CDLCaseLog) {
-        let stableId = row.id
-        let photoFiles = CasePhotoFileCleanupService.photoFilenames(of: row)
-        CDLCaseAuditService.log(action: "deleted", row: row, details: "Deleted case from list")
-        modelContext.delete(row)
-        do {
-            try modelContext.save()
-            WebCDLSyncChangeTracker.recordArchive(stableId: stableId)
             CasePhotoFileCleanupService.deleteFilesNoLongerReferenced(photoFiles, in: modelContext)
         } catch {
             listAlertMessage = "Failed to delete case: \(error.localizedDescription)"

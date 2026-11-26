@@ -145,7 +145,10 @@ final class CDLDocumentIdentifierServiceTests: XCTestCase {
     }
 
     func testLegacyNotesComposeThenExtractRoundTrips() {
-        for notes in [nil, "Plain note", "  First\r\nSecond  ", "Trailing LF\n"] as [String?] {
+        for notes in [
+            nil, "Plain note", "  First\r\nSecond  ", "Trailing LF\n",
+            "\r\n\nLeading line breaks", "Doctor number: awaiting callback", "Doctor number: DOC777"
+        ] as [String?] {
             let combined = CDLDocumentIdentifierService.legacyNotes(notes, doctorNumber: "DOC00987")
             let legacy = CDLDocumentIdentifierService.extractingLegacyDoctorNumber(from: combined)
             XCTAssertEqual(legacy.notes.map { Array($0.utf8) }, notes.map { Array($0.utf8) })

@@ -96,7 +96,7 @@ final class CDLPrivacyServiceTests: XCTestCase {
     }
 
     @MainActor
-    func testFailedSaveLeavesStoreUntouchedAndRetryPreservesEveryNote() throws {
+    func testMigrationClosesGateAfterThreeFailedSavesAndPreservesLaterEdits() throws {
         enum Failure: Error { case save }
         let suiteName = "CDLPrivacyServiceTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
@@ -108,30 +108,58 @@ final class CDLPrivacyServiceTests: XCTestCase {
         let row = makeCase(notes: legacyNote)
         context.insert(row)
         try context.save()
-        var saveAttempted = false
+        var attemptContexts: [ModelContext] = []
 
-        XCTAssertFalse(CDLPrivacyService.migrateCaseNotesIfNeeded(in: container, defaults: defaults) { _ in
-            saveAttempted = true
+        XCTAssertFalse(CDLPrivacyService.migrateCaseNotesIfNeeded(in: container, defaults: defaults) { attemptContext in
+            attemptContexts.append(attemptContext)
             throw Failure.save
         })
-        XCTAssertTrue(saveAttempted)
-        XCTAssertNil(defaults.object(forKey: CDLPrivacyService.noteMigrationDoneKey))
+        XCTAssertEqual(attemptContexts.count, 3)
+        XCTAssertEqual(Set(attemptContexts.map { ObjectIdentifier($0) }).count, 3)
+        XCTAssertTrue(defaults.bool(forKey: CDLPrivacyService.noteMigrationDoneKey))
+
         let afterFailure = ModelContext(container)
         let original = try XCTUnwrap(afterFailure.fetch(FetchDescriptor<CDLCaseLog>()).first)
         XCTAssertEqual(original.notes.map { Array($0.utf8) }, Array(legacyNote.utf8))
         XCTAssertNil(original.doctorNumber)
 
-        let later = makeCase(notes: formLikeNote)
-        afterFailure.insert(later)
+        let newNote = "Doctor number: DOC777"
+        original.notes = newNote
         try afterFailure.save()
-        XCTAssertTrue(CDLPrivacyService.migrateCaseNotesIfNeeded(in: container, defaults: defaults))
+
+        let relaunchDefaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        XCTAssertTrue(CDLPrivacyService.migrateCaseNotesIfNeeded(in: container, defaults: relaunchDefaults) { _ in
+            XCTFail("A later bootstrap must skip the migration.")
+            throw Failure.save
+        })
+        let preserved = try XCTUnwrap(ModelContext(container).fetch(FetchDescriptor<CDLCaseLog>()).first)
+        XCTAssertEqual(preserved.notes.map { Array($0.utf8) }, Array(newNote.utf8))
+        XCTAssertNil(preserved.doctorNumber)
+    }
+
+    @MainActor
+    func testMigrationSucceedsOnSecondSaveWithinOneBootstrap() throws {
+        enum Failure: Error { case save }
+        let suiteName = "CDLPrivacyServiceTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let row = makeCase(notes: formLikeNote + "\nDoctor number: DOC00987")
+        context.insert(row)
+        try context.save()
+
+        var saveAttempts = 0
+        XCTAssertTrue(CDLPrivacyService.migrateCaseNotesIfNeeded(in: container, defaults: defaults) { attemptContext in
+            saveAttempts += 1
+            if saveAttempts == 1 { throw Failure.save }
+            try attemptContext.save()
+        })
+        XCTAssertEqual(saveAttempts, 2)
         XCTAssertTrue(defaults.bool(forKey: CDLPrivacyService.noteMigrationDoneKey))
-        let savedRows = try ModelContext(container).fetch(FetchDescriptor<CDLCaseLog>())
-        let relocated = try XCTUnwrap(savedRows.first { $0.id == row.id })
-        XCTAssertEqual(relocated.notes.map { Array($0.utf8) }, Array(dump.utf8))
-        XCTAssertEqual(relocated.doctorNumber, "DOC00987")
-        let preserved = try XCTUnwrap(savedRows.first { $0.id == later.id })
-        XCTAssertEqual(preserved.notes.map { Array($0.utf8) }, Array(formLikeNote.utf8))
+        let migrated = try XCTUnwrap(ModelContext(container).fetch(FetchDescriptor<CDLCaseLog>()).first)
+        XCTAssertEqual(migrated.notes.map { Array($0.utf8) }, Array(formLikeNote.utf8))
+        XCTAssertEqual(migrated.doctorNumber, "DOC00987")
     }
 
     private func makeContainer() throws -> ModelContainer {

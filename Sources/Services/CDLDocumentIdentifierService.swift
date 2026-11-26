@@ -89,7 +89,9 @@ enum CDLDocumentIdentifierService {
         guard let number = storedDoctorNumber(doctorNumber) else { return notes }
         let line = legacyDoctorNumberLabel + number
         guard let notes, !notes.isEmpty else { return line }
-        return notes + "\n" + line
+        // Older builds read the first labeled line. Two separators keep leading note
+        // newlines intact when a current build extracts this legacy layout.
+        return line + "\n\n" + notes
     }
 
     private static func matches(in text: String, pattern: String) -> Set<String> {

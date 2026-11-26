@@ -15,21 +15,24 @@ enum CDLPrivacyService {
         save: (ModelContext) throws -> Void = { try $0.save() }
     ) -> Bool {
         guard !defaults.bool(forKey: noteMigrationDoneKey) else { return true }
+        // Close the migration gate before bootstrap returns, even if the legacy notes stay inline.
+        defer { defaults.set(true, forKey: noteMigrationDoneKey) }
 
-        let context = ModelContext(container)
-        context.autosaveEnabled = false
-        do {
-            for row in try context.fetch(FetchDescriptor<CDLCaseLog>()) {
-                _ = migrateLegacyNote(on: row)
+        for attempt in 1...3 {
+            let context = ModelContext(container)
+            context.autosaveEnabled = false
+            do {
+                for row in try context.fetch(FetchDescriptor<CDLCaseLog>()) {
+                    _ = migrateLegacyNote(on: row)
+                }
+                if context.hasChanges { try save(context) }
+                return true
+            } catch {
+                context.rollback()
+                logger.error("Case note migration failed on attempt \(attempt, privacy: .public) of 3.")
             }
-            if context.hasChanges { try save(context) }
-            defaults.set(true, forKey: noteMigrationDoneKey)
-            return true
-        } catch {
-            context.rollback()
-            logger.error("Case note migration failed: \(error, privacy: .public)")
-            return false
         }
+        return false
     }
 
     static func migrateLegacyNote(on row: CDLCaseLog) -> NoteMigrationOutcome {

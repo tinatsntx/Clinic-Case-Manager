@@ -90,7 +90,7 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         let container = try makeContainer()
         let context = ModelContext(container)
         let original = makeCase(number: "NOTES-TEST", photo: nil)
-        let notes = "\r\nShip date: Friday\r\nEnclosures: upper model\r\n"
+        let notes = "\r\nDoctor number: awaiting callback\r\nShip date: Friday\r\nEnclosures: upper model\r\n"
             + String(repeating: "  Inspect the fictional model. \t\r\n", count: 24)
         original.notes = notes
         original.doctorNumber = "DOC00987"
@@ -110,12 +110,13 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         XCTAssertEqual(rows.first?.doctorNumber, "DOC00987")
     }
 
-    func testRestoreOfLegacyRecordMovesDoctorNumberAndPreservesNoteText() throws {
+    func testRestoreOfCompatibilityNotesRecoversDoctorNumberAndPreservesNoteText() throws {
         let container = try makeContainer()
         let context = ModelContext(container)
         let original = makeCase(number: "OCR-TEST", photo: nil)
-        let note = "CENTRAL DENTAL LABORATORY\r\nPatient's Name (Last, First) SAMPLE, RAY"
-        original.notes = note + "\r\nDoctor number: DOC00987"
+        let note = "\r\nDoctor number: awaiting callback\r\nCENTRAL DENTAL LABORATORY\r\n"
+        original.notes = note
+        original.doctorNumber = "DOC00987"
         context.insert(original)
         try context.save()
         let package = try AppBackupService.exportBackup(in: context)

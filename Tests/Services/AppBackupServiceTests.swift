@@ -116,10 +116,10 @@ final class AppBackupServiceTests: XCTestCase {
         }
     }
 
-    func testExportWritesLegacyNotesLineAndFormatTwoAtSchemaFive() throws {
+    func testExportWritesAuthoritativeDoctorNumberFirstForOlderBuilds() throws {
         let container = try makeContainer()
         let context = ModelContext(container)
-        let note = "  First line.\r\nSecond line. \t"
+        let note = "Doctor number: awaiting callback\r\n  Second line. \t"
         let row = CDLCaseLog(direction: "Outgoing", status: "intake", provider: "Synthetic Doctor",
                              patientId: "SYNTHETIC, A9999", caseType: "Crown", notes: note)
         row.doctorNumber = "DOC00987"
@@ -134,9 +134,18 @@ final class AppBackupServiceTests: XCTestCase {
         let record = try XCTUnwrap(cases.first)
         XCTAssertEqual(payload["schemaVersion"] as? Int, 5)
         XCTAssertEqual(record["notesFormat"] as? Int, 2)
-        XCTAssertEqual(record["notesText"] as? String, note)
+        XCTAssertEqual((record["notesText"] as? String).map { Array($0.utf8) }, Array(note.utf8))
         XCTAssertEqual(record["doctorNumber"] as? String, "DOC00987")
-        XCTAssertEqual(record["notes"] as? String, note + "\nDoctor number: DOC00987")
+        let compatibilityNotes = try XCTUnwrap(record["notes"] as? String)
+        XCTAssertEqual(Array(compatibilityNotes.utf8), Array(("Doctor number: DOC00987\n\n" + note).utf8))
+        XCTAssertEqual(legacyReaderDoctorNumber(in: compatibilityNotes), row.doctorNumber)
+    }
+
+    // Mirrors savedDoctorNumber(in:) from CDLDocumentIdentifierService at 485c4fe0.
+    private func legacyReaderDoctorNumber(in notes: String?) -> String? {
+        (notes ?? "").components(separatedBy: .newlines)
+            .first { $0.hasPrefix("Doctor number: ") }
+            .map { String($0.dropFirst("Doctor number: ".count)) }
     }
 
     func testRestoreOfSchemaOneFileMovesDoctorNumber() throws {

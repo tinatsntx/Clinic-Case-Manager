@@ -48,6 +48,19 @@ final class CDLCaseAuditServiceTests: XCTestCase {
         XCTAssertTrue(summary.contains("docCaseId: 'DOC-1' -> '-'"))
     }
 
+    func testChangeSummary_doctorNumberChange() {
+        let row = createBaseLog()
+        row.notes = "Doctor number: awaiting callback"
+        row.doctorNumber = "DOC00123"
+        let snapshot = CDLCaseSnapshot(row: row)
+        row.doctorNumber = "DOC00987"
+        XCTAssertEqual(
+            CDLCaseAuditService.changeSummary(from: snapshot, to: row),
+            "doctorNumber: 'DOC00123' -> 'DOC00987'"
+        )
+        XCTAssertEqual(row.notes, "Doctor number: awaiting callback")
+    }
+
     func testChangeSummary_dateFieldChange() {
         let log = createBaseLog()
         log.requestedReturnDate = nil

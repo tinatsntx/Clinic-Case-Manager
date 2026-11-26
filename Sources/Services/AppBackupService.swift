@@ -351,7 +351,6 @@ enum AppBackupService {
             }
             existingImages.forEach(operations.deleteImage)
             _ = PatientCaseLinker.backfillPatientsFromCases(in: context)
-            _ = CDLPrivacyService.purgeStoredPHI(in: context)
             return AppBackupSummary(
                 patients: payload.patients.count,
                 cdlCases: payload.cdlCases.count,
@@ -688,6 +687,9 @@ private struct BackupPayload: Codable {
         var handoffNote: String?
         var handoffProofAttachments: [String]?
         var photoRecords: [String]?
+        var notesFormat: Int?
+        var notesText: String?
+        var doctorNumber: String?
         var createdAt: Date
         var updatedAt: Date
 
@@ -703,7 +705,7 @@ private struct BackupPayload: Codable {
             sentToCdlAt = model.sentToCdlAt
             receivedFromCdlAt = model.receivedFromCdlAt
             completedAt = model.completedAt
-            notes = model.notes
+            notes = CDLDocumentIdentifierService.legacyNotes(model.notes, doctorNumber: model.doctorNumber)
             caseKey = model.caseKey
             label = model.label
             digitalCase = model.digitalCase
@@ -734,11 +736,24 @@ private struct BackupPayload: Codable {
             handoffNote = model.handoffNote
             handoffProofAttachments = model.handoffProofAttachments
             photoRecords = model.photoRecords
+            notesFormat = 2
+            notesText = model.notes
+            doctorNumber = model.doctorNumber
             createdAt = model.createdAt
             updatedAt = model.updatedAt
         }
 
         func model() -> CDLCaseLog {
+            let restoredNotes: String?
+            let restoredDoctorNumber: String?
+            if (notesFormat ?? 1) >= 2 {
+                restoredNotes = notesText
+                restoredDoctorNumber = doctorNumber
+            } else {
+                let legacy = CDLDocumentIdentifierService.extractingLegacyDoctorNumber(from: notes)
+                restoredNotes = legacy.notes
+                restoredDoctorNumber = legacy.doctorNumber
+            }
             let restored = CDLCaseLog(
                 id: id,
                 date: date,
@@ -751,7 +766,7 @@ private struct BackupPayload: Codable {
                 sentToCdlAt: sentToCdlAt,
                 receivedFromCdlAt: receivedFromCdlAt,
                 completedAt: completedAt,
-                notes: notes,
+                notes: restoredNotes,
                 label: label,
                 digitalCase: digitalCase,
                 deliveryMode: deliveryMode,
@@ -781,6 +796,7 @@ private struct BackupPayload: Codable {
                 handoffNote: handoffNote,
                 handoffProofAttachments: handoffProofAttachments,
                 photoRecords: photoRecords,
+                doctorNumber: restoredDoctorNumber,
                 createdAt: createdAt,
                 updatedAt: updatedAt
             )

@@ -49,22 +49,47 @@ enum CDLDocumentIdentifierService {
         return doctorNumber(in: ocrText)
     }
 
-    // A labeled note survives existing backups and web sync without changing
-    // their contracts. The UI presents it as its own doctor-number field.
-    static func savedDoctorNumber(in notes: String?) -> String? {
-        (notes ?? "").components(separatedBy: .newlines)
-            .first { $0.hasPrefix("Doctor number: ") }
-            .map { String($0.dropFirst("Doctor number: ".count)) }
+    static let legacyDoctorNumberLabel = "Doctor number: "
+
+    static func storedDoctorNumber(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let number = compact(value)
+        return number.isEmpty ? nil : number
     }
 
-    static func notes(_ notes: String?, settingDoctorNumber value: String?) -> String? {
-        var lines = (notes ?? "").components(separatedBy: .newlines)
-            .filter { !$0.hasPrefix("Doctor number: ") }
-        if let number = value.map({ compact($0) }), !number.isEmpty {
-            lines.append("Doctor number: \(number)")
+    /// Legacy rows and legacy backup records only. Removes the first line that is exactly
+    /// what the retired writer produced (label + non-empty compact token).
+    static func extractingLegacyDoctorNumber(from notes: String?) -> (notes: String?, doctorNumber: String?) {
+        guard let source = notes else { return (nil, nil) }
+        let lines = source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        guard let line = lines.first(where: { isLegacyDoctorNumberLine($0) }) else { return (source, nil) }
+        var lower = line.startIndex
+        var upper = line.endIndex
+        if lower > source.startIndex {
+            lower = source.index(before: lower)
+        } else {
+            var dropped = 0
+            while dropped < 2, upper < source.endIndex, source[upper].isNewline {
+                upper = source.index(after: upper)
+                dropped += 1
+            }
         }
-        let result = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        return result.isEmpty ? nil : result
+        let remaining = String(source[..<lower]) + String(source[upper...])
+        return (remaining.isEmpty ? nil : remaining, String(line.dropFirst(legacyDoctorNumberLabel.count)))
+    }
+
+    private static func isLegacyDoctorNumberLine(_ line: Substring) -> Bool {
+        guard line.hasPrefix(legacyDoctorNumberLabel) else { return false }
+        let token = String(line.dropFirst(legacyDoctorNumberLabel.count))
+        return !token.isEmpty && compact(token) == token
+    }
+
+    /// Pre-field layout for readers that predate `doctorNumber` (older builds, Sheets).
+    static func legacyNotes(_ notes: String?, doctorNumber: String?) -> String? {
+        guard let number = storedDoctorNumber(doctorNumber) else { return notes }
+        let line = legacyDoctorNumberLabel + number
+        guard let notes, !notes.isEmpty else { return line }
+        return notes + "\n" + line
     }
 
     private static func matches(in text: String, pattern: String) -> Set<String> {

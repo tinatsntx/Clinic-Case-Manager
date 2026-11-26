@@ -1098,18 +1098,20 @@ final class LabOperationalReportingTests: XCTestCase {
         XCTAssertEqual(row.product, "Avadent Denture XCL2 API")
     }
 
-    func testPrivacyCleanupRetainsOCREvidenceFields() {
+    func testNoteMigrationRetainsOCREvidenceFieldsAndNotes() {
         let row = CDLCaseLog(
             direction: "Outgoing",
             status: "at-CDL",
             provider: "Dr Lab",
             patientId: "SMITH, J1234",
             caseType: "Crown",
+            notes: "Ship date: Friday\nEnclosures: fictional model",
             rxInstructionsRaw: "Product: Crown",
             chartingNotesRaw: "Charting Notes: #13"
         )
 
-        XCTAssertFalse(CDLPrivacyService.sanitizeCaseStorage(row))
+        XCTAssertEqual(CDLPrivacyService.migrateLegacyNote(on: row), .unchanged)
+        XCTAssertEqual(row.notes, "Ship date: Friday\nEnclosures: fictional model")
         XCTAssertEqual(row.rxInstructionsRaw, "Product: Crown")
         XCTAssertEqual(row.chartingNotesRaw, "Charting Notes: #13")
     }

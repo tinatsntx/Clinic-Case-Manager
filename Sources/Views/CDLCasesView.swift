@@ -475,7 +475,6 @@ struct CDLCasesView: View {
 
     @MainActor
     private func runCaseMaintenance() async {
-        _ = CDLPrivacyService.purgeStoredPHI(in: modelContext)
         _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
         var changed = false
         let caseTypeRepairSummary = CDLCaseTypeRepairService.repairInvalidCaseTypes(in: rows)
@@ -1327,7 +1326,6 @@ struct AddCDLCaseSheet: View {
         }
 
         CDLCaseQualityService.applyReviewFlag(to: row)
-        _ = CDLPrivacyService.sanitizeCaseStorage(row)
         modelContext.insert(row)
         _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
 
@@ -1985,8 +1983,8 @@ struct ImportPaperworkSheet: View {
                 existing.digitalCase = draftDigitalCase
                 existing.labName = labName
                 existing.docCaseId = docCaseID ?? existing.docCaseId
-                if !draftDoctorNumber.isEmpty {
-                    existing.notes = CDLDocumentIdentifierService.notes(existing.notes, settingDoctorNumber: draftDoctorNumber)
+                if let number = CDLDocumentIdentifierService.storedDoctorNumber(draftDoctorNumber) {
+                    existing.doctorNumber = number
                 }
                 existing.product = resolvedProduct
                 existing.tooth = tooth ?? existing.tooth
@@ -2008,7 +2006,6 @@ struct ImportPaperworkSheet: View {
                         to: existing
                     )
                 }
-                _ = CDLPrivacyService.sanitizeCaseStorage(existing)
                 CDLCaseQualityService.applyReviewFlag(to: existing)
                 _ = PatientCaseLinker.ensurePatientExists(for: existing, firstNameHint: result.patientFirstName, in: modelContext)
                 guard persistContext(or: "Failed to update matching case") else {
@@ -2073,7 +2070,7 @@ struct ImportPaperworkSheet: View {
             sentToCdlAt: isOutgoing && draftDigitalCase ? .now : nil,
             receivedFromCdlAt: receivedAt,
             completedAt: completedAt,
-            notes: CDLDocumentIdentifierService.notes(nil, settingDoctorNumber: draftDoctorNumber),
+            notes: nil,
             label: labelFromPatientId(patientId),
             digitalCase: draftDigitalCase,
             deliveryMode: outgoingDeliveryMode,
@@ -2088,6 +2085,7 @@ struct ImportPaperworkSheet: View {
             chartingNotesRaw: importedChartingNotes,
             needsReview: result.needsReview ?? false
         )
+        row.doctorNumber = CDLDocumentIdentifierService.storedDoctorNumber(draftDoctorNumber)
         if let receivedAt {
             CDLCaseWorkflowService.applyReceive(
                 to: row,
@@ -2109,7 +2107,6 @@ struct ImportPaperworkSheet: View {
                 to: row
             )
         }
-        _ = CDLPrivacyService.sanitizeCaseStorage(row)
 
         modelContext.insert(row)
         _ = PatientCaseLinker.ensurePatientExists(for: row, firstNameHint: result.patientFirstName, in: modelContext)
@@ -3596,7 +3593,6 @@ struct ReceiveCDLCaseSheet: View {
             )
             savedPhoto = filename
         }
-        _ = CDLPrivacyService.sanitizeCaseStorage(row)
         CDLCaseQualityService.applyReviewFlag(to: row)
         _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
         do {

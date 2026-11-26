@@ -298,7 +298,6 @@ struct RootView: View {
         Seed.scrubPatientsIfNeeded(in: modelContext, defaults: defaults)
         _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
         _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
-        _ = CDLPrivacyService.purgeStoredPHI(in: modelContext)
         _ = OperationalAssetBootstrapService.ensureStarterRecordsIfNeeded(in: modelContext)
         defaults.set(referenceDate, forKey: rootStartupMaintenanceLastRunKey)
     }

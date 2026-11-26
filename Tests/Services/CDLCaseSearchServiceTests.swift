@@ -12,6 +12,15 @@ final class CDLCaseSearchServiceTests: XCTestCase {
         return row
     }
 
+    func testSearchFindsCaseByDoctorNumber() {
+        let row = receiveRow("CN870254-1")
+        row.doctorNumber = "DOC00987"
+        let haystack = CDLCaseSearchService.searchHaystack(for: row, patientSearchText: "")
+        XCTAssertTrue(haystack.contains(CDLCaseSearchService.normalizedSearchText("doc00987")))
+        XCTAssertNil(row.notes)
+        XCTAssertTrue(CDLCaseSearchService.receiveLookupMatches(query: "DOC00987", rows: [row]).isEmpty)
+    }
+
     func testTypedBareNumberFindsAlreadyReceivedSuffixedCaseAcrossRepeatedReturns() {
         let received = receiveRow("CN870254-1", received: true)
         let rows = [received, receiveRow("CN8702549-1", received: true)]

@@ -9,13 +9,65 @@ import XCTest
 /// memory mode, so this must stay green whenever a field is added.
 final class CDLCaseLogStoreMigrationTests: XCTestCase {
     func testLegacyShapedStoreOpensWithCurrentSchema() throws {
+        let caseID = UUID()
+        try withLegacyStore(caseID: caseID) { container in
+            let context = ModelContext(container)
+            let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
+
+            XCTAssertEqual(rows.count, 1)
+            let row = try XCTUnwrap(rows.first)
+            XCTAssertEqual(row.id, caseID)
+            XCTAssertEqual(row.docCaseId, "LEGACY-1")
+            XCTAssertEqual(row.patientId, "SYNTHETIC, S0001")
+            XCTAssertEqual(row.attachments, ["legacy-photo.jpg"])
+            XCTAssertNil(row.photoRecords)
+            XCTAssertNil(row.doctorNumber)
+
+            XCTAssertTrue(
+                CDLCasePhotoRecordService.appendRecord(
+                    filename: "legacy-photo.jpg",
+                    kind: .received,
+                    recordedAt: Date(timeIntervalSince1970: 1_790_000_000),
+                    to: row
+                )
+            )
+            try context.save()
+            let reread = try ModelContext(container).fetch(FetchDescriptor<CDLCaseLog>())
+            XCTAssertEqual(reread.first.map { CDLCasePhotoRecordService.records(for: $0).map(\.filename) }, ["legacy-photo.jpg"])
+        }
+    }
+
+    @MainActor
+    func testLegacyShapedStoreKeepsNotesAndMovesDoctorNumber() throws {
+        let suiteName = "CDLCaseLogStoreMigrationTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let body = String(repeating: "  Inspect the fictional model. \r\n", count: 24)
+        let legacyNotes = body + "\r\nDoctor number: DOC00987"
+        try withLegacyStore(caseID: UUID(), notes: legacyNotes) { container in
+            let before = try XCTUnwrap(ModelContext(container).fetch(FetchDescriptor<CDLCaseLog>()).first)
+            XCTAssertNil(before.doctorNumber)
+            XCTAssertEqual(before.notes.map { Array($0.utf8) }, Array(legacyNotes.utf8))
+
+            XCTAssertTrue(CDLPrivacyService.migrateCaseNotesIfNeeded(in: container, defaults: defaults))
+
+            let after = try XCTUnwrap(ModelContext(container).fetch(FetchDescriptor<CDLCaseLog>()).first)
+            XCTAssertEqual(after.doctorNumber, "DOC00987")
+            XCTAssertEqual(after.notes.map { Array($0.utf8) }, Array(body.utf8))
+        }
+    }
+
+    private func withLegacyStore(
+        caseID: UUID,
+        notes: String? = nil,
+        _ check: (ModelContainer) throws -> Void
+    ) throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("CDLCaseLogStoreMigration-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let legacyStoreURL = directory.appendingPathComponent("legacy.store", isDirectory: false)
         let upgradedStoreURL = directory.appendingPathComponent("upgraded.store", isDirectory: false)
-        let caseID = UUID()
 
         try autoreleasepool {
             let legacySchema = Schema([LegacyCDLCaseLogStoreFixture.CDLCaseLog.self])
@@ -28,7 +80,8 @@ final class CDLCaseLogStoreMigrationTests: XCTestCase {
                 LegacyCDLCaseLogStoreFixture.CDLCaseLog(
                     id: caseID,
                     docCaseId: "LEGACY-1",
-                    attachments: ["legacy-photo.jpg"]
+                    attachments: ["legacy-photo.jpg"],
+                    notes: notes
                 )
             )
             try legacyContext.save()
@@ -55,28 +108,7 @@ final class CDLCaseLogStoreMigrationTests: XCTestCase {
             OperationalAsset.self,
             configurations: ModelConfiguration(url: upgradedStoreURL)
         )
-        let context = ModelContext(container)
-        let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
-
-        XCTAssertEqual(rows.count, 1)
-        let row = try XCTUnwrap(rows.first)
-        XCTAssertEqual(row.id, caseID)
-        XCTAssertEqual(row.docCaseId, "LEGACY-1")
-        XCTAssertEqual(row.patientId, "SYNTHETIC, S0001")
-        XCTAssertEqual(row.attachments, ["legacy-photo.jpg"])
-        XCTAssertNil(row.photoRecords)
-
-        XCTAssertTrue(
-            CDLCasePhotoRecordService.appendRecord(
-                filename: "legacy-photo.jpg",
-                kind: .received,
-                recordedAt: Date(timeIntervalSince1970: 1_790_000_000),
-                to: row
-            )
-        )
-        try context.save()
-        let reread = try ModelContext(container).fetch(FetchDescriptor<CDLCaseLog>())
-        XCTAssertEqual(reread.first.map { CDLCasePhotoRecordService.records(for: $0).map(\.filename) }, ["legacy-photo.jpg"])
+        try check(container)
     }
 }
 
@@ -129,7 +161,7 @@ enum LegacyCDLCaseLogStoreFixture {
         var createdAt: Date
         var updatedAt: Date
 
-        init(id: UUID, docCaseId: String, attachments: [String]) {
+        init(id: UUID, docCaseId: String, attachments: [String], notes: String? = nil) {
             let timestamp = Date(timeIntervalSince1970: 1_789_000_000)
             self.id = id
             self.date = timestamp
@@ -142,7 +174,7 @@ enum LegacyCDLCaseLogStoreFixture {
             self.sentToCdlAt = timestamp
             self.receivedFromCdlAt = timestamp
             self.completedAt = timestamp
-            self.notes = nil
+            self.notes = notes
             self.caseKey = "legacy | synthetic, s0001 | synthetic provider | crown"
             self.label = nil
             self.digitalCase = nil

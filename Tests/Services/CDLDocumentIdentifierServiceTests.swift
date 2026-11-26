@@ -63,13 +63,6 @@ final class CDLDocumentIdentifierServiceTests: XCTestCase {
         XCTAssertEqual(CDLDocumentIdentifierService.caseNumber(ocrText: "CN001234-HO", barcodes: barcodes), "CN001234-1")
     }
 
-    func testDoctorNumberSurvivesPrivacyCleanup() {
-        let notes = CDLDocumentIdentifierService.notes(String(repeating: "x", count: 600), settingDoctorNumber: "DOC00987")
-        let row = CDLCaseLog(direction: "Outgoing", status: "intake", provider: "Synthetic Doctor", patientId: "SAMPLE, A2468", caseType: "Crown", notes: notes)
-        XCTAssertTrue(CDLPrivacyService.sanitizeCaseStorage(row))
-        XCTAssertEqual(row.notes, "Doctor number: DOC00987")
-    }
-
     func testKeepsCaseAndDoctorBarcodesSeparate() {
         let parsed = CDLFreeTextParser.parse(text: "CN 001234 - 1\nDOC00987\nDocuments Attached:")
         XCTAssertEqual(parsed.docCaseId, "CN001234-1")
@@ -106,15 +99,62 @@ final class CDLDocumentIdentifierServiceTests: XCTestCase {
         XCTAssertNil(CDLDocumentIdentifierService.caseNumber(ocrText: "Documents Attached", barcodes: ["DOC00987"]))
     }
 
-    func testDoctorNumberIsAnEditableSeparateNoteAndDoesNotReplaceOtherNotes() {
-        let original = "Handle carefully."
-        let saved = CDLDocumentIdentifierService.notes(original, settingDoctorNumber: "DOC 00987")
-        XCTAssertEqual(saved, "Handle carefully.\nDoctor number: DOC00987")
-        let edited = CDLDocumentIdentifierService.notes(saved, settingDoctorNumber: "DOC00123")
-        XCTAssertEqual(CDLDocumentIdentifierService.savedDoctorNumber(in: edited), "DOC00123")
-        XCTAssertEqual(CDLDocumentIdentifierService.notes(edited, settingDoctorNumber: ""), original)
-        let typing = CDLDocumentIdentifierService.notes(original, settingDoctorNumber: "D")
-        XCTAssertEqual(CDLDocumentIdentifierService.savedDoctorNumber(in: typing), "D")
+    func testStoredDoctorNumberCompactsAndEmptiesToNil() {
+        XCTAssertEqual(CDLDocumentIdentifierService.storedDoctorNumber("DOC 00987"), "DOC00987")
+        XCTAssertEqual(CDLDocumentIdentifierService.storedDoctorNumber("doc00987"), "DOC00987")
+        XCTAssertEqual(CDLDocumentIdentifierService.storedDoctorNumber("D"), "D")
+        for value in [nil, "", " \r\n\t"] as [String?] {
+            XCTAssertNil(CDLDocumentIdentifierService.storedDoctorNumber(value))
+        }
+    }
+
+    func testExtractRemovesOnlyTheMachineLine() {
+        let examples: [(String?, String?, String?)] = [
+            ("  Deliver tomorrow. \t\nDoctor number: DOC00987", "  Deliver tomorrow. \t", "DOC00987"),
+            ("Doctor number: DOC00987", nil, "DOC00987"),
+            ("Doctor number: DOC00987\n\n[Received] ok", "[Received] ok", "DOC00987"),
+            ("  first \r\nDoctor number: DOC00987\r\n\t last \r\n", "  first \r\n\t last \r\n", "DOC00987"),
+            (nil, nil, nil),
+            ("", "", nil)
+        ]
+        for (input, expectedNotes, expectedNumber) in examples {
+            let legacy = CDLDocumentIdentifierService.extractingLegacyDoctorNumber(from: input)
+            XCTAssertEqual(legacy.notes.map { Array($0.utf8) }, expectedNotes.map { Array($0.utf8) })
+            XCTAssertEqual(legacy.doctorNumber, expectedNumber)
+        }
+    }
+
+    func testExtractLeavesUserTypedDoctorNumberLines() {
+        for note in [
+            "Doctor number: awaiting callback", "doctor number: DOC00987",
+            "Doctor number: doc00987", "Doctor number: ", " Doctor number: DOC00987",
+            "[Received] Doctor number: DOC00987", "Doctor number:DOC00987"
+        ] {
+            let legacy = CDLDocumentIdentifierService.extractingLegacyDoctorNumber(from: note)
+            XCTAssertEqual(legacy.notes.map { Array($0.utf8) }, Array(note.utf8))
+            XCTAssertNil(legacy.doctorNumber)
+        }
+    }
+
+    func testExtractTakesFirstMachineLineAndKeepsLaterOne() {
+        let legacy = CDLDocumentIdentifierService.extractingLegacyDoctorNumber(
+            from: "Doctor number: DOC1\nx\nDoctor number: DOC2"
+        )
+        XCTAssertEqual(legacy.notes, "x\nDoctor number: DOC2")
+        XCTAssertEqual(legacy.doctorNumber, "DOC1")
+    }
+
+    func testLegacyNotesComposeThenExtractRoundTrips() {
+        for notes in [nil, "Plain note", "  First\r\nSecond  ", "Trailing LF\n"] as [String?] {
+            let combined = CDLDocumentIdentifierService.legacyNotes(notes, doctorNumber: "DOC00987")
+            let legacy = CDLDocumentIdentifierService.extractingLegacyDoctorNumber(from: combined)
+            XCTAssertEqual(legacy.notes.map { Array($0.utf8) }, notes.map { Array($0.utf8) })
+            XCTAssertEqual(legacy.doctorNumber, "DOC00987")
+            for number in [nil, " \t"] as [String?] {
+                let unchanged = CDLDocumentIdentifierService.legacyNotes(notes, doctorNumber: number)
+                XCTAssertEqual(unchanged.map { Array($0.utf8) }, notes.map { Array($0.utf8) })
+            }
+        }
     }
 
     func testCaseNumbersListsEveryVisibleCN() {

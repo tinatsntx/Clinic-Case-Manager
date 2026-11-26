@@ -92,7 +92,7 @@ final class SheetsService: NSObject, ObservableObject, URLSessionTaskDelegate {
             "handoff_delivered_to": row.handoffDeliveredTo ?? "",
             "handoff_box_count": row.handoffBoxCount ?? 0,
             "handoff_note": row.handoffNote ?? "",
-            "notes": row.notes ?? "",
+            "notes": CDLDocumentIdentifierService.legacyNotes(row.notes, doctorNumber: row.doctorNumber) ?? "",
             "attachments": row.attachments ?? [],
             "handoff_proof_attachments": row.handoffProofAttachments ?? []
         ]

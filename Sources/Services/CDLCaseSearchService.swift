@@ -19,6 +19,7 @@ enum CDLCaseSearchService {
                 row.provider,
                 row.caseType,
                 row.product ?? "",
+                row.doctorNumber ?? "",
                 row.notes ?? "",
                 row.docCaseId ?? "",
                 row.handoffBatchCode ?? "",

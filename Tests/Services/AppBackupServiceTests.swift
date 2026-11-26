@@ -116,6 +116,74 @@ final class AppBackupServiceTests: XCTestCase {
         }
     }
 
+    func testExportWritesLegacyNotesLineAndFormatTwoAtSchemaFive() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let note = "  First line.\r\nSecond line. \t"
+        let row = CDLCaseLog(direction: "Outgoing", status: "intake", provider: "Synthetic Doctor",
+                             patientId: "SYNTHETIC, A9999", caseType: "Crown", notes: note)
+        row.doctorNumber = "DOC00987"
+        context.insert(row)
+        try context.save()
+
+        let package = try AppBackupService.exportBackup(in: context)
+        defer { AppBackupService.cleanupPreparedBackup(at: package) }
+        let metadata = try Data(contentsOf: AppBackupService.metadataURL(in: package))
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: metadata) as? [String: Any])
+        let cases = try XCTUnwrap(payload["cdlCases"] as? [[String: Any]])
+        let record = try XCTUnwrap(cases.first)
+        XCTAssertEqual(payload["schemaVersion"] as? Int, 5)
+        XCTAssertEqual(record["notesFormat"] as? Int, 2)
+        XCTAssertEqual(record["notesText"] as? String, note)
+        XCTAssertEqual(record["doctorNumber"] as? String, "DOC00987")
+        XCTAssertEqual(record["notes"] as? String, note + "\nDoctor number: DOC00987")
+    }
+
+    func testRestoreOfSchemaOneFileMovesDoctorNumber() throws {
+        let fileURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("LegacyCDLNotes-\(UUID().uuidString).json", isDirectory: false)
+        let payload = #"""
+        {
+          "schemaVersion": 1,
+          "exportedAt": "2026-04-16T12:00:00Z",
+          "patients": [],
+          "caseRecords": [],
+          "tasks": [],
+          "notes": [],
+          "appointments": [],
+          "cdlCases": [{
+            "id": "11111111-1111-1111-1111-111111111111",
+            "date": "2026-04-16T12:00:00Z",
+            "direction": "Outgoing",
+            "status": "intake",
+            "provider": "Synthetic Doctor",
+            "patientId": "SYNTHETIC, A9999",
+            "caseType": "Crown",
+            "priority": "routine",
+            "notes": "  Ship date: Friday\r\nEnclosures: upper model \t\r\nDoctor number: DOC00987",
+            "caseKey": "synthetic legacy key",
+            "needsReview": false,
+            "createdAt": "2026-04-16T12:00:00Z",
+            "updatedAt": "2026-04-16T12:00:00Z"
+          }],
+          "labWorkLogs": [],
+          "doctorContacts": [],
+          "doctorReportLogs": [],
+          "images": []
+        }
+        """#
+        try Data(payload.utf8).write(to: fileURL, options: .atomic)
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        let container = try makeContainer()
+        let context = ModelContext(container)
+
+        _ = try AppBackupService.restoreBackup(from: fileURL, in: context, restoreLabSettings: false)
+        let restored = try XCTUnwrap(context.fetch(FetchDescriptor<CDLCaseLog>()).first)
+        let note = "  Ship date: Friday\r\nEnclosures: upper model \t"
+        XCTAssertEqual(restored.notes.map { Array($0.utf8) }, Array(note.utf8))
+        XCTAssertEqual(restored.doctorNumber, "DOC00987")
+    }
+
     func testWebImportMetadataExportsMinimalCDLCaseFieldsWithFollowUpHold() throws {
         let sourceContainer = try makeContainer()
         let sourceContext = ModelContext(sourceContainer)
@@ -153,6 +221,7 @@ final class AppBackupServiceTests: XCTestCase {
             handoffNote: "excluded handoff",
             handoffProofAttachments: ["excluded-proof.jpg"],
             photoRecords: ["excluded-photo-record"],
+            doctorNumber: "DOC00987",
             createdAt: makeDate(year: 2026, month: 5, day: 28, hour: 8, minute: 0),
             updatedAt: makeDate(year: 2026, month: 5, day: 28, hour: 12, minute: 0)
         )
@@ -179,6 +248,9 @@ final class AppBackupServiceTests: XCTestCase {
         XCTAssertEqual(exported["provider"] as? String, "Synthetic Provider")
         XCTAssertEqual(exported["docCaseId"] as? String, "SYN-9201")
         XCTAssertNil(exported["notes"])
+        XCTAssertNil(exported["notesText"])
+        XCTAssertNil(exported["notesFormat"])
+        XCTAssertNil(exported["doctorNumber"])
         XCTAssertNil(exported["rxInstructionsRaw"])
         XCTAssertNil(exported["chartingNotesRaw"])
         XCTAssertNil(exported["attachments"])

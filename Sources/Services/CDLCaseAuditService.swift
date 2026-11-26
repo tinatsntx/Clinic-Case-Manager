@@ -25,6 +25,7 @@ struct CDLCaseSnapshot {
     let patientId: String
     let label: String?
     let docCaseId: String?
+    let doctorNumber: String?
     let caseType: String
     let product: String?
     let tooth: String?
@@ -56,6 +57,7 @@ struct CDLCaseSnapshot {
         patientId = row.patientId
         label = row.label
         docCaseId = row.docCaseId
+        doctorNumber = row.doctorNumber
         caseType = row.caseType
         product = row.product
         tooth = row.tooth
@@ -146,6 +148,7 @@ enum CDLCaseAuditService {
         add("patientId", before.patientId, after.patientId)
         add("label", before.label ?? "-", after.label ?? "-")
         add("docCaseId", before.docCaseId ?? "-", after.docCaseId ?? "-")
+        add("doctorNumber", before.doctorNumber ?? "-", after.doctorNumber ?? "-")
         add("caseType", before.caseType, after.caseType)
         add("product", before.product ?? "-", after.product ?? "-")
         add("tooth", before.tooth ?? "-", after.tooth ?? "-")

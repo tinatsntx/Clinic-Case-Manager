@@ -287,6 +287,7 @@ private struct DoctorCasesView: View {
                     patientSearchText(for: row),
                     row.caseType,
                     row.product ?? "",
+                    row.doctorNumber ?? "",
                     row.notes ?? "",
                     row.status
                 ].joined(separator: " ")

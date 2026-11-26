@@ -95,7 +95,6 @@ struct CDLCaseDetailView: View {
                     _ = normalizeCaseDatesForStatus()
                     CDLLateCaseFollowUpService.normalizeFollowUpFields(on: row)
                     row.updatedAt = .now
-                    _ = CDLPrivacyService.sanitizeCaseStorage(row)
                     CDLCaseQualityService.applyReviewFlag(to: row)
                     _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
                     guard persistContext("Failed to save case") else { return }
@@ -142,12 +141,6 @@ struct CDLCaseDetailView: View {
             if normalizeCaseDatesForStatus() {
                 row.updatedAt = .now
                 _ = persistContext("Failed to normalize case dates")
-            }
-            if CDLPrivacyService.sanitizeCaseStorage(row) {
-                row.updatedAt = .now
-                if persistContext("Failed to apply privacy cleanup") {
-                    CDLCaseAuditService.log(action: "privacy-purge", row: row, details: "Removed OCR-like notes")
-                }
             }
             CDLCaseQualityService.applyReviewFlag(to: row)
             initialSnapshot = CDLCaseSnapshot(row: row)
@@ -262,8 +255,8 @@ struct CDLCaseDetailView: View {
             }
             LabeledContent("Doctor number (DOC)") {
                 TextField("Optional", text: Binding(
-                    get: { CDLDocumentIdentifierService.savedDoctorNumber(in: row.notes) ?? "" },
-                    set: { row.notes = CDLDocumentIdentifierService.notes(row.notes, settingDoctorNumber: $0) }
+                    get: { row.doctorNumber ?? "" },
+                    set: { row.doctorNumber = CDLDocumentIdentifierService.storedDoctorNumber($0) }
                 ))
                 .textInputAutocapitalization(.characters)
             }

@@ -204,6 +204,27 @@ final class WebCDLSyncStateStoreTests: XCTestCase {
         )
     }
 
+    func testDoctorNumberCountsAsLocalOnlyValue() throws {
+        let row = CDLCaseLog(direction: "Outgoing", status: "intake", provider: "Synthetic Doctor",
+                             patientId: "SYNTHETIC, A9999", caseType: "Crown")
+        // The pre-field local-only projection encodes {} and {"notes":"Original note"}.
+        XCTAssertFalse(WebCDLSyncLocalOnlyProjection.hasValues(for: row))
+        XCTAssertEqual(WebCDLSyncLocalOnlyProjection.fingerprint(for: row), "08f44b07b5901a25")
+        let uploadBefore = WebCDLCaseSyncEnvelope.Record(row: row)
+        row.notes = "Original note"
+        XCTAssertEqual(WebCDLSyncLocalOnlyProjection.fingerprint(for: row), "887fdfefb753552f")
+
+        row.notes = nil
+        row.doctorNumber = "DOC00987"
+        XCTAssertTrue(WebCDLSyncLocalOnlyProjection.hasValues(for: row))
+        row.notes = "Original note"
+        let uploadAfter = WebCDLCaseSyncEnvelope.Record(row: row)
+        let encoder = WebCDLSyncCoding.makeEncoder()
+        XCTAssertEqual(try encoder.encode(uploadBefore), try encoder.encode(uploadAfter))
+        row.notes = nil
+        XCTAssertNotEqual(WebCDLSyncLocalOnlyProjection.fingerprint(for: row), "08f44b07b5901a25")
+    }
+
     func testPhotoRecordsDoNotChangeLocalOnlyProjection() {
         let photographed = CDLCaseLog(
             direction: "Incoming",

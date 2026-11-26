@@ -158,6 +158,7 @@ enum WebCDLSyncProjection {
 enum WebCDLSyncLocalOnlyProjection {
     private struct Record: Codable {
         var notes: String?
+        var doctorNumber: String?
         var label: String?
         var rxInstructionsRaw: String?
         var chartingNotesRaw: String?
@@ -171,6 +172,7 @@ enum WebCDLSyncLocalOnlyProjection {
 
         init(row: CDLCaseLog) {
             notes = row.notes
+            doctorNumber = row.doctorNumber
             label = row.label
             rxInstructionsRaw = row.rxInstructionsRaw
             chartingNotesRaw = row.chartingNotesRaw
@@ -185,6 +187,7 @@ enum WebCDLSyncLocalOnlyProjection {
 
         var hasValues: Bool {
             hasText(notes) ||
+                hasText(doctorNumber) ||
                 hasText(label) ||
                 hasText(rxInstructionsRaw) ||
                 hasText(chartingNotesRaw) ||

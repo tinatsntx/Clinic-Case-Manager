@@ -60,6 +60,7 @@ private enum AppContainerBootstrap {
                 DoctorDailyReportLog.self,
                 OperationalAsset.self
             )
+            CDLPrivacyService.migrateCaseNotesIfNeeded(in: container)
             return (container, nil)
         } catch {
             // Keep the app launchable even if the on-disk store is temporarily unreadable.

@@ -86,6 +86,79 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         XCTAssertEqual(rows.first?.docCaseId, "BACKED-UP")
     }
 
+    func testBackupRoundTripsLongMultilineNotesAndDoctorNumberByteForByte() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let original = makeCase(number: "NOTES-TEST", photo: nil)
+        let notes = "\r\nShip date: Friday\r\nEnclosures: upper model\r\n"
+            + String(repeating: "  Inspect the fictional model. \t\r\n", count: 24)
+        original.notes = notes
+        original.doctorNumber = "DOC00987"
+        context.insert(original)
+        try context.save()
+
+        let package = try AppBackupService.exportBackup(in: context)
+        defer { AppBackupService.cleanupPreparedBackup(at: package) }
+        original.notes = "Edited after backup"
+        original.doctorNumber = nil
+        try context.save()
+
+        _ = try AppBackupService.restoreBackup(from: package, in: context, restoreLabSettings: false)
+        let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.notes.map { Array($0.utf8) }, Array(notes.utf8))
+        XCTAssertEqual(rows.first?.doctorNumber, "DOC00987")
+    }
+
+    func testRestoreOfLegacyRecordMovesDoctorNumberAndPreservesNoteText() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let original = makeCase(number: "OCR-TEST", photo: nil)
+        let note = "CENTRAL DENTAL LABORATORY\r\nPatient's Name (Last, First) SAMPLE, RAY"
+        original.notes = note + "\r\nDoctor number: DOC00987"
+        context.insert(original)
+        try context.save()
+        let package = try AppBackupService.exportBackup(in: context)
+        defer { AppBackupService.cleanupPreparedBackup(at: package) }
+        let metadataURL = AppBackupService.metadataURL(in: package)
+        var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: metadataURL)) as? [String: Any])
+        var cases = try XCTUnwrap(payload["cdlCases"] as? [[String: Any]])
+        cases[0].removeValue(forKey: "notesFormat")
+        cases[0].removeValue(forKey: "notesText")
+        cases[0].removeValue(forKey: "doctorNumber")
+        payload["cdlCases"] = cases
+        try JSONSerialization.data(withJSONObject: payload).write(to: metadataURL)
+
+        _ = try AppBackupService.restoreBackup(from: package, in: context, restoreLabSettings: false)
+        let restored = try XCTUnwrap(ModelContext(container).fetch(FetchDescriptor<CDLCaseLog>()).first)
+        XCTAssertEqual(restored.notes.map { Array($0.utf8) }, Array(note.utf8))
+        XCTAssertEqual(restored.doctorNumber, "DOC00987")
+    }
+
+    func testRestoreOfCurrentFormatKeepsUserDoctorNumberLineInNote() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let note = "Doctor number: DOC777\r\n\r\n  user-authored text \t"
+        let original = makeCase(number: "NOTE-LINE-TEST", photo: nil)
+        original.notes = note
+        let docOnly = makeCase(number: "DOC-ONLY-TEST", photo: nil)
+        docOnly.doctorNumber = "DOC00987"
+        context.insert(original)
+        context.insert(docOnly)
+        try context.save()
+        let package = try AppBackupService.exportBackup(in: context)
+        defer { AppBackupService.cleanupPreparedBackup(at: package) }
+
+        _ = try AppBackupService.restoreBackup(from: package, in: context, restoreLabSettings: false)
+        let rows = try ModelContext(container).fetch(FetchDescriptor<CDLCaseLog>())
+        let restored = try XCTUnwrap(rows.first { $0.docCaseId == "NOTE-LINE-TEST" })
+        XCTAssertEqual(restored.notes.map { Array($0.utf8) }, Array(note.utf8))
+        XCTAssertNil(restored.doctorNumber)
+        let restoredDocOnly = try XCTUnwrap(rows.first { $0.docCaseId == "DOC-ONLY-TEST" })
+        XCTAssertNil(restoredDocOnly.notes)
+        XCTAssertEqual(restoredDocOnly.doctorNumber, "DOC00987")
+    }
+
     func testExportRejectsMissingReferencedPhoto() throws {
         let container = try makeContainer()
         let context = ModelContext(container)

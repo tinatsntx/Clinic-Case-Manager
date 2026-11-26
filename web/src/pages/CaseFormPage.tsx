@@ -1,5 +1,5 @@
 import { AlertTriangle, Save } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { CaseSlipPhotoAid, EXTRACTABLE_FIELDS } from "../components/CaseSlipPhotoAid";
 import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
@@ -118,6 +118,9 @@ export function CaseFormPage({
   const { session } = useAuth();
   const [baselineRecord, setBaselineRecord] = useState<CDLCaseRecord>(() => existing?.record ?? emptyRecord());
   const [record, setRecord] = useState<CDLCaseRecord>(() => baselineRecord);
+  // Fields the operator edited since the current scan started, including
+  // fields cleared back to blank; a scan result never fills them.
+  const editedDuringScanRef = useRef<Set<keyof CDLCaseRecord> | null>(null);
   const dirty = useMemo(() => JSON.stringify(record) !== JSON.stringify(baselineRecord), [baselineRecord, record]);
   const returnFeasibility = useMemo(
     () => requestedReturnFeasibility(record, turnaroundSettings, cases),
@@ -155,6 +158,7 @@ export function CaseFormPage({
   const showValidation = Boolean(validation && dirty);
 
   function update<K extends keyof CDLCaseRecord>(key: K, value: CDLCaseRecord[K]) {
+    editedDuringScanRef.current?.add(key);
     // If the user edits an AI-filled field, remove it from the AI fill map.
     setAiFillMap((prev) => {
       if (key in prev) {
@@ -198,6 +202,8 @@ export function CaseFormPage({
     values: ExtractResponse["values"],
     confidenceByField: ExtractResponse["confidence_by_field"]
   ) {
+    const editedDuringScan = editedDuringScanRef.current ?? new Set<keyof CDLCaseRecord>();
+    editedDuringScanRef.current = null;
     const nextRecord = { ...record };
     const newFillMap: AiFillMap = { ...aiFillMap };
     const newConfMap: Partial<Record<keyof CDLCaseRecord, number>> = { ...aiConfidenceMap };
@@ -208,6 +214,8 @@ export function CaseFormPage({
 
       const recordKey = EXTRACT_FIELD_TO_RECORD_KEY[extractField];
       if (!recordKey) continue;
+      // The operator touched this field while the scan ran, even if they left it blank.
+      if (editedDuringScan.has(recordKey)) continue;
 
       const currentVal = nextRecord[recordKey];
       const isCurrentlyEmpty =
@@ -374,6 +382,7 @@ export function CaseFormPage({
         currentDraftFields={buildDraftFields()}
         onExtracted={handleExtracted}
         onExtract={handleExtract}
+        onScanStart={() => { editedDuringScanRef.current = new Set(); }}
       />
 
       {hasAiFills ? (

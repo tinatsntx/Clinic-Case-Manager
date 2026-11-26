@@ -239,6 +239,8 @@ export interface CaseSlipPhotoAidProps {
   onExtracted?: (values: ExtractResponse["values"], confidenceByField: ExtractResponse["confidence_by_field"]) => void;
   /** Called to execute the extraction request. */
   onExtract?: (payload: ExtractCasePayload) => Promise<ExtractResponse | null>;
+  /** Called once when a scan starts, before any extraction request. */
+  onScanStart?: () => void;
 }
 
 export function CaseSlipPhotoAid({
@@ -246,7 +248,8 @@ export function CaseSlipPhotoAid({
   extractAvailable = false,
   currentDraftFields,
   onExtracted,
-  onExtract
+  onExtract,
+  onScanStart
 }: CaseSlipPhotoAidProps) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -340,6 +343,7 @@ export function CaseSlipPhotoAid({
     scanningRef.current = true;
     setScanning(true);
     setScanError(null);
+    onScanStart?.();
     let lastFailureElapsedMs = 0;
     try {
       const base64 = await downscaleImageToBase64(file);

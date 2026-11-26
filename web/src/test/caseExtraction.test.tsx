@@ -592,9 +592,13 @@ describe("CaseFormPage scan-and-fill behaviour", () => {
     fireEvent.change(screen.getByLabelText("Add case slip photo (reference only)"), { target: { files: [syntheticImageFile()] } });
     fireEvent.click(screen.getByRole("button", { name: /scan photo and fill/i }));
     await waitFor(() => expect(extractCaseFields).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText(/Patient identifier/i), { target: { value: "MANUAL, M0001" } });
+    // A field typed into and then cleared while the scan is pending stays blank.
     fireEvent.change(screen.getByLabelText(/Provider/i), { target: { value: "Manual Synthetic Doctor" } });
+    fireEvent.change(screen.getByLabelText(/Provider/i), { target: { value: "" } });
     await act(async () => { resolve(makeExtractResponse()); });
-    expect(screen.getByLabelText(/Provider/i)).toHaveValue("Manual Synthetic Doctor");
+    expect(screen.getByLabelText(/Patient identifier/i)).toHaveValue("MANUAL, M0001");
+    expect(screen.getByLabelText(/Provider/i)).toHaveValue("");
     expect(screen.getByLabelText(/^Product/i)).toHaveValue("Zirconia");
   });
 

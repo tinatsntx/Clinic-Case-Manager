@@ -57,10 +57,10 @@ export function replaySummary({ sent, alreadySent, conflicts }: ReplayCounts): s
 // The backend answers a create with 409 only when it already stores a record
 // under the queued stable id. It returns that record as serverRecord and lists
 // the record fields where the queued copy differs as conflictingFields. A live
-// server record with this stable id and no differing fields is this queued
-// case already delivered; a deleted, missing or different one (for example a
-// corrected second offline save of the same form) is a conflict the user must
-// check.
+// server record with this stable id, an explicit null deletedAt and an empty
+// conflictingFields list is this queued case already delivered; a deleted,
+// missing, malformed or different one (for example a corrected second offline
+// save of the same form) is a conflict the user must check.
 function serverHoldsCase(error: ApiError, stableId: string): boolean {
   const body = error.body as {
     conflictingFields?: unknown;
@@ -69,7 +69,7 @@ function serverHoldsCase(error: ApiError, stableId: string): boolean {
   const server = body?.serverRecord?.sync;
   return (
     server?.stableId === stableId &&
-    !server.deletedAt &&
+    server.deletedAt === null &&
     Array.isArray(body?.conflictingFields) &&
     body.conflictingFields.length === 0
   );

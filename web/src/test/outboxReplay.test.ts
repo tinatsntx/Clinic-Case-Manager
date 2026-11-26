@@ -278,6 +278,21 @@ describe("replayQueued", () => {
     expect(outbox.remove).toHaveBeenCalledTimes(3);
   });
 
+  it.each([
+    ["missing", undefined],
+    ["false", false],
+    ["an empty string", ""]
+  ])("a 409 whose server deletedAt is %s is a conflict, not already on the server", async (_label, deletedAt) => {
+    const stableId = "00000000-0000-0000-0000-000000001171";
+    const outbox = makeFakeOutbox([makeQueuedItem(1, stableId)]);
+    const { deletedAt: _omitted, ...sync } = makeSyntheticEnvelope(stableId).sync;
+    const serverRecord = { ...makeSyntheticEnvelope(stableId), sync: deletedAt === undefined ? sync : { ...sync, deletedAt } };
+    const malformed = new ApiError(409, { code: "sync_conflict", stableId, conflictingFields: [], serverRecord });
+    const apiClient = makeFakeApiClient(() => Promise.reject(malformed));
+
+    expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 0, alreadySent: 0, conflicts: 1, remaining: 0 });
+  });
+
   it("a 409 for this stable id whose server copy differs from the queued one is a conflict", async () => {
     // A corrected second offline save of the same form reuses the stable id;
     // the server keeps the first copy and lists the fields that differ.

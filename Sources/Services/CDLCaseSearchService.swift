@@ -71,8 +71,14 @@ enum CDLCaseSearchService {
     /// side and preserving leading zeros.
     /// All matching records are returned; the caller must resolve open-case choices.
     static func receiveLookupMatches(query: String, rows: [CDLCaseLog]) -> [CDLCaseLog] {
-        guard let key = receiveLookupKey(query) else { return [] }
-        return rows.filter { receiveLookupKey($0.docCaseId) == key }
+        let keys = Set(ReceiveBarcodeNormalizer.observedCaseKeys(in: query).compactMap {
+            receiveLookupKey($0.key)
+        })
+        guard !keys.isEmpty else { return [] }
+        return rows.filter { row in
+            guard let key = receiveLookupKey(row.docCaseId) else { return false }
+            return keys.contains(key)
+        }
     }
 
     static func receiveLookupKey(_ value: String?) -> String? {

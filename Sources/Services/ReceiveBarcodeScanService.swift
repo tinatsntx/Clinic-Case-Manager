@@ -93,7 +93,7 @@ enum ReceiveCameraScanSelector {
                         bestPriorityByValue[value] ?? Int.min, observed.priority + bonus
                     )
                     recordCountByValue[value] = stored.filter { $0 == value }.count
-                    if !index.isUniqueOpenExactMatch(storedKey: storedKey, observedKey: observed.key) {
+                    if observed.isChoiceOnly || !index.isUniqueOpenExactMatch(storedKey: storedKey, observedKey: observed.key) {
                         choiceOnlyValues.insert(value)
                     }
                 }
@@ -122,7 +122,7 @@ enum ReceiveCameraScanSelector {
     /// An exact match of a labeled CN number (not a bare number or a suffix
     /// family guess) can be selected on less repeated evidence.
     static func isExactLabeledMatch(_ candidate: ReceiveBarcodeCandidate) -> Bool {
-        candidate.priority >= 1_400
+        candidate.isUniqueOpenExactMatch && candidate.priority >= 1_400
     }
 }
 
@@ -164,10 +164,11 @@ struct ReceiveKnownCaseIndex {
     }
 
     static func automaticMatch(query: String, openMatches: [CDLCaseLog], rows: [CDLCaseLog]) -> CDLCaseLog? {
+        let observations = ReceiveBarcodeNormalizer.observedCaseKeys(in: query)
         guard openMatches.count == 1, let row = openMatches.first,
-              let observedKey = ReceiveBarcodeNormalizer.caseKey(query),
+              observations.count == 1, let observation = observations.first, !observation.isChoiceOnly,
               ReceiveKnownCaseIndex(rows: rows).isUniqueOpenExactMatch(
-                storedKey: CDLCaseSearchService.receiveCaseNumber(row.docCaseId), observedKey: observedKey
+                storedKey: ReceiveBarcodeNormalizer.caseKey(row.docCaseId), observedKey: observation.key
               )
         else { return nil }
         return row
@@ -181,81 +182,95 @@ struct ReceiveCameraScanReading: Equatable {
     var unmatchedCaseNumbers: [String]
 }
 
+struct ReceiveCaseObservation {
+    let key: String
+    let priority: Int
+    let isLabeled: Bool
+    let isChoiceOnly: Bool
+}
+
 enum ReceiveBarcodeNormalizer {
     static func normalizedScannedInput(_ raw: String, allowNumericFallback: Bool = false) -> String {
         candidate(from: raw, allowNumericFallback: allowNumericFallback)?.value ?? ""
     }
 
     static func candidate(from raw: String, allowNumericFallback: Bool = false) -> ReceiveBarcodeCandidate? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        let upper = strippingAIMPrefix(from: trimmed).uppercased()
-
-        if let caseNumber = CDLDocumentIdentifierService.receiveCaseNumber(in: upper) {
-            let hyphenBonus = caseNumber.contains("-") ? 15 : 0
-            return ReceiveBarcodeCandidate(value: caseNumber, priority: 400 + hyphenBonus)
-        }
-
-        // Receive lookup is CN-only; accepting bare numbers creates false case IDs.
-        return nil
+        let observations = observedCaseKeys(in: raw)
+        guard observations.count == 1, let observation = observations.first,
+              observation.isLabeled, !observation.isChoiceOnly else { return nil }
+        return ReceiveBarcodeCandidate(value: "CN" + observation.key, priority: observation.priority)
     }
 
-    /// Full, validated case number without CN, preserving its suffix for display
-    /// and evidence strength. Receive lookup uses receiveLookupKey instead.
-    static func caseKey(_ value: String) -> String? {
+    /// Hardware still requires a CN label. Keep the original text when a
+    /// compact case number would discard evidence needed at the Receive gate.
+    static func recognizedInput(_ raw: String) -> String? {
+        let observations = observedCaseKeys(in: raw)
+        guard let first = observations.first, first.isLabeled else { return nil }
+        if observations.count == 1, !first.isChoiceOnly { return "CN" + first.key }
+        return raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Full key for a stored case number, including any numeric suffix.
+    static func caseKey(_ value: String?) -> String? {
         CDLCaseSearchService.receiveCaseNumber(value)
     }
 
-    /// CN numbers and eligible bare numbers in one camera item. Other identifier
-    /// labels, malformed suffixes and numeric continuations remain excluded.
-    static func observedCaseKeys(in raw: String) -> [(key: String, priority: Int, isLabeled: Bool)] {
+    /// Shared by camera, hardware and typed Return. Extract contiguous digit
+    /// groups for the base and suffix. Adjacent fragments stay outside the key
+    /// and make it safe only to show the matching open cases for confirmation.
+    static func observedCaseKeys(in raw: String) -> [ReceiveCaseObservation] {
         let upper = strippingAIMPrefix(from: raw.trimmingCharacters(in: .whitespacesAndNewlines)).uppercased()
-        guard !upper.isEmpty else { return [] }
-        var keys: [(key: String, priority: Int, isLabeled: Bool)] = []
-        for number in CDLDocumentIdentifierService.receiveCaseNumbers(in: upper) {
-            guard let key = caseKey(number) else { continue }
-            // "CN870254.1" is a misread suffix, not the unsuffixed case.
-            if !key.contains("-"),
-               upper.range(of: #"C\s*N\s*"# + key + #"\s*[.,:;/_]\s*[0-9]"#, options: .regularExpression) != nil {
-                continue
+        let text = upper.replacingOccurrences(of: #"[‐‑‒–—−]"#, with: "-", options: .regularExpression)
+        let source = text as NSString
+        let fullRange = NSRange(location: 0, length: source.length)
+        let labeled = labeledCaseNumberRegex?.matches(in: text, range: fullRange) ?? []
+        let isLabeled = !labeled.isEmpty
+        // On a line with a CN token, other numbers can be dates or pieces of
+        // that token. Explicit CN labels still produce separate choices.
+        let matches = isLabeled ? labeled : bareCaseNumberRegex?.matches(in: text, range: fullRange) ?? []
+        let tokenCount = matches.filter { $0.range(at: 1).location != NSNotFound }.count
+        return matches.compactMap { match in
+            let range = match.range(at: 1)
+            guard range.location != NSNotFound,
+                  let key = caseKey(source.substring(with: range)) else { return nil }
+            let lead = source.substring(to: match.range.location)
+            let tail = source.substring(from: NSMaxRange(match.range))
+            if !isLabeled,
+               lead.range(of: otherIdentifierLabelPattern, options: .regularExpression) != nil
+                || lead.range(of: #"[0-9]\s*[.,:;/_\-]\s*$"#, options: .regularExpression) != nil {
+                return nil
             }
-            keys.append((key: key, priority: 400 + (key.contains("-") ? 15 : 0), isLabeled: true))
+            // A misread punctuation suffix such as CN870254.1 is not a base CN.
+            let punctuationSuffix = tail.range(of: #"^\s*[.,:;/]\s*[0-9]"#, options: .regularExpression) != nil
+            if !key.contains("-"), punctuationSuffix { return nil }
+            let adjacentDigits = tail.range(of: #"^(?:\s+|\s*[#_]+\s*)\p{Nd}"#, options: .regularExpression) != nil
+                || lead.range(of: #"\p{Nd}(?:\s+|\s*[#_]+\s*)$"#, options: .regularExpression) != nil
+            // A bare number embedded in other text can still help locate a
+            // case, but only a standalone bare number identifies it exactly.
+            let embeddedBareNumber = !isLabeled && match.range != fullRange
+            return ReceiveCaseObservation(
+                key: key,
+                priority: (isLabeled ? 400 : 330) + (key.contains("-") ? 15 : 0),
+                isLabeled: isLabeled,
+                isChoiceOnly: tokenCount > 1 || adjacentDigits || punctuationSuffix || embeddedBareNumber
+            )
         }
-        let dashed = upper.replacingOccurrences(of: #"[‐‑‒–—−]"#, with: "-", options: .regularExpression)
-        if let regex = bareCaseNumberRegex {
-            let source = dashed as NSString
-            for match in regex.matches(in: dashed, range: NSRange(location: 0, length: source.length)) {
-                let range = match.range(at: 1)
-                guard range.location != NSNotFound else { continue }
-                let leadStart = max(0, range.location - 32)
-                let lead = source.substring(with: NSRange(location: leadStart, length: range.location - leadStart))
-                    .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-                // Skip other labeled numbers, and digits that continue another
-                // number after punctuation ("CN870254 / 935702").
-                guard lead.range(of: otherIdentifierLabelPattern, options: .regularExpression) == nil,
-                      lead.range(of: #"[0-9] ?[.,:;/_\-] ?$"#, options: .regularExpression) == nil,
-                      let key = caseKey(source.substring(with: range)) else { continue }
-                keys.append((key: key, priority: 330 + (key.contains("-") ? 15 : 0), isLabeled: false))
-            }
-        }
-        // The whole payload counts only when it is itself a case number, so
-        // punctuation OCR misread ("CN870254.1") cannot fold into another case.
-        if upper.range(of: #"^(?:CN)?[ \t\-]*[0-9]{4,}(?:\s*[\-‐‑‒–—−]\s*\#(CDLDocumentIdentifierService.receiveSuffixPattern))?$"#, options: .regularExpression) != nil,
-           let whole = caseKey(upper) {
-            keys.append((key: whole, priority: 330, isLabeled: false))
-        }
-        return keys
     }
 
-    // The second branch consumes suffixed numbers excluded by the first
-    // branch, keeping a continuation of a labeled suffix out of bare lookup.
+    private static let caseNumberEnding = #"(?:\s*-\s*[0-9]+)?(?![\p{L}\p{N}\p{M}]|[ \t]*-|\s*-\s*(?:[0-9]|[A-Z0-9]{1,3}(?![A-Z0-9])))"#
+    private static let labeledCaseNumberRegex = try? NSRegularExpression(
+        pattern: #"\bC[ \t]*N\s*[-#_]?\s*([0-9]{3,}\#(caseNumberEnding))"#
+    )
+    // Short bare keys are supported at the start of a query. Elsewhere retain
+    // the camera's minimum of five digits and consume unmatched dashed groups
+    // so a number after the dash cannot be read as a separate bare case.
     private static let bareCaseNumberRegex = try? NSRegularExpression(
-        pattern: #"(?<![A-Z0-9\-./,:;_])([0-9]{5,}(?:\s*-\s*\#(CDLDocumentIdentifierService.receiveSuffixPattern))?)(?![A-Z0-9]|\s*-|\s*[.,:;/_]\s*[0-9])|[0-9]+\s*-\s*[0-9]+(?:\s+[0-9]+)*"#
+        pattern: #"(?<![\p{L}\p{N}\p{M}\-./,:;_])((?:^#?\s*[0-9]{3,}|[0-9]{5,})\#(caseNumberEnding))|[0-9]+\s*-\s*[0-9]+"#
     )
 
     /// Labels of numbers on CDL paperwork that are not case numbers.
     private static let otherIdentifierLabelPattern =
-        #"(?:\bD\s*[O0]\s*C|\bD\s*[HC]|\bZIP|\bPH(?:ONE)?|\bTEL|\bFAX|\bSSN|\bDOB|\bDOD|\bDATE|\bACCT|\bACCOUNT|\bINV(?:OICE)?)\W*$"#
+        #"(?:\bC[ \t]*N|\bD\s*[O0]\s*C|\bD\s*[HC]|\bZIP|\bPH(?:ONE)?|\bTEL|\bFAX|\bSSN|\bDOB|\bDOD|\bDATE|\bACCT|\bACCOUNT|\bINV(?:OICE)?)\W*$"#
 
     static func compactCaseCode(_ value: String) -> String {
         value
@@ -384,7 +399,7 @@ struct ReceiveKeyboardScanCapture {
         let text = sanitizeRawText(current)
         // A CN-only submit without observed keystrokes also covers scanner suffix callbacks.
         if looksLikeScanBurst(textLength: text.count)
-            || (!manualInputObserved && lastKeyAt == nil && !ReceiveBarcodeNormalizer.normalizedScannedInput(text).isEmpty) {
+            || (!manualInputObserved && lastKeyAt == nil && ReceiveBarcodeNormalizer.recognizedInput(text) != nil) {
             return processDetection(for: text, reason: "submit", now: now)
         }
         reset()
@@ -433,16 +448,15 @@ struct ReceiveKeyboardScanCapture {
             reason: reason
         )
         defer { reset() }
-        let normalized = ReceiveBarcodeNormalizer.normalizedScannedInput(text)
-        guard !normalized.isEmpty else {
+        guard let value = ReceiveBarcodeNormalizer.recognizedInput(text) else {
             return .unknownBarcode(diagnostics: diagnostics)
         }
-        if normalized == lastProcessedValue, now - lastProcessedAt <= config.duplicateWindow {
-            return .duplicate(value: normalized, diagnostics: diagnostics)
+        if value == lastProcessedValue, now - lastProcessedAt <= config.duplicateWindow {
+            return .duplicate(value: value, diagnostics: diagnostics)
         }
-        lastProcessedValue = normalized
+        lastProcessedValue = value
         lastProcessedAt = now
-        return .recognized(value: normalized, diagnostics: diagnostics)
+        return .recognized(value: value, diagnostics: diagnostics)
     }
 
     private func averageInterKeyMs() -> Int? {
@@ -456,10 +470,6 @@ struct ReceiveKeyboardScanCapture {
     }
 
     private func sanitizeRawText(_ value: String) -> String {
-        value
-            .replacingOccurrences(of: "\r", with: "")
-            .replacingOccurrences(of: "\n", with: "")
-            .replacingOccurrences(of: "\t", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        value.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

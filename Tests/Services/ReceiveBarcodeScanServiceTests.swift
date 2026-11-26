@@ -501,13 +501,14 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
     }
 #endif
 
-    func testCameraDoesNotTreatASeparatedSuffixFragmentAsABareCase() {
-        let result = reading(["CN001234-0 123456"], open: ["CN001234-0123456", "CN123456"])
-        XCTAssertEqual(result.candidates.map(\.value), ["CN001234-0123456"])
-        XCTAssertEqual(
-            ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: result.candidates),
-            "CN001234-0123456"
-        )
+    func testCameraKeepsSeparatedDigitsOutOfTheCaseKey() {
+        let result = reading(["CN001234-0 123456"], open: ["CN001234-0", "CN123456"])
+        XCTAssertEqual(result.candidates.map(\.value), ["CN001234-0"])
+        XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: result.candidates))
+
+        let joinedOnly = reading(["CN001234-0 123456"], open: ["CN001234-0123456", "CN123456"])
+        XCTAssertEqual(joinedOnly.candidates.map(\.value), ["CN001234-0123456"])
+        XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: joinedOnly.candidates))
     }
 
     func testCameraDuplicateCanonicalIdentifierAcrossStatusesIsChoiceOnly() {

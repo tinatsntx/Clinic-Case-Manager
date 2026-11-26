@@ -63,44 +63,84 @@ final class ReceiveKeyboardScanIntegrationTests: XCTestCase {
         }
     }
 
-    func testAllReceiveInputsKeepEverySuffixDigitBeforeCheckingExactMatch() {
+    func testAllReceiveInputsAgreeOnAmbiguousAndCleanReadings() {
+        let openZero = receiveRow("CN001234-0")
+        let closedTwo = receiveRow("CN001234-02", status: "Completed")
+        let otherBase = receiveRow("CN123456")
+        let shortBase = receiveRow("CN0012")
+        let openTwo = receiveRow("CN001234-02")
+        let closedVariant = [openZero, closedTwo, otherBase, shortBase]
+        let openVariant = [openTwo, otherBase, shortBase]
+
+        assertReceivePaths("CN001234-0 2", rows: closedVariant, keys: ["001234-0"], choices: [openZero])
+        assertReceivePaths("CN001234-0 20251126", rows: closedVariant, keys: ["001234-0"], choices: [openZero])
+        assertReceivePaths("CN001234-0 11/26/2025", rows: closedVariant, keys: ["001234-0"], choices: [openZero])
+        assertReceivePaths("CN001234-0 123456", rows: closedVariant, keys: ["001234-0"], choices: [openZero])
+        assertReceivePaths("CN0012 34-02", rows: openVariant, keys: ["0012"], choices: [shortBase])
+        assertReceivePaths("CN-001234-02", rows: openVariant, keys: ["001234-02"], choices: [openTwo], automatic: openTwo)
+        assertReceivePaths("CN001234-0", rows: closedVariant, keys: ["001234-0"], choices: [openZero], automatic: openZero)
+        assertReceivePaths("CN001234-02", rows: closedVariant, keys: ["001234-02"], choices: [openZero])
+        assertReceivePaths("CN001234-02", rows: openVariant, keys: ["001234-02"], choices: [openTwo], automatic: openTwo)
+    }
+
+    func testOtherTextKeepsItsBoundariesAcrossReceivePaths() {
         let open = receiveRow("CN001234-0")
-        let closed = receiveRow("CN001234-02", status: "Completed")
-        let rows = [open, closed]
-        let index = ReceiveKnownCaseIndex(rows: rows)
+        let second = receiveRow("CN123456")
+        let rows = [open, second]
+        assertReceivePaths("123456 CN001234-0", rows: rows, keys: ["001234-0"], choices: [open])
+        assertReceivePaths("CN001234-0_2", rows: rows, keys: ["001234-0"], choices: [open])
+        assertReceivePaths("CN001234-0#2", rows: rows, keys: ["001234-0"], choices: [open])
+        assertReceivePaths("CN001234-0 １２３４５６", rows: rows, keys: ["001234-0"], choices: [open])
+        assertReceivePaths("CN001234-0 CN123456", rows: rows, keys: ["001234-0", "123456"], choices: rows)
+        assertReceivePaths("CN001234-0 CN987654", rows: rows, keys: ["001234-0", "987654"], choices: [open])
+        assertReceivePaths("CASE: CN001234-0 DATE: 20251126", rows: rows, keys: ["001234-0"], choices: [open], automatic: open)
 
-        for (raw, fullKey, shouldSelect) in [
-            ("CN001234-0 2", "001234-02", false),
-            ("CN001234-02", "001234-02", false),
-            ("CN001234-0", "001234-0", true)
-        ] {
-            let camera = ReceiveCameraScanSelector.reading(from: [raw], index: index)
-            let cameraKeys = Set(ReceiveBarcodeNormalizer.observedCaseKeys(in: raw).map { $0.key })
-            XCTAssertEqual(cameraKeys, Set([fullKey]), raw)
-            XCTAssertEqual(camera.candidates.map(\.value), ["CN001234-0"], raw)
-            XCTAssertEqual(
-                ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: camera.candidates),
-                shouldSelect ? open.docCaseId : nil,
-                raw
-            )
+        var hardware = ReceiveKeyboardScanCapture()
+        let event = hardware.handleTextChange(previous: "", current: "CN001234-0\t2\r", now: 1)
+        guard case let .recognized(scanned, _) = event else { return XCTFail("Expected hardware scan with internal tab") }
+        XCTAssertEqual(scanned, "CN001234-0\t2")
+        XCTAssertNil(ReceiveKnownCaseIndex.automaticMatch(query: scanned, openMatches: [open], rows: rows))
+    }
 
-            var hardware = ReceiveKeyboardScanCapture()
-            let event = hardware.handleTextChange(previous: "", current: "]C1\(raw)\r", now: 1)
-            guard case let .recognized(scanned, _) = event else { return XCTFail("Expected hardware scan for \(raw)") }
-
+    func testBareTypedFragmentsKeepTheirBoundaries() {
+        let literal = receiveRow("CN0012")
+        let joined = receiveRow("CN001234")
+        let rows = [literal, joined]
+        for raw in ["0012 34", "0012_34", "0012#34"] {
             guard case let .typedSubmit(typed) = typedReturn(raw) else {
                 return XCTFail("Expected typed Return for \(raw)")
             }
-            for query in [scanned, typed] {
-                XCTAssertEqual(CDLCaseSearchService.receiveCaseNumber(query), fullKey, raw)
-                let matches = CDLCaseSearchService.receiveLookupMatches(query: query, rows: [open])
-                XCTAssertEqual(matches.map(\.id), [open.id], raw)
-                XCTAssertEqual(
-                    ReceiveKnownCaseIndex.automaticMatch(query: query, openMatches: matches, rows: rows)?.id,
-                    shouldSelect ? open.id : nil,
-                    raw
-                )
-            }
+            let matches = CDLCaseSearchService.receiveLookupMatches(query: typed, rows: rows)
+            XCTAssertEqual(matches.map(\.id), [literal.id], raw)
+            XCTAssertNil(ReceiveKnownCaseIndex.automaticMatch(query: typed, openMatches: matches, rows: rows), raw)
+        }
+    }
+
+    private func assertReceivePaths(
+        _ raw: String,
+        rows: [CDLCaseLog],
+        keys: Set<String>,
+        choices: [CDLCaseLog],
+        automatic: CDLCaseLog? = nil
+    ) {
+        let camera = ReceiveCameraScanSelector.reading(from: [raw], index: ReceiveKnownCaseIndex(rows: rows))
+        XCTAssertEqual(Set(ReceiveBarcodeNormalizer.observedCaseKeys(in: raw).map(\.key)), keys, raw)
+        XCTAssertEqual(Set(camera.candidates.map(\.value)), Set(choices.compactMap(\.docCaseId)), raw)
+        XCTAssertEqual(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: camera.candidates), automatic?.docCaseId, raw)
+
+        var hardware = ReceiveKeyboardScanCapture()
+        let event = hardware.handleTextChange(previous: "", current: "]C1\(raw)\r", now: 1)
+        guard case let .recognized(scanned, _) = event else { return XCTFail("Expected hardware scan for \(raw)") }
+        guard case let .typedSubmit(typed) = typedReturn(raw) else { return XCTFail("Expected typed Return for \(raw)") }
+        let openRows = rows.filter(CDLCaseWorkflowService.isAwaitingCDLReturn)
+        for query in [scanned, typed] {
+            let matches = CDLCaseSearchService.receiveLookupMatches(query: query, rows: openRows)
+            XCTAssertEqual(Set(matches.map(\.id)), Set(choices.map(\.id)), query)
+            XCTAssertEqual(
+                ReceiveKnownCaseIndex.automaticMatch(query: query, openMatches: matches, rows: rows)?.id,
+                automatic?.id,
+                query
+            )
         }
     }
 

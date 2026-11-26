@@ -3166,7 +3166,7 @@ struct ReceiveCDLCaseSheet: View {
             if caseNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 Text("Enter a case number to find and mark received.")
                     .foregroundStyle(.secondary)
-            } else if !receiveTypedInputIsCaseNumber(caseNumber) {
+            } else if ReceiveBarcodeNormalizer.observedCaseKeys(in: caseNumber).isEmpty {
                 Text("Enter a CN case number (the CN prefix is optional).")
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
             } else if matches.isEmpty {
@@ -3416,7 +3416,7 @@ struct ReceiveCDLCaseSheet: View {
     private func enqueueRecognizedScan(value: String, source: String, isExplicitChoice: Bool = false) {
         pendingKeyboardFinalizeTask?.cancel()
         pendingKeyboardFinalizeTask = nil
-        let normalized = receiveLookupValue(value, source: source)
+        let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalized.isEmpty else {
             caseNumber = ""
             receiveAlertMessage = "Scan did not find a CN case number. Scan the CN label or type it manually."
@@ -3763,10 +3763,7 @@ private struct ReceiveScannerTextField: UIViewRepresentable {
             let existing = textField.text ?? ""
             guard let textRange = Range(range, in: existing) else { return false }
             let proposed = existing.replacingCharacters(in: textRange, with: string)
-            let sanitized = proposed
-                .replacingOccurrences(of: "\r", with: "")
-                .replacingOccurrences(of: "\n", with: "")
-                .replacingOccurrences(of: "\t", with: "")
+            let sanitized = proposed.trimmingCharacters(in: .whitespacesAndNewlines)
 
             textField.text = sanitized
             lastText = sanitized
@@ -3788,25 +3785,6 @@ private struct ReceiveScannerTextField: UIViewRepresentable {
             value.contains("\n") || value.contains("\r") || value.contains("\t")
         }
     }
-}
-
-private func normalizedScannedCaseInput(_ raw: String, allowNumericFallback: Bool = false) -> String {
-    ReceiveBarcodeNormalizer.normalizedScannedInput(raw, allowNumericFallback: allowNumericFallback)
-}
-
-/// The camera only emits a stored open-case number, so keep it as saved (it
-/// may lack "CN"); hardware-scanner input stays CN-only.
-private func receiveLookupValue(_ raw: String, source: String) -> String {
-    if source == "camera" {
-        return raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-    return normalizedScannedCaseInput(raw)
-}
-
-// Typed lookup only: a bare number ("12345") is treated as "CN12345" to find
-// existing cases. Scanner input stays CN-only (see ReceiveBarcodeNormalizer).
-private func receiveTypedInputIsCaseNumber(_ value: String) -> Bool {
-    CDLCaseSearchService.receiveCaseNumber(value) != nil
 }
 
 private func resolvedDeliveryMode(existingValue: String?, direction: String, digitalCase: Bool) -> String? {

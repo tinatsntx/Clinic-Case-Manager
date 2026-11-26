@@ -13,19 +13,6 @@ enum CDLDocumentIdentifierService {
 
     private static let caseNumberPattern = #"(?i)\b(C[ \t]*N\s*[0-9]{4,}(?:\s*-\s*[0-9]{1,8})?)(?![A-Z0-9]|[ \t]*-|\s*-\s*(?:[0-9]|[A-Z0-9]{1,3}(?![A-Z0-9])))\b"#
 
-    // Receive Return joins whitespace inside a suffix. Consume all of those
-    // digits so a partial suffix can never be treated as an exact scanned ID.
-    static let receiveSuffixPattern = #"[0-9]+(?:\s+[0-9]+)*(?!\s+[0-9])"#
-    private static let receiveCaseNumberPattern = #"(?i)\b(C[ \t]*N\s*[0-9]{4,}(?:\s*-\s*\#(receiveSuffixPattern))?)(?![A-Z0-9]|[ \t]*-|\s*-\s*(?:[0-9]|[A-Z0-9]{1,3}(?![A-Z0-9])))\b"#
-
-    static func receiveCaseNumber(in text: String) -> String? {
-        uniqueCaseNumber(receiveCaseNumbers(in: text))
-    }
-
-    static func receiveCaseNumbers(in text: String) -> Set<String> {
-        matches(in: normalizedDashes(text), pattern: receiveCaseNumberPattern)
-    }
-
     static func doctorNumber(in text: String) -> String? {
         let values = matches(in: text, pattern: #"(?i)\b(D[ \t]*[O0][ \t]*C\s*[0-9]{3,})(?![A-Z0-9])\b"#)
             .map { $0.replacingOccurrences(of: "D0C", with: "DOC") }

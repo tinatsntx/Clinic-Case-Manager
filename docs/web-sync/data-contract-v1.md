@@ -245,12 +245,12 @@ Unarchive request body (synthetic values):
 { "baseSyncVersion": 4 }
 ```
 
-`baseSyncVersion` is required and must be a non-negative integer. No other fields are accepted. A successful unarchive clears `deletedAt`, increments `syncVersion`, stamps `updatedAt` with server time, records the authenticated actor as `updatedByUserId`, and returns the restored case envelope. Error responses:
+`baseSyncVersion` is required and must be a non-negative safe integer (`0` through `9007199254740991`, `Number.MAX_SAFE_INTEGER`). No other fields are accepted. A successful unarchive clears `deletedAt`, increments `syncVersion`, stamps `updatedAt` with server time, records the authenticated actor as `updatedByUserId`, and returns the restored case envelope. Error responses:
 
-- `400 validation_failed`: missing or invalid `baseSyncVersion`, or a non-UUID `:id`.
+- `400 validation_failed`: missing or invalid `baseSyncVersion` (including any value above `9007199254740991`, such as `9007199254740992`), or a non-UUID `:id`. An iPhone push `archive` change with a `baseSyncVersion` above `9007199254740991` is likewise rejected as `invalid_change`.
 - `403 insufficient_role`: the caller is not `admin`.
 - `404 not_found`: the case does not exist.
-- `409 sync_conflict`: `baseSyncVersion` is stale (any non-negative integer that differs from the server `syncVersion`, however large), or the case is not archived at that version. This uses the conflict payload shape in [Conflict Strategy](#conflict-strategy), with `conflictingFields: ["deletedAt"]` and the current `serverRecord`.
+- `409 sync_conflict`: `baseSyncVersion` is stale (any non-negative integer up to `9007199254740991` that differs from the server `syncVersion`; larger values are validation errors, not conflicts), or the case is not archived at that version. This uses the conflict payload shape in [Conflict Strategy](#conflict-strategy), with `conflictingFields: ["deletedAt"]` and the current `serverRecord`.
 
 Every transition is one version-checked write. The archive or unarchive and its audit row are committed together: the audit row is written only when the version-checked update succeeds, a failed audit write rolls back the case change, and a failed version check writes no audit row. Each transition writes exactly one history entry for the case with:
 
@@ -260,7 +260,7 @@ Every transition is one version-checked write. The archive or unarchive and its 
 - `timestamp`: server time, equal to the case's new `updatedAt`
 - `sourceClient`: `web` for web transitions and `iphone-sync` for iPhone archives
 
-Retrying a transition that already applied writes no further history entries. A repeated web archive returns `404`, a repeated iPhone archive (including one that overlaps the request that archived the case) returns `status: "unchanged"` with the existing tombstone and records no `iphone_sync_conflict` entry, and a repeated unarchive returns `409 sync_conflict` because its base version is now stale.
+Retrying a transition that already applied writes no further history entries. A repeated web archive returns `404`, a repeated iPhone archive from the same push client and actor (including one that overlaps the request that archived the case) returns `status: "unchanged"` with the existing tombstone and records no `iphone_sync_conflict` entry, and a repeated unarchive returns `409 sync_conflict` because its base version is now stale. The iPhone retry match uses the tombstone's sync fields, which the iPhone archive sets to `updateSource: "iphone"`, `sourceDeviceId` = the push `clientId`, and `updatedByUserId` = the actor, from exactly the change's `baseSyncVersion`; the web archive sets `updateSource: "web"`. So an archive of the same version by a web admin, or by another iPhone client, that commits before the phone's version-checked write (even after the phone read the case) is not a retry: the phone gets a `backend_deleted` conflict and an `iphone_sync_conflict` history entry.
 
 `GET /v1/audit/cdl-cases/:id` still returns history for an archived case. After an archive, sync pull emits a tombstone for the case. After an unarchive, sync pull emits the case as an active envelope with the new `syncVersion`.
 

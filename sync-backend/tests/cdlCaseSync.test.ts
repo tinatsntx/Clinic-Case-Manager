@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
 import { testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
+import { CDLCaseService } from "../src/services/cdlCaseService";
 import { CDLCaseSyncService } from "../src/services/cdlCaseSyncService";
 import type { CaseArchiveTransition } from "../src/db/types";
 import type { CDLCaseSyncEnvelope } from "../src/types";
@@ -1170,6 +1171,27 @@ class ConcurrentArchiveBeforePhoneStore extends MemoryCaseStore {
   }
 }
 
+/**
+ * A real web admin archive (DELETE /v1/cdl-cases/:id through CDLCaseService.softDeleteCase) of the
+ * same version commits after the phone read version 1 and before the phone's conditional write.
+ */
+class WebAdminArchiveBeforePhoneStore extends MemoryCaseStore {
+  private interleaved = false;
+
+  override async applyCaseArchiveTransition(transition: CaseArchiveTransition): Promise<CDLCaseSyncEnvelope | null> {
+    if (!this.interleaved && transition.audit.action === "iphone_sync_archive") {
+      this.interleaved = true;
+      const webArchived = await new CDLCaseService(this).softDeleteCase(transition.stableId, {
+        id: "synthetic-admin",
+        role: "admin",
+        authMode: "dev"
+      });
+      expect(webArchived.sync).toMatchObject({ baseSyncVersion: transition.expectedSyncVersion, updateSource: "web" });
+    }
+    return super.applyCaseArchiveTransition(transition);
+  }
+}
+
 describe("iPhone CDL case archive transition", () => {
   async function push(app: ReturnType<typeof appWithStore>, change: Record<string, unknown>, headers = operatorHeaders) {
     return app.inject({ method: "POST", url: "/v1/sync/cdl-cases/push", headers, payload: pushBody(change) });
@@ -1286,6 +1308,95 @@ describe("iPhone CDL case archive transition", () => {
       "iphone_sync_conflict",
       "soft_delete"
     ]);
+    await app.close();
+  });
+
+  it("reports a conflict, not unchanged, when a web admin archive commits between the phone's read and its write", async () => {
+    const store = new WebAdminArchiveBeforePhoneStore([envelope(1)]);
+    const app = appWithStore(store);
+
+    const response = await push(app, archiveChange(envelope(1), 1));
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().accepted).toEqual([]);
+    expect(response.json().conflicts).toEqual([
+      expect.objectContaining({ stableId: uuid(1), operation: "archive", reason: "backend_deleted", serverSyncVersion: 2, clientBaseSyncVersion: 1 })
+    ]);
+    expect((await store.getCase(uuid(1)))!.sync).toMatchObject({ syncVersion: 2, baseSyncVersion: 1, updateSource: "web", updatedByUserId: "synthetic-admin" });
+    expect((await caseHistory(store, uuid(1))).map((event) => event.action).sort()).toEqual(["iphone_sync_conflict", "soft_delete"]);
+    await app.close();
+  });
+
+  it("reports a conflict when the phone pushes an archive of a version a web admin already archived", async () => {
+    const store = new MemoryCaseStore([envelope(1)]);
+    const app = appWithStore(store);
+
+    const webArchive = await app.inject({ method: "DELETE", url: `/v1/cdl-cases/${uuid(1)}`, headers: adminHeaders });
+    const response = await push(app, archiveChange(envelope(1), 1));
+
+    expect(webArchive.statusCode).toBe(200);
+    expect(response.json().accepted).toEqual([]);
+    expect(response.json().conflicts).toEqual([
+      expect.objectContaining({ stableId: uuid(1), operation: "archive", reason: "backend_deleted" })
+    ]);
+    expect((await caseHistory(store, uuid(1))).map((event) => event.action).sort()).toEqual(["iphone_sync_conflict", "soft_delete"]);
+    await app.close();
+  });
+
+  it("reports a conflict for a second phone client whose overlapping archive of the same version lost", async () => {
+    const store = new OverlappingReadStore([envelope(1)], uuid(1));
+    const app = appWithStore(store);
+    const fromClient = (clientId: string) =>
+      app.inject({
+        method: "POST",
+        url: "/v1/sync/cdl-cases/push",
+        headers: operatorHeaders,
+        payload: { clientId, changes: [archiveChange(envelope(1), 1)] }
+      });
+
+    const results = (await Promise.all([fromClient("iphone-test-device"), fromClient("iphone-other-device")])).map((response) =>
+      response.json()
+    );
+
+    expect(results.flatMap((result) => result.accepted.map((change: { status: string }) => change.status))).toEqual(["archived"]);
+    expect(results.flatMap((result) => result.conflicts)).toEqual([
+      expect.objectContaining({ stableId: uuid(1), operation: "archive", reason: "backend_deleted" })
+    ]);
+    const winner = results.findIndex((result) => result.accepted.length === 1);
+    expect((await store.getCase(uuid(1)))!.sync.sourceDeviceId).toBe(winner === 0 ? "iphone-test-device" : "iphone-other-device");
+    expect((await caseHistory(store, uuid(1))).map((event) => event.action).sort()).toEqual(["iphone_sync_archive", "iphone_sync_conflict"]);
+    await app.close();
+  });
+
+  it("reports a conflict when another phone client already archived the same base version", async () => {
+    const store = new MemoryCaseStore([envelope(1)]);
+    const app = appWithStore(store);
+
+    const first = await push(app, archiveChange(envelope(1), 1));
+    const other = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: operatorHeaders,
+      payload: { clientId: "iphone-other-device", changes: [archiveChange(envelope(1), 1)] }
+    });
+
+    expect(first.json().accepted[0].status).toBe("archived");
+    expect(other.json().accepted).toEqual([]);
+    expect(other.json().conflicts).toEqual([expect.objectContaining({ stableId: uuid(1), reason: "backend_deleted" })]);
+    expect((await caseHistory(store, uuid(1))).map((event) => event.action).sort()).toEqual(["iphone_sync_archive", "iphone_sync_conflict"]);
+    await app.close();
+  });
+
+  it("rejects a phone archive base version above Number.MAX_SAFE_INTEGER as invalid_change", async () => {
+    const store = new MemoryCaseStore([envelope(1)]);
+    const app = appWithStore(store);
+
+    const aboveSafe = await push(app, archiveChange(envelope(1), 9_007_199_254_740_992));
+    const largestSafe = await push(app, archiveChange(envelope(1), 9_007_199_254_740_991));
+
+    expect(aboveSafe.json().rejected).toEqual([expect.objectContaining({ operation: "archive", error: "invalid_change" })]);
+    expect(largestSafe.json().conflicts).toEqual([expect.objectContaining({ stableId: uuid(1), clientBaseSyncVersion: 9_007_199_254_740_991 })]);
+    expect((await store.getCase(uuid(1)))!.sync).toMatchObject({ syncVersion: 1, deletedAt: null });
     await app.close();
   });
 

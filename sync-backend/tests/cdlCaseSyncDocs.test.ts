@@ -41,6 +41,12 @@ describe("bidirectional CDL sync docs", () => {
     expect(contract).toContain("Retrying a transition that already applied writes no further history entries.");
     expect(contract).toContain("including one that overlaps the request that archived the case");
     expect(contract).toContain("records no `iphone_sync_conflict` entry");
-    expect(contract).toContain("any non-negative integer that differs from the server `syncVersion`, however large");
+    expect(contract).not.toContain("however large");
+    expect(contract).toContain("must be a non-negative safe integer (`0` through `9007199254740991`, `Number.MAX_SAFE_INTEGER`)");
+    expect(contract).toContain("any non-negative integer up to `9007199254740991` that differs from the server `syncVersion`; larger values are validation errors, not conflicts");
+    expect(contract).toContain("including any value above `9007199254740991`, such as `9007199254740992`");
+    expect(contract).toContain("is likewise rejected as `invalid_change`");
+    expect(contract).toContain("a repeated iPhone archive from the same push client and actor");
+    expect(contract).toContain("the phone gets a `backend_deleted` conflict and an `iphone_sync_conflict` history entry");
   });
 });

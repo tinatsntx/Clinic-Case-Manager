@@ -777,6 +777,25 @@ describe("CDL case archive and unarchive API", () => {
     await app.close();
   });
 
+  it("answers stale unarchive versions up to Number.MAX_SAFE_INTEGER with 409 and rejects larger ones as validation errors", async () => {
+    const store = new MemoryCaseStore(syntheticSeedCases);
+    const app = appWithStore(store);
+    const archived = await archiveAsAdmin(app);
+    const unarchive = (baseSyncVersion: number) =>
+      app.inject({ method: "POST", url: `/v1/cdl-cases/${caseId}/unarchive`, headers: adminHeaders, payload: { baseSyncVersion } });
+
+    const largestSafe = await unarchive(9_007_199_254_740_991);
+    const aboveSafe = await unarchive(9_007_199_254_740_992);
+
+    expect(largestSafe.statusCode).toBe(409);
+    expect(largestSafe.json()).toMatchObject({ code: "sync_conflict", clientBaseSyncVersion: 9_007_199_254_740_991 });
+    expect(aboveSafe.statusCode).toBe(400);
+    expect(aboveSafe.json().error).toBe("validation_failed");
+    expect((await store.getCase(caseId))!.sync).toMatchObject({ syncVersion: archived.sync.syncVersion, deletedAt: archived.sync.deletedAt });
+    expect((await store.listAuditEvents(caseId)).map((event) => event.action)).toEqual(["soft_delete"]);
+    await app.close();
+  });
+
   it("emits the restored case in the legacy since feed", async () => {
     const app = appWithSeed();
     const archived = await archiveAsAdmin(app);

@@ -280,14 +280,28 @@ function normalizeIncomingEnvelope(
 }
 
 /**
- * An archived case whose tombstone archived exactly the phone's base version is the result of an
- * identical archive (an earlier retry or an overlapping one), so the archive reports unchanged.
+ * An archived case reports unchanged only when its tombstone is this same phone change already
+ * applied (an earlier retry or an overlapping identical push): the last write must be the iPhone
+ * archive transition itself (`deletedAt === updatedAt`, `updateSource: "iphone"`), made by this
+ * push's client (`sourceDeviceId === clientId`) and actor (`updatedByUserId === actor.id`), from
+ * exactly the phone's base version. A web admin archive (`updateSource: "web"`) or another client's
+ * archive of the same base version is a real `backend_deleted` conflict.
  */
 function matchingArchiveTombstone(
   archived: CDLCaseSyncEnvelope,
-  change: PushChangeBase
+  change: PushChangeBase,
+  clientId: string,
+  actor: Actor
 ): { accepted: IPhoneSyncAcceptedChange } | null {
-  if (!archived.sync.deletedAt || archived.sync.baseSyncVersion !== change.baseSyncVersion) {
+  const sync = archived.sync;
+  if (
+    !sync.deletedAt ||
+    sync.deletedAt !== sync.updatedAt ||
+    sync.baseSyncVersion !== change.baseSyncVersion ||
+    sync.updateSource !== "iphone" ||
+    sync.sourceDeviceId !== clientId ||
+    sync.updatedByUserId !== actor.id
+  ) {
     return null;
   }
   return {
@@ -512,7 +526,7 @@ export class CDLCaseSyncService {
       return { rejected: { stableId: change.stableId, operation: change.operation, error: "not_found" } };
     }
     if (current.sync.deletedAt) {
-      return matchingArchiveTombstone(current, change) ?? { conflict: conflictFor(current, change, "backend_deleted") };
+      return matchingArchiveTombstone(current, change, clientId, actor) ?? { conflict: conflictFor(current, change, "backend_deleted") };
     }
     if (change.baseSyncVersion !== current.sync.syncVersion) {
       const reason = Date.parse(current.sync.updatedAt) > Date.parse(change.clientUpdatedAt) ? "backend_newer" : "sync_version_mismatch";
@@ -531,9 +545,9 @@ export class CDLCaseSyncService {
     if (!saved) {
       const latest = (await this.store.getCase(change.stableId)) ?? current;
       if (latest.sync.deletedAt) {
-        // An overlapping identical archive won the version-checked update: its tombstone archived
-        // exactly this base version, so this request is a retry and reports unchanged, not a conflict.
-        return matchingArchiveTombstone(latest, change) ?? { conflict: conflictFor(latest, change, "backend_deleted") };
+        // If this same phone change won the version-checked update in an overlapping request, report
+        // unchanged; any other archive (web admin, another client) is a backend_deleted conflict.
+        return matchingArchiveTombstone(latest, change, clientId, actor) ?? { conflict: conflictFor(latest, change, "backend_deleted") };
       }
       return { conflict: conflictFor(latest, change, "sync_version_mismatch") };
     }

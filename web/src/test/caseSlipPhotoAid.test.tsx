@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import App from "../App";
@@ -202,5 +202,25 @@ describe("CaseSlipPhotoAid in App", () => {
 
     expect(screen.getByLabelText("Add case slip photo (reference only)")).toBeInTheDocument();
     expect(screen.getByText(/not uploaded or saved/i)).toBeInTheDocument();
+  });
+
+  it("browser back discards a local reference without extraction", async () => {
+    const api = makeApi();
+    api.aiExtractAvailable.mockResolvedValue(true);
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:synthetic");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: /New Case/i }));
+    await waitFor(() => expect(api.aiExtractAvailable).toHaveBeenCalled());
+    fireEvent.change(screen.getByLabelText("Add case slip photo (reference only)"), { target: { files: [syntheticImageFile()] } });
+    act(() => {
+      window.history.replaceState({}, "", "/");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await waitFor(() => expect(screen.queryByAltText("Case slip reference photo")).not.toBeInTheDocument());
+    expect(api.extractCaseFields).not.toHaveBeenCalled();
+    expect(api.createCase).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
   });
 });

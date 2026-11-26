@@ -352,19 +352,79 @@ describe("CaseSlipPhotoAid Scan & fill", () => {
     expect(screen.queryByRole("button", { name: /scan photo and fill/i })).not.toBeInTheDocument();
   });
 
-  it("auto-scans on photo selection and then offers Re-scan", async () => {
-    const onExtract = vi.fn().mockResolvedValue(makeExtractResponse());
+  /**
+   * Real client over a stubbed fetch. New Case sends an empty availability
+   * probe POST ("{}") to the same route, so image-bearing extraction requests
+   * are identified by an image_base64 body rather than by URL alone.
+   */
+  function makeFetchingClient() {
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify({ doctor: "Dr. Synthetic" })) })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createApiClient({
+      baseUrl: "http://test.local",
+      getSession: () => ({ userId: "u1", role: "operator", authMode: "dev" }),
+      devAuthEnabled: true,
+      authMode: "token"
+    });
+    const imageRequests = () =>
+      fetchMock.mock.calls
+        .map(([, init]) => (init as RequestInit | undefined)?.body)
+        .filter((body): body is string => typeof body === "string" && body.includes("image_base64"))
+        .map((body) => JSON.parse(body) as ExtractCasePayload);
+    return { fetchMock, client, imageRequests };
+  }
+
+  it("attach and replace show local previews with zero image requests", async () => {
+    const { fetchMock, client, imageRequests } = makeFetchingClient();
+    expect(await client.aiExtractAvailable()).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect((fetchMock.mock.calls[0][1] as RequestInit).body).toBe("{}");
+    const onExtracted = vi.fn();
+    render(<CaseSlipPhotoAid extractAvailable onExtract={client.extractCaseFields} onExtracted={onExtracted} />);
+
+    fireEvent.change(screen.getByLabelText("Add case slip photo (reference only)"), { target: { files: [syntheticImageFile()] } });
+    expect(screen.getByAltText("Case slip reference photo")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Replace case slip photo"), {
+      target: { files: [new File(["synthetic-replacement-bytes"], "replacement.jpg", { type: "image/jpeg" })] }
+    });
+    expect(screen.getByAltText("Case slip reference photo")).toBeInTheDocument();
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 25)); });
+
+    expect(imageRequests()).toHaveLength(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(onExtracted).not.toHaveBeenCalled();
+    expect(screen.getByText(/sends the photo and current form values/i)).toHaveTextContent(/OpenAI/i);
+    expect(screen.getByRole("button", { name: /scan photo and fill.*AI/i })).toHaveTextContent("Scan & fill with AI");
+  });
+
+  it("one click extracts the current photo", async () => {
+    const { client, imageRequests } = makeFetchingClient();
+    const onExtracted = vi.fn();
     render(
       <CaseSlipPhotoAid
-        extractAvailable={true}
-        onExtract={onExtract}
-        onExtracted={vi.fn()}
+        extractAvailable
+        onExtract={client.extractCaseFields}
+        onExtracted={onExtracted}
+        currentDraftFields={{ shade: "A2" }}
       />
     );
-    const input = screen.getByLabelText("Add case slip photo (reference only)");
-    fireEvent.change(input, { target: { files: [syntheticImageFile()] } });
-    await waitFor(() => expect(onExtract).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(screen.getByRole("button", { name: /scan photo and fill/i })).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText("Add case slip photo (reference only)"), { target: { files: [syntheticImageFile()] } });
+    fireEvent.change(screen.getByLabelText("Replace case slip photo"), {
+      target: { files: [new File(["synthetic-replacement-bytes"], "replacement.jpg", { type: "image/jpeg" })] }
+    });
+    const button = screen.getByRole("button", { name: /scan photo and fill.*AI/i });
+    fireEvent.click(button);
+    fireEvent.click(button);
+
+    await waitFor(() => expect(onExtracted).toHaveBeenCalledTimes(1));
+    expect(onExtracted).toHaveBeenCalledWith({ doctor: "Dr. Synthetic" }, undefined);
+    const requests = imageRequests();
+    expect(requests).toHaveLength(1);
+    expect(requests[0].image_base64).toBe(btoa("synthetic-replacement-bytes"));
+    expect(requests[0].draft_fields).toEqual({ shade: "A2" });
   });
 
   it("calls onExtract and onExtracted with extracted values", async () => {
@@ -383,7 +443,7 @@ describe("CaseSlipPhotoAid Scan & fill", () => {
     const input = screen.getByLabelText("Add case slip photo (reference only)");
     fireEvent.change(input, { target: { files: [syntheticImageFile()] } });
 
-    // auto-scan fires on photo selection - no click needed
+    fireEvent.click(screen.getByRole("button", { name: /scan photo and fill/i }));
     await waitFor(() => expect(onExtracted).toHaveBeenCalled());
 
     expect(onExtract).toHaveBeenCalledTimes(1);
@@ -411,7 +471,7 @@ describe("CaseSlipPhotoAid Scan & fill", () => {
     const input = screen.getByLabelText("Add case slip photo (reference only)");
     fireEvent.change(input, { target: { files: [syntheticImageFile()] } });
 
-    // auto-scan fires on photo selection - no click needed
+    fireEvent.click(screen.getByRole("button", { name: /scan photo and fill/i }));
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
 
     expect(screen.getByRole("alert")).toHaveTextContent(/scan unavailable/i);
@@ -431,7 +491,7 @@ describe("CaseSlipPhotoAid Scan & fill", () => {
     const input = screen.getByLabelText("Add case slip photo (reference only)");
     fireEvent.change(input, { target: { files: [syntheticImageFile()] } });
 
-    // auto-scan fires on photo selection - no click needed
+    fireEvent.click(screen.getByRole("button", { name: /scan photo and fill/i }));
     // First failure shows the warming-up retry notice; the retry (about 4s
     // later) also fails and the final error lands. Two attempts total.
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
@@ -456,6 +516,7 @@ describe("CaseSlipPhotoAid Scan & fill", () => {
 
     const input = screen.getByLabelText("Add case slip photo (reference only)");
     fireEvent.change(input, { target: { files: [syntheticImageFile()] } });
+    fireEvent.click(screen.getByRole("button", { name: /scan photo and fill/i }));
 
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
     expect(screen.getByRole("alert")).toHaveTextContent(/could not read that image/i);
@@ -503,8 +564,8 @@ describe("CaseFormPage scan-and-fill behaviour", () => {
     const photoInput = screen.getByLabelText("Add case slip photo (reference only)");
     fireEvent.change(photoInput, { target: { files: [syntheticImageFile()] } });
 
-    // Auto-scan fires on photo selection; wait for it to complete (the
-    // Re-scan button appears once scanning finishes).
+    fireEvent.click(screen.getByRole("button", { name: /scan photo and fill/i }));
+    await waitFor(() => expect(apiClient.extractCaseFields).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByRole("button", { name: /scan photo and fill/i })).toBeInTheDocument());
   }
 
@@ -518,6 +579,82 @@ describe("CaseFormPage scan-and-fill behaviour", () => {
     // Provider (mapped from doctor) should be filled.
     const providerInput = screen.getByLabelText(/Provider/i) as HTMLInputElement;
     expect(providerInput.value).toBe("Dr. Jones");
+  });
+
+  it("preserves manual edits made while an authorized scan is outstanding", async () => {
+    let resolve!: (value: ExtractResponse) => void;
+    const extractCaseFields = vi.fn().mockImplementation(() => new Promise((done) => { resolve = done; }));
+    renderFormPage({ apiClient: makeApiClient({ extractCaseFields }) as never });
+    fireEvent.change(screen.getByLabelText("Add case slip photo (reference only)"), { target: { files: [syntheticImageFile()] } });
+    fireEvent.click(screen.getByRole("button", { name: /scan photo and fill/i }));
+    await waitFor(() => expect(extractCaseFields).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText(/Provider/i), { target: { value: "Manual Synthetic Doctor" } });
+    await act(async () => { resolve(makeExtractResponse()); });
+    expect(screen.getByLabelText(/Provider/i)).toHaveValue("Manual Synthetic Doctor");
+    expect(screen.getByLabelText(/^Product/i)).toHaveValue("Zirconia");
+  });
+
+  it("discarded scans cannot retry or fill fields", async () => {
+    // Pending: removing the photo while the request is outstanding drops the result.
+    let resolve!: (value: ExtractResponse) => void;
+    const pendingExtract = vi.fn().mockImplementation(() => new Promise((done) => { resolve = done; }));
+    const pendingView = renderFormPage({ apiClient: makeApiClient({ extractCaseFields: pendingExtract }) as never });
+    fireEvent.change(screen.getByLabelText("Add case slip photo (reference only)"), { target: { files: [syntheticImageFile()] } });
+    fireEvent.click(screen.getByRole("button", { name: /scan photo and fill/i }));
+    await waitFor(() => expect(pendingExtract).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "Remove photo" }));
+    await act(async () => { resolve(makeExtractResponse()); });
+    expect(screen.getByLabelText(/Provider/i)).toHaveValue("");
+    expect(screen.getByLabelText(/^Product/i)).toHaveValue("");
+    expect(screen.queryByText(/filled from the scan/i)).not.toBeInTheDocument();
+    expect(pendingExtract).toHaveBeenCalledTimes(1);
+    pendingView.unmount();
+
+    // Retrying: a fast transient failure schedules one retry; replacing the photo cancels it.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const failingExtract = vi.fn().mockRejectedValue(new TypeError("synthetic transient failure"));
+      renderFormPage({ apiClient: makeApiClient({ extractCaseFields: failingExtract }) as never });
+      fireEvent.change(screen.getByLabelText("Add case slip photo (reference only)"), { target: { files: [syntheticImageFile()] } });
+      fireEvent.click(screen.getByRole("button", { name: /scan photo and fill/i }));
+      await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/warming up/i));
+      fireEvent.change(screen.getByLabelText("Replace case slip photo"), { target: { files: [syntheticImageFile("replacement.jpg")] } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(4_001); });
+      expect(failingExtract).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByLabelText(/Provider/i)).toHaveValue("");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("manual Save omits image bytes", async () => {
+    const apiClient = makeApiClient();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    renderFormPage({ apiClient: apiClient as never, onSubmit });
+    fireEvent.change(screen.getByLabelText("Add case slip photo (reference only)"), { target: { files: [syntheticImageFile()] } });
+    fireEvent.change(screen.getByLabelText(/Provider/i), { target: { value: "Synthetic Doctor" } });
+    fireEvent.change(screen.getByLabelText(/Patient identifier/i), { target: { value: "SYNTHETIC, S0000" } });
+    fireEvent.change(screen.getByLabelText(/Case type/i), { target: { value: "Crown" } });
+    fireEvent.click(screen.getByRole("button", { name: /save/i }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0].record).toMatchObject({ providerName: "Synthetic Doctor", patientIdentifier: "SYNTHETIC, S0000" });
+    expect(JSON.stringify(onSubmit.mock.calls[0][0])).not.toMatch(/image_base64|synthetic-image-bytes|blob:synthetic/);
+    expect(apiClient.extractCaseFields).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByAltText("Case slip reference photo")).not.toBeInTheDocument());
+  });
+
+  it("cancel clears a local preview without extracting or saving", async () => {
+    const apiClient = makeApiClient();
+    const onSubmit = vi.fn();
+    const onCancel = vi.fn();
+    renderFormPage({ apiClient: apiClient as never, onSubmit, onCancel });
+    fireEvent.change(screen.getByLabelText("Add case slip photo (reference only)"), { target: { files: [syntheticImageFile()] } });
+    fireEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(apiClient.extractCaseFields).not.toHaveBeenCalled();
+    expect(screen.queryByAltText("Case slip reference photo")).not.toBeInTheDocument();
   });
 
   it("does NOT overwrite a pre-existing user-typed value", async () => {
@@ -537,7 +674,8 @@ describe("CaseFormPage scan-and-fill behaviour", () => {
     const photoInput = screen.getByLabelText("Add case slip photo (reference only)");
     fireEvent.change(photoInput, { target: { files: [syntheticImageFile()] } });
 
-    // Auto-scan fires on photo selection; wait for completion.
+    fireEvent.click(screen.getByRole("button", { name: /scan photo and fill/i }));
+    await waitFor(() => expect(apiClient.extractCaseFields).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByRole("button", { name: /scan photo and fill/i })).toBeInTheDocument());
 
     // Provider should NOT be overwritten.

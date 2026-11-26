@@ -20,6 +20,10 @@ const policyContent: Record<PublicPolicyKind, {
         body: "CaseProof does not send cases to labs, create public submission links, or accept uploads. Its AI evidence trial is restricted to committed fictional images; real patient-case AI remains closed."
       },
       {
+        heading: "Optional case-slip scan fill",
+        body: "Adding a case-slip photo creates a local reference preview and does not save the photo with the case. When scan fill is enabled, choosing Scan & fill with AI sends that photo and current form values through the clinic server to OpenAI for extraction. Review the returned fields before saving and follow your organization's approved information-handling policy."
+      },
+      {
         heading: "Access and retention",
         body: "Access is limited to authenticated staff configured by the owner. Retention, deletion, and data-export requests must be handled under the clinic's operating policy and any signed agreements."
       },

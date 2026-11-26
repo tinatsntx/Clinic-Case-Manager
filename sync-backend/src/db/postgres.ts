@@ -1,6 +1,5 @@
 import { Pool } from "pg";
 import type {
-  AuditAction,
   AuditEvent,
   CDLCaseSyncEnvelope,
   IPhoneDashboardCounts,
@@ -16,6 +15,7 @@ import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
 import {
   assertCaseArchiveTransitionAudit,
   type CaseArchiveTransition,
+  type CaseAuditEventMatch,
   type CaseStore,
   type CaseSyncPage,
   type CaseSyncPageOptions,
@@ -1045,13 +1045,13 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     return result.rows.map(rowToAuditEvent);
   }
 
-  async latestAuditEventForCase(recordId: string, excludeActions: readonly AuditAction[] = []): Promise<AuditEvent | null> {
+  async findCaseAuditEvent(recordId: string, match: CaseAuditEventMatch): Promise<AuditEvent | null> {
     const result = await this.pool.query(
       `SELECT * FROM audit_events
-       WHERE record_id = $1 AND NOT (action = ANY($2::text[]))
+       WHERE record_id = $1 AND action = $2 AND actor_id = $3 AND changed_fields @> $4::text[]
        ORDER BY timestamp DESC, id DESC
        LIMIT 1`,
-      [recordId, [...excludeActions]]
+      [recordId, match.action, match.actorId, [...match.changedFields]]
     );
     return result.rows[0] ? rowToAuditEvent(result.rows[0]) : null;
   }

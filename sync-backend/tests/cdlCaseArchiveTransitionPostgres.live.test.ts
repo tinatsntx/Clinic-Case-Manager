@@ -14,8 +14,10 @@
  * stale version above the integer range is a clean version miss (no 22003 binding error), and that
  * overlapping identical iPhone archives report one archived and one unchanged with no conflict,
  * while a web admin archive or another phone client's archive racing the phone is a conflict, and
- * that the retry decision reads the case's latest audit row (not its sync fields), so a batch edit
- * after the archive, or a legacy archive row without client and version details, is a conflict.
+ * that the retry decision reads the case's exact iphone_sync_archive audit row (not its sync fields
+ * and not audit timestamp order), so a batch edit after the archive, or a legacy archive row without
+ * client and version details, is a conflict, while an earlier write whose audit row ties the
+ * archive's timestamp and sorts after it still lets the identical retry report unchanged.
  */
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
@@ -50,6 +52,32 @@ class OverlappingReadPostgresStore extends PostgresCaseStore {
       }
     }
     return snapshot;
+  }
+}
+
+/**
+ * Every audit row gets one server timestamp and each later row a lower id (same random prefix), so
+ * an earlier write's row wins a timestamp-then-id ordering over the archive that followed it.
+ */
+class TiedAuditClockPostgresStore extends PostgresCaseStore {
+  readonly tiedAt = new Date().toISOString();
+  private readonly prefix = randomUUID().slice(0, 8);
+  private nextId = 0xfff;
+
+  private tiedId(): string {
+    return `${this.prefix}-0000-4000-8000-${(this.nextId--).toString(16).padStart(12, "0")}`;
+  }
+
+  override async addAuditEvent(event: AuditEvent): Promise<void> {
+    return super.addAuditEvent({ ...event, id: this.tiedId(), timestamp: this.tiedAt });
+  }
+
+  override async applyCaseArchiveTransition(transition: CaseArchiveTransition): Promise<CDLCaseSyncEnvelope | null> {
+    return super.applyCaseArchiveTransition({
+      ...transition,
+      timestamp: this.tiedAt,
+      audit: { ...transition.audit, id: this.tiedId(), timestamp: this.tiedAt }
+    });
   }
 }
 
@@ -300,7 +328,7 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
     ]);
   });
 
-  it("records the push client and versions on the iPhone archive row and reads the latest case audit event deterministically", async () => {
+  it("records the push client and versions on the iPhone archive row and finds it by exact match, not by order", async () => {
     const current = await syntheticCase();
     const sync = new CDLCaseSyncService(store, 100, 1_048_576);
     const operator = { id: liveOperatorId, role: "operator" as const, authMode: "dev" as const };
@@ -314,7 +342,7 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
     );
 
     expect(pushed.accepted).toEqual([expect.objectContaining({ status: "archived", syncVersion: 2 })]);
-    const archiveRow = await store.latestAuditEventForCase(current.sync.stableId);
+    const archiveRow = (await store.listAuditEvents(current.sync.stableId)).find((event) => event.action === "iphone_sync_archive");
     expect(archiveRow).toMatchObject({
       action: "iphone_sync_archive",
       actorId: liveOperatorId,
@@ -322,24 +350,69 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
       changedFields: ["deletedAt", "baseSyncVersion:1", "syncVersion:2", "clientId:iphone-live-test"]
     });
 
-    // Same server timestamp: id DESC breaks the tie; excluded actions are skipped.
-    const tieTimestamp = new Date(Date.parse(archiveRow!.timestamp) + 1000).toISOString();
-    const row = (id: string, action: AuditEvent["action"]): AuditEvent => ({
+    const match = {
+      action: "iphone_sync_archive" as const,
+      actorId: liveOperatorId,
+      changedFields: ["baseSyncVersion:1", "syncVersion:2", "clientId:iphone-live-test"]
+    };
+    // Rows tied on the archive's timestamp with the highest possible id, or newer, do not change the match.
+    const row = (id: string, action: AuditEvent["action"], timestamp: string): AuditEvent => ({
       id,
       actorId: liveOperatorId,
       role: "operator",
       action,
       recordId: current.sync.stableId,
       sourceClient: "iphone-sync",
-      timestamp: tieTimestamp,
-      changedFields: []
+      timestamp,
+      changedFields: ["priority"]
     });
-    await store.addAuditEvent(row("00000000-0000-4000-8000-00000000d002", "batch_update"));
-    await store.addAuditEvent(row("00000000-0000-4000-8000-00000000d001", "update"));
-    expect((await store.latestAuditEventForCase(current.sync.stableId))!.id).toBe("00000000-0000-4000-8000-00000000d002");
-    expect((await store.latestAuditEventForCase(current.sync.stableId, ["batch_update"]))!.id).toBe("00000000-0000-4000-8000-00000000d001");
-    expect((await store.latestAuditEventForCase(current.sync.stableId, ["batch_update", "update"]))!.id).toBe(archiveRow!.id);
-    expect(await store.latestAuditEventForCase(randomUUID())).toBeNull();
+    await store.addAuditEvent(row(`ffffffff-ffff-4fff-bfff-${randomUUID().slice(-12)}`, "update", archiveRow!.timestamp));
+    await store.addAuditEvent(row(randomUUID(), "batch_update", new Date(Date.parse(archiveRow!.timestamp) + 1000).toISOString()));
+    expect((await store.findCaseAuditEvent(current.sync.stableId, match))!.id).toBe(archiveRow!.id);
+    expect(await store.findCaseAuditEvent(current.sync.stableId, { ...match, actorId: "synthetic-live-admin" })).toBeNull();
+    expect(await store.findCaseAuditEvent(current.sync.stableId, { ...match, action: "soft_delete" })).toBeNull();
+    expect(
+      await store.findCaseAuditEvent(current.sync.stableId, { ...match, changedFields: ["baseSyncVersion:2", "syncVersion:3", "clientId:iphone-live-test"] })
+    ).toBeNull();
+    expect(await store.findCaseAuditEvent(current.sync.stableId, { ...match, changedFields: [...match.changedFields, "clientId:iphone-other"] })).toBeNull();
+    expect(await store.findCaseAuditEvent(randomUUID(), match)).toBeNull();
+  });
+
+  it("keeps an identical archive retry unchanged when an earlier upsert's audit row ties the archive's timestamp and sorts after it", async () => {
+    const current = await syntheticCase();
+    const tiedStore = new TiedAuditClockPostgresStore(databaseUrl!, pool);
+    const sync = new CDLCaseSyncService(tiedStore, 100, 1_048_576);
+    const operator = { id: liveOperatorId, role: "operator" as const, authMode: "dev" as const };
+    const edited = { ...current, record: { ...current.record, priority: "urgent" as const } };
+    const archive = { stableId: current.sync.stableId, baseSyncVersion: 2, clientUpdatedAt: new Date().toISOString(), operation: "archive" as const };
+
+    const first = await sync.push(
+      {
+        clientId: "iphone-live-test",
+        changes: [
+          { stableId: current.sync.stableId, baseSyncVersion: 1, clientUpdatedAt: new Date().toISOString(), operation: "upsert", case: edited },
+          archive
+        ]
+      },
+      operator
+    );
+    expect(first.accepted).toEqual([
+      expect.objectContaining({ operation: "upsert", status: "updated", syncVersion: 2 }),
+      expect.objectContaining({ operation: "archive", status: "archived", syncVersion: 3 })
+    ]);
+    const history = await store.listAuditEvents(current.sync.stableId);
+    expect(history.map((event) => event.timestamp)).toEqual([tiedStore.tiedAt, tiedStore.tiedAt]);
+    const updateRow = history.find((event) => event.action === "update")!;
+    const archiveRow = history.find((event) => event.action === "iphone_sync_archive")!;
+    // PostgreSQL puts the earlier update first on (timestamp DESC, id DESC).
+    const ordered = await pool.query("SELECT id FROM audit_events WHERE record_id = $1 ORDER BY timestamp DESC, id DESC", [current.sync.stableId]);
+    expect(ordered.rows.map((r: { id: string }) => r.id)).toEqual([updateRow.id, archiveRow.id]);
+
+    const retry = await sync.push({ clientId: "iphone-live-test", changes: [archive] }, operator);
+
+    expect(retry.conflicts).toEqual([]);
+    expect(retry.accepted).toEqual([expect.objectContaining({ stableId: current.sync.stableId, status: "unchanged", syncVersion: 3 })]);
+    expect((await store.listAuditEvents(current.sync.stableId)).map((event) => event.action).sort()).toEqual(["iphone_sync_archive", "update"]);
   });
 
   it("reports a conflict, not unchanged, when a legacy batch edit of the archived case lands before the phone archives that version", async () => {

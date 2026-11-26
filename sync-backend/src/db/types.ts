@@ -38,6 +38,14 @@ export interface ImportSessionUpdateOptions {
   expectedStatuses?: IPhoneImportSessionStatus[];
 }
 
+/** Exact-match criteria for CaseStore.findCaseAuditEvent. */
+export interface CaseAuditEventMatch {
+  action: AuditAction;
+  actorId: string;
+  /** Every entry must appear in the row's `changedFields` (PostgreSQL `@>`). */
+  changedFields: readonly string[];
+}
+
 export interface CaseSyncPosition {
   xid: string;
   stableId: string;
@@ -78,11 +86,12 @@ export interface CaseStore {
   addAuditEvent(event: AuditEvent): Promise<void>;
   listAuditEvents(recordId?: string): Promise<AuditEvent[]>;
   /**
-   * The most recent audit event for one record, ignoring `excludeActions`, or null. Ordered by the
-   * server-assigned audit `timestamp`, newest first, with `id` (descending) as a deterministic
-   * tie-break; uses audit_events_record_id_idx (record_id, timestamp DESC).
+   * The audit event for one record with this `action` and `actorId` whose `changedFields` contain
+   * every entry of `changedFields`, or null. The match does not depend on audit timestamp order
+   * (newest timestamp, then highest `id`, only picks among several matches); uses
+   * audit_events_record_id_idx (record_id, timestamp DESC).
    */
-  latestAuditEventForCase(recordId: string, excludeActions?: readonly AuditAction[]): Promise<AuditEvent | null>;
+  findCaseAuditEvent(recordId: string, match: CaseAuditEventMatch): Promise<AuditEvent | null>;
   getIPhoneDashboardSnapshot(): Promise<StoredIPhoneDashboardSnapshot | null>;
   saveIPhoneDashboardSnapshot(snapshot: StoredIPhoneDashboardSnapshot): Promise<StoredIPhoneDashboardSnapshot>;
   createImportSession(session: IPhoneImportSessionRecord): Promise<IPhoneImportSessionRecord>;

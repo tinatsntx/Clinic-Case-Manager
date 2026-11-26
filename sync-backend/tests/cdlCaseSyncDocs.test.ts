@@ -50,7 +50,10 @@ describe("bidirectional CDL sync docs", () => {
     expect(contract).not.toContain("The iPhone retry match uses the tombstone's sync fields");
     expect(contract).toContain("The iPhone retry decision uses server-owned history, never the case's sync fields");
     expect(contract).toContain("`baseSyncVersion:<base>`, `syncVersion:<base + 1>`, and `clientId:<push clientId>`");
-    expect(contract).toContain("ties broken by audit `id` descending; `iphone_sync_conflict` entries are ignored");
+    expect(contract).not.toContain("ties broken by audit `id` descending");
+    expect(contract).toContain("the case's history has an `iphone_sync_archive` entry by the same actor that recorded `baseSyncVersion:B`, `syncVersion:B+1`, and this push's `clientId`");
+    expect(contract).toContain("The decision does not depend on the order of history entries");
+    expect(contract).toContain("They are sync details, not field names, so a history display should label or omit them.");
     expect(contract).toContain("a later `batch_update`, `update`, or `soft_restore`");
     expect(contract).toContain("an `iphone_sync_archive` entry missing any of these details, such as a legacy entry written before this release");
     expect(contract).toContain("A phone whose identical archive retry spans the upgrade therefore gets a `backend_deleted` conflict");

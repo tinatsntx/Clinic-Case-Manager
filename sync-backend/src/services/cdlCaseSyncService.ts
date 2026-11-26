@@ -530,12 +530,15 @@ export class CDLCaseSyncService {
    * An archived case reports unchanged only when this same phone change already archived it (an
    * earlier retry, or an overlapping identical push that won the version-checked write). The
    * evidence is server-owned, never the case's sync fields (a generic write can carry those
-   * forward): the case's latest audit event, ignoring `iphone_sync_conflict` rows (rejected
-   * attempts that change nothing), must be the `iphone_sync_archive` transition by this actor that
-   * recorded this push's `clientId` and moved the case from the change's `baseSyncVersion` to the
-   * current `syncVersion`. Any later write (`batch_update`, `update`, `soft_restore`, ...), a web
-   * archive, another client or actor, or a legacy row without the client and version details is a
-   * `backend_deleted` conflict.
+   * forward): the case must be archived at `baseSyncVersion + 1` and have an `iphone_sync_archive`
+   * audit row by this actor that recorded this push's `clientId` and the move from
+   * `baseSyncVersion` to `baseSyncVersion + 1`. Every case write is version-checked and advances
+   * the version by one, so that row is the write that produced the current version and nothing has
+   * written the case since; the decision never depends on audit timestamp order (two rows can share
+   * a millisecond, and a generic write's audit row is added after its case write). A later write
+   * (`batch_update`, `update`, `soft_restore`, ...) moves the version past B + 1 or produced B + 1
+   * itself; a web archive, another client or actor, or a legacy row without the client and version
+   * details has no matching row. All of those are a `backend_deleted` conflict.
    */
   private async archiveRetry(
     archived: CDLCaseSyncEnvelope,
@@ -546,12 +549,12 @@ export class CDLCaseSyncService {
     if (!archived.sync.deletedAt || archived.sync.syncVersion !== change.baseSyncVersion + 1) {
       return null;
     }
-    const latest = await this.store.latestAuditEventForCase(archived.sync.stableId, ["iphone_sync_conflict"]);
-    if (
-      latest?.action !== "iphone_sync_archive" ||
-      latest.actorId !== actor.id ||
-      !iphoneArchiveAuditDetails(change.baseSyncVersion, clientId).every((detail) => latest.changedFields.includes(detail))
-    ) {
+    const transition = await this.store.findCaseAuditEvent(archived.sync.stableId, {
+      action: "iphone_sync_archive",
+      actorId: actor.id,
+      changedFields: iphoneArchiveAuditDetails(change.baseSyncVersion, clientId)
+    });
+    if (!transition) {
       return null;
     }
     return {

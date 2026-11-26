@@ -6,7 +6,7 @@ import { MemoryCaseStore } from "../src/db/memoryStore";
 import { CDLCaseService } from "../src/services/cdlCaseService";
 import { CDLCaseSyncService } from "../src/services/cdlCaseSyncService";
 import type { CaseArchiveTransition } from "../src/db/types";
-import type { CDLCaseSyncEnvelope } from "../src/types";
+import type { AuditEvent, CDLCaseSyncEnvelope } from "../src/types";
 import { zod3AcceptedOffsetDatetimes, zod3RejectedOffsetDatetimes } from "./helpers/zod3OffsetDatetimeCases";
 
 const viewerHeaders = {
@@ -1172,6 +1172,29 @@ class ConcurrentArchiveBeforePhoneStore extends MemoryCaseStore {
 }
 
 /**
+ * Every audit row (generic writes and archive transitions) gets the same server timestamp, and each
+ * later row a lower id, so an earlier write's row wins a timestamp-then-id ordering over the
+ * archive that followed it (the same-millisecond tie a real server can produce).
+ */
+class TiedAuditClockStore extends MemoryCaseStore {
+  static readonly tiedAt = iso(50);
+  private nextId = 0xfff;
+
+  private tiedId(): string {
+    return `00000000-0000-4000-8000-${(this.nextId--).toString(16).padStart(12, "0")}`;
+  }
+
+  override async addAuditEvent(event: AuditEvent): Promise<void> {
+    return super.addAuditEvent({ ...event, id: this.tiedId(), timestamp: TiedAuditClockStore.tiedAt });
+  }
+
+  override async applyCaseArchiveTransition(transition: CaseArchiveTransition): Promise<CDLCaseSyncEnvelope | null> {
+    const tiedAt = TiedAuditClockStore.tiedAt;
+    return super.applyCaseArchiveTransition({ ...transition, timestamp: tiedAt, audit: { ...transition.audit, id: this.tiedId(), timestamp: tiedAt } });
+  }
+}
+
+/**
  * A real web admin archive (DELETE /v1/cdl-cases/:id through CDLCaseService.softDeleteCase) of the
  * same version commits after the phone read version 1 and before the phone's conditional write.
  */
@@ -1447,6 +1470,68 @@ describe("iPhone CDL case archive transition", () => {
       "iphone_sync_conflict"
     ]);
     await app.close();
+  });
+
+  describe("an identical archive retry whose archive row ties an earlier write's audit timestamp", () => {
+    /** Every case history row shares one timestamp, and the archive row is not the highest id. */
+    async function expectTiedBehindEarlierRow(store: MemoryCaseStore, earlierAction: string, archivedVersion: number) {
+      const history = await caseHistory(store, uuid(1));
+      expect(new Set(history.map((event) => event.timestamp))).toEqual(new Set([TiedAuditClockStore.tiedAt]));
+      const archive = history.find((event) => event.action === "iphone_sync_archive" && event.changedFields.includes(`syncVersion:${archivedVersion}`))!;
+      const earlier = history.find((event) => event.action === earlierAction)!;
+      expect(earlier.id > archive.id).toBe(true);
+    }
+
+    it("stays unchanged after an upsert and archive in one push", async () => {
+      const store = new TiedAuditClockStore([envelope(1)]);
+      const app = appWithStore(store);
+      const edited = envelope(1, { record: { ...envelope(1).record, priority: "urgent" } });
+
+      const first = await app.inject({
+        method: "POST",
+        url: "/v1/sync/cdl-cases/push",
+        headers: operatorHeaders,
+        payload: { clientId: "iphone-test-device", changes: [upsertChange(edited, 1), archiveChange(edited, 2)] }
+      });
+      expect(first.json().accepted).toEqual([
+        expect.objectContaining({ operation: "upsert", status: "updated", syncVersion: 2 }),
+        expect.objectContaining({ operation: "archive", status: "archived", syncVersion: 3 })
+      ]);
+      await expectTiedBehindEarlierRow(store, "update", 3);
+
+      const retry = await push(app, archiveChange(edited, 2));
+
+      expect(retry.json().conflicts).toEqual([]);
+      expect(retry.json().accepted).toEqual([expect.objectContaining({ stableId: uuid(1), status: "unchanged", syncVersion: 3 })]);
+      expect((await caseHistory(store, uuid(1))).map((event) => event.action).sort()).toEqual(["iphone_sync_archive", "update"]);
+      await app.close();
+    });
+
+    it("stays unchanged after an archive, an admin unarchive and a second archive", async () => {
+      const store = new TiedAuditClockStore([envelope(1)]);
+      const app = appWithStore(store);
+
+      expect((await push(app, archiveChange(envelope(1), 1))).json().accepted[0]).toMatchObject({ status: "archived", syncVersion: 2 });
+      const restored = await app.inject({ method: "POST", url: `/v1/cdl-cases/${uuid(1)}/unarchive`, headers: adminHeaders, payload: { baseSyncVersion: 2 } });
+      expect(restored.statusCode).toBe(200);
+      expect((await push(app, archiveChange(envelope(1), 3))).json().accepted[0]).toMatchObject({ status: "archived", syncVersion: 4 });
+      await expectTiedBehindEarlierRow(store, "soft_restore", 4);
+
+      const retry = await push(app, archiveChange(envelope(1), 3));
+
+      expect(retry.json().conflicts).toEqual([]);
+      expect(retry.json().accepted).toEqual([expect.objectContaining({ stableId: uuid(1), status: "unchanged", syncVersion: 4 })]);
+      // The first archive's row (base 1) does not stand in for the second (base 3), whichever sorts first.
+      const stale = await push(app, archiveChange(envelope(1), 1));
+      expect(stale.json().accepted).toEqual([]);
+      expect((await caseHistory(store, uuid(1))).map((event) => event.action).sort()).toEqual([
+        "iphone_sync_archive",
+        "iphone_sync_archive",
+        "iphone_sync_conflict",
+        "soft_restore"
+      ]);
+      await app.close();
+    });
   });
 
   describe("legacy (pre-043) iphone_sync_archive history rows", () => {

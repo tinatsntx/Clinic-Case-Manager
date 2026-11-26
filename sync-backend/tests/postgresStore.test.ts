@@ -1231,37 +1231,59 @@ describe("PostgresCaseStore archive transitions", () => {
   });
 });
 
-describe("latest case audit event read", () => {
+describe("case audit event exact-match read", () => {
   const recordId = syntheticSeedCases[0].sync.stableId;
+  const details = ["baseSyncVersion:2", "syncVersion:3", "clientId:iphone-synthetic-1"];
+  const match = { action: "iphone_sync_archive" as const, actorId: "synthetic-operator", changedFields: details };
 
-  function event(id: string, action: AuditEvent["action"], timestamp: string, eventRecordId = recordId): AuditEvent {
-    return { id, actorId: "synthetic-operator", role: "operator", action, recordId: eventRecordId, sourceClient: "iphone-sync", timestamp, changedFields: [] };
+  function event(id: string, overrides: Partial<AuditEvent> = {}): AuditEvent {
+    return {
+      id,
+      actorId: "synthetic-operator",
+      role: "operator",
+      action: "iphone_sync_archive",
+      recordId,
+      sourceClient: "iphone-sync",
+      timestamp: iso(10),
+      changedFields: ["deletedAt", ...details],
+      ...overrides
+    };
   }
 
-  it("reads one row per case through the record_id/timestamp index with a deterministic id tie-break", async () => {
-    const pool = new ScriptedPool([[{ id: uuid(9), actor_id: "synthetic-operator", role: "operator", action: "iphone_sync_archive", record_id: recordId, source_client: "iphone-sync", timestamp: iso(5), changed_fields: ["deletedAt"] }], []]);
+  it("matches action, actor and contained changedFields through the record_id index, not the newest row", async () => {
+    const pool = new ScriptedPool([[{ id: uuid(9), actor_id: "synthetic-operator", role: "operator", action: "iphone_sync_archive", record_id: recordId, source_client: "iphone-sync", timestamp: iso(5), changed_fields: ["deletedAt", ...details] }], []]);
     const store = new PostgresCaseStore("postgresql://unused", pool);
 
-    expect(await store.latestAuditEventForCase(recordId, ["iphone_sync_conflict"])).toMatchObject({ id: uuid(9), action: "iphone_sync_archive", changedFields: ["deletedAt"] });
-    expect(await store.latestAuditEventForCase(recordId)).toBeNull();
+    expect(await store.findCaseAuditEvent(recordId, match)).toMatchObject({ id: uuid(9), action: "iphone_sync_archive", changedFields: ["deletedAt", ...details] });
+    expect(await store.findCaseAuditEvent(recordId, { ...match, changedFields: [] })).toBeNull();
 
     const sql = pool.queries[0].text.replace(/\s+/gu, " ").trim();
-    expect(sql).toBe("SELECT * FROM audit_events WHERE record_id = $1 AND NOT (action = ANY($2::text[])) ORDER BY timestamp DESC, id DESC LIMIT 1");
-    expect(pool.queries[0].values).toEqual([recordId, ["iphone_sync_conflict"]]);
-    expect(pool.queries[1].values).toEqual([recordId, []]);
+    expect(sql).toBe(
+      "SELECT * FROM audit_events WHERE record_id = $1 AND action = $2 AND actor_id = $3 AND changed_fields @> $4::text[] ORDER BY timestamp DESC, id DESC LIMIT 1"
+    );
+    expect(pool.queries[0].values).toEqual([recordId, "iphone_sync_archive", "synthetic-operator", details]);
+    expect(pool.queries[1].values).toEqual([recordId, "iphone_sync_archive", "synthetic-operator", []]);
   });
 
-  it("orders the memory store the same way: newest timestamp, then highest id, skipping excluded actions and other records", async () => {
+  it("matches the memory store the same way, whatever rows tie or sort after the match", async () => {
     const store = new MemoryCaseStore();
-    await store.addAuditEvent(event("00000000-0000-4000-8000-0000000000e2", "iphone_sync_archive", iso(10)));
-    await store.addAuditEvent(event("00000000-0000-4000-8000-0000000000e3", "batch_update", iso(10)));
-    await store.addAuditEvent(event("00000000-0000-4000-8000-0000000000e1", "update", iso(10)));
-    await store.addAuditEvent(event("00000000-0000-4000-8000-0000000000e4", "iphone_sync_conflict", iso(11)));
-    await store.addAuditEvent(event("00000000-0000-4000-8000-0000000000e5", "soft_restore", iso(12), syntheticSeedCases[1].sync.stableId));
+    await store.addAuditEvent(event("00000000-0000-4000-8000-0000000000e1"));
+    // Same timestamp, higher ids, or newer: none of these change which row matches.
+    await store.addAuditEvent(event("00000000-0000-4000-8000-0000000000e9", { action: "update", changedFields: ["priority"] }));
+    await store.addAuditEvent(event("00000000-0000-4000-8000-0000000000e8", { action: "soft_restore", timestamp: iso(11), changedFields: ["deletedAt"] }));
+    await store.addAuditEvent(event("00000000-0000-4000-8000-0000000000e7", { actorId: "synthetic-other-operator", timestamp: iso(12) }));
+    await store.addAuditEvent(event("00000000-0000-4000-8000-0000000000e6", { changedFields: ["deletedAt", "baseSyncVersion:2", "syncVersion:3"], timestamp: iso(12) }));
+    await store.addAuditEvent(event("00000000-0000-4000-8000-0000000000e5", { recordId: syntheticSeedCases[1].sync.stableId, timestamp: iso(12) }));
 
-    expect((await store.latestAuditEventForCase(recordId))!.id).toBe("00000000-0000-4000-8000-0000000000e4");
-    expect((await store.latestAuditEventForCase(recordId, ["iphone_sync_conflict"]))!.id).toBe("00000000-0000-4000-8000-0000000000e3");
-    expect((await store.latestAuditEventForCase(recordId, ["iphone_sync_conflict", "batch_update", "update"]))!.action).toBe("iphone_sync_archive");
-    expect(await store.latestAuditEventForCase(uuid(77))).toBeNull();
+    expect((await store.findCaseAuditEvent(recordId, match))!.id).toBe("00000000-0000-4000-8000-0000000000e1");
+    expect(await store.findCaseAuditEvent(recordId, { ...match, actorId: "synthetic-admin" })).toBeNull();
+    expect(await store.findCaseAuditEvent(recordId, { ...match, action: "soft_delete" })).toBeNull();
+    expect(await store.findCaseAuditEvent(recordId, { ...match, changedFields: [...details, "clientId:iphone-synthetic-2"] })).toBeNull();
+    expect(await store.findCaseAuditEvent(uuid(77), match)).toBeNull();
+
+    // Among several matches, newest timestamp then highest id, as in PostgreSQL.
+    await store.addAuditEvent(event("00000000-0000-4000-8000-0000000000e2", { timestamp: iso(13) }));
+    await store.addAuditEvent(event("00000000-0000-4000-8000-0000000000e3", { timestamp: iso(13) }));
+    expect((await store.findCaseAuditEvent(recordId, match))!.id).toBe("00000000-0000-4000-8000-0000000000e3");
   });
 });

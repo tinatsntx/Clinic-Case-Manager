@@ -1,4 +1,4 @@
-import { auditActions, type AuditAction, type AuditEvent, type CDLCaseSyncEnvelope, type StoredIPhoneDashboardSnapshot } from "../types";
+import { auditActions, type AuditEvent, type CDLCaseSyncEnvelope, type StoredIPhoneDashboardSnapshot } from "../types";
 import type { DoctorContactEnvelope } from "../validation/doctorContact";
 import type { LabWorkLogEnvelope } from "../validation/labWorkLog";
 import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
@@ -8,6 +8,7 @@ import type { TaskItemEnvelope } from "../validation/taskItem";
 import {
   assertCaseArchiveTransitionAudit,
   type CaseArchiveTransition,
+  type CaseAuditEventMatch,
   type CaseStore,
   type CaseSyncPage,
   type CaseSyncPageOptions,
@@ -166,11 +167,18 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
       .map(clone);
   }
 
-  async latestAuditEventForCase(recordId: string, excludeActions: readonly AuditAction[] = []): Promise<AuditEvent | null> {
+  async findCaseAuditEvent(recordId: string, match: CaseAuditEventMatch): Promise<AuditEvent | null> {
     let latest: AuditEvent | null = null;
     for (const event of this.auditEvents) {
-      if (event.recordId !== recordId || excludeActions.includes(event.action)) continue;
-      // Same order as PostgreSQL: timestamp DESC, then id DESC.
+      if (
+        event.recordId !== recordId ||
+        event.action !== match.action ||
+        event.actorId !== match.actorId ||
+        !match.changedFields.every((field) => event.changedFields.includes(field))
+      ) {
+        continue;
+      }
+      // Same order as PostgreSQL among several matches: timestamp DESC, then id DESC.
       if (!latest || event.timestamp > latest.timestamp || (event.timestamp === latest.timestamp && event.id > latest.id)) {
         latest = event;
       }

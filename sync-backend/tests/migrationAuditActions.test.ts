@@ -1,31 +1,76 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { auditActions } from "../src/types";
 
+const migrationsDir = resolve(process.cwd(), "src", "db", "migrations");
+
 function readMigration(name: string): string {
-  return readFileSync(resolve(process.cwd(), "src", "db", "migrations", name), "utf8");
+  return readFileSync(resolve(migrationsDir, name), "utf8");
 }
 
+function allowedActions(sql: string): string[] {
+  const check = /ADD CONSTRAINT audit_events_action_check\s+CHECK \(action IN \(([^)]*)\)\)/u.exec(sql);
+  expect(check, "migration should ADD audit_events_action_check").not.toBeNull();
+  return [...check![1].matchAll(/'([a-z_]+)'/gu)].map((match) => match[1]);
+}
+
+// The current canonical audit action CHECK. Every later audit action must be added in a new
+// migration that replaces this constraint and keeps every previously allowed action.
+const latestMigration = "043_cdl_case_soft_restore_audit_action.sql";
+const previousMigration = "017_patient_task_item_web_write_audit_actions.sql";
+
+// Actions added after 017 (soft_restore: 043, admin-only CDL case unarchive).
+const post017AuditActions = new Set<string>(["soft_restore"]);
+
 // Audit actions that existed before lab-work-log actions were added (migrations 002-004 era).
-// These migrations predate lab_work_log_ actions, patient/task-item web write actions, and need
-// only cover the pre-lab set. The ai_case_extraction action is also expected in 002-004 (added
-// as a rerunnable constraint update).
+// These migrations predate lab_work_log_ actions, patient/task-item web write actions, and the
+// 043 soft_restore action, and need only cover the pre-lab set. The ai_case_extraction action is
+// also expected in 002-004 (added as a rerunnable constraint update).
 const preLab15AuditActions = auditActions.filter(
   (action) =>
     !action.startsWith("lab_work_log_") &&
     !action.startsWith("patient_web_") &&
-    !action.startsWith("task_item_web_")
+    !action.startsWith("task_item_web_") &&
+    !post017AuditActions.has(action)
 );
 
 describe("audit action migrations", () => {
-  it("keeps every rerunnable audit constraint migration compatible with current audit actions", () => {
-    // 017 is the current canonical constraint and must match all audit actions.
-    const latestMigration = "017_patient_task_item_web_write_audit_actions.sql";
+  it("keeps the latest audit constraint migration equal to the current audit actions", () => {
     const sql = readMigration(latestMigration);
 
     for (const action of auditActions) {
       expect(sql, `${latestMigration} should allow ${action}`).toContain(`'${action}'`);
+    }
+    expect([...allowedActions(sql)].sort()).toEqual([...auditActions].sort());
+    expect(sql).toContain("DROP CONSTRAINT IF EXISTS audit_events_action_check");
+  });
+
+  it("adds soft_restore in 043 without dropping any action 017 allowed", () => {
+    const previous = allowedActions(readMigration(previousMigration));
+    const latest = allowedActions(readMigration(latestMigration));
+
+    for (const action of previous) {
+      expect(latest, `${latestMigration} should keep ${action}`).toContain(action);
+    }
+    expect(latest.filter((action) => !previous.includes(action))).toEqual(["soft_restore"]);
+    expect(previous).not.toContain("soft_restore");
+  });
+
+  it("makes 043 the last migration that redefines the audit action constraint", () => {
+    const redefining = readdirSync(migrationsDir)
+      .filter((file) => file.endsWith(".sql"))
+      .sort()
+      .filter((file) => readMigration(file).includes("audit_events_action_check"));
+
+    expect(redefining.at(-1)).toBe(latestMigration);
+  });
+
+  it("keeps 017 compatible with every audit action that existed before 043", () => {
+    const sql = readMigration(previousMigration);
+
+    for (const action of auditActions.filter((candidate) => !post017AuditActions.has(candidate))) {
+      expect(sql, `${previousMigration} should allow ${action}`).toContain(`'${action}'`);
     }
   });
 

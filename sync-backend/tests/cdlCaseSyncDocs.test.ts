@@ -24,4 +24,20 @@ describe("bidirectional CDL sync docs", () => {
     expect(readiness).toContain("The iPhone bidirectional sync client is available but paused by default");
     expect(readiness).toContain("web/iPhone feature parity");
   });
+
+  it("documents the archive role matrix, generic-write rule, unarchive endpoint, and transition audit", () => {
+    const contract = readRepoFile("docs/web-sync/data-contract-v1.md");
+
+    expect(contract).toContain("### Archive And Unarchive Authorization");
+    expect(contract).toContain("| Web archive | `DELETE /v1/cdl-cases/:id` | `admin` |");
+    expect(contract).toContain("| iPhone archive | `POST /v1/sync/cdl-cases/push` with `operation: \"archive\"` | `operator`, `admin` |");
+    expect(contract).toContain("| Unarchive | `POST /v1/cdl-cases/:id/unarchive` | `admin` |");
+    expect(contract).toContain("Generic writes cannot change archive state.");
+    expect(contract).toContain("`changedFields`: `[\"deletedAt\"]`");
+    for (const action of ["soft_delete", "iphone_sync_archive", "soft_restore"]) {
+      expect(contract).toContain(`\`${action}\``);
+    }
+    expect(contract).toContain("a failed audit write rolls back the case change, and a failed version check writes no audit row");
+    expect(contract).toContain("Retrying a transition that already applied writes no further history entries.");
+  });
 });

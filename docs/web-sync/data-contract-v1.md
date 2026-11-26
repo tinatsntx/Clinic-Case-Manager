@@ -187,9 +187,9 @@ POST /v1/sync/cdl-cases/push
 
 `pull` is viewer-readable and returns changed active case projections plus tombstones after an opaque cursor. Cursors encode backend ordering state and must not be treated as SQL, timestamps, or user-editable values by clients. Ordering is deterministic by backend change time and `stableId`, and pagination respects the configured maximum batch size.
 
-`push` requires operator or admin role and accepts partial batches of `upsert` and `archive` operations. The backend applies changes through the existing case service and compare-and-swap version checks. Accepted iPhone upserts receive a backend server ordering timestamp for cursor safety; the client edit time is used only for conflict reasoning. Stale writes return conflicts, soft-deleted backend records are not resurrected, archive operations are soft-delete only, and repeated identical pushes are idempotent.
+`push` requires operator or admin role and accepts partial batches of `upsert` and `archive` operations. The backend applies changes through the existing case service and compare-and-swap version checks. Accepted iPhone upserts receive a backend server ordering timestamp for cursor safety; the client edit time is used only for conflict reasoning. Stale writes return conflicts, soft-deleted backend records are not resurrected, archive operations are soft-delete only, and repeated identical pushes are idempotent. An `upsert` never changes archive state: any `sync.deletedAt` it carries is ignored (see [Archive And Unarchive Authorization](#archive-and-unarchive-authorization)). Only the explicit `archive` operation archives a case from the phone.
 
-The sync API intentionally excludes attachments, images, raw OCR, free-text notes, and full backup payloads. Audit events for `iphone_sync_pull`, `iphone_sync_push`, `iphone_sync_conflict`, and `iphone_sync_archive` store counts, action metadata, record IDs, and changed field names only.
+The sync API intentionally excludes attachments, images, raw OCR, free-text notes, and full backup payloads. Audit events for `iphone_sync_pull`, `iphone_sync_push`, `iphone_sync_conflict`, and `iphone_sync_archive` store counts, action metadata, record IDs, and changed field names only. Each accepted phone `archive` writes exactly one `iphone_sync_archive` history entry for the case, atomically with the archive itself.
 
 This foundation is safe to deploy disabled in PHI production, but it is not enough to start automated iPhone sync. Before enabling it for a real phone pilot, the team still needs follow-up iOS PRs for offline retry rules, conflict UX, physical-device no-network-when-disabled proof, backup/restore rehearsal, and owner signoff.
 
@@ -226,6 +226,43 @@ The iOS projection still excludes attachments, images, raw OCR, free-text notes,
 - Represent deletes as `deletedAt` plus audit metadata.
 - iPhone hard deletes must not be mapped to backend hard deletes. The backend sync API accepts `archive` as a soft-delete/tombstone operation only.
 - Restore from backup should be represented as `updateSource: "backup-restore"` if it ever participates in sync.
+
+### Archive And Unarchive Authorization
+
+Archive state (`sync.deletedAt`) changes only through the explicit transitions below. Each transition is checked in the backend service layer as well as at the route, so a new caller cannot bypass the role rule.
+
+| Transition | Endpoint | Allowed roles | Version check | Audit action |
+| --- | --- | --- | --- | --- |
+| Web archive | `DELETE /v1/cdl-cases/:id` | `admin` | Current server version at the time of the request | `soft_delete` |
+| iPhone archive | `POST /v1/sync/cdl-cases/push` with `operation: "archive"` | `operator`, `admin` | The change's `baseSyncVersion` must equal the server `syncVersion` | `iphone_sync_archive` |
+| Unarchive | `POST /v1/cdl-cases/:id/unarchive` | `admin` | Body `baseSyncVersion` must equal the server `syncVersion` | `soft_restore` |
+
+Generic writes cannot change archive state. The web `PUT /v1/cdl-cases/:id`, `POST /v1/cdl-cases` for an existing ID, the legacy `POST /v1/sync/cdl-cases/batch`, and the iPhone push `upsert` operation all carry forward the server's current `sync.deletedAt`, whatever value the request supplies. A non-null `deletedAt` on a generic write does not archive an active case, and a null `deletedAt` does not unarchive an archived one. Their `update` / `batch_update` audit events never list `deletedAt`.
+
+Unarchive request body (synthetic values):
+
+```json
+{ "baseSyncVersion": 4 }
+```
+
+`baseSyncVersion` is required and must be a non-negative integer. No other fields are accepted. A successful unarchive clears `deletedAt`, increments `syncVersion`, stamps `updatedAt` with server time, records the authenticated actor as `updatedByUserId`, and returns the restored case envelope. Error responses:
+
+- `400 validation_failed`: missing or invalid `baseSyncVersion`, or a non-UUID `:id`.
+- `403 insufficient_role`: the caller is not `admin`.
+- `404 not_found`: the case does not exist.
+- `409 sync_conflict`: `baseSyncVersion` is stale, or the case is not archived at that version. This uses the conflict payload shape in [Conflict Strategy](#conflict-strategy), with `conflictingFields: ["deletedAt"]` and the current `serverRecord`.
+
+Every transition is one version-checked write. The archive or unarchive and its audit row are committed together: the audit row is written only when the version-checked update succeeds, a failed audit write rolls back the case change, and a failed version check writes no audit row. Each transition writes exactly one history entry for the case with:
+
+- `action`: `soft_delete`, `iphone_sync_archive`, or `soft_restore`
+- `changedFields`: `["deletedAt"]`
+- `actorId` and `role`: the authenticated actor
+- `timestamp`: server time, equal to the case's new `updatedAt`
+- `sourceClient`: `web` for web transitions and `iphone-sync` for iPhone archives
+
+Retrying a transition that already applied writes no further history entries. A repeated web archive returns `404`, a repeated iPhone archive returns `status: "unchanged"` with the existing tombstone, and a repeated unarchive returns `409 sync_conflict` because its base version is now stale.
+
+`GET /v1/audit/cdl-cases/:id` still returns history for an archived case. After an archive, sync pull emits a tombstone for the case. After an unarchive, sync pull emits the case as an active envelope with the new `syncVersion`.
 
 ## Conflict Strategy
 

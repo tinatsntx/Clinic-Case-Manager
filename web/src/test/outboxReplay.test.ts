@@ -386,6 +386,28 @@ describe("replayQueued", () => {
     expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 0, alreadySent: 0, conflicts: 0, remaining: 0 });
   });
 
+  it("a fresh owner for the same scope replays after a replay whose owner expired mid-create", async () => {
+    const stableId = "00000000-0000-0000-0000-000000001451";
+    const outbox = makeFakeOutbox([makeQueuedItem(1, stableId)]);
+    let finish!: (envelope: CDLCaseSyncEnvelope) => void;
+    const staleClient = makeFakeApiClient(() => new Promise<CDLCaseSyncEnvelope>((resolve) => { finish = resolve; }));
+    const freshClient = makeFakeApiClient((env) => Promise.resolve(env));
+    let staleCurrent = true;
+
+    const stale = replayQueued(staleClient, outbox, () => staleCurrent);
+    await vi.waitFor(() => expect(staleClient.createCase).toHaveBeenCalledTimes(1));
+    staleCurrent = false;
+    const fresh = replayQueued(freshClient, outbox, () => true);
+    // Only one network replay runs per scope: the fresh one waits.
+    expect(freshClient.createCase).not.toHaveBeenCalled();
+    finish(makeSyntheticEnvelope(stableId));
+
+    expect(await stale).toEqual({ sent: 0, alreadySent: 0, conflicts: 0, remaining: 1 });
+    expect(await fresh).toEqual({ sent: 1, alreadySent: 0, conflicts: 0, remaining: 0 });
+    expect(freshClient.createCase).toHaveBeenCalledTimes(1);
+    expect(await outbox.count()).toBe(0);
+  });
+
   it("a create that never settles times out, keeps the item queued and frees the replay", async () => {
     vi.useFakeTimers();
     try {

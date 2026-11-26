@@ -102,27 +102,33 @@ async function createWithTimeout(
   }
 }
 
-// At most one replay runs per outbox scope. A replay requested while one is
-// running joins it, so overlapping reconnects in one tab do not send a queued
-// item twice.
-const activeReplays = new Map<string, Promise<ReplayResult>>();
+// At most one replay runs per outbox scope. A replay requested by the same
+// owner (the same isCurrent function) while one is running joins it, so
+// overlapping reconnects in one tab do not send a queued item twice. A
+// different owner (for example a fresh session of the same account whose
+// predecessor expired mid-replay) runs its own replay once the running one
+// settles, so items the old owner stopped on are still sent.
+const activeReplays = new Map<string, { owner: () => boolean; replay: Promise<ReplayResult> }>();
+const alwaysCurrent = () => true;
 
 /**
  * Replays the queue with apiClient while isCurrent() holds. Once the session or
  * outbox that started the replay is gone, it starts no further create, removal
- * or count and leaves the unprocessed items queued.
+ * or count and leaves the unprocessed items queued. Pass the same isCurrent
+ * function for calls that should join one replay.
  */
 export function replayQueued(
   apiClient: ApiClient,
   outbox: CaseOutbox,
-  isCurrent: () => boolean = () => true
+  isCurrent: () => boolean = alwaysCurrent
 ): Promise<ReplayResult> {
   const running = activeReplays.get(outbox.scopeKey);
-  if (running) return running;
-  const replay: Promise<ReplayResult> = replayOnce(apiClient, outbox, isCurrent).finally(() => {
-    if (activeReplays.get(outbox.scopeKey) === replay) activeReplays.delete(outbox.scopeKey);
+  if (running?.owner === isCurrent) return running.replay;
+  const start = () => replayOnce(apiClient, outbox, isCurrent);
+  const replay: Promise<ReplayResult> = (running ? running.replay.then(start, start) : start()).finally(() => {
+    if (activeReplays.get(outbox.scopeKey)?.replay === replay) activeReplays.delete(outbox.scopeKey);
   });
-  activeReplays.set(outbox.scopeKey, replay);
+  activeReplays.set(outbox.scopeKey, { owner: isCurrent, replay });
   return replay;
 }
 

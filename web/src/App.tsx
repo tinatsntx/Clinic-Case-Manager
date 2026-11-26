@@ -843,13 +843,16 @@ function ClinicAppContent({
   const replayRunRef = useRef(0);
   useEffect(() => {
     let effectActive = true;
+    // One owner per effect: handlers on this effect join one replay, and a
+    // later effect (a new session) replays again after it settles.
+    const isEffectActive = () => effectActive;
     async function handleOnline() {
       const run = ++replayRunRef.current;
       const owns = () => effectActive && replayRunRef.current === run;
       try {
         // The replay itself stops once this effect is gone (sign-out or
         // outbox change); a later handler on this effect may still join it.
-        const result = await replayQueued(apiClient, outbox, () => effectActive);
+        const result = await replayQueued(apiClient, outbox, isEffectActive);
         if (!owns()) return;
         setOutboxCount(result.remaining);
         if (result.sent > 0 || result.alreadySent > 0 || result.conflicts > 0) {

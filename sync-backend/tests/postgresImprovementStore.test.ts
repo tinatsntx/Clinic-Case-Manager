@@ -11,12 +11,14 @@ import {
   type ImprovementAnalysisCandidateRecord
 } from "../src/platform/improvementAnalysisRun";
 import {
+  builtinImprovementConfig,
   improvementEventBatchSchemaVersion,
   improvementEventSchemaVersion,
   improvementMaxCaptureAgeMs,
   improvementSchemaVersion,
   type ImprovementCandidateInput,
-  type ImprovementEventInput
+  type ImprovementEventInput,
+  type ImprovementReleaseInput
 } from "../src/platform/improvementContracts";
 import {
   ImprovementEventReplayConflictError,
@@ -26,6 +28,7 @@ import {
 import {
   improvementAnalysisOpenCandidatesSql,
   improvementAnalysisFinalSafetyCheckSql,
+  improvementAnalysisRollbackSupersededReleasesSql,
   improvementAnalysisRunLockKey,
   improvementAnalysisStoredDatasetSql,
   improvementAnalysisSupersedeCandidateSql,
@@ -51,6 +54,7 @@ import {
   syntheticAnalysisNow,
   unverifiedCandidate
 } from "./helpers/improvementAnalysisFixtures";
+import { InMemoryImprovementStore } from "./helpers/inMemoryImprovementStore";
 
 const accountId = "10000000-0000-4000-8000-000000000001";
 const scope: ImprovementAccountScope = {
@@ -590,12 +594,27 @@ type FakeTables = {
   configs: Map<string, Record<string, unknown>>;
   candidates: Map<string, Record<string, unknown>>;
   events: Array<{ account_id: string; event_id: string; expires_at: Date }>;
+  /** improvement_releases rows by release_id. */
+  releases: Map<string, Record<string, unknown>>;
+  /** improvement_rollbacks rows, in insert order. */
+  rollbacks: Array<Record<string, unknown>>;
 };
 
+/** Migration 035 improvement_rollbacks.reason_code CHECK list. */
+const migrationRollbackReasonCodes = [
+  "safety_gate_failed",
+  "data_ambiguity",
+  "correction_regression",
+  "rework_regression",
+  "error_regression",
+  "abandonment_regression",
+  "owner_stop"
+];
+
 /**
- * Scripted transaction that stores datasets, receipts, configs, and candidates in memory with real
- * BEGIN/COMMIT/ROLLBACK semantics, plus a tiny improvement_events table so any retention DELETE
- * would visibly remove another account's expired rows.
+ * Scripted transaction that stores datasets, receipts, configs, candidates, releases, and rollbacks
+ * in memory with real BEGIN/COMMIT/ROLLBACK semantics, plus a tiny improvement_events table so any
+ * retention DELETE would visibly remove another account's expired rows.
  */
 class AnalysisTransaction implements ImprovementTransactionClient {
   readonly queries: Array<{ text: string; values?: unknown[] }> = [];
@@ -604,7 +623,9 @@ class AnalysisTransaction implements ImprovementTransactionClient {
     receipts: new Map(),
     configs: new Map(),
     candidates: new Map(),
-    events: []
+    events: [],
+    releases: new Map(),
+    rollbacks: []
   };
   private savepoint: FakeTables | null = null;
   releaseCount = 0;
@@ -634,8 +655,41 @@ class AnalysisTransaction implements ImprovementTransactionClient {
       receipts: new Map(tables.receipts),
       configs: new Map(tables.configs),
       candidates: new Map(tables.candidates),
-      events: [...tables.events]
+      events: [...tables.events],
+      releases: new Map([...tables.releases].map(([releaseId, row]) => [releaseId, { ...row }])),
+      rollbacks: tables.rollbacks.map((row) => ({ ...row }))
     };
+  }
+
+  /** Status of a candidate as stored: an open-candidate row (mutated by supersede) or an inserted one. */
+  private candidateStatus(candidateId: string): unknown {
+    return (this.openRows.find((row) => row.candidate_id === candidateId) ?? this.tables.candidates.get(candidateId))?.status;
+  }
+
+  /**
+   * getConfig's served-release read (a pool query against committed state). Models the SQL: active,
+   * unexpired, account-scoped releases joined to their config, and to an existing, non-rejected
+   * candidate only when the SQL joins improvement_candidates with candidate.status <> 'rejected'.
+   */
+  activeReleaseConfigRows(text: string, values: unknown[] = []): Record<string, unknown>[] {
+    const excludesRejectedCandidate =
+      /INNER JOIN improvement_candidates candidate[\s\S]*candidate\.status <> 'rejected'/u.test(text);
+    return [...this.tables.releases.values()]
+      .filter((release) => {
+        const status = this.candidateStatus(String(release.candidate_id));
+        return (
+          release.account_id === values[0] &&
+          release.status === "active" &&
+          new Date(String(release.expires_at)).getTime() > Date.now() &&
+          (!excludesRejectedCandidate || (status !== undefined && status !== "rejected"))
+        );
+      })
+      .flatMap((release) => {
+        const config = this.tables.configs.get(String(release.config_version));
+        return config
+          ? [{ release_id: release.release_id, stage: release.stage, config_version: release.config_version, ...config }]
+          : [];
+      });
   }
 
   async query(text: string, values: unknown[] = []) {
@@ -671,6 +725,38 @@ class AnalysisTransaction implements ImprovementTransactionClient {
       row.revision = Number(row.revision) + 1;
       this.superseded.push(String(row.candidate_id));
       return { rows: [{ revision: row.revision }] };
+    }
+    if (text === improvementAnalysisRollbackSupersededReleasesSql) {
+      const rolledBack: Array<{ release_id: unknown; revision: number }> = [];
+      for (const [releaseId, release] of this.tables.releases) {
+        if (release.account_id !== values[0] || release.candidate_id !== values[1] || release.status !== "active") continue;
+        const revision = Number(release.revision) + 1;
+        this.tables.releases.set(releaseId, { ...release, status: "rolled_back", revision });
+        rolledBack.push({ release_id: release.release_id, revision });
+      }
+      return { rows: rolledBack };
+    }
+    if (/INSERT INTO improvement_rollbacks/iu.test(text)) {
+      // Migration 035: improvement_rollbacks_release_fk, improvement_rollbacks_config_fk, reason_code CHECK.
+      if (!this.tables.releases.has(String(values[4]))) {
+        throw Object.assign(new Error("violates foreign key constraint \"improvement_rollbacks_release_fk\""), { code: "23503" });
+      }
+      if (!this.tables.configs.has(String(values[5]))) {
+        throw Object.assign(new Error("violates foreign key constraint \"improvement_rollbacks_config_fk\""), { code: "23503" });
+      }
+      if (!migrationRollbackReasonCodes.includes(String(values[6]))) {
+        throw Object.assign(new Error("violates check constraint on improvement_rollbacks.reason_code"), { code: "23514" });
+      }
+      this.tables.rollbacks.push({
+        account_id: values[0],
+        rollback_id: values[3],
+        release_id: values[4],
+        target_config_version: values[5],
+        reason_code: values[6],
+        automatic: /\bautomatic\b/u.test(text) && /\bTRUE\b/u.test(text),
+        trigger_event_id: values.length > 7 ? values[7] : null
+      });
+      return { rows: [{ rollback_id: values[3] }] };
     }
     if (text === improvementAnalysisStoredDatasetSql) {
       const row = this.tables.datasets.get(String(values[1]));
@@ -786,6 +872,49 @@ class AnalysisPool implements ImprovementConnectionProvider {
     return { rows: [] };
   }
 }
+
+/**
+ * AnalysisPool whose direct (non-transaction) queries read the transaction's committed tables, so
+ * getConfig sees what the analysis write committed. Logs its own queries.
+ */
+class AnalysisConfigPool implements ImprovementConnectionProvider {
+  readonly directQueries: Array<{ text: string; values?: unknown[] }> = [];
+  constructor(readonly transaction: AnalysisTransaction) {}
+  async connect() {
+    return this.transaction;
+  }
+  async query(text: string, values: unknown[] = []): Promise<{ rows: Record<string, unknown>[] }> {
+    this.directQueries.push({ text, values });
+    if (/FROM improvement_releases release/iu.test(text)) {
+      return { rows: this.transaction.activeReleaseConfigRows(text, values) };
+    }
+    return { rows: [] };
+  }
+}
+
+/** Puts an active improvement_releases row (revision 1) for a candidate into the fake tables. */
+function seedActiveRelease(
+  transaction: AnalysisTransaction,
+  record: ImprovementAnalysisCandidateRecord,
+  releaseId: string,
+  stage: ImprovementReleaseInput["stage"] = "percent_10"
+): void {
+  transaction.tables.configs.set(record.candidate.candidateConfigVersion, proposedConfigRow(record));
+  transaction.tables.releases.set(releaseId, {
+    account_id: syntheticAdminScope.accountId,
+    release_id: releaseId,
+    candidate_id: record.candidate.candidateId,
+    config_version: record.candidate.candidateConfigVersion,
+    stage,
+    status: "active",
+    revision: 1,
+    expires_at: new Date(Date.now() + 60 * 24 * 60 * 60 * 1_000)
+  });
+}
+
+/** A contributor hash in canary bucket 0, so every served stage (percent_10 and up) includes it. */
+const canaryBucketZeroContributor = "0".repeat(64);
+const releasedPassingReleaseId = "90000000-0000-4000-8000-0000000000f7";
 
 /**
  * Interleaving harness: one shared safety-signal table read by both the snapshot (pool.query) and
@@ -1435,14 +1564,62 @@ describe("Postgres improvement store", () => {
     expect(adverse.candidate.candidateId).not.toBe(passing.candidate.candidateId);
     const olderPassing = openCandidateRow(passing, { status: "released" });
     const transaction = new AnalysisTransaction([olderPassing]);
-    const store = new PostgresImprovementStore(new AnalysisPool(transaction));
+    // The older passing candidate was already released: an active percent_10 release (revision 1).
+    seedActiveRelease(transaction, passing, releasedPassingReleaseId);
+    const pool = new AnalysisConfigPool(transaction);
+    const store = new PostgresImprovementStore(pool);
+    expect(await store.getConfig(syntheticAdminScope, canaryBucketZeroContributor)).toMatchObject({
+      configVersion: passing.candidate.candidateConfigVersion,
+      source: "release",
+      activeReleaseId: releasedPassingReleaseId,
+      workflowPresentation: passing.candidate.proposedConfig.workflowPresentation
+    });
     expect(await store.recordAnalysisCandidate(syntheticAdminScope, adverse)).toMatchObject({
       status: "created",
       candidate: { candidateId: adverse.candidate.candidateId, abandonmentRegressionStatus: "regression" }
     });
     expect(transaction.superseded).toEqual([passing.candidate.candidateId]);
     expect(olderPassing).toMatchObject({ status: "rejected", revision: 2 });
+    // Its active release is rolled back (revision bump) with an automatic rollback receipt.
+    expect(transaction.tables.releases.get(releasedPassingReleaseId)).toMatchObject({ status: "rolled_back", revision: 2 });
+    expect(transaction.tables.rollbacks).toEqual([
+      {
+        account_id: syntheticAdminScope.accountId,
+        rollback_id: expect.any(String),
+        release_id: releasedPassingReleaseId,
+        target_config_version: "builtin.v1",
+        reason_code: "abandonment_regression",
+        automatic: true,
+        trigger_event_id: null
+      }
+    ]);
     const texts = transaction.queries.map((query) => query.text);
+    // Same transaction: one BEGIN, the release rollback and its receipt after the supersede, before COMMIT.
+    const rollbackUpdate = texts.indexOf(improvementAnalysisRollbackSupersededReleasesSql);
+    const rollbackInsert = texts.findIndex((text) => /INSERT INTO improvement_rollbacks/u.test(text));
+    expect(texts.filter((text) => text === "BEGIN")).toHaveLength(1);
+    expect(transaction.queries[rollbackUpdate]?.values).toEqual([syntheticAdminScope.accountId, passing.candidate.candidateId]);
+    expect(rollbackUpdate).toBeGreaterThan(texts.indexOf(improvementAnalysisSupersedeCandidateSql));
+    expect(rollbackInsert).toBeGreaterThan(rollbackUpdate);
+    expect(rollbackInsert).toBeLessThan(texts.indexOf("COMMIT"));
+    expect(improvementAnalysisRollbackSupersededReleasesSql).toContain("status = 'rolled_back', revision = revision + 1");
+    expect(improvementAnalysisRollbackSupersededReleasesSql).toContain("status = 'active'");
+    // Statement time (after the lock waits), not transaction start: the served window's end
+    // (release.updated_at and the rollback receipt's created_at) is never backdated before the wait.
+    expect(improvementAnalysisRollbackSupersededReleasesSql).toContain("updated_at = statement_timestamp()");
+    expect(improvementAnalysisRollbackSupersededReleasesSql).not.toContain("CURRENT_TIMESTAMP");
+    const rollbackInsertText = texts[rollbackInsert];
+    expect(rollbackInsertText).toMatch(
+      /trigger_event_id, created_at\s*\)\s*VALUES \(\$1, \$2, \$3, \$4, \$5, \$6, \$7, TRUE, \$8, statement_timestamp\(\)\)/u
+    );
+    expect(rollbackInsertText).not.toContain("CURRENT_TIMESTAMP");
+    // The rejected candidate's configuration is no longer served.
+    expect(await store.getConfig(syntheticAdminScope, canaryBucketZeroContributor)).toEqual(builtinImprovementConfig);
+    expect(await store.getConfig(syntheticAdminScope, canaryBucketZeroContributor)).toMatchObject({
+      configVersion: "builtin.v1",
+      source: "builtin",
+      activeReleaseId: null
+    });
     const supersede = transaction.queries.find((query) => query.text === improvementAnalysisSupersedeCandidateSql);
     expect(supersede?.values).toEqual([syntheticAdminScope.accountId, passing.candidate.candidateId, 1]);
     // Under both locks and after the final safety check, before any write; committed with the new candidate.
@@ -1473,6 +1650,215 @@ describe("Postgres improvement store", () => {
     expect(transaction.superseded).toEqual([passing.candidate.candidateId]);
     expect(olderPassing).toMatchObject({ status: "rejected", revision: 2 });
     expect(transaction.queries.at(-1)?.text).toBe("COMMIT");
+  });
+
+  it("rolls back the released candidate's active release on the existing_open_candidate fast path, ensuring builtin.v1 first", async () => {
+    const passing = analysisRecord();
+    const adverse = analysisRecord([lowCompletionBaseline, regressedCandidate]);
+    const olderPassing = openCandidateRow(passing, { status: "released" });
+    const transaction = new AnalysisTransaction([openCandidateRow(adverse), olderPassing], {
+      version: adverse.candidate.candidateConfigVersion,
+      row: proposedConfigRow(adverse)
+    });
+    seedActiveRelease(transaction, passing, releasedPassingReleaseId);
+    // No builtin.v1 row yet: the fast path returns before the insert path's ensureBuiltinConfig, and
+    // the fake enforces improvement_rollbacks_config_fk.
+    expect(transaction.tables.configs.has("builtin.v1")).toBe(false);
+    const store = new PostgresImprovementStore(new AnalysisConfigPool(transaction));
+    expect(await store.getConfig(syntheticAdminScope, canaryBucketZeroContributor)).toMatchObject({
+      source: "release",
+      activeReleaseId: releasedPassingReleaseId
+    });
+
+    expect(await store.recordAnalysisCandidate(syntheticAdminScope, adverse)).toMatchObject({
+      status: "existing_open_candidate",
+      candidate: { candidateId: adverse.candidate.candidateId }
+    });
+    expect(olderPassing).toMatchObject({ status: "rejected", revision: 2 });
+    expect(transaction.tables.releases.get(releasedPassingReleaseId)).toMatchObject({ status: "rolled_back", revision: 2 });
+    expect(transaction.tables.configs.has("builtin.v1")).toBe(true);
+    expect(transaction.tables.rollbacks).toEqual([
+      expect.objectContaining({
+        release_id: releasedPassingReleaseId,
+        target_config_version: "builtin.v1",
+        reason_code: "abandonment_regression",
+        automatic: true,
+        trigger_event_id: null
+      })
+    ]);
+    const texts = transaction.queries.map((query) => query.text);
+    const ensureBuiltin = texts.findIndex((text) => /INSERT INTO improvement_workflow_configs/u.test(text) && /'builtin\.v1'/u.test(text));
+    const rollbackInsert = texts.findIndex((text) => /INSERT INTO improvement_rollbacks/u.test(text));
+    expect(ensureBuiltin).toBeGreaterThan(texts.indexOf(improvementAnalysisRollbackSupersededReleasesSql));
+    expect(ensureBuiltin).toBeLessThan(rollbackInsert);
+    // The fast path writes nothing else: no dataset, receipt, or candidate insert.
+    expect(texts.some((text) => /INSERT INTO improvement_(?:evaluation_datasets|evaluation_receipts|candidates)\b/u.test(text))).toBe(false);
+    expect(texts.at(-1)).toBe("COMMIT");
+    expect(await store.getConfig(syntheticAdminScope, canaryBucketZeroContributor)).toEqual(builtinImprovementConfig);
+  });
+
+  it("keeps a superseded candidate's release rollback inside the transaction: a blocked write rolls it back too", async () => {
+    const passing = analysisRecord();
+    const adverse = analysisRecord([lowCompletionBaseline, regressedCandidate]);
+    const olderPassing = openCandidateRow(passing, { status: "released" });
+    const transaction = new AnalysisTransaction([olderPassing]);
+    seedActiveRelease(transaction, passing, releasedPassingReleaseId);
+    // The adverse proposal's configuration version already holds different immutable values, so the
+    // candidate write blocks after the supersede and release rollback ran.
+    transaction.tables.configs.set(adverse.candidate.candidateConfigVersion, {
+      ...proposedConfigRow(adverse),
+      default_tab: "synthetic-different-tab"
+    });
+    const store = new PostgresImprovementStore(new AnalysisConfigPool(transaction));
+    expect(await store.recordAnalysisCandidate(syntheticAdminScope, adverse)).toEqual({ status: "blocked" });
+    const texts = transaction.queries.map((query) => query.text);
+    expect(texts).toContain(improvementAnalysisRollbackSupersededReleasesSql);
+    expect(texts.at(-1)).toBe("ROLLBACK");
+    // Nothing the blocked write staged survives, including the release rollback and its receipt.
+    expect(transaction.tables.releases.get(releasedPassingReleaseId)).toMatchObject({ status: "active", revision: 1 });
+    expect(transaction.tables.rollbacks).toEqual([]);
+  });
+
+  it.each([
+    ["a failed hard gate", { hardGateStatus: "failed" }, "safety_gate_failed"],
+    ["ambiguous data quality", { dataQualityStatus: "ambiguous" }, "data_ambiguity"],
+    ["a correction regression", { correctionRegressionStatus: "regression" }, "correction_regression"],
+    ["a rework regression", { reworkRegressionStatus: "regression" }, "rework_regression"],
+    ["an error regression", { errorRegressionStatus: "regression" }, "error_regression"],
+    ["an abandonment regression", { abandonmentRegressionStatus: "regression" }, "abandonment_regression"],
+    ["a failed hard gate plus an abandonment regression (hard gate first)", { hardGateStatus: "failed", abandonmentRegressionStatus: "regression" }, "safety_gate_failed"],
+    ["an unevaluated data-quality gate (fallback)", { dataQualityStatus: "not_evaluated" }, "safety_gate_failed"]
+  ] as const)("records the superseded release's automatic rollback with a migration-035 reason for %s", async (_label, statuses, reasonCode) => {
+    const passing = analysisRecord();
+    const regressed = analysisRecord([lowCompletionBaseline, regressedCandidate]);
+    const adverse: ImprovementAnalysisCandidateRecord = {
+      ...regressed,
+      candidate: {
+        ...regressed.candidate,
+        hardGateStatus: "passed",
+        dataQualityStatus: "clear",
+        correctionRegressionStatus: "clear",
+        reworkRegressionStatus: "clear",
+        errorRegressionStatus: "clear",
+        abandonmentRegressionStatus: "clear",
+        ...statuses
+      }
+    };
+    const transaction = new AnalysisTransaction([openCandidateRow(passing, { status: "released" })]);
+    seedActiveRelease(transaction, passing, releasedPassingReleaseId);
+    const store = new PostgresImprovementStore(new AnalysisConfigPool(transaction));
+    expect(await store.recordAnalysisCandidate(syntheticAdminScope, adverse)).toMatchObject({ status: "created" });
+    expect(transaction.tables.rollbacks).toEqual([
+      expect.objectContaining({ release_id: releasedPassingReleaseId, reason_code: reasonCode, automatic: true })
+    ]);
+    expect(migrationRollbackReasonCodes).toContain(reasonCode);
+  });
+
+  it("serves no active release whose candidate is 'rejected' (defense in depth in getConfig)", async () => {
+    const passing = analysisRecord();
+    // Pre-fix state: the candidate was rejected but its release was left active.
+    const transaction = new AnalysisTransaction([openCandidateRow(passing, { status: "rejected", revision: 2 })]);
+    seedActiveRelease(transaction, passing, releasedPassingReleaseId);
+    const pool = new AnalysisConfigPool(transaction);
+    const store = new PostgresImprovementStore(pool);
+    expect(await store.getConfig(syntheticAdminScope, canaryBucketZeroContributor)).toEqual(builtinImprovementConfig);
+    const read = pool.directQueries.find((query) => /FROM improvement_releases release/u.test(query.text));
+    expect(read?.text).toMatch(
+      /INNER JOIN improvement_candidates candidate\s+ON candidate\.account_id = release\.account_id AND candidate\.candidate_id = release\.candidate_id\s+AND candidate\.status <> 'rejected'/u
+    );
+    expect(pool.directQueries.some((query) => /INSERT INTO improvement_canary_assignments/u.test(query.text))).toBe(false);
+
+    // Control: the same release is served while its candidate is 'released'.
+    const control = new AnalysisTransaction([openCandidateRow(passing, { status: "released" })]);
+    seedActiveRelease(control, passing, releasedPassingReleaseId);
+    expect(await new PostgresImprovementStore(new AnalysisConfigPool(control)).getConfig(syntheticAdminScope, canaryBucketZeroContributor))
+      .toMatchObject({ source: "release", activeReleaseId: releasedPassingReleaseId });
+  });
+
+  it("keeps serving an unexpired active release whose candidate maintenance marked 'expired', but not a 'rejected' one", async () => {
+    const passing = analysisRecord();
+    // Maintenance expires a candidate on its own expires_at, which can precede its release's
+    // expires_at; the release itself is still active and unexpired, so it must stay served.
+    const expired = new AnalysisTransaction([openCandidateRow(passing, { status: "expired" })]);
+    seedActiveRelease(expired, passing, releasedPassingReleaseId);
+    const expiredPool = new AnalysisConfigPool(expired);
+    expect(await new PostgresImprovementStore(expiredPool).getConfig(syntheticAdminScope, canaryBucketZeroContributor)).toMatchObject({
+      configVersion: passing.candidate.candidateConfigVersion,
+      source: "release",
+      activeReleaseId: releasedPassingReleaseId,
+      workflowPresentation: passing.candidate.proposedConfig.workflowPresentation
+    });
+    expect(expiredPool.directQueries.some((query) => /INSERT INTO improvement_canary_assignments/u.test(query.text))).toBe(true);
+
+    // The same release with a 'rejected' candidate falls back to builtin.v1.
+    const rejected = new AnalysisTransaction([openCandidateRow(passing, { status: "rejected", revision: 2 })]);
+    seedActiveRelease(rejected, passing, releasedPassingReleaseId);
+    const rejectedPool = new AnalysisConfigPool(rejected);
+    expect(await new PostgresImprovementStore(rejectedPool).getConfig(syntheticAdminScope, canaryBucketZeroContributor)).toEqual(
+      builtinImprovementConfig
+    );
+    expect(builtinImprovementConfig).toMatchObject({ configVersion: "builtin.v1", source: "builtin", activeReleaseId: null });
+    expect(rejectedPool.directQueries.some((query) => /INSERT INTO improvement_canary_assignments/u.test(query.text))).toBe(false);
+  });
+
+  it("InMemoryImprovementStore parity: an adverse rerun rolls back the released passing candidate's active release", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(syntheticAnalysisNow);
+    try {
+      const store = new InMemoryImprovementStore();
+      const passing = analysisRecord();
+      const adverse = analysisRecord([lowCompletionBaseline, regressedCandidate]);
+      const candidateId = passing.candidate.candidateId;
+      const syntheticReleaseId = "90000000-0000-4000-8000-0000000000f8";
+      const canaryReleaseId = "90000000-0000-4000-8000-0000000000f9";
+      const releaseInput = (stage: ImprovementReleaseInput["stage"], releaseId: string): ImprovementReleaseInput => ({
+        schemaVersion: improvementSchemaVersion,
+        releaseId,
+        candidateId,
+        stage,
+        expectedCandidateRevision: 1,
+        expiresAt: new Date(syntheticAnalysisNow.getTime() + 60 * 24 * 60 * 60 * 1_000).toISOString()
+      });
+
+      expect(await store.recordAnalysisCandidate(syntheticAdminScope, passing)).toMatchObject({
+        status: "created",
+        candidate: { candidateId, revision: 1, hardGateStatus: "passed" }
+      });
+      expect(await store.createRelease(syntheticAdminScope, releaseInput("synthetic", syntheticReleaseId))).toEqual({
+        status: "created",
+        revision: 1
+      });
+      // The synthetic stage is never served; percent_10 after 14 days is.
+      expect(await store.getConfig(syntheticAdminScope, canaryBucketZeroContributor)).toEqual(builtinImprovementConfig);
+      store.clockOffsetMs = 15 * 24 * 60 * 60 * 1_000;
+      expect(await store.createRelease(syntheticAdminScope, releaseInput("percent_10", canaryReleaseId))).toEqual({
+        status: "created",
+        revision: 1
+      });
+      expect(await store.getConfig(syntheticAdminScope, canaryBucketZeroContributor)).toMatchObject({
+        configVersion: passing.candidate.candidateConfigVersion,
+        source: "release",
+        activeReleaseId: canaryReleaseId
+      });
+
+      expect(await store.recordAnalysisCandidate(syntheticAdminScope, adverse)).toMatchObject({
+        status: "created",
+        candidate: { candidateId: adverse.candidate.candidateId, abandonmentRegressionStatus: "regression" }
+      });
+      expect(store.candidates.get(candidateId)).toMatchObject({ status: "rejected", revision: 2 });
+      expect(store.releases.find((release) => release.releaseId === canaryReleaseId)).toMatchObject({
+        status: "rolled_back",
+        revision: 2,
+        endedAt: store.now()
+      });
+      expect(store.releases.find((release) => release.releaseId === syntheticReleaseId)).toMatchObject({
+        status: "superseded",
+        revision: 1
+      });
+      expect(await store.getConfig(syntheticAdminScope, canaryBucketZeroContributor)).toEqual(builtinImprovementConfig);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([

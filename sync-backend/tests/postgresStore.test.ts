@@ -1174,22 +1174,38 @@ describe("PostgresCaseStore archive transitions", () => {
     expect(saved!.sync.deletedAt).toBeNull();
   });
 
-  it("returns null and issues no separate audit insert when the version check fails", async () => {
+  // The next two are SQL-shape tests: a mock pool cannot execute SQL, so they pin the statement
+  // shape that makes PostgreSQL itself enforce "zero events on version mismatch" and "audit failure
+  // rolls back the case write". The behaviour is proven against a real server by
+  // tests/cdlCaseArchiveTransitionPostgres.live.test.ts (CASE_ARCHIVE_TEST_DATABASE_URL).
+  function singleTransitionStatement(pool: { queries: { text: string }[] }): string {
+    expect(pool.queries).toHaveLength(1);
+    const sql = pool.queries[0].text.replace(/\s+/gu, " ").trim();
+    // Exactly one UPDATE and one audit INSERT, both inside the one WITH statement, and the INSERT's
+    // only row source is the UPDATE's RETURNING set: a version-check miss yields zero rows to insert.
+    expect(sql.match(/\bUPDATE cdl_cases\b/gu)).toHaveLength(1);
+    expect(sql.match(/\bINSERT INTO audit_events\b/gu)).toHaveLength(1);
+    expect(sql).toMatch(/^WITH transitioned AS \( UPDATE cdl_cases .* RETURNING \* \), transition_audit AS \( INSERT INTO audit_events /u);
+    expect(sql).toMatch(/INSERT INTO audit_events \([^)]*\) SELECT [^;]* FROM transitioned RETURNING id \)/u);
+    expect(sql).not.toMatch(/\b(VALUES|BEGIN|COMMIT|SAVEPOINT)\b/u);
+    return sql;
+  }
+
+  it("SQL shape: a version-check miss returns null from one statement whose audit INSERT selects only FROM transitioned", async () => {
     const pool = new ScriptedPool([[]]);
     const store = new PostgresCaseStore("postgresql://unused", pool);
 
     expect(await store.applyCaseArchiveTransition(transition("archive"))).toBeNull();
-    expect(pool.queries).toHaveLength(1);
-    expect(pool.queries.filter((query) => /^\s*INSERT INTO audit_events/u.test(query.text))).toEqual([]);
+    const sql = singleTransitionStatement(pool);
+    expect(sql).toContain("WHERE stable_id = $1 AND sync_version = $2 AND deleted_at IS NULL RETURNING *");
   });
 
-  it("surfaces an audit insert failure from the single statement without a separate case write", async () => {
+  it("SQL shape: an audit insert failure surfaces from the one statement with no separate case write or retry", async () => {
     const pool = new FailingPool();
     const store = new PostgresCaseStore("postgresql://unused", pool);
 
     await expect(store.applyCaseArchiveTransition(transition("archive"))).rejects.toThrow(/audit_events/u);
-    expect(pool.queries).toHaveLength(1);
-    expect(pool.queries[0].text).toContain("WITH transitioned AS (");
+    singleTransitionStatement(pool);
   });
 
   it("fails closed if the statement returns a case row without its audit row", async () => {

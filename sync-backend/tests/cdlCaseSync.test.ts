@@ -1289,7 +1289,10 @@ describe("iPhone upsert cannot change archive state", () => {
     await app.close();
   });
 
-  it("does not let an upsert with deletedAt archive an otherwise unchanged case", async () => {
+  // Preservation test: an upsert identical to the stored case except for deletedAt takes the
+  // idempotent "unchanged" path, which never wrote anyway, so this held before the carry-forward
+  // fix too. The fix itself is guarded by the upsert test above and the api/service tests.
+  it("preserves: an upsert differing only by deletedAt stays an unchanged no-op and does not archive", async () => {
     const store = new MemoryCaseStore([envelope(1)]);
     const app = appWithStore(store);
 

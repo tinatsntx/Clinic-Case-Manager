@@ -26,6 +26,7 @@ import { runMigrations } from "../src/db/migrate";
 import { PostgresCaseStore } from "../src/db/postgres";
 import { CDLCaseService, SyncConflictError } from "../src/services/cdlCaseService";
 import { CDLCaseSyncService } from "../src/services/cdlCaseSyncService";
+import { seedSyntheticCases } from "../src/db/seed";
 import { syntheticSeedCases } from "../src/db/seedData";
 import type { CaseArchiveTransition } from "../src/db/types";
 import type { AuditEvent, CDLCaseSyncEnvelope } from "../src/types";
@@ -502,6 +503,30 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
       expect(pushed.accepted).toEqual([]);
       expect(pushed.conflicts).toEqual([expect.objectContaining({ stableId, operation: "archive", reason: "backend_deleted" })]);
       expect((await store.listAuditEvents(stableId)).map((event) => event.action).sort()).toEqual(["iphone_sync_archive", "iphone_sync_conflict"]);
+    }
+  });
+
+  it("re-running the synthetic seeder keeps an existing seed case's version and archive instead of overwriting it", async () => {
+    const seedIds = syntheticSeedCases.map((seedCase) => seedCase.sync.stableId);
+    try {
+      await seedSyntheticCases(databaseUrl!);
+      const seeded = await store.getCase(seedIds[0]);
+      expect(seeded).not.toBeNull();
+      const archived = await new CDLCaseService(store).softDeleteCase(seedIds[0], {
+        id: "synthetic-live-admin",
+        role: "admin",
+        authMode: "dev"
+      });
+      expect(archived.sync.syncVersion).toBe(seeded!.sync.syncVersion + 1);
+
+      await seedSyntheticCases(databaseUrl!);
+
+      const row = (await pool.query("SELECT sync_version, deleted_at FROM cdl_cases WHERE stable_id = $1", [seedIds[0]])).rows[0];
+      expect(Number(row.sync_version)).toBe(archived.sync.syncVersion);
+      expect(row.deleted_at).not.toBeNull();
+    } finally {
+      await pool.query("DELETE FROM audit_events WHERE record_id = ANY($1::uuid[])", [seedIds]);
+      await pool.query("DELETE FROM cdl_cases WHERE stable_id = ANY($1::uuid[])", [seedIds]);
     }
   });
 });

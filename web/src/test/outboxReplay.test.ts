@@ -8,7 +8,7 @@
  *   - network error path: replay stops; remaining items are kept
  */
 import { describe, expect, it, vi } from "vitest";
-import { ApiError } from "../api/client";
+import { ApiError, createApiClient } from "../api/client";
 import { OUTBOX_REPLAY_CREATE_TIMEOUT_MS, OutboxReplayStorageError, replayQueued, replaySummary } from "../offline/outboxReplay";
 import type { CaseOutbox, QueuedEnvelope } from "../offline/caseOutbox";
 import type { CDLCaseSyncEnvelope } from "../types";
@@ -291,6 +291,28 @@ describe("replayQueued", () => {
     const apiClient = makeFakeApiClient(() => Promise.reject(malformed));
 
     expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 0, alreadySent: 0, conflicts: 1, remaining: 0 });
+  });
+
+  it("a 409 whose body is truncated JSON is a conflict to re-enter, through the real client", async () => {
+    const stableId = "00000000-0000-0000-0000-000000001181";
+    const outbox = makeFakeOutbox([makeQueuedItem(1, stableId)]);
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response('{"code":"sync_conflict","serverRec', { status: 409 })));
+    try {
+      const client = createApiClient({
+        baseUrl: "https://backend.synthetic.invalid",
+        devAuthEnabled: false,
+        authMode: "token",
+        getSession: () => null
+      });
+      const failure = await client.createCase(makeSyntheticEnvelope(stableId)).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(ApiError);
+      expect(failure).toMatchObject({ status: 409, body: null });
+
+      expect(await replayQueued(client, outbox)).toEqual({ sent: 0, alreadySent: 0, conflicts: 1, remaining: 0 });
+      expect(outbox.remove).toHaveBeenCalledWith(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("a 409 for this stable id whose server copy differs from the queued one is a conflict", async () => {

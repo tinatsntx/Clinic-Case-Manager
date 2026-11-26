@@ -198,6 +198,37 @@ async function flushReact() {
   });
 }
 
+// A second account's outbox, returned by openOutbox for that account's scope.
+const secondOperatorId = "synthetic-operator-b";
+
+async function routeSecondOperatorOutbox(count: () => Promise<number> = async () => 0) {
+  const { openOutbox } = await import("../offline/caseOutbox");
+  const firstOutbox = openOutbox("synthetic-first-scope");
+  const secondOutbox = {
+    scopeKey: `synthetic-backend-${secondOperatorId}`,
+    enqueue: vi.fn().mockResolvedValue(1),
+    listQueued: vi.fn().mockResolvedValue([]),
+    remove: vi.fn().mockResolvedValue(undefined),
+    count: vi.fn().mockImplementation(count)
+  };
+  vi.mocked(openOutbox).mockImplementation((scopeKey: string) =>
+    scopeKey.endsWith(`-${secondOperatorId}`) ? secondOutbox : firstOutbox
+  );
+  return {
+    firstOutbox,
+    restore: () => vi.mocked(openOutbox).mockImplementation(() => firstOutbox)
+  };
+}
+
+async function signOutAndSignInAsSecondOperator() {
+  await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  const user = await screen.findByLabelText("User");
+  await userEvent.clear(user);
+  await userEvent.type(user, secondOperatorId);
+  await userEvent.click(screen.getByRole("button", { name: /Enter dashboard/ }));
+  await screen.findByText("CDL Dashboard");
+}
+
 // ── Tests ─────────────────────────────────────────────────────────────────
 
 describe("App offline outbox", () => {
@@ -534,6 +565,57 @@ describe("App offline outbox", () => {
     // The second entry stays queued; the signed-out client sends nothing more.
     expect(api.createCase).toHaveBeenCalledTimes(1);
     expect(outbox.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it("another account signing in does not inherit the previous account's replay banner", async () => {
+    const { firstOutbox, restore } = await routeSecondOperatorOutbox();
+    try {
+      const api = makeApi({ me: vi.fn().mockResolvedValue({ id: secondOperatorId, role: "operator", authMode: "dev" }) });
+      render(<App apiClient={api} initialSession={operatorSession} />);
+      await screen.findByText("CDL Dashboard");
+      vi.mocked(firstOutbox.listQueued).mockResolvedValueOnce([
+        { id: 1, envelope: { ...syntheticCase, sync: { ...syntheticCase.sync, stableId: "00000000-0000-4000-8000-00000000f481" } }, queuedAt: "2026-06-01T10:00:00.000Z" }
+      ]);
+      vi.mocked(firstOutbox.remove).mockRejectedValueOnce(new Error("synthetic quota failure"));
+      await act(async () => { window.dispatchEvent(new Event("online")); });
+      await screen.findByText(/1 queued case sent/);
+      await screen.findByText(/Queued cases could not be read or updated/);
+
+      await signOutAndSignInAsSecondOperator();
+      await flushReact();
+
+      expect(screen.queryByText(/queued case sent/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Queued cases could not be read or updated/)).not.toBeInTheDocument();
+    } finally {
+      restore();
+    }
+  });
+
+  it.each(["resolves", "rejects"])("a first-account count that %s after another account signs in is ignored", async (settle) => {
+    const { firstOutbox, restore } = await routeSecondOperatorOutbox();
+    try {
+      let resolveCount!: (count: number) => void;
+      let rejectCount!: (error: Error) => void;
+      vi.mocked(firstOutbox.count).mockImplementationOnce(() => new Promise<number>((resolve, reject) => {
+        resolveCount = resolve;
+        rejectCount = reject;
+      }));
+      const api = makeApi({ me: vi.fn().mockResolvedValue({ id: secondOperatorId, role: "operator", authMode: "dev" }) });
+      render(<App apiClient={api} initialSession={operatorSession} />);
+      await screen.findByText("CDL Dashboard");
+
+      await signOutAndSignInAsSecondOperator();
+      await act(async () => {
+        if (settle === "resolves") resolveCount(3);
+        else rejectCount(new Error("synthetic storage failure"));
+      });
+      await flushReact();
+
+      expect(screen.queryByText(/queued offline/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Offline saving is unavailable/)).not.toBeInTheDocument();
+    } finally {
+      restore();
+    }
   });
 
   it("overlapping online events send a queued case once and report it once", async () => {

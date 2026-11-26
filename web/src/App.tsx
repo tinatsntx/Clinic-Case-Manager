@@ -818,12 +818,20 @@ function ClinicAppContent({
     onRefresh: refresh
   });
 
-  // Keep outboxCount in sync whenever the outbox scope changes.
+  // Outbox status belongs to one scope: a new scope (sign-out, another account)
+  // starts with no banner and a zero count, and a count from an earlier scope
+  // never lands after it.
   useEffect(() => {
-    void outbox.count().then(setOutboxCount).catch(() => {
-      setOutboxCount(0);
-      setOutboxMessage("Offline saving is unavailable in this browser.");
-    });
+    let current = true;
+    setOutboxMessage(null);
+    setOutboxCount(0);
+    outbox.count().then(
+      (count) => { if (current) setOutboxCount(count); },
+      () => { if (current) setOutboxMessage("Offline saving is unavailable in this browser."); }
+    );
+    return () => {
+      current = false;
+    };
   }, [outbox]);
 
   // Replay queued envelopes when the browser comes back online. A running

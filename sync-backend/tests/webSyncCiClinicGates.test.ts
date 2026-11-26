@@ -50,6 +50,7 @@ function clinicSteps(): WorkflowStep[] {
 const GATE_STEPS = [
   "Start disposable clinic PostgreSQL 16",
   "Prove clinic migration ledger rerun and mutation guards",
+  "Prove atomic case archive transitions on PostgreSQL",
   "Prove clinic sync across a long PostgreSQL transaction",
   "Exercise clinic API and scan runtime logs"
 ];
@@ -133,9 +134,14 @@ describe("web sync CI clinic-postgres job", () => {
 
   it("runs the ledger, long-transaction and runtime-log helpers against the clinic database", () => {
     const steps = clinicSteps();
-    const [, ledgerStep, longTx, runtime] = GATE_STEPS.map((name) => steps.find((step) => step.name === name)!);
+    const [, ledgerStep, archiveStep, longTx, runtime] = GATE_STEPS.map((name) => steps.find((step) => step.name === name)!);
     expect(ledgerStep.run).toBe("node ../scripts/web-sync-ci-migration-ledger.cjs");
     expect(ledgerStep.env).toEqual({ DATABASE_URL: "${{ env.CLINIC_DATABASE_URL }}" });
+    // The live archive test skips without this variable, so the step must always set it.
+    expect(archiveStep.run).toBe("npx vitest run tests/cdlCaseArchiveTransitionPostgres.live.test.ts");
+    expect(archiveStep.env).toEqual({ CASE_ARCHIVE_TEST_DATABASE_URL: "${{ env.CLINIC_DATABASE_URL }}" });
+    expect(readText(resolve(process.cwd(), "tests", "cdlCaseArchiveTransitionPostgres.live.test.ts")))
+      .toContain("process.env.CASE_ARCHIVE_TEST_DATABASE_URL");
     expect(longTx.run).toBe("node - --local-synthetic < ../scripts/test-case-sync-late-commit.cjs");
     expect(longTx.shell).toBe("bash");
     expect(runtime.run).toBe(

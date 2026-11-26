@@ -280,19 +280,22 @@ struct RootView: View {
         startupMaintenanceTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
             guard !Task.isCancelled else { return }
-            runStartupMaintenanceIfDue()
+            Self.runStartupMaintenanceIfDue(in: modelContext)
         }
     }
 
     @MainActor
-    private func runStartupMaintenanceIfDue(referenceDate: Date = Date()) {
-        let defaults = UserDefaults.standard
+    static func runStartupMaintenanceIfDue(
+        in modelContext: ModelContext,
+        defaults: UserDefaults = .standard,
+        referenceDate: Date = Date()
+    ) {
         if let lastRun = defaults.object(forKey: rootStartupMaintenanceLastRunKey) as? Date,
            referenceDate.timeIntervalSince(lastRun) < rootStartupMaintenanceMinimumInterval {
             return
         }
 
-        Seed.scrubPatientsIfNeeded(in: modelContext)
+        Seed.scrubPatientsIfNeeded(in: modelContext, defaults: defaults)
         _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
         _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
         _ = CDLPrivacyService.purgeStoredPHI(in: modelContext)

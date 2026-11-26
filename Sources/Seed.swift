@@ -22,9 +22,9 @@ enum Seed {
         UserDefaults.standard.set(true, forKey: seedBannerDismissedKey)
     }
 
-    static func scrubPatientsIfNeeded(in context: ModelContext) {
+    static func scrubPatientsIfNeeded(in context: ModelContext, defaults: UserDefaults = .standard) {
         let key = "Seed.didScrubPatientsPII.v1"
-        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        guard !defaults.bool(forKey: key) else { return }
         do {
             let patients = try context.fetch(FetchDescriptor<Patient>())
             for patient in patients {
@@ -40,7 +40,7 @@ enum Seed {
                 patient.updatedAt = .now
             }
             try context.save()
-            UserDefaults.standard.set(true, forKey: key)
+            defaults.set(true, forKey: key)
         } catch {
             logger.error("Patient scrub failed: \(error, privacy: .public)")
         }

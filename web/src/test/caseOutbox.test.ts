@@ -76,9 +76,10 @@ type TransactionControl = {
   fail: () => void;
 };
 
-function makeFakeIndexedDB(outcome: "complete" | "manual" | "abort" | "error" = "complete") {
+function makeFakeIndexedDB(outcome: "complete" | "manual" | "abort" | "error" | "request-error" | "blocked" = "complete") {
   const databases = new Map<string, FakeStore>();
   const transactions: TransactionControl[] = [];
+  const closedDatabases: string[] = [];
 
   function getOrCreateStore(name: string): FakeStore {
     if (!databases.has(name)) {
@@ -89,16 +90,24 @@ function makeFakeIndexedDB(outcome: "complete" | "manual" | "abort" | "error" = 
 
   function makeFakeRequest<T>(result: T, succeeded: () => void): IDBRequest<T> {
     const callbacks: { onsuccess?: ((ev: Event) => void) | null; onerror?: ((ev: Event) => void) | null } = {};
+    const failRequest = outcome === "request-error";
     const req = {
       result,
-      error: null,
+      error: failRequest ? new DOMException("synthetic quota exceeded", "QuotaExceededError") : null,
       get onsuccess() { return callbacks.onsuccess ?? null; },
       set onsuccess(fn) {
         callbacks.onsuccess = fn;
+        if (failRequest) return;
         Promise.resolve().then(() => { fn?.({ target: req } as unknown as Event); succeeded(); });
       },
       get onerror() { return callbacks.onerror ?? null; },
-      set onerror(_fn) { /* not fired for success path */ }
+      set onerror(fn) {
+        callbacks.onerror = fn;
+        if (!failRequest) return; // not fired for success path
+        // The request fails; the transaction then completes anyway, so only the
+        // request error handler can keep the save from being acknowledged.
+        Promise.resolve().then(() => { fn?.({ target: req } as unknown as Event); succeeded(); });
+      }
     } as unknown as IDBRequest<T>;
     return req;
   }
@@ -126,7 +135,7 @@ function makeFakeIndexedDB(outcome: "complete" | "manual" | "abort" | "error" = 
   function makeFakeDb(name: string): IDBDatabase {
     const store = getOrCreateStore(name);
     return {
-      close() { /* no-op */ },
+      close() { closedDatabases.push(name); },
       transaction(_storeName: string, _mode: string): IDBTransaction {
         const pending = { records: new Map(store.records), nextId: store.nextId };
         const tx = {
@@ -136,7 +145,7 @@ function makeFakeIndexedDB(outcome: "complete" | "manual" | "abort" | "error" = 
           objectStore(_name: string): IDBObjectStore {
             return makeObjectStore(pending, () => {
               control.requestSucceeded = true;
-              if (outcome === "complete") queueMicrotask(control.complete);
+              if (outcome === "complete" || outcome === "request-error") queueMicrotask(control.complete);
               if (outcome === "abort") queueMicrotask(control.abort);
               if (outcome === "error") queueMicrotask(control.fail);
             });
@@ -167,6 +176,7 @@ function makeFakeIndexedDB(outcome: "complete" | "manual" | "abort" | "error" = 
       onsuccess?: ((ev: Event) => void) | null;
       onerror?: ((ev: Event) => void) | null;
       onupgradeneeded?: ((ev: IDBVersionChangeEvent) => void) | null;
+      onblocked?: ((ev: Event) => void) | null;
     } = {};
     const req = {
       result: db,
@@ -174,22 +184,30 @@ function makeFakeIndexedDB(outcome: "complete" | "manual" | "abort" | "error" = 
       get onsuccess() { return callbacks.onsuccess ?? null; },
       set onsuccess(fn) {
         callbacks.onsuccess = fn;
-        Promise.resolve().then(() => fn?.({ target: req } as unknown as Event));
+        // When blocked, the open succeeds only after the other page lets go.
+        if (outcome === "blocked") setTimeout(() => fn?.({ target: req } as unknown as Event), 0);
+        else Promise.resolve().then(() => fn?.({ target: req } as unknown as Event));
       },
       get onerror() { return callbacks.onerror ?? null; },
       set onerror(_fn) { /* not fired */ },
       get onupgradeneeded() { return callbacks.onupgradeneeded ?? null; },
-      set onupgradeneeded(_fn) { /* not triggered in tests */ }
+      set onupgradeneeded(_fn) { /* not triggered in tests */ },
+      get onblocked() { return callbacks.onblocked ?? null; },
+      set onblocked(fn) {
+        callbacks.onblocked = fn;
+        if (outcome === "blocked") Promise.resolve().then(() => fn?.({ target: req } as unknown as Event));
+      }
     } as unknown as IDBOpenDBRequest;
     return req;
   }
 
   return {
     transactions,
+    closedDatabases,
     open(name: string, _version?: number): IDBOpenDBRequest {
       return makeOpenRequest(name);
     }
-  } as unknown as IDBFactory & { transactions: TransactionControl[] };
+  } as unknown as IDBFactory & { transactions: TransactionControl[]; closedDatabases: string[] };
 }
 
 // ── Tests: no-op path (jsdom without IndexedDB) ───────────────────────────
@@ -326,6 +344,24 @@ describe("caseOutbox – in-memory shim path", () => {
     await vi.waitFor(() => expect(db.transactions[2]?.requestSucceeded).toBe(true));
     db.transactions[2]!.complete();
     expect(await reading).toHaveLength(1);
+  });
+
+  it("rejects a request error even if the transaction later completes", async () => {
+    const db = makeFakeIndexedDB("request-error");
+    Object.defineProperty(window, "indexedDB", { configurable: true, value: db });
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const saved = vi.fn();
+    await expect(openOutbox("request-error-scope").enqueue(syntheticEnvelope).then(saved)).rejects.toThrow("request failed");
+    expect(saved).not.toHaveBeenCalled();
+  });
+
+  it("rejects a blocked open and closes the connection when it later opens", async () => {
+    const db = makeFakeIndexedDB("blocked");
+    Object.defineProperty(window, "indexedDB", { configurable: true, value: db });
+    const { openOutbox } = await import("../offline/caseOutbox");
+    await expect(openOutbox("blocked-scope").enqueue(syntheticEnvelope)).rejects.toThrow("blocked");
+    await vi.waitFor(() => expect(db.closedDatabases).toEqual(["ccm-case-outbox-blocked-scope"]));
+    expect(db.transactions).toHaveLength(0);
   });
 
   it("rejects when opening storage throws", async () => {

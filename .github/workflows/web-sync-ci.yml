@@ -91,6 +91,79 @@ jobs:
       - name: Run documentation contract tests
         run: npm run test:docs
 
+  # Required clinic gates. Independent of the CaseProof synthetic-staging
+  # compose stack: one disposable loopback PostgreSQL 16 container, the built
+  # backend, fictional data only.
+  clinic-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLINIC_POSTGRES_CONTAINER: ccm-clinic-ci-postgres
+      CLINIC_DATABASE_URL: postgresql://synthetic_bootstrap@127.0.0.1:55439/ccm_clinic_ci
+    defaults:
+      run:
+        working-directory: sync-backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: sync-backend/package-lock.json
+
+      - run: npm ci
+      - run: npm run build
+
+      - name: Start disposable clinic PostgreSQL 16
+        shell: bash
+        run: |
+          docker run --detach --name "$CLINIC_POSTGRES_CONTAINER" \
+            --publish 127.0.0.1:55439:5432 \
+            --env POSTGRES_USER=synthetic_bootstrap \
+            --env POSTGRES_DB=synthetic_bootstrap \
+            --env POSTGRES_HOST_AUTH_METHOD=trust \
+            postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777 \
+            postgres -c max_prepared_transactions=10
+          # TCP inside the container only answers once the init-time
+          # socket-only server has handed over to the real server.
+          ready=""
+          for attempt in $(seq 1 60); do
+            if [ "$(docker exec "$CLINIC_POSTGRES_CONTAINER" psql -h 127.0.0.1 -U synthetic_bootstrap -d synthetic_bootstrap -Atc 'SELECT 1' 2>/dev/null)" = "1" ]; then
+              ready="yes"
+              break
+            fi
+            sleep 2
+          done
+          if [ -z "$ready" ]; then
+            echo "Disposable clinic PostgreSQL did not become ready."
+            exit 1
+          fi
+          docker exec "$CLINIC_POSTGRES_CONTAINER" psql -h 127.0.0.1 -U synthetic_bootstrap -d synthetic_bootstrap \
+            -v ON_ERROR_STOP=1 -qc 'CREATE DATABASE ccm_clinic_ci'
+
+      - name: Prove clinic migration ledger rerun and mutation guards
+        env:
+          DATABASE_URL: ${{ env.CLINIC_DATABASE_URL }}
+        run: node ../scripts/web-sync-ci-migration-ledger.cjs
+
+      - name: Prove clinic sync across a long PostgreSQL transaction
+        shell: bash
+        run: node - --local-synthetic < ../scripts/test-case-sync-late-commit.cjs
+
+      - name: Exercise clinic API and scan runtime logs
+        env:
+          DATABASE_URL: ${{ env.CLINIC_DATABASE_URL }}
+        run: node ../scripts/web-sync-ci-runtime-logs.cjs exercise --log "$RUNNER_TEMP/clinic-runtime.log"
+
+      - name: Tear down disposable clinic PostgreSQL
+        if: always()
+        shell: bash
+        run: |
+          if docker container inspect "$CLINIC_POSTGRES_CONTAINER" >/dev/null 2>&1; then
+            docker rm --force --volumes "$CLINIC_POSTGRES_CONTAINER"
+          fi
+
   web:
     runs-on: ubuntu-latest
     defaults:

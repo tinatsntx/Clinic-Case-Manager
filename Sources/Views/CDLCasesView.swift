@@ -3186,6 +3186,7 @@ struct ReceiveCDLCaseSheet: View {
                 }
             } else {
                 ForEach(matchedRows) { row in
+                    let rowID = row.id
                     VStack(alignment: .leading, spacing: 8) {
                         Text(row.docCaseId ?? row.patientId).bold()
                         Text(row.patientId).font(.caption).foregroundStyle(.secondary)
@@ -3204,14 +3205,14 @@ struct ReceiveCDLCaseSheet: View {
                            !CDLCaseComponentService.outstandingComponents(for: row).isEmpty {
                             ForEach(CDLCaseComponentService.outstandingComponents(for: row)) { component in
                                 Button("Receive \(component.label) only") {
-                                    markPartialComponentReceived(row: row, component: component)
+                                    markPartialComponentReceived(rowID: rowID, component: component)
                                 }
                                 .buttonStyle(.bordered)
                                 .disabled(receivePhotoRequired(for: row) && !hasReceivePhoto)
                             }
                         }
                         Button(receiveDisposition.buttonLabel) {
-                            markReceived(row: row)
+                            markReceived(rowID: rowID)
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(receivePhotoRequired(for: row) && !hasReceivePhoto)
@@ -3500,10 +3501,7 @@ struct ReceiveCDLCaseSheet: View {
         selectedReceiveRowID = rowID
         caseNumber = ""
         restoreScannerFocus()
-        guard let row = ReceiveKnownCaseIndex.explicitMatch(rowID: rowID, rows: rows) else {
-            receiveAlertMessage = "The selected case is no longer open for Receive."
-            return
-        }
+        guard let row = currentOpenReceiveRow(id: rowID) else { return }
         // Identical chip labels need confirmation with the row details visible.
         guard !openRows.contains(where: { $0.id != rowID && $0.docCaseId == row.docCaseId }) else { return }
         receiveIfReady(row: row, label: row.docCaseId ?? row.patientId)
@@ -3522,7 +3520,7 @@ struct ReceiveCDLCaseSheet: View {
             receiveAlertMessage = "Combo case found (\(label)). Choose which component came back below, or use Receive + close only if both parts returned."
             return false
         }
-        markReceived(row: row)
+        markReceived(rowID: row.id)
         return true
     }
 
@@ -3535,7 +3533,16 @@ struct ReceiveCDLCaseSheet: View {
         CDLCaseSearchService.receiveLookupNotice(query: caseNumber, rows: rows)
     }
 
-    private func markReceived(row: CDLCaseLog) {
+    private func currentOpenReceiveRow(id: UUID) -> CDLCaseLog? {
+        guard let row = ReceiveKnownCaseIndex.explicitMatch(rowID: id, rows: rows) else {
+            receiveAlertMessage = "The selected case is no longer open for Receive."
+            return nil
+        }
+        return row
+    }
+
+    private func markReceived(rowID: UUID) {
+        guard let row = currentOpenReceiveRow(id: rowID) else { return }
         if receivePhotoRequired(for: row), proofImage == nil {
             receiveAlertMessage = "Take a case photo before marking this case received."
             restoreScannerFocus()
@@ -3563,7 +3570,8 @@ struct ReceiveCDLCaseSheet: View {
         )
     }
 
-    private func markPartialComponentReceived(row: CDLCaseLog, component: CDLPartialReturnComponent) {
+    private func markPartialComponentReceived(rowID: UUID, component: CDLPartialReturnComponent) {
+        guard let row = currentOpenReceiveRow(id: rowID) else { return }
         if receivePhotoRequired(for: row), proofImage == nil {
             receiveAlertMessage = "Take a case photo before marking this component received."
             restoreScannerFocus()
@@ -3576,7 +3584,7 @@ struct ReceiveCDLCaseSheet: View {
             receivedAt: receivedAt,
             note: note
         ) else {
-            receiveAlertMessage = "This case does not support component receive tracking."
+            receiveAlertMessage = "This component is no longer outstanding for Receive."
             restoreScannerFocus()
             return
         }

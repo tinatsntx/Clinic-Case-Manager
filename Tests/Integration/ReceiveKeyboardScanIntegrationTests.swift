@@ -98,14 +98,17 @@ final class ReceiveKeyboardScanIntegrationTests: XCTestCase {
         assertReceivePaths("CN001234-02", rows: [aimStored], choices: [aimStored], automatic: aimStored)
     }
 
-    func testOutOfBoundsLegacyIdentifiersRemainChoices() {
-        for number in ["CN1234", "CN00001712", "CN001234-1234"] {
-            let row = receiveRow(number)
-            assertReceivePaths(number, rows: [row], choices: [row])
-        }
-        for number in ["CN12345", "CN1234567-123"] {
+    func testAutomaticBaseLengthsMatchTheLegacyDocumentParser() {
+        for number in ["CN0123", "CN12345", "CN00001712", "CN000001712", "CN123456789012-123"] {
+            XCTAssertEqual(CDLDocumentIdentifierService.caseNumber(in: number), number)
             let row = receiveRow(number)
             assertReceivePaths(number, rows: [row], choices: [row], automatic: row)
+        }
+
+        XCTAssertNil(CDLDocumentIdentifierService.caseNumber(in: "CN123"))
+        for number in ["CN123", "CN001234-1234", "CN001234-12345678"] {
+            let row = receiveRow(number)
+            assertReceivePaths(number, rows: [row], choices: [row])
         }
     }
 
@@ -134,6 +137,66 @@ final class ReceiveKeyboardScanIntegrationTests: XCTestCase {
         XCTAssertEqual(ReceiveKnownCaseIndex.explicitMatch(rowID: selected.id, rows: rows)?.id, selected.id)
         selected.status = "Completed"
         XCTAssertNil(ReceiveKnownCaseIndex.explicitMatch(rowID: selected.id, rows: rows))
+    }
+
+    func testFullReturnConfirmationRejectsAClosedOrAlreadyReceivedSelection() {
+        let selected = receiveRow("CN001234-01")
+        let sibling = receiveRow("CN001234-02")
+        let rowID = selected.id
+        let rows = [sibling, selected]
+        XCTAssertEqual(ReceiveKnownCaseIndex.explicitMatch(rowID: rowID, rows: rows)?.id, rowID)
+        XCTAssertNil(ReceiveKnownCaseIndex.explicitMatch(rowID: rowID, rows: [sibling]))
+
+        selected.status = "Completed"
+        XCTAssertNil(ReceiveKnownCaseIndex.explicitMatch(rowID: rowID, rows: rows))
+
+        selected.status = "rework"
+        let existingReceipt = Date(timeIntervalSince1970: 1_700_000_000)
+        selected.receivedFromCdlAt = existingReceipt
+        XCTAssertNil(ReceiveKnownCaseIndex.explicitMatch(rowID: rowID, rows: rows))
+        XCTAssertEqual(selected.receivedFromCdlAt, existingReceipt)
+        XCTAssertNil(sibling.receivedFromCdlAt)
+    }
+
+    func testComponentConfirmationRejectsAStaleChoiceAndPreservesReceiptDates() throws {
+        let row = receiveRow("CN001234-01")
+        row.caseType = CDLCaseClassificationService.dentureRPDComboCaseType
+        let components = CDLCaseComponentService.outstandingComponents(for: row)
+        let first = try XCTUnwrap(components.first)
+        let remaining = try XCTUnwrap(components.dropFirst().first)
+        let firstDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let laterDate = firstDate.addingTimeInterval(60)
+        XCTAssertTrue(CDLCaseComponentService.recordPartialReturn(
+            componentKey: first.key, on: row, receivedAt: firstDate, note: nil
+        ))
+        let records = CDLCaseComponentService.partialReturnRecords(for: row)
+        XCTAssertEqual(records.map(\.receivedAt), [firstDate])
+        let notes = row.notes
+
+        XCTAssertEqual(ReceiveKnownCaseIndex.explicitMatch(rowID: row.id, rows: [row])?.id, row.id)
+        XCTAssertFalse(CDLCaseComponentService.recordPartialReturn(
+            componentKey: first.key, on: row, receivedAt: laterDate, note: "Duplicate"
+        ))
+        XCTAssertEqual(CDLCaseComponentService.partialReturnRecords(for: row), records)
+        XCTAssertEqual(row.notes, notes)
+        XCTAssertEqual(CDLCaseComponentService.outstandingComponents(for: row), [remaining])
+
+        row.status = "Completed"
+        XCTAssertNil(ReceiveKnownCaseIndex.explicitMatch(rowID: row.id, rows: [row]))
+        XCTAssertFalse(CDLCaseComponentService.recordPartialReturn(
+            componentKey: remaining.key, on: row, receivedAt: laterDate, note: "Closed case"
+        ))
+        XCTAssertNil(row.receivedFromCdlAt)
+
+        row.status = "rework"
+        row.receivedFromCdlAt = firstDate
+        XCTAssertNil(ReceiveKnownCaseIndex.explicitMatch(rowID: row.id, rows: [row]))
+        XCTAssertFalse(CDLCaseComponentService.recordPartialReturn(
+            componentKey: remaining.key, on: row, receivedAt: laterDate, note: "Previously received"
+        ))
+        XCTAssertEqual(row.receivedFromCdlAt, firstDate)
+        XCTAssertEqual(CDLCaseComponentService.partialReturnRecords(for: row), records)
+        XCTAssertEqual(row.notes, notes)
     }
 
     func testBareTypedFragmentsKeepTheirBoundaries() {
@@ -185,7 +248,7 @@ final class ReceiveKeyboardScanIntegrationTests: XCTestCase {
     }
 
     func testAllReceiveInputsFindOpenSiblingsByCompleteBase() {
-        for base in ["12345", "012345", "1234567"] {
+        for base in ["0123", "12345", "012345", "1234567", "00001712", "000001712"] {
             let closed = receiveRow("CN\(base)-01", status: "Completed")
             let open = receiveRow("CN\(base)-02")
             let otherRows = [receiveRow("CN\(base)6-02"), receiveRow("CN0\(base)-02")]
@@ -279,6 +342,12 @@ final class ReceiveKeyboardScanIntegrationTests: XCTestCase {
         XCTAssertEqual(secondValue, "CN00001713")
         XCTAssertEqual(firstDiagnostics.reason, "suffix")
         XCTAssertEqual(secondDiagnostics.reason, "suffix")
+
+        let rows = [receiveRow("CN00001712"), receiveRow("CN00001713")]
+        for (value, expected) in zip([firstValue, secondValue], rows) {
+            let matches = CDLCaseSearchService.receiveLookupMatches(query: value, rows: rows)
+            XCTAssertEqual(ReceiveKnownCaseIndex.automaticMatch(query: value, openMatches: matches, rows: rows)?.id, expected.id)
+        }
     }
 
     func testReceiveScreenStyleClearKeepsConsecutiveScansSeparate() {

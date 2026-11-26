@@ -149,8 +149,9 @@ struct ReceiveCaseObservation {
 }
 
 enum ReceiveBarcodeNormalizer {
+    // Match the document parser’s base length while limiting automatic suffixes.
     private static let strictCaseRegex = try? NSRegularExpression(
-        pattern: #"\A(?:[Cc][Nn]-?)?([0-9]{5,7}(?:-[0-9]{1,3})?)\z"#
+        pattern: #"\A(?:[Cc][Nn]-?)?([0-9]{4,}(?:-[0-9]{1,3})?)\z"#
     )
 
     /// The entire observation, or stored identifier, must be a single token.

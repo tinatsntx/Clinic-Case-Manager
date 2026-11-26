@@ -25,11 +25,16 @@ final class CDLCaseSearchServiceTests: XCTestCase {
         let received = receiveRow("CN870254-1", received: true)
         let rows = [received, receiveRow("CN8702549-1", received: true)]
         var capture = ReceiveKeyboardScanCapture()
-        _ = capture.handleTextChange(previous: "", current: "870254", now: 0, typedLookupSelection: true)
-        for time in [1.0, 2.0, 4.0] {
-            XCTAssertEqual(capture.handleSubmit(current: "870254", now: time), .typedSubmit(value: "870254"))
+        var text = ""
+        for (offset, character) in "870254".enumerated() {
+            let previous = text
+            text.append(character)
+            _ = capture.handleTextChange(previous: previous, current: text, now: Double(offset) * 0.35)
+        }
+        for time in [2.0, 3.0, 4.0] {
+            XCTAssertEqual(capture.handleSubmit(current: text, now: time), .typedSubmit(value: text))
             let found = CDLCaseSearchService.receiveLookupMatches(
-                query: "870254", rows: rows.filter { $0.receivedFromCdlAt != nil }
+                query: text, rows: rows.filter { $0.receivedFromCdlAt != nil }
             )
             XCTAssertEqual(found.map(\.id), [received.id])
         }

@@ -71,7 +71,10 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
 
     func testStrictKeyValidatesWholeTokenAndPreservesDigits() {
         for (raw, key) in [
+            ("CN0123", "0123"),
             ("CN01234", "01234"),
+            ("CN00001712", "00001712"),
+            ("CN000001712", "000001712"),
             ("cN-001234-001", "001234-001"),
             ("]Q3cn0012345-0", "0012345-0"),
             (" \t]C1CN001234-01\r\n", "001234-01"),
@@ -80,7 +83,7 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
             XCTAssertEqual(ReceiveBarcodeNormalizer.strictCaseKey(raw), key, raw)
         }
         for raw in [
-            "CN1234", "CN00123456", "CN001234-0001", "CN001234-", "CN001234-HO", "CN001234-1O",
+            "CN123", "CN001234-0001", "CN001234-", "CN001234-HO", "CN001234-1O",
             "Case #: CN001234-01", "CN 001234-01", "DOC001234", "CN001234-\u{0661}", "１２３４５６",
             "]00123456", "]C1]Q3CN001234", "]C1 CN001234", "]CNCN001234", "]12CN001234"
         ] {

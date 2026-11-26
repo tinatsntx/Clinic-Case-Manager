@@ -107,12 +107,12 @@ enum CDLCaseComponentService {
         receivedAt: Date,
         note: String?
     ) -> Bool {
-        guard expectedComponents(for: row).contains(where: { $0.key == componentKey }) else {
+        guard CDLCaseWorkflowService.isAwaitingCDLReturn(row),
+              outstandingComponents(for: row).contains(where: { $0.key == componentKey }) else {
             return false
         }
 
         var records = partialReturnRecords(for: row)
-        records.removeAll { $0.componentKey == componentKey }
         records.append(
             CDLPartialReturnRecord(
                 componentKey: componentKey,

@@ -508,6 +508,10 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
 
   it("re-running the synthetic seeder keeps an existing seed case's version and archive instead of overwriting it", async () => {
     const seedIds = syntheticSeedCases.map((seedCase) => seedCase.sync.stableId);
+    // This test owns the fixed seed ids only on a database that has none of them yet; never touch
+    // (or clean up) seed rows that existed before it ran.
+    const existing = await pool.query("SELECT count(*)::int AS n FROM cdl_cases WHERE stable_id = ANY($1::uuid[])", [seedIds]);
+    expect(existing.rows[0].n, "seed regression needs a database without the fixed seed cases").toBe(0);
     try {
       await seedSyntheticCases(databaseUrl!);
       const seeded = await store.getCase(seedIds[0]);

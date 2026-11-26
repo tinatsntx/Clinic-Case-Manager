@@ -206,6 +206,8 @@ final class LabDoctorPickerUITests: XCTestCase {
             predicate: NSPredicate(format: "value == %@", patient), object: patientField
         )
         XCTAssertEqual(XCTWaiter.wait(for: [patientEntered], timeout: 5), .completed)
+        // The patient field keeps the keyboard up, which can hide Save below it.
+        dismissKeyboardIfPresent()
         let task = app.buttons["lab.task.customTray"]
         reveal(task)
         task.tap()

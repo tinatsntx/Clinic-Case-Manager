@@ -416,8 +416,12 @@ describe("CaseSlipPhotoAid Scan & fill", () => {
       target: { files: [new File(["synthetic-replacement-bytes"], "replacement.jpg", { type: "image/jpeg" })] }
     });
     const button = screen.getByRole("button", { name: /scan photo and fill.*AI/i });
-    fireEvent.click(button);
-    fireEvent.click(button);
+    // Both clicks land before React re-renders, so the second one reaches the
+    // in-flight guard while the button is still attached.
+    act(() => {
+      button.click();
+      button.click();
+    });
 
     await waitFor(() => expect(onExtracted).toHaveBeenCalledTimes(1));
     expect(onExtracted).toHaveBeenCalledWith({ doctor: "Dr. Synthetic" }, undefined);

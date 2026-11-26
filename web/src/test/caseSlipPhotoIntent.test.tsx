@@ -107,8 +107,11 @@ describe("case-slip photo disclosure boundary", () => {
     expect(onExtracted).not.toHaveBeenCalled();
     expect(onExtract).toHaveBeenCalledTimes(1);
     const button = scanButton();
-    fireEvent.click(button);
-    fireEvent.click(button);
+    // Both clicks land before React re-renders, so the second one reaches the in-flight guard.
+    act(() => {
+      button.click();
+      button.click();
+    });
     await finishPreparation();
     expect(onExtract).toHaveBeenCalledTimes(2);
     expect(onExtracted).toHaveBeenCalledTimes(1);

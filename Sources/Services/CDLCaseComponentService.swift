@@ -111,7 +111,6 @@ enum CDLCaseComponentService {
             return false
         }
 
-        let trimmedNote = CDLCaseLog.trimmedValue(note)
         var records = partialReturnRecords(for: row)
         records.removeAll { $0.componentKey == componentKey }
         records.append(
@@ -123,30 +122,28 @@ enum CDLCaseComponentService {
         records.sort { $0.receivedAt < $1.receivedAt }
         row.cdlPartialReturnRecords = records.compactMap { storedValue(for: $0) }
 
+        var noteLine: String
         if outstandingComponents(for: row).isEmpty {
             row.direction = "Incoming"
             row.status = "completed"
             row.receivedFromCdlAt = receivedAt
             row.completedAt = receivedAt
-            appendNote(
-                "[Component received] \(componentLabel(for: componentKey)) received. All combo components are now back from CDL.",
-                to: row
-            )
+            noteLine = "[Component received] \(componentLabel(for: componentKey)) received. All combo components are now back from CDL."
         } else {
             row.direction = "Outgoing"
             row.status = partialReturnStatus
             row.receivedFromCdlAt = nil
             row.completedAt = nil
-            var noteLine = "[Component received] \(componentLabel(for: componentKey)) received; keep case pin open."
+            noteLine = "[Component received] \(componentLabel(for: componentKey)) received; keep case pin open."
             if let outstanding = outstandingSummary(for: row) {
                 noteLine += " \(outstanding)."
             }
-            if let trimmedNote {
-                noteLine += " \(trimmedNote)"
-            }
-            appendNote(noteLine, to: row)
         }
 
+        if let note, !note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            noteLine += " \(note)"
+        }
+        appendNote(noteLine, to: row)
         _ = CDLCaseWorkflowService.normalizeOperationalState(on: row)
         return true
     }
@@ -166,7 +163,8 @@ enum CDLCaseComponentService {
     }
 
     private static func appendNote(_ entry: String, to row: CDLCaseLog) {
-        let current = (row.notes ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !entry.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let current = row.notes ?? ""
         if current.isEmpty {
             row.notes = entry
         } else {

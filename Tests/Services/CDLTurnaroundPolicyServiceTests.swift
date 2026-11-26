@@ -74,6 +74,7 @@ final class CDLTurnaroundPolicyServiceTests: XCTestCase {
             sent: makeDate(2026, 4, 6)
         )
         let components = CDLCaseComponentService.expectedComponents(for: row)
+        row.notes = "Original note  "
 
         XCTAssertEqual(components.map(\.label), ["Upper denture", "Lower partial/RPD"])
         XCTAssertTrue(
@@ -81,7 +82,7 @@ final class CDLTurnaroundPolicyServiceTests: XCTestCase {
                 componentKey: components[0].key,
                 on: row,
                 receivedAt: makeDate(2026, 4, 16),
-                note: "Upper came back first."
+                note: "  Upper came back first.\r\n  Inspect the model. \t\r\n"
             )
         )
 
@@ -90,7 +91,10 @@ final class CDLTurnaroundPolicyServiceTests: XCTestCase {
         XCTAssertNil(row.receivedFromCdlAt)
         XCTAssertNil(row.completedAt)
         XCTAssertEqual(CDLCaseComponentService.outstandingComponents(for: row).map(\.label), ["Lower partial/RPD"])
-        XCTAssertTrue(row.notes?.contains("keep case pin open") ?? false)
+        let expectedPartialNotes = "Original note  \n\n"
+            + "[Component received] Upper denture received; keep case pin open. Waiting on Lower partial/RPD."
+            + "   Upper came back first.\r\n  Inspect the model. \t\r\n"
+        XCTAssertEqual(row.notes, expectedPartialNotes)
 
         let remaining = CDLCaseComponentService.outstandingComponents(for: row)[0]
         XCTAssertTrue(
@@ -98,7 +102,7 @@ final class CDLTurnaroundPolicyServiceTests: XCTestCase {
                 componentKey: remaining.key,
                 on: row,
                 receivedAt: makeDate(2026, 4, 20),
-                note: nil
+                note: "  Lower came back today.\r\n  Notify the fictional clinic. \t\r\n"
             )
         )
 
@@ -107,6 +111,12 @@ final class CDLTurnaroundPolicyServiceTests: XCTestCase {
         XCTAssertNotNil(row.receivedFromCdlAt)
         XCTAssertNotNil(row.completedAt)
         XCTAssertTrue(CDLCaseComponentService.outstandingComponents(for: row).isEmpty)
+        XCTAssertEqual(
+            row.notes,
+            expectedPartialNotes + "\n\n"
+                + "[Component received] Lower partial/RPD received. All combo components are now back from CDL."
+                + "   Lower came back today.\r\n  Notify the fictional clinic. \t\r\n"
+        )
     }
 
     func testCachedTurnaroundCaseTypeMatchesClassification() {

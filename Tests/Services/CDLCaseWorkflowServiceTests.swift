@@ -30,13 +30,13 @@ final class CDLCaseWorkflowServiceTests: XCTestCase {
 
     func testApplyReceiveReturnedKeepsCaseOpenAndAppendsLabReturnNote() {
         let receivedAt = Date(timeIntervalSince1970: 1_700_000_100)
-        let row = makeCase(status: "at-CDL", receivedFromCdlAt: nil, notes: "Original note")
+        let row = makeCase(status: "at-CDL", receivedFromCdlAt: nil, notes: "Original note  ")
 
         CDLCaseWorkflowService.applyReceive(
             to: row,
             disposition: .returned,
             receivedAt: receivedAt,
-            note: "Need lower model before processing."
+            note: "  Need lower model before processing.\r\n  Check the fit. \t\r\n"
         )
 
         XCTAssertEqual(row.direction, "Incoming")
@@ -45,8 +45,28 @@ final class CDLCaseWorkflowServiceTests: XCTestCase {
         XCTAssertNil(row.completedAt)
         XCTAssertEqual(
             row.notes,
-            "Original note\n\n[Lab return] Need lower model before processing."
+            "Original note  \n\n[Lab return]   Need lower model before processing.\r\n  Check the fit. \t\r\n"
         )
+    }
+
+    func testReceivePreservesFormLikeUserNoteAndExistingHistoryByteForByte() {
+        let history = "  Original note \r\n"
+        let note = "  I called the dental laboratory.\r\nShip date: Friday\r\nEnclosures: upper model\r\n\t"
+        let row = makeCase(status: "at-CDL", receivedFromCdlAt: nil, notes: history)
+
+        CDLCaseWorkflowService.applyReceive(to: row, disposition: .returned, receivedAt: .now, note: note)
+
+        let expected = history + "\n\n[Lab return] " + note
+        XCTAssertEqual(row.notes.map { Array($0.utf8) }, Array(expected.utf8))
+    }
+
+    func testReceiveDoesNotAppendWhitespaceOnlyEntry() {
+        let history = "  Existing history \r\n"
+        let row = makeCase(status: "at-CDL", receivedFromCdlAt: nil, notes: history)
+
+        CDLCaseWorkflowService.applyReceive(to: row, disposition: .completed, receivedAt: .now, note: " \r\n\t")
+
+        XCTAssertEqual(row.notes.map { Array($0.utf8) }, Array(history.utf8))
     }
 
     func testSuggestedStatusAfterDirectionChangeUsesReworkForIncomingCases() {

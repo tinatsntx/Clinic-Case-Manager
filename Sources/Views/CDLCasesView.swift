@@ -1903,7 +1903,7 @@ struct ImportPaperworkSheet: View {
         let isOutgoing = recordDirection == "Outgoing"
         let requiresPhotoBeforeSave = !isOutgoing || (isOutgoing && !draftDigitalCase)
         let incomingDisposition = importedIncomingDisposition
-        let incomingNote = cleanString(importedIncomingNote)
+        let incomingNote = importedIncomingNote
         let patientId = canonicalPatientId(cleanString(draftPatientId))
         let doctor = cleanString(draftDoctor) ?? "Dr"
         let product = cleanString(draftProduct)
@@ -1930,7 +1930,8 @@ struct ImportPaperworkSheet: View {
             saveAlertMessage = "Add a case photo before saving incoming cases and non-digital outgoing cases."
             return
         }
-        if !isOutgoing, incomingDisposition.requiresNote, incomingNote == nil {
+        if !isOutgoing, incomingDisposition.requiresNote,
+           incomingNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             saveAlertMessage = "Add a note explaining why the lab returned this case."
             return
         }
@@ -3512,8 +3513,7 @@ struct ReceiveCDLCaseSheet: View {
             restoreScannerFocus()
             return
         }
-        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        if receiveDisposition.requiresNote, trimmedNote.isEmpty {
+        if receiveDisposition.requiresNote, note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             receiveAlertMessage = "Add a note explaining why the lab returned this case."
             focusedField = .note
             return
@@ -3524,7 +3524,7 @@ struct ReceiveCDLCaseSheet: View {
             to: row,
             disposition: disposition,
             receivedAt: receivedAt,
-            note: trimmedNote
+            note: note
         )
         persistReceiveUpdate(
             row: row,
@@ -3541,13 +3541,12 @@ struct ReceiveCDLCaseSheet: View {
             restoreScannerFocus()
             return
         }
-        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let before = CDLCaseSnapshot(row: row)
         guard CDLCaseComponentService.recordPartialReturn(
             componentKey: component.key,
             on: row,
             receivedAt: receivedAt,
-            note: trimmedNote
+            note: note
         ) else {
             receiveAlertMessage = "This case does not support component receive tracking."
             restoreScannerFocus()

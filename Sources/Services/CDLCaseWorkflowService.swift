@@ -145,11 +145,10 @@ enum CDLCaseWorkflowService {
     }
 
     private static func appendNote(_ value: String?, to row: CDLCaseLog, prefix: String) {
-        let trimmedNote = trimmed(value)
-        guard !trimmedNote.isEmpty else { return }
+        guard let value, !trimmed(value).isEmpty else { return }
 
-        let entry = "\(prefix) \(trimmedNote)"
-        let current = trimmed(row.notes)
+        let entry = "\(prefix) \(value)"
+        let current = row.notes ?? ""
         if current.isEmpty {
             row.notes = entry
         } else {

@@ -275,6 +275,14 @@ async function exercise(options) {
       token: apiToken,
       body: syntheticCaseEnvelope(syntheticSeedCases[0], FIXTURE.invalidPatientIdentifier)
     }), 400, (json) => json && json.error === "validation_failed");
+
+    // Pino writes asynchronously: give the server up to 10 s to flush the
+    // last request records before stopping it. The scan below still fails
+    // if any expected pair never appears.
+    for (let attempt = 0; attempt < 40 && !exited; attempt += 1) {
+      if (exercisedLogProblems(fs.readFileSync(options.log, "utf8")).length === 0) break;
+      await sleep(250);
+    }
   } finally {
     if (!exited) {
       server.kill("SIGTERM");

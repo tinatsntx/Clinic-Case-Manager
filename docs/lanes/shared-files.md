@@ -13,8 +13,8 @@ The integration owner records each shared-file claim here before a lane edits it
 | `sync-backend/package-lock.json` | Backend lane: Claude Code (claude-opus-5-5), PR 158 lock-only port | 2026-11-26T15:55:05Z | 2026-11-26T16:38:29Z (pushed as `c26329ef`) |
 | `.github/workflows/web-sync-ci.yml` | Backend lane: Claude Code (claude-opus-5-5), clinic CI gates in the new `clinic-postgres` job; the Web lane desk-loop step may claim it next | 2026-11-26T15:55:05Z | 2026-11-26T16:38:29Z (pushed `71cf964f`, `86c912d0`, `6bf95d11`) |
 | `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: claude-opus-5-5 delegated writer, Web batch 1 (outbox commit acknowledgement, Receive tracking isolation) | 2026-11-26T16:01:22Z | |
-| `docs/web-sync/data-contract-v1.md` (sync contract doc) | Backend lane: claude-opus-5-5 delegated writer, archive/unarchive contract | 2026-11-26T16:38:58Z | |
-| `.github/workflows/web-sync-ci.yml` (the `synthetic-staging` ledger count, 42 -> derived; and one added `clinic-postgres` step running the live archive transition test, scope widened by the integration owner) | Backend lane: claude-opus-5-5 delegated writer, migration 043 | 2026-11-26T16:39:10Z | |
+| `docs/web-sync/data-contract-v1.md` (sync contract doc) | Backend lane: claude-opus-5-5 delegated writer, archive/unarchive contract | 2026-11-26T16:38:58Z | 2026-11-26T18:31:25Z (pushed in 9e55dd7b range) |
+| `.github/workflows/web-sync-ci.yml` (the `synthetic-staging` ledger count, 42 -> derived; and one added `clinic-postgres` step running the live archive transition test, scope widened by the integration owner) | Backend lane: claude-opus-5-5 delegated writer, migration 043 | 2026-11-26T16:39:10Z | 2026-11-26T18:31:25Z (pushed in 9e55dd7b range) |
 | `sync-backend/src/platform/postgresImprovementStore.ts`, `sync-backend/tests/helpers/inMemoryImprovementStore.ts`, `sync-backend/tests/postgresImprovementStore.test.ts` (Backend-lane paths) | Eddie (Grok bot), PR 174. **Not claimed beforehand** while the Backend lane was claimed for archive work (no file overlap); recorded after the fact | none (merged 2026-11-26T17:43:52Z) | 2026-11-26T17:43:52Z (on merge) |
 
 ## Migration numbers
@@ -22,7 +22,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | Number | Holder | Status |
 |---|---|---|
 | 041, 042 | `eddie/improvement-release-bd83734` (`041_improvement_event_receipt_retention.sql`, `042_improvement_event_replay_keys.sql`) | On `main` since `200ba681` (PR 173), byte-identical to the release branch; preserve filenames, contents and checksums |
-| 043 | Backend lane: archive/unarchive audit action (`043_cdl_case_archive_audit_actions.sql` or similar) | Allocated 2026-11-26T16:38:58Z after checking `main`, the release branch and all remote branches |
+| 043 | Backend lane: archive/unarchive audit action (`043_cdl_case_archive_audit_actions.sql` or similar) | Used: `043_cdl_case_soft_restore_audit_action.sql`, on `main` since the 9e55dd7b range |
 | 044+ | Allocated by the integration owner after checking the release branch, `main` and this table | Open |
 
 ## Combined candidate
@@ -30,6 +30,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | Candidate SHA | Recorded (UTC) | Required clinic checks | Result |
 |---|---|---|---|
 | `6bf95d11` (Backend lane only; not yet the combined candidate) | 2026-11-26T16:38:29Z | Web Sync CI `clinic-postgres` (migration ledger, long-transaction case sync, runtime sensitive logs), `backend`, `web`, `security-scan`, `synthetic-staging` | All passed: [45859821751](https://github.com/tinatsntx/Clinic-Case-Manager/actions/runs/45859821751) |
+| `9e55dd7b` (Backend lane; not yet the combined candidate) | 2026-11-26T18:31:25Z | Web Sync CI `backend`, `web`, `security-scan`, `clinic-postgres` (now incl. the live archive transition test), `synthetic-staging` | All passed: [45875736553](https://github.com/tinatsntx/Clinic-Case-Manager/actions/runs/45875736553) |
 | `1b090a32` (iPhone lane; not yet the combined candidate) | 2026-11-26 | iOS Tests unit and UI smoke on the self-hosted Mac | Passed: [45871015254](https://github.com/tinatsntx/Clinic-Case-Manager/actions/runs/45871015254). 1,202 unit and 21 UI tests, 0 failures, 2 card-photo skips (no fictional card photos yet). CI-verified, not device-verified |
 
 Required clinic checks (recorded by the integration owner; GitHub enforces no required checks on `main` today): Web Sync CI jobs `backend`, `web`, `security-scan` and `clinic-postgres`, and iOS Tests unit and UI smoke on the self-hosted Mac. CaseProof trial checks stay in `synthetic-staging`.

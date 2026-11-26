@@ -222,6 +222,24 @@ describe("replayQueued", () => {
     expect(outbox.remove).toHaveBeenCalledTimes(2);
   });
 
+  it("surfaces a removal failure after a successful create instead of treating it as a create error", async () => {
+    const items = [
+      makeQueuedItem(1, "00000000-0000-0000-0000-000000001001"),
+      makeQueuedItem(2, "00000000-0000-0000-0000-000000001002")
+    ];
+    const outbox = makeFakeOutbox(items);
+    vi.mocked(outbox.remove).mockRejectedValueOnce(new Error("synthetic quota failure"));
+    const apiClient = makeFakeApiClient((env) => Promise.resolve(env));
+
+    await expect(replayQueued(apiClient, outbox)).rejects.toThrow(/could not be removed from offline storage/);
+
+    // The create was not retried and the next item was not sent; the
+    // undeleted item keeps its stable id for an idempotent later replay.
+    expect(apiClient.createCase).toHaveBeenCalledTimes(1);
+    expect(await outbox.count()).toBe(2);
+    expect((await outbox.listQueued())[0].envelope.sync.stableId).toBe("00000000-0000-0000-0000-000000001001");
+  });
+
   it("returns zeros when queue is empty", async () => {
     const outbox = makeFakeOutbox([]);
     const apiClient = makeFakeApiClient((env) => Promise.resolve(env));

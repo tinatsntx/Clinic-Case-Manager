@@ -287,6 +287,124 @@ describe("App offline outbox", () => {
     expect(screen.queryByText(/offline outbox/i)).not.toBeInTheDocument();
   });
 
+  it.each(["unavailable", "transaction aborted"])("shows %s storage failure and keeps the form editable", async (failure) => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    const api = makeApi({ createCase: vi.fn().mockRejectedValue(new TypeError("Failed to fetch")) });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = vi.mocked(openOutbox).mock.results.at(-1)!.value;
+    vi.mocked(outbox.enqueue).mockRejectedValueOnce(new Error(failure));
+    await userEvent.click(screen.getByRole("button", { name: /New Case/i }));
+    await userEvent.type(screen.getByLabelText("Provider"), "Synthetic Provider Retained");
+    await userEvent.type(screen.getByLabelText("Patient identifier"), "RETAINED, R9011");
+    await userEvent.type(screen.getByLabelText("Case type"), "Crown");
+    await userEvent.click(screen.getByRole("button", { name: /Save/i }));
+    await screen.findByText(/Offline storage could not save the case/);
+    expect(screen.queryByText(/Saved to offline outbox/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Provider")).toHaveValue("Synthetic Provider Retained");
+    expect(screen.getByLabelText("Patient identifier")).toHaveValue("RETAINED, R9011");
+    expect(screen.getByLabelText("Case type")).toHaveValue("Crown");
+    expect(screen.getByRole("button", { name: /^Save$/i })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+    await screen.findByText(/Saved to offline outbox/);
+    expect(api.createCase).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not display saved status while the durable enqueue is pending", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    const api = makeApi({ createCase: vi.fn().mockRejectedValue(new TypeError("Failed to fetch")) });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = vi.mocked(openOutbox).mock.results.at(-1)!.value;
+    let commit!: (id: number) => void;
+    vi.mocked(outbox.enqueue).mockImplementationOnce(() => new Promise<number>((resolve) => { commit = resolve; }));
+    await userEvent.click(screen.getByRole("button", { name: /New Case/i }));
+    await userEvent.type(screen.getByLabelText("Provider"), "Synthetic Provider Pending");
+    await userEvent.type(screen.getByLabelText("Patient identifier"), "PENDING, P9011");
+    await userEvent.type(screen.getByLabelText("Case type"), "Crown");
+    await userEvent.click(screen.getByRole("button", { name: /Save/i }));
+    await waitFor(() => expect(outbox.enqueue).toHaveBeenCalledOnce());
+    expect(screen.queryByText(/Saved to offline outbox/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Saving/i })).toBeDisabled();
+    // Counting can fail after a successful commit; the confirmed save remains valid.
+    vi.mocked(outbox.count).mockRejectedValueOnce(new Error("storage closed"));
+    await act(async () => { commit(1); });
+    await screen.findByText(/Saved to offline outbox/);
+    expect(screen.queryByText(/Save failed/)).not.toBeInTheDocument();
+  });
+
+  it("quota failure preserves the draft and enables retry", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:synthetic-quota");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    try {
+      const api = makeApi({ createCase: vi.fn().mockRejectedValue(new TypeError("Failed to fetch")) });
+      render(<App apiClient={api} initialSession={operatorSession} />);
+      await screen.findByText("CDL Dashboard");
+      const { openOutbox } = await import("../offline/caseOutbox");
+      const outbox = vi.mocked(openOutbox).mock.results.at(-1)!.value;
+      vi.mocked(outbox.enqueue).mockRejectedValueOnce(new DOMException("Synthetic quota exceeded", "QuotaExceededError"));
+      await userEvent.click(screen.getByRole("button", { name: /New Case/i }));
+      await userEvent.upload(
+        screen.getByLabelText("Add case slip photo (reference only)"),
+        new File(["synthetic-image-bytes"], "slip.jpg", { type: "image/jpeg" })
+      );
+      await userEvent.type(screen.getByLabelText("Provider"), "Synthetic Provider Quota");
+      await userEvent.type(screen.getByLabelText("Patient identifier"), "QUOTA, Q9011");
+      await userEvent.type(screen.getByLabelText("Case type"), "Crown");
+      await userEvent.click(screen.getByRole("button", { name: /Save/i }));
+
+      await screen.findByText(/Offline storage could not save the case/);
+      expect(screen.queryByText(/Saved to offline outbox/)).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Provider")).toHaveValue("Synthetic Provider Quota");
+      expect(screen.getByLabelText("Patient identifier")).toHaveValue("QUOTA, Q9011");
+      expect(screen.getByAltText("Case slip reference photo")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Save$/i })).toBeEnabled();
+
+      await userEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+      await screen.findByText(/Saved to offline outbox/);
+      expect(outbox.enqueue).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(outbox.enqueue).mock.calls[1][0].record.patientIdentifier).toBe("QUOTA, Q9011");
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("a count failure after a committed enqueue keeps the saved message and releases the form", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    const api = makeApi({ createCase: vi.fn().mockRejectedValue(new TypeError("Failed to fetch")) });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = vi.mocked(openOutbox).mock.results.at(-1)!.value;
+    await waitFor(() => expect(outbox.count).toHaveBeenCalled());
+    vi.mocked(outbox.count).mockRejectedValueOnce(new Error("synthetic count failure"));
+    await userEvent.click(screen.getByRole("button", { name: /New Case/i }));
+    await userEvent.type(screen.getByLabelText("Provider"), "Synthetic Provider Count");
+    await userEvent.type(screen.getByLabelText("Patient identifier"), "COUNT, C9011");
+    await userEvent.type(screen.getByLabelText("Case type"), "Crown");
+    await userEvent.click(screen.getByRole("button", { name: /Save/i }));
+
+    await screen.findByText(/Saved to offline outbox – will send when back online$/);
+    expect(outbox.enqueue).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Save failed|Offline storage could not save/)).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Save$/i })).toBeInTheDocument());
+  });
+
+  it("reports replay storage failures without an unhandled rejection", async () => {
+    const api = makeApi();
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = vi.mocked(openOutbox).mock.results.at(-1)!.value;
+    vi.mocked(outbox.listQueued).mockRejectedValueOnce(new Error("storage unavailable"));
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    await screen.findByText(/Queued cases could not be read or updated/);
+    expect(api.createCase).not.toHaveBeenCalled();
+  });
+
   it("online event triggers replay and shows summary", async () => {
     vi.stubGlobal("navigator", { ...navigator, onLine: false });
 

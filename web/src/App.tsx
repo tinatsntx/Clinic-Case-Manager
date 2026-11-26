@@ -809,20 +809,27 @@ function ClinicAppContent({
 
   // Keep outboxCount in sync whenever the outbox scope changes.
   useEffect(() => {
-    void outbox.count().then(setOutboxCount);
+    void outbox.count().then(setOutboxCount).catch(() => {
+      setOutboxCount(0);
+      setOutboxMessage("Offline saving is unavailable in this browser.");
+    });
   }, [outbox]);
 
   // Replay queued envelopes when the browser comes back online.
   useEffect(() => {
     async function handleOnline() {
-      const result = await replayQueued(apiClient, outbox);
-      setOutboxCount(result.remaining);
-      if (result.sent > 0 || result.conflicts > 0) {
-        const parts: string[] = [];
-        if (result.sent > 0) parts.push(`${result.sent} queued case${result.sent === 1 ? "" : "s"} sent`);
-        if (result.conflicts > 0) parts.push(`${result.conflicts} conflict${result.conflicts === 1 ? "" : "s"} (re-enter)`);
-        setOutboxMessage(parts.join("; "));
-        await refresh();
+      try {
+        const result = await replayQueued(apiClient, outbox);
+        setOutboxCount(result.remaining);
+        if (result.sent > 0 || result.conflicts > 0) {
+          const parts: string[] = [];
+          if (result.sent > 0) parts.push(`${result.sent} queued case${result.sent === 1 ? "" : "s"} sent`);
+          if (result.conflicts > 0) parts.push(`${result.conflicts} conflict${result.conflicts === 1 ? "" : "s"} (re-enter)`);
+          setOutboxMessage(parts.join("; "));
+          await refresh();
+        }
+      } catch {
+        setError("Queued cases could not be read or updated. Keep this page open and retry when offline storage is available.");
       }
     }
     window.addEventListener("online", handleOnline);
@@ -1145,14 +1152,17 @@ function ClinicAppContent({
 
   async function saveCase(payload: CDLCaseSyncEnvelope) {
     setConflict(null);
+    setError(null);
+    setOutboxMessage(null);
     try {
       const saved = selectedCase ? await apiClient.updateCase(payload.record.id, payload) : await apiClient.createCase(payload);
       await refresh();
       setRoute({ name: "detail", id: saved.record.id });
+      return true;
     } catch (err) {
       if (err instanceof ApiError && isConflict(err.body)) {
         setConflict(err.body);
-        return;
+        return false;
       }
       // For new cases only: if this is a network failure (TypeError from fetch)
       // and we are offline, queue the envelope locally for later replay.
@@ -1161,15 +1171,22 @@ function ClinicAppContent({
         err instanceof TypeError &&
         (navigator.onLine === false || !navigator.onLine)
       ) {
-        await outbox.enqueue(payload);
-        const nextCount = await outbox.count();
-        setOutboxCount(nextCount);
-        setOutboxMessage(`Saved to offline outbox – will send when back online (${nextCount} queued)`);
+        try {
+          await outbox.enqueue(payload);
+        } catch {
+          setError("Save failed. Offline storage could not save the case. Your entries are still here; keep this page open and retry.");
+          return false;
+        }
+        // A failed count must not turn a committed write into an apparent failure.
+        const nextCount = await outbox.count().catch(() => null);
+        if (nextCount !== null) setOutboxCount(nextCount);
+        setOutboxMessage(`Saved to offline outbox – will send when back online${nextCount === null ? "" : ` (${nextCount} queued)`}`);
         // Stay on the form (do not navigate) — the case is not on the backend yet.
         // The form's own setSaving(false) will be called by CaseFormPage after onSubmit resolves.
-        return;
+        return true;
       }
       setError("Save failed. The backend did not accept the case.");
+      return false;
     }
   }
 

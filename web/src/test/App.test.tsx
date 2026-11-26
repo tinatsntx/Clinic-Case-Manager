@@ -4235,6 +4235,40 @@ describe("Clinic Case Manager web app", () => {
     expect(api.listCases).not.toHaveBeenCalled();
   });
 
+  it("a doctor transfer stops sending and refreshes nothing once another account signs in", async () => {
+    const secondOperatorId = "synthetic-operator-b";
+    let settleFirstUpdate!: () => void;
+    const updateCase = vi
+      .fn()
+      .mockImplementationOnce((_id: string, payload: CDLCaseSyncEnvelope) => new Promise<CDLCaseSyncEnvelope>((resolve) => {
+        settleFirstUpdate = () => resolve(payload);
+      }))
+      .mockImplementation((_id: string, payload: CDLCaseSyncEnvelope) => Promise.resolve(payload));
+    const api = makeApi({
+      me: vi.fn().mockResolvedValue({ id: secondOperatorId, role: "operator", authMode: "dev" }),
+      listCases: vi.fn().mockResolvedValue(doctorCaseTransferCases()),
+      listDoctorContacts: vi.fn().mockResolvedValue(doctorCaseTransferContacts()),
+      updateCase
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: /Doctors/i }));
+    await screen.findByRole("heading", { name: "Doctors" });
+    await userEvent.click(screen.getByRole("button", { name: "Transfer active cases" }));
+    await userEvent.type(screen.getByLabelText("New doctor for all active cases"), "Dr Rodriguez");
+    await userEvent.click(screen.getByRole("button", { name: "Transfer 2 active cases" }));
+    await waitFor(() => expect(updateCase).toHaveBeenCalledTimes(1));
+
+    await signInAnotherAccountOnDashboard(secondOperatorId);
+    vi.mocked(api.listCases).mockClear();
+
+    await flushLateWork(settleFirstUpdate);
+
+    expect(updateCase).toHaveBeenCalledTimes(1);
+    expect(api.listCases).not.toHaveBeenCalled();
+    expect(screen.getByText("CDL Dashboard")).toBeInTheDocument();
+  });
+
   it("an iPhone import that commits after another account signs in runs no refresh for it", async () => {
     const secondOperatorId = "synthetic-operator-b";
     const api = makeApi({ me: vi.fn().mockResolvedValue({ id: secondOperatorId, role: "operator", authMode: "dev" }) });

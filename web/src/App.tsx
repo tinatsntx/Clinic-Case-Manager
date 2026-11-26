@@ -1377,8 +1377,13 @@ function ClinicAppContent({
       refreshStatus: "complete"
     };
     const timestamp = new Date().toISOString();
+    // Once another account owns the page, the rest of the transfer is not sent
+    // with this client, and the refresh below publishes nothing (superseded, so
+    // a still-mounted dialog reports the refresh as pending).
+    const ownsScope = () => currentOutboxRef.current.scopeKey === outbox.scopeKey;
 
     for (const assignment of assignments) {
+      if (!ownsScope()) break;
       const item = casesRef.current.find((candidate) => candidate.record.id === assignment.caseId);
       const sourceKey = doctorIdentityKey(assignment.sourceProviderName);
       const targetProviderName = assignment.targetProviderName.trim();

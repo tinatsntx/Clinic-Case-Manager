@@ -4191,6 +4191,61 @@ describe("Clinic Case Manager web app", () => {
     expect(api.getCase).not.toHaveBeenCalled();
   });
 
+  /** Signs the current account out, signs `userId` in and opens the Dashboard. */
+  async function signInAnotherAccountOnDashboard(userId: string) {
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    const user = await screen.findByLabelText("User");
+    await userEvent.clear(user);
+    await userEvent.type(user, userId);
+    await userEvent.click(screen.getByRole("button", { name: /Enter dashboard/ }));
+    await userEvent.click(within(await screen.findByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Dashboard" }));
+    await screen.findByText("CDL Dashboard");
+  }
+
+  async function flushLateWork(release: () => void) {
+    await act(async () => { release(); });
+    for (let step = 0; step < 4; step += 1) {
+      await act(async () => { await Promise.resolve(); });
+    }
+  }
+
+  it("an iPhone import that commits after another account signs in runs no refresh for it", async () => {
+    const secondOperatorId = "synthetic-operator-b";
+    const api = makeApi({ me: vi.fn().mockResolvedValue({ id: secondOperatorId, role: "operator", authMode: "dev" }) });
+    const committed = await api.commitIphoneBackup({} as never);
+    let settleCommit!: () => void;
+    vi.mocked(api.commitIphoneBackup).mockClear();
+    vi.mocked(api.commitIphoneBackup).mockImplementationOnce(() => new Promise((resolve) => {
+      settleCommit = () => resolve(committed);
+    }));
+    const user = userEvent.setup();
+    render(<App apiClient={api} initialSession={adminSession} />);
+    await screen.findByText("CDL Dashboard");
+    await user.click(screen.getByRole("button", { name: /Import Backup/i }));
+    const file = new File(
+      [JSON.stringify({ schemaVersion: 5, exportedAt: "2026-05-28T12:00:00Z", cdlCases: [{ patientId: "SYNTHETIC, S9999" }] })],
+      "metadata.json",
+      { type: "application/json" }
+    );
+    await user.upload(screen.getByLabelText(/iPhone metadata JSON file/i), file);
+    const previewButton = screen.getByRole("button", { name: /Preview import/i });
+    await waitFor(() => expect(previewButton).toBeEnabled());
+    await user.click(previewButton);
+    await screen.findByText("Dry-run summary");
+    await user.click(screen.getByRole("button", { name: /Import cases/i }));
+    await waitFor(() => expect(api.commitIphoneBackup).toHaveBeenCalledTimes(1));
+
+    await signInAnotherAccountOnDashboard(secondOperatorId);
+    vi.mocked(api.listCases).mockClear();
+    vi.mocked(api.health).mockClear();
+
+    await flushLateWork(settleCommit);
+
+    expect(api.listCases).not.toHaveBeenCalled();
+    expect(api.health).not.toHaveBeenCalled();
+    expect(screen.getByText("CDL Dashboard")).toBeInTheDocument();
+  });
+
   it("validates create form input", async () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");

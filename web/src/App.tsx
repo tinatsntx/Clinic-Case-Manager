@@ -534,6 +534,8 @@ function ClinicAppContent({
   }, [session?.userId]);
 
   const outbox = useMemo(() => openOutbox(outboxScopeKey), [outboxScopeKey]);
+  // The current account scope; see the outbox status effect below.
+  const currentOutboxRef = useRef(outbox);
   const updateTurnaroundSettings = useCallback((nextSettings: CdlTurnaroundRuleSettings) => {
     const sanitized = sanitizeCdlTurnaroundRuleSettings(nextSettings);
     saveCdlTurnaroundRuleSettings(sanitized);
@@ -701,8 +703,14 @@ function ClinicAppContent({
 
   const refreshWithOutcome = useCallback(async (): Promise<RefreshOutcome> => {
     if (!session || !session.backendVerified) return "skipped";
+    // A refresh captured by an earlier account (a late save, archive, transfer,
+    // import or walkover) publishes nothing to, and supersedes nothing of, the
+    // next account: the same account-scope check as saveCase.
+    const ownsScope = () => currentOutboxRef.current.scopeKey === outbox.scopeKey;
+    if (!ownsScope()) return "superseded";
     const refreshGeneration = refreshGenerationRef.current + 1;
     refreshGenerationRef.current = refreshGeneration;
+    const superseded = () => refreshGenerationRef.current !== refreshGeneration || !ownsScope();
     setError(null);
     setRefreshState("refreshing");
     try {
@@ -712,7 +720,7 @@ function ClinicAppContent({
         apiClient.getIphoneDashboardSnapshot(),
         apiClient.listDoctorContacts()
       ]);
-      if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
+      if (superseded()) return "superseded";
       const currentRoute = routeRef.current;
       const currentSelectedCase = selectedCaseRef.current;
       const isFormDirty = formDirtyRef.current;
@@ -728,20 +736,20 @@ function ClinicAppContent({
       if (currentRoute.name === "detail") {
         try {
           const item = await apiClient.getCase(currentRoute.id);
-          if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
+          if (superseded()) return "superseded";
           setSelectedCase(item);
           try {
             const audit = await apiClient.auditForCase(currentRoute.id);
-            if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
+            if (superseded()) return "superseded";
             setAuditEvents(audit);
             setAuditError(null);
           } catch {
-            if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
+            if (superseded()) return "superseded";
             setAuditEvents([]);
             setAuditError("Could not load activity. Case data is still available.");
           }
         } catch {
-          if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
+          if (superseded()) return "superseded";
           setSelectedCase(null);
           setAuditEvents([]);
           setAuditError(null);
@@ -755,15 +763,15 @@ function ClinicAppContent({
           setPendingFormUpdate(true);
         } else if (!isFormDirty && refreshedCase) {
           const item = await apiClient.getCase(currentRoute.id);
-          if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
+          if (superseded()) return "superseded";
           setSelectedCase(item);
           try {
             const audit = await apiClient.auditForCase(currentRoute.id);
-            if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
+            if (superseded()) return "superseded";
             setAuditEvents(audit);
             setAuditError(null);
           } catch {
-            if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
+            if (superseded()) return "superseded";
             setAuditEvents([]);
             setAuditError("Could not load activity. Case data is still available.");
           }
@@ -775,38 +783,38 @@ function ClinicAppContent({
 
       if (currentRoute.name === "patients") {
         await loadPatientsForSyncView(caseResult);
-        if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
+        if (superseded()) return "superseded";
         const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
-        if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
+        if (superseded()) return "superseded";
         setSyncTaskItems(taskItemsResult);
       } else if (currentRoute.name === "tasks") {
         const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
-        if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
+        if (superseded()) return "superseded";
         setSyncTaskItems(taskItemsResult);
         await loadPatientsForSyncView(caseResult);
-        if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
+        if (superseded()) return "superseded";
       } else if (currentRoute.name === "device-records") {
         const [, taskItemsResult, operationalAssetsResult] = await Promise.all([
           loadPatientsForSyncView(caseResult),
           loadOptionalSyncList(apiClient.listTaskItems()),
           loadOptionalSyncList(apiClient.listOperationalAssets())
         ]);
-        if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
+        if (superseded()) return "superseded";
         setSyncTaskItems(taskItemsResult);
         setSyncOperationalAssets(operationalAssetsResult);
       }
-      if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
+      if (superseded()) return "superseded";
       setRefreshState("idle");
       return "applied";
     } catch {
-      if (refreshGenerationRef.current !== refreshGeneration) return "superseded";
+      if (superseded()) return "superseded";
       setHealth(null);
       setStale(true);
       setRefreshState("failed");
       setError("Backend unavailable. Showing the last loaded view if one exists.");
       return "failed";
     }
-  }, [apiClient, loadPatientsForSyncView, session]);
+  }, [apiClient, loadPatientsForSyncView, outbox, session]);
 
   const refresh = useCallback(async (): Promise<void> => {
     await refreshWithOutcome();
@@ -822,7 +830,6 @@ function ClinicAppContent({
   // starts with no banner and a zero count, and a count from an earlier scope
   // never lands after it. currentOutboxRef lets a late save check that its
   // account scope is still the current one before publishing status.
-  const currentOutboxRef = useRef(outbox);
   useEffect(() => {
     currentOutboxRef.current = outbox;
     let current = true;

@@ -1,9 +1,15 @@
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { caseInsensitiveEnv, reportFailureNames, runCliInProcess } from "./helpers/caseInsensitiveEnv";
 
 type PhiGateModule = typeof import("../../scripts/web-sync-phi-production-gate.mjs");
+
+const syntheticImprovementHashSecret = "synthetic-improvement-hash-secret-for-tests";
 
 async function loadGate(): Promise<PhiGateModule> {
   return import("../../scripts/web-sync-phi-production-gate.mjs") as Promise<PhiGateModule>;
@@ -61,6 +67,7 @@ function validEnv(overrides: Record<string, string | undefined> = {}) {
     OIDC_AUTH_DIAGNOSTICS_ENABLED: "false",
     SEED_SYNTHETIC_DATA: "false",
     RUN_MIGRATIONS_ON_START: "false",
+    NODE_ENV: "production",
     ...overrides
   };
 }
@@ -72,6 +79,36 @@ async function run(overrides: Record<string, string | undefined> = {}) {
 
 function failureNames(result: { failures: Array<{ name: string }> }) {
   return result.failures.map((failure) => failure.name);
+}
+
+const gateScriptPath = fileURLToPath(new URL("../../scripts/web-sync-phi-production-gate.mjs", import.meta.url));
+
+function envFileText(fileEnv: Record<string, string | undefined>, extraLines: string[] = []) {
+  const lines = Object.entries(fileEnv)
+    .filter(([, value]) => value !== undefined)
+    .map(([key, value]) => `${key}=${value}`);
+  return `${[...lines, ...extraLines].join("\n")}\n`;
+}
+
+// Runs the gate CLI with --env-file holding `fileText` verbatim and only PATH plus `shellEnv` as the reviewer's shell.
+function runGateCli(fileText: string, shellEnv: Record<string, string>) {
+  const directory = mkdtempSync(join(tmpdir(), "ccm-phi-gate-cli-"));
+  try {
+    const envFile = join(directory, "target.env");
+    writeFileSync(envFile, fileText);
+    const result = spawnSync(process.execPath, [gateScriptPath, "--env-file", envFile], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH ?? "", ...shellEnv }
+    });
+    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+function cliFailureNames(stdout: string) {
+  const failed = stdout.split("Failed checks:")[1] ?? "";
+  return [...failed.matchAll(/^- ([A-Z0-9_]+):/gmu)].map((match) => match[1]);
 }
 
 describe("PHI production resource gate", () => {
@@ -134,23 +171,160 @@ describe("PHI production resource gate", () => {
     expect(failureNames(result)).toContain("IPHONE_SYNC_ENABLED");
   });
 
-  it("fails if the backend iPhone bidirectional sync API is enabled", async () => {
-    const result = await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "true" });
+  // Tina Whatley's decision of Nov 23, 2026, 12:57 PM CT (relayed by Casey) allows
+  // IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true in this gate, recognizing her 2026-06-02 approval.
+  it("passes with the backend iPhone bidirectional sync API explicitly enabled or disabled", async () => {
+    for (const flag of ["true", "TRUE", "True", "1", "yes", "ON", "false", "0", "no", "off"]) {
+      const result = await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: flag });
 
-    expect(result.ok).toBe(false);
-    expect(failureNames(result)).toContain("IPHONE_BIDIRECTIONAL_SYNC_ENABLED");
+      expect(result.ok, flag).toBe(true);
+      expect(result.failures, flag).toEqual([]);
+    }
   });
 
-  it("fails if the bounded improvement runtime is enabled or unspecified", async () => {
-    expect(failureNames(await run({ IMPROVEMENT_SYSTEM_ENABLED: "true" }))).toContain("IMPROVEMENT_SYSTEM_ENABLED");
-    expect(failureNames(await run({ IMPROVEMENT_SYSTEM_ENABLED: undefined }))).toContain("IMPROVEMENT_SYSTEM_ENABLED");
+  it("rejects whitespace-padded truthy iPhone bidirectional sync flags that config.ts reads as disabled", async () => {
+    for (const flag of [" true ", "true ", " true", "\ttrue", " 1 ", " yes", "on\n"]) {
+      const result = await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: flag });
+
+      expect(result.ok, JSON.stringify(flag)).toBe(false);
+      expect(failureNames(result)).toEqual(["IPHONE_BIDIRECTIONAL_SYNC_ENABLED"]);
+      expect(result.failures[0].action).toContain("Remove surrounding whitespace");
+    }
   });
 
-  it("requires the backend iPhone bidirectional sync API to be explicitly disabled", async () => {
-    const result = await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: undefined });
+  it("keeps the explicit-false report for the iPhone bidirectional sync flag unchanged", async () => {
+    const { formatReport } = await loadGate();
+    const disabled = formatReport(await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "false" }));
+
+    expect(disabled).toContain("Status: PASS");
+    expect(disabled).not.toContain("IPHONE_BIDIRECTIONAL_SYNC_ENABLED");
+  });
+
+  it("passes with the bounded improvement runtime disabled", async () => {
+    const result = await run();
+    expect(result.ok).toBe(true);
+    expect((await run({ IMPROVEMENT_HASH_SECRET: "too-short" })).ok).toBe(true);
+  });
+
+  it("allows the bounded improvement runtime only with a valid hash secret", async () => {
+    const result = await run({
+      IMPROVEMENT_SYSTEM_ENABLED: "true",
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.failures).toEqual([]);
+  });
+
+  it("passes a valid improvement switch-on with the recorded production iPhone bidirectional sync setting", async () => {
+    // docs/web-sync/phi-production-runbook.md records IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true on the PHI backend
+    // since 2026-06-02; that recorded env now passes with a valid improvement hash secret.
+    const result = await run({
+      IMPROVEMENT_SYSTEM_ENABLED: "true",
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+      IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "true"
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.failures).toEqual([]);
+  });
+
+  it("still requires IPHONE_SYNC_ENABLED=false when iPhone bidirectional sync is enabled", async () => {
+    const result = await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "true", IPHONE_SYNC_ENABLED: "true" });
 
     expect(result.ok).toBe(false);
-    expect(failureNames(result)).toContain("IPHONE_BIDIRECTIONAL_SYNC_ENABLED");
+    expect(failureNames(result)).toEqual(["IPHONE_SYNC_ENABLED"]);
+  });
+
+  it("fails the enabled improvement runtime without a hash secret", async () => {
+    for (const secret of [undefined, "", "   "]) {
+      const result = await run({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: secret });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toContain("IMPROVEMENT_HASH_SECRET");
+      expect(failureNames(result)).not.toContain("IMPROVEMENT_SYSTEM_ENABLED");
+    }
+  });
+
+  it("fails the enabled improvement runtime with a short hash secret", async () => {
+    const thirtyOne = "s".repeat(31);
+    for (const secret of ["too-short", thirtyOne, `  ${thirtyOne}       `]) {
+      const result = await run({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: secret });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toContain("IMPROVEMENT_HASH_SECRET");
+    }
+    expect((await run({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: "s".repeat(32) })).ok).toBe(true);
+  });
+
+  it("rejects whitespace-padded truthy improvement flags that config.ts reads as disabled", async () => {
+    for (const flag of [" true ", "true ", " true", "\ttrue", " 1 ", " yes", "on\n"]) {
+      const result = await run({
+        IMPROVEMENT_SYSTEM_ENABLED: flag,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+      });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toEqual(["IMPROVEMENT_SYSTEM_ENABLED"]);
+      expect(result.failures[0].action).toContain("Remove surrounding whitespace");
+    }
+    for (const flag of ["TRUE", "True", "1", "yes", "ON"]) {
+      const result = await run({
+        IMPROVEMENT_SYSTEM_ENABLED: flag,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+      });
+
+      expect(result.ok).toBe(true);
+    }
+  });
+
+  it("still requires the improvement flag to be explicit", async () => {
+    for (const flag of [undefined, "maybe"]) {
+      const result = await run({
+        IMPROVEMENT_SYSTEM_ENABLED: flag,
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+      });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toContain("IMPROVEMENT_SYSTEM_ENABLED");
+    }
+  });
+
+  it("keeps other gates closed when the improvement runtime is enabled", async () => {
+    for (const name of ["BACKEND_EXPORT_ENABLED", "CASEPROOF_ACCOUNTS_ENABLED"]) {
+      const result = await run({
+        IMPROVEMENT_SYSTEM_ENABLED: "true",
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        [name]: "true"
+      });
+
+      expect(result.ok).toBe(false);
+      expect(failureNames(result)).toContain(name);
+    }
+  });
+
+  it("never reports the improvement hash secret", async () => {
+    const { formatReport, runPhiProductionGate } = await loadGate();
+    for (const secret of [syntheticImprovementHashSecret, "short-improvement-secret"]) {
+      const result = runPhiProductionGate(validEnv({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: secret }));
+      const report = formatReport(result);
+
+      expect(report).not.toContain(secret);
+      expect(JSON.stringify(result)).not.toContain(secret);
+      if (secret !== syntheticImprovementHashSecret) {
+        expect(report).toContain("IMPROVEMENT_HASH_SECRET");
+      }
+    }
+  });
+
+  it("requires the backend iPhone bidirectional sync API flag to be set explicitly", async () => {
+    for (const flag of [undefined, "", "   ", "enabled", "maybe", "2"]) {
+      const result = await run({ IPHONE_BIDIRECTIONAL_SYNC_ENABLED: flag });
+
+      expect(result.ok, JSON.stringify(flag)).toBe(false);
+      expect(failureNames(result)).toEqual(["IPHONE_BIDIRECTIONAL_SYNC_ENABLED"]);
+      expect(result.failures[0].action).toContain("Set IPHONE_BIDIRECTIONAL_SYNC_ENABLED explicitly");
+    }
   });
 
   it("fails if lab work log runtime flags are enabled without a separate owner window", async () => {
@@ -527,6 +701,312 @@ describe("PHI production resource gate", () => {
       expect(failureNames(result)).toContain("PHI_DATABASE_NAME");
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  // Astra round 11 P1: with --env-file on the enabled path, the reviewed file alone must supply the hash secret and
+  // the other improvement-relevant variables; a shell-only value fails by name and never prints its value.
+  it("fails an enabled --env-file target when only the reviewer's shell supplies an improvement-relevant variable", () => {
+    const enabledFile: Record<string, string | undefined> = validEnv({
+      IMPROVEMENT_SYSTEM_ENABLED: "true",
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+    });
+
+    const control = runGateCli(envFileText(enabledFile), {});
+    expect(control.status, control.stdout + control.stderr).toBe(0);
+    expect(control.stdout).toContain("Status: PASS");
+
+    // The Astra repro: the file omits the secret and only the shell has a valid one.
+    const shellSecret = runGateCli(envFileText({ ...enabledFile, IMPROVEMENT_HASH_SECRET: undefined }), {
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+    });
+    expect(shellSecret.status, shellSecret.stdout).toBe(1);
+    expect(cliFailureNames(shellSecret.stdout)).toEqual(["IMPROVEMENT_HASH_SECRET", "IMPROVEMENT_HASH_SECRET"]);
+    expect(shellSecret.stdout).toContain("IMPROVEMENT_HASH_SECRET is set only in the reviewer's shell");
+    expect(shellSecret.stdout + shellSecret.stderr).not.toContain(syntheticImprovementHashSecret);
+
+    // A shell-only flag, PHI target, database declaration, or DATABASE_URL also fails and is named first.
+    for (const name of [
+      "IMPROVEMENT_SYSTEM_ENABLED",
+      "PHI_API_ORIGIN",
+      "PHI_WEB_ORIGIN",
+      "PHI_CORS_ORIGIN",
+      "PHI_ENTRA_REDIRECT_URI",
+      "PHI_BACKEND_ORIGIN",
+      "PHI_DATABASE_NAME",
+      "PHI_API_ORIGIN_POINTS_TO_PHI_BACKEND"
+    ]) {
+      const value = enabledFile[name] as string;
+      const outcome = runGateCli(envFileText({ ...enabledFile, [name]: undefined }), { [name]: value });
+      expect(outcome.status, name + outcome.stdout).toBe(1);
+      expect(cliFailureNames(outcome.stdout)[0], name).toBe(name);
+    }
+    const shellDatabaseUrl = ["postgres://ccm_sync_phi", "synthetic-db-password@db.example.invalid:5432/ccm"].join(":");
+    const shellOnlyDatabase = runGateCli(envFileText(enabledFile), { DATABASE_URL: shellDatabaseUrl, PGHOST: "db.example.invalid" });
+    expect(cliFailureNames(shellOnlyDatabase.stdout)).toEqual(["DATABASE_URL", "PGHOST"]);
+    for (const fragment of ["synthetic-db-password", "db.example.invalid", "ccm_sync_phi"]) {
+      expect(shellOnlyDatabase.stdout + shellOnlyDatabase.stderr).not.toContain(fragment);
+    }
+
+    // The disabled path keeps the documented merge.
+    const disabled = runGateCli(envFileText(validEnv()), { IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret, PGHOST: "db.example.invalid" });
+    expect(disabled.status, disabled.stdout + disabled.stderr).toBe(0);
+  });
+
+  // Astra round 12 P1: on the enabled --env-file path every gate check is evaluated against the reviewed file alone,
+  // so an approval or confirmation flag that only the reviewer's shell supplies can never satisfy it.
+  it("evaluates every enabled --env-file check against the file alone, naming each shell-only variable", () => {
+    const enabledFile: Record<string, string | undefined> = validEnv({
+      IMPROVEMENT_SYSTEM_ENABLED: "true",
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+    });
+    expect(runGateCli(envFileText(enabledFile), {}).status).toBe(0);
+
+    // The Astra repro: the file omits the per-deploy owner go/no-go and only the shell confirms it.
+    const shellGoNoGo = runGateCli(envFileText({ ...enabledFile, PHI_OWNER_GO_NO_GO_CONFIRMED: undefined }), {
+      PHI_OWNER_GO_NO_GO_CONFIRMED: "true"
+    });
+    expect(shellGoNoGo.status, shellGoNoGo.stdout).toBe(1);
+    expect(cliFailureNames(shellGoNoGo.stdout)).toEqual(["PHI_OWNER_GO_NO_GO_CONFIRMED", "PHI_OWNER_GO_NO_GO_CONFIRMED"]);
+    expect(shellGoNoGo.stdout).toContain("PHI_OWNER_GO_NO_GO_CONFIRMED is set only in the reviewer's shell");
+    expect(shellGoNoGo.stdout).toContain("Owner go/no-go must be signed before PHI entry.");
+
+    // A file value still overrides a conflicting shell value, and an unread shell-only variable is not a finding.
+    expect(runGateCli(envFileText(enabledFile), { PHI_OWNER_GO_NO_GO_CONFIRMED: "false", AUTH_MODE: "token" }).status).toBe(0);
+    expect(runGateCli(envFileText(enabledFile), { SYNTHETIC_UNRELATED_REVIEWER_SETTING: "1" }).status).toBe(0);
+
+    // Generalised: moving ANY variable of the passing file to the shell fails, and the first finding names it.
+    for (const [name, value] of Object.entries(enabledFile)) {
+      if (value === undefined) continue;
+      const outcome = runGateCli(envFileText({ ...enabledFile, [name]: undefined }), { [name]: value });
+      expect(outcome.status, name + outcome.stdout).toBe(1);
+      expect(cliFailureNames(outcome.stdout)[0], name).toBe(name);
+      expect(outcome.stdout, name).toContain(`${name} is set only in the reviewer's shell`);
+      expect(outcome.stdout + outcome.stderr, name).not.toContain(syntheticImprovementHashSecret);
+    }
+
+    // The disabled path keeps the documented merge: a shell-only approval still counts there.
+    const disabled = runGateCli(envFileText({ ...validEnv(), PHI_OWNER_GO_NO_GO_CONFIRMED: undefined }), {
+      PHI_OWNER_GO_NO_GO_CONFIRMED: "true"
+    });
+    expect(disabled.status, disabled.stdout + disabled.stderr).toBe(0);
+  });
+
+  // Astra round 13 P1: the standalone gate requires NODE_ENV=production on the enabled path, read from the reviewed
+  // file alone. Omitting it (the backend boots as development) or setting another value fails by name.
+  it("requires NODE_ENV=production in the reviewed --env-file when the improvement runtime is enabled", () => {
+    const enabledFile: Record<string, string | undefined> = validEnv({
+      IMPROVEMENT_SYSTEM_ENABLED: "true",
+      IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret
+    });
+    const control = runGateCli(envFileText(enabledFile), {});
+    expect(control.status, control.stdout + control.stderr).toBe(0);
+
+    // The Astra repro: the file omits NODE_ENV and only the reviewer's shell supplies production.
+    const shellOnly = runGateCli(envFileText({ ...enabledFile, NODE_ENV: undefined }), { NODE_ENV: "production" });
+    expect(shellOnly.status, shellOnly.stdout).toBe(1);
+    expect(cliFailureNames(shellOnly.stdout)).toEqual(["NODE_ENV", "NODE_ENV"]);
+    expect(shellOnly.stdout).toContain("NODE_ENV is set only in the reviewer's shell");
+    expect(shellOnly.stdout).toContain("Set NODE_ENV=production");
+
+    // Omitted everywhere: the backend defaults to development.
+    const omitted = runGateCli(envFileText({ ...enabledFile, NODE_ENV: undefined }), {});
+    expect(omitted.status, omitted.stdout).toBe(1);
+    expect(cliFailureNames(omitted.stdout)).toEqual(["NODE_ENV"]);
+
+    // The Astra repro: the file explicitly sets a non-production NODE_ENV, even with production in the shell.
+    for (const nodeEnv of ["staging", "development", "test", ""]) {
+      for (const shellEnv of [{}, { NODE_ENV: "production" }]) {
+        const outcome = runGateCli(envFileText({ ...enabledFile, NODE_ENV: nodeEnv }), shellEnv);
+        expect(outcome.status, nodeEnv + outcome.stdout).toBe(1);
+        expect(cliFailureNames(outcome.stdout), nodeEnv).toEqual(["NODE_ENV"]);
+      }
+    }
+
+    // The disabled path is unchanged: the standalone gate does not check NODE_ENV there.
+    const disabled = runGateCli(envFileText({ ...validEnv(), NODE_ENV: "staging" }), {});
+    expect(disabled.status, disabled.stdout + disabled.stderr).toBe(0);
+  });
+
+  it("requires NODE_ENV=production for the enabled improvement runtime without --env-file", async () => {
+    for (const nodeEnv of [undefined, "", "staging", "development"]) {
+      const result = await run({
+        IMPROVEMENT_SYSTEM_ENABLED: "true",
+        IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret,
+        NODE_ENV: nodeEnv
+      });
+      expect(result.ok, String(nodeEnv)).toBe(false);
+      expect(failureNames(result), String(nodeEnv)).toEqual(["NODE_ENV"]);
+    }
+    expect((await run({ NODE_ENV: undefined })).ok).toBe(true);
+  });
+
+  // Astra round 18 P1: on Windows a shell-only lowercase "pgoptions" is PGOPTIONS to pg, so the enabled --env-file
+  // review must report it by name (never its value) although the gate itself never reads PGOPTIONS.
+  it("reports a shell-only lowercase pgoptions under Windows env-name semantics on the enabled --env-file path", async () => {
+    const { main } = await loadGate();
+    const startupOptions = "-c role=ccm_sync_prod_rehearsal";
+    const fileText = envFileText(
+      validEnv({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret })
+    );
+
+    const control = runCliInProcess(main, caseInsensitiveEnv({}), { fileText, platform: "win32" });
+    expect(control.status, control.stdout).toBe(0);
+
+    const windows = runCliInProcess(main, caseInsensitiveEnv({ pgoptions: startupOptions }), { fileText, platform: "win32" });
+    expect(windows.status, windows.stdout).toBe(1);
+    expect(reportFailureNames(windows.stdout)).toEqual(["pgoptions"]);
+    expect(windows.stdout).toContain("pgoptions is set only in the reviewer's shell");
+    expect(windows.stdout).toContain("the shell's pgoptions is PGOPTIONS");
+    expect(windows.stdout).not.toContain(startupOptions);
+    expect(windows.stdout).not.toContain(syntheticImprovementHashSecret);
+
+    // A shell-only lowercase improvement variable is named the same way.
+    const lowercaseSecret = runCliInProcess(
+      main,
+      caseInsensitiveEnv({ improvement_hash_secret: syntheticImprovementHashSecret }),
+      {
+        fileText: envFileText(validEnv({ IMPROVEMENT_SYSTEM_ENABLED: "true" })),
+        platform: "win32"
+      }
+    );
+    expect(reportFailureNames(lowercaseSecret.stdout)).toEqual(["improvement_hash_secret", "IMPROVEMENT_HASH_SECRET"]);
+    expect(lowercaseSecret.stdout).not.toContain(syntheticImprovementHashSecret);
+
+    // A file entry spelled in another case covers the shell variable on Windows (file overrides shell).
+    const coveredByFile = runCliInProcess(main, caseInsensitiveEnv({ PGOPTIONS: startupOptions }), {
+      fileText: envFileText(validEnv({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: syntheticImprovementHashSecret }), [
+        "pgoptions="
+      ]),
+      platform: "win32"
+    });
+    expect(coveredByFile.status, coveredByFile.stdout).toBe(0);
+
+    // pg on POSIX reads only the exact PGOPTIONS name, so a lowercase shell entry stays inert there.
+    const posix = runCliInProcess(main, { pgoptions: startupOptions }, { fileText, platform: "linux" });
+    expect(posix.status, posix.stdout).toBe(0);
+  });
+
+  // The disabled path's documented "file overrides shell" merge follows the same Windows name rule.
+  it("merges a lowercase shell variable under Windows env-name semantics on the disabled --env-file path", async () => {
+    const { main } = await loadGate();
+    const fileText = envFileText(validEnv({ RUN_MIGRATIONS_ON_START: undefined }));
+
+    const windows = runCliInProcess(main, caseInsensitiveEnv({ run_migrations_on_start: "true" }), { fileText, platform: "win32" });
+    expect(windows.status, windows.stdout).toBe(1);
+    expect(reportFailureNames(windows.stdout)).toEqual(["RUN_MIGRATIONS_ON_START"]);
+
+    const posix = runCliInProcess(main, { run_migrations_on_start: "true" }, { fileText, platform: "linux" });
+    expect(posix.status, posix.stdout).toBe(0);
+  });
+
+  // Astra round 18 P2: the standalone CLI checks the process environment in place, so on Windows (case-insensitive
+  // process.env) a valid secret stored as "improvement_hash_secret" is honored, as config.ts would read it.
+  it("checks the CLI process environment in place so a case-insensitive lowercase improvement_hash_secret is honored", async () => {
+    const { main } = await loadGate();
+    const lowercaseSecret = {
+      IMPROVEMENT_SYSTEM_ENABLED: "true",
+      IMPROVEMENT_HASH_SECRET: undefined,
+      improvement_hash_secret: syntheticImprovementHashSecret
+    };
+    expect(caseInsensitiveEnv(validEnv(lowercaseSecret)).IMPROVEMENT_HASH_SECRET).toBe(syntheticImprovementHashSecret);
+
+    const accepted = runCliInProcess(main, caseInsensitiveEnv(validEnv(lowercaseSecret)));
+    expect(accepted.status, accepted.stdout).toBe(0);
+    expect(accepted.stdout).toContain("Status: PASS");
+    expect(accepted.stdout).not.toContain(syntheticImprovementHashSecret);
+
+    // Control: a plain-object copy (what spreading process.env produces) loses the lookup and fails by name only.
+    const copied = runCliInProcess(main, { ...caseInsensitiveEnv(validEnv(lowercaseSecret)) });
+    expect(copied.status, copied.stdout).toBe(1);
+    expect(reportFailureNames(copied.stdout)).toEqual(["IMPROVEMENT_HASH_SECRET"]);
+    expect(copied.stdout).not.toContain(syntheticImprovementHashSecret);
+  });
+
+  // Astra round 11 P1: the gate parses --env-file with the backend's own dotenv, so an unquoted inline comment does
+  // not count toward IMPROVEMENT_HASH_SECRET's length, while a quoted secret keeps its literal "#".
+  it("parses --env-file with the backend's dotenv semantics for inline comments and quoted '#'", async () => {
+    const { loadEnvFile } = await loadGate();
+    const dotenv = createRequire(import.meta.url)("dotenv") as { parse: (source: string) => Record<string, string> };
+    const shortSecret = "s5ynt";
+    const hashQuotedSecret = "synthetic#improvement#hash#secret-0001";
+    const commentLine = `IMPROVEMENT_HASH_SECRET=${shortSecret} # synthetic comment that is long enough to pass the old length check`;
+    const quotedLine = `IMPROVEMENT_HASH_SECRET="${hashQuotedSecret}"`;
+
+    const directory = mkdtempSync(join(tmpdir(), "ccm-phi-gate-dotenv-"));
+    try {
+      for (const line of [commentLine, quotedLine, "A=abc#def", "export B='x#y' # comment"]) {
+        const envFile = join(directory, "target.env");
+        writeFileSync(envFile, `${line}\n`);
+        expect(loadEnvFile(envFile), line).toEqual(dotenv.parse(`${line}\n`));
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+
+    const enabledFile = validEnv({ IMPROVEMENT_SYSTEM_ENABLED: "true" });
+    const inlineComment = runGateCli(envFileText(enabledFile, [commentLine]), {});
+    expect(inlineComment.status, inlineComment.stdout).toBe(1);
+    expect(cliFailureNames(inlineComment.stdout)).toEqual(["IMPROVEMENT_HASH_SECRET"]);
+    expect(inlineComment.stdout + inlineComment.stderr).not.toContain(shortSecret);
+
+    const quoted = runGateCli(envFileText(enabledFile, [quotedLine]), {});
+    expect(quoted.status, quoted.stdout + quoted.stderr).toBe(0);
+    expect(quoted.stdout + quoted.stderr).not.toContain(hashQuotedSecret);
+  });
+
+  // Astra round 19 P1: dotenv.parse keeps an embedded NUL while the backend's dotenv.populate truncates the value at
+  // that byte, so a secret measured as 36 characters by the gate would be 3 characters in config.ts. The shared
+  // loader rejects NUL in any value, naming only the variable.
+  // Astra round 20 P2: only NUL is rejected. Other control characters (U+0001, U+007F, U+0085, ...) survive into
+  // process.env intact and config.ts accepts them, so the loader must accept them too.
+  it("rejects an --env-file value containing NUL, naming only the variable, and accepts other control characters", async () => {
+    const { loadEnvFile } = await loadGate();
+    const beforeNul = "q7z";
+    const afterNul = "synthetic-after-nul-value-000032";
+    expect(afterNul).toHaveLength(32);
+    const enabledFile = validEnv({ IMPROVEMENT_SYSTEM_ENABLED: "true", IMPROVEMENT_HASH_SECRET: undefined });
+
+    // Positive control: the same file with the bytes after the NUL as the secret passes, and a quoted multiline or
+    // tab-containing value is still accepted (process.env carries those intact).
+    const control = runGateCli(envFileText({ ...enabledFile, IMPROVEMENT_HASH_SECRET: afterNul }, ['SYNTHETIC_NOTE="line one\nline\ttwo"']), {});
+    expect(control.status, control.stdout + control.stderr).toBe(0);
+
+    // The Astra repro: three characters, a NUL byte, then 32 more.
+    const nulSecret = runGateCli(envFileText({ ...enabledFile, IMPROVEMENT_HASH_SECRET: `${beforeNul}\u0000${afterNul}` }), {});
+    expect(nulSecret.status, nulSecret.stdout + nulSecret.stderr).toBe(1);
+    expect(nulSecret.stdout).not.toContain("Status: PASS");
+    expect(nulSecret.stderr).toContain("FAIL: The --env-file value of IMPROVEMENT_HASH_SECRET contains a NUL character.");
+    for (const fragment of [beforeNul, afterNul, "\u0000"]) {
+      expect(nulSecret.stdout + nulSecret.stderr).not.toContain(fragment);
+    }
+
+    // A backend-valid secret holding U+0001, U+007F, and U+0085 (trimmed length 34) passes the enabled gate.
+    const controlSecret = `${afterNul.slice(0, 16)}\u0001\u007f${afterNul.slice(16)}\u0085`;
+    expect(controlSecret.trim()).toHaveLength(35);
+    const controlSecretRun = runGateCli(envFileText({ ...enabledFile, IMPROVEMENT_HASH_SECRET: controlSecret }), {});
+    expect(controlSecretRun.status, controlSecretRun.stdout + controlSecretRun.stderr).toBe(0);
+    expect(controlSecretRun.stdout).toContain("Status: PASS");
+    expect(controlSecretRun.stdout + controlSecretRun.stderr).not.toContain(afterNul.slice(0, 16));
+
+    // Non-NUL control characters in any value, quoted or not, load unchanged.
+    const directory = mkdtempSync(join(tmpdir(), "ccm-phi-gate-control-"));
+    try {
+      const envFile = join(directory, "target.env");
+      for (const [line, name, expected] of [
+        ["SYNTHETIC_FLAG=a\u0001b", "SYNTHETIC_FLAG", "a\u0001b"],
+        ['SYNTHETIC_ESC="x\u001by"', "SYNTHETIC_ESC", "x\u001by"],
+        ["SYNTHETIC_DEL='x\u007fy'", "SYNTHETIC_DEL", "x\u007fy"],
+        ["SYNTHETIC_C1=x\u0085y", "SYNTHETIC_C1", "x\u0085y"]
+      ]) {
+        writeFileSync(envFile, `OK_VALUE=fine\n${line}\n`);
+        expect(loadEnvFile(envFile), line).toEqual({ OK_VALUE: "fine", [name]: expected });
+      }
+      // Only the NUL-bearing variables are named; the control-character value C does not make the list.
+      writeFileSync(envFile, `A=x\u0000y\nB=fine\nC="p\u0002q"\nD=r\u0000s\n`);
+      expect(() => loadEnvFile(envFile)).toThrow("The --env-file value of A, D contains a NUL character.");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
     }
   });
 

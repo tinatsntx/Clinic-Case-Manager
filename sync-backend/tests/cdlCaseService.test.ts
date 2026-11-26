@@ -298,7 +298,7 @@ describe("CDLCaseService archive transitions", () => {
         role: "operator",
         sourceClient: "iphone-sync",
         timestamp: archived!.sync.updatedAt,
-        changedFields: ["deletedAt"]
+        changedFields: ["deletedAt", "baseSyncVersion:4", "syncVersion:5", "clientId:iphone-test"]
       })
     ]);
     expect(await service.archiveCaseFromIPhone(uuid(1), 4, actorFor("operator"), "iphone-test")).toBeNull();

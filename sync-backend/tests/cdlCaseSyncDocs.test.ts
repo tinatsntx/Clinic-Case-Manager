@@ -47,6 +47,12 @@ describe("bidirectional CDL sync docs", () => {
     expect(contract).toContain("including any value above `9007199254740991`, such as `9007199254740992`");
     expect(contract).toContain("is likewise rejected as `invalid_change`");
     expect(contract).toContain("a repeated iPhone archive from the same push client and actor");
-    expect(contract).toContain("the phone gets a `backend_deleted` conflict and an `iphone_sync_conflict` history entry");
+    expect(contract).not.toContain("The iPhone retry match uses the tombstone's sync fields");
+    expect(contract).toContain("The iPhone retry decision uses server-owned history, never the case's sync fields");
+    expect(contract).toContain("`baseSyncVersion:<base>`, `syncVersion:<base + 1>`, and `clientId:<push clientId>`");
+    expect(contract).toContain("ties broken by audit `id` descending; `iphone_sync_conflict` entries are ignored");
+    expect(contract).toContain("a later `batch_update`, `update`, or `soft_restore`");
+    expect(contract).toContain("an `iphone_sync_archive` entry missing any of these details, such as a legacy entry written before this release");
+    expect(contract).toContain("A phone whose identical archive retry spans the upgrade therefore gets a `backend_deleted` conflict");
   });
 });

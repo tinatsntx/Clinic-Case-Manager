@@ -1,4 +1,4 @@
-import { auditActions, type AuditEvent, type CDLCaseSyncEnvelope, type StoredIPhoneDashboardSnapshot } from "../types";
+import { auditActions, type AuditAction, type AuditEvent, type CDLCaseSyncEnvelope, type StoredIPhoneDashboardSnapshot } from "../types";
 import type { DoctorContactEnvelope } from "../validation/doctorContact";
 import type { LabWorkLogEnvelope } from "../validation/labWorkLog";
 import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
@@ -164,6 +164,18 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
       .filter((event) => !recordId || event.recordId === recordId)
       .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
       .map(clone);
+  }
+
+  async latestAuditEventForCase(recordId: string, excludeActions: readonly AuditAction[] = []): Promise<AuditEvent | null> {
+    let latest: AuditEvent | null = null;
+    for (const event of this.auditEvents) {
+      if (event.recordId !== recordId || excludeActions.includes(event.action)) continue;
+      // Same order as PostgreSQL: timestamp DESC, then id DESC.
+      if (!latest || event.timestamp > latest.timestamp || (event.timestamp === latest.timestamp && event.id > latest.id)) {
+        latest = event;
+      }
+    }
+    return latest ? clone(latest) : null;
   }
 
   async getIPhoneDashboardSnapshot(): Promise<StoredIPhoneDashboardSnapshot | null> {

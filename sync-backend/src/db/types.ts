@@ -1,4 +1,4 @@
-import type { AuditEvent, CDLCaseSyncEnvelope, StoredIPhoneDashboardSnapshot, UpdateSource } from "../types";
+import type { AuditAction, AuditEvent, CDLCaseSyncEnvelope, StoredIPhoneDashboardSnapshot, UpdateSource } from "../types";
 import type { LabWorkLogEnvelope } from "../validation/labWorkLog";
 import type { IPhoneBackupImportSummary } from "../services/iphoneBackupImportService";
 
@@ -77,6 +77,12 @@ export interface CaseStore {
   readCaseSyncPage(options: CaseSyncPageOptions): Promise<CaseSyncPage>;
   addAuditEvent(event: AuditEvent): Promise<void>;
   listAuditEvents(recordId?: string): Promise<AuditEvent[]>;
+  /**
+   * The most recent audit event for one record, ignoring `excludeActions`, or null. Ordered by the
+   * server-assigned audit `timestamp`, newest first, with `id` (descending) as a deterministic
+   * tie-break; uses audit_events_record_id_idx (record_id, timestamp DESC).
+   */
+  latestAuditEventForCase(recordId: string, excludeActions?: readonly AuditAction[]): Promise<AuditEvent | null>;
   getIPhoneDashboardSnapshot(): Promise<StoredIPhoneDashboardSnapshot | null>;
   saveIPhoneDashboardSnapshot(snapshot: StoredIPhoneDashboardSnapshot): Promise<StoredIPhoneDashboardSnapshot>;
   createImportSession(session: IPhoneImportSessionRecord): Promise<IPhoneImportSessionRecord>;

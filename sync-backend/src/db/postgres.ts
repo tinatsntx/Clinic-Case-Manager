@@ -1,5 +1,6 @@
 import { Pool } from "pg";
 import type {
+  AuditAction,
   AuditEvent,
   CDLCaseSyncEnvelope,
   IPhoneDashboardCounts,
@@ -1042,6 +1043,17 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
       [recordId ?? null]
     );
     return result.rows.map(rowToAuditEvent);
+  }
+
+  async latestAuditEventForCase(recordId: string, excludeActions: readonly AuditAction[] = []): Promise<AuditEvent | null> {
+    const result = await this.pool.query(
+      `SELECT * FROM audit_events
+       WHERE record_id = $1 AND NOT (action = ANY($2::text[]))
+       ORDER BY timestamp DESC, id DESC
+       LIMIT 1`,
+      [recordId, [...excludeActions]]
+    );
+    return result.rows[0] ? rowToAuditEvent(result.rows[0]) : null;
   }
 
   async getIPhoneDashboardSnapshot(): Promise<StoredIPhoneDashboardSnapshot | null> {

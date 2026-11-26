@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { CaseStore, CaseSyncPage } from "../db/types";
 import type { Actor, AuditEvent, CDLCaseRecord, CDLCaseSyncEnvelope, IPhoneDashboardSnapshot, StoredIPhoneDashboardSnapshot } from "../types";
 import { cdlCaseEnvelopeSchema } from "../validation/cdlCase";
-import { CDLCaseService, ForbiddenError } from "./cdlCaseService";
+import { CDLCaseService, ForbiddenError, iphoneArchiveAuditDetails } from "./cdlCaseService";
 
 const metadataRecordId = "00000000-0000-0000-0000-000000000000";
 const sourceClient = "iphone-sync";
@@ -279,42 +279,6 @@ function normalizeIncomingEnvelope(
   };
 }
 
-/**
- * An archived case reports unchanged only when its tombstone is this same phone change already
- * applied (an earlier retry or an overlapping identical push): the last write must be the iPhone
- * archive transition itself (`deletedAt === updatedAt`, `updateSource: "iphone"`), made by this
- * push's client (`sourceDeviceId === clientId`) and actor (`updatedByUserId === actor.id`), from
- * exactly the phone's base version. A web admin archive (`updateSource: "web"`) or another client's
- * archive of the same base version is a real `backend_deleted` conflict.
- */
-function matchingArchiveTombstone(
-  archived: CDLCaseSyncEnvelope,
-  change: PushChangeBase,
-  clientId: string,
-  actor: Actor
-): { accepted: IPhoneSyncAcceptedChange } | null {
-  const sync = archived.sync;
-  if (
-    !sync.deletedAt ||
-    sync.deletedAt !== sync.updatedAt ||
-    sync.baseSyncVersion !== change.baseSyncVersion ||
-    sync.updateSource !== "iphone" ||
-    sync.sourceDeviceId !== clientId ||
-    sync.updatedByUserId !== actor.id
-  ) {
-    return null;
-  }
-  return {
-    accepted: {
-      stableId: archived.sync.stableId,
-      operation: "archive",
-      status: "unchanged",
-      syncVersion: archived.sync.syncVersion,
-      tombstone: tombstoneFor(archived)
-    }
-  };
-}
-
 export class CDLCaseSyncService {
   private readonly caseService: CDLCaseService;
   private fenceWait: { xid: string; since: number; warned: boolean } | null = null;
@@ -526,7 +490,7 @@ export class CDLCaseSyncService {
       return { rejected: { stableId: change.stableId, operation: change.operation, error: "not_found" } };
     }
     if (current.sync.deletedAt) {
-      return matchingArchiveTombstone(current, change, clientId, actor) ?? { conflict: conflictFor(current, change, "backend_deleted") };
+      return (await this.archiveRetry(current, change, clientId, actor)) ?? { conflict: conflictFor(current, change, "backend_deleted") };
     }
     if (change.baseSyncVersion !== current.sync.syncVersion) {
       const reason = Date.parse(current.sync.updatedAt) > Date.parse(change.clientUpdatedAt) ? "backend_newer" : "sync_version_mismatch";
@@ -547,7 +511,7 @@ export class CDLCaseSyncService {
       if (latest.sync.deletedAt) {
         // If this same phone change won the version-checked update in an overlapping request, report
         // unchanged; any other archive (web admin, another client) is a backend_deleted conflict.
-        return matchingArchiveTombstone(latest, change, clientId, actor) ?? { conflict: conflictFor(latest, change, "backend_deleted") };
+        return (await this.archiveRetry(latest, change, clientId, actor)) ?? { conflict: conflictFor(latest, change, "backend_deleted") };
       }
       return { conflict: conflictFor(latest, change, "sync_version_mismatch") };
     }
@@ -558,6 +522,45 @@ export class CDLCaseSyncService {
         status: "archived",
         syncVersion: saved.sync.syncVersion,
         tombstone: tombstoneFor(saved)
+      }
+    };
+  }
+
+  /**
+   * An archived case reports unchanged only when this same phone change already archived it (an
+   * earlier retry, or an overlapping identical push that won the version-checked write). The
+   * evidence is server-owned, never the case's sync fields (a generic write can carry those
+   * forward): the case's latest audit event, ignoring `iphone_sync_conflict` rows (rejected
+   * attempts that change nothing), must be the `iphone_sync_archive` transition by this actor that
+   * recorded this push's `clientId` and moved the case from the change's `baseSyncVersion` to the
+   * current `syncVersion`. Any later write (`batch_update`, `update`, `soft_restore`, ...), a web
+   * archive, another client or actor, or a legacy row without the client and version details is a
+   * `backend_deleted` conflict.
+   */
+  private async archiveRetry(
+    archived: CDLCaseSyncEnvelope,
+    change: PushChangeBase,
+    clientId: string,
+    actor: Actor
+  ): Promise<{ accepted: IPhoneSyncAcceptedChange } | null> {
+    if (!archived.sync.deletedAt || archived.sync.syncVersion !== change.baseSyncVersion + 1) {
+      return null;
+    }
+    const latest = await this.store.latestAuditEventForCase(archived.sync.stableId, ["iphone_sync_conflict"]);
+    if (
+      latest?.action !== "iphone_sync_archive" ||
+      latest.actorId !== actor.id ||
+      !iphoneArchiveAuditDetails(change.baseSyncVersion, clientId).every((detail) => latest.changedFields.includes(detail))
+    ) {
+      return null;
+    }
+    return {
+      accepted: {
+        stableId: archived.sync.stableId,
+        operation: "archive",
+        status: "unchanged",
+        syncVersion: archived.sync.syncVersion,
+        tombstone: tombstoneFor(archived)
       }
     };
   }

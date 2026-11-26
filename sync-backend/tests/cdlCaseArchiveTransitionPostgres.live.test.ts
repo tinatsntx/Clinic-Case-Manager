@@ -13,7 +13,9 @@
  * key or audit_events_action_check violation) rolls the case update back. Also proves that a
  * stale version above the integer range is a clean version miss (no 22003 binding error), and that
  * overlapping identical iPhone archives report one archived and one unchanged with no conflict,
- * while a web admin archive or another phone client's archive racing the phone is a conflict.
+ * while a web admin archive or another phone client's archive racing the phone is a conflict, and
+ * that the retry decision reads the case's latest audit row (not its sync fields), so a batch edit
+ * after the archive, or a legacy archive row without client and version details, is a conflict.
  */
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
@@ -296,5 +298,137 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
       "iphone_sync_archive",
       "iphone_sync_conflict"
     ]);
+  });
+
+  it("records the push client and versions on the iPhone archive row and reads the latest case audit event deterministically", async () => {
+    const current = await syntheticCase();
+    const sync = new CDLCaseSyncService(store, 100, 1_048_576);
+    const operator = { id: liveOperatorId, role: "operator" as const, authMode: "dev" as const };
+
+    const pushed = await sync.push(
+      {
+        clientId: "iphone-live-test",
+        changes: [{ stableId: current.sync.stableId, baseSyncVersion: 1, clientUpdatedAt: new Date().toISOString(), operation: "archive" }]
+      },
+      operator
+    );
+
+    expect(pushed.accepted).toEqual([expect.objectContaining({ status: "archived", syncVersion: 2 })]);
+    const archiveRow = await store.latestAuditEventForCase(current.sync.stableId);
+    expect(archiveRow).toMatchObject({
+      action: "iphone_sync_archive",
+      actorId: liveOperatorId,
+      sourceClient: "iphone-sync",
+      changedFields: ["deletedAt", "baseSyncVersion:1", "syncVersion:2", "clientId:iphone-live-test"]
+    });
+
+    // Same server timestamp: id DESC breaks the tie; excluded actions are skipped.
+    const tieTimestamp = new Date(Date.parse(archiveRow!.timestamp) + 1000).toISOString();
+    const row = (id: string, action: AuditEvent["action"]): AuditEvent => ({
+      id,
+      actorId: liveOperatorId,
+      role: "operator",
+      action,
+      recordId: current.sync.stableId,
+      sourceClient: "iphone-sync",
+      timestamp: tieTimestamp,
+      changedFields: []
+    });
+    await store.addAuditEvent(row("00000000-0000-4000-8000-00000000d002", "batch_update"));
+    await store.addAuditEvent(row("00000000-0000-4000-8000-00000000d001", "update"));
+    expect((await store.latestAuditEventForCase(current.sync.stableId))!.id).toBe("00000000-0000-4000-8000-00000000d002");
+    expect((await store.latestAuditEventForCase(current.sync.stableId, ["batch_update"]))!.id).toBe("00000000-0000-4000-8000-00000000d001");
+    expect((await store.latestAuditEventForCase(current.sync.stableId, ["batch_update", "update"]))!.id).toBe(archiveRow!.id);
+    expect(await store.latestAuditEventForCase(randomUUID())).toBeNull();
+  });
+
+  it("reports a conflict, not unchanged, when a legacy batch edit of the archived case lands before the phone archives that version", async () => {
+    const current = await syntheticCase();
+    const sync = new CDLCaseSyncService(store, 100, 1_048_576);
+    const operator = { id: liveOperatorId, role: "operator" as const, authMode: "dev" as const };
+    const archive = (baseSyncVersion: number) =>
+      sync.push(
+        {
+          clientId: "iphone-live-test",
+          changes: [{ stableId: current.sync.stableId, baseSyncVersion, clientUpdatedAt: new Date().toISOString(), operation: "archive" }]
+        },
+        operator
+      );
+
+    expect((await archive(1)).accepted).toEqual([expect.objectContaining({ status: "archived", syncVersion: 2 })]);
+    const tombstoneCase = (await store.getCase(current.sync.stableId))!;
+    const batch = await new CDLCaseService(store).batchSync(
+      [{ ...tombstoneCase, record: { ...tombstoneCase.record, priority: "urgent" }, sync: { ...tombstoneCase.sync, baseSyncVersion: 2 } }],
+      operator
+    );
+    expect(batch.accepted).toHaveLength(1);
+    expect((await store.getCase(current.sync.stableId))!.sync).toMatchObject({
+      syncVersion: 3,
+      deletedAt: tombstoneCase.sync.deletedAt,
+      updatedAt: tombstoneCase.sync.updatedAt,
+      updateSource: "iphone",
+      sourceDeviceId: "iphone-live-test",
+      updatedByUserId: liveOperatorId
+    });
+
+    const pushed = await archive(2);
+
+    expect(pushed.accepted).toEqual([]);
+    expect(pushed.conflicts).toEqual([
+      expect.objectContaining({ stableId: current.sync.stableId, operation: "archive", reason: "backend_deleted", serverSyncVersion: 3, clientBaseSyncVersion: 2 })
+    ]);
+    expect((await store.listAuditEvents(current.sync.stableId)).map((event) => event.action).sort()).toEqual([
+      "batch_update",
+      "iphone_sync_archive",
+      "iphone_sync_conflict"
+    ]);
+  });
+
+  it("treats a retry against a legacy iphone_sync_archive row without the client or version details as a conflict", async () => {
+    const sync = new CDLCaseSyncService(store, 100, 1_048_576);
+    const operator = { id: liveOperatorId, role: "operator" as const, authMode: "dev" as const };
+    const seed = syntheticSeedCases[0];
+
+    for (const changedFields of [["deletedAt"], ["deletedAt", "clientId:iphone-live-test"]]) {
+      const stableId = randomUUID();
+      createdIds.push(stableId);
+      const archivedAt = new Date().toISOString();
+      // Case sync fields that look exactly like this phone's archive; only the history row is legacy.
+      const legacy = await store.saveCase({
+        ...seed,
+        record: { ...seed.record, id: stableId, patientIdentifier: "SYNTHETIC, S9044" },
+        sync: {
+          ...seed.sync,
+          stableId,
+          syncVersion: 2,
+          baseSyncVersion: 1,
+          updatedAt: archivedAt,
+          deletedAt: archivedAt,
+          updateSource: "iphone",
+          sourceDeviceId: "iphone-live-test",
+          updatedByUserId: liveOperatorId
+        }
+      });
+      expect(legacy!.sync.deletedAt).toBe(archivedAt);
+      await store.addAuditEvent({
+        id: randomUUID(),
+        actorId: liveOperatorId,
+        role: "operator",
+        action: "iphone_sync_archive",
+        recordId: stableId,
+        sourceClient: "iphone-sync",
+        timestamp: archivedAt,
+        changedFields
+      });
+
+      const pushed = await sync.push(
+        { clientId: "iphone-live-test", changes: [{ stableId, baseSyncVersion: 1, clientUpdatedAt: new Date().toISOString(), operation: "archive" }] },
+        operator
+      );
+
+      expect(pushed.accepted).toEqual([]);
+      expect(pushed.conflicts).toEqual([expect.objectContaining({ stableId, operation: "archive", reason: "backend_deleted" })]);
+      expect((await store.listAuditEvents(stableId)).map((event) => event.action).sort()).toEqual(["iphone_sync_archive", "iphone_sync_conflict"]);
+    }
   });
 });

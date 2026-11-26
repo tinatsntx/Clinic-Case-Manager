@@ -8,6 +8,7 @@ import {
   rowToTaskItemEnvelope,
   type QueryablePool
 } from "../src/db/postgres";
+import { MemoryCaseStore } from "../src/db/memoryStore";
 import { syntheticSeedCases } from "../src/db/seedData";
 import type { LabWorkLogEnvelope } from "../src/validation/labWorkLog";
 import type { DoctorContactEnvelope } from "../src/validation/doctorContact";
@@ -16,7 +17,7 @@ import type { PatientEnvelope } from "../src/validation/patient";
 import type { TaskItemEnvelope } from "../src/validation/taskItem";
 import type { OperationalAssetEnvelope } from "../src/validation/operationalAsset";
 import type { CaseArchiveTransition } from "../src/db/types";
-import type { CDLCaseSyncEnvelope, IPhoneDashboardCounts, StoredIPhoneDashboardSnapshot } from "../src/types";
+import type { AuditEvent, CDLCaseSyncEnvelope, IPhoneDashboardCounts, StoredIPhoneDashboardSnapshot } from "../src/types";
 
 class CapturingPool implements QueryablePool {
   readonly queries: { text: string; values?: unknown[] }[] = [];
@@ -1227,5 +1228,40 @@ describe("PostgresCaseStore archive transitions", () => {
       /transition timestamp/u
     );
     expect(pool.queries).toEqual([]);
+  });
+});
+
+describe("latest case audit event read", () => {
+  const recordId = syntheticSeedCases[0].sync.stableId;
+
+  function event(id: string, action: AuditEvent["action"], timestamp: string, eventRecordId = recordId): AuditEvent {
+    return { id, actorId: "synthetic-operator", role: "operator", action, recordId: eventRecordId, sourceClient: "iphone-sync", timestamp, changedFields: [] };
+  }
+
+  it("reads one row per case through the record_id/timestamp index with a deterministic id tie-break", async () => {
+    const pool = new ScriptedPool([[{ id: uuid(9), actor_id: "synthetic-operator", role: "operator", action: "iphone_sync_archive", record_id: recordId, source_client: "iphone-sync", timestamp: iso(5), changed_fields: ["deletedAt"] }], []]);
+    const store = new PostgresCaseStore("postgresql://unused", pool);
+
+    expect(await store.latestAuditEventForCase(recordId, ["iphone_sync_conflict"])).toMatchObject({ id: uuid(9), action: "iphone_sync_archive", changedFields: ["deletedAt"] });
+    expect(await store.latestAuditEventForCase(recordId)).toBeNull();
+
+    const sql = pool.queries[0].text.replace(/\s+/gu, " ").trim();
+    expect(sql).toBe("SELECT * FROM audit_events WHERE record_id = $1 AND NOT (action = ANY($2::text[])) ORDER BY timestamp DESC, id DESC LIMIT 1");
+    expect(pool.queries[0].values).toEqual([recordId, ["iphone_sync_conflict"]]);
+    expect(pool.queries[1].values).toEqual([recordId, []]);
+  });
+
+  it("orders the memory store the same way: newest timestamp, then highest id, skipping excluded actions and other records", async () => {
+    const store = new MemoryCaseStore();
+    await store.addAuditEvent(event("00000000-0000-4000-8000-0000000000e2", "iphone_sync_archive", iso(10)));
+    await store.addAuditEvent(event("00000000-0000-4000-8000-0000000000e3", "batch_update", iso(10)));
+    await store.addAuditEvent(event("00000000-0000-4000-8000-0000000000e1", "update", iso(10)));
+    await store.addAuditEvent(event("00000000-0000-4000-8000-0000000000e4", "iphone_sync_conflict", iso(11)));
+    await store.addAuditEvent(event("00000000-0000-4000-8000-0000000000e5", "soft_restore", iso(12), syntheticSeedCases[1].sync.stableId));
+
+    expect((await store.latestAuditEventForCase(recordId))!.id).toBe("00000000-0000-4000-8000-0000000000e4");
+    expect((await store.latestAuditEventForCase(recordId, ["iphone_sync_conflict"]))!.id).toBe("00000000-0000-4000-8000-0000000000e3");
+    expect((await store.latestAuditEventForCase(recordId, ["iphone_sync_conflict", "batch_update", "update"]))!.action).toBe("iphone_sync_archive");
+    expect(await store.latestAuditEventForCase(uuid(77))).toBeNull();
   });
 });

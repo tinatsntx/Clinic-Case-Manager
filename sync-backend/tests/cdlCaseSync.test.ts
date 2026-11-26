@@ -1228,7 +1228,7 @@ describe("iPhone CDL case archive transition", () => {
         role: "operator",
         sourceClient: "iphone-sync",
         timestamp: tombstone.updatedAt,
-        changedFields: ["deletedAt"]
+        changedFields: ["deletedAt", "baseSyncVersion:1", "syncVersion:2", "clientId:iphone-test-device"]
       })
     ]);
     expect(tombstone.deletedAt).toBe(tombstone.updatedAt);
@@ -1384,7 +1384,137 @@ describe("iPhone CDL case archive transition", () => {
     expect(other.json().accepted).toEqual([]);
     expect(other.json().conflicts).toEqual([expect.objectContaining({ stableId: uuid(1), reason: "backend_deleted" })]);
     expect((await caseHistory(store, uuid(1))).map((event) => event.action).sort()).toEqual(["iphone_sync_archive", "iphone_sync_conflict"]);
+    // The other client's rejected attempt changed nothing, so the first client's retry is still its own archive.
+    const retry = await push(app, archiveChange(envelope(1), 1));
+    expect(retry.json().conflicts).toEqual([]);
+    expect(retry.json().accepted).toEqual([expect.objectContaining({ stableId: uuid(1), status: "unchanged", syncVersion: 2 })]);
+    expect((await caseHistory(store, uuid(1))).map((event) => event.action).sort()).toEqual(["iphone_sync_archive", "iphone_sync_conflict"]);
     await app.close();
+  });
+
+  it("reports a conflict when the same phone client archives again as a different actor", async () => {
+    const store = new MemoryCaseStore([envelope(1)]);
+    const app = appWithStore(store);
+
+    const first = await push(app, archiveChange(envelope(1), 1));
+    const asAdmin = await push(app, archiveChange(envelope(1), 1), adminHeaders);
+
+    expect(first.json().accepted[0].status).toBe("archived");
+    expect(asAdmin.json().accepted).toEqual([]);
+    expect(asAdmin.json().conflicts).toEqual([expect.objectContaining({ stableId: uuid(1), reason: "backend_deleted" })]);
+    expect((await caseHistory(store, uuid(1))).map((event) => event.action).sort()).toEqual(["iphone_sync_archive", "iphone_sync_conflict"]);
+    await app.close();
+  });
+
+  it("reports a conflict, not unchanged, when a legacy batch edit of the archived case lands before the phone archives that version", async () => {
+    const store = new MemoryCaseStore([envelope(1)]);
+    const app = appWithStore(store);
+
+    const archived = await push(app, archiveChange(envelope(1), 1));
+    expect(archived.json().accepted[0]).toMatchObject({ status: "archived", syncVersion: 2 });
+    // The legacy batch writer accepts the archived envelope as-is (its phone sync metadata and
+    // updatedAt included), carries the archive forward, and advances the version.
+    const tombstoneCase = (await store.getCase(uuid(1)))!;
+    const batch = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/batch",
+      headers: operatorHeaders,
+      payload: { cases: [{ ...tombstoneCase, record: { ...tombstoneCase.record, priority: "urgent" }, sync: { ...tombstoneCase.sync, baseSyncVersion: 2 } }] }
+    });
+    expect(batch.json().accepted).toHaveLength(1);
+    const edited = (await store.getCase(uuid(1)))!;
+    expect(edited.record.priority).toBe("urgent");
+    expect(edited.sync).toMatchObject({
+      syncVersion: 3,
+      baseSyncVersion: 2,
+      deletedAt: tombstoneCase.sync.deletedAt,
+      updatedAt: tombstoneCase.sync.updatedAt,
+      updateSource: "iphone",
+      sourceDeviceId: "iphone-test-device",
+      updatedByUserId: "synthetic-operator"
+    });
+
+    const response = await push(app, archiveChange(edited, 2));
+
+    expect(response.json().accepted).toEqual([]);
+    expect(response.json().conflicts).toEqual([
+      expect.objectContaining({ stableId: uuid(1), operation: "archive", reason: "backend_deleted", serverSyncVersion: 3, clientBaseSyncVersion: 2 })
+    ]);
+    expect((await store.getCase(uuid(1)))!.sync.syncVersion).toBe(3);
+    expect((await caseHistory(store, uuid(1))).map((event) => event.action).sort()).toEqual([
+      "batch_update",
+      "iphone_sync_archive",
+      "iphone_sync_conflict"
+    ]);
+    await app.close();
+  });
+
+  describe("legacy (pre-043) iphone_sync_archive history rows", () => {
+    const archivedAt = iso(40);
+    const operatorActor = "synthetic-operator";
+
+    /** A case archived from base 1 to version 2 before this release; history rows are added by the caller. */
+    function legacyArchivedStore(sync: Partial<CDLCaseSyncEnvelope["sync"]>) {
+      const store = new MemoryCaseStore([
+        envelope(1, {
+          sync: {
+            ...envelope(1).sync,
+            syncVersion: 2,
+            baseSyncVersion: 1,
+            updatedAt: archivedAt,
+            deletedAt: archivedAt,
+            updatedByUserId: operatorActor,
+            ...sync
+          }
+        })
+      ]);
+      const legacyRow = (id: string, action: "soft_delete" | "iphone_sync_archive", sourceClient: string, changedFields: string[]) =>
+        store.addAuditEvent({ id, actorId: operatorActor, role: "operator", action, recordId: uuid(1), sourceClient, timestamp: archivedAt, changedFields });
+      return { store, legacyRow };
+    }
+
+    async function retryAgainst(store: MemoryCaseStore) {
+      const app = appWithStore(store);
+      const response = await push(app, archiveChange(envelope(1), 1));
+      const history = (await caseHistory(store, uuid(1))).map((event) => event.action).sort();
+      await app.close();
+      return { body: response.json(), history };
+    }
+
+    it("treats a retry against a legacy row that never recorded the client as a conflict", async () => {
+      // As deployed before 043: softDeleteCase persisted updateSource "web" and wrote soft_delete,
+      // then the push wrote iphone_sync_archive with sourceClient "iphone-sync" and only deletedAt.
+      const deployed = legacyArchivedStore({ updateSource: "web" });
+      await deployed.legacyRow("00000000-0000-4000-8000-00000000c001", "soft_delete", "iphone-test-device", ["deletedAt"]);
+      await deployed.legacyRow("00000000-0000-4000-8000-00000000c002", "iphone_sync_archive", "iphone-sync", ["deletedAt"]);
+      // The same legacy history row, but case sync fields that look exactly like this phone's archive.
+      const lookalike = legacyArchivedStore({ updateSource: "iphone", sourceDeviceId: "iphone-test-device" });
+      await lookalike.legacyRow("00000000-0000-4000-8000-00000000c003", "iphone_sync_archive", "iphone-sync", ["deletedAt"]);
+
+      for (const { store } of [deployed, lookalike]) {
+        const { body, history } = await retryAgainst(store);
+        expect(body.accepted).toEqual([]);
+        expect(body.conflicts).toEqual([
+          expect.objectContaining({ stableId: uuid(1), operation: "archive", reason: "backend_deleted", serverSyncVersion: 2, clientBaseSyncVersion: 1 })
+        ]);
+        expect(history).toContain("iphone_sync_conflict");
+        expect((await store.getCase(uuid(1)))!.sync).toMatchObject({ syncVersion: 2, deletedAt: archivedAt });
+      }
+    });
+
+    it("treats a retry against a row with the client but without the version details as a conflict", async () => {
+      const withClient = legacyArchivedStore({ updateSource: "iphone", sourceDeviceId: "iphone-test-device" });
+      await withClient.legacyRow("00000000-0000-4000-8000-00000000c004", "iphone_sync_archive", "iphone-sync", [
+        "deletedAt",
+        "clientId:iphone-test-device"
+      ]);
+
+      const { body, history } = await retryAgainst(withClient.store);
+
+      expect(body.accepted).toEqual([]);
+      expect(body.conflicts).toEqual([expect.objectContaining({ stableId: uuid(1), operation: "archive", reason: "backend_deleted" })]);
+      expect(history).toEqual(["iphone_sync_archive", "iphone_sync_conflict"]);
+    });
   });
 
   it("rejects a phone archive base version above Number.MAX_SAFE_INTEGER as invalid_change", async () => {

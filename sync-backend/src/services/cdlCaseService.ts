@@ -36,6 +36,18 @@ interface ArchiveTransitionRequest {
   sourceClient: string;
   updateSource: UpdateSource;
   sourceDeviceId: string | null;
+  /** Extra `changedFields` entries recorded on the transition's audit row. */
+  auditDetails?: string[];
+}
+
+/**
+ * Extra `changedFields` entries on an `iphone_sync_archive` audit row, after `deletedAt`: the
+ * server-owned record of which push client archived which version. CDLCaseSyncService matches a
+ * retried phone archive against these, never against the case's own sync fields (a generic write
+ * can carry those forward). The transition always moves `baseSyncVersion` to `baseSyncVersion + 1`.
+ */
+export function iphoneArchiveAuditDetails(baseSyncVersion: number, clientId: string): string[] {
+  return [`baseSyncVersion:${baseSyncVersion}`, `syncVersion:${baseSyncVersion + 1}`, `clientId:${clientId}`];
 }
 
 export class SyncConflictError extends Error {
@@ -267,7 +279,8 @@ export class CDLCaseService {
       action: "iphone_sync_archive",
       sourceClient: "iphone-sync",
       updateSource: "iphone",
-      sourceDeviceId: clientId
+      sourceDeviceId: clientId,
+      auditDetails: iphoneArchiveAuditDetails(baseSyncVersion, clientId)
     });
     return saved;
   }
@@ -349,7 +362,14 @@ export class CDLCaseService {
       timestamp,
       updateSource: request.updateSource,
       sourceDeviceId: request.sourceDeviceId,
-      audit: auditEvent(request.actor, request.action, request.stableId, request.sourceClient, ["deletedAt"], timestamp)
+      audit: auditEvent(
+        request.actor,
+        request.action,
+        request.stableId,
+        request.sourceClient,
+        ["deletedAt", ...(request.auditDetails ?? [])],
+        timestamp
+      )
     });
     return { saved, timestamp };
   }

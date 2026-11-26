@@ -104,3 +104,14 @@ Recent merges, from GitHub metadata: PR 170 was merged into `eddie/improvement-r
 2. **Pan-color auto-select without card bounds (confirmed).** See `stash-0` (a). This is a candidate for the Stage 1 card baseline, because a wrong pan color can auto-map a doctor.
 3. **Claims gap.** PRs 162, 163, 169 and 170 came from `eddie/*` branches and were merged by the `tinatsntx` GitHub account, with no matching claims in the handoff. PR 172 (same branch family) was updated today. Git cannot establish who operated those sessions. Under the lane rules, that work needs a lane assignment and claims in the lane files.
 4. **A possible personal document** sits in `stash-2`'s untracked artifacts (finding noted above).
+
+## Addendum · 2026-11-26 (main moved to `200ba681`)
+
+Two PRs from `eddie/*` branches merged to `main` after the governance push, both by the `tinatsntx` account. Web Sync CI passed on both heads: [45731259676](https://github.com/tinatsntx/Clinic-Case-Manager/actions/runs/45731259676) for `52607660` and [45848961063](https://github.com/tinatsntx/Clinic-Case-Manager/actions/runs/45848961063) for `200ba681`.
+
+- **PR 172** (`52607660`, merged 2026-11-26T00:47:34Z) adds the aggregate-only friction digest endpoint and the weekly review spec.
+- **PR 173** (`200ba681`, merged 2026-11-26T15:25:28Z) reconciles the `7ce4d0bd` release line onto `main`:
+  - Migrations 041 and 042 land byte-identical to `eddie/improvement-release-bd83734` (blobs `3ba6af4b` and `febc3f47`).
+  - The CI ledger expectation is now 42.
+  - The server capture-age cap is now 180 days and is checked per batch inside the store, so **Finding 1 is fixed on the backend**: an event inside the phone's 179-day window is no longer rejected for age.
+- **Claims gap continues (Finding 3).** Neither PR has a lane claim. PR 173 edits the shared files `sync-backend/src/config.ts` and `.github/workflows/web-sync-ci.yml`, and the Backend-lane files `sync-backend/src/routes/sync.ts`, `sync-backend/src/db/migrate.ts` and `sync-backend/tests/cdlCaseSync.test.ts`, without an integration-owner claim. No clinic lane was writing at the time, so nothing conflicted. These are recorded after the fact in `shared-files.md`. From now on, Eddie's Backend or iPhone paths need a claim before the edit.

@@ -149,6 +149,7 @@ export function CaseFormPage({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [photoResetKey, setPhotoResetKey] = useState(0);
+  const [discardScanKey, setDiscardScanKey] = useState(0);
   const validation = useMemo(() => {
     if (!record.providerName.trim()) return "Provider is required.";
     if (!patientPattern.test(record.patientIdentifier)) return "Patient identifier must match LAST, I####.";
@@ -252,6 +253,8 @@ export function CaseFormPage({
   }
 
   function clearScanFills() {
+    // Clearing wins over a scan still in flight: its result is discarded.
+    setDiscardScanKey((key) => key + 1);
     setRecord((current) => {
       const next = { ...current };
       for (const [key, beforeValue] of Object.entries(aiFillMap) as [keyof CDLCaseRecord, string | null][]) {
@@ -383,6 +386,7 @@ export function CaseFormPage({
         onExtracted={handleExtracted}
         onExtract={handleExtract}
         onScanStart={() => { editedDuringScanRef.current = new Set(); }}
+        discardScanKey={discardScanKey}
       />
 
       {hasAiFills ? (

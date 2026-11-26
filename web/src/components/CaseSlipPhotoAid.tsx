@@ -241,6 +241,8 @@ export interface CaseSlipPhotoAidProps {
   onExtract?: (payload: ExtractCasePayload) => Promise<ExtractResponse | null>;
   /** Called once when a scan starts, before any extraction request. */
   onScanStart?: () => void;
+  /** When this key changes, a pending scan is discarded and never fills the form; the photo stays. */
+  discardScanKey?: number;
 }
 
 export function CaseSlipPhotoAid({
@@ -249,7 +251,8 @@ export function CaseSlipPhotoAid({
   currentDraftFields,
   onExtracted,
   onExtract,
-  onScanStart
+  onScanStart,
+  discardScanKey
 }: CaseSlipPhotoAidProps) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -302,6 +305,10 @@ export function CaseSlipPhotoAid({
   useEffect(() => {
     if (!extractAvailable) invalidateScan();
   }, [extractAvailable]);
+
+  useEffect(() => {
+    if (discardScanKey) invalidateScan();
+  }, [discardScanKey]);
 
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];

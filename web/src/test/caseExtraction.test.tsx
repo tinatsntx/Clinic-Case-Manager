@@ -713,6 +713,29 @@ describe("CaseFormPage scan-and-fill behaviour", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
+  it("'Clear scan fills' discards a scan still in flight", async () => {
+    let resolveSecond!: (value: ExtractResponse) => void;
+    const extractCaseFields = vi.fn()
+      .mockResolvedValueOnce(makeExtractResponse())
+      .mockImplementationOnce(() => new Promise((done) => { resolveSecond = done; }));
+    renderFormPage({ apiClient: makeApiClient({ extractCaseFields }) as never });
+    fireEvent.change(screen.getByLabelText("Add case slip photo (reference only)"), { target: { files: [syntheticImageFile()] } });
+    fireEvent.click(screen.getByRole("button", { name: /scan photo and fill/i }));
+    await waitFor(() => expect(screen.getByLabelText(/Provider/i)).toHaveValue("Dr. Jones"));
+
+    fireEvent.click(screen.getByRole("button", { name: /scan photo and fill/i }));
+    await waitFor(() => expect(extractCaseFields).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: /clear scan fills/i }));
+    expect(screen.getByLabelText(/Provider/i)).toHaveValue("");
+    await act(async () => { resolveSecond(makeExtractResponse()); });
+
+    expect(screen.getByLabelText(/Provider/i)).toHaveValue("");
+    expect(screen.getByLabelText(/Patient identifier/i)).toHaveValue("");
+    expect(screen.queryByRole("button", { name: /clear scan fills/i })).not.toBeInTheDocument();
+    // The photo stays and can be scanned again.
+    expect(screen.getByRole("button", { name: /scan photo and fill/i })).toBeEnabled();
+  });
+
   it("shows 'please review' hint on low-confidence (< 0.85) fields", async () => {
     await triggerScan(
       makeExtractResponse({

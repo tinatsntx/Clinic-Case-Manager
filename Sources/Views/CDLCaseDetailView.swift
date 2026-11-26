@@ -215,6 +215,7 @@ struct CDLCaseDetailView: View {
         .overlay(alignment: .bottom) {
             if let saveToast {
                 Text(saveToast)
+                    .accessibilityIdentifier("case.detail.saveToast")
                     .font(.footnote.weight(.semibold))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
@@ -743,7 +744,9 @@ struct CDLCaseDetailView: View {
             }
         }
         saveToastWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+        // UI-test launches keep the toast long enough for XCTest to observe it.
+        let visibleSeconds = AppUITestConfiguration.isEnabled ? 8.0 : 1.5
+        DispatchQueue.main.asyncAfter(deadline: .now() + visibleSeconds, execute: work)
     }
 
     @ViewBuilder

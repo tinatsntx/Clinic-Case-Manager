@@ -11,7 +11,7 @@ import type {
 } from "./components/DoctorCaseTransferDialog";
 import { webConfig } from "./config";
 import { openOutbox } from "./offline/caseOutbox";
-import { OutboxReplayStorageError, replayQueued } from "./offline/outboxReplay";
+import { OutboxReplayStorageError, replayQueued, replaySummary } from "./offline/outboxReplay";
 import {
   createImprovementWorkflowRunId,
   SessionImprovementOutbox,
@@ -107,13 +107,6 @@ type RefreshOutcome = "applied" | "superseded" | "failed" | "skipped";
 
 function isConflict(body: unknown): body is ConflictResponse {
   return typeof body === "object" && body !== null && (body as ConflictResponse).code === "sync_conflict";
-}
-
-function replaySummary(sent: number, conflicts: number): string {
-  const parts: string[] = [];
-  if (sent > 0) parts.push(`${sent} queued case${sent === 1 ? "" : "s"} sent`);
-  if (conflicts > 0) parts.push(`${conflicts} conflict${conflicts === 1 ? "" : "s"} (re-enter)`);
-  return parts.join("; ");
 }
 
 function isExpired(session: Session): boolean {
@@ -849,16 +842,15 @@ function ClinicAppContent({
         const result = await replayQueued(apiClient, outbox);
         if (!owns()) return;
         setOutboxCount(result.remaining);
-        if (result.sent > 0 || result.conflicts > 0) {
-          setOutboxMessage(replaySummary(result.sent, result.conflicts));
+        if (result.sent > 0 || result.alreadySent > 0 || result.conflicts > 0) {
+          setOutboxMessage(replaySummary(result));
           await refresh();
         }
       } catch (err) {
         if (!owns()) return;
         // Cases the server accepted before storage failed are still reported and listed.
         if (err instanceof OutboxReplayStorageError) {
-          const { sent, conflicts } = err.partial;
-          setOutboxMessage(replaySummary(sent, conflicts));
+          setOutboxMessage(replaySummary(err.partial));
           void outbox.count().then((count) => { if (owns()) setOutboxCount(count); }).catch(() => undefined);
           await refresh();
           if (!owns()) return;

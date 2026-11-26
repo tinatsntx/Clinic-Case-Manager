@@ -3,12 +3,13 @@
  *
  * Unit tests for replayQueued():
  *   - success path: items are removed and counted as sent
- *   - 409 conflict path: items are removed and counted as conflicts
+ *   - 409 conflict path: items are removed and counted as conflicts, or as
+ *     already sent when the server holds the same stable id
  *   - network error path: replay stops; remaining items are kept
  */
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
-import { OUTBOX_REPLAY_CREATE_TIMEOUT_MS, OutboxReplayStorageError, replayQueued } from "../offline/outboxReplay";
+import { OUTBOX_REPLAY_CREATE_TIMEOUT_MS, OutboxReplayStorageError, replayQueued, replaySummary } from "../offline/outboxReplay";
 import type { CaseOutbox, QueuedEnvelope } from "../offline/caseOutbox";
 import type { CDLCaseSyncEnvelope } from "../types";
 
@@ -137,6 +138,16 @@ function makeFakeApiClient(createCase: (envelope: CDLCaseSyncEnvelope) => Promis
   };
 }
 
+// The backend's 409 for a create whose stable id it already stores.
+function conflictWith(serverRecord: CDLCaseSyncEnvelope): ApiError {
+  return new ApiError(409, {
+    code: "sync_conflict",
+    stableId: serverRecord.sync.stableId,
+    conflictingFields: [],
+    serverRecord
+  });
+}
+
 // ── Tests ─────────────────────────────────────────────────────────────────
 
 describe("replayQueued", () => {
@@ -236,7 +247,7 @@ describe("replayQueued", () => {
     expect(failure).toBeInstanceOf(OutboxReplayStorageError);
     expect((failure as Error).message).toMatch(/could not be removed from offline storage/);
     // The server accepted the create, so the partial result counts it as sent.
-    expect((failure as OutboxReplayStorageError).partial).toEqual({ sent: 1, conflicts: 0 });
+    expect((failure as OutboxReplayStorageError).partial).toEqual({ sent: 1, alreadySent: 0, conflicts: 0 });
 
     // The create was not retried and the next item was not sent; the
     // undeleted item keeps its stable id for an idempotent later replay.
@@ -245,43 +256,42 @@ describe("replayQueued", () => {
     expect((await outbox.listQueued())[0].envelope.sync.stableId).toBe("00000000-0000-0000-0000-000000001001");
   });
 
-  it("counts a later 409 for a create this session sent but could not remove as sent, not a conflict", async () => {
-    const items = [makeQueuedItem(1, "00000000-0000-0000-0000-000000001101")];
-    const outbox = makeFakeOutbox(items);
-    vi.mocked(outbox.remove).mockRejectedValueOnce(new Error("synthetic quota failure"));
+  it("a 409 whose server record is this stable id is already on the server, not a conflict", async () => {
+    const onServer = "00000000-0000-0000-0000-000000001101";
+    const deleted = "00000000-0000-0000-0000-000000001102";
+    const other = "00000000-0000-0000-0000-000000001103";
+    const outbox = makeFakeOutbox([
+      makeQueuedItem(1, onServer),
+      makeQueuedItem(2, deleted),
+      makeQueuedItem(3, other)
+    ]);
+    const deletedRecord = makeSyntheticEnvelope(deleted);
+    deletedRecord.sync.deletedAt = "2026-06-02T10:00:00.000Z";
     const createCase = vi.fn()
-      .mockResolvedValueOnce(items[0]!.envelope)
-      .mockRejectedValue(new ApiError(409, { code: "sync_conflict", conflictingFields: [] }));
+      .mockRejectedValueOnce(conflictWith(makeSyntheticEnvelope(onServer)))
+      // A deleted server copy is not this case on the server: the user must check.
+      .mockRejectedValueOnce(conflictWith(deletedRecord))
+      .mockRejectedValueOnce(conflictWith(makeSyntheticEnvelope("00000000-0000-0000-0000-000000001199")));
     const apiClient = makeFakeApiClient(createCase);
 
-    await expect(replayQueued(apiClient, outbox)).rejects.toBeInstanceOf(OutboxReplayStorageError);
-    const result = await replayQueued(apiClient, outbox);
-
-    expect(createCase).toHaveBeenCalledTimes(2);
-    expect(result).toEqual({ sent: 1, conflicts: 0, remaining: 0 });
-
-    // Once removed, the id is forgotten: an unrelated later 409 is a conflict again.
-    const again = makeFakeOutbox([makeQueuedItem(2, "00000000-0000-0000-0000-000000001101")]);
-    expect(await replayQueued(apiClient, again)).toEqual({ sent: 0, conflicts: 1, remaining: 0 });
+    expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 0, alreadySent: 1, conflicts: 2, remaining: 0 });
+    expect(outbox.remove).toHaveBeenCalledTimes(3);
   });
 
-  it("a remembered accepted entry in one outbox does not hide a genuine conflict in another", async () => {
+  it("a create accepted before a removal failure is reported once, then as already on the server", async () => {
     const stableId = "00000000-0000-0000-0000-000000001201";
-    const first = makeFakeOutbox([makeQueuedItem(1, stableId)], "synthetic-backend-operator-a");
-    vi.mocked(first.remove).mockRejectedValueOnce(new Error("synthetic quota failure"));
+    const outbox = makeFakeOutbox([makeQueuedItem(1, stableId)]);
+    vi.mocked(outbox.remove).mockRejectedValueOnce(new Error("synthetic quota failure"));
     const createCase = vi.fn()
       .mockResolvedValueOnce(makeSyntheticEnvelope(stableId))
-      .mockRejectedValue(new ApiError(409, { code: "sync_conflict", conflictingFields: [] }));
+      .mockRejectedValue(conflictWith(makeSyntheticEnvelope(stableId)));
     const apiClient = makeFakeApiClient(createCase);
-    await expect(replayQueued(apiClient, first)).rejects.toBeInstanceOf(OutboxReplayStorageError);
 
-    // Before the first removal recovers, another account's queue holds an entry
-    // with the same stable id and queued id; its 409 is a real conflict.
-    const second = makeFakeOutbox([makeQueuedItem(1, stableId)], "synthetic-backend-operator-b");
-    expect(await replayQueued(apiClient, second)).toEqual({ sent: 0, conflicts: 1, remaining: 0 });
-
-    // The first outbox still recognises its own accepted entry.
-    expect(await replayQueued(apiClient, first)).toEqual({ sent: 1, conflicts: 0, remaining: 0 });
+    const failure = await replayQueued(apiClient, outbox).catch((error: unknown) => error);
+    expect((failure as OutboxReplayStorageError).partial).toEqual({ sent: 1, alreadySent: 0, conflicts: 0 });
+    // The retry is not a second send and never asks the user to re-enter.
+    expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 0, alreadySent: 1, conflicts: 0, remaining: 0 });
+    expect(createCase).toHaveBeenCalledTimes(2);
   });
 
   it("keeps confirmed counts when the final queue count fails", async () => {
@@ -298,7 +308,7 @@ describe("replayQueued", () => {
     const failure = await replayQueued(apiClient, outbox).catch((error: unknown) => error);
 
     expect(failure).toBeInstanceOf(OutboxReplayStorageError);
-    expect((failure as OutboxReplayStorageError).partial).toEqual({ sent: 1, conflicts: 1 });
+    expect((failure as OutboxReplayStorageError).partial).toEqual({ sent: 1, alreadySent: 0, conflicts: 1 });
     expect(outbox.remove).toHaveBeenCalledTimes(2);
   });
 
@@ -313,11 +323,11 @@ describe("replayQueued", () => {
     await vi.waitFor(() => expect(createCase).toHaveBeenCalledTimes(1));
     finish(makeSyntheticEnvelope("00000000-0000-0000-0000-000000001401"));
 
-    expect(await first).toEqual({ sent: 1, conflicts: 0, remaining: 0 });
-    expect(await second).toEqual({ sent: 1, conflicts: 0, remaining: 0 });
+    expect(await first).toEqual({ sent: 1, alreadySent: 0, conflicts: 0, remaining: 0 });
+    expect(await second).toEqual({ sent: 1, alreadySent: 0, conflicts: 0, remaining: 0 });
     expect(createCase).toHaveBeenCalledTimes(1);
     // Once settled, a later replay starts fresh.
-    expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 0, conflicts: 0, remaining: 0 });
+    expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 0, alreadySent: 0, conflicts: 0, remaining: 0 });
   });
 
   it("a create that never settles times out, keeps the item queued and frees the replay", async () => {
@@ -338,14 +348,14 @@ describe("replayQueued", () => {
       expect(replayQueued(apiClient, outbox)).toBe(stalled);
       await vi.advanceTimersByTimeAsync(OUTBOX_REPLAY_CREATE_TIMEOUT_MS);
 
-      expect(await stalled).toEqual({ sent: 0, conflicts: 0, remaining: 1 });
+      expect(await stalled).toEqual({ sent: 0, alreadySent: 0, conflicts: 0, remaining: 1 });
       expect(createSignal?.aborted).toBe(true);
       expect(outbox.remove).not.toHaveBeenCalled();
 
       // A later reconnect starts a new replay instead of joining the stalled one.
       const next = replayQueued(apiClient, outbox);
       expect(next).not.toBe(stalled);
-      expect(await next).toEqual({ sent: 1, conflicts: 0, remaining: 0 });
+      expect(await next).toEqual({ sent: 1, alreadySent: 0, conflicts: 0, remaining: 0 });
       expect(createCase).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
@@ -362,5 +372,15 @@ describe("replayQueued", () => {
     expect(result.conflicts).toBe(0);
     expect(result.remaining).toBe(0);
     expect(apiClient.createCase).not.toHaveBeenCalled();
+  });
+});
+
+describe("replaySummary", () => {
+  it("reports sends, cases already on the server and conflicts separately", () => {
+    expect(replaySummary({ sent: 1, alreadySent: 0, conflicts: 0 })).toBe("1 queued case sent");
+    expect(replaySummary({ sent: 2, alreadySent: 1, conflicts: 0 })).toBe("2 queued cases sent; 1 already on the server");
+    expect(replaySummary({ sent: 0, alreadySent: 3, conflicts: 0 })).toBe("3 already on the server");
+    expect(replaySummary({ sent: 0, alreadySent: 0, conflicts: 2 })).toBe("2 conflicts (re-enter)");
+    expect(replaySummary({ sent: 0, alreadySent: 0, conflicts: 0 })).toBe("");
   });
 });

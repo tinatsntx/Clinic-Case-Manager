@@ -10,7 +10,7 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
-import type { ApiClient } from "../api/client";
+import { ApiError, type ApiClient } from "../api/client";
 import type { CDLCaseSyncEnvelope, Session } from "../types";
 
 // ── Module mocks (must be at module scope) ────────────────────────────────
@@ -445,6 +445,28 @@ describe("App offline outbox", () => {
     await screen.findByText(/1 queued case sent/);
     expect(api.createCase).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/re-enter/)).not.toBeInTheDocument();
+    await waitFor(() => expect(vi.mocked(api.listCases).mock.calls.length).toBeGreaterThan(listCallsBefore));
+  });
+
+  it("a replayed case the server already holds is reported as already on the server, not re-enter", async () => {
+    const queued = { ...syntheticCase, sync: { ...syntheticCase.sync, stableId: "00000000-0000-4000-8000-00000000f351" } };
+    const createCase = vi.fn().mockRejectedValue(
+      new ApiError(409, { code: "sync_conflict", stableId: queued.sync.stableId, conflictingFields: [], serverRecord: { ...queued, sync: { ...queued.sync, syncVersion: 2 } } })
+    );
+    const api = makeApi({ createCase });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = vi.mocked(openOutbox).mock.results.at(-1)!.value;
+    vi.mocked(outbox.listQueued).mockResolvedValueOnce([{ id: 1, envelope: queued, queuedAt: "2026-06-01T10:00:00.000Z" }]);
+    await waitFor(() => expect(api.listCases).toHaveBeenCalled());
+    const listCallsBefore = vi.mocked(api.listCases).mock.calls.length;
+
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+
+    await screen.findByText(/^1 already on the server$/);
+    expect(outbox.remove).toHaveBeenCalledWith(1);
+    expect(screen.queryByText(/re-enter|queued case sent/)).not.toBeInTheDocument();
     await waitFor(() => expect(vi.mocked(api.listCases).mock.calls.length).toBeGreaterThan(listCallsBefore));
   });
 

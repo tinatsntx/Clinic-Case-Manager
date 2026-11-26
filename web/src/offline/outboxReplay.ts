@@ -4,7 +4,10 @@
  * Sequential replay engine for the offline case-create outbox.
  * Processes queued envelopes one at a time:
  *   - Success  → remove from queue, count as sent
- *   - 409 conflict → remove from queue, count as conflict (stale stableId; user must re-enter)
+ *   - 409 whose server record is this stable id → remove from queue, count as
+ *     already sent (an earlier replay, another tab or a create that committed
+ *     after its timeout already delivered it)
+ *   - Any other 409 → remove from queue, count as conflict (user must re-enter)
  *   - Network/fetch error, or no response within the create timeout → stop and
  *     keep remainder in queue
  *   - Removal or final count failure → throw OutboxReplayStorageError with the
@@ -14,9 +17,13 @@
 import { ApiError, type ApiClient } from "../api/client";
 import type { CaseOutbox, QueuedEnvelope } from "./caseOutbox";
 
-export interface ReplayResult {
+export interface ReplayCounts {
   sent: number;
+  alreadySent: number;
   conflicts: number;
+}
+
+export interface ReplayResult extends ReplayCounts {
   remaining: number;
 }
 
@@ -25,10 +32,10 @@ export interface ReplayResult {
  * a processed item could not be removed, or the remaining count could not be read.
  */
 export class OutboxReplayStorageError extends Error {
-  readonly partial: { sent: number; conflicts: number };
+  readonly partial: ReplayCounts;
 
   constructor(
-    partial: { sent: number; conflicts: number },
+    partial: ReplayCounts,
     options?: ErrorOptions,
     message = "A queued case was processed but could not be removed from offline storage."
   ) {
@@ -38,14 +45,23 @@ export class OutboxReplayStorageError extends Error {
   }
 }
 
-// Queued entries the server accepted in this session whose copy could not be
-// removed, keyed by outbox scope (backend + account), queued entry id and
-// stable id. A later 409 for that same entry confirms the earlier create; it is
-// not a conflict the user must re-enter. Other scopes and entries are unaffected.
-const createdButNotRemoved = new Set<string>();
+/** Banner text for a finished replay; empty when nothing was processed. */
+export function replaySummary({ sent, alreadySent, conflicts }: ReplayCounts): string {
+  const parts: string[] = [];
+  if (sent > 0) parts.push(`${sent} queued case${sent === 1 ? "" : "s"} sent`);
+  if (alreadySent > 0) parts.push(`${alreadySent} already on the server`);
+  if (conflicts > 0) parts.push(`${conflicts} conflict${conflicts === 1 ? "" : "s"} (re-enter)`);
+  return parts.join("; ");
+}
 
-function acceptedKey(outbox: CaseOutbox, entryId: number, stableId: string): string {
-  return JSON.stringify([outbox.scopeKey, entryId, stableId]);
+// The backend answers a create with 409 only when it already stores a record
+// under the queued stable id, and returns that record as serverRecord. A live
+// record with this stable id means this queued case already reached the
+// server; a deleted (or missing) one is a conflict the user must check.
+function serverHoldsCase(error: ApiError, stableId: string): boolean {
+  const server = (error.body as { serverRecord?: { sync?: { stableId?: unknown; deletedAt?: unknown } } } | null)
+    ?.serverRecord?.sync;
+  return server?.stableId === stableId && !server.deletedAt;
 }
 
 /** How long one replayed create may wait for the server before the replay stops. */
@@ -76,8 +92,8 @@ async function createWithTimeout(
 }
 
 // At most one replay runs per outbox scope. A replay requested while one is
-// running joins it, so overlapping reconnects never send a queued item twice
-// (which would report the second copy as a conflict to re-enter).
+// running joins it, so overlapping reconnects in one tab do not send a queued
+// item twice.
 const activeReplays = new Map<string, Promise<ReplayResult>>();
 
 export function replayQueued(
@@ -98,13 +114,11 @@ async function replayOnce(
   outbox: CaseOutbox
 ): Promise<ReplayResult> {
   const items = await outbox.listQueued();
-  let sent = 0;
-  let conflicts = 0;
+  const counts: ReplayCounts = { sent: 0, alreadySent: 0, conflicts: 0 };
 
   for (const item of items) {
     if (item.id === undefined) continue;
-    const accepted = acceptedKey(outbox, item.id, item.envelope.sync.stableId);
-    let outcome: "sent" | "conflict";
+    let outcome: keyof ReplayCounts;
     try {
       await createWithTimeout(apiClient, item.envelope);
       outcome = "sent";
@@ -113,35 +127,30 @@ async function replayOnce(
         // Network error or other non-HTTP failure — stop and keep remainder.
         break;
       }
-      // Stale stableId conflict — the case may have been created already.
-      // Remove from queue; user must verify and re-enter if needed.
-      outcome = createdButNotRemoved.has(accepted) ? "sent" : "conflict";
+      outcome = serverHoldsCase(err, item.envelope.sync.stableId) ? "alreadySent" : "conflicts";
     }
     // Removal is a storage step, not part of the create: a failure here is
     // surfaced to the caller instead of being mistaken for a create error. The
-    // item stays queued and its stable id keeps a later replay idempotent.
-    // The throw carries the counts so far, including this item.
-    if (outcome === "sent") sent++;
-    else conflicts++;
+    // item stays queued; its stable id makes a later replay report it as
+    // already sent. The throw carries the counts so far, including this item.
+    counts[outcome]++;
     try {
       await outbox.remove(item.id);
     } catch (error) {
-      if (outcome === "sent") createdButNotRemoved.add(accepted);
-      throw new OutboxReplayStorageError({ sent, conflicts }, { cause: error });
+      throw new OutboxReplayStorageError({ ...counts }, { cause: error });
     }
-    createdButNotRemoved.delete(accepted);
   }
 
   let remaining: number;
   try {
     remaining = await outbox.count();
   } catch (error) {
-    // The sends and conflicts above are confirmed; keep them for the caller.
+    // The processed items above are confirmed; keep them for the caller.
     throw new OutboxReplayStorageError(
-      { sent, conflicts },
+      { ...counts },
       { cause: error },
       "Queued cases were processed but the remaining offline queue could not be counted."
     );
   }
-  return { sent, conflicts, remaining };
+  return { ...counts, remaining };
 }

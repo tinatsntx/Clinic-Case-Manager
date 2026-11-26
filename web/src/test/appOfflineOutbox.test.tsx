@@ -405,6 +405,27 @@ describe("App offline outbox", () => {
     expect(api.createCase).not.toHaveBeenCalled();
   });
 
+  it("reports cases sent before a replay removal failure and refreshes the list", async () => {
+    const createCase = vi.fn().mockImplementation((payload: CDLCaseSyncEnvelope) => Promise.resolve(payload));
+    const api = makeApi({ createCase });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = vi.mocked(openOutbox).mock.results.at(-1)!.value;
+    vi.mocked(outbox.listQueued).mockResolvedValueOnce([
+      { id: 1, envelope: { ...syntheticCase, sync: { ...syntheticCase.sync, stableId: "00000000-0000-4000-8000-00000000f201" } }, queuedAt: "2026-06-01T10:00:00.000Z" }
+    ]);
+    vi.mocked(outbox.remove).mockRejectedValueOnce(new Error("synthetic quota failure"));
+    const listCallsBefore = vi.mocked(api.listCases).mock.calls.length;
+
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+
+    await screen.findByText(/Queued cases could not be read or updated/);
+    expect(screen.getByText(/1 queued case sent/)).toBeInTheDocument();
+    expect(screen.queryByText(/re-enter/)).not.toBeInTheDocument();
+    await waitFor(() => expect(vi.mocked(api.listCases).mock.calls.length).toBeGreaterThan(listCallsBefore));
+  });
+
   it("online event triggers replay and shows summary", async () => {
     vi.stubGlobal("navigator", { ...navigator, onLine: false });
 

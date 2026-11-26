@@ -8,7 +8,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client";
-import { replayQueued } from "../offline/outboxReplay";
+import { OutboxReplayStorageError, replayQueued } from "../offline/outboxReplay";
 import type { CaseOutbox, QueuedEnvelope } from "../offline/caseOutbox";
 import type { CDLCaseSyncEnvelope } from "../types";
 
@@ -231,13 +231,37 @@ describe("replayQueued", () => {
     vi.mocked(outbox.remove).mockRejectedValueOnce(new Error("synthetic quota failure"));
     const apiClient = makeFakeApiClient((env) => Promise.resolve(env));
 
-    await expect(replayQueued(apiClient, outbox)).rejects.toThrow(/could not be removed from offline storage/);
+    const failure = await replayQueued(apiClient, outbox).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(OutboxReplayStorageError);
+    expect((failure as Error).message).toMatch(/could not be removed from offline storage/);
+    // The server accepted the create, so the partial result counts it as sent.
+    expect((failure as OutboxReplayStorageError).partial).toEqual({ sent: 1, conflicts: 0 });
 
     // The create was not retried and the next item was not sent; the
     // undeleted item keeps its stable id for an idempotent later replay.
     expect(apiClient.createCase).toHaveBeenCalledTimes(1);
     expect(await outbox.count()).toBe(2);
     expect((await outbox.listQueued())[0].envelope.sync.stableId).toBe("00000000-0000-0000-0000-000000001001");
+  });
+
+  it("counts a later 409 for a create this session sent but could not remove as sent, not a conflict", async () => {
+    const items = [makeQueuedItem(1, "00000000-0000-0000-0000-000000001101")];
+    const outbox = makeFakeOutbox(items);
+    vi.mocked(outbox.remove).mockRejectedValueOnce(new Error("synthetic quota failure"));
+    const createCase = vi.fn()
+      .mockResolvedValueOnce(items[0]!.envelope)
+      .mockRejectedValue(new ApiError(409, { code: "sync_conflict", conflictingFields: [] }));
+    const apiClient = makeFakeApiClient(createCase);
+
+    await expect(replayQueued(apiClient, outbox)).rejects.toBeInstanceOf(OutboxReplayStorageError);
+    const result = await replayQueued(apiClient, outbox);
+
+    expect(createCase).toHaveBeenCalledTimes(2);
+    expect(result).toEqual({ sent: 1, conflicts: 0, remaining: 0 });
+
+    // Once removed, the id is forgotten: an unrelated later 409 is a conflict again.
+    const again = makeFakeOutbox([makeQueuedItem(2, "00000000-0000-0000-0000-000000001101")]);
+    expect(await replayQueued(apiClient, again)).toEqual({ sent: 0, conflicts: 1, remaining: 0 });
   });
 
   it("returns zeros when queue is empty", async () => {

@@ -1292,8 +1292,13 @@ function ClinicAppContent({
         conflict: null
       }
     };
+    // A Receive that settles after sign-out or another sign-in publishes
+    // nothing to the next session and makes no further request as the
+    // previous one; ownership is by account scope, as in saveCase.
+    const ownsScope = () => currentOutboxRef.current.scopeKey === outbox.scopeKey;
     try {
       const saved = await apiClient.updateCase(item.record.id, payload);
+      if (!ownsScope()) return;
       // The committed update is shown before any optional tracking runs.
       setSelectedCase(saved);
       recordCaseImprovement({
@@ -1318,15 +1323,19 @@ function ClinicAppContent({
       });
       try {
         const audit = await apiClient.auditForCase(item.record.id);
+        if (!ownsScope()) return;
         setAuditEvents(audit);
         setAuditError(null);
       } catch {
+        if (!ownsScope()) return;
         setAuditEvents([]);
         setAuditError("Could not load activity. Case data is still available.");
       }
       await refresh();
+      if (!ownsScope()) return;
       setRoute({ name: "detail", id: item.record.id });
     } catch (err) {
+      if (!ownsScope()) return;
       recordCaseImprovement({
         appSurface: "web",
         workflow: "case_management",

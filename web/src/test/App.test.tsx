@@ -4151,6 +4151,46 @@ describe("Clinic Case Manager web app", () => {
     expect(postImprovementEvents).toHaveBeenCalled();
   });
 
+  it.each(["succeeds", "conflicts"] as const)("a Receive that %s after another account signs in leaves that account on its dashboard", async (outcome) => {
+    const secondOperatorId = "synthetic-operator-b";
+    const api = makeReceiveApi({ me: vi.fn().mockResolvedValue({ id: secondOperatorId, role: "operator", authMode: "dev" }) });
+    let settleUpdate!: () => void;
+    vi.mocked(api.updateCase).mockImplementationOnce((_id: string, payload: CDLCaseSyncEnvelope) => new Promise<CDLCaseSyncEnvelope>((resolve, reject) => {
+      const saved = { ...payload, sync: { ...payload.sync, syncVersion: payload.sync.syncVersion + 1 } };
+      settleUpdate = () => {
+        if (outcome === "succeeds") resolve(saved);
+        else reject(new ApiError(409, { code: "sync_conflict", stableId: payload.record.id, serverSyncVersion: 2, clientBaseSyncVersion: 1, conflictingFields: ["status"], serverRecord: saved, attemptedRecord: payload, resolutionRequired: true }));
+      };
+    }));
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await openAtCdlCaseDetail();
+    await userEvent.click(screen.getByRole("button", { name: receiveButtonName.completed }));
+    await waitFor(() => expect(api.updateCase).toHaveBeenCalledTimes(1));
+
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    const user = await screen.findByLabelText("User");
+    await userEvent.clear(user);
+    await userEvent.type(user, secondOperatorId);
+    await userEvent.click(screen.getByRole("button", { name: /Enter dashboard/ }));
+    await userEvent.click(within(await screen.findByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Dashboard" }));
+    await screen.findByText("CDL Dashboard");
+    const pathOnDashboard = window.location.pathname;
+    vi.mocked(api.auditForCase).mockClear();
+    vi.mocked(api.getCase).mockClear();
+
+    await act(async () => { settleUpdate(); });
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(window.location.pathname).toBe(pathOnDashboard);
+    expect(screen.getByText("CDL Dashboard")).toBeInTheDocument();
+    expect(screen.queryByText("Sync / Activity")).not.toBeInTheDocument();
+    expect(screen.queryByText("Sync conflict")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Receive failed/i)).not.toBeInTheDocument();
+    expect(api.auditForCase).not.toHaveBeenCalled();
+    expect(api.getCase).not.toHaveBeenCalled();
+  });
+
   it("validates create form input", async () => {
     render(<App apiClient={makeApi()} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");

@@ -15,6 +15,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: claude-opus-5-5 delegated writer, Web batch 1 (outbox commit acknowledgement, Receive tracking isolation) | 2026-11-26T16:01:22Z | |
 | `docs/web-sync/data-contract-v1.md` (sync contract doc) | Backend lane: claude-opus-5-5 delegated writer, archive/unarchive contract | 2026-11-26T16:38:58Z | |
 | `.github/workflows/web-sync-ci.yml` (the `synthetic-staging` ledger count, 42 -> derived; and one added `clinic-postgres` step running the live archive transition test, scope widened by the integration owner) | Backend lane: claude-opus-5-5 delegated writer, migration 043 | 2026-11-26T16:39:10Z | |
+| `sync-backend/src/platform/postgresImprovementStore.ts`, `sync-backend/tests/helpers/inMemoryImprovementStore.ts`, `sync-backend/tests/postgresImprovementStore.test.ts` (Backend-lane paths) | Eddie (Grok bot), PR 174. **Not claimed beforehand** while the Backend lane was claimed for archive work (no file overlap); recorded after the fact | none (merged 2026-11-26T17:43:52Z) | 2026-11-26T17:43:52Z (on merge) |
 
 ## Migration numbers
 
@@ -29,5 +30,6 @@ The integration owner records each shared-file claim here before a lane edits it
 | Candidate SHA | Recorded (UTC) | Required clinic checks | Result |
 |---|---|---|---|
 | `6bf95d11` (Backend lane only; not yet the combined candidate) | 2026-11-26T16:38:29Z | Web Sync CI `clinic-postgres` (migration ledger, long-transaction case sync, runtime sensitive logs), `backend`, `web`, `security-scan`, `synthetic-staging` | All passed: [45859821751](https://github.com/tinatsntx/Clinic-Case-Manager/actions/runs/45859821751) |
+| `1b090a32` (iPhone lane; not yet the combined candidate) | 2026-11-26 | iOS Tests unit and UI smoke on the self-hosted Mac | Passed: [45871015254](https://github.com/tinatsntx/Clinic-Case-Manager/actions/runs/45871015254). 1,202 unit and 21 UI tests, 0 failures, 2 card-photo skips (no fictional card photos yet). CI-verified, not device-verified |
 
 Required clinic checks (recorded by the integration owner; GitHub enforces no required checks on `main` today): Web Sync CI jobs `backend`, `web`, `security-scan` and `clinic-postgres`, and iOS Tests unit and UI smoke on the self-hosted Mac. CaseProof trial checks stay in `synthetic-staging`.

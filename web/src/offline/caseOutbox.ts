@@ -22,6 +22,8 @@ export interface QueuedEnvelope {
 }
 
 export interface CaseOutbox {
+  /** Backend+account scope this queue belongs to. */
+  readonly scopeKey: string;
   enqueue(envelope: CDLCaseSyncEnvelope): Promise<number>;
   listQueued(): Promise<QueuedEnvelope[]>;
   remove(id: number): Promise<void>;
@@ -96,6 +98,8 @@ export function openOutbox(scopeKey: string): CaseOutbox {
   }
 
   return {
+    scopeKey,
+
     async enqueue(envelope: CDLCaseSyncEnvelope): Promise<number> {
       const id = await withDb((db) => committedRequest(db, "readwrite", (store) => store.add({
         envelope,

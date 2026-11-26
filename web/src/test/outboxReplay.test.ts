@@ -72,9 +72,10 @@ function makeQueuedItem(numericId: number, envelopeId: string): QueuedEnvelope {
   };
 }
 
-function makeFakeOutbox(initialItems: QueuedEnvelope[]): CaseOutbox {
+function makeFakeOutbox(initialItems: QueuedEnvelope[], scopeKey = "synthetic-backend-synthetic-operator"): CaseOutbox {
   const items: QueuedEnvelope[] = [...initialItems];
   return {
+    scopeKey,
     enqueue: vi.fn().mockResolvedValue(99),
     // Return a snapshot copy so loop iterators are not affected by removes.
     listQueued: vi.fn().mockImplementation(async () => [...items]),
@@ -262,6 +263,25 @@ describe("replayQueued", () => {
     // Once removed, the id is forgotten: an unrelated later 409 is a conflict again.
     const again = makeFakeOutbox([makeQueuedItem(2, "00000000-0000-0000-0000-000000001101")]);
     expect(await replayQueued(apiClient, again)).toEqual({ sent: 0, conflicts: 1, remaining: 0 });
+  });
+
+  it("a remembered accepted entry in one outbox does not hide a genuine conflict in another", async () => {
+    const stableId = "00000000-0000-0000-0000-000000001201";
+    const first = makeFakeOutbox([makeQueuedItem(1, stableId)], "synthetic-backend-operator-a");
+    vi.mocked(first.remove).mockRejectedValueOnce(new Error("synthetic quota failure"));
+    const createCase = vi.fn()
+      .mockResolvedValueOnce(makeSyntheticEnvelope(stableId))
+      .mockRejectedValue(new ApiError(409, { code: "sync_conflict", conflictingFields: [] }));
+    const apiClient = makeFakeApiClient(createCase);
+    await expect(replayQueued(apiClient, first)).rejects.toBeInstanceOf(OutboxReplayStorageError);
+
+    // Before the first removal recovers, another account's queue holds an entry
+    // with the same stable id and queued id; its 409 is a real conflict.
+    const second = makeFakeOutbox([makeQueuedItem(1, stableId)], "synthetic-backend-operator-b");
+    expect(await replayQueued(apiClient, second)).toEqual({ sent: 0, conflicts: 1, remaining: 0 });
+
+    // The first outbox still recognises its own accepted entry.
+    expect(await replayQueued(apiClient, first)).toEqual({ sent: 1, conflicts: 0, remaining: 0 });
   });
 
   it("returns zeros when queue is empty", async () => {

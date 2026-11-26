@@ -29,10 +29,15 @@ export class OutboxReplayStorageError extends Error {
   }
 }
 
-// Stable ids the server accepted in this session whose queued copy could not be
-// removed. A later 409 for one of them confirms that earlier create; it is not a
-// conflict the user must re-enter.
+// Queued entries the server accepted in this session whose copy could not be
+// removed, keyed by outbox scope (backend + account), queued entry id and
+// stable id. A later 409 for that same entry confirms the earlier create; it is
+// not a conflict the user must re-enter. Other scopes and entries are unaffected.
 const createdButNotRemoved = new Set<string>();
+
+function acceptedKey(outbox: CaseOutbox, entryId: number, stableId: string): string {
+  return JSON.stringify([outbox.scopeKey, entryId, stableId]);
+}
 
 export async function replayQueued(
   apiClient: ApiClient,
@@ -44,7 +49,7 @@ export async function replayQueued(
 
   for (const item of items) {
     if (item.id === undefined) continue;
-    const stableId = item.envelope.sync.stableId;
+    const accepted = acceptedKey(outbox, item.id, item.envelope.sync.stableId);
     let outcome: "sent" | "conflict";
     try {
       await apiClient.createCase(item.envelope);
@@ -56,7 +61,7 @@ export async function replayQueued(
       }
       // Stale stableId conflict — the case may have been created already.
       // Remove from queue; user must verify and re-enter if needed.
-      outcome = createdButNotRemoved.has(stableId) ? "sent" : "conflict";
+      outcome = createdButNotRemoved.has(accepted) ? "sent" : "conflict";
     }
     // Removal is a storage step, not part of the create: a failure here is
     // surfaced to the caller instead of being mistaken for a create error. The
@@ -67,10 +72,10 @@ export async function replayQueued(
     try {
       await outbox.remove(item.id);
     } catch (error) {
-      if (outcome === "sent") createdButNotRemoved.add(stableId);
+      if (outcome === "sent") createdButNotRemoved.add(accepted);
       throw new OutboxReplayStorageError({ sent, conflicts }, { cause: error });
     }
-    createdButNotRemoved.delete(stableId);
+    createdButNotRemoved.delete(accepted);
   }
 
   const remaining = await outbox.count();

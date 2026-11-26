@@ -23,6 +23,7 @@ vi.mock("../offline/caseOutbox", () => {
   let nextId = 1;
 
   const mockOutbox = {
+    scopeKey: "synthetic-backend-synthetic-operator",
     enqueue: vi.fn().mockImplementation(async (envelope: CDLCaseSyncEnvelope) => {
       const id = nextId++;
       queuedItems.push({ id, envelope, queuedAt: new Date().toISOString() });

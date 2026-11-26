@@ -1,70 +1,25 @@
 import Foundation
 
-struct ReceiveBarcodeCandidate: Equatable {
+struct ReceiveCaseChoice: Equatable, Identifiable {
+    let id: UUID
     let value: String
+}
+
+struct ReceiveBarcodeCandidate: Equatable {
+    let choice: ReceiveCaseChoice
     let priority: Int
-    var matchingRecordCount: Int = 1
-    var isUniqueOpenExactMatch: Bool = false
+    let automaticInput: String?
+
+    var value: String { choice.value }
 }
 
 enum ReceiveCameraScanSelector {
-    static func rankedCandidates(from rawValues: [String]) -> [ReceiveBarcodeCandidate] {
-        var bestPriorityByValue: [String: Int] = [:]
-        for raw in rawValues {
-            guard let candidate = ReceiveBarcodeNormalizer.candidate(from: raw) else {
-                continue
-            }
-            let existing = bestPriorityByValue[candidate.value] ?? Int.min
-            if candidate.priority > existing {
-                bestPriorityByValue[candidate.value] = candidate.priority
-            }
-        }
-
-        return bestPriorityByValue
-            .map { ReceiveBarcodeCandidate(value: $0.key, priority: $0.value) }
-            .sorted { lhs, rhs in
-                if lhs.priority == rhs.priority {
-                    return lhs.value < rhs.value
-                }
-                return lhs.priority > rhs.priority
-            }
-    }
-
-    /// A single candidate still needs an exact reading and a unique record.
+    /// The sheet rechecks the original reading against the current rows.
     static func preferredKnownAutoCandidate(from ranked: [ReceiveBarcodeCandidate]) -> String? {
-        guard ranked.count == 1, ranked[0].matchingRecordCount == 1,
-              ranked[0].isUniqueOpenExactMatch else { return nil }
-        return ranked.first?.value
+        guard ranked.count == 1 else { return nil }
+        return ranked[0].automaticInput
     }
 
-    static func preferredAutoCandidate(from ranked: [ReceiveBarcodeCandidate]) -> String? {
-        let pool: [ReceiveBarcodeCandidate]
-        if ranked.contains(where: { $0.value.hasPrefix("CN") }) {
-            // When a CN case barcode is visible, prefer only CN candidates for auto-select.
-            pool = ranked.filter { $0.value.hasPrefix("CN") }
-        } else {
-            pool = ranked
-        }
-
-        guard let best = pool.first else { return nil }
-        guard pool.count > 1 else { return best.value }
-
-        let second = pool[1]
-        // Auto-select only when confidence is meaningfully higher than the next candidate.
-        if best.priority >= 350, best.priority > second.priority {
-            return best.value
-        }
-        if best.priority - second.priority >= 120 {
-            return best.value
-        }
-        return nil
-    }
-
-    /// Camera OCR is allowed to return only a case that is already open in the
-    /// receive list. This prevents a clean-looking DH/DC number, a truncated CN
-    /// number, or one wrong digit from dismissing the scanner as a failed lookup.
-    /// Uses the same base lookup key as typing, retaining full stored IDs
-    /// and every matching open record for an explicit choice when ambiguous.
     static func rankedKnownCandidates(
         from rawValues: [String],
         knownCaseNumbers: [String]
@@ -72,106 +27,111 @@ enum ReceiveCameraScanSelector {
         reading(from: rawValues, index: ReceiveKnownCaseIndex(knownCaseNumbers: knownCaseNumbers)).candidates
     }
 
-    /// One pass over a camera update: the open cases it can select, and the
-    /// labeled CN numbers that match no open case. Those are reported only
-    /// when no open case is in view, so the scanner can say why it is waiting.
+    /// Retain every matching open record for an explicit choice. Conflicting
+    /// readings in the same family also require a choice.
     static func reading(from rawValues: [String], index: ReceiveKnownCaseIndex) -> ReceiveCameraScanReading {
-        var bestPriorityByValue: [String: Int] = [:]
-        var recordCountByValue: [String: Int] = [:]
-        // Conflicting reads in the same family still require a choice.
-        var choiceOnlyValues: Set<String> = []
+        var candidatesByID: [UUID: ReceiveBarcodeCandidate] = [:]
         var unmatched: Set<String> = []
         for raw in rawValues {
+            let strictKey = ReceiveBarcodeNormalizer.strictCaseKey(raw)
             for observed in ReceiveBarcodeNormalizer.observedCaseKeys(in: raw) {
                 guard let lookupKey = CDLCaseSearchService.receiveLookupKey(observed.key) else { continue }
-                let stored = index.openByLookupKey[lookupKey] ?? []
-                if stored.isEmpty, observed.isLabeled { unmatched.insert("CN" + observed.key) }
-                for value in Set(stored) {
-                    let storedKey = ReceiveBarcodeNormalizer.caseKey(value)
-                    let bonus = storedKey == observed.key ? 1_000 : 800
-                    bestPriorityByValue[value] = max(
-                        bestPriorityByValue[value] ?? Int.min, observed.priority + bonus
-                    )
-                    recordCountByValue[value] = stored.filter { $0 == value }.count
-                    if observed.isChoiceOnly || !index.isUniqueOpenExactMatch(storedKey: storedKey, observedKey: observed.key) {
-                        choiceOnlyValues.insert(value)
+                let records = index.openByLookupKey[lookupKey] ?? []
+                if records.isEmpty, observed.isLabeled { unmatched.insert("CN" + observed.key) }
+                for record in records {
+                    let id = record.choice.id
+                    let priority = observed.priority + (record.fullKey == observed.key ? 1_000 : 800)
+                    let isExact = index.isUniqueOpenExactMatch(storedKey: record.strictKey, observedKey: strictKey)
+                    let previous = candidatesByID[id]
+                    let automaticInput: String?
+                    if !isExact || (previous.map { $0.automaticInput == nil } ?? false) {
+                        automaticInput = nil
+                    } else if let previous, previous.priority >= priority {
+                        automaticInput = previous.automaticInput
+                    } else {
+                        automaticInput = raw
                     }
+                    candidatesByID[id] = ReceiveBarcodeCandidate(
+                        choice: record.choice,
+                        priority: max(previous?.priority ?? Int.min, priority),
+                        automaticInput: automaticInput
+                    )
                 }
             }
         }
 
-        let candidates = bestPriorityByValue
-            .map {
-                ReceiveBarcodeCandidate(
-                    value: $0.key,
-                    priority: $0.value,
-                    matchingRecordCount: recordCountByValue[$0.key] ?? 1,
-                    isUniqueOpenExactMatch: !choiceOnlyValues.contains($0.key)
-                )
-            }
-            .sorted { lhs, rhs in
-                if lhs.priority == rhs.priority { return lhs.value < rhs.value }
-                return lhs.priority > rhs.priority
-            }
+        let candidates = candidatesByID.values.sorted { lhs, rhs in
+            if lhs.priority != rhs.priority { return lhs.priority > rhs.priority }
+            if lhs.value != rhs.value { return lhs.value < rhs.value }
+            return lhs.choice.id.uuidString < rhs.choice.id.uuidString
+        }
         return ReceiveCameraScanReading(
             candidates: candidates,
             unmatchedCaseNumbers: candidates.isEmpty ? unmatched.sorted() : []
         )
     }
 
-    /// An exact match of a labeled CN number (not a bare number or a suffix
-    /// family guess) can be selected on less repeated evidence.
+    /// Labeled exact readings can be selected on less repeated evidence.
     static func isExactLabeledMatch(_ candidate: ReceiveBarcodeCandidate) -> Bool {
-        candidate.isUniqueOpenExactMatch && candidate.priority >= 1_400
+        candidate.automaticInput != nil && candidate.priority >= 1_400
     }
 }
 
 /// Family choices come from open cases. Full-key counts include closed and
 /// received rows so an exact number shared with any other row needs a choice.
 struct ReceiveKnownCaseIndex {
-    let openByLookupKey: [String: [String]]
+    struct Record {
+        let choice: ReceiveCaseChoice
+        let fullKey: String
+        let strictKey: String?
+    }
+
+    let openByLookupKey: [String: [Record]]
     private let recordCountByFullKey: [String: Int]
 
     init(knownCaseNumbers: [String]) {
-        self.init(records: knownCaseNumbers.map { ($0, true) })
+        self.init(records: knownCaseNumbers.map { (ReceiveCaseChoice(id: UUID(), value: $0), true) })
     }
 
     init(rows: [CDLCaseLog]) {
         self.init(records: rows.compactMap { row in
             guard let number = row.docCaseId else { return nil }
-            return (number, CDLCaseWorkflowService.isAwaitingCDLReturn(row))
+            return (ReceiveCaseChoice(id: row.id, value: number), CDLCaseWorkflowService.isAwaitingCDLReturn(row))
         })
     }
 
-    private init(records: [(number: String, isOpen: Bool)]) {
-        var openByLookupKey: [String: [String]] = [:]
+    private init(records: [(choice: ReceiveCaseChoice, isOpen: Bool)]) {
+        var openByLookupKey: [String: [Record]] = [:]
         var recordCountByFullKey: [String: Int] = [:]
-        for (stored, isOpen) in records {
-            let trimmed = stored.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let fullKey = ReceiveBarcodeNormalizer.caseKey(trimmed) else { continue }
+        for (choice, isOpen) in records {
+            let strictKey = ReceiveBarcodeNormalizer.strictCaseKey(choice.value)
+            guard let fullKey = strictKey ?? CDLCaseSearchService.receiveCaseNumber(choice.value) else { continue }
             recordCountByFullKey[fullKey, default: 0] += 1
-            if isOpen, let lookupKey = CDLCaseSearchService.receiveLookupKey(trimmed) {
-                openByLookupKey[lookupKey, default: []].append(trimmed)
+            if isOpen, let lookupKey = CDLCaseSearchService.receiveLookupKey(fullKey) {
+                openByLookupKey[lookupKey, default: []].append(Record(choice: choice, fullKey: fullKey, strictKey: strictKey))
             }
         }
         self.openByLookupKey = openByLookupKey
         self.recordCountByFullKey = recordCountByFullKey
     }
 
-    /// The caller supplies the open choice's key and the original full key.
-    func isUniqueOpenExactMatch(storedKey: String?, observedKey: String) -> Bool {
-        storedKey == observedKey && recordCountByFullKey[observedKey] == 1
+    func isUniqueOpenExactMatch(storedKey: String?, observedKey: String?) -> Bool {
+        guard let observedKey else { return false }
+        return storedKey == observedKey && recordCountByFullKey[observedKey] == 1
     }
 
     static func automaticMatch(query: String, openMatches: [CDLCaseLog], rows: [CDLCaseLog]) -> CDLCaseLog? {
-        let observations = ReceiveBarcodeNormalizer.observedCaseKeys(in: query)
-        guard openMatches.count == 1, let row = openMatches.first,
-              observations.count == 1, let observation = observations.first, !observation.isChoiceOnly,
-              ReceiveKnownCaseIndex(rows: rows).isUniqueOpenExactMatch(
-                storedKey: ReceiveBarcodeNormalizer.caseKey(row.docCaseId), observedKey: observation.key
-              )
+        guard let observedKey = ReceiveBarcodeNormalizer.strictCaseKey(query),
+              openMatches.count == 1, let row = openMatches.first,
+              CDLCaseWorkflowService.isAwaitingCDLReturn(row),
+              let storedKey = ReceiveBarcodeNormalizer.strictCaseKey(row.docCaseId),
+              ReceiveKnownCaseIndex(rows: rows).isUniqueOpenExactMatch(storedKey: storedKey, observedKey: observedKey)
         else { return nil }
         return row
+    }
+
+    static func explicitMatch(rowID: UUID, rows: [CDLCaseLog]) -> CDLCaseLog? {
+        rows.first { $0.id == rowID && CDLCaseWorkflowService.isAwaitingCDLReturn($0) }
     }
 }
 
@@ -186,38 +146,30 @@ struct ReceiveCaseObservation {
     let key: String
     let priority: Int
     let isLabeled: Bool
-    let isChoiceOnly: Bool
 }
 
 enum ReceiveBarcodeNormalizer {
-    static func normalizedScannedInput(_ raw: String, allowNumericFallback: Bool = false) -> String {
-        candidate(from: raw, allowNumericFallback: allowNumericFallback)?.value ?? ""
+    private static let strictCaseRegex = try? NSRegularExpression(
+        pattern: #"\A(?:[Cc][Nn]-?)?([0-9]{5,7}(?:-[0-9]{1,3})?)\z"#
+    )
+
+    /// The entire observation, or stored identifier, must be a single token.
+    static func strictCaseKey(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let token = strippingAIMPrefix(from: value.trimmingCharacters(in: .whitespacesAndNewlines))
+        let source = token as NSString
+        let range = NSRange(location: 0, length: source.length)
+        guard let match = strictCaseRegex?.firstMatch(in: token, range: range) else { return nil }
+        return source.substring(with: match.range(at: 1))
     }
 
-    static func candidate(from raw: String, allowNumericFallback: Bool = false) -> ReceiveBarcodeCandidate? {
-        let observations = observedCaseKeys(in: raw)
-        guard observations.count == 1, let observation = observations.first,
-              observation.isLabeled, !observation.isChoiceOnly else { return nil }
-        return ReceiveBarcodeCandidate(value: "CN" + observation.key, priority: observation.priority)
-    }
-
-    /// Hardware still requires a CN label. Keep the original text when a
-    /// compact case number would discard evidence needed at the Receive gate.
+    /// Preserve the reading for the Receive gate, including internal separators.
     static func recognizedInput(_ raw: String) -> String? {
-        let observations = observedCaseKeys(in: raw)
-        guard let first = observations.first, first.isLabeled else { return nil }
-        if observations.count == 1, !first.isChoiceOnly { return "CN" + first.key }
+        guard !observedCaseKeys(in: raw).isEmpty else { return nil }
         return raw.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Full key for a stored case number, including any numeric suffix.
-    static func caseKey(_ value: String?) -> String? {
-        CDLCaseSearchService.receiveCaseNumber(value)
-    }
-
-    /// Shared by camera, hardware and typed Return. Extract contiguous digit
-    /// groups for the base and suffix. Adjacent fragments stay outside the key
-    /// and make it safe only to show the matching open cases for confirmation.
+    /// Extract complete digit groups for family lookup and explicit choices.
     static func observedCaseKeys(in raw: String) -> [ReceiveCaseObservation] {
         let upper = strippingAIMPrefix(from: raw.trimmingCharacters(in: .whitespacesAndNewlines)).uppercased()
         let text = upper.replacingOccurrences(of: #"[‐‑‒–—−]"#, with: "-", options: .regularExpression)
@@ -225,34 +177,27 @@ enum ReceiveBarcodeNormalizer {
         let fullRange = NSRange(location: 0, length: source.length)
         let labeled = labeledCaseNumberRegex?.matches(in: text, range: fullRange) ?? []
         let isLabeled = !labeled.isEmpty
-        // On a line with a CN token, other numbers can be dates or pieces of
-        // that token. Explicit CN labels still produce separate choices.
+        // Prefer CN labels for family lookup when a line mixes case numbers
+        // with dates or other identifiers.
         let matches = isLabeled ? labeled : bareCaseNumberRegex?.matches(in: text, range: fullRange) ?? []
-        let tokenCount = matches.filter { $0.range(at: 1).location != NSNotFound }.count
         return matches.compactMap { match in
             let range = match.range(at: 1)
             guard range.location != NSNotFound,
-                  let key = caseKey(source.substring(with: range)) else { return nil }
+                  let key = CDLCaseSearchService.receiveCaseNumber(source.substring(with: range)) else { return nil }
             let lead = source.substring(to: match.range.location)
-            let tail = source.substring(from: NSMaxRange(match.range))
             if !isLabeled,
                lead.range(of: otherIdentifierLabelPattern, options: .regularExpression) != nil
                 || lead.range(of: #"[0-9]\s*[.,:;/_\-]\s*$"#, options: .regularExpression) != nil {
                 return nil
             }
-            // A misread punctuation suffix such as CN870254.1 is not a base CN.
-            let punctuationSuffix = tail.range(of: #"^\s*[.,:;/]\s*[0-9]"#, options: .regularExpression) != nil
-            if !key.contains("-"), punctuationSuffix { return nil }
-            let adjacentDigits = tail.range(of: #"^(?:\s+|\s*[#_]+\s*)\p{Nd}"#, options: .regularExpression) != nil
-                || lead.range(of: #"\p{Nd}(?:\s+|\s*[#_]+\s*)$"#, options: .regularExpression) != nil
-            // A bare number embedded in other text can still help locate a
-            // case, but only a standalone bare number identifies it exactly.
-            let embeddedBareNumber = !isLabeled && match.range != fullRange
+            let tail = source.substring(from: NSMaxRange(match.range))
+            // Keep punctuation suffixes such as CN870254.1 out of base lookup.
+            if !key.contains("-"),
+               tail.range(of: #"^\s*[.,:;/]\s*[0-9]"#, options: .regularExpression) != nil { return nil }
             return ReceiveCaseObservation(
                 key: key,
                 priority: (isLabeled ? 400 : 330) + (key.contains("-") ? 15 : 0),
-                isLabeled: isLabeled,
-                isChoiceOnly: tokenCount > 1 || adjacentDigits || punctuationSuffix || embeddedBareNumber
+                isLabeled: isLabeled
             )
         }
     }
@@ -272,33 +217,8 @@ enum ReceiveBarcodeNormalizer {
     private static let otherIdentifierLabelPattern =
         #"(?:\bC[ \t]*N|\bD\s*[O0]\s*C|\bD\s*[HC]|\bZIP|\bPH(?:ONE)?|\bTEL|\bFAX|\bSSN|\bDOB|\bDOD|\bDATE|\bACCT|\bACCOUNT|\bINV(?:OICE)?)\W*$"#
 
-    static func compactCaseCode(_ value: String) -> String {
-        value
-            .uppercased()
-            .replacingOccurrences(of: #"\s*-\s*"#, with: "-", options: .regularExpression)
-            .replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: #"[^\w\-]"#, with: "", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
     private static func strippingAIMPrefix(from value: String) -> String {
-        value.replacingOccurrences(of: #"^\][A-Z0-9]{2}"#, with: "", options: .regularExpression)
-    }
-
-    private static func firstMatchGroups(in text: String, pattern: String) -> [String]? {
-        guard let re = try? NSRegularExpression(pattern: pattern) else { return nil }
-        let ns = text as NSString
-        guard let match = re.firstMatch(in: text, options: [], range: NSRange(location: 0, length: ns.length)) else {
-            return nil
-        }
-        var groups: [String] = []
-        for idx in 1..<match.numberOfRanges {
-            let range = match.range(at: idx)
-            if range.location != NSNotFound {
-                groups.append(ns.substring(with: range))
-            }
-        }
-        return groups
+        value.replacingOccurrences(of: #"\A\][A-Za-z][0-9]"#, with: "", options: .regularExpression)
     }
 }
 
@@ -307,7 +227,7 @@ enum ReceiveBarcodeNormalizer {
 struct ReceiveScanCaptureConfig: Equatable {
     var rapidInterKeyThreshold: TimeInterval = 0.05
     var idleFinalizeThreshold: TimeInterval = 0.09
-    var minimumLength: Int = 6
+    var minimumLength: Int = 5
     var duplicateWindow: TimeInterval = 0.75
 }
 
@@ -335,7 +255,7 @@ struct ReceiveKeyboardScanCapture {
     private var burstCharacterCount: Int = 0
     private var burstHasMultiCharacterAppend: Bool = false
     private var lastObservedText: String = ""
-    private var lastProcessedValue: String = ""
+    private var lastProcessedKey: String = ""
     private var lastProcessedAt: TimeInterval = .leastNormalMagnitude
 
     mutating func reset() {
@@ -347,15 +267,10 @@ struct ReceiveKeyboardScanCapture {
         lastObservedText = ""
     }
 
-    mutating func handleTextChange(previous: String, current: String, now: TimeInterval, typedLookupSelection: Bool = false) -> ReceiveScanCaptureEvent {
-        if typedLookupSelection {
-            reset()
-            manualInputObserved = true
-            return .none
-        }
+    mutating func handleTextChange(previous: String, current: String, now: TimeInterval) -> ReceiveScanCaptureEvent {
         let previousSanitized = sanitizeRawText(previous)
         let currentSanitized = sanitizeRawText(current)
-        let hasSuffix = hasSubmitSuffix(in: current)
+        let hasSuffix = Self.containsTerminator(current)
 
         guard !currentSanitized.isEmpty else {
             reset()
@@ -397,7 +312,7 @@ struct ReceiveKeyboardScanCapture {
 
     mutating func handleSubmit(current: String, now: TimeInterval) -> ReceiveScanCaptureEvent {
         let text = sanitizeRawText(current)
-        // A CN-only submit without observed keystrokes also covers scanner suffix callbacks.
+        // A submit without observed keystrokes also covers scanner suffix callbacks.
         if looksLikeScanBurst(textLength: text.count)
             || (!manualInputObserved && lastKeyAt == nil && ReceiveBarcodeNormalizer.recognizedInput(text) != nil) {
             return processDetection(for: text, reason: "submit", now: now)
@@ -451,10 +366,11 @@ struct ReceiveKeyboardScanCapture {
         guard let value = ReceiveBarcodeNormalizer.recognizedInput(text) else {
             return .unknownBarcode(diagnostics: diagnostics)
         }
-        if value == lastProcessedValue, now - lastProcessedAt <= config.duplicateWindow {
+        let key = ReceiveBarcodeNormalizer.strictCaseKey(value) ?? value
+        if key == lastProcessedKey, now - lastProcessedAt <= config.duplicateWindow {
             return .duplicate(value: value, diagnostics: diagnostics)
         }
-        lastProcessedValue = value
+        lastProcessedKey = key
         lastProcessedAt = now
         return .recognized(value: value, diagnostics: diagnostics)
     }
@@ -465,8 +381,8 @@ struct ReceiveKeyboardScanCapture {
         return Int((average * 1000).rounded())
     }
 
-    private func hasSubmitSuffix(in value: String) -> Bool {
-        value.contains("\n") || value.contains("\r") || value.contains("\t")
+    static func containsTerminator(_ value: String) -> Bool {
+        value.unicodeScalars.contains { $0.value == 10 || $0.value == 13 || $0.value == 9 }
     }
 
     private func sanitizeRawText(_ value: String) -> String {

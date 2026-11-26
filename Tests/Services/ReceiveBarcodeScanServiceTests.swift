@@ -2,13 +2,6 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class ReceiveBarcodeScanServiceTests: XCTestCase {
-    func testReceiveRejectsGuessedLetterSuffixAndDoctorNumber() {
-        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("CN001234-HO"), "")
-        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("CN001234-1O"), "")
-        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("DOC00987"), "")
-        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("CN001234-1"), "CN001234-1")
-    }
-
     func testDefaultCaptureThresholdsMatchHardwareScannerBehavior() {
         let config = ReceiveScanCaptureConfig()
 
@@ -50,19 +43,21 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
         }
     }
 
-    func testTypedLookupCanonicalizationCannotBecomeScannerBurst() {
+    func testFastBareNumberBurstKeepsTheWholePayload() {
         var engine = ReceiveKeyboardScanCapture()
-        XCTAssertEqual(engine.handleSubmit(current: "870254", now: 1), .typedSubmit(value: "870254"))
-        XCTAssertEqual(engine.handleTextChange(previous: "870254", current: "CN870254-1", now: 1.01, typedLookupSelection: true), .none)
-        XCTAssertEqual(engine.finalizeAfterIdle(current: "CN870254-1", now: 2), .none)
-        XCTAssertEqual(engine.handleSubmit(current: "CN870254-1", now: 3), .typedSubmit(value: "CN870254-1"))
+        _ = engine.handleTextChange(previous: "", current: "87025", now: 1)
+        guard case let .recognized(value, _) = engine.handleSubmit(current: "87025", now: 1.01) else {
+            return XCTFail("Expected a five-digit hardware scan")
+        }
+        XCTAssertEqual(value, "87025")
     }
 
-    func testFastBareNumberBurstStillFailsCNValidation() {
+    func testHardwareIgnoresOtherIdentifierLabelsAndMalformedSuffixes() {
         var engine = ReceiveKeyboardScanCapture()
-        _ = engine.handleTextChange(previous: "", current: "870254", now: 1)
-        guard case .unknownBarcode = engine.handleSubmit(current: "870254", now: 1.01) else {
-            return XCTFail("Numeric scanner bursts must remain CN-only")
+        for raw in ["CN001234-HO", "CN001234-1O", "DOC00987"] {
+            guard case .unknownBarcode = engine.handleTextChange(previous: "", current: raw + "\r", now: 1) else {
+                return XCTFail("Expected an unrecognized hardware scan for \(raw)")
+            }
         }
     }
 
@@ -74,36 +69,23 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
         }
     }
 
-    func testNormalizerCompactsCaseCode() {
-        let normalized = ReceiveBarcodeNormalizer.normalizedScannedInput(" cn 870254 - 1 ")
-        XCTAssertEqual(normalized, "CN870254-1")
-    }
-
-    func testNormalizerExtractsCNCaseNumberFromLabeledText() {
-        XCTAssertEqual(
-            ReceiveBarcodeNormalizer.normalizedScannedInput("Case #: CN870254-1"),
-            "CN870254-1"
-        )
-        XCTAssertEqual(
-            ReceiveBarcodeNormalizer.normalizedScannedInput("CN 870254 - 1"),
-            "CN870254-1"
-        )
-    }
-
-    func testNormalizerPreservesLeadingZeroes() {
-        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput(" cn 001234 - 01 "), "CN001234-01")
-        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("000123456"), "")
-    }
-
-    func testNormalizerStripsAIMPrefixAndControlCharacters() {
-        let normalized = ReceiveBarcodeNormalizer.normalizedScannedInput("]C1CN870254-1\r\n")
-        XCTAssertEqual(normalized, "CN870254-1")
-    }
-
-    func testNormalizerRequiresCNPrefix() {
-        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("8702541", allowNumericFallback: true), "")
-        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("DOC870254-1"), "")
-        XCTAssertEqual(ReceiveBarcodeNormalizer.normalizedScannedInput("C895897-1"), "")
+    func testStrictKeyValidatesWholeTokenAndPreservesDigits() {
+        for (raw, key) in [
+            ("CN01234", "01234"),
+            ("cN-001234-001", "001234-001"),
+            ("]Q3cn0012345-0", "0012345-0"),
+            (" \t]C1CN001234-01\r\n", "001234-01"),
+            ("001234-02", "001234-02")
+        ] {
+            XCTAssertEqual(ReceiveBarcodeNormalizer.strictCaseKey(raw), key, raw)
+        }
+        for raw in [
+            "CN1234", "CN00123456", "CN001234-0001", "CN001234-", "CN001234-HO", "CN001234-1O",
+            "Case #: CN001234-01", "CN 001234-01", "DOC001234", "CN001234-\u{0661}", "１２３４５６",
+            "]00123456", "]C1]Q3CN001234", "]C1 CN001234", "]CNCN001234", "]12CN001234"
+        ] {
+            XCTAssertNil(ReceiveBarcodeNormalizer.strictCaseKey(raw), raw)
+        }
     }
 
     func testTimingHeuristicRecognizesRapidBurst() {
@@ -182,49 +164,23 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
     }
 
     func testTerminatorSuffixRecognizesAndStripsScan() {
-        var engine = ReceiveKeyboardScanCapture()
-        let event = engine.handleTextChange(previous: "", current: "CN001234-01\t", now: 300)
+        for terminator in ["\t", "\r\n"] {
+            var engine = ReceiveKeyboardScanCapture()
+            let event = engine.handleTextChange(previous: "", current: "CN001234-01" + terminator, now: 300)
 
-        guard case let .recognized(value, diagnostics) = event else {
-            XCTFail("Expected scan recognition from tab suffix, got \(event)")
-            return
+            guard case let .recognized(value, diagnostics) = event else {
+                return XCTFail("Expected scan recognition from terminator, got \(event)")
+            }
+            XCTAssertEqual(value, "CN001234-01")
+            XCTAssertEqual(diagnostics.reason, "suffix")
         }
-        XCTAssertEqual(value, "CN001234-01")
-        XCTAssertEqual(diagnostics.reason, "suffix")
     }
 
-    func testCameraSelectorIgnoresNumericFallbackValues() {
-        let ranked = ReceiveCameraScanSelector.rankedCandidates(from: ["1234567890", "CN870254-1"])
-        XCTAssertEqual(ranked.map(\.value), ["CN870254-1"])
-    }
+    func testCameraOffersCaseFromLabeledLineButDoesNotAutoSelectIt() {
+        let result = reading(["1234567890", "Case #: CN870254-1"], open: ["CN870254-1"])
 
-    func testCameraSelectorPrefersVisibleCNTextOverNumericBarcodePayload() {
-        let ranked = ReceiveCameraScanSelector.rankedCandidates(from: ["1234567890", "Case #: CN870254-1"])
-
-        XCTAssertEqual(ranked.map(\.value), ["CN870254-1"])
-        XCTAssertEqual(ReceiveCameraScanSelector.preferredAutoCandidate(from: ranked), "CN870254-1")
-    }
-
-    func testCameraSelectorIgnoresSingleNumericCandidate() {
-        let ranked = ReceiveCameraScanSelector.rankedCandidates(from: ["1234567890"])
-        XCTAssertTrue(ranked.isEmpty)
-        XCTAssertNil(ReceiveCameraScanSelector.preferredAutoCandidate(from: ranked))
-    }
-
-    func testCameraSelectorAutoSelectsWhenSingleCandidate() {
-        let ranked = ReceiveCameraScanSelector.rankedCandidates(from: ["CN870254-1"])
-        XCTAssertEqual(ReceiveCameraScanSelector.preferredAutoCandidate(from: ranked), "CN870254-1")
-    }
-
-    func testCameraSelectorDoesNotAutoSelectAmbiguousTopCandidates() {
-        let ranked = ReceiveCameraScanSelector.rankedCandidates(from: ["CN870254-1", "CN870255-1"])
-        XCTAssertNil(ReceiveCameraScanSelector.preferredAutoCandidate(from: ranked))
-    }
-
-    func testCameraSelectorAutoSelectsWhenTopCandidateClearlyHigherPriority() {
-        let ranked = ReceiveCameraScanSelector.rankedCandidates(from: ["CN870254-1", "AB123456"])
-        XCTAssertEqual(ranked.map(\.value), ["CN870254-1"])
-        XCTAssertEqual(ReceiveCameraScanSelector.preferredAutoCandidate(from: ranked), "CN870254-1")
+        XCTAssertEqual(result.candidates.map(\.value), ["CN870254-1"])
+        XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: result.candidates))
     }
 
     func testCameraSelectorReturnsOnlyKnownOpenCNCase() {
@@ -287,7 +243,7 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
             knownCaseNumbers: ["870254-1"]
         )
         XCTAssertEqual(ranked.map(\.value), ["870254-1"])
-        XCTAssertEqual(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: ranked), "870254-1")
+        XCTAssertEqual(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: ranked), "CN870254-1")
     }
 
     func testCameraSelectorSeesBothCasesInOneTextBlockWithoutAutoSelecting() {
@@ -455,7 +411,7 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
             receiveRow("001234-02")
         ])
         let exact = ReceiveCameraScanSelector.reading(from: ["CN001234-02"], index: index)
-        XCTAssertEqual(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: exact.candidates), "001234-02")
+        XCTAssertEqual(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: exact.candidates), "CN001234-02")
 
         let conflicting = ReceiveCameraScanSelector.reading(from: ["CN001234-02", "CN001234-01"], index: index)
         XCTAssertEqual(conflicting.candidates.map(\.value), exact.candidates.map(\.value))
@@ -471,7 +427,7 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
         ])
         let exact = ["CN001234-0"]
 
-        for conflict in ["CN001234-02", "CN001234-0 2"] {
+        for conflict in ["CN001234-02", "CN001234-0 2", "CN001234-0|123456"] {
             var emitted: [String] = []
             let coordinator = CaseBarcodeScannerRepresentable.Coordinator(
                 knownCases: index,
@@ -558,7 +514,8 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
             for observed in ["CN001234", "CN001234-1", "001234-9", exact] {
                 let result = reading([observed], open: [stored])
                 XCTAssertEqual(result.candidates.map(\.value), [stored], "\(observed) -> \(stored)")
-                let expected: String? = observed == exact || observed == "CN" + exact ? stored : nil
+                let expected: String? = (observed == exact || observed == "CN" + exact)
+                    && ReceiveBarcodeNormalizer.strictCaseKey(stored) != nil ? observed : nil
                 XCTAssertEqual(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: result.candidates), expected)
                 XCTAssertTrue(result.unmatchedCaseNumbers.isEmpty)
             }
@@ -579,8 +536,8 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
 
     func testCameraNeverAutoSelectsDuplicateStoredIdentifiers() {
         let result = reading(["CN870254-1"], open: ["CN870254-1", "CN870254-1"])
-        XCTAssertEqual(result.candidates.map(\.value), ["CN870254-1"])
-        XCTAssertEqual(result.candidates.first?.matchingRecordCount, 2)
+        XCTAssertEqual(result.candidates.map(\.value), ["CN870254-1", "CN870254-1"])
+        XCTAssertEqual(Set(result.candidates.map(\.choice.id)).count, 2)
         XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: result.candidates))
     }
 

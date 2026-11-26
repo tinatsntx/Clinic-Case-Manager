@@ -82,7 +82,7 @@ enum CDLCaseSearchService {
     }
 
     static func receiveLookupKey(_ value: String?) -> String? {
-        guard let number = receiveCaseNumber(value) else { return nil }
+        guard let number = receiveCaseNumber(value) ?? ReceiveBarcodeNormalizer.strictCaseKey(value) else { return nil }
         return number.split(separator: "-", maxSplits: 1).first.map(String.init)
     }
 

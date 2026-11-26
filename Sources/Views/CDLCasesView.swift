@@ -129,6 +129,7 @@ struct CDLCasesView: View {
     @State private var showReceiveSheet: Bool = false
     @State private var showWalkoverSheet: Bool = false
     @State private var receivePrefillCaseNumber: String = ""
+    @State private var receivePrefillRowID: UUID?
     @State private var receivedCountInSession: Int = 0
     @State private var promptDailyDoctorReports: Bool = false
     @State private var showDoctorReportDispatch: Bool = false
@@ -375,11 +376,12 @@ struct CDLCasesView: View {
             }
             .sheet(isPresented: $showReceiveSheet, onDismiss: {
                 receivePrefillCaseNumber = ""
+                receivePrefillRowID = nil
                 if receivedCountInSession > 0 {
                     promptDailyDoctorReports = true
                 }
             }) {
-                ReceiveCDLCaseSheet(initialCaseNumber: receivePrefillCaseNumber) { receivedCount in
+                ReceiveCDLCaseSheet(initialCaseNumber: receivePrefillCaseNumber, initialRowID: receivePrefillRowID) { receivedCount in
                     receivedCountInSession = receivedCount
                 }
             }
@@ -836,7 +838,7 @@ struct CDLCasesView: View {
         if CDLCaseComponentService.isComboCase(row),
            !CDLCaseComponentService.outstandingComponents(for: row).isEmpty {
             listAlertMessage = "Combo case matched. Choose which component came back in Receive Case so the case pin stays open when only part of the case returned."
-            openReceiveSheet(prefillCaseNumber: row.docCaseId ?? "")
+            openReceiveSheet(prefillRowID: row.id)
             return
         }
         let before = CDLCaseSnapshot(row: row)
@@ -867,10 +869,10 @@ struct CDLCasesView: View {
     }
 
 
-    private func openReceiveSheet(prefillCaseNumber: String) {
-        let trimmed = prefillCaseNumber.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        receivePrefillCaseNumber = trimmed
+    private func openReceiveSheet(prefillCaseNumber: String = "", prefillRowID: UUID? = nil) {
+        guard prefillRowID != nil || !prefillCaseNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        receivePrefillCaseNumber = prefillCaseNumber
+        receivePrefillRowID = prefillRowID
         showAddSheet = false
         showImportSheet = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
@@ -2995,10 +2997,10 @@ struct ReceiveCDLCaseSheet: View {
     private struct QueuedReceiveScan {
         let value: String
         let source: String
-        let isExplicitChoice: Bool
     }
 
     var initialCaseNumber: String = ""
+    var initialRowID: UUID? = nil
     var onFinishReceiving: (_ receivedCount: Int) -> Void = { _ in }
 
     @Environment(\.dismiss) private var dismiss
@@ -3016,7 +3018,8 @@ struct ReceiveCDLCaseSheet: View {
     @State private var cameraAlertMessage: String?
     @State private var receiveAlertMessage: String?
     @State private var scanDebugLine: String?
-    @State private var typedLookupAssignment: String?
+    @State private var selectedReceiveRowID: UUID?
+    @State private var didApplyInitialLookup = false
     @State private var keyboardScanCapture = ReceiveKeyboardScanCapture()
     @State private var pendingKeyboardFinalizeTask: Task<Void, Never>?
     @State private var scannerFocusToken: Int = 0
@@ -3033,7 +3036,10 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     private var matches: [CDLCaseLog] {
-        CDLCaseSearchService.receiveLookupMatches(query: caseNumber, rows: openRows)
+        if let selectedReceiveRowID {
+            return ReceiveKnownCaseIndex.explicitMatch(rowID: selectedReceiveRowID, rows: rows).map { [$0] } ?? []
+        }
+        return CDLCaseSearchService.receiveLookupMatches(query: caseNumber, rows: openRows)
     }
 
     var body: some View {
@@ -3163,17 +3169,23 @@ struct ReceiveCDLCaseSheet: View {
     @ViewBuilder
     private var receiveMatchesSection: some View {
         Section("Matches") {
-            if caseNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text("Enter a case number to find and mark received.")
-                    .foregroundStyle(.secondary)
-            } else if ReceiveBarcodeNormalizer.observedCaseKeys(in: caseNumber).isEmpty {
-                Text("Enter a CN case number (the CN prefix is optional).")
-                    .foregroundStyle(ClinicVAColor.statusDueSoon)
-            } else if matches.isEmpty {
-                Text(CDLCaseSearchService.receiveLookupNotice(query: caseNumber, rows: rows))
-                    .foregroundStyle(.secondary)
+            let matchedRows = matches
+            if matchedRows.isEmpty {
+                if selectedReceiveRowID != nil {
+                    Text("The selected case is no longer open for Receive.")
+                        .foregroundStyle(.secondary)
+                } else if caseNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text("Enter a case number to find and mark received.")
+                        .foregroundStyle(.secondary)
+                } else if ReceiveBarcodeNormalizer.observedCaseKeys(in: caseNumber).isEmpty {
+                    Text("Enter a CN case number (the CN prefix is optional).")
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
+                } else {
+                    Text(CDLCaseSearchService.receiveLookupNotice(query: caseNumber, rows: rows))
+                        .foregroundStyle(.secondary)
+                }
             } else {
-                ForEach(matches) { row in
+                ForEach(matchedRows) { row in
                     VStack(alignment: .leading, spacing: 8) {
                         Text(row.docCaseId ?? row.patientId).bold()
                         Text(row.patientId).font(.caption).foregroundStyle(.secondary)
@@ -3254,9 +3266,10 @@ struct ReceiveCDLCaseSheet: View {
 
     private func withInitialCaseNumberFill<Content: View>(on content: Content) -> some View {
         content.onAppear {
-            let trimmed = initialCaseNumber.trimmingCharacters(in: .whitespacesAndNewlines)
-            if caseNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !trimmed.isEmpty {
-                caseNumber = compactCaseCode(trimmed)
+            if !didApplyInitialLookup {
+                didApplyInitialLookup = true
+                selectedReceiveRowID = initialRowID
+                caseNumber = initialCaseNumber
             }
             keyboardScanCapture.reset()
             restoreScannerFocus()
@@ -3278,11 +3291,15 @@ struct ReceiveCDLCaseSheet: View {
         CaseBarcodeScannerSheet(
             knownCases: ReceiveKnownCaseIndex(rows: rows),
             unmatchedNotice: cameraUnmatchedNotice(for:)
-        ) { scannedValue, isExplicitChoice in
+        ) { scannedValue in
             // A selection queued just before Close must not receive anything.
             guard showBarcodeScanner else { return }
-            enqueueRecognizedScan(value: scannedValue, source: "camera", isExplicitChoice: isExplicitChoice)
             showBarcodeScanner = false
+            enqueueRecognizedScan(value: scannedValue, source: "camera")
+        } onChooseRow: { rowID in
+            guard showBarcodeScanner else { return }
+            showBarcodeScanner = false
+            selectCameraRow(rowID: rowID)
         } onClose: {
             showBarcodeScanner = false
             restoreScannerFocus()
@@ -3325,9 +3342,8 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     private func handleCaseNumberTextChange(oldValue: String, newValue: String) {
-        let isTypedSelection = typedLookupAssignment == newValue
-        typedLookupAssignment = nil
-        let event = keyboardScanCapture.handleTextChange(previous: oldValue, current: newValue, now: Date().timeIntervalSinceReferenceDate, typedLookupSelection: isTypedSelection)
+        selectedReceiveRowID = nil
+        let event = keyboardScanCapture.handleTextChange(previous: oldValue, current: newValue, now: Date().timeIntervalSinceReferenceDate)
         handleKeyboardCaptureEvent(event)
         if case .pending = event {
             scheduleKeyboardFinalize()
@@ -3338,6 +3354,7 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     private func handleCaseNumberSubmit() {
+        guard selectedReceiveRowID == nil else { return }
         pendingKeyboardFinalizeTask?.cancel()
         pendingKeyboardFinalizeTask = nil
         let event = keyboardScanCapture.handleSubmit(current: caseNumber, now: Date().timeIntervalSinceReferenceDate)
@@ -3345,6 +3362,8 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     private func handleCaseNumberTerminatedInput(_ rawValue: String) {
+        if selectedReceiveRowID != nil, rawValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
+        selectedReceiveRowID = nil
         pendingKeyboardFinalizeTask?.cancel()
         pendingKeyboardFinalizeTask = nil
         let event = keyboardScanCapture.handleTextChange(previous: "", current: rawValue, now: Date().timeIntervalSinceReferenceDate)
@@ -3356,6 +3375,7 @@ struct ReceiveCDLCaseSheet: View {
         let delayNanos = UInt64((keyboardScanCapture.config.idleFinalizeThreshold + 0.02) * 1_000_000_000)
         pendingKeyboardFinalizeTask = Task {
             try? await Task.sleep(nanoseconds: delayNanos)
+            guard !Task.isCancelled else { return }
             await MainActor.run {
                 let event = keyboardScanCapture.finalizeAfterIdle(current: caseNumber, now: Date().timeIntervalSinceReferenceDate)
                 handleKeyboardCaptureEvent(event)
@@ -3375,12 +3395,7 @@ struct ReceiveCDLCaseSheet: View {
             caseNumber = value
             let found = matches
             if let row = ReceiveKnownCaseIndex.automaticMatch(query: value, openMatches: found, rows: rows) {
-                let selected = row.docCaseId ?? value
-                if selected != caseNumber { typedLookupAssignment = selected }
-                caseNumber = selected
-                if receiveIfReady(row: row, label: selected) {
-                    typedLookupAssignment = nil
-                }
+                receiveIfReady(row: row, label: row.docCaseId ?? value)
             } else if found.isEmpty {
                 receiveAlertMessage = CDLCaseSearchService.receiveLookupNotice(query: value, rows: rows)
             } else if found.count > 1 {
@@ -3413,7 +3428,8 @@ struct ReceiveCDLCaseSheet: View {
         logger.debug("[ReceiveScan] \(line, privacy: .public)")
     }
 
-    private func enqueueRecognizedScan(value: String, source: String, isExplicitChoice: Bool = false) {
+    private func enqueueRecognizedScan(value: String, source: String) {
+        selectedReceiveRowID = nil
         pendingKeyboardFinalizeTask?.cancel()
         pendingKeyboardFinalizeTask = nil
         let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3424,7 +3440,7 @@ struct ReceiveCDLCaseSheet: View {
             return
         }
 
-        pendingRecognizedScans.append(QueuedReceiveScan(value: normalized, source: source, isExplicitChoice: isExplicitChoice))
+        pendingRecognizedScans.append(QueuedReceiveScan(value: normalized, source: source))
         caseNumber = ""
         restoreScannerFocus()
         drainRecognizedScanQueue()
@@ -3467,14 +3483,7 @@ struct ReceiveCDLCaseSheet: View {
             receiveAlertMessage = "Multiple open cases matched \(normalized). Select a row below."
             return false
         }
-        let selected: CDLCaseLog?
-        if scan.isExplicitChoice {
-            let chosenKey = ReceiveBarcodeNormalizer.caseKey(normalized)
-            selected = openMatches.first { CDLCaseSearchService.receiveCaseNumber($0.docCaseId) == chosenKey }
-        } else {
-            selected = ReceiveKnownCaseIndex.automaticMatch(query: normalized, openMatches: openMatches, rows: rows)
-        }
-        guard let row = selected else {
+        guard let row = ReceiveKnownCaseIndex.automaticMatch(query: normalized, openMatches: openMatches, rows: rows) else {
             receiveAlertMessage = "Confirm the open case for \(normalized) by selecting the matching row below."
             return false
         }
@@ -3482,6 +3491,22 @@ struct ReceiveCDLCaseSheet: View {
             logger.debug("[ReceiveScan] source=\(scan.source, privacy: .public) single-open-match")
         }
         return receiveIfReady(row: row, label: normalized)
+    }
+
+    private func selectCameraRow(rowID: UUID) {
+        pendingKeyboardFinalizeTask?.cancel()
+        pendingKeyboardFinalizeTask = nil
+        keyboardScanCapture.reset()
+        selectedReceiveRowID = rowID
+        caseNumber = ""
+        restoreScannerFocus()
+        guard let row = ReceiveKnownCaseIndex.explicitMatch(rowID: rowID, rows: rows) else {
+            receiveAlertMessage = "The selected case is no longer open for Receive."
+            return
+        }
+        // Identical chip labels need confirmation with the row details visible.
+        guard !openRows.contains(where: { $0.id != rowID && $0.docCaseId == row.docCaseId }) else { return }
+        receiveIfReady(row: row, label: row.docCaseId ?? row.patientId)
     }
 
     /// Receives a single open match unless it still needs a photo or a combo
@@ -3630,6 +3655,7 @@ struct ReceiveCDLCaseSheet: View {
         SheetsService.shared.autoPostIfEnabled(row: row)
         AppHaptics.success()
         receivedCountInSession += 1
+        selectedReceiveRowID = nil
         caseNumber = ""
         note = ""
         receiveDisposition = .completed
@@ -3759,7 +3785,7 @@ private struct ReceiveScannerTextField: UIViewRepresentable {
             shouldChangeCharactersIn range: NSRange,
             replacementString string: String
         ) -> Bool {
-            guard containsTerminator(string) else { return true }
+            guard ReceiveKeyboardScanCapture.containsTerminator(string) else { return true }
             let existing = textField.text ?? ""
             guard let textRange = Range(range, in: existing) else { return false }
             let proposed = existing.replacingCharacters(in: textRange, with: string)
@@ -3779,10 +3805,6 @@ private struct ReceiveScannerTextField: UIViewRepresentable {
                 guard textField.window != nil, !textField.isFirstResponder else { return }
                 textField.becomeFirstResponder()
             }
-        }
-
-        private func containsTerminator(_ value: String) -> Bool {
-            value.contains("\n") || value.contains("\r") || value.contains("\t")
         }
     }
 }
@@ -3806,10 +3828,6 @@ private func resolvedDeliveryMode(existingValue: String?, direction: String, dig
     return trimmed
 }
 
-
-private func compactCaseCode(_ value: String) -> String {
-    ReceiveBarcodeNormalizer.compactCaseCode(value)
-}
 
 private func normalizedCaseKey(_ value: String?) -> String? {
     guard let value else { return nil }
@@ -3857,9 +3875,10 @@ private struct CaseBarcodeScannerSheet: View {
     /// Why a CN read by the camera is not an open case (received, closed or
     /// not in the list).
     var unmatchedNotice: (String) -> String
-    var onScanned: (String, Bool) -> Void
+    var onScanned: (String) -> Void
+    var onChooseRow: (UUID) -> Void
     var onClose: () -> Void
-    @State private var candidateValues: [String] = []
+    @State private var choices: [ReceiveCaseChoice] = []
     @State private var noticeText: String?
 
     var body: some View {
@@ -3868,11 +3887,12 @@ private struct CaseBarcodeScannerSheet: View {
                 CaseBarcodeScannerRepresentable(
                     knownCases: knownCases,
                     onScanned: { value in
-                        handleSelection(value, isExplicitChoice: false)
+                        onScanned(value)
+                        dismiss()
                     },
-                    onCandidatesChanged: { values in
-                        candidateValues = values
-                        if !values.isEmpty { noticeText = nil }
+                    onCandidatesChanged: { choices in
+                        self.choices = choices
+                        if !choices.isEmpty { noticeText = nil }
                     },
                     onUnmatchedCaseNumber: { number in
                         noticeText = unmatchedNotice(number)
@@ -3906,7 +3926,7 @@ private struct CaseBarcodeScannerSheet: View {
                 .padding(.top, 18)
                 .padding(.bottom, 100)
                 .allowsHitTesting(false)
-                if let noticeText, candidateValues.isEmpty {
+                if let noticeText, choices.isEmpty {
                     VStack {
                         Spacer()
                         Label(noticeText, systemImage: "exclamationmark.triangle.fill")
@@ -3920,7 +3940,7 @@ private struct CaseBarcodeScannerSheet: View {
                             .accessibilityIdentifier("receive.scanner.notice")
                     }
                 }
-                if !candidateValues.isEmpty {
+                if !choices.isEmpty {
                     VStack {
                         Spacer()
                         VStack(alignment: .leading, spacing: 8) {
@@ -3929,9 +3949,10 @@ private struct CaseBarcodeScannerSheet: View {
                                 .foregroundStyle(.secondary)
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 8) {
-                                    ForEach(candidateValues, id: \.self) { value in
-                                        Button(value) {
-                                            handleSelection(value, isExplicitChoice: true)
+                                    ForEach(choices) { choice in
+                                        Button(choice.value) {
+                                            onChooseRow(choice.id)
+                                            dismiss()
                                         }
                                         .buttonStyle(.borderedProminent)
                                         .controlSize(.small)
@@ -3960,19 +3981,13 @@ private struct CaseBarcodeScannerSheet: View {
             }
         }
     }
-    private func handleSelection(_ rawValue: String, isExplicitChoice: Bool) {
-        let value = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return }
-        onScanned(value, isExplicitChoice)
-        dismiss()
-    }
 }
 
 struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
     let knownCases: ReceiveKnownCaseIndex
     var onScanned: (String) -> Void
 
-    var onCandidatesChanged: ([String]) -> Void
+    var onCandidatesChanged: ([ReceiveCaseChoice]) -> Void
     var onUnmatchedCaseNumber: (String) -> Void
     func makeCoordinator() -> Coordinator {
         Coordinator(
@@ -4013,7 +4028,7 @@ struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
 
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
         private let onScanned: (String) -> Void
-        private let onCandidatesChanged: ([String]) -> Void
+        private let onCandidatesChanged: ([ReceiveCaseChoice]) -> Void
         private let onUnmatchedCaseNumber: (String) -> Void
         private let knownCases: ReceiveKnownCaseIndex
         private var didEmitValue: Bool = false
@@ -4039,14 +4054,14 @@ struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
         // Unchanged text skips the matching work but still counts as a report.
         private var lastRawValues: [String]?
         private var lastReading = ReceiveCameraScanReading(candidates: [], unmatchedCaseNumbers: [])
-        private var publishedCandidateValues: [String] = []
+        private var publishedChoices: [ReceiveCaseChoice] = []
         private var hasStartedScanning: Bool = false
         private var startAttemptInFlight: Bool = false
 
         init(
             knownCases: ReceiveKnownCaseIndex,
             onScanned: @escaping (String) -> Void,
-            onCandidatesChanged: @escaping ([String]) -> Void,
+            onCandidatesChanged: @escaping ([ReceiveCaseChoice]) -> Void,
             onUnmatchedCaseNumber: @escaping (String) -> Void
         ) {
             self.knownCases = knownCases
@@ -4127,15 +4142,15 @@ struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
                 lastReading = ReceiveCameraScanSelector.reading(from: rawValues, index: knownCases)
             }
             let candidates = lastReading.candidates
-            let values = candidates.map(\.value)
+            let choices = candidates.map(\.choice)
             // Redrawing the sheet on every camera frame slowed the scanner.
-            if values != publishedCandidateValues {
-                publishedCandidateValues = values
+            if choices != publishedChoices {
+                publishedChoices = choices
                 // The sheet hides the notice when an open case shows up, so a
                 // later sighting of the same number should explain itself again.
-                if !values.isEmpty { reportedUnmatched = nil }
+                if !choices.isEmpty { reportedUnmatched = nil }
                 DispatchQueue.main.async {
-                    self.onCandidatesChanged(values)
+                    self.onCandidatesChanged(choices)
                 }
             }
             guard !didEmitValue else { return }

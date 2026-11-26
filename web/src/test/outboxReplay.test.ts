@@ -278,6 +278,25 @@ describe("replayQueued", () => {
     expect(outbox.remove).toHaveBeenCalledTimes(3);
   });
 
+  it("a 409 for this stable id whose server copy differs from the queued one is a conflict", async () => {
+    // A corrected second offline save of the same form reuses the stable id;
+    // the server keeps the first copy and lists the fields that differ.
+    const stableId = "00000000-0000-0000-0000-000000001151";
+    const outbox = makeFakeOutbox([makeQueuedItem(1, stableId), makeQueuedItem(2, stableId)]);
+    const differing = new ApiError(409, {
+      code: "sync_conflict",
+      stableId,
+      conflictingFields: ["providerName"],
+      serverRecord: makeSyntheticEnvelope(stableId)
+    });
+    const createCase = vi.fn()
+      .mockResolvedValueOnce(makeSyntheticEnvelope(stableId))
+      .mockRejectedValueOnce(differing);
+    const apiClient = makeFakeApiClient(createCase);
+
+    expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 1, alreadySent: 0, conflicts: 1, remaining: 0 });
+  });
+
   it("a create accepted before a removal failure is reported once, then as already on the server", async () => {
     const stableId = "00000000-0000-0000-0000-000000001201";
     const outbox = makeFakeOutbox([makeQueuedItem(1, stableId)]);

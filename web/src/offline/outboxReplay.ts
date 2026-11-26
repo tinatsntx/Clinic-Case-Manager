@@ -4,9 +4,9 @@
  * Sequential replay engine for the offline case-create outbox.
  * Processes queued envelopes one at a time:
  *   - Success  → remove from queue, count as sent
- *   - 409 whose server record is this stable id → remove from queue, count as
- *     already sent (an earlier replay, another tab or a create that committed
- *     after its timeout already delivered it)
+ *   - 409 whose server record is this stable id with the same content → remove
+ *     from queue, count as already sent (an earlier replay, another tab or a
+ *     create that committed after its timeout already delivered it)
  *   - Any other 409 → remove from queue, count as conflict (user must re-enter)
  *   - Network/fetch error, or no response within the create timeout → stop and
  *     keep remainder in queue
@@ -55,13 +55,24 @@ export function replaySummary({ sent, alreadySent, conflicts }: ReplayCounts): s
 }
 
 // The backend answers a create with 409 only when it already stores a record
-// under the queued stable id, and returns that record as serverRecord. A live
-// record with this stable id means this queued case already reached the
-// server; a deleted (or missing) one is a conflict the user must check.
+// under the queued stable id. It returns that record as serverRecord and lists
+// the record fields where the queued copy differs as conflictingFields. A live
+// server record with this stable id and no differing fields is this queued
+// case already delivered; a deleted, missing or different one (for example a
+// corrected second offline save of the same form) is a conflict the user must
+// check.
 function serverHoldsCase(error: ApiError, stableId: string): boolean {
-  const server = (error.body as { serverRecord?: { sync?: { stableId?: unknown; deletedAt?: unknown } } } | null)
-    ?.serverRecord?.sync;
-  return server?.stableId === stableId && !server.deletedAt;
+  const body = error.body as {
+    conflictingFields?: unknown;
+    serverRecord?: { sync?: { stableId?: unknown; deletedAt?: unknown } };
+  } | null;
+  const server = body?.serverRecord?.sync;
+  return (
+    server?.stableId === stableId &&
+    !server.deletedAt &&
+    Array.isArray(body?.conflictingFields) &&
+    body.conflictingFields.length === 0
+  );
 }
 
 /** How long one replayed create may wait for the server before the replay stops. */

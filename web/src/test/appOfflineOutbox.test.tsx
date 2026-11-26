@@ -501,6 +501,30 @@ describe("App offline outbox", () => {
     await waitFor(() => expect(vi.mocked(api.listCases).mock.calls.length).toBeGreaterThan(listCallsBefore));
   });
 
+  it("a corrected second offline save of the same form is a conflict to re-enter, not already on the server", async () => {
+    const first = { ...syntheticCase, sync: { ...syntheticCase.sync, stableId: "00000000-0000-4000-8000-00000000f361" } };
+    const corrected = { ...first, record: { ...first.record, providerName: "Synthetic Provider B corrected" } };
+    const createCase = vi.fn()
+      .mockResolvedValueOnce({ ...first, sync: { ...first.sync, syncVersion: 1 } })
+      .mockRejectedValueOnce(
+        new ApiError(409, { code: "sync_conflict", stableId: first.sync.stableId, conflictingFields: ["providerName"], serverRecord: { ...first, sync: { ...first.sync, syncVersion: 1 } } })
+      );
+    const api = makeApi({ createCase });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = vi.mocked(openOutbox).mock.results.at(-1)!.value;
+    vi.mocked(outbox.listQueued).mockResolvedValueOnce([
+      { id: 1, envelope: first, queuedAt: "2026-06-01T10:00:00.000Z" },
+      { id: 2, envelope: corrected, queuedAt: "2026-06-01T10:01:00.000Z" }
+    ]);
+
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+
+    await screen.findByText(/^1 queued case sent; 1 conflict \(re-enter\)$/);
+    expect(screen.queryByText(/already on the server/)).not.toBeInTheDocument();
+  });
+
   it("a replay whose removal settles after sign-out does not refresh or report for the previous account", async () => {
     const api = makeApi();
     render(<App apiClient={api} initialSession={operatorSession} />);

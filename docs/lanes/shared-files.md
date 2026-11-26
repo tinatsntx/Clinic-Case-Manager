@@ -10,8 +10,8 @@ The integration owner records each shared-file claim here before a lane edits it
 |---|---|---|---|
 | `AGENTS.md`, `docs/lanes/` | Single writer: Claude Code (claude-opus-5-5), governance cutover | 2026-11-25 | 2026-11-25 (released with the governance commit; each lane file then belongs to its lane writer) |
 | `sync-backend/src/config.ts`, `.github/workflows/web-sync-ci.yml` (plus Backend-lane `routes/sync.ts`, `db/migrate.ts`, `tests/cdlCaseSync.test.ts`) | Eddie (Grok bot), PR 173. **Not claimed beforehand**; recorded after the fact by the integration owner | none (merged 2026-11-26T15:25:28Z) | 2026-11-26T15:25:28Z (on merge) |
-| `sync-backend/package-lock.json` | Backend lane: Claude Code (claude-opus-5-5), PR 158 lock-only port | 2026-11-26T15:55:05Z | |
-| `.github/workflows/web-sync-ci.yml` | Backend lane: Claude Code (claude-opus-5-5), clinic CI gates in the `backend` job; the Web lane desk-loop step queues behind this | 2026-11-26T15:55:05Z | |
+| `sync-backend/package-lock.json` | Backend lane: Claude Code (claude-opus-5-5), PR 158 lock-only port | 2026-11-26T15:55:05Z | 2026-11-26T16:38:29Z (pushed as `c26329ef`) |
+| `.github/workflows/web-sync-ci.yml` | Backend lane: Claude Code (claude-opus-5-5), clinic CI gates in the new `clinic-postgres` job; the Web lane desk-loop step may claim it next | 2026-11-26T15:55:05Z | 2026-11-26T16:38:29Z (pushed `71cf964f`, `86c912d0`, `6bf95d11`) |
 | `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: claude-opus-5-5 delegated writer, Web batch 1 (outbox commit acknowledgement, Receive tracking isolation) | 2026-11-26T16:01:22Z | |
 
 ## Migration numbers
@@ -25,3 +25,6 @@ The integration owner records each shared-file claim here before a lane edits it
 
 | Candidate SHA | Recorded (UTC) | Required clinic checks | Result |
 |---|---|---|---|
+| `6bf95d11` (Backend lane only; not yet the combined candidate) | 2026-11-26T16:38:29Z | Web Sync CI `clinic-postgres` (migration ledger, long-transaction case sync, runtime sensitive logs), `backend`, `web`, `security-scan`, `synthetic-staging` | All passed: [45859821751](https://github.com/tinatsntx/Clinic-Case-Manager/actions/runs/45859821751) |
+
+Required clinic checks (recorded by the integration owner; GitHub enforces no required checks on `main` today): Web Sync CI jobs `backend`, `web`, `security-scan` and `clinic-postgres`, and iOS Tests unit and UI smoke on the self-hosted Mac. CaseProof trial checks stay in `synthetic-staging`.

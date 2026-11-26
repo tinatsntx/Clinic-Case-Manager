@@ -16,11 +16,15 @@ import { testConfig } from "../src/config";
 import { runMigrations } from "../src/db/migrate";
 import type { CaseProofAccountMembershipRecord, CaseProofAccountStore } from "../src/platform/caseProofAccountStoreContract";
 import {
+  builtinImprovementConfig,
   improvementEventBatchSchemaVersion,
   improvementEventSchemaVersion,
   improvementSchemaVersion,
   maxClientTimestampLength,
-  type ImprovementEventInput
+  type ImprovementCandidateInput,
+  type ImprovementEventInput,
+  type ImprovementReleaseInput,
+  type ImprovementSafetySignal
 } from "../src/platform/improvementContracts";
 import { planImprovementAnalysis } from "../src/platform/improvementAnalysisRun";
 import type { ImprovementAccountScope } from "../src/platform/improvementStore";
@@ -988,6 +992,261 @@ describe.runIf(live)("proof's own disposable cluster (live PostgreSQL)", () => {
     } finally {
       await app.close();
     }
+  }, 60_000);
+
+  /**
+   * A synthetic runtime-releasable candidate created through the store's createCandidate, on its own
+   * frozen synthetic dataset and passing evaluation receipt (inserted directly: no code path produces
+   * one today).
+   */
+  async function createReleasableCandidate(
+    store: PostgresImprovementStore,
+    scope: ImprovementAccountScope,
+    candidateConfigVersion: string,
+    expiresAt: string
+  ): Promise<ImprovementCandidateInput> {
+    const datasetId = randomUUID();
+    const receiptId = randomUUID();
+    await pool.query(
+      `INSERT INTO improvement_evaluation_datasets (account_id, account_kind, synthetic, dataset_id, dataset_version, data_posture, fixture_count, status)
+       VALUES ($1, 'demo', TRUE, $2, $3, 'synthetic', 1, 'frozen')`,
+      [scope.accountId, datasetId, `synthetic-proof-${datasetId.slice(0, 8)}`]
+    );
+    await pool.query(
+      `INSERT INTO improvement_evaluation_receipts (
+         account_id, account_kind, synthetic, receipt_id, dataset_id, baseline_version, candidate_version, target_metric,
+         baseline_metric_basis_points, candidate_metric_basis_points, sample_count, hard_gate_status, data_quality_status,
+         correction_regression_status, rework_regression_status, error_regression_status, abandonment_regression_status
+       ) VALUES ($1, 'demo', TRUE, $2, $3, 'builtin.v1', $4, 'completion_rate', 8000, 8500, 120,
+                 'passed', 'clear', 'clear', 'clear', 'clear', 'clear')`,
+      [scope.accountId, receiptId, datasetId, candidateConfigVersion]
+    );
+    const candidate: ImprovementCandidateInput = {
+      schemaVersion: improvementSchemaVersion,
+      candidateId: randomUUID(),
+      evaluationReceiptId: receiptId,
+      observedProblemCode: "low_completion",
+      hypothesisCode: "simplify_layout",
+      changeKind: "runtime_configuration",
+      targetMetric: "completion_rate",
+      riskClass: "nonclinical_runtime",
+      baselineConfigVersion: "builtin.v1",
+      candidateConfigVersion,
+      rollbackConfigVersion: "builtin.v1",
+      proposedConfig: {
+        layoutDensity: "compact",
+        defaultTab: "cases",
+        defaultSort: "updated_desc",
+        optionalShortcuts: ["new_case"],
+        workflowPresentation: "guided"
+      },
+      baselineMetricBasisPoints: 8000,
+      candidateMetricBasisPoints: 8500,
+      sampleCount: 120,
+      hardGateStatus: "passed",
+      dataQualityStatus: "clear",
+      correctionRegressionStatus: "clear",
+      reworkRegressionStatus: "clear",
+      errorRegressionStatus: "clear",
+      abandonmentRegressionStatus: "clear",
+      expiresAt
+    };
+    expect(await store.createCandidate(scope, candidate)).toEqual({ status: "created", revision: 1 });
+    return candidate;
+  }
+
+  function liveRelease(
+    candidateId: string,
+    stage: ImprovementReleaseInput["stage"],
+    releaseId: string,
+    expiresAt: string
+  ): ImprovementReleaseInput {
+    return { schemaVersion: improvementSchemaVersion, releaseId, candidateId, stage, expectedCandidateRevision: 1, expiresAt };
+  }
+
+  /** A contributor hash in canary bucket 0, so a percent_10 release includes it. */
+  const bucketZeroContributor = "0".repeat(64);
+
+  it("saves a safety signal together with the automatic rollback of the served release, then serves builtin.v1", async () => {
+    const accountId = randomUUID();
+    await insertProofAccount(accountId);
+    const scope: ImprovementAccountScope = { accountId, accountKind: "demo", userId: "synthetic-proof-safety-signal", membershipRole: "owner", synthetic: true };
+    const store = new PostgresImprovementStore(pool as never);
+    const configVersion = "synthetic-proof-signal.v1";
+    const candidate = await createReleasableCandidate(store, scope, configVersion, new Date(Date.now() + 60 * liveDayMs).toISOString());
+    const releaseExpiresAt = new Date(Date.now() + 30 * liveDayMs).toISOString();
+    const syntheticReleaseId = randomUUID();
+    const canaryReleaseId = randomUUID();
+    expect(await store.createRelease(scope, liveRelease(candidate.candidateId, "synthetic", syntheticReleaseId, releaseExpiresAt))).toEqual({
+      status: "created",
+      revision: 1
+    });
+    // Synthetic rows in this disposable cluster only: the synthetic stage started 15 days ago, so
+    // the 14-day gate lets percent_10 (a served stage) follow through the store's own path.
+    await pool.query(
+      "UPDATE improvement_releases SET stage_started_at = stage_started_at - INTERVAL '15 days' WHERE account_id = $1 AND release_id = $2",
+      [accountId, syntheticReleaseId]
+    );
+    expect(await store.createRelease(scope, liveRelease(candidate.candidateId, "percent_10", canaryReleaseId, releaseExpiresAt))).toEqual({
+      status: "created",
+      revision: 1
+    });
+    expect(await store.getConfig(scope, bucketZeroContributor)).toMatchObject({
+      configVersion,
+      source: "release",
+      activeReleaseId: canaryReleaseId
+    });
+
+    // Control: the pre-fix statement (unqualified `revision` while improvement_candidates, which
+    // also has a revision column, is joined via FROM) fails at parse time on real PostgreSQL.
+    const control = await pool.connect();
+    try {
+      await control.query("BEGIN");
+      await expect(
+        control.query(
+          `UPDATE improvement_releases release
+           SET status = 'rolled_back', revision = revision + 1, updated_at = CURRENT_TIMESTAMP
+           FROM improvement_candidates candidate
+           WHERE release.account_id = $1 AND release.config_version = $2 AND release.status = 'active'
+             AND candidate.account_id = release.account_id AND candidate.candidate_id = release.candidate_id
+           RETURNING release.release_id, candidate.rollback_config_version`,
+          [accountId, configVersion]
+        )
+      ).rejects.toMatchObject({ code: "42702" });
+    } finally {
+      await control.query("ROLLBACK");
+      control.release();
+    }
+
+    const signal: ImprovementSafetySignal = {
+      schemaVersion: "ccm.improvementSafetySignal.v1",
+      signalId: randomUUID(),
+      occurredAt: new Date(Date.now() - 1_000).toISOString(),
+      configurationVersion: configVersion,
+      signalType: "error_regression_detected",
+      evaluatorVersion: "synthetic-proof-evaluator.v1"
+    };
+    expect(await store.recordSafetySignal(scope, signal)).toEqual({ status: "created", revision: 1 });
+
+    // Both writes committed: the signal row and the automatic rollback.
+    const signals = await pool.query(
+      "SELECT signal_id::text, configuration_version, signal_type, created_at FROM improvement_safety_signals WHERE account_id = $1",
+      [accountId]
+    );
+    expect(signals.rows).toEqual([
+      { signal_id: signal.signalId, configuration_version: configVersion, signal_type: "error_regression_detected", created_at: expect.any(Date) }
+    ]);
+    const releases = await pool.query(
+      `SELECT release_id::text, stage, status, revision, updated_at
+       FROM improvement_releases WHERE account_id = $1 ORDER BY stage_started_at ASC`,
+      [accountId]
+    );
+    expect(releases.rows).toEqual([
+      { release_id: syntheticReleaseId, stage: "synthetic", status: "superseded", revision: 1, updated_at: expect.any(Date) },
+      { release_id: canaryReleaseId, stage: "percent_10", status: "rolled_back", revision: 2, updated_at: expect.any(Date) }
+    ]);
+    // updated_at is statement time, later than the signal row's transaction-start created_at.
+    expect((await pool.query("SELECT (r.updated_at > s.created_at) AS after_tx_start FROM improvement_releases r JOIN improvement_safety_signals s ON s.account_id = r.account_id WHERE r.account_id = $1 AND r.release_id = $2", [accountId, canaryReleaseId])).rows[0].after_tx_start).toBe(true);
+    const rollbacks = await pool.query(
+      `SELECT release_id::text, target_config_version, reason_code, automatic, trigger_event_id::text
+       FROM improvement_rollbacks WHERE account_id = $1`,
+      [accountId]
+    );
+    expect(rollbacks.rows).toEqual([
+      {
+        release_id: canaryReleaseId,
+        target_config_version: "builtin.v1",
+        reason_code: "error_regression",
+        automatic: true,
+        trigger_event_id: signal.signalId
+      }
+    ]);
+    expect(await store.getConfig(scope, bucketZeroContributor)).toEqual(builtinImprovementConfig);
+    expect(builtinImprovementConfig).toMatchObject({ configVersion: "builtin.v1", source: "builtin", activeReleaseId: null });
+
+    // With no release active any more: a later signal on the version records cleanly with no
+    // further rollback, and a replay of the first is idempotent.
+    const later: ImprovementSafetySignal = { ...signal, signalId: randomUUID(), signalType: "rework_regression_detected" };
+    expect(await store.recordSafetySignal(scope, later)).toEqual({ status: "created", revision: 1 });
+    expect(await store.recordSafetySignal(scope, signal)).toEqual({ status: "idempotent_existing", revision: null });
+    expect((await pool.query("SELECT COUNT(*)::int AS signals FROM improvement_safety_signals WHERE account_id = $1", [accountId])).rows[0].signals).toBe(2);
+    expect((await pool.query("SELECT COUNT(*)::int AS rollbacks FROM improvement_rollbacks WHERE account_id = $1", [accountId])).rows[0].rollbacks).toBe(1);
+  }, 60_000);
+
+  it("records a safety signal when no release exists at all (no 42702 parse failure, no rollback)", async () => {
+    const accountId = randomUUID();
+    await insertProofAccount(accountId);
+    const scope: ImprovementAccountScope = { accountId, accountKind: "demo", userId: "synthetic-proof-signal-no-release", membershipRole: "owner", synthetic: true };
+    const store = new PostgresImprovementStore(pool as never);
+    const signal: ImprovementSafetySignal = {
+      schemaVersion: "ccm.improvementSafetySignal.v1",
+      signalId: randomUUID(),
+      occurredAt: new Date(Date.now() - 1_000).toISOString(),
+      configurationVersion: "synthetic-proof-unreleased.v1",
+      signalType: "data_ambiguity_detected",
+      evaluatorVersion: "synthetic-proof-evaluator.v1"
+    };
+    expect(await store.recordSafetySignal(scope, signal)).toEqual({ status: "created", revision: 1 });
+    const state = (
+      await pool.query(
+        `SELECT
+           (SELECT COUNT(*) FROM improvement_safety_signals WHERE account_id = $1 AND signal_id = $2)::int AS signals,
+           (SELECT COUNT(*) FROM improvement_releases WHERE account_id = $1)::int AS releases,
+           (SELECT COUNT(*) FROM improvement_rollbacks WHERE account_id = $1)::int AS rollbacks`,
+        [accountId, signal.signalId]
+      )
+    ).rows[0];
+    expect(state).toEqual({ signals: 1, releases: 0, rollbacks: 0 });
+  }, 60_000);
+
+  it("refuses a release that would outlive its candidate on real PostgreSQL, allowing expiresAt <= the candidate's", async () => {
+    const accountId = randomUUID();
+    await insertProofAccount(accountId);
+    const scope: ImprovementAccountScope = { accountId, accountKind: "demo", userId: "synthetic-proof-release-expiry", membershipRole: "owner", synthetic: true };
+    const store = new PostgresImprovementStore(pool as never);
+    const candidateExpiresAt = new Date(Date.now() + 30 * liveDayMs);
+    const at = (offsetMs: number) => new Date(candidateExpiresAt.getTime() + offsetMs).toISOString();
+    const releaseRows = async (candidateId: string) =>
+      (
+        await pool.query(
+          "SELECT release_id::text, stage, status, revision, expires_at FROM improvement_releases WHERE account_id = $1 AND candidate_id = $2",
+          [accountId, candidateId]
+        )
+      ).rows;
+    const candidateState = async (candidateId: string) =>
+      (await pool.query("SELECT status, revision FROM improvement_candidates WHERE account_id = $1 AND candidate_id = $2", [accountId, candidateId]))
+        .rows[0];
+
+    const exact = await createReleasableCandidate(store, scope, "synthetic-proof-expiry-exact.v1", candidateExpiresAt.toISOString());
+    for (const offsetMs of [1, liveDayMs]) {
+      expect(await store.createRelease(scope, liveRelease(exact.candidateId, "synthetic", randomUUID(), at(offsetMs))), `+${offsetMs} ms`).toEqual({
+        status: "blocked",
+        revision: null
+      });
+    }
+    // No release row inserted, and the candidate is left untouched.
+    expect(await releaseRows(exact.candidateId)).toEqual([]);
+    expect(await candidateState(exact.candidateId)).toEqual({ status: "evaluated", revision: 1 });
+
+    const exactReleaseId = randomUUID();
+    expect(await store.createRelease(scope, liveRelease(exact.candidateId, "synthetic", exactReleaseId, at(0)))).toEqual({
+      status: "created",
+      revision: 1
+    });
+    expect(await releaseRows(exact.candidateId)).toEqual([
+      { release_id: exactReleaseId, stage: "synthetic", status: "active", revision: 1, expires_at: candidateExpiresAt }
+    ]);
+    expect(await candidateState(exact.candidateId)).toEqual({ status: "released", revision: 1 });
+
+    const earlier = await createReleasableCandidate(store, scope, "synthetic-proof-expiry-earlier.v1", candidateExpiresAt.toISOString());
+    const earlierReleaseId = randomUUID();
+    expect(await store.createRelease(scope, liveRelease(earlier.candidateId, "synthetic", earlierReleaseId, at(-1)))).toEqual({
+      status: "created",
+      revision: 1
+    });
+    expect(await releaseRows(earlier.candidateId)).toEqual([
+      { release_id: earlierReleaseId, stage: "synthetic", status: "active", revision: 1, expires_at: new Date(at(-1)) }
+    ]);
   }, 60_000);
 });
 

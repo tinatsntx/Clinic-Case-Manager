@@ -422,6 +422,10 @@ function candidate(): ImprovementCandidateInput {
   };
 }
 
+/**
+ * Expires 60 days out, past releaseInput()'s 30 days: both read Date.now() when called, so equal
+ * offsets would let a release built a few ms later outlive the candidate and be blocked.
+ */
 function releasableCandidateRow(overrides: Record<string, unknown> = {}) {
   return {
     revision: 1,
@@ -436,7 +440,7 @@ function releasableCandidateRow(overrides: Record<string, unknown> = {}) {
     candidate_config_version: "candidate.v1",
     rollback_config_version: "builtin.v1",
     sample_count: 100,
-    expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1_000).toISOString(),
+    expires_at: new Date(Date.now() + 60 * 24 * 60 * 60 * 1_000).toISOString(),
     status: "evaluated",
     ...overrides
   };
@@ -628,8 +632,11 @@ class AnalysisTransaction implements ImprovementTransactionClient {
     rollbacks: []
   };
   private savepoint: FakeTables | null = null;
+  /** BEGIN-time copies of openRows (mutated in place by supersede) and superseded's length. */
+  private openRowsSavepoint: Record<string, unknown>[] | null = null;
+  private supersededSavepoint = 0;
   releaseCount = 0;
-  /** Candidate ids the supersede UPDATE rejected (openRows are mutated in place, not rolled back). */
+  /** Candidate ids the supersede UPDATE rejected; ROLLBACK truncates it to its BEGIN length. */
   readonly superseded: string[] = [];
 
   constructor(
@@ -696,15 +703,27 @@ class AnalysisTransaction implements ImprovementTransactionClient {
     this.queries.push({ text, values });
     if (text === "BEGIN") {
       this.savepoint = this.copyTables(this.tables);
+      this.openRowsSavepoint = this.openRows.map((row) => ({ ...row }));
+      this.supersededSavepoint = this.superseded.length;
       return { rows: [] };
     }
     if (text === "COMMIT") {
       this.savepoint = null;
+      this.openRowsSavepoint = null;
       return { rows: [] };
     }
     if (text === "ROLLBACK") {
       if (this.savepoint) this.tables = this.savepoint;
       this.savepoint = null;
+      if (this.openRowsSavepoint) {
+        // Restore in place: tests hold references to the seeded row objects.
+        this.openRows.forEach((row, index) => {
+          for (const key of Object.keys(row)) delete row[key];
+          Object.assign(row, this.openRowsSavepoint![index]);
+        });
+        this.superseded.length = this.supersededSavepoint;
+      }
+      this.openRowsSavepoint = null;
       return { rows: [] };
     }
     if (/DELETE FROM improvement_events WHERE expires_at <= CURRENT_TIMESTAMP/u.test(text)) {
@@ -1712,11 +1731,21 @@ describe("Postgres improvement store", () => {
     const store = new PostgresImprovementStore(new AnalysisConfigPool(transaction));
     expect(await store.recordAnalysisCandidate(syntheticAdminScope, adverse)).toEqual({ status: "blocked" });
     const texts = transaction.queries.map((query) => query.text);
+    expect(texts).toContain(improvementAnalysisSupersedeCandidateSql);
     expect(texts).toContain(improvementAnalysisRollbackSupersededReleasesSql);
     expect(texts.at(-1)).toBe("ROLLBACK");
-    // Nothing the blocked write staged survives, including the release rollback and its receipt.
+    // Nothing the blocked write staged survives: not the candidate's supersede, nor the release
+    // rollback and its receipt.
+    expect(olderPassing).toMatchObject({ status: "released", revision: 1 });
+    expect(transaction.superseded).toEqual([]);
     expect(transaction.tables.releases.get(releasedPassingReleaseId)).toMatchObject({ status: "active", revision: 1 });
     expect(transaction.tables.rollbacks).toEqual([]);
+    // So the passing candidate's release is still served.
+    expect(await store.getConfig(syntheticAdminScope, canaryBucketZeroContributor)).toMatchObject({
+      configVersion: passing.candidate.candidateConfigVersion,
+      source: "release",
+      activeReleaseId: releasedPassingReleaseId
+    });
   });
 
   it.each([
@@ -2224,10 +2253,112 @@ describe("Postgres improvement store", () => {
     expect(await store.createRelease(scope, releaseInput("percent_10"))).toEqual({ status: "blocked", revision: null });
   });
 
+  it("refuses a release that would outlive its candidate before the configuration lock, allowing expiresAt <= the candidate's", async () => {
+    const candidateExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1_000);
+    const at = (offsetMs: number) => ({
+      ...releaseInput("synthetic"),
+      expiresAt: new Date(candidateExpiresAt.getTime() + offsetMs).toISOString()
+    });
+    // node-pg returns timestamptz as a Date; an ISO string is handled the same way.
+    for (const storedExpiresAt of [candidateExpiresAt, candidateExpiresAt.toISOString()]) {
+      const outlives = new ReleasePool(releasableCandidateRow({ expires_at: storedExpiresAt }), [], 0);
+      expect(await new PostgresImprovementStore(outlives).createRelease(scope, at(1))).toEqual({ status: "blocked", revision: null });
+      const texts = outlives.transaction.queries.map((query) => query.text);
+      // Blocked on the first read: no configuration lock, no re-read, no writes.
+      expect(texts.filter((text) => /SELECT revision, change_kind, risk_class/iu.test(text))).toHaveLength(1);
+      expect(
+        outlives.transaction.queries.some((query) => /pg_advisory_xact_lock/u.test(query.text) && query.values?.[1] === "candidate.v1")
+      ).toBe(false);
+      expect(texts.some((text) => /INSERT INTO improvement_releases/iu.test(text))).toBe(false);
+      expect(texts.some((text) => /UPDATE improvement_candidates SET status = 'released'/iu.test(text))).toBe(false);
+
+      for (const offsetMs of [0, -1]) {
+        const pool = new ReleasePool(releasableCandidateRow({ expires_at: storedExpiresAt }), [], 0);
+        expect(await new PostgresImprovementStore(pool).createRelease(scope, at(offsetMs)), `offset ${offsetMs} ms`).toEqual({
+          status: "created",
+          revision: 1
+        });
+        const insert = pool.transaction.queries.find((query) => /INSERT INTO improvement_releases/iu.test(query.text));
+        expect(insert?.values).toContain(at(offsetMs).expiresAt);
+      }
+    }
+    // Compared as instants, not strings: the same instant written with a +02:00 offset is allowed.
+    const offsetForm = new Date(candidateExpiresAt.getTime() + 2 * 60 * 60 * 1_000).toISOString().replace("Z", "+02:00");
+    expect(Date.parse(offsetForm)).toBe(candidateExpiresAt.getTime());
+    const offsetPool = new ReleasePool(releasableCandidateRow({ expires_at: candidateExpiresAt }), [], 0);
+    expect(await new PostgresImprovementStore(offsetPool).createRelease(scope, { ...releaseInput("synthetic"), expiresAt: offsetForm })).toEqual({
+      status: "created",
+      revision: 1
+    });
+  });
+
+  it("re-checks the candidate's expiry under the configuration lock and refuses a release that would then outlive it", async () => {
+    const release = releaseInput("synthetic");
+    class ExpiryBeforeReleaseOnReread extends ReleaseTransaction {
+      reads = 0;
+      override async query(text: string, values?: unknown[]) {
+        if (/SELECT revision, change_kind, risk_class/iu.test(text)) {
+          this.queries.push({ text, values });
+          this.reads += 1;
+          // First read: the candidate outlives the release. Under the lock: it expires 1 ms before it.
+          return {
+            rows: [
+              this.reads === 1
+                ? releasableCandidateRow()
+                : releasableCandidateRow({ expires_at: new Date(Date.parse(release.expiresAt) - 1) })
+            ]
+          };
+        }
+        return super.query(text, values);
+      }
+    }
+    const transaction = new ExpiryBeforeReleaseOnReread(releasableCandidateRow(), [], 0);
+    const store = new PostgresImprovementStore({
+      connect: async () => transaction,
+      query: async () => ({ rows: [] })
+    });
+    expect(await store.createRelease(scope, release)).toEqual({ status: "blocked", revision: null });
+    const texts = transaction.queries.map((query) => query.text);
+    const candidateReads = texts.flatMap((text, index) => (/SELECT revision, change_kind, risk_class/iu.test(text) ? [index] : []));
+    const configLock = transaction.queries.findIndex(
+      (query) => /pg_advisory_xact_lock/u.test(query.text) && query.values?.[1] === "candidate.v1"
+    );
+    expect(candidateReads).toHaveLength(2);
+    expect(configLock).toBeGreaterThan(candidateReads[0]);
+    expect(candidateReads[1]).toBeGreaterThan(configLock);
+    expect(texts.some((text) => /INSERT INTO improvement_releases/iu.test(text))).toBe(false);
+    expect(texts.some((text) => /UPDATE improvement_candidates SET status = 'released'/iu.test(text))).toBe(false);
+  });
+
+  it.each([
+    ["1 ms after", 1, { status: "blocked", revision: null }],
+    ["exactly at", 0, { status: "created", revision: 1 }],
+    ["1 ms before", -1, { status: "created", revision: 1 }]
+  ] as const)(
+    "InMemoryImprovementStore parity: a release expiring %s its candidate's expiry gets the Postgres store's result",
+    async (_label, offsetMs, expected) => {
+      const candidateExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1_000);
+      const release = { ...releaseInput("synthetic"), expiresAt: new Date(candidateExpiresAt.getTime() + offsetMs).toISOString() };
+
+      const pool = new ReleasePool(releasableCandidateRow({ expires_at: candidateExpiresAt }), [], 0);
+      expect(await new PostgresImprovementStore(pool).createRelease(scope, release)).toEqual(expected);
+      expect(pool.transaction.queries.some((query) => /INSERT INTO improvement_releases/iu.test(query.text))).toBe(
+        expected.status === "created"
+      );
+
+      const memory = new InMemoryImprovementStore();
+      memory.seedSyntheticEvaluationCandidate({ ...candidate(), expiresAt: candidateExpiresAt.toISOString() });
+      expect(await memory.createRelease(scope, release)).toEqual(expected);
+      expect(memory.releases.map((entry) => entry.releaseId)).toEqual(expected.status === "created" ? [release.releaseId] : []);
+      expect(memory.candidates.get(candidate().candidateId)?.status).toBe(expected.status === "created" ? "released" : "evaluated");
+    }
+  );
+
   it("blocks progression and records a forced rollback on regression evidence", async () => {
+    const history = releaseHistoryThrough("percent_10", 15);
     const pool = new ReleasePool(
       releasableCandidateRow(),
-      releaseHistoryThrough("percent_10", 15),
+      history,
       100,
       [{ signal_type: "rework_regression_detected" }]
     );
@@ -2235,6 +2366,14 @@ describe("Postgres improvement store", () => {
     expect(await store.createRelease(scope, releaseInput("percent_25"))).toEqual({ status: "blocked", revision: null });
     expect(pool.transaction.queries.some((query) => /status = 'rolled_back'/iu.test(query.text))).toBe(true);
     expect(pool.transaction.queries.some((query) => /INSERT INTO improvement_rollbacks/iu.test(query.text))).toBe(true);
+    // forceRollbackForRelease: statement time (after the lock waits), not transaction start.
+    const forced = pool.transaction.queries.find((query) => /UPDATE improvement_releases\s+SET status = 'rolled_back'/iu.test(query.text));
+    expect(forced?.text).toContain("SET status = 'rolled_back', revision = revision + 1, updated_at = statement_timestamp()");
+    expect(forced?.text).not.toContain("CURRENT_TIMESTAMP");
+    expect(forced?.values).toEqual([scope.accountId, history.find((row) => row.status === "active")?.release_id]);
+    const receipt = pool.transaction.queries.find((query) => /INSERT INTO improvement_rollbacks/iu.test(query.text));
+    expect(receipt?.text).toMatch(/TRUE, \$8, statement_timestamp\(\)\)/u);
+    expect(receipt?.text).not.toContain("CURRENT_TIMESTAMP");
   });
 
   it("blocks the first synthetic release when trusted safety evidence already exists", async () => {
@@ -2265,6 +2404,64 @@ describe("Postgres improvement store", () => {
     expect(pool.transaction.queries.some((query) => /INSERT INTO improvement_safety_signals/iu.test(query.text))).toBe(true);
     expect(pool.transaction.queries.some((query) => /UPDATE improvement_releases release/iu.test(query.text))).toBe(true);
     expect(pool.transaction.queries.some((query) => /INSERT INTO improvement_rollbacks/iu.test(query.text))).toBe(true);
+  });
+
+  it("rolls back by configuration with a qualified release.revision and statement-time updated_at", async () => {
+    const pool = new SafetySignalPool();
+    const store = new PostgresImprovementStore(pool);
+    const signalId = "80000000-0000-4000-8000-000000000018";
+    expect(
+      await store.recordSafetySignal(scope, {
+        schemaVersion: "ccm.improvementSafetySignal.v1",
+        signalId,
+        occurredAt: new Date().toISOString(),
+        configurationVersion: "candidate.v1",
+        signalType: "error_regression_detected",
+        evaluatorVersion: "trusted-evaluator.v1"
+      })
+    ).toEqual({ status: "created", revision: 1 });
+    const update = pool.transaction.queries.find((query) => /UPDATE improvement_releases release/iu.test(query.text));
+    // improvement_candidates (joined via FROM) also has a revision column: an unqualified
+    // `revision + 1` is ambiguous (PostgreSQL 42702) and fails even when no release is active.
+    expect(update?.text).toContain("FROM improvement_candidates candidate");
+    expect(update?.text).toContain("SET status = 'rolled_back', revision = release.revision + 1, updated_at = statement_timestamp()");
+    expect(update?.text).not.toMatch(/(?<!\.)\brevision \+ 1/u);
+    expect(update?.text).not.toContain("CURRENT_TIMESTAMP");
+    expect(update?.values).toEqual([scope.accountId, "candidate.v1"]);
+    const receipt = pool.transaction.queries.find((query) => /INSERT INTO improvement_rollbacks/iu.test(query.text));
+    expect(receipt?.text).toMatch(/trigger_event_id, created_at\s*\)\s*VALUES \(\$1, \$2, \$3, \$4, \$5, \$6, \$7, TRUE, \$8, statement_timestamp\(\)\)/u);
+    expect(receipt?.text).not.toContain("CURRENT_TIMESTAMP");
+    expect(receipt?.values).toEqual([
+      scope.accountId,
+      scope.accountKind,
+      scope.synthetic,
+      expect.any(String),
+      "70000000-0000-4000-8000-000000000007",
+      "builtin.v1",
+      "error_regression",
+      signalId
+    ]);
+  });
+
+  it("stamps an admin rollback's release updated_at and receipt created_at at statement time, not transaction start", async () => {
+    const pool = new RollbackPool();
+    const store = new PostgresImprovementStore(pool);
+    expect(await store.createRollback(scope, rollbackInput())).toEqual({ status: "created", revision: 2 });
+    const update = pool.transaction.queries.find((query) => /UPDATE improvement_releases release/iu.test(query.text));
+    expect(update?.text).toContain("SET status = 'rolled_back', revision = revision + 1, updated_at = statement_timestamp()");
+    expect(update?.text).not.toContain("CURRENT_TIMESTAMP");
+    const receipt = pool.transaction.queries.find((query) => /INSERT INTO improvement_rollbacks/iu.test(query.text));
+    expect(receipt?.text).toMatch(/target_config_version, reason_code, created_at\s*\)\s*VALUES \(\$1, \$2, \$3, \$4, \$5, \$6, \$7, statement_timestamp\(\)\)/u);
+    expect(receipt?.text).not.toContain("CURRENT_TIMESTAMP");
+    expect(receipt?.values).toEqual([
+      scope.accountId,
+      scope.accountKind,
+      scope.synthetic,
+      rollbackInput().rollbackId,
+      rollbackInput().releaseId,
+      "builtin.v1",
+      "owner_stop"
+    ]);
   });
 
   it("blocks a rollback ID collision before changing release state", async () => {

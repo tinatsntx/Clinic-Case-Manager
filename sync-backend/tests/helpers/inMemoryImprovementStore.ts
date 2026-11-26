@@ -256,7 +256,9 @@ export class InMemoryImprovementStore implements ImprovementStore {
       !(candidate.status === "evaluated" || candidate.status === "released") ||
       !improvementStatusesReleasable(candidate) ||
       Date.parse(candidate.expiresAt) <= this.now() ||
-      Date.parse(release.expiresAt) <= this.now()
+      Date.parse(release.expiresAt) <= this.now() ||
+      // Mirrors PostgresImprovementStore: a release may not outlive its candidate.
+      Date.parse(release.expiresAt) > Date.parse(candidate.expiresAt)
     ) {
       return { status: "blocked", revision: null };
     }

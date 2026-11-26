@@ -1358,7 +1358,8 @@ export class PostgresImprovementStore implements ImprovementStore {
       if (
         candidates.rows.length !== 1 ||
         !candidateIsRuntimeReleasable(candidates.rows[0], release.expectedCandidateRevision) ||
-        Date.parse(release.expiresAt) <= Date.now()
+        Date.parse(release.expiresAt) <= Date.now() ||
+        releaseOutlivesCandidate(release, candidates.rows[0])
       ) {
         return adminResult("blocked", null);
       }
@@ -1372,7 +1373,8 @@ export class PostgresImprovementStore implements ImprovementStore {
       if (
         locked.rows.length !== 1 ||
         locked.rows[0].candidate_config_version !== candidates.rows[0].candidate_config_version ||
-        !candidateIsRuntimeReleasable(locked.rows[0], release.expectedCandidateRevision)
+        !candidateIsRuntimeReleasable(locked.rows[0], release.expectedCandidateRevision) ||
+        releaseOutlivesCandidate(release, locked.rows[0])
       ) {
         return adminResult("blocked", null);
       }
@@ -1534,9 +1536,11 @@ export class PostgresImprovementStore implements ImprovementStore {
           ? adminResult("idempotent_existing", null)
           : adminResult("blocked", null);
       }
+      // Statement time (after the advisory-lock wait), not transaction start, for both the release's
+      // updated_at and the receipt's created_at, as in recordAutomaticRollback.
       const transitioned = await client.query(
         `UPDATE improvement_releases release
-         SET status = 'rolled_back', revision = revision + 1, updated_at = CURRENT_TIMESTAMP
+         SET status = 'rolled_back', revision = revision + 1, updated_at = statement_timestamp()
          WHERE release.account_id = $1 AND release.release_id = $2
            AND release.revision = $3 AND release.status = 'active'
            AND EXISTS (
@@ -1552,8 +1556,8 @@ export class PostgresImprovementStore implements ImprovementStore {
       const inserted = await client.query(
         `INSERT INTO improvement_rollbacks (
            account_id, account_kind, synthetic, rollback_id, release_id,
-           target_config_version, reason_code
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+           target_config_version, reason_code, created_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, statement_timestamp())
          RETURNING rollback_id`,
         [
           scope.accountId,
@@ -1929,6 +1933,12 @@ function candidateIsRuntimeReleasable(row: QueryRow, expectedRevision: number): 
   );
 }
 
+/** A release may not outlive its candidate: refuse any expiresAt later than the candidate's expires_at. */
+function releaseOutlivesCandidate(release: ImprovementReleaseInput, row: QueryRow): boolean {
+  const candidateExpiresAt = timestampFrom(row.expires_at);
+  return !candidateExpiresAt || Date.parse(release.expiresAt) > Date.parse(candidateExpiresAt);
+}
+
 function precedingStage(stage: ImprovementReleaseInput["stage"]): ImprovementReleaseInput["stage"] | null {
   if (stage === "percent_10") return "synthetic";
   if (stage === "percent_25") return "percent_10";
@@ -1975,9 +1985,12 @@ async function forceRollbackForConfiguration(
   reasonCode: SafetyRollbackReason,
   triggerEventId: string
 ): Promise<void> {
+  // release.revision is qualified: improvement_candidates (joined via FROM) also has a revision
+  // column, and an unqualified reference fails at parse time (42702) even when no release matches.
+  // updated_at is statement time (after the advisory-lock wait), as in recordAutomaticRollback.
   const releases = await client.query(
     `UPDATE improvement_releases release
-     SET status = 'rolled_back', revision = revision + 1, updated_at = CURRENT_TIMESTAMP
+     SET status = 'rolled_back', revision = release.revision + 1, updated_at = statement_timestamp()
      FROM improvement_candidates candidate
      WHERE release.account_id = $1 AND release.config_version = $2 AND release.status = 'active'
        AND candidate.account_id = release.account_id AND candidate.candidate_id = release.candidate_id
@@ -2006,7 +2019,7 @@ async function forceRollbackForRelease(
 ): Promise<void> {
   const transitioned = await client.query(
     `UPDATE improvement_releases
-     SET status = 'rolled_back', revision = revision + 1, updated_at = CURRENT_TIMESTAMP
+     SET status = 'rolled_back', revision = revision + 1, updated_at = statement_timestamp()
      WHERE account_id = $1 AND release_id = $2 AND status = 'active'
      RETURNING release_id`,
     [scope.accountId, releaseId]

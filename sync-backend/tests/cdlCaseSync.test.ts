@@ -1255,3 +1255,54 @@ describe("iPhone archive service-layer role check", () => {
     expect((await store.listAuditEvents(uuid(1))).map((event) => event.action)).toEqual([]);
   });
 });
+
+describe("iPhone upsert cannot change archive state", () => {
+  it("ignores a deletedAt carried by an upsert and keeps the case active in pull", async () => {
+    const store = new MemoryCaseStore([envelope(1)]);
+    const app = appWithStore(store);
+    const edited = envelope(1, {
+      record: { ...envelope(1).record, status: "completed" },
+      sync: { ...envelope(1).sync, baseSyncVersion: 1, deletedAt: iso(40), updatedAt: iso(40) }
+    });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: operatorHeaders,
+      payload: pushBody(upsertChange(edited, 1))
+    });
+    const pulled = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/pull",
+      headers: viewerHeaders,
+      payload: { clientId: "iphone-test-device" }
+    });
+
+    expect(response.json().accepted[0]).toMatchObject({ stableId: uuid(1), operation: "upsert", status: "updated", syncVersion: 2 });
+    expect(response.json().accepted[0].case.sync.deletedAt).toBeNull();
+    expect((await store.getCase(uuid(1)))!.sync).toMatchObject({ syncVersion: 2, deletedAt: null });
+    expect(pulled.json().tombstones).toEqual([]);
+    expect(pulled.json().cases.map((item: CDLCaseSyncEnvelope) => item.record.status)).toEqual(["completed"]);
+    const history = await store.listAuditEvents(uuid(1));
+    expect(history.map((event) => event.action)).toEqual(["update"]);
+    expect(history[0].changedFields).toEqual(["status"]);
+    await app.close();
+  });
+
+  it("does not let an upsert with deletedAt archive an otherwise unchanged case", async () => {
+    const store = new MemoryCaseStore([envelope(1)]);
+    const app = appWithStore(store);
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/v1/sync/cdl-cases/push",
+      headers: adminHeaders,
+      payload: pushBody(upsertChange(envelope(1, { sync: { ...envelope(1).sync, deletedAt: iso(40) } }), 0))
+    });
+
+    expect(response.json().accepted[0]).toMatchObject({ operation: "upsert", status: "unchanged", syncVersion: 1 });
+    expect((await store.getCase(uuid(1)))!.sync.deletedAt).toBeNull();
+    expect(await store.listAuditEvents(uuid(1))).toEqual([]);
+    await app.close();
+  });
+});

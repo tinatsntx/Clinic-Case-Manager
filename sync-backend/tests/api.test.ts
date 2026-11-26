@@ -749,3 +749,61 @@ describe("CDL case archive and unarchive API", () => {
     await app.close();
   });
 });
+
+describe("generic CDL case writes cannot change archive state", () => {
+  const caseId = syntheticSeedCases[0].record.id;
+  const submittedDeletedAt = "2026-05-26T17:00:00.000Z";
+
+  function edited(baseSyncVersion: number, deletedAt: string | null): CDLCaseSyncEnvelope {
+    const item = cloneCase();
+    item.record.status = "rework";
+    item.sync.baseSyncVersion = baseSyncVersion;
+    item.sync.deletedAt = deletedAt;
+    item.sync.updatedAt = "2026-05-26T17:00:00.000Z";
+    item.sync.updateSource = "web";
+    return item;
+  }
+
+  const writes: [string, (app: ReturnType<typeof appWithStore>, item: CDLCaseSyncEnvelope) => Promise<number>][] = [
+    ["PUT /v1/cdl-cases/:id", async (app, item) => (await app.inject({ method: "PUT", url: `/v1/cdl-cases/${caseId}`, headers: operatorHeaders, payload: item })).statusCode],
+    ["POST /v1/cdl-cases for an existing ID", async (app, item) => (await app.inject({ method: "POST", url: "/v1/cdl-cases", headers: operatorHeaders, payload: item })).statusCode],
+    ["POST /v1/sync/cdl-cases/batch", async (app, item) => (await app.inject({ method: "POST", url: "/v1/sync/cdl-cases/batch", headers: operatorHeaders, payload: { cases: [item] } })).statusCode]
+  ];
+
+  for (const [label, write] of writes) {
+    it(`${label} ignores a submitted deletedAt from an operator`, async () => {
+      const store = new MemoryCaseStore(syntheticSeedCases);
+      const app = appWithStore(store);
+      const version = (await store.getCase(caseId))!.sync.syncVersion;
+
+      expect([200, 201]).toContain(await write(app, edited(version, submittedDeletedAt)));
+      const saved = await store.getCase(caseId);
+      expect(saved!.sync).toMatchObject({ syncVersion: version + 1, deletedAt: null });
+      expect(saved!.record.status).toBe("rework");
+
+      const history = await app.inject({ method: "GET", url: `/v1/audit/cdl-cases/${caseId}`, headers: viewerHeaders });
+      const events = history.json().data as { action: string; changedFields: string[] }[];
+      expect(events.map((event) => event.action)).not.toContain("soft_delete");
+      expect(events.flatMap((event) => event.changedFields)).not.toContain("deletedAt");
+      const detail = await app.inject({ method: "GET", url: `/v1/cdl-cases/${caseId}`, headers: viewerHeaders });
+      expect(detail.statusCode).toBe(200);
+      await app.close();
+    });
+  }
+
+  it("keeps an archived case archived when POST or batch submits deletedAt null", async () => {
+    const store = new MemoryCaseStore(syntheticSeedCases);
+    const app = appWithStore(store);
+    const archived = (await app.inject({ method: "DELETE", url: `/v1/cdl-cases/${caseId}`, headers: adminHeaders })).json() as CDLCaseSyncEnvelope;
+
+    for (const [, write] of writes.slice(1)) {
+      const version = (await store.getCase(caseId))!.sync.syncVersion;
+      expect([200, 201]).toContain(await write(app, edited(version, null)));
+      expect((await store.getCase(caseId))!.sync.deletedAt).toBe(archived.sync.deletedAt);
+    }
+    const put = await writes[0][1](app, edited((await store.getCase(caseId))!.sync.syncVersion, null));
+    expect(put).toBe(404);
+    expect((await store.listAuditEvents(caseId)).filter((event) => event.action === "soft_restore")).toEqual([]);
+    await app.close();
+  });
+});

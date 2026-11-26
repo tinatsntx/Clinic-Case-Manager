@@ -271,7 +271,10 @@ function normalizeIncomingEnvelope(
       updateSource: "iphone",
       sourceDeviceId: clientId,
       updatedByUserId: null,
-      conflict: null
+      conflict: null,
+      // An upsert cannot archive or unarchive; only the explicit archive operation can. The case
+      // service carries the server archive state forward regardless of this value.
+      deletedAt: null
     }
   };
 }

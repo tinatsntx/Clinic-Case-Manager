@@ -333,3 +333,64 @@ describe("CDLCaseService archive transitions", () => {
     expect(await store.listAuditEvents()).toEqual([]);
   });
 });
+
+describe("CDLCaseService generic writes carry archive state forward", () => {
+  const submittedDeletedAt = "2026-05-29T13:00:00.000Z";
+  const operator = actorFor("operator");
+
+  type GenericWrite = (service: CDLCaseService, item: CDLCaseSyncEnvelope) => Promise<unknown>;
+  const activeWritePaths: [string, GenericWrite, "update" | "batch_update"][] = [
+    ["web PUT (updateCase)", (service, item) => service.updateCase(item.sync.stableId, item, operator), "update"],
+    ["POST for an existing ID (createCase)", (service, item) => service.createCase(item, operator), "update"],
+    ["legacy batch (batchSync)", (service, item) => service.batchSync([item], operator), "batch_update"]
+  ];
+
+  for (const [label, write, action] of activeWritePaths) {
+    it(`${label} cannot archive an active case by supplying deletedAt`, async () => {
+      const store = new MemoryCaseStore([envelope(1)]);
+      const service = new CDLCaseService(store);
+
+      await write(service, envelope(1, { sync: { baseSyncVersion: 1, deletedAt: submittedDeletedAt }, record: { caseType: "bridge" } }));
+
+      const saved = await store.getCase(uuid(1));
+      expect(saved!.sync).toMatchObject({ syncVersion: 2, deletedAt: null });
+      expect(saved!.record.caseType).toBe("bridge");
+      expect(await service.getCase(uuid(1))).toEqual(saved);
+      const events = await store.listAuditEvents(uuid(1));
+      expect(events.map((event) => event.action)).toEqual([action]);
+      expect(events[0].changedFields).toEqual(["caseType"]);
+      expect(events[0].changedFields).not.toContain("deletedAt");
+    });
+  }
+
+  for (const [label, write, action] of activeWritePaths.slice(1)) {
+    it(`${label} cannot unarchive an archived case by supplying a null deletedAt`, async () => {
+      const { store, service, archived } = await archivedStore();
+
+      await write(service, envelope(1, { sync: { baseSyncVersion: archived.sync.syncVersion, deletedAt: null }, record: { caseType: "bridge" } }));
+
+      const saved = await store.getCase(uuid(1));
+      expect(saved!.sync).toMatchObject({ syncVersion: 3, deletedAt: archived.sync.deletedAt });
+      expect((await store.listAuditEvents(uuid(1))).map((event) => event.action).sort()).toEqual([action, "soft_delete"].sort());
+    });
+  }
+
+  it("web PUT still treats an archived case as not found", async () => {
+    const { store, service, archived } = await archivedStore();
+
+    await expect(
+      service.updateCase(uuid(1), envelope(1, { sync: { baseSyncVersion: archived.sync.syncVersion, deletedAt: null } }), operator)
+    ).rejects.toBeInstanceOf(NotFoundError);
+    expect((await store.getCase(uuid(1)))!.sync).toMatchObject({ syncVersion: 2, deletedAt: archived.sync.deletedAt });
+  });
+
+  it("creates a new case active even when the payload carries deletedAt", async () => {
+    const store = new MemoryCaseStore();
+    const service = new CDLCaseService(store);
+
+    const created = await service.createCase(envelope(5, { sync: { deletedAt: submittedDeletedAt } }), operator);
+
+    expect(created.sync.deletedAt).toBeNull();
+    expect((await store.listAuditEvents(uuid(5))).map((event) => event.action)).toEqual(["create"]);
+  });
+});

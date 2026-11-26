@@ -379,7 +379,10 @@ export class CDLCaseService {
         baseSyncVersion: current.sync.syncVersion,
         createdAt: current.sync.createdAt,
         updatedAt: timestamp,
-        deletedAt: input.sync.deletedAt ?? current.sync.deletedAt,
+        // Generic writes (web PUT, POST for an existing ID, legacy batch, iPhone upsert) never
+        // change archive state: the submitted deletedAt is ignored. Archive and unarchive go
+        // through applyArchiveTransition only.
+        deletedAt: current.sync.deletedAt,
         updatedByUserId: actor.id,
         conflict: null
       }

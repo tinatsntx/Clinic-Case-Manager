@@ -293,6 +293,22 @@ describe("replayQueued", () => {
     expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 0, alreadySent: 0, conflicts: 1, remaining: 0 });
   });
 
+  it.each([
+    ["missing", undefined],
+    ["null", null],
+    ["a record with a different id", { ...makeSyntheticEnvelope("00000000-0000-0000-0000-000000001179").record }]
+  ])("a 409 whose server record object is %s is a conflict, not already on the server", async (_label, record) => {
+    const stableId = "00000000-0000-0000-0000-000000001175";
+    const outbox = makeFakeOutbox([makeQueuedItem(1, stableId)]);
+    const { record: _omitted, ...envelope } = makeSyntheticEnvelope(stableId);
+    const serverRecord = record === undefined ? envelope : { ...envelope, record };
+    const malformed = new ApiError(409, { code: "sync_conflict", stableId, conflictingFields: [], serverRecord });
+    const apiClient = makeFakeApiClient(() => Promise.reject(malformed));
+
+    expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 0, alreadySent: 0, conflicts: 1, remaining: 0 });
+    expect(outbox.remove).toHaveBeenCalledWith(1);
+  });
+
   it("a 409 whose body is truncated JSON is a conflict to re-enter, through the real client", async () => {
     const stableId = "00000000-0000-0000-0000-000000001181";
     const outbox = makeFakeOutbox([makeQueuedItem(1, stableId)]);

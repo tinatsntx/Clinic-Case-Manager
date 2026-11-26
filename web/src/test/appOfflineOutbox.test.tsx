@@ -480,7 +480,9 @@ describe("App offline outbox", () => {
   });
 
   it("a replayed case the server already holds is reported as already on the server, not re-enter", async () => {
-    const queued = { ...syntheticCase, sync: { ...syntheticCase.sync, stableId: "00000000-0000-4000-8000-00000000f351" } };
+    // A queued create carries its record id as its stable id, as the case form builds it.
+    const stableId = "00000000-0000-4000-8000-00000000f351";
+    const queued = { ...syntheticCase, record: { ...syntheticCase.record, id: stableId }, sync: { ...syntheticCase.sync, stableId } };
     const createCase = vi.fn().mockRejectedValue(
       new ApiError(409, { code: "sync_conflict", stableId: queued.sync.stableId, conflictingFields: [], serverRecord: { ...queued, sync: { ...queued.sync, syncVersion: 2 } } })
     );

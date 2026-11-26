@@ -481,6 +481,18 @@ SET status = 'rejected', revision = revision + 1, updated_at = CURRENT_TIMESTAMP
 WHERE account_id = $1 AND candidate_id = $2 AND revision = $3 AND status IN ('evaluated', 'released')
 RETURNING revision`;
 
+/**
+ * Roll back every still-active release of a candidate the analysis just superseded, in the same
+ * transaction and under the same (account, version) lock, so a rejected candidate stops being served.
+ * Each returned release gets an automatic improvement_rollbacks receipt.
+ * updated_at uses statement_timestamp(), not CURRENT_TIMESTAMP: this runs after the advisory-lock
+ * waits, and a transaction-start timestamp would backdate the served window's end (canary cutoff).
+ */
+export const improvementAnalysisRollbackSupersededReleasesSql = `UPDATE improvement_releases
+SET status = 'rolled_back', revision = revision + 1, updated_at = statement_timestamp()
+WHERE account_id = $1 AND candidate_id = $2 AND status = 'active'
+RETURNING release_id, revision`;
+
 /** The stored dataset a deterministic analysis dataset id resolves to (verified before any replay). */
 export const improvementAnalysisStoredDatasetSql = `SELECT dataset_version, data_posture, fixture_count, status
 FROM improvement_evaluation_datasets
@@ -884,6 +896,9 @@ export class PostgresImprovementStore implements ImprovementStore {
               config.default_tab, config.default_sort, config.optional_shortcuts,
               config.workflow_presentation
        FROM improvement_releases release
+       INNER JOIN improvement_candidates candidate
+         ON candidate.account_id = release.account_id AND candidate.candidate_id = release.candidate_id
+        AND candidate.status <> 'rejected'
        INNER JOIN improvement_workflow_configs config
          ON config.account_id = release.account_id AND config.config_version = release.config_version
        WHERE release.account_id = $1 AND release.status = 'active' AND release.expires_at > CURRENT_TIMESTAMP
@@ -1054,6 +1069,7 @@ export class PostgresImprovementStore implements ImprovementStore {
     // is not releasable-class. A not_evaluated rerun (too little verified evidence) is not adverse.
     // Done before the dedupe return so an equivalent adverse rerun still invalidates them.
     if (analysisEvidenceAdverse(candidate)) {
+      let builtinEnsured = false;
       for (const row of open.rows) {
         if (row.candidate_id === candidate.candidateId) continue;
         if (!analysisGenerated(row) || !storedStatusesReleasable(row)) continue;
@@ -1063,6 +1079,30 @@ export class PostgresImprovementStore implements ImprovementStore {
           integerFrom(row.revision)
         ]);
         if (superseded.rows.length !== 1) throw new ImprovementAnalysisBlockedRollback();
+        // A superseded candidate that was already released must stop being served: roll back its
+        // active release(s) here, before COMMIT. Run for every superseded candidate (not only
+        // status 'released'), so any active release of a now-rejected candidate is caught.
+        const rolledBack = await client.query(improvementAnalysisRollbackSupersededReleasesSql, [
+          scope.accountId,
+          row.candidate_id
+        ]);
+        if (rolledBack.rows.length === 0) continue;
+        if (!builtinEnsured) {
+          // The fast path below returns before the insert path's ensureBuiltinConfig; the rollback
+          // receipt's config FK needs builtin.v1 to exist either way.
+          await ensureBuiltinConfig(client, scope);
+          builtinEnsured = true;
+        }
+        for (const release of rolledBack.rows) {
+          await recordAutomaticRollback(
+            client,
+            scope,
+            String(release.release_id),
+            String(row.rollback_config_version),
+            adverseAnalysisRollbackReason(candidate),
+            null
+          );
+        }
       }
     }
 
@@ -1917,6 +1957,17 @@ function safetyRollbackReason(eventType: string): SafetyRollbackReason | null {
   return reasons[eventType] ?? null;
 }
 
+/** Rollback reason (migration 035 reason_code) for the first failing gate of adverse analysis evidence. */
+function adverseAnalysisRollbackReason(candidate: ImprovementCandidateInput): SafetyRollbackReason {
+  if (candidate.hardGateStatus === "failed") return "safety_gate_failed";
+  if (candidate.dataQualityStatus === "ambiguous") return "data_ambiguity";
+  if (candidate.correctionRegressionStatus === "regression") return "correction_regression";
+  if (candidate.reworkRegressionStatus === "regression") return "rework_regression";
+  if (candidate.errorRegressionStatus === "regression") return "error_regression";
+  if (candidate.abandonmentRegressionStatus === "regression") return "abandonment_regression";
+  return "safety_gate_failed";
+}
+
 async function forceRollbackForConfiguration(
   client: ImprovementQueryClient,
   scope: ImprovementAccountScope,
@@ -1980,11 +2031,13 @@ async function recordAutomaticRollback(
   reasonCode: SafetyRollbackReason,
   triggerEventId: string | null
 ): Promise<void> {
+  // created_at is statement time (after any lock wait), not transaction start, so the receipt never
+  // backdates the served window's end.
   await client.query(
     `INSERT INTO improvement_rollbacks (
        account_id, account_kind, synthetic, rollback_id, release_id,
-       target_config_version, reason_code, automatic, trigger_event_id
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, $8)`,
+       target_config_version, reason_code, automatic, trigger_event_id, created_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, $8, statement_timestamp())`,
     [
       scope.accountId,
       scope.accountKind,

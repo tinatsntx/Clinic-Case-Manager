@@ -182,8 +182,18 @@ export class InMemoryImprovementStore implements ImprovementStore {
 
   async getConfig(_scope: ImprovementAccountScope, contributorHash: string): Promise<ImprovementConfigResponse> {
     const bucket = Number.parseInt(contributorHash.slice(0, 8), 16) % 100;
+    // Mirrors the Postgres join: an active release is never served once its candidate is 'rejected'
+    // (an 'expired' candidate's still-unexpired release stays served).
     const active = this.releases
-      .filter((release) => release.status === "active" && release.expiresAt > this.now())
+      .filter((release) => {
+        const candidate = this.candidates.get(release.candidateId);
+        return (
+          release.status === "active" &&
+          release.expiresAt > this.now() &&
+          candidate !== undefined &&
+          candidate.status !== "rejected"
+        );
+      })
       .find((release) =>
         release.stage === "percent_100" ||
         (release.stage === "percent_25" && bucket < 25) ||
@@ -455,7 +465,8 @@ export class InMemoryImprovementStore implements ImprovementStore {
         Date.parse(stored.expiresAt) > this.now()
     );
     // Mirrors the Postgres supersede: adverse evaluated evidence rejects older passing analysis
-    // candidates. Applied only when this write is not blocked (Postgres rolls a blocked write back).
+    // candidates and rolls back their active releases (like createRollback: status, end, revision).
+    // Applied only when this write is not blocked (Postgres rolls a blocked write back).
     const superseded =
       candidate.hardGateStatus !== "not_evaluated" && !improvementStatusesReleasable(candidate)
         ? openAnalysis.filter((stored) => stored.candidateId !== candidate.candidateId && improvementStatusesReleasable(stored))
@@ -464,6 +475,12 @@ export class InMemoryImprovementStore implements ImprovementStore {
       for (const stored of superseded) {
         stored.status = "rejected";
         stored.revision += 1;
+        for (const release of this.releases) {
+          if (release.candidateId !== stored.candidateId || release.status !== "active") continue;
+          release.status = "rolled_back";
+          release.endedAt = this.now();
+          release.revision += 1;
+        }
       }
     };
     const open = openAnalysis

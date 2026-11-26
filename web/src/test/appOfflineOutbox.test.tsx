@@ -472,6 +472,12 @@ describe("App offline outbox", () => {
     await flushReact();
 
     expect(vi.mocked(api.listCases).mock.calls.length).toBe(listCallsAfterSignOut);
+
+    // The next operator to sign in must not inherit the previous account's
+    // replay summary or storage error.
+    await userEvent.click(screen.getByRole("button", { name: /Enter dashboard/ }));
+    await screen.findByText("CDL Dashboard");
+    await flushReact();
     expect(screen.queryByText(/queued case sent/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Queued cases could not be read or updated/)).not.toBeInTheDocument();
   });

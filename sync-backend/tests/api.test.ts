@@ -4,7 +4,7 @@ import { loadConfig, testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
 import { syntheticSeedCases } from "../src/db/seedData";
 import type { CDLCaseSyncEnvelope } from "../src/types";
-import type { SaveCaseOptions } from "../src/db/types";
+import type { CaseArchiveTransition, SaveCaseOptions } from "../src/db/types";
 
 const viewerHeaders = {
   "x-dev-user": "synthetic-viewer",
@@ -606,6 +606,22 @@ describe("sync backend API", () => {
 }
 );
 
+/**
+ * Mirrors PostgreSQL binding an archive transition's version parameter as integer: a version
+ * above 2147483647 fails with 22003 before the version check can miss. Counts transition calls.
+ */
+class IntegerBoundTransitionStore extends MemoryCaseStore {
+  transitionCalls = 0;
+
+  override async applyCaseArchiveTransition(transition: CaseArchiveTransition): Promise<CDLCaseSyncEnvelope | null> {
+    this.transitionCalls += 1;
+    if (transition.expectedSyncVersion > 2_147_483_647) {
+      throw Object.assign(new Error('value "2147483648" is out of range for type integer'), { code: "22003" });
+    }
+    return super.applyCaseArchiveTransition(transition);
+  }
+}
+
 describe("CDL case archive and unarchive API", () => {
   const caseId = syntheticSeedCases[1].record.id;
 
@@ -730,6 +746,34 @@ describe("CDL case archive and unarchive API", () => {
       })
     ]);
     expect(history.json().data).toHaveLength(2);
+    await app.close();
+  });
+
+  it("answers a stale unarchive version above the integer range with 409, not 500", async () => {
+    const store = new IntegerBoundTransitionStore(syntheticSeedCases);
+    const app = appWithStore(store);
+    const archived = await archiveAsAdmin(app);
+    const callsAfterArchive = store.transitionCalls;
+
+    const stale = await app.inject({
+      method: "POST",
+      url: `/v1/cdl-cases/${caseId}/unarchive`,
+      headers: adminHeaders,
+      payload: { baseSyncVersion: 2_147_483_648 }
+    });
+
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json()).toMatchObject({
+      code: "sync_conflict",
+      stableId: caseId,
+      serverSyncVersion: archived.sync.syncVersion,
+      clientBaseSyncVersion: 2_147_483_648,
+      conflictingFields: ["deletedAt"]
+    });
+    // Rejected against the loaded case: the transition (database) call is never made.
+    expect(store.transitionCalls).toBe(callsAfterArchive);
+    expect((await store.getCase(caseId))!.sync).toMatchObject({ syncVersion: archived.sync.syncVersion, deletedAt: archived.sync.deletedAt });
+    expect((await store.listAuditEvents(caseId)).map((event) => event.action)).toEqual(["soft_delete"]);
     await app.close();
   });
 

@@ -556,6 +556,9 @@ function rowToPendingReviewItem(row: CaseRow): PendingReviewItem {
   };
 }
 
+// $2 is cast to bigint: an untyped parameter compared with the integer sync_version column is
+// inferred as integer, so binding a valid but out-of-range stale version (> 2147483647) would fail
+// with 22003 instead of matching no row. Comparing as bigint keeps it a clean version miss.
 export function caseArchiveTransitionSql(kind: CaseArchiveTransition["kind"]): string {
   const archiveStatePredicate = kind === "archive" ? "deleted_at IS NULL" : "deleted_at IS NOT NULL";
   const nextDeletedAt = kind === "archive" ? "$3::timestamptz" : "NULL";
@@ -570,7 +573,7 @@ export function caseArchiveTransitionSql(kind: CaseArchiveTransition["kind"]): s
         updated_by_user_id = $6,
         conflict_metadata = 'null'::jsonb,
         sync_xid = pg_current_xact_id()
-      WHERE stable_id = $1 AND sync_version = $2 AND ${archiveStatePredicate}
+      WHERE stable_id = $1 AND sync_version = $2::bigint AND ${archiveStatePredicate}
       RETURNING *
     ), transition_audit AS (
       INSERT INTO audit_events (

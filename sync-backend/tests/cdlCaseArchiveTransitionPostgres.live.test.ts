@@ -10,18 +10,45 @@
  *
  * Proves against a real server that the archive/unarchive update and its audit row commit
  * together: a failed version check inserts zero audit rows, and a failed audit insert (duplicate
- * key or audit_events_action_check violation) rolls the case update back.
+ * key or audit_events_action_check violation) rolls the case update back. Also proves that a
+ * stale version above the integer range is a clean version miss (no 22003 binding error), and that
+ * overlapping identical iPhone archives report one archived and one unchanged with no conflict.
  */
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runMigrations } from "../src/db/migrate";
 import { PostgresCaseStore } from "../src/db/postgres";
+import { CDLCaseService, SyncConflictError } from "../src/services/cdlCaseService";
+import { CDLCaseSyncService } from "../src/services/cdlCaseSyncService";
 import { syntheticSeedCases } from "../src/db/seedData";
 import type { CaseArchiveTransition } from "../src/db/types";
 import type { AuditEvent, CDLCaseSyncEnvelope } from "../src/types";
 
 const databaseUrl = process.env.CASE_ARCHIVE_TEST_DATABASE_URL;
+const syncMetadataRecordId = "00000000-0000-0000-0000-000000000000";
+const liveOperatorId = "synthetic-live-operator";
+const aboveIntegerRange = 2_147_483_648;
+
+/** The first two getCase reads of the gated case wait for each other, so both pushes see it active. */
+class OverlappingReadPostgresStore extends PostgresCaseStore {
+  private waiting: Array<() => void> = [];
+  private remaining = 2;
+  gatedId = "";
+
+  override async getCase(stableId: string): Promise<CDLCaseSyncEnvelope | null> {
+    const snapshot = await super.getCase(stableId);
+    if (stableId === this.gatedId && this.remaining > 0) {
+      this.remaining -= 1;
+      if (this.remaining > 0) {
+        await new Promise<void>((resolve) => this.waiting.push(resolve));
+      } else {
+        for (const release of this.waiting.splice(0)) release();
+      }
+    }
+    return snapshot;
+  }
+}
 
 describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against live PostgreSQL (synthetic data)", () => {
   let pool: Pool;
@@ -40,6 +67,10 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
       await pool.query("DELETE FROM audit_events WHERE record_id = ANY($1::uuid[])", [createdIds]);
       await pool.query("DELETE FROM cdl_cases WHERE stable_id = ANY($1::uuid[])", [createdIds]);
     }
+    await pool.query("DELETE FROM audit_events WHERE record_id = $1::uuid AND actor_id = $2", [
+      syncMetadataRecordId,
+      liveOperatorId
+    ]);
     await pool.end();
   });
 
@@ -129,5 +160,65 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
     const latest = await store.getCase(current.sync.stableId);
     expect(latest!.sync).toMatchObject({ syncVersion: 2, deletedAt: archived!.sync.deletedAt });
     expect((await store.listAuditEvents(current.sync.stableId)).map((event) => event.action)).toEqual(["soft_delete"]);
+  });
+
+  it("treats a stale version above the integer range as a clean version miss, not a binding error", async () => {
+    const current = await syntheticCase();
+
+    expect(await store.applyCaseArchiveTransition({ ...transition(current, "archive"), expectedSyncVersion: aboveIntegerRange })).toBeNull();
+    const archived = await store.applyCaseArchiveTransition(transition(current, "archive"));
+    expect(
+      await store.applyCaseArchiveTransition({ ...transition(archived!, "unarchive"), expectedSyncVersion: aboveIntegerRange })
+    ).toBeNull();
+
+    const service = new CDLCaseService(store);
+    const admin = { id: "synthetic-live-admin", role: "admin" as const, authMode: "dev" as const };
+    const stale = await service.unarchiveCase(current.sync.stableId, aboveIntegerRange, admin).then(
+      () => null,
+      (error: unknown) => error
+    );
+    expect(stale).toBeInstanceOf(SyncConflictError);
+    expect((stale as SyncConflictError).response).toMatchObject({
+      serverSyncVersion: 2,
+      clientBaseSyncVersion: aboveIntegerRange,
+      conflictingFields: ["deletedAt"]
+    });
+
+    const active = await syntheticCase();
+    const operator = { id: liveOperatorId, role: "operator" as const, authMode: "dev" as const };
+    expect(await service.archiveCaseFromIPhone(active.sync.stableId, aboveIntegerRange, operator, "iphone-live-test")).toBeNull();
+    const sync = new CDLCaseSyncService(store, 100, 1_048_576);
+    const pushed = await sync.push(
+      {
+        clientId: "iphone-live-test",
+        changes: [{ stableId: active.sync.stableId, baseSyncVersion: aboveIntegerRange, clientUpdatedAt: new Date().toISOString(), operation: "archive" }]
+      },
+      operator
+    );
+    expect(pushed.accepted).toEqual([]);
+    expect(pushed.conflicts[0]).toMatchObject({ stableId: active.sync.stableId, operation: "archive", clientBaseSyncVersion: aboveIntegerRange });
+
+    expect((await store.listAuditEvents(current.sync.stableId)).map((event) => event.action)).toEqual(["soft_delete"]);
+    expect((await store.getCase(current.sync.stableId))!.sync).toMatchObject({ syncVersion: 2, deletedAt: archived!.sync.deletedAt });
+    expect((await store.getCase(active.sync.stableId))!.sync).toMatchObject({ syncVersion: 1, deletedAt: null });
+  });
+
+  it("reports overlapping identical iPhone archives as one archived and one unchanged, with no conflict", async () => {
+    const overlapping = new OverlappingReadPostgresStore(databaseUrl!, pool);
+    const current = await syntheticCase();
+    overlapping.gatedId = current.sync.stableId;
+    const sync = new CDLCaseSyncService(overlapping, 100, 1_048_576);
+    const operator = { id: liveOperatorId, role: "operator" as const, authMode: "dev" as const };
+    const body = {
+      clientId: "iphone-live-test",
+      changes: [{ stableId: current.sync.stableId, baseSyncVersion: 1, clientUpdatedAt: new Date().toISOString(), operation: "archive" }]
+    };
+
+    const results = await Promise.all([sync.push(body, operator), sync.push(body, operator)]);
+
+    expect(results.flatMap((result) => result.conflicts)).toEqual([]);
+    expect(results.flatMap((result) => result.accepted.map((change) => change.status)).sort()).toEqual(["archived", "unchanged"]);
+    expect((await store.getCase(current.sync.stableId))!.sync).toMatchObject({ syncVersion: 2, baseSyncVersion: 1 });
+    expect((await store.listAuditEvents(current.sync.stableId)).map((event) => event.action)).toEqual(["iphone_sync_archive"]);
   });
 });

@@ -1091,6 +1091,85 @@ class ConcurrentWriteBeforeArchiveStore extends MemoryCaseStore {
   }
 }
 
+/**
+ * Forces two overlapping pushes to both read the active case before either archives it: the first
+ * `readers` getCase calls for the gated case wait until all of them have arrived.
+ */
+class OverlappingReadStore extends MemoryCaseStore {
+  private waiting: Array<() => void> = [];
+  private remaining: number;
+
+  constructor(seed: CDLCaseSyncEnvelope[], private readonly gatedId: string, readers = 2) {
+    super(seed);
+    this.remaining = readers;
+  }
+
+  override async getCase(stableId: string): Promise<CDLCaseSyncEnvelope | null> {
+    const snapshot = await super.getCase(stableId);
+    if (stableId === this.gatedId && this.remaining > 0) {
+      this.remaining -= 1;
+      if (this.remaining > 0) {
+        await new Promise<void>((resolve) => this.waiting.push(resolve));
+      } else {
+        for (const release of this.waiting.splice(0)) release();
+      }
+    }
+    return snapshot;
+  }
+}
+
+/** Runs an identical archive transition (the overlapping request winning) just before this one. */
+class IdenticalArchiveWinsFirstStore extends MemoryCaseStore {
+  private interleaved = false;
+
+  override async applyCaseArchiveTransition(transition: CaseArchiveTransition): Promise<CDLCaseSyncEnvelope | null> {
+    if (!this.interleaved) {
+      this.interleaved = true;
+      const winner = await super.applyCaseArchiveTransition({
+        ...transition,
+        audit: { ...transition.audit, id: "00000000-0000-4000-8000-00000000a1a1" }
+      });
+      expect(winner).not.toBeNull();
+    }
+    return super.applyCaseArchiveTransition(transition);
+  }
+}
+
+/** A concurrent edit and then a web archive of that newer version land before the phone's archive. */
+class ConcurrentArchiveBeforePhoneStore extends MemoryCaseStore {
+  private interleaved = false;
+
+  override async applyCaseArchiveTransition(transition: CaseArchiveTransition): Promise<CDLCaseSyncEnvelope | null> {
+    if (!this.interleaved) {
+      this.interleaved = true;
+      const current = (await this.getCase(transition.stableId))!;
+      const edited = await this.saveCase(
+        {
+          ...current,
+          record: { ...current.record, status: "rework" },
+          sync: { ...current.sync, syncVersion: current.sync.syncVersion + 1, baseSyncVersion: current.sync.syncVersion }
+        },
+        { expectedSyncVersion: current.sync.syncVersion }
+      );
+      const webArchived = await super.applyCaseArchiveTransition({
+        ...transition,
+        expectedSyncVersion: edited!.sync.syncVersion,
+        updateSource: "web",
+        sourceDeviceId: null,
+        audit: {
+          ...transition.audit,
+          id: "00000000-0000-4000-8000-00000000a2a2",
+          action: "soft_delete",
+          role: "admin",
+          sourceClient: "web"
+        }
+      });
+      expect(webArchived!.sync.baseSyncVersion).toBe(2);
+    }
+    return super.applyCaseArchiveTransition(transition);
+  }
+}
+
 describe("iPhone CDL case archive transition", () => {
   async function push(app: ReturnType<typeof appWithStore>, change: Record<string, unknown>, headers = operatorHeaders) {
     return app.inject({ method: "POST", url: "/v1/sync/cdl-cases/push", headers, payload: pushBody(change) });
@@ -1153,6 +1232,60 @@ describe("iPhone CDL case archive transition", () => {
     expect(retry.json().accepted[0]).toMatchObject({ status: "unchanged", syncVersion: 2 });
     expect(retry.json().accepted[0].tombstone).toEqual(first.json().accepted[0].tombstone);
     expect((await caseHistory(store, uuid(1))).map((event) => event.action)).toEqual(["iphone_sync_archive"]);
+    await app.close();
+  });
+
+  it("reports overlapping identical phone archives as one archived and one unchanged, with no conflict", async () => {
+    const store = new OverlappingReadStore([envelope(1)], uuid(1));
+    const app = appWithStore(store);
+
+    const responses = await Promise.all([push(app, archiveChange(envelope(1), 1)), push(app, archiveChange(envelope(1), 1))]);
+
+    const results = responses.map((response) => response.json());
+    for (const result of results) {
+      expect(result.conflicts).toEqual([]);
+      expect(result.rejected).toEqual([]);
+      expect(result.accepted).toHaveLength(1);
+    }
+    const accepted = results.map((result) => result.accepted[0]);
+    expect(accepted.map((change) => change.status).sort()).toEqual(["archived", "unchanged"]);
+    expect(accepted.every((change) => change.syncVersion === 2)).toBe(true);
+    expect(accepted[0].tombstone).toEqual(accepted[1].tombstone);
+    expect((await store.getCase(uuid(1)))!.sync).toMatchObject({ syncVersion: 2, baseSyncVersion: 1 });
+    expect((await caseHistory(store, uuid(1))).map((event) => event.action)).toEqual(["iphone_sync_archive"]);
+    const pushAudit = (await store.listAuditEvents()).filter((event) => event.action === "iphone_sync_push");
+    expect(pushAudit).toHaveLength(2);
+    expect(pushAudit.every((event) => event.changedFields.includes("conflicts:0"))).toBe(true);
+    expect((await store.listAuditEvents()).filter((event) => event.action === "iphone_sync_conflict")).toEqual([]);
+    await app.close();
+  });
+
+  it("reports unchanged when an identical archive wins the version-checked update first", async () => {
+    const store = new IdenticalArchiveWinsFirstStore([envelope(1)]);
+    const app = appWithStore(store);
+
+    const response = await push(app, archiveChange(envelope(1), 1));
+
+    expect(response.json().conflicts).toEqual([]);
+    expect(response.json().accepted).toEqual([
+      expect.objectContaining({ stableId: uuid(1), operation: "archive", status: "unchanged", syncVersion: 2 })
+    ]);
+    expect((await caseHistory(store, uuid(1))).map((event) => event.action)).toEqual(["iphone_sync_archive"]);
+    await app.close();
+  });
+
+  it("still reports a conflict when a different archive (another base version) won the update", async () => {
+    const store = new ConcurrentArchiveBeforePhoneStore([envelope(1)]);
+    const app = appWithStore(store);
+
+    const response = await push(app, archiveChange(envelope(1), 1));
+
+    expect(response.json().accepted).toEqual([]);
+    expect(response.json().conflicts[0]).toMatchObject({ stableId: uuid(1), operation: "archive", reason: "backend_deleted" });
+    expect((await caseHistory(store, uuid(1))).map((event) => event.action).sort()).toEqual([
+      "iphone_sync_conflict",
+      "soft_delete"
+    ]);
     await app.close();
   });
 

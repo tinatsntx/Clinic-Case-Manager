@@ -279,6 +279,28 @@ function normalizeIncomingEnvelope(
   };
 }
 
+/**
+ * An archived case whose tombstone archived exactly the phone's base version is the result of an
+ * identical archive (an earlier retry or an overlapping one), so the archive reports unchanged.
+ */
+function matchingArchiveTombstone(
+  archived: CDLCaseSyncEnvelope,
+  change: PushChangeBase
+): { accepted: IPhoneSyncAcceptedChange } | null {
+  if (!archived.sync.deletedAt || archived.sync.baseSyncVersion !== change.baseSyncVersion) {
+    return null;
+  }
+  return {
+    accepted: {
+      stableId: archived.sync.stableId,
+      operation: "archive",
+      status: "unchanged",
+      syncVersion: archived.sync.syncVersion,
+      tombstone: tombstoneFor(archived)
+    }
+  };
+}
+
 export class CDLCaseSyncService {
   private readonly caseService: CDLCaseService;
   private fenceWait: { xid: string; since: number; warned: boolean } | null = null;
@@ -490,18 +512,7 @@ export class CDLCaseSyncService {
       return { rejected: { stableId: change.stableId, operation: change.operation, error: "not_found" } };
     }
     if (current.sync.deletedAt) {
-      if (current.sync.baseSyncVersion === change.baseSyncVersion) {
-        return {
-          accepted: {
-            stableId: current.sync.stableId,
-            operation: "archive",
-            status: "unchanged",
-            syncVersion: current.sync.syncVersion,
-            tombstone: tombstoneFor(current)
-          }
-        };
-      }
-      return { conflict: conflictFor(current, change, "backend_deleted") };
+      return matchingArchiveTombstone(current, change) ?? { conflict: conflictFor(current, change, "backend_deleted") };
     }
     if (change.baseSyncVersion !== current.sync.syncVersion) {
       const reason = Date.parse(current.sync.updatedAt) > Date.parse(change.clientUpdatedAt) ? "backend_newer" : "sync_version_mismatch";
@@ -519,7 +530,12 @@ export class CDLCaseSyncService {
     }
     if (!saved) {
       const latest = (await this.store.getCase(change.stableId)) ?? current;
-      return { conflict: conflictFor(latest, change, latest.sync.deletedAt ? "backend_deleted" : "sync_version_mismatch") };
+      if (latest.sync.deletedAt) {
+        // An overlapping identical archive won the version-checked update: its tombstone archived
+        // exactly this base version, so this request is a retry and reports unchanged, not a conflict.
+        return matchingArchiveTombstone(latest, change) ?? { conflict: conflictFor(latest, change, "backend_deleted") };
+      }
+      return { conflict: conflictFor(latest, change, "sync_version_mismatch") };
     }
     return {
       accepted: {

@@ -1139,7 +1139,7 @@ describe("PostgresCaseStore archive transitions", () => {
     expect(sql).toMatch(/^WITH transitioned AS \( UPDATE cdl_cases SET deleted_at = \$3::timestamptz, updated_at = \$3::timestamptz,/u);
     expect(sql).toContain("sync_version = sync_version + 1, base_sync_version = sync_version,");
     expect(sql).toContain("sync_xid = pg_current_xact_id()");
-    expect(sql).toContain("WHERE stable_id = $1 AND sync_version = $2 AND deleted_at IS NULL RETURNING *");
+    expect(sql).toContain("WHERE stable_id = $1 AND sync_version = $2::bigint AND deleted_at IS NULL RETURNING *");
     expect(sql).toContain(
       "INSERT INTO audit_events ( id, actor_id, role, action, record_id, source_client, timestamp, changed_fields ) SELECT $7, $6, $8, $9, transitioned.stable_id, $10, $3::timestamptz, $11 FROM transitioned RETURNING id"
     );
@@ -1169,7 +1169,7 @@ describe("PostgresCaseStore archive transitions", () => {
 
     const sql = pool.queries[0].text.replace(/\s+/gu, " ");
     expect(sql).toContain("UPDATE cdl_cases SET deleted_at = NULL, updated_at = $3::timestamptz,");
-    expect(sql).toContain("WHERE stable_id = $1 AND sync_version = $2 AND deleted_at IS NOT NULL RETURNING *");
+    expect(sql).toContain("WHERE stable_id = $1 AND sync_version = $2::bigint AND deleted_at IS NOT NULL RETURNING *");
     expect(pool.queries[0].values?.[8]).toBe("soft_restore");
     expect(saved!.sync.deletedAt).toBeNull();
   });
@@ -1197,7 +1197,7 @@ describe("PostgresCaseStore archive transitions", () => {
 
     expect(await store.applyCaseArchiveTransition(transition("archive"))).toBeNull();
     const sql = singleTransitionStatement(pool);
-    expect(sql).toContain("WHERE stable_id = $1 AND sync_version = $2 AND deleted_at IS NULL RETURNING *");
+    expect(sql).toContain("WHERE stable_id = $1 AND sync_version = $2::bigint AND deleted_at IS NULL RETURNING *");
   });
 
   it("SQL shape: an audit insert failure surfaces from the one statement with no separate case write or retry", async () => {

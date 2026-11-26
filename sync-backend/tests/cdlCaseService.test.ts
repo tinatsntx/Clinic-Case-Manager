@@ -236,6 +236,34 @@ describe("CDLCaseService archive transitions", () => {
     ]);
   });
 
+  it("rejects a stale unarchive against the loaded case without calling the transition", async () => {
+    const { store, service, archived } = await archivedStore();
+    const transitions: number[] = [];
+    const original = store.applyCaseArchiveTransition.bind(store);
+    store.applyCaseArchiveTransition = async (transition) => {
+      transitions.push(transition.expectedSyncVersion);
+      return original(transition);
+    };
+
+    for (const staleVersion of [1, 3, 2_147_483_647, 2_147_483_648, Number.MAX_SAFE_INTEGER]) {
+      const stale = await rejection(service.unarchiveCase(uuid(1), staleVersion, actorFor("admin")));
+      expect(stale).toBeInstanceOf(SyncConflictError);
+      expect((stale as SyncConflictError).response).toMatchObject({
+        code: "sync_conflict",
+        serverSyncVersion: archived.sync.syncVersion,
+        clientBaseSyncVersion: staleVersion,
+        conflictingFields: ["deletedAt"]
+      });
+      expect((stale as SyncConflictError).response.attemptedRecord.sync).toMatchObject({ baseSyncVersion: staleVersion, deletedAt: null });
+    }
+    expect(transitions).toEqual([]);
+    expect((await store.listAuditEvents(uuid(1))).map((event) => event.action)).toEqual(["soft_delete"]);
+
+    // A matching version still goes through the version-checked transition.
+    await service.unarchiveCase(uuid(1), archived.sync.syncVersion, actorFor("admin"));
+    expect(transitions).toEqual([archived.sync.syncVersion]);
+  });
+
   it("refuses to unarchive an active case and reports a missing case as not found", async () => {
     const store = new MemoryCaseStore([envelope(1)]);
     const service = new CDLCaseService(store);

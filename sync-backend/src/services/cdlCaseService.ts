@@ -279,7 +279,7 @@ export class CDLCaseService {
     if (!current) {
       throw new NotFoundError("Case not found.");
     }
-    return this.transitionOrConflict(current, {
+    const request: ArchiveTransitionRequest = {
       kind: "unarchive",
       stableId: id,
       expectedSyncVersion: baseSyncVersion,
@@ -288,7 +288,13 @@ export class CDLCaseService {
       sourceClient: "web",
       updateSource: "web",
       sourceDeviceId: current.sync.sourceDeviceId
-    });
+    };
+    // A base version that already differs from the loaded case is stale: answer 409 without a
+    // database call. The transition's own version check still guards against concurrent writes.
+    if (baseSyncVersion !== current.sync.syncVersion) {
+      throw new SyncConflictError(archiveTransitionConflict(current, current, request, nowIso()));
+    }
+    return this.transitionOrConflict(current, request);
   }
 
   async casesSince(since?: string): Promise<CDLCaseSyncEnvelope[]> {

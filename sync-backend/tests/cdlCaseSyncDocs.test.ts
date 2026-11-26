@@ -39,5 +39,8 @@ describe("bidirectional CDL sync docs", () => {
     }
     expect(contract).toContain("a failed audit write rolls back the case change, and a failed version check writes no audit row");
     expect(contract).toContain("Retrying a transition that already applied writes no further history entries.");
+    expect(contract).toContain("including one that overlaps the request that archived the case");
+    expect(contract).toContain("records no `iphone_sync_conflict` entry");
+    expect(contract).toContain("any non-negative integer that differs from the server `syncVersion`, however large");
   });
 });

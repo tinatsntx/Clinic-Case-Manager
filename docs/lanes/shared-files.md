@@ -13,13 +13,15 @@ The integration owner records each shared-file claim here before a lane edits it
 | `sync-backend/package-lock.json` | Backend lane: Claude Code (claude-opus-5-5), PR 158 lock-only port | 2026-11-26T15:55:05Z | 2026-11-26T16:38:29Z (pushed as `c26329ef`) |
 | `.github/workflows/web-sync-ci.yml` | Backend lane: Claude Code (claude-opus-5-5), clinic CI gates in the new `clinic-postgres` job; the Web lane desk-loop step may claim it next | 2026-11-26T15:55:05Z | 2026-11-26T16:38:29Z (pushed `71cf964f`, `86c912d0`, `6bf95d11`) |
 | `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: claude-opus-5-5 delegated writer, Web batch 1 (outbox commit acknowledgement, Receive tracking isolation) | 2026-11-26T16:01:22Z | |
+| `docs/web-sync/data-contract-v1.md` (sync contract doc) | Backend lane: claude-opus-5-5 delegated writer, archive/unarchive contract | 2026-11-26T16:38:58Z | |
 
 ## Migration numbers
 
 | Number | Holder | Status |
 |---|---|---|
 | 041, 042 | `eddie/improvement-release-bd83734` (`041_improvement_event_receipt_retention.sql`, `042_improvement_event_replay_keys.sql`) | On `main` since `200ba681` (PR 173), byte-identical to the release branch; preserve filenames, contents and checksums |
-| 043+ | Allocated by the integration owner after checking the release branch, `main` and this table | Open |
+| 043 | Backend lane: archive/unarchive audit action (`043_cdl_case_archive_audit_actions.sql` or similar) | Allocated 2026-11-26T16:38:58Z after checking `main`, the release branch and all remote branches |
+| 044+ | Allocated by the integration owner after checking the release branch, `main` and this table | Open |
 
 ## Combined candidate
 

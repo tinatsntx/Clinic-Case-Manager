@@ -39,9 +39,10 @@ function writeJson(res, statusCode, payload) {
   res.end(body);
 }
 
-function errorResponse(res, statusCode, message, requestId) {
+function errorResponse(res, statusCode, message, requestId, errorCode) {
   writeJson(res, statusCode, {
     error: message,
+    ...(errorCode ? { error_code: errorCode } : {}),
     request_id: requestId
   });
 }
@@ -97,15 +98,15 @@ async function handleExtract(req, res, requestId, config, logger) {
     return;
   }
   if (!config.aiFallbackEnabled) {
-    errorResponse(res, 503, "AI import fallback is disabled.", requestId);
+    errorResponse(res, 503, "AI extraction is unavailable.", requestId, "service_unavailable");
     return;
   }
   if (!config.openAIApiKey) {
-    errorResponse(res, 503, "Server is missing OPENAI_API_KEY.", requestId);
+    errorResponse(res, 503, "AI extraction is unavailable.", requestId, "service_unavailable");
     return;
   }
   if (!isJsonRequest(req)) {
-    errorResponse(res, 415, "Content-Type must be application/json.", requestId);
+    errorResponse(res, 415, "Content-Type must be application/json.", requestId, "unsupported_media_type");
     return;
   }
 
@@ -140,19 +141,24 @@ async function handleExtract(req, res, requestId, config, logger) {
 
     writeJson(res, 200, responsePayload);
   } catch (error) {
-    const statusCode =
-      error instanceof HttpError
-        ? error.statusCode
-        : 500;
+    // Error messages may contain OCR, validation input, or a provider echo.
+    // Only this fixed mapping crosses the client/log boundary.
+    const statusCode = error instanceof HttpError && [400, 413, 502].includes(error.statusCode)
+      ? error.statusCode : 500;
+    const [errorCode, message] = {
+      400: ["invalid_request", "Invalid extraction request."],
+      413: ["payload_too_large", "Extraction request is too large."],
+      502: ["provider_error", "Extraction failed. Please retry later."],
+      500: ["internal_error", "Extraction failed. Please retry later."]
+    }[statusCode];
     logger.error("extract.failure", {
       requestId,
       durationMs: Date.now() - startedAt,
       statusCode,
-      message: "Extraction failed."
+      message: "Extraction failed.",
+      errorCode
     });
-    errorResponse(res, statusCode, statusCode >= 500
-      ? "Extraction failed. Please retry later."
-      : error?.message ?? "Invalid extraction request.", requestId);
+    errorResponse(res, statusCode, message, requestId, errorCode);
   }
 }
 

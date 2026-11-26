@@ -106,7 +106,7 @@ export function CaseFormPage({
   cases: CDLCaseSyncEnvelope[];
   turnaroundSettings: CdlTurnaroundRuleSettings;
   conflict: ConflictResponse | null;
-  onSubmit: (payload: CDLCaseSyncEnvelope) => Promise<void>;
+  onSubmit: (payload: CDLCaseSyncEnvelope) => Promise<boolean | void>;
   onCancel: () => void;
   externalUpdateAvailable?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
@@ -144,6 +144,7 @@ export function CaseFormPage({
   }, [dirty, existing]);
 
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [photoResetKey, setPhotoResetKey] = useState(0);
   const validation = useMemo(() => {
     if (!record.providerName.trim()) return "Provider is required.";
@@ -257,6 +258,7 @@ export function CaseFormPage({
   async function submit() {
     if (validation || saving) return;
     setSaving(true);
+    setSaveError(null);
     const timestamp = new Date().toISOString();
     const cdlFollowUpResponseSummary = normalizeOptional(record.cdlFollowUpResponseSummary ?? "");
     const cdlPromisedReturnDate = record.cdlPromisedReturnDate ?? null;
@@ -300,11 +302,16 @@ export function CaseFormPage({
         conflict: null
       }
     };
-    await onSubmit(payload);
-    setSaving(false);
-    setPhotoResetKey((k) => k + 1);
-    setAiFillMap({});
-    setAiConfidenceMap({});
+    try {
+      if (await onSubmit(payload) === false) return;
+      setPhotoResetKey((k) => k + 1);
+      setAiFillMap({});
+      setAiConfidenceMap({});
+    } catch {
+      setSaveError("Save failed. Your entries are still here. Keep this page open and retry.");
+    } finally {
+      setSaving(false);
+    }
   }
 
   /** Return true if a record key currently holds an AI-filled value. */
@@ -566,6 +573,7 @@ export function CaseFormPage({
         </div>
       ) : null}
       {showValidation ? <div className="form-error">{validation}</div> : null}
+      {saveError ? <div className="form-error" role="alert">{saveError}</div> : null}
       <div className="form-actions">
         <button onClick={() => { setPhotoResetKey((k) => k + 1); onCancel(); }}>Cancel</button>
         <button className="primary-button" disabled={Boolean(validation) || saving} onClick={submit}>

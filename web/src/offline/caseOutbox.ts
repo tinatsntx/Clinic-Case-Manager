@@ -6,8 +6,8 @@
  * DB name is scoped by a caller-supplied key (derived from backendUrl+userId)
  * so different accounts on the same device get separate queues.
  *
- * All methods guard against environments without indexedDB (jsdom, SSR) and
- * return safe no-op values when unavailable.
+ * Operations fail when IndexedDB is unavailable. A write is acknowledged only
+ * after the transaction commits, never just when its request succeeds.
  */
 
 import type { CDLCaseSyncEnvelope } from "../types";
@@ -31,25 +31,46 @@ export interface CaseOutbox {
 const DB_VERSION = 1;
 const STORE_NAME = "queued-creates";
 
-function isIndexedDbAvailable(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    typeof window.indexedDB !== "undefined" &&
-    window.indexedDB !== null
-  );
-}
-
 function openDb(dbName: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
+    if (typeof window === "undefined" || !window.indexedDB) {
+      reject(new Error("Offline storage is unavailable."));
+      return;
+    }
     const request = window.indexedDB.open(dbName, DB_VERSION);
+    let blocked = false;
     request.onupgradeneeded = (event) => {
       const db = (event.target as IDBOpenDBRequest).result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: "id", autoIncrement: true });
       }
     };
-    request.onsuccess = (event) => resolve((event.target as IDBOpenDBRequest).result);
+    request.onsuccess = () => {
+      if (blocked) request.result.close();
+      else resolve(request.result);
+    };
     request.onerror = (event) => reject((event.target as IDBOpenDBRequest).error);
+    request.onblocked = () => {
+      blocked = true;
+      reject(new Error("Offline storage is blocked by another open page."));
+    };
+  });
+}
+
+function committedRequest<T>(
+  db: IDBDatabase,
+  mode: IDBTransactionMode,
+  operation: (store: IDBObjectStore) => IDBRequest<T>
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, mode);
+    let result: T;
+    tx.oncomplete = () => resolve(result);
+    tx.onabort = () => reject(new Error("Offline storage transaction was aborted."));
+    tx.onerror = () => reject(new Error("Offline storage transaction failed."));
+    const request = operation(tx.objectStore(STORE_NAME));
+    request.onsuccess = () => { result = request.result; };
+    request.onerror = () => reject(new Error("Offline storage request failed."));
   });
 }
 
@@ -60,13 +81,9 @@ function makeDbName(scopeKey: string): string {
 
 /**
  * Open an outbox scoped to the given key.
- * Returns a no-op outbox when IndexedDB is unavailable (e.g. jsdom without shim).
+ * Every operation rejects if durable storage cannot be used.
  */
 export function openOutbox(scopeKey: string): CaseOutbox {
-  if (!isIndexedDbAvailable()) {
-    return noopOutbox();
-  }
-
   const dbName = makeDbName(scopeKey);
 
   async function withDb<T>(fn: (db: IDBDatabase) => Promise<T>): Promise<T> {
@@ -80,65 +97,23 @@ export function openOutbox(scopeKey: string): CaseOutbox {
 
   return {
     async enqueue(envelope: CDLCaseSyncEnvelope): Promise<number> {
-      return withDb((db) =>
-        new Promise((resolve, reject) => {
-          const item: Omit<QueuedEnvelope, "id"> = {
-            envelope,
-            queuedAt: new Date().toISOString()
-          };
-          const tx = db.transaction(STORE_NAME, "readwrite");
-          const store = tx.objectStore(STORE_NAME);
-          const req = store.add(item);
-          req.onsuccess = () => resolve(req.result as number);
-          req.onerror = () => reject(req.error);
-        })
-      );
+      const id = await withDb((db) => committedRequest(db, "readwrite", (store) => store.add({
+        envelope,
+        queuedAt: new Date().toISOString()
+      } satisfies Omit<QueuedEnvelope, "id">)));
+      return id as number;
     },
 
     async listQueued(): Promise<QueuedEnvelope[]> {
-      return withDb((db) =>
-        new Promise((resolve, reject) => {
-          const tx = db.transaction(STORE_NAME, "readonly");
-          const store = tx.objectStore(STORE_NAME);
-          const req = store.getAll();
-          req.onsuccess = () => resolve(req.result as QueuedEnvelope[]);
-          req.onerror = () => reject(req.error);
-        })
-      );
+      return withDb((db) => committedRequest(db, "readonly", (store) => store.getAll()));
     },
 
     async remove(id: number): Promise<void> {
-      return withDb((db) =>
-        new Promise((resolve, reject) => {
-          const tx = db.transaction(STORE_NAME, "readwrite");
-          const store = tx.objectStore(STORE_NAME);
-          const req = store.delete(id);
-          req.onsuccess = () => resolve();
-          req.onerror = () => reject(req.error);
-        })
-      );
+      await withDb((db) => committedRequest(db, "readwrite", (store) => store.delete(id)));
     },
 
     async count(): Promise<number> {
-      return withDb((db) =>
-        new Promise((resolve, reject) => {
-          const tx = db.transaction(STORE_NAME, "readonly");
-          const store = tx.objectStore(STORE_NAME);
-          const req = store.count();
-          req.onsuccess = () => resolve(req.result);
-          req.onerror = () => reject(req.error);
-        })
-      );
+      return withDb((db) => committedRequest(db, "readonly", (store) => store.count()));
     }
-  };
-}
-
-/** Safe no-op outbox for environments without IndexedDB. */
-function noopOutbox(): CaseOutbox {
-  return {
-    enqueue: async () => 0,
-    listQueued: async () => [],
-    remove: async () => undefined,
-    count: async () => 0
   };
 }

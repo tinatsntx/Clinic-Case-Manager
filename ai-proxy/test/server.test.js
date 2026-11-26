@@ -32,10 +32,10 @@ function makeConfig(overrides = {}) {
   };
 }
 
-async function startTestServer(configOverrides = {}) {
+async function startTestServer(configOverrides = {}, logger = silentLogger) {
   const server = createServer({
     config: makeConfig(configOverrides),
-    logger: silentLogger
+    logger
   });
 
   await new Promise((resolve, reject) => {
@@ -108,7 +108,8 @@ test("allows authenticated extraction requests to proceed to payload validation"
   const payload = await response.json();
 
   assert.equal(response.status, 400);
-  assert.equal(payload.error, "`ocr_text` must be a string.");
+  assert.equal(payload.error, "Invalid extraction request.");
+  assert.equal(payload.error_code, "invalid_request");
 });
 
 test("fails closed for extraction whenever no bearer token is configured", async (t) => {
@@ -143,7 +144,6 @@ test("health response does not disclose secret-bearing deployment state", async 
   assert.equal("ai_fallback_enabled" in payload, false);
   assert.equal("has_openai_key" in payload, false);
 });
-
 
 test("provider errors never expose request content in responses or any log event", async (t) => {
   const cases = [
@@ -193,6 +193,48 @@ test("provider errors never expose request content in responses or any log event
       assert.equal(typeof failure.fields.requestId, "string");
       if (detail.includes("response_format")) assert.ok(events.some(row => row.event === "openai.structured_output_fallback"));
       if (detail.includes("reasoning_effort")) assert.ok(events.some(row => row.event === "openai.reasoning_effort_fallback"));
+    });
+  }
+});
+
+test("extraction failures never expose a synthetic sentinel to clients or logs", async (t) => {
+  const sentinel = "SYNTHETIC_PRIVATE_ERROR_SENTINEL_9011";
+  const validBody = { ocr_text: "Synthetic test input", image_base64: Buffer.from("synthetic-image").toString("base64") };
+  for (const scenario of ["validation", "provider-json", "provider-text", "structured-fallback", "reasoning-fallback", "network"]) {
+    await t.test(scenario, async (t) => {
+      const logs = [];
+      const logger = Object.fromEntries(["error", "warn", "info", "debug"].map((level) => [level, (...args) => logs.push([level, ...args])]));
+      const { server, baseUrl } = await startTestServer({
+        aiProxyBearerToken: "synthetic-token",
+        openAIBaseUrl: "https://synthetic.invalid/v1",
+        openAIModelFallbacks: [],
+        openAIReasoningEffort: "low"
+      }, logger);
+      t.after(() => closeServer(server));
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = async (url, options) => {
+        if (String(url).startsWith(baseUrl)) return originalFetch(url, options);
+        if (scenario === "network") throw new Error(sentinel);
+        const keyword = scenario === "structured-fallback" ? "response_format " : scenario === "reasoning-fallback" ? "reasoning_effort " : "";
+        return new Response(scenario === "provider-text" ? sentinel : JSON.stringify({ error: { message: keyword + sentinel } }), {
+          status: keyword ? 400 : 500
+        });
+      };
+      t.after(() => { globalThis.fetch = originalFetch; });
+      const response = await fetch(`${baseUrl}/v1/cdl/extract-fields`, {
+        method: "POST",
+        headers: { Authorization: "Bearer synthetic-token", "Content-Type": "application/json" },
+        body: JSON.stringify({ ...validBody, required_fields: scenario === "validation" ? [sentinel] : ["patient_id"] })
+      });
+      const payload = await response.json();
+      assert.equal(response.status, scenario === "validation" ? 400 : 502);
+      assert.equal(JSON.stringify(payload).includes(sentinel), false);
+      assert.equal(JSON.stringify(logs).includes(sentinel), false);
+      const expectedCode = scenario === "validation" ? "invalid_request" : "provider_error";
+      assert.equal(payload.error_code, expectedCode);
+      const failure = logs.find((entry) => entry[1] === "extract.failure");
+      assert.equal(failure[2].errorCode, expectedCode);
+      assert.equal(failure[2].requestId, payload.request_id);
     });
   }
 });

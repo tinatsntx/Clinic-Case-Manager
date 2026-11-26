@@ -508,6 +508,7 @@ async function runExtractionWithMode({
   logger.error("openai.failure", {
     requestId,
     message: "AI provider request failed.",
+    errorCode: "provider_error",
     providerStatusCode: lastError?.providerStatusCode,
     structuredOutput
   });
@@ -538,7 +539,8 @@ export async function extractFieldsViaOpenAI({ payload, config, logger, requestI
           requestId,
           model: config.openAIModel,
           providerStatusCode: error.providerStatusCode,
-          failureCode: "structured_output_unsupported"
+          failureCode: "structured_output_unsupported",
+          errorCode: "structured_output_unsupported"
         });
         return runExtractionWithMode({
           payload,
@@ -562,7 +564,8 @@ export async function extractFieldsViaOpenAI({ payload, config, logger, requestI
         model: config.openAIModel,
         reasoningEffort,
         providerStatusCode: error.providerStatusCode,
-        failureCode: "reasoning_effort_unsupported"
+        failureCode: "reasoning_effort_unsupported",
+        errorCode: "reasoning_effort_unsupported"
       });
       return runWithFallbacks(undefined);
     }

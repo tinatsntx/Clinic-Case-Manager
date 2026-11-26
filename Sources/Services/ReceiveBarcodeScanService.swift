@@ -63,7 +63,7 @@ enum ReceiveCameraScanSelector {
     /// Camera OCR is allowed to return only a case that is already open in the
     /// receive list. This prevents a clean-looking DH/DC number, a truncated CN
     /// number, or one wrong digit from dismissing the scanner as a failed lookup.
-    /// Uses the same six-digit lookup key as typing, retaining full stored IDs
+    /// Uses the same base lookup key as typing, retaining full stored IDs
     /// and every matching open record for an explicit choice when ambiguous.
     static func rankedKnownCandidates(
         from rawValues: [String],
@@ -84,12 +84,7 @@ enum ReceiveCameraScanSelector {
         for raw in rawValues {
             for observed in ReceiveBarcodeNormalizer.observedCaseKeys(in: raw) {
                 guard let lookupKey = CDLCaseSearchService.receiveLookupKey(observed.key) else { continue }
-                var stored = index.openByLookupKey[lookupKey] ?? []
-                if stored.isEmpty, observed.isLabeled, !lookupKey.contains("-") {
-                    stored = index.openByLookupKey
-                        .filter { $0.key.hasPrefix(lookupKey + "-") }
-                        .flatMap(\.value)
-                }
+                let stored = index.openByLookupKey[lookupKey] ?? []
                 if stored.isEmpty, observed.isLabeled { unmatched.insert("CN" + observed.key) }
                 for value in Set(stored) {
                     let storedKey = ReceiveBarcodeNormalizer.caseKey(value)
@@ -196,7 +191,7 @@ enum ReceiveBarcodeNormalizer {
         guard !trimmed.isEmpty else { return nil }
         let upper = strippingAIMPrefix(from: trimmed).uppercased()
 
-        if let caseNumber = CDLDocumentIdentifierService.caseNumber(in: upper) {
+        if let caseNumber = CDLDocumentIdentifierService.receiveCaseNumber(in: upper) {
             let hyphenBonus = caseNumber.contains("-") ? 15 : 0
             return ReceiveBarcodeCandidate(value: caseNumber, priority: 400 + hyphenBonus)
         }
@@ -217,7 +212,7 @@ enum ReceiveBarcodeNormalizer {
         let upper = strippingAIMPrefix(from: raw.trimmingCharacters(in: .whitespacesAndNewlines)).uppercased()
         guard !upper.isEmpty else { return [] }
         var keys: [(key: String, priority: Int, isLabeled: Bool)] = []
-        for number in CDLDocumentIdentifierService.caseNumbers(in: upper) {
+        for number in CDLDocumentIdentifierService.receiveCaseNumbers(in: upper) {
             guard let key = caseKey(number) else { continue }
             // "CN870254.1" is a misread suffix, not the unsuffixed case.
             if !key.contains("-"),
@@ -231,6 +226,7 @@ enum ReceiveBarcodeNormalizer {
             let source = dashed as NSString
             for match in regex.matches(in: dashed, range: NSRange(location: 0, length: source.length)) {
                 let range = match.range(at: 1)
+                guard range.location != NSNotFound else { continue }
                 let leadStart = max(0, range.location - 32)
                 let lead = source.substring(with: NSRange(location: leadStart, length: range.location - leadStart))
                     .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
@@ -244,16 +240,17 @@ enum ReceiveBarcodeNormalizer {
         }
         // The whole payload counts only when it is itself a case number, so
         // punctuation OCR misread ("CN870254.1") cannot fold into another case.
-        if upper.range(of: #"^(?:CN)?[ \t\-]*[0-9]{4,}(?:\s*[\-‐‑‒–—−]\s*[0-9]{1,8})?$"#, options: .regularExpression) != nil,
+        if upper.range(of: #"^(?:CN)?[ \t\-]*[0-9]{4,}(?:\s*[\-‐‑‒–—−]\s*\#(CDLDocumentIdentifierService.receiveSuffixPattern))?$"#, options: .regularExpression) != nil,
            let whole = caseKey(upper) {
             keys.append((key: whole, priority: 330, isLabeled: false))
         }
         return keys
     }
 
-    // Compiled once; this runs on every camera update.
+    // The second branch consumes suffixed numbers excluded by the first
+    // branch, keeping a continuation of a labeled suffix out of bare lookup.
     private static let bareCaseNumberRegex = try? NSRegularExpression(
-        pattern: #"(?<![A-Z0-9\-./,:;_])([0-9]{5,}(?:\s*-\s*[0-9]{1,8})?)(?![A-Z0-9]|\s*-|\s*[.,:;/_]\s*[0-9])"#
+        pattern: #"(?<![A-Z0-9\-./,:;_])([0-9]{5,}(?:\s*-\s*\#(CDLDocumentIdentifierService.receiveSuffixPattern))?)(?![A-Z0-9]|\s*-|\s*[.,:;/_]\s*[0-9])|[0-9]+\s*-\s*[0-9]+(?:\s+[0-9]+)*"#
     )
 
     /// Labels of numbers on CDL paperwork that are not case numbers.

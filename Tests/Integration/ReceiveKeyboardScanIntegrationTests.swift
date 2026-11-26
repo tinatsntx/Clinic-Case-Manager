@@ -39,14 +39,7 @@ final class ReceiveKeyboardScanIntegrationTests: XCTestCase {
             guard case let .recognized(scanned, _) = scan else { return XCTFail("Expected a hardware scan for \(number)") }
             XCTAssertEqual(scanned, "CN" + number)
 
-            var keyboard = ReceiveKeyboardScanCapture()
-            var text = ""
-            for (offset, character) in number.enumerated() {
-                let previous = text
-                text.append(character)
-                _ = keyboard.handleTextChange(previous: previous, current: text, now: Double(offset) * 0.2)
-            }
-            guard case let .typedSubmit(typed) = keyboard.handleSubmit(current: text, now: 5) else {
+            guard case let .typedSubmit(typed) = typedReturn(number) else {
                 return XCTFail("Expected a typed submit for \(number)")
             }
             XCTAssertEqual(typed, number)
@@ -68,6 +61,92 @@ final class ReceiveKeyboardScanIntegrationTests: XCTestCase {
                 )
             }
         }
+    }
+
+    func testAllReceiveInputsKeepEverySuffixDigitBeforeCheckingExactMatch() {
+        let open = receiveRow("CN001234-0")
+        let closed = receiveRow("CN001234-02", status: "Completed")
+        let rows = [open, closed]
+        let index = ReceiveKnownCaseIndex(rows: rows)
+
+        for (raw, fullKey, shouldSelect) in [
+            ("CN001234-0 2", "001234-02", false),
+            ("CN001234-02", "001234-02", false),
+            ("CN001234-0", "001234-0", true)
+        ] {
+            let camera = ReceiveCameraScanSelector.reading(from: [raw], index: index)
+            let cameraKeys = Set(ReceiveBarcodeNormalizer.observedCaseKeys(in: raw).map { $0.key })
+            XCTAssertEqual(cameraKeys, Set([fullKey]), raw)
+            XCTAssertEqual(camera.candidates.map(\.value), ["CN001234-0"], raw)
+            XCTAssertEqual(
+                ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: camera.candidates),
+                shouldSelect ? open.docCaseId : nil,
+                raw
+            )
+
+            var hardware = ReceiveKeyboardScanCapture()
+            let event = hardware.handleTextChange(previous: "", current: "]C1\(raw)\r", now: 1)
+            guard case let .recognized(scanned, _) = event else { return XCTFail("Expected hardware scan for \(raw)") }
+
+            guard case let .typedSubmit(typed) = typedReturn(raw) else {
+                return XCTFail("Expected typed Return for \(raw)")
+            }
+            for query in [scanned, typed] {
+                XCTAssertEqual(CDLCaseSearchService.receiveCaseNumber(query), fullKey, raw)
+                let matches = CDLCaseSearchService.receiveLookupMatches(query: query, rows: [open])
+                XCTAssertEqual(matches.map(\.id), [open.id], raw)
+                XCTAssertEqual(
+                    ReceiveKnownCaseIndex.automaticMatch(query: query, openMatches: matches, rows: rows)?.id,
+                    shouldSelect ? open.id : nil,
+                    raw
+                )
+            }
+        }
+    }
+
+    func testAllReceiveInputsFindOpenSiblingsByCompleteBase() {
+        for base in ["12345", "012345", "1234567"] {
+            let closed = receiveRow("CN\(base)-01", status: "Completed")
+            let open = receiveRow("CN\(base)-02")
+            let otherRows = [receiveRow("CN\(base)6-02"), receiveRow("CN0\(base)-02")]
+            let openRows = [open] + otherRows
+            let rows = [closed] + openRows
+            let raw = "CN\(base)-01"
+
+            let camera = ReceiveCameraScanSelector.reading(from: [raw], index: ReceiveKnownCaseIndex(rows: rows))
+            XCTAssertEqual(camera.candidates.map(\.value), ["CN\(base)-02"], raw)
+            XCTAssertTrue(camera.unmatchedCaseNumbers.isEmpty, raw)
+            XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: camera.candidates), raw)
+
+            var hardware = ReceiveKeyboardScanCapture()
+            let event = hardware.handleTextChange(previous: "", current: "\(raw)\r", now: 1)
+            guard case let .recognized(scanned, _) = event else { return XCTFail("Expected hardware scan for \(raw)") }
+            guard case let .typedSubmit(typed) = typedReturn("\(base)-01") else {
+                return XCTFail("Expected typed Return for \(base)-01")
+            }
+            for query in [scanned, typed] {
+                let matches = CDLCaseSearchService.receiveLookupMatches(query: query, rows: openRows)
+                XCTAssertEqual(matches.map(\.id), [open.id], query)
+                XCTAssertNil(ReceiveKnownCaseIndex.automaticMatch(query: query, openMatches: matches, rows: rows), query)
+                XCTAssertTrue(CDLCaseSearchService.receiveLookupMatches(query: query, rows: otherRows).isEmpty, query)
+            }
+        }
+    }
+
+    private func typedReturn(_ number: String) -> ReceiveScanCaptureEvent {
+        var keyboard = ReceiveKeyboardScanCapture()
+        var text = ""
+        for (offset, character) in number.enumerated() {
+            let previous = text
+            text.append(character)
+            _ = keyboard.handleTextChange(previous: previous, current: text, now: Double(offset) * 0.2)
+        }
+        return keyboard.handleSubmit(current: text, now: Double(number.count) * 0.2)
+    }
+
+    private func receiveRow(_ number: String, status: String = "at-CDL") -> CDLCaseLog {
+        CDLCaseLog(direction: "Outgoing", status: status, provider: "Synthetic Provider",
+                   patientId: "SYNTHETIC, S0001", caseType: "Crown", docCaseId: number)
     }
 
     func testRapidKeystrokesEndingWithSubmitTriggerSingleReceiveIntent() {

@@ -462,6 +462,54 @@ final class ReceiveBarcodeScanServiceTests: XCTestCase {
         XCTAssertNil(ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: conflicting.candidates))
     }
 
+#if canImport(VisionKit)
+    @MainActor
+    func testCameraCoordinatorCancelsQueuedEmissionWhenNewFrameConflicts() async {
+        let index = ReceiveKnownCaseIndex(rows: [
+            receiveRow("CN001234-02", status: "Completed"),
+            receiveRow("CN001234-0")
+        ])
+        let exact = ["CN001234-0"]
+
+        for conflict in ["CN001234-02", "CN001234-0 2"] {
+            var emitted: [String] = []
+            let coordinator = CaseBarcodeScannerRepresentable.Coordinator(
+                knownCases: index,
+                onScanned: { emitted.append($0) },
+                onCandidatesChanged: { _ in },
+                onUnmatchedCaseNumber: { _ in }
+            )
+            coordinator.publishCandidates(fromRawValues: exact)
+            coordinator.publishCandidates(fromRawValues: exact)
+            // The second exact hit queues an emission on the main queue.
+            coordinator.publishCandidates(fromRawValues: exact + [conflict])
+            await drainMainQueue()
+            XCTAssertTrue(emitted.isEmpty, conflict)
+
+            coordinator.publishCandidates(fromRawValues: exact)
+            coordinator.publishCandidates(fromRawValues: exact)
+            await drainMainQueue()
+            XCTAssertEqual(emitted, ["CN001234-0"], conflict)
+        }
+    }
+
+    @MainActor
+    private func drainMainQueue() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+    }
+#endif
+
+    func testCameraDoesNotTreatASeparatedSuffixFragmentAsABareCase() {
+        let result = reading(["CN001234-0 123456"], open: ["CN001234-0123456", "CN123456"])
+        XCTAssertEqual(result.candidates.map(\.value), ["CN001234-0123456"])
+        XCTAssertEqual(
+            ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: result.candidates),
+            "CN001234-0123456"
+        )
+    }
+
     func testCameraDuplicateCanonicalIdentifierAcrossStatusesIsChoiceOnly() {
         let index = ReceiveKnownCaseIndex(rows: [
             receiveRow("CN001234-02", received: true),

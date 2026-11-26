@@ -67,25 +67,17 @@ enum CDLCaseSearchService {
         return caseNumber.hasPrefix(key)
     }
 
-    /// Receive compares the six main digits, ignoring a numeric suffix on either
-    /// side. Keep other legacy lengths intact so a longer number is never truncated.
+    /// Receive compares the complete base, ignoring a numeric suffix on either
+    /// side and preserving leading zeros.
     /// All matching records are returned; the caller must resolve open-case choices.
     static func receiveLookupMatches(query: String, rows: [CDLCaseLog]) -> [CDLCaseLog] {
         guard let key = receiveLookupKey(query) else { return [] }
-        let exact = rows.filter { receiveLookupKey($0.docCaseId) == key }
-        if !exact.isEmpty { return exact }
-        // Preserve the previous labeled family lookup for legacy number lengths.
-        guard !key.contains("-") else { return [] }
-        return rows.filter { row in
-            guard let number = receiveLookupKey(row.docCaseId) else { return false }
-            return number.hasPrefix(key + "-")
-        }
+        return rows.filter { receiveLookupKey($0.docCaseId) == key }
     }
 
     static func receiveLookupKey(_ value: String?) -> String? {
         guard let number = receiveCaseNumber(value) else { return nil }
-        let base = number.split(separator: "-")[0]
-        return base.count == 6 ? String(base) : number
+        return number.split(separator: "-", maxSplits: 1).first.map(String.init)
     }
 
     /// Shared by camera warnings, typed Return and hardware scans. Check open
@@ -93,7 +85,7 @@ enum CDLCaseSearchService {
     static func receiveLookupNotice(query: String, rows: [CDLCaseLog]) -> String {
         let found = receiveLookupMatches(query: query, rows: rows)
         if found.isEmpty {
-            return "\(query) isn't in your case list. Scan again or type the main six-digit case number."
+            return "\(query) isn't in your case list. Scan again or type the full case number."
         }
         if found.contains(where: CDLCaseWorkflowService.isAwaitingCDLReturn) {
             return "An open case matches \(query). Close the scanner to select it."

@@ -3990,7 +3990,7 @@ private struct CaseBarcodeScannerSheet: View {
     }
 }
 
-private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
+struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
     let knownCases: ReceiveKnownCaseIndex
     var onScanned: (String) -> Void
 
@@ -4140,7 +4140,10 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             return true
         }
         private func publishCandidates(from items: [RecognizedItem]) {
-            let rawValues = items.compactMap(recognizedValue(from:))
+            publishCandidates(fromRawValues: items.compactMap(recognizedValue(from:)))
+        }
+
+        func publishCandidates(fromRawValues rawValues: [String]) {
             if rawValues != lastRawValues {
                 lastRawValues = rawValues
                 lastReading = ReceiveCameraScanSelector.reading(from: rawValues, index: knownCases)
@@ -4162,7 +4165,6 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
             guard let autoCandidate = ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: candidates) else {
                 pendingAutoCandidate = nil
                 pendingAutoCandidateHits = 0
-                pendingAutoCandidateGeneration += 1
                 return
             }
             let isExactLabel = candidates.first.map(ReceiveCameraScanSelector.isExactLabeledMatch) ?? false
@@ -4217,6 +4219,8 @@ private struct CaseBarcodeScannerRepresentable: UIViewControllerRepresentable {
         private func emitAutoCandidate(_ candidate: String) {
             let generation = pendingAutoCandidateGeneration
             DispatchQueue.main.async {
+                // A conflicting reading can clear the pending pick before this
+                // callback runs. Recheck eligibility even if the timer generation agrees.
                 guard !self.didEmitValue, self.pendingAutoCandidateGeneration == generation,
                       ReceiveCameraScanSelector.preferredKnownAutoCandidate(from: self.lastReading.candidates) == candidate
                 else { return }

@@ -10564,6 +10564,45 @@ describe("Clinic Case Manager web app", () => {
     expect(within(overview).getByText("1")).toBeInTheDocument();
   });
 
+  it("a Patients refresh whose task list settles after another account signs in leaves that account's tasks", async () => {
+    const secondOperatorId = "synthetic-operator-b";
+    const api = makeApi({
+      me: vi.fn().mockResolvedValue({ id: secondOperatorId, role: "operator", authMode: "dev" }),
+      listPatients: vi.fn().mockResolvedValue(syntheticPatientsForTests),
+      listTaskItems: vi.fn().mockResolvedValue([])
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Patients" }));
+    await screen.findByRole("heading", { name: "Patients" });
+    const linkedTasks = () => within(screen.getByRole("region", { name: "Patients overview" })).getByText("Linked Tasks").parentElement;
+    await waitFor(() => expect(linkedTasks()).toHaveTextContent("Linked Tasks0"));
+    let settleTaskItems!: () => void;
+    vi.mocked(api.listTaskItems).mockImplementationOnce(() => new Promise((resolve) => {
+      settleTaskItems = () => resolve(syntheticTasksForTests);
+    }));
+    vi.mocked(api.listTaskItems).mockClear();
+    const patientsHeader = screen.getByRole("heading", { name: "Patients" }).closest("header") as HTMLElement;
+    await userEvent.click(within(patientsHeader).getByRole("button", { name: /Refresh/ }));
+    await waitFor(() => expect(api.listTaskItems).toHaveBeenCalledTimes(1));
+
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    const user = await screen.findByLabelText("User");
+    await userEvent.clear(user);
+    await userEvent.type(user, secondOperatorId);
+    await userEvent.click(screen.getByRole("button", { name: /Enter dashboard/ }));
+    await userEvent.click(within(await screen.findByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Patients" }));
+    await screen.findByRole("heading", { name: "Patients" });
+    await waitFor(() => expect(vi.mocked(api.listTaskItems).mock.calls.length).toBeGreaterThanOrEqual(2));
+    await waitFor(() => expect(linkedTasks()).toHaveTextContent("Linked Tasks0"));
+
+    await act(async () => { settleTaskItems(); });
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { await Promise.resolve(); });
+
+    expect(linkedTasks()).toHaveTextContent("Linked Tasks0");
+  });
+
   it("renders Patients page rows when task sync list fails", async () => {
     render(
       <App

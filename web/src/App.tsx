@@ -1593,9 +1593,12 @@ function ClinicAppContent({
         lastRefreshedAt={lastRefreshedAt}
         webBuildLabel={webBuildLabel}
         onRefreshPatients={async () => {
+          const ownsScope = () => currentOutboxRef.current.scopeKey === outbox.scopeKey;
           await loadPatientsForSyncView();
+          if (!ownsScope()) return;
 
           const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
+          if (!ownsScope()) return;
           setSyncTaskItems(taskItemsResult);
         }}
       />
@@ -1610,7 +1613,9 @@ function ClinicAppContent({
         apiClient={apiClient}
         userId={session?.userId ?? null}
         onRefreshTaskItems={async () => {
+          const ownsScope = () => currentOutboxRef.current.scopeKey === outbox.scopeKey;
           const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
+          if (!ownsScope()) return;
           setSyncTaskItems(taskItemsResult);
 
           await loadPatientsForSyncView();

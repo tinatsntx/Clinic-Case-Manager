@@ -70,12 +70,48 @@ function scanLogText(text, exactValues = FIXTURE_SENTINELS) {
   return findings;
 }
 
-// Pure: proof that INFO request logging actually ran (a silent logger is not "clean").
-function exercisedLogProblems(text) {
-  const problems = [];
-  if (!/"msg":"incoming request"/u.test(text)) problems.push("no INFO incoming-request log line");
-  if (!/"msg":"request completed"/u.test(text)) problems.push("no INFO request-completed log line");
-  return problems;
+// Every request the exercise sends must appear in the INFO log as an
+// incoming/completed pair (same reqId) with this method, path and status.
+const EXPECTED_REQUESTS = Object.freeze([
+  ["GET", "/health", 200],
+  ["POST", "/v1/cdl-cases", 201],
+  ["GET", `/v1/cdl-cases/${FIXTURE.caseId}`, 200],
+  ["POST", "/v1/sync/cdl-cases/pull", 200],
+  ["GET", `/v1/cdl-cases/${FIXTURE.caseId}`, 401],
+  ["POST", "/v1/sync/cdl-cases/pull", 401],
+  ["POST", "/v1/cdl-cases", 400]
+].map(([method, path, status]) => Object.freeze({ method, path, status })));
+
+// Pure: pair Fastify INFO "incoming request"/"request completed" records by reqId.
+function loggedRequests(text) {
+  const incoming = new Map();
+  const completed = new Map();
+  for (const line of String(text).split(/\r?\n/u)) {
+    if (!line.startsWith("{")) continue;
+    let entry;
+    try { entry = JSON.parse(line); } catch { continue; }
+    if (!entry || entry.level !== 30 || entry.reqId === undefined) continue;
+    if (entry.msg === "incoming request" && entry.req && typeof entry.req.url === "string") {
+      incoming.set(entry.reqId, { method: entry.req.method, path: entry.req.url.split("?")[0] });
+    } else if (entry.msg === "request completed" && entry.res && Number.isInteger(entry.res.statusCode)) {
+      completed.set(entry.reqId, entry.res.statusCode);
+    }
+  }
+  const pairs = [];
+  for (const [reqId, request] of incoming) {
+    if (completed.has(reqId)) pairs.push({ ...request, status: completed.get(reqId) });
+  }
+  return pairs;
+}
+
+// Pure: proof that INFO request logging covered every exercised request
+// (a silent logger, or one that only logs health checks, is not "clean").
+function exercisedLogProblems(text, expected = EXPECTED_REQUESTS) {
+  const pairs = loggedRequests(text);
+  if (pairs.length === 0) return ["no INFO incoming/completed request log pair"];
+  return expected
+    .filter((want) => !pairs.some((got) => got.method === want.method && got.path === want.path && got.status === want.status))
+    .map((want) => `no INFO request log pair for ${want.method} ${want.path.replace(FIXTURE.caseId, ":id")} -> ${want.status}`);
 }
 
 // Fail closed if the scanner itself stops detecting a synthesized leak.
@@ -276,10 +312,12 @@ async function main() {
 }
 
 module.exports = {
+  EXPECTED_REQUESTS,
   FIXTURE,
   FIXTURE_SENTINELS,
   SENSITIVE_LOG_PATTERNS,
   exercisedLogProblems,
+  loggedRequests,
   scanLogFiles,
   scanLogText,
   scannerSelfTestPasses,

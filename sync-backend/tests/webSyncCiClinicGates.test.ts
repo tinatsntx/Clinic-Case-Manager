@@ -146,8 +146,11 @@ describe("web sync CI clinic-postgres job", () => {
 
   it("tears down only the named container", () => {
     const teardown = clinicSteps().find((step) => step.name === TEARDOWN_STEP)!;
-    expect(teardown.run).toContain('docker container inspect "$CLINIC_POSTGRES_CONTAINER"');
-    expect(teardown.run).toContain('docker rm --force --volumes "$CLINIC_POSTGRES_CONTAINER"');
+    const start = clinicSteps().find((step) => step.name === "Start disposable clinic PostgreSQL 16")!;
+    expect(start.run).toContain('--cidfile "$RUNNER_TEMP/clinic-postgres.cid"');
+    expect(teardown.run).toContain('cidfile="$RUNNER_TEMP/clinic-postgres.cid"');
+    expect(teardown.run).toContain('docker rm --force --volumes "$(cat "$cidfile")"');
+    expect(teardown.run).not.toContain('docker rm --force --volumes "$CLINIC_POSTGRES_CONTAINER"');
     expect(teardown.run).not.toMatch(/prune|docker ps|\$\(docker/u);
   });
 
@@ -233,6 +236,30 @@ describe("clinic migration ledger helper", () => {
     expect(ledger.compareLedgerRows([], actual)).toEqual(["ledger: expected ledger is empty"]);
   });
 
+  it("treats a rerun that re-creates receipts with new applied_at values as drift", () => {
+    const expected = ledger.expectedLedgerFromFiles([fileA, fileB]);
+    const receipts = (appliedAt: string[]) => ledger.normalizeLedgerRows(
+      expected.map((row: { version: number; filename: string; checksum: string }, index: number) => ({
+        version: String(row.version),
+        filename: row.filename,
+        checksum_sha256: row.checksum,
+        applied_at: appliedAt[index]
+      })));
+    const first = receipts(["2026-11-26 10:00:00+00", "2026-11-26 10:00:01+00"]);
+    const same = receipts(["2026-11-26 10:00:00+00", "2026-11-26 10:00:01+00"]);
+    const recreated = receipts(["2026-11-26 10:05:00+00", "2026-11-26 10:00:01+00"]);
+    expect(ledger.compareLedgerRows(first, same, "rerun", ledger.RECEIPT_FIELDS)).toEqual([]);
+    expect(ledger.compareLedgerRows(first, recreated, "rerun", ledger.RECEIPT_FIELDS)).toEqual(["rerun: row 1 appliedAt differs"]);
+    // File-derived comparison ignores applied_at; receipt comparison refuses missing timestamps.
+    expect(ledger.compareLedgerRows(expected, recreated)).toEqual([]);
+    expect(ledger.compareLedgerRows(expected, first, "rerun", ledger.RECEIPT_FIELDS)).toEqual([
+      "rerun: row 1 appliedAt missing",
+      "rerun: row 2 appliedAt missing"
+    ]);
+    const readSql = readText(resolve(process.cwd(), "..", "scripts", "web-sync-ci-migration-ledger.cjs"));
+    expect(readSql).toContain("applied_at::text AS applied_at");
+  });
+
   it("requires every ledger mutation to fail with the append-only SQLSTATE", () => {
     expect(ledger.LEDGER_MUTATIONS.map((mutation: { label: string }) => mutation.label)).toEqual(["UPDATE", "DELETE", "TRUNCATE"]);
     expect(ledger.APPEND_ONLY_SQLSTATE).toBe("55000");
@@ -256,11 +283,16 @@ describe("clinic runtime log scanner", () => {
     return file;
   }
 
-  const cleanLog = [
-    '{"level":30,"time":1,"pid":1,"hostname":"runner","msg":"Server listening at http://127.0.0.1:18788"}',
-    '{"level":30,"time":2,"pid":1,"hostname":"runner","reqId":"req-1","req":{"method":"GET","url":"/v1/cdl-cases/00000000-0000-4000-8000-00000c1c0137","host":"127.0.0.1:18788","remoteAddress":"127.0.0.1","remotePort":5},"msg":"incoming request"}',
-    '{"level":30,"time":3,"pid":1,"hostname":"runner","reqId":"req-1","res":{"statusCode":401},"responseTime":1.2,"msg":"request completed"}'
-  ].join("\n");
+  type ExpectedRequest = { method: string; path: string; status: number };
+  function requestPairLines(requests: readonly ExpectedRequest[]): string[] {
+    return requests.flatMap((request, index) => [
+      `{"level":30,"time":${2 * index + 2},"pid":1,"hostname":"runner","reqId":"req-${index + 1}","req":{"method":"${request.method}","url":"${request.path}","host":"127.0.0.1:18788","remoteAddress":"127.0.0.1","remotePort":5},"msg":"incoming request"}`,
+      `{"level":30,"time":${2 * index + 3},"pid":1,"hostname":"runner","reqId":"req-${index + 1}","res":{"statusCode":${request.status}},"responseTime":1.2,"msg":"request completed"}`
+    ]);
+  }
+  const expectedRequests = runtimeLogs.EXPECTED_REQUESTS as readonly ExpectedRequest[];
+  const listening = '{"level":30,"time":1,"pid":1,"hostname":"runner","msg":"Server listening at http://127.0.0.1:18788"}';
+  const cleanLog = [listening, ...requestPairLines(expectedRequests)].join("\n");
 
   it("passes a clean fictional INFO log", () => {
     expect(runtimeLogs.scanLogText(cleanLog)).toEqual([]);
@@ -310,9 +342,31 @@ describe("clinic runtime log scanner", () => {
     expect(runtimeLogs.scanLogFiles([tempLog("")])).toEqual(["missing or empty log: clinic-runtime.log"]);
     expect(runtimeLogs.scanLogFiles([])).toEqual(["no log files given"]);
     expect(runtimeLogs.scanLogFiles([tempLog('{"level":30,"msg":"Server listening"}')])).toEqual([
-      "no INFO incoming-request log line",
-      "no INFO request-completed log line"
+      "no INFO incoming/completed request log pair"
     ]);
+  });
+
+  it("requires a logged request pair for every exercised request, not just health", () => {
+    const healthOnly = [listening, ...requestPairLines([{ method: "GET", path: "/health", status: 200 }])].join("\n");
+    const healthProblems = runtimeLogs.exercisedLogProblems(healthOnly);
+    expect(healthProblems).toHaveLength(expectedRequests.length - 1);
+    expect(healthProblems).toContain("no INFO request log pair for POST /v1/sync/cdl-cases/pull -> 200");
+    expect(runtimeLogs.scanLogFiles([tempLog(healthOnly)])).toEqual(healthProblems);
+
+    for (const [index, missing] of expectedRequests.entries()) {
+      const withoutOne = [listening, ...requestPairLines(expectedRequests.filter((_, other) => other !== index))].join("\n");
+      expect(runtimeLogs.exercisedLogProblems(withoutOne)).toEqual([
+        `no INFO request log pair for ${missing.method} ${missing.path.replace(runtimeLogs.FIXTURE.caseId, ":id")} -> ${missing.status}`
+      ]);
+    }
+
+    // An incoming record without its completion (or the wrong status) does not count.
+    const lines = requestPairLines(expectedRequests);
+    const lastCompletion = lines.length - 1;
+    const unpaired = [listening, ...lines.filter((_, index) => index !== lastCompletion)].join("\n");
+    expect(runtimeLogs.exercisedLogProblems(unpaired)).toEqual(["no INFO request log pair for POST /v1/cdl-cases -> 400"]);
+    const wrongStatus = cleanLog.replace('"statusCode":400', '"statusCode":500');
+    expect(runtimeLogs.exercisedLogProblems(wrongStatus)).toEqual(["no INFO request log pair for POST /v1/cdl-cases -> 400"]);
   });
 
   it("sends a schema-valid fictional case and a schema-invalid one", () => {

@@ -24,7 +24,7 @@ const LEDGER_MUTATIONS = Object.freeze([
   Object.freeze({ label: "TRUNCATE", sql: "TRUNCATE public.ccm_schema_migrations" })
 ]);
 const READ_LEDGER_SQL =
-  "SELECT version, filename, checksum_sha256 FROM public.ccm_schema_migrations ORDER BY version ASC";
+  "SELECT version, filename, checksum_sha256, applied_at::text AS applied_at FROM public.ccm_schema_migrations ORDER BY version ASC";
 
 // Mirrors normalizedMigrationSql() + sha256 in src/db/migrate.ts.
 function migrationChecksum(source) {
@@ -56,12 +56,17 @@ function normalizeLedgerRows(rows) {
   return rows.map((row) => ({
     version: Number(row.version),
     filename: String(row.filename),
-    checksum: String(row.checksum_sha256)
+    checksum: String(row.checksum_sha256),
+    ...(row.applied_at === undefined || row.applied_at === null ? {} : { appliedAt: String(row.applied_at) })
   }));
 }
 
-// Pure: ordered (version, filename, checksum) comparison. Returns problem labels.
-function compareLedgerRows(expected, actual, context = "ledger") {
+const FILE_FIELDS = Object.freeze(["version", "filename", "checksum"]);
+// A rerun must leave every receipt untouched, including when it was applied.
+const RECEIPT_FIELDS = Object.freeze([...FILE_FIELDS, "appliedAt"]);
+
+// Pure: ordered field comparison (file-derived fields by default). Returns problem labels.
+function compareLedgerRows(expected, actual, context = "ledger", fields = FILE_FIELDS) {
   const problems = [];
   if (!Array.isArray(expected) || expected.length === 0) {
     problems.push(`${context}: expected ledger is empty`);
@@ -72,8 +77,10 @@ function compareLedgerRows(expected, actual, context = "ledger") {
   }
   const shared = Math.min(expected.length, actual.length);
   for (let index = 0; index < shared; index += 1) {
-    for (const field of ["version", "filename", "checksum"]) {
-      if (expected[index][field] !== actual[index][field]) {
+    for (const field of fields) {
+      if (field === "appliedAt" && (!expected[index].appliedAt || !actual[index].appliedAt)) {
+        problems.push(`${context}: row ${index + 1} appliedAt missing`);
+      } else if (expected[index][field] !== actual[index][field]) {
         problems.push(`${context}: row ${index + 1} ${field} differs`);
       }
     }
@@ -148,7 +155,7 @@ async function main() {
 
     runMigrator(options.migrator, databaseUrl, 2);
     const second = await readLedger();
-    problems.push(...compareLedgerRows(first, second, "rerun vs first run"));
+    problems.push(...compareLedgerRows(first, second, "rerun vs first run", RECEIPT_FIELDS));
     problems.push(...compareLedgerRows(expected, second, "rerun vs built files"));
 
     for (const mutation of LEDGER_MUTATIONS) {
@@ -166,7 +173,7 @@ async function main() {
       if (problem) problems.push(problem);
     }
 
-    problems.push(...compareLedgerRows(second, await readLedger(), "after mutation attempts"));
+    problems.push(...compareLedgerRows(second, await readLedger(), "after mutation attempts", RECEIPT_FIELDS));
   } finally {
     await client.end();
   }
@@ -186,7 +193,9 @@ async function main() {
 
 module.exports = {
   APPEND_ONLY_SQLSTATE,
+  FILE_FIELDS,
   LEDGER_MUTATIONS,
+  RECEIPT_FIELDS,
   compareLedgerRows,
   expectedLedgerFromDirectory,
   expectedLedgerFromFiles,

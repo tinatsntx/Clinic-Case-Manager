@@ -119,6 +119,7 @@ jobs:
         shell: bash
         run: |
           docker run --detach --name "$CLINIC_POSTGRES_CONTAINER" \
+            --cidfile "$RUNNER_TEMP/clinic-postgres.cid" \
             --publish 127.0.0.1:55439:5432 \
             --env POSTGRES_USER=synthetic_bootstrap \
             --env POSTGRES_DB=synthetic_bootstrap \
@@ -160,8 +161,10 @@ jobs:
         if: always()
         shell: bash
         run: |
-          if docker container inspect "$CLINIC_POSTGRES_CONTAINER" >/dev/null 2>&1; then
-            docker rm --force --volumes "$CLINIC_POSTGRES_CONTAINER"
+          # Remove only the container this job created (recorded by --cidfile).
+          cidfile="$RUNNER_TEMP/clinic-postgres.cid"
+          if [ -s "$cidfile" ]; then
+            docker rm --force --volumes "$(cat "$cidfile")"
           fi
 
   web:

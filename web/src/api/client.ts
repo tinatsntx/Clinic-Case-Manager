@@ -2203,7 +2203,14 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
       headers,
       credentials: "omit"
     });
-    const text = await response.text();
+    let text: string;
+    try {
+      text = await response.text();
+    } catch (error) {
+      // An error status is reported even when its body cannot be read.
+      if (response.ok) throw error;
+      throw new ApiError(response.status, null);
+    }
     let body: unknown = null;
     try {
       body = text ? JSON.parse(text) : null;

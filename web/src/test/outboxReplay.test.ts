@@ -331,6 +331,60 @@ describe("replayQueued", () => {
     }
   });
 
+  describe("a response whose body stream fails after its headers", () => {
+    const failingBodyResponse = (status: number) =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"code":"sync_'));
+            controller.error(new TypeError("synthetic interrupted body"));
+          }
+        }),
+        { status, headers: { "Content-Type": "application/json" } }
+      );
+    const syntheticClient = () =>
+      createApiClient({
+        baseUrl: "https://backend.synthetic.invalid",
+        devAuthEnabled: false,
+        authMode: "token",
+        getSession: () => null
+      });
+
+    it.each([409, 500])("keeps its %s status", async (status) => {
+      vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => failingBodyResponse(status)));
+      try {
+        const failure = await syntheticClient().createCase(makeSyntheticEnvelope("00000000-0000-0000-0000-000000001185")).catch((error: unknown) => error);
+        expect(failure).toBeInstanceOf(ApiError);
+        expect(failure).toMatchObject({ status, body: null });
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("is a conflict to re-enter for a replayed 409", async () => {
+      const stableId = "00000000-0000-0000-0000-000000001186";
+      const outbox = makeFakeOutbox([makeQueuedItem(1, stableId)]);
+      vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => failingBodyResponse(409)));
+      try {
+        expect(await replayQueued(syntheticClient(), outbox)).toEqual({ sent: 0, alreadySent: 0, conflicts: 1, remaining: 0 });
+        expect(outbox.remove).toHaveBeenCalledWith(1);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("still rejects with the read failure for a 2xx", async () => {
+      vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => failingBodyResponse(201)));
+      try {
+        const failure = await syntheticClient().createCase(makeSyntheticEnvelope("00000000-0000-0000-0000-000000001187")).catch((error: unknown) => error);
+        expect(failure).not.toBeInstanceOf(ApiError);
+        expect(failure).toBeInstanceOf(TypeError);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+  });
+
   it("a 409 for this stable id whose server copy differs from the queued one is a conflict", async () => {
     // A corrected second offline save of the same form reuses the stable id;
     // the server keeps the first copy and lists the fields that differ.

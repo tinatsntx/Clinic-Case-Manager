@@ -476,6 +476,33 @@ describe("App offline outbox", () => {
     expect(screen.queryByText(/Queued cases could not be read or updated/)).not.toBeInTheDocument();
   });
 
+  it("overlapping online events send a queued case once and report it once", async () => {
+    let finishCreate!: (envelope: CDLCaseSyncEnvelope) => void;
+    const createCase = vi.fn().mockImplementationOnce(() => new Promise<CDLCaseSyncEnvelope>((resolve) => { finishCreate = resolve; }));
+    const api = makeApi({ createCase });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = vi.mocked(openOutbox).mock.results.at(-1)!.value;
+    const queued = { ...syntheticCase, sync: { ...syntheticCase.sync, stableId: "00000000-0000-4000-8000-00000000f501" } };
+    vi.mocked(outbox.listQueued).mockResolvedValue([{ id: 1, envelope: queued, queuedAt: "2026-06-01T10:00:00.000Z" }]);
+    await waitFor(() => expect(api.listCases).toHaveBeenCalled());
+    const listCallsBefore = vi.mocked(api.listCases).mock.calls.length;
+
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => expect(createCase).toHaveBeenCalledTimes(1));
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    await flushReact();
+    await act(async () => { finishCreate(queued); });
+
+    await screen.findByText(/^1 queued case sent$/);
+    await flushReact();
+    expect(createCase).toHaveBeenCalledTimes(1);
+    expect(outbox.remove).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/re-enter/)).not.toBeInTheDocument();
+    expect(vi.mocked(api.listCases).mock.calls.length).toBe(listCallsBefore + 1);
+  });
+
   it("online event triggers replay and shows summary", async () => {
     vi.stubGlobal("navigator", { ...navigator, onLine: false });
 

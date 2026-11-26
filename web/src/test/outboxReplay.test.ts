@@ -302,6 +302,24 @@ describe("replayQueued", () => {
     expect(outbox.remove).toHaveBeenCalledTimes(2);
   });
 
+  it("joins a replay already running for the same outbox scope", async () => {
+    const outbox = makeFakeOutbox([makeQueuedItem(1, "00000000-0000-0000-0000-000000001401")]);
+    let finish!: (envelope: CDLCaseSyncEnvelope) => void;
+    const createCase = vi.fn().mockImplementationOnce(() => new Promise<CDLCaseSyncEnvelope>((resolve) => { finish = resolve; }));
+    const apiClient = makeFakeApiClient(createCase);
+
+    const first = replayQueued(apiClient, outbox);
+    const second = replayQueued(apiClient, outbox);
+    await vi.waitFor(() => expect(createCase).toHaveBeenCalledTimes(1));
+    finish(makeSyntheticEnvelope("00000000-0000-0000-0000-000000001401"));
+
+    expect(await first).toEqual({ sent: 1, conflicts: 0, remaining: 0 });
+    expect(await second).toEqual({ sent: 1, conflicts: 0, remaining: 0 });
+    expect(createCase).toHaveBeenCalledTimes(1);
+    // Once settled, a later replay starts fresh.
+    expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 0, conflicts: 0, remaining: 0 });
+  });
+
   it("returns zeros when queue is empty", async () => {
     const outbox = makeFakeOutbox([]);
     const apiClient = makeFakeApiClient((env) => Promise.resolve(env));

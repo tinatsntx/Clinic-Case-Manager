@@ -47,7 +47,25 @@ function acceptedKey(outbox: CaseOutbox, entryId: number, stableId: string): str
   return JSON.stringify([outbox.scopeKey, entryId, stableId]);
 }
 
-export async function replayQueued(
+// At most one replay runs per outbox scope. A replay requested while one is
+// running joins it, so overlapping reconnects never send a queued item twice
+// (which would report the second copy as a conflict to re-enter).
+const activeReplays = new Map<string, Promise<ReplayResult>>();
+
+export function replayQueued(
+  apiClient: ApiClient,
+  outbox: CaseOutbox
+): Promise<ReplayResult> {
+  const running = activeReplays.get(outbox.scopeKey);
+  if (running) return running;
+  const replay: Promise<ReplayResult> = replayOnce(apiClient, outbox).finally(() => {
+    if (activeReplays.get(outbox.scopeKey) === replay) activeReplays.delete(outbox.scopeKey);
+  });
+  activeReplays.set(outbox.scopeKey, replay);
+  return replay;
+}
+
+async function replayOnce(
   apiClient: ApiClient,
   outbox: CaseOutbox
 ): Promise<ReplayResult> {

@@ -839,7 +839,9 @@ function ClinicAppContent({
       const run = ++replayRunRef.current;
       const owns = () => effectActive && replayRunRef.current === run;
       try {
-        const result = await replayQueued(apiClient, outbox);
+        // The replay itself stops once this effect is gone (sign-out or
+        // outbox change); a later handler on this effect may still join it.
+        const result = await replayQueued(apiClient, outbox, () => effectActive);
         if (!owns()) return;
         setOutboxCount(result.remaining);
         if (result.sent > 0 || result.alreadySent > 0 || result.conflicts > 0) {

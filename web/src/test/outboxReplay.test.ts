@@ -362,6 +362,24 @@ describe("replayQueued", () => {
     }
   });
 
+  it("stops before the next storage step or create once the replay is no longer current", async () => {
+    const outbox = makeFakeOutbox([
+      makeQueuedItem(1, "00000000-0000-0000-0000-000000001601"),
+      makeQueuedItem(2, "00000000-0000-0000-0000-000000001602")
+    ]);
+    let current = true;
+    const createCase = vi.fn().mockImplementation(async (payload: CDLCaseSyncEnvelope) => {
+      current = false;
+      return payload;
+    });
+    const apiClient = makeFakeApiClient(createCase);
+
+    expect(await replayQueued(apiClient, outbox, () => current)).toEqual({ sent: 0, alreadySent: 0, conflicts: 0, remaining: 2 });
+    expect(createCase).toHaveBeenCalledTimes(1);
+    expect(outbox.remove).not.toHaveBeenCalled();
+    expect(outbox.count).not.toHaveBeenCalled();
+  });
+
   it("returns zeros when queue is empty", async () => {
     const outbox = makeFakeOutbox([]);
     const apiClient = makeFakeApiClient((env) => Promise.resolve(env));

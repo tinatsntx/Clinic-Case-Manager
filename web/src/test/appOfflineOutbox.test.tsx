@@ -504,6 +504,38 @@ describe("App offline outbox", () => {
     expect(screen.queryByText(/Queued cases could not be read or updated/)).not.toBeInTheDocument();
   });
 
+  it("a replay paused in removal sends nothing more once the operator signs out", async () => {
+    const api = makeApi();
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = vi.mocked(openOutbox).mock.results.at(-1)!.value;
+    const queuedEntry = (id: number, stableId: string) => ({
+      id,
+      envelope: { ...syntheticCase, sync: { ...syntheticCase.sync, stableId } },
+      queuedAt: "2026-06-01T10:00:00.000Z"
+    });
+    vi.mocked(outbox.listQueued).mockResolvedValueOnce([
+      queuedEntry(1, "00000000-0000-4000-8000-00000000f451"),
+      queuedEntry(2, "00000000-0000-4000-8000-00000000f452")
+    ]);
+    let finishRemoval!: () => void;
+    vi.mocked(outbox.remove).mockImplementationOnce(() => new Promise<void>((resolve) => { finishRemoval = resolve; }));
+
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    await waitFor(() => expect(outbox.remove).toHaveBeenCalledTimes(1));
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(screen.queryByText("CDL Dashboard")).not.toBeInTheDocument());
+
+    await act(async () => { finishRemoval(); });
+    await flushReact();
+    await flushReact();
+
+    // The second entry stays queued; the signed-out client sends nothing more.
+    expect(api.createCase).toHaveBeenCalledTimes(1);
+    expect(outbox.remove).toHaveBeenCalledTimes(1);
+  });
+
   it("overlapping online events send a queued case once and report it once", async () => {
     let finishCreate!: (envelope: CDLCaseSyncEnvelope) => void;
     const createCase = vi.fn().mockImplementationOnce(() => new Promise<CDLCaseSyncEnvelope>((resolve) => { finishCreate = resolve; }));

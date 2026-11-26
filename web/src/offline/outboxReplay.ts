@@ -96,13 +96,19 @@ async function createWithTimeout(
 // item twice.
 const activeReplays = new Map<string, Promise<ReplayResult>>();
 
+/**
+ * Replays the queue with apiClient while isCurrent() holds. Once the session or
+ * outbox that started the replay is gone, it starts no further create, removal
+ * or count and leaves the unprocessed items queued.
+ */
 export function replayQueued(
   apiClient: ApiClient,
-  outbox: CaseOutbox
+  outbox: CaseOutbox,
+  isCurrent: () => boolean = () => true
 ): Promise<ReplayResult> {
   const running = activeReplays.get(outbox.scopeKey);
   if (running) return running;
-  const replay: Promise<ReplayResult> = replayOnce(apiClient, outbox).finally(() => {
+  const replay: Promise<ReplayResult> = replayOnce(apiClient, outbox, isCurrent).finally(() => {
     if (activeReplays.get(outbox.scopeKey) === replay) activeReplays.delete(outbox.scopeKey);
   });
   activeReplays.set(outbox.scopeKey, replay);
@@ -111,12 +117,16 @@ export function replayQueued(
 
 async function replayOnce(
   apiClient: ApiClient,
-  outbox: CaseOutbox
+  outbox: CaseOutbox,
+  isCurrent: () => boolean
 ): Promise<ReplayResult> {
   const items = await outbox.listQueued();
   const counts: ReplayCounts = { sent: 0, alreadySent: 0, conflicts: 0 };
+  // A stopped replay reports the items it left queued without touching storage.
+  const stopped = (processed: number): ReplayResult => ({ ...counts, remaining: items.length - processed });
 
-  for (const item of items) {
+  for (const [index, item] of items.entries()) {
+    if (!isCurrent()) return stopped(index);
     if (item.id === undefined) continue;
     let outcome: keyof ReplayCounts;
     try {
@@ -129,6 +139,9 @@ async function replayOnce(
       }
       outcome = serverHoldsCase(err, item.envelope.sync.stableId) ? "alreadySent" : "conflicts";
     }
+    // Stopped mid-item: the entry stays queued for the next replay (a create
+    // the server accepted then comes back as already sent).
+    if (!isCurrent()) return stopped(index);
     // Removal is a storage step, not part of the create: a failure here is
     // surfaced to the caller instead of being mistaken for a create error. The
     // item stays queued; its stable id makes a later replay report it as
@@ -141,6 +154,7 @@ async function replayOnce(
     }
   }
 
+  if (!isCurrent()) return stopped(items.length);
   let remaining: number;
   try {
     remaining = await outbox.count();

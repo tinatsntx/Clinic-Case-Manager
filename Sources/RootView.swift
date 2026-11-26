@@ -292,7 +292,6 @@ struct RootView: View {
             return
         }
 
-        Seed.ensureSampleDataIfNeeded(in: modelContext)
         Seed.scrubPatientsIfNeeded(in: modelContext)
         _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
         _ = DoctorContactSyncService.backfillFromCases(in: modelContext)

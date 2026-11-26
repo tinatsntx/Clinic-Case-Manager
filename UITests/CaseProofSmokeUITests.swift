@@ -66,6 +66,19 @@ final class CaseProofSmokeUITests: XCTestCase {
         XCTAssertTrue(control.exists && control.isHittable, "Lab control is not reachable: \(control.identifier)\n\(app.debugDescription)")
     }
 
+    func testUnpopulatedLaunchShowsEmptyPatientsAndCases() {
+        let patients = app.buttons["dashboard.metric.patients"]
+        for _ in 0..<10 where !patients.isHittable { app.swipeUp() }
+        XCTAssertTrue(patients.waitForExistence(timeout: 5))
+        XCTAssertTrue(patients.isHittable)
+        patients.tap()
+        XCTAssertTrue(app.navigationBars["Patients"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["No patients yet"].waitForExistence(timeout: 5))
+
+        app.tabBars.buttons["Cases"].tap()
+        XCTAssertTrue(app.staticTexts["No matching cases"].waitForExistence(timeout: 5))
+    }
+
     func testCreateDigitalCaseAndFindItInList() {
         app.tabBars.buttons["Cases"].tap()
         app.buttons["cases.add"].tap()

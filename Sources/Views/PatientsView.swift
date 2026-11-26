@@ -100,9 +100,9 @@ struct PatientsView: View {
                 if filtered.isEmpty {
                     Section {
                         ContentUnavailableView(
-                            "No matching patients",
-                            systemImage: "person.crop.circle.badge.exclamationmark",
-                            description: Text("Try a different search or risk filter.")
+                            patients.isEmpty ? "No patients yet" : "No matching patients",
+                            systemImage: patients.isEmpty ? "person.crop.circle" : "person.crop.circle.badge.exclamationmark",
+                            description: Text(patients.isEmpty ? "Add a patient to get started." : "Try a different search or risk filter.")
                         )
                     }
                 } else {

@@ -1,7 +1,7 @@
 /**
  * Live PostgreSQL integration test for PostgresImprovementStore.getFrictionDigest.
  *
- * Skipped unless IMPROVEMENT_TEST_DATABASE_URL is set. Point it only at a
+ * Skipped unless CLINIC_POSTGRES_TEST_DATABASE_URL or IMPROVEMENT_TEST_DATABASE_URL is set. Point it only at a
  * disposable database that holds synthetic data: the test runs every
  * migration, creates two synthetic `demo` accounts per scenario (random UUIDs),
  * inserts synthetic improvement events and workflow configs, and deletes those
@@ -40,7 +40,7 @@ import {
   type ImprovementTransactionClient
 } from "../src/platform/postgresImprovementStore";
 
-const databaseUrl = process.env.IMPROVEMENT_TEST_DATABASE_URL;
+const databaseUrl = process.env.CLINIC_POSTGRES_TEST_DATABASE_URL ?? process.env.IMPROVEMENT_TEST_DATABASE_URL;
 const readOnlyBegin = "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY";
 const dayMs = 24 * 60 * 60 * 1_000;
 const hourMs = 60 * 60 * 1_000;

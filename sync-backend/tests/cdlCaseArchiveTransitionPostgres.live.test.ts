@@ -1,7 +1,7 @@
 /**
  * Live PostgreSQL proof for PostgresCaseStore.applyCaseArchiveTransition (migration 043).
  *
- * Skipped unless CASE_ARCHIVE_TEST_DATABASE_URL is set. Point it only at a disposable database
+ * Skipped unless CLINIC_POSTGRES_TEST_DATABASE_URL or CASE_ARCHIVE_TEST_DATABASE_URL is set. Point it only at a disposable database
  * that holds synthetic data: the test runs every migration, inserts synthetic CDL cases with
  * random UUIDs, and deletes those cases and their audit rows again in afterAll.
  *
@@ -33,7 +33,7 @@ import type { CaseArchiveTransition } from "../src/db/types";
 import type { AuditEvent, CDLCaseSyncEnvelope, StoredIPhoneDashboardSnapshot } from "../src/types";
 import { registerArchivedCaseAccessTests } from "./helpers/archivedCaseAccess";
 
-const databaseUrl = process.env.CASE_ARCHIVE_TEST_DATABASE_URL;
+const databaseUrl = process.env.CLINIC_POSTGRES_TEST_DATABASE_URL ?? process.env.CASE_ARCHIVE_TEST_DATABASE_URL;
 const syncMetadataRecordId = "00000000-0000-0000-0000-000000000000";
 const liveAdminId = "synthetic-live-phone-admin";
 const aboveIntegerRange = 2_147_483_648;

@@ -176,6 +176,22 @@ In the synthetic rehearsal, send one push without `baseFeedEpoch` after the reba
 
 The migration runner serializes execution with a PostgreSQL advisory lock and records each normalized SHA-256 receipt in the `ccm_schema_migrations` ledger. Row-mutation and truncate triggers provide append-only defense in depth, while the controlled database-role boundary and post-run verification remain required. Matching migrations become no-ops; changed, removed, renamed, malformed, duplicated, empty, or gapped migration sets fail closed. There is not yet a down-migration framework. Treat rollback as snapshot restore unless a later migration change adds a tested down migration.
 
+### Recover a failed migration 040 index build
+
+Migration 040 builds `public.cdl_cases_sync_feed_idx` concurrently. A canceled or failed build can leave an invalid index without a 040 receipt. The next migration run can then fail because the index name already exists.
+
+1. Stop migration retries and confirm the database and release against the drill record. Use the approved read-only verifier to confirm 039 is matched and 040 is pending. Inspect the index with the following query.
+
+   ```sql
+   SELECT i.indisvalid, i.indisready
+   FROM pg_catalog.pg_index AS i
+   WHERE i.indexrelid = to_regclass('public.cdl_cases_sync_feed_idx')
+     AND i.indrelid = 'public.cdl_cases'::regclass;
+   ```
+
+2. If 040 is pending, the index is invalid, and the failed build has ended, use the approved migration role to run `DROP INDEX CONCURRENTLY public.cdl_cases_sync_feed_idx;` as a standalone statement outside a transaction. If the query returns no row, there is no invalid index to drop. If the index is valid with 040 pending, or the ledger and catalog otherwise disagree, stop and reconcile before changing either. Leave receipts intact.
+3. Correct the cause of the failed build, rerun `npm run migrate` from the approved release, and run `npm run migrate:verify`. Confirm the expected receipts match with zero pending and the index reports `indisvalid=true` and `indisready=true`. Record the scenario label and counts in the drill evidence.
+
 Before any production migration:
 
 1. Confirm Web Sync CI is green.

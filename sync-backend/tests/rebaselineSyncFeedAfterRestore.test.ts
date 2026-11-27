@@ -54,6 +54,7 @@ describe("restore rebaseline command", () => {
     expect(await runRebaselineSyncFeedAfterRestore(confirmed, env, output)).toBe(0);
     expect(pg.query.mock.calls).toEqual([
       ["BEGIN"],
+      ["SET LOCAL lock_timeout = '5s'"],
       ["LOCK TABLE cdl_cases IN SHARE ROW EXCLUSIVE MODE"],
       ["UPDATE cdl_cases SET sync_xid = pg_current_xact_id()"],
       ["INSERT INTO sync_feed_epochs (reason) VALUES ('restore_rebaseline')"],
@@ -75,6 +76,19 @@ describe("restore rebaseline command", () => {
       connectionString: databaseUrl + "?sslmode=verify-full", connectionTimeoutMillis: 5_000
     });
     expect(output.stderr.write).not.toHaveBeenCalled();
+  });
+
+  it("reports a bounded lock-unavailable code when case writes are not drained", async () => {
+    pg.query.mockImplementation(async (sql: string) => {
+      if (sql.startsWith("LOCK TABLE")) throw Object.assign(new Error(`${sql} ${databaseUrl}`), { code: "55P03" });
+      return { rowCount: 1 };
+    });
+    const output = captureOutput();
+    expect(await runRebaselineSyncFeedAfterRestore(confirmed, env, output)).toBe(1);
+    expect(pg.query.mock.calls.at(-1)).toEqual(["ROLLBACK"]);
+    expect(pg.query.mock.calls).not.toContainEqual(["COMMIT"]);
+    expect(output.stdout.write).not.toHaveBeenCalled();
+    expect(output.stderr.write.mock.calls).toEqual([["restore_rebaseline_lock_unavailable\n"]]);
   });
 
   it("rolls back a failed publication and suppresses database error details", async () => {

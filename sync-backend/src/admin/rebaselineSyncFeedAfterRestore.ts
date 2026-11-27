@@ -27,6 +27,8 @@ function explicitConnectionString(value: string): string | null {
 async function publishRestoreRebaseline(client: Client): Promise<number> {
   await client.query("BEGIN");
   try {
+    // Fail fast instead of queueing every case writer behind this lock when writes are not drained.
+    await client.query("SET LOCAL lock_timeout = '5s'");
     // Match the case push lock order. Read or write the epoch only after this lock is held.
     await client.query("LOCK TABLE cdl_cases IN SHARE ROW EXCLUSIVE MODE");
     const restamp = await client.query("UPDATE cdl_cases SET sync_xid = pg_current_xact_id()");
@@ -78,8 +80,10 @@ export async function runRebaselineSyncFeedAfterRestore(
       epochsPublished: 1
     }) + "\n");
     return 0;
-  } catch {
-    output.stderr.write("restore_rebaseline_failed\n");
+  } catch (error) {
+    // 55P03 lock_not_available: case writes are still in flight, so the write pause is not complete.
+    const lockUnavailable = (error as { code?: unknown } | undefined)?.code === "55P03";
+    output.stderr.write(lockUnavailable ? "restore_rebaseline_lock_unavailable\n" : "restore_rebaseline_failed\n");
     return 1;
   } finally {
     await client?.end().catch(() => undefined);

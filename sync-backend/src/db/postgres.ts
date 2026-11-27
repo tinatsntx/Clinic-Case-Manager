@@ -662,11 +662,16 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
       WITH snapshot AS (
         SELECT pg_snapshot_xmax(pg_current_snapshot()) AS xmax
       ), counts AS (
+        -- Each count stops after $1 rows, so the work is bounded, not just the reported number.
+        -- The future-row probe is a range scan of cdl_cases_sync_feed_idx (migration 040).
         SELECT
-          LEAST(count(*) FILTER (WHERE deleted_at IS NULL), $1)::integer AS active_rows,
-          LEAST(count(*) FILTER (WHERE deleted_at IS NOT NULL), $1)::integer AS tombstone_rows,
-          LEAST(count(*) FILTER (WHERE sync_xid >= snapshot.xmax), $1)::integer AS future_rows
-        FROM cdl_cases CROSS JOIN snapshot
+          (SELECT count(*) FROM (SELECT 1 FROM cdl_cases WHERE deleted_at IS NULL LIMIT $1) capped)::integer AS active_rows,
+          (SELECT count(*) FROM (SELECT 1 FROM cdl_cases WHERE deleted_at IS NOT NULL LIMIT $1) capped)::integer AS tombstone_rows,
+          (SELECT count(*) FROM (
+            SELECT 1 FROM cdl_cases CROSS JOIN snapshot
+            WHERE COALESCE(sync_xid, '0'::xid8) >= snapshot.xmax
+            LIMIT $1
+          ) capped)::integer AS future_rows
       )
       SELECT epoch.*, snapshot.xmax::text AS snapshot_xmax, counts.*
       FROM (${currentSyncFeedEpoch}) epoch CROSS JOIN snapshot CROSS JOIN counts`, [SYNC_FEED_COUNT_LIMIT]);

@@ -1966,7 +1966,9 @@ function AppContent(props: AppContentProps) {
   // Signing out unmounts the tree, including when the same account signs back in.
   const scopeKey = clinicScopeKey(session);
   if (session.role === "caseproof_tester") {
-    return <CaseProofTesterContent key={scopeKey} {...props} />;
+    // Reuse the renewal-stable clinic client so a verified same-account renewal keeps the
+    // tester's in-progress review (the workbench resets when its client identity changes).
+    return <CaseProofTesterContent key={scopeKey} {...props} providedApiClient={apiClient ?? props.providedApiClient} />;
   }
   return (
     <ClinicAppContent

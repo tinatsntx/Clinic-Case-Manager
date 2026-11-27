@@ -512,10 +512,10 @@ describe("read-only migration ledger verification", () => {
   // Built from parts so the CI secret scanner does not see a credentialed URL literal.
   const databaseUrl = ["postgresql://fictional_user", "fictional_password@127.0.0.1:1/fictional_db"].join(":");
 
-  it("reports 42 matched and one pending with only reads inside the transaction", async () => {
-    const harness = migrationHarness(manifest.slice(0, 42));
+  it("reports the prior ledger matched and one migration pending with only reads inside the transaction", async () => {
+    const harness = migrationHarness(manifest.slice(0, -1));
     await expect(verifyMigrationLedgerReadOnly(databaseUrl, { createPool: harness.createPool }))
-      .resolves.toEqual({ matched: 42, pending: 1 });
+      .resolves.toEqual({ matched: manifest.length - 1, pending: 1 });
 
     const sql = meaningfulCalls(harness.query).map(([statement]) => statement);
     expect(sql).toEqual([
@@ -532,10 +532,10 @@ describe("read-only migration ledger verification", () => {
   it("matches the complete ledger with nothing pending", async () => {
     const harness = migrationHarness(manifest);
     await expect(verifyMigrationLedgerReadOnly(databaseUrl, { createPool: harness.createPool }))
-      .resolves.toEqual({ matched: 43, pending: 0 });
+      .resolves.toEqual({ matched: manifest.length, pending: 0 });
   });
 
-  it("reports missing_from_release when a 043 receipt is checked with the 001–042 file set", async () => {
+  it("reports missing_from_release when an upgraded ledger is checked with the 001–042 file set", async () => {
     const olderFiles = migrationDirectory(Object.fromEntries(manifest.slice(0, 42).map(({ filename }) => [
       filename, readFileSync(join(migrationsDir, filename), "utf8")
     ])));
@@ -551,10 +551,10 @@ describe("read-only migration ledger verification", () => {
 
   const first = manifest[0];
   it.each([
-    { mismatch: "checksum_mismatch", rows: [{ ...first, checksum_sha256: "0".repeat(64) }], matched: 0, pending: 42 },
-    { mismatch: "filename_mismatch", rows: [{ ...first, filename: "001_renamed.sql" }], matched: 0, pending: 42 },
-    { mismatch: "duplicate_version", rows: [first, first], matched: 1, pending: 42 },
-    { mismatch: "ledger_gap", rows: [first, manifest[2]], matched: 1, pending: 41 },
+    { mismatch: "checksum_mismatch", rows: [{ ...first, checksum_sha256: "0".repeat(64) }], matched: 0, pending: manifest.length - 1 },
+    { mismatch: "filename_mismatch", rows: [{ ...first, filename: "001_renamed.sql" }], matched: 0, pending: manifest.length - 1 },
+    { mismatch: "duplicate_version", rows: [first, first], matched: 1, pending: manifest.length - 1 },
+    { mismatch: "ledger_gap", rows: [first, manifest[2]], matched: 1, pending: manifest.length - 2 },
     { mismatch: "invalid_ledger_row", rows: [{ ...first, checksum_sha256: "malformed" }], matched: 0, pending: 0 }
   ])("reports $mismatch as a bounded label", async ({ rows, ...expected }) => {
     const harness = migrationHarness(rows);
@@ -669,7 +669,7 @@ describe("read-only migration ledger verification", () => {
                   if (mode === "timeout") {
                     throw Object.assign(new Error("lock timeout: " + process.env.DATABASE_URL), { code: "55P03" });
                   }
-                  return { rows: ${JSON.stringify(manifest.slice(0, 42))} };
+                  return { rows: ${JSON.stringify(manifest.slice(0, -1))} };
                 }
                 throw new Error("Unexpected query: " + sql);
               },
@@ -712,7 +712,7 @@ describe("read-only migration ledger verification", () => {
 
     if (mode === "success") {
       expect(result.status).toBe(0);
-      expect(result.stdout.trim()).toBe(`matched=42 pending=1 target=sha256:${fingerprint}`);
+      expect(result.stdout.trim()).toBe(`matched=${manifest.length - 1} pending=1 target=sha256:${fingerprint}`);
       expect(result.stderr).toBe("");
     } else {
       expect(result.status).toBe(1);

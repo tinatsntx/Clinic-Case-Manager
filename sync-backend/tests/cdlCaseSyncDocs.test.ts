@@ -25,12 +25,12 @@ describe("bidirectional CDL sync docs", () => {
     expect(readiness).toContain("web/iPhone feature parity");
   });
 
-  it("documents the v3 xid feed and the planned bounded cursor reset", () => {
+  it("documents the v3 xid feed and bounded cursor reset", () => {
     const contract = readRepoFile("docs/web-sync/data-contract-v1.md");
 
     expect(contract).toContain("transaction ID (`sync_xid`, with legacy nulls treated as xid 0), then by `stableId`");
     expect(contract).toContain("The cursor stays at v3 because `cursorSchema` is `.strict()`");
-    expect(contract).toContain("**Specified, not yet implemented (IP-02, BE-11 and BE-12).**");
+    expect(contract).toContain("**BE-11 server validation and response fields implemented. IP-02 client recovery and BE-12 rebaseline operations are specified.**");
     expect(contract).toContain("Successful pull and push responses add an opaque string field `feedEpoch`");
     expect(contract).toContain("Clients decode it as optional because older servers omit it.");
     expect(contract).toContain("The epoch belongs in the response body.");

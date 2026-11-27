@@ -318,6 +318,129 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
     await app.close();
   });
 
+  it("advertises an opaque epoch on pull and accepts it on push without changing the v3 cursor", async () => {
+    const store = new MemoryCaseStore([envelope(1)]);
+    const app = appWithStore(store);
+    const pull = await app.inject({
+      method: "POST", url: "/v1/sync/cdl-cases/pull", headers: viewerHeaders,
+      payload: { clientId: "iphone-test-device" }
+    });
+    const { feedEpoch, nextCursor } = pull.json();
+    const push = await app.inject({
+      method: "POST", url: "/v1/sync/cdl-cases/push", headers: operatorHeaders,
+      payload: { ...pushBody(upsertChange(envelope(2))), baseFeedEpoch: feedEpoch, baseCursor: nextCursor }
+    });
+    expect(pull.statusCode).toBe(200);
+    expect(pull.json()).toEqual({
+      serverTime: expect.any(String), feedEpoch: expect.any(String), nextCursor: expect.any(String),
+      hasMore: false, cases: [envelope(1)], tombstones: []
+    });
+    expect(await store.readSyncFeedEpoch()).toEqual({ feedEpoch, reason: "initial" });
+    expect(JSON.parse(Buffer.from(nextCursor, "base64url").toString("utf8"))).toEqual({
+      v: 3, xid: "1", stableId: uuid(1)
+    });
+    expect(push.statusCode).toBe(200);
+    expect(push.json()).toEqual({
+      serverTime: expect.any(String), feedEpoch, nextCursor: expect.any(String),
+      accepted: [expect.objectContaining({ stableId: uuid(2), status: "inserted" })], conflicts: [], rejected: []
+    });
+    await app.close();
+  });
+
+  it.each([1, 2])("replays a known v%i cursor on pull and still accepts it on push", async (v) => {
+    const app = appWithStore(new MemoryCaseStore([envelope(1), envelope(2)]));
+    const cursor = Buffer.from(JSON.stringify({ v, changedAt: iso(50), stableId: uuid(2) })).toString("base64url");
+    const pull = await app.inject({
+      method: "POST", url: "/v1/sync/cdl-cases/pull", headers: viewerHeaders,
+      payload: { clientId: "iphone-test-device", sinceCursor: cursor }
+    });
+    const push = await app.inject({
+      method: "POST", url: "/v1/sync/cdl-cases/push", headers: operatorHeaders,
+      payload: { ...pushBody(upsertChange(envelope(3))), baseCursor: cursor }
+    });
+    expect(pull.statusCode).toBe(200);
+    expect(pull.json().cases).toEqual([envelope(1), envelope(2)]);
+    expect(JSON.parse(Buffer.from(pull.json().nextCursor, "base64url").toString("utf8")).v).toBe(3);
+    expect(push.statusCode).toBe(200);
+    expect(push.json().accepted[0].status).toBe("inserted");
+    await app.close();
+  });
+
+  it("resets a cursor exactly at xmax on pull, targeted pull and push before any write", async () => {
+    const store = new MemoryCaseStore([envelope(1)]);
+    const app = appWithStore(store);
+    const { feedEpoch, snapshotXmax, hasFutureRows } = await store.syncFeedStatus();
+    expect(snapshotXmax).toBe("2");
+    expect(hasFutureRows).toBe(false);
+    const cursor = Buffer.from(JSON.stringify({ v: 3, xid: snapshotXmax, stableId: uuid(1) })).toString("base64url");
+    for (const payload of [
+      { clientId: "iphone-test-device", sinceCursor: cursor },
+      { clientId: "iphone-test-device", sinceCursor: cursor, stableIds: [uuid(1)] }
+    ]) {
+      const pull = await app.inject({
+        method: "POST", url: "/v1/sync/cdl-cases/pull", headers: viewerHeaders, payload
+      });
+      expect(pull.statusCode).toBe(410);
+      expect(pull.json()).toEqual({ error: "cursor_reset", feedEpoch });
+    }
+    const push = await app.inject({
+      method: "POST", url: "/v1/sync/cdl-cases/push", headers: operatorHeaders,
+      payload: { ...pushBody(upsertChange(envelope(2))), baseCursor: cursor, baseFeedEpoch: feedEpoch }
+    });
+    expect(push.statusCode).toBe(410);
+    expect(push.json()).toEqual({ error: "cursor_reset", feedEpoch });
+    expect(await store.getCase(uuid(2))).toBeNull();
+    expect(await store.listAuditEvents()).toEqual([]);
+    await app.close();
+  });
+
+  it("accepts an epoch-less legacy push before any rebaseline and leaves the counter at zero", async () => {
+    const store = new MemoryCaseStore();
+    const app = appWithStore(store);
+    const { feedEpoch } = await store.readSyncFeedEpoch();
+    const push = await app.inject({
+      method: "POST", url: "/v1/sync/cdl-cases/push", headers: operatorHeaders,
+      payload: pushBody(upsertChange(envelope(1)))
+    });
+    expect(push.statusCode).toBe(200);
+    expect(push.json()).toMatchObject({ feedEpoch, accepted: [{ status: "inserted" }] });
+    expect(await store.getCase(uuid(1))).not.toBeNull();
+    const metrics = await app.inject({ url: "/v1/sync/cdl-cases/metrics", headers: adminHeaders });
+    expect(metrics.statusCode).toBe(200);
+    expect(metrics.json()).toEqual({ cdl_sync_epochless_push_rejections_total: 0 });
+    await app.close();
+  });
+
+  it("resets both stale and missing epochs before any write and counts only missing epochs", async () => {
+    const feedEpoch = uuid(80);
+    const store = new MemoryCaseStore([], { feedEpoch, reason: "restore_rebaseline" });
+    const app = appWithStore(store);
+    const body = pushBody(upsertChange(envelope(1)));
+    for (const payload of [{ ...body, baseFeedEpoch: uuid(79) }, body, { ...body, changes: [] }]) {
+      const push = await app.inject({
+        method: "POST", url: "/v1/sync/cdl-cases/push", headers: operatorHeaders, payload
+      });
+      expect(push.statusCode).toBe(410);
+      expect(push.json()).toEqual({ error: "cursor_reset", feedEpoch });
+    }
+    expect(await store.listCases(true)).toEqual([]);
+    expect(await store.listAuditEvents()).toEqual([]);
+    const metrics = await app.inject({ url: "/v1/sync/cdl-cases/metrics", headers: adminHeaders });
+    expect(metrics.statusCode).toBe(200);
+    expect(metrics.headers["cache-control"]).toBe("private, no-store");
+    expect(metrics.json()).toEqual({ cdl_sync_epochless_push_rejections_total: 2 });
+    for (const headers of [viewerHeaders, operatorHeaders]) {
+      expect((await app.inject({ url: "/v1/sync/cdl-cases/metrics", headers })).statusCode).toBe(403);
+    }
+    const retry = await app.inject({
+      method: "POST", url: "/v1/sync/cdl-cases/push", headers: operatorHeaders,
+      payload: { ...body, baseFeedEpoch: feedEpoch }
+    });
+    expect(retry.statusCode).toBe(200);
+    expect(retry.json()).toMatchObject({ feedEpoch, accepted: [{ status: "inserted" }] });
+    await app.close();
+  });
+
   it("pulls changed cases with deterministic pagination and opaque cursors", async () => {
     const first = envelope(1, { sync: { ...envelope(1).sync, updatedAt: iso(5) } });
     const second = envelope(2, { sync: { ...envelope(2).sync, updatedAt: iso(5) } });

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { Pool } from "pg";
 import type {
   AuditEvent,
@@ -34,15 +35,36 @@ import {
   type SavePatientOptions,
   type SaveTaskItemOptions,
   type StoredResolutionRequest,
+  type SyncFeedEpoch,
+  type SyncFeedStatus,
   type TaskItemStore
 } from "./types";
 
 type CaseRow = Record<string, unknown>;
 type QueryResult = { rows: CaseRow[] };
 
-export interface QueryablePool {
+interface Queryable {
   query(text: string, values?: unknown[]): Promise<QueryResult>;
+}
+
+interface QueryableConnection extends Queryable {
+  release(destroy?: boolean): void;
+}
+
+export interface QueryablePool extends Queryable {
+  connect?(): Promise<QueryableConnection>;
   end(): Promise<void>;
+}
+
+const currentSyncFeedEpoch = `
+  SELECT feed_epoch::text AS feed_epoch, reason FROM sync_feed_epochs ORDER BY generation DESC LIMIT 1
+`;
+
+function syncFeedEpochFromRow(row: CaseRow | undefined): SyncFeedEpoch {
+  if (typeof row?.feed_epoch !== "string" || (row.reason !== "initial" && row.reason !== "restore_rebaseline")) {
+    throw new Error("Case sync feed epoch is unavailable.");
+  }
+  return { feedEpoch: row.feed_epoch, reason: row.reason };
 }
 
 function nullableIso(value: unknown): string | null {
@@ -590,13 +612,67 @@ export function caseArchiveTransitionSql(kind: CaseArchiveTransition["kind"]): s
 }
 
 export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore {
-  private readonly pool: QueryablePool;
+  private readonly connectionPool: QueryablePool;
+  private readonly feedWriteConnection = new AsyncLocalStorage<QueryableConnection>();
 
   constructor(databaseUrl: string, pool?: QueryablePool) {
-    this.pool = pool ?? new Pool({
+    this.connectionPool = pool ?? new Pool({
       connectionString: databaseUrl,
       ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
     });
+  }
+
+  private get pool(): Queryable {
+    return this.feedWriteConnection.getStore() ?? this.connectionPool;
+  }
+
+  async withSyncFeedWriteLock<T>(write: () => Promise<T>): Promise<T> {
+    if (!this.connectionPool.connect) throw new Error("Case sync push requires a transactional pool.");
+    const connection = await this.connectionPool.connect();
+    let destroy = false;
+    try {
+      await connection.query("BEGIN");
+      // The planned rebaseline acquires SHARE ROW EXCLUSIVE on cases before publishing.
+      // Keep every check and write on this connection so a waiting rebaseline cannot
+      // block a push's own row writes while the push holds the table lock.
+      await connection.query("LOCK TABLE cdl_cases IN ROW EXCLUSIVE MODE");
+      await connection.query("LOCK TABLE sync_feed_epochs IN SHARE MODE");
+      const result = await this.feedWriteConnection.run(connection, write);
+      await connection.query("COMMIT");
+      return result;
+    } catch (error) {
+      try {
+        await connection.query("ROLLBACK");
+      } catch {
+        destroy = true;
+      }
+      throw error;
+    } finally {
+      connection.release(destroy);
+    }
+  }
+
+  async readSyncFeedEpoch(): Promise<SyncFeedEpoch> {
+    const { rows } = await this.pool.query(currentSyncFeedEpoch);
+    return syncFeedEpochFromRow(rows[0]);
+  }
+
+  async syncFeedStatus(): Promise<SyncFeedStatus> {
+    const { rows } = await this.pool.query(`
+      WITH snapshot AS (
+        SELECT pg_snapshot_xmax(pg_current_snapshot()) AS xmax
+      ), newest AS (
+        SELECT COALESCE(sync_xid, '0'::xid8) AS xid FROM cdl_cases
+        ORDER BY COALESCE(sync_xid, '0'::xid8) DESC, stable_id DESC LIMIT 1
+      )
+      SELECT epoch.*, snapshot.xmax::text AS snapshot_xmax,
+        COALESCE((SELECT xid FROM newest) >= snapshot.xmax, false) AS has_future_rows
+      FROM (${currentSyncFeedEpoch}) epoch CROSS JOIN snapshot`);
+    return {
+      ...syncFeedEpochFromRow(rows[0]),
+      snapshotXmax: String(rows[0].snapshot_xmax),
+      hasFutureRows: rows[0].has_future_rows === true
+    };
   }
 
   async listCases(includeDeleted = false): Promise<CDLCaseSyncEnvelope[]> {
@@ -615,7 +691,8 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     // xid8 is kept as decimal text in JS: transaction IDs exceed Number precision.
     const result = await this.pool.query(`
       WITH fence AS MATERIALIZED (
-        SELECT pg_snapshot_xmin(pg_current_snapshot()) AS xid
+        SELECT pg_snapshot_xmin(snapshot) AS xid, pg_snapshot_xmax(snapshot) AS xmax
+        FROM (SELECT pg_current_snapshot() AS snapshot) current_snapshot
       ), page AS (
         SELECT c.*, COALESCE(c.sync_xid, '0'::xid8) AS feed_xid
         FROM cdl_cases c
@@ -632,15 +709,19 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
           ORDER BY COALESCE(c.sync_xid, '0'::xid8) DESC, c.stable_id DESC
           LIMIT 1) IS NOT NULL AS has_waiting
       )
-      SELECT f.xid::text AS fence_xid, w.has_waiting,
+      SELECT f.xid::text AS fence_xid, f.xmax::text AS snapshot_xmax, epoch.feed_epoch, w.has_waiting,
       ($5::uuid IS NULL OR EXISTS (SELECT 1 FROM cdl_cases WHERE stable_id = $5::uuid)) AS cursor_known,
       p.*
-      FROM fence f CROSS JOIN waiting w LEFT JOIN page p ON true
+      FROM fence f CROSS JOIN waiting w CROSS JOIN (${currentSyncFeedEpoch}) epoch LEFT JOIN page p ON true
       ORDER BY p.feed_xid ${order}, p.stable_id ${order}`,
       [options.after?.xid ?? null, options.after?.stableId ?? null, options.limit, options.stableIds ?? null, options.cursorStableId ?? null]);
     const metadata = result.rows[0];
-    if (!metadata?.fence_xid) throw new Error("Case sync snapshot fence is unavailable.");
+    if (!metadata?.fence_xid || !metadata.snapshot_xmax || !metadata.feed_epoch) {
+      throw new Error("Case sync snapshot fence is unavailable.");
+    }
     return {
+      feedEpoch: String(metadata.feed_epoch),
+      snapshotXmax: String(metadata.snapshot_xmax),
       fenceXid: String(metadata.fence_xid),
       cursorKnown: metadata.cursor_known === true,
       hasWaiting: metadata.has_waiting === true,
@@ -1699,6 +1780,6 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
   }
 
   async close(): Promise<void> {
-    await this.pool.end();
+    await this.connectionPool.end();
   }
 }

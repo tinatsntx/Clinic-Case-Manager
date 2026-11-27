@@ -47,7 +47,10 @@ const reviewedExceptions = new Map<string, string>([
   ["042_improvement_event_replay_keys.sql", "f95cfaeafb538322f154e382ac7cb0a26ed2cfecd2fa741b1516d991fbc195f3"],
   // 043 replaces the audit CHECK with a superset of the actions the old API writes.
   // migrationAuditActions.test.ts verifies the allowed actions.
-  [auditExpansion, "6228bd40ca7dfc40e4bac155b006a73ea46de89884794bc7ff9fed12ecec01e9"]
+  [auditExpansion, "6228bd40ca7dfc40e4bac155b006a73ea46de89884794bc7ff9fed12ecec01e9"],
+  // 044 seeds a new relation and enforces append-only history with a trigger on that relation.
+  // The scanner deliberately review-gates DML and triggers. Older code uses neither object.
+  ["044_sync_feed_epoch.sql", "342a26f5c20a9d4212468077d6eda8e0f571d6b7e90778077bf03a809265a9c9"]
 ]);
 
 const name = String.raw`(?:[\p{L}_][\p{L}\p{N}_$]*|<identifier>)`;

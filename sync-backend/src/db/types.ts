@@ -65,7 +65,19 @@ export interface CaseSyncPageOptions {
   cursorStableId?: string;
 }
 
+export interface SyncFeedEpoch {
+  feedEpoch: string;
+  reason: "initial" | "restore_rebaseline";
+}
+
+export interface SyncFeedStatus extends SyncFeedEpoch {
+  snapshotXmax: string;
+  hasFutureRows: boolean;
+}
+
 export interface CaseSyncPage {
+  feedEpoch: string;
+  snapshotXmax: string;
   rows: { position: CaseSyncPosition; envelope: CDLCaseSyncEnvelope }[];
   fenceXid: string;
   cursorKnown?: boolean;
@@ -90,6 +102,9 @@ export interface CaseStore {
   applyCaseArchiveTransition(transition: CaseArchiveTransition): Promise<CDLCaseSyncEnvelope | null>;
   casesSince(since?: string): Promise<CDLCaseSyncEnvelope[]>;
   readCaseSyncPage(options: CaseSyncPageOptions): Promise<CaseSyncPage>;
+  readSyncFeedEpoch(): Promise<SyncFeedEpoch>;
+  syncFeedStatus(): Promise<SyncFeedStatus>;
+  withSyncFeedWriteLock<T>(write: () => Promise<T>): Promise<T>;
   addAuditEvent(event: AuditEvent): Promise<void>;
   listAuditEvents(recordId?: string, options?: AuditEventListOptions): Promise<AuditEvent[]>;
   /**

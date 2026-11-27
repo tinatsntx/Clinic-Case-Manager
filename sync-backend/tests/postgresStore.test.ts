@@ -1028,19 +1028,41 @@ describe("PostgresCaseStore operational-asset store seam", () => {
 
 describe("case sync database snapshot page", () => {
   it("reads fence, content and lexicographic page in one statement without monitoring privileges", async () => {
-    const pool = new ScriptedPool([[{fence_xid: "9007199254740995", has_waiting: true, cursor_known: true}]]);
+    const pool = new ScriptedPool([[
+      {feed_epoch: uuid(2), snapshot_xmax: "9007199254740997", fence_xid: "9007199254740995", has_waiting: true, cursor_known: true}
+    ]]);
     const store = new PostgresCaseStore("postgresql://synthetic.invalid/synthetic", pool);
     const after = {xid: "9007199254740993", stableId: uuid(1)};
-    expect(await store.readCaseSyncPage({after, limit: 3})).toEqual({rows: [], fenceXid: "9007199254740995", hasWaiting: true, cursorKnown: true});
+    expect(await store.readCaseSyncPage({after, limit: 3})).toEqual({
+      rows: [], feedEpoch: uuid(2), snapshotXmax: "9007199254740997",
+      fenceXid: "9007199254740995", hasWaiting: true, cursorKnown: true
+    });
     expect(pool.queries).toHaveLength(1);
     expect(pool.queries[0].values).toEqual([after.xid, after.stableId, 3, null, null]);
-    expect(pool.queries[0].text).toContain("pg_snapshot_xmin(pg_current_snapshot())");
+    expect(pool.queries[0].text).toContain("pg_snapshot_xmin(snapshot)");
+    expect(pool.queries[0].text).toContain("pg_snapshot_xmax(snapshot)");
+    expect(pool.queries[0].text).toContain("pg_current_snapshot()");
+    expect(pool.queries[0].text).toContain("FROM sync_feed_epochs ORDER BY generation DESC LIMIT 1");
     expect(pool.queries[0].text).toContain("COALESCE(c.sync_xid, '0'::xid8) < (SELECT xid FROM fence)");
     expect(pool.queries[0].text).toContain("waiting AS MATERIALIZED");
     expect(pool.queries[0].text).toContain("COALESCE(c.sync_xid, '0'::xid8) >= (SELECT xid FROM fence)");
     expect(pool.queries[0].text).toContain("ORDER BY COALESCE(c.sync_xid, '0'::xid8) DESC, c.stable_id DESC");
     expect(pool.queries[0].text).not.toMatch(/pg_stat_activity|pg_read_all_stats|clock_timestamp/);
   });
+  it("reads the current epoch and checks future-row status without assigning an xid", async () => {
+    const epoch = {feed_epoch: uuid(2), reason: "restore_rebaseline"};
+    const pool = new ScriptedPool([[epoch], [{...epoch, snapshot_xmax: "9007199254740997", has_future_rows: true}]]);
+    const store = new PostgresCaseStore("postgresql://synthetic.invalid/synthetic", pool);
+    expect(await store.readSyncFeedEpoch()).toEqual({feedEpoch: uuid(2), reason: "restore_rebaseline"});
+    expect(await store.syncFeedStatus()).toEqual({
+      feedEpoch: uuid(2), reason: "restore_rebaseline", snapshotXmax: "9007199254740997", hasFutureRows: true
+    });
+    expect(pool.queries[1].text).toContain("pg_snapshot_xmax(pg_current_snapshot())");
+    expect(pool.queries[1].text).toContain("ORDER BY COALESCE(sync_xid, '0'::xid8) DESC, stable_id DESC LIMIT 1");
+    expect(pool.queries[1].text).toContain(">= snapshot.xmax");
+    expect(pool.queries[1].text).not.toContain("pg_current_xact_id(");
+  });
+
   it("fails closed if no fence metadata is returned", async () => {
     const store = new PostgresCaseStore("postgresql://synthetic.invalid/synthetic", new ScriptedPool([[]]));
     await expect(store.readCaseSyncPage({limit: 1})).rejects.toThrow("snapshot fence is unavailable");

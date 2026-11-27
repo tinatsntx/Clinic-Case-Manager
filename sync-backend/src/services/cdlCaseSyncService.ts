@@ -28,6 +28,7 @@ const pushRequestSchema = z
   .object({
     clientId: clientIdSchema,
     baseCursor: z.string().trim().min(1).nullable().optional(),
+    baseFeedEpoch: z.string().optional(),
     changes: z.array(z.unknown())
   })
   .strict();
@@ -59,7 +60,8 @@ export class SyncApiError extends Error {
   constructor(
     readonly code: string,
     message: string,
-    readonly statusCode = 400
+    readonly statusCode = 400,
+    readonly feedEpoch?: string
   ) {
     super(message);
   }
@@ -74,6 +76,7 @@ export interface IPhoneSyncTombstone {
 
 export interface IPhoneSyncPullResponse {
   serverTime: string;
+  feedEpoch: string;
   nextCursor: string | null;
   hasMore: boolean;
   cases: CDLCaseSyncEnvelope[];
@@ -108,6 +111,7 @@ export interface IPhoneSyncRejectedChange {
 
 export interface IPhoneSyncPushResponse {
   serverTime: string;
+  feedEpoch: string;
   accepted: IPhoneSyncAcceptedChange[];
   conflicts: IPhoneSyncConflict[];
   rejected: IPhoneSyncRejectedChange[];
@@ -153,6 +157,23 @@ function decodeCursor(value: string): AnySyncCursor {
   } catch {
     throw new SyncApiError("invalid_cursor", "Sync cursor is invalid.");
   }
+}
+
+function cursorReset(feedEpoch: string): SyncApiError {
+  return new SyncApiError("cursor_reset", "Sync requires a full pull.", 410, feedEpoch);
+}
+
+function validateCursorPosition(cursor: AnySyncCursor | null, page: CaseSyncPage): void {
+  if (cursor?.v === 3 && BigInt(cursor.xid) >= BigInt(page.snapshotXmax)) {
+    throw cursorReset(page.feedEpoch);
+  }
+  if (page.cursorKnown === false) {
+    throw new SyncApiError("unknown_cursor", "Sync cursor references an unknown position.");
+  }
+}
+
+function isBaselineCursor(cursor: AnySyncCursor): boolean {
+  return cursor.v === 3 && cursor.xid === "0" && cursor.stableId === metadataRecordId;
 }
 
 function tombstoneFor(envelope: CDLCaseSyncEnvelope): IPhoneSyncTombstone {
@@ -284,6 +305,7 @@ function normalizeIncomingEnvelope(
 
 export class CDLCaseSyncService {
   private readonly caseService: CDLCaseService;
+  private epochlessPushRejections = 0;
   private fenceWait: { xid: string; since: number; warned: boolean } | null = null;
 
   constructor(
@@ -329,6 +351,10 @@ export class CDLCaseSyncService {
     };
   }
 
+  syncFeedMetrics(): { cdl_sync_epochless_push_rejections_total: number } {
+    return { cdl_sync_epochless_push_rejections_total: this.epochlessPushRejections };
+  }
+
   async pull(rawInput: unknown, actor: Actor): Promise<IPhoneSyncPullResponse> {
     if (byteLength(rawInput) > this.maxBytes) {
       throw new SyncApiError("payload_too_large", "Sync request is too large.", 413);
@@ -344,10 +370,10 @@ export class CDLCaseSyncService {
     const result = await this.store.readCaseSyncPage({
       after: !requestedStableIds && cursor?.v === 3 ? cursor : null,
       stableIds: input.stableIds,
-      cursorStableId: !requestedStableIds && cursor && !(cursor.v === 3 && cursor.xid === "0" && cursor.stableId === metadataRecordId) ? cursor.stableId : undefined,
+      cursorStableId: !requestedStableIds && cursor && !isBaselineCursor(cursor) ? cursor.stableId : undefined,
       limit: limit + 1
     });
-    if (result.cursorKnown === false) throw new SyncApiError("unknown_cursor", "Sync cursor references an unknown position.");
+    validateCursorPosition(cursor, result);
     if (!requestedStableIds) this.observeFence(result);
     const page = result.rows.slice(0, limit);
     const last = page[page.length - 1];
@@ -371,6 +397,7 @@ export class CDLCaseSyncService {
 
     return {
       serverTime: new Date().toISOString(),
+      feedEpoch: result.feedEpoch,
       nextCursor,
       hasMore,
       cases: activeCases,
@@ -386,10 +413,31 @@ export class CDLCaseSyncService {
     if (input.changes.length > this.maxBatch) {
       throw new SyncApiError("batch_too_large", "Sync push batch exceeds the configured maximum.");
     }
-    if (input.baseCursor) {
-      await this.requireKnownCursor(input.baseCursor);
-    }
+    const response = await this.store.withSyncFeedWriteLock(async () => {
+      const epoch = await this.store.readSyncFeedEpoch();
+      if (input.baseFeedEpoch === undefined && epoch.reason !== "initial") {
+        this.epochlessPushRejections = Math.min(this.epochlessPushRejections + 1, Number.MAX_SAFE_INTEGER);
+        throw cursorReset(epoch.feedEpoch);
+      }
+      if (input.baseFeedEpoch !== undefined && input.baseFeedEpoch !== epoch.feedEpoch) {
+        throw cursorReset(epoch.feedEpoch);
+      }
+      if (input.baseCursor) {
+        const cursor = decodeCursor(input.baseCursor);
+        const page = await this.store.readCaseSyncPage({
+          limit: 0,
+          cursorStableId: isBaselineCursor(cursor) ? undefined : cursor.stableId
+        });
+        validateCursorPosition(cursor, page);
+      }
+      return { ...await this.applyPush(input, actor), feedEpoch: epoch.feedEpoch };
+    });
 
+    // The push's own transaction holds the xid fence back until it commits.
+    return { ...response, nextCursor: await this.currentHighWaterCursor(response.feedEpoch) };
+  }
+
+  private async applyPush(input: PushRequest, actor: Actor): Promise<Omit<IPhoneSyncPushResponse, "feedEpoch" | "nextCursor">> {
     const accepted: IPhoneSyncAcceptedChange[] = [];
     const conflicts: IPhoneSyncConflict[] = [];
     const rejected: IPhoneSyncRejectedChange[] = [];
@@ -449,8 +497,7 @@ export class CDLCaseSyncService {
       serverTime: new Date().toISOString(),
       accepted,
       conflicts,
-      rejected,
-      nextCursor: await this.currentHighWaterCursor()
+      rejected
     };
   }
 
@@ -607,18 +654,10 @@ export class CDLCaseSyncService {
     }
   }
 
-  private async currentHighWaterCursor(): Promise<string | null> {
+  private async currentHighWaterCursor(feedEpoch: string): Promise<string | null> {
     const page = await this.store.readCaseSyncPage({ limit: 1, descending: true });
+    if (page.feedEpoch !== feedEpoch) return null;
     this.observeFence(page);
     return page.rows[0] ? encodeCursor({ v: 3, ...page.rows[0].position }) : null;
-  }
-
-  private async requireKnownCursor(value: string): Promise<AnySyncCursor> {
-    const cursor = decodeCursor(value);
-    const record = await this.store.getCase(cursor.stableId);
-    if (!record && !(cursor.v === 3 && cursor.xid === "0" && cursor.stableId === metadataRecordId)) {
-      throw new SyncApiError("unknown_cursor", "Sync cursor references an unknown position.");
-    }
-    return cursor;
   }
 }

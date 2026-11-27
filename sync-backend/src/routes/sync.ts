@@ -19,7 +19,7 @@ function handleSyncError(error: unknown, reply: FastifyReply) {
     return reply.code(400).send({ error: "validation_failed" });
   }
   if (error instanceof SyncApiError) {
-    return reply.code(error.statusCode).send({ error: error.code });
+    return reply.code(error.statusCode).send({ error: error.code, feedEpoch: error.feedEpoch });
   }
   throw error;
 }
@@ -31,6 +31,7 @@ export function registerSyncRoutes(
 ): void {
   const requireViewer = requireRole(config, "viewer");
   const requireOperator = requireRole(config, "operator");
+  const requireAdmin = requireRole(config, "admin");
 
   const dashboardCountSchema = z.number().int().min(0).max(1_000_000);
   const dashboardCountsSchema = z.object({
@@ -129,6 +130,15 @@ export function registerSyncRoutes(
     } catch (error) {
       return handleSyncError(error, reply);
     }
+  });
+
+  app.get("/v1/sync/cdl-cases/metrics", async (request, reply) => {
+    if (!config.iphoneBidirectionalSyncEnabled) {
+      return disabled(reply);
+    }
+    await requireAdmin(request, reply);
+    if (reply.sent) return;
+    return reply.header("Cache-Control", "private, no-store").send(syncService.syncFeedMetrics());
   });
 
   app.get("/v1/sync/iphone-dashboard", async (request, reply) => {

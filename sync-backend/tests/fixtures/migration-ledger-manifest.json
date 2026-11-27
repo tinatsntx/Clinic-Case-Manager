@@ -213,5 +213,10 @@
     "version": 43,
     "filename": "043_cdl_case_soft_restore_audit_action.sql",
     "checksum_sha256": "6228bd40ca7dfc40e4bac155b006a73ea46de89884794bc7ff9fed12ecec01e9"
+  },
+  {
+    "version": 44,
+    "filename": "044_sync_feed_epoch.sql",
+    "checksum_sha256": "342a26f5c20a9d4212468077d6eda8e0f571d6b7e90778077bf03a809265a9c9"
   }
 ]

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { auditActions, type AuditEvent, type CDLCaseSyncEnvelope, type StoredIPhoneDashboardSnapshot } from "../types";
 import type { DoctorContactEnvelope } from "../validation/doctorContact";
 import type { LabWorkLogEnvelope } from "../validation/labWorkLog";
@@ -27,6 +28,8 @@ import {
   type SavePatientOptions,
   type SaveTaskItemOptions,
   type StoredResolutionRequest,
+  type SyncFeedEpoch,
+  type SyncFeedStatus,
   type TaskItemStore
 } from "./types";
 
@@ -47,7 +50,10 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
   private readonly taskItems = new Map<string, TaskItemEnvelope>();
   private readonly operationalAssets = new Map<string, OperationalAssetEnvelope>();
 
-  constructor(seed: CDLCaseSyncEnvelope[] = []) {
+  constructor(
+    seed: CDLCaseSyncEnvelope[] = [],
+    private readonly syncFeedEpoch: SyncFeedEpoch = { feedEpoch: randomUUID(), reason: "initial" }
+  ) {
     for (const item of [...seed].sort((a, b) => a.sync.stableId.localeCompare(b.sync.stableId))) {
       this.cases.set(item.sync.stableId, clone(item));
       this.recordCaseSyncChange(item.sync.stableId);
@@ -76,6 +82,19 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
   private readonly caseSyncXids = new Map<string, bigint>();
   private lastCaseSyncXid = 0n;
 
+  async readSyncFeedEpoch(): Promise<SyncFeedEpoch> {
+    return { ...this.syncFeedEpoch };
+  }
+
+  async syncFeedStatus(): Promise<SyncFeedStatus> {
+    return { ...this.syncFeedEpoch, snapshotXmax: (this.lastCaseSyncXid + 1n).toString(), hasFutureRows: false };
+  }
+
+  withSyncFeedWriteLock<T>(write: () => Promise<T>): Promise<T> {
+    // The in-memory epoch is fixed for the lifetime of the store.
+    return write();
+  }
+
   async readCaseSyncPage(options: CaseSyncPageOptions): Promise<CaseSyncPage> {
     // No await between content and positions: one atomic in-memory snapshot.
     const rows = [...this.cases.values()].map(envelope => ({
@@ -89,7 +108,15 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
       const xidOrder = BigInt(a.position.xid) < BigInt(b.position.xid) ? -1 : BigInt(a.position.xid) > BigInt(b.position.xid) ? 1 : 0;
       return (xidOrder || a.position.stableId.localeCompare(b.position.stableId)) * (options.descending ? -1 : 1);
     });
-    return { rows: rows.slice(0, options.limit), cursorKnown: !options.cursorStableId || this.cases.has(options.cursorStableId), fenceXid: (this.lastCaseSyncXid + 1n).toString(), hasWaiting: false };
+    const snapshotXmax = (this.lastCaseSyncXid + 1n).toString();
+    return {
+      rows: rows.slice(0, options.limit),
+      feedEpoch: this.syncFeedEpoch.feedEpoch,
+      snapshotXmax,
+      cursorKnown: !options.cursorStableId || this.cases.has(options.cursorStableId),
+      fenceXid: snapshotXmax,
+      hasWaiting: false
+    };
   }
 
   private recordCaseSyncChange(stableId: string): void {

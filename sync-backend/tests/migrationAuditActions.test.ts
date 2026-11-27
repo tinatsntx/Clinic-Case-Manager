@@ -17,7 +17,8 @@ function allowedActions(sql: string): string[] {
 
 // The current canonical audit action CHECK. Every later audit action must be added in a new
 // migration that replaces this constraint and keeps every previously allowed action.
-const latestMigration = "043_cdl_case_soft_restore_audit_action.sql";
+const latestAuditMigration = "043_cdl_case_soft_restore_audit_action.sql";
+const latestMigration = "044_sync_feed_epoch.sql";
 const previousMigration = "017_patient_task_item_web_write_audit_actions.sql";
 
 // Actions added after 017 (soft_restore: 043, admin-only CDL case unarchive).
@@ -36,11 +37,17 @@ const preLab15AuditActions = auditActions.filter(
 );
 
 describe("audit action migrations", () => {
+  it("checks the latest migration without changing the 043 audit action contract", () => {
+    const last = readdirSync(migrationsDir).filter((file) => file.endsWith(".sql")).sort().at(-1);
+    expect(last).toBe(latestMigration);
+    expect(readMigration(latestMigration)).not.toContain("audit_events_action_check");
+  });
+
   it("keeps the latest audit constraint migration equal to the current audit actions", () => {
-    const sql = readMigration(latestMigration);
+    const sql = readMigration(latestAuditMigration);
 
     for (const action of auditActions) {
-      expect(sql, `${latestMigration} should allow ${action}`).toContain(`'${action}'`);
+      expect(sql, `${latestAuditMigration} should allow ${action}`).toContain(`'${action}'`);
     }
     expect([...allowedActions(sql)].sort()).toEqual([...auditActions].sort());
     expect(sql).toContain("DROP CONSTRAINT IF EXISTS audit_events_action_check");
@@ -48,10 +55,10 @@ describe("audit action migrations", () => {
 
   it("adds soft_restore in 043 without dropping any action 017 allowed", () => {
     const previous = allowedActions(readMigration(previousMigration));
-    const latest = allowedActions(readMigration(latestMigration));
+    const latest = allowedActions(readMigration(latestAuditMigration));
 
     for (const action of previous) {
-      expect(latest, `${latestMigration} should keep ${action}`).toContain(action);
+      expect(latest, `${latestAuditMigration} should keep ${action}`).toContain(action);
     }
     expect(latest.filter((action) => !previous.includes(action))).toEqual(["soft_restore"]);
     expect(previous).not.toContain("soft_restore");
@@ -63,7 +70,7 @@ describe("audit action migrations", () => {
       .sort()
       .filter((file) => readMigration(file).includes("audit_events_action_check"));
 
-    expect(redefining.at(-1)).toBe(latestMigration);
+    expect(redefining.at(-1)).toBe(latestAuditMigration);
   });
 
   it("keeps 017 compatible with every audit action that existed before 043", () => {

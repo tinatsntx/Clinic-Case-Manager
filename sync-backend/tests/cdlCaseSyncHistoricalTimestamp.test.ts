@@ -219,7 +219,10 @@ it("warns only once per unchanged waiting fence after five minutes, with wait ti
   const store = new MemoryCaseStore([]);
   let fenceXid = "50";
   let hasWaiting = true;
-  vi.spyOn(store, "readCaseSyncPage").mockImplementation(async options => ({rows: [], fenceXid, hasWaiting: options.stableIds ? false : hasWaiting}));
+  const readPage = store.readCaseSyncPage.bind(store);
+  vi.spyOn(store, "readCaseSyncPage").mockImplementation(async options => ({
+    ...await readPage(options), rows: [], fenceXid, hasWaiting: options.stableIds ? false : hasWaiting
+  }));
   const warning = vi.fn();
   const service = new CDLCaseSyncService(store, 100, 1000000, 0, 300000, warning);
   const pull = () => service.pull({clientId: "synthetic"}, {id: "synthetic-viewer", role: "viewer"});

@@ -87,24 +87,24 @@ async function seedCase(client: Client) {
 }
 
 describe.skipIf(!databaseUrl)("PostgreSQL migration ledger upgrade and adoption", () => {
-  it.each([38, 40, 42])("upgrades ledger %i through 043 and preserves existing receipts", async (from) => {
+  it.each([38, 40, 42])("upgrades ledger %i through 044 and preserves existing receipts", async (from) => {
     await withScenarioDatabase(async (url, client) => {
       await migrateThrough(url, from);
       if (from === 38) await seedCase(client);
       const before = await receipts(client);
 
-      await migrateThrough(url, 43);
+      await migrateThrough(url, 44);
       const after = await receipts(client);
       expect(before).toHaveLength(from);
       expect(after.slice(0, from)).toEqual(before);
       expect(after.slice(from).map(({ version }) => version))
-        .toEqual(Array.from({ length: 43 - from }, (_, index) => from + index + 1));
+        .toEqual(Array.from({ length: 44 - from }, (_, index) => from + index + 1));
       expect(await feedIndex(client)).toEqual([{ indisvalid: true, indisready: true }]);
       if (from === 38) {
         const { rows } = await client.query("SELECT count(*)::int AS count FROM public.cdl_cases WHERE sync_xid IS NULL");
         expect(rows).toEqual([{ count: 1 }]);
       }
-      console.log(`upgrade_${from}_to_43 matched=${after.length} applied=${after.length - before.length}`);
+      console.log(`upgrade_${from}_to_44 matched=${after.length} applied=${after.length - before.length}`);
     });
   }, scenarioTimeout);
 
@@ -119,29 +119,29 @@ describe.skipIf(!databaseUrl)("PostgreSQL migration ledger upgrade and adoption"
       await client.query("BEGIN");
       try {
         await client.query("LOCK TABLE public.cdl_cases IN ROW EXCLUSIVE MODE");
-        await expect(migrateThrough(url, 43, 4_000)).rejects.toMatchObject({ cause: { code: "57014" } });
+        await expect(migrateThrough(url, 44, 4_000)).rejects.toMatchObject({ cause: { code: "57014" } });
       } finally {
         await client.query("ROLLBACK");
       }
 
       expect(await feedIndex(client)).toEqual([{ indisvalid: false, indisready: false }]);
       expect(await receipts(client)).toEqual(before);
-      await expect(migrateThrough(url, 43)).rejects.toMatchObject({ cause: { code: "42P07" } });
+      await expect(migrateThrough(url, 44)).rejects.toMatchObject({ cause: { code: "42P07" } });
       expect(await receipts(client)).toEqual(before);
 
       await client.query("DROP INDEX CONCURRENTLY public.cdl_cases_sync_feed_idx");
-      await migrateThrough(url, 43);
+      await migrateThrough(url, 44);
       const after = await receipts(client);
       expect(after.slice(0, 39)).toEqual(before);
-      expect(after.slice(39).map(({ version }) => version)).toEqual([40, 41, 42, 43]);
+      expect(after.slice(39).map(({ version }) => version)).toEqual([40, 41, 42, 43, 44]);
       expect(await feedIndex(client)).toEqual([{ indisvalid: true, indisready: true }]);
       console.log(`invalid_index_recovery matched=${after.length} applied=${after.length - before.length}`);
     });
   }, scenarioTimeout);
 
-  it("rejects a 043 ledger with a release ending at 042", async () => {
+  it("rejects a 044 ledger with a release ending at 042", async () => {
     await withScenarioDatabase(async (url, client) => {
-      await migrateThrough(url, 43);
+      await migrateThrough(url, 44);
       const before = await receipts(client);
       await expect(migrateThrough(url, 42)).rejects.toMatchObject({ label: "missing_from_release", matched: 42 });
       expect(await receipts(client)).toEqual(before);
@@ -158,7 +158,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL migration ledger upgrade and adoption"
         await runMigrations(url, { migrationsDir });
       });
       const before = await receipts(client);
-      await expect(migrateThrough(url, 43)).rejects.toMatchObject({ label: "checksum_mismatch", matched: 0 });
+      await expect(migrateThrough(url, 44)).rejects.toMatchObject({ label: "checksum_mismatch", matched: 0 });
       expect(await verifyMigrationLedgerReadOnly(url)).toMatchObject({ matched: 0, mismatch: "checksum_mismatch" });
       expect(await receipts(client)).toEqual(before);
       console.log("checksum_mismatch matched=0 applied=0");

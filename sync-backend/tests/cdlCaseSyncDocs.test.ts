@@ -32,13 +32,22 @@ describe("bidirectional CDL sync docs", () => {
     expect(contract).toContain("The cursor stays at v3 because `cursorSchema` is `.strict()`");
     expect(contract).toContain("**Specified, not yet implemented (IP-02, BE-11 and BE-12).**");
     expect(contract).toContain("Successful pull and push responses add an opaque string field `feedEpoch`");
+    expect(contract).toContain("Clients decode it as optional because older servers omit it.");
+    expect(contract).toContain("The epoch belongs in the response body.");
+    expect(contract).toContain("IP-02 must remove that advance and save a cursor only after a verified, safely applied untargeted pull.");
+    expect(contract).toContain("On first seeing an epoch with a saved cursor and no stored epoch, the phone treats it as an epoch change and does a full pull.");
+    expect(contract).toContain("It marks the epoch confirmed only after all pages for that epoch are safely applied.");
+    expect(contract).toContain("Before building any push, including Use iPhone Version, IP-02 pulls from the target backend and checks its epoch.");
+    expect(contract).toContain("a mismatched `baseFeedEpoch` or a missing `baseFeedEpoch` after a restore rebaseline returns HTTP 410 `cursor_reset` with the current `feedEpoch` before applying any push items.");
+    expect(contract).toContain("A future xid at or above the server snapshot's xmax will return HTTP 410 `cursor_reset` on pull or when validating a push's base cursor, before applying push items.");
     expect(contract).toContain("A missing epoch leaves the last known epoch intact.");
     expect(contract).toContain("410 `cursor_reset` or HTTP 400 `invalid_cursor` or `unknown_cursor`");
     expect(contract).toContain("one full pull without `sinceCursor`");
     expect(contract).toContain("A second reset in the same recovery attempt stops with a bounded error.");
     expect(contract).toContain("Pending items survive until reconciled");
     expect(contract).toContain("even when restored record versions are lower");
-    expect(contract).toContain("Release `7ce4d0bd` accepts only v1");
+    expect(contract).toContain("Release `7ce4d0bd` accepts only v1 and returns 400 `invalid_cursor` for v3.");
+    expect(contract).toContain("Rolling back to that release requires IP-02 on every clinic phone.");
     expect(contract).toContain("planned update trigger (BE-13) or a documented roll-forward rebaseline");
   });
 
@@ -47,13 +56,40 @@ describe("bidirectional CDL sync docs", () => {
 
     expect(contract).toContain("**Specified, not yet implemented (BE-21 and BE-22).**");
     expect(contract).toContain("`limit` and an opaque `cursor` query parameter");
-    expect(contract).toContain("Responses keep `data` and add `nextCursor`");
-    expect(contract).toContain("preserve the full existing history response");
-    expect(contract).toContain("preserve the full active case list");
+    expect(contract).toContain("Responses keep `data` and add `nextCursor`, a string when another page exists and `null` at the end.");
+    expect(contract).toContain("A malformed cursor or a cursor for a different endpoint, case, filter, or authorization scope returns 400.");
     expect(contract).toContain("Apply authorization and archive filters before selecting a page.");
-    expect(contract).toContain("| `GET /v1/audit/cdl-cases/:id` |");
-    expect(contract).toContain("| `GET /v1/audit/cdl-cases` | Default 50, range 1–100 as today.");
-    expect(contract).toContain("| `GET /v1/cdl-cases/archived` | Admin only. Always paged");
+    for (const row of [
+      "| `GET /v1/audit/cdl-cases/:id` | Opt in with `limit` or `cursor`. Default and maximum page size 500. Without either parameter, preserve the full existing history response. | `timestamp DESC, id DESC` |",
+      "| `GET /v1/audit/cdl-cases` | Default 50, range 1–100 as today. Add `cursor` to continue the conflict list. | `timestamp DESC, id DESC` |",
+      "| `GET /v1/cdl-cases` | Opt in with `limit` or `cursor`. Default 50, range 1–100. Without either parameter, preserve the full active case list. | `server_updated_at DESC, stable_id DESC` |",
+      "| `GET /v1/archived-cdl-cases` | Admin only. Always paged, default 50, range 1–100. Return archived cases only. | `deletedAt DESC, stableId DESC` |"
+    ]) {
+      expect(contract.split(/\r?\n/u)).toContain(row);
+    }
+    expect(contract).toContain("`GET /v1/archived-cdl-cases/:id` is admin-only and returns 404 for an unknown or active case.");
+    expect(contract).toContain("An edit can move an unseen case ahead of the cursor");
+    expect(contract).toContain("Use a separate snapshot or aggregate endpoint for complete exports and counts.");
+    expect(contract).toContain("`/v1/archived-cdl-cases` and its detail route return 404");
+    expect(contract).toContain("reject the paging parameters with HTTP 400 `validation_failed`");
+    expect(contract).toContain("For conflict audit, keep the supported `limit` and omit `cursor`.");
+  });
+
+  it("documents the restore sync gate and dedicated read-only ledger check", () => {
+    const drill = readRepoFile("docs/web-sync/database-backup-restore-drill.md");
+
+    expect(drill).toContain("### Case Sync After Restore");
+    expect(drill).toContain("keep connected phone sync paused after a restore");
+    expect(drill).toContain("a stale-epoch push returns 410 `cursor_reset` before applying items");
+    expect(drill).toContain("The phone must complete a safe full pull before resuming incremental sync or sending queued changes.");
+    expect(drill).toContain("### Read-Only Migration Ledger Check");
+    expect(drill).toContain("[TINA YES: prod DB read]");
+    expect(drill).toContain("npm run migrate:verify");
+    expect(drill).toContain("skips the project `.env`");
+    expect(drill).toContain("Use a dedicated read-only role with `default_transaction_read_only=on`, SELECT-only grants");
+    expect(drill).toContain("Compare `target=sha256:…` with the approved endpoint's fingerprint");
+    expect(drill).toContain("`matched=42 pending=1`");
+    expect(drill).toContain("`missing_from_release`");
   });
 
   it("documents the archive role matrix, generic-write rule, unarchive endpoint, and transition audit", () => {

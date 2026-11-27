@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runMigrations, verifyMigrationLedgerReadOnly } from "../src/db/migrate";
 import manifest from "./fixtures/migration-ledger-manifest.json";
@@ -593,7 +594,7 @@ describe("read-only migration ledger verification", () => {
   it.each([["npm flag", [], "true"], ["old verify argument", ["--verify"], undefined]] as const)(
     "refuses the %s at the mutating entry point",
     (_, args, npmVerify) => {
-      const env = { ...process.env, DATABASE_URL: databaseUrl };
+      const env: NodeJS.ProcessEnv = { ...process.env, DATABASE_URL: databaseUrl };
       delete env.npm_config_verify;
       if (npmVerify !== undefined) env.npm_config_verify = npmVerify;
       const result = spawnSync(process.execPath, [
@@ -608,10 +609,10 @@ describe("read-only migration ledger verification", () => {
 
   it("fails with a bounded label when the verifier has no database URL", () => {
     const directory = migrationDirectory({ ".env": `DATABASE_URL=${databaseUrl}\n` });
-    const env = { ...process.env, DOTENV_CONFIG_PATH: join(directory, ".env") };
+    const env: NodeJS.ProcessEnv = { ...process.env, DOTENV_CONFIG_PATH: join(directory, ".env") };
     delete env.DATABASE_URL;
     const result = spawnSync(process.execPath, [
-      "--import", require.resolve("tsx"), resolve(process.cwd(), "src", "db", "verifyLedger.ts")
+      "--import", pathToFileURL(require.resolve("tsx")).href, resolve(process.cwd(), "src", "db", "verifyLedger.ts")
     ], {
       cwd: directory,
       encoding: "utf8",

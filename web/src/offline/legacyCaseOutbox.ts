@@ -56,8 +56,8 @@ export async function readCaseQueue(outbox: CaseOutbox, legacy: CaseOutbox, user
   return { queued, needsReview: inspected?.needsReview ?? null };
 }
 
-export async function withCaseQueueLock(scopeKey: string, process: () => Promise<void>): Promise<void> {
-  if (!navigator.locks?.request) return process();
+export async function withCaseQueueLock(scopeKey: string, process: () => Promise<void>): Promise<boolean> {
+  if (!navigator.locks?.request) return false;
 
   let acquired = false;
   try {
@@ -65,9 +65,10 @@ export async function withCaseQueueLock(scopeKey: string, process: () => Promise
       acquired = true;
       await process();
     });
+    return acquired;
   } catch (error) {
     if (acquired) throw error;
-    // Browsers may expose Web Locks but decline them in a restricted context.
-    await process();
+    // Remain queued if this context cannot acquire a cross-tab lock.
+    return false;
   }
 }

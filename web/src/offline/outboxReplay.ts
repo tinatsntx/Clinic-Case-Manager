@@ -89,9 +89,12 @@ export const OUTBOX_REPLAY_CREATE_TIMEOUT_MS = 30_000;
 // the replay and keeps the item queued for the next reconnect.
 async function createWithTimeout(
   apiClient: ApiClient,
-  envelope: QueuedEnvelope["envelope"]
+  envelope: QueuedEnvelope["envelope"],
+  ownerSignal?: AbortSignal
 ): Promise<void> {
   const controller = new AbortController();
+  const abortForOwner = () => controller.abort(ownerSignal?.reason);
+  ownerSignal?.addEventListener("abort", abortForOwner, { once: true });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timedOut = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
@@ -104,6 +107,7 @@ async function createWithTimeout(
     await Promise.race([apiClient.createCase(envelope, { signal: controller.signal }), timedOut]);
   } finally {
     clearTimeout(timer);
+    ownerSignal?.removeEventListener("abort", abortForOwner);
   }
 }
 
@@ -125,11 +129,12 @@ const alwaysCurrent = () => true;
 export function replayQueued(
   apiClient: ApiClient,
   outbox: CaseOutbox,
-  isCurrent: () => boolean = alwaysCurrent
+  isCurrent: () => boolean = alwaysCurrent,
+  ownerSignal?: AbortSignal
 ): Promise<ReplayResult> {
   const running = activeReplays.get(outbox.scopeKey);
   if (running?.owner === isCurrent) return running.replay;
-  const start = () => replayOnce(apiClient, outbox, isCurrent);
+  const start = () => replayOnce(apiClient, outbox, isCurrent, ownerSignal);
   const replay: Promise<ReplayResult> = (running ? running.replay.then(start, start) : start()).finally(() => {
     if (activeReplays.get(outbox.scopeKey)?.replay === replay) activeReplays.delete(outbox.scopeKey);
   });
@@ -140,7 +145,8 @@ export function replayQueued(
 async function replayOnce(
   apiClient: ApiClient,
   outbox: CaseOutbox,
-  isCurrent: () => boolean
+  isCurrent: () => boolean,
+  ownerSignal?: AbortSignal
 ): Promise<ReplayResult> {
   const items = await outbox.listQueued();
   const counts: ReplayCounts = { sent: 0, alreadySent: 0, conflicts: 0 };
@@ -152,7 +158,7 @@ async function replayOnce(
     if (item.id === undefined) continue;
     let outcome: keyof ReplayCounts;
     try {
-      await createWithTimeout(apiClient, item.envelope);
+      await createWithTimeout(apiClient, item.envelope, ownerSignal);
       outcome = "sent";
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 409)) {

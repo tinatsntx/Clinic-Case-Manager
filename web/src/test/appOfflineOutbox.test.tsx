@@ -215,6 +215,40 @@ async function flushReact() {
   });
 }
 
+function mockWebLocks() {
+  const held = new Map<string, Promise<void>>();
+  return vi.fn((name: string, run: () => Promise<void>) => {
+    const next = (held.get(name) ?? Promise.resolve()).then(run);
+    held.set(name, next.catch(() => {}));
+    return next;
+  });
+}
+
+function mockBroadcastChannels() {
+  const channels = new Set<TestChannel>();
+  class TestChannel extends EventTarget {
+    constructor(readonly name: string) {
+      super();
+      channels.add(this);
+    }
+
+    postMessage(data: unknown) {
+      for (const peer of channels) {
+        if (peer !== this && peer.name === this.name) {
+          queueMicrotask(() => {
+            if (channels.has(peer)) peer.dispatchEvent(new MessageEvent("message", { data }));
+          });
+        }
+      }
+    }
+
+    close() {
+      channels.delete(this);
+    }
+  }
+  vi.stubGlobal("BroadcastChannel", TestChannel);
+}
+
 // A second account's outbox, returned by openOutbox for that account's scope.
 const secondOperatorId = "synthetic-operator-b";
 
@@ -271,6 +305,7 @@ describe("App offline outbox", () => {
   beforeEach(async () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.stubGlobal("navigator", { ...navigator, onLine: true, locks: { request: mockWebLocks() } });
     localStorage.clear();
     sessionStorage.clear();
     // Clear the mock outbox state
@@ -369,14 +404,20 @@ describe("App offline outbox", () => {
     it("times out a hung verification, can retry, and ignores the late response after sign-out", async () => {
       vi.useFakeTimers();
       let completeHungRequest!: (actor: AuthenticatedActor) => void;
-      const me = vi.fn()
-        .mockImplementationOnce(() => new Promise<AuthenticatedActor>((resolve) => { completeHungRequest = resolve; }))
+      let signal: AbortSignal | undefined;
+      const me = vi.fn<ApiClient["me"]>()
+        .mockImplementationOnce((init) => {
+          signal = init?.signal;
+          return new Promise<AuthenticatedActor>((resolve) => { completeHungRequest = resolve; });
+        })
         .mockRejectedValue(new ApiError(503, null));
       const api = makeApi({ me });
       reload(api);
       expect(screen.getByText("Verifying staff session...")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+      expect(signal?.aborted).toBe(false);
       await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+      expect(signal?.aborted).toBe(true);
       expect(screen.getByText("Offline, not yet verified")).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Retry verification" }));
       await flushReact();
@@ -400,11 +441,18 @@ describe("App offline outbox", () => {
       const user = await openOfflineCapture();
       await user.type(screen.getByLabelText("Provider"), "Synthetic Demoted Provider");
       await act(async () => { window.dispatchEvent(new Event("online")); });
-      expect(await screen.findByText(/Queued cases need someone with permission/)).toBeInTheDocument();
+      expect(await screen.findByText("Your draft is held in this tab. Someone with permission must enter this case.")).toBeInTheDocument();
       expect(await screen.findByText("1 queued offline")).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+      expect(screen.queryByDisplayValue("Synthetic Demoted Provider")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Discard draft and sign out" })).toBeInTheDocument();
+      expect(api.listCases).not.toHaveBeenCalled();
       expect(api.createCase).not.toHaveBeenCalled();
       expect(await outbox.count()).toBe(1);
+      await user.click(screen.getByRole("button", {
+        name: role === "viewer" ? "Discard draft and open clinic desk" : "Discard draft and open CaseProof"
+      }));
+      await waitFor(() => expect(JSON.parse(localStorage.getItem(sessionKey)!).role).toBe(role));
+      expect(screen.queryByText(/Your draft is held/)).not.toBeInTheDocument();
     });
 
     it("keeps a draft in memory at expiry and resumes it for the same OIDC account during an outage", async () => {
@@ -422,7 +470,10 @@ describe("App offline outbox", () => {
         userId: identity.subject, identity, accessToken: "synthetic-new-token", expiresAt: expiresAt + 600
       });
       const oidcHandlers = { signIn: vi.fn(), completeSignIn: vi.fn(), signOut: vi.fn(), reauthenticate };
-      const api = makeApi({ me: vi.fn().mockRejectedValue(new ApiError(503, null)) });
+      let failPendingVerification!: (error: Error) => void;
+      const me = vi.fn<ApiClient["me"]>().mockRejectedValueOnce(new ApiError(503, null))
+        .mockImplementationOnce(() => new Promise((_resolve, reject) => { failPendingVerification = reject; }));
+      const api = makeApi({ me });
       render(<App apiClient={api} authOptions={{ authMode: "oidc", oidcHandlers }} />);
       await flushReact();
       fireEvent.click(screen.getByRole("button", { name: "I am operator@example.invalid" }));
@@ -439,6 +490,11 @@ describe("App offline outbox", () => {
       expect(screen.queryByLabelText("Provider")).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
       await flushReact();
+      expect(screen.getByText("Checking access")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Discard draft and sign out" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Sign out$/ })).not.toBeInTheDocument();
+      expect(screen.queryByDisplayValue("DRAFT, D0001")).not.toBeInTheDocument();
+      await act(async () => failPendingVerification(new ApiError(503, null)));
       expect(screen.getByText("Offline, not yet verified")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Resume draft" })).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "I am operator@example.invalid" }));
@@ -577,32 +633,146 @@ describe("App offline outbox", () => {
   });
 
   it("holds the scope lock across legacy drain and replay while another tab waits", async () => {
-    let tail = Promise.resolve();
-    const request = vi.fn((_name: string, run: () => Promise<void>) => {
-      const next = tail.then(run);
-      tail = next;
-      return next;
-    });
+    const request = mockWebLocks();
     vi.stubGlobal("navigator", { ...navigator, onLine: true, locks: { request } });
     const legacy = await mockLegacyQueue([{ id: 1, envelope: syntheticCase }]);
     const { openLegacyOutbox, openOutbox } = await import("../offline/caseOutbox");
     vi.mocked(openLegacyOutbox).mockReturnValueOnce(legacy);
     const outbox = openOutbox("synthetic-two-tabs");
     let finishCreate!: (item: CDLCaseSyncEnvelope) => void;
-    const createCase = vi.fn(() => new Promise<CDLCaseSyncEnvelope>((resolve) => { finishCreate = resolve; }));
-    const api = makeApi({ createCase });
-    const first = render(<App apiClient={api} initialSession={operatorSession} />);
-    const second = render(<App apiClient={api} initialSession={operatorSession} />);
-    await waitFor(() => expect(createCase).toHaveBeenCalledOnce());
+    const firstApi = makeApi({
+      createCase: vi.fn(() => new Promise<CDLCaseSyncEnvelope>((resolve) => { finishCreate = resolve; }))
+    });
+    const secondApi = makeApi();
+    const first = render(<App apiClient={firstApi} initialSession={operatorSession} />);
+    const second = render(<App apiClient={secondApi} initialSession={operatorSession} />);
+    await waitFor(() => expect(firstApi.createCase).toHaveBeenCalledOnce());
     const scopeKey = outboxScopeKey(webConfig.apiBaseUrl, "dev", operatorSession.userId);
     expect(request.mock.calls.map(([key]) => key)).toEqual(Array(2).fill(`ccm-case-outbox-${scopeKey}`));
     expect(legacy.remove).toHaveBeenCalledOnce();
     expect(outbox.enqueue).toHaveBeenCalledOnce();
-    await act(async () => { finishCreate(syntheticCase); await tail; });
+    expect(secondApi.createCase).not.toHaveBeenCalled();
+    await act(async () => {
+      finishCreate(syntheticCase);
+      await request.mock.results[1].value;
+    });
     expect(await within(first.container).findByText("1 queued case sent")).toBeInTheDocument();
     expect(within(second.container).queryByText("1 queued case sent")).not.toBeInTheDocument();
-    expect(createCase).toHaveBeenCalledOnce();
+    expect(secondApi.createCase).not.toHaveBeenCalled();
     expect(await outbox.count()).toBe(0);
+  });
+
+  it("releases the held lock when the sending tab closes and lets the waiting tab replay", async () => {
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = openOutbox("synthetic-close-replay");
+    await outbox.enqueue(syntheticCase);
+    let firstSignal: AbortSignal | null | undefined;
+    const firstApi = makeApi({
+      createCase: vi.fn<ApiClient["createCase"]>((_payload, init) => new Promise((_resolve, reject) => {
+        firstSignal = init?.signal;
+        firstSignal?.addEventListener("abort", () => reject(firstSignal?.reason), { once: true });
+      }))
+    });
+    const secondApi = makeApi();
+    const first = render(<App apiClient={firstApi} initialSession={operatorSession} />);
+    const second = render(<App apiClient={secondApi} initialSession={operatorSession} />);
+    await waitFor(() => expect(firstApi.createCase).toHaveBeenCalledOnce());
+    expect(secondApi.createCase).not.toHaveBeenCalled();
+    first.unmount();
+    expect(firstSignal?.aborted).toBe(true);
+    expect(await within(second.container).findByText("1 queued case sent")).toBeInTheDocument();
+    expect(secondApi.createCase).toHaveBeenCalledOnce();
+    expect(secondApi.createCase).toHaveBeenCalledWith(syntheticCase, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(await outbox.count()).toBe(0);
+  });
+
+  it("does not replay a waiting scope after the operator signs in as someone else", async () => {
+    const request = mockWebLocks();
+    vi.stubGlobal("navigator", { ...navigator, locks: { request } });
+    const scopeKey = outboxScopeKey(webConfig.apiBaseUrl, "dev", operatorSession.userId);
+    let release!: () => void;
+    void request("ccm-case-outbox-" + scopeKey, () => new Promise((resolve) => { release = resolve; }));
+    const { firstOutbox, restore } = await routeSecondOperatorOutbox();
+    await firstOutbox.enqueue(syntheticCase);
+    const api = makeApi({
+      me: vi.fn().mockResolvedValue({ id: secondOperatorId, role: "operator", authMode: "dev" })
+    });
+    try {
+      render(<App apiClient={api} initialSession={operatorSession} />);
+      await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+      await signOutAndSignInAsSecondOperator();
+      await act(async () => {
+        release();
+        await request.mock.results[1].value;
+      });
+      expect(api.createCase).not.toHaveBeenCalled();
+      expect(await firstOutbox.count()).toBe(1);
+      expect(screen.queryByText("1 queued offline")).not.toBeInTheDocument();
+    } finally {
+      release?.();
+      restore();
+    }
+  });
+
+  it("broadcasts queued and needs-review badge changes to a peer, scoped to the same account", async () => {
+    mockBroadcastChannels();
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    const legacyItems: Array<{ id: number; envelope: CDLCaseSyncEnvelope }> = [];
+    const legacy = await mockLegacyQueue(legacyItems);
+    const { openLegacyOutbox } = await import("../offline/caseOutbox");
+    vi.mocked(openLegacyOutbox).mockReturnValueOnce(legacy);
+    const { restore } = await routeSecondOperatorOutbox();
+    const firstApi = makeApi({ createCase: vi.fn<ApiClient["createCase"]>()
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockImplementation(async (payload) => payload) });
+    try {
+      const first = within(render(<App apiClient={firstApi} initialSession={operatorSession} />).container);
+      const peerApi = makeApi();
+      const peer = within(render(<App apiClient={peerApi} initialSession={{ ...operatorSession, role: "viewer" }} />).container);
+      const other = within(render(<App apiClient={makeApi()} initialSession={{ ...operatorSession, userId: secondOperatorId, role: "viewer" }} />).container);
+      await peer.findByText("CDL Dashboard");
+      expect(peer.queryByText(/queued offline|earlier version needs review/)).not.toBeInTheDocument();
+      legacyItems.push({
+        id: 1,
+        envelope: { ...syntheticCase, sync: { ...syntheticCase.sync, updatedByUserId: secondOperatorId } }
+      });
+      const user = userEvent.setup();
+      await user.click(first.getByRole("button", { name: /New Case/i }));
+      await user.type(first.getByLabelText("Provider"), "Synthetic Provider Offline");
+      await user.type(first.getByLabelText("Patient identifier"), "OFFLINE, O0001");
+      await user.type(first.getByLabelText("Case type"), "Crown");
+      await user.click(first.getByRole("button", { name: "Save" }));
+      expect(await peer.findByText("1 queued offline")).toBeInTheDocument();
+      expect(await peer.findByText("1 case from an earlier version needs review")).toBeInTheDocument();
+      expect(other.queryByText(/queued offline|earlier version needs review/)).not.toBeInTheDocument();
+
+      vi.stubGlobal("navigator", { ...navigator, onLine: true });
+      await act(async () => { window.dispatchEvent(new Event("online")); });
+      expect(await first.findByText("1 queued case sent")).toBeInTheDocument();
+      await waitFor(() => expect(peer.queryByText(/queued offline/)).not.toBeInTheDocument());
+      expect(peer.getByText("1 case from an earlier version needs review")).toBeInTheDocument();
+      expect(peerApi.createCase).not.toHaveBeenCalled();
+    } finally {
+      restore();
+    }
+  });
+
+  it("polls badges without BroadcastChannel and leaves cases queued without Web Locks", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("BroadcastChannel", undefined);
+    vi.stubGlobal("navigator", { ...navigator, locks: undefined });
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = openOutbox("synthetic-polling");
+    const api = makeApi();
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await flushReact();
+    expect(screen.queryByText(/queued offline/)).not.toBeInTheDocument();
+    await outbox.enqueue(syntheticCase);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(screen.getByText("1 queued offline")).toBeInTheDocument();
+    expect(screen.getByText(/Queued cases need a browser that supports coordinating offline replay/)).toBeInTheDocument();
+    expect(api.createCase).not.toHaveBeenCalled();
+    expect(await outbox.count()).toBe(1);
   });
 
   it("enqueues a new case when createCase throws TypeError and browser is offline", async () => {

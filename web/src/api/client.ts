@@ -75,7 +75,7 @@ import { improvementSummaryEventTypes } from "../improvement/contracts";
 
 export interface ApiClient {
   health(): Promise<HealthResponse>;
-  me(): Promise<AuthenticatedActor>;
+  me(init?: { signal?: AbortSignal }): Promise<AuthenticatedActor>;
   listCases(): Promise<CDLCaseSyncEnvelope[]>;
   getCase(id: string): Promise<CDLCaseSyncEnvelope>;
   createCase(payload: CDLCaseSyncEnvelope, init?: Pick<RequestInit, "signal">): Promise<CDLCaseSyncEnvelope>;
@@ -2276,7 +2276,7 @@ export function createApiClient({
 
   return {
     health: () => request<HealthResponse>("/health"),
-    me: () => request<AuthenticatedActor>("/v1/me"),
+    me: (init) => request<AuthenticatedActor>("/v1/me", { signal: init?.signal }),
     listCases: async () => (await request<{ data: CDLCaseSyncEnvelope[] }>("/v1/cdl-cases")).data,
     getCase: (id) => request<CDLCaseSyncEnvelope>(`/v1/cdl-cases/${id}`),
     createCase: (payload, init) =>

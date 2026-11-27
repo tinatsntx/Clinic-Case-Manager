@@ -737,7 +737,10 @@ describe("Clinic Case Manager web app", () => {
         profile: { iss, sub, aud: "synthetic-web", exp: expiresAt, iat: expiresAt - 600 }
       });
     }
-    const previous: Session = { ...operatorSession, authMode: "oidc", accessToken: "synthetic-previous-token" };
+    const previous: Session = {
+      ...operatorSession, authMode: "oidc", accessToken: "synthetic-previous-token", email: "operator@example.invalid"
+    };
+    const removeUser = vi.spyOn(UserManager.prototype, "removeUser").mockResolvedValue();
     const getUser = vi.spyOn(UserManager.prototype, "getUser")
       .mockResolvedValueOnce(user("synthetic-previous-token"))
       .mockResolvedValue(user("synthetic-other-account-token"));
@@ -751,9 +754,14 @@ describe("Clinic Case Manager web app", () => {
       await expect(defaultOidcHandlers.reauthenticate!(previous)).resolves.toMatchObject({
         accessToken: "synthetic-recovered-token", identity: { issuer, subject }
       });
+      expect(popup.mock.calls).toEqual(Array.from({ length: 3 }, () => [{
+        prompt: "login", login_hint: previous.email
+      }]));
+      expect(removeUser).toHaveBeenCalledTimes(2);
     } finally {
       getUser.mockRestore();
       popup.mockRestore();
+      removeUser.mockRestore();
     }
   });
 

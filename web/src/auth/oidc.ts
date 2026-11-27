@@ -64,7 +64,10 @@ export const defaultOidcHandlers: OidcHandlers = {
   async reauthenticate(previous) {
     const manager = getUserManager();
     const storedUser = manager.getUser().catch(() => null);
-    const popup = manager.signinPopup();
+    const popup = manager.signinPopup({
+      prompt: "login",
+      login_hint: previous.email ?? previous.userId
+    });
     // The backend actor ID can differ from the IdP subject. Older sessions
     // can recover the binding from the IdP user that owns the exact old token.
     const [stored, user] = await Promise.all([storedUser, popup]);
@@ -73,6 +76,7 @@ export const defaultOidcHandlers: OidcHandlers = {
     if (identity) recoveredIdentities.set(previous, identity);
     const result = resultFromUser(user);
     if (!identity || result.identity?.issuer !== identity.issuer || result.identity.subject !== identity.subject) {
+      await manager.removeUser();
       return null;
     }
     return result;

@@ -6,8 +6,9 @@
 // correct status, direction, timestamps, and Sync / Activity history. The
 // coordinator then refreshes and sees the same result. Each receive runs twice:
 // once with optional tracking responding (a stubbed, valid receipt) and once with
-// optional tracking unavailable (held pending until the case save and visible
-// status complete, then failed with 503).
+// optional tracking unavailable (held pending, with the receiver's browser clock
+// paused so no page timer can fire, until the case save and visible status
+// complete; then the clock resumes and tracking fails with 503).
 //
 // Targets only the isolated local synthetic staging stack started by
 // scripts/web-sync-caseproof-synthetic-staging.mjs up. Fictional data only.
@@ -33,12 +34,8 @@ const ACTION_TIMEOUT_MS = 20_000;
 const REACHABILITY_TIMEOUT_MS = 5_000;
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
 const SUPPORTED_CHANNELS = new Set(["", "chrome"]);
-/**
- * Optional tracking POSTs one successful web receive issues (App.tsx
- * receiveCase): workflow_started before the case save, then the status event
- * and workflow_completed after it.
- */
-const RECEIVE_TRACKING_POSTS = 3;
+/** Real-time bound on a receive while the receiver's browser clock is paused. */
+const PAUSED_RECEIVE_TIMEOUT_MS = 10_000;
 
 export const DESK_LOOP_SCENARIOS = Object.freeze([
   Object.freeze({
@@ -171,6 +168,55 @@ export function trackingBatchEventCount(postData) {
     return null;
   }
   return parsed.events.length;
+}
+
+/**
+ * The events (eventType, workflow, workflowRunId) of an optional-tracking
+ * batch body, or null when the body is not a well-formed batch.
+ */
+export function trackingBatchEvents(postData) {
+  if (trackingBatchEventCount(postData) === null) return null;
+  return JSON.parse(postData).events.map((event) => ({
+    eventType: typeof event?.eventType === "string" ? event.eventType : null,
+    workflow: typeof event?.workflow === "string" ? event.workflow : null,
+    workflowRunId: typeof event?.workflowRunId === "string" ? event.workflowRunId : null
+  }));
+}
+
+/**
+ * The improvement event types one successful web receive records (App.tsx
+ * receiveCase): workflow_started before the case save, then the status event
+ * and workflow_completed after it. The transport may batch and resend them in
+ * any number of requests.
+ */
+export function receiveTrackingEventTypes(status) {
+  assert.ok(status === "completed" || status === "rework", "Receive status must be completed or rework.");
+  return Object.freeze([
+    "workflow_started",
+    status === "rework" ? "case_rework_recorded" : "case_status_changed",
+    "workflow_completed"
+  ]);
+}
+
+/**
+ * Finds the receive's case_management run among tracking batches (a run id
+ * not in priorRunIds that posted workflow_started) and lists the expected
+ * receive event types it has not posted yet, across every batch.
+ */
+export function receiveTrackingProgress(batches, { status, priorRunIds }) {
+  const expected = receiveTrackingEventTypes(status);
+  const posted = new Map();
+  for (const events of batches) {
+    for (const event of events ?? []) {
+      if (event?.workflow !== "case_management" || !event.workflowRunId || priorRunIds.has(event.workflowRunId)) continue;
+      if (!posted.has(event.workflowRunId)) posted.set(event.workflowRunId, new Set());
+      posted.get(event.workflowRunId).add(event.eventType);
+    }
+  }
+  const runIds = [...posted.keys()].filter((runId) => posted.get(runId).has("workflow_started"));
+  assert.ok(runIds.length <= 1, "More than one new case workflow posted optional tracking during the receive.");
+  const types = runIds.length === 1 ? posted.get(runIds[0]) : new Set();
+  return { runId: runIds[0] ?? null, missing: expected.filter((type) => !types.has(type)) };
 }
 
 /** A valid receipt for a batch of eventCount events: every event accepted. */
@@ -425,6 +471,7 @@ async function installTrackingRoute(context, config, initialMode) {
     receipts: 0,
     malformed: 0,
     unavailableResponses: 0,
+    batches: [],
     held: [],
     abortedWhileHeld: 0,
     settled: 0,
@@ -456,16 +503,17 @@ async function installTrackingRoute(context, config, initialMode) {
       return;
     }
     state.posts += 1;
+    const events = trackingBatchEvents(request.postData());
+    if (events === null) state.malformed += 1;
+    else state.batches.push(events);
     if (state.mode === "responding") {
-      const count = trackingBatchEventCount(request.postData());
-      if (count === null) {
-        state.malformed += 1;
+      if (events === null) {
         await route.fulfill({ status: 400, headers: cors, contentType: "application/json", body: "{\"error\":\"invalid_improvement_event_batch\"}" }).catch(() => {});
         return;
       }
       state.receipts += 1;
       await route
-        .fulfill({ status: 202, headers: cors, contentType: "application/json", body: JSON.stringify(trackingReceiptFor(count)) })
+        .fulfill({ status: 202, headers: cors, contentType: "application/json", body: JSON.stringify(trackingReceiptFor(events.length)) })
         .catch(() => {});
       return;
     }
@@ -478,6 +526,7 @@ async function installTrackingRoute(context, config, initialMode) {
       .fulfill({ status: 503, headers: cors, contentType: "application/json", body: "{\"error\":\"improvement_store_unavailable\"}" })
       .catch(() => {});
   });
+  state.runIds = () => new Set(state.batches.flatMap((events) => events.map((event) => event.workflowRunId)));
   state.pendingHeld = () => state.held.filter(({ request }) => !state.clientAborted.has(request)).length;
   state.release = async () => {
     state.mode = "fail";
@@ -589,8 +638,12 @@ async function runScenario(browser, coordinator, config, scenario, index, runTag
   sensitive.add(caseId);
 
   const receiverContext = await newContext(browser);
-  const receiverPage = await receiverContext.newPage();
   receiverContext.setDefaultTimeout(ACTION_TIMEOUT_MS);
+  // Fake browser clock for the whole receiver context, installed before its
+  // first navigation so every page script (and the app's tracking deadline)
+  // uses it. It runs at real-time rate until the receive pauses it.
+  await receiverContext.clock.install();
+  const receiverPage = await receiverContext.newPage();
   const pageErrors = [];
   receiverPage.on("pageerror", () => pageErrors.push(1));
   try {
@@ -614,42 +667,75 @@ async function runScenario(browser, coordinator, config, scenario, index, runTag
       `${scenario.action} action`
     );
     const errorsBefore = pageErrors.length;
-    const postsBefore = tracking.posts;
     const abortedBefore = tracking.clientAborted.size;
-    // Taken when the save's response arrives. Playwright delivers a context's
-    // network events in order, so a tracking request the client abandoned at
-    // its own deadline before the save was even sent is already counted here.
-    let abortedAtPut = null;
+    const priorRunIds = tracking.runIds();
+    const receiveTracking = () => receiveTrackingProgress(tracking.batches, { status: scenario.status, priorRunIds });
+    const receiveTrackingSettled = () => receiveTracking().missing.length === 0 && tracking.settled === tracking.posts;
+    const unavailable = scenario.tracking === "unavailable";
+    let pausedAt = null;
+    if (unavailable) {
+      // Freeze every page timer source Playwright's clock controls
+      // (setTimeout/setInterval, animation and idle callbacks, Date,
+      // performance, AbortSignal.timeout) before the click. Held tracking then
+      // cannot time out, and a receive that waits on tracking or on any timer
+      // fallback cannot reach its save. The jump to the pause point happens
+      // before the receive starts, so it advances nothing the receive schedules.
+      const pageNow = await receiverPage.evaluate(() => Date.now());
+      await receiverContext.clock.pauseAt(pageNow + 1_000);
+      pausedAt = await receiverPage.evaluate(() => Date.now());
+      tracking.mode = "hold";
+    }
     const putResponse = receiverPage.waitForResponse(
-      (response) => {
-        const matches =
-          response.request().method() === "PUT" &&
-          new URL(response.url()).origin === config.backendOrigin &&
-          new URL(response.url()).pathname === `/v1/cdl-cases/${caseId}`;
-        if (matches) abortedAtPut = tracking.clientAborted.size - abortedBefore;
-        return matches;
-      },
-      { timeout: ACTION_TIMEOUT_MS }
+      (response) =>
+        response.request().method() === "PUT" &&
+        new URL(response.url()).origin === config.backendOrigin &&
+        new URL(response.url()).pathname === `/v1/cdl-cases/${caseId}`,
+      { timeout: unavailable ? PAUSED_RECEIVE_TIMEOUT_MS : ACTION_TIMEOUT_MS }
     );
     // Handled now so a failed click cannot leave it to reject unhandled when the
     // context closes; it is still awaited below on the success path.
     putResponse.catch(() => {});
-    if (scenario.tracking === "unavailable") tracking.mode = "hold";
     const startedAt = Date.now();
     await receiveButton.click();
-    const put = await putResponse;
+    let put;
+    try {
+      put = await putResponse;
+    } catch (error) {
+      if (!unavailable) throw error;
+      throw new Error(
+        "The receive save was not sent while optional tracking was held and browser timers were paused; Receive waits on optional tracking or a timer.",
+        { cause: error }
+      );
+    }
     assert.equal(put.status(), 200, "Receive save was not accepted.");
-    const receiveTrackingSettled = () =>
-      tracking.posts - postsBefore >= RECEIVE_TRACKING_POSTS && tracking.settled === tracking.posts;
-    if (scenario.tracking === "unavailable") {
-      // A receive that waited on held tracking could only reach its save after
-      // the client's tracking deadline aborted that call.
-      assert.equal(abortedAtPut, 0, "The receive save waited for optional tracking to time out.");
-      await waitFor(async () => (await headerStatus(receiverPage)) === scenario.statusLabel, `Visible status ${scenario.statusLabel} after receive`);
-      assert.ok(tracking.posts > postsBefore, "Receive issued no optional tracking request.");
+    if (unavailable) {
+      const browserNow = () => receiverPage.evaluate(() => Date.now());
+      const sentAt = JSON.parse(put.request().postData() ?? "null")?.record?.receivedFromCdlAt;
+      assert.equal(sentAt, new Date(pausedAt).toISOString(), "The receive save was built after the browser clock advanced.");
+      assert.equal(await browserNow(), pausedAt, "The browser clock advanced before the receive save completed.");
+      try {
+        await waitFor(
+          async () => (await headerStatus(receiverPage)) === scenario.statusLabel,
+          `Visible status ${scenario.statusLabel} after receive`,
+          PAUSED_RECEIVE_TIMEOUT_MS
+        );
+      } catch (error) {
+        throw new Error(
+          `Visible status ${scenario.statusLabel} did not appear while optional tracking was held and browser timers were paused.`,
+          { cause: error }
+        );
+      }
+      await waitFor(
+        async () => receiveTracking().missing.length === 0,
+        "Every receive optional tracking event was posted while tracking was held",
+        PAUSED_RECEIVE_TIMEOUT_MS
+      );
+      assert.equal(await browserNow(), pausedAt, "The browser clock advanced before the visible status completed.");
       assert.ok(tracking.pendingHeld() >= 1, "The visible status did not complete while optional tracking was still pending.");
-      assert.equal(tracking.clientAborted.size - abortedBefore, 0, "Optional tracking timed out before the visible status completed.");
-      pass(`${scenario.title}: case save and visible status completed while optional tracking was pending`);
+      assert.equal(tracking.settled, tracking.posts - tracking.held.length, "A held optional tracking request settled before it was released.");
+      assert.equal(tracking.clientAborted.size - abortedBefore, 0, "Optional tracking was abandoned before the visible status completed.");
+      pass(`${scenario.title}: case save and visible status completed while optional tracking was held and browser timers were paused`);
+      await receiverContext.clock.resume();
       const heldCount = await tracking.release();
       assert.ok(heldCount >= 1, "No held optional tracking request to fail.");
       assert.equal(tracking.abortedWhileHeld, 0, "A held optional tracking request timed out before it was failed.");
@@ -661,11 +747,11 @@ async function runScenario(browser, coordinator, config, scenario, index, runTag
     } else {
       await waitFor(async () => (await headerStatus(receiverPage)) === scenario.statusLabel, `Visible status ${scenario.statusLabel} after receive`);
       await waitFor(async () => receiveTrackingSettled(), "Every optional tracking request of the receive finished");
-      assert.equal(tracking.malformed, 0, "Optional tracking sent a malformed batch.");
       assert.equal(tracking.receipts, tracking.posts, "Not every optional tracking request got a receipt.");
       assert.equal(tracking.clientAborted.size - abortedBefore, 0, "An optional tracking request was abandoned instead of answered.");
       pass(`${scenario.title}: optional tracking responded with valid receipts`);
     }
+    assert.equal(tracking.malformed, 0, "Optional tracking sent a malformed batch.");
     const finishedAt = Date.now();
     assert.equal(pageErrors.length, errorsBefore, "The receive raised an uncaught page error.");
 
@@ -693,9 +779,10 @@ async function runScenario(browser, coordinator, config, scenario, index, runTag
     await assertDetailAfterReceive(coordinator.page, scenario, fictional, "Coordinator after refresh");
     pass(`${scenario.title}: coordinator sees the received status and history after refresh`);
   } catch (error) {
-    if (error && typeof error === "object" && !error.deskLoopPage) {
-      error.deskLoopPage = receiverPage.isClosed() ? coordinator.page : receiverPage;
-    }
+    // Captured here, before the receiver context closes, so a receiver failure
+    // keeps its own screenshot (only when RUNNER_TEMP is set).
+    await saveFailureScreenshot(config, receiverPage.isClosed() ? coordinator.page : receiverPage);
+    if (error && typeof error === "object") error.deskLoopScreenshotTaken = true;
     throw error;
   } finally {
     await receiverContext.close().catch(() => {});
@@ -753,13 +840,7 @@ export async function runClinicDeskLoop(config, { chromium }) {
     pass("coordinator signed in with a backend-verified operator session");
     const coordinator = { context: coordinatorContext, page: coordinatorPage, actor: coordinatorActor };
     for (const [offset, scenario] of DESK_LOOP_SCENARIOS.entries()) {
-      try {
-        await runScenario(browser, coordinator, config, scenario, offset + 1, runTag);
-      } catch (error) {
-        await saveFailureScreenshot(config, error?.deskLoopPage ?? coordinatorPage);
-        if (error && typeof error === "object") error.deskLoopScreenshotTaken = true;
-        throw error;
-      }
+      await runScenario(browser, coordinator, config, scenario, offset + 1, runTag);
       pass(scenario.title);
     }
   } catch (error) {

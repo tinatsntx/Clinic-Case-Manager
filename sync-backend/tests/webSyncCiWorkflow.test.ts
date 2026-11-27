@@ -100,7 +100,8 @@ describe("web sync CI synthetic staging log privacy gate", () => {
     expect(chromeBlock).toContain("npx playwright install --with-deps chrome");
     expect(chromeBlock).toContain("/opt/google/chrome/chrome --version");
     expect(deskLoopBlock).toContain("CLINIC_DESK_LOOP_BROWSER_CHANNEL: chrome");
-    expect(deskLoopBlock).toContain("run: npm run smoke:clinic-desk-loop");
+    expect(deskLoopBlock).toContain("run: node scripts/clinic-desk-loop.mjs");
+    expect(deskLoopBlock).not.toContain("npm run");
     expect(deskLoopBlock).not.toContain("upload-artifact");
     expect(workflow).not.toContain("clinic-desk-loop/");
   });

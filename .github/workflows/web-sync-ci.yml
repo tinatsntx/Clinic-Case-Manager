@@ -305,7 +305,7 @@ jobs:
         working-directory: web
         env:
           CLINIC_DESK_LOOP_BROWSER_CHANNEL: chrome
-        run: npm run smoke:clinic-desk-loop
+        run: node scripts/clinic-desk-loop.mjs
 
       - name: Review synthetic staging logs
         if: always()

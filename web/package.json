@@ -12,7 +12,6 @@
     "build:caseproof-tester": "tsc -b && vite build --mode caseproof-tester && node scripts/finalize-caseproof-tester-build.mjs && node scripts/assert-caseproof-tester-build.mjs",
     "smoke:caseproof-dental-evidence": "node scripts/caseproof-dental-evidence-ui-smoke.mjs",
     "smoke:caseproof-synthetic-staging": "node scripts/caseproof-synthetic-staging-browser-smoke.mjs",
-    "smoke:clinic-desk-loop": "node scripts/clinic-desk-loop.mjs",
     "test": "vitest run",
     "typecheck": "tsc -b"
   },

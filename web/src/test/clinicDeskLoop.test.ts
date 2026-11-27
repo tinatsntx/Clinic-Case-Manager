@@ -15,6 +15,14 @@ type DeskLoopModule = {
   newRunTag: (bytes?: Uint8Array) => string;
   trackingBatchEventCount: (postData: string | null) => number | null;
   trackingReceiptFor: (eventCount: number) => Record<string, unknown>;
+  trackingBatchEvents: (
+    postData: string | null
+  ) => Array<{ eventType: string | null; workflow: string | null; workflowRunId: string | null }> | null;
+  receiveTrackingEventTypes: (status: string) => readonly string[];
+  receiveTrackingProgress: (
+    batches: ReadonlyArray<ReadonlyArray<{ eventType: string | null; workflow: string | null; workflowRunId: string | null }>>,
+    options: { status: string; priorRunIds: Set<string | null> }
+  ) => { runId: string | null; missing: string[] };
   assertDeskLoopAudit: (events: unknown, ids: { creatorId: string; receiverId: string }) => void;
   assertReceivedCase: (
     envelope: unknown,
@@ -102,6 +110,60 @@ describe("clinic desk loop helpers", () => {
     expect(() => trackingReceiptFor(0)).toThrow();
   });
 
+  it("waits for the receive's tracking event types across any number of batches", async () => {
+    const { trackingBatchEvents, receiveTrackingEventTypes, receiveTrackingProgress } = await loadModule();
+    expect(receiveTrackingEventTypes("completed")).toEqual(["workflow_started", "case_status_changed", "workflow_completed"]);
+    expect(receiveTrackingEventTypes("rework")).toEqual(["workflow_started", "case_rework_recorded", "workflow_completed"]);
+    expect(() => receiveTrackingEventTypes("at-CDL")).toThrow();
+
+    const event = (eventType: string, workflowRunId: string, workflow = "case_management") => ({
+      eventType,
+      workflow,
+      workflowRunId
+    });
+    const body = (...events: unknown[]) => JSON.stringify({ schemaVersion: "ccm.improvementEventBatch.v1", events });
+    expect(trackingBatchEvents(body(event("workflow_started", "run-1")))).toEqual([event("workflow_started", "run-1")]);
+    expect(trackingBatchEvents("{")).toBeNull();
+
+    const prior = new Set<string | null>(["run-0"]);
+    const earlier = [event("workflow_started", "run-0"), event("workflow_completed", "run-0")];
+    // Nothing from the receive yet: an unrelated earlier run never counts.
+    expect(receiveTrackingProgress([earlier], { status: "completed", priorRunIds: prior })).toEqual({
+      runId: null,
+      missing: ["workflow_started", "case_status_changed", "workflow_completed"]
+    });
+    // One batch holding all three (resent alongside the earlier run).
+    expect(
+      receiveTrackingProgress(
+        [[...earlier, event("workflow_started", "run-1"), event("case_status_changed", "run-1"), event("workflow_completed", "run-1")]],
+        { status: "completed", priorRunIds: prior }
+      )
+    ).toEqual({ runId: "run-1", missing: [] });
+    // Spread over several batches, with resends; the status event is still missing.
+    const partial = [[event("workflow_started", "run-1")], [event("workflow_started", "run-1"), event("workflow_completed", "run-1")]];
+    expect(receiveTrackingProgress(partial, { status: "rework", priorRunIds: prior })).toEqual({
+      runId: "run-1",
+      missing: ["case_rework_recorded"]
+    });
+    expect(
+      receiveTrackingProgress([...partial, [event("case_rework_recorded", "run-1")]], { status: "rework", priorRunIds: prior })
+    ).toEqual({ runId: "run-1", missing: [] });
+    // The wrong status event does not satisfy the receive.
+    expect(
+      receiveTrackingProgress([...partial, [event("case_status_changed", "run-1")]], { status: "rework", priorRunIds: prior }).missing
+    ).toEqual(["case_rework_recorded"]);
+    // Other workflows are ignored; two new case runs are ambiguous.
+    expect(
+      receiveTrackingProgress([[event("workflow_started", "run-x", "case_intake")]], { status: "completed", priorRunIds: prior }).runId
+    ).toBeNull();
+    expect(() =>
+      receiveTrackingProgress([[event("workflow_started", "run-1"), event("workflow_started", "run-2")]], {
+        status: "completed",
+        priorRunIds: prior
+      })
+    ).toThrow();
+  });
+
   it("requires one create by the coordinator and one update by the receiver", async () => {
     const { assertDeskLoopAudit } = await loadModule();
     const create = { action: "create", actorId: "actor-a", role: "operator", changedFields: ["status"] };
@@ -161,5 +223,9 @@ describe("clinic desk loop helpers", () => {
     expect(source).toContain("failureScreenshotDir");
     expect(source).toContain("synthetic staging stack not reachable");
     expect(source).not.toMatch(/upload-artifact|setInputFiles/u);
+    // Receive under unavailable tracking runs with the receiver's browser clock paused.
+    expect(source).toContain("clock.install()");
+    expect(source).toContain("clock.pauseAt(");
+    expect(source).not.toMatch(/RECEIVE_TRACKING_POSTS/u);
   });
 });

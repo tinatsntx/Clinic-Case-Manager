@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { buildApp } from "../src/app";
 import { testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
@@ -167,6 +168,27 @@ function archiveChange(item: CDLCaseSyncEnvelope, baseSyncVersion = item.sync.sy
 
 function cursorFor(stableId: string, changedAt = iso(1)): string {
   return Buffer.from(JSON.stringify({ v: 1, changedAt, stableId }), "utf8").toString("base64url");
+}
+
+const initialPushEpoch = { feedEpoch: uuid(80), reason: "initial" } as const;
+const rebaselinePushEpoch = { feedEpoch: uuid(81), reason: "restore_rebaseline" } as const;
+
+class RebaseliningCaseStore extends MemoryCaseStore {
+  private epoch: typeof initialPushEpoch | typeof rebaselinePushEpoch = initialPushEpoch;
+
+  constructor(cases: CDLCaseSyncEnvelope[] = []) {
+    super(cases, initialPushEpoch);
+  }
+
+  override async readSyncFeedEpoch() {
+    return this.epoch;
+  }
+
+  override async withSyncFeedItemTransaction<T>(stableId: string | null, write: () => Promise<T>): Promise<T> {
+    const result = await super.withSyncFeedItemTransaction(stableId, write);
+    this.epoch = rebaselinePushEpoch;
+    return result;
+  }
 }
 
 describe("bidirectional iPhone CDL case sync API foundation", () => {
@@ -342,7 +364,8 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
     expect(push.statusCode).toBe(200);
     expect(push.json()).toEqual({
       serverTime: expect.any(String), feedEpoch, nextCursor: expect.any(String),
-      accepted: [expect.objectContaining({ stableId: uuid(2), status: "inserted" })], conflicts: [], rejected: []
+      accepted: [expect.objectContaining({ stableId: uuid(2), status: "inserted" })],
+      conflicts: [], rejected: [], unprocessed: []
     });
     await app.close();
   });
@@ -438,39 +461,66 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
     expect(await store.listAuditEvents(second.sync.stableId)).toEqual([]);
   });
 
-  it("reports a committed item and rejects remaining items when the epoch changes between them", async () => {
-    const current = { feedEpoch: uuid(80), reason: "initial" } as const;
-    const rebaseline = { feedEpoch: uuid(81), reason: "restore_rebaseline" } as const;
-    const store = new class extends MemoryCaseStore {
-      private epoch: typeof current | typeof rebaseline = current;
-
-      override async readSyncFeedEpoch() {
-        return this.epoch;
-      }
-
-      override async withSyncFeedItemTransaction<T>(stableId: string | null, write: () => Promise<T>): Promise<T> {
-        const result = await super.withSyncFeedItemTransaction(stableId, write);
-        this.epoch = rebaseline;
-        return result;
-      }
-    }([], current);
+  it("reports remaining items as unprocessed without writing or auditing them after an epoch change", async () => {
+    const second = envelope(2);
+    const store = new RebaseliningCaseStore([second]);
     const service = new CDLCaseSyncService(store, 100, 1_048_576);
-    const actor = { id: "synthetic-operator", role: "operator", authMode: "dev" } as const;
-    const changes = [1, 2, 3].map(id => upsertChange(envelope(id)));
+    const actor = { id: "synthetic-admin", role: "admin", authMode: "dev" } as const;
+    const changes = [upsertChange(envelope(1)), archiveChange(second), upsertChange(envelope(3))];
     const push = await service.push({ clientId: "synthetic-phone", changes }, actor);
 
     expect(push).toMatchObject({
-      feedEpoch: rebaseline.feedEpoch,
+      feedEpoch: rebaselinePushEpoch.feedEpoch,
       nextCursor: null,
       accepted: [{ stableId: uuid(1), status: "inserted" }],
       conflicts: [],
-      rejected: [2, 3].map(id => ({ stableId: uuid(id), operation: "upsert", error: "cursor_reset" }))
+      rejected: [],
+      unprocessed: [
+        { stableId: uuid(2), operation: "archive", reason: "feed_epoch_changed" },
+        { stableId: uuid(3), operation: "upsert", reason: "feed_epoch_changed" }
+      ]
     });
-    expect((await store.listCases()).map(item => item.sync.stableId)).toEqual([uuid(1)]);
+    expect(await store.getCase(uuid(1))).not.toBeNull();
+    expect(await store.listAuditEvents(uuid(1))).toMatchObject([{ action: "create" }]);
+    expect(await store.getCase(uuid(2))).toEqual(second);
+    expect(await store.getCase(uuid(3))).toBeNull();
+    expect(await store.listAuditEvents(uuid(2))).toEqual([]);
+    expect(await store.listAuditEvents(uuid(3))).toEqual([]);
     expect(await store.listAuditEvents(undefined, { action: "iphone_sync_push" })).toMatchObject([
-      { changedFields: ["accepted:1", "conflicts:0", "rejected:2"] }
+      { changedFields: ["accepted:1", "conflicts:0", "rejected:0"] }
     ]);
     expect(service.syncFeedMetrics()).toEqual({ cdl_sync_epochless_push_rejections_total: 1 });
+  });
+
+  it("keeps the partial HTTP response compatible with push decoders that ignore unknown fields", async () => {
+    const app = appWithStore(new RebaseliningCaseStore());
+    // Both Swift Codable models decode only their declared top-level keys.
+    const legacySchema = z.object({
+      serverTime: z.iso.datetime(),
+      nextCursor: z.string().nullable(),
+      accepted: z.array(z.unknown()),
+      conflicts: z.array(z.unknown()),
+      rejected: z.array(z.unknown())
+    });
+    const epochAwareSchema = legacySchema.extend({ feedEpoch: z.string().optional() });
+
+    try {
+      const push = await app.inject({
+        method: "POST", url: "/v1/sync/cdl-cases/push", headers: operatorHeaders,
+        payload: {
+          clientId: "synthetic-phone", baseFeedEpoch: initialPushEpoch.feedEpoch,
+          changes: [upsertChange(envelope(1)), upsertChange(envelope(2))]
+        }
+      });
+      expect(push.statusCode).toBe(200);
+      const { unprocessed, feedEpoch, ...legacyFields } = push.json();
+      expect(unprocessed).toEqual([{ stableId: uuid(2), operation: "upsert", reason: "feed_epoch_changed" }]);
+      expect(feedEpoch).toBe(rebaselinePushEpoch.feedEpoch);
+      expect(legacySchema.parse(push.json())).toEqual(legacyFields);
+      expect(epochAwareSchema.parse(push.json())).toEqual({ ...legacyFields, feedEpoch });
+    } finally {
+      await app.close();
+    }
   });
 
   it("accepts an epoch-less legacy push before any rebaseline and leaves the counter at zero", async () => {

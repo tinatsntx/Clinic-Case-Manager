@@ -109,12 +109,19 @@ export interface IPhoneSyncRejectedChange {
   error: string;
 }
 
+export interface IPhoneSyncUnprocessedChange {
+  stableId: string | null;
+  operation: string | null;
+  reason: "feed_epoch_changed";
+}
+
 export interface IPhoneSyncPushResponse {
   serverTime: string;
   feedEpoch: string;
   accepted: IPhoneSyncAcceptedChange[];
   conflicts: IPhoneSyncConflict[];
   rejected: IPhoneSyncRejectedChange[];
+  unprocessed: IPhoneSyncUnprocessedChange[];
   nextCursor: string | null;
 }
 
@@ -441,6 +448,7 @@ export class CDLCaseSyncService {
     const accepted: IPhoneSyncAcceptedChange[] = [];
     const conflicts: IPhoneSyncConflict[] = [];
     const rejected: IPhoneSyncRejectedChange[] = [];
+    const unprocessed: IPhoneSyncUnprocessedChange[] = [];
     let feedEpoch = initialEpoch.feedEpoch;
 
     for (const [index, rawChange] of input.changes.entries()) {
@@ -469,7 +477,7 @@ export class CDLCaseSyncService {
         if (index === 0) throw outcome.reset;
         feedEpoch = outcome.feedEpoch;
         for (const pending of input.changes.slice(index)) {
-          rejected.push({ ...pushItemIdentity(pending), error: "cursor_reset" });
+          unprocessed.push({ ...pushItemIdentity(pending), reason: "feed_epoch_changed" });
         }
         break;
       }
@@ -492,7 +500,8 @@ export class CDLCaseSyncService {
       nextCursor: feedEpoch === initialEpoch.feedEpoch ? await this.currentHighWaterCursor(feedEpoch) : null,
       accepted,
       conflicts,
-      rejected
+      rejected,
+      unprocessed
     };
   }
 

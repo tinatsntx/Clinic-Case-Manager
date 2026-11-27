@@ -257,7 +257,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL case sync feed epoch and xmax", () => 
     }
   }, 15_000);
 
-  it("preserves committed writes and rejects remaining items after a mid-batch publication", async () => {
+  it("preserves committed writes and leaves remaining items unprocessed after a mid-batch publication", async () => {
     const [first, second, third] = [freshCase(), freshCase(), freshCase()];
     const { feedEpoch: baseFeedEpoch } = await store.readSyncFeedEpoch();
     let publishedEpoch: string | undefined;
@@ -288,8 +288,9 @@ describe.skipIf(!databaseUrl)("PostgreSQL case sync feed epoch and xmax", () => 
       nextCursor: null,
       accepted: [{ stableId: first.sync.stableId, status: "inserted" }],
       conflicts: [],
-      rejected: [second, third].map(item => ({
-        stableId: item.sync.stableId, operation: "upsert", error: "cursor_reset"
+      rejected: [],
+      unprocessed: [second, third].map(item => ({
+        stableId: item.sync.stableId, operation: "upsert", reason: "feed_epoch_changed"
       }))
     });
     expect(await store.getCase(first.sync.stableId)).not.toBeNull();

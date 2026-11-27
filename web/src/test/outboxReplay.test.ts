@@ -97,6 +97,7 @@ function makeFakeApiClient(createCase: (envelope: CDLCaseSyncEnvelope) => Promis
     createCase: vi.fn().mockImplementation(createCase),
     updateCase: vi.fn(),
     deleteCase: vi.fn(),
+    unarchiveCase: vi.fn(),
     syncSince: vi.fn(),
     auditForCase: vi.fn(),
     listSyncConflictAudit: vi.fn(),

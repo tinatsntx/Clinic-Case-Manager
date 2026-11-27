@@ -11,6 +11,8 @@ export type AppRoute =
   | { name: "detail"; id: string }
   | { name: "new" }
   | { name: "edit"; id: string }
+  | { name: "archived" }
+  | { name: "archived-detail"; id: string }
   | { name: "import" }
   | { name: "sync-review" }
   | { name: "device-records" }
@@ -36,8 +38,11 @@ export function routeFromLocation(pathname: string, search = ""): AppRoute {
   const normalizedPath = pathname.replace(/\/+$/u, "") || "/";
   const caseDetailMatch = normalizedPath.match(/^\/cases\/([^/]+)$/u);
   const caseEditMatch = normalizedPath.match(/^\/cases\/([^/]+)\/edit$/u);
+  const archivedDetailMatch = normalizedPath.match(/^\/cases\/archived\/([^/]+)$/u);
 
   if (normalizedPath === "/cases/new") return { name: "new" };
+  if (normalizedPath === "/cases/archived") return { name: "archived" };
+  if (archivedDetailMatch) return { name: "archived-detail", id: decodeURIComponent(archivedDetailMatch[1]) };
   if (caseEditMatch) return { name: "edit", id: decodeURIComponent(caseEditMatch[1]) };
   if (caseDetailMatch) return { name: "detail", id: decodeURIComponent(caseDetailMatch[1]) };
 
@@ -105,6 +110,10 @@ export function pathForRoute(route: AppRoute): string {
       return "/cases/new";
     case "edit":
       return `/cases/${encodeURIComponent(route.id)}/edit`;
+    case "archived":
+      return "/cases/archived";
+    case "archived-detail":
+      return `/cases/archived/${encodeURIComponent(route.id)}`;
     case "lab":
       return "/lab";
     case "doctors":

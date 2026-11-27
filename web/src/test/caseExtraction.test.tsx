@@ -73,6 +73,7 @@ function makeApiClient(overrides: Partial<ReturnType<typeof createApiClient>> = 
     createCase: vi.fn().mockImplementation((p: unknown) => Promise.resolve(p)),
     updateCase: vi.fn().mockResolvedValue(null),
     deleteCase: vi.fn().mockResolvedValue(null),
+    unarchiveCase: vi.fn().mockResolvedValue(null),
     syncSince: vi.fn().mockResolvedValue([]),
     auditForCase: vi.fn().mockResolvedValue([]),
     listSyncConflictAudit: vi.fn().mockResolvedValue([]),

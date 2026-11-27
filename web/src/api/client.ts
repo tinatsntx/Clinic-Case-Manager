@@ -81,6 +81,8 @@ export interface ApiClient {
   createCase(payload: CDLCaseSyncEnvelope, init?: Pick<RequestInit, "signal">): Promise<CDLCaseSyncEnvelope>;
   updateCase(id: string, payload: CDLCaseSyncEnvelope): Promise<CDLCaseSyncEnvelope>;
   deleteCase(id: string): Promise<CDLCaseSyncEnvelope>;
+  /** Admin only. `baseSyncVersion` must equal the archived case's current `syncVersion`. */
+  unarchiveCase(id: string, baseSyncVersion: number): Promise<CDLCaseSyncEnvelope>;
   syncSince(since?: string): Promise<CDLCaseSyncEnvelope[]>;
   auditForCase(id: string): Promise<AuditEvent[]>;
   listSyncConflictAudit(): Promise<AuditEvent[]>;
@@ -2289,6 +2291,11 @@ export function createApiClient({
         body: JSON.stringify(payload)
       }),
     deleteCase: (id) => request<CDLCaseSyncEnvelope>(`/v1/cdl-cases/${id}`, { method: "DELETE" }),
+    unarchiveCase: (id, baseSyncVersion) =>
+      request<CDLCaseSyncEnvelope>(`/v1/cdl-cases/${encodeURIComponent(id)}/unarchive`, {
+        method: "POST",
+        body: JSON.stringify({ baseSyncVersion })
+      }),
     syncSince: async (since) =>
       (await request<{ data: CDLCaseSyncEnvelope[] }>(`/v1/sync/cdl-cases${since ? `?since=${encodeURIComponent(since)}` : ""}`))
         .data,

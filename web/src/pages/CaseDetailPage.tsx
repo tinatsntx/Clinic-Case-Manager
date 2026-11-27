@@ -1,7 +1,9 @@
 import { AlertCircle, Archive, CalendarClock, CheckCircle2, ClipboardList, Edit3, Fingerprint, PackageCheck, Printer, RotateCcw, Truck, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { useAuth } from "../auth/AuthContext";
+import { CaseActivityList } from "../components/CaseActivityList";
 import { StatusPill } from "../components/StatusPill";
+import { sourceLabel } from "../domain/caseActivityLabels";
 import {
   hasCdlQualityIssues,
   isAtCdlCase,
@@ -99,80 +101,6 @@ function TimelineStep({
       <strong>{compactDate(value)}</strong>
     </div>
   );
-}
-
-function sourceLabel(value: string | null): string {
-  const normalized = (value ?? "").trim().toLowerCase();
-  if (!normalized) return "System";
-  if (normalized.includes("iphone") && normalized.includes("import")) return "iPhone backup import";
-  if (normalized.includes("import")) return "iPhone backup import";
-  if (normalized.includes("iphone") || normalized === "iphone") return "iPhone sync";
-  if (normalized.includes("web") || normalized === "chrome-web-app") return "Web app";
-  if (normalized.includes("admin")) return "Admin cleanup";
-  if (normalized.includes("backup") || normalized.includes("restore")) return "Backup restore";
-  if (normalized.includes("seed")) return "Synthetic seed";
-  return "System";
-}
-
-function actionLabel(event: AuditEvent): string {
-  if (event.action === "create") return "Web user created case";
-  if (event.action === "update" || event.action === "batch_update") return "Web user updated case";
-  if (event.action === "soft_delete" || event.action === "iphone_sync_archive") return "Case archived";
-  if (event.action === "iphone_backup_import") return "Case imported from iPhone backup";
-  if (event.action === "iphone_sync_pull") return "iPhone sync pulled web changes";
-  if (event.action === "iphone_sync_push") return "iPhone sync uploaded changes";
-  if (event.action === "iphone_sync_conflict") return "iPhone sync found a conflict";
-  if (event.action.startsWith("iphone_import_session")) return "iPhone backup session updated";
-  return "Case activity recorded";
-}
-
-function fieldLabel(value: string): string {
-  const safeLabels: Record<string, string> = {
-    caseDate: "case date",
-    direction: "direction",
-    status: "status",
-    providerName: "provider",
-    caseType: "case type",
-    priority: "priority",
-    labName: "lab",
-    doctorCaseId: "doctor case ID",
-    digitalCase: "digital case",
-    deliveryMode: "delivery mode",
-    product: "product",
-    tooth: "tooth",
-    shade: "shade",
-    shipDate: "ship date",
-    estimatedArrivalAtCdl: "estimated arrival",
-    requestedReturnDate: "requested return",
-    nextWalkoverDate: "next walkover",
-    sentToCdlAt: "sent to CDL",
-    receivedFromCdlAt: "received from CDL",
-    completedAt: "completed",
-    cdlLastStatusRequestSentAt: "last CDL status request",
-    cdlFollowUpResponseSummary: "CDL response summary",
-    cdlPromisedReturnDate: "CDL promised return",
-    cdlFollowUpAfterDate: "CDL recheck date",
-    cdlFollowUpRecordedAt: "CDL response recorded",
-    cdlPartialReturnRecords: "CDL component returns",
-    needsReview: "review flag",
-    deletedAt: "archive status",
-    syncVersion: "sync version",
-    pulledCases: "pulled case count",
-    pulledTombstones: "pulled archive count",
-    accepted: "accepted change count",
-    conflicts: "conflict count",
-    rejected: "rejected change count",
-    dryRunSummary: "dry-run summary",
-    commitSummary: "commit summary",
-    expiresAt: "expiration",
-    usedAt: "used time"
-  };
-  return safeLabels[value] ?? value.replace(/([A-Z])/g, " $1").toLowerCase();
-}
-
-function fieldSummary(fields: string[]): string {
-  if (!fields.length) return "No field changes";
-  return fields.slice(0, 6).map(fieldLabel).join(", ");
 }
 
 function PacketReadinessPanel({
@@ -519,22 +447,7 @@ export function CaseDetailPage({
           <Field label="Conflict review" value={item.sync.conflict ? "Needs review" : "No"} />
         </div>
         {auditError ? <div className="activity-warning">{auditError}</div> : null}
-        {auditEvents.length ? (
-          <div className="audit-list activity-list">
-            {auditEvents.slice(0, 10).map((event) => (
-              <div key={event.id}>
-                <strong>{actionLabel(event)}</strong>
-                <span>
-                  {sourceLabel(event.sourceClient)} - {event.role}
-                </span>
-                <small>{formatDate(event.timestamp)}</small>
-                <small>{fieldSummary(event.changedFields)}</small>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="empty-state">No sync activity recorded yet.</div>
-        )}
+        <CaseActivityList events={auditEvents} />
       </section>
     </div>
   );

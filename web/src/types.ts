@@ -414,6 +414,7 @@ export interface AuditEvent {
     | "create"
     | "update"
     | "soft_delete"
+    | "soft_restore"
     | "batch_create"
     | "batch_update"
     | "iphone_backup_import"

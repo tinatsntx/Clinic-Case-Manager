@@ -313,6 +313,7 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     createCase: vi.fn().mockImplementation((payload: CDLCaseSyncEnvelope) => Promise.resolve(payload)),
     updateCase: vi.fn().mockImplementation((_id: string, payload: CDLCaseSyncEnvelope) => Promise.resolve({ ...payload, sync: { ...payload.sync, syncVersion: 2 } })),
     deleteCase: vi.fn().mockResolvedValue(cases[0]),
+    unarchiveCase: vi.fn().mockImplementation((id: string) => Promise.resolve(cases.find((item) => item.record.id === id) ?? cases[0])),
     syncSince: vi.fn().mockResolvedValue(cases),
     auditForCase: vi.fn().mockResolvedValue([
       {
@@ -4784,7 +4785,7 @@ describe("Clinic Case Manager web app", () => {
     });
     render(<App apiClient={api} initialSession={adminSession} />);
     await openAtCdlCaseDetail();
-    await userEvent.click(screen.getByRole("button", { name: /Archive/i }));
+    await userEvent.click(screen.getByRole("button", { name: "Archive" }));
     await waitFor(() => expect(api.deleteCase).toHaveBeenCalledTimes(1));
 
     await signInAnotherAccountOnDashboard(secondOperatorId);
@@ -4931,7 +4932,295 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(screen.getByRole("button", { name: "SYNTHETIC, S0000" }));
     const detail = await screen.findByText("Sync / Activity");
     expect(detail).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Archive/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Archive" })).toBeInTheDocument();
+  });
+
+  describe("archived cases", () => {
+    const archivedCaseId = "00000000-0000-0000-0000-000000000181";
+    const archivedCase: CDLCaseSyncEnvelope = {
+      ...cases[0],
+      record: {
+        ...cases[0].record,
+        id: archivedCaseId,
+        patientIdentifier: "SYNTHETIC, ARCHIVED A",
+        doctorCaseId: "SYN-CASE-181"
+      },
+      sync: {
+        ...cases[0].sync,
+        stableId: archivedCaseId,
+        syncVersion: 5,
+        updatedAt: "2026-05-27T10:00:00.000Z",
+        deletedAt: "2026-05-27T10:00:00.000Z",
+        updateSource: "iphone",
+        sourceDeviceId: "iphone-synthetic-1"
+      }
+    };
+    const restoredCase: CDLCaseSyncEnvelope = {
+      ...archivedCase,
+      sync: { ...archivedCase.sync, syncVersion: 6, deletedAt: null, updateSource: "web", updatedAt: "2026-05-28T10:00:00.000Z" }
+    };
+    const phoneArchiveEvent = {
+      id: "00000000-0000-0000-0000-000000000981",
+      actorId: "synthetic-operator",
+      role: "operator" as const,
+      action: "iphone_sync_archive" as const,
+      recordId: archivedCaseId,
+      sourceClient: "iphone-sync",
+      timestamp: "2026-05-27T10:00:00.000Z",
+      changedFields: ["deletedAt", "baseSyncVersion:4", "syncVersion:5", "clientId:iphone-synthetic-1"]
+    };
+    const restoreEvent = {
+      id: "00000000-0000-0000-0000-000000000982",
+      actorId: "synthetic-admin",
+      role: "admin" as const,
+      action: "soft_restore" as const,
+      recordId: archivedCaseId,
+      sourceClient: "web",
+      timestamp: "2026-05-28T10:00:00.000Z",
+      changedFields: ["deletedAt"]
+    };
+
+    function staleConflict(serverRecord: CDLCaseSyncEnvelope) {
+      return new ApiError(409, {
+        code: "sync_conflict",
+        stableId: archivedCaseId,
+        serverSyncVersion: serverRecord.sync.syncVersion,
+        clientBaseSyncVersion: 5,
+        conflictingFields: ["deletedAt"],
+        serverRecord,
+        attemptedRecord: archivedCase,
+        resolutionRequired: true
+      });
+    }
+
+    function makeArchiveApi(overrides: Partial<ApiClient> = {}) {
+      let restored = false;
+      return makeApi({
+        syncSince: vi.fn().mockResolvedValue([...cases, archivedCase]),
+        listCases: vi.fn().mockImplementation(() => Promise.resolve(restored ? [...cases, restoredCase] : cases)),
+        getCase: vi.fn().mockImplementation((id: string) =>
+          Promise.resolve(id === archivedCaseId ? restoredCase : cases.find((item) => item.record.id === id) ?? cases[0])
+        ),
+        auditForCase: vi.fn().mockImplementation((id: string) =>
+          Promise.resolve(id === archivedCaseId ? (restored ? [phoneArchiveEvent, restoreEvent] : [phoneArchiveEvent]) : [])
+        ),
+        unarchiveCase: vi.fn().mockImplementation(() => {
+          restored = true;
+          return Promise.resolve(restoredCase);
+        }),
+        ...overrides
+      });
+    }
+
+    async function openArchivedCase() {
+      await screen.findByText("CDL Dashboard");
+      await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: /Archived Cases/ }));
+      const list = await screen.findByRole("region", { name: "Archived cases" });
+      await userEvent.click(await within(list).findByRole("button", { name: "SYNTHETIC, ARCHIVED A" }));
+      await screen.findByText("Archived - read only");
+    }
+
+    it("lists only archived cases and shows a read-only history with readable iPhone archive evidence", async () => {
+      const api = makeArchiveApi();
+      render(<App apiClient={api} initialSession={adminSession} />);
+      await screen.findByText("CDL Dashboard");
+      await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: /Archived Cases/ }));
+      const list = await screen.findByRole("region", { name: "Archived cases" });
+      expect(await within(list).findByRole("button", { name: "SYNTHETIC, ARCHIVED A" })).toBeInTheDocument();
+      expect(within(list).queryByText("SYNTHETIC, S0000")).not.toBeInTheDocument();
+      expect(window.location.pathname).toBe("/cases/archived");
+
+      await userEvent.click(within(list).getByRole("button", { name: "SYNTHETIC, ARCHIVED A" }));
+      expect(await screen.findByText("Archived - read only")).toBeInTheDocument();
+      expect(window.location.pathname).toBe(`/cases/archived/${archivedCaseId}`);
+      expect(await screen.findByText("Archived from iPhone")).toBeInTheDocument();
+      expect(screen.getByText("archive status, from version 4 to 5")).toBeInTheDocument();
+      expect(screen.queryByText(/iphone-synthetic-1/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/client id/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Unarchive/ })).toBeInTheDocument();
+      expect(api.getCase).not.toHaveBeenCalledWith(archivedCaseId);
+      expect(api.auditForCase).toHaveBeenCalledWith(archivedCaseId);
+    });
+
+    it("unarchives at the current version, refreshes, and opens the active case", async () => {
+      const api = makeArchiveApi();
+      render(<App apiClient={api} initialSession={adminSession} />);
+      await openArchivedCase();
+      vi.mocked(api.listCases).mockClear();
+
+      await userEvent.click(screen.getByRole("button", { name: /Unarchive/ }));
+
+      await waitFor(() => expect(window.location.pathname).toBe(`/cases/${archivedCaseId}`));
+      expect(api.unarchiveCase).toHaveBeenCalledTimes(1);
+      expect(api.unarchiveCase).toHaveBeenCalledWith(archivedCaseId, 5);
+      expect(api.listCases).toHaveBeenCalled();
+      expect(await screen.findByRole("heading", { name: "SYNTHETIC, ARCHIVED A" })).toBeInTheDocument();
+      expect(await screen.findByText("Case restored")).toBeInTheDocument();
+      expect(screen.queryByText("Archived - read only")).not.toBeInTheDocument();
+    });
+
+    it("shows a stale unarchive as a sync conflict and retries with the server version", async () => {
+      const serverRecord: CDLCaseSyncEnvelope = { ...archivedCase, sync: { ...archivedCase.sync, syncVersion: 6 } };
+      const api = makeArchiveApi();
+      vi.mocked(api.unarchiveCase).mockRejectedValueOnce(staleConflict(serverRecord));
+      render(<App apiClient={api} initialSession={adminSession} />);
+      await openArchivedCase();
+
+      await userEvent.click(screen.getByRole("button", { name: /Unarchive/ }));
+
+      const alert = await screen.findByRole("alert");
+      expect(within(alert).getByText("Sync conflict")).toBeInTheDocument();
+      expect(within(alert).getByText(/Server version 6 no longer matches base version 5\. Review fields: archive status\./)).toBeInTheDocument();
+      expect(within(alert).getByText(/still archived/)).toBeInTheDocument();
+      expect(window.location.pathname).toBe(`/cases/archived/${archivedCaseId}`);
+      expect(screen.queryByText(/Unarchive failed/)).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole("button", { name: /Unarchive/ }));
+      await waitFor(() => expect(window.location.pathname).toBe(`/cases/${archivedCaseId}`));
+      expect(api.unarchiveCase).toHaveBeenNthCalledWith(1, archivedCaseId, 5);
+      expect(api.unarchiveCase).toHaveBeenNthCalledWith(2, archivedCaseId, 6);
+    });
+
+    it("offers the active case when the conflict shows it was already restored", async () => {
+      const api = makeArchiveApi();
+      vi.mocked(api.unarchiveCase).mockRejectedValueOnce(staleConflict(restoredCase));
+      render(<App apiClient={api} initialSession={adminSession} />);
+      await openArchivedCase();
+
+      await userEvent.click(screen.getByRole("button", { name: /Unarchive/ }));
+
+      expect(await screen.findByText(/no longer archived/)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Unarchive/ })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Open active case" }));
+      await waitFor(() => expect(window.location.pathname).toBe(`/cases/${archivedCaseId}`));
+    });
+
+    it("reports a rejected unarchive without leaving the archived view", async () => {
+      const api = makeArchiveApi({ unarchiveCase: vi.fn().mockRejectedValue(new ApiError(403, { error: "insufficient_role" })) });
+      render(<App apiClient={api} initialSession={adminSession} />);
+      await openArchivedCase();
+
+      await userEvent.click(screen.getByRole("button", { name: /Unarchive/ }));
+
+      expect(await screen.findByText("Unarchive failed. Check your role and backend connection.")).toBeInTheDocument();
+      expect(window.location.pathname).toBe(`/cases/archived/${archivedCaseId}`);
+      expect(screen.getByRole("button", { name: /Unarchive/ })).toBeEnabled();
+    });
+
+    it.each([
+      ["operator", operatorSession],
+      ["viewer", viewerSession]
+    ] as const)("hides archived cases and Unarchive from a %s", async (_role, session) => {
+      const api = makeArchiveApi();
+      window.history.replaceState({}, "", `/cases/archived/${archivedCaseId}`);
+      render(<App apiClient={api} initialSession={session} />);
+
+      expect(await screen.findByText("Archived cases are available to admins only.")).toBeInTheDocument();
+      expect(within(screen.getByRole("navigation", { name: "Primary" })).queryByRole("button", { name: /Archived Cases/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Unarchive/ })).not.toBeInTheDocument();
+      expect(screen.queryByText("SYNTHETIC, ARCHIVED A")).not.toBeInTheDocument();
+      expect(api.syncSince).not.toHaveBeenCalled();
+      expect(api.unarchiveCase).not.toHaveBeenCalled();
+    });
+
+    it.each(["succeeds", "conflicts", "fails"] as const)("an Unarchive that %s after another account signs in leaves that account on its dashboard", async (outcome) => {
+      const secondOperatorId = "synthetic-operator-b";
+      let settleUnarchive!: () => void;
+      const api = makeArchiveApi({
+        me: vi.fn().mockResolvedValue({ id: secondOperatorId, role: "operator", authMode: "dev" }),
+        unarchiveCase: vi.fn().mockImplementationOnce(() => new Promise<CDLCaseSyncEnvelope>((resolve, reject) => {
+          settleUnarchive = () => {
+            if (outcome === "succeeds") resolve(restoredCase);
+            else if (outcome === "conflicts") reject(staleConflict({ ...archivedCase, sync: { ...archivedCase.sync, syncVersion: 6 } }));
+            else reject(new ApiError(403, { error: "insufficient_role" }));
+          };
+        }))
+      });
+      render(<App apiClient={api} initialSession={adminSession} />);
+      await openArchivedCase();
+      await userEvent.click(screen.getByRole("button", { name: /Unarchive/ }));
+      await waitFor(() => expect(api.unarchiveCase).toHaveBeenCalledTimes(1));
+
+      await signInAnotherAccountOnDashboard(secondOperatorId);
+      const pathOnDashboard = window.location.pathname;
+      vi.mocked(api.listCases).mockClear();
+      vi.mocked(api.auditForCase).mockClear();
+      vi.mocked(api.getCase).mockClear();
+
+      await flushLateWork(settleUnarchive);
+
+      expect(window.location.pathname).toBe(pathOnDashboard);
+      expect(screen.getByText("CDL Dashboard")).toBeInTheDocument();
+      expect(screen.queryByText("Sync conflict")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Unarchive failed/)).not.toBeInTheDocument();
+      expect(screen.queryByText("SYNTHETIC, ARCHIVED A")).not.toBeInTheDocument();
+      expect(api.listCases).not.toHaveBeenCalled();
+      expect(api.auditForCase).not.toHaveBeenCalled();
+      expect(api.getCase).not.toHaveBeenCalled();
+    });
+  });
+
+  it("posts unarchive with only the base version through the guarded request path", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      text: () => Promise.resolve(JSON.stringify(cases[0]))
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createApiClient({
+      baseUrl: "https://backend.synthetic.invalid",
+      devAuthEnabled: true,
+      authMode: "token",
+      getSession: () => adminSession
+    });
+
+    await expect(client.unarchiveCase(cases[0].record.id, 4)).resolves.toEqual(cases[0]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`https://backend.synthetic.invalid/v1/cdl-cases/${cases[0].record.id}/unarchive`);
+    expect(init.method).toBe("POST");
+    expect(init.credentials).toBe("omit");
+    expect(JSON.parse(String(init.body))).toEqual({ baseSyncVersion: 4 });
+    expect((init.headers as Headers).get("Content-Type")).toBe("application/json");
+  });
+
+  it("surfaces a 409 unarchive conflict body and refuses an expired session before sending", async () => {
+    const conflictBody = {
+      code: "sync_conflict",
+      stableId: cases[0].record.id,
+      serverSyncVersion: 5,
+      clientBaseSyncVersion: 4,
+      conflictingFields: ["deletedAt"],
+      serverRecord: cases[0],
+      attemptedRecord: cases[0],
+      resolutionRequired: true
+    };
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 409,
+      text: () => Promise.resolve(JSON.stringify(conflictBody))
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    let session: Session = adminSession;
+    const onSessionExpired = vi.fn();
+    const client = createApiClient({
+      baseUrl: "https://backend.synthetic.invalid",
+      devAuthEnabled: true,
+      authMode: "token",
+      getSession: () => session,
+      onSessionExpired
+    });
+
+    const conflict = await client.unarchiveCase(cases[0].record.id, 4).catch((error: unknown) => error);
+    expect(conflict).toBeInstanceOf(ApiError);
+    expect((conflict as ApiError).status).toBe(409);
+    expect((conflict as ApiError).body).toEqual(conflictBody);
+
+    session = { ...adminSession, expiresAt: Math.floor(Date.now() / 1000) - 60 };
+    await expect(client.unarchiveCase(cases[0].record.id, 5)).rejects.toBeInstanceOf(apiModule.SessionExpiredError);
+    expect(onSessionExpired).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("shows admin-only iPhone backup import flow with safe summaries", async () => {

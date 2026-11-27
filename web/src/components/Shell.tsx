@@ -1,4 +1,4 @@
-import { Activity, ChartBar, ClipboardCheck, ClipboardList, FileText, GitMerge, LogOut, Microscope, Plus, Settings, ShieldCheck, Smartphone, Stethoscope, Upload, Users } from "lucide-react";
+import { Activity, ArchiveRestore, ChartBar, ClipboardCheck, ClipboardList, FileText, GitMerge, LogOut, Microscope, Plus, Settings, ShieldCheck, Smartphone, Stethoscope, Upload, Users } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import type { AppRoute } from "../routes/routes";
 import type { CurrentOverdueResolution } from "../domain/cdlOverdueSource";
@@ -13,6 +13,7 @@ export function Shell({
   onRefresh,
   canCreate,
   canImport,
+  canViewArchived = false,
   cases,
   health,
   stale,
@@ -35,6 +36,7 @@ export function Shell({
   onRefresh: () => void;
   canCreate: boolean;
   canImport: boolean;
+  canViewArchived?: boolean;
   cases: CDLCaseSyncEnvelope[];
   health: HealthResponse | null;
   stale: boolean;
@@ -175,6 +177,15 @@ export function Shell({
                 onClick={() => setRoute({ name: "import" })}
               >
                 <Upload size={18} /> Import Backup
+              </button>
+            ) : null}
+            {canViewArchived ? (
+              <button
+                className={route.name === "archived" || route.name === "archived-detail" ? "active" : ""}
+                aria-current={route.name === "archived" || route.name === "archived-detail" ? "page" : undefined}
+                onClick={() => setRoute({ name: "archived" })}
+              >
+                <ArchiveRestore size={18} /> Archived Cases
               </button>
             ) : null}
           </div>

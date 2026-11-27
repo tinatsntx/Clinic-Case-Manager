@@ -38,6 +38,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { CaseListPage } from "./pages/CaseListPage";
 import { CaseDetailPage } from "./pages/CaseDetailPage";
 import { CaseFormPage } from "./pages/CaseFormPage";
+import { ArchivedCaseDetailPage, ArchivedCasesPage, type ArchivedCasesLoadStatus } from "./pages/ArchivedCasesPage";
 import { DoctorsPage } from "./pages/DoctorsPage";
 import { ExecutiveReportPage } from "./pages/ExecutiveReportPage";
 import { ImportPage } from "./pages/ImportPage";
@@ -351,6 +352,15 @@ function ClinicAppContent({
   const [syncConflictEvents, setSyncConflictEvents] = useState<AuditEvent[]>([]);
   const [syncConflictError, setSyncConflictError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<ConflictResponse | null>(null);
+  // Admin-only archive view. Archived cases are read from the full sync listing
+  // (GET /v1/sync/cdl-cases), the only read route that returns archived envelopes.
+  const [archivedCases, setArchivedCases] = useState<CDLCaseSyncEnvelope[]>([]);
+  const [archivedStatus, setArchivedStatus] = useState<ArchivedCasesLoadStatus>("loading");
+  const [archivedReload, setArchivedReload] = useState(0);
+  const [archivedAuditEvents, setArchivedAuditEvents] = useState<AuditEvent[]>([]);
+  const [archivedAuditError, setArchivedAuditError] = useState<string | null>(null);
+  const [unarchiveConflict, setUnarchiveConflict] = useState<{ caseId: string; conflict: ConflictResponse } | null>(null);
+  const [unarchivingId, setUnarchivingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null);
@@ -530,7 +540,7 @@ function ClinicAppContent({
     setTurnaroundSettings(sanitized);
   }, []);
   const routeScrollKey =
-    route.name === "detail" || route.name === "edit" ? `${route.name}:${route.id}` :
+    route.name === "detail" || route.name === "edit" || route.name === "archived-detail" ? `${route.name}:${route.id}` :
     route.name === "cases" ? `${route.name}:${route.filter ?? ""}` :
     route.name;
 
@@ -851,6 +861,41 @@ function ClinicAppContent({
   }, [apiClient, ownsScope, route]);
 
   useEffect(() => {
+    setArchivedAuditEvents([]);
+    setArchivedAuditError(null);
+    setUnarchiveConflict(null);
+    if ((route.name !== "archived" && route.name !== "archived-detail") || !canArchive) return;
+    let active = true;
+    const isCurrent = () => active && ownsScope() && routeRef.current === route;
+    const detailId = route.name === "archived-detail" ? route.id : null;
+    setArchivedStatus("loading");
+    void (async () => {
+      try {
+        const all = await apiClient.syncSince();
+        if (!isCurrent()) return;
+        setArchivedCases(all.filter((item) => Boolean(item.sync.deletedAt)));
+        setArchivedStatus("loaded");
+      } catch {
+        if (!isCurrent()) return;
+        setArchivedCases([]);
+        setArchivedStatus("failed");
+        return;
+      }
+      if (!detailId) return;
+      try {
+        // Case history stays readable after archive; GET /v1/cdl-cases/:id does not.
+        const audit = await apiClient.auditForCase(detailId);
+        if (!isCurrent()) return;
+        setArchivedAuditEvents(audit);
+      } catch {
+        if (!isCurrent()) return;
+        setArchivedAuditError("Could not load activity. Case data is still available.");
+      }
+    })();
+    return () => { active = false; };
+  }, [apiClient, archivedReload, canArchive, ownsScope, route]);
+
+  useEffect(() => {
     if (
       (route.name === "detail" || route.name === "edit") &&
       caseProofPacketReadinessEnabled
@@ -1150,6 +1195,55 @@ function ClinicAppContent({
     } catch {
       if (!ownsScope()) return;
       setError("Archive failed. Check your role and backend connection.");
+    }
+  }
+
+  async function unarchiveCase(item: CDLCaseSyncEnvelope) {
+    if (!ownsScope() || !canArchive || unarchivingId) return;
+    const id = item.record.id;
+    const startedOnRoute = routeRef.current;
+    const stillOnRoute = () => ownsScope() && routeRef.current === startedOnRoute;
+    setUnarchivingId(id);
+    setUnarchiveConflict(null);
+    setError(null);
+    try {
+      const restored = await apiClient.unarchiveCase(id, item.sync.syncVersion);
+      if (!ownsScope()) return;
+      setUnarchivingId(null);
+      setArchivedCases((current) => current.filter((candidate) => candidate.record.id !== id));
+      await refresh();
+      if (!ownsScope()) return;
+      if (stillOnRoute()) setRoute({ name: "detail", id: restored.record.id });
+    } catch (err) {
+      if (!ownsScope()) return;
+      setUnarchivingId(null);
+      if (err instanceof ApiError && isConflict(err.body)) {
+        const conflictBody = err.body;
+        const serverRecord = conflictBody.serverRecord;
+        const stillArchived = Boolean(serverRecord?.sync.deletedAt);
+        // Keep the server's current version so a retry sends it.
+        setArchivedCases((current) =>
+          stillArchived
+            ? current.map((candidate) => (candidate.record.id === id ? serverRecord : candidate))
+            : current.filter((candidate) => candidate.record.id !== id)
+        );
+        if (stillOnRoute()) setUnarchiveConflict({ caseId: id, conflict: conflictBody });
+        if (!stillArchived) {
+          await refresh();
+          return;
+        }
+        if (!stillOnRoute()) return;
+        try {
+          const audit = await apiClient.auditForCase(id);
+          if (!stillOnRoute()) return;
+          setArchivedAuditEvents(audit);
+          setArchivedAuditError(null);
+        } catch {
+          if (stillOnRoute()) setArchivedAuditError("Could not load activity. Case data is still available.");
+        }
+        return;
+      }
+      if (stillOnRoute()) setError("Unarchive failed. Check your role and backend connection.");
     }
   }
 
@@ -1573,6 +1667,37 @@ function ClinicAppContent({
         />
       </Suspense>
     );
+  } else if (route.name === "archived") {
+    page = (
+      <ArchivedCasesPage
+        cases={archivedCases}
+        status={archivedStatus}
+        onOpenCase={(id) => setRoute({ name: "archived-detail", id })}
+        onRetry={() => setArchivedReload((value) => value + 1)}
+      />
+    );
+  } else if (route.name === "archived-detail") {
+    const archivedItem = archivedCases.find((item) => item.record.id === route.id) ?? null;
+    const routeConflict = unarchiveConflict?.caseId === route.id ? unarchiveConflict.conflict : null;
+    const activeCaseId =
+      cases.some((item) => item.record.id === route.id) ||
+      (routeConflict !== null && !routeConflict.serverRecord?.sync.deletedAt)
+        ? route.id
+        : null;
+    page = (
+      <ArchivedCaseDetailPage
+        item={archivedItem}
+        status={archivedStatus}
+        auditEvents={archivedAuditEvents}
+        auditError={archivedAuditError}
+        conflict={routeConflict}
+        unarchiving={unarchivingId === route.id}
+        activeCaseId={activeCaseId}
+        onUnarchive={(item) => void unarchiveCase(item)}
+        onBack={() => setRoute({ name: "archived" })}
+        onOpenActiveCase={(id) => setRoute({ name: "detail", id })}
+      />
+    );
   } else {
     page = selectedCase ? (
       <CaseDetailPage
@@ -1599,6 +1724,7 @@ function ClinicAppContent({
       onRefresh={liveRefresh.refreshNow}
       canCreate={canEdit}
       canImport={canArchive}
+      canViewArchived={canArchive}
       cases={cases}
       health={health}
       stale={stale}

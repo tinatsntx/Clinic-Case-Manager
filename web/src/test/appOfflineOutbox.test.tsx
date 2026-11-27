@@ -127,6 +127,7 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     createCase: vi.fn().mockImplementation((payload: CDLCaseSyncEnvelope) => Promise.resolve(payload)),
     updateCase: vi.fn().mockImplementation((_id: string, payload: CDLCaseSyncEnvelope) => Promise.resolve(payload)),
     deleteCase: vi.fn().mockResolvedValue(syntheticCase),
+    unarchiveCase: vi.fn().mockResolvedValue(syntheticCase),
     syncSince: vi.fn().mockResolvedValue([]),
     auditForCase: vi.fn().mockResolvedValue([]),
     listSyncConflictAudit: vi.fn().mockResolvedValue([]),

@@ -478,12 +478,12 @@ struct WebCDLSyncConflictResolutionService {
         in context: ModelContext
     ) async throws -> WebCDLSyncConflictResolutionResult {
         var state = stateStore.load()
-        guard state.pendingItems.contains(where: { $0.stableId == stableId }) else {
+        guard let reviewed = state.pendingItems.first(where: { $0.stableId == stableId }) else {
             return missingConflictResult(state: state)
         }
 
         let needsTargetedPull = state.rebaselineReviewStableIds.contains(stableId) ||
-            state.pendingItems.contains { $0.stableId == stableId && $0.reason == "server_missing_after_rebaseline" }
+            reviewed.reason == "server_missing_after_rebaseline"
         let prePushPull: WebCDLSyncPullResponse
         if needsTargetedPull {
             prePushPull = try await pullSelectedCase(stableId, state: state)
@@ -497,14 +497,47 @@ struct WebCDLSyncConflictResolutionService {
             return missingConflictResult(state: state)
         }
 
+        if needsTargetedPull, pending != reviewed {
+            return WebCDLSyncConflictResolutionResult(
+                outcome: .newConflict(pending.reason),
+                message: "The conflict changed while checking the web. Review it again before resolving.",
+                pendingItemsRemaining: state.pendingItems.count,
+                accepted: 0,
+                conflicts: 1,
+                rejected: 0
+            )
+        }
+
         let key = Self.key(for: stableId)
         let localRows = try Self.localRowsByStableId(in: context)
         let missingAfterReplay = pending.reason == "server_missing_after_rebaseline"
         let baseSyncVersion: Int?
-        if needsTargetedPull {
-            baseSyncVersion = prePushPull.cases.last { $0.sync.stableId == stableId }?.sync.syncVersion ??
-                prePushPull.tombstones.last { $0.stableId == stableId }?.syncVersion ??
-                (missingAfterReplay && !prePushPull.hasMore ? 0 : nil)
+        if missingAfterReplay {
+            // A re-send is a create. An existing server copy must go through conflict review.
+            baseSyncVersion = 0
+        } else if needsTargetedPull {
+            if let tombstone = prePushPull.tombstones.last(where: { $0.stableId == stableId }) {
+                return try recordPrePushConflict(WebCDLSyncApplyConflict(
+                    stableId: stableId,
+                    operation: .archive,
+                    reason: "server_archive_waiting_for_local_review",
+                    serverSyncVersion: tombstone.syncVersion,
+                    localBaseSyncVersion: pending.localBaseSyncVersion,
+                    fieldNamesChanged: ["deletedAt"]
+                ), state: &state)
+            }
+            let pulledVersion = prePushPull.cases.last { $0.sync.stableId == stableId }?.sync.syncVersion
+            if let pulledVersion, pulledVersion != pending.serverSyncVersion {
+                return try recordPrePushConflict(WebCDLSyncApplyConflict(
+                    stableId: stableId,
+                    operation: .upsert,
+                    reason: "rebaseline_version_needs_review",
+                    serverSyncVersion: pulledVersion,
+                    localBaseSyncVersion: pending.localBaseSyncVersion
+                ), state: &state)
+            }
+            // A selected pull can omit a row behind the snapshot fence.
+            baseSyncVersion = pulledVersion == nil ? nil : pending.serverSyncVersion
         } else {
             baseSyncVersion = pending.serverSyncVersion ??
                 state.changeLedger[key]?.lastKnownServerSyncVersion ??
@@ -680,6 +713,28 @@ struct WebCDLSyncConflictResolutionService {
             accepted: response.accepted.count,
             conflicts: response.conflicts.count,
             rejected: response.rejected.count
+        )
+    }
+
+    private func recordPrePushConflict(
+        _ conflict: WebCDLSyncApplyConflict,
+        state: inout WebCDLSyncState
+    ) throws -> WebCDLSyncConflictResolutionResult {
+        WebCDLSyncChangeLedger.markPulledConflict(conflict, in: &state)
+        state.pendingItems = replacePendingItem(
+            for: conflict.stableId, with: .applyConflict(conflict), in: state.pendingItems
+        )
+        state.lastSyncSummary = makeResolutionSummary(
+            state: state, accepted: 0, conflicts: 1, rejected: 0, resolvedUsingIPhone: 0, resolvedUsingWeb: 0
+        )
+        try stateStore.save(state)
+        return WebCDLSyncConflictResolutionResult(
+            outcome: .newConflict(conflict.reason),
+            message: "The web case changed again. Review the latest conflict before resolving.",
+            pendingItemsRemaining: state.pendingItems.count,
+            accepted: 0,
+            conflicts: 1,
+            rejected: 0
         )
     }
 

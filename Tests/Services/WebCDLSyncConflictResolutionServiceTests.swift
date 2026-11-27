@@ -268,6 +268,114 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertEqual(store.load().changeLedger[local.id.uuidString.lowercased()]?.conflictState, .conflicted)
     }
 
+    func testUseIPhoneVersionRequiresNewReviewWhenHeldServerVersionChanges() async throws {
+        let server = envelope(
+            for: makeConflictResolutionCase(id: 1, status: "completed"), syncVersion: 6, baseSyncVersion: 5
+        )
+        try await assertHeldVersionRequiresNewReview(
+            cases: [server], tombstones: [], expectedReason: "rebaseline_version_needs_review",
+            expectedOperation: .upsert, expectedFields: []
+        )
+    }
+
+    func testUseIPhoneVersionRequiresNewReviewWhenHeldCaseIsArchived() async throws {
+        let row = makeConflictResolutionCase(id: 1, status: "rework")
+        let archivedAt = makeConflictResolutionDate(20)
+        let tombstone = WebCDLSyncTombstone(
+            stableId: row.id, syncVersion: 6, updatedAt: archivedAt, deletedAt: archivedAt
+        )
+        try await assertHeldVersionRequiresNewReview(
+            cases: [], tombstones: [tombstone], expectedReason: "server_archive_waiting_for_local_review",
+            expectedOperation: .archive, expectedFields: ["deletedAt"]
+        )
+    }
+
+    private func assertHeldVersionRequiresNewReview(
+        cases: [WebCDLCaseSyncEnvelope],
+        tombstones: [WebCDLSyncTombstone],
+        expectedReason: String,
+        expectedOperation: WebCDLSyncOperation,
+        expectedFields: [String]
+    ) async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "rework")
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        var before = conflictState(for: local)
+        before.feedEpoch = "synthetic-restored"
+        before.rebaselineReviewStableIds = [local.id]
+        before.pendingItems[0].reason = "rebaseline_version_needs_review"
+        try store.save(before)
+        let client = ConflictResolutionFakeClient()
+        client.pullResponses = [WebCDLSyncPullResponse(
+            serverTime: makeConflictResolutionDate(20), nextCursor: "targeted", hasMore: false,
+            cases: cases, tombstones: tombstones, feedEpoch: "synthetic-restored"
+        )]
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        let result = try await service.resolve(.useIPhoneVersion, stableId: local.id, in: context)
+
+        XCTAssertEqual(result.outcome, .newConflict(expectedReason))
+        XCTAssertEqual(result.conflicts, 1)
+        XCTAssertEqual(client.pullRequests.first?.stableIds, [local.id])
+        XCTAssertTrue(client.pushRequests.isEmpty)
+        let after = store.load()
+        XCTAssertEqual(after.pendingItems, [WebCDLSyncPendingItem(
+            stableId: local.id, operation: expectedOperation, reason: expectedReason,
+            serverSyncVersion: 6, localBaseSyncVersion: 4, fieldNamesChanged: expectedFields
+        )])
+        XCTAssertEqual(after.rebaselineReviewStableIds, [local.id])
+        XCTAssertEqual(after.lastPullCursor, before.lastPullCursor)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).map(\.status), ["rework"])
+    }
+
+    func testUseIPhoneVersionResendsMissingCaseAtBaseZeroWhenWebCopyReappears() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "rework")
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        var before = conflictState(for: local)
+        before.feedEpoch = "synthetic-restored"
+        before.rebaselineReviewStableIds = [local.id]
+        before.pendingItems[0].reason = "server_missing_after_rebaseline"
+        before.pendingItems[0].serverSyncVersion = nil
+        try store.save(before)
+        let server = envelope(
+            for: makeConflictResolutionCase(id: 1, status: "completed"), syncVersion: 1, baseSyncVersion: 0
+        )
+        let client = ConflictResolutionFakeClient()
+        client.pullResponses = [WebCDLSyncPullResponse(
+            serverTime: makeConflictResolutionDate(20), nextCursor: nil, hasMore: false,
+            cases: [server], tombstones: [], feedEpoch: "synthetic-restored"
+        )]
+        let conflict = WebCDLSyncConflict(
+            stableId: local.id, operation: .upsert, reason: "sync_version_mismatch",
+            serverSyncVersion: 1, clientBaseSyncVersion: 0, conflictingFields: ["status"],
+            serverRecord: server, attemptedRecord: envelope(for: local, syncVersion: 0, baseSyncVersion: 0)
+        )
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeConflictResolutionDate(20), accepted: [], conflicts: [conflict],
+            rejected: [], nextCursor: nil, feedEpoch: "synthetic-restored"
+        )
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        let result = try await service.resolve(.useIPhoneVersion, stableId: local.id, in: context)
+
+        XCTAssertEqual(result.outcome, .newConflict("sync_version_mismatch"))
+        XCTAssertEqual(client.pullRequests.first?.stableIds, [local.id])
+        XCTAssertEqual(client.pushRequests.count, 1)
+        XCTAssertEqual(client.pushRequests.first?.changes.first?.baseSyncVersion, 0)
+        XCTAssertEqual(client.pushRequests.first?.changes.first?.caseRecord?.sync.baseSyncVersion, 0)
+        XCTAssertEqual(store.load().pendingItems, [.pushConflict(conflict)])
+        XCTAssertEqual(store.load().rebaselineReviewStableIds, [local.id])
+        XCTAssertEqual(store.load().lastPullCursor, before.lastPullCursor)
+        XCTAssertEqual(local.status, "rework")
+    }
+
     func testUseIPhoneVersionDoesNotAdvanceCursorWhenOtherReviewItemsRemain() async throws {
         let container = try makeConflictResolutionContainer()
         let context = ModelContext(container)

@@ -37,6 +37,31 @@ interface MigrationLedgerRow {
   checksum: string;
 }
 
+type LedgerMismatchLabel =
+  | "invalid_ledger_schema"
+  | "invalid_ledger_row"
+  | "duplicate_version"
+  | "ledger_gap"
+  | "missing_from_release"
+  | "filename_mismatch"
+  | "checksum_mismatch";
+
+class MigrationLedgerMismatch extends Error {
+  constructor(
+    readonly label: LedgerMismatchLabel,
+    message: string,
+    readonly matched = 0
+  ) {
+    super(message);
+  }
+}
+
+interface MigrationLedgerVerification {
+  matched: number;
+  pending: number;
+  mismatch?: LedgerMismatchLabel | "invalid_release" | "verification_failed" | "database_url_required";
+}
+
 const MIGRATION_FILENAME = /^(\d{3})_[a-z0-9_]+\.sql$/u;
 const MIGRATION_LOCK_SQL =
   "SELECT pg_advisory_lock(hashtext('clinic-case-manager'), hashtext('schema-migrations'))";
@@ -272,7 +297,7 @@ function loadMigrationFiles(migrationsDir: string): MigrationFile[] {
 function parseMigrationLedger(rows: unknown[]): MigrationLedgerRow[] {
   return rows.map((value) => {
     if (!value || typeof value !== "object") {
-      throw new Error("Migration ledger contains an invalid row.");
+      throw new MigrationLedgerMismatch("invalid_ledger_row", "Migration ledger contains an invalid row.");
     }
     const row = value as Record<string, unknown>;
     const version = typeof row.version === "number" ? row.version : Number(row.version);
@@ -286,7 +311,7 @@ function parseMigrationLedger(rows: unknown[]): MigrationLedgerRow[] {
       typeof checksum !== "string" ||
       !/^[0-9a-f]{64}$/u.test(checksum)
     ) {
-      throw new Error("Migration ledger contains an invalid row.");
+      throw new MigrationLedgerMismatch("invalid_ledger_row", "Migration ledger contains an invalid row.");
     }
     return { version, filename, checksum };
   });
@@ -299,25 +324,27 @@ function verifyMigrationLedger(migrations: MigrationFile[], ledger: MigrationLed
   const orderedLedger = [...ledger].sort((left, right) => left.version - right.version);
   for (const [index, receipt] of orderedLedger.entries()) {
     if (appliedVersions.has(receipt.version)) {
-      throw new Error(`Migration ledger contains duplicate version ${receipt.version}.`);
+      throw new MigrationLedgerMismatch("duplicate_version", `Migration ledger contains duplicate version ${receipt.version}.`, index);
     }
     const expectedVersion = index + 1;
     if (receipt.version !== expectedVersion) {
-      throw new Error(`Migration ledger is missing version ${String(expectedVersion).padStart(3, "0")}.`);
+      throw new MigrationLedgerMismatch("ledger_gap", `Migration ledger is missing version ${String(expectedVersion).padStart(3, "0")}.`, index);
     }
     appliedVersions.add(receipt.version);
 
     const migration = migrationsByVersion.get(receipt.version);
     if (!migration) {
-      throw new Error(`Applied migration ${receipt.filename} is missing from this release.`);
+      throw new MigrationLedgerMismatch("missing_from_release", `Applied migration ${receipt.filename} is missing from this release.`, index);
     }
     if (migration.filename !== receipt.filename) {
-      throw new Error(
-        `Migration version ${receipt.version} was renamed from ${receipt.filename} to ${migration.filename}.`
+      throw new MigrationLedgerMismatch(
+        "filename_mismatch",
+        `Migration version ${receipt.version} was renamed from ${receipt.filename} to ${migration.filename}.`,
+        index
       );
     }
     if (migration.checksum !== receipt.checksum) {
-      throw new Error(`Applied migration ${receipt.filename} has changed.`);
+      throw new MigrationLedgerMismatch("checksum_mismatch", `Applied migration ${receipt.filename} has changed.`, index);
     }
   }
 
@@ -330,7 +357,7 @@ async function rollback(client: MigrationClient): Promise<void> {
 
 function validateMigrationLedgerSchema(result: MigrationQueryResult): void {
   if (result.rows?.length !== 1 || !result.rows[0] || typeof result.rows[0] !== "object") {
-    throw new Error("Database migration ledger schema is invalid.");
+    throw new MigrationLedgerMismatch("invalid_ledger_schema", "Database migration ledger schema is invalid.");
   }
   const row = result.rows[0] as Record<string, unknown>;
   if (
@@ -339,7 +366,7 @@ function validateMigrationLedgerSchema(result: MigrationQueryResult): void {
     row.mutation_trigger_valid !== true ||
     row.truncate_trigger_valid !== true
   ) {
-    throw new Error("Database migration ledger schema is invalid.");
+    throw new MigrationLedgerMismatch("invalid_ledger_schema", "Database migration ledger schema is invalid.");
   }
 }
 
@@ -379,7 +406,7 @@ export async function runMigrations(
     try {
       validateMigrationLedgerSchema(await client.query(VALIDATE_MIGRATION_LEDGER_SQL));
     } catch (error) {
-      if (error instanceof Error && error.message === "Database migration ledger schema is invalid.") {
+      if (error instanceof MigrationLedgerMismatch) {
         throw error;
       }
       throw new Error("Database migration ledger validation failed.", { cause: error });
@@ -443,18 +470,90 @@ export async function runMigrations(
   }
 }
 
+export async function verifyMigrationLedgerReadOnly(
+  databaseUrl: string,
+  options: MigrationRunnerOptions = {}
+): Promise<MigrationLedgerVerification> {
+  let migrations: MigrationFile[];
+  try {
+    migrations = loadMigrationFiles(options.migrationsDir ?? path.join(__dirname, "migrations"));
+  } catch {
+    return { matched: 0, pending: 0, mismatch: "invalid_release" };
+  }
+
+  let pending = 0;
+  try {
+    const pool = options.createPool?.(databaseUrl) ?? new Pool({ connectionString: databaseUrl });
+    try {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN READ ONLY");
+        validateMigrationLedgerSchema(await client.query(VALIDATE_MIGRATION_LEDGER_SQL));
+        const rows = await client.query(READ_MIGRATION_LEDGER_SQL);
+        const ledger = parseMigrationLedger(rows.rows ?? []);
+        const recordedVersions = new Set(ledger.map((receipt) => receipt.version));
+        pending = migrations.filter((migration) => !recordedVersions.has(migration.version)).length;
+        const matched = verifyMigrationLedger(migrations, ledger).size;
+        await client.query("COMMIT");
+        return { matched, pending };
+      } catch (error) {
+        await rollback(client);
+        throw error;
+      } finally {
+        client.release();
+      }
+    } finally {
+      await pool.end();
+    }
+  } catch (error) {
+    if (error instanceof MigrationLedgerMismatch) {
+      return { matched: error.matched, pending, mismatch: error.label };
+    }
+    return { matched: 0, pending: 0, mismatch: "verification_failed" };
+  }
+}
+
+async function verifyMigrationLedgerCli(): Promise<void> {
+  let result: MigrationLedgerVerification;
+  try {
+    require("dotenv/config");
+    const databaseUrl = process.env.DATABASE_URL;
+    result = databaseUrl
+      ? await verifyMigrationLedgerReadOnly(databaseUrl)
+      : { matched: 0, pending: 0, mismatch: "database_url_required" };
+  } catch {
+    result = { matched: 0, pending: 0, mismatch: "verification_failed" };
+  }
+
+  const counts = `matched=${result.matched} pending=${result.pending}`;
+  if (result.mismatch) {
+    console.error(`${counts} mismatch=${result.mismatch}`);
+    process.exitCode = 1;
+  } else {
+    console.log(counts);
+  }
+}
+
 // CLI entry (`npm run migrate`, `node dist/db/migrate.js`). dotenv is loaded HERE, not at module
 // scope, so importing runMigrations (src/server.ts, scripts/improvement-analysis-proof-server.ts,
 // tests) never reads a working-directory .env as a side effect. src/server.ts loads dotenv itself.
 // `dotenv/config` keeps the exact previous behavior, including DOTENV_CONFIG_* options.
 if (require.main === module) {
-  require("dotenv/config");
-  const config = loadConfig();
-  if (!config.databaseUrl) {
-    throw new Error("DATABASE_URL is required to run migrations.");
+  const args = process.argv.slice(2);
+  if (args.length === 1 && args[0] === "--verify") {
+    void verifyMigrationLedgerCli();
+  } else if (args.length > 0) {
+    console.error("Usage: migrate [--verify]");
+    process.exitCode = 1;
+  } else {
+    require("dotenv/config");
+    const config = loadConfig();
+    if (!config.databaseUrl) {
+      throw new Error("DATABASE_URL is required to run migrations.");
+    }
+    runMigrations(config.databaseUrl).catch((error) => {
+      console.error(error instanceof Error ? error.message : "Migration failed.");
+      process.exit(1);
+    });
   }
-  runMigrations(config.databaseUrl).catch((error) => {
-    console.error(error instanceof Error ? error.message : "Migration failed.");
-    process.exit(1);
-  });
 }

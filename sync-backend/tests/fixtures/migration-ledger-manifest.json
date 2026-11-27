@@ -1,0 +1,217 @@
+[
+  {
+    "version": 1,
+    "filename": "001_init.sql",
+    "checksum_sha256": "245e8e61e752662528bc871274e83cb29d54e86dddd4ba0ca3dd382d98c857a8"
+  },
+  {
+    "version": 2,
+    "filename": "002_audit_import_action.sql",
+    "checksum_sha256": "a2252e3935aa8b168013ccb5989f30a497d3e3664f4158222f6a952299c133b6"
+  },
+  {
+    "version": 3,
+    "filename": "003_import_sessions.sql",
+    "checksum_sha256": "32548e7228c09da06699d0884736d4f22d74dd79b80fdde885c9df6210ff5dba"
+  },
+  {
+    "version": 4,
+    "filename": "004_iphone_sync_audit_actions.sql",
+    "checksum_sha256": "a2252e3935aa8b168013ccb5989f30a497d3e3664f4158222f6a952299c133b6"
+  },
+  {
+    "version": 5,
+    "filename": "005_cdl_case_scalar_field_parity.sql",
+    "checksum_sha256": "0f33e1c80cc9b1371e78e6798c44c51c9165b13af43d386f49df79386fa301e4"
+  },
+  {
+    "version": 6,
+    "filename": "006_iphone_dashboard_snapshot.sql",
+    "checksum_sha256": "b3ab03aa126d690f26dcb7823fb2962491f46b213beb476f9d09612a4a075a6b"
+  },
+  {
+    "version": 7,
+    "filename": "007_cdl_follow_up_hold_fields.sql",
+    "checksum_sha256": "70e4f74e827d22337138c979bb4de8ba5cfa8c887cf338171bc33af5b33be3b6"
+  },
+  {
+    "version": 8,
+    "filename": "008_lab_work_logs.sql",
+    "checksum_sha256": "68fb958446f5eca1ab413dea1bc3bbeacce4cde5ded9d584d5293b8802bf8a67"
+  },
+  {
+    "version": 9,
+    "filename": "009_doctor_contacts.sql",
+    "checksum_sha256": "a47844bd96f31f8767aa5345fec884fdf309b7836e707c310c7b9209f9461df2"
+  },
+  {
+    "version": 10,
+    "filename": "010_pending_reviews.sql",
+    "checksum_sha256": "d81c45fc686892e8665646b96561101e21064a645db6dc37fe6edc33cab445ac"
+  },
+  {
+    "version": 11,
+    "filename": "011_doctor_contact_display_name.sql",
+    "checksum_sha256": "40aea5f4ba8cb05ddff3a67093957b3c382f9fb56c333ebde3f3357a47e7bc52"
+  },
+  {
+    "version": 12,
+    "filename": "012_patients.sql",
+    "checksum_sha256": "8f878815751dca44974365be7e3ccd03733da1e5c63e28494287bd279f334ce7"
+  },
+  {
+    "version": 13,
+    "filename": "013_task_items.sql",
+    "checksum_sha256": "d6f7875d7d7b5b8f37273d1b2740c279d9800b126685268d540225182078891c"
+  },
+  {
+    "version": 14,
+    "filename": "014_operational_assets.sql",
+    "checksum_sha256": "be1482e2f461811e927e27260a4699a8e4385b5afb1b36899b3e8a9674774146"
+  },
+  {
+    "version": 15,
+    "filename": "015_lab_work_log_audit_actions.sql",
+    "checksum_sha256": "0506d39eb217acbc25c6e34bb6a7c3e290467b87d04f29bc4e077a57b3125988"
+  },
+  {
+    "version": 16,
+    "filename": "016_ai_case_extraction_audit_action.sql",
+    "checksum_sha256": "0506d39eb217acbc25c6e34bb6a7c3e290467b87d04f29bc4e077a57b3125988"
+  },
+  {
+    "version": 17,
+    "filename": "017_patient_task_item_web_write_audit_actions.sql",
+    "checksum_sha256": "b612d0621b342185efdd636b36435ef24da458755763b3fe0464fe7a8f95b341"
+  },
+  {
+    "version": 18,
+    "filename": "018_caseproof_accounts.sql",
+    "checksum_sha256": "49e89fa54f6d11ad486e6b44c575e9907cbeb029ef2574cbb3e25cfeea3f3a49"
+  },
+  {
+    "version": 19,
+    "filename": "019_caseproof_lab_directory.sql",
+    "checksum_sha256": "19cb960631166ad4a75ec477567bbb0b7abee6afe1ad1062bf0814743bb3f703"
+  },
+  {
+    "version": 20,
+    "filename": "020_caseproof_external_exchange_drafts.sql",
+    "checksum_sha256": "1735cb1eecebf87749bef8250e8c7ca7d057f75f50450a6cc3baf37f24875856"
+  },
+  {
+    "version": 21,
+    "filename": "021_cdl_partial_return_records.sql",
+    "checksum_sha256": "df2d476ae3e5788f59231849d269e8085f56a3891db578e6ec2324f273be0729"
+  },
+  {
+    "version": 22,
+    "filename": "022_caseproof_synthetic_trial_onboarding_progress.sql",
+    "checksum_sha256": "744c53911f4ad5930ae7e52e358f69b91853018c7367db7304d0a010ccf38bf2"
+  },
+  {
+    "version": 23,
+    "filename": "023_caseproof_synthetic_trial_case_summaries.sql",
+    "checksum_sha256": "8abf8b5d714da81933d04f7fd1d749efff5b9515e721ebb412e0229a9a9966f2"
+  },
+  {
+    "version": 24,
+    "filename": "024_caseproof_synthetic_trial_review_progress.sql",
+    "checksum_sha256": "60926dd74e8e34291543d6ff79909b1e69837636c2b906f877206ab5435a5b4f"
+  },
+  {
+    "version": 25,
+    "filename": "025_caseproof_synthetic_trial_report_back.sql",
+    "checksum_sha256": "a9bf7dcd0163b6e5fc0aebbafe4d9c2228c62b634aeb58e462a42932fdd25a08"
+  },
+  {
+    "version": 26,
+    "filename": "026_caseproof_synthetic_trial_invitations.sql",
+    "checksum_sha256": "7c44bdf31aa6e82e3a4b49793638850c3f331514138365be6d651a7ad0444185"
+  },
+  {
+    "version": 27,
+    "filename": "027_caseproof_synthetic_trial_handoff_rehearsals.sql",
+    "checksum_sha256": "086c4643bfc169549c219167b9df4193dd39f2496293a4c322d8136c8e6156e2"
+  },
+  {
+    "version": 28,
+    "filename": "028_iphone_dashboard_snapshot_v2.sql",
+    "checksum_sha256": "30ea5ef1e546d1fb21d7bdd83914fa9cf8f972fe116b067b967b314d09c6cd80"
+  },
+  {
+    "version": 29,
+    "filename": "029_caseproof_synthetic_trial_evaluation_receipts.sql",
+    "checksum_sha256": "3c89cddc68500140d21b37f8bf0db3d3c624e403ca5f461d7f6070ef2dde03f7"
+  },
+  {
+    "version": 30,
+    "filename": "030_caseproof_synthetic_trial_observations.sql",
+    "checksum_sha256": "aca0ba407b164fa79399d3ea66f07b89b1c308c4224a78555232b0520b583013"
+  },
+  {
+    "version": 31,
+    "filename": "031_caseproof_synthetic_trial_follow_up_retests.sql",
+    "checksum_sha256": "19472cf08bad262f7053c1b2d24560724d2e8e01e43e8c9ea5c4cb7bbb11b390"
+  },
+  {
+    "version": 32,
+    "filename": "032_caseproof_synthetic_trial_observation_context.sql",
+    "checksum_sha256": "0b7ebf4acf37961c86dc4b7d47043f9cf766f3656923ce4aff78849fdfefbd22"
+  },
+  {
+    "version": 33,
+    "filename": "033_caseproof_synthetic_trial_missing_information_resolutions.sql",
+    "checksum_sha256": "39021afe5f005e99fc0671f8169ea791c584dcf126e887883c37e7059f3bc746"
+  },
+  {
+    "version": 34,
+    "filename": "034_caseproof_synthetic_trial_production_hold_choices.sql",
+    "checksum_sha256": "beef4ab5db5d2862d9879842dfbebd9bb0001e236b10ea1b2bb85d7b9f4488aa"
+  },
+  {
+    "version": 35,
+    "filename": "035_bounded_improvement_system.sql",
+    "checksum_sha256": "0f53cc8e7c84a661f132d0a05ad2a46d87f6a2da8fa22049ab168971ed423063"
+  },
+  {
+    "version": 36,
+    "filename": "036_caseproof_synthetic_vision_facilitated_observations.sql",
+    "checksum_sha256": "acda4a8be2f3434152968ab74c39a83a20aee2bc87eeb05af78ec6b8f6ac71a8"
+  },
+  {
+    "version": 37,
+    "filename": "037_caseproof_account_membership_active_scope.sql",
+    "checksum_sha256": "363c0ee7c3ba903814f5f18fd890b650980e822cce9c443eed541ad4336bd9b5"
+  },
+  {
+    "version": 38,
+    "filename": "038_caseproof_synthetic_vision_asset_acceptance.sql",
+    "checksum_sha256": "9b12a0be1dbea5bf6474abdeb820c6de5c4c80b8a409bbe7c6386ae64e35311f"
+  },
+  {
+    "version": 39,
+    "filename": "039_cdl_case_sync_changed_at.sql",
+    "checksum_sha256": "2f149c0abbccc4c48f95f255493b6643465d5202f73f0fd2f74f0de71387ad94"
+  },
+  {
+    "version": 40,
+    "filename": "040_cdl_case_sync_feed_index.sql",
+    "checksum_sha256": "af79da3843387169514556c48bfc2e9496d8abae06b84cc0eedcfb5444b00136"
+  },
+  {
+    "version": 41,
+    "filename": "041_improvement_event_receipt_retention.sql",
+    "checksum_sha256": "baed85386073b160c20c6daf6fb3e050dab72f66b77f115419e3e7b61b1f365b"
+  },
+  {
+    "version": 42,
+    "filename": "042_improvement_event_replay_keys.sql",
+    "checksum_sha256": "f95cfaeafb538322f154e382ac7cb0a26ed2cfecd2fa741b1516d991fbc195f3"
+  },
+  {
+    "version": 43,
+    "filename": "043_cdl_case_soft_restore_audit_action.sql",
+    "checksum_sha256": "6228bd40ca7dfc40e4bac155b006a73ea46de89884794bc7ff9fed12ecec01e9"
+  }
+]

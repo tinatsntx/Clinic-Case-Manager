@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { runMigrations } from "../src/db/migrate";
+import { runMigrations, verifyMigrationLedgerReadOnly } from "../src/db/migrate";
+import manifest from "./fixtures/migration-ledger-manifest.json";
 
 const tempDirectories: string[] = [];
 
@@ -502,5 +503,158 @@ describe("database migration runner", () => {
     expect(result.stderr).not.toContain("sensitive_password");
     expect(result.stderr).not.toContain("sensitive_db");
     expect(result.stderr).not.toContain("ECONNREFUSED");
+  });
+});
+
+describe("read-only migration ledger verification", () => {
+  const migrationsDir = resolve(process.cwd(), "src", "db", "migrations");
+  const databaseUrl = "postgresql://fictional_user:fictional_password@127.0.0.1:1/fictional_db";
+
+  it("reports 42 matched and one pending with only reads inside the transaction", async () => {
+    const harness = migrationHarness(manifest.slice(0, 42));
+    await expect(verifyMigrationLedgerReadOnly(databaseUrl, { createPool: harness.createPool }))
+      .resolves.toEqual({ matched: 42, pending: 1 });
+
+    const sql = meaningfulCalls(harness.query).map(([statement]) => statement);
+    expect(sql).toEqual([
+      "BEGIN READ ONLY",
+      expect.stringMatching(/^SELECT\s+\([\s\S]+AS columns_valid,/u),
+      expect.stringMatching(/^SELECT version, filename, checksum_sha256\s+FROM public\.ccm_schema_migrations/u),
+      "COMMIT"
+    ]);
+    expect(sql.join("\n")).not.toMatch(/\b(CREATE|INSERT|UPDATE|DELETE|TRUNCATE|pg_advisory_lock)\b/iu);
+    expect(harness.release).toHaveBeenCalledOnce();
+    expect(harness.end).toHaveBeenCalledOnce();
+  });
+
+  it("matches the complete ledger with nothing pending", async () => {
+    const harness = migrationHarness(manifest);
+    await expect(verifyMigrationLedgerReadOnly(databaseUrl, { createPool: harness.createPool }))
+      .resolves.toEqual({ matched: 43, pending: 0 });
+  });
+
+  it("reports missing_from_release when a 043 receipt is checked with the 001–042 file set", async () => {
+    const olderFiles = migrationDirectory(Object.fromEntries(manifest.slice(0, 42).map(({ filename }) => [
+      filename, readFileSync(join(migrationsDir, filename), "utf8")
+    ])));
+    const harness = migrationHarness(manifest);
+
+    await expect(verifyMigrationLedgerReadOnly(databaseUrl, {
+      migrationsDir: olderFiles, createPool: harness.createPool
+    })).resolves.toEqual({ matched: 42, pending: 0, mismatch: "missing_from_release" });
+    expect(harness.query).toHaveBeenLastCalledWith("ROLLBACK");
+    expect(harness.release).toHaveBeenCalledOnce();
+    expect(harness.end).toHaveBeenCalledOnce();
+  });
+
+  const first = manifest[0];
+  it.each([
+    { mismatch: "checksum_mismatch", rows: [{ ...first, checksum_sha256: "0".repeat(64) }], matched: 0, pending: 42 },
+    { mismatch: "filename_mismatch", rows: [{ ...first, filename: "001_renamed.sql" }], matched: 0, pending: 42 },
+    { mismatch: "duplicate_version", rows: [first, first], matched: 1, pending: 42 },
+    { mismatch: "ledger_gap", rows: [first, manifest[2]], matched: 1, pending: 41 },
+    { mismatch: "invalid_ledger_row", rows: [{ ...first, checksum_sha256: "malformed" }], matched: 0, pending: 0 }
+  ])("reports $mismatch as a bounded label", async ({ rows, ...expected }) => {
+    const harness = migrationHarness(rows);
+    await expect(verifyMigrationLedgerReadOnly(databaseUrl, { createPool: harness.createPool }))
+      .resolves.toEqual(expected);
+    expect(harness.query).toHaveBeenLastCalledWith("ROLLBACK");
+  });
+
+  it("fails closed when the ledger schema is invalid", async () => {
+    const harness = migrationHarness();
+    harness.query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [] });
+    await expect(verifyMigrationLedgerReadOnly(databaseUrl, { createPool: harness.createPool }))
+      .resolves.toEqual({ matched: 0, pending: 0, mismatch: "invalid_ledger_schema" });
+    expect(meaningfulCalls(harness.query)).toHaveLength(3);
+    expect(harness.query).toHaveBeenLastCalledWith("ROLLBACK");
+  });
+
+  it("rejects an invalid release before opening a database connection", async () => {
+    const harness = migrationHarness();
+    await expect(verifyMigrationLedgerReadOnly(databaseUrl, {
+      migrationsDir: migrationDirectory({ "002_gap.sql": "SELECT 1;" }),
+      createPool: harness.createPool
+    })).resolves.toEqual({ matched: 0, pending: 0, mismatch: "invalid_release" });
+    expect(harness.createPool).not.toHaveBeenCalled();
+  });
+
+  it("bounds query failures and still rolls back and releases resources", async () => {
+    const harness = migrationHarness();
+    harness.query.mockResolvedValueOnce({ rows: [] })
+      .mockRejectedValueOnce(new Error(`SELECT sensitive_column; ${databaseUrl}`));
+    await expect(verifyMigrationLedgerReadOnly(databaseUrl, { createPool: harness.createPool }))
+      .resolves.toEqual({ matched: 0, pending: 0, mismatch: "verification_failed" });
+    expect(harness.query).toHaveBeenLastCalledWith("ROLLBACK");
+    expect(harness.release).toHaveBeenCalledOnce();
+    expect(harness.end).toHaveBeenCalledOnce();
+  });
+
+
+  it("fails with a bounded label when the verifier has no database URL", () => {
+    const directory = migrationDirectory({ "empty.env": "" });
+    const result = spawnSync(process.execPath, [
+      "--import", "tsx", resolve(process.cwd(), "src", "db", "migrate.ts"), "--verify"
+    ], {
+      cwd: process.cwd(),
+      encoding: "utf8",
+      timeout: 15_000,
+      env: { ...process.env, DATABASE_URL: "", DOTENV_CONFIG_PATH: join(directory, "empty.env") }
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr.trim()).toBe("matched=0 pending=0 mismatch=database_url_required");
+  });
+
+  it("prints counts or one bounded mismatch label from the CLI", () => {
+    const mockDriver = migrationDirectory({
+      "mock-pg.cjs": `
+        const pg = require(${JSON.stringify(require.resolve("pg"))});
+        pg.Pool = class {
+          async connect() {
+            return {
+              async query(sql) {
+                if (sql === "BEGIN READ ONLY" || sql === "COMMIT" || sql === "ROLLBACK") return { rows: [] };
+                if (sql.includes("AS columns_valid")) return { rows: [{
+                  columns_valid: true, constraints_valid: true,
+                  mutation_trigger_valid: true, truncate_trigger_valid: true
+                }] };
+                if (sql.trim().startsWith("SELECT version, filename, checksum_sha256")) {
+                  if (process.env.CCM_TEST_FAIL_READ === "1") {
+                    throw new Error("SELECT sensitive_column; " + process.env.DATABASE_URL);
+                  }
+                  return { rows: ${JSON.stringify(manifest.slice(0, 42))} };
+                }
+                throw new Error("Unexpected query: " + sql);
+              },
+              release() {}
+            };
+          }
+          async end() {}
+        };
+      `
+    });
+    for (const failRead of ["0", "1"]) {
+      const result = spawnSync(process.execPath, [
+        "--require", join(mockDriver, "mock-pg.cjs"), "--import", "tsx",
+        resolve(process.cwd(), "src", "db", "migrate.ts"), "--verify"
+      ], {
+        cwd: process.cwd(),
+        encoding: "utf8",
+        timeout: 15_000,
+        env: { ...process.env, DATABASE_URL: databaseUrl, CCM_TEST_FAIL_READ: failRead }
+      });
+
+      if (failRead === "0") {
+        expect(result.status).toBe(0);
+        expect(result.stdout.trim()).toBe("matched=42 pending=1");
+        expect(result.stderr).toBe("");
+      } else {
+        expect(result.status).toBe(1);
+        expect(result.stdout).toBe("");
+        expect(result.stderr.trim()).toBe("matched=0 pending=0 mismatch=verification_failed");
+      }
+    }
   });
 });

@@ -192,6 +192,19 @@ If migration validation fails:
 6. Redeploy the previous backend/web commit if needed.
 7. Do not retry migration until the failure is fixed and reviewed.
 
+### Read-Only Migration Ledger Check
+
+Get Tina's explicit `[TINA YES: prod DB read]` approval before pointing the verifier at a practice or production ledger. From the release checkout, set `DATABASE_URL` in the command environment to the approved target. A read-only role with access to `public.ccm_schema_migrations` and its catalog metadata is sufficient. Keep the credential out of shell history and drill evidence.
+
+```sh
+cd sync-backend
+npm run migrate -- --verify
+```
+
+The verifier opens a `BEGIN READ ONLY` transaction and inspects the ledger schema and receipts. It skips bootstrap, migration SQL and receipt inserts. Record only the counts and any mismatch label. For a 001–042 ledger checked with the 001–043 release, expect `matched=42 pending=1`. Each pending migration is a release version without a ledger receipt. On a receipt mismatch, the matched count is the verified contiguous prefix. If the ledger cannot be read or parsed, zero counts accompany the failure label and provide no evidence of an empty ledger.
+
+A mismatch exits nonzero and reports one label. For example, a 001–042 file set checking a ledger with a 043 receipt reports `missing_from_release`. Stop before running migrations and reconcile the exact release and ledger. The check verifies receipts. It does not prove the live schema or the rollback API is compatible, and a pending count alone does not authorize a migration.
+
 ## Failed Deploy Rollback
 
 If a backend or web deploy fails:

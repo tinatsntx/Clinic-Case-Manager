@@ -1,5 +1,5 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
-import { createRemoteJWKSet, jwtVerify } from "jose";
+import { createRemoteJWKSet, customFetch, jwtVerify } from "jose";
 import type { AppConfig } from "../config";
 import { roleRank, roles, type Actor, type Role } from "../types";
 import {
@@ -51,7 +51,23 @@ function bearerTokenFrom(request: FastifyRequest): string | null {
   return match?.[1] ?? null;
 }
 
-const jwksCache = new Map<string, unknown>();
+const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
+const identityProviderUnavailable = "identity_provider_unavailable";
+
+class IdentityProviderUnavailableError extends Error {}
+
+const fetchJwks: typeof fetch = async (input, init) => {
+  try {
+    const response = await fetch(input, init);
+    if (response.status >= 500) throw new IdentityProviderUnavailableError();
+    if (response.status !== 200) return response;
+
+    // Read the body here so a transport failure while reading it is also a 503.
+    return new Response(await response.arrayBuffer());
+  } catch {
+    throw new IdentityProviderUnavailableError();
+  }
+};
 
 interface AuthResult {
   actor: Actor | null;
@@ -103,9 +119,9 @@ async function authenticateOidc(token: string, config: AppConfig): Promise<AuthR
 
   try {
     const jwksUrl = new URL(config.oidcJwksUrl);
-    let jwks = jwksCache.get(jwksUrl.href) as ReturnType<typeof createRemoteJWKSet> | undefined;
+    let jwks = jwksCache.get(jwksUrl.href);
     if (!jwks) {
-      jwks = createRemoteJWKSet(jwksUrl);
+      jwks = createRemoteJWKSet(jwksUrl, { [customFetch]: fetchJwks });
       jwksCache.set(jwksUrl.href, jwks);
     }
     const { payload } = await jwtVerify(token, jwks, {
@@ -169,7 +185,10 @@ async function authenticateOidc(token: string, config: AppConfig): Promise<AuthR
       }
     };
   } catch (error) {
-    return { actor: null, reason: jwtFailureReason(error) };
+    return {
+      actor: null,
+      reason: error instanceof IdentityProviderUnavailableError ? identityProviderUnavailable : jwtFailureReason(error)
+    };
   }
 }
 
@@ -210,25 +229,30 @@ export async function authenticate(request: FastifyRequest, config: AppConfig): 
   return (await authenticateDetailed(request, config)).actor;
 }
 
+function rejectAuthentication(request: FastifyRequest, reply: FastifyReply, config: AppConfig, reason?: string) {
+  if (reason === identityProviderUnavailable) {
+    return reply.code(503).send({ error: identityProviderUnavailable });
+  }
+  const responseBody: { error: string; reason?: string } = { error: "authentication_required" };
+  if (config.authMode === "oidc" && config.oidcAuthDiagnosticsEnabled && reason) {
+    responseBody.reason = reason;
+    request.log.warn(
+      {
+        reason,
+        authMode: config.authMode,
+        method: request.method,
+        path: request.url.split("?")[0]
+      },
+      "Authentication rejected"
+    );
+  }
+  return reply.code(401).send(responseBody);
+}
+
 export function requireRole(config: AppConfig, minimumRole: Role) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const { actor, reason } = await authenticateDetailed(request, config);
-    if (!actor) {
-      const responseBody: { error: string; reason?: string } = { error: "authentication_required" };
-      if (config.authMode === "oidc" && config.oidcAuthDiagnosticsEnabled && reason) {
-        responseBody.reason = reason;
-        request.log.warn(
-          {
-            reason,
-            authMode: config.authMode,
-            method: request.method,
-            path: request.url.split("?")[0]
-          },
-          "Authentication rejected"
-        );
-      }
-      return reply.code(401).send(responseBody);
-    }
+    if (!actor) return rejectAuthentication(request, reply, config, reason);
     if (roleRank[actor.role] < roleRank[minimumRole]) {
       return reply.code(403).send({ error: "insufficient_role" });
     }
@@ -240,22 +264,7 @@ export function requireAnyRole(config: AppConfig, allowedRoles: readonly Role[])
   const allowed = new Set<Role>(allowedRoles);
   return async (request: FastifyRequest, reply: FastifyReply) => {
     const { actor, reason } = await authenticateDetailed(request, config);
-    if (!actor) {
-      const responseBody: { error: string; reason?: string } = { error: "authentication_required" };
-      if (config.authMode === "oidc" && config.oidcAuthDiagnosticsEnabled && reason) {
-        responseBody.reason = reason;
-        request.log.warn(
-          {
-            reason,
-            authMode: config.authMode,
-            method: request.method,
-            path: request.url.split("?")[0]
-          },
-          "Authentication rejected"
-        );
-      }
-      return reply.code(401).send(responseBody);
-    }
+    if (!actor) return rejectAuthentication(request, reply, config, reason);
     if (!allowed.has(actor.role)) {
       return reply.code(403).send({ error: "insufficient_role" });
     }

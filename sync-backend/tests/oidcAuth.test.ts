@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import { createHash } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { exportJWK, generateKeyPair, SignJWT, type JWK } from "jose";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app";
 import { loadConfig, testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
@@ -138,6 +138,47 @@ describe("OIDC auth", () => {
       authMode: "oidc"
     });
     await app.close();
+  });
+
+  it.each([
+    ["network failure", () => Promise.reject(new TypeError("fictional provider URL and error"))],
+    ["timeout", () => Promise.reject(new DOMException("fictional provider URL and error", "TimeoutError"))],
+    ["upstream 5xx", () => Promise.resolve(new Response("fictional provider URL and error", { status: 502 }))]
+  ] as const)("returns bounded 503 on JWKS %s and verifies again after recovery", async (_label, unavailableFetch) => {
+    const app = oidcApp({ oidcAuthDiagnosticsEnabled: true });
+    const request = { method: "GET", url: "/v1/me", headers: await authHeaders() } as const;
+    const fetchJwks = vi.spyOn(globalThis, "fetch").mockImplementationOnce(unavailableFetch);
+    try {
+      const response = await app.inject(request);
+      expect(response.statusCode).toBe(503);
+      expect(response.json()).toEqual({ error: "identity_provider_unavailable" });
+      expect(fetchJwks).toHaveBeenCalledExactlyOnceWith(harness.jwksUrl, expect.any(Object));
+      expect((await app.inject(request)).statusCode).toBe(200);
+    } finally {
+      fetchJwks.mockRestore();
+      await app.close();
+    }
+  });
+
+  it("rejects a malformed JWT and a JWT signed with the wrong key", async () => {
+    const app = oidcApp();
+    const { privateKey } = await generateKeyPair("RS256");
+    const wrongSignature = await new SignJWT({ sub: "synthetic-signer", ccm_role: "viewer" })
+      .setProtectedHeader({ alg: "RS256", kid: "synthetic-oidc-test-key" })
+      .setIssuer(harness.issuer)
+      .setAudience(harness.audience)
+      .setExpirationTime("10m")
+      .sign(privateKey);
+
+    try {
+      for (const token of ["malformed", wrongSignature]) {
+        const response = await app.inject({ method: "GET", url: "/v1/me", headers: { authorization: `Bearer ${token}` } });
+        expect(response.statusCode).toBe(401);
+        expect(response.json()).toEqual({ error: "authentication_required" });
+      }
+    } finally {
+      await app.close();
+    }
   });
 
   it("requires an exact configured MFA value when an MFA claim is configured", async () => {

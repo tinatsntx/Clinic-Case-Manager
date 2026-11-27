@@ -944,7 +944,7 @@ describe("Clinic Case Manager web app", () => {
         expect(screen.getByText(reason === "expired"
           ? "Session expired. Sign in again."
           : "Access could not be verified by the backend.")).toBeInTheDocument();
-        expect(Boolean(screen.queryByText("Session locked"))).toBe(reason === "revoked" || reason === "expired");
+        expect(screen.getByText("Session locked")).toBeInTheDocument();
         expect(sessionStorage.getItem(sessionKey)).toBeNull();
         expect(screen.queryByRole("navigation", { name: "Primary" })).toBeNull();
         expect(screen.queryByLabelText("Delivery mode")).toBeNull();
@@ -996,7 +996,6 @@ describe("Clinic Case Manager web app", () => {
         redirect.mockRestore();
       }
       if (!manager) throw new Error("Expected the app's OIDC manager");
-      manager.stopSilentRenew();
       await manager.storeUser(user);
       return manager;
     }
@@ -1037,14 +1036,111 @@ describe("Clinic Case Manager web app", () => {
       expect(sessionStorage.getItem(sessionKey)).toBeNull();
     }
 
-    it("locks the clinic at the expiry deadline", async () => {
-      const oidcHandlers = renderStaffSession();
+    it("clears a populated edit at expiry and restores it only after same-account verification and Resume", async () => {
+      const sentinel = "SYNTHETIC draft sentinel F8912";
+      const editPath = "/cases/" + cases[0].record.id + "/edit";
+      const identity = { issuer: "https://synthetic.example.invalid", subject: session.userId };
+      const me = vi.fn().mockResolvedValue({ id: session.userId, role: session.role, authMode: "oidc" });
+      const oidcHandlers = {
+        signIn: vi.fn(),
+        signOut: vi.fn(),
+        completeSignIn: vi.fn(),
+        reauthenticate: vi.fn().mockResolvedValue({
+          userId: session.userId,
+          identity,
+          accessToken: "synthetic-popup-token",
+          expiresAt: startTime / 1000 + 120
+        })
+      };
+      window.history.replaceState({}, "", editPath);
+      render(<App apiClient={makeApi({ me })} initialSession={{ ...session, oidcIdentity: identity }}
+        authOptions={{ authMode: "oidc", oidcHandlers }} />);
+      await flushReact();
+      const delivery = screen.getByLabelText("Delivery mode");
+      fireEvent.change(delivery, { target: { value: sentinel } });
       await act(async () => { await vi.advanceTimersByTimeAsync(4999); });
-      expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
+      expect(delivery).toHaveValue(sentinel);
 
       await act(async () => { await vi.advanceTimersByTimeAsync(1); });
       expectLocked();
       expect(oidcHandlers.signOut).not.toHaveBeenCalled();
+      expect(document.body.textContent).not.toContain(sentinel);
+      for (const element of document.querySelectorAll("*")) {
+        for (const attribute of element.attributes) expect(attribute.value).not.toContain(sentinel);
+      }
+      for (const field of document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input, select, textarea")) {
+        expect(field.value).not.toContain(sentinel);
+      }
+      expect(document.title).not.toContain(sentinel);
+      expect(document.querySelector("img[src]")).toBeNull();
+
+      function navigateAsBrowser() {
+        window.history.replaceState({}, "", "/cases");
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      }
+
+      act(navigateAsBrowser);
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sign in again" })); });
+      expect(me).toHaveBeenCalledOnce();
+      expect(window.location.pathname).toBe("/cases");
+      expect(screen.queryByDisplayValue(sentinel)).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Discard" })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Resume your unsaved edit" }));
+      await flushReact();
+      expect(window.location.pathname).toBe(editPath);
+      expect(screen.getByLabelText("Delivery mode")).toHaveValue(sentinel);
+
+      act(navigateAsBrowser);
+      expect(screen.getByRole("button", { name: "Resume your unsaved edit" })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+      await flushReact();
+      expect(window.location.pathname).toBe("/cases");
+      expect(screen.queryByDisplayValue(sentinel)).not.toBeInTheDocument();
+    });
+
+    it("requires a successful backend check after unavailable, 401, and then deadline expiry", async () => {
+      const identity = { issuer: "https://synthetic.example.invalid", subject: session.userId };
+      const me = vi.fn()
+        .mockRejectedValueOnce(new ApiError(503, { error: "identity_provider_unavailable" }))
+        .mockRejectedValueOnce(new ApiError(401, { error: "authentication_required" }))
+        .mockRejectedValueOnce(new ApiError(503, { error: "identity_provider_unavailable" }))
+        .mockResolvedValue({ id: session.userId, role: session.role, authMode: "oidc" });
+      const oidcHandlers = {
+        signIn: vi.fn(),
+        signOut: vi.fn(),
+        completeSignIn: vi.fn(),
+        reauthenticate: vi.fn().mockResolvedValue({
+          userId: session.userId,
+          identity,
+          accessToken: "synthetic-popup-token",
+          expiresAt: startTime / 1000 + 120
+        })
+      };
+      const api = makeApi({ me });
+      sessionStorage.setItem(sessionKey, JSON.stringify({ ...session, oidcIdentity: identity }));
+      render(<App apiClient={api} authOptions={{ authMode: "oidc", oidcHandlers }} />);
+      await flushReact();
+      fireEvent.click(screen.getByRole("button", { name: `I am ${session.userId}` }));
+      fireEvent.click(screen.getByRole("button", { name: "New Case" }));
+      fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "Synthetic offline provider" } });
+      await act(async () => { window.dispatchEvent(new Event("online")); });
+      expect(screen.getByText("Session locked")).toBeInTheDocument();
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(5001); });
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sign in again" })); });
+      expect(me).toHaveBeenCalledTimes(3);
+      expect(screen.getByText("Session locked")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Resume draft" })).not.toBeInTheDocument();
+      expect(screen.queryByDisplayValue("Synthetic offline provider")).not.toBeInTheDocument();
+      expect(api.listCases).not.toHaveBeenCalled();
+
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sign in again" })); });
+      expect(me.mock.calls.length).toBeGreaterThanOrEqual(4);
+      expect(screen.getByText("Finish offline capture")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: `I am ${session.userId}` }));
+      fireEvent.click(screen.getByRole("button", { name: "Resume draft" }));
+      expect(screen.getByLabelText("Provider")).toHaveValue("Synthetic offline provider");
     });
 
     it.each(["focus", "visibilitychange"])("locks immediately on %s after sleep", async (event) => {
@@ -1090,29 +1186,34 @@ describe("Clinic Case Manager web app", () => {
     });
 
     it("keeps the same clinic form and draft until the renewed deadline", async () => {
-      const manager = await installManager();
-      window.history.replaceState({}, "", "/cases/new");
-      renderManagedSession();
-      await flushReact();
-      const navigation = screen.getByRole("navigation", { name: "Primary" });
-      const patient = screen.getByLabelText("Patient identifier");
-      fireEvent.change(patient, { target: { value: "FICTION, F1234" } });
-      await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
-      const renewed = oidcUser({ accessToken: "synthetic-renewed-token", expiresAt: startTime / 1000 + 120 });
-      await emitUserLoaded(manager, renewed);
+      const silent = vi.spyOn(UserManager.prototype, "signinSilent").mockResolvedValue(null);
+      try {
+        const manager = await installManager();
+        window.history.replaceState({}, "", "/cases/new");
+        renderManagedSession();
+        await flushReact();
+        const navigation = screen.getByRole("navigation", { name: "Primary" });
+        const patient = screen.getByLabelText("Patient identifier");
+        fireEvent.change(patient, { target: { value: "FICTION, F1234" } });
+        await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+        const renewed = oidcUser({ accessToken: "synthetic-renewed-token", expiresAt: startTime / 1000 + 120 });
+        await emitUserLoaded(manager, renewed);
 
-      await act(async () => { await vi.advanceTimersByTimeAsync(115_999); });
-      expect(screen.getByRole("navigation", { name: "Primary" })).toBe(navigation);
-      expect(screen.getByLabelText("Patient identifier")).toBe(patient);
-      expect(patient).toHaveValue("FICTION, F1234");
-      expect(JSON.parse(sessionStorage.getItem(sessionKey)!)).toMatchObject({
-        accessToken: renewed.access_token,
-        expiresAt: renewed.expires_at
-      });
+        await act(async () => { await vi.advanceTimersByTimeAsync(115_999); });
+        expect(screen.getByRole("navigation", { name: "Primary" })).toBe(navigation);
+        expect(screen.getByLabelText("Patient identifier")).toBe(patient);
+        expect(patient).toHaveValue("FICTION, F1234");
+        expect(JSON.parse(sessionStorage.getItem(sessionKey)!)).toMatchObject({
+          accessToken: renewed.access_token,
+          expiresAt: renewed.expires_at
+        });
 
-      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-      expectLocked();
-      expect(await manager.getUser()).not.toBeNull();
+        await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+        expectLocked();
+        expect(await manager.getUser()).not.toBeNull();
+      } finally {
+        silent.mockRestore();
+      }
     });
 
     it("keeps CaseProof Packet 1 on Capture after a verified same-account OIDC renewal", async () => {
@@ -1301,8 +1402,17 @@ describe("Clinic Case Manager web app", () => {
       expect(await manager.getUser()).not.toBeNull();
     });
 
-    async function startClinicWrite(path: string, method: "POST" | "PUT", listedCases: CDLCaseSyncEnvelope[] = []) {
-      const manager = await installManager();
+    async function startClinicWrite(
+      path: string,
+      method: "POST" | "PUT",
+      listedCases: CDLCaseSyncEnvelope[] = [],
+      { activeSession = session, rejectedOptionalPath, verificationStatus = 200 }: {
+        activeSession?: Session;
+        rejectedOptionalPath?: string;
+        verificationStatus?: number;
+      } = {}
+    ) {
+      const manager = await installManager(oidcUser({ expiresAt: activeSession.expiresAt }));
       const renewedToken = "synthetic-renewed-token";
       const actor = { id: session.userId, role: session.role, authMode: "oidc" };
       let finishWrite!: (response: Response) => void;
@@ -1324,16 +1434,21 @@ describe("Clinic Case Manager web app", () => {
           firstWrite = payload;
           return pendingWrite;
         }
-        if (pathname === "/v1/me") return Response.json(actor);
+        if (pathname === "/v1/me") return Response.json(actor, { status: verificationStatus });
+        if (pathname === rejectedOptionalPath) {
+          return Response.json({ error: "unauthorized" }, { status: 401 });
+        }
         if (pathname === "/health") return Response.json({ status: "ok", service: "synthetic-backend" });
         if (pathname === "/v1/sync/iphone-dashboard") return Response.json({ snapshot: null });
         if (pathname === "/v1/cdl-cases") return Response.json({ data: listedCases });
         if (firstWrite && pathname === "/v1/cdl-cases/" + firstWrite.record.id) return Response.json(firstWrite);
+        const item = listedCases.find(({ record }) => pathname === "/v1/cdl-cases/" + record.id);
+        if (item) return Response.json(item);
         return Response.json({ data: [] });
       }));
 
       window.history.replaceState({}, "", path);
-      render(<App initialSession={session} authOptions={{ authMode: "oidc" }} />);
+      render(<App initialSession={activeSession} authOptions={{ authMode: "oidc" }} />);
       await flushReact();
 
       return {
@@ -1357,29 +1472,104 @@ describe("Clinic Case Manager web app", () => {
     }
 
     it.each([401, 503])("handles HTTP %i from a clinic write", async (status) => {
-      const clinic = await startClinicWrite("/cases/new", "POST");
-      fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "Synthetic Provider" } });
-      fireEvent.change(screen.getByLabelText("Patient identifier"), { target: { value: "FICTION, F1234" } });
-      fireEvent.change(screen.getByLabelText("Case type"), { target: { value: "Crown" } });
-      fireEvent.click(screen.getByRole("button", { name: "Save" }));
-      await clinic.finish(Response.json({
-        error: status === 401 ? "authentication_required" : "identity_provider_unavailable"
-      }, { status }));
-      if (status === 503) {
-        expect(screen.getByLabelText("Patient identifier")).toHaveValue("FICTION, F1234");
-        expect(screen.queryByText("Session locked")).not.toBeInTheDocument();
-        return;
-      }
-      expect(screen.getByText("Session locked")).toBeInTheDocument();
-      expect(screen.queryByDisplayValue("FICTION, F1234")).not.toBeInTheDocument();
-      clinic.requests.length = 0;
-      await act(async () => {
-        window.dispatchEvent(new Event("online"));
-        window.dispatchEvent(new Event("focus"));
-        document.dispatchEvent(new Event("visibilitychange"));
-        await vi.advanceTimersByTimeAsync(60_000);
+      const silent = vi.spyOn(UserManager.prototype, "signinSilent").mockResolvedValue(null);
+      const startRenewal = vi.spyOn(UserManager.prototype, "startSilentRenew");
+      const clinic = await startClinicWrite("/cases/new", "POST", [], {
+        activeSession: { ...session, expiresAt: startTime / 1000 + 120 }
       });
-      expect(clinic.requests).toEqual([]);
+      try {
+        expect(startRenewal).toHaveBeenCalledOnce();
+        fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "Synthetic Provider" } });
+        fireEvent.change(screen.getByLabelText("Patient identifier"), { target: { value: "FICTION, F1234" } });
+        fireEvent.change(screen.getByLabelText("Case type"), { target: { value: "Crown" } });
+        fireEvent.click(screen.getByRole("button", { name: "Save" }));
+        await clinic.finish(Response.json({
+          error: status === 401 ? "authentication_required" : "identity_provider_unavailable"
+        }, { status }));
+        if (status === 503) {
+          expect(screen.getByLabelText("Patient identifier")).toHaveValue("FICTION, F1234");
+          expect(screen.queryByText("Session locked")).not.toBeInTheDocument();
+          return;
+        }
+        expect(screen.getByText("Session locked")).toBeInTheDocument();
+        expect(screen.queryByDisplayValue("FICTION, F1234")).not.toBeInTheDocument();
+        expect(document.querySelector("img[src]")).toBeNull();
+        expect(clinic.requests).toContainEqual({ path: "/version.json", method: "GET", auth: null });
+        clinic.requests.length = 0;
+        await act(async () => {
+          window.dispatchEvent(new Event("online"));
+          window.dispatchEvent(new Event("focus"));
+          document.dispatchEvent(new Event("visibilitychange"));
+          await vi.advanceTimersByTimeAsync(301_000);
+        });
+        expect(clinic.requests).toEqual([]);
+        expect(silent).not.toHaveBeenCalled();
+
+        const refreshed = oidcUser({
+          accessToken: "synthetic-popup-token",
+          expiresAt: Date.now() / 1000 + 120
+        });
+        const popup = vi.spyOn(UserManager.prototype, "signinPopup").mockImplementation(async function (this: UserManager) {
+          await this.storeUser(refreshed);
+          return refreshed;
+        });
+        try {
+          await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sign in again" })); });
+          expect(screen.getByRole("button", { name: "Resume your unsaved edit" })).toBeInTheDocument();
+          expect(startRenewal).toHaveBeenCalledTimes(2);
+          await act(async () => { await vi.advanceTimersByTimeAsync(61_000); });
+          expect(silent).toHaveBeenCalledOnce();
+        } finally {
+          popup.mockRestore();
+        }
+      } finally {
+        silent.mockRestore();
+        startRenewal.mockRestore();
+      }
+    });
+
+    it("uses no external image in the locked token sign-in screen", async () => {
+      const api = makeApi({ listCases: vi.fn().mockRejectedValue(new ApiError(401, null)) });
+      render(<App apiClient={api} initialSession={operatorSession} authOptions={{ authMode: "token", devAuthEnabled: true }} />);
+      await flushReact();
+      expect(screen.getByText("Your session is no longer authorized. Sign in again.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Enter dashboard" })).toBeInTheDocument();
+      expect(document.querySelector("img[src]")).toBeNull();
+    });
+
+    it.each([200, 401])("confirms a telemetry 401 with /v1/me returning %i", async (verificationStatus) => {
+      const id = cases[0].record.id;
+      const clinic = await startClinicWrite("/cases/" + id, "PUT", [cases[0]], {
+        rejectedOptionalPath: "/v1/improvement/events/batch",
+        verificationStatus
+      });
+      fireEvent.click(screen.getByRole("button", { name: /Receive \+ close/i }));
+      await clinic.finish();
+      expect(clinic.writes()).toHaveLength(1);
+      expect(clinic.requests).toContainEqual({
+        path: "/v1/improvement/events/batch", method: "POST", auth: `Bearer ${session.accessToken}`
+      });
+      expect(clinic.requests).toContainEqual({
+        path: "/v1/me", method: "GET", auth: `Bearer ${session.accessToken}`
+      });
+
+      if (verificationStatus === 401) {
+        expect(screen.getByText("Session locked")).toBeInTheDocument();
+      } else {
+        expect(screen.queryByText("Session locked")).not.toBeInTheDocument();
+        expect(document.querySelector(".page-header .status-cluster .status-pill")).toHaveTextContent("Completed");
+        expect(screen.queryByRole("button", { name: /Receive \+ close/i })).not.toBeInTheDocument();
+      }
+    });
+
+    it("confirms a CaseProof readiness probe 401 without locking the desk", async () => {
+      const path = "/v1/internal/caseproof/runtime-posture";
+      const clinic = await startClinicWrite("/cases", "PUT", cases, { rejectedOptionalPath: path });
+      expect(clinic.requests).toContainEqual({ path, method: "GET", auth: `Bearer ${session.accessToken}` });
+      expect(clinic.requests).toContainEqual({
+        path: "/v1/me", method: "GET", auth: `Bearer ${session.accessToken}`
+      });
+      expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
     });
 
     async function startWalkoverBatch() {

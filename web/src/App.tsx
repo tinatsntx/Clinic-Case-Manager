@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ShieldCheck } from "lucide-react";
 import { ApiError, SessionExpiredError, createApiClient, type ApiClient } from "./api/client";
-import { AuthProvider, roleAllows, useAuth } from "./auth/AuthContext";
+import { AuthProvider, roleAllows, useAuth, type SessionLockReason } from "./auth/AuthContext";
 import { ClinicSessionOwnership, useMountedOwnership } from "./auth/clinicSessionOwnership";
 import { defaultOidcHandlers, type OidcHandlers, type OidcLoginResult } from "./auth/oidc";
 import { isSessionExpired } from "./auth/sessionExpiry";
@@ -250,17 +250,19 @@ function derivePatientsFromCases(items: CDLCaseSyncEnvelope[]): PatientEnvelope[
 function AuthStatusPanel({
   subtitle,
   children,
-  wide = false
+  wide = false,
+  showLogo = true
 }: {
   subtitle: string;
   children: ReactNode;
   wide?: boolean;
+  showLogo?: boolean;
 }) {
   return (
     <main className="login-page">
       <section className={wide ? "login-panel auth-status-panel auth-status-panel-wide" : "login-panel auth-status-panel"}>
         <div className="login-heading">
-          <img className="brand-logo" src="/ccm-logo.png" alt="" aria-hidden="true" />
+          {showLogo ? <img className="brand-logo" src="/ccm-logo.png" alt="" aria-hidden="true" /> : null}
           <div>
             <h1>Clinic Case Manager</h1>
             <p>{subtitle}</p>
@@ -295,6 +297,7 @@ function ClinicAppContent({
   authMode,
   outboxChanges,
   heldDraft,
+  onParkResumedDraft,
   caseProofBrowserDemoEnabled,
   caseProofSyntheticVisionDemoEnabled
 }: Pick<AppContentProps, "caseProofBrowserDemoEnabled" | "caseProofSyntheticVisionDemoEnabled"> & {
@@ -304,6 +307,7 @@ function ClinicAppContent({
   authMode: WebAuthMode;
   outboxChanges: ReturnType<typeof createCaseQueueChanges>;
   heldDraft: { current: HeldCaseDraft | null };
+  onParkResumedDraft: () => void;
 }) {
   const { canEdit, canArchive, getSession } = useAuth();
   const isMounted = useMountedOwnership();
@@ -323,12 +327,16 @@ function ClinicAppContent({
   });
   const changeRoute = useCallback((nextRoute: AppRoute) => {
     if (pathForRoute(routeRef.current) !== pathForRoute(nextRoute)) {
-      heldDraft.current = null;
+      if (resumedDraft && heldDraft.current) {
+        onParkResumedDraft();
+      } else {
+        heldDraft.current = null;
+      }
       setResumedDraft(null);
     }
     routeRef.current = nextRoute;
     setRouteState(nextRoute);
-  }, [heldDraft]);
+  }, [heldDraft, onParkResumedDraft, resumedDraft]);
   const setRoute = useCallback((nextRoute: AppRoute, options?: { replace?: boolean }) => {
     if (!ownsScope()) return;
     const nextPath = pathForRoute(nextRoute);
@@ -442,6 +450,8 @@ function ClinicAppContent({
     if (!currentBuildId) return;
     let cancelled = false;
     async function checkVersion() {
+      const current = getSession();
+      if (cancelled || !ownsScope() || !current || isSessionExpired(current)) return;
       try {
         const response = await fetch("/version.json", { cache: "no-store" });
         if (!response.ok) return;
@@ -462,7 +472,7 @@ function ClinicAppContent({
       cancelled = true;
       clearInterval(interval);
     };
-  }, [ownsScope]);
+  }, [getSession, ownsScope]);
 
   const applyUpdate = useCallback(() => {
     void applyPwaUpdate();
@@ -1281,6 +1291,7 @@ function ClinicAppContent({
     try {
       const saved = selectedCase ? await apiClient.updateCase(payload.record.id, payload) : await apiClient.createCase(payload);
       if (!ownsScope()) return true;
+      heldDraft.current = null;
       await refresh();
       if (!ownsScope()) return true;
       setRoute({ name: "detail", id: saved.record.id });
@@ -1641,7 +1652,10 @@ function ClinicAppContent({
         turnaroundSettings={turnaroundSettings}
         conflict={conflict}
         onSubmit={saveCase}
-        onCancel={() => setRoute({ name: "cases" })}
+        onCancel={() => {
+          trackDraft(null);
+          setRoute({ name: "cases" });
+        }}
         externalUpdateAvailable={pendingFormUpdate}
         onDirtyChange={setFormDirty}
         initialDraft={resumedDraft?.record}
@@ -1660,7 +1674,10 @@ function ClinicAppContent({
         turnaroundSettings={turnaroundSettings}
         conflict={conflict}
         onSubmit={saveCase}
-        onCancel={() => setRoute({ name: "detail", id: selectedCase.record.id })}
+        onCancel={() => {
+          trackDraft(null);
+          setRoute({ name: "detail", id: selectedCase.record.id });
+        }}
         externalUpdateAvailable={pendingFormUpdate}
         onDirtyChange={setFormDirty}
       />
@@ -2026,6 +2043,7 @@ function ClinicAccess({
   setAuthError,
   verifySession,
   hasDeskDraft,
+  discardDeskDraft,
   outboxChanges
 }: AppContentProps & {
   isCallback: boolean;
@@ -2033,9 +2051,10 @@ function ClinicAccess({
   setAuthError: (message: string | null) => void;
   verifySession: (session: Session) => Promise<Session>;
   hasDeskDraft: boolean;
+  discardDeskDraft: () => void;
   outboxChanges: ReturnType<typeof createCaseQueueChanges>;
 }) {
-  const { session, status, canEdit, getSession, login, lockSession, logout, updateSession } = useAuth();
+  const { session, status, lockReason, canEdit, getSession, login, lockSession, logout, updateSession } = useAuth();
   const restoringSession = status === "restoring";
   const locked = status === "locked";
   const isMounted = useMountedOwnership();
@@ -2093,20 +2112,24 @@ function ClinicAccess({
       checking = true;
       try {
         const confirmed = await verifySession(candidate);
-        if (!owns() || isSessionExpired(confirmed)) return;
+        if (!owns()) return;
         if (restoringSession && (
           confirmed.userId !== candidate.userId || confirmed.authMode !== (candidate.authMode ?? authMode)
         )) {
-          rejectSession();
+          lockSession(candidate, "different-account");
+          setAuthError("Access could not be verified by the backend.");
           return;
         }
+        if (isSessionExpired(confirmed)) return;
         verified = true;
         setVerifiedCandidate(confirmed);
       } catch (error) {
-        if (!owns() || isSessionExpired(candidate)) return;
+        if (!owns()) return;
         if (error instanceof ApiError && error.status === 401) {
-          lockSession(candidate);
+          lockSession(candidate, "backend-rejected");
           setAuthError("Access could not be verified by the backend.");
+        } else if (isSessionExpired(candidate)) {
+          return;
         } else if (error instanceof ApiError && error.status === 403) {
           rejectSession();
         } else {
@@ -2181,7 +2204,8 @@ function ClinicAccess({
         session.oidcIdentity.subject === candidate.oidcIdentity?.subject);
       // An offline capture may resume its existing verification flow after a fresh
       // sign-in for its bound IdP identity. A locked desk requires backend verification.
-      if (offlineRecoveryEligible.current && sameOidcIdentity && isSessionExpired(session)) {
+      if (lockReason === "deadline" && offlineRecoveryEligible.current && sameOidcIdentity) {
+        if (window.location.pathname === "/auth/callback") window.history.replaceState({}, "", "/");
         login({ ...candidate, userId: session.userId, role: session.role, email: session.email }, true);
         return;
       }
@@ -2191,8 +2215,13 @@ function ClinicAccess({
         setAuthError("Sign-in returned an expired session. Try again.");
         return;
       }
-      if (clinicScopeKey(confirmed, authMode) !== scopeKey) {
+      if (window.location.pathname === "/auth/callback") window.history.replaceState({}, "", "/");
+      const differentOidcIdentity = authMode === "oidc" && Boolean(
+        session.oidcIdentity || candidate.oidcIdentity || result?.matchesPreviousIdentity !== undefined
+      ) && !sameOidcIdentity;
+      if (differentOidcIdentity || clinicScopeKey(confirmed, authMode) !== scopeKey) {
         closeCapture();
+        discardDeskDraft();
         window.history.replaceState({}, "", "/");
       } else if (hasCaptureDraft) {
         // Retain the held capture through its existing finish/discard screen.
@@ -2256,11 +2285,6 @@ function ClinicAccess({
     );
   }
 
-  const route = routeFromLocation(window.location.pathname, window.location.search);
-  if (route.name === "privacy" || route.name === "terms" || route.name === "security") {
-    return <PublicPolicyPage kind={route.name} />;
-  }
-
   if (locked && session) {
     const message = authError ?? "Session expired. Sign in again.";
     const discardAndSignOut = () => {
@@ -2281,7 +2305,7 @@ function ClinicAccess({
       );
     }
     return (
-      <AuthStatusPanel subtitle="Session locked">
+      <AuthStatusPanel subtitle="Session locked" showLogo={false}>
         <p role="status">{message}</p>
         {hasDraft ? <p role="status">Your draft is held in this tab.</p> : null}
         <button
@@ -2295,6 +2319,11 @@ function ClinicAccess({
         <button type="button" onClick={discardAndSignOut}>{signOutLabel}</button>
       </AuthStatusPanel>
     );
+  }
+
+  const route = routeFromLocation(window.location.pathname, window.location.search);
+  if (route.name === "privacy" || route.name === "terms" || route.name === "security") {
+    return <PublicPolicyPage kind={route.name} />;
   }
 
   if (session && !isSessionExpired(session)) {
@@ -2381,27 +2410,51 @@ function ClinicAccess({
   return <LoginPage devAuthEnabled={devAuthEnabled} authMode={authMode} onOidcSignIn={startOidcSignIn} authError={authError} />;
 }
 
+const optionalSessionEndpoints = new Set<keyof ApiClient>([
+  "postImprovementEvents",
+  "getImprovementConfig",
+  "getImprovementSummary",
+  "listCaseProofAccountScopes",
+  "listCaseProofLabDirectoryEntries",
+  "getCaseProofRuntimePosture",
+  "getCaseProofSyntheticTrialLabRoute",
+  "getCaseProofSyntheticTrialWorkspace",
+  "getCaseProofPacketReadiness",
+  "getCaseProofSyntheticVisionReadiness",
+  "loadCaseProofSyntheticVisionAsset"
+]);
+
 function AppContent(props: AppContentProps) {
   const { session, status, getSession, lockSession, updateSession } = useAuth();
   const [authError, setAuthError] = useState<string | null>(null);
   const [, setLocationVersion] = useState(0);
   const [outboxChanges] = useState(createCaseQueueChanges);
-  const loseActiveSession = useRef<((session: Session, unauthorized?: boolean) => void) | null>(null);
+  const loseActiveSession = useRef<((session: Session, reason: SessionLockReason) => void) | null>(null);
+  const optionalAuthChecks = useRef(new WeakSet<Session>());
   const heldDraft = useRef<HeldCaseDraft | null>(null);
+  const [draftChoicePending, setDraftChoicePending] = useState(false);
+  const parkResumedDraft = useCallback(() => setDraftChoicePending(true), []);
+  const discardDeskDraft = useCallback(() => {
+    heldDraft.current = null;
+    setDraftChoicePending(false);
+  }, []);
   const scopeKey = session ? clinicScopeKey(session, props.authMode) : null;
   useLayoutEffect(() => {
-    if (heldDraft.current?.scopeKey !== scopeKey) heldDraft.current = null;
-  }, [scopeKey]);
+    if (heldDraft.current?.scopeKey !== scopeKey) discardDeskDraft();
+    else if (status === "locked" && heldDraft.current) parkResumedDraft();
+  }, [discardDeskDraft, parkResumedDraft, scopeKey, status]);
   const { providedApiClient, authMode, devAuthEnabled, oidcHandlers } = props;
-  const isCallback = authMode === "oidc" && window.location.pathname === "/auth/callback";
+  const isCallback = status !== "locked" && authMode === "oidc" && window.location.pathname === "/auth/callback";
   const clientFor = useCallback(
-    (readSession: () => Session, trackSessionLoss = false) =>
+    (readSession: () => Session, onUnauthorized?: (session: Session, optionalEndpoint: boolean) => void) =>
       providedApiClient ??
       createApiClient({
         baseUrl: webConfig.apiBaseUrl.replace(/\/+$/, ""),
         getSession: readSession,
-        onSessionExpired: trackSessionLoss ? (expiredSession) => loseActiveSession.current?.(expiredSession) : undefined,
-        onUnauthorized: trackSessionLoss ? (rejectedSession) => loseActiveSession.current?.(rejectedSession, true) : undefined,
+        onSessionExpired: onUnauthorized
+          ? (expiredSession) => loseActiveSession.current?.(expiredSession, "deadline")
+          : undefined,
+        onUnauthorized,
         devAuthEnabled,
         authMode
       }),
@@ -2424,6 +2477,25 @@ function AppContent(props: AppContentProps) {
       window.clearTimeout(timer);
     }
   }, [clientFor]);
+  const handleUnauthorized = useCallback((rejected: Session, optionalEndpoint: boolean) => {
+    if (getSession() !== rejected) return;
+    if (!optionalEndpoint) {
+      loseActiveSession.current?.(rejected, "backend-rejected");
+      return;
+    }
+
+    // Optional features can reject a valid credential. Coalesce overlapping
+    // failures while checking whether the backend still accepts this session.
+    const checks = optionalAuthChecks.current;
+    if (checks.has(rejected) || isSessionExpired(rejected)) return;
+    checks.add(rejected);
+    void verifySession(rejected).catch((error: unknown) => {
+      if (error instanceof ApiError && error.status === 401) {
+        loseActiveSession.current?.(rejected, "backend-rejected");
+      }
+    }).finally(() => checks.delete(rejected));
+  }, [getSession, verifySession]);
+
   const apiClient = useMemo(() => {
     if (status !== "active") return null;
     const readSession = () => {
@@ -2431,7 +2503,7 @@ function AppContent(props: AppContentProps) {
       if (!current?.backendVerified) throw new SessionExpiredError();
       return current;
     };
-    if (!providedApiClient) return clientFor(readSession, true);
+    if (!providedApiClient) return clientFor(readSession, handleUnauthorized);
 
     // Injected clients share the production client's request boundary.
     return new Proxy(providedApiClient, {
@@ -2441,19 +2513,19 @@ function AppContent(props: AppContentProps) {
         return async (...args: unknown[]) => {
           const current = readSession();
           if (isSessionExpired(current)) {
-            loseActiveSession.current?.(current);
+            loseActiveSession.current?.(current, "deadline");
             throw new SessionExpiredError();
           }
           try {
             return await Reflect.apply(method, target, args);
           } catch (error) {
-            if (error instanceof ApiError && error.status === 401) loseActiveSession.current?.(current, true);
+            if (error instanceof ApiError && error.status === 401) handleUnauthorized(current, optionalSessionEndpoints.has(key));
             throw error;
           }
         };
       }
     });
-  }, [clientFor, getSession, providedApiClient, status]);
+  }, [clientFor, getSession, handleUnauthorized, providedApiClient, status]);
 
   useLayoutEffect(() => {
     if (!session || status === "locked" || isCallback) return;
@@ -2475,11 +2547,13 @@ function AppContent(props: AppContentProps) {
       unsubscribeRenewal?.();
     }
 
-    function endSession(unauthorized = false) {
+    function endSession(reason: SessionLockReason) {
       if (stopped || getSession() !== activeSession) return;
       stopWatchingSession();
-      lockSession(activeSession);
-      setAuthError(unauthorized ? "Your session is no longer authorized. Sign in again." : "Session expired. Sign in again.");
+      lockSession(activeSession, reason);
+      setAuthError(reason === "backend-rejected"
+        ? "Your session is no longer authorized. Sign in again."
+        : "Session expired. Sign in again.");
     }
 
     function checkExpiry() {
@@ -2488,7 +2562,7 @@ function AppContent(props: AppContentProps) {
       // Recompute from the wall clock after sleep and after each capped timeout.
       const remaining = activeSession.expiresAt * 1000 - Date.now();
       if (remaining <= 0) {
-        endSession();
+        endSession("deadline");
         return;
       }
       timer = window.setTimeout(checkExpiry, Math.min(remaining, MAX_TIMEOUT_MS));
@@ -2497,7 +2571,7 @@ function AppContent(props: AppContentProps) {
     function renewSession({ accessToken, expiresAt }: OidcLoginResult) {
       if (stopped || getSession() !== activeSession) return;
       if (!accessToken || expiresAt == null || !Number.isFinite(expiresAt) || isSessionExpired(activeSession)) {
-        endSession();
+        endSession(isSessionExpired(activeSession) ? "deadline" : "oidc-session-lost");
         return;
       }
       if (accessToken === activeSession.accessToken && expiresAt === activeSession.expiresAt) return;
@@ -2509,11 +2583,14 @@ function AppContent(props: AppContentProps) {
           (verified) => {
             if (!isCurrent()) return;
             if (
-              isSessionExpired(activeSession) || isSessionExpired(verified) || verified.authMode !== "oidc" ||
-              clinicScopeKey(verified, authMode) !== scopeKey ||
+              verified.authMode !== "oidc" || clinicScopeKey(verified, authMode) !== scopeKey ||
               (verified.role === "caseproof_tester") !== (activeSession.role === "caseproof_tester")
             ) {
-              endSession();
+              endSession("different-account");
+              return;
+            }
+            if (isSessionExpired(activeSession) || isSessionExpired(verified)) {
+              endSession(isSessionExpired(activeSession) ? "deadline" : "oidc-session-lost");
               return;
             }
             updateSession(verified);
@@ -2521,7 +2598,7 @@ function AppContent(props: AppContentProps) {
           (error: unknown) => {
             if (!isCurrent()) return;
             if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-              endSession();
+              endSession("backend-rejected");
               return;
             }
             // A slow, unreachable or failing backend is not a rejection. Keep the current
@@ -2535,9 +2612,9 @@ function AppContent(props: AppContentProps) {
       attemptVerification();
     }
 
-    loseActiveSession.current = (requestSession, unauthorized) => {
+    loseActiveSession.current = (requestSession, reason) => {
       // A late response from a replaced credential cannot lock the current desk.
-      if (requestSession === activeSession) endSession(unauthorized);
+      if (requestSession === activeSession) endSession(reason);
     };
     if (activeSession.expiresAt != null) {
       window.addEventListener("focus", checkExpiry);
@@ -2546,7 +2623,7 @@ function AppContent(props: AppContentProps) {
     }
     if (!stopped && authMode === "oidc" && activeSession.authMode === "oidc" &&
       activeSession.backendVerified && activeSession.accessToken) {
-      unsubscribeRenewal = oidcHandlers.subscribeToRenewal?.(activeSession.accessToken, renewSession, () => endSession());
+      unsubscribeRenewal = oidcHandlers.subscribeToRenewal?.(activeSession.accessToken, renewSession, endSession);
     }
     return stopWatchingSession;
   }, [authMode, getSession, isCallback, lockSession, oidcHandlers, session, status, updateSession, verifySession]);
@@ -2564,6 +2641,9 @@ function AppContent(props: AppContentProps) {
     if (currentPath !== expectedPath) window.history.replaceState({}, "", expectedPath);
   }, []);
 
+  const deskDraft = heldDraft.current?.scopeKey === scopeKey ? heldDraft.current : null;
+  useDirtyFormReloadGuard(draftChoicePending && deskDraft !== null && status === "active");
+
   if (!session || !scopeKey || !apiClient || isSessionExpired(session) || isCallback) {
     return (
       <ClinicAccess
@@ -2573,9 +2653,28 @@ function AppContent(props: AppContentProps) {
         authError={authError}
         setAuthError={setAuthError}
         verifySession={verifySession}
-        hasDeskDraft={heldDraft.current?.scopeKey === scopeKey}
+        hasDeskDraft={deskDraft !== null}
+        discardDeskDraft={discardDeskDraft}
         outboxChanges={outboxChanges}
       />
+    );
+  }
+
+  if (draftChoicePending && deskDraft) {
+    const canResume = roleAllows(session.role, "operator");
+    return (
+      <AuthStatusPanel subtitle="Your unsaved edit" showLogo={false}>
+        {canResume ? (
+          <button className="primary-button" type="button" onClick={() => {
+            if (getSession() !== session || isSessionExpired(session)) return;
+            if (deskDraft.path !== window.location.pathname + window.location.search) {
+              window.history.pushState({}, "", deskDraft.path);
+            }
+            setDraftChoicePending(false);
+          }}>Resume your unsaved edit</button>
+        ) : <p>Editing requires case capture permission.</p>}
+        <button type="button" onClick={discardDeskDraft}>Discard</button>
+      </AuthStatusPanel>
     );
   }
 
@@ -2595,6 +2694,7 @@ function AppContent(props: AppContentProps) {
       apiClient={apiClient}
       outboxChanges={outboxChanges}
       heldDraft={heldDraft}
+      onParkResumedDraft={parkResumedDraft}
       caseProofBrowserDemoEnabled={props.caseProofBrowserDemoEnabled}
       caseProofSyntheticVisionDemoEnabled={props.caseProofSyntheticVisionDemoEnabled}
     />

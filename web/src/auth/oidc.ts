@@ -1,4 +1,5 @@
 import { UserManager, WebStorageStateStore, type User } from "oidc-client-ts";
+import type { SessionLockReason } from "./AuthContext";
 import { webConfig } from "../config";
 import type { OidcIdentity, Session } from "../types";
 
@@ -20,7 +21,7 @@ export interface OidcHandlers {
   subscribeToRenewal?(
     accessToken: string,
     onRenewed: (result: OidcLoginResult) => void,
-    onSessionLost: () => void
+    onSessionLost: (reason: SessionLockReason) => void
   ): () => void;
 }
 
@@ -36,6 +37,7 @@ function getUserManager(): UserManager {
     client_id: webConfig.oidc.clientId,
     redirect_uri: webConfig.oidc.redirectUri,
     response_type: "code",
+    automaticSilentRenew: false,
     scope: webConfig.oidc.scope,
     userStore: new WebStorageStateStore({ store: window.sessionStorage }),
     extraQueryParams: webConfig.oidc.audience ? { audience: webConfig.oidc.audience } : undefined
@@ -111,18 +113,20 @@ export const defaultOidcHandlers: OidcHandlers = {
           !current.profile.sub || !current.profile.iss ||
           current.profile.sub !== user.profile.sub || current.profile.iss !== user.profile.iss
         ) {
-          onSessionLost();
+          onSessionLost("different-account");
           return;
         }
         onRenewed(resultFromUser(user));
       }),
-      manager.events.addSilentRenewError(onSessionLost),
-      manager.events.addUserUnloaded(onSessionLost),
-      manager.events.addAccessTokenExpired(onSessionLost)
+      manager.events.addSilentRenewError(() => onSessionLost("oidc-session-lost")),
+      manager.events.addUserUnloaded(() => onSessionLost("oidc-session-lost")),
+      manager.events.addAccessTokenExpired(() => onSessionLost("deadline"))
     ];
+    manager.startSilentRenew();
 
     return () => {
       subscribed = false;
+      manager.stopSilentRenew();
       unsubscribe.forEach((remove) => remove());
     };
   }

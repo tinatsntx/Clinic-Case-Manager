@@ -300,7 +300,7 @@ export interface CreateApiClientOptions {
   baseUrl: string;
   getSession: () => Session | null;
   onSessionExpired?: (session: Session) => void;
-  onUnauthorized?: (session: Session) => void;
+  onUnauthorized?: (session: Session, optionalEndpoint: boolean) => void;
   devAuthEnabled: boolean;
   authMode: WebAuthMode;
 }
@@ -2217,7 +2217,7 @@ export function createApiClient({
     return session;
   }
 
-  async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  async function request<T>(path: string, init: RequestInit = {}, optionalEndpoint = false): Promise<T> {
     const headers = new Headers(init.headers);
     headers.set("Accept", "application/json");
     if (init.body && !isFormData(init.body)) {
@@ -2229,7 +2229,7 @@ export function createApiClient({
       headers,
       credentials: "omit"
     });
-    if (response.status === 401 && session) onUnauthorized?.(session);
+    if (response.status === 401 && session) onUnauthorized?.(session, optionalEndpoint);
     let text: string;
     try {
       text = await response.text();
@@ -2251,6 +2251,10 @@ export function createApiClient({
     return body as T;
   }
 
+  function requestOptional<T>(path: string, init?: RequestInit): Promise<T> {
+    return request<T>(path, init, true);
+  }
+
   async function requestSyntheticVisionImage(path: string): Promise<string> {
     const headers = new Headers({ Accept: "image/png" });
     const session = setRequestAuthHeaders(headers);
@@ -2258,7 +2262,7 @@ export function createApiClient({
       headers,
       credentials: "omit"
     });
-    if (response.status === 401 && session) onUnauthorized?.(session);
+    if (response.status === 401 && session) onUnauthorized?.(session, true);
     if (!response.ok) {
       const text = await response.text();
       let body: unknown = null;
@@ -2453,7 +2457,7 @@ export function createApiClient({
     },
     listCaseProofAccountScopes: async () => {
       try {
-        return (await request<{ scopes: CaseProofAccountScope[] }>("/v1/caseproof/account-scopes")).scopes;
+        return (await requestOptional<{ scopes: CaseProofAccountScope[] }>("/v1/caseproof/account-scopes")).scopes;
       } catch (error) {
         if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
           return null;
@@ -2463,7 +2467,7 @@ export function createApiClient({
     },
     listCaseProofLabDirectoryEntries: async () => {
       try {
-        const response = await request<{ entries: unknown[] }>("/v1/caseproof/lab-directory");
+        const response = await requestOptional<{ entries: unknown[] }>("/v1/caseproof/lab-directory");
         return Array.isArray(response.entries)
           ? response.entries.flatMap((entry) => {
               const parsed = parseCaseProofLabDirectoryEntry(entry);
@@ -2478,10 +2482,10 @@ export function createApiClient({
       }
     },
     getCaseProofRuntimePosture: async () =>
-      parseCaseProofRuntimePosture(await request<unknown>("/v1/internal/caseproof/runtime-posture")),
+      parseCaseProofRuntimePosture(await requestOptional<unknown>("/v1/internal/caseproof/runtime-posture")),
     getCaseProofSyntheticVisionReadiness: async () =>
       parseCaseProofSyntheticVisionReadiness(
-        await request<unknown>("/v1/internal/caseproof/synthetic-vision/readiness")
+        await requestOptional<unknown>("/v1/internal/caseproof/synthetic-vision/readiness")
       ),
     listCaseProofSyntheticVisionFixtures: async () =>
       parseCaseProofSyntheticVisionFixtures(
@@ -2582,7 +2586,7 @@ export function createApiClient({
         throw new Error("Invalid improvement event batch");
       }
       const receipt = parseImprovementBatchReceipt(
-        await request<unknown>("/v1/improvement/events/batch", {
+        await requestOptional<unknown>("/v1/improvement/events/batch", {
           method: "POST",
           body: JSON.stringify(payload),
           signal: init?.signal
@@ -2594,13 +2598,13 @@ export function createApiClient({
       return receipt;
     },
     getImprovementSummary: async () =>
-      parseImprovementSummary(await request<unknown>("/v1/improvement/summary")),
+      parseImprovementSummary(await requestOptional<unknown>("/v1/improvement/summary")),
     getImprovementConfig: async () =>
-      parseImprovementConfig(await request<unknown>("/v1/improvement/config")),
+      parseImprovementConfig(await requestOptional<unknown>("/v1/improvement/config")),
     getCaseProofPacketReadiness: async (caseId) => {
       try {
         return parseCaseProofPacketReadiness(
-          await request<unknown>(`/v1/caseproof/cases/${encodeURIComponent(caseId)}/readiness`)
+          await requestOptional<unknown>(`/v1/caseproof/cases/${encodeURIComponent(caseId)}/readiness`)
         );
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) {
@@ -2611,7 +2615,7 @@ export function createApiClient({
     },
     getCaseProofSyntheticTrialWorkspace: async () => {
       try {
-        const response = await request<{ workspace: unknown | null }>("/v1/caseproof/synthetic-trial-workspace");
+        const response = await requestOptional<{ workspace: unknown | null }>("/v1/caseproof/synthetic-trial-workspace");
         return {
           available: true,
           workspace: response.workspace === null ? null : parseCaseProofSyntheticTrialWorkspace(response.workspace)
@@ -2855,7 +2859,7 @@ export function createApiClient({
     getCaseProofSyntheticTrialLabRoute: async () => {
       try {
         return parseCaseProofSyntheticTrialLabRoute(
-          await request<unknown>("/v1/caseproof/synthetic-trial-workspace/lab-route")
+          await requestOptional<unknown>("/v1/caseproof/synthetic-trial-workspace/lab-route")
         );
       } catch (error) {
         if (error instanceof ApiError && [403, 404, 409].includes(error.status)) {

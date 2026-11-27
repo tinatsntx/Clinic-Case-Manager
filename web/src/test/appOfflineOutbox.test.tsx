@@ -647,6 +647,11 @@ describe("App offline outbox", () => {
       fireEvent.click(screen.getByRole("button", { name: /Enter dashboard/ }));
       await flushReact();
       if (account === "same") {
+        expect(api.me).toHaveBeenCalledOnce();
+        expect(screen.queryByLabelText("Patient identifier")).not.toBeInTheDocument();
+        expect(api.createCase).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole("button", { name: "Resume your unsaved edit" }));
+        await flushReact();
         expect(screen.getByLabelText("Patient identifier")).toHaveValue("LOCKED, L0001");
         expect(api.createCase).toHaveBeenCalledOnce();
         expect(await firstOutbox.count()).toBe(0);

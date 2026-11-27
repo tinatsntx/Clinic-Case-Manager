@@ -28,7 +28,7 @@ export function LoginPage({
     <main className="public-landing">
       <header className="public-header">
         <div className="login-heading">
-          <img className="brand-logo" src="/ccm-logo.png" alt="" aria-hidden="true" />
+          {lockedActions ? null : <img className="brand-logo" src="/ccm-logo.png" alt="" aria-hidden="true" />}
           <div>
             <h1>Clinic Case Manager</h1>
             <p>CaseProof packet readiness</p>

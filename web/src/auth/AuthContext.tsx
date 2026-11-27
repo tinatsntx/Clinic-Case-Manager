@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Role, Session, WebAuthMode } from "../types";
 
+export type SessionLockReason = "deadline" | "backend-rejected" | "different-account" | "oidc-session-lost";
+
 type SessionStatus = "checking" | "restoring" | "active" | "locked";
 
 interface AuthContextValue {
@@ -8,7 +10,8 @@ interface AuthContextValue {
   status: SessionStatus | "signed-out";
   getSession(): Session | null;
   login(next: Session, restoringSession?: boolean): void;
-  lockSession(expected: Session): void;
+  lockReason: SessionLockReason | null;
+  lockSession(expected: Session, reason: SessionLockReason): void;
   logout(): void;
   updateSession(next: Session): void;
   canEdit: boolean;
@@ -43,6 +46,7 @@ function startSession(session: Session, restoringSession = false): {
   session: Session;
   credentials: { current: Session | null };
   status: SessionStatus;
+  lockReason?: SessionLockReason;
 } {
   // Requests retain this object for one sign-in. Renewal updates it, and logout revokes it.
   const credentials: { current: Session | null } = { current: session };
@@ -100,10 +104,11 @@ export function AuthProvider({
         setSignedIn(nextSignIn);
         storeSession(next);
       },
-      lockSession(expected) {
+      lockReason: signedIn?.lockReason ?? null,
+      lockSession(expected, reason) {
         if (activeCredentials.current?.current !== expected || !signedIn) return;
         revokeCredentials();
-        setSignedIn({ ...signedIn, status: "locked" });
+        setSignedIn({ ...signedIn, status: "locked", lockReason: reason });
         storeSession(null);
       },
       logout() {

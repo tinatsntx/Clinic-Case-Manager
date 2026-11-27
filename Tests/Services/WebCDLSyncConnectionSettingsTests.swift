@@ -79,6 +79,175 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertTrue(settings.canDeleteCDLCase)
     }
 
+    func testArchiveRoleOutlivesAccessTokenAndObserverAdoptsAnotherInstancesRotation() async throws {
+        let defaults = makeDefaults()
+        defaults.set("synthetic-admin", forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey)
+        var now = Date(timeIntervalSince1970: 1_000)
+        let session = WebCDLSyncOIDCTokenSession(
+            accessToken: "initial-synthetic-token",
+            refreshToken: "initial-synthetic-refresh",
+            expiresAt: now.addingTimeInterval(301),
+            tokenType: "Bearer",
+            scope: nil
+        )
+        let tokenStore = MemoryWebCDLSyncTokenStore(initialToken: session.accessToken)
+        let sessionStore = MemoryWebCDLSyncOIDCSessionStore(initialSession: session)
+        let authenticator = FakeWebCDLSyncOIDCAuthenticator()
+        let httpClient = MemoryWebCDLSyncHTTPClient(
+            statusCode: 200,
+            body: #"{"id":"synthetic-admin","role":"admin","authMode":"oidc"}"#
+        )
+        let observer = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: tokenStore,
+            oidcSessionStore: sessionStore,
+            syncHTTPClient: httpClient,
+            now: { now },
+            observesSavedOIDCCredentials: true
+        )
+        let writer = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: tokenStore,
+            oidcSessionStore: sessionStore,
+            oidcAuthenticator: authenticator,
+            now: { now }
+        )
+        await observer.refreshArchiveRole()
+        let scope = observer.archiveRoleScope
+        XCTAssertTrue(observer.canDeleteCDLCase)
+        now = session.expiresAt.addingTimeInterval(1)
+
+        XCTAssertTrue(observer.canDeleteCDLCase)
+        let freshToken = try await writer.validAccessTokenForSync()
+
+        XCTAssertEqual(freshToken, authenticator.refreshedSession.accessToken)
+        XCTAssertEqual(observer.bearerToken, freshToken)
+        XCTAssertEqual(observer.archiveRoleScope, scope)
+        XCTAssertTrue(observer.canDeleteCDLCase)
+        XCTAssertEqual(httpClient.requests.count, 1)
+    }
+
+    func testArchiveRoleRetriesSameScopeAndForegroundCheckDetectsDemotion() async {
+        let httpClient = MemoryWebCDLSyncHTTPClient(responses: [
+            (503, "{}"),
+            (200, #"{"id":"synthetic-staff","role":"admin","authMode":"token"}"#),
+            (200, #"{"id":"synthetic-staff","role":"operator","authMode":"token"}"#)
+        ])
+        var now = Date(timeIntervalSince1970: 1_000)
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: makeDefaults(),
+            tokenStore: MemoryWebCDLSyncTokenStore(initialToken: "manual-synthetic-token"),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(),
+            syncHTTPClient: httpClient,
+            now: { now }
+        )
+        settings.accountIdentifier = "synthetic-staff"
+
+        await settings.refreshArchiveRole()
+        XCTAssertFalse(settings.canDeleteCDLCase)
+        XCTAssertTrue(settings.caseDeletionDeniedMessage?.contains("verify") == true)
+
+        now.addTimeInterval(31)
+        await settings.refreshArchiveRole()
+        XCTAssertTrue(settings.canDeleteCDLCase)
+        XCTAssertNil(settings.caseDeletionDeniedMessage)
+
+        await settings.refreshArchiveRole(force: true)
+        XCTAssertEqual(httpClient.requests.count, 3)
+        XCTAssertFalse(settings.canDeleteCDLCase)
+        XCTAssertEqual(settings.caseDeletionDeniedMessage, "Only sync admins can delete cases on this iPhone.")
+    }
+
+    func testManualTokenRoleExpiresIfRevalidationKeepsFailing() async {
+        let httpClient = MemoryWebCDLSyncHTTPClient(
+            statusCode: 200,
+            body: #"{"id":"synthetic-admin","role":"admin","authMode":"token"}"#
+        )
+        var now = Date(timeIntervalSince1970: 1_000)
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: makeDefaults(),
+            tokenStore: MemoryWebCDLSyncTokenStore(initialToken: "manual-synthetic-token"),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(),
+            syncHTTPClient: httpClient,
+            now: { now }
+        )
+        settings.accountIdentifier = "synthetic-admin"
+        await settings.refreshArchiveRole()
+        XCTAssertTrue(settings.canDeleteCDLCase)
+
+        now.addTimeInterval(301)
+        await settings.refreshArchiveRole()
+        XCTAssertTrue(settings.canDeleteCDLCase)
+        now.addTimeInterval(300)
+        await settings.refreshArchiveRole()
+
+        XCTAssertEqual(httpClient.requests.count, 3)
+        XCTAssertFalse(settings.canDeleteCDLCase)
+        XCTAssertNotNil(settings.caseDeletionDeniedMessage)
+    }
+
+    func testSyncAndImprovementUploadShareOneRotatingRefreshAcrossInstances() async throws {
+        let defaults = makeDefaults()
+        defaults.set("synthetic-refresh-account", forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey)
+        let session = WebCDLSyncOIDCTokenSession(
+            accessToken: "expired-synthetic-token",
+            refreshToken: "one-use-synthetic-refresh",
+            expiresAt: Date(timeIntervalSince1970: 100),
+            tokenType: "Bearer",
+            scope: nil
+        )
+        let tokenStore = MemoryWebCDLSyncTokenStore(initialToken: session.accessToken)
+        let sessionStore = MemoryWebCDLSyncOIDCSessionStore(initialSession: session)
+        sessionStore.roundTripsUsingKeychainCodec = true
+        let authenticator = FakeWebCDLSyncOIDCAuthenticator()
+        authenticator.refreshedSession.expiresAt.addTimeInterval(0.0001234)
+        let refreshStarted = expectation(description: "First OIDC refresh is suspended")
+        var releaseRefresh: CheckedContinuation<Void, Never>?
+        authenticator.beforeRefreshResponse = {
+            await withCheckedContinuation { continuation in
+                if releaseRefresh == nil {
+                    releaseRefresh = continuation
+                    refreshStarted.fulfill()
+                } else {
+                    continuation.resume()
+                }
+            }
+        }
+        func makeSettings() -> WebCDLSyncConnectionSettings {
+            WebCDLSyncConnectionSettings(
+                defaults: defaults,
+                tokenStore: tokenStore,
+                oidcSessionStore: sessionStore,
+                oidcAuthenticator: authenticator,
+                now: { Date(timeIntervalSince1970: 1_000) }
+            )
+        }
+        let syncSettings = makeSettings()
+        let uploadSettings = makeSettings()
+        let sync = Task { try await syncSettings.validAccessTokenForSync() }
+        await fulfillment(of: [refreshStarted], timeout: 2)
+        let release = try XCTUnwrap(releaseRefresh)
+        var upload: Task<String?, Error>?
+        await withCheckedContinuation { (callerStarted: CheckedContinuation<Void, Never>) in
+            upload = Task { @MainActor in
+                // The test resumes on this actor after the caller enters token lookup.
+                callerStarted.resume()
+                return try await uploadSettings.validOIDCAccessTokenForImprovementUpload()
+            }
+        }
+        release.resume()
+        let syncToken = try await sync.value
+        let uploadTask = try XCTUnwrap(upload)
+        let uploadToken = try await uploadTask.value
+
+        XCTAssertEqual(authenticator.refreshTokens, ["one-use-synthetic-refresh"])
+        XCTAssertEqual(syncToken, authenticator.refreshedSession.accessToken)
+        XCTAssertEqual(uploadToken, syncToken)
+        XCTAssertEqual(uploadSettings.bearerToken, syncToken)
+        XCTAssertEqual(sessionStore.session?.refreshToken, authenticator.refreshedSession.refreshToken)
+        XCTAssertNotEqual(sessionStore.session?.expiresAt, authenticator.refreshedSession.expiresAt)
+    }
+
     func testCaseDeletionStaysAvailableWithSyncDisabled() {
         let settings = WebCDLSyncConnectionSettings(
             defaults: makeDefaults(),
@@ -1273,6 +1442,7 @@ private final class MemoryWebCDLSyncTokenStore: WebCDLSyncSecureTokenStoring {
 
 private final class MemoryWebCDLSyncOIDCSessionStore: WebCDLSyncOIDCSessionStoring {
     var session: WebCDLSyncOIDCTokenSession?
+    var roundTripsUsingKeychainCodec = false
 
     init(initialSession: WebCDLSyncOIDCTokenSession? = nil) {
         session = initialSession
@@ -1283,7 +1453,12 @@ private final class MemoryWebCDLSyncOIDCSessionStore: WebCDLSyncOIDCSessionStori
     }
 
     func saveSession(_ session: WebCDLSyncOIDCTokenSession) throws {
-        self.session = session
+        if roundTripsUsingKeychainCodec {
+            let data = try WebCDLSyncCoding.makeEncoder().encode(session)
+            self.session = try WebCDLSyncCoding.makeDecoder().decode(WebCDLSyncOIDCTokenSession.self, from: data)
+        } else {
+            self.session = session
+        }
     }
 
     func deleteSession() throws {
@@ -1295,8 +1470,12 @@ private final class MemoryWebCDLSyncHTTPClient: WebCDLSyncHTTPClient {
     private(set) var requests: [URLRequest] = []
     private var responses: [(Int, String)]
 
-    init(statusCode: Int, body: String) {
-        responses = [(statusCode, body)]
+    convenience init(statusCode: Int, body: String) {
+        self.init(responses: [(statusCode, body)])
+    }
+
+    init(responses: [(Int, String)]) {
+        self.responses = responses
     }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -1328,6 +1507,7 @@ private final class FakeWebCDLSyncOIDCAuthenticator: WebCDLSyncOIDCAuthenticatin
         scope: nil
     )
     var refreshError: Error?
+    var beforeRefreshResponse: (@MainActor () async -> Void)?
     private(set) var refreshTokens: [String] = []
 
     func requestDeviceCode() async throws -> WebCDLSyncOIDCDeviceCodeChallenge {
@@ -1345,8 +1525,10 @@ private final class FakeWebCDLSyncOIDCAuthenticator: WebCDLSyncOIDCAuthenticatin
         tokenSession
     }
 
+    @MainActor
     func refreshAccessToken(refreshToken: String) async throws -> WebCDLSyncOIDCTokenSession {
         refreshTokens.append(refreshToken)
+        await beforeRefreshResponse?()
         if let refreshError = refreshError {
             throw refreshError
         }

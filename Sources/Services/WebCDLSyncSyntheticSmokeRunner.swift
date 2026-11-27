@@ -1,5 +1,11 @@
 import Foundation
 
+protocol WebCDLSyncIdentityClienting {
+    func me() async throws -> WebCDLSyncAuthenticatedActor
+}
+
+extension WebCDLSyncClient: WebCDLSyncIdentityClienting {}
+
 struct WebCDLSyncSyntheticSmokeSummary: Equatable {
     enum Status: String, Equatable {
         case passed
@@ -149,6 +155,25 @@ struct WebCDLSyncSyntheticSmokeRunner {
             )
         }
 
+        do {
+            let actor = try await (client as? WebCDLSyncIdentityClienting)?.me()
+            guard actor?.role == "admin" else {
+                return .failed(
+                    step: "verify admin role",
+                    reason: "Synthetic Sync Smoke is admin only.",
+                    action: "Sign in as a sync admin to create and archive the synthetic case.",
+                    completedAt: now()
+                )
+            }
+        } catch {
+            return .failed(
+                step: "verify admin role",
+                reason: "Synthetic Sync Smoke is admin only. The backend could not verify an admin session.",
+                action: safeAction(for: error),
+                completedAt: now()
+            )
+        }
+
         let stableId = stableIdProvider()
         let caseRecord = syntheticPayloadProvider(stableId, sourceDeviceId, completedAt)
         let syntheticPatientIdentifier = caseRecord.record.patientIdentifier
@@ -186,7 +211,7 @@ struct WebCDLSyncSyntheticSmokeRunner {
             return .failed(
                 step: "push synthetic case",
                 reason: "The backend did not accept the synthetic case.",
-                action: "Verify the account has operator/admin sync role and retry the synthetic smoke.",
+                action: "Verify the account has admin sync role and retry the synthetic smoke.",
                 pushed: pushed,
                 conflicts: upsertResponse.conflicts.count,
                 rejected: upsertResponse.rejected.count,
@@ -433,7 +458,7 @@ struct WebCDLSyncSyntheticSmokeRunner {
         if let error = error as? WebCDLSyncError {
             switch error {
             case .insufficientRole:
-                return "Verify the account has operator/admin sync role and cleanup the synthetic case in the web app if needed."
+                return "Verify the account has admin sync role and cleanup the synthetic case in the web app if needed."
             case .syncDisabled:
                 return "Enable the backend iPhone sync API only for the approved synthetic smoke window."
             case .invalidBackendURL:
@@ -448,6 +473,6 @@ struct WebCDLSyncSyntheticSmokeRunner {
     }
 
     private func cleanupAction(syntheticPatientIdentifier: String) -> String {
-        "Verify the account has operator/admin sync role and cleanup \(syntheticPatientIdentifier) in the web app."
+        "Verify the account has admin sync role and cleanup \(syntheticPatientIdentifier) in the web app."
     }
 }

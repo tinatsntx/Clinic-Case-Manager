@@ -353,7 +353,7 @@ struct WebCDLSyncSettingsView: View {
             }
 
             Section("Synthetic Sync Smoke") {
-                Text("Runs a synthetic test against the web sync API.\nDoes not upload your real iPhone cases.\nCreates and cleans up a temporary synthetic case.\nUse this before syncing real clinic data.")
+                Text("Sync admins can create and archive a temporary synthetic case.\nDoes not upload your real iPhone cases.\nUse this before syncing real clinic data.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
 

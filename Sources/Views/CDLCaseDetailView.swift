@@ -27,6 +27,7 @@ struct CDLCaseDetailView: View {
     @State private var showCamera: Bool = false
     @State private var cameraAlertMessage: String?
     @State private var showDeleteConfirm: Bool = false
+    @State private var deleteAlertMessage: String?
     @State private var showDeletePhotoConfirm: Bool = false
     @State private var pendingDeletePhotoFilename: String?
     @State private var showPhotoViewer: Bool = false
@@ -103,7 +104,11 @@ struct CDLCaseDetailView: View {
             ToolbarItem(placement: .navigationBarLeading) {
                 if syncSettings.canDeleteCDLCase {
                     Button(role: .destructive) {
-                        showDeleteConfirm = true
+                        if let message = syncSettings.caseDeletionDeniedMessage {
+                            deleteAlertMessage = message
+                        } else {
+                            showDeleteConfirm = true
+                        }
                     } label: {
                         Image(systemName: "trash")
                     }
@@ -136,15 +141,12 @@ struct CDLCaseDetailView: View {
                 .accessibilityIdentifier("case.detail.keyboardDone")
             }
         }
-        .task(id: syncSettings.archiveRoleScope) {
-            await syncSettings.refreshArchiveRole()
-        }
-        .onChange(of: syncSettings.canDeleteCDLCase) { _, canDelete in
-            if !canDelete { showDeleteConfirm = false }
-        }
         .confirmationDialog("Delete this case?", isPresented: $showDeleteConfirm) {
             Button("Delete Case", role: .destructive) {
-                guard syncSettings.canDeleteCDLCase else { return }
+                if let message = syncSettings.caseDeletionDeniedMessage {
+                    deleteAlertMessage = message
+                    return
+                }
                 let stableId = row.id
                 let photoFiles = CasePhotoFileCleanupService.photoFilenames(of: row)
                 CDLCaseAuditService.log(action: "deleted", row: row, details: "Deleted case from detail screen")
@@ -191,13 +193,18 @@ struct CDLCaseDetailView: View {
         } message: {
             Text(cameraAlertMessage ?? "")
         }
-        .alert("Save failed", isPresented: Binding(
-            get: { persistErrorMessage != nil },
-            set: { if !$0 { persistErrorMessage = nil } }
+        .alert(deleteAlertMessage == nil ? "Save failed" : "Case deletion unavailable", isPresented: Binding(
+            get: { deleteAlertMessage != nil || persistErrorMessage != nil },
+            set: {
+                if !$0 {
+                    deleteAlertMessage = nil
+                    persistErrorMessage = nil
+                }
+            }
         )) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text(persistErrorMessage ?? "")
+            Text(deleteAlertMessage ?? persistErrorMessage ?? "")
         }
         .alert("Case changed", isPresented: Binding(
             get: { saveConflict != nil },

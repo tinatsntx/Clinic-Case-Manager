@@ -26,12 +26,31 @@ final class WebCDLSyncSyntheticSmokeRunnerTests: XCTestCase {
         XCTAssertEqual(summary.rejected, 0)
         XCTAssertTrue(summary.tombstoneSeen)
         XCTAssertTrue(summary.cleanupComplete)
+        XCTAssertEqual(client.identityTokens, ["synthetic-token"])
         XCTAssertEqual(client.pushRequests.count, 2)
         XCTAssertEqual(client.pushRequests.first?.changes.first?.operation, .upsert)
         XCTAssertEqual(client.pushRequests.first?.changes.first?.caseRecord?.record.patientIdentifier, "SYNTHETIC, S9701")
         XCTAssertEqual(client.pushRequests.last?.changes.first?.operation, .archive)
         XCTAssertNil(client.pushRequests.last?.changes.first?.caseRecord)
         XCTAssertEqual(client.pullRequests.count, 1)
+    }
+
+    func testSyntheticSmokeRejectsNonAdminsBeforeAnyWriteOrCleanup() async {
+        for role in ["operator", "viewer"] {
+            let client = SyntheticSmokeFakeClient()
+            client.role = role
+            let runner = makeSyntheticSmokeRunner(client: client)
+
+            let summary = await runner.run()
+
+            XCTAssertFalse(summary.passed)
+            XCTAssertEqual(summary.failureStep, "verify admin role")
+            XCTAssertEqual(summary.failureReason, "Synthetic Sync Smoke is admin only.")
+            XCTAssertNil(summary.syntheticStableId)
+            XCTAssertEqual(client.identityTokens, ["synthetic-token"])
+            XCTAssertTrue(client.pushRequests.isEmpty)
+            XCTAssertTrue(client.pullRequests.isEmpty)
+        }
     }
 
     func testDisabledFeatureReturnsBeforeTokenOrNetwork() async throws {
@@ -311,7 +330,9 @@ private final class SyntheticSmokeFakeClientFactory: WebCDLSyncManualClientMakin
     }
 }
 
-private final class SyntheticSmokeFakeClient: WebCDLSyncClienting, WebCDLSyncDashboardSnapshotClienting {
+private final class SyntheticSmokeFakeClient: WebCDLSyncClienting, WebCDLSyncDashboardSnapshotClienting, WebCDLSyncIdentityClienting {
+    var role = "admin"
+    var identityTokens: [String] = []
     var authTokenProvider: (() async throws -> String?)?
     var pullRequests: [WebCDLSyncPullRequest] = []
     var pushRequests: [WebCDLSyncPushRequest] = []
@@ -320,6 +341,13 @@ private final class SyntheticSmokeFakeClient: WebCDLSyncClienting, WebCDLSyncDas
     var pushResponses: [WebCDLSyncPushResponse] = []
     var pullErrors: [Error?] = []
     var pushErrors: [Error?] = []
+
+    func me() async throws -> WebCDLSyncAuthenticatedActor {
+        if let token = try await authTokenProvider?() {
+            identityTokens.append(token)
+        }
+        return WebCDLSyncAuthenticatedActor(id: "synthetic-account", role: role, email: nil, authMode: "oidc")
+    }
 
     func pull(_ request: WebCDLSyncPullRequest) async throws -> WebCDLSyncPullResponse {
         _ = try await authTokenProvider?()

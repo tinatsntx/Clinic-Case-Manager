@@ -29,6 +29,7 @@ struct RootView: View {
     @State private var showLaunchWarning: Bool = true
     @StateObject private var agent = RuleBasedAgentService()
     @StateObject private var labSettings = LabSettingsService.shared
+    @ObservedObject private var webSyncSettings = WebCDLSyncConnectionSettings.shared
     @StateObject private var webSyncAutoRunner = WebCDLSyncForegroundAutoRunner()
     @StateObject private var webSyncRetryScheduler = WebCDLSyncRetryScheduler()
     @StateObject private var improvementConfiguration = ImprovementConfigurationModel.shared
@@ -110,6 +111,11 @@ struct RootView: View {
                 ClinicVAColor.background
                     .ignoresSafeArea()
             }
+        }
+        .task(id: scenePhase == .active && !lockIsActive && launchWarning == nil ? webSyncSettings.archiveRoleScope : nil) {
+            guard scenePhase == .active, !lockIsActive, launchWarning == nil,
+                  webSyncSettings.archiveRoleScope != nil else { return }
+            await webSyncSettings.monitorArchiveRole()
         }
         .onAppear {
             Self.configureAppAppearance()

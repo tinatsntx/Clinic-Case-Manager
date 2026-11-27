@@ -313,7 +313,7 @@ struct CDLCasesView: View {
                                 if syncSettings.canDeleteCDLCase {
                                     // Keep the row visible until confirmation.
                                     Button {
-                                        pendingDeleteCaseIDs = [row.id]
+                                        requestCaseDeletion(ids: [row.id])
                                     } label: {
                                         Label("Delete", systemImage: "trash")
                                     }
@@ -439,13 +439,10 @@ struct CDLCasesView: View {
             }
             .scrollDismissesKeyboard(.immediately)
         }
-        .task(id: syncSettings.archiveRoleScope) {
-            await syncSettings.refreshArchiveRole()
-        }
         .confirmationDialog(
             pendingDeleteCaseIDs.count == 1 ? "Delete this case?" : "Delete these cases?",
             isPresented: Binding(
-                get: { syncSettings.canDeleteCDLCase && !pendingDeleteCaseIDs.isEmpty },
+                get: { !pendingDeleteCaseIDs.isEmpty },
                 set: { if !$0 { pendingDeleteCaseIDs = [] } }
             ),
             titleVisibility: .automatic,
@@ -508,15 +505,26 @@ struct CDLCasesView: View {
     }
 
     private func requestCaseDeletion(at offsets: IndexSet) {
-        pendingDeleteCaseIDs = Set(offsets.compactMap { index in
+        requestCaseDeletion(ids: Set(offsets.compactMap { index in
             guard filteredRows.indices.contains(index) else { return nil }
             return filteredRows[index].id
-        })
+        }))
+    }
+
+    private func requestCaseDeletion(ids: Set<UUID>) {
+        if let message = syncSettings.caseDeletionDeniedMessage {
+            listAlertMessage = message
+            return
+        }
+        pendingDeleteCaseIDs = ids
     }
 
     private func deleteCases(ids: Set<UUID>) {
         pendingDeleteCaseIDs = []
-        guard syncSettings.canDeleteCDLCase else { return }
+        if let message = syncSettings.caseDeletionDeniedMessage {
+            listAlertMessage = message
+            return
+        }
         let rowsToDelete = rows.filter { ids.contains($0.id) }
         guard !rowsToDelete.isEmpty else { return }
 

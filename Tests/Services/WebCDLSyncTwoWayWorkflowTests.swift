@@ -180,6 +180,31 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         XCTAssertEqual(client.pullRequests.compactMap(\.stableIds), [[missing.id]])
     }
 
+    func testRequestLevelForbiddenKeepsArchiveQueuedAfterStateReload() throws {
+        let queuedArchive = makeTwoWayCase(id: 44).id
+        let key = queuedArchive.uuidString.lowercased()
+        let store = makeTwoWayStateStore()
+        var state = WebCDLSyncState.empty
+        state.changeLedger[key] = WebCDLSyncChangeLedgerEntry(
+            stableId: queuedArchive,
+            pendingOperation: .archive
+        )
+        WebCDLSyncChangeLedger.markFailureForPendingChanges(
+            in: &state,
+            category: .insufficientRole,
+            reason: "insufficient_role",
+            at: makeTwoWayDate(20)
+        )
+        try store.save(state)
+
+        let reloaded = store.load()
+        let entry = try XCTUnwrap(reloaded.changeLedger[key])
+        XCTAssertEqual(entry.pendingOperation, .archive)
+        XCTAssertEqual(entry.conflictState, WebCDLSyncChangeLedgerEntry.ConflictState.none)
+        XCTAssertEqual(entry.lastRetryCategory, .insufficientRole)
+        XCTAssertTrue(reloaded.pendingArchiveRestores.isEmpty)
+    }
+
     func testLegacyArchiveDenialDoesNotRegenerateWhenTargetedPullFails() async throws {
         let context = ModelContext(try makeTwoWayContainer())
         let missing = makeTwoWayCase(id: 42)

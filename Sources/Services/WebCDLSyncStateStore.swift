@@ -98,7 +98,8 @@ struct WebCDLSyncState: Codable, Equatable {
             guard item.operation == .archive, item.reason == "insufficient_role" else { return nil }
             return item.stableId
         } + changeLedger.values.compactMap { entry -> UUID? in
-            guard entry.pendingOperation == .archive, entry.lastErrorReason == "insufficient_role" else { return nil }
+            guard entry.pendingOperation == .archive, entry.conflictState == .rejected,
+                  entry.lastErrorReason == "insufficient_role" else { return nil }
             return entry.stableId
         }
         for id in Set(legacyArchiveIds) {

@@ -66,6 +66,45 @@ describe("web sync CI synthetic staging log privacy gate", () => {
     }
   });
 
+  it("runs the clinic desk loop in Chrome as a required step before the final log review", () => {
+    const workflow = readWorkflow();
+    const resetSmoke = workflow.indexOf("Smoke reset CaseProof synthetic staging");
+    const chromeInstall = workflow.indexOf("- name: Ensure Google Chrome stable channel");
+    const deskLoop = workflow.indexOf("- name: Exercise clinic desk loop in Chrome");
+    const reviewLogs = workflow.indexOf("Review synthetic staging logs");
+    const teardown = workflow.indexOf("Tear down isolated CaseProof synthetic staging");
+    const syntheticJob = workflow.indexOf("\n  synthetic-staging:\n");
+    const nextJob = workflow.indexOf("\n  security-scan:\n");
+
+    expect(syntheticJob).toBeGreaterThanOrEqual(0);
+    expect(chromeInstall).toBeGreaterThan(syntheticJob);
+    expect(chromeInstall).toBeGreaterThan(resetSmoke);
+    expect(deskLoop).toBeGreaterThan(chromeInstall);
+    expect(reviewLogs).toBeGreaterThan(deskLoop);
+    expect(teardown).toBeGreaterThan(reviewLogs);
+    expect(nextJob).toBeGreaterThan(teardown);
+    expect(workflow.split("- name: Exercise clinic desk loop in Chrome").length).toBe(2);
+
+    const stepBlock = (start: number) => {
+      const next = workflow.indexOf("\n      - name:", start + 1);
+      return workflow.slice(start, next === -1 ? workflow.length : next);
+    };
+    const chromeBlock = stepBlock(chromeInstall);
+    const deskLoopBlock = stepBlock(deskLoop);
+    for (const block of [chromeBlock, deskLoopBlock]) {
+      expect(block).toContain("working-directory: web");
+      expect(block).not.toContain("continue-on-error");
+      expect(block).not.toMatch(/\n\s+if:/u);
+      expect(block).not.toContain("|| true");
+    }
+    expect(chromeBlock).toContain("npx playwright install --with-deps chrome");
+    expect(chromeBlock).toContain("/opt/google/chrome/chrome --version");
+    expect(deskLoopBlock).toContain("CLINIC_DESK_LOOP_BROWSER_CHANNEL: chrome");
+    expect(deskLoopBlock).toContain("run: npm run smoke:clinic-desk-loop");
+    expect(deskLoopBlock).not.toContain("upload-artifact");
+    expect(workflow).not.toContain("clinic-desk-loop/");
+  });
+
   it("fails closed on Docker collection errors and incomplete stage logs", () => {
     const workflow = readWorkflow();
 

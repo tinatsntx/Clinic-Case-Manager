@@ -285,6 +285,28 @@ jobs:
       - name: Smoke reset CaseProof synthetic staging
         run: node scripts/web-sync-caseproof-synthetic-staging.mjs smoke
 
+      # Required clinic desk loop (readiness Stage 1): coordinator creates a
+      # fictional case, a second operator receives it (close and rework) with
+      # optional tracking responding and unavailable, both refresh and see the
+      # status and history. Runs in Google Chrome against the reset stack, so
+      # its backend activity lands in the final log review below.
+      - name: Ensure Google Chrome stable channel
+        working-directory: web
+        shell: bash
+        run: |
+          if [ -x /opt/google/chrome/chrome ]; then
+            echo "Google Chrome stable is already installed on the runner."
+          else
+            npx playwright install --with-deps chrome
+          fi
+          /opt/google/chrome/chrome --version
+
+      - name: Exercise clinic desk loop in Chrome
+        working-directory: web
+        env:
+          CLINIC_DESK_LOOP_BROWSER_CHANNEL: chrome
+        run: npm run smoke:clinic-desk-loop
+
       - name: Review synthetic staging logs
         if: always()
         shell: bash

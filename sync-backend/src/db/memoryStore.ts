@@ -9,6 +9,7 @@ import type { PendingReviewBatch, PendingReviewResolutionRequest } from "../vali
 import type { TaskItemEnvelope } from "../validation/taskItem";
 import {
   assertCaseArchiveTransitionAudit,
+  SYNC_FEED_COUNT_LIMIT,
   type AuditEventListOptions,
   type CaseArchiveTransition,
   type CaseAuditEventMatch,
@@ -97,7 +98,21 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
   }
 
   async syncFeedStatus(): Promise<SyncFeedStatus> {
-    return { ...this.syncFeedEpoch, snapshotXmax: (this.lastCaseSyncXid + 1n).toString(), hasFutureRows: false };
+    let tombstoneRows = 0;
+    for (const item of this.cases.values()) {
+      if (item.sync.deletedAt !== null) tombstoneRows += 1;
+    }
+    return {
+      ...this.syncFeedEpoch,
+      generation: this.syncFeedEpoch.reason === "initial" ? "1" : "2",
+      snapshotXmax: (this.lastCaseSyncXid + 1n).toString(),
+      hasFutureRows: false,
+      counts: {
+        activeRows: Math.min(this.cases.size - tombstoneRows, SYNC_FEED_COUNT_LIMIT),
+        tombstoneRows: Math.min(tombstoneRows, SYNC_FEED_COUNT_LIMIT),
+        futureRows: 0
+      }
+    };
   }
 
   async withSyncFeedItemTransaction<T>(stableId: string | null, write: () => Promise<T>): Promise<T> {

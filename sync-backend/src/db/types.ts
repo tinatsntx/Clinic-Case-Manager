@@ -70,9 +70,17 @@ export interface SyncFeedEpoch {
   reason: "initial" | "restore_rebaseline";
 }
 
+export const SYNC_FEED_COUNT_LIMIT = 1_000_000;
+
 export interface SyncFeedStatus extends SyncFeedEpoch {
+  generation: string;
   snapshotXmax: string;
   hasFutureRows: boolean;
+  counts: {
+    activeRows: number;
+    tombstoneRows: number;
+    futureRows: number;
+  };
 }
 
 export interface CaseSyncPage {

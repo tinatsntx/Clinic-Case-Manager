@@ -30,7 +30,7 @@ describe("bidirectional CDL sync docs", () => {
 
     expect(contract).toContain("transaction ID (`sync_xid`, with legacy nulls treated as xid 0), then by `stableId`");
     expect(contract).toContain("The cursor stays at v3 because `cursorSchema` is `.strict()`");
-    expect(contract).toContain("**BE-11 server validation and response fields implemented. IP-02 client recovery and BE-12 rebaseline operations are specified.**");
+    expect(contract).toContain("**BE-11 server validation and BE-12 restore operations are implemented. IP-02 client recovery is specified here.**");
     expect(contract).toContain("Successful pull and push responses add an opaque string field `feedEpoch`");
     expect(contract).toContain("Clients decode it as optional because older servers omit it.");
     expect(contract).toContain("The epoch belongs in the response body.");
@@ -52,6 +52,25 @@ describe("bidirectional CDL sync docs", () => {
     expect(contract).toContain("Release `7ce4d0bd` accepts only v1 and returns 400 `invalid_cursor` for v3.");
     expect(contract).toContain("Rolling back to that release requires IP-02 on every clinic phone.");
     expect(contract).toContain("planned update trigger (BE-13) or a documented roll-forward rebaseline");
+  });
+
+  it("documents the admin status contract and the restore verification order", () => {
+    const contract = readRepoFile("docs/web-sync/data-contract-v1.md");
+    const drill = readRepoFile("docs/web-sync/database-backup-restore-drill.md");
+
+    expect(contract).toContain("`GET /v1/sync/cdl-cases/feed-status` requires an admin");
+    expect(contract).toContain("`Cache-Control: private, no-store`");
+    expect(contract).toContain("Counts are capped independently at 1,000,000.");
+    const restoreSection = drill.split("### Case Sync After Restore")[1].split("\n## ")[0];
+    const steps = restoreSection.split(/\r?\n/u).filter(line => /^[1-5]\. /u.test(line));
+    expect(steps).toEqual([
+      expect.stringContaining("1. Pause phone sync"),
+      expect.stringContaining("2. Restore the target database"),
+      expect.stringContaining("node dist/admin/rebaselineSyncFeedAfterRestore.js --confirm-writes-paused"),
+      expect.stringContaining("GET /v1/sync/cdl-cases/feed-status"),
+      expect.stringContaining("Reopen writes only after verification succeeds.")
+    ]);
+    expect(drill).toContain("`cdl_sync_feed_future_rows`");
   });
 
   it("documents planned paging without changing legacy case and audit rows", () => {
@@ -88,12 +107,12 @@ describe("bidirectional CDL sync docs", () => {
     const drill = readRepoFile("docs/web-sync/database-backup-restore-drill.md");
 
     expect(drill).toContain("### Case Sync After Restore");
-    expect(drill).toContain("keep connected phone sync paused after a restore");
+    expect(drill).toContain("Keep phone sync paused until the required phone builds and recovery rehearsal have been verified.");
     expect(drill).toContain("Before starting any restore, audit the installed build on every connected clinic iPhone and record that each includes IP-02 and IP-09.");
     expect(drill).toContain("A missing or unverified upgrade blocks the restore.");
     expect(drill).toContain("increments `cdl_sync_epochless_push_rejections_total` once");
     expect(drill).toContain("a stale-epoch push returns 410 `cursor_reset` before applying items");
-    expect(drill).toContain("The phone must complete a safe full pull before resuming incremental sync or sending queued changes.");
+    expect(drill).toContain("Phones must complete a safe full pull before incremental sync or queued changes resume.");
     expect(drill).toContain("### Read-Only Migration Ledger Check");
     expect(drill).toContain("[TINA YES: prod DB read]");
     expect(drill).toContain("npm run migrate:verify");

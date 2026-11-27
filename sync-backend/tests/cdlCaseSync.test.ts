@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { buildApp } from "../src/app";
 import { testConfig } from "../src/config";
@@ -190,6 +190,62 @@ class RebaseliningCaseStore extends MemoryCaseStore {
     return result;
   }
 }
+
+describe("admin case sync feed status", () => {
+  it("requires an admin and returns only uncached status metadata with phone sync disabled", async () => {
+    const archived = envelope(2);
+    archived.sync.deletedAt = iso(12);
+    const store = new MemoryCaseStore([envelope(1), archived]);
+    const readStatus = vi.spyOn(store, "syncFeedStatus");
+    const app = appWithStore(store, { iphoneBidirectionalSyncEnabled: false });
+    const url = "/v1/sync/cdl-cases/feed-status";
+    try {
+      for (const headers of [viewerHeaders, operatorHeaders]) {
+        const response = await app.inject({ method: "GET", url, headers });
+        expect(response.statusCode).toBe(403);
+        expect(response.headers["cache-control"]).toBe("private, no-store");
+      }
+      expect(readStatus).not.toHaveBeenCalled();
+
+      const response = await app.inject({ method: "GET", url, headers: adminHeaders });
+      expect(response.statusCode).toBe(200);
+      expect(response.headers["cache-control"]).toBe("private, no-store");
+      expect(response.json()).toEqual({
+        feedEpoch: (await store.readSyncFeedEpoch()).feedEpoch,
+        generation: "1",
+        hasFutureRows: false,
+        counts: { activeRows: 1, tombstoneRows: 1, futureRows: 0 }
+      });
+
+      readStatus.mockRejectedValueOnce(new Error("synthetic sensitive diagnostics"));
+      const failed = await app.inject({ method: "GET", url, headers: adminHeaders });
+      expect(failed.statusCode).toBe(503);
+      expect(failed.headers["cache-control"]).toBe("private, no-store");
+      expect(failed.json()).toEqual({ error: "sync_feed_status_unavailable" });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("logs only the future-row code on startup", async () => {
+    const store = new MemoryCaseStore();
+    const initial = await store.syncFeedStatus();
+    vi.spyOn(store, "syncFeedStatus").mockResolvedValue({
+      ...initial,
+      hasFutureRows: true,
+      counts: { activeRows: 1, tombstoneRows: 0, futureRows: 1 }
+    });
+    const app = appWithStore(store, { databaseUrl: "postgresql://synthetic.invalid/unused" });
+    const warn = vi.spyOn(app.log, "warn");
+    try {
+      await app.listen({ host: "127.0.0.1", port: 0 });
+      await vi.waitFor(() => expect(warn.mock.calls).toEqual([["cdl_sync_feed_future_rows"]]));
+    } finally {
+      warn.mockRestore();
+      await app.close();
+    }
+  });
+});
 
 describe("bidirectional iPhone CDL case sync API foundation", () => {
   it("keeps pull and push disabled by default", async () => {

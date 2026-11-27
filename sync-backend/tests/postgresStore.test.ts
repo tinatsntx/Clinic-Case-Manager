@@ -1051,14 +1051,20 @@ describe("case sync database snapshot page", () => {
   });
   it("reads the current epoch and checks future-row status without assigning an xid", async () => {
     const epoch = {feed_epoch: uuid(2), reason: "restore_rebaseline"};
-    const pool = new ScriptedPool([[epoch], [{...epoch, snapshot_xmax: "9007199254740997", has_future_rows: true}]]);
+    const pool = new ScriptedPool([[epoch], [{
+      ...epoch, generation_text: "9007199254740998", snapshot_xmax: "9007199254740997",
+      active_rows: 1_000_000, tombstone_rows: 23, future_rows: 5
+    }]]);
     const store = new PostgresCaseStore("postgresql://synthetic.invalid/synthetic", pool);
     expect(await store.readSyncFeedEpoch()).toEqual({feedEpoch: uuid(2), reason: "restore_rebaseline"});
     expect(await store.syncFeedStatus()).toEqual({
-      feedEpoch: uuid(2), reason: "restore_rebaseline", snapshotXmax: "9007199254740997", hasFutureRows: true
+      feedEpoch: uuid(2), reason: "restore_rebaseline", generation: "9007199254740998",
+      snapshotXmax: "9007199254740997", hasFutureRows: true,
+      counts: { activeRows: 1_000_000, tombstoneRows: 23, futureRows: 5 }
     });
     expect(pool.queries[1].text).toContain("pg_snapshot_xmax(pg_current_snapshot())");
-    expect(pool.queries[1].text).toContain("ORDER BY COALESCE(sync_xid, '0'::xid8) DESC, stable_id DESC LIMIT 1");
+    expect(pool.queries[1].values).toEqual([1_000_000]);
+    expect(pool.queries[1].text).toContain("generation::text AS generation_text");
     expect(pool.queries[1].text).toContain(">= snapshot.xmax");
     expect(pool.queries[1].text).not.toContain("pg_current_xact_id(");
   });

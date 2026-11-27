@@ -15,6 +15,7 @@ import type { TaskItemEnvelope } from "../validation/taskItem";
 import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
 import {
   assertCaseArchiveTransitionAudit,
+  SYNC_FEED_COUNT_LIMIT,
   type AuditEventListOptions,
   type CaseArchiveTransition,
   type CaseAuditEventMatch,
@@ -57,7 +58,8 @@ export interface QueryablePool extends Queryable {
 }
 
 const currentSyncFeedEpoch = `
-  SELECT feed_epoch::text AS feed_epoch, reason FROM sync_feed_epochs ORDER BY generation DESC LIMIT 1
+  SELECT feed_epoch::text AS feed_epoch, generation::text AS generation_text, reason
+  FROM sync_feed_epochs ORDER BY generation DESC LIMIT 1
 `;
 
 function syncFeedEpochFromRow(row: CaseRow | undefined): SyncFeedEpoch {
@@ -659,17 +661,26 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     const { rows } = await this.pool.query(`
       WITH snapshot AS (
         SELECT pg_snapshot_xmax(pg_current_snapshot()) AS xmax
-      ), newest AS (
-        SELECT COALESCE(sync_xid, '0'::xid8) AS xid FROM cdl_cases
-        ORDER BY COALESCE(sync_xid, '0'::xid8) DESC, stable_id DESC LIMIT 1
+      ), counts AS (
+        SELECT
+          LEAST(count(*) FILTER (WHERE deleted_at IS NULL), $1)::integer AS active_rows,
+          LEAST(count(*) FILTER (WHERE deleted_at IS NOT NULL), $1)::integer AS tombstone_rows,
+          LEAST(count(*) FILTER (WHERE sync_xid >= snapshot.xmax), $1)::integer AS future_rows
+        FROM cdl_cases CROSS JOIN snapshot
       )
-      SELECT epoch.*, snapshot.xmax::text AS snapshot_xmax,
-        COALESCE((SELECT xid FROM newest) >= snapshot.xmax, false) AS has_future_rows
-      FROM (${currentSyncFeedEpoch}) epoch CROSS JOIN snapshot`);
+      SELECT epoch.*, snapshot.xmax::text AS snapshot_xmax, counts.*
+      FROM (${currentSyncFeedEpoch}) epoch CROSS JOIN snapshot CROSS JOIN counts`, [SYNC_FEED_COUNT_LIMIT]);
+    const row = rows[0];
     return {
-      ...syncFeedEpochFromRow(rows[0]),
-      snapshotXmax: String(rows[0].snapshot_xmax),
-      hasFutureRows: rows[0].has_future_rows === true
+      ...syncFeedEpochFromRow(row),
+      generation: String(row.generation_text),
+      snapshotXmax: String(row.snapshot_xmax),
+      hasFutureRows: Number(row.future_rows) > 0,
+      counts: {
+        activeRows: Number(row.active_rows),
+        tombstoneRows: Number(row.tombstone_rows),
+        futureRows: Number(row.future_rows)
+      }
     };
   }
 

@@ -33,6 +33,17 @@ export function registerSyncRoutes(
   const requireOperator = requireRole(config, "operator");
   const requireAdmin = requireRole(config, "admin");
 
+  if (config.databaseUrl) {
+    app.addHook("onListen", async () => {
+      try {
+        const { hasFutureRows } = await syncService.syncFeedStatus();
+        if (hasFutureRows) app.log.warn("cdl_sync_feed_future_rows");
+      } catch {
+        app.log.warn("cdl_sync_feed_status_unavailable");
+      }
+    });
+  }
+
   const dashboardCountSchema = z.number().int().min(0).max(1_000_000);
   const dashboardCountsSchema = z.object({
     patients: dashboardCountSchema,
@@ -129,6 +140,17 @@ export function registerSyncRoutes(
       return reply.send(await syncService.push(request.body, request.actor!));
     } catch (error) {
       return handleSyncError(error, reply);
+    }
+  });
+
+  app.get("/v1/sync/cdl-cases/feed-status", async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    await requireAdmin(request, reply);
+    if (reply.sent) return;
+    try {
+      return reply.send(await syncService.syncFeedStatus());
+    } catch {
+      return reply.code(503).send({ error: "sync_feed_status_unavailable" });
     }
   });
 

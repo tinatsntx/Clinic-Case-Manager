@@ -368,6 +368,11 @@ export class CDLCaseSyncService {
     };
   }
 
+  async syncFeedStatus() {
+    const { feedEpoch, generation, hasFutureRows, counts } = await this.store.syncFeedStatus();
+    return { feedEpoch, generation, hasFutureRows, counts };
+  }
+
   syncFeedMetrics(): { cdl_sync_epochless_push_rejections_total: number } {
     return { cdl_sync_epochless_push_rejections_total: this.epochlessPushRejections };
   }

@@ -233,6 +233,47 @@ final class CaseProofPopulatedUITests: XCTestCase {
         }
     }
 
+    func testDetailOpenPreservesStoredReceiptAndCompletionEvidence() {
+        app.terminate()
+        app.launchArguments.append("--cdl-detail-receipt-ui-tests")
+        app.launch()
+        switchTab(named: "Cases", navigationTitle: "Cases")
+
+        for (number, rowSuffix, dateID) in [
+            ("CN990083-01", "000000000250", "case.detail.receivedDate"),
+            ("CN990083-02", "000000000251", "case.detail.completedDate")
+        ] {
+            searchCases(for: number)
+            let row = element("cases.row.00000000-0000-0000-0004-\(rowSuffix)").firstMatch
+            for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+            XCTAssertTrue(row.isHittable)
+
+            for pass in 0..<2 {
+                row.tap()
+                XCTAssertTrue(app.navigationBars[number].waitForExistence(timeout: 5))
+                let date = element(dateID).firstMatch
+                for _ in 0..<8 where !date.isHittable { app.swipeUp() }
+                XCTAssertTrue(date.isHittable, "The stored date must remain visible without tapping Save")
+                let receive = app.buttons["Mark received + close now"]
+                if number == "CN990083-01", pass == 0 {
+                    for _ in 0..<4 where !receive.isHittable { app.swipeUp() }
+                    XCTAssertTrue(receive.isHittable)
+                    receive.tap()
+                    let rejection = app.alerts.firstMatch
+                    XCTAssertTrue(rejection.waitForExistence(timeout: 5))
+                    XCTAssertTrue(rejection.staticTexts["The selected case is no longer open for Receive."].exists)
+                    rejection.buttons["OK"].tap()
+                } else if number == "CN990083-02" {
+                    XCTAssertFalse(receive.exists)
+                    XCTAssertFalse(app.buttons["Mark received + keep open"].exists)
+                }
+                app.navigationBars.buttons["Cases"].tap()
+                for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+                XCTAssertTrue(row.isHittable)
+            }
+        }
+    }
+
     func testDetailReceiptButtonsRejectInvalidPatientEditWithoutSavingIt() {
         switchTab(named: "Cases", navigationTitle: "Cases")
         searchCases(for: "SYN-0004")

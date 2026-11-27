@@ -20,8 +20,28 @@ enum AppUITestSyntheticFixtures {
             .forEach { context.insert($0) }
         makeOperationalAssets(referenceDate: referenceDate, calendar: calendar)
             .forEach { context.insert($0) }
+        if ProcessInfo.processInfo.arguments.contains("--cdl-detail-receipt-ui-tests") {
+            makeInconsistentReceiptCases(referenceDate: referenceDate).forEach { context.insert($0) }
+        }
 
         try context.save()
+    }
+
+    private static func makeInconsistentReceiptCases(referenceDate: Date) -> [CDLCaseLog] {
+        [
+            CDLCaseLog(
+                id: stableID(namespace: 4, index: 250),
+                direction: "Outgoing", status: "at-CDL", provider: "Dr Synthetic",
+                patientId: "SYNTHETIC, R0250", caseType: "Crown",
+                receivedFromCdlAt: referenceDate, docCaseId: "CN990083-01", product: "Synthetic crown"
+            ),
+            CDLCaseLog(
+                id: stableID(namespace: 4, index: 251),
+                direction: "Incoming", status: "rework", provider: "Dr Synthetic",
+                patientId: "SYNTHETIC, R0251", caseType: "Crown",
+                completedAt: referenceDate, docCaseId: "CN990083-02", product: "Synthetic crown"
+            )
+        ]
     }
 
     private static func makePatients() -> [Patient] {

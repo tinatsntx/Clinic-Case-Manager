@@ -84,19 +84,47 @@ enum CDLCaseReceiveService {
     }
 
     enum PaperworkChoice {
-        case existing(UUID)
+        case existing(PaperworkReview.Candidate)
         case createNew
     }
 
     struct PaperworkReview {
-        struct Candidate: Identifiable {
+        struct Candidate: Identifiable, Equatable {
             let id: UUID
             let caseNumber: String
             let patientID: String
+            let details: String
+
+            init(row: CDLCaseLog) {
+                id = row.id
+                caseNumber = row.docCaseId ?? ""
+                patientID = row.patientId
+                let product = row.product?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let caseType = row.caseType.trimmingCharacters(in: .whitespacesAndNewlines)
+                let doctor = row.provider.trimmingCharacters(in: .whitespacesAndNewlines)
+                var fields = [product, caseType].filter { !$0.isEmpty }
+                if !product.isEmpty, product.caseInsensitiveCompare(caseType) == .orderedSame {
+                    fields.removeFirst()
+                }
+                if let sent = row.sentToCdlAt {
+                    fields.append("Sent \(sent.formatted(date: .abbreviated, time: .omitted))")
+                }
+                if let shipped = row.shipDate {
+                    fields.append("Shipped \(shipped.formatted(date: .abbreviated, time: .omitted))")
+                }
+                if !doctor.isEmpty {
+                    fields.append(doctor)
+                }
+                details = fields.joined(separator: " · ")
+            }
+
+            var title: String { "\(caseNumber) · \(patientID)" }
         }
 
         let candidates: [Candidate]
         let canCreate: Bool
+        let hasIndistinguishableCases: Bool
+        let matchesChanged: Bool
     }
 
     enum PaperworkMatch {
@@ -206,13 +234,15 @@ enum CDLCaseReceiveService {
         guard let row = ReceiveKnownCaseIndex.explicitMatch(rowID: rowID, rows: rows) else {
             throw ReceiveError.caseUnavailable
         }
-        guard CDLCaseComponentService.outstandingComponents(for: row).isEmpty else {
-            throw ReceiveError.componentChoiceRequired
-        }
-
         let before = CDLCaseSnapshot(row: row)
-        try saveReturn(.full(.completed), to: row, receivedAt: .now, note: nil, in: context)
+        try saveReturn(.full(.completed), to: row, receivedAt: .now, note: nil, in: context, requiresComponentChoice: true)
         return (row, before)
+    }
+
+    static func canCloseReceivedCase(_ row: CDLCaseLog) -> Bool {
+        !CDLCaseWorkflowService.isClosed(row) && row.receivedFromCdlAt != nil
+            && row.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "rework"
+            && row.direction.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "incoming"
     }
 
     static func receiveFromDetail(
@@ -223,22 +253,20 @@ enum CDLCaseReceiveService {
         in context: ModelContext,
         save: (ModelContext) throws -> Void = { try $0.save() }
     ) throws -> (row: CDLCaseLog, before: CDLCaseSnapshot) {
-        let descriptor = FetchDescriptor<CDLCaseLog>(predicate: #Predicate<CDLCaseLog> { row in
-            row.id == rowID
-        })
         // A pull can save through another context while detail shows a registered row.
         let persistedContext = ModelContext(context.container)
-        guard let persisted = try persistedContext.fetch(descriptor).first,
+        guard let persisted = try fetchCase(rowID, in: persistedContext),
               !CDLCaseWorkflowService.isClosed(persisted),
-              let current = try context.fetch(descriptor).first,
+              let current = try fetchCase(rowID, in: context),
               !CDLCaseWorkflowService.isClosed(current) else {
             throw ReceiveError.caseUnavailable
         }
-        if disposition == .returned || persisted.receivedFromCdlAt == nil {
-            guard CDLCaseWorkflowService.isAwaitingCDLReturn(persisted),
-                  CDLCaseWorkflowService.isAwaitingCDLReturn(current) else {
-                throw ReceiveError.caseUnavailable
-            }
+        let awaitingReturn = CDLCaseWorkflowService.isAwaitingCDLReturn(persisted)
+            && CDLCaseWorkflowService.isAwaitingCDLReturn(current)
+        let closingPriorReturn = disposition == .completed && canCloseReceivedCase(persisted)
+            && (canCloseReceivedCase(current) || CDLCaseWorkflowService.isAwaitingCDLReturn(current))
+        guard awaitingReturn || closingPriorReturn else {
+            throw ReceiveError.caseUnavailable
         }
 
         let before = CDLCaseSnapshot(row: persisted)
@@ -254,13 +282,19 @@ enum CDLCaseReceiveService {
     ) throws -> PaperworkMatch {
         let descriptor = FetchDescriptor<CDLCaseLog>()
         let persistedContext = ModelContext(context.container)
-        let persisted = PaperworkMatches(caseNumber: caseNumber, rows: try persistedContext.fetch(descriptor))
+        let persistedRows = try persistedContext.fetch(descriptor)
+        let persisted = PaperworkMatches(caseNumber: caseNumber, rows: persistedRows)
         let current = PaperworkMatches(caseNumber: caseNumber, rows: try context.fetch(descriptor))
 
         switch choice {
-        case let .some(.existing(id)):
-            guard let storedRow = persisted.openRows.first(where: { $0.id == id }),
-                  let editingRow = current.openRows.first(where: { $0.id == id }) else {
+        case let .some(.existing(candidate)):
+            guard let storedRow = persistedRows.first(where: { $0.id == candidate.id }),
+                  CDLCaseWorkflowService.isAwaitingCDLReturn(storedRow) else {
+                throw ReceiveError.caseUnavailable
+            }
+            let refreshed = paperworkReview(persisted: persisted, current: current, matchesChanged: true)
+            guard refreshed.candidates.contains(candidate) else { return .review(refreshed) }
+            guard let editingRow = current.openRows.first(where: { $0.id == candidate.id }) else {
                 throw ReceiveError.caseUnavailable
             }
             return try checkedPaperworkMatch(storedRow, editingRow, patientID: patientID)
@@ -268,6 +302,8 @@ enum CDLCaseReceiveService {
             guard persisted.exactRows.isEmpty, current.exactRows.isEmpty else {
                 throw ReceiveError.paperworkMatchChanged
             }
+            let refreshed = paperworkReview(persisted: persisted, current: current, matchesChanged: true)
+            if refreshed.hasIndistinguishableCases { return .review(refreshed) }
             return .createNew
         case nil:
             if persisted.hasUnavailableExactMatch || current.hasUnavailableExactMatch {
@@ -280,16 +316,25 @@ enum CDLCaseReceiveService {
                 return .createNew
             }
 
-            let currentIDs = Set(current.openRows.map(\.id))
-            let candidates = persisted.openRows.filter { currentIDs.contains($0.id) }.map {
-                PaperworkReview.Candidate(id: $0.id, caseNumber: $0.docCaseId ?? "", patientID: $0.patientId)
-            }.sorted {
-                ($0.caseNumber, $0.patientID, $0.id.uuidString) < ($1.caseNumber, $1.patientID, $1.id.uuidString)
-            }
-            return .review(PaperworkReview(
-                candidates: candidates, canCreate: persisted.exactRows.isEmpty && current.exactRows.isEmpty
-            ))
+            return .review(paperworkReview(persisted: persisted, current: current))
         }
+    }
+
+    private static func paperworkReview(
+        persisted: PaperworkMatches, current: PaperworkMatches, matchesChanged: Bool = false
+    ) -> PaperworkReview {
+        let displayed = persisted.openRows.map(PaperworkReview.Candidate.init(row:))
+        let labels = Set(displayed.map { "\($0.title)\n\($0.details)".lowercased() })
+        let hasIndistinguishableCases = labels.count != displayed.count
+        let currentIDs = Set(current.openRows.map(\.id))
+        let candidates = displayed.filter { currentIDs.contains($0.id) }.sorted {
+            ($0.title, $0.details, $0.id.uuidString) < ($1.title, $1.details, $1.id.uuidString)
+        }
+        return PaperworkReview(
+            candidates: hasIndistinguishableCases ? [] : candidates,
+            canCreate: !hasIndistinguishableCases && persisted.exactRows.isEmpty && current.exactRows.isEmpty,
+            hasIndistinguishableCases: hasIndistinguishableCases, matchesChanged: matchesChanged
+        )
     }
 
     private static func checkedPaperworkMatch(
@@ -371,15 +416,70 @@ enum CDLCaseReceiveService {
         paperwork: PaperworkFields? = nil,
         patientFirstNameHint: String? = nil,
         in context: ModelContext,
+        requiresComponentChoice: Bool = false,
         stagePhoto: (UIImage, UUID) -> String? = { ImageStorageService.shared.save(image: $0, for: $1) },
         save: (ModelContext) throws -> Void = { try $0.save() }
     ) throws -> String? {
-        guard CDLCaseWorkflowService.isAwaitingCDLReturn(row) else { throw ReceiveError.caseUnavailable }
+        let persistedContext = ModelContext(context.container)
+        guard CDLCaseWorkflowService.isAwaitingCDLReturn(row),
+              let persisted = try fetchCase(row.id, in: persistedContext),
+              CDLCaseWorkflowService.isAwaitingCDLReturn(persisted) else {
+            throw ReceiveError.caseUnavailable
+        }
+        let outstanding = CDLCaseComponentService.outstandingComponents(for: persisted)
+        let currentOutstanding = CDLCaseComponentService.outstandingComponents(for: row)
+        if requiresComponentChoice, !outstanding.isEmpty || !currentOutstanding.isEmpty {
+            throw ReceiveError.componentChoiceRequired
+        }
+        if case let .component(component) = returned {
+            guard outstanding.contains(where: { $0.key == component.key }),
+                  currentOutstanding.contains(where: { $0.key == component.key }) else {
+                throw ReceiveError.componentUnavailable
+            }
+        }
+        // A stale component write can replace another context's partial return records.
+        guard row.cdlPartialReturnRecords == persisted.cdlPartialReturnRecords,
+              currentOutstanding == outstanding else {
+            throw ReceiveError.caseUnavailable
+        }
         return try persistReturn(
             returned, to: row, receivedAt: receivedAt, note: note, proofImage: proofImage,
             paperwork: paperwork, patientFirstNameHint: patientFirstNameHint, in: context,
             stagePhoto: stagePhoto, save: save
         )
+    }
+
+    private static func fetchCase(_ rowID: UUID, in context: ModelContext) throws -> CDLCaseLog? {
+        let descriptor = FetchDescriptor<CDLCaseLog>(predicate: #Predicate<CDLCaseLog> { row in
+            row.id == rowID
+        })
+        return try context.fetch(descriptor).first
+    }
+
+    static func saveNewIncomingReturn(
+        _ disposition: CDLReceiveDisposition,
+        to row: CDLCaseLog,
+        receivedAt: Date,
+        note: String?,
+        proofImage: UIImage? = nil,
+        patientFirstNameHint: String? = nil,
+        in context: ModelContext
+    ) throws -> String? {
+        let persistedContext = ModelContext(context.container)
+        guard row.modelContext == nil, try fetchCase(row.id, in: persistedContext) == nil,
+              CDLCaseWorkflowService.isAwaitingCDLReturn(row) else {
+            throw ReceiveError.caseUnavailable
+        }
+        context.insert(row)
+        do {
+            return try persistReturn(
+                .full(disposition), to: row, receivedAt: receivedAt, note: note, proofImage: proofImage,
+                patientFirstNameHint: patientFirstNameHint, in: context
+            )
+        } catch {
+            context.delete(row)
+            throw error
+        }
     }
 
     @discardableResult

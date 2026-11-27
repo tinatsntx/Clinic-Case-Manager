@@ -105,7 +105,10 @@ struct CDLCaseDetailView: View {
                     let before = initialSnapshot ?? CDLCaseSnapshot(row: row)
                     edits.apply(to: row)
                     normalizeEditableFields()
-                    _ = normalizeCaseDatesForStatus()
+                    if row.status != before.status {
+                        normalizeCaseDatesForStatus()
+                    }
+                    CDLCaseWorkflowService.normalizeOperationalState(on: row)
                     CDLLateCaseFollowUpService.normalizeFollowUpFields(on: row)
                     row.updatedAt = .now
                     CDLCaseQualityService.applyReviewFlag(to: row)
@@ -151,28 +154,11 @@ struct CDLCaseDetailView: View {
             }
         }
         .onAppear {
-            if normalizeCaseDatesForStatus() {
-                row.updatedAt = .now
-                _ = persistContext("Failed to normalize case dates")
-            }
-            CDLCaseQualityService.applyReviewFlag(to: row)
             initialSnapshot = CDLCaseSnapshot(row: row)
             refreshAuditEvents()
         }
         .onChange(of: selectedItem) { _ in
             Task { await addPickedPhoto() }
-        }
-        .onChange(of: row.status) { _, _ in
-            _ = normalizeCaseDatesForStatus()
-        }
-        .onChange(of: row.direction) { _, newDirection in
-            if let suggestedStatus = CDLCaseWorkflowService.suggestedStatusAfterDirectionChange(
-                currentStatus: row.status,
-                newDirection: newDirection
-            ) {
-                row.status = suggestedStatus
-            }
-            _ = normalizeCaseDatesForStatus()
         }
         .onReceive(NotificationCenter.default.publisher(for: .webCDLSyncLocalChangeRecorded)) { _ in
             syncStatusRefreshToken += 1
@@ -280,7 +266,18 @@ struct CDLCaseDetailView: View {
                 ))
                 .textInputAutocapitalization(.characters)
             }
-            Picker("Direction", selection: $row.direction) {
+            Picker("Direction", selection: Binding(
+                get: { row.direction },
+                set: { direction in
+                    row.direction = direction
+                    if let status = CDLCaseWorkflowService.suggestedStatusAfterDirectionChange(
+                        currentStatus: row.status,
+                        newDirection: direction
+                    ) {
+                        row.status = status
+                    }
+                }
+            )) {
                 Text("Outgoing").tag("Outgoing")
                 Text("Incoming").tag("Incoming")
             }
@@ -319,6 +316,7 @@ struct CDLCaseDetailView: View {
             DatePicker("Sent to Lab", selection: Binding($row.sentToCdlAt, default: Date()), displayedComponents: .date)
             if row.receivedFromCdlAt != nil {
                 DatePicker("Received from Lab", selection: Binding($row.receivedFromCdlAt, default: Date()), displayedComponents: .date)
+                    .accessibilityIdentifier("case.detail.receivedDate")
             } else {
                 Text("Received from Lab: not received yet")
                     .font(.caption)
@@ -326,6 +324,7 @@ struct CDLCaseDetailView: View {
             }
             if row.completedAt != nil {
                 DatePicker("Completed at", selection: Binding($row.completedAt, default: Date()), displayedComponents: .date)
+                    .accessibilityIdentifier("case.detail.completedDate")
             } else {
                 Text("Completed at: not completed")
                     .font(.caption)
@@ -346,7 +345,9 @@ struct CDLCaseDetailView: View {
             }
             if !CDLCaseWorkflowService.isClosed(row) {
                 let rowID = row.id
-                Button("Mark received + close now") {
+                let closeLabel = CDLCaseReceiveService.canCloseReceivedCase(row)
+                    ? "Close received case" : "Mark received + close now"
+                Button(closeLabel) {
                     markReceived(rowID: rowID, disposition: .completed)
                 }
                 .buttonStyle(.borderedProminent)
@@ -702,34 +703,14 @@ struct CDLCaseDetailView: View {
         refreshAuditEvents()
     }
 
-    @discardableResult
-    private func normalizeCaseDatesForStatus() -> Bool {
-        var changed = false
+    private func normalizeCaseDatesForStatus() {
         let status = row.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-
-        // A case still "at-CDL" cannot be received/completed yet.
         if status == "at-cdl" {
-            if row.receivedFromCdlAt != nil {
-                row.receivedFromCdlAt = nil
-                changed = true
-            }
-            if row.completedAt != nil {
-                row.completedAt = nil
-                changed = true
-            }
+            row.receivedFromCdlAt = nil
         }
-
-        // Only keep completed timestamp when status is explicitly completed.
-        if status != "completed", row.completedAt != nil {
+        if status != "completed" {
             row.completedAt = nil
-            changed = true
         }
-
-        if CDLCaseWorkflowService.normalizeOperationalState(on: row) {
-            changed = true
-        }
-
-        return changed
     }
 
     private func normalizeEditableFields() {

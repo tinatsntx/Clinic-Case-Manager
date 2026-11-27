@@ -1482,33 +1482,47 @@ struct ImportPaperworkSheet: View {
             importerForm
                 .navigationTitle("Import Paperwork")
                 .toolbar { importerToolbar }
-        }
-        .confirmationDialog(
-            "Choose a case for this paperwork",
-            isPresented: Binding(
-                get: { paperworkReview != nil },
-                set: { if !$0 { paperworkReview = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: paperworkReview
-        ) { review in
-            ForEach(review.candidates) { candidate in
-                Button("\(candidate.caseNumber) · \(candidate.patientID)") {
-                    savePaperworkChoice(.existing(candidate.id))
+                .navigationDestination(isPresented: Binding(
+                    get: { paperworkReview != nil },
+                    set: { if !$0 { paperworkReview = nil } }
+                )) {
+                    paperworkChoiceList
                 }
-            }
-            if review.canCreate {
-                Button("Create as new case") {
-                    savePaperworkChoice(.createNew)
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("A similar or duplicate CN exists. Compare the full case number and patient ID before choosing.")
         }
         .onDisappear {
             invalidateImportWork()
         }
+    }
+
+    private var paperworkChoiceList: some View {
+        List {
+            if let review = paperworkReview {
+                if review.matchesChanged {
+                    Text("Matching case details changed. Review the current choices before saving.")
+                } else {
+                    Text("Compare the full case number and patient ID with the paperwork.")
+                }
+                ForEach(review.candidates) { candidate in
+                    Button {
+                        savePaperworkChoice(.existing(candidate))
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(candidate.title)
+                            Text(candidate.details)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                if review.canCreate {
+                    Button("Create as new case") {
+                        savePaperworkChoice(.createNew)
+                    }
+                }
+            }
+        }
+        .navigationTitle("Choose a case")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private var cameraUnavailablePresented: Binding<Bool> {
@@ -1902,12 +1916,16 @@ struct ImportPaperworkSheet: View {
     }
 
     private func savePaperworkChoice(_ choice: CDLCaseReceiveService.PaperworkChoice) {
-        paperworkReview = nil
-        guard let result = parseResult else { return }
+        guard let result = parseResult else {
+            paperworkReview = nil
+            return
+        }
         saveParsedCase(result: result, choice: choice)
     }
 
     private func saveParsedCase(result: CDLParseResult, choice: CDLCaseReceiveService.PaperworkChoice? = nil) {
+        var nextPaperworkReview: CDLCaseReceiveService.PaperworkReview? = nil
+        defer { paperworkReview = nextPaperworkReview }
         if let blockingIssue = importSaveBlockedReason(for: result) {
             saveAlertMessage = blockingIssue
             return
@@ -1985,10 +2003,12 @@ struct ImportPaperworkSheet: View {
             case .createNew:
                 break
             case let .review(review):
-                if review.candidates.isEmpty && !review.canCreate {
+                if review.hasIndistinguishableCases {
+                    saveAlertMessage = "Matching cases have identical details. Resolve the duplicate in Cases before saving this paperwork."
+                } else if review.candidates.isEmpty && !review.canCreate {
                     saveAlertMessage = "This case number already exists and no matching case is awaiting receipt."
                 } else {
-                    paperworkReview = review
+                    nextPaperworkReview = review
                 }
                 return
             case let .existing(existing):
@@ -2088,9 +2108,9 @@ struct ImportPaperworkSheet: View {
             needsReview: result.needsReview ?? false
         )
         row.doctorNumber = CDLDocumentIdentifierService.storedDoctorNumber(draftDoctorNumber)
-        modelContext.insert(row)
         let savedCasePhoto: String?
         if isOutgoing {
+            modelContext.insert(row)
             CDLCaseQualityService.applyReviewFlag(to: row)
             savedCasePhoto = saveCasePhoto(for: row.id)
             if let savedCasePhoto {
@@ -2107,12 +2127,11 @@ struct ImportPaperworkSheet: View {
             }
         } else {
             do {
-                savedCasePhoto = try CDLCaseReceiveService.saveReturn(
-                    .full(incomingDisposition), to: row, receivedAt: .now, note: incomingNote,
+                savedCasePhoto = try CDLCaseReceiveService.saveNewIncomingReturn(
+                    incomingDisposition, to: row, receivedAt: .now, note: incomingNote,
                     proofImage: casePhotoImage, patientFirstNameHint: result.patientFirstName, in: modelContext
                 )
             } catch {
-                modelContext.delete(row)
                 AppHaptics.error()
                 saveAlertMessage = "Failed to save imported case: \(error.localizedDescription)"
                 return

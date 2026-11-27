@@ -25,6 +25,8 @@ The integration owner records each shared-file claim here before a lane edits it
 | `web/src/App.tsx` | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-01 (outbox scope key v2) then WEB-02 (reload re-verify) | 2026-11-27T19:00:00Z | 2026-11-27 (pushed with the WEB-01/WEB-02 series) |
 | `scripts/check-ios-readiness.py`, `docs/staff/` (not in any lane table; assigned to the iPhone lane by the integration owner) | iPhone lane: gpt-6.2-sol delegated writer, Stage 2 IP-01 | 2026-11-27T19:00:00Z | 2026-11-27 (IP-01 pushed `93efbb8d`; lane keeps ownership of these paths) |
 | `sync-backend/package.json` (one added `migrate:verify` script; `package-lock.json` must not change) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-01 review fix | 2026-11-27T20:30:00Z | 2026-11-27 (pushed with BE-01/BE-02 series) |
+| `.github/workflows/web-sync-ci.yml` (replace the single live archive step with one shared `*Postgres.live.test.ts` step) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-03 | 2026-11-27T21:00:00Z | |
+| `web/src/App.tsx`, `web/src/api/client.ts` (`me()` AbortSignal only) | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-03 plus review follow-ups | 2026-11-27T21:00:00Z | |
 
 ## Migration numbers
 

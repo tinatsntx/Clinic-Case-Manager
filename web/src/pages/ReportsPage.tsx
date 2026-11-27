@@ -1,5 +1,6 @@
 import { Clipboard, Download, FileText, Mail, SlidersHorizontal } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
+import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
 import { CaseTable } from "../components/CaseTable";
 import { StatusPill } from "../components/StatusPill";
 import { isCdlFollowUpOnHold, isOverdueAtCdl, nextCdlFollowUpEligibleDate, statusDisplayLabel } from "../domain/cdlCaseMetrics";
@@ -314,6 +315,7 @@ export function ReportsPage({
   onOpenCase: (id: string) => void;
   doctorContacts?: DoctorContactEnvelope[] | null;
 }) {
+  const ownsScope = useContext(ClinicSessionOwnership);
   const [reportDate, setReportDate] = useState(() => toDateInputValue(new Date()));
   const doctorNames = useMemo(() => {
     const byIdentity = new Map<string, string>();
@@ -386,9 +388,9 @@ export function ReportsPage({
   async function copyReport() {
     try {
       await navigator.clipboard.writeText(report.textBody);
-      setCopyStatus("Report copied.");
+      if (ownsScope()) setCopyStatus("Report copied.");
     } catch {
-      setCopyStatus("Clipboard is unavailable.");
+      if (ownsScope()) setCopyStatus("Clipboard is unavailable.");
     }
   }
 
@@ -400,9 +402,9 @@ export function ReportsPage({
   async function copyCdlLateRequest() {
     try {
       await navigator.clipboard.writeText(cdlLateRequestReport.textBody);
-      setCdlCopyStatus("CDL request copied.");
+      if (ownsScope()) setCdlCopyStatus("CDL request copied.");
     } catch {
-      setCdlCopyStatus("Clipboard is unavailable.");
+      if (ownsScope()) setCdlCopyStatus("Clipboard is unavailable.");
     }
   }
 

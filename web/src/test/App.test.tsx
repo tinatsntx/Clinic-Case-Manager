@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { ApiError, createApiClient, type ApiClient } from "../api/client";
+import * as apiModule from "../api/client";
 import { CDL_TURNAROUND_SETTINGS_STORAGE_KEY } from "../domain/cdlTurnaroundPolicy";
 import type {
   CaseProofAccountScope,
@@ -10538,6 +10539,304 @@ describe("Clinic Case Manager web app", () => {
       }
     }
   ];
+
+  describe("clinical account handoff", () => {
+    const secondId = "synthetic-operator-b";
+    const firstPatient = syntheticPatientsForTests[0];
+    const firstTask = syntheticTasksForTests[0];
+    const firstCase = cases[0];
+    const secondCase = cases[1];
+
+    function hold<T>() {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((done) => { resolve = done; });
+      return { promise, resolve };
+    }
+
+    function start(first: Partial<ApiClient> = {}, second: Partial<ApiClient> = {}, initialSession = operatorSession) {
+      const firstApi = makeApi({
+        listCases: vi.fn().mockResolvedValue([firstCase]),
+        listPatients: vi.fn().mockResolvedValue([firstPatient]),
+        listTaskItems: vi.fn().mockResolvedValue([firstTask]),
+        ...first
+      });
+      const secondApi = makeApi({
+        me: vi.fn().mockResolvedValue({ id: secondId, role: "operator", authMode: "dev" }),
+        listCases: vi.fn().mockResolvedValue([secondCase]),
+        listPatients: vi.fn().mockResolvedValue([]),
+        listTaskItems: vi.fn().mockResolvedValue([]),
+        ...second
+      });
+      const signedOutApi = makeApi({
+        listCases: vi.fn().mockReturnValue(hold<CDLCaseSyncEnvelope[]>().promise),
+        listPatients: vi.fn().mockReturnValue(hold<PatientEnvelope[]>().promise),
+        listTaskItems: vi.fn().mockReturnValue(hold<TaskItemEnvelope[]>().promise)
+      });
+      vi.spyOn(apiModule, "createApiClient").mockImplementation(({ getSession }) => {
+        const session = getSession();
+        if (session?.userId === initialSession.userId) return firstApi;
+        return session?.userId === secondId ? secondApi : signedOutApi;
+      });
+      render(<App initialSession={initialSession} authOptions={{ authMode: "token", devAuthEnabled: true }} />);
+      return { firstApi, secondApi };
+    }
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+
+    async function navigate(name: string) {
+      const nav = await screen.findByRole("navigation", { name: "Primary" });
+      await userEvent.click(within(nav).getByRole("button", { name }));
+    }
+
+    function openPath(path: string) {
+      act(() => {
+        window.history.pushState({}, "", path);
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+    }
+
+    it("discards a late case detail and does not request its audit", async () => {
+      const pending = hold<CDLCaseSyncEnvelope>();
+      const { firstApi, secondApi } = start({ getCase: vi.fn().mockReturnValue(pending.promise) });
+      openPath("/cases/" + firstCase.record.id);
+      await waitFor(() => expect(firstApi.getCase).toHaveBeenCalledWith(firstCase.record.id));
+      await signInAnotherAccountOnDashboard(secondId);
+      openPath("/cases/" + secondCase.record.id);
+      await waitFor(() => expect(secondApi.auditForCase).toHaveBeenCalledWith(secondCase.record.id));
+      expect(screen.getByRole("heading", { name: secondCase.record.patientIdentifier })).toBeInTheDocument();
+      await flushLateWork(() => pending.resolve(firstCase));
+
+      expect.soft(screen.queryByRole("heading", { name: secondCase.record.patientIdentifier })).toBeInTheDocument();
+      expect.soft(screen.queryByRole("heading", { name: firstCase.record.patientIdentifier })).toBeNull();
+      expect.soft(firstApi.auditForCase).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+      expect(window.location.pathname).toBe("/cases/" + secondCase.record.id + "/edit");
+    });
+
+    it("discards a late detail load after navigating to another case in the same account", async () => {
+      const pending = hold<CDLCaseSyncEnvelope>();
+      const { firstApi } = start({
+        getCase: vi.fn((id: string) => id === firstCase.record.id ? pending.promise : Promise.resolve(secondCase))
+      });
+      openPath("/cases/" + firstCase.record.id);
+      await waitFor(() => expect(firstApi.getCase).toHaveBeenCalledWith(firstCase.record.id));
+      openPath("/cases/" + secondCase.record.id);
+      await waitFor(() => expect(firstApi.auditForCase).toHaveBeenCalledWith(secondCase.record.id));
+      expect(screen.getByRole("heading", { name: secondCase.record.patientIdentifier })).toBeInTheDocument();
+      await flushLateWork(() => pending.resolve(firstCase));
+
+      expect.soft(screen.queryByRole("heading", { name: secondCase.record.patientIdentifier })).toBeInTheDocument();
+      expect(firstApi.auditForCase).not.toHaveBeenCalledWith(firstCase.record.id);
+    });
+
+    it("does not reload the previous account's patients after a late create", async () => {
+      const pending = hold<PatientEnvelope>();
+      const { firstApi, secondApi } = start({ createPatient: vi.fn().mockReturnValue(pending.promise) });
+      await navigate("Patients");
+      await screen.findByRole("row", { name: "Patient row " + firstPatient.record.displayKey });
+      await userEvent.click(screen.getByRole("button", { name: "New Patient" }));
+      await userEvent.type(screen.getByPlaceholderText("LAST, I0000"), "SYNTHETIC, P9999");
+      await userEvent.type(screen.getByPlaceholderText("0000"), "9999");
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(firstApi.createPatient).toHaveBeenCalledTimes(1);
+
+      await signInAnotherAccountOnDashboard(secondId);
+      await navigate("Patients");
+      await waitFor(() => expect(secondApi.listPatients).toHaveBeenCalled());
+      vi.mocked(firstApi.listPatients).mockClear();
+      await flushLateWork(() => pending.resolve(firstPatient));
+
+      expect.soft(firstApi.listPatients).not.toHaveBeenCalled();
+      expect(screen.queryByText(firstPatient.record.displayKey)).toBeNull();
+    });
+
+    it("stops an in-flight empty patient response from starting a case fallback after handoff", async () => {
+      const pending = hold<PatientEnvelope[]>();
+      const pendingCases = hold<CDLCaseSyncEnvelope[]>();
+      const { firstApi } = start({
+        listPatients: vi.fn().mockReturnValue(pending.promise),
+        listCases: vi.fn().mockReturnValue(pendingCases.promise)
+      }, { listCases: vi.fn().mockReturnValue(hold<CDLCaseSyncEnvelope[]>().promise) });
+      await navigate("Patients");
+      await waitFor(() => expect(firstApi.listPatients).toHaveBeenCalled());
+      await signInAnotherAccountOnDashboard(secondId);
+      vi.mocked(firstApi.listCases).mockClear();
+      await flushLateWork(() => pending.resolve([]));
+
+      expect(firstApi.listCases).not.toHaveBeenCalled();
+      await flushLateWork(() => pendingCases.resolve([firstCase]));
+      expect(screen.queryByText(firstCase.record.patientIdentifier)).toBeNull();
+    });
+
+    it("clears the loaded task and its patient identifier while the next account's task load is pending", async () => {
+      const lateRefresh = hold<TaskItemEnvelope[]>();
+      const pending = hold<TaskItemEnvelope[]>();
+      const { firstApi, secondApi } = start({}, { listTaskItems: vi.fn().mockReturnValue(pending.promise) });
+      await navigate("Tasks");
+      await screen.findByRole("cell", { name: firstPatient.record.displayKey });
+      const refreshTasks = vi.fn().mockReturnValue(lateRefresh.promise);
+      vi.mocked(firstApi.listTaskItems).mockImplementation(refreshTasks);
+      await userEvent.click(screen.getByRole("button", { name: "Refresh web data" }));
+      await waitFor(() => expect(refreshTasks).toHaveBeenCalled());
+      await signInAnotherAccountOnDashboard(secondId);
+      await navigate("Tasks");
+      await waitFor(() => expect(secondApi.listTaskItems).toHaveBeenCalled());
+      await flushLateWork(() => lateRefresh.resolve([firstTask]));
+
+      expect(screen.queryByRole("cell", { name: firstPatient.record.displayKey })).toBeNull();
+      expect(screen.queryByRole("region", { name: "Task list" })).toBeNull();
+    });
+
+    it("renders no previous patient, task, or case rows before the next account's loads finish", async () => {
+      const pendingCases = hold<CDLCaseSyncEnvelope[]>();
+      const pendingPatients = hold<PatientEnvelope[]>();
+      const pendingTasks = hold<TaskItemEnvelope[]>();
+      const { secondApi } = start({}, {
+        listCases: vi.fn().mockReturnValue(pendingCases.promise),
+        listPatients: vi.fn().mockReturnValue(pendingPatients.promise),
+        listTaskItems: vi.fn().mockReturnValue(pendingTasks.promise)
+      });
+      await navigate("CDL Cases");
+      expect((await screen.findAllByText(firstCase.record.patientIdentifier)).length).toBeGreaterThan(0);
+      await navigate("Tasks");
+      await screen.findByRole("cell", { name: firstPatient.record.displayKey });
+      await navigate("Patients");
+      await screen.findByRole("row", { name: "Patient row " + firstPatient.record.displayKey });
+
+      await signInAnotherAccountOnDashboard(secondId);
+      await navigate("Patients");
+      await waitFor(() => expect(secondApi.listPatients).toHaveBeenCalled());
+      expect.soft(screen.queryByRole("row", { name: "Patient row " + firstPatient.record.displayKey })).toBeNull();
+      await navigate("Tasks");
+      await waitFor(() => expect(secondApi.listTaskItems).toHaveBeenCalled());
+      expect.soft(screen.queryByRole("region", { name: "Task list" })).toBeNull();
+      await navigate("CDL Cases");
+      expect(secondApi.listCases).toHaveBeenCalled();
+      expect.soft(screen.queryAllByText(firstCase.record.patientIdentifier)).toHaveLength(0);
+    });
+
+    it.each(["edit", "delete"] as const)("keeps the next account on Dashboard after a late patient %s", async (operation) => {
+      const pending = hold<PatientEnvelope>();
+      const method = operation === "edit" ? "updatePatient" : "deletePatient";
+      const { firstApi } = start({ [method]: vi.fn().mockReturnValue(pending.promise) }, {}, adminSession);
+      await navigate("Patients");
+      await userEvent.click(await screen.findByRole("button", { name: "Open patient " + firstPatient.record.displayKey }));
+      const action = (operation === "edit" ? "Edit " : "Delete ") + firstPatient.record.displayKey;
+      await userEvent.click(screen.getByRole("button", { name: action }));
+      await userEvent.click(screen.getByRole("button", { name: operation === "edit" ? "Save" : "Confirm Delete" }));
+      expect(firstApi[method]).toHaveBeenCalledTimes(1);
+
+      await signInAnotherAccountOnDashboard(secondId);
+      await flushLateWork(() => pending.resolve(firstPatient));
+
+      expect(window.location.pathname).toBe("/");
+      expect(screen.getByText("CDL Dashboard")).toBeInTheDocument();
+    });
+
+    it("stops the walkover batch after its outstanding write settles", async () => {
+      const secondWalkover = {
+        ...queuedWalkoverCase,
+        record: { ...queuedWalkoverCase.record, id: secondCase.record.id },
+        sync: { ...queuedWalkoverCase.sync, stableId: secondCase.record.id }
+      };
+      const pending = hold<CDLCaseSyncEnvelope>();
+      const { firstApi } = start({
+        listCases: vi.fn().mockResolvedValue([queuedWalkoverCase, secondWalkover]),
+        updateCase: vi.fn().mockReturnValue(pending.promise)
+      });
+      await navigate("CDL Cases");
+      await userEvent.click(await screen.findByRole("button", { name: "Walkover queue (2)" }));
+      await userEvent.click(screen.getByRole("button", { name: "Mark 2 sent to CDL" }));
+      expect(firstApi.updateCase).toHaveBeenCalledTimes(1);
+
+      await signInAnotherAccountOnDashboard(secondId);
+      vi.mocked(firstApi.listCases).mockClear();
+      await flushLateWork(() => pending.resolve(queuedWalkoverCase));
+
+      expect(firstApi.updateCase).toHaveBeenCalledTimes(1);
+      expect(firstApi.listCases).not.toHaveBeenCalled();
+    });
+
+    it("does not download a late backend export into the next account's session", async () => {
+      const pending = hold<Awaited<ReturnType<ApiClient["exportBackendData"]>>>();
+      const createObjectURL = vi.fn().mockReturnValue("blob:synthetic-export");
+      vi.stubGlobal("URL", Object.assign(class extends URL {}, {
+        createObjectURL,
+        revokeObjectURL: vi.fn()
+      }));
+      const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+      const { firstApi } = start({ exportBackendData: vi.fn().mockReturnValue(pending.promise) }, {}, adminSession);
+      await navigate("Import Backup");
+      await userEvent.click(screen.getByRole("button", { name: "Export backend data (JSON)" }));
+      expect(firstApi.exportBackendData).toHaveBeenCalledTimes(1);
+
+      await signInAnotherAccountOnDashboard(secondId);
+      await flushLateWork(() => pending.resolve({
+        exportedAt: "2026-06-10T12:00:00.000Z",
+        contractVersion: 1,
+        counts: { cdlCases: 1, patients: 0, taskItems: 0, doctorContacts: 0, operationalAssets: 0, pendingReviews: 0 },
+        cdlCases: [firstCase],
+        dashboardSnapshot: null,
+        doctorContacts: [], pendingReviews: [], patients: [], taskItems: [], operationalAssets: []
+      }));
+
+      expect(createObjectURL).not.toHaveBeenCalled();
+      expect(click).not.toHaveBeenCalled();
+    });
+
+    it("probes AI availability for the next account and ignores the previous probe's result", async () => {
+      const pending = hold<boolean>();
+      const { firstApi, secondApi } = start({ aiExtractAvailable: vi.fn().mockReturnValue(pending.promise) });
+      openPath("/cases/new");
+      await waitFor(() => expect(firstApi.aiExtractAvailable).toHaveBeenCalledTimes(1));
+      await signInAnotherAccountOnDashboard(secondId);
+      openPath("/cases/new");
+      await flushLateWork(() => pending.resolve(true));
+
+      expect(secondApi.aiExtractAvailable).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(/sends the photo and current form values through the clinic server/)).toBeNull();
+    });
+
+    it("does not refresh the previous account's tasks when its task mutation settles", async () => {
+      const pending = hold<TaskItemEnvelope>();
+      const { firstApi } = start({ updateTaskItem: vi.fn().mockReturnValue(pending.promise) });
+      await navigate("Tasks");
+      const status = await screen.findByLabelText("Status for " + firstPatient.record.displayKey + " task");
+      await userEvent.selectOptions(status, "inProgress");
+      expect(firstApi.updateTaskItem).toHaveBeenCalledTimes(1);
+      await signInAnotherAccountOnDashboard(secondId);
+      vi.mocked(firstApi.listTaskItems).mockClear();
+      await flushLateWork(() => pending.resolve(firstTask));
+
+      expect(firstApi.listTaskItems).not.toHaveBeenCalled();
+    });
+
+    it("drops a sign-in start error that settles after another account is verified", async () => {
+      let rejectSignIn!: () => void;
+      const oidcHandlers = {
+        signIn: vi.fn().mockImplementation(() => new Promise<void>((_resolve, reject) => {
+          rejectSignIn = () => reject(new Error("Synthetic sign-in failure"));
+        })),
+        completeSignIn: vi.fn().mockResolvedValue({ userId: secondId, accessToken: "synthetic-token" }),
+        signOut: vi.fn().mockResolvedValue(undefined)
+      };
+      const api = makeApi({
+        me: vi.fn().mockResolvedValue({ id: secondId, role: "operator", authMode: "oidc" })
+      });
+      render(<App apiClient={api} initialSession={null} authOptions={{ authMode: "oidc", oidcHandlers }} />);
+      await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+      openPath("/auth/callback");
+      await screen.findByText("CDL Dashboard");
+      await flushLateWork(rejectSignIn);
+      await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+
+      expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+      expect(screen.queryByText("Sign-in could not be started.")).toBeNull();
+    });
+  });
 
   it("shows Patients nav button and renders Patients page with patient list", async () => {
     render(

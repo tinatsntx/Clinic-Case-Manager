@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { ShieldCheck } from "lucide-react";
 import { ApiError, createApiClient, type ApiClient } from "./api/client";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
+import { ClinicSessionOwnership, useMountedOwnership } from "./auth/clinicSessionOwnership";
 import { defaultOidcHandlers, type OidcHandlers } from "./auth/oidc";
 import { Shell } from "./components/Shell";
 import { CaseProofTesterShell } from "./components/CaseProofTesterShell";
@@ -103,7 +104,7 @@ interface AppContentProps {
   caseProofSyntheticTesterHostEnabled: boolean;
 }
 
-type RefreshOutcome = "applied" | "superseded" | "failed" | "skipped";
+type RefreshOutcome = "applied" | "superseded" | "failed";
 
 function isConflict(body: unknown): body is ConflictResponse {
   return typeof body === "object" && body !== null && (body as ConflictResponse).code === "sync_conflict";
@@ -255,22 +256,35 @@ function AuthStatusPanel({
   );
 }
 
+function clinicScopeKey(session: Session): string {
+  const base = webConfig.apiBaseUrl.replace(/[^a-zA-Z0-9]/g, "-").slice(0, 40);
+  return base + "-" + session.userId;
+}
+
 function ClinicAppContent({
-  providedApiClient,
-  authMode,
-  devAuthEnabled,
-  oidcHandlers,
+  apiClient,
+  session,
+  scopeKey,
+  outboxChanges,
   caseProofBrowserDemoEnabled,
-  caseProofSyntheticVisionDemoEnabled,
-  caseProofSyntheticTesterHostEnabled
-}: AppContentProps) {
-  const { session, canEdit, canArchive, login, logout, updateSession } = useAuth();
+  caseProofSyntheticVisionDemoEnabled
+}: Pick<AppContentProps, "caseProofBrowserDemoEnabled" | "caseProofSyntheticVisionDemoEnabled"> & {
+  apiClient: ApiClient;
+  session: Session;
+  scopeKey: string;
+  outboxChanges: EventTarget;
+}) {
+  const { canEdit, canArchive } = useAuth();
+  const ownsScope = useMountedOwnership();
   const [route, setRouteState] = useState<AppRoute>(() =>
     routeFromLocation(window.location.pathname, window.location.search)
   );
+  const routeRef = useRef(route);
   const setRoute = useCallback((nextRoute: AppRoute, options?: { replace?: boolean }) => {
+    if (!ownsScope()) return;
     const nextPath = pathForRoute(nextRoute);
     const currentPath = `${window.location.pathname}${window.location.search}`;
+    routeRef.current = nextRoute;
     setRouteState(nextRoute);
     if (currentPath !== nextPath) {
       if (options?.replace) {
@@ -279,7 +293,7 @@ function ClinicAppContent({
         window.history.pushState({}, "", nextPath);
       }
     }
-  }, []);
+  }, [ownsScope]);
   const [cases, setCases] = useState<CDLCaseSyncEnvelope[]>([]);
   const [iphoneDashboardSnapshot, setIphoneDashboardSnapshot] = useState<IPhoneDashboardSnapshot | null>(null);
   const [doctorContacts, setDoctorContacts] = useState<DoctorContactEnvelope[] | null>(null);
@@ -329,7 +343,10 @@ function ClinicAppContent({
     }));
   const caseProofReadinessGenerationRef = useRef(0);
   const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [selectedCase, setSelectedCase] = useState<CDLCaseSyncEnvelope | null>(null);
+  const [loadedCase, setSelectedCase] = useState<CDLCaseSyncEnvelope | null>(null);
+  const selectedCase = (route.name === "detail" || route.name === "edit") && loadedCase?.record.id === route.id
+    ? loadedCase
+    : null;
   const [caseProofPacketReadiness, setCaseProofPacketReadiness] =
     useState<CaseProofPacketReadiness | null | undefined>(undefined);
   const caseProofPacketReadinessGenerationRef = useRef(0);
@@ -339,8 +356,6 @@ function ClinicAppContent({
   const [syncConflictError, setSyncConflictError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<ConflictResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [verifyingAuth, setVerifyingAuth] = useState(false);
   const [stale, setStale] = useState(false);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null);
   const [refreshState, setRefreshState] = useState<"idle" | "refreshing" | "failed">("idle");
@@ -370,7 +385,7 @@ function ClinicAppContent({
         const response = await fetch("/version.json", { cache: "no-store" });
         if (!response.ok) return;
         const data = (await response.json()) as Partial<WebBuildMetadata>;
-        if (!cancelled && data.buildId && data.buildId !== currentBuildId) {
+        if (!cancelled && ownsScope() && data.buildId && data.buildId !== currentBuildId) {
           setAvailableUpdate({
             buildId: data.buildId,
             buildCommit: typeof data.buildCommit === "string" ? data.buildCommit : undefined
@@ -386,36 +401,22 @@ function ClinicAppContent({
       cancelled = true;
       clearInterval(interval);
     };
-  }, []);
+  }, [ownsScope]);
 
   const applyUpdate = useCallback(() => {
     void applyPwaUpdate();
   }, []);
-  const [, setLocationVersion] = useState(0);
   const casesRef = useRef(cases);
-  const routeRef = useRef(route);
   const selectedCaseRef = useRef(selectedCase);
   const formDirtyRef = useRef(formDirty);
   const refreshGenerationRef = useRef(0);
 
-  const clientFor = useCallback(
-    (nextSession: Session | null) =>
-      providedApiClient ??
-      createApiClient({
-        baseUrl: webConfig.apiBaseUrl,
-        getSession: () => nextSession,
-        devAuthEnabled,
-        authMode
-      }),
-    [authMode, devAuthEnabled, providedApiClient]
-  );
-
-  const apiClient = useMemo(() => clientFor(session), [clientFor, session]);
   const improvementOutbox = useMemo(
     () => new SessionImprovementOutbox(),
     [session?.userId, session?.role, session?.backendVerified]
   );
   const recordImprovement = useCallback((draft: ImprovementEventDraft) => {
+    if (!ownsScope()) return;
     // Optional tracking is best-effort: it must never throw into, block, or
     // decide the workflow that records it.
     let deadline: ReturnType<typeof setTimeout> | undefined;
@@ -426,7 +427,7 @@ function ClinicAppContent({
       const controller = new AbortController();
       deadline = setTimeout(() => controller.abort(), IMPROVEMENT_POST_DEADLINE_MS);
       void apiClient.postImprovementEvents(batch, { signal: controller.signal }).then((receipt) => {
-        if (receipt.accepted + receipt.duplicates === batch.events.length) {
+        if (ownsScope() && receipt.accepted + receipt.duplicates === batch.events.length) {
           improvementOutbox.acknowledge(batch.events.map((queued) => queued.eventId));
         }
       }).catch(() => {
@@ -436,7 +437,7 @@ function ClinicAppContent({
       clearTimeout(deadline);
       // Unacknowledged events stay in this session's bounded outbox.
     }
-  }, [apiClient, improvementOutbox, session?.backendVerified]);
+  }, [apiClient, improvementOutbox, ownsScope, session.backendVerified]);
   const caseProofSyntheticVisionClient = useMemo<CaseProofSyntheticVisionDemoClient | undefined>(() => {
     if (
       !apiClient.getCaseProofSyntheticVisionReadiness ||
@@ -485,25 +486,26 @@ function ClinicAppContent({
   const caseProofPacketReadinessEnabled =
     caseProofRuntimePosture?.gates.packetReadinessEnabled === true;
   const loadCaseProofPacketReadiness = useCallback(async (caseId: string) => {
+    if (!ownsScope()) return;
     const generation = ++caseProofPacketReadinessGenerationRef.current;
     setCaseProofPacketReadiness(undefined);
     if (!apiClient.getCaseProofPacketReadiness) {
-      if (caseProofPacketReadinessGenerationRef.current === generation) {
+      if (ownsScope() && caseProofPacketReadinessGenerationRef.current === generation) {
         setCaseProofPacketReadiness(null);
       }
       return;
     }
     try {
       const readiness = await apiClient.getCaseProofPacketReadiness(caseId);
-      if (caseProofPacketReadinessGenerationRef.current === generation) {
+      if (ownsScope() && caseProofPacketReadinessGenerationRef.current === generation) {
         setCaseProofPacketReadiness(readiness);
       }
     } catch {
-      if (caseProofPacketReadinessGenerationRef.current === generation) {
+      if (ownsScope() && caseProofPacketReadinessGenerationRef.current === generation) {
         setCaseProofPacketReadiness(null);
       }
     }
-  }, [apiClient]);
+  }, [apiClient, ownsScope]);
   const derivedPatientsFromCases = useMemo(() => derivePatientsFromCases(cases), [cases]);
   const caseDerivedPatientRows = syncPatientsDerivedFromCases ?? derivedPatientsFromCases;
   const activeSyncPatientRows = syncPatients?.filter((item) => !item.sync.deletedAt) ?? null;
@@ -525,17 +527,7 @@ function ClinicAppContent({
         ? caseDerivedPatientRows
         : syncPatients;
 
-  // Scope the outbox to this backend+account combination so different users on
-  // the same device do not share a queue.
-  const outboxScopeKey = useMemo(() => {
-    const base = webConfig.apiBaseUrl.replace(/[^a-zA-Z0-9]/g, "-").slice(0, 40);
-    const user = session?.userId ?? "anon";
-    return `${base}-${user}`;
-  }, [session?.userId]);
-
-  const outbox = useMemo(() => openOutbox(outboxScopeKey), [outboxScopeKey]);
-  // The current account scope; see the outbox status effect below.
-  const currentOutboxRef = useRef(outbox);
+  const outbox = useMemo(() => openOutbox(scopeKey), [scopeKey]);
   const updateTurnaroundSettings = useCallback((nextSettings: CdlTurnaroundRuleSettings) => {
     const sanitized = sanitizeCdlTurnaroundRuleSettings(nextSettings);
     saveCdlTurnaroundRuleSettings(sanitized);
@@ -551,10 +543,6 @@ function ClinicAppContent({
   }, [cases]);
 
   useEffect(() => {
-    routeRef.current = route;
-  }, [route]);
-
-  useEffect(() => {
     if (typeof window !== "undefined" && "scrollRestoration" in window.history) {
       window.history.scrollRestoration = "manual";
     }
@@ -562,22 +550,14 @@ function ClinicAppContent({
 
   useEffect(() => {
     const handlePopState = () => {
-      setRouteState(routeFromLocation(window.location.pathname, window.location.search));
+      if (!ownsScope()) return;
+      const nextRoute = routeFromLocation(window.location.pathname, window.location.search);
+      routeRef.current = nextRoute;
+      setRouteState(nextRoute);
     };
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, []);
-
-  useEffect(() => {
-    if (window.location.pathname === "/auth/callback") {
-      return;
-    }
-    const expectedPath = pathForRoute(routeFromLocation(window.location.pathname, window.location.search));
-    const currentPath = `${window.location.pathname}${window.location.search}`;
-    if (currentPath !== expectedPath) {
-      window.history.replaceState({}, "", expectedPath);
-    }
-  }, []);
+  }, [ownsScope]);
 
   useLayoutEffect(() => {
     if (typeof document === "undefined") return;
@@ -600,59 +580,16 @@ function ClinicAppContent({
     formDirtyRef.current = formDirty;
   }, [formDirty]);
 
-  async function verifySessionWithBackend(nextSession: Session): Promise<Session> {
-    const actor = await clientFor(nextSession).me();
-    return verifiedSession(nextSession, actor);
-  }
-
-  useEffect(() => {
-    if (!session) {
-      return;
-    }
-    if (isExpired(session)) {
-      logout();
-      setAuthError("Session expired. Sign in again.");
-      return;
-    }
-    if (session.backendVerified) {
-      setVerifyingAuth(false);
-      return;
-    }
-
-    let active = true;
-    setVerifyingAuth(true);
-    setAuthError(null);
-    void verifySessionWithBackend(session)
-      .then((verified) => {
-        if (active) {
-          setVerifyingAuth(false);
-          updateSession(verified);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          logout();
-          setAuthError("Access could not be verified by the backend.");
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setVerifyingAuth(false);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [session, logout, updateSession]);
-
   useEffect(() => {
     setFormDirty(false);
     setPendingFormUpdate(false);
   }, [route]);
 
   const loadPatientsForSyncView = useCallback(async (fallbackCases?: CDLCaseSyncEnvelope[]) => {
+    if (!ownsScope()) return;
     const loadGeneration = patientLoadGenerationRef.current + 1;
     patientLoadGenerationRef.current = loadGeneration;
+    const isCurrent = () => ownsScope() && patientLoadGenerationRef.current === loadGeneration;
     setSyncPatientsLoading(true);
     try {
       let patientsResult: PatientEnvelope[] | null = null;
@@ -665,6 +602,7 @@ function ClinicAppContent({
         loadStatus = "error";
       }
 
+      if (!isCurrent()) return;
       const hasActivePatientRows = patientsResult?.some((item) => !item.sync.deletedAt) ?? false;
       let derivedRows: PatientEnvelope[] | null = null;
       let latestCases: CDLCaseSyncEnvelope[] | null = null;
@@ -684,9 +622,7 @@ function ClinicAppContent({
         }
       }
 
-      if (patientLoadGenerationRef.current !== loadGeneration) {
-        return;
-      }
+      if (!isCurrent()) return;
       if (latestCases) {
         setCases(latestCases);
       }
@@ -694,19 +630,14 @@ function ClinicAppContent({
       setSyncPatientsDerivedFromCases(derivedRows);
       setSyncPatients(patientsResult);
     } finally {
-      if (patientLoadGenerationRef.current === loadGeneration) {
+      if (isCurrent()) {
         setSyncPatientsLoadAttempted(true);
         setSyncPatientsLoading(false);
       }
     }
-  }, [apiClient]);
+  }, [apiClient, ownsScope]);
 
   const refreshWithOutcome = useCallback(async (): Promise<RefreshOutcome> => {
-    if (!session || !session.backendVerified) return "skipped";
-    // A refresh captured by an earlier account (a late save, archive, transfer,
-    // import or walkover) publishes nothing to, and supersedes nothing of, the
-    // next account: the same account-scope check as saveCase.
-    const ownsScope = () => currentOutboxRef.current.scopeKey === outbox.scopeKey;
     if (!ownsScope()) return "superseded";
     const refreshGeneration = refreshGenerationRef.current + 1;
     refreshGenerationRef.current = refreshGeneration;
@@ -733,49 +664,42 @@ function ClinicAppContent({
       setStale(false);
       setLastRefreshedAt(new Date().toISOString());
 
-      if (currentRoute.name === "detail") {
-        try {
-          const item = await apiClient.getCase(currentRoute.id);
-          if (superseded()) return "superseded";
-          setSelectedCase(item);
-          try {
-            const audit = await apiClient.auditForCase(currentRoute.id);
-            if (superseded()) return "superseded";
-            setAuditEvents(audit);
-            setAuditError(null);
-          } catch {
-            if (superseded()) return "superseded";
-            setAuditEvents([]);
-            setAuditError("Could not load activity. Case data is still available.");
-          }
-        } catch {
-          if (superseded()) return "superseded";
-          setSelectedCase(null);
-          setAuditEvents([]);
-          setAuditError(null);
-          setRoute({ name: "cases" });
-          setError("That case is no longer available. Showing the refreshed case list.");
-        }
-      } else if (currentRoute.name === "edit") {
+      const stillOnRoute = () => !superseded() && routeRef.current === currentRoute;
+      if (currentRoute.name === "detail" || currentRoute.name === "edit") {
         const refreshedCase = caseResult.find((item) => item.record.id === currentRoute.id);
         const selectedChanged = currentSelectedCase && refreshedCase && currentSelectedCase.sync.syncVersion !== refreshedCase.sync.syncVersion;
-        if (isFormDirty && (selectedChanged || previousSignature !== nextSignature)) {
+        if (currentRoute.name === "edit" && isFormDirty && (selectedChanged || previousSignature !== nextSignature)) {
           setPendingFormUpdate(true);
-        } else if (!isFormDirty && refreshedCase) {
-          const item = await apiClient.getCase(currentRoute.id);
-          if (superseded()) return "superseded";
-          setSelectedCase(item);
+        } else if (currentRoute.name === "detail" || (!isFormDirty && refreshedCase)) {
           try {
-            const audit = await apiClient.auditForCase(currentRoute.id);
-            if (superseded()) return "superseded";
-            setAuditEvents(audit);
-            setAuditError(null);
-          } catch {
-            if (superseded()) return "superseded";
-            setAuditEvents([]);
-            setAuditError("Could not load activity. Case data is still available.");
+            const item = await apiClient.getCase(currentRoute.id);
+            if (stillOnRoute()) {
+              setSelectedCase(item);
+              try {
+                const audit = await apiClient.auditForCase(currentRoute.id);
+                if (stillOnRoute()) {
+                  setAuditEvents(audit);
+                  setAuditError(null);
+                }
+              } catch {
+                if (stillOnRoute()) {
+                  setAuditEvents([]);
+                  setAuditError("Could not load activity. Case data is still available.");
+                }
+              }
+              if (stillOnRoute() && currentRoute.name === "edit") setPendingFormUpdate(false);
+            }
+          } catch (err) {
+            if (stillOnRoute()) {
+              if (currentRoute.name === "edit") throw err;
+              setSelectedCase(null);
+              setAuditEvents([]);
+              setAuditError(null);
+              setRoute({ name: "cases" });
+              setError("That case is no longer available. Showing the refreshed case list.");
+            }
           }
-          setPendingFormUpdate(false);
+          if (superseded()) return "superseded";
         }
       } else if (currentRoute.name === "new" && isFormDirty && previousSignature !== nextSignature) {
         setPendingFormUpdate(true);
@@ -814,35 +738,39 @@ function ClinicAppContent({
       setError("Backend unavailable. Showing the last loaded view if one exists.");
       return "failed";
     }
-  }, [apiClient, loadPatientsForSyncView, outbox, session]);
+  }, [apiClient, loadPatientsForSyncView, ownsScope, setRoute]);
 
   const refresh = useCallback(async (): Promise<void> => {
     await refreshWithOutcome();
   }, [refreshWithOutcome]);
 
   const liveRefresh = useLiveCdlRefresh({
-    enabled: Boolean(session?.backendVerified),
+    enabled: true,
     intervalMs: webConfig.cdlLiveRefreshIntervalMs,
     onRefresh: refresh
   });
 
-  // Outbox status belongs to one scope: a new scope (sign-out, another account)
-  // starts with no banner and a zero count, and a count from an earlier scope
-  // never lands after it. currentOutboxRef lets a late save check that its
-  // account scope is still the current one before publishing status.
   useEffect(() => {
-    currentOutboxRef.current = outbox;
     let current = true;
+    let generation = 0;
     setOutboxMessage(null);
     setOutboxCount(0);
-    outbox.count().then(
-      (count) => { if (current) setOutboxCount(count); },
-      () => { if (current) setOutboxMessage("Offline saving is unavailable in this browser."); }
-    );
+    const refreshCount = () => {
+      if (!ownsScope()) return;
+      const request = ++generation;
+      const isCurrent = () => current && ownsScope() && request === generation;
+      void outbox.count().then(
+        (count) => { if (isCurrent()) setOutboxCount(count); },
+        () => { if (isCurrent()) setOutboxMessage("Offline saving is unavailable in this browser."); }
+      );
+    };
+    outboxChanges.addEventListener(scopeKey, refreshCount);
+    refreshCount();
     return () => {
       current = false;
+      outboxChanges.removeEventListener(scopeKey, refreshCount);
     };
-  }, [outbox]);
+  }, [outbox, outboxChanges, ownsScope, scopeKey]);
 
   // Replay queued envelopes when the browser comes back online. A running
   // replay belongs to the session and outbox that started it (refresh changes
@@ -855,10 +783,11 @@ function ClinicAppContent({
     let effectActive = true;
     // One owner per effect: handlers on this effect join one replay, and a
     // later effect (a new session) replays again after it settles.
-    const isEffectActive = () => effectActive;
+    const isEffectActive = () => effectActive && ownsScope();
     async function handleOnline() {
+      if (!isEffectActive()) return;
       const run = ++replayRunRef.current;
-      const owns = () => effectActive && replayRunRef.current === run;
+      const owns = () => isEffectActive() && replayRunRef.current === run;
       try {
         // The replay itself stops once this effect is gone (sign-out or
         // outbox change); a later handler on this effect may still join it.
@@ -887,38 +816,44 @@ function ClinicAppContent({
       effectActive = false;
       window.removeEventListener("online", handleOnline);
     };
-  }, [apiClient, outbox, refresh]);
+  }, [apiClient, outbox, ownsScope, refresh]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
   useEffect(() => {
+    let active = true;
+    const isCurrent = () => active && ownsScope() && routeRef.current === route;
     async function loadSelected(id: string) {
       try {
         const item = await apiClient.getCase(id);
+        if (!isCurrent()) return;
         setSelectedCase(item);
         try {
           const audit = await apiClient.auditForCase(id);
+          if (!isCurrent()) return;
           setAuditEvents(audit);
           setAuditError(null);
         } catch {
+          if (!isCurrent()) return;
           setAuditEvents([]);
           setAuditError("Could not load activity. Case data is still available.");
         }
       } catch {
-        setError("Unable to load that case from the backend.");
+        if (isCurrent()) setError("Unable to load that case from the backend.");
       }
     }
+    setAuditEvents([]);
+    setAuditError(null);
     if (route.name === "detail" || route.name === "edit") {
       void loadSelected(route.id);
     } else {
       setSelectedCase(null);
-      setAuditEvents([]);
-      setAuditError(null);
       setConflict(null);
     }
-  }, [apiClient, route]);
+    return () => { active = false; };
+  }, [apiClient, ownsScope, route]);
 
   useEffect(() => {
     if (
@@ -943,13 +878,13 @@ function ClinicAppContent({
           apiClient.listSyncConflictAudit(),
           apiClient.listPendingReviews()
         ]);
-        if (!cancelled) {
+        if (!cancelled && ownsScope()) {
           setSyncConflictEvents(events);
           setSyncConflictError(null);
           setPendingReviews(pendingReviewsResult);
         }
       } catch {
-        if (!cancelled) {
+        if (!cancelled && ownsScope()) {
           setSyncConflictEvents([]);
           setSyncConflictError("Could not load recorded sync conflicts from the backend.");
         }
@@ -958,7 +893,7 @@ function ClinicAppContent({
     return () => {
       cancelled = true;
     };
-  }, [apiClient, route]);
+  }, [apiClient, ownsScope, route]);
 
   // Lazily probe AI extract availability the first time the "new" route opens.
   // We do NOT probe on every navigation — one probe per session is enough.
@@ -966,8 +901,11 @@ function ClinicAppContent({
     if (route.name !== "new") return;
     if (extractProbeRanRef.current) return;
     extractProbeRanRef.current = true;
-    void apiClient.aiExtractAvailable().then(setExtractAvailable);
-  }, [apiClient, route.name]);
+    void apiClient.aiExtractAvailable().then(
+      (available) => { if (ownsScope()) setExtractAvailable(available); },
+      () => { if (ownsScope()) setExtractAvailable(false); }
+    );
+  }, [apiClient, ownsScope, route.name]);
 
   useEffect(() => {
     const syncViewRouteName = route.name;
@@ -982,23 +920,23 @@ function ClinicAppContent({
           loadOptionalSyncList(apiClient.listTaskItems()),
           loadOptionalSyncList(apiClient.listOperationalAssets())
         ]);
-        if (!cancelled) {
+        if (!cancelled && ownsScope()) {
           setSyncTaskItems(taskItemsResult);
           setSyncOperationalAssets(operationalAssetsResult);
         }
       } else if (syncViewRouteName === "patients") {
         await loadPatientsForSyncView();
-        if (cancelled) {
+        if (cancelled || !ownsScope()) {
           return;
         }
 
         const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
-        if (!cancelled) {
+        if (!cancelled && ownsScope()) {
           setSyncTaskItems(taskItemsResult);
         }
       } else if (syncViewRouteName === "tasks") {
         const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
-        if (cancelled) {
+        if (cancelled || !ownsScope()) {
           return;
         }
         setSyncTaskItems(taskItemsResult);
@@ -1010,15 +948,16 @@ function ClinicAppContent({
       cancelled = true;
       patientLoadGenerationRef.current += 1;
     };
-  }, [apiClient, loadPatientsForSyncView, route.name]);
+  }, [apiClient, loadPatientsForSyncView, ownsScope, route.name]);
 
   const refreshCaseProofReadiness = useCallback(async (
     options?: { preserveAuthorization?: boolean }
   ) => {
+    if (!ownsScope()) return;
     const generation = caseProofReadinessGenerationRef.current + 1;
     caseProofReadinessGenerationRef.current = generation;
     const actorKey = session?.userId ?? null;
-    const isCurrentRequest = () => caseProofReadinessGenerationRef.current === generation;
+    const isCurrentRequest = () => ownsScope() && caseProofReadinessGenerationRef.current === generation;
     setCaseProofSyntheticTrialLabRoute({ actorKey, route: undefined, error: false });
     if (!options?.preserveAuthorization) {
       setCaseProofAccountScopeState({ actorKey, scopes: null, loaded: false });
@@ -1105,26 +1044,22 @@ function ClinicAppContent({
       runtimePostureRequest,
       syntheticTrialLabRouteRequest
     ]);
-  }, [apiClient, caseProofBrowserDemoEnabled, caseProofSyntheticVisionDemoEnabled, session?.role, session?.userId]);
+  }, [apiClient, caseProofBrowserDemoEnabled, caseProofSyntheticVisionDemoEnabled, ownsScope, session.role, session.userId]);
 
   useEffect(() => {
-    if (!session?.backendVerified) {
-      setCaseProofRuntimePosture(undefined);
-      return;
-    }
     let cancelled = false;
     void apiClient.getCaseProofRuntimePosture().then(
       (posture) => {
-        if (!cancelled) setCaseProofRuntimePosture(posture);
+        if (!cancelled && ownsScope()) setCaseProofRuntimePosture(posture);
       },
       () => {
-        if (!cancelled) setCaseProofRuntimePosture(null);
+        if (!cancelled && ownsScope()) setCaseProofRuntimePosture(null);
       }
     );
     return () => {
       cancelled = true;
     };
-  }, [apiClient, session?.backendVerified, session?.userId]);
+  }, [apiClient, ownsScope]);
 
   useEffect(() => {
     if (route.name !== "settings" && route.name !== "caseproof") {
@@ -1155,62 +1090,15 @@ function ClinicAppContent({
     };
   }, [refreshCaseProofReadiness, route.name, session?.userId]);
 
-  async function startOidcSignIn() {
-    try {
-      setAuthError(null);
-      const requestedPath = `${window.location.pathname}${window.location.search}`;
-      if (requestedPath !== "/auth/callback") {
-        window.sessionStorage.setItem(AUTH_RETURN_PATH_KEY, requestedPath);
-      }
-      await oidcHandlers.signIn();
-    } catch {
-      setAuthError("Sign-in could not be started.");
-    }
-  }
-
-  if (authMode === "oidc" && window.location.pathname === "/auth/callback") {
-    return (
-      <OidcCallbackPage
-        oidcHandlers={oidcHandlers}
-        verifySession={verifySessionWithBackend}
-        login={login}
-        onReturnToSignIn={(message) => {
-          setAuthError(message);
-          window.sessionStorage.removeItem(AUTH_RETURN_PATH_KEY);
-          window.history.replaceState({}, "", "/");
-          setLocationVersion((value) => value + 1);
-        }}
-      />
-    );
-  }
-
   if (route.name === "privacy" || route.name === "terms" || route.name === "security") {
     return <PublicPolicyPage kind={route.name} />;
   }
 
-  if (!session) {
-    if (caseProofSyntheticTesterHostEnabled) {
-      return <CaseProofTesterLoginPage onSignIn={startOidcSignIn} authError={authError} available={caseProofSyntheticVisionDemoEnabled} />;
-    }
-    return <LoginPage devAuthEnabled={devAuthEnabled} authMode={authMode} onOidcSignIn={startOidcSignIn} authError={authError} />;
-  }
-
-  if (verifyingAuth || !session.backendVerified) {
-    return (
-      <AuthStatusPanel subtitle="Checking access">
-        <div className="auth-status-copy">Verifying staff session...</div>
-      </AuthStatusPanel>
-    );
-  }
-
   async function saveCase(payload: CDLCaseSyncEnvelope) {
+    if (!ownsScope()) return false;
     setConflict(null);
     setError(null);
     setOutboxMessage(null);
-    // A save that settles after sign-out or another sign-in still answers its
-    // form but publishes nothing to the next session. Ownership is by account
-    // scope, so the same account signing back in still sees its own result.
-    const ownsScope = () => currentOutboxRef.current.scopeKey === outbox.scopeKey;
     try {
       const saved = selectedCase ? await apiClient.updateCase(payload.record.id, payload) : await apiClient.createCase(payload);
       if (!ownsScope()) return true;
@@ -1219,8 +1107,9 @@ function ClinicAppContent({
       setRoute({ name: "detail", id: saved.record.id });
       return true;
     } catch (err) {
+      if (!ownsScope()) return false;
       if (err instanceof ApiError && isConflict(err.body)) {
-        if (ownsScope()) setConflict(err.body);
+        setConflict(err.body);
         return false;
       }
       // For new cases only: if this is a network failure (TypeError from fetch)
@@ -1236,6 +1125,11 @@ function ClinicAppContent({
           if (ownsScope()) setError("Save failed. Offline storage could not save the case. Your entries are still here; keep this page open and retry.");
           return false;
         }
+        if (!ownsScope()) {
+          // A remounted tree for this account can reread the committed queue.
+          outboxChanges.dispatchEvent(new Event(scopeKey));
+          return true;
+        }
         // A failed count must not turn a committed write into an apparent failure.
         const nextCount = await outbox.count().catch(() => null);
         if (!ownsScope()) return true;
@@ -1245,13 +1139,13 @@ function ClinicAppContent({
         // The form's own setSaving(false) will be called by CaseFormPage after onSubmit resolves.
         return true;
       }
-      if (ownsScope()) setError("Save failed. The backend did not accept the case.");
+      setError("Save failed. The backend did not accept the case.");
       return false;
     }
   }
 
   async function archiveCase(id: string) {
-    const ownsScope = () => currentOutboxRef.current.scopeKey === outbox.scopeKey;
+    if (!ownsScope()) return;
     try {
       await apiClient.deleteCase(id);
       if (!ownsScope()) return;
@@ -1265,6 +1159,9 @@ function ClinicAppContent({
   }
 
   async function receiveCase(item: CDLCaseSyncEnvelope, status: "completed" | "rework") {
+    if (!ownsScope()) return;
+    const startedOnRoute = routeRef.current;
+    const stillOnRoute = () => ownsScope() && routeRef.current === startedOnRoute;
     let workflowRunId: string | null = null;
     try {
       workflowRunId = createImprovementWorkflowRunId();
@@ -1303,15 +1200,11 @@ function ClinicAppContent({
         conflict: null
       }
     };
-    // A Receive that settles after sign-out or another sign-in publishes
-    // nothing to the next session and makes no further request as the
-    // previous one; ownership is by account scope, as in saveCase.
-    const ownsScope = () => currentOutboxRef.current.scopeKey === outbox.scopeKey;
     try {
       const saved = await apiClient.updateCase(item.record.id, payload);
       if (!ownsScope()) return;
       // The committed update is shown before any optional tracking runs.
-      setSelectedCase(saved);
+      if (stillOnRoute()) setSelectedCase(saved);
       recordCaseImprovement({
         appSurface: "web",
         workflow: "case_management",
@@ -1332,19 +1225,22 @@ function ClinicAppContent({
         configurationVersion: "builtin.v1",
         outcomeCode: "success"
       });
-      try {
-        const audit = await apiClient.auditForCase(item.record.id);
-        if (!ownsScope()) return;
-        setAuditEvents(audit);
-        setAuditError(null);
-      } catch {
-        if (!ownsScope()) return;
-        setAuditEvents([]);
-        setAuditError("Could not load activity. Case data is still available.");
+      if (stillOnRoute()) {
+        try {
+          const audit = await apiClient.auditForCase(item.record.id);
+          if (stillOnRoute()) {
+            setAuditEvents(audit);
+            setAuditError(null);
+          }
+        } catch {
+          if (stillOnRoute()) {
+            setAuditEvents([]);
+            setAuditError("Could not load activity. Case data is still available.");
+          }
+        }
       }
       await refresh();
-      if (!ownsScope()) return;
-      setRoute({ name: "detail", id: item.record.id });
+      if (stillOnRoute()) setRoute({ name: "detail", id: item.record.id });
     } catch (err) {
       if (!ownsScope()) return;
       recordCaseImprovement({
@@ -1358,6 +1254,7 @@ function ClinicAppContent({
         outcomeCode: "retryable_failure",
         errorCode: err instanceof ApiError && err.status === 409 ? "conflict" : "network"
       });
+      if (!stillOnRoute()) return;
       if (err instanceof ApiError && isConflict(err.body)) {
         setConflict(err.body);
         setRoute({ name: "edit", id: item.record.id });
@@ -1377,11 +1274,6 @@ function ClinicAppContent({
       refreshStatus: "complete"
     };
     const timestamp = new Date().toISOString();
-    // Once another account owns the page, the rest of the transfer is not sent
-    // with this client, and the refresh below publishes nothing (superseded, so
-    // a still-mounted dialog reports the refresh as pending).
-    const ownsScope = () => currentOutboxRef.current.scopeKey === outbox.scopeKey;
-
     for (const assignment of assignments) {
       if (!ownsScope()) break;
       const item = casesRef.current.find((candidate) => candidate.record.id === assignment.caseId);
@@ -1593,7 +1485,7 @@ function ClinicAppContent({
         lastRefreshedAt={lastRefreshedAt}
         webBuildLabel={webBuildLabel}
         onRefreshPatients={async () => {
-          const ownsScope = () => currentOutboxRef.current.scopeKey === outbox.scopeKey;
+          if (!ownsScope()) return;
           await loadPatientsForSyncView();
           if (!ownsScope()) return;
 
@@ -1613,7 +1505,7 @@ function ClinicAppContent({
         apiClient={apiClient}
         userId={session?.userId ?? null}
         onRefreshTaskItems={async () => {
-          const ownsScope = () => currentOutboxRef.current.scopeKey === outbox.scopeKey;
+          if (!ownsScope()) return;
           const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
           if (!ownsScope()) return;
           setSyncTaskItems(taskItemsResult);
@@ -1743,7 +1635,9 @@ function ClinicAppContent({
           {outboxMessage}
         </div>
       ) : null}
-      {page}
+      <ClinicSessionOwnership.Provider value={ownsScope}>
+        {page}
+      </ClinicSessionOwnership.Provider>
     </Shell>
   );
 }
@@ -1842,12 +1736,149 @@ function CaseProofTesterContent({
   );
 }
 
+function ClinicAccess({
+  authMode,
+  devAuthEnabled,
+  oidcHandlers,
+  caseProofSyntheticTesterHostEnabled,
+  caseProofSyntheticVisionDemoEnabled,
+  verifySession
+}: AppContentProps & { verifySession: (session: Session) => Promise<Session> }) {
+  const { session, login, logout, updateSession } = useAuth();
+  const isMounted = useMountedOwnership();
+  const [authError, setAuthError] = useState<string | null>(null);
+  const isCallback = authMode === "oidc" && window.location.pathname === "/auth/callback";
+  const signInAttempt = useRef(0);
+
+  useLayoutEffect(() => {
+    signInAttempt.current += 1;
+    if (!session || isCallback) return;
+    if (isExpired(session)) {
+      logout();
+      setAuthError("Session expired. Sign in again.");
+      return;
+    }
+    if (session.backendVerified) return;
+
+    let active = true;
+    setAuthError(null);
+    void verifySession(session).then(
+      (verified) => {
+        if (active) updateSession(verified);
+      },
+      () => {
+        if (!active) return;
+        logout();
+        setAuthError("Access could not be verified by the backend.");
+      }
+    );
+    return () => { active = false; };
+  }, [isCallback, logout, session, updateSession, verifySession]);
+
+  async function startOidcSignIn() {
+    const attempt = ++signInAttempt.current;
+    try {
+      setAuthError(null);
+      window.sessionStorage.setItem(AUTH_RETURN_PATH_KEY, window.location.pathname + window.location.search);
+      await oidcHandlers.signIn();
+    } catch {
+      if (isMounted() && signInAttempt.current === attempt) {
+        setAuthError("Sign-in could not be started.");
+      }
+    }
+  }
+
+  if (isCallback) {
+    return (
+      <OidcCallbackPage
+        oidcHandlers={oidcHandlers}
+        verifySession={verifySession}
+        login={login}
+        onReturnToSignIn={(message) => {
+          setAuthError(message);
+          window.sessionStorage.removeItem(AUTH_RETURN_PATH_KEY);
+          window.history.replaceState({}, "", "/");
+          window.dispatchEvent(new PopStateEvent("popstate"));
+        }}
+      />
+    );
+  }
+
+  const route = routeFromLocation(window.location.pathname, window.location.search);
+  if (route.name === "privacy" || route.name === "terms" || route.name === "security") {
+    return <PublicPolicyPage kind={route.name} />;
+  }
+
+  if (session && !isExpired(session)) {
+    return (
+      <AuthStatusPanel subtitle="Checking access">
+        <div className="auth-status-copy">Verifying staff session...</div>
+      </AuthStatusPanel>
+    );
+  }
+
+  if (caseProofSyntheticTesterHostEnabled) {
+    return <CaseProofTesterLoginPage onSignIn={startOidcSignIn} authError={authError} available={caseProofSyntheticVisionDemoEnabled} />;
+  }
+  return <LoginPage devAuthEnabled={devAuthEnabled} authMode={authMode} onOidcSignIn={startOidcSignIn} authError={authError} />;
+}
+
 function AppContent(props: AppContentProps) {
   const { session } = useAuth();
-  if (session?.backendVerified && session.role === "caseproof_tester") {
-    return <CaseProofTesterContent {...props} />;
+  const [, setLocationVersion] = useState(0);
+  const [outboxChanges] = useState(() => new EventTarget());
+  const { providedApiClient, authMode, devAuthEnabled } = props;
+  const clientFor = useCallback(
+    (nextSession: Session) =>
+      providedApiClient ??
+      createApiClient({
+        baseUrl: webConfig.apiBaseUrl,
+        getSession: () => nextSession,
+        devAuthEnabled,
+        authMode
+      }),
+    [authMode, devAuthEnabled, providedApiClient]
+  );
+  const verifySession = useCallback(async (nextSession: Session) => {
+    const actor = await clientFor(nextSession).me();
+    return verifiedSession(nextSession, actor);
+  }, [clientFor]);
+  const apiClient = useMemo(() => session?.backendVerified ? clientFor(session) : null, [clientFor, session]);
+
+  useEffect(() => {
+    const handlePopState = () => setLocationVersion((value) => value + 1);
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  useEffect(() => {
+    if (window.location.pathname === "/auth/callback") return;
+    const currentPath = window.location.pathname + window.location.search;
+    const expectedPath = pathForRoute(routeFromLocation(window.location.pathname, window.location.search));
+    if (currentPath !== expectedPath) window.history.replaceState({}, "", expectedPath);
+  }, []);
+
+  if (!session || !apiClient || isExpired(session) || (authMode === "oidc" && window.location.pathname === "/auth/callback")) {
+    return <ClinicAccess {...props} verifySession={verifySession} />;
   }
-  return <ClinicAppContent {...props} />;
+
+  // The outbox and the tree use the same verified backend/account identity.
+  // Signing out unmounts the tree, including when the same account signs back in.
+  const scopeKey = clinicScopeKey(session);
+  if (session.role === "caseproof_tester") {
+    return <CaseProofTesterContent key={scopeKey} {...props} />;
+  }
+  return (
+    <ClinicAppContent
+      key={scopeKey}
+      scopeKey={scopeKey}
+      session={session}
+      apiClient={apiClient}
+      outboxChanges={outboxChanges}
+      caseProofBrowserDemoEnabled={props.caseProofBrowserDemoEnabled}
+      caseProofSyntheticVisionDemoEnabled={props.caseProofSyntheticVisionDemoEnabled}
+    />
+  );
 }
 
 function OidcCallbackPage({
@@ -1865,7 +1896,7 @@ function OidcCallbackPage({
   const [failed, setFailed] = useState(false);
   const completionPromise = useRef<Promise<Session> | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     let active = true;
     if (!completionPromise.current) {
       completionPromise.current = oidcHandlers.completeSignIn().then((result) =>

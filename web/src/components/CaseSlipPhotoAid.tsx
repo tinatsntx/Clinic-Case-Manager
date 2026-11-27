@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ApiError } from "../api/client";
 import type { ExtractCasePayload, ExtractResponse, ExtractableField } from "../types";
 
@@ -294,8 +294,8 @@ export function CaseSlipPhotoAid({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetKey]);
 
-  // Revoke on unmount.
-  useEffect(() => {
+  // Invalidate the scan before any promise can resume after unmount.
+  useLayoutEffect(() => {
     return () => {
       scanGenerationRef.current += 1;
       revokeCurrentUrl();

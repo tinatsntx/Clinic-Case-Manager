@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useContext, useEffect, useId, useMemo, useState } from "react";
+import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
 import { doctorIdentityKey } from "../domain/doctorIdentity";
 import type { CDLCaseSyncEnvelope, DoctorContactEnvelope } from "../types";
 
@@ -92,6 +93,7 @@ export function DoctorCaseTransferDialog({
   onTransfer: (assignments: DoctorCaseTransferAssignment[]) => Promise<DoctorCaseTransferResult>;
 }) {
   const targetListId = useId();
+  const ownsScope = useContext(ClinicSessionOwnership);
   const [mode, setMode] = useState<AssignmentMode>("all-to-one");
   const [allTarget, setAllTarget] = useState("");
   const [caseTargets, setCaseTargets] = useState<Record<string, string>>(() =>
@@ -148,12 +150,13 @@ export function DoctorCaseTransferDialog({
   }
 
   async function submit() {
-    if (!canSubmit) return;
+    if (!ownsScope() || !canSubmit) return;
     setSubmitting(true);
     try {
-      setResult(await onTransfer(assignments));
+      const outcome = await onTransfer(assignments);
+      if (ownsScope()) setResult(outcome);
     } finally {
-      setSubmitting(false);
+      if (ownsScope()) setSubmitting(false);
     }
   }
 

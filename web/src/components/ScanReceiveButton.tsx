@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useMountedOwnership } from "../auth/clinicSessionOwnership";
 import { findCaseByScannedNumber, hasBarcodeDetector, normalizeScannedCaseNumber } from "../domain/barcodeScan";
 import type { CDLCaseSyncEnvelope } from "../types";
 
@@ -28,6 +29,7 @@ function getBarcodeDetectorClass(): BarcodeDetectorConstructor | null {
 }
 
 export function ScanReceiveButton({ cases, onCaseFound }: ScanReceiveButtonProps) {
+  const isMounted = useMountedOwnership();
   const [open, setOpen] = useState(false);
   const [scanState, setScanState] = useState<ScanState>("idle");
   const [noMatchValue, setNoMatchValue] = useState("");
@@ -65,7 +67,7 @@ export function ScanReceiveButton({ cases, onCaseFound }: ScanReceiveButtonProps
     setManualError("");
   }, [stopCamera]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     return () => {
       stopCamera();
     };
@@ -127,6 +129,10 @@ export function ScanReceiveButton({ cases, onCaseFound }: ScanReceiveButtonProps
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "environment" }
       });
+      if (!isMounted()) {
+        for (const track of stream.getTracks()) track.stop();
+        return;
+      }
       streamRef.current = stream;
 
       const DetectorClass = getBarcodeDetectorClass();
@@ -156,9 +162,9 @@ export function ScanReceiveButton({ cases, onCaseFound }: ScanReceiveButtonProps
         startDetectionLoop(video, detector as any);
       });
     } catch {
-      setScanState("denied");
+      if (isMounted()) setScanState("denied");
     }
-  }, [startDetectionLoop, stopCamera]);
+  }, [isMounted, startDetectionLoop, stopCamera]);
 
   const handleOpen = useCallback(() => {
     setOpen(true);

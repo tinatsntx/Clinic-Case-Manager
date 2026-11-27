@@ -1,5 +1,6 @@
 import { ChartBar, Clipboard, Download, FileText, Layers, ListChecks, RefreshCw, Stethoscope } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useContext, useMemo, useState } from "react";
+import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
 import { StatusPill } from "../components/StatusPill";
 import {
   buildExecutiveReport,
@@ -80,6 +81,7 @@ export function ExecutiveReportPage({
   iphoneDashboardSnapshot: IPhoneDashboardSnapshot | null;
   turnaroundSettings: CdlTurnaroundRuleSettings;
 }) {
+  const ownsScope = useContext(ClinicSessionOwnership);
   const [period, setPeriod] = useState<ExecutiveReportPeriod>("week");
   const [asOfDate, setAsOfDate] = useState(() => toDateInputValue(new Date()));
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
@@ -91,9 +93,9 @@ export function ExecutiveReportPage({
   async function copyReport() {
     try {
       await navigator.clipboard.writeText(report.textBody);
-      setCopyStatus("Executive report copied.");
+      if (ownsScope()) setCopyStatus("Executive report copied.");
     } catch {
-      setCopyStatus("Clipboard is unavailable.");
+      if (ownsScope()) setCopyStatus("Clipboard is unavailable.");
     }
   }
 

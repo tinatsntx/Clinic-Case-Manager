@@ -1,7 +1,8 @@
 import { AlertTriangle, CheckCircle2, Copy, Download, FileJson, RefreshCw, Upload, XCircle } from "lucide-react";
 import { ApiError, type ApiClient } from "../api/client";
 import type { IPhoneBackupImportSummary, IPhoneImportSession } from "../types";
-import { useState } from "react";
+import { useContext, useState } from "react";
+import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
 import { webConfig } from "../config";
 
 function importErrorMessage(error: unknown): string {
@@ -213,6 +214,7 @@ export function ImportPage({
   apiClient: ApiClient;
   onImported: () => Promise<void>;
 }) {
+  const ownsScope = useContext(ClinicSessionOwnership);
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
   const [backupPayload, setBackupPayload] = useState<unknown | FormData | null>(null);
   const [dryRun, setDryRun] = useState<IPhoneBackupImportSummary | null>(null);
@@ -249,12 +251,13 @@ export function ImportPage({
     }
     try {
       if (lowerName.endsWith(".json")) {
-        setBackupPayload(JSON.parse(await readFileAsText(file)));
+        const text = await readFileAsText(file);
+        if (ownsScope()) setBackupPayload(JSON.parse(text));
         return;
       }
       setBackupPayload(backupFormData([file]));
     } catch {
-      setError("The selected backup file is not valid JSON.");
+      if (ownsScope()) setError("The selected backup file is not valid JSON.");
     }
   }
 
@@ -297,11 +300,12 @@ export function ImportPage({
     setError(null);
     setCommitResult(null);
     try {
-      setDryRun(await apiClient.dryRunIphoneBackup(backupPayload));
+      const result = await apiClient.dryRunIphoneBackup(backupPayload);
+      if (ownsScope()) setDryRun(result);
     } catch (err) {
-      setError(importErrorMessage(err));
+      if (ownsScope()) setError(importErrorMessage(err));
     } finally {
-      setLoading(null);
+      if (ownsScope()) setLoading(null);
     }
   }
 
@@ -314,12 +318,13 @@ export function ImportPage({
     setError(null);
     try {
       const result = await apiClient.commitIphoneBackup(backupPayload);
+      if (!ownsScope()) return;
       setCommitResult(result);
       await onImported();
     } catch (err) {
-      setError(importErrorMessage(err));
+      if (ownsScope()) setError(importErrorMessage(err));
     } finally {
-      setLoading(null);
+      if (ownsScope()) setLoading(null);
     }
   }
 
@@ -330,12 +335,13 @@ export function ImportPage({
     setCopyStatus("idle");
     try {
       const result = await apiClient.createIphoneImportSession();
+      if (!ownsScope()) return;
       setImportSession(result.session);
       setUploadCode(result.uploadCode);
     } catch (err) {
-      setSessionError(importSessionErrorMessage(err));
+      if (ownsScope()) setSessionError(importSessionErrorMessage(err));
     } finally {
-      setSessionLoading(null);
+      if (ownsScope()) setSessionLoading(null);
     }
   }
 
@@ -344,11 +350,12 @@ export function ImportPage({
     setSessionLoading("refresh");
     setSessionError(null);
     try {
-      setImportSession(await apiClient.getIphoneImportSession(importSession.id));
+      const result = await apiClient.getIphoneImportSession(importSession.id);
+      if (ownsScope()) setImportSession(result);
     } catch (err) {
-      setSessionError(importSessionErrorMessage(err));
+      if (ownsScope()) setSessionError(importSessionErrorMessage(err));
     } finally {
-      setSessionLoading(null);
+      if (ownsScope()) setSessionLoading(null);
     }
   }
 
@@ -359,12 +366,13 @@ export function ImportPage({
     setCopyStatus("idle");
     try {
       const updated = await apiClient.cancelIphoneImportSession(importSession.id);
+      if (!ownsScope()) return;
       setImportSession(updated);
       setUploadCode(null);
     } catch (err) {
-      setSessionError(importSessionErrorMessage(err));
+      if (ownsScope()) setSessionError(importSessionErrorMessage(err));
     } finally {
-      setSessionLoading(null);
+      if (ownsScope()) setSessionLoading(null);
     }
   }
 
@@ -376,19 +384,21 @@ export function ImportPage({
     }
     try {
       await navigator.clipboard.writeText(iPhoneSetupText(importSession, uploadCode));
-      setCopyStatus("copied");
+      if (ownsScope()) setCopyStatus("copied");
     } catch {
-      setCopyStatus("error");
+      if (ownsScope()) setCopyStatus("error");
     }
   }
 
   async function exportBackendData() {
+    if (!ownsScope()) return;
     setExportLoading(true);
     setExportError(null);
     setExportDisabled(false);
     setExportSummary(null);
     try {
       const doc = await apiClient.exportBackendData();
+      if (!ownsScope()) return;
       const dateStr = doc.exportedAt.slice(0, 10);
       const filename = `ccm-backend-export-${dateStr}.json`;
       downloadTextFile(filename, JSON.stringify(doc, null, 2));
@@ -397,6 +407,7 @@ export function ImportPage({
         `Exported: ${counts.cdlCases} CDL cases, ${counts.doctorContacts} doctor contacts, ${counts.patients} patients, ${counts.taskItems} tasks, ${counts.operationalAssets} assets, ${counts.pendingReviews} pending reviews.`
       );
     } catch (err) {
+      if (!ownsScope()) return;
       const msg = exportErrorMessage(err);
       if (msg === null) {
         setExportDisabled(true);
@@ -404,7 +415,7 @@ export function ImportPage({
         setExportError(msg);
       }
     } finally {
-      setExportLoading(false);
+      if (ownsScope()) setExportLoading(false);
     }
   }
 

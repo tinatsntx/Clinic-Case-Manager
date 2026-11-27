@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
+import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
 import type { ApiClient } from "../api/client";
 import { ApiError } from "../api/client";
 import type { CDLCaseSyncEnvelope, Session } from "../types";
@@ -18,6 +19,7 @@ export function WalkoverBatchPanel({
   session: Session | null;
   onBatchComplete: () => void;
 }) {
+  const ownsScope = useContext(ClinicSessionOwnership);
   const [expanded, setExpanded] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set(queuedCases.map((c) => c.record.id)));
   const [busy, setBusy] = useState(false);
@@ -47,7 +49,7 @@ export function WalkoverBatchPanel({
   }
 
   async function handleConfirm() {
-    if (count === 0) return;
+    if (count === 0 || !ownsScope()) return;
     setBusy(true);
     setSummary(null);
     const now = new Date().toISOString();
@@ -56,6 +58,7 @@ export function WalkoverBatchPanel({
     let failures = 0;
 
     for (const item of selectedCases) {
+      if (!ownsScope()) return;
       const payload: CDLCaseSyncEnvelope = {
         ...item,
         record: {
@@ -88,6 +91,7 @@ export function WalkoverBatchPanel({
       }
     }
 
+    if (!ownsScope()) return;
     const parts: string[] = [];
     if (successes > 0) parts.push(`${successes} sent`);
     if (conflicts > 0) parts.push(`${conflicts} conflict${conflicts > 1 ? "s" : ""} - refresh and retry`);

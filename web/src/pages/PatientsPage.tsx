@@ -1,5 +1,6 @@
 import { AlertTriangle, ArrowLeft, RefreshCw, Save, Search, Trash2, UserPlus, Users } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
 import { ApiError, type ApiClient } from "../api/client";
 import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope, PatientEnvelope, PatientRecord, TaskItemEnvelope } from "../types";
@@ -343,6 +344,7 @@ export function PatientsPage({
   lastRefreshedAt?: string | null;
   webBuildLabel?: string;
 }) {
+  const ownsScope = useContext(ClinicSessionOwnership);
   const [query, setQuery] = useState("");
   const [riskFilter, setRiskFilter] = useState<RiskFilter>("all");
   const [localSelected, setLocalSelected] = useState<PatientEnvelope | null>(null);
@@ -460,7 +462,7 @@ export function PatientsPage({
   }
 
   async function handleCreate() {
-    if (saving) return;
+    if (!ownsScope() || saving) return;
     const dk = formDisplayKey.trim();
     const l4 = formLast4.trim();
     if (!dk || !l4) return;
@@ -479,25 +481,27 @@ export function PatientsPage({
     const envelope = buildPatientEnvelope(record, null, userId);
     try {
       const result = await apiClient.createPatient(envelope);
+      if (!ownsScope()) return;
       if (result === null) {
         setErrorMsg("Patient sync is not enabled on this backend.");
-        setSaving(false);
         return;
       }
       setShowCreate(false);
       await onRefreshPatients();
     } catch (err) {
+      if (!ownsScope()) return;
       if (isConflict409(err)) {
         setConflictMsg("Conflict: a patient with this ID already exists on the server. Refresh and try again.");
       } else {
         setErrorMsg("Save failed. Check your role and backend connection.");
       }
+    } finally {
+      if (ownsScope()) setSaving(false);
     }
-    setSaving(false);
   }
 
   async function handleEdit() {
-    if (saving || !selected) return;
+    if (!ownsScope() || saving || !selected) return;
     const dk = formDisplayKey.trim();
     const l4 = formLast4.trim();
     if (!dk || !l4) return;
@@ -515,15 +519,16 @@ export function PatientsPage({
     const envelope = buildPatientEnvelope(record, selected, userId);
     try {
       const result = await apiClient.updatePatient(selected.sync.stableId, envelope);
+      if (!ownsScope()) return;
       if (result === null) {
         setErrorMsg("Patient sync is not enabled on this backend.");
-        setSaving(false);
         return;
       }
       setShowEdit(false);
       clearSelectedPatient();
       await onRefreshPatients();
     } catch (err) {
+      if (!ownsScope()) return;
       if (isConflict409(err)) {
         setConflictMsg(
           "Sync conflict: the server has a newer version of this patient. Refresh the list and re-enter your changes."
@@ -531,19 +536,20 @@ export function PatientsPage({
       } else {
         setErrorMsg("Save failed. Check your role and backend connection.");
       }
+    } finally {
+      if (ownsScope()) setSaving(false);
     }
-    setSaving(false);
   }
 
   async function handleDelete() {
-    if (saving || !deleteTarget) return;
+    if (!ownsScope() || saving || !deleteTarget) return;
     setSaving(true);
     setErrorMsg(null);
     try {
       const result = await apiClient.deletePatient(deleteTarget.sync.stableId);
+      if (!ownsScope()) return;
       if (result === null) {
         setErrorMsg("Patient sync is not enabled on this backend.");
-        setSaving(false);
         setDeleteTarget(null);
         return;
       }
@@ -554,9 +560,11 @@ export function PatientsPage({
       }
       await onRefreshPatients();
     } catch {
+      if (!ownsScope()) return;
       setErrorMsg("Delete failed. Check your role and backend connection.");
+    } finally {
+      if (ownsScope()) setSaving(false);
     }
-    setSaving(false);
   }
 
   const riskFilters: RiskFilter[] = ["all", "low", "medium", "high"];

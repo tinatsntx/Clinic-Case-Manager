@@ -1,5 +1,6 @@
 import { AlertTriangle, ClipboardCheck, Save, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useContext, useState } from "react";
+import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
 import { ApiError, type ApiClient } from "../api/client";
 import type { PatientEnvelope, TaskItemEnvelope, TaskItemRecord } from "../types";
 
@@ -74,6 +75,7 @@ export function TasksPage({
   userId: string | null;
   onRefreshTaskItems: () => Promise<void>;
 }) {
+  const ownsScope = useContext(ClinicSessionOwnership);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [showCreate, setShowCreate] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<TaskItemEnvelope | null>(null);
@@ -119,7 +121,7 @@ export function TasksPage({
   }
 
   async function handleCreate() {
-    if (saving) return;
+    if (!ownsScope() || saving) return;
     setSaving(true);
     setConflictMsg(null);
     setErrorMsg(null);
@@ -135,25 +137,27 @@ export function TasksPage({
     const envelope = buildTaskEnvelope(record, null, userId);
     try {
       const result = await apiClient.createTaskItem(envelope);
+      if (!ownsScope()) return;
       if (result === null) {
         setErrorMsg("Task sync is not enabled on this backend.");
-        setSaving(false);
         return;
       }
       setShowCreate(false);
       await onRefreshTaskItems();
     } catch (err) {
+      if (!ownsScope()) return;
       if (isConflict409(err)) {
         setConflictMsg("Conflict: a task with this ID already exists on the server. Refresh and try again.");
       } else {
         setErrorMsg("Save failed. Check your role and backend connection.");
       }
+    } finally {
+      if (ownsScope()) setSaving(false);
     }
-    setSaving(false);
   }
 
   async function handleStatusChange(task: TaskItemEnvelope, nextStatus: TaskStatus) {
-    if (saving) return;
+    if (!ownsScope() || saving) return;
     setSaving(true);
     setConflictMsg(null);
     setErrorMsg(null);
@@ -166,13 +170,14 @@ export function TasksPage({
     const envelope = buildTaskEnvelope(record, task, userId);
     try {
       const result = await apiClient.updateTaskItem(task.sync.stableId, envelope);
+      if (!ownsScope()) return;
       if (result === null) {
         setErrorMsg("Task sync is not enabled on this backend.");
-        setSaving(false);
         return;
       }
       await onRefreshTaskItems();
     } catch (err) {
+      if (!ownsScope()) return;
       if (isConflict409(err)) {
         setConflictMsg(
           "Sync conflict: the server has a newer version of this task. Refresh the list and try again."
@@ -180,28 +185,31 @@ export function TasksPage({
       } else {
         setErrorMsg("Status update failed. Check your role and backend connection.");
       }
+    } finally {
+      if (ownsScope()) setSaving(false);
     }
-    setSaving(false);
   }
 
   async function handleDelete() {
-    if (saving || !deleteTarget) return;
+    if (!ownsScope() || saving || !deleteTarget) return;
     setSaving(true);
     setErrorMsg(null);
     try {
       const result = await apiClient.deleteTaskItem(deleteTarget.sync.stableId);
+      if (!ownsScope()) return;
       if (result === null) {
         setErrorMsg("Task sync is not enabled on this backend.");
-        setSaving(false);
         setDeleteTarget(null);
         return;
       }
       setDeleteTarget(null);
       await onRefreshTaskItems();
     } catch {
+      if (!ownsScope()) return;
       setErrorMsg("Delete failed. Check your role and backend connection.");
+    } finally {
+      if (ownsScope()) setSaving(false);
     }
-    setSaving(false);
   }
 
   return (

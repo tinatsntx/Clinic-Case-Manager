@@ -1,5 +1,6 @@
 import { AlertTriangle, Save } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
 import { useAuth } from "../auth/AuthContext";
 import { CaseSlipPhotoAid, EXTRACTABLE_FIELDS } from "../components/CaseSlipPhotoAid";
 import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
@@ -115,6 +116,7 @@ export function CaseFormPage({
   /** API client used for the extract call (only needed when extractAvailable is true). */
   apiClient?: ApiClient;
 }) {
+  const ownsScope = useContext(ClinicSessionOwnership);
   const { session } = useAuth();
   const [baselineRecord, setBaselineRecord] = useState<CDLCaseRecord>(() => existing?.record ?? emptyRecord());
   const [record, setRecord] = useState<CDLCaseRecord>(() => baselineRecord);
@@ -314,14 +316,14 @@ export function CaseFormPage({
       }
     };
     try {
-      if (await onSubmit(payload) === false) return;
+      if (await onSubmit(payload) === false || !ownsScope()) return;
       setPhotoResetKey((k) => k + 1);
       setAiFillMap({});
       setAiConfidenceMap({});
     } catch {
-      setSaveError("Save failed. Your entries are still here. Keep this page open and retry.");
+      if (ownsScope()) setSaveError("Save failed. Your entries are still here. Keep this page open and retry.");
     } finally {
-      setSaving(false);
+      if (ownsScope()) setSaving(false);
     }
   }
 

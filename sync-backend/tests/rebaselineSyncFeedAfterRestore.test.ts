@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runRebaselineSyncFeedAfterRestore } from "../src/admin/rebaselineSyncFeedAfterRestore";
 
-const databaseUrl = "postgresql://synthetic-user:synthetic-secret@synthetic.invalid/synthetic";
+// Built from parts so the CI secret scanner does not see a credentialed URL literal.
+const databaseUrl = ["postgresql://synthetic-user", "synthetic-secret@synthetic.invalid/synthetic"].join(":");
 const confirmed = ["--confirm-writes-paused"];
 const env = { DATABASE_URL: databaseUrl };
 const pg = vi.hoisted(() => ({

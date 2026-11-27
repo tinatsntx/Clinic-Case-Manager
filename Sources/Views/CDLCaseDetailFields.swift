@@ -2,11 +2,22 @@ import Foundation
 
 /// The editable Case Detail form, independent of SwiftData and its autosave.
 struct CDLCaseDetailFields: Equatable {
+    struct Workflow: Equatable {
+        var direction: String
+        var status: String
+        var receivedFromCdlAt: Date?
+        var completedAt: Date?
+    }
+
+    struct Merge {
+        let fields: CDLCaseDetailFields
+        let conflicts: [String]
+    }
+
     var patientId: String
     var provider: String
     var caseType: String
-    var direction: String
-    var status: String
+    var workflow: Workflow
     var docCaseId: String?
     var doctorNumber: String?
     var labName: String?
@@ -17,8 +28,6 @@ struct CDLCaseDetailFields: Equatable {
     var deliveryMode: String?
     var priority: String
     var sentToCdlAt: Date?
-    var receivedFromCdlAt: Date?
-    var completedAt: Date?
     var requestedReturnDate: Date?
     var cdlFollowUpResponseSummary: String?
     var cdlPromisedReturnDate: Date?
@@ -26,42 +35,75 @@ struct CDLCaseDetailFields: Equatable {
     var cdlFollowUpRecordedAt: Date?
     var notes: String?
 
-    init(row: CDLCaseLog, keepingEdits draft: Self? = nil, since baseline: Self? = nil) {
-        func value<Value: Equatable>(_ field: KeyPath<Self, Value>, stored: Value) -> Value {
-            if let draft, let baseline, draft[keyPath: field] != baseline[keyPath: field] {
-                return draft[keyPath: field]
+    init(row: CDLCaseLog) {
+        patientId = row.patientId
+        provider = row.provider
+        caseType = row.caseType
+        workflow = Workflow(
+            direction: row.direction, status: row.status,
+            receivedFromCdlAt: row.receivedFromCdlAt, completedAt: row.completedAt
+        )
+        docCaseId = row.docCaseId
+        doctorNumber = row.doctorNumber
+        labName = row.labName
+        product = row.product
+        tooth = row.tooth
+        shade = row.shade
+        digitalCase = row.digitalCase
+        deliveryMode = row.deliveryMode
+        priority = row.priority
+        sentToCdlAt = row.sentToCdlAt
+        requestedReturnDate = row.requestedReturnDate
+        cdlFollowUpResponseSummary = row.cdlFollowUpResponseSummary
+        cdlPromisedReturnDate = row.cdlPromisedReturnDate
+        cdlFollowUpAfterDate = row.cdlFollowUpAfterDate
+        cdlFollowUpRecordedAt = row.cdlFollowUpRecordedAt
+        notes = row.notes
+    }
+
+    /// On a conflict, the result keeps the stored value so it can also be used to reload the form.
+    func merging(draft: Self, since base: Self) -> Merge {
+        var merged = self
+        var conflicts: [String] = []
+
+        func merge<Value: Equatable>(_ field: WritableKeyPath<Self, Value>, _ label: String) {
+            let edited = draft[keyPath: field]
+            let original = base[keyPath: field]
+            let stored = self[keyPath: field]
+            guard edited != original, edited != stored else { return }
+            if stored == original {
+                merged[keyPath: field] = edited
+            } else {
+                conflicts.append(label)
             }
-            return stored
         }
 
-        patientId = value(\.patientId, stored: row.patientId)
-        provider = value(\.provider, stored: row.provider)
-        caseType = value(\.caseType, stored: row.caseType)
-        direction = value(\.direction, stored: row.direction)
-        status = value(\.status, stored: row.status)
-        docCaseId = value(\.docCaseId, stored: row.docCaseId)
-        doctorNumber = value(\.doctorNumber, stored: row.doctorNumber)
-        labName = value(\.labName, stored: row.labName)
-        product = value(\.product, stored: row.product)
-        tooth = value(\.tooth, stored: row.tooth)
-        shade = value(\.shade, stored: row.shade)
-        digitalCase = value(\.digitalCase, stored: row.digitalCase)
-        deliveryMode = value(\.deliveryMode, stored: row.deliveryMode)
-        priority = value(\.priority, stored: row.priority)
-        sentToCdlAt = value(\.sentToCdlAt, stored: row.sentToCdlAt)
-        receivedFromCdlAt = value(\.receivedFromCdlAt, stored: row.receivedFromCdlAt)
-        completedAt = value(\.completedAt, stored: row.completedAt)
-        requestedReturnDate = value(\.requestedReturnDate, stored: row.requestedReturnDate)
-        cdlFollowUpResponseSummary = value(\.cdlFollowUpResponseSummary, stored: row.cdlFollowUpResponseSummary)
-        cdlPromisedReturnDate = value(\.cdlPromisedReturnDate, stored: row.cdlPromisedReturnDate)
-        cdlFollowUpAfterDate = value(\.cdlFollowUpAfterDate, stored: row.cdlFollowUpAfterDate)
-        cdlFollowUpRecordedAt = value(\.cdlFollowUpRecordedAt, stored: row.cdlFollowUpRecordedAt)
-        notes = value(\.notes, stored: row.notes)
+        merge(\.patientId, "Patient ID")
+        merge(\.provider, "Provider")
+        merge(\.caseType, "Case Type")
+        merge(\.docCaseId, "CN number")
+        merge(\.doctorNumber, "Doctor number")
+        merge(\.labName, "Lab")
+        merge(\.product, "Product")
+        merge(\.tooth, "Tooth")
+        merge(\.shade, "Shade")
+        merge(\.digitalCase, "Digital Case")
+        merge(\.deliveryMode, "Delivery Mode")
+        merge(\.priority, "Priority")
+        merge(\.sentToCdlAt, "Sent to Lab")
+        merge(\.requestedReturnDate, "Requested return")
+        merge(\.cdlFollowUpResponseSummary, "CDL response")
+        merge(\.cdlPromisedReturnDate, "Promised return")
+        merge(\.cdlFollowUpAfterDate, "Follow-up after")
+        merge(\.cdlFollowUpRecordedAt, "Follow-up recorded at")
+        merge(\.notes, "Notes")
+        merge(\.workflow, "Status")
+        return Merge(fields: merged, conflicts: conflicts)
     }
 
     func apply(to row: CDLCaseLog) {
-        row.direction = direction
-        row.status = status
+        row.direction = workflow.direction
+        row.status = workflow.status
         row.docCaseId = docCaseId
         row.doctorNumber = doctorNumber
         row.labName = labName
@@ -72,8 +114,8 @@ struct CDLCaseDetailFields: Equatable {
         row.deliveryMode = deliveryMode
         row.priority = priority
         row.sentToCdlAt = sentToCdlAt
-        row.receivedFromCdlAt = receivedFromCdlAt
-        row.completedAt = completedAt
+        row.receivedFromCdlAt = workflow.receivedFromCdlAt
+        row.completedAt = workflow.completedAt
         row.requestedReturnDate = requestedReturnDate
         row.cdlFollowUpResponseSummary = cdlFollowUpResponseSummary
         row.cdlPromisedReturnDate = cdlPromisedReturnDate

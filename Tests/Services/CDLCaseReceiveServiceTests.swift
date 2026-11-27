@@ -1140,6 +1140,105 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
         XCTAssertEqual(afterDelete.notes, "Original note")
     }
 
+    @MainActor
+    func testDetailMergeFindsReturnNoteConflict() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let row = makeCase()
+        context.insert(row)
+        try context.save()
+        let base = CDLCaseDetailFields(row: row)
+        var draft = base
+        draft.notes = "Fictional draft note"
+        draft.provider = "Fictional revised provider"
+
+        let returned = try CDLCaseReceiveService.saveReturn(
+            .full(.returned), to: row, receivedAt: receivedAt,
+            note: "Fictional lab return note", in: context
+        )
+        let stored = CDLCaseDetailFields(row: returned.row)
+        let merge = stored.merging(draft: draft, since: base)
+
+        XCTAssertEqual(merge.conflicts, ["Notes"])
+        // These are the form values offered by Reload latest.
+        XCTAssertEqual(merge.fields.notes, "Original note\n\n[Lab return] Fictional lab return note")
+        XCTAssertEqual(merge.fields.provider, draft.provider)
+        XCTAssertEqual(merge.fields.workflow, stored.workflow)
+        XCTAssertEqual(draft.notes, "Fictional draft note")
+        XCTAssertEqual(returned.row.notes, merge.fields.notes)
+        XCTAssertEqual(returned.row.provider, base.provider)
+    }
+
+    @MainActor
+    func testDetailMergeFindsStatusConflictAfterSyncPull() throws {
+        let row = makeCase()
+        let base = CDLCaseDetailFields(row: row)
+        var draft = base
+        draft.workflow.status = "rework"
+
+        let remote = makeCase()
+        remote.id = row.id
+        remote.direction = "Incoming"
+        remote.status = "completed"
+        remote.receivedFromCdlAt = receivedAt
+        remote.completedAt = receivedAt
+        let envelope = WebCDLCaseSyncEnvelope(
+            row: remote, sourceDeviceId: "synthetic-web", syncVersion: 2,
+            baseSyncVersion: 1, lastSyncedAt: receivedAt
+        )
+        let change = WebCDLSyncPulledCaseChange(
+            stableId: row.id, serverSyncVersion: 2, caseRecord: envelope
+        )
+        try WebCDLSyncLocalCaseMapper.apply(change, to: row)
+        let stored = CDLCaseDetailFields(row: row)
+        let merge = stored.merging(draft: draft, since: base)
+
+        XCTAssertEqual(merge.conflicts, ["Status"])
+        XCTAssertEqual(merge.fields.workflow, stored.workflow)
+        XCTAssertEqual(row.status, "completed")
+        XCTAssertEqual(row.direction, "Incoming")
+        XCTAssertEqual(row.receivedFromCdlAt, receivedAt)
+        XCTAssertEqual(row.completedAt, receivedAt)
+        XCTAssertEqual(draft.workflow.status, "rework")
+
+        var receiptOnly = base
+        receiptOnly.workflow.receivedFromCdlAt = receivedAt
+        XCTAssertEqual(receiptOnly.merging(draft: draft, since: base).conflicts, ["Status"])
+    }
+
+    @MainActor
+    func testDetailMergeCombinesDisjointEditsAndAcceptsIdenticalEdits() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let row = makeCase()
+        row.shade = "A2"
+        context.insert(row)
+        try context.save()
+        let base = CDLCaseDetailFields(row: row)
+        var draft = base
+        draft.notes = "Fictional draft note"
+        draft.priority = "rush"
+
+        let otherContext = ModelContext(container)
+        let otherRow = try storedCase(row.id, in: otherContext)
+        otherRow.shade = "B1"
+        otherRow.priority = "rush"
+        try otherContext.save()
+
+        let latest = try CDLCaseReceiveService.loadPersistedCase(
+            rowID: row.id, displayedPatientID: base.patientId, displayedCaseNumber: base.docCaseId, in: context
+        )
+        let merge = CDLCaseDetailFields(row: latest.row).merging(draft: draft, since: base)
+
+        XCTAssertTrue(merge.conflicts.isEmpty)
+        merge.fields.apply(to: latest.row)
+        try latest.context.save()
+        let persisted = try storedCase(row.id, in: ModelContext(container))
+        XCTAssertEqual(persisted.shade, "B1")
+        XCTAssertEqual(persisted.notes, "Fictional draft note")
+        XCTAssertEqual(persisted.priority, "rush")
+    }
+
     func testDetailSaveEditsRequireValidPatientProviderAndCaseType() throws {
         let invalidEdits: [(String, String, String, CDLCaseReceiveService.ReceiveError)] = [
             ("EXAMPLE, A12", "Fictional provider", "Crown", .invalidPatientID),

@@ -389,6 +389,99 @@ final class CaseProofPopulatedUITests: XCTestCase {
         XCTAssertEqual(notes.value as? String, editedNotes)
     }
 
+    func testDetailReportsConflictsAfterPhotoSaveAndKeepsOtherEditsOnReload() {
+        app.terminate()
+        app.launchArguments.append(contentsOf: [
+            "--cdl-detail-photo-ui-tests", "--cdl-detail-conflict-ui-tests"
+        ])
+        app.launch()
+        switchTab(named: "Cases", navigationTitle: "Cases")
+
+        let number = "SYN-0004"
+        searchCases(for: number)
+        let row = element("cases.row.00000000-0000-0000-0004-000000000003").firstMatch
+        for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+        XCTAssertTrue(row.isHittable)
+        row.tap()
+        let detail = app.navigationBars[number]
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+
+        let provider = app.textFields["Provider"]
+        XCTAssertTrue(provider.waitForExistence(timeout: 5))
+        provider.tap()
+        provider.typeText(" Revised\n")
+        let draftProvider = provider.value as? String
+        XCTAssertTrue(draftProvider?.hasSuffix(" Revised") == true)
+        let direction = element("case.detail.direction").firstMatch
+        for _ in 0..<4 where !direction.isHittable { app.swipeUp() }
+        XCTAssertTrue(direction.isHittable)
+        direction.tap()
+        app.buttons["Incoming"].tap()
+
+        let notes = app.textViews["case.detail.notes"]
+        for _ in 0..<12 where !notes.isHittable { app.swipeUp() }
+        XCTAssertTrue(notes.isHittable)
+        notes.tap()
+        notes.typeText(" Fictional draft note.")
+        let draftNotes = notes.value as? String
+        XCTAssertTrue(draftNotes?.contains("Fictional draft note.") == true)
+        let receive = app.buttons["Simulate a concurrent lab return"]
+        for _ in 0..<10 where !receive.isHittable { app.swipeDown() }
+        XCTAssertTrue(receive.isHittable)
+        receive.tap()
+        XCTAssertFalse(app.alerts["Save failed"].exists)
+
+        let addPhoto = app.buttons["Add synthetic case photo"]
+        for _ in 0..<4 where !addPhoto.isHittable { app.swipeUp() }
+        XCTAssertTrue(addPhoto.isHittable)
+        addPhoto.tap()
+        XCTAssertTrue(app.buttons["case.detail.photo.0"].waitForExistence(timeout: 5))
+
+        let save = detail.buttons["Save"]
+        let alert = app.alerts["Case changed"]
+        save.tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        let conflictMessage = alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Notes, Status"))
+        XCTAssertTrue(conflictMessage.firstMatch.exists)
+        alert.buttons["Keep editing"].tap()
+        XCTAssertFalse(app.staticTexts["case.detail.saveToast"].exists)
+        for _ in 0..<8 where !notes.isHittable { app.swipeUp() }
+        XCTAssertTrue(notes.isHittable)
+        XCTAssertEqual(notes.value as? String, draftNotes)
+        let status = element("case.detail.status").firstMatch
+        for _ in 0..<12 where !status.isHittable { app.swipeDown() }
+        XCTAssertTrue(status.isHittable)
+        XCTAssertEqual(status.value as? String, "rework")
+
+        save.tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Reload latest"].tap()
+        XCTAssertEqual(status.value as? String, "completed")
+        let completion = element("case.detail.completedDate").firstMatch
+        for _ in 0..<8 where !completion.isHittable { app.swipeUp() }
+        XCTAssertTrue(completion.isHittable)
+        for _ in 0..<12 where !notes.isHittable { app.swipeUp() }
+        XCTAssertTrue(notes.isHittable)
+        let reloadedNotes = notes.value as? String
+        XCTAssertTrue(reloadedNotes?.contains("[Received update] Fictional lab return note.") == true)
+        XCTAssertFalse(reloadedNotes?.contains("Fictional draft note.") == true)
+        for _ in 0..<12 where !provider.isHittable { app.swipeDown() }
+        XCTAssertTrue(provider.isHittable)
+        XCTAssertEqual(provider.value as? String, draftProvider)
+
+        save.tap()
+        XCTAssertTrue(app.staticTexts["case.detail.saveToast"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons["Cases"].tap()
+        for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+        XCTAssertTrue(row.isHittable)
+        row.tap()
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        XCTAssertEqual(provider.value as? String, draftProvider)
+        for _ in 0..<12 where !notes.isHittable { app.swipeUp() }
+        XCTAssertTrue(notes.isHittable)
+        XCTAssertEqual(notes.value as? String, reloadedNotes)
+    }
+
     func testDetailPhotoSaveDoesNotCommitFailedToolbarSave() {
         app.terminate()
         app.launchArguments.append(contentsOf: [

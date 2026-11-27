@@ -19,7 +19,8 @@ struct CDLCaseDetailView: View {
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var allCases: [CDLCaseLog]
     private let initialRow: CDLCaseLog
     @State private var savedCase: (row: CDLCaseLog, context: ModelContext)?
-    @State private var savedFields: CDLCaseDetailFields
+    // Photo saves update the row reference independently of the editable form.
+    @State private var baseFields: CDLCaseDetailFields
     @State private var draft: CDLCaseDetailFields
 
     @State private var selectedItem: PhotosPickerItem?
@@ -34,14 +35,22 @@ struct CDLCaseDetailView: View {
     @State private var saveToastWorkItem: DispatchWorkItem?
     @State private var auditEvents: [CDLCaseAuditEvent] = []
     @State private var persistErrorMessage: String?
+    @State private var saveConflict: SaveConflict?
     @State private var photoErrorMessage: String?
     @State private var syncStatusRefreshToken: Int = 0
     @State private var syncStateMemo = CDLCaseDetailSyncStateMemo()
 
+    private struct SaveConflict {
+        let row: CDLCaseLog
+        let context: ModelContext
+        let stored: CDLCaseDetailFields
+        let merge: CDLCaseDetailFields.Merge
+    }
+
     init(row: CDLCaseLog) {
         initialRow = row
         let fields = CDLCaseDetailFields(row: row)
-        _savedFields = State(initialValue: fields)
+        _baseFields = State(initialValue: fields)
         _draft = State(initialValue: fields)
     }
 
@@ -53,12 +62,12 @@ struct CDLCaseDetailView: View {
         return doc.isEmpty ? "Case" : doc
     }
 
-    private var hasDraftEdits: Bool { draft != savedFields }
+    private var hasDraftEdits: Bool { draft != baseFields }
 
-    private func adoptSavedCase(row: CDLCaseLog, context: ModelContext, keepingDraft: Bool = false) {
+    private func adoptSavedCase(row: CDLCaseLog, context: ModelContext) {
         let fields = CDLCaseDetailFields(row: row)
-        draft = keepingDraft ? CDLCaseDetailFields(row: row, keepingEdits: draft, since: savedFields) : fields
-        savedFields = fields
+        draft = fields
+        baseFields = fields
         savedCase = (row, context)
     }
 
@@ -171,6 +180,23 @@ struct CDLCaseDetailView: View {
         } message: {
             Text(persistErrorMessage ?? "")
         }
+        .alert("Case changed", isPresented: Binding(
+            get: { saveConflict != nil },
+            set: { if !$0 { saveConflict = nil } }
+        ), presenting: saveConflict) { conflict in
+            Button("Reload latest") {
+                baseFields = conflict.stored
+                draft = conflict.merge.fields
+                savedCase = (conflict.row, conflict.context)
+            }
+            Button("Keep editing", role: .cancel) {}
+        } message: { conflict in
+            let names = conflict.merge.conflicts.joined(separator: ", ")
+            Text("""
+                This case changed on another device or screen: \(names). Your edits are kept. \
+                Reload latest to use the stored values for these fields and keep your other edits.
+                """)
+        }
         .alert("Photo save failed", isPresented: Binding(
             get: { photoErrorMessage != nil },
             set: { if !$0 { photoErrorMessage = nil } }
@@ -244,14 +270,14 @@ struct CDLCaseDetailView: View {
                 .textInputAutocapitalization(.characters)
             }
             Picker("Direction", selection: Binding(
-                get: { draft.direction },
+                get: { draft.workflow.direction },
                 set: { direction in
-                    draft.direction = direction
+                    draft.workflow.direction = direction
                     if let status = CDLCaseWorkflowService.suggestedStatusAfterDirectionChange(
-                        currentStatus: draft.status,
+                        currentStatus: draft.workflow.status,
                         newDirection: direction
                     ) {
-                        draft.status = status
+                        draft.workflow.status = status
                     }
                 }
             )) {
@@ -276,7 +302,7 @@ struct CDLCaseDetailView: View {
                 Text("routine").tag("routine")
                 Text("rush").tag("rush")
             }
-            Picker("Status", selection: $draft.status) {
+            Picker("Status", selection: $draft.workflow.status) {
                 Text("at Lab").tag("at-CDL")
                 Text("completed").tag("completed")
                 Text("rework").tag("rework")
@@ -290,16 +316,16 @@ struct CDLCaseDetailView: View {
     private var datesSection: some View {
         Section("Dates") {
             DatePicker("Sent to Lab", selection: Binding($draft.sentToCdlAt, default: Date()), displayedComponents: .date)
-            if draft.receivedFromCdlAt != nil {
-                DatePicker("Received from Lab", selection: Binding($draft.receivedFromCdlAt, default: Date()), displayedComponents: .date)
+            if draft.workflow.receivedFromCdlAt != nil {
+                DatePicker("Received from Lab", selection: Binding($draft.workflow.receivedFromCdlAt, default: Date()), displayedComponents: .date)
                     .accessibilityIdentifier("case.detail.receivedDate")
             } else {
                 Text("Received from Lab: not received yet")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            if draft.completedAt != nil {
-                DatePicker("Completed at", selection: Binding($draft.completedAt, default: Date()), displayedComponents: .date)
+            if draft.workflow.completedAt != nil {
+                DatePicker("Completed at", selection: Binding($draft.workflow.completedAt, default: Date()), displayedComponents: .date)
                     .accessibilityIdentifier("case.detail.completedDate")
             } else {
                 Text("Completed at: not completed")
@@ -515,6 +541,18 @@ struct CDLCaseDetailView: View {
             }
             if AppUITestConfiguration.isEnabled,
                ProcessInfo.processInfo.arguments.contains("--cdl-detail-photo-ui-tests") {
+                if ProcessInfo.processInfo.arguments.contains("--cdl-detail-conflict-ui-tests") {
+                    Button("Simulate a concurrent lab return") {
+                        do {
+                            _ = try CDLCaseReceiveService.saveReturn(
+                                .full(.completed), to: row, receivedAt: .now,
+                                note: "Fictional lab return note.", in: modelContext
+                            )
+                        } catch {
+                            persistErrorMessage = error.localizedDescription
+                        }
+                    }
+                }
                 Button("Add synthetic case photo") {
                     let renderer = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32))
                     let image = renderer.image { context in
@@ -596,7 +634,7 @@ struct CDLCaseDetailView: View {
     private var qualityChecksSection: some View {
         Section("Quality checks") {
             let issues = CDLCaseQualityService.issues(
-                direction: draft.direction,
+                direction: draft.workflow.direction,
                 label: row.label,
                 patientId: draft.patientId,
                 provider: draft.provider,
@@ -606,7 +644,7 @@ struct CDLCaseDetailView: View {
                 requestedReturnDate: draft.requestedReturnDate,
                 nextWalkoverDate: row.nextWalkoverDate,
                 sentToCdlAt: draft.sentToCdlAt,
-                receivedFromCdlAt: draft.receivedFromCdlAt,
+                receivedFromCdlAt: draft.workflow.receivedFromCdlAt,
                 deliveryMode: draft.deliveryMode,
                 handoffBatchCode: row.handoffBatchCode,
                 handoffDeliveredAt: row.handoffDeliveredAt,
@@ -672,7 +710,7 @@ struct CDLCaseDetailView: View {
         }
         do {
             let saved = try savePhotoChange(.add(filename))
-            adoptSavedCase(row: saved.row, context: saved.context, keepingDraft: true)
+            savedCase = saved
             CDLCaseAuditService.log(action: "attachment", row: saved.row, details: "Added case photo \(filename)")
             refreshAuditEvents()
         } catch {
@@ -708,7 +746,7 @@ struct CDLCaseDetailView: View {
     private func deletePhotoAttachment(filename: String) {
         do {
             let saved = try savePhotoChange(.remove(filename))
-            adoptSavedCase(row: saved.row, context: saved.context, keepingDraft: true)
+            savedCase = saved
             CasePhotoFileCleanupService.deleteFilesNoLongerReferenced([filename], in: saved.context)
             CDLCaseAuditService.log(action: "attachment-deleted", row: saved.row, details: "Deleted case photo \(filename)")
             refreshAuditEvents()
@@ -721,8 +759,8 @@ struct CDLCaseDetailView: View {
         _ change: CDLCaseDetailPhotoService.Change
     ) throws -> (row: CDLCaseLog, context: ModelContext) {
         try CDLCaseDetailPhotoService.save(
-            change, rowID: row.id, displayedPatientID: savedFields.patientId,
-            displayedCaseNumber: savedFields.docCaseId, in: modelContext
+            change, rowID: row.id, displayedPatientID: baseFields.patientId,
+            displayedCaseNumber: baseFields.docCaseId, in: modelContext
         )
     }
 
@@ -739,11 +777,17 @@ struct CDLCaseDetailView: View {
     private func saveCaseEdits() -> (row: CDLCaseLog, before: CDLCaseSnapshot)? {
         do {
             let latest = try CDLCaseReceiveService.loadPersistedCase(
-                rowID: row.id, displayedPatientID: savedFields.patientId,
-                displayedCaseNumber: savedFields.docCaseId, in: modelContext
+                rowID: row.id, displayedPatientID: baseFields.patientId,
+                displayedCaseNumber: baseFields.docCaseId, in: modelContext
             )
             let row = latest.row
-            let fields = CDLCaseDetailFields(row: row, keepingEdits: draft, since: savedFields)
+            let stored = CDLCaseDetailFields(row: row)
+            let merge = stored.merging(draft: draft, since: baseFields)
+            guard merge.conflicts.isEmpty else {
+                saveConflict = SaveConflict(row: row, context: latest.context, stored: stored, merge: merge)
+                return nil
+            }
+            let fields = merge.fields
             let edits = try CDLCaseReceiveService.DetailEdits(
                 patientID: fields.patientId, provider: fields.provider, caseType: fields.caseType
             )
@@ -751,9 +795,11 @@ struct CDLCaseDetailView: View {
             edits.apply(to: row)
             fields.apply(to: row)
             normalizeEditableFields(on: row)
-            CDLCaseWorkflowService.normalizeOperationalState(on: row)
-            if draft.status != savedFields.status, row.status != before.status {
-                normalizeCaseDatesForStatus(on: row)
+            if fields.workflow != stored.workflow || fields.sentToCdlAt != stored.sentToCdlAt {
+                CDLCaseWorkflowService.normalizeOperationalState(on: row)
+                if fields.workflow.status != before.status, row.status != before.status {
+                    normalizeCaseDatesForStatus(on: row)
+                }
             }
             CDLLateCaseFollowUpService.normalizeFollowUpFields(on: row)
             row.updatedAt = .now

@@ -11,6 +11,7 @@ export interface OidcLoginResult {
 export interface OidcHandlers {
   signIn(): Promise<void>;
   completeSignIn(): Promise<OidcLoginResult>;
+  completeCallback?(): Promise<OidcLoginResult | undefined>;
   signOut(): Promise<void>;
   subscribeToRenewal?(
     accessToken: string,
@@ -53,6 +54,10 @@ export const defaultOidcHandlers: OidcHandlers = {
   async completeSignIn() {
     const user = await getUserManager().signinRedirectCallback();
     return resultFromUser(user);
+  },
+  async completeCallback() {
+    const user = await getUserManager().signinCallback();
+    return user && resultFromUser(user);
   },
   async signOut() {
     await getUserManager().removeUser();

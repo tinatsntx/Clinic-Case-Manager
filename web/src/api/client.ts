@@ -1,3 +1,4 @@
+import { isSessionExpired } from "../auth/sessionExpiry";
 import {
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
   CASEPROOF_SYNTHETIC_TRIAL_REPORT_BACK_CHOICES,
@@ -286,9 +287,17 @@ export class ApiError extends Error {
   }
 }
 
+export class SessionExpiredError extends Error {
+  constructor() {
+    super("Session expired. Sign in again.");
+    this.name = "SessionExpiredError";
+  }
+}
+
 export interface CreateApiClientOptions {
   baseUrl: string;
   getSession: () => Session | null;
+  onSessionExpired?: (session: Session) => void;
   devAuthEnabled: boolean;
   authMode: WebAuthMode;
 }
@@ -2185,19 +2194,31 @@ function parseCaseProofSyntheticTrialWorkspaceSnapshot(
   }
 }
 
-export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode }: CreateApiClientOptions): ApiClient {
+export function createApiClient({
+  baseUrl,
+  getSession,
+  onSessionExpired,
+  devAuthEnabled,
+  authMode
+}: CreateApiClientOptions): ApiClient {
+  function setRequestAuthHeaders(headers: Headers) {
+    const session = getSession();
+    if (session && isSessionExpired(session)) {
+      onSessionExpired?.(session);
+      throw new SessionExpiredError();
+    }
+    for (const [key, value] of Object.entries(authHeaders(session, devAuthEnabled, authMode))) {
+      if (value) headers.set(key, value);
+    }
+  }
+
   async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers);
     headers.set("Accept", "application/json");
     if (init.body && !isFormData(init.body)) {
       headers.set("Content-Type", "application/json");
     }
-    for (const [key, value] of Object.entries(authHeaders(getSession(), devAuthEnabled, authMode))) {
-      if (value) {
-        headers.set(key, value);
-      }
-    }
-
+    setRequestAuthHeaders(headers);
     const response = await fetch(`${baseUrl}${path}`, {
       ...init,
       headers,
@@ -2226,9 +2247,7 @@ export function createApiClient({ baseUrl, getSession, devAuthEnabled, authMode 
 
   async function requestSyntheticVisionImage(path: string): Promise<string> {
     const headers = new Headers({ Accept: "image/png" });
-    for (const [key, value] of Object.entries(authHeaders(getSession(), devAuthEnabled, authMode))) {
-      if (value) headers.set(key, value);
-    }
+    setRequestAuthHeaders(headers);
     const response = await fetch(`${baseUrl}${path}`, {
       headers,
       credentials: "omit"

@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { User, UserManager } from "oidc-client-ts";
+import { SigninState, User, UserManager, WebStorageStateStore } from "oidc-client-ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { ApiError, createApiClient, type ApiClient } from "../api/client";
@@ -542,6 +542,19 @@ async function flushReact() {
   });
 }
 
+async function openOidcCallback(requestType: "si:r" | "si:s") {
+  const state = await SigninState.create({
+    authority: "https://synthetic.example.invalid",
+    client_id: "synthetic-web",
+    redirect_uri: `${window.location.origin}/auth/callback`,
+    scope: "openid",
+    request_type: requestType
+  });
+  await new WebStorageStateStore().set(state.id, state.toStorageString());
+  window.history.replaceState({}, "", `/auth/callback?code=synthetic-code&state=${state.id}`);
+  return window.location.href;
+}
+
 function fileWithRelativePath(file: File, relativePath: string): File {
   Object.defineProperty(file, "webkitRelativePath", {
     configurable: true,
@@ -672,7 +685,7 @@ describe("Clinic Case Manager web app", () => {
   });
 
   it("handles OIDC callback, stores session token in session storage, and uses /v1/me role", async () => {
-    window.history.replaceState({}, "", "/auth/callback");
+    const callbackUrl = await openOidcCallback("si:r");
     const api = makeApi({
       me: vi.fn().mockResolvedValue({
         id: "staff-synthetic-operator",
@@ -681,33 +694,63 @@ describe("Clinic Case Manager web app", () => {
         authMode: "oidc"
       })
     });
-    const oidcHandlers = {
-      signIn: vi.fn(),
-      completeSignIn: vi.fn().mockResolvedValue({
-        accessToken: "synthetic-oidc-access-token",
-        userId: "staff-synthetic-operator",
-        email: "operator.synthetic@example.invalid",
-        expiresAt: Math.floor(Date.now() / 1000) + 600
-      }),
-      signOut: vi.fn()
-    };
+    const expiresAt = Math.floor(Date.now() / 1000) + 600;
+    const redirect = vi.spyOn(UserManager.prototype, "signinRedirectCallback").mockResolvedValue(new User({
+      access_token: "synthetic-oidc-access-token",
+      token_type: "Bearer",
+      expires_at: expiresAt,
+      profile: {
+        sub: "staff-synthetic-operator",
+        iss: "https://synthetic.example.invalid",
+        aud: "synthetic-web",
+        exp: expiresAt,
+        iat: expiresAt - 600
+      }
+    }));
 
-    render(
-      <App
-        apiClient={api}
-        initialSession={null}
-        authOptions={{ authMode: "oidc", devAuthEnabled: false, oidcHandlers }}
-      />
-    );
+    try {
+      render(<App apiClient={api} initialSession={null} authOptions={{ authMode: "oidc", devAuthEnabled: false }} />);
 
-    expect(await screen.findByText("CDL Dashboard")).toBeInTheDocument();
-    expect(window.location.pathname).toBe("/");
-    expect(oidcHandlers.completeSignIn).toHaveBeenCalledTimes(1);
-    const stored = sessionStorage.getItem("clinic-case-manager-web-oidc-session");
-    expect(stored).toContain("synthetic-oidc-access-token");
-    expect(screen.getByText("operator.synthetic@example.invalid")).toBeInTheDocument();
-    expect(screen.getByText("operator")).toBeInTheDocument();
-    expect(localStorage.getItem("clinic-case-manager-web-oidc-session")).toBeNull();
+      expect(await screen.findByText("CDL Dashboard")).toBeInTheDocument();
+      expect(window.location.pathname).toBe("/");
+      expect(redirect).toHaveBeenCalledExactlyOnceWith(callbackUrl);
+      const stored = sessionStorage.getItem("clinic-case-manager-web-oidc-session");
+      expect(stored).toContain("synthetic-oidc-access-token");
+      expect(screen.getByText("operator.synthetic@example.invalid")).toBeInTheDocument();
+      expect(screen.getByText("operator")).toBeInTheDocument();
+      expect(localStorage.getItem("clinic-case-manager-web-oidc-session")).toBeNull();
+    } finally {
+      redirect.mockRestore();
+    }
+  });
+
+  it("forwards a silent OIDC callback to the parent without starting a clinic session", async () => {
+    const callbackUrl = await openOidcCallback("si:s");
+    const api = makeApi();
+    const redirect = vi.spyOn(UserManager.prototype, "signinRedirectCallback")
+      .mockRejectedValue(new Error("Unexpected interactive callback"));
+    const postMessage = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+    sessionStorage.setItem("ccm.auth.return-path", "/cases/new");
+
+    try {
+      const { container } = render(<App apiClient={api} authOptions={{ authMode: "oidc" }} />);
+      await flushReact();
+
+      expect(postMessage).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ url: callbackUrl }),
+        window.location.origin
+      );
+      expect(redirect).not.toHaveBeenCalled();
+      expect(api.me).not.toHaveBeenCalled();
+      expect(api.listCases).not.toHaveBeenCalled();
+      expect(container).toBeEmptyDOMElement();
+      expect(window.location.href).toBe(callbackUrl);
+      expect(sessionStorage.getItem("clinic-case-manager-web-oidc-session")).toBeNull();
+      expect(sessionStorage.getItem("ccm.auth.return-path")).toBe("/cases/new");
+    } finally {
+      postMessage.mockRestore();
+      redirect.mockRestore();
+    }
   });
 
   it("lets users return to sign in after a failed OIDC callback", async () => {
@@ -920,6 +963,59 @@ describe("Clinic Case Manager web app", () => {
       });
 
       await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expectSignedOut();
+      expect(await manager.getUser()).toBeNull();
+    });
+
+    it("sends only verified renewable credentials and blocks refresh past the active deadline", async () => {
+      const manager = await installManager();
+      const renewedToken = "synthetic-renewed-token";
+      const pendingToken = "synthetic-pending-token";
+      const actor = { id: session.userId, role: session.role, authMode: "oidc" };
+      let finishVerification!: (response: Response) => void;
+      const pendingVerification = new Promise<Response>((resolve) => { finishVerification = resolve; });
+      const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+        const path = new URL(url, window.location.origin).pathname;
+        const token = new Headers(init.headers).get("Authorization");
+        if (path === "/v1/me") {
+          return token === `Bearer ${pendingToken}` ? pendingVerification : Response.json(actor);
+        }
+        if (path === "/health") return Response.json({ status: "ok", service: "synthetic-backend" });
+        if (path === "/v1/sync/iphone-dashboard") return Response.json({ snapshot: null });
+        return Response.json({ data: [] });
+      });
+      const requests = () => fetchMock.mock.calls.map(([url, init]) => [
+        new URL(url, window.location.origin).pathname,
+        new Headers(init.headers).get("Authorization")
+      ] as const);
+      const refreshPaths = ["/v1/cdl-cases", "/v1/sync/iphone-dashboard", "/v1/sync/doctor-contacts"];
+      vi.stubGlobal("fetch", fetchMock);
+
+      render(<App initialSession={session} authOptions={{ authMode: "oidc" }} />);
+      await flushReact();
+
+      const renewedExpiry = startTime / 1000 + 120;
+      await emitUserLoaded(manager, oidcUser({ accessToken: renewedToken, expiresAt: renewedExpiry }));
+      expect(requests()).toContainEqual(["/v1/me", `Bearer ${renewedToken}`]);
+      fetchMock.mockClear();
+      vi.setSystemTime(session.expiresAt! * 1000 + 1);
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh web data" })); });
+      expect(requests().filter(([path]) => refreshPaths.includes(path))).toEqual(
+        refreshPaths.map((path) => [path, `Bearer ${renewedToken}`])
+      );
+
+      fetchMock.mockClear();
+      await emitUserLoaded(manager, oidcUser({ accessToken: pendingToken, expiresAt: renewedExpiry + 120 }));
+      expect(requests()).toEqual([["/v1/me", `Bearer ${pendingToken}`]]);
+
+      // The wall clock has passed the active token's deadline while its timer is still pending.
+      fetchMock.mockClear();
+      vi.setSystemTime(renewedExpiry * 1000 + 1);
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh web data" })); });
+      expect(requests()).toEqual([]);
+      expectSignedOut();
+
+      await act(async () => { finishVerification(Response.json(actor)); });
       expectSignedOut();
       expect(await manager.getUser()).toBeNull();
     });

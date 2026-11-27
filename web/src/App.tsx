@@ -4,6 +4,7 @@ import { ApiError, createApiClient, type ApiClient } from "./api/client";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { ClinicSessionOwnership, useMountedOwnership } from "./auth/clinicSessionOwnership";
 import { defaultOidcHandlers, type OidcHandlers, type OidcLoginResult } from "./auth/oidc";
+import { isSessionExpired } from "./auth/sessionExpiry";
 import { Shell } from "./components/Shell";
 import { CaseProofTesterShell } from "./components/CaseProofTesterShell";
 import type {
@@ -109,10 +110,6 @@ type RefreshOutcome = "applied" | "superseded" | "failed";
 
 function isConflict(body: unknown): body is ConflictResponse {
   return typeof body === "object" && body !== null && (body as ConflictResponse).code === "sync_conflict";
-}
-
-function isExpired(session: Session): boolean {
-  return session.expiresAt != null && Date.now() >= session.expiresAt * 1000;
 }
 
 function verifiedSession(session: Session, actor: AuthenticatedActor): Session {
@@ -1759,13 +1756,13 @@ function ClinicAccess({
 
   useLayoutEffect(() => {
     signInAttempt.current += 1;
-    if (!session || isCallback || isExpired(session) || session.backendVerified) return;
+    if (!session || isCallback || isSessionExpired(session) || session.backendVerified) return;
 
     let active = true;
     setAuthError(null);
     void verifySession(session).then(
       (verified) => {
-        if (active && !isExpired(verified)) updateSession(verified);
+        if (active && !isSessionExpired(verified)) updateSession(verified);
       },
       () => {
         if (!active) return;
@@ -1811,7 +1808,7 @@ function ClinicAccess({
     return <PublicPolicyPage kind={route.name} />;
   }
 
-  if (session && !isExpired(session)) {
+  if (session && !isSessionExpired(session)) {
     return (
       <AuthStatusPanel subtitle="Checking access">
         <div className="auth-status-copy">Verifying staff session...</div>
@@ -1830,6 +1827,7 @@ function AppContent(props: AppContentProps) {
   const [authError, setAuthError] = useState<string | null>(null);
   const [, setLocationVersion] = useState(0);
   const [outboxChanges] = useState(() => new EventTarget());
+  const expireActiveSession = useRef<((session: Session) => void) | null>(null);
   const { providedApiClient, authMode, devAuthEnabled, oidcHandlers } = props;
   const isCallback = authMode === "oidc" && window.location.pathname === "/auth/callback";
   const clientFor = useCallback(
@@ -1838,6 +1836,7 @@ function AppContent(props: AppContentProps) {
       createApiClient({
         baseUrl: webConfig.apiBaseUrl,
         getSession: () => nextSession,
+        onSessionExpired: (expiredSession) => expireActiveSession.current?.(expiredSession),
         devAuthEnabled,
         authMode
       }),
@@ -1862,6 +1861,7 @@ function AppContent(props: AppContentProps) {
 
     function stopWatchingSession() {
       stopped = true;
+      expireActiveSession.current = null;
       window.clearTimeout(timer);
       window.removeEventListener("focus", checkExpiry);
       document.removeEventListener("visibilitychange", checkExpiry);
@@ -1889,7 +1889,7 @@ function AppContent(props: AppContentProps) {
 
     function renewSession({ accessToken, expiresAt }: OidcLoginResult) {
       if (stopped) return;
-      if (!accessToken || expiresAt == null || !Number.isFinite(expiresAt) || isExpired(activeSession)) {
+      if (!accessToken || expiresAt == null || !Number.isFinite(expiresAt) || isSessionExpired(activeSession)) {
         endSession();
         return;
       }
@@ -1901,7 +1901,7 @@ function AppContent(props: AppContentProps) {
         (verified) => {
           if (!isCurrent()) return;
           if (
-            isExpired(activeSession) || isExpired(verified) || verified.authMode !== "oidc" ||
+            isSessionExpired(activeSession) || isSessionExpired(verified) || verified.authMode !== "oidc" ||
             clinicScopeKey(verified) !== scopeKey ||
             (verified.role === "caseproof_tester") !== (activeSession.role === "caseproof_tester")
           ) {
@@ -1914,6 +1914,10 @@ function AppContent(props: AppContentProps) {
       );
     }
 
+    expireActiveSession.current = (expiredSession) => {
+      // Tie sign-out to the session that owns the expired request.
+      if (expiredSession === activeSession) endSession();
+    };
     if (activeSession.expiresAt != null) {
       window.addEventListener("focus", checkExpiry);
       document.addEventListener("visibilitychange", checkExpiry);
@@ -1939,7 +1943,7 @@ function AppContent(props: AppContentProps) {
     if (currentPath !== expectedPath) window.history.replaceState({}, "", expectedPath);
   }, []);
 
-  if (!session || !apiClient || isExpired(session) || isCallback) {
+  if (!session || !apiClient || isSessionExpired(session) || isCallback) {
     return (
       <ClinicAccess
         {...props}
@@ -1981,15 +1985,16 @@ function OidcCallbackPage({
   login: (session: Session) => void;
   onReturnToSignIn: (message: string) => void;
 }) {
-  const [message, setMessage] = useState("Completing sign-in...");
-  const [failed, setFailed] = useState(false);
-  const completionPromise = useRef<Promise<Session> | null>(null);
+  const [status, setStatus] = useState<"pending" | "failed" | "forwarded">("pending");
+  const completionPromise = useRef<Promise<Session | undefined> | null>(null);
 
   useLayoutEffect(() => {
     let active = true;
     if (!completionPromise.current) {
-      completionPromise.current = oidcHandlers.completeSignIn().then((result) =>
-        verifySession({
+      const callback = oidcHandlers.completeCallback?.() ?? oidcHandlers.completeSignIn();
+      completionPromise.current = callback.then((result) => {
+        if (!result) return;
+        return verifySession({
           userId: result.userId,
           role: "viewer",
           authMode: "oidc",
@@ -1997,13 +2002,17 @@ function OidcCallbackPage({
           email: result.email,
           expiresAt: result.expiresAt,
           backendVerified: false
-        })
-      );
+        });
+      });
     }
 
     void completionPromise.current
       .then((session) => {
         if (!active) {
+          return;
+        }
+        if (!session) {
+          setStatus("forwarded");
           return;
         }
         const returnPath = window.sessionStorage.getItem(AUTH_RETURN_PATH_KEY) || "/";
@@ -2014,8 +2023,7 @@ function OidcCallbackPage({
       })
       .catch(() => {
         if (active) {
-          setFailed(true);
-          setMessage("Sign-in callback could not be verified.");
+          setStatus("failed");
         }
       });
     return () => {
@@ -2023,11 +2031,13 @@ function OidcCallbackPage({
     };
   }, [login, oidcHandlers, verifySession]);
 
-  if (failed) {
+  if (status === "forwarded") return null;
+
+  if (status === "failed") {
     return (
       <AuthStatusPanel subtitle="Staff sign-in">
         <div className="callback-recovery">
-          <strong>{message}</strong>
+          <strong>Sign-in callback could not be verified.</strong>
           <span>Return to sign in and try again.</span>
           <button
             className="primary-button"
@@ -2042,7 +2052,7 @@ function OidcCallbackPage({
 
   return (
     <AuthStatusPanel subtitle="Staff sign-in">
-      <div className="auth-status-copy">{message}</div>
+      <div className="auth-status-copy">Completing sign-in...</div>
     </AuthStatusPanel>
   );
 }

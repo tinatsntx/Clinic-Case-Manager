@@ -321,7 +321,9 @@ struct CDLCasesView: View {
                                 }
                             }
                         }
-                        .onDelete(perform: syncSettings.canDeleteCDLCase ? requestCaseDeletion : nil)
+                        .onDelete(perform: syncSettings.canDeleteCDLCase ? { (offsets: IndexSet) in
+                            requestCaseDeletion(at: offsets, in: filteredRows)
+                        } : nil)
                     }
                 }
             }
@@ -504,10 +506,10 @@ struct CDLCasesView: View {
         }
     }
 
-    private func requestCaseDeletion(at offsets: IndexSet) {
+    private func requestCaseDeletion(at offsets: IndexSet, in visibleRows: [CDLCaseLog]) {
         requestCaseDeletion(ids: Set(offsets.compactMap { index in
-            guard filteredRows.indices.contains(index) else { return nil }
-            return filteredRows[index].id
+            guard visibleRows.indices.contains(index) else { return nil }
+            return visibleRows[index].id
         }))
     }
 

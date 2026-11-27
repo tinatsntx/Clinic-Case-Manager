@@ -332,14 +332,10 @@ struct CDLCaseDetailView: View {
                     )
                 }
                 .buttonStyle(.borderedProminent)
-                if row.receivedFromCdlAt == nil {
+                if CDLCaseWorkflowService.isAwaitingCDLReturn(row) {
+                    let rowID = row.id
                     Button("Mark received + keep open") {
-                        CDLCaseWorkflowService.applyReceive(
-                            to: row,
-                            disposition: .returned,
-                            receivedAt: Date(),
-                            note: nil
-                        )
+                        markReceivedAndKeepOpen(rowID: rowID)
                     }
                 }
             }
@@ -348,6 +344,28 @@ struct CDLCaseDetailView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    private func markReceivedAndKeepOpen(rowID: UUID) {
+        do {
+            let (received, before) = try CDLCaseReceiveService.receiveAndKeepOpen(rowID: rowID, in: modelContext)
+            CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: received.status)
+            WebCDLSyncChangeTracker.recordUpsert(row: received)
+            let summary = CDLCaseAuditService.changeSummary(from: initialSnapshot ?? before, to: received)
+            CDLCaseAuditService.log(
+                action: "received", row: received,
+                details: summary.isEmpty ? CDLReceiveDisposition.returned.auditSummary : summary
+            )
+            initialSnapshot = CDLCaseSnapshot(row: received)
+            refreshAuditEvents()
+            SheetsService.shared.autoPostIfEnabled(row: received)
+            showSaveToast("Case received and kept open for follow-up.")
+        } catch CDLCaseReceiveService.ReceiveError.caseUnavailable {
+            persistErrorMessage = CDLCaseReceiveService.unavailableMessage
+        } catch {
+            AppHaptics.error()
+            persistErrorMessage = "Failed to mark case received: \(error.localizedDescription)"
         }
     }
 

@@ -1929,8 +1929,7 @@ struct ImportPaperworkSheet: View {
             return
         }
 
-        let incomingCaseID = normalizedCaseKey(docCaseID)
-        if isOutgoing, let incomingCaseID {
+        if isOutgoing, let incomingCaseID = normalizedCaseKey(docCaseID) {
             let duplicates = existingRows.filter { normalizedCaseKey($0.docCaseId) == incomingCaseID }
             if !duplicates.isEmpty {
                 let duplicateCaseNumber = docCaseID ?? incomingCaseID
@@ -1939,13 +1938,18 @@ struct ImportPaperworkSheet: View {
                 return
             }
         }
-        if !isOutgoing, let incomingCaseID {
-            let matchingRows = existingRows.filter { normalizedCaseKey($0.docCaseId) == incomingCaseID }
-            if matchingRows.count > 1 {
-                saveAlertMessage = "Multiple existing rows share this case number. Resolve duplicates before marking received."
+        if !isOutgoing {
+            let matchingCase: CDLCaseLog?
+            do {
+                matchingCase = try CDLCaseReceiveService.incomingPaperworkCase(caseNumber: draftDocCaseId, in: modelContext)
+            } catch CDLCaseReceiveService.ReceiveError.caseUnavailable {
+                saveAlertMessage = "This case was already received or closed. Review the existing record in Cases."
+                return
+            } catch {
+                saveAlertMessage = error.localizedDescription
                 return
             }
-            if let existing = matchingRows.first {
+            if let existing = matchingCase {
                 let existingPatientKey = normalizedPatientKey(existing.patientId)
                 let incomingPatientKey = normalizedPatientKey(patientId)
                 if let existingPatientKey, let incomingPatientKey, existingPatientKey != incomingPatientKey {
@@ -1959,52 +1963,31 @@ struct ImportPaperworkSheet: View {
                 }
 
                 let before = CDLCaseSnapshot(row: existing)
-                let receivedAt = Date()
-                CDLCaseWorkflowService.applyReceive(
-                    to: existing,
-                    disposition: incomingDisposition,
-                    receivedAt: receivedAt,
-                    note: incomingNote
-                )
-                existing.updatedAt = .now
-                existing.provider = doctor
-                if let patientId { existing.patientId = patientId }
-                existing.caseType = caseType
-                existing.label = labelFromPatientId(existing.patientId)
-                existing.digitalCase = draftDigitalCase
-                existing.labName = labName
-                existing.docCaseId = docCaseID ?? existing.docCaseId
-                if let number = CDLDocumentIdentifierService.storedDoctorNumber(draftDoctorNumber) {
-                    existing.doctorNumber = number
-                }
-                existing.product = resolvedProduct
-                existing.tooth = tooth ?? existing.tooth
-                existing.shade = shade ?? existing.shade
-                existing.requestedReturnDate = requestedReturn ?? existing.requestedReturnDate
-                existing.rxInstructionsRaw = importedRxInstructions ?? existing.rxInstructionsRaw
-                existing.chartingNotesRaw = importedChartingNotes ?? existing.chartingNotesRaw
-                let previousAttachments = existing.attachments
-                let previousPhotoRecords = existing.photoRecords
-                let savedCasePhoto = saveCasePhoto(for: existing.id)
-                if let savedCasePhoto {
-                    var attachments = existing.attachments ?? []
-                    attachments.append(savedCasePhoto)
-                    existing.attachments = attachments
-                    CDLCasePhotoRecordService.appendRecord(
-                        filename: savedCasePhoto,
-                        kind: .received,
-                        recordedAt: Date(),
-                        to: existing
+                var paperwork = CDLCaseReceiveService.PaperworkFields(row: existing)
+                paperwork.provider = doctor
+                if let patientId { paperwork.patientId = patientId }
+                paperwork.caseType = caseType
+                paperwork.label = labelFromPatientId(paperwork.patientId)
+                paperwork.digitalCase = draftDigitalCase
+                paperwork.labName = labName
+                paperwork.docCaseId = docCaseID ?? paperwork.docCaseId
+                paperwork.doctorNumber = CDLDocumentIdentifierService.storedDoctorNumber(draftDoctorNumber) ?? paperwork.doctorNumber
+                paperwork.product = resolvedProduct
+                paperwork.tooth = tooth ?? paperwork.tooth
+                paperwork.shade = shade ?? paperwork.shade
+                paperwork.requestedReturnDate = requestedReturn ?? paperwork.requestedReturnDate
+                paperwork.rxInstructionsRaw = importedRxInstructions ?? paperwork.rxInstructionsRaw
+                paperwork.chartingNotesRaw = importedChartingNotes ?? paperwork.chartingNotesRaw
+                let savedCasePhoto: String?
+                do {
+                    savedCasePhoto = try CDLCaseReceiveService.saveReturn(
+                        .full(incomingDisposition), to: existing, receivedAt: .now, note: incomingNote,
+                        proofImage: casePhotoImage, paperwork: paperwork,
+                        patientFirstNameHint: result.patientFirstName, in: modelContext
                     )
-                }
-                CDLCaseQualityService.applyReviewFlag(to: existing)
-                _ = PatientCaseLinker.ensurePatientExists(for: existing, firstNameHint: result.patientFirstName, in: modelContext)
-                guard persistContext(or: "Failed to update matching case") else {
-                    existing.attachments = previousAttachments
-                    existing.photoRecords = previousPhotoRecords
-                    if let savedCasePhoto {
-                        ImageStorageService.shared.delete(filename: savedCasePhoto)
-                    }
+                } catch {
+                    AppHaptics.error()
+                    saveAlertMessage = "Failed to update matching case: \(error.localizedDescription)"
                     return
                 }
                 CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: existing.status)
@@ -2040,28 +2023,18 @@ struct ImportPaperworkSheet: View {
             docCaseID: docCaseID
         )
 
-        let receivedAt: Date? = !isOutgoing ? Date() : nil
-        let completedAt: Date?
-        if !isOutgoing && incomingDisposition == .completed {
-            completedAt = receivedAt
-        } else {
-            completedAt = nil
-        }
         let row = CDLCaseLog(
             direction: isOutgoing ? "Outgoing" : "Incoming",
             status: isOutgoing
                 ? (draftDigitalCase
                     ? (redoDetection.isRedo ? "rework" : "at-CDL")
                     : (redoDetection.isRedo ? "rework" : "intake"))
-                : incomingDisposition.caseStatus,
+                : "intake",
             provider: doctor,
             patientId: patientId ?? "UNKNOWN",
             caseType: caseType,
             priority: "routine",
             sentToCdlAt: isOutgoing && draftDigitalCase ? .now : nil,
-            receivedFromCdlAt: receivedAt,
-            completedAt: completedAt,
-            notes: nil,
             label: labelFromPatientId(patientId),
             digitalCase: draftDigitalCase,
             deliveryMode: outgoingDeliveryMode,
@@ -2077,37 +2050,37 @@ struct ImportPaperworkSheet: View {
             needsReview: result.needsReview ?? false
         )
         row.doctorNumber = CDLDocumentIdentifierService.storedDoctorNumber(draftDoctorNumber)
-        if let receivedAt {
-            CDLCaseWorkflowService.applyReceive(
-                to: row,
-                disposition: incomingDisposition,
-                receivedAt: receivedAt,
-                note: incomingNote
-            )
-        }
-
-        let qualityIssues = CDLCaseQualityService.issues(for: row)
-        row.needsReview = !qualityIssues.isEmpty
-        let savedCasePhoto = saveCasePhoto(for: row.id)
-        if let savedCasePhoto {
-            row.attachments = [savedCasePhoto]
-            CDLCasePhotoRecordService.appendRecord(
-                filename: savedCasePhoto,
-                kind: isOutgoing ? .outgoing : .received,
-                recordedAt: Date(),
-                to: row
-            )
-        }
-
         modelContext.insert(row)
-        _ = PatientCaseLinker.ensurePatientExists(for: row, firstNameHint: result.patientFirstName, in: modelContext)
-        guard persistContext(or: "Failed to save imported case") else {
-            modelContext.delete(row)
+        let savedCasePhoto: String?
+        if isOutgoing {
+            CDLCaseQualityService.applyReviewFlag(to: row)
+            savedCasePhoto = saveCasePhoto(for: row.id)
             if let savedCasePhoto {
-                ImageStorageService.shared.delete(filename: savedCasePhoto)
+                row.attachments = [savedCasePhoto]
+                CDLCasePhotoRecordService.appendRecord(filename: savedCasePhoto, kind: .outgoing, recordedAt: .now, to: row)
             }
-            return
+            _ = PatientCaseLinker.ensurePatientExists(for: row, firstNameHint: result.patientFirstName, in: modelContext)
+            guard persistContext(or: "Failed to save imported case") else {
+                modelContext.delete(row)
+                if let savedCasePhoto {
+                    ImageStorageService.shared.delete(filename: savedCasePhoto)
+                }
+                return
+            }
+        } else {
+            do {
+                savedCasePhoto = try CDLCaseReceiveService.saveReturn(
+                    .full(incomingDisposition), to: row, receivedAt: .now, note: incomingNote,
+                    proofImage: casePhotoImage, patientFirstNameHint: result.patientFirstName, in: modelContext
+                )
+            } catch {
+                modelContext.delete(row)
+                AppHaptics.error()
+                saveAlertMessage = "Failed to save imported case: \(error.localizedDescription)"
+                return
+            }
         }
+        let qualityIssues = CDLCaseQualityService.issues(for: row)
         recordPersistedAIHumanReview()
         WebCDLSyncChangeTracker.recordUpsert(row: row)
         if let savedCasePhoto {

@@ -3,7 +3,8 @@ import { z } from "zod";
 import type { CaseStore, CaseSyncPage } from "../db/types";
 import type { Actor, AuditEvent, CDLCaseRecord, CDLCaseSyncEnvelope, IPhoneDashboardSnapshot, StoredIPhoneDashboardSnapshot } from "../types";
 import { cdlCaseEnvelopeSchema } from "../validation/cdlCase";
-import { CDLCaseService, ForbiddenError, iphoneArchiveAuditDetails } from "./cdlCaseService";
+import { archivedCaseMarker } from "./archivedCaseMarker";
+import { CDLCaseService, iphoneArchiveAuditDetails, iphoneArchiveRoles, NotFoundError, SyncConflictError } from "./cdlCaseService";
 
 const metadataRecordId = "00000000-0000-0000-0000-000000000000";
 const sourceClient = "iphone-sync";
@@ -240,18 +241,20 @@ function countFields(values: Record<string, number | boolean | string>): string[
 function conflictFor(
   current: CDLCaseSyncEnvelope,
   change: PushChangeBase,
+  actor: Actor,
   reason: IPhoneSyncConflict["reason"],
   attemptedRecord?: CDLCaseSyncEnvelope
 ): IPhoneSyncConflict {
+  const archived = current.sync.deletedAt && actor.role !== "admin" ? archivedCaseMarker(current) : null;
   return {
     stableId: current.sync.stableId,
     operation: change.operation,
     reason,
     serverSyncVersion: current.sync.syncVersion,
     clientBaseSyncVersion: change.baseSyncVersion,
-    conflictingFields: attemptedRecord ? changedRecordFields(current.record, attemptedRecord.record) : [],
-    serverRecord: current,
-    attemptedRecord
+    conflictingFields: archived ? ["deletedAt"] : attemptedRecord ? changedRecordFields(current.record, attemptedRecord.record) : [],
+    serverRecord: archived ?? current,
+    attemptedRecord: archived ? undefined : attemptedRecord
   };
 }
 
@@ -294,8 +297,9 @@ export class CDLCaseSyncService {
     this.caseService = new CDLCaseService(store);
   }
 
-  async getIPhoneDashboardSnapshot(): Promise<StoredIPhoneDashboardSnapshot | null> {
-    return this.store.getIPhoneDashboardSnapshot();
+  async getIPhoneDashboardSnapshot(actor: Actor): Promise<StoredIPhoneDashboardSnapshot | null> {
+    const snapshot = await this.store.getIPhoneDashboardSnapshot();
+    return snapshot && this.visibleDashboardSnapshot(snapshot, actor);
   }
 
   async saveIPhoneDashboardSnapshot(
@@ -303,12 +307,26 @@ export class CDLCaseSyncService {
     actor: Actor,
     updatedAt = new Date().toISOString()
   ): Promise<StoredIPhoneDashboardSnapshot> {
-    return this.store.saveIPhoneDashboardSnapshot({
+    const snapshot = await this.store.saveIPhoneDashboardSnapshot({
       ...input,
       deviceId: input.deviceId ?? null,
       updatedAt,
       updatedByActorId: actor.id
     });
+    return this.visibleDashboardSnapshot(snapshot, actor);
+  }
+
+  private async visibleDashboardSnapshot(snapshot: StoredIPhoneDashboardSnapshot, actor: Actor): Promise<StoredIPhoneDashboardSnapshot> {
+    if (actor.role === "admin" || snapshot.schemaVersion !== 2 || !snapshot.overdue.caseStableIds.length) {
+      return snapshot;
+    }
+    const archived = new Set(await this.store.listArchivedCaseIds(snapshot.overdue.caseStableIds));
+    const caseStableIds = snapshot.overdue.caseStableIds.filter((id) => !archived.has(id));
+    return {
+      ...snapshot,
+      counts: { ...snapshot.counts, overdueCases: caseStableIds.length },
+      overdue: { ...snapshot.overdue, caseStableIds }
+    };
   }
 
   async pull(rawInput: unknown, actor: Actor): Promise<IPhoneSyncPullResponse> {
@@ -395,6 +413,10 @@ export class CDLCaseSyncService {
         if ("conflict" in result) conflicts.push(result.conflict);
         if ("rejected" in result) rejected.push(result.rejected);
       } else {
+        if (!iphoneArchiveRoles.includes(actor.role)) {
+          rejected.push({ stableId: change.stableId, operation: change.operation, error: "insufficient_role" });
+          continue;
+        }
         const result = await this.applyArchive(change, input.clientId, actor);
         if ("accepted" in result) accepted.push(result.accepted);
         if ("conflict" in result) conflicts.push(result.conflict);
@@ -454,26 +476,38 @@ export class CDLCaseSyncService {
     const incoming = normalizeIncomingEnvelope(change, clientId, parsedEnvelope.data, serverUpdatedAt);
     const current = await this.store.getCase(change.stableId);
 
-    if (!current) {
-      if (change.baseSyncVersion !== 0) {
-        return { rejected: { stableId: change.stableId, operation: change.operation, error: "unknown_base_version" } };
-      }
-      const saved = await this.caseService.createCase(incoming, actor);
-      return { accepted: { stableId: saved.sync.stableId, operation: "upsert", status: "inserted", syncVersion: saved.sync.syncVersion, case: saved } };
+    if (!current && change.baseSyncVersion !== 0) {
+      return { rejected: { stableId: change.stableId, operation: change.operation, error: "unknown_base_version" } };
     }
-
-    if (current.sync.deletedAt) {
-      return { conflict: conflictFor(current, change, "backend_deleted", incoming) };
+    if (current?.sync.deletedAt) {
+      return { conflict: conflictFor(current, change, actor, "backend_deleted", incoming) };
     }
-    if (sameAcceptedPayload(current, incoming)) {
+    if (current && sameAcceptedPayload(current, incoming)) {
       return { accepted: { stableId: current.sync.stableId, operation: "upsert", status: "unchanged", syncVersion: current.sync.syncVersion, case: current } };
     }
-    if (change.baseSyncVersion !== current.sync.syncVersion) {
+    if (current && change.baseSyncVersion !== current.sync.syncVersion) {
       const reason = Date.parse(current.sync.updatedAt) > Date.parse(change.clientUpdatedAt) ? "backend_newer" : "sync_version_mismatch";
-      return { conflict: conflictFor(current, change, reason, incoming) };
+      return { conflict: conflictFor(current, change, actor, reason, incoming) };
     }
-    const saved = await this.caseService.updateCase(change.stableId, incoming, actor);
-    return { accepted: { stableId: saved.sync.stableId, operation: "upsert", status: "updated", syncVersion: saved.sync.syncVersion, case: saved } };
+    try {
+      const saved = current
+        ? await this.caseService.updateCase(change.stableId, incoming, actor)
+        : await this.caseService.createCase(incoming, actor);
+      return { accepted: { stableId: saved.sync.stableId, operation: "upsert", status: current ? "updated" : "inserted", syncVersion: saved.sync.syncVersion, case: saved } };
+    } catch (error) {
+      if (error instanceof SyncConflictError) {
+        const latest = error.response.serverRecord;
+        return { conflict: conflictFor(latest, change, actor, latest.sync.deletedAt ? "backend_deleted" : "sync_version_mismatch", incoming) };
+      }
+      if (error instanceof NotFoundError) {
+        const latest = await this.store.getCase(change.stableId);
+        if (latest?.sync.deletedAt) {
+          return { conflict: conflictFor(latest, change, actor, "backend_deleted", incoming) };
+        }
+        return { rejected: { stableId: change.stableId, operation: change.operation, error: "not_found" } };
+      }
+      throw error;
+    }
   }
 
   private async applyArchive(
@@ -490,30 +524,22 @@ export class CDLCaseSyncService {
       return { rejected: { stableId: change.stableId, operation: change.operation, error: "not_found" } };
     }
     if (current.sync.deletedAt) {
-      return (await this.archiveRetry(current, change, clientId, actor)) ?? { conflict: conflictFor(current, change, "backend_deleted") };
+      return (await this.archiveRetry(current, change, clientId, actor)) ?? { conflict: conflictFor(current, change, actor, "backend_deleted") };
     }
     if (change.baseSyncVersion !== current.sync.syncVersion) {
       const reason = Date.parse(current.sync.updatedAt) > Date.parse(change.clientUpdatedAt) ? "backend_newer" : "sync_version_mismatch";
-      return { conflict: conflictFor(current, change, reason) };
+      return { conflict: conflictFor(current, change, actor, reason) };
     }
-    let saved: CDLCaseSyncEnvelope | null;
-    try {
-      // Archives exactly the base version compared above; a concurrent write makes this miss.
-      saved = await this.caseService.archiveCaseFromIPhone(change.stableId, change.baseSyncVersion, actor, clientId);
-    } catch (error) {
-      if (error instanceof ForbiddenError) {
-        return { rejected: { stableId: change.stableId, operation: change.operation, error: "insufficient_role" } };
-      }
-      throw error;
-    }
+    // Archives exactly the base version compared above; a concurrent write makes this miss.
+    const saved = await this.caseService.archiveCaseFromIPhone(change.stableId, change.baseSyncVersion, actor, clientId);
     if (!saved) {
       const latest = (await this.store.getCase(change.stableId)) ?? current;
       if (latest.sync.deletedAt) {
         // If this same phone change won the version-checked update in an overlapping request, report
         // unchanged; any other archive (web admin, another client) is a backend_deleted conflict.
-        return (await this.archiveRetry(latest, change, clientId, actor)) ?? { conflict: conflictFor(latest, change, "backend_deleted") };
+        return (await this.archiveRetry(latest, change, clientId, actor)) ?? { conflict: conflictFor(latest, change, actor, "backend_deleted") };
       }
-      return { conflict: conflictFor(latest, change, "sync_version_mismatch") };
+      return { conflict: conflictFor(latest, change, actor, "sync_version_mismatch") };
     }
     return {
       accepted: {

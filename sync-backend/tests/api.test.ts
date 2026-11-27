@@ -3,8 +3,12 @@ import { buildApp } from "../src/app";
 import { loadConfig, testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
 import { syntheticSeedCases } from "../src/db/seedData";
+import { CDLCaseService } from "../src/services/cdlCaseService";
 import type { CDLCaseSyncEnvelope } from "../src/types";
 import type { CaseArchiveTransition, SaveCaseOptions } from "../src/db/types";
+import { registerArchivedCaseAccessTests } from "./helpers/archivedCaseAccess";
+
+registerArchivedCaseAccessTests(() => new MemoryCaseStore());
 
 const viewerHeaders = {
   "x-dev-user": "synthetic-viewer",
@@ -92,6 +96,52 @@ class InterleavedWriteStore extends MemoryCaseStore {
     return super.saveCase(envelope, options);
   }
 }
+
+class ArchiveBeforeSaveStore extends MemoryCaseStore {
+  override async saveCase(envelope: CDLCaseSyncEnvelope, options?: SaveCaseOptions) {
+    const service = new CDLCaseService(this);
+    await service.softDeleteCase(envelope.sync.stableId, { id: "synthetic-admin", role: "admin", authMode: "dev" });
+    return super.saveCase(envelope, options);
+  }
+}
+
+it.each(["web edit", "iPhone push"] as const)("redacts a %s conflict when an archive wins the write race", async (path) => {
+  const original = syntheticSeedCases[0];
+  const stableId = original.sync.stableId;
+  const store = new ArchiveBeforeSaveStore([original]);
+  const app = appWithStore(store, { iphoneBidirectionalSyncEnabled: true });
+  try {
+    const attempted = {
+      ...original,
+      record: { ...original.record, status: "rework" },
+      sync: { ...original.sync, baseSyncVersion: original.sync.syncVersion }
+    };
+    const phone = path === "iPhone push";
+    const response = phone
+      ? await app.inject({
+        method: "POST", url: "/v1/sync/cdl-cases/push", headers: operatorHeaders,
+        payload: {
+          clientId: "synthetic-phone",
+          changes: [{
+            stableId, operation: "upsert", baseSyncVersion: original.sync.syncVersion,
+            clientUpdatedAt: original.sync.updatedAt, case: attempted
+          }]
+        }
+      })
+      : await app.inject({
+        method: "PUT", url: `/v1/cdl-cases/${stableId}`, headers: operatorHeaders, payload: attempted
+      });
+    expect(response.statusCode).toBe(phone ? 200 : 409);
+    const conflict = phone ? response.json().conflicts[0] : response.json();
+    expect(conflict.conflictingFields).toEqual(["deletedAt"]);
+    expect(conflict.serverRecord.record.patientIdentifier).toBe("");
+    expect(conflict.serverRecord.sync.deletedAt).toEqual(expect.any(String));
+    expect(response.body).not.toContain(original.record.patientIdentifier);
+    expect((await store.getCase(stableId))?.record).toEqual(original.record);
+  } finally {
+    await app.close();
+  }
+});
 
 describe("sync backend API", () => {
   it("returns health without auth", async () => {
@@ -631,14 +681,14 @@ describe("CDL case archive and unarchive API", () => {
     return archived.json() as CDLCaseSyncEnvelope;
   }
 
-  it("records one soft_delete history entry with the admin actor and keeps history readable", async () => {
+  it("records one soft_delete history entry with the admin actor and keeps it readable to admins", async () => {
     const store = new MemoryCaseStore(syntheticSeedCases);
     const app = appWithStore(store);
     const archived = await archiveAsAdmin(app);
 
     const retry = await app.inject({ method: "DELETE", url: `/v1/cdl-cases/${caseId}`, headers: adminHeaders });
     expect(retry.statusCode).toBe(404);
-    const history = await app.inject({ method: "GET", url: `/v1/audit/cdl-cases/${caseId}`, headers: viewerHeaders });
+    const history = await app.inject({ method: "GET", url: `/v1/audit/cdl-cases/${caseId}`, headers: adminHeaders });
     expect(history.statusCode).toBe(200);
     expect(history.json().data).toEqual([
       expect.objectContaining({
@@ -854,16 +904,21 @@ describe("generic CDL case writes cannot change archive state", () => {
     });
   }
 
-  it("keeps an archived case archived when POST or batch submits deletedAt null", async () => {
+  it("keeps an archived case archived when admin POST or batch submits deletedAt null", async () => {
     const store = new MemoryCaseStore(syntheticSeedCases);
     const app = appWithStore(store);
     const archived = (await app.inject({ method: "DELETE", url: `/v1/cdl-cases/${caseId}`, headers: adminHeaders })).json() as CDLCaseSyncEnvelope;
 
-    for (const [, write] of writes.slice(1)) {
-      const version = (await store.getCase(caseId))!.sync.syncVersion;
-      expect([200, 201]).toContain(await write(app, edited(version, null)));
-      expect((await store.getCase(caseId))!.sync.deletedAt).toBe(archived.sync.deletedAt);
-    }
+    const post = await app.inject({
+      method: "POST", url: "/v1/cdl-cases", headers: adminHeaders, payload: edited(archived.sync.syncVersion, null)
+    });
+    expect(post.statusCode).toBe(201);
+    expect(post.json().sync.deletedAt).toBe(archived.sync.deletedAt);
+    const batch = await app.inject({
+      method: "POST", url: "/v1/sync/cdl-cases/batch", headers: adminHeaders,
+      payload: { cases: [edited(post.json().sync.syncVersion, null)] }
+    });
+    expect(batch.json().accepted[0].sync.deletedAt).toBe(archived.sync.deletedAt);
     const put = await writes[0][1](app, edited((await store.getCase(caseId))!.sync.syncVersion, null));
     expect(put).toBe(404);
     expect((await store.listAuditEvents(caseId)).filter((event) => event.action === "soft_restore")).toEqual([]);

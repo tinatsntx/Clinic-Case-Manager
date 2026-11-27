@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildApp } from "../src/app";
 import { testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
+import { syntheticSeedCases } from "../src/db/seedData";
 import type { AuditEvent } from "../src/types";
 
 const viewerHeaders = {
@@ -24,7 +25,12 @@ function conflictEvent(number: number, timestamp: string, overrides: Partial<Aud
 }
 
 async function appWithEvents(events: AuditEvent[]) {
-  const store = new MemoryCaseStore();
+  const seed = syntheticSeedCases[0];
+  const store = new MemoryCaseStore(events.map(({ recordId }) => ({
+    ...seed,
+    record: { ...seed.record, id: recordId },
+    sync: { ...seed.sync, stableId: recordId }
+  })));
   for (const event of events) {
     await store.addAuditEvent(event);
   }

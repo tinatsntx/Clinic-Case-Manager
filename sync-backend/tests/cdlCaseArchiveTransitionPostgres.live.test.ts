@@ -24,17 +24,33 @@ import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runMigrations } from "../src/db/migrate";
 import { PostgresCaseStore } from "../src/db/postgres";
+import { MemoryCaseStore } from "../src/db/memoryStore";
 import { CDLCaseService, SyncConflictError } from "../src/services/cdlCaseService";
 import { CDLCaseSyncService } from "../src/services/cdlCaseSyncService";
 import { seedSyntheticCases } from "../src/db/seed";
 import { syntheticSeedCases } from "../src/db/seedData";
 import type { CaseArchiveTransition } from "../src/db/types";
-import type { AuditEvent, CDLCaseSyncEnvelope } from "../src/types";
+import type { AuditEvent, CDLCaseSyncEnvelope, StoredIPhoneDashboardSnapshot } from "../src/types";
+import { registerArchivedCaseAccessTests } from "./helpers/archivedCaseAccess";
 
 const databaseUrl = process.env.CASE_ARCHIVE_TEST_DATABASE_URL;
 const syncMetadataRecordId = "00000000-0000-0000-0000-000000000000";
-const liveOperatorId = "synthetic-live-operator";
+const liveAdminId = "synthetic-live-phone-admin";
 const aboveIntegerRange = 2_147_483_648;
+
+// Dashboard snapshots use a singleton table. Keep the fixture's snapshot isolated while exercising
+// the real PostgreSQL visibility query for the cases it references.
+class ArchiveAccessPostgresStore extends PostgresCaseStore {
+  private readonly snapshots = new MemoryCaseStore();
+
+  override getIPhoneDashboardSnapshot() {
+    return this.snapshots.getIPhoneDashboardSnapshot();
+  }
+
+  override saveIPhoneDashboardSnapshot(snapshot: StoredIPhoneDashboardSnapshot) {
+    return this.snapshots.saveIPhoneDashboardSnapshot(snapshot);
+  }
+}
 
 /** The first two getCase reads of the gated case wait for each other, so both pushes see it active. */
 class OverlappingReadPostgresStore extends PostgresCaseStore {
@@ -108,6 +124,11 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
   let store: PostgresCaseStore;
   const createdIds: string[] = [];
 
+  registerArchivedCaseAccessTests((caseIds) => {
+    createdIds.push(...caseIds);
+    return new ArchiveAccessPostgresStore(databaseUrl!);
+  });
+
   beforeAll(async () => {
     await runMigrations(databaseUrl!);
     pool = new Pool({ connectionString: databaseUrl, max: 2 });
@@ -120,9 +141,9 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
       await pool.query("DELETE FROM audit_events WHERE record_id = ANY($1::uuid[])", [createdIds]);
       await pool.query("DELETE FROM cdl_cases WHERE stable_id = ANY($1::uuid[])", [createdIds]);
     }
-    await pool.query("DELETE FROM audit_events WHERE record_id = $1::uuid AND actor_id = $2", [
+    await pool.query("DELETE FROM audit_events WHERE record_id = $1::uuid AND actor_id = ANY($2::text[])", [
       syncMetadataRecordId,
-      liveOperatorId
+      [liveAdminId, "synthetic-archive-access-viewer", "synthetic-archive-access-operator", "synthetic-archive-access-admin"]
     ]);
     await pool.end();
   });
@@ -238,15 +259,15 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
     });
 
     const active = await syntheticCase();
-    const operator = { id: liveOperatorId, role: "operator" as const, authMode: "dev" as const };
-    expect(await service.archiveCaseFromIPhone(active.sync.stableId, aboveIntegerRange, operator, "iphone-live-test")).toBeNull();
+    const phoneAdmin = { id: liveAdminId, role: "admin" as const, authMode: "dev" as const };
+    expect(await service.archiveCaseFromIPhone(active.sync.stableId, aboveIntegerRange, phoneAdmin, "iphone-live-test")).toBeNull();
     const sync = new CDLCaseSyncService(store, 100, 1_048_576);
     const pushed = await sync.push(
       {
         clientId: "iphone-live-test",
         changes: [{ stableId: active.sync.stableId, baseSyncVersion: aboveIntegerRange, clientUpdatedAt: new Date().toISOString(), operation: "archive" }]
       },
-      operator
+      phoneAdmin
     );
     expect(pushed.accepted).toEqual([]);
     expect(pushed.conflicts[0]).toMatchObject({ stableId: active.sync.stableId, operation: "archive", clientBaseSyncVersion: aboveIntegerRange });
@@ -261,13 +282,13 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
     const current = await syntheticCase();
     overlapping.gatedId = current.sync.stableId;
     const sync = new CDLCaseSyncService(overlapping, 100, 1_048_576);
-    const operator = { id: liveOperatorId, role: "operator" as const, authMode: "dev" as const };
+    const admin = { id: liveAdminId, role: "admin" as const, authMode: "dev" as const };
     const body = {
       clientId: "iphone-live-test",
       changes: [{ stableId: current.sync.stableId, baseSyncVersion: 1, clientUpdatedAt: new Date().toISOString(), operation: "archive" }]
     };
 
-    const results = await Promise.all([sync.push(body, operator), sync.push(body, operator)]);
+    const results = await Promise.all([sync.push(body, admin), sync.push(body, admin)]);
 
     expect(results.flatMap((result) => result.conflicts)).toEqual([]);
     expect(results.flatMap((result) => result.accepted.map((change) => change.status)).sort()).toEqual(["archived", "unchanged"]);
@@ -280,14 +301,14 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
     racing.webStore = store;
     const current = await syntheticCase();
     const sync = new CDLCaseSyncService(racing, 100, 1_048_576);
-    const operator = { id: liveOperatorId, role: "operator" as const, authMode: "dev" as const };
+    const admin = { id: liveAdminId, role: "admin" as const, authMode: "dev" as const };
 
     const pushed = await sync.push(
       {
         clientId: "iphone-live-test",
         changes: [{ stableId: current.sync.stableId, baseSyncVersion: 1, clientUpdatedAt: new Date().toISOString(), operation: "archive" }]
       },
-      operator
+      admin
     );
 
     expect(pushed.accepted).toEqual([]);
@@ -311,13 +332,13 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
     const current = await syntheticCase();
     overlapping.gatedId = current.sync.stableId;
     const sync = new CDLCaseSyncService(overlapping, 100, 1_048_576);
-    const operator = { id: liveOperatorId, role: "operator" as const, authMode: "dev" as const };
+    const admin = { id: liveAdminId, role: "admin" as const, authMode: "dev" as const };
     const body = (clientId: string) => ({
       clientId,
       changes: [{ stableId: current.sync.stableId, baseSyncVersion: 1, clientUpdatedAt: new Date().toISOString(), operation: "archive" }]
     });
 
-    const results = await Promise.all([sync.push(body("iphone-live-test"), operator), sync.push(body("iphone-live-other"), operator)]);
+    const results = await Promise.all([sync.push(body("iphone-live-test"), admin), sync.push(body("iphone-live-other"), admin)]);
 
     expect(results.flatMap((result) => result.accepted.map((change) => change.status))).toEqual(["archived"]);
     expect(results.flatMap((result) => result.conflicts)).toEqual([
@@ -332,35 +353,35 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
   it("records the push client and versions on the iPhone archive row and finds it by exact match, not by order", async () => {
     const current = await syntheticCase();
     const sync = new CDLCaseSyncService(store, 100, 1_048_576);
-    const operator = { id: liveOperatorId, role: "operator" as const, authMode: "dev" as const };
+    const admin = { id: liveAdminId, role: "admin" as const, authMode: "dev" as const };
 
     const pushed = await sync.push(
       {
         clientId: "iphone-live-test",
         changes: [{ stableId: current.sync.stableId, baseSyncVersion: 1, clientUpdatedAt: new Date().toISOString(), operation: "archive" }]
       },
-      operator
+      admin
     );
 
     expect(pushed.accepted).toEqual([expect.objectContaining({ status: "archived", syncVersion: 2 })]);
     const archiveRow = (await store.listAuditEvents(current.sync.stableId)).find((event) => event.action === "iphone_sync_archive");
     expect(archiveRow).toMatchObject({
       action: "iphone_sync_archive",
-      actorId: liveOperatorId,
+      actorId: liveAdminId,
       sourceClient: "iphone-sync",
       changedFields: ["deletedAt", "baseSyncVersion:1", "syncVersion:2", "clientId:iphone-live-test"]
     });
 
     const match = {
       action: "iphone_sync_archive" as const,
-      actorId: liveOperatorId,
+      actorId: liveAdminId,
       changedFields: ["baseSyncVersion:1", "syncVersion:2", "clientId:iphone-live-test"]
     };
     // Rows tied on the archive's timestamp with the highest possible id, or newer, do not change the match.
     const row = (id: string, action: AuditEvent["action"], timestamp: string): AuditEvent => ({
       id,
-      actorId: liveOperatorId,
-      role: "operator",
+      actorId: liveAdminId,
+      role: "admin",
       action,
       recordId: current.sync.stableId,
       sourceClient: "iphone-sync",
@@ -383,7 +404,7 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
     const current = await syntheticCase();
     const tiedStore = new TiedAuditClockPostgresStore(databaseUrl!, pool);
     const sync = new CDLCaseSyncService(tiedStore, 100, 1_048_576);
-    const operator = { id: liveOperatorId, role: "operator" as const, authMode: "dev" as const };
+    const admin = { id: liveAdminId, role: "admin" as const, authMode: "dev" as const };
     const edited = { ...current, record: { ...current.record, priority: "urgent" as const } };
     const archive = { stableId: current.sync.stableId, baseSyncVersion: 2, clientUpdatedAt: new Date().toISOString(), operation: "archive" as const };
 
@@ -395,7 +416,7 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
           archive
         ]
       },
-      operator
+      admin
     );
     expect(first.accepted).toEqual([
       expect.objectContaining({ operation: "upsert", status: "updated", syncVersion: 2 }),
@@ -409,7 +430,7 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
     const ordered = await pool.query("SELECT id FROM audit_events WHERE record_id = $1 ORDER BY timestamp DESC, id DESC", [current.sync.stableId]);
     expect(ordered.rows.map((r: { id: string }) => r.id)).toEqual([updateRow.id, archiveRow.id]);
 
-    const retry = await sync.push({ clientId: "iphone-live-test", changes: [archive] }, operator);
+    const retry = await sync.push({ clientId: "iphone-live-test", changes: [archive] }, admin);
 
     expect(retry.conflicts).toEqual([]);
     expect(retry.accepted).toEqual([expect.objectContaining({ stableId: current.sync.stableId, status: "unchanged", syncVersion: 3 })]);
@@ -419,21 +440,21 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
   it("reports a conflict, not unchanged, when a legacy batch edit of the archived case lands before the phone archives that version", async () => {
     const current = await syntheticCase();
     const sync = new CDLCaseSyncService(store, 100, 1_048_576);
-    const operator = { id: liveOperatorId, role: "operator" as const, authMode: "dev" as const };
+    const admin = { id: liveAdminId, role: "admin" as const, authMode: "dev" as const };
     const archive = (baseSyncVersion: number) =>
       sync.push(
         {
           clientId: "iphone-live-test",
           changes: [{ stableId: current.sync.stableId, baseSyncVersion, clientUpdatedAt: new Date().toISOString(), operation: "archive" }]
         },
-        operator
+        admin
       );
 
     expect((await archive(1)).accepted).toEqual([expect.objectContaining({ status: "archived", syncVersion: 2 })]);
     const tombstoneCase = (await store.getCase(current.sync.stableId))!;
     const batch = await new CDLCaseService(store).batchSync(
       [{ ...tombstoneCase, record: { ...tombstoneCase.record, priority: "urgent" }, sync: { ...tombstoneCase.sync, baseSyncVersion: 2 } }],
-      operator
+      admin
     );
     expect(batch.accepted).toHaveLength(1);
     expect((await store.getCase(current.sync.stableId))!.sync).toMatchObject({
@@ -442,7 +463,7 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
       updatedAt: tombstoneCase.sync.updatedAt,
       updateSource: "iphone",
       sourceDeviceId: "iphone-live-test",
-      updatedByUserId: liveOperatorId
+      updatedByUserId: liveAdminId
     });
 
     const pushed = await archive(2);
@@ -460,7 +481,7 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
 
   it("treats a retry against a legacy iphone_sync_archive row without the client or version details as a conflict", async () => {
     const sync = new CDLCaseSyncService(store, 100, 1_048_576);
-    const operator = { id: liveOperatorId, role: "operator" as const, authMode: "dev" as const };
+    const admin = { id: liveAdminId, role: "admin" as const, authMode: "dev" as const };
     const seed = syntheticSeedCases[0];
 
     for (const changedFields of [["deletedAt"], ["deletedAt", "clientId:iphone-live-test"]]) {
@@ -480,14 +501,14 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
           deletedAt: archivedAt,
           updateSource: "iphone",
           sourceDeviceId: "iphone-live-test",
-          updatedByUserId: liveOperatorId
+          updatedByUserId: liveAdminId
         }
       });
       expect(legacy!.sync.deletedAt).toBe(archivedAt);
       await store.addAuditEvent({
         id: randomUUID(),
-        actorId: liveOperatorId,
-        role: "operator",
+        actorId: liveAdminId,
+        role: "admin",
         action: "iphone_sync_archive",
         recordId: stableId,
         sourceClient: "iphone-sync",
@@ -497,7 +518,7 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
 
       const pushed = await sync.push(
         { clientId: "iphone-live-test", changes: [{ stableId, baseSyncVersion: 1, clientUpdatedAt: new Date().toISOString(), operation: "archive" }] },
-        operator
+        admin
       );
 
       expect(pushed.accepted).toEqual([]);

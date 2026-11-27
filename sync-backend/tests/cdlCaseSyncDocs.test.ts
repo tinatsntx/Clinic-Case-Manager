@@ -30,9 +30,10 @@ describe("bidirectional CDL sync docs", () => {
 
     expect(contract).toContain("### Archive And Unarchive Authorization");
     expect(contract).toContain("| Web archive | `DELETE /v1/cdl-cases/:id` | `admin` |");
-    expect(contract).toContain("| iPhone archive | `POST /v1/sync/cdl-cases/push` with `operation: \"archive\"` | `operator`, `admin` |");
+    expect(contract).toContain("| iPhone archive | `POST /v1/sync/cdl-cases/push` with `operation: \"archive\"` | `admin` |");
     expect(contract).toContain("| Unarchive | `POST /v1/cdl-cases/:id/unarchive` | `admin` |");
-    expect(contract).toContain("Generic writes cannot change archive state.");
+    expect(contract).toContain("Generic writes ignore the supplied `sync.deletedAt`.");
+    expect(contract).toContain("### Archived Case Reads");
     expect(contract).toContain("`changedFields`: `[\"deletedAt\"]`");
     for (const action of ["soft_delete", "iphone_sync_archive", "soft_restore"]) {
       expect(contract).toContain(`\`${action}\``);

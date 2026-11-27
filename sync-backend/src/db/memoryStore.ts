@@ -7,6 +7,7 @@ import type { PendingReviewBatch, PendingReviewResolutionRequest } from "../vali
 import type { TaskItemEnvelope } from "../validation/taskItem";
 import {
   assertCaseArchiveTransitionAudit,
+  type AuditEventListOptions,
   type CaseArchiveTransition,
   type CaseAuditEventMatch,
   type CaseStore,
@@ -63,6 +64,13 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
   async getCase(stableId: string): Promise<CDLCaseSyncEnvelope | null> {
     const item = this.cases.get(stableId);
     return item ? clone(item) : null;
+  }
+
+  async listArchivedCaseIds(stableIds: string[]): Promise<string[]> {
+    const requested = new Set(stableIds);
+    return [...this.cases.values()]
+      .filter(({ sync }) => sync.deletedAt && requested.has(sync.stableId.toLowerCase()))
+      .map(({ sync }) => sync.stableId.toLowerCase());
   }
 
   private readonly caseSyncXids = new Map<string, bigint>();
@@ -160,10 +168,16 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
     this.auditEvents.push(clone(event));
   }
 
-  async listAuditEvents(recordId?: string): Promise<AuditEvent[]> {
+  async listAuditEvents(recordId?: string, options: AuditEventListOptions = {}): Promise<AuditEvent[]> {
     return this.auditEvents
       .filter((event) => !recordId || event.recordId === recordId)
+      .filter((event) => !options.action || event.action === options.action)
+      .filter((event) => {
+        const sync = this.cases.get(event.recordId)?.sync;
+        return !options.activeCasesOnly || sync?.deletedAt === null;
+      })
       .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+      .slice(0, options.limit)
       .map(clone);
   }
 

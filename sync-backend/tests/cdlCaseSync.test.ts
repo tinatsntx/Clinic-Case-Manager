@@ -506,13 +506,13 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
     const archived = await app.inject({
       method: "POST",
       url: "/v1/sync/cdl-cases/push",
-      headers: operatorHeaders,
+      headers: adminHeaders,
       payload: pushBody(archiveChange(current, 1))
     });
     const staleArchive = await app.inject({
       method: "POST",
       url: "/v1/sync/cdl-cases/push",
-      headers: operatorHeaders,
+      headers: adminHeaders,
       payload: pushBody(archiveChange(other, 1))
     });
     const pull = await app.inject({
@@ -1216,7 +1216,7 @@ class WebAdminArchiveBeforePhoneStore extends MemoryCaseStore {
 }
 
 describe("iPhone CDL case archive transition", () => {
-  async function push(app: ReturnType<typeof appWithStore>, change: Record<string, unknown>, headers = operatorHeaders) {
+  async function push(app: ReturnType<typeof appWithStore>, change: Record<string, unknown>, headers = adminHeaders) {
     return app.inject({ method: "POST", url: "/v1/sync/cdl-cases/push", headers, payload: pushBody(change) });
   }
 
@@ -1238,17 +1238,17 @@ describe("iPhone CDL case archive transition", () => {
     const store = new MemoryCaseStore([envelope(1), envelope(2)]);
     const app = appWithStore(store);
 
-    const byOperator = await push(app, archiveChange(envelope(1), 1));
+    const firstArchive = await push(app, archiveChange(envelope(1), 1));
     const byAdmin = await push(app, archiveChange(envelope(2), 1), adminHeaders);
 
-    expect(byOperator.json().accepted[0]).toMatchObject({ stableId: uuid(1), status: "archived", syncVersion: 2 });
+    expect(firstArchive.json().accepted[0]).toMatchObject({ stableId: uuid(1), status: "archived", syncVersion: 2 });
     expect(byAdmin.json().accepted[0]).toMatchObject({ stableId: uuid(2), status: "archived", syncVersion: 2 });
-    const tombstone = byOperator.json().accepted[0].tombstone;
+    const tombstone = firstArchive.json().accepted[0].tombstone;
     expect(await caseHistory(store, uuid(1))).toEqual([
       expect.objectContaining({
         action: "iphone_sync_archive",
-        actorId: "synthetic-operator",
-        role: "operator",
+        actorId: "synthetic-admin",
+        role: "admin",
         sourceClient: "iphone-sync",
         timestamp: tombstone.updatedAt,
         changedFields: ["deletedAt", "baseSyncVersion:1", "syncVersion:2", "clientId:iphone-test-device"]
@@ -1261,7 +1261,7 @@ describe("iPhone CDL case archive transition", () => {
     expect((await store.getCase(uuid(1)))!.sync).toMatchObject({
       updateSource: "iphone",
       sourceDeviceId: "iphone-test-device",
-      updatedByUserId: "synthetic-operator"
+      updatedByUserId: "synthetic-admin"
     });
     await app.close();
   });
@@ -1373,7 +1373,7 @@ describe("iPhone CDL case archive transition", () => {
       app.inject({
         method: "POST",
         url: "/v1/sync/cdl-cases/push",
-        headers: operatorHeaders,
+        headers: adminHeaders,
         payload: { clientId, changes: [archiveChange(envelope(1), 1)] }
       });
 
@@ -1399,7 +1399,7 @@ describe("iPhone CDL case archive transition", () => {
     const other = await app.inject({
       method: "POST",
       url: "/v1/sync/cdl-cases/push",
-      headers: operatorHeaders,
+      headers: adminHeaders,
       payload: { clientId: "iphone-other-device", changes: [archiveChange(envelope(1), 1)] }
     });
 
@@ -1420,11 +1420,11 @@ describe("iPhone CDL case archive transition", () => {
     const app = appWithStore(store);
 
     const first = await push(app, archiveChange(envelope(1), 1));
-    const asAdmin = await push(app, archiveChange(envelope(1), 1), adminHeaders);
+    const asOtherAdmin = await push(app, archiveChange(envelope(1), 1), { ...adminHeaders, "x-dev-user": "synthetic-other-admin" });
 
     expect(first.json().accepted[0].status).toBe("archived");
-    expect(asAdmin.json().accepted).toEqual([]);
-    expect(asAdmin.json().conflicts).toEqual([expect.objectContaining({ stableId: uuid(1), reason: "backend_deleted" })]);
+    expect(asOtherAdmin.json().accepted).toEqual([]);
+    expect(asOtherAdmin.json().conflicts).toEqual([expect.objectContaining({ stableId: uuid(1), reason: "backend_deleted" })]);
     expect((await caseHistory(store, uuid(1))).map((event) => event.action).sort()).toEqual(["iphone_sync_archive", "iphone_sync_conflict"]);
     await app.close();
   });
@@ -1441,7 +1441,7 @@ describe("iPhone CDL case archive transition", () => {
     const batch = await app.inject({
       method: "POST",
       url: "/v1/sync/cdl-cases/batch",
-      headers: operatorHeaders,
+      headers: adminHeaders,
       payload: { cases: [{ ...tombstoneCase, record: { ...tombstoneCase.record, priority: "urgent" }, sync: { ...tombstoneCase.sync, baseSyncVersion: 2 } }] }
     });
     expect(batch.json().accepted).toHaveLength(1);
@@ -1454,7 +1454,7 @@ describe("iPhone CDL case archive transition", () => {
       updatedAt: tombstoneCase.sync.updatedAt,
       updateSource: "iphone",
       sourceDeviceId: "iphone-test-device",
-      updatedByUserId: "synthetic-operator"
+      updatedByUserId: "synthetic-admin"
     });
 
     const response = await push(app, archiveChange(edited, 2));
@@ -1490,7 +1490,7 @@ describe("iPhone CDL case archive transition", () => {
       const first = await app.inject({
         method: "POST",
         url: "/v1/sync/cdl-cases/push",
-        headers: operatorHeaders,
+        headers: adminHeaders,
         payload: { clientId: "iphone-test-device", changes: [upsertChange(edited, 1), archiveChange(edited, 2)] }
       });
       expect(first.json().accepted).toEqual([

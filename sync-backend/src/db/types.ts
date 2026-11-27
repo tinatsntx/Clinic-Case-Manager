@@ -46,6 +46,12 @@ export interface CaseAuditEventMatch {
   changedFields: readonly string[];
 }
 
+export interface AuditEventListOptions {
+  activeCasesOnly?: boolean;
+  action?: AuditAction;
+  limit?: number;
+}
+
 export interface CaseSyncPosition {
   xid: string;
   stableId: string;
@@ -69,6 +75,7 @@ export interface CaseSyncPage {
 export interface CaseStore {
   listCases(includeDeleted?: boolean): Promise<CDLCaseSyncEnvelope[]>;
   getCase(stableId: string): Promise<CDLCaseSyncEnvelope | null>;
+  listArchivedCaseIds(stableIds: string[]): Promise<string[]>;
   saveCase(envelope: CDLCaseSyncEnvelope, options?: SaveCaseOptions): Promise<CDLCaseSyncEnvelope | null>;
   /**
    * The only write that changes a case's archive state (`sync.deletedAt`). One version-checked
@@ -84,7 +91,7 @@ export interface CaseStore {
   casesSince(since?: string): Promise<CDLCaseSyncEnvelope[]>;
   readCaseSyncPage(options: CaseSyncPageOptions): Promise<CaseSyncPage>;
   addAuditEvent(event: AuditEvent): Promise<void>;
-  listAuditEvents(recordId?: string): Promise<AuditEvent[]>;
+  listAuditEvents(recordId?: string, options?: AuditEventListOptions): Promise<AuditEvent[]>;
   /**
    * The audit event for one record with this `action` and `actorId` whose `changedFields` contain
    * every entry of `changedFields`, or null. The match does not depend on audit timestamp order

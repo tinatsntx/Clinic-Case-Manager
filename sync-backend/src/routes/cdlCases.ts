@@ -37,11 +37,13 @@ export function registerCDLCaseRoutes(
   service: CDLCaseService
 ): void {
   app.get("/v1/cdl-cases", { preHandler: requireRole(config, "viewer") }, async (_request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
     const data = await service.listCases();
     return reply.send({ data });
   });
 
   app.get("/v1/cdl-cases/:id", { preHandler: requireRole(config, "viewer") }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
     try {
       const { id } = idParamsSchema.parse(request.params);
       return reply.send(await service.getCase(id));
@@ -94,9 +96,10 @@ export function registerCDLCaseRoutes(
   );
 
   app.get("/v1/sync/cdl-cases", { preHandler: requireRole(config, "viewer") }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
     try {
       const query = sinceQuerySchema.parse(request.query);
-      const data = await service.casesSince(query.since);
+      const data = await service.casesSince(request.actor!, query.since);
       return reply.send({ data, serverTime: new Date().toISOString() });
     } catch (error) {
       return handleRouteError(error, reply);
@@ -117,18 +120,20 @@ export function registerCDLCaseRoutes(
   );
 
   app.get("/v1/audit/cdl-cases/:id", { preHandler: requireRole(config, "viewer") }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
     try {
       const { id } = idParamsSchema.parse(request.params);
-      return reply.send({ data: await service.auditForCase(id) });
+      return reply.send({ data: await service.auditForCase(id, request.actor!) });
     } catch (error) {
       return handleRouteError(error, reply);
     }
   });
 
   app.get("/v1/audit/cdl-cases", { preHandler: requireRole(config, "viewer") }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
     try {
       const { limit } = conflictAuditQuerySchema.parse(request.query ?? {});
-      return reply.send({ data: await service.recentSyncConflictAudit(limit) });
+      return reply.send({ data: await service.recentSyncConflictAudit(limit, request.actor!) });
     } catch (error) {
       return handleRouteError(error, reply);
     }

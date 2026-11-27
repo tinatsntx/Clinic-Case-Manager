@@ -14,6 +14,7 @@ import type { TaskItemEnvelope } from "../validation/taskItem";
 import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
 import {
   assertCaseArchiveTransitionAudit,
+  type AuditEventListOptions,
   type CaseArchiveTransition,
   type CaseAuditEventMatch,
   type CaseStore,
@@ -655,6 +656,14 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     return result.rows[0] ? rowToEnvelope(result.rows[0]) : null;
   }
 
+  async listArchivedCaseIds(stableIds: string[]): Promise<string[]> {
+    const result = await this.pool.query(
+      "SELECT stable_id FROM cdl_cases WHERE stable_id = ANY($1::uuid[]) AND deleted_at IS NOT NULL",
+      [stableIds]
+    );
+    return result.rows.map((row) => String(row.stable_id));
+  }
+
   async saveCase(envelope: CDLCaseSyncEnvelope, options: SaveCaseOptions = {}): Promise<CDLCaseSyncEnvelope | null> {
     const record = envelope.record;
     const sync = envelope.sync;
@@ -1035,12 +1044,17 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     );
   }
 
-  async listAuditEvents(recordId?: string): Promise<AuditEvent[]> {
+  async listAuditEvents(recordId?: string, options: AuditEventListOptions = {}): Promise<AuditEvent[]> {
     const result = await this.pool.query(
-      `SELECT * FROM audit_events
-       WHERE ($1::uuid IS NULL OR record_id = $1)
-       ORDER BY timestamp DESC`,
-      [recordId ?? null]
+      `SELECT a.* FROM audit_events a
+       WHERE ($1::uuid IS NULL OR a.record_id = $1)
+         AND ($2::text IS NULL OR a.action = $2)
+         AND (NOT $3::boolean OR EXISTS (
+           SELECT 1 FROM cdl_cases c WHERE c.stable_id = a.record_id AND c.deleted_at IS NULL
+         ))
+       ORDER BY a.timestamp DESC
+       LIMIT $4::integer`,
+      [recordId ?? null, options.action ?? null, options.activeCasesOnly ?? false, options.limit ?? null]
     );
     return result.rows.map(rowToAuditEvent);
   }

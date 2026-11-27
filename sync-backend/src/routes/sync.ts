@@ -138,7 +138,8 @@ export function registerSyncRoutes(
     if (!(await authorize(request, reply, "viewer"))) {
       return;
     }
-    return reply.send({ snapshot: await syncService.getIPhoneDashboardSnapshot() });
+    return reply.header("Cache-Control", "private, no-store")
+      .send({ snapshot: await syncService.getIPhoneDashboardSnapshot(request.actor!) });
   });
 
   app.put("/v1/sync/iphone-dashboard", async (request, reply) => {

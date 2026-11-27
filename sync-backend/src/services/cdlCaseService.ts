@@ -9,6 +9,7 @@ import type {
   UpdateSource
 } from "../types";
 import type { CaseArchiveTransitionKind, CaseStore } from "../db/types";
+import { archivedCaseMarker } from "./archivedCaseMarker";
 
 export class NotFoundError extends Error {}
 
@@ -16,7 +17,7 @@ export class ForbiddenError extends Error {}
 
 /** Archive role matrix (docs/web-sync/data-contract-v1.md, "Archive And Unarchive Authorization"). */
 export const webArchiveRoles: readonly Role[] = ["admin"];
-export const iphoneArchiveRoles: readonly Role[] = ["operator", "admin"];
+export const iphoneArchiveRoles: readonly Role[] = ["admin"];
 export const unarchiveRoles: readonly Role[] = ["admin"];
 
 function assertActorRole(actor: Actor, allowed: readonly Role[]): void {
@@ -133,17 +134,18 @@ function sourceClientFor(envelope: CDLCaseSyncEnvelope): string {
 
 function conflictFor(
   current: CDLCaseSyncEnvelope,
-  attempted: CDLCaseSyncEnvelope
+  attempted: CDLCaseSyncEnvelope,
+  actor: Actor
 ): SyncConflictResponse {
-  const conflictingFields = changedRecordFields(current.record, attempted.record);
+  const archived = hiddenFromActor(current, actor) ? archivedCaseMarker(current) : null;
   return {
     code: "sync_conflict",
     stableId: current.sync.stableId,
     serverSyncVersion: current.sync.syncVersion,
     clientBaseSyncVersion: attempted.sync.baseSyncVersion,
-    conflictingFields,
-    serverRecord: current,
-    attemptedRecord: attempted,
+    conflictingFields: archived ? ["deletedAt"] : changedRecordFields(current.record, attempted.record),
+    serverRecord: archived ?? current,
+    attemptedRecord: archived ?? attempted,
     resolutionRequired: true
   };
 }
@@ -174,9 +176,13 @@ function archiveTransitionConflict(
   };
 }
 
-function assertFreshBase(current: CDLCaseSyncEnvelope, attempted: CDLCaseSyncEnvelope): void {
+function hiddenFromActor(current: CDLCaseSyncEnvelope, actor: Actor): boolean {
+  return actor.role !== "admin" && current.sync.deletedAt !== null;
+}
+
+function assertFreshBase(current: CDLCaseSyncEnvelope, attempted: CDLCaseSyncEnvelope, actor: Actor): void {
   if (attempted.sync.baseSyncVersion !== current.sync.syncVersion) {
-    throw new SyncConflictError(conflictFor(current, attempted));
+    throw new SyncConflictError(conflictFor(current, attempted, actor));
   }
 }
 
@@ -198,10 +204,16 @@ export class CDLCaseService {
   async createCase(input: CDLCaseSyncEnvelope, actor: Actor): Promise<CDLCaseSyncEnvelope> {
     const current = await this.store.getCase(input.sync.stableId);
     if (current) {
-      assertFreshBase(current, input);
+      if (hiddenFromActor(current, actor)) {
+        throw new NotFoundError("Case not found.");
+      }
+      assertFreshBase(current, input, actor);
       return this.persistUpdatedCase(current, input, actor, "update");
     }
+    return this.insertCase(input, actor);
+  }
 
+  private async insertCase(input: CDLCaseSyncEnvelope, actor: Actor): Promise<CDLCaseSyncEnvelope> {
     const timestamp = input.sync.updatedAt || nowIso();
     const created: CDLCaseSyncEnvelope = {
       ...input,
@@ -219,7 +231,7 @@ export class CDLCaseService {
     const saved = await this.store.saveCase(created);
     if (!saved) {
       const latest = await this.store.getCase(created.sync.stableId);
-      throw new SyncConflictError(conflictFor(latest ?? created, input));
+      throw new SyncConflictError(conflictFor(latest ?? created, input, actor));
     }
     await this.store.addAuditEvent(
       auditEvent(actor, "create", saved.sync.stableId, sourceClientFor(saved), changedRecordFields(null, saved.record))
@@ -235,7 +247,7 @@ export class CDLCaseService {
     if (!current || current.sync.deletedAt) {
       throw new NotFoundError("Case not found.");
     }
-    assertFreshBase(current, input);
+    assertFreshBase(current, input, actor);
     return this.persistUpdatedCase(current, input, actor, "update");
   }
 
@@ -259,7 +271,7 @@ export class CDLCaseService {
   }
 
   /**
-   * iPhone push `archive`. Operator or admin; audited as iphone_sync_archive. Archives only the
+   * Admin iPhone push `archive`. Audited as iphone_sync_archive. Archives only the
    * exact `baseSyncVersion` the caller already compared against: it never rereads and archives a
    * newer version. Returns null (and writes no audit row) when that version is no longer current
    * or the case is no longer active.
@@ -310,8 +322,9 @@ export class CDLCaseService {
     return this.transitionOrConflict(current, request);
   }
 
-  async casesSince(since?: string): Promise<CDLCaseSyncEnvelope[]> {
-    return this.store.casesSince(since);
+  async casesSince(actor: Actor, since?: string): Promise<CDLCaseSyncEnvelope[]> {
+    const cases = await this.store.casesSince(since);
+    return cases.map((item) => hiddenFromActor(item, actor) ? archivedCaseMarker(item) : item);
   }
 
   async batchSync(
@@ -322,13 +335,19 @@ export class CDLCaseService {
     const conflicts: SyncConflictResponse[] = [];
 
     for (const item of cases) {
-      const current = await this.store.getCase(item.sync.stableId);
       try {
+        const current = await this.store.getCase(item.sync.stableId);
         if (current) {
-          assertFreshBase(current, item);
+          if (hiddenFromActor(current, actor)) {
+            conflicts.push(conflictFor(current, item, actor));
+            continue;
+          }
+          assertFreshBase(current, item, actor);
           accepted.push(await this.persistUpdatedCase(current, item, actor, "batch_update"));
         } else {
-          accepted.push(await this.createCase(item, actor));
+          // Insert against the same observation so a concurrent create/archive cannot turn
+          // this row into an upsert against an archived record.
+          accepted.push(await this.insertCase(item, actor));
         }
       } catch (error) {
         if (error instanceof SyncConflictError) {
@@ -342,13 +361,16 @@ export class CDLCaseService {
     return { accepted, conflicts };
   }
 
-  async auditForCase(recordId: string): Promise<AuditEvent[]> {
-    return this.store.listAuditEvents(recordId);
+  async auditForCase(recordId: string, actor: Actor): Promise<AuditEvent[]> {
+    return this.store.listAuditEvents(recordId, { activeCasesOnly: actor.role !== "admin" });
   }
 
-  async recentSyncConflictAudit(limit: number): Promise<AuditEvent[]> {
-    const events = await this.store.listAuditEvents();
-    return events.filter((event) => event.action === "iphone_sync_conflict").slice(0, limit);
+  async recentSyncConflictAudit(limit: number, actor: Actor): Promise<AuditEvent[]> {
+    return this.store.listAuditEvents(undefined, {
+      action: "iphone_sync_conflict",
+      activeCasesOnly: actor.role !== "admin",
+      limit
+    });
   }
 
   private async applyArchiveTransition(
@@ -416,7 +438,7 @@ export class CDLCaseService {
     const saved = await this.store.saveCase(updated, { expectedSyncVersion: current.sync.syncVersion });
     if (!saved) {
       const latest = await this.store.getCase(current.sync.stableId);
-      throw new SyncConflictError(conflictFor(latest ?? current, input));
+      throw new SyncConflictError(conflictFor(latest ?? current, input, actor));
     }
     await this.store.addAuditEvent(
       auditEvent(actor, action, saved.sync.stableId, sourceClientFor(saved), changedFields)

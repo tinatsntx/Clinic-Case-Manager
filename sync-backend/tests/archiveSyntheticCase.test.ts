@@ -54,7 +54,11 @@ describe("archive synthetic admin repair", () => {
     expect(result.deletedAt).toEqual(expect.any(String));
     expect(result.auditEvents).toBe(1);
     await expect(service.getCase(result.stableId)).rejects.toThrow();
-    const audit = await service.auditForCase(result.stableId);
+    const audit = await service.auditForCase(result.stableId, {
+      id: "synthetic-admin-repair",
+      role: "admin",
+      authMode: "dev"
+    });
     expect(audit).toHaveLength(1);
     expect(audit[0]).toMatchObject({
       action: "soft_delete",

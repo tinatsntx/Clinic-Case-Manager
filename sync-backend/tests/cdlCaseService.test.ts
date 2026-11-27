@@ -143,7 +143,7 @@ describe("CDLCaseService archive transitions", () => {
       await expect(service.softDeleteCase(uuid(1), actorFor(role))).rejects.toBeInstanceOf(ForbiddenError);
       await expect(service.unarchiveCase(uuid(1), 1, actorFor(role))).rejects.toBeInstanceOf(ForbiddenError);
     }
-    for (const role of ["caseproof_tester", "viewer"] as const) {
+    for (const role of ["caseproof_tester", "viewer", "operator"] as const) {
       await expect(service.archiveCaseFromIPhone(uuid(1), 1, actorFor(role), "iphone-test")).rejects.toBeInstanceOf(
         ForbiddenError
       );
@@ -151,9 +151,7 @@ describe("CDLCaseService archive transitions", () => {
     expect((await store.getCase(uuid(1)))!.sync).toMatchObject({ syncVersion: 1, deletedAt: null });
     expect(await store.listAuditEvents()).toEqual([]);
 
-    const byOperator = await service.archiveCaseFromIPhone(uuid(1), 1, actorFor("operator"), "iphone-test");
     const byAdmin = await service.archiveCaseFromIPhone(uuid(2), 1, actorFor("admin"), "iphone-test");
-    expect(byOperator!.sync.deletedAt).toEqual(expect.any(String));
     expect(byAdmin!.sync.deletedAt).toEqual(expect.any(String));
   });
 
@@ -280,11 +278,11 @@ describe("CDLCaseService archive transitions", () => {
     const store = new MemoryCaseStore([envelope(1, { sync: { syncVersion: 4, baseSyncVersion: 3 } })]);
     const service = new CDLCaseService(store);
 
-    expect(await service.archiveCaseFromIPhone(uuid(1), 3, actorFor("operator"), "iphone-test")).toBeNull();
+    expect(await service.archiveCaseFromIPhone(uuid(1), 3, actorFor("admin"), "iphone-test")).toBeNull();
     expect((await store.getCase(uuid(1)))!.sync).toMatchObject({ syncVersion: 4, deletedAt: null });
     expect(await store.listAuditEvents()).toEqual([]);
 
-    const archived = await service.archiveCaseFromIPhone(uuid(1), 4, actorFor("operator"), "iphone-test");
+    const archived = await service.archiveCaseFromIPhone(uuid(1), 4, actorFor("admin"), "iphone-test");
     expect(archived!.sync).toMatchObject({
       syncVersion: 5,
       baseSyncVersion: 4,
@@ -294,14 +292,14 @@ describe("CDLCaseService archive transitions", () => {
     expect(await store.listAuditEvents(uuid(1))).toEqual([
       expect.objectContaining({
         action: "iphone_sync_archive",
-        actorId: "synthetic-operator",
-        role: "operator",
+        actorId: "synthetic-admin",
+        role: "admin",
         sourceClient: "iphone-sync",
         timestamp: archived!.sync.updatedAt,
         changedFields: ["deletedAt", "baseSyncVersion:4", "syncVersion:5", "clientId:iphone-test"]
       })
     ]);
-    expect(await service.archiveCaseFromIPhone(uuid(1), 4, actorFor("operator"), "iphone-test")).toBeNull();
+    expect(await service.archiveCaseFromIPhone(uuid(1), 4, actorFor("admin"), "iphone-test")).toBeNull();
     expect(await store.listAuditEvents(uuid(1))).toHaveLength(1);
   });
 
@@ -310,7 +308,7 @@ describe("CDLCaseService archive transitions", () => {
     const service = new CDLCaseService(store);
 
     await expect(service.softDeleteCase(uuid(1), actorFor("admin"))).rejects.toThrow("synthetic audit insert failure");
-    await expect(service.archiveCaseFromIPhone(uuid(1), 1, actorFor("operator"), "iphone-test")).rejects.toThrow(
+    await expect(service.archiveCaseFromIPhone(uuid(1), 1, actorFor("admin"), "iphone-test")).rejects.toThrow(
       "synthetic audit insert failure"
     );
     expect((await store.getCase(uuid(1)))!.sync).toMatchObject({ syncVersion: 1, deletedAt: null });
@@ -391,7 +389,12 @@ describe("CDLCaseService generic writes carry archive state forward", () => {
     });
   }
 
-  for (const [label, write, action] of activeWritePaths.slice(1)) {
+  const admin = actorFor("admin");
+  const archivedWritePaths: typeof activeWritePaths = [
+    ["admin POST for an existing ID", (service, item) => service.createCase(item, admin), "update"],
+    ["admin legacy batch", (service, item) => service.batchSync([item], admin), "batch_update"]
+  ];
+  for (const [label, write, action] of archivedWritePaths) {
     it(`${label} cannot unarchive an archived case by supplying a null deletedAt`, async () => {
       const { store, service, archived } = await archivedStore();
 

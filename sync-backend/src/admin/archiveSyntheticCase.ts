@@ -55,28 +55,28 @@ export async function archiveSyntheticCase(
   }
 
   const target = matches[0] as CDLCaseSyncEnvelope;
+  const actor: Actor = options.actor ?? {
+    id: "synthetic-admin-repair",
+    role: "admin",
+    authMode: "oidc"
+  };
   if (options.dryRun) {
     return {
       dryRun: true,
       stableId: target.sync.stableId,
       syncVersion: target.sync.syncVersion,
       deletedAt: target.sync.deletedAt,
-      auditEvents: (await service.auditForCase(target.sync.stableId)).length
+      auditEvents: (await service.auditForCase(target.sync.stableId, actor)).length
     };
   }
 
-  const actor: Actor = options.actor ?? {
-    id: "synthetic-admin-repair",
-    role: "admin",
-    authMode: "oidc"
-  };
   const archived = await service.softDeleteCase(target.sync.stableId, actor);
   return {
     dryRun: false,
     stableId: archived.sync.stableId,
     syncVersion: archived.sync.syncVersion,
     deletedAt: archived.sync.deletedAt,
-    auditEvents: (await service.auditForCase(archived.sync.stableId)).length
+    auditEvents: (await service.auditForCase(archived.sync.stableId, actor)).length
   };
 }
 

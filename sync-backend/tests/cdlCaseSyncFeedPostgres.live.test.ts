@@ -56,6 +56,8 @@ describe.skipIf(!databaseUrl)("PostgreSQL case sync feed epoch and xmax", () => 
     await runMigrations(testUrl);
     await runMigrations(testUrl);
     pool = new Pool({ connectionString: url.href, connectionTimeoutMillis: 5_000, statement_timeout: 15_000 });
+    // Teardown terminates any connection still open on the disposable database; that is expected.
+    pool.on("error", () => {});
     store = new PostgresCaseStore(url.href, pool);
     service = new CDLCaseSyncService(store, 100, 1_048_576);
   }, 60_000);
@@ -65,7 +67,15 @@ describe.skipIf(!databaseUrl)("PostgreSQL case sync feed epoch and xmax", () => 
       await pool?.end();
     } finally {
       try {
-        if (created) await bootstrap!.query(`DROP DATABASE ${database} WITH (FORCE)`);
+        if (created) {
+          try {
+            // Plain DROP first, so no live connection is terminated when the pools closed cleanly.
+            await bootstrap!.query(`DROP DATABASE ${database}`);
+          } catch (error) {
+            if ((error as { code?: string }).code !== "55006") throw error;
+            await bootstrap!.query(`DROP DATABASE ${database} WITH (FORCE)`);
+          }
+        }
       } finally {
         try {
           if (roleCreated) await bootstrap!.query(`DROP ROLE ${runtimeRole}`);
@@ -239,6 +249,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL case sync feed epoch and xmax", () => 
       connectionTimeoutMillis: 5_000,
       statement_timeout: 10_000
     });
+    runtime.on("error", () => {});
     const item = freshCase();
     try {
       expect((await runtime.query(`

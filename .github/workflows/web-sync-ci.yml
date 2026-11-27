@@ -290,7 +290,10 @@ jobs:
       # optional tracking responding and unavailable, both refresh and see the
       # status and history. Runs in Google Chrome against the reset stack, so
       # its backend activity lands in the final log review below.
+      # It also runs when an earlier CaseProof trial step failed (not when the run
+      # was cancelled), so a CaseProof failure never hides the required clinic check.
       - name: Ensure Google Chrome stable channel
+        if: ${{ !cancelled() }}
         working-directory: web
         shell: bash
         run: |
@@ -302,6 +305,7 @@ jobs:
           /opt/google/chrome/chrome --version
 
       - name: Exercise clinic desk loop in Chrome
+        if: ${{ !cancelled() }}
         working-directory: web
         env:
           CLINIC_DESK_LOOP_BROWSER_CHANNEL: chrome

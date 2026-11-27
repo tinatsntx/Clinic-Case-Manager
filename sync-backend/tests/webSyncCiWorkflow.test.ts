@@ -94,7 +94,10 @@ describe("web sync CI synthetic staging log privacy gate", () => {
     for (const block of [chromeBlock, deskLoopBlock]) {
       expect(block).toContain("working-directory: web");
       expect(block).not.toContain("continue-on-error");
-      expect(block).not.toMatch(/\n\s+if:/u);
+      // The only allowed condition makes the required step run even after an earlier CaseProof
+      // failure. Nothing may make it conditional on earlier success or soften its result.
+      expect(block).toContain("if: ${{ !cancelled() }}");
+      expect(block.replace("if: ${{ !cancelled() }}", "")).not.toMatch(/\n\s+if:/u);
       expect(block).not.toContain("|| true");
     }
     expect(chromeBlock).toContain("npx playwright install --with-deps chrome");

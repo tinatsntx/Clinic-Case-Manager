@@ -579,27 +579,44 @@ describe("read-only migration ledger verification", () => {
     expect(harness.createPool).not.toHaveBeenCalled();
   });
 
-  it("bounds query failures and still rolls back and releases resources", async () => {
+  it("bounds query failures and destroys the failed connection", async () => {
     const harness = migrationHarness();
     harness.query.mockResolvedValueOnce({ rows: [] })
       .mockRejectedValueOnce(new Error(`SELECT sensitive_column; ${databaseUrl}`));
     await expect(verifyMigrationLedgerReadOnly(databaseUrl, { createPool: harness.createPool }))
       .resolves.toEqual({ matched: 0, pending: 0, mismatch: "verification_failed" });
-    expect(harness.query).toHaveBeenLastCalledWith("ROLLBACK");
-    expect(harness.release).toHaveBeenCalledOnce();
+    expect(harness.query).toHaveBeenLastCalledWith(expect.stringContaining("AS columns_valid"));
+    expect(harness.release).toHaveBeenCalledExactlyOnceWith(true);
     expect(harness.end).toHaveBeenCalledOnce();
   });
 
+  it.each([["npm flag", [], "true"], ["old verify argument", ["--verify"], undefined]] as const)(
+    "refuses the %s at the mutating entry point",
+    (_, args, npmVerify) => {
+      const env = { ...process.env, DATABASE_URL: databaseUrl };
+      delete env.npm_config_verify;
+      if (npmVerify !== undefined) env.npm_config_verify = npmVerify;
+      const result = spawnSync(process.execPath, [
+        "--import", "tsx", resolve(process.cwd(), "src", "db", "migrate.ts"), ...args
+      ], { cwd: process.cwd(), encoding: "utf8", timeout: 15_000, env });
+
+      expect(result.status).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr.trim()).toBe("Usage: npm run migrate. For a read-only check, use npm run migrate:verify.");
+    }
+  );
 
   it("fails with a bounded label when the verifier has no database URL", () => {
-    const directory = migrationDirectory({ "empty.env": "" });
+    const directory = migrationDirectory({ ".env": `DATABASE_URL=${databaseUrl}\n` });
+    const env = { ...process.env, DOTENV_CONFIG_PATH: join(directory, ".env") };
+    delete env.DATABASE_URL;
     const result = spawnSync(process.execPath, [
-      "--import", "tsx", resolve(process.cwd(), "src", "db", "migrate.ts"), "--verify"
+      "--import", require.resolve("tsx"), resolve(process.cwd(), "src", "db", "verifyLedger.ts")
     ], {
-      cwd: process.cwd(),
+      cwd: directory,
       encoding: "utf8",
       timeout: 15_000,
-      env: { ...process.env, DATABASE_URL: "", DOTENV_CONFIG_PATH: join(directory, "empty.env") }
+      env
     });
 
     expect(result.status).toBe(1);
@@ -607,11 +624,24 @@ describe("read-only migration ledger verification", () => {
     expect(result.stderr.trim()).toBe("matched=0 pending=0 mismatch=database_url_required");
   });
 
-  it("prints counts or one bounded mismatch label from the CLI", () => {
+  it("applies connection safeguards and prints only bounded output, including on timeout", () => {
     const mockDriver = migrationDirectory({
       "mock-pg.cjs": `
         const pg = require(${JSON.stringify(require.resolve("pg"))});
+        const assert = require("node:assert/strict");
         pg.Pool = class {
+          constructor(config) {
+            assert.equal(config.connectionTimeoutMillis, 10_000);
+            assert.equal(config.query_timeout, 20_000);
+            assert.equal(config.statement_timeout, 15_000);
+            assert.equal(config.lock_timeout, 2_000);
+            assert.equal(config.idle_in_transaction_session_timeout, 30_000);
+            assert.equal(config.keepAlive, true);
+            const url = new URL(config.connectionString);
+            assert.equal(url.port, "5432");
+            assert.equal(url.searchParams.get("query_timeout"), null);
+            assert.equal(url.searchParams.get("application_name"), "fictional_client");
+          }
           async connect() {
             return {
               async query(sql) {
@@ -622,7 +652,7 @@ describe("read-only migration ledger verification", () => {
                 }] };
                 if (sql.trim().startsWith("SELECT version, filename, checksum_sha256")) {
                   if (process.env.CCM_TEST_FAIL_READ === "1") {
-                    throw new Error("SELECT sensitive_column; " + process.env.DATABASE_URL);
+                    throw Object.assign(new Error("lock timeout: " + process.env.DATABASE_URL), { code: "55P03" });
                   }
                   return { rows: ${JSON.stringify(manifest.slice(0, 42))} };
                 }
@@ -635,25 +665,32 @@ describe("read-only migration ledger verification", () => {
         };
       `
     });
+    const fingerprint = createHash("sha256")
+      .update(JSON.stringify(["127.0.0.1", "5432", "fictional_db"])).digest("hex");
     for (const failRead of ["0", "1"]) {
       const result = spawnSync(process.execPath, [
         "--require", join(mockDriver, "mock-pg.cjs"), "--import", "tsx",
-        resolve(process.cwd(), "src", "db", "migrate.ts"), "--verify"
+        resolve(process.cwd(), "src", "db", "verifyLedger.ts")
       ], {
         cwd: process.cwd(),
         encoding: "utf8",
         timeout: 15_000,
-        env: { ...process.env, DATABASE_URL: databaseUrl, CCM_TEST_FAIL_READ: failRead }
+        env: {
+          ...process.env,
+          DATABASE_URL: `${databaseUrl.replace(":1/", "/")}?application_name=fictional_client&query_timeout=0`,
+          PGPORT: "6543",
+          CCM_TEST_FAIL_READ: failRead
+        }
       });
 
       if (failRead === "0") {
         expect(result.status).toBe(0);
-        expect(result.stdout.trim()).toBe("matched=42 pending=1");
+        expect(result.stdout.trim()).toBe(`matched=42 pending=1 target=sha256:${fingerprint}`);
         expect(result.stderr).toBe("");
       } else {
         expect(result.status).toBe(1);
         expect(result.stdout).toBe("");
-        expect(result.stderr.trim()).toBe("matched=0 pending=0 mismatch=verification_failed");
+        expect(result.stderr.trim()).toBe(`matched=0 pending=0 target=sha256:${fingerprint} mismatch=verification_failed`);
       }
     }
   });

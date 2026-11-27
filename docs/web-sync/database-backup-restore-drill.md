@@ -166,7 +166,7 @@ Verification must confirm:
 
 **Specified, not yet implemented (IP-02, BE-11 and BE-12).** Keep sync and clinic writes paused through restore verification. PostgreSQL xid positions held by phones can be ahead of a point-in-time restore. A logical restore into another cluster can also leave case rows stamped with future xids.
 
-Before reopening writes, the planned rebaseline command will restamp active and archived rows and publish a new `feedEpoch` in the same transaction. Rehearse that each record and tombstone can be read from a full pull, that a future cursor returns 410 `cursor_reset`, and that phones on IP-02 recover once and retain pending work. The phone must complete a safe full pull before resuming incremental sync or sending queued changes. Lower restored versions and phone-held cases require reconciliation under the [cursor recovery contract](data-contract-v1.md#cursor-recovery-and-restore). Until this is available and rehearsed, keep connected phone sync paused after a restore.
+Before reopening writes, the planned rebaseline command will restamp active and archived rows and publish a new `feedEpoch` in the same transaction. Rehearse that each record and tombstone can be read from a full pull, that a future cursor returns 410 `cursor_reset`, that a stale-epoch push returns 410 `cursor_reset` before applying items, and that phones on IP-02 recover once and retain pending work. The phone must complete a safe full pull before resuming incremental sync or sending queued changes. Lower restored versions and phone-held cases require reconciliation under the [cursor recovery contract](data-contract-v1.md#cursor-recovery-and-restore). Until this is available and rehearsed, keep connected phone sync paused after a restore.
 
 ## Migration Rollback Procedure
 
@@ -194,14 +194,14 @@ If migration validation fails:
 
 ### Read-Only Migration Ledger Check
 
-Get Tina's explicit `[TINA YES: prod DB read]` approval before pointing the verifier at a practice or production ledger. From the release checkout, set `DATABASE_URL` in the command environment to the approved target. A read-only role with access to `public.ccm_schema_migrations` and its catalog metadata is sufficient. Keep the credential out of shell history and drill evidence.
+Get Tina's explicit `[TINA YES: prod DB read]` approval before pointing the verifier at a practice or production ledger. From the release checkout, set `DATABASE_URL` in the command environment to a PostgreSQL URL with an explicit host and database name in the URL itself. Supply a nonstandard port in the URL and omit startup `options`. The verifier reads this variable from the environment and skips the project `.env`. Use a dedicated read-only role with `default_transaction_read_only=on`, SELECT-only grants on `public.ccm_schema_migrations`, and the schema usage and catalog visibility needed for that read. Keep the credential out of shell history and drill evidence.
 
 ```sh
 cd sync-backend
-npm run migrate -- --verify
+npm run migrate:verify
 ```
 
-The verifier opens a `BEGIN READ ONLY` transaction and inspects the ledger schema and receipts. It skips bootstrap, migration SQL and receipt inserts. Record only the counts and any mismatch label. For a 001–042 ledger checked with the 001–043 release, expect `matched=42 pending=1`. Each pending migration is a release version without a ledger receipt. On a receipt mismatch, the matched count is the verified contiguous prefix. If the ledger cannot be read or parsed, zero counts accompany the failure label and provide no evidence of an empty ledger.
+The verifier opens a `BEGIN READ ONLY` transaction and inspects the ledger schema and receipts. It skips bootstrap, migration SQL and receipt inserts. Record the counts, target fingerprint and any mismatch label. Compare `target=sha256:…` with the approved endpoint's fingerprint before accepting the result. It hashes the UTF-8 JSON array of the URI-decoded, lowercase URL hostname, port as a string (default `"5432"`), and URI-decoded database path without the leading slash. The fingerprint excludes user, password and query parameters. For a 001–042 ledger checked with the 001–043 release, expect `matched=42 pending=1`. Each pending migration is a release version without a ledger receipt. On a receipt mismatch, the matched count is the verified contiguous prefix. If the ledger cannot be read or parsed, zero counts accompany the failure label and provide no evidence of an empty ledger.
 
 A mismatch exits nonzero and reports one label. For example, a 001–042 file set checking a ledger with a 043 receipt reports `missing_from_release`. Stop before running migrations and reconcile the exact release and ledger. The check verifies receipts. It does not prove the live schema or the rollback API is compatible, and a pending count alone does not authorize a migration.
 

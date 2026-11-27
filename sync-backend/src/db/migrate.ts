@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Pool } from "pg";
 import { loadConfig } from "../config";
+import { tokenizeMigrationSql } from "./migrationSql";
 
 interface MigrationQueryResult {
   rows?: unknown[];
@@ -10,7 +11,7 @@ interface MigrationQueryResult {
 
 interface MigrationClient {
   query(sql: string, values?: unknown[]): Promise<MigrationQueryResult>;
-  release(): void;
+  release(destroy?: boolean): void;
 }
 
 interface MigrationPool {
@@ -59,7 +60,7 @@ class MigrationLedgerMismatch extends Error {
 interface MigrationLedgerVerification {
   matched: number;
   pending: number;
-  mismatch?: LedgerMismatchLabel | "invalid_release" | "verification_failed" | "database_url_required";
+  mismatch?: LedgerMismatchLabel | "invalid_release" | "verification_failed";
 }
 
 const MIGRATION_FILENAME = /^(\d{3})_[a-z0-9_]+\.sql$/u;
@@ -188,70 +189,6 @@ function normalizedMigrationSql(source: string): string {
   return source.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n");
 }
 
-// Count top-level statements, not semicolons inside PostgreSQL literals/comments.
-// Fail closed on incomplete tokens and ambiguous legacy backslash strings.
-function hasSingleStatement(sql: string): boolean {
-  let statements = 0;
-  let hasContent = false;
-  const identifier = /[\p{L}\p{N}_$]/u;
-  for (let i = 0; i < sql.length;) {
-    if (/\s/u.test(sql[i])) { i++; continue; }
-    if (sql.startsWith("--", i)) {
-      const end = sql.indexOf("\n", i + 2);
-      i = end < 0 ? sql.length : end + 1;
-      continue;
-    }
-    if (sql.startsWith("/*", i)) {
-      let depth = 1;
-      i += 2;
-      while (i < sql.length && depth > 0) {
-        if (sql.startsWith("/*", i)) { depth++; i += 2; }
-        else if (sql.startsWith("*/", i)) { depth--; i += 2; }
-        else i++;
-      }
-      if (depth > 0) return false;
-      continue;
-    }
-    if (sql[i] === ";") {
-      if (hasContent) statements++;
-      hasContent = false;
-      i++;
-      continue;
-    }
-    hasContent = true;
-    const escapedString = /[eE]/u.test(sql[i]) && sql[i + 1] === "'" &&
-      (i === 0 || !identifier.test(sql[i - 1]));
-    if (escapedString) i++;
-    if (sql[i] === "'" || sql[i] === '"') {
-      const quote = sql[i++];
-      let closed = false;
-      while (i < sql.length) {
-        if (sql[i] === "\\" && quote === "'") {
-          if (!escapedString) return false;
-          i += 2;
-        } else if (sql[i] === quote) {
-          i++;
-          if (sql[i] === quote) i++;
-          else { closed = true; break; }
-        } else i++;
-      }
-      if (!closed) return false;
-      continue;
-    }
-    if (sql[i] === "$" && (i === 0 || !identifier.test(sql[i - 1]))) {
-      const delimiter = /^(?:\$\$|\$[\p{L}_][\p{L}\p{N}_]*\$)/u.exec(sql.slice(i))?.[0];
-      if (delimiter) {
-        const end = sql.indexOf(delimiter, i + delimiter.length);
-        if (end < 0) return false;
-        i = end + delimiter.length;
-        continue;
-      }
-    }
-    i++;
-  }
-  return statements + Number(hasContent) === 1;
-}
-
 function loadMigrationFiles(migrationsDir: string): MigrationFile[] {
   const versions = new Set<number>();
   const migrations = fs
@@ -269,7 +206,7 @@ function loadMigrationFiles(migrationsDir: string): MigrationFile[] {
 
       const sql = normalizedMigrationSql(fs.readFileSync(path.join(migrationsDir, filename), "utf8"));
       const noTransaction = sql.split("\n", 1)[0] === "-- ccm:no-transaction";
-      if (noTransaction && !hasSingleStatement(sql)) {
+      if (noTransaction && tokenizeMigrationSql(sql)?.length !== 1) {
         throw new Error(`Non-transactional migration ${filename} must contain exactly one SQL statement with unambiguous, complete quoting.`);
       }
       return {
@@ -483,9 +420,18 @@ export async function verifyMigrationLedgerReadOnly(
 
   let pending = 0;
   try {
-    const pool = options.createPool?.(databaseUrl) ?? new Pool({ connectionString: databaseUrl });
+    const pool = options.createPool?.(databaseUrl) ?? new Pool({
+      connectionString: databaseUrl,
+      connectionTimeoutMillis: 10_000,
+      query_timeout: 20_000,
+      statement_timeout: 15_000,
+      lock_timeout: 2_000,
+      idle_in_transaction_session_timeout: 30_000,
+      keepAlive: true
+    });
     try {
       const client = await pool.connect();
+      let transactionClosed = false;
       try {
         await client.query("BEGIN READ ONLY");
         validateMigrationLedgerSchema(await client.query(VALIDATE_MIGRATION_LEDGER_SQL));
@@ -495,12 +441,17 @@ export async function verifyMigrationLedgerReadOnly(
         pending = migrations.filter((migration) => !recordedVersions.has(migration.version)).length;
         const matched = verifyMigrationLedger(migrations, ledger).size;
         await client.query("COMMIT");
+        transactionClosed = true;
         return { matched, pending };
       } catch (error) {
-        await rollback(client);
+        if (error instanceof MigrationLedgerMismatch) {
+          await client.query("ROLLBACK");
+          transactionClosed = true;
+        }
         throw error;
       } finally {
-        client.release();
+        // Destroy a failed connection to abort its read transaction without another query.
+        client.release(!transactionClosed);
       }
     } finally {
       await pool.end();
@@ -513,37 +464,14 @@ export async function verifyMigrationLedgerReadOnly(
   }
 }
 
-async function verifyMigrationLedgerCli(): Promise<void> {
-  let result: MigrationLedgerVerification;
-  try {
-    require("dotenv/config");
-    const databaseUrl = process.env.DATABASE_URL;
-    result = databaseUrl
-      ? await verifyMigrationLedgerReadOnly(databaseUrl)
-      : { matched: 0, pending: 0, mismatch: "database_url_required" };
-  } catch {
-    result = { matched: 0, pending: 0, mismatch: "verification_failed" };
-  }
-
-  const counts = `matched=${result.matched} pending=${result.pending}`;
-  if (result.mismatch) {
-    console.error(`${counts} mismatch=${result.mismatch}`);
-    process.exitCode = 1;
-  } else {
-    console.log(counts);
-  }
-}
-
 // CLI entry (`npm run migrate`, `node dist/db/migrate.js`). dotenv is loaded HERE, not at module
 // scope, so importing runMigrations (src/server.ts, scripts/improvement-analysis-proof-server.ts,
 // tests) never reads a working-directory .env as a side effect. src/server.ts loads dotenv itself.
 // `dotenv/config` keeps the exact previous behavior, including DOTENV_CONFIG_* options.
 if (require.main === module) {
   const args = process.argv.slice(2);
-  if (args.length === 1 && args[0] === "--verify") {
-    void verifyMigrationLedgerCli();
-  } else if (args.length > 0) {
-    console.error("Usage: migrate [--verify]");
+  if (args.length > 0 || process.env.npm_config_verify !== undefined) {
+    console.error("Usage: npm run migrate. For a read-only check, use npm run migrate:verify.");
     process.exitCode = 1;
   } else {
     require("dotenv/config");

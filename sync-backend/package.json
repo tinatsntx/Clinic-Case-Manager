@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "rehearse:caseproof-synthetic": "tsx src/rehearsal/runCaseProofSyntheticStagingRehearsal.ts",
     "migrate": "tsx src/db/migrate.ts",
+    "migrate:verify": "tsx src/db/verifyLedger.ts",
     "seed": "tsx src/db/seed.ts",
     "admin:archive-synthetic": "node dist/admin/archiveSyntheticCase.js",
     "preflight:production": "node ../scripts/web-sync-production-preflight.mjs",

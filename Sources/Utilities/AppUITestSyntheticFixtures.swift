@@ -39,7 +39,8 @@ enum AppUITestSyntheticFixtures {
                 id: stableID(namespace: 4, index: 251),
                 direction: "Incoming", status: "rework", provider: "Dr Synthetic",
                 patientId: "SYNTHETIC, R0251", caseType: "Crown",
-                completedAt: referenceDate, docCaseId: "CN990083-02", product: "Synthetic crown"
+                receivedFromCdlAt: referenceDate, completedAt: referenceDate,
+                docCaseId: "CN990083-02", product: "Synthetic crown"
             )
         ]
     }

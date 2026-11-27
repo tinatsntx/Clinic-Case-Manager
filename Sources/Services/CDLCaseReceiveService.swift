@@ -128,8 +128,13 @@ enum CDLCaseReceiveService {
     }
 
     enum PaperworkMatch {
-        case existing(CDLCaseLog)
+        case existing(CDLCaseLog, ModelContext)
         case createNew
+        case review(PaperworkReview)
+    }
+
+    enum NewIncomingReturn {
+        case saved(photo: String?)
         case review(PaperworkReview)
     }
 
@@ -294,23 +299,23 @@ enum CDLCaseReceiveService {
             }
             let refreshed = paperworkReview(persisted: persisted, current: current, matchesChanged: true)
             guard refreshed.candidates.contains(candidate) else { return .review(refreshed) }
-            guard let editingRow = current.openRows.first(where: { $0.id == candidate.id }) else {
-                throw ReceiveError.caseUnavailable
+            guard let draftID = canonicalPatientID(patientID),
+                  canonicalPatientID(storedRow.patientId) == draftID else {
+                throw ReceiveError.paperworkPatientMismatch
             }
-            return try checkedPaperworkMatch(storedRow, editingRow, patientID: patientID)
+            // A fetch from the importer context can reuse its stale registered model.
+            return .existing(storedRow, persistedContext)
         case .some(.createNew):
-            guard persisted.exactRows.isEmpty, current.exactRows.isEmpty else {
-                throw ReceiveError.paperworkMatchChanged
-            }
             let refreshed = paperworkReview(persisted: persisted, current: current, matchesChanged: true)
-            if refreshed.hasIndistinguishableCases { return .review(refreshed) }
+            guard refreshed.canCreate else { return .review(refreshed) }
             return .createNew
         case nil:
             if persisted.hasUnavailableExactMatch || current.hasUnavailableExactMatch {
                 throw ReceiveError.caseUnavailable
             }
             if let storedRow = persisted.automatic, let editingRow = current.automatic, storedRow.id == editingRow.id {
-                return try checkedPaperworkMatch(storedRow, editingRow, patientID: patientID)
+                try validateAutomaticPaperworkMatch(storedRow, editingRow, patientID: patientID)
+                return .existing(editingRow, context)
             }
             if persisted.rows.isEmpty, current.rows.isEmpty {
                 return .createNew
@@ -321,25 +326,24 @@ enum CDLCaseReceiveService {
     }
 
     private static func paperworkReview(
-        persisted: PaperworkMatches, current: PaperworkMatches, matchesChanged: Bool = false
+        persisted: PaperworkMatches, current: PaperworkMatches? = nil, matchesChanged: Bool = false
     ) -> PaperworkReview {
         let displayed = persisted.openRows.map(PaperworkReview.Candidate.init(row:))
         let labels = Set(displayed.map { "\($0.title)\n\($0.details)".lowercased() })
         let hasIndistinguishableCases = labels.count != displayed.count
-        let currentIDs = Set(current.openRows.map(\.id))
-        let candidates = displayed.filter { currentIDs.contains($0.id) }.sorted {
+        let candidates = displayed.sorted {
             ($0.title, $0.details, $0.id.uuidString) < ($1.title, $1.details, $1.id.uuidString)
         }
         return PaperworkReview(
             candidates: hasIndistinguishableCases ? [] : candidates,
-            canCreate: !hasIndistinguishableCases && persisted.exactRows.isEmpty && current.exactRows.isEmpty,
+            canCreate: !hasIndistinguishableCases && !persisted.blocksCreation && current?.blocksCreation != true,
             hasIndistinguishableCases: hasIndistinguishableCases, matchesChanged: matchesChanged
         )
     }
 
-    private static func checkedPaperworkMatch(
+    private static func validateAutomaticPaperworkMatch(
         _ persisted: CDLCaseLog, _ current: CDLCaseLog, patientID: String
-    ) throws -> PaperworkMatch {
+    ) throws {
         guard let draftID = canonicalPatientID(patientID),
               canonicalPatientID(persisted.patientId) == draftID,
               canonicalPatientID(current.patientId) == draftID else {
@@ -348,7 +352,6 @@ enum CDLCaseReceiveService {
         guard persisted.docCaseId == current.docCaseId else {
             throw ReceiveError.paperworkMatchChanged
         }
-        return .existing(current)
     }
 
     private static func canonicalPatientID(_ value: String) -> String? {
@@ -361,6 +364,7 @@ enum CDLCaseReceiveService {
         let exactRows: [CDLCaseLog]
         let openRows: [CDLCaseLog]
         let automatic: CDLCaseLog?
+        let blocksCreation: Bool
 
         var hasUnavailableExactMatch: Bool {
             exactRows.count == 1 && exactRows.first.map { !CDLCaseWorkflowService.isAwaitingCDLReturn($0) } == true
@@ -394,6 +398,7 @@ enum CDLCaseReceiveService {
             self.rows = matches
             exactRows = exact
             openRows = open
+            blocksCreation = !exact.isEmpty || hasCollision
             automatic = !hasCollision && exact.count == 1
                 ? ReceiveKnownCaseIndex.automaticMatch(query: caseNumber, openMatches: open, rows: allRows)
                 : nil
@@ -464,18 +469,25 @@ enum CDLCaseReceiveService {
         proofImage: UIImage? = nil,
         patientFirstNameHint: String? = nil,
         in context: ModelContext
-    ) throws -> String? {
+    ) throws -> NewIncomingReturn {
         let persistedContext = ModelContext(context.container)
         guard row.modelContext == nil, try fetchCase(row.id, in: persistedContext) == nil,
-              CDLCaseWorkflowService.isAwaitingCDLReturn(row) else {
+              CDLCaseWorkflowService.isAwaitingCDLReturn(row), let caseNumber = row.docCaseId else {
             throw ReceiveError.caseUnavailable
+        }
+        let matches = PaperworkMatches(
+            caseNumber: caseNumber, rows: try persistedContext.fetch(FetchDescriptor<CDLCaseLog>())
+        )
+        if matches.blocksCreation {
+            return .review(paperworkReview(persisted: matches, matchesChanged: true))
         }
         context.insert(row)
         do {
-            return try persistReturn(
+            let savedPhoto = try persistReturn(
                 .full(disposition), to: row, receivedAt: receivedAt, note: note, proofImage: proofImage,
-                patientFirstNameHint: patientFirstNameHint, in: context
+                patientFirstNameHint: patientFirstNameHint, in: context, save: { try $0.save() }
             )
+            return .saved(photo: savedPhoto)
         } catch {
             context.delete(row)
             throw error

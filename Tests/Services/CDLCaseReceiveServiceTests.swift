@@ -422,13 +422,53 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
         row.direction = "Incoming"
         row.status = "intake"
         try assertCreatesNew("CN900001-01", in: context)
-        try CDLCaseReceiveService.saveNewIncomingReturn(.completed, to: row, receivedAt: receivedAt, note: nil, in: context)
+        let outcome = try CDLCaseReceiveService.saveNewIncomingReturn(
+            .completed, to: row, receivedAt: receivedAt, note: nil, in: context
+        )
+        guard case let .saved(photo) = outcome else {
+            return XCTFail("Expected a new receipt")
+        }
+        XCTAssertNil(photo)
 
         let persistedContext = ModelContext(container)
         let persisted = try storedCase(row.id, in: persistedContext)
         XCTAssertEqual(persisted.status, "completed")
         XCTAssertEqual(persisted.receivedFromCdlAt, receivedAt)
         XCTAssertEqual(persisted.completedAt, receivedAt)
+    }
+
+    @MainActor
+    func testIncomingReturnInsertRechecksExactAndFlattenedNumbers() throws {
+        for storedNumber in ["900001-01", "CN900001--01", "CN90000101"] {
+            let container = try makeContainer()
+            let context = ModelContext(container)
+            let draft = makeCase()
+            draft.direction = "Incoming"
+            draft.status = "intake"
+            try assertCreatesNew("CN900001-01", in: context)
+
+            let syncContext = ModelContext(container)
+            let existing = makeCase(number: storedNumber)
+            XCTAssertNotEqual(existing.id, draft.id)
+            syncContext.insert(existing)
+            try syncContext.save()
+
+            let outcome = try CDLCaseReceiveService.saveNewIncomingReturn(
+                .completed, to: draft, receivedAt: receivedAt, note: nil, in: context
+            )
+            guard case let .review(review) = outcome else {
+                return XCTFail("Expected refreshed choices for \(storedNumber)")
+            }
+            XCTAssertEqual(review.candidates.map(\.id), [existing.id])
+            XCTAssertTrue(review.matchesChanged)
+            XCTAssertFalse(review.canCreate)
+            XCTAssertNil(draft.modelContext)
+
+            let persistedContext = ModelContext(container)
+            let persisted = try persistedContext.fetch(FetchDescriptor<CDLCaseLog>())
+            XCTAssertEqual(persisted.map(\.id), [existing.id])
+            XCTAssertNil(persisted.first?.receivedFromCdlAt)
+        }
     }
 
     @MainActor
@@ -442,7 +482,7 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
         for number in ["CN90000101", "CN900001", "CN900001 - 01"] {
             let review = try reviewChoices(number, in: context)
             XCTAssertEqual(review.candidates.map(\.id), [row.id])
-            XCTAssertEqual(review.canCreate, number != "CN900001 - 01")
+            XCTAssertEqual(review.canCreate, number == "CN900001")
         }
 
         let duplicate = makeCase(number: "900001-01")
@@ -532,11 +572,22 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
         XCTAssertTrue(refreshed.matchesChanged)
         XCTAssertEqual(refreshed.candidates.map(\.caseNumber), ["CN900001-02"])
         XCTAssertEqual(refreshed.candidates.map(\.id), [row.id])
-        let refreshedInSyncContext = try reviewChoices(draftCN, choice: .existing(candidate), in: syncContext)
-        XCTAssertEqual(refreshedInSyncContext.candidates, refreshed.candidates)
-        let currentChoice = try XCTUnwrap(refreshedInSyncContext.candidates.first)
-        XCTAssertEqual(try matchedCase(draftCN, choice: .existing(currentChoice), in: syncContext).id, row.id)
-        XCTAssertNil(try storedCase(row.id, in: ModelContext(container)).receivedFromCdlAt)
+        let currentChoice = try XCTUnwrap(refreshed.candidates.first)
+        guard case let .existing(matched, receiptContext) = try CDLCaseReceiveService.incomingPaperworkMatch(
+            caseNumber: draftCN, patientID: "EXAMPLE, A1234", choice: .existing(currentChoice), in: context
+        ) else {
+            return XCTFail("The refreshed choice must work in the original importer")
+        }
+        XCTAssertEqual(matched.id, row.id)
+        XCTAssertEqual(matched.docCaseId, "CN900001-02")
+        try CDLCaseReceiveService.saveReturn(
+            .full(.completed), to: matched, receivedAt: receivedAt, note: nil, in: receiptContext
+        )
+
+        let persisted = try storedCase(row.id, in: ModelContext(container))
+        XCTAssertEqual(persisted.docCaseId, "CN900001-02")
+        XCTAssertEqual(persisted.receivedFromCdlAt, receivedAt)
+        XCTAssertEqual(persisted.completedAt, receivedAt)
     }
 
     @MainActor
@@ -558,11 +609,10 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
         let syncContext = ModelContext(container)
         syncContext.insert(makeCase(number: number))
         try syncContext.save()
-        XCTAssertThrowsError(try CDLCaseReceiveService.incomingPaperworkMatch(
-            caseNumber: number, patientID: "EXAMPLE, A1234", choice: .createNew, in: context
-        )) {
-            XCTAssertEqual($0 as? CDLCaseReceiveService.ReceiveError, .paperworkMatchChanged)
-        }
+        let refreshed = try reviewChoices(number, choice: .createNew, in: context)
+        XCTAssertTrue(refreshed.matchesChanged)
+        XCTAssertFalse(refreshed.canCreate)
+        XCTAssertTrue(refreshed.candidates.contains { $0.caseNumber == number })
     }
 
     @MainActor
@@ -605,7 +655,7 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
 
         let malformedOnly = try reviewChoices(number, in: context)
         XCTAssertEqual(malformedOnly.candidates.map(\.id), [malformed.id])
-        XCTAssertTrue(malformedOnly.canCreate)
+        XCTAssertFalse(malformedOnly.canCreate)
         let exact = makeCase()
         context.insert(exact)
         try context.save()
@@ -645,7 +695,11 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
         try context.save()
         let candidate = try XCTUnwrap(try reviewChoices("CN900001", in: context).candidates.first)
         XCTAssertEqual(candidate.id, row.id)
-        let matched = try matchedCase("CN900001", choice: .existing(candidate), in: context)
+        guard case let .existing(matched, receiptContext) = try CDLCaseReceiveService.incomingPaperworkMatch(
+            caseNumber: "CN900001", patientID: "EXAMPLE, A1234", choice: .existing(candidate), in: context
+        ) else {
+            return XCTFail("Expected an existing case match")
+        }
         var paperwork = CDLCaseReceiveService.PaperworkFields(row: matched)
         paperwork.provider = "Fictional Updated Doctor"
         paperwork.doctorNumber = "DOC1234"
@@ -653,7 +707,7 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
         let updatedAt = matched.updatedAt
         XCTAssertThrowsError(try CDLCaseReceiveService.saveReturn(
             .full(.completed), to: matched, receivedAt: receivedAt, note: "Fictional import",
-            paperwork: paperwork, in: context, save: { _ in
+            paperwork: paperwork, in: receiptContext, save: { _ in
                 XCTAssertEqual(matched.receivedFromCdlAt, self.receivedAt)
                 XCTAssertEqual(matched.provider, "Fictional Updated Doctor")
                 throw Failure.save
@@ -662,7 +716,7 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
             XCTAssertEqual($0 as? Failure, .save)
         }
 
-        try context.save()
+        try receiptContext.save()
         let persistedContext = ModelContext(container)
         let persisted = try storedCase(row.id, in: persistedContext)
         XCTAssertNil(persisted.receivedFromCdlAt)
@@ -811,7 +865,7 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
     private func matchedCase(
         _ number: String, choice: CDLCaseReceiveService.PaperworkChoice? = nil, in context: ModelContext
     ) throws -> CDLCaseLog {
-        guard case let .existing(row) = try CDLCaseReceiveService.incomingPaperworkMatch(
+        guard case let .existing(row, _) = try CDLCaseReceiveService.incomingPaperworkMatch(
             caseNumber: number, patientID: "EXAMPLE, A1234", choice: choice, in: context
         ) else {
             XCTFail("Expected an existing case match")

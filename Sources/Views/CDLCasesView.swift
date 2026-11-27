@@ -1497,7 +1497,11 @@ struct ImportPaperworkSheet: View {
     private var paperworkChoiceList: some View {
         List {
             if let review = paperworkReview {
-                if review.matchesChanged {
+                if review.hasIndistinguishableCases {
+                    Text("Matching cases have identical details. Resolve the duplicate in Cases before saving this paperwork.")
+                } else if review.candidates.isEmpty && !review.canCreate {
+                    Text("This case number already exists and no matching case is awaiting receipt.")
+                } else if review.matchesChanged {
                     Text("Matching case details changed. Review the current choices before saving.")
                 } else {
                     Text("Compare the full case number and patient ID with the paperwork.")
@@ -2003,15 +2007,9 @@ struct ImportPaperworkSheet: View {
             case .createNew:
                 break
             case let .review(review):
-                if review.hasIndistinguishableCases {
-                    saveAlertMessage = "Matching cases have identical details. Resolve the duplicate in Cases before saving this paperwork."
-                } else if review.candidates.isEmpty && !review.canCreate {
-                    saveAlertMessage = "This case number already exists and no matching case is awaiting receipt."
-                } else {
-                    nextPaperworkReview = review
-                }
+                nextPaperworkReview = review
                 return
-            case let .existing(existing):
+            case let .existing(existing, receiptContext):
                 let resolvedProduct = product ?? cleanString(existing.product)
                 if resolvedProduct == nil {
                     saveAlertMessage = "Product could not be parsed. Please fill Product before saving."
@@ -2041,7 +2039,7 @@ struct ImportPaperworkSheet: View {
                     savedCasePhoto = try CDLCaseReceiveService.saveReturn(
                         .full(incomingDisposition), to: existing, receivedAt: .now, note: incomingNote,
                         proofImage: casePhotoImage, paperwork: paperwork,
-                        patientFirstNameHint: result.patientFirstName, in: modelContext
+                        patientFirstNameHint: result.patientFirstName, in: receiptContext
                     )
                 } catch {
                     AppHaptics.error()
@@ -2127,10 +2125,17 @@ struct ImportPaperworkSheet: View {
             }
         } else {
             do {
-                savedCasePhoto = try CDLCaseReceiveService.saveNewIncomingReturn(
+                let outcome = try CDLCaseReceiveService.saveNewIncomingReturn(
                     incomingDisposition, to: row, receivedAt: .now, note: incomingNote,
                     proofImage: casePhotoImage, patientFirstNameHint: result.patientFirstName, in: modelContext
                 )
+                switch outcome {
+                case let .saved(photo):
+                    savedCasePhoto = photo
+                case let .review(review):
+                    nextPaperworkReview = review
+                    return
+                }
             } catch {
                 AppHaptics.error()
                 saveAlertMessage = "Failed to save imported case: \(error.localizedDescription)"

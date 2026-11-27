@@ -22,6 +22,8 @@ struct CDLCaseDetailView: View {
     @State private var draftPatientID: String?
     @State private var draftProvider: String?
     @State private var draftCaseType: String?
+    @State private var draftDirection: String?
+    @State private var draftStatus: String?
     
     @State private var selectedItem: PhotosPickerItem?
     @State private var showCamera: Bool = false
@@ -58,10 +60,12 @@ struct CDLCaseDetailView: View {
         }
     }
 
-    private func clearIdentityDraft() {
+    private func clearDraftEdits() {
         draftPatientID = nil
         draftProvider = nil
         draftCaseType = nil
+        draftDirection = nil
+        draftStatus = nil
     }
 
     private var walkoverProofFilenames: [String] {
@@ -103,18 +107,21 @@ struct CDLCaseDetailView: View {
                 Button("Save") {
                     guard let edits = validatedEdits() else { return }
                     let before = initialSnapshot ?? CDLCaseSnapshot(row: row)
+                    let previousStatus = row.status
                     edits.apply(to: row)
+                    row.direction = draftDirection ?? row.direction
+                    row.status = draftStatus ?? row.status
                     normalizeEditableFields()
-                    if row.status != before.status {
+                    CDLCaseWorkflowService.normalizeOperationalState(on: row)
+                    if draftStatus != nil, row.status != previousStatus {
                         normalizeCaseDatesForStatus()
                     }
-                    CDLCaseWorkflowService.normalizeOperationalState(on: row)
                     CDLLateCaseFollowUpService.normalizeFollowUpFields(on: row)
                     row.updatedAt = .now
                     CDLCaseQualityService.applyReviewFlag(to: row)
                     _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
                     guard persistContext("Failed to save case") else { return }
-                    clearIdentityDraft()
+                    clearDraftEdits()
                     CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: row.status)
                     WebCDLSyncChangeTracker.recordUpsert(row: row)
                     let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
@@ -267,14 +274,14 @@ struct CDLCaseDetailView: View {
                 .textInputAutocapitalization(.characters)
             }
             Picker("Direction", selection: Binding(
-                get: { row.direction },
+                get: { draftDirection ?? row.direction },
                 set: { direction in
-                    row.direction = direction
+                    draftDirection = direction
                     if let status = CDLCaseWorkflowService.suggestedStatusAfterDirectionChange(
-                        currentStatus: row.status,
+                        currentStatus: draftStatus ?? row.status,
                         newDirection: direction
                     ) {
-                        row.status = status
+                        draftStatus = status
                     }
                 }
             )) {
@@ -301,12 +308,16 @@ struct CDLCaseDetailView: View {
                 Text("routine").tag("routine")
                 Text("rush").tag("rush")
             }
-            Picker("Status", selection: $row.status) {
+            Picker("Status", selection: Binding(
+                get: { draftStatus ?? row.status },
+                set: { draftStatus = $0 }
+            )) {
                 Text("at Lab").tag("at-CDL")
                 Text("completed").tag("completed")
                 Text("rework").tag("rework")
                 Text("intake").tag("intake")
             }
+            .accessibilityIdentifier("case.detail.status")
         }
     }
 
@@ -371,7 +382,7 @@ struct CDLCaseDetailView: View {
             let (received, before) = try CDLCaseReceiveService.receiveFromDetail(
                 rowID: rowID, disposition: disposition, edits: edits, in: modelContext
             )
-            clearIdentityDraft()
+            clearDraftEdits()
             CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: received.status)
             WebCDLSyncChangeTracker.recordUpsert(row: received)
             let summary = CDLCaseAuditService.changeSummary(from: initialSnapshot ?? before, to: received)
@@ -512,6 +523,17 @@ struct CDLCaseDetailView: View {
             }
             PhotosPicker(selection: $selectedItem, matching: .images) {
                 Label("Choose photo", systemImage: "photo.on.rectangle")
+            }
+            if AppUITestConfiguration.isEnabled,
+               ProcessInfo.processInfo.arguments.contains("--cdl-detail-photo-ui-tests") {
+                Button("Add synthetic case photo") {
+                    let renderer = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32))
+                    let image = renderer.image { context in
+                        UIColor.systemTeal.setFill()
+                        context.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+                    }
+                    addImageAttachment(image)
+                }
             }
         }
     }
@@ -780,6 +802,7 @@ struct CDLCaseDetailView: View {
                 }
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("case.detail.photo.\(index)")
 
             Button(role: .destructive) {
                 pendingDeletePhotoFilename = filename

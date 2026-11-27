@@ -312,6 +312,54 @@ final class CaseProofPopulatedUITests: XCTestCase {
         XCTAssertTrue(awaitingReceipt.isHittable)
     }
 
+    func testDetailPhotoSaveDoesNotCommitDraftStatus() {
+        app.terminate()
+        app.launchArguments.append(contentsOf: ["--cdl-detail-receipt-ui-tests", "--cdl-detail-photo-ui-tests"])
+        app.launch()
+        switchTab(named: "Cases", navigationTitle: "Cases")
+
+        let number = "CN990083-02"
+        searchCases(for: number)
+        let row = element("cases.row.00000000-0000-0000-0004-000000000251").firstMatch
+        for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+        XCTAssertTrue(row.isHittable)
+        row.tap()
+        let detail = app.navigationBars[number]
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        let status = element("case.detail.status").firstMatch
+        for _ in 0..<8 where !status.isHittable { app.swipeUp() }
+        XCTAssertTrue(status.isHittable)
+        status.tap()
+        app.buttons["at Lab"].tap()
+
+        let addPhoto = app.buttons["Add synthetic case photo"]
+        for _ in 0..<12 where !addPhoto.isHittable { app.swipeUp() }
+        XCTAssertTrue(addPhoto.isHittable)
+        addPhoto.tap()
+        XCTAssertFalse(app.alerts["Save failed"].exists)
+        XCTAssertFalse(app.alerts["Photo save failed"].exists)
+        app.navigationBars.buttons["Cases"].tap()
+
+        for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+        XCTAssertTrue(row.isHittable)
+        row.tap()
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        for _ in 0..<8 where !status.isHittable { app.swipeUp() }
+        XCTAssertTrue(status.isHittable)
+        XCTAssertEqual(status.value as? String, "rework")
+
+        let completion = element("case.detail.completedDate").firstMatch
+        for _ in 0..<8 where !completion.isHittable { app.swipeUp() }
+        XCTAssertTrue(completion.isHittable)
+        XCTAssertTrue(element("case.detail.receivedDate").firstMatch.exists)
+        XCTAssertFalse(app.buttons["Mark received + close now"].exists)
+        XCTAssertFalse(app.buttons["Mark received + keep open"].exists)
+
+        for _ in 0..<12 where !addPhoto.isHittable { app.swipeUp() }
+        XCTAssertTrue(addPhoto.isHittable)
+        XCTAssertTrue(app.buttons["case.detail.photo.0"].exists)
+    }
+
     private func requestSwipeDelete() -> XCUIElement {
         switchTab(named: "Cases", navigationTitle: "Cases")
         searchCases(for: "SYN-0004")

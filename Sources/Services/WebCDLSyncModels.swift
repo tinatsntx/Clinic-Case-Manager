@@ -417,11 +417,18 @@ struct WebCDLSyncPendingItem: Codable, Equatable {
     }
 
     static func rejectedPush(_ rejected: WebCDLSyncRejectedChange) -> WebCDLSyncPendingItem {
+        rejectedPush(rejected, serverSyncVersion: nil)
+    }
+
+    static func rejectedPush(
+        _ rejected: WebCDLSyncRejectedChange,
+        serverSyncVersion: Int?
+    ) -> WebCDLSyncPendingItem {
         WebCDLSyncPendingItem(
             stableId: rejected.stableId,
             operation: rejected.operation.flatMap(WebCDLSyncOperation.init(rawValue:)),
             reason: rejected.error,
-            serverSyncVersion: nil,
+            serverSyncVersion: serverSyncVersion,
             localBaseSyncVersion: nil,
             fieldNamesChanged: fieldNames(fromRejectedError: rejected.error)
         )

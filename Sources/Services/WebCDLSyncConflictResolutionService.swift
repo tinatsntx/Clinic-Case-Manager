@@ -54,6 +54,7 @@ struct WebCDLSyncConflictResolutionResult: Equatable {
         case missingConflict
         case missingLocalCase
         case missingServerVersion
+        case archivedOnWeb
         case rejected(String)
         case newConflict(String)
     }
@@ -516,7 +517,18 @@ struct WebCDLSyncConflictResolutionService {
             // A re-send is a create. An existing server copy must go through conflict review.
             baseSyncVersion = 0
         } else if needsTargetedPull {
+            let reviewedVersion = pending.serverSyncVersion ?? state.changeLedger[key]?.lastKnownServerSyncVersion
             if let tombstone = prePushPull.tombstones.last(where: { $0.stableId == stableId }) {
+                if pending.operation == .archive, tombstone.syncVersion == reviewedVersion {
+                    return WebCDLSyncConflictResolutionResult(
+                        outcome: .archivedOnWeb,
+                        message: "This case was archived on the web. Choose Use Web Version to resolve the conflict.",
+                        pendingItemsRemaining: state.pendingItems.count,
+                        accepted: 0,
+                        conflicts: 0,
+                        rejected: 0
+                    )
+                }
                 return try recordPrePushConflict(WebCDLSyncApplyConflict(
                     stableId: stableId,
                     operation: .archive,
@@ -527,7 +539,7 @@ struct WebCDLSyncConflictResolutionService {
                 ), state: &state)
             }
             let pulledVersion = prePushPull.cases.last { $0.sync.stableId == stableId }?.sync.syncVersion
-            if let pulledVersion, pulledVersion != pending.serverSyncVersion {
+            if let pulledVersion, pulledVersion != reviewedVersion {
                 return try recordPrePushConflict(WebCDLSyncApplyConflict(
                     stableId: stableId,
                     operation: .upsert,
@@ -537,7 +549,7 @@ struct WebCDLSyncConflictResolutionService {
                 ), state: &state)
             }
             // A selected pull can omit a row behind the snapshot fence.
-            baseSyncVersion = pulledVersion == nil ? nil : pending.serverSyncVersion
+            baseSyncVersion = pulledVersion == nil ? nil : reviewedVersion
         } else {
             baseSyncVersion = pending.serverSyncVersion ??
                 state.changeLedger[key]?.lastKnownServerSyncVersion ??
@@ -648,7 +660,10 @@ struct WebCDLSyncConflictResolutionService {
                 )
             }
             if !missingAfterReplay {
-                state.pendingItems = replacePendingItem(for: stableId, with: .rejectedPush(rejected), in: state.pendingItems)
+                let item = WebCDLSyncPendingItem.rejectedPush(
+                    rejected, serverSyncVersion: needsTargetedPull ? baseSyncVersion : nil
+                )
+                state.pendingItems = replacePendingItem(for: stableId, with: item, in: state.pendingItems)
             }
             state.lastSyncSummary = makeResolutionSummary(
                 state: state,
@@ -678,7 +693,10 @@ struct WebCDLSyncConflictResolutionService {
             )
             WebCDLSyncChangeLedger.markRejected(rejected, in: &state, at: attemptedAt)
             if !missingAfterReplay {
-                state.pendingItems = replacePendingItem(for: stableId, with: .rejectedPush(rejected), in: state.pendingItems)
+                let item = WebCDLSyncPendingItem.rejectedPush(
+                    rejected, serverSyncVersion: needsTargetedPull ? baseSyncVersion : nil
+                )
+                state.pendingItems = replacePendingItem(for: stableId, with: item, in: state.pendingItems)
             }
             try stateStore.save(state)
             try feed.checkEpoch(response.feedEpoch)

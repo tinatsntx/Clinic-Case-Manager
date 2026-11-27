@@ -290,6 +290,89 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         )
     }
 
+    func testUseIPhoneVersionOnUnchangedHeldArchiveKeepsPendingReview() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "rework")
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        var before = conflictState(for: local)
+        before.feedEpoch = "synthetic-restored"
+        before.rebaselineReviewStableIds = [local.id]
+        before.pendingItems[0].operation = .archive
+        before.pendingItems[0].reason = "server_archive_waiting_for_local_review"
+        before.pendingItems[0].fieldNamesChanged = ["deletedAt"]
+        try store.save(before)
+        let client = ConflictResolutionFakeClient()
+        let archivedAt = makeConflictResolutionDate(20)
+        let pull = WebCDLSyncPullResponse(
+            serverTime: archivedAt, nextCursor: "targeted", hasMore: false, cases: [],
+            tombstones: [WebCDLSyncTombstone(
+                stableId: local.id, syncVersion: 5, updatedAt: archivedAt, deletedAt: archivedAt
+            )],
+            feedEpoch: "synthetic-restored"
+        )
+        client.pullResponses = [pull, pull]
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        for _ in 0..<2 {
+            let result = try await service.resolve(.useIPhoneVersion, stableId: local.id, in: context)
+            XCTAssertEqual(result.outcome, .archivedOnWeb)
+            XCTAssertTrue(result.message.contains("Use Web Version"))
+            XCTAssertEqual(result.conflicts, 0)
+        }
+
+        let after = store.load()
+        XCTAssertTrue(client.pushRequests.isEmpty)
+        XCTAssertEqual(after.pendingItems, before.pendingItems)
+        XCTAssertEqual(after.changeLedger, before.changeLedger)
+        XCTAssertEqual(after.lastPullCursor, before.lastPullCursor)
+    }
+
+    func testUseIPhoneVersionKeepsReviewedVersionAndRejectionForHeldCase() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "rework")
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        var before = conflictState(for: local)
+        before.feedEpoch = "synthetic-restored"
+        before.rebaselineReviewStableIds = [local.id]
+        let rejected = WebCDLSyncRejectedChange(
+            stableId: local.id, operation: "upsert", error: "invalid_case_record_tooth"
+        )
+        // Older builds dropped the reviewed version from the pending item on rejection.
+        before.pendingItems = [.rejectedPush(rejected)]
+        try store.save(before)
+        let client = ConflictResolutionFakeClient()
+        let server = envelope(
+            for: makeConflictResolutionCase(id: 1, status: "completed"), syncVersion: 5, baseSyncVersion: 4
+        )
+        let pull = WebCDLSyncPullResponse(
+            serverTime: makeConflictResolutionDate(20), nextCursor: "targeted", hasMore: false,
+            cases: [server], tombstones: [], feedEpoch: "synthetic-restored"
+        )
+        client.pullResponses = [pull, pull]
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeConflictResolutionDate(20), accepted: [], conflicts: [],
+            rejected: [rejected], nextCursor: nil, feedEpoch: "synthetic-restored"
+        )
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        for _ in 0..<2 {
+            let result = try await service.resolve(.useIPhoneVersion, stableId: local.id, in: context)
+            XCTAssertEqual(result.outcome, .rejected(rejected.error))
+            XCTAssertEqual(store.load().pendingItems, [.rejectedPush(rejected, serverSyncVersion: 5)])
+        }
+
+        XCTAssertEqual(client.pushRequests.count, 2)
+        XCTAssertEqual(client.pushRequests.flatMap(\.changes).map(\.baseSyncVersion), [5, 5])
+        XCTAssertEqual(store.load().rebaselineReviewStableIds, [local.id])
+        XCTAssertEqual(store.load().lastPullCursor, before.lastPullCursor)
+    }
+
     private func assertHeldVersionRequiresNewReview(
         cases: [WebCDLCaseSyncEnvelope],
         tombstones: [WebCDLSyncTombstone],

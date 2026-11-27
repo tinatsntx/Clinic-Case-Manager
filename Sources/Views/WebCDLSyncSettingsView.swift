@@ -1025,7 +1025,7 @@ struct WebCDLSyncSettingsView: View {
         switch result.outcome {
         case .resolvedUsingIPhone, .resolvedUsingWeb, .leftUnresolved:
             return false
-        case .needsFreshPull, .missingConflict, .missingLocalCase, .missingServerVersion, .rejected, .newConflict:
+        case .needsFreshPull, .missingConflict, .missingLocalCase, .missingServerVersion, .archivedOnWeb, .rejected, .newConflict:
             return true
         }
     }

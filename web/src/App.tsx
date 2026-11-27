@@ -97,6 +97,7 @@ const AUTH_RETURN_PATH_KEY = "ccm.auth.return-path";
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const SESSION_VERIFICATION_RETRY_MS = 30_000;
 const SESSION_VERIFICATION_TIMEOUT_MS = 15_000;
+const RENEWAL_VERIFICATION_RETRY_MS = 10_000;
 const LEGACY_QUEUE_UNAVAILABLE = "Cases from an earlier version could not be checked or moved in offline storage.";
 const QUEUE_PERMISSION_REQUIRED = "Queued cases need someone with permission to capture cases. They can only be sent from the account that queued them.";
 
@@ -2337,21 +2338,35 @@ function AppContent(props: AppContentProps) {
 
       const renewal = ++latestRenewal;
       const isCurrent = () => !stopped && renewal === latestRenewal && getSession() === activeSession;
-      void verifySession({ ...activeSession, accessToken, expiresAt, backendVerified: false }).then(
-        (verified) => {
-          if (!isCurrent()) return;
-          if (
-            isSessionExpired(activeSession) || isSessionExpired(verified) || verified.authMode !== "oidc" ||
-            clinicScopeKey(verified, authMode) !== scopeKey ||
-            (verified.role === "caseproof_tester") !== (activeSession.role === "caseproof_tester")
-          ) {
-            endSession();
-            return;
+      const attemptVerification = () => {
+        void verifySession({ ...activeSession, accessToken, expiresAt, backendVerified: false }).then(
+          (verified) => {
+            if (!isCurrent()) return;
+            if (
+              isSessionExpired(activeSession) || isSessionExpired(verified) || verified.authMode !== "oidc" ||
+              clinicScopeKey(verified, authMode) !== scopeKey ||
+              (verified.role === "caseproof_tester") !== (activeSession.role === "caseproof_tester")
+            ) {
+              endSession();
+              return;
+            }
+            updateSession(verified);
+          },
+          (error: unknown) => {
+            if (!isCurrent()) return;
+            if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+              endSession();
+              return;
+            }
+            // A slow, unreachable or failing backend is not a rejection. Keep the current
+            // verified session (checkExpiry still ends it at its own expiry) and retry.
+            if (!isSessionExpired(activeSession)) {
+              window.setTimeout(() => { if (isCurrent() && !isSessionExpired(activeSession)) attemptVerification(); }, RENEWAL_VERIFICATION_RETRY_MS);
+            }
           }
-          updateSession(verified);
-        },
-        () => { if (isCurrent()) endSession(); }
-      );
+        );
+      };
+      attemptVerification();
     }
 
     expireActiveSession.current = (expiredSession) => {

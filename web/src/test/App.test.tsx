@@ -1192,6 +1192,49 @@ describe("Clinic Case Manager web app", () => {
       expect(fixtureRequests()).toEqual([readinessPath, fixturesPath]);
     });
 
+    it("keeps the verified desk and retries when renewal verification fails transiently", async () => {
+      const longSession: Session = { ...session, expiresAt: startTime / 1000 + 60 };
+      const manager = await installManager(oidcUser({ expiresAt: longSession.expiresAt! }));
+      const renewedToken = "synthetic-renewed-token";
+      const actor = { id: session.userId, role: session.role, authMode: "oidc" };
+      let renewedAttempts = 0;
+      const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+        const path = new URL(url, window.location.origin).pathname;
+        const token = new Headers(init.headers).get("Authorization");
+        if (path === "/v1/me" && token === `Bearer ${renewedToken}`) {
+          renewedAttempts += 1;
+          if (renewedAttempts === 1) throw new TypeError("Failed to fetch");
+          return Response.json(actor);
+        }
+        if (path === "/v1/me") return Response.json(actor);
+        if (path === "/health") return Response.json({ status: "ok", service: "synthetic-backend" });
+        if (path === "/v1/sync/iphone-dashboard") return Response.json({ snapshot: null });
+        return Response.json({ data: [] });
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      window.history.replaceState({}, "", "/cases/new");
+      render(<App initialSession={longSession} authOptions={{ authMode: "oidc" }} />);
+      await flushReact();
+      const patient = screen.getByLabelText("Patient identifier");
+      fireEvent.change(patient, { target: { value: "FICTION, F1234" } });
+
+      const renewedExpiry = startTime / 1000 + 120;
+      await emitUserLoaded(manager, oidcUser({ accessToken: renewedToken, expiresAt: renewedExpiry }));
+      await flushReact();
+      expect(renewedAttempts).toBe(1);
+      // A transient failure is not a rejection: the open form and session stay.
+      expect(screen.getByLabelText("Patient identifier")).toBe(patient);
+      expect(patient).toHaveValue("FICTION, F1234");
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+      expect(renewedAttempts).toBe(2);
+      expect(screen.getByLabelText("Patient identifier")).toBe(patient);
+      expect(JSON.parse(sessionStorage.getItem(sessionKey)!)).toMatchObject({
+        accessToken: renewedToken,
+        expiresAt: renewedExpiry
+      });
+    });
+
     it("sends only verified renewable credentials and blocks refresh past the active deadline", async () => {
       const manager = await installManager();
       const renewedToken = "synthetic-renewed-token";

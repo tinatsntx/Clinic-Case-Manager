@@ -33,6 +33,12 @@ const ACTION_TIMEOUT_MS = 20_000;
 const REACHABILITY_TIMEOUT_MS = 5_000;
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
 const SUPPORTED_CHANNELS = new Set(["", "chrome"]);
+/**
+ * Optional tracking POSTs one successful web receive issues (App.tsx
+ * receiveCase): workflow_started before the case save, then the status event
+ * and workflow_completed after it.
+ */
+const RECEIVE_TRACKING_POSTS = 3;
 
 export const DESK_LOOP_SCENARIOS = Object.freeze([
   Object.freeze({
@@ -420,12 +426,18 @@ async function installTrackingRoute(context, config, initialMode) {
     malformed: 0,
     unavailableResponses: 0,
     held: [],
-    released: 0,
     abortedWhileHeld: 0,
+    settled: 0,
     clientAborted: new Set()
   };
+  const isTrackingPost = (request) => request.method() === "POST" && isTrackingUrl(config, request.url());
+  context.on("requestfinished", (request) => {
+    if (isTrackingPost(request)) state.settled += 1;
+  });
   context.on("requestfailed", (request) => {
-    if (isTrackingUrl(config, request.url())) state.clientAborted.add(request);
+    if (!isTrackingPost(request)) return;
+    state.settled += 1;
+    state.clientAborted.add(request);
   });
   await context.route((url) => isTrackingUrl(config, url.toString()), async (route) => {
     const request = route.request();
@@ -479,7 +491,6 @@ async function installTrackingRoute(context, config, initialMode) {
           body: "{\"error\":\"improvement_store_unavailable\"}"
         });
         if (state.clientAborted.has(request)) state.abortedWhileHeld += 1;
-        else state.released += 1;
       } catch {
         state.abortedWhileHeld += 1;
       }
@@ -515,6 +526,9 @@ async function createCaseAsCoordinator(page, config, fictional) {
       new URL(response.url()).pathname === "/v1/cdl-cases",
     { timeout: ACTION_TIMEOUT_MS }
   );
+  // Handled now so a failed click cannot leave it to reject unhandled when the
+  // context closes; it is still awaited below on the success path.
+  createResponse.catch(() => {});
   await page.locator(".form-actions").getByRole("button", { name: "Save", exact: true }).click();
   assert.equal((await createResponse).status(), 201, "Coordinator case create was not accepted.");
   await page.waitForURL((url) => /^\/cases\/[0-9a-f-]{36}$/u.test(url.pathname), { timeout: ACTION_TIMEOUT_MS });
@@ -599,45 +613,57 @@ async function runScenario(browser, coordinator, config, scenario, index, runTag
       receiverPage.getByRole("button", { name: scenario.action, exact: true }),
       `${scenario.action} action`
     );
-    const putResponse = receiverPage.waitForResponse(
-      (response) =>
-        response.request().method() === "PUT" &&
-        new URL(response.url()).origin === config.backendOrigin &&
-        new URL(response.url()).pathname === `/v1/cdl-cases/${caseId}`,
-      { timeout: ACTION_TIMEOUT_MS }
-    );
     const errorsBefore = pageErrors.length;
     const postsBefore = tracking.posts;
-    const receiptsBefore = tracking.receipts;
+    const abortedBefore = tracking.clientAborted.size;
+    // Taken when the save's response arrives. Playwright delivers a context's
+    // network events in order, so a tracking request the client abandoned at
+    // its own deadline before the save was even sent is already counted here.
+    let abortedAtPut = null;
+    const putResponse = receiverPage.waitForResponse(
+      (response) => {
+        const matches =
+          response.request().method() === "PUT" &&
+          new URL(response.url()).origin === config.backendOrigin &&
+          new URL(response.url()).pathname === `/v1/cdl-cases/${caseId}`;
+        if (matches) abortedAtPut = tracking.clientAborted.size - abortedBefore;
+        return matches;
+      },
+      { timeout: ACTION_TIMEOUT_MS }
+    );
+    // Handled now so a failed click cannot leave it to reject unhandled when the
+    // context closes; it is still awaited below on the success path.
+    putResponse.catch(() => {});
     if (scenario.tracking === "unavailable") tracking.mode = "hold";
     const startedAt = Date.now();
     await receiveButton.click();
     const put = await putResponse;
     assert.equal(put.status(), 200, "Receive save was not accepted.");
+    const receiveTrackingSettled = () =>
+      tracking.posts - postsBefore >= RECEIVE_TRACKING_POSTS && tracking.settled === tracking.posts;
     if (scenario.tracking === "unavailable") {
-      await waitFor(
-        async () => tracking.posts > postsBefore,
-        "Receive issued an optional tracking request",
-        5_000
-      );
-      assert.equal(tracking.released, 0, "Optional tracking was released before the receive save completed.");
-    }
-    await waitFor(async () => (await headerStatus(receiverPage)) === scenario.statusLabel, `Visible status ${scenario.statusLabel} after receive`);
-    if (scenario.tracking === "unavailable") {
+      // A receive that waited on held tracking could only reach its save after
+      // the client's tracking deadline aborted that call.
+      assert.equal(abortedAtPut, 0, "The receive save waited for optional tracking to time out.");
+      await waitFor(async () => (await headerStatus(receiverPage)) === scenario.statusLabel, `Visible status ${scenario.statusLabel} after receive`);
+      assert.ok(tracking.posts > postsBefore, "Receive issued no optional tracking request.");
       assert.ok(tracking.pendingHeld() >= 1, "The visible status did not complete while optional tracking was still pending.");
-      assert.equal(tracking.released, 0, "Optional tracking was released before the visible status completed.");
+      assert.equal(tracking.clientAborted.size - abortedBefore, 0, "Optional tracking timed out before the visible status completed.");
       pass(`${scenario.title}: case save and visible status completed while optional tracking was pending`);
       const heldCount = await tracking.release();
       assert.ok(heldCount >= 1, "No held optional tracking request to fail.");
-      // Give any remaining post-receive tracking calls a moment to hit the 503 path.
-      await delay(500);
+      assert.equal(tracking.abortedWhileHeld, 0, "A held optional tracking request timed out before it was failed.");
+      await waitFor(async () => receiveTrackingSettled(), "Every optional tracking request of the receive finished");
+      assert.equal(tracking.clientAborted.size - abortedBefore, 0, "An optional tracking request was abandoned instead of answered.");
       assert.equal(await receiverPage.getByText("Receive failed", { exact: false }).count(), 0, "Receive showed a failure after tracking failed.");
       assert.equal(await headerStatus(receiverPage), scenario.statusLabel, "Status changed after optional tracking failed.");
       pass(`${scenario.title}: optional tracking failed with 503 after the receive without affecting it`);
     } else {
-      await waitFor(async () => tracking.receipts > receiptsBefore, "Optional tracking received a valid receipt");
+      await waitFor(async () => (await headerStatus(receiverPage)) === scenario.statusLabel, `Visible status ${scenario.statusLabel} after receive`);
+      await waitFor(async () => receiveTrackingSettled(), "Every optional tracking request of the receive finished");
       assert.equal(tracking.malformed, 0, "Optional tracking sent a malformed batch.");
       assert.equal(tracking.receipts, tracking.posts, "Not every optional tracking request got a receipt.");
+      assert.equal(tracking.clientAborted.size - abortedBefore, 0, "An optional tracking request was abandoned instead of answered.");
       pass(`${scenario.title}: optional tracking responded with valid receipts`);
     }
     const finishedAt = Date.now();

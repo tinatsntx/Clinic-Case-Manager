@@ -20,11 +20,19 @@ enum CDLLateCaseFollowUpService {
     }
 
     static func nextRequestEligibleDate(for row: CDLCaseLog, calendar: Calendar = defaultCalendar()) -> Date? {
-        if let followUpAfterDate = row.cdlFollowUpAfterDate {
+        nextRequestEligibleDate(
+            promisedReturnDate: row.cdlPromisedReturnDate, followUpAfterDate: row.cdlFollowUpAfterDate, calendar: calendar
+        )
+    }
+
+    private static func nextRequestEligibleDate(
+        promisedReturnDate: Date?, followUpAfterDate: Date?, calendar: Calendar
+    ) -> Date? {
+        if let followUpAfterDate {
             return BusinessDayCalendar.nextBusinessDay(onOrAfter: followUpAfterDate, calendar: calendar)
         }
 
-        if let promisedReturnDate = row.cdlPromisedReturnDate {
+        if let promisedReturnDate {
             return firstBusinessDay(after: promisedReturnDate, calendar: calendar)
         }
 
@@ -63,11 +71,20 @@ enum CDLLateCaseFollowUpService {
     }
 
     static func followUpStatusLabel(for row: CDLCaseLog, asOf: Date, calendar: Calendar = defaultCalendar()) -> String? {
-        guard let eligibleDate = nextRequestEligibleDate(for: row, calendar: calendar) else {
-            return nil
-        }
+        followUpStatusLabel(
+            promisedReturnDate: row.cdlPromisedReturnDate, followUpAfterDate: row.cdlFollowUpAfterDate,
+            asOf: asOf, calendar: calendar
+        )
+    }
+
+    static func followUpStatusLabel(
+        promisedReturnDate: Date?, followUpAfterDate: Date?, asOf: Date, calendar: Calendar = defaultCalendar()
+    ) -> String? {
+        guard let eligibleDate = nextRequestEligibleDate(
+            promisedReturnDate: promisedReturnDate, followUpAfterDate: followUpAfterDate, calendar: calendar
+        ) else { return nil }
         let label = DoctorDailyReportService.dayLabel(eligibleDate, timeZone: calendar.timeZone)
-        return isOnFollowUpHold(row: row, asOf: asOf, calendar: calendar)
+        return calendar.startOfDay(for: asOf) < calendar.startOfDay(for: eligibleDate)
             ? "Held until \(label)"
             : "Ready to recheck"
     }

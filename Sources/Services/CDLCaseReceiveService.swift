@@ -26,7 +26,7 @@ enum CDLCaseReceiveService {
             case .caseUnavailable:
                 return CDLCaseReceiveService.unavailableMessage
             case .caseIdentityChanged:
-                return "The patient ID or case number changed. Reopen the case before marking it received."
+                return "The patient ID or case number changed. Reopen the case before continuing."
             case .componentUnavailable, .componentChoiceRequired:
                 return nil
             case .paperworkMatchChanged:
@@ -81,15 +81,6 @@ enum CDLCaseReceiveService {
             row.label = label
             row.provider = provider
             row.caseType = caseType
-        }
-
-        fileprivate func paperwork(for row: CDLCaseLog) -> PaperworkFields {
-            var fields = PaperworkFields(row: row)
-            fields.patientId = patientID
-            fields.label = label
-            fields.provider = provider
-            fields.caseType = caseType
-            return fields
         }
     }
 
@@ -265,17 +256,14 @@ enum CDLCaseReceiveService {
         displayedPatientID: String,
         displayedCaseNumber: String?,
         disposition: CDLReceiveDisposition,
-        edits: DetailEdits,
         receivedAt: Date = .now,
         in context: ModelContext,
         save: (ModelContext) throws -> Void = { try $0.save() }
     ) throws -> SavedReturn {
         // A pull can save through another context while detail shows a registered row.
-        let persistedContext = ModelContext(context.container)
-        guard let persisted = try fetchCase(rowID, in: persistedContext) else {
-            throw ReceiveError.caseUnavailable
-        }
-        try validateIdentity(of: persisted, patientID: displayedPatientID, caseNumber: displayedCaseNumber)
+        let (persisted, persistedContext) = try loadPersistedCase(
+            rowID: rowID, displayedPatientID: displayedPatientID, displayedCaseNumber: displayedCaseNumber, in: context
+        )
         guard !CDLCaseWorkflowService.isClosed(persisted),
               let current = try fetchCase(rowID, in: context),
               !CDLCaseWorkflowService.isClosed(current) else {
@@ -289,9 +277,10 @@ enum CDLCaseReceiveService {
             throw ReceiveError.caseUnavailable
         }
 
+        _ = try DetailEdits(patientID: persisted.patientId, provider: persisted.provider, caseType: persisted.caseType)
         return try persistReturn(
             .full(disposition), to: persisted, receivedAt: persisted.receivedFromCdlAt ?? receivedAt,
-            note: nil, paperwork: edits.paperwork(for: persisted), in: persistedContext, save: save
+            note: nil, in: persistedContext, save: save
         )
     }
 
@@ -474,6 +463,18 @@ enum CDLCaseReceiveService {
             paperwork: paperwork, patientFirstNameHint: patientFirstNameHint, in: persistedContext,
             stagePhoto: stagePhoto, save: save
         )
+    }
+
+    static func loadPersistedCase(
+        rowID: UUID, displayedPatientID: String, displayedCaseNumber: String?, in context: ModelContext
+    ) throws -> (row: CDLCaseLog, context: ModelContext) {
+        let persistedContext = ModelContext(context.container)
+        persistedContext.autosaveEnabled = false
+        guard let persisted = try fetchCase(rowID, in: persistedContext) else {
+            throw ReceiveError.caseUnavailable
+        }
+        try validateIdentity(of: persisted, patientID: displayedPatientID, caseNumber: displayedCaseNumber)
+        return (persisted, persistedContext)
     }
 
     private static func fetchCase(_ rowID: UUID, in context: ModelContext) throws -> CDLCaseLog? {

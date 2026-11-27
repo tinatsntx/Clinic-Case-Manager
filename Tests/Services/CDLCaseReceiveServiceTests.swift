@@ -907,12 +907,11 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
         otherContext.delete(try storedCase(removed.id, in: otherContext))
         try otherContext.save()
 
-        let edits = try detailEdits()
         for disposition in CDLReceiveDisposition.allCases {
             for (id, patientID, caseNumber) in displayedCases {
                 XCTAssertThrowsError(try CDLCaseReceiveService.receiveFromDetail(
                     rowID: id, displayedPatientID: patientID, displayedCaseNumber: caseNumber,
-                    disposition: disposition, edits: edits,
+                    disposition: disposition,
                     receivedAt: receivedAt.addingTimeInterval(60), in: detailContext,
                     save: { _ in XCTFail("An unavailable case must never be saved") }
                 )) {
@@ -948,12 +947,11 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
         renumbered.docCaseId = "CN900001-03"
         try otherContext.save()
 
-        let edits = try detailEdits()
         for disposition in CDLReceiveDisposition.allCases {
             for (id, patientID, caseNumber) in displayedCases {
                 XCTAssertThrowsError(try CDLCaseReceiveService.receiveFromDetail(
                     rowID: id, displayedPatientID: patientID, displayedCaseNumber: caseNumber,
-                    disposition: disposition, edits: edits, receivedAt: receivedAt, in: detailContext,
+                    disposition: disposition, receivedAt: receivedAt, in: detailContext,
                     save: { _ in XCTFail("A changed identity must never be saved") }
                 )) {
                     XCTAssertEqual($0 as? CDLCaseReceiveService.ReceiveError, .caseIdentityChanged)
@@ -993,7 +991,7 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
 
         let receipt = try CDLCaseReceiveService.receiveFromDetail(
             rowID: row.id, displayedPatientID: displayed.patientId, displayedCaseNumber: displayed.docCaseId,
-            disposition: .completed, edits: detailEdits(),
+            disposition: .completed,
             receivedAt: receivedAt.addingTimeInterval(60), in: context
         )
         XCTAssertEqual(receipt.before.status, "rework")
@@ -1009,7 +1007,7 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
     }
 
     @MainActor
-    func testDetailReceiptsRestoreDatesAndIdentityEditsAfterSaveFailureAndCanRetry() throws {
+    func testDetailReceiptsRestoreDatesAfterSaveFailureAndCanRetry() throws {
         for disposition in CDLReceiveDisposition.allCases {
             let container = try makeContainer()
             let context = ModelContext(container)
@@ -1017,13 +1015,10 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
             context.insert(row)
             try context.save()
             let beforeUpdate = row.updatedAt
-            let edits = try CDLCaseReceiveService.DetailEdits(
-                patientID: " Fiction, C7890 ", provider: " Fictional changed provider ", caseType: " Bridge "
-            )
             var attemptedContext: ModelContext?
             XCTAssertThrowsError(try CDLCaseReceiveService.receiveFromDetail(
                 rowID: row.id, displayedPatientID: row.patientId, displayedCaseNumber: row.docCaseId,
-                disposition: disposition, edits: edits, receivedAt: receivedAt, in: context,
+                disposition: disposition, receivedAt: receivedAt, in: context,
                 save: { savingContext in
                     attemptedContext = savingContext
                     throw Failure.save
@@ -1042,7 +1037,7 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
 
             let receipt = try CDLCaseReceiveService.receiveFromDetail(
                 rowID: row.id, displayedPatientID: row.patientId, displayedCaseNumber: row.docCaseId,
-                disposition: disposition, edits: edits, receivedAt: receivedAt, in: context
+                disposition: disposition, receivedAt: receivedAt, in: context
             )
             XCTAssertEqual(receipt.row.id, row.id)
             XCTAssertEqual(receipt.before.status, "at-CDL")
@@ -1050,13 +1045,102 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
             XCTAssertEqual(persisted.receivedFromCdlAt, receivedAt)
             XCTAssertEqual(persisted.status, disposition.caseStatus)
             XCTAssertEqual(persisted.completedAt, disposition == .completed ? receivedAt : nil)
-            XCTAssertEqual(persisted.patientId, "FICTION, C7890")
-            XCTAssertEqual(persisted.provider, "Fictional changed provider")
-            XCTAssertEqual(persisted.caseType, "Bridge")
+            XCTAssertEqual(persisted.patientId, "EXAMPLE, A1234")
+            XCTAssertEqual(persisted.provider, "Synthetic Doctor")
+            XCTAssertEqual(persisted.caseType, "Crown")
         }
     }
 
-    func testDetailSaveAndReceiptEditsRequireValidPatientProviderAndCaseType() throws {
+    @MainActor
+    func testDetailReceiptUsesCorrectedPersistedFieldsAndSnapshotsThemForSheets() throws {
+        let container = try makeContainer()
+        let detailContext = ModelContext(container)
+        let displayed = makeCase()
+        detailContext.insert(displayed)
+        try detailContext.save()
+
+        let otherContext = ModelContext(container)
+        let corrected = try storedCase(displayed.id, in: otherContext)
+        corrected.provider = "   "
+        corrected.caseType = "Bridge"
+        try otherContext.save()
+
+        func receive() throws -> CDLCaseReceiveService.SavedReturn {
+            try CDLCaseReceiveService.receiveFromDetail(
+                rowID: displayed.id, displayedPatientID: displayed.patientId, displayedCaseNumber: displayed.docCaseId,
+                disposition: .returned, receivedAt: receivedAt, in: detailContext
+            )
+        }
+
+        XCTAssertThrowsError(try receive()) {
+            XCTAssertEqual($0 as? CDLCaseReceiveService.ReceiveError, .missingProvider)
+        }
+        let rejectedContext = ModelContext(container)
+        XCTAssertNil(try storedCase(displayed.id, in: rejectedContext).receivedFromCdlAt)
+
+        corrected.provider = "Fictional Corrected Doctor"
+        try otherContext.save()
+        let receipt = try receive()
+        let payload = try SheetsService.cdlPayload(row: receipt.row)
+        let readbackContext = ModelContext(container)
+        let persisted = try storedCase(displayed.id, in: readbackContext)
+        XCTAssertEqual(persisted.provider, "Fictional Corrected Doctor")
+        XCTAssertEqual(persisted.caseType, "Bridge")
+
+        receipt.row.provider = "Fictional Later Doctor"
+        receipt.row.caseType = "Denture"
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+        XCTAssertEqual(fields["doctor"] as? String, "Fictional Corrected Doctor")
+        XCTAssertEqual(fields["case_type"] as? String, "Bridge")
+    }
+
+    @MainActor
+    func testDetailPhotoAddAndRemovePreserveEvidenceSavedInOtherContextsAfterReceipt() throws {
+        let container = try makeContainer()
+        let detailContext = ModelContext(container)
+        let displayed = makeCase()
+        detailContext.insert(displayed)
+        try detailContext.save()
+        let receipt = try CDLCaseReceiveService.receiveFromDetail(
+            rowID: displayed.id, displayedPatientID: displayed.patientId, displayedCaseNumber: displayed.docCaseId,
+            disposition: .returned, receivedAt: receivedAt, in: detailContext
+        )
+        let photoB = "synthetic-b.jpg"
+        let photoC = "synthetic-c.jpg"
+        let photoD = "synthetic-d.jpg"
+        let otherContext = ModelContext(container)
+        let otherRow = try storedCase(displayed.id, in: otherContext)
+        otherRow.attachments = [photoB]
+        CDLCasePhotoRecordService.appendRecord(filename: photoB, kind: .received, recordedAt: receivedAt, to: otherRow)
+        try otherContext.save()
+        let recordB = try XCTUnwrap(CDLCasePhotoRecordService.record(forFilename: photoB, on: otherRow))
+
+        let added = try CDLCaseDetailPhotoService.save(
+            .add(photoC), rowID: displayed.id, displayedPatientID: displayed.patientId,
+            displayedCaseNumber: displayed.docCaseId, in: receipt.context
+        )
+        let afterAddContext = ModelContext(container)
+        let afterAdd = try storedCase(displayed.id, in: afterAddContext)
+        XCTAssertEqual(afterAdd.attachments, [photoB, photoC])
+        XCTAssertEqual(CDLCasePhotoRecordService.record(forFilename: photoB, on: afterAdd), recordB)
+        XCTAssertEqual(CDLCasePhotoRecordService.record(forFilename: photoC, on: afterAdd)?.photoKind, .detail)
+
+        afterAdd.attachments = [photoB, photoC, photoD]
+        CDLCasePhotoRecordService.appendRecord(filename: photoD, kind: .outgoing, recordedAt: receivedAt, to: afterAdd)
+        try afterAddContext.save()
+        _ = try CDLCaseDetailPhotoService.save(
+            .remove(photoC), rowID: displayed.id, displayedPatientID: displayed.patientId,
+            displayedCaseNumber: displayed.docCaseId, in: added.context
+        )
+        let afterDeleteContext = ModelContext(container)
+        let afterDelete = try storedCase(displayed.id, in: afterDeleteContext)
+        XCTAssertEqual(afterDelete.attachments, [photoB, photoD])
+        XCTAssertEqual(CDLCasePhotoRecordService.records(for: afterDelete).map(\.filename), [photoB, photoD])
+        XCTAssertEqual(CDLCasePhotoRecordService.record(forFilename: photoB, on: afterDelete), recordB)
+        XCTAssertEqual(afterDelete.notes, "Original note")
+    }
+
+    func testDetailSaveEditsRequireValidPatientProviderAndCaseType() throws {
         let invalidEdits: [(String, String, String, CDLCaseReceiveService.ReceiveError)] = [
             ("EXAMPLE, A12", "Fictional provider", "Crown", .invalidPatientID),
             ("EXAMPLE, A1234", "   ", "Crown", .missingProvider),
@@ -1069,10 +1153,6 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
                 XCTAssertEqual($0 as? CDLCaseReceiveService.ReceiveError, expectedError)
             }
         }
-    }
-
-    private func detailEdits() throws -> CDLCaseReceiveService.DetailEdits {
-        try CDLCaseReceiveService.DetailEdits(patientID: "EXAMPLE, A1234", provider: "Synthetic Doctor", caseType: "Crown")
     }
 
     private func matchedCase(

@@ -339,6 +339,56 @@ final class CaseProofPopulatedUITests: XCTestCase {
         XCTAssertFalse(hint.exists)
     }
 
+    func testDetailKeepOpenBlocksCloseUntilEditedNoteIsSaved() {
+        switchTab(named: "Cases", navigationTitle: "Cases")
+        searchCases(for: "SYN-0004")
+        let row = element("cases.row.00000000-0000-0000-0004-000000000003").firstMatch
+        for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+        XCTAssertTrue(row.isHittable)
+        row.tap()
+
+        let detail = app.navigationBars["SYN-0004"]
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        let keepOpen = app.buttons["Mark received + keep open"]
+        for _ in 0..<8 where !keepOpen.isHittable { app.swipeUp() }
+        XCTAssertTrue(keepOpen.isHittable)
+        keepOpen.tap()
+
+        let close = app.buttons["Close received case"]
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        XCTAssertTrue(close.isEnabled)
+        let notes = app.textViews["case.detail.notes"]
+        for _ in 0..<12 where !notes.isHittable { app.swipeUp() }
+        XCTAssertTrue(notes.isHittable)
+        let addition = " Fictional follow-up note."
+        notes.tap()
+        notes.typeText(addition)
+        let editedNotes = notes.value as? String
+        XCTAssertTrue(editedNotes?.contains(addition) == true)
+
+        let hint = app.staticTexts["Save or discard your changes first"]
+        for _ in 0..<12 where !hint.isHittable { app.swipeDown() }
+        XCTAssertTrue(hint.isHittable)
+        XCTAssertTrue(close.exists)
+        XCTAssertFalse(close.isEnabled)
+
+        detail.buttons["Save"].tap()
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: close)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
+        for _ in 0..<4 where !close.isHittable { app.swipeUp() }
+        XCTAssertTrue(close.isHittable)
+        close.tap()
+
+        let toast = app.staticTexts["case.detail.saveToast"]
+        let closed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "Case received and closed."), object: toast
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 5), .completed)
+        for _ in 0..<12 where !notes.isHittable { app.swipeUp() }
+        XCTAssertTrue(notes.isHittable)
+        XCTAssertEqual(notes.value as? String, editedNotes)
+    }
+
     func testDetailPhotoSaveDoesNotCommitFailedToolbarSave() {
         app.terminate()
         app.launchArguments.append(contentsOf: [

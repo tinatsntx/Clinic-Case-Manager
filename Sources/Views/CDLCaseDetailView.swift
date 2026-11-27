@@ -11,42 +11,6 @@ private final class CDLCaseDetailSyncStateMemo {
     var state: WebCDLSyncState = .empty
 }
 
-private struct CDLCaseDetailSaveSnapshot {
-    let fields: CDLCaseSnapshot
-    let completedAt: Date?
-    let updatedAt: Date
-    let labName: String?
-
-    init(row: CDLCaseLog) {
-        fields = CDLCaseSnapshot(row: row)
-        completedAt = row.completedAt
-        updatedAt = row.updatedAt
-        labName = row.labName
-    }
-
-    func restore(on row: CDLCaseLog) {
-        row.patientId = fields.patientId
-        row.label = fields.label
-        row.provider = fields.provider
-        row.caseType = fields.caseType
-        row.direction = fields.direction
-        row.status = fields.status
-        row.docCaseId = fields.docCaseId
-        row.product = fields.product
-        row.tooth = fields.tooth
-        row.shade = fields.shade
-        row.deliveryMode = fields.deliveryMode
-        row.labName = labName
-        row.nextWalkoverDate = fields.nextWalkoverDate
-        row.receivedFromCdlAt = fields.receivedFromCdlAt
-        row.completedAt = completedAt
-        row.cdlFollowUpResponseSummary = fields.cdlFollowUpResponseSummary
-        row.cdlFollowUpRecordedAt = fields.cdlFollowUpRecordedAt
-        row.updatedAt = updatedAt
-        row.needsReview = fields.needsReview
-    }
-}
-
 struct CDLCaseDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var environmentContext
@@ -54,14 +18,10 @@ struct CDLCaseDetailView: View {
     @StateObject private var turnaroundPolicy = CDLTurnaroundPolicyService.shared
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var allCases: [CDLCaseLog]
     private let initialRow: CDLCaseLog
-    @State private var savedReceipt: CDLCaseReceiveService.SavedReturn?
+    @State private var savedCase: (row: CDLCaseLog, context: ModelContext)?
+    @State private var savedFields: CDLCaseDetailFields
+    @State private var draft: CDLCaseDetailFields
 
-    @State private var draftPatientID: String?
-    @State private var draftProvider: String?
-    @State private var draftCaseType: String?
-    @State private var draftDirection: String?
-    @State private var draftStatus: String?
-    
     @State private var selectedItem: PhotosPickerItem?
     @State private var showCamera: Bool = false
     @State private var cameraAlertMessage: String?
@@ -72,7 +32,6 @@ struct CDLCaseDetailView: View {
     @State private var photoViewerStartIndex: Int = 0
     @State private var saveToast: String?
     @State private var saveToastWorkItem: DispatchWorkItem?
-    @State private var initialSnapshot: CDLCaseSnapshot?
     @State private var auditEvents: [CDLCaseAuditEvent] = []
     @State private var persistErrorMessage: String?
     @State private var photoErrorMessage: String?
@@ -81,43 +40,26 @@ struct CDLCaseDetailView: View {
 
     init(row: CDLCaseLog) {
         initialRow = row
+        let fields = CDLCaseDetailFields(row: row)
+        _savedFields = State(initialValue: fields)
+        _draft = State(initialValue: fields)
     }
 
-    private var row: CDLCaseLog { savedReceipt?.row ?? initialRow }
-    private var modelContext: ModelContext { savedReceipt?.context ?? environmentContext }
+    private var row: CDLCaseLog { savedCase?.row ?? initialRow }
+    private var modelContext: ModelContext { savedCase?.context ?? environmentContext }
 
     private var caseTitle: String {
-        let doc = (row.docCaseId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let doc = (draft.docCaseId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return doc.isEmpty ? "Case" : doc
     }
 
-    private func validatedEdits() -> CDLCaseReceiveService.DetailEdits? {
-        do {
-            return try CDLCaseReceiveService.DetailEdits(
-                patientID: draftPatientID ?? row.patientId,
-                provider: draftProvider ?? row.provider,
-                caseType: draftCaseType ?? row.caseType
-            )
-        } catch {
-            persistErrorMessage = error.localizedDescription
-            return nil
-        }
-    }
+    private var hasDraftEdits: Bool { draft != savedFields }
 
-    private func clearDraftEdits() {
-        draftPatientID = nil
-        draftProvider = nil
-        draftCaseType = nil
-        draftDirection = nil
-        draftStatus = nil
-    }
-
-    private var hasDraftEdits: Bool {
-        (draftPatientID ?? row.patientId) != row.patientId
-            || (draftProvider ?? row.provider) != row.provider
-            || (draftCaseType ?? row.caseType) != row.caseType
-            || (draftDirection ?? row.direction) != row.direction
-            || (draftStatus ?? row.status) != row.status
+    private func adoptSavedCase(row: CDLCaseLog, context: ModelContext, keepingDraft: Bool = false) {
+        let fields = CDLCaseDetailFields(row: row)
+        draft = keepingDraft ? CDLCaseDetailFields(row: row, keepingEdits: draft, since: savedFields) : fields
+        savedFields = fields
+        savedCase = (row, context)
     }
 
     private var walkoverProofFilenames: [String] {
@@ -157,10 +99,7 @@ struct CDLCaseDetailView: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
-                    guard let edits = validatedEdits() else { return }
-                    let before = initialSnapshot ?? CDLCaseSnapshot(row: row)
-                    guard saveCaseEdits(edits) else { return }
-                    clearDraftEdits()
+                    guard let (row, before) = saveCaseEdits() else { return }
                     CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: row.status)
                     WebCDLSyncChangeTracker.recordUpsert(row: row)
                     let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
@@ -171,7 +110,6 @@ struct CDLCaseDetailView: View {
                         CDLCaseAuditService.log(action: "updated", row: row, details: summary)
                         showSaveToast("Saved changes")
                     }
-                    initialSnapshot = CDLCaseSnapshot(row: row)
                     refreshAuditEvents()
                     SheetsService.shared.autoPostIfEnabled(row: row)
                 }
@@ -200,7 +138,6 @@ struct CDLCaseDetailView: View {
             }
         }
         .onAppear {
-            initialSnapshot = CDLCaseSnapshot(row: row)
             refreshAuditEvents()
         }
         .onChange(of: selectedItem) { _ in
@@ -292,36 +229,29 @@ struct CDLCaseDetailView: View {
 
     @ViewBuilder
     private var identitySection: some View {
-        @Bindable var row = self.row
         Section("Identity") {
-            TextField("Patient ID", text: Binding(
-                get: { draftPatientID ?? row.patientId },
-                set: { draftPatientID = $0 }
-            ))
-            TextField("Provider", text: Binding(
-                get: { draftProvider ?? row.provider },
-                set: { draftProvider = $0 }
-            ))
+            TextField("Patient ID", text: $draft.patientId)
+            TextField("Provider", text: $draft.provider)
             LabeledContent("Case number (CN)") {
-                TextField("CN number", text: Binding($row.docCaseId, default: ""))
+                TextField("CN number", text: Binding($draft.docCaseId, default: ""))
                     .textInputAutocapitalization(.characters)
             }
             LabeledContent("Doctor number (DOC)") {
                 TextField("Optional", text: Binding(
-                    get: { row.doctorNumber ?? "" },
-                    set: { row.doctorNumber = CDLDocumentIdentifierService.storedDoctorNumber($0) }
+                    get: { draft.doctorNumber ?? "" },
+                    set: { draft.doctorNumber = CDLDocumentIdentifierService.storedDoctorNumber($0) }
                 ))
                 .textInputAutocapitalization(.characters)
             }
             Picker("Direction", selection: Binding(
-                get: { draftDirection ?? row.direction },
+                get: { draft.direction },
                 set: { direction in
-                    draftDirection = direction
+                    draft.direction = direction
                     if let status = CDLCaseWorkflowService.suggestedStatusAfterDirectionChange(
-                        currentStatus: draftStatus ?? row.status,
+                        currentStatus: draft.status,
                         newDirection: direction
                     ) {
-                        draftStatus = status
+                        draft.status = status
                     }
                 }
             )) {
@@ -334,26 +264,19 @@ struct CDLCaseDetailView: View {
 
     @ViewBuilder
     private var caseSection: some View {
-        @Bindable var row = self.row
         Section("Case") {
-            TextField("Case Type", text: Binding(
-                get: { draftCaseType ?? row.caseType },
-                set: { draftCaseType = $0 }
-            ))
-            TextField("Lab", text: Binding($row.labName, default: CDLCaseLog.defaultLabName))
-            TextField("Product", text: Binding($row.product, default: ""))
-            TextField("Tooth", text: Binding($row.tooth, default: ""))
-            TextField("Shade", text: Binding($row.shade, default: ""))
-            Toggle("Digital Case", isOn: Binding(get: { row.digitalCase ?? false }, set: { row.digitalCase = $0 }))
-            TextField("Delivery Mode", text: Binding($row.deliveryMode, default: ""))
-            Picker("Priority", selection: $row.priority) {
+            TextField("Case Type", text: $draft.caseType)
+            TextField("Lab", text: Binding($draft.labName, default: CDLCaseLog.defaultLabName))
+            TextField("Product", text: Binding($draft.product, default: ""))
+            TextField("Tooth", text: Binding($draft.tooth, default: ""))
+            TextField("Shade", text: Binding($draft.shade, default: ""))
+            Toggle("Digital Case", isOn: Binding(get: { draft.digitalCase ?? false }, set: { draft.digitalCase = $0 }))
+            TextField("Delivery Mode", text: Binding($draft.deliveryMode, default: ""))
+            Picker("Priority", selection: $draft.priority) {
                 Text("routine").tag("routine")
                 Text("rush").tag("rush")
             }
-            Picker("Status", selection: Binding(
-                get: { draftStatus ?? row.status },
-                set: { draftStatus = $0 }
-            )) {
+            Picker("Status", selection: $draft.status) {
                 Text("at Lab").tag("at-CDL")
                 Text("completed").tag("completed")
                 Text("rework").tag("rework")
@@ -365,19 +288,18 @@ struct CDLCaseDetailView: View {
 
     @ViewBuilder
     private var datesSection: some View {
-        @Bindable var row = self.row
         Section("Dates") {
-            DatePicker("Sent to Lab", selection: Binding($row.sentToCdlAt, default: Date()), displayedComponents: .date)
-            if row.receivedFromCdlAt != nil {
-                DatePicker("Received from Lab", selection: Binding($row.receivedFromCdlAt, default: Date()), displayedComponents: .date)
+            DatePicker("Sent to Lab", selection: Binding($draft.sentToCdlAt, default: Date()), displayedComponents: .date)
+            if draft.receivedFromCdlAt != nil {
+                DatePicker("Received from Lab", selection: Binding($draft.receivedFromCdlAt, default: Date()), displayedComponents: .date)
                     .accessibilityIdentifier("case.detail.receivedDate")
             } else {
                 Text("Received from Lab: not received yet")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            if row.completedAt != nil {
-                DatePicker("Completed at", selection: Binding($row.completedAt, default: Date()), displayedComponents: .date)
+            if draft.completedAt != nil {
+                DatePicker("Completed at", selection: Binding($draft.completedAt, default: Date()), displayedComponents: .date)
                     .accessibilityIdentifier("case.detail.completedDate")
             } else {
                 Text("Completed at: not completed")
@@ -387,8 +309,8 @@ struct CDLCaseDetailView: View {
             DatePicker(
                 "Requested return",
                 selection: Binding(
-                    get: { row.requestedReturnDate ?? Date() },
-                    set: { row.requestedReturnDate = $0 }
+                    get: { draft.requestedReturnDate ?? Date() },
+                    set: { draft.requestedReturnDate = $0 }
                 ),
                 displayedComponents: .date
             )
@@ -399,8 +321,8 @@ struct CDLCaseDetailView: View {
             }
             if !CDLCaseWorkflowService.isClosed(row) {
                 let rowID = row.id
-                let displayedPatientID = row.patientId
-                let displayedCaseNumber = row.docCaseId
+                let displayedPatientID = draft.patientId
+                let displayedCaseNumber = draft.docCaseId
                 let closeLabel = CDLCaseReceiveService.canCloseReceivedCase(row)
                     ? "Close received case" : "Mark received + close now"
                 Group {
@@ -438,16 +360,15 @@ struct CDLCaseDetailView: View {
     private func markReceived(
         rowID: UUID, displayedPatientID: String, displayedCaseNumber: String?, disposition: CDLReceiveDisposition
     ) {
-        guard !hasDraftEdits, let edits = validatedEdits() else { return }
+        guard !hasDraftEdits else { return }
         do {
             let receipt = try CDLCaseReceiveService.receiveFromDetail(
                 rowID: rowID, displayedPatientID: displayedPatientID, displayedCaseNumber: displayedCaseNumber,
-                disposition: disposition, edits: edits, in: modelContext
+                disposition: disposition, in: modelContext
             )
-            savedReceipt = receipt
+            adoptSavedCase(row: receipt.row, context: receipt.context)
             let received = receipt.row
             let before = receipt.before
-            clearDraftEdits()
             CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: received.status)
             WebCDLSyncChangeTracker.recordUpsert(row: received)
             let summary = CDLCaseAuditService.changeSummary(from: before, to: received)
@@ -455,7 +376,6 @@ struct CDLCaseDetailView: View {
                 action: "received", row: received,
                 details: summary.isEmpty ? disposition.auditSummary : summary
             )
-            initialSnapshot = CDLCaseSnapshot(row: received)
             refreshAuditEvents()
             SheetsService.shared.autoPostIfEnabled(row: received)
             showSaveToast(disposition == .completed ? "Case received and closed." : "Case received and kept open for follow-up.")
@@ -471,7 +391,6 @@ struct CDLCaseDetailView: View {
 
     @ViewBuilder
     private var cdlFollowUpSection: some View {
-        @Bindable var row = self.row
         Section("CDL follow-up") {
             if let sentAt = row.cdlLastStatusRequestSentAt {
                 LabeledContent(
@@ -479,66 +398,68 @@ struct CDLCaseDetailView: View {
                     value: sentAt.formatted(date: .abbreviated, time: .shortened)
                 )
             }
-            TextEditor(text: Binding($row.cdlFollowUpResponseSummary, default: ""))
+            TextEditor(text: Binding($draft.cdlFollowUpResponseSummary, default: ""))
                 .frame(minHeight: 90)
             Toggle("CDL gave return ETA", isOn: Binding(
-                get: { row.cdlPromisedReturnDate != nil },
+                get: { draft.cdlPromisedReturnDate != nil },
                 set: { isEnabled in
                     if isEnabled {
-                        row.cdlPromisedReturnDate = row.cdlPromisedReturnDate ?? row.requestedReturnDate ?? Date()
+                        draft.cdlPromisedReturnDate = draft.cdlPromisedReturnDate ?? draft.requestedReturnDate ?? Date()
                     } else {
-                        row.cdlPromisedReturnDate = nil
+                        draft.cdlPromisedReturnDate = nil
                     }
                     if isEnabled {
-                        row.cdlFollowUpRecordedAt = Date()
+                        draft.cdlFollowUpRecordedAt = Date()
                     }
                 }
             ))
-            if row.cdlPromisedReturnDate != nil {
+            if draft.cdlPromisedReturnDate != nil {
                 DatePicker(
                     "Promised return",
                     selection: Binding(
-                        get: { row.cdlPromisedReturnDate ?? Date() },
+                        get: { draft.cdlPromisedReturnDate ?? Date() },
                         set: {
-                            row.cdlPromisedReturnDate = $0
-                            row.cdlFollowUpRecordedAt = Date()
+                            draft.cdlPromisedReturnDate = $0
+                            draft.cdlFollowUpRecordedAt = Date()
                         }
                     ),
                     displayedComponents: .date
                 )
             }
             Toggle("Recheck on a later date", isOn: Binding(
-                get: { row.cdlFollowUpAfterDate != nil },
+                get: { draft.cdlFollowUpAfterDate != nil },
                 set: { isEnabled in
                     if isEnabled {
-                        row.cdlFollowUpAfterDate = row.cdlFollowUpAfterDate ?? row.cdlPromisedReturnDate ?? Date()
+                        draft.cdlFollowUpAfterDate = draft.cdlFollowUpAfterDate ?? draft.cdlPromisedReturnDate ?? Date()
                     } else {
-                        row.cdlFollowUpAfterDate = nil
+                        draft.cdlFollowUpAfterDate = nil
                     }
                     if isEnabled {
-                        row.cdlFollowUpRecordedAt = Date()
+                        draft.cdlFollowUpRecordedAt = Date()
                     }
                 }
             ))
-            if row.cdlFollowUpAfterDate != nil {
+            if draft.cdlFollowUpAfterDate != nil {
                 DatePicker(
                     "Recheck on/after",
                     selection: Binding(
-                        get: { row.cdlFollowUpAfterDate ?? Date() },
+                        get: { draft.cdlFollowUpAfterDate ?? Date() },
                         set: {
-                            row.cdlFollowUpAfterDate = $0
-                            row.cdlFollowUpRecordedAt = Date()
+                            draft.cdlFollowUpAfterDate = $0
+                            draft.cdlFollowUpRecordedAt = Date()
                         }
                     ),
                     displayedComponents: .date
                 )
             }
-            if let status = CDLLateCaseFollowUpService.followUpStatusLabel(for: row, asOf: Date()) {
+            if let status = CDLLateCaseFollowUpService.followUpStatusLabel(
+                promisedReturnDate: draft.cdlPromisedReturnDate, followUpAfterDate: draft.cdlFollowUpAfterDate, asOf: Date()
+            ) {
                 Text(status)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            if let recordedAt = row.cdlFollowUpRecordedAt {
+            if let recordedAt = draft.cdlFollowUpRecordedAt {
                 LabeledContent(
                     "Response recorded",
                     value: recordedAt.formatted(date: .abbreviated, time: .shortened)
@@ -664,9 +585,8 @@ struct CDLCaseDetailView: View {
 
     @ViewBuilder
     private var notesSection: some View {
-        @Bindable var row = self.row
         Section("Notes") {
-            TextEditor(text: Binding($row.notes, default: ""))
+            TextEditor(text: Binding($draft.notes, default: ""))
                 .accessibilityIdentifier("case.detail.notes")
                 .frame(minHeight: 120)
         }
@@ -675,7 +595,24 @@ struct CDLCaseDetailView: View {
     @ViewBuilder
     private var qualityChecksSection: some View {
         Section("Quality checks") {
-            let issues = CDLCaseQualityService.issues(for: row)
+            let issues = CDLCaseQualityService.issues(
+                direction: draft.direction,
+                label: row.label,
+                patientId: draft.patientId,
+                provider: draft.provider,
+                docCaseId: draft.docCaseId,
+                product: draft.product,
+                caseType: draft.caseType,
+                requestedReturnDate: draft.requestedReturnDate,
+                nextWalkoverDate: row.nextWalkoverDate,
+                sentToCdlAt: draft.sentToCdlAt,
+                receivedFromCdlAt: draft.receivedFromCdlAt,
+                deliveryMode: draft.deliveryMode,
+                handoffBatchCode: row.handoffBatchCode,
+                handoffDeliveredAt: row.handoffDeliveredAt,
+                handoffDeliveredTo: row.handoffDeliveredTo,
+                handoffProofAttachments: row.handoffProofAttachments
+            )
             if issues.isEmpty {
                 Text("Case is clean and ready to post.")
                     .foregroundStyle(ClinicVAColor.statusCompleted)
@@ -733,20 +670,15 @@ struct CDLCaseDetailView: View {
             photoErrorMessage = "Image could not be stored. Please try another photo."
             return
         }
-        let previousAttachments = row.attachments
-        let previousUpdatedAt = row.updatedAt
-        var attachments = row.attachments ?? []
-        attachments.append(filename)
-        row.attachments = attachments
-        row.updatedAt = .now
-        guard persistContext("Failed to save photo attachment") else {
-            row.attachments = previousAttachments
-            row.updatedAt = previousUpdatedAt
+        do {
+            let saved = try savePhotoChange(.add(filename))
+            adoptSavedCase(row: saved.row, context: saved.context, keepingDraft: true)
+            CDLCaseAuditService.log(action: "attachment", row: saved.row, details: "Added case photo \(filename)")
+            refreshAuditEvents()
+        } catch {
             ImageStorageService.shared.delete(filename: filename)
-            return
+            photoErrorMessage = "Failed to save photo attachment: \(error.localizedDescription)"
         }
-        CDLCaseAuditService.log(action: "attachment", row: row, details: "Added case photo \(filename)")
-        refreshAuditEvents()
     }
 
     @ViewBuilder
@@ -774,27 +706,27 @@ struct CDLCaseDetailView: View {
     }
 
     private func deletePhotoAttachment(filename: String) {
-        let previousAttachments = row.attachments
-        let previousPhotoRecords = row.photoRecords
-        let previousUpdatedAt = row.updatedAt
-        var attachments = row.attachments ?? []
-        attachments.removeAll { $0 == filename }
-        row.attachments = attachments.isEmpty ? nil : attachments
-        CDLCasePhotoRecordService.pruneRecord(filename: filename, from: row)
-        row.updatedAt = .now
-        // Remove the file only once the case no longer points at it.
-        guard persistContext("Failed to delete photo attachment") else {
-            row.attachments = previousAttachments
-            row.photoRecords = previousPhotoRecords
-            row.updatedAt = previousUpdatedAt
-            return
+        do {
+            let saved = try savePhotoChange(.remove(filename))
+            adoptSavedCase(row: saved.row, context: saved.context, keepingDraft: true)
+            CasePhotoFileCleanupService.deleteFilesNoLongerReferenced([filename], in: saved.context)
+            CDLCaseAuditService.log(action: "attachment-deleted", row: saved.row, details: "Deleted case photo \(filename)")
+            refreshAuditEvents()
+        } catch {
+            photoErrorMessage = "Failed to delete photo attachment: \(error.localizedDescription)"
         }
-        CasePhotoFileCleanupService.deleteFilesNoLongerReferenced([filename], in: modelContext)
-        CDLCaseAuditService.log(action: "attachment-deleted", row: row, details: "Deleted case photo \(filename)")
-        refreshAuditEvents()
     }
 
-    private func normalizeCaseDatesForStatus() {
+    private func savePhotoChange(
+        _ change: CDLCaseDetailPhotoService.Change
+    ) throws -> (row: CDLCaseLog, context: ModelContext) {
+        try CDLCaseDetailPhotoService.save(
+            change, rowID: row.id, displayedPatientID: savedFields.patientId,
+            displayedCaseNumber: savedFields.docCaseId, in: modelContext
+        )
+    }
+
+    private func normalizeCaseDatesForStatus(on row: CDLCaseLog) {
         let status = row.status.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if status == "at-cdl" {
             row.receivedFromCdlAt = nil
@@ -804,38 +736,48 @@ struct CDLCaseDetailView: View {
         }
     }
 
-    private func saveCaseEdits(_ edits: CDLCaseReceiveService.DetailEdits) -> Bool {
-        let before = CDLCaseDetailSaveSnapshot(row: row)
-        edits.apply(to: row)
-        row.direction = draftDirection ?? row.direction
-        row.status = draftStatus ?? row.status
-        normalizeEditableFields()
-        CDLCaseWorkflowService.normalizeOperationalState(on: row)
-        if draftStatus != nil, row.status != before.fields.status {
-            normalizeCaseDatesForStatus()
-        }
-        CDLLateCaseFollowUpService.normalizeFollowUpFields(on: row)
-        row.updatedAt = .now
-        CDLCaseQualityService.applyReviewFlag(to: row)
-
+    private func saveCaseEdits() -> (row: CDLCaseLog, before: CDLCaseSnapshot)? {
         do {
-            try PatientCaseLinker.savePatientLink(for: row, in: modelContext, savePendingChanges: true) { context in
+            let latest = try CDLCaseReceiveService.loadPersistedCase(
+                rowID: row.id, displayedPatientID: savedFields.patientId,
+                displayedCaseNumber: savedFields.docCaseId, in: modelContext
+            )
+            let row = latest.row
+            let fields = CDLCaseDetailFields(row: row, keepingEdits: draft, since: savedFields)
+            let edits = try CDLCaseReceiveService.DetailEdits(
+                patientID: fields.patientId, provider: fields.provider, caseType: fields.caseType
+            )
+            let before = CDLCaseSnapshot(row: row)
+            edits.apply(to: row)
+            fields.apply(to: row)
+            normalizeEditableFields(on: row)
+            CDLCaseWorkflowService.normalizeOperationalState(on: row)
+            if draft.status != savedFields.status, row.status != before.status {
+                normalizeCaseDatesForStatus(on: row)
+            }
+            CDLLateCaseFollowUpService.normalizeFollowUpFields(on: row)
+            row.updatedAt = .now
+            CDLCaseQualityService.applyReviewFlag(to: row)
+
+            try PatientCaseLinker.savePatientLink(for: row, in: latest.context, savePendingChanges: true) { context in
                 if AppUITestConfiguration.isEnabled,
                    ProcessInfo.processInfo.arguments.contains("--cdl-detail-save-failure-ui-tests") {
                     throw CocoaError(.fileWriteUnknown)
                 }
                 try context.save()
             }
-            return true
+            adoptSavedCase(row: row, context: latest.context)
+            return (row, before)
+        } catch let error as CDLCaseReceiveService.ReceiveError {
+            persistErrorMessage = error.localizedDescription
         } catch {
-            before.restore(on: row)
             AppHaptics.error()
             persistErrorMessage = "Failed to save case: \(error.localizedDescription)"
-            return false
         }
+        return nil
     }
 
-    private func normalizeEditableFields() {
+    private func normalizeEditableFields(on row: CDLCaseLog) {
         row.docCaseId = row.docCaseId?.trimmingCharacters(in: .whitespacesAndNewlines)
         row.product = row.product?.trimmingCharacters(in: .whitespacesAndNewlines)
         row.tooth = row.tooth?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -845,19 +787,19 @@ struct CDLCaseDetailView: View {
     }
 
     private func clearCDLFollowUpResponse() {
-        row.cdlFollowUpResponseSummary = nil
-        row.cdlPromisedReturnDate = nil
-        row.cdlFollowUpAfterDate = nil
-        row.cdlFollowUpRecordedAt = nil
+        draft.cdlFollowUpResponseSummary = nil
+        draft.cdlPromisedReturnDate = nil
+        draft.cdlFollowUpAfterDate = nil
+        draft.cdlFollowUpRecordedAt = nil
     }
 
     private var requestedReturnWarning: CDLRequestedTurnaroundWarning? {
-        let sent = row.sentToCdlAt ?? row.date
+        let sent = draft.sentToCdlAt ?? row.date
         return turnaroundPolicy.requestedReturnWarning(
-            caseType: row.caseType,
-            product: row.product,
+            caseType: draft.caseType,
+            product: draft.product,
             sentToCdlAt: sent,
-            requestedReturnDate: row.requestedReturnDate,
+            requestedReturnDate: draft.requestedReturnDate,
             comparisonRows: allCases
         )
     }

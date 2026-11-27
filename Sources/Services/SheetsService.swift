@@ -50,15 +50,17 @@ final class SheetsService: NSObject, ObservableObject, URLSessionTaskDelegate {
         guard !row.isQueuedForWalkover else { return }
         guard !row.needsReview else { return }
         guard CDLCaseQualityService.issues(for: row).isEmpty else { return }
-        // A Receive result can be the only owner of the context that loaded this row.
-        let context = row.modelContext
-        Task(priority: .utility) {
-            defer { withExtendedLifetime(context) {} }
-            do {
-                try await post(row: row)
-            } catch {
-                logger.error("Sheets auto-post failed: \(error.localizedDescription, privacy: .public)")
+        do {
+            guard let request = try makeRequest(row: row) else { return }
+            Task(priority: .utility) {
+                do {
+                    try await executePost(request: request, attemptsRemaining: Self.maxPostAttempts)
+                } catch {
+                    logger.error("Sheets auto-post failed: \(error.localizedDescription, privacy: .public)")
+                }
             }
+        } catch {
+            logger.error("Sheets auto-post failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -74,13 +76,24 @@ final class SheetsService: NSObject, ObservableObject, URLSessionTaskDelegate {
         }
     }
 
+    @MainActor
     func post(row: CDLCaseLog) async throws {
-        guard let url = validatedEndpointURL() else { return }
+        guard let request = try makeRequest(row: row) else { return }
+        try await executePost(request: request, attemptsRemaining: Self.maxPostAttempts)
+    }
+
+    private func makeRequest(row: CDLCaseLog) throws -> URLRequest? {
+        guard let url = validatedEndpointURL() else { return nil }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.timeoutInterval = Self.requestTimeout
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
+        req.httpBody = try Self.cdlPayload(row: row)
+        return req
+    }
+
+    static func cdlPayload(row: CDLCaseLog) throws -> Data {
         let payload: [String: Any] = [
             "source": WorkSource.cdl.rawValue,
             "direction": row.direction.lowercased() == "outgoing" ? "outgoing" : "incoming",
@@ -101,8 +114,7 @@ final class SheetsService: NSObject, ObservableObject, URLSessionTaskDelegate {
             "handoff_proof_attachments": row.handoffProofAttachments ?? []
         ]
 
-        req.httpBody = try JSONSerialization.data(withJSONObject: payload, options: [])
-        try await executePost(request: req, attemptsRemaining: Self.maxPostAttempts)
+        return try JSONSerialization.data(withJSONObject: payload, options: [])
     }
 
     func postLab(row: LabWorkLog) async throws {

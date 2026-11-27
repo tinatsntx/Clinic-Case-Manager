@@ -28,15 +28,16 @@ final class CasePhotoReportPlannerTests: XCTestCase {
         XCTAssertEqual(plan.expiredCount, 0)
     }
 
-    func testSkipsReportedSkippedUnrecordedAndRemovedPhotos() {
+    func testSkipsReportedSkippedUnrecordedRemovedAndDetailPhotos() {
         let row = makeCase(provider: "Dr Alpha", caseNumber: "CN101")
         addPhoto("reported.jpg", .received, at: makeDate(2026, 9, 27, 9, 0), to: row)
         addPhoto("skipped.jpg", .outgoing, at: makeDate(2026, 9, 27, 9, 5), to: row)
         addPhoto("removed.jpg", .received, at: makeDate(2026, 9, 27, 9, 10), to: row)
         CDLCasePhotoRecordService.stampReported(filenames: ["reported.jpg"], at: makeDate(2026, 9, 28, 7, 0), on: row)
         CDLCasePhotoRecordService.stampSkipped(filenames: ["skipped.jpg"], at: makeDate(2026, 9, 28, 7, 0), on: row)
-        // An ad hoc case-detail photo has no record; a removed file keeps a stale record.
-        row.attachments = ["reported.jpg", "skipped.jpg", "ad-hoc.jpg"]
+        addPhoto("detail.jpg", .detail, at: makeDate(2026, 9, 27, 9, 15), to: row)
+        // A legacy detail photo has no record. A removed file keeps a stale record.
+        row.attachments = ["reported.jpg", "skipped.jpg", "ad-hoc.jpg", "detail.jpg"]
 
         let plan = makePlan(cases: [row])
 

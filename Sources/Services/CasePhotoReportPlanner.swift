@@ -165,7 +165,7 @@ enum CasePhotoReportPlanner {
 
             var candidates: [(record: CDLCasePhotoRecord, kind: CDLCasePhotoKind)] = []
             for record in records {
-                guard let kind = record.photoKind,
+                guard let kind = record.photoKind, kind != .detail,
                       attachedFilenames.contains(record.filename),
                       record.skippedAt == nil,
                       record.recordedAt < reportDay.end else { continue }

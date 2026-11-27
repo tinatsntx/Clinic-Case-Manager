@@ -7,6 +7,7 @@ import Foundation
 enum CDLCasePhotoKind: String {
     case received
     case outgoing
+    case detail
 }
 
 /// Facts about one receive or send photo listed in `CDLCaseLog.attachments`.
@@ -27,10 +28,9 @@ struct CDLCasePhotoRecord: Codable, Equatable {
 
 /// Reads and edits `CDLCaseLog.photoRecords`, one JSON string per photo.
 ///
-/// Only photos saved by a receive or send workflow get a record. Photos added
-/// from case detail get none, so they are never sent automatically. Edits
-/// rewrite only the matching entry and keep entries this version cannot read
-/// exactly as stored.
+/// Photos added from case detail are recorded separately from send and receive
+/// evidence and are excluded from automatic reports. Edits rewrite only the
+/// matching entry and keep entries this version cannot read exactly as stored.
 enum CDLCasePhotoRecordService {
     static func records(for row: CDLCaseLog) -> [CDLCasePhotoRecord] {
         guard let values = row.photoRecords, !values.isEmpty else { return [] }

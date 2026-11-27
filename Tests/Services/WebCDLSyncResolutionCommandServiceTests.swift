@@ -68,6 +68,64 @@ final class WebCDLSyncResolutionCommandServiceTests: XCTestCase {
         XCTAssertEqual(commandClient.acknowledgedStableIds, [local.id.uuidString.lowercased()])
     }
 
+    func testQueuedUseIPhoneCommandSurvivesReplayAndAcknowledgesAfterResolution() async throws {
+        let container = try makeResolutionCommandContainer()
+        let context = ModelContext(container)
+        let local = makeResolutionCommandCase(id: 1, status: "rework")
+        context.insert(local)
+        try context.save()
+        let key = local.id.uuidString.lowercased()
+        let store = makeResolutionCommandStateStore()
+        var state = resolutionCommandConflictState(for: local)
+        state.feedEpoch = "synthetic-old"
+        try store.save(state)
+
+        let commandClient = ResolutionCommandFakeCommandClient()
+        commandClient.fetchResponse.requests = [
+            WebCDLPendingReviewResolutionRequest(
+                stableId: key, choice: "use-iphone", requestedAt: "2026-01-01T00:00:00.000Z",
+                requestedByUserId: "synthetic-user"
+            )
+        ]
+        let client = ResolutionCommandFakeConflictClient()
+        let restored = resolutionCommandEnvelope(
+            for: makeResolutionCommandCase(id: 1, status: "at-CDL"), syncVersion: 2, baseSyncVersion: 1
+        )
+        let replay = WebCDLSyncPullResponse(
+            serverTime: makeResolutionCommandDate(20), nextCursor: "synthetic-restored", hasMore: false,
+            cases: [restored], tombstones: [], feedEpoch: "synthetic-restored"
+        )
+        client.pullResponses = [replay, replay, replay]
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeResolutionCommandDate(21),
+            accepted: [
+                WebCDLSyncAcceptedChange(
+                    stableId: local.id, operation: .upsert, status: "updated", syncVersion: 3,
+                    caseRecord: resolutionCommandEnvelope(for: local, syncVersion: 3, baseSyncVersion: 2),
+                    tombstone: nil
+                )
+            ],
+            conflicts: [], rejected: [], nextCursor: "synthetic-push", feedEpoch: "synthetic-restored"
+        )
+        let service = makeResolutionCommandService(commandClient: commandClient, conflictClient: client, store: store)
+
+        let first = try await service.applyResolutionCommands(in: context)
+        XCTAssertEqual(first.applied, 0)
+        XCTAssertTrue(commandClient.acknowledgedStableIds.isEmpty)
+        XCTAssertTrue(client.pushRequests.isEmpty)
+        XCTAssertFalse(store.load().rebaselinePending)
+        XCTAssertEqual(store.load().rebaselineReviewStableIds, [local.id])
+
+        let second = try await service.applyResolutionCommands(in: context)
+        XCTAssertEqual(second.applied, 1)
+        XCTAssertEqual(commandClient.acknowledgedStableIds, [key])
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), ["before-conflict", nil, "synthetic-restored"])
+        XCTAssertEqual(client.pullRequests.last?.stableIds, [local.id])
+        XCTAssertEqual(client.pushRequests.first?.changes.first?.baseSyncVersion, 2)
+        XCTAssertTrue(store.load().pendingItems.isEmpty)
+        XCTAssertTrue(store.load().rebaselineReviewStableIds.isEmpty)
+    }
+
     // MARK: - use-web applies server-wins path
 
     func testUseWebCommandAppliesServerWinsAndClearsPendingItem() async throws {

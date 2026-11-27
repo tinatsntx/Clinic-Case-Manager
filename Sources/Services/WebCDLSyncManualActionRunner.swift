@@ -405,7 +405,8 @@ struct WebCDLSyncManualActionRunner {
     func resolveConflict(
         _ choice: WebCDLSyncConflictResolutionChoice,
         stableId: UUID,
-        in context: ModelContext
+        in context: ModelContext,
+        confirmedMissingCaseArchive: Bool = false
     ) async throws -> WebCDLSyncConflictResolutionResult {
         if choice == .leaveUnresolved {
             let config = try validatedLocalStateConfig()
@@ -428,7 +429,9 @@ struct WebCDLSyncManualActionRunner {
             stateStore: stateStoreFactory(config.backendURLString, config.accountIdentifier),
             now: now
         )
-        return try await service.resolve(choice, stableId: stableId, in: context)
+        return try await service.resolve(
+            choice, stableId: stableId, in: context, confirmedMissingCaseArchive: confirmedMissingCaseArchive
+        )
     }
 
     private func makeClient(token: String) throws -> WebCDLSyncClienting & WebCDLSyncDashboardSnapshotClienting {

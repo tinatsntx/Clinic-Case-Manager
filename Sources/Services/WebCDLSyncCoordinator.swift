@@ -182,7 +182,6 @@ struct WebCDLSyncCoordinator {
             changes: localChangePlan.changes,
             baseFeedEpoch: pullResponse.feedEpoch
         ))
-        try feed.checkEpoch(pushResponse.feedEpoch)
         let reviewRejections = pushResponse.rejected.filter { $0.deniedArchiveStableId == nil }
         var pushPendingSummary = WebCDLSyncPendingSummary(
             pulledChangesNeedingApply: 0,
@@ -248,6 +247,7 @@ struct WebCDLSyncCoordinator {
         summary = summary.withRetrySnapshot(WebCDLSyncRetryQueue.snapshot(state: state, now: now()))
         state.lastSyncSummary = summary
         try stateStore.save(state)
+        try feed.checkEpoch(pushResponse.feedEpoch)
         let postPushPullResponse = try await pullAfterAcceptedPushesIfSafe(
             pullCursor: baseCursor,
             pushResponse: pushResponse,
@@ -394,7 +394,6 @@ struct WebCDLSyncCoordinator {
             changes: localChangePlan.changes,
             baseFeedEpoch: pullResponse.feedEpoch
         ))
-        try feed.checkEpoch(pushResponse.feedEpoch)
         let reviewRejections = pushResponse.rejected.filter { $0.deniedArchiveStableId == nil }
         var pushPendingSummary = WebCDLSyncPendingSummary(
             pulledChangesNeedingApply: 0,
@@ -460,6 +459,7 @@ struct WebCDLSyncCoordinator {
         summary = summary.withRetrySnapshot(WebCDLSyncRetryQueue.snapshot(state: state, now: now()))
         state.lastSyncSummary = summary
         try stateStore.save(state)
+        try feed.checkEpoch(pushResponse.feedEpoch)
         let postPushPullResponse = try await pullAfterAcceptedPushesIfSafe(
             pullCursor: baseCursor,
             pushResponse: pushResponse,

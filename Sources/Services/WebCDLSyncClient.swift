@@ -181,6 +181,19 @@ struct WebCDLSyncClient {
         }
     }
 
+    func activeCaseExists(_ stableId: UUID) async throws -> Bool {
+        let id = stableId.uuidString.lowercased()
+        let request = try await buildAuthorizedRequest(path: "/v1/cdl-cases/\(id)", method: "GET")
+        let (data, response) = try await data(for: request)
+        if response.statusCode == 404,
+           (try? JSONDecoder().decode(WebCDLSyncErrorEnvelope.self, from: data).error) == "not_found" {
+            return false
+        }
+        try Self.validateSuccess(response)
+        guard response.statusCode == 200 else { throw WebCDLSyncError.invalidResponse }
+        return true
+    }
+
     func putDashboardSnapshot(_ request: WebCDLDashboardSnapshotRequest) async throws -> WebCDLDashboardSnapshotResponse {
         let urlRequest = try await buildRequest(path: "/v1/sync/iphone-dashboard", method: "PUT", body: request)
         let (data, response) = try await data(for: urlRequest)

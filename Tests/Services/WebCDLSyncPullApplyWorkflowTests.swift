@@ -449,6 +449,7 @@ final class WebCDLSyncPullApplyWorkflowTests: XCTestCase {
         XCTAssertEqual(client.pullRequests.map(\.sinceCursor), ["synthetic-expired", nil])
         XCTAssertTrue(client.pullRequests.allSatisfy { $0.stableIds == nil })
         XCTAssertEqual(store.load().pendingItems, [item])
+        XCTAssertTrue(store.load().rebaselineReviewStableIds.isEmpty)
         XCTAssertEqual(store.load().changeLedger, state.changeLedger)
         XCTAssertEqual(store.load().lastPullCursor, "synthetic-full")
         XCTAssertFalse(store.load().rebaselinePending)
@@ -556,7 +557,7 @@ final class WebCDLSyncPullApplyWorkflowTests: XCTestCase {
         XCTAssertFalse(store.load().rebaselinePending)
     }
 
-    func testUnsafeRestoredVersionCannotAdvanceCursorOrConfirmEpoch() async throws {
+    func testReplayFinishesAcrossPagesWithRestoredVersionHeldForReview() async throws {
         let container = try makePullApplyContainer()
         let context = ModelContext(container)
         let row = makePullApplyCase(id: 102)
@@ -567,22 +568,29 @@ final class WebCDLSyncPullApplyWorkflowTests: XCTestCase {
         state.feedEpoch = "synthetic-old"
         try store.save(state)
         let client = PullApplyFakeWebCDLSyncClient()
-        var unsafe = recoveryPage(cursor: "synthetic-full", epoch: "synthetic-new")
+        var unsafe = recoveryPage(cursor: "synthetic-next", epoch: "synthetic-new", hasMore: true)
         unsafe.cases = [WebCDLCaseSyncEnvelope(
             row: makePullApplyCase(id: 102, status: "intake"),
             sourceDeviceId: nil,
             syncVersion: 2,
             baseSyncVersion: 1
         )]
-        client.pullResults = [.success(recoveryPage(cursor: "synthetic-ignore", epoch: "synthetic-new")), .success(unsafe)]
+        client.pullResults = [
+            .success(recoveryPage(cursor: "synthetic-ignore", epoch: "synthetic-new")),
+            .success(unsafe),
+            .success(recoveryPage(cursor: "synthetic-full", epoch: "synthetic-new"))
+        ]
         let workflow = WebCDLSyncPullApplyWorkflow(clientId: "synthetic", client: client, stateStore: store)
 
         let summary = try await workflow.applyPulledChanges(in: context)
 
         XCTAssertEqual(summary.pulledChangesPendingApply, 1)
-        XCTAssertNil(store.load().lastPullCursor)
-        XCTAssertEqual(store.load().feedEpoch, "synthetic-old")
-        XCTAssertTrue(store.load().rebaselinePending)
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), ["synthetic-old-cursor", nil, "synthetic-next"])
+        XCTAssertEqual(store.load().lastPullCursor, "synthetic-full")
+        XCTAssertEqual(store.load().feedEpoch, "synthetic-new")
+        XCTAssertFalse(store.load().rebaselinePending)
+        XCTAssertEqual(store.load().rebaselineReviewStableIds, [row.id])
+        XCTAssertEqual(store.load().pendingItems.first?.reason, "rebaseline_version_needs_review")
         XCTAssertEqual(store.load().perCaseServerSyncVersion, state.perCaseServerSyncVersion)
         XCTAssertEqual(row.status, "at-CDL")
     }

@@ -150,14 +150,21 @@ struct WebCDLSyncPullApplyWorkflow {
                 additionalPullPages: 0
             )
             let reachedPageLimit = pullResponse.hasMore && pagesPulled >= maxPullPagesPerRun
-            let hasPagePendingWork = pagePendingSummary.hasIssues
+            var pageBlocksPaging = pagePendingSummary.hasIssues
             if state.rebaselinePending {
                 replayedFeed = true
                 var staged = stateStore.load()
-                staged.rebaselineReviewStableIds.formUnion(applyResult.pendingItems.compactMap(\.stableId))
-                staged.pendingItems = staged.retainingRebaselineReview(applyResult.pendingItems)
-                if !hasPagePendingWork && !cannotContinuePaging {
-                    let returnedIds = pullResponse.cases.map { $0.sync.stableId } + pullResponse.tombstones.map(\.stableId)
+                let pageReviewIds = Set(applyResult.pendingItems.compactMap(\.stableId))
+                let returnedIds = Set(pullResponse.cases.map { $0.sync.stableId } + pullResponse.tombstones.map(\.stableId))
+                staged.rebaselineReviewStableIds.subtract(returnedIds.subtracting(pageReviewIds))
+                staged.rebaselineReviewStableIds.formUnion(pageReviewIds)
+                staged.pendingItems = staged.pendingItems.filter { item in
+                    item.stableId.map { !pageReviewIds.contains($0) } ?? false
+                } + applyResult.pendingItems
+                // Case-specific reviews hold the row and its upload while the replay moves on.
+                pageBlocksPaging = pagePendingSummary.issueCount != applyResult.pendingItems.count ||
+                    applyResult.pendingItems.contains { $0.stableId == nil }
+                if !pageBlocksPaging && !cannotContinuePaging {
                     staged.rebaselineUnseenStableIds.subtract(returnedIds.map { $0.uuidString.lowercased() })
                     if pullResponse.hasMore {
                         staged.rebaselineCursor = pullResponse.nextCursor
@@ -168,7 +175,7 @@ struct WebCDLSyncPullApplyWorkflow {
                 }
                 try stateStore.save(staged)
             }
-            if hasPagePendingWork || reachedPageLimit || cannotContinuePaging {
+            if pageBlocksPaging || reachedPageLimit || cannotContinuePaging {
                 pendingSummary = pendingSummary.adding(WebCDLSyncPendingSummary.fromApplyResult(
                     applyResult,
                     additionalPullPages: pullResponse.hasMore ? 1 : 0
@@ -186,7 +193,11 @@ struct WebCDLSyncPullApplyWorkflow {
 
         let completedAt = now()
         let finalState = stateStore.load()
-        pendingItems = finalState.retainingRebaselineReview(pendingItems)
+        if replayedFeed {
+            pendingItems = finalState.pendingItems + pendingItems.filter { $0.stableId == nil }
+        } else {
+            pendingItems = finalState.retainingRebaselineReview(pendingItems)
+        }
         let additionalReviewCount = max(0, pendingItems.count - pendingSummary.issueCount)
         pendingSummary.pulledChangesNeedingApply += additionalReviewCount
         let pendingApplyCount = pendingSummary.issueCount
@@ -219,15 +230,15 @@ struct WebCDLSyncPullApplyWorkflow {
         for key in state.rebaselineUnseenStableIds.sorted() {
             guard let id = UUID(uuidString: key) else { continue }
             state.rebaselineReviewStableIds.insert(id)
-            if !state.pendingItems.contains(where: { $0.stableId == id }) {
-                state.pendingItems.append(WebCDLSyncPendingItem(
-                    stableId: id,
-                    operation: state.changeLedger[key]?.pendingOperation ?? .upsert,
-                    reason: "server_missing_after_rebaseline",
-                    serverSyncVersion: nil,
-                    localBaseSyncVersion: state.perCaseServerSyncVersion[key]
-                ))
-            }
+            let priorOperation = state.pendingItems.first { $0.stableId == id }?.operation
+            state.pendingItems.removeAll { $0.stableId == id }
+            state.pendingItems.append(WebCDLSyncPendingItem(
+                stableId: id,
+                operation: state.changeLedger[key]?.pendingOperation ?? priorOperation ?? .upsert,
+                reason: "server_missing_after_rebaseline",
+                serverSyncVersion: nil,
+                localBaseSyncVersion: state.perCaseServerSyncVersion[key]
+            ))
         }
         state.lastPullCursor = cursor
         state.feedEpoch = state.rebaselineEpoch ?? state.feedEpoch

@@ -86,10 +86,19 @@ struct WebCDLSyncResolutionCommandService {
                 continue
             }
 
+            let current = stateStore.load()
+            if current.rebaselinePending && !current.rebaselineReviewStableIds.contains(stableUUID) {
+                // The normal pull workflow owns replay. Retry this command after it catches up.
+                processedStableIds.removeLast()
+                continue
+            }
             let result = try await conflictResolutionService.resolve(choice, stableId: stableUUID, in: context)
             if result.replayedFeed {
-                // The operator's choice is still pending. Leave it and later commands queued.
-                processedStableIds.removeLast()
+                if stateStore.load().pendingItems.contains(where: { $0.stableId == stableUUID }) {
+                    processedStableIds.removeLast()
+                } else {
+                    applied += 1
+                }
                 break
             }
             switch result.outcome {

@@ -2,7 +2,7 @@
 
 Ownership: see "Parallel lanes" in `AGENTS.md`. One writer at a time. Replace the line below when you claim or release; keep history in git.
 
-Writer: Claude Code T3 conductor (claude-opus-5-5), assigned by Tina | model: per task | task: none active. Last local: Stage 2 IP-02 by Codex T3 implementation subagent (gpt-6.2-sol) | UTC: 2026-11-27T19:48:14Z | state: open
+Writer: Claude Code T3 conductor (claude-opus-5-5), assigned by Tina | model: per task | task: none active. Last local: Stage 2 IP-02 confirmed review fixes by Codex T3 implementation subagent (gpt-6.2-sol) | UTC: 2026-11-27T20:19:48Z | state: open
 
 Prior lane status: Claude Code T3 conductor (claude-opus-5-5), assigned by Tina; runs at most one delegated writer in this lane at a time and records it here | model: per task | task: none active. Last local: admin-only iPhone archive controls and confirmed-review fixes for role revalidation, shared OIDC refresh, denial migration, deterministic swipe tests, and admin-only synthetic smoke (gpt-6.2-sol, Mac XCTest pending). Last pushed: batch 5 (50efe49a..716e4097) and batch 6 without the scan port (1d4d89db reports hang mitigation, a9861065 pan-choice protection, a374f558 UI test fixes); UI test fixes 147cb308; iOS Tests 45947559684 green on 147cb308 (1,242 unit, 26 UI, 0 failures). PARKED: PR 154 scan identity port (3 commits, local recovery ref refs/ccm-recovery/2026-11-27/iphone-pr154-port at 0f09d133). Reason: the readiness plan says to run the card-photo checks before proposing matching changes, the card-photo fixtures do not exist yet, and review keeps finding evidence-loss paths (two IDs on one OCR line; reversed comma names with one saved match; SSN + DoD ID false abstention). Resume after fictional card photos are added to Tests/Fixtures/LabCards. Other follow-ups: iPhone improvement events fall back to an 'unknown' version the backend rejects if bundle metadata is missing | UTC-updated: 2026-11-27T17:25:13Z | prior UTC: 2026-11-27T17:18:31Z | state: open
 
@@ -22,3 +22,13 @@ Claimed by Codex T3 implementation subagent (gpt-6.2-sol) at 2026-11-27T19:34:11
 - Case sync handles one cursor-reset recovery with an untargeted full pull. Recovery retains pending changes, stages pagination separately from the saved cursor, and confirms the feed epoch only after the last safe page.
 - Pushes check the epoch on a fresh pull, including Use iPhone Version. Selected conflict actions leave the cursor unchanged. Lower or divergent restored versions block rebaseline pending review, and tracked cases absent from the restored feed stay local and held for review. IP-09 owns version reconciliation and the explicit re-send action.
 - Local only. Swift syntax and iOS readiness checks passed. Native XCTest, device verification, and independent exact-diff review remain pending.
+
+## Stage 2 IP-02 confirmed review fixes
+
+Claimed by Codex T3 implementation subagent (gpt-6.2-sol) at 2026-11-27T20:06:10Z. Released at 2026-11-27T20:19:48Z.
+
+- Replay advances past cases held for review, including lower restored versions. Matching and unrelated pending items keep their ordinary automatic-resolution and retry eligibility. A case absent from the full feed is marked for review even if it already had a different pending reason.
+- Use iPhone Version checks the selected case against the replay epoch and sends a missing case at base version 0. Accepted push bookkeeping is saved before a response epoch starts a new replay. Queued web choices can resolve held cases on the replay epoch.
+- Use Web Version for a missing case is **pending Tina decision D8**. The implementation requires confirmation in Web Sync settings on the iPhone and a direct case lookup that verifies no active server copy. It uses the existing local case removal behavior, keeps the case audit history, and clears sync tracking without issuing a web archive.
+- Added synthetic regressions for both missing-case choices followed by normal two-way sync, paged replay with held conflicts, resolution during replay, queued commands after replay, and accepted push bookkeeping across a response epoch change.
+- Local only. Swift syntax parsing, iOS readiness checks and `git diff --check` passed. Read-only gpt-6-astra review caught the fenced-read issue addressed by the direct case lookup. Native compilation, XCTest and device verification are pending.

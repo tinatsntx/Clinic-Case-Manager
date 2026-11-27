@@ -79,6 +79,12 @@ struct WebCDLSyncAutomaticConflictResolutionResult: Equatable {
     }
 }
 
+protocol WebCDLActiveCaseLookupClienting {
+    func activeCaseExists(_ stableId: UUID) async throws -> Bool
+}
+
+extension WebCDLSyncClient: WebCDLActiveCaseLookupClienting {}
+
 @MainActor
 struct WebCDLSyncConflictResolutionService {
     private static let automaticResolutionPullPageLimit = 5
@@ -149,18 +155,26 @@ struct WebCDLSyncConflictResolutionService {
     func resolve(
         _ choice: WebCDLSyncConflictResolutionChoice,
         stableId: UUID,
-        in context: ModelContext
+        in context: ModelContext,
+        confirmedMissingCaseArchive: Bool = false
     ) async throws -> WebCDLSyncConflictResolutionResult {
         do {
-            return try await resolveChoice(choice, stableId: stableId, in: context)
+            return try await resolveChoice(
+                choice, stableId: stableId, in: context,
+                confirmedMissingCaseArchive: confirmedMissingCaseArchive
+            )
         } catch {
             _ = try await WebCDLSyncPullApplyWorkflow(
                 clientId: clientId, client: client, stateStore: stateStore, now: now
             ).recover(from: error, in: context)
+            let pendingItems = stateStore.load().pendingItems
+            let stillPending = pendingItems.contains { $0.stableId == stableId }
             return WebCDLSyncConflictResolutionResult(
                 outcome: .needsFreshPull,
-                message: "Web sync started a full refresh. The selected change is still pending review.",
-                pendingItemsRemaining: stateStore.load().pendingItems.count,
+                message: stillPending
+                    ? "Web sync started a full refresh. The selected change is still pending review."
+                    : "Web sync refreshed after the selected change was cleared.",
+                pendingItemsRemaining: pendingItems.count,
                 accepted: 0,
                 conflicts: 0,
                 rejected: 0,
@@ -172,7 +186,8 @@ struct WebCDLSyncConflictResolutionService {
     private func resolveChoice(
         _ choice: WebCDLSyncConflictResolutionChoice,
         stableId: UUID,
-        in context: ModelContext
+        in context: ModelContext,
+        confirmedMissingCaseArchive: Bool
     ) async throws -> WebCDLSyncConflictResolutionResult {
         switch choice {
         case .leaveUnresolved:
@@ -191,7 +206,9 @@ struct WebCDLSyncConflictResolutionService {
         case .useIPhoneVersion:
             return try await useIPhoneVersion(stableId: stableId, in: context)
         case .useWebVersion:
-            return try await useWebVersion(stableId: stableId, in: context)
+            return try await useWebVersion(
+                stableId: stableId, in: context, confirmedMissingCaseArchive: confirmedMissingCaseArchive
+            )
         }
     }
 
@@ -461,34 +478,43 @@ struct WebCDLSyncConflictResolutionService {
         in context: ModelContext
     ) async throws -> WebCDLSyncConflictResolutionResult {
         var state = stateStore.load()
+        guard state.pendingItems.contains(where: { $0.stableId == stableId }) else {
+            return missingConflictResult(state: state)
+        }
+
+        let needsTargetedPull = state.rebaselineReviewStableIds.contains(stableId) ||
+            state.pendingItems.contains { $0.stableId == stableId && $0.reason == "server_missing_after_rebaseline" }
+        let prePushPull: WebCDLSyncPullResponse
+        if needsTargetedPull {
+            prePushPull = try await pullSelectedCase(stableId, state: state)
+        } else {
+            prePushPull = try await feed.pullForReview(WebCDLSyncPullRequest(
+                clientId: clientId, sinceCursor: state.lastPullCursor, limit: nil
+            ))
+        }
+        state = stateStore.load()
         guard let pending = state.pendingItems.first(where: { $0.stableId == stableId }) else {
             return missingConflictResult(state: state)
         }
-        guard !state.rebaselinePending else { throw WebCDLSyncFeedChange.rebaselineRequired }
-        if pending.reason == "server_missing_after_rebaseline" {
-            return WebCDLSyncConflictResolutionResult(
-                outcome: .needsFreshPull,
-                message: "The case is still on this iPhone. The web feed did not contain a version to replace.",
-                pendingItemsRemaining: state.pendingItems.count,
-                accepted: 0,
-                conflicts: 0,
-                rejected: 0
-            )
-        }
-        let prePushPull = try await feed.pullForReview(WebCDLSyncPullRequest(
-            clientId: clientId, sinceCursor: state.lastPullCursor, limit: nil
-        ))
-        state = stateStore.load()
+
         let key = Self.key(for: stableId)
         let localRows = try Self.localRowsByStableId(in: context)
-        let baseSyncVersion = pending.serverSyncVersion ??
-            state.changeLedger[key]?.lastKnownServerSyncVersion ??
-            state.perCaseServerSyncVersion[key] ??
-            validationRejectedLocalInsertBaseSyncVersion(
-                pending: pending,
-                entry: state.changeLedger[key],
-                localRow: localRows[key]
-            )
+        let missingAfterReplay = pending.reason == "server_missing_after_rebaseline"
+        let baseSyncVersion: Int?
+        if needsTargetedPull {
+            baseSyncVersion = prePushPull.cases.last { $0.sync.stableId == stableId }?.sync.syncVersion ??
+                prePushPull.tombstones.last { $0.stableId == stableId }?.syncVersion ??
+                (missingAfterReplay && !prePushPull.hasMore ? 0 : nil)
+        } else {
+            baseSyncVersion = pending.serverSyncVersion ??
+                state.changeLedger[key]?.lastKnownServerSyncVersion ??
+                state.perCaseServerSyncVersion[key] ??
+                validationRejectedLocalInsertBaseSyncVersion(
+                    pending: pending,
+                    entry: state.changeLedger[key],
+                    localRow: localRows[key]
+                )
+        }
         guard let baseSyncVersion else {
             return WebCDLSyncConflictResolutionResult(
                 outcome: .missingServerVersion,
@@ -516,7 +542,7 @@ struct WebCDLSyncConflictResolutionService {
                 operation: .upsert,
                 caseRecord: caseRecord
             )
-        } else if pending.operation == .archive {
+        } else if pending.operation == .archive && !missingAfterReplay {
             change = WebCDLSyncPushChange(
                 stableId: stableId,
                 baseSyncVersion: baseSyncVersion,
@@ -543,7 +569,6 @@ struct WebCDLSyncConflictResolutionService {
             changes: [change],
             baseFeedEpoch: prePushPull.feedEpoch
         ))
-        try feed.checkEpoch(response.feedEpoch)
 
         if let conflict = response.conflicts.first(where: { $0.stableId == stableId }) {
             WebCDLSyncChangeLedger.markConflict(conflict, in: &state, at: attemptedAt)
@@ -557,6 +582,7 @@ struct WebCDLSyncConflictResolutionService {
                 resolvedUsingWeb: 0
             )
             try stateStore.save(state)
+            try feed.checkEpoch(response.feedEpoch)
             return WebCDLSyncConflictResolutionResult(
                 outcome: .newConflict(conflict.reason),
                 message: "The web case changed again. Review the latest conflict before resolving.",
@@ -571,7 +597,9 @@ struct WebCDLSyncConflictResolutionService {
             WebCDLSyncChangeLedger.markRejected(rejected, in: &state, at: attemptedAt)
             if rejected.deniedArchiveStableId != nil {
                 state.pendingItems = removingPendingItem(for: stableId, from: state.pendingItems)
+                state.rebaselineReviewStableIds.remove(stableId)
                 try stateStore.save(state)
+                try feed.checkEpoch(response.feedEpoch)
                 try await restoreDeniedArchives(in: context)
                 let restored = stateStore.load()
                 let stillQueued = restored.pendingArchiveRestores.contains(stableId)
@@ -586,7 +614,9 @@ struct WebCDLSyncConflictResolutionService {
                     rejected: response.rejected.count
                 )
             }
-            state.pendingItems = replacePendingItem(for: stableId, with: .rejectedPush(rejected), in: state.pendingItems)
+            if !missingAfterReplay {
+                state.pendingItems = replacePendingItem(for: stableId, with: .rejectedPush(rejected), in: state.pendingItems)
+            }
             state.lastSyncSummary = makeResolutionSummary(
                 state: state,
                 accepted: response.accepted.count,
@@ -596,6 +626,7 @@ struct WebCDLSyncConflictResolutionService {
                 resolvedUsingWeb: 0
             )
             try stateStore.save(state)
+            try feed.checkEpoch(response.feedEpoch)
             return WebCDLSyncConflictResolutionResult(
                 outcome: .rejected(rejected.error),
                 message: "The web backend rejected the iPhone version. The conflict is still pending review.",
@@ -613,8 +644,11 @@ struct WebCDLSyncConflictResolutionService {
                 error: "backend_response_missing_resolution"
             )
             WebCDLSyncChangeLedger.markRejected(rejected, in: &state, at: attemptedAt)
-            state.pendingItems = replacePendingItem(for: stableId, with: .rejectedPush(rejected), in: state.pendingItems)
+            if !missingAfterReplay {
+                state.pendingItems = replacePendingItem(for: stableId, with: .rejectedPush(rejected), in: state.pendingItems)
+            }
             try stateStore.save(state)
+            try feed.checkEpoch(response.feedEpoch)
             return WebCDLSyncConflictResolutionResult(
                 outcome: .rejected(rejected.error),
                 message: "The web backend did not confirm the selected resolution. The conflict is still pending review.",
@@ -628,6 +662,7 @@ struct WebCDLSyncConflictResolutionService {
         markAcceptedIPhoneResolution(accepted, change: change, localRows: localRows, state: &state, at: attemptedAt)
         state.pendingItems = removingPendingItem(for: stableId, from: state.pendingItems)
         state.rebaselineReviewStableIds.remove(stableId)
+        state.rebaselineUnseenStableIds.remove(key)
         state.lastSyncSummary = makeResolutionSummary(
             state: state,
             accepted: response.accepted.count,
@@ -637,6 +672,7 @@ struct WebCDLSyncConflictResolutionService {
             resolvedUsingWeb: 0
         )
         try stateStore.save(state)
+        try feed.checkEpoch(response.feedEpoch)
         return WebCDLSyncConflictResolutionResult(
             outcome: .resolvedUsingIPhone,
             message: "Conflict resolved. Sync again to verify both sides match.",
@@ -647,36 +683,49 @@ struct WebCDLSyncConflictResolutionService {
         )
     }
 
-    private func useWebVersion(
-        stableId: UUID,
-        in context: ModelContext
-    ) async throws -> WebCDLSyncConflictResolutionResult {
-        let state = stateStore.load()
+    private func pullSelectedCase(
+        _ stableId: UUID,
+        state: WebCDLSyncState
+    ) async throws -> WebCDLSyncPullResponse {
         let request = WebCDLSyncPullRequest(
             clientId: clientId, sinceCursor: state.lastPullCursor, limit: nil, stableIds: [stableId]
         )
-        let response: WebCDLSyncPullResponse
-        if state.rebaselinePending {
-            guard state.rebaselineReviewStableIds.contains(stableId) else {
-                throw WebCDLSyncFeedChange.rebaselineRequired
-            }
-            response = try await client.pull(request)
-            guard response.feedEpoch == state.rebaselineEpoch else {
-                throw WebCDLSyncFeedChange.rebaselineRequired
-            }
-        } else {
-            response = try await feed.pullForReview(request)
+        guard state.rebaselinePending else { return try await feed.pullForReview(request) }
+        guard state.rebaselineReviewStableIds.contains(stableId) else {
+            throw WebCDLSyncFeedChange.rebaselineRequired
         }
-        return try applyWebVersion(stableId: stableId, in: context, response: response)
+        let response = try await client.pull(request)
+        let current = stateStore.load()
+        guard current.rebaselinePending, current.rebaselineEpoch == state.rebaselineEpoch else {
+            throw WebCDLSyncFeedChange.rebaselineRequired
+        }
+        try feed.checkEpoch(response.feedEpoch)
+        guard response.feedEpoch == current.rebaselineEpoch else {
+            throw WebCDLSyncFeedChange.rebaselineRequired
+        }
+        return response
+    }
+
+    private func useWebVersion(
+        stableId: UUID,
+        in context: ModelContext,
+        confirmedMissingCaseArchive: Bool
+    ) async throws -> WebCDLSyncConflictResolutionResult {
+        let response = try await pullSelectedCase(stableId, state: stateStore.load())
+        return try await applyWebVersion(
+            stableId: stableId, in: context, response: response,
+            confirmedMissingCaseArchive: confirmedMissingCaseArchive
+        )
     }
 
     private func applyWebVersion(
         stableId: UUID,
         in context: ModelContext,
-        response: WebCDLSyncPullResponse
-    ) throws -> WebCDLSyncConflictResolutionResult {
+        response: WebCDLSyncPullResponse,
+        confirmedMissingCaseArchive: Bool = false
+    ) async throws -> WebCDLSyncConflictResolutionResult {
         var state = stateStore.load()
-        guard state.pendingItems.contains(where: { $0.stableId == stableId }) else {
+        guard let pending = state.pendingItems.first(where: { $0.stableId == stableId }) else {
             return missingConflictResult(state: state)
         }
         let key = Self.key(for: stableId)
@@ -704,6 +753,7 @@ struct WebCDLSyncConflictResolutionService {
             markWebCaseResolved(change, localRow: resolvedRow, state: &state)
             state.pendingItems = removingPendingItem(for: stableId, from: state.pendingItems)
             state.rebaselineReviewStableIds.remove(stableId)
+            state.rebaselineUnseenStableIds.remove(key)
             state.lastSyncSummary = makeResolutionSummary(
                 state: state,
                 accepted: 1,
@@ -724,7 +774,68 @@ struct WebCDLSyncConflictResolutionService {
             )
         }
 
-        if response.tombstones.contains(where: { $0.stableId == stableId }) {
+        let missingAfterReplay = pending.reason == "server_missing_after_rebaseline"
+        if missingAfterReplay, !state.rebaselinePending, !response.hasMore {
+            guard confirmedMissingCaseArchive else {
+                return WebCDLSyncConflictResolutionResult(
+                    outcome: .needsFreshPull,
+                    message: "This case is missing from the web feed. Confirm its removal in Web Sync settings on this iPhone.",
+                    pendingItemsRemaining: state.pendingItems.count,
+                    accepted: 0,
+                    conflicts: 0,
+                    rejected: 0
+                )
+            }
+
+            // Sync reads can omit an active case behind the fence. Verify via the case endpoint.
+            guard let lookup = client as? WebCDLActiveCaseLookupClienting else {
+                throw WebCDLSyncError.invalidResponse
+            }
+            if try await lookup.activeCaseExists(stableId) {
+                return WebCDLSyncConflictResolutionResult(
+                    outcome: .needsFreshPull,
+                    message: "This case is still active on the web. Refresh from web and try again.",
+                    pendingItemsRemaining: stateStore.load().pendingItems.count,
+                    accepted: 0,
+                    conflicts: 0,
+                    rejected: 0
+                )
+            }
+            let current = stateStore.load()
+            guard !current.rebaselinePending, current.feedEpoch == state.feedEpoch,
+                  current.pendingItems.first(where: { $0.stableId == stableId }) == pending else {
+                throw WebCDLSyncError.invalidResponse
+            }
+            state = current
+
+            let existing = try Self.localRowsByStableId(in: context)[key]
+            let photoFiles = existing.map { CasePhotoFileCleanupService.photoFilenames(of: $0) } ?? []
+            if let existing { context.delete(existing) }
+            removeSidecar(for: stableId, state: &state)
+            state.pendingArchiveRestores.remove(stableId)
+            state.pendingItems = removingPendingItem(for: stableId, from: state.pendingItems)
+            state.rebaselineReviewStableIds.remove(stableId)
+            state.lastSyncSummary = makeResolutionSummary(
+                state: state, accepted: 1, conflicts: 0, rejected: 0, resolvedUsingIPhone: 0, resolvedUsingWeb: 1
+            )
+            try persist(context: context, state: state)
+            if existing != nil {
+                CDLCaseAuditService.log(
+                    caseID: stableId, action: "archived", details: "Archived on this iPhone after web sync review"
+                )
+                CasePhotoFileCleanupService.deleteFilesNoLongerReferenced(photoFiles, in: context)
+            }
+            return WebCDLSyncConflictResolutionResult(
+                outcome: .resolvedUsingWeb,
+                message: "The case was archived on this iPhone.",
+                pendingItemsRemaining: state.pendingItems.count,
+                accepted: 1,
+                conflicts: 0,
+                rejected: 0
+            )
+        }
+
+        if !missingAfterReplay, response.tombstones.contains(where: { $0.stableId == stableId }) {
             var deletedPhotoFiles: [String] = []
             if let existing = localRows[key] {
                 deletedPhotoFiles = CasePhotoFileCleanupService.photoFilenames(of: existing)
@@ -733,6 +844,7 @@ struct WebCDLSyncConflictResolutionService {
             removeSidecar(for: stableId, state: &state)
             state.pendingItems = removingPendingItem(for: stableId, from: state.pendingItems)
             state.rebaselineReviewStableIds.remove(stableId)
+            state.rebaselineUnseenStableIds.remove(key)
             state.lastSyncSummary = makeResolutionSummary(
                 state: state,
                 accepted: 1,

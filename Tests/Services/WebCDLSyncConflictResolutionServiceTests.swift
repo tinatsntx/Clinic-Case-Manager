@@ -142,7 +142,10 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         client.pullResponses = ["synthetic-unverified", "synthetic-full"].map { cursor in
             WebCDLSyncPullResponse(
                 serverTime: makeConflictResolutionDate(20), nextCursor: cursor, hasMore: false,
-                cases: [], tombstones: [], feedEpoch: "synthetic-new"
+                cases: cursor == "synthetic-full" ? [
+                    envelope(for: makeConflictResolutionCase(id: 1, status: "at-CDL"), syncVersion: 4, baseSyncVersion: 4)
+                ] : [],
+                tombstones: [], feedEpoch: "synthetic-new"
             )
         }
         let service = makeConflictResolutionService(client: client, store: store)
@@ -154,6 +157,7 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertEqual(client.pullRequests.map(\.sinceCursor), ["before-conflict", nil])
         XCTAssertTrue(client.pushRequests.isEmpty)
         XCTAssertEqual(store.load().pendingItems, before.pendingItems)
+        XCTAssertTrue(store.load().rebaselineReviewStableIds.isEmpty)
         XCTAssertEqual(store.load().feedEpoch, "synthetic-new")
         XCTAssertEqual(store.load().lastPullCursor, "synthetic-full")
     }

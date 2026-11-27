@@ -549,7 +549,10 @@ struct WebCDLSyncSettingsView: View {
             titleVisibility: .visible
         ) {
             if let pendingConflictResolution {
-                Button(pendingConflictResolution.choice.actionTitle) {
+                Button(
+                    pendingConflictResolution.choice.actionTitle,
+                    role: pendingConflictResolution.confirmsMissingCaseArchive ? .destructive : nil
+                ) {
                     runConflictResolution(pendingConflictResolution)
                     self.pendingConflictResolution = nil
                 }
@@ -558,7 +561,7 @@ struct WebCDLSyncSettingsView: View {
                 }
             }
         } message: {
-            Text(pendingConflictResolution?.choice.confirmationMessage ?? "")
+            Text(pendingConflictResolution?.confirmationMessage ?? "")
         }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -836,7 +839,10 @@ struct WebCDLSyncSettingsView: View {
                     completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved
                 )
                 let result = try await syncRunGate.run {
-                    try await runner.resolveConflict(pending.choice, stableId: pending.item.stableId, in: modelContext)
+                    try await runner.resolveConflict(
+                        pending.choice, stableId: pending.item.stableId, in: modelContext,
+                        confirmedMissingCaseArchive: pending.confirmsMissingCaseArchive
+                    )
                 }
                 statusIsError = isConflictResolutionError(result)
                 statusMessage = conflictResolutionSummaryMessage(result)
@@ -1406,6 +1412,20 @@ struct WebCDLSyncSettingsView: View {
 private struct PendingConflictResolution: Identifiable {
     var item: WebCDLSyncConflictReviewItem
     var choice: WebCDLSyncConflictResolutionChoice
+
+    var confirmsMissingCaseArchive: Bool {
+        choice == .useWebVersion && item.rawReason == "server_missing_after_rebaseline"
+    }
+
+    var confirmationMessage: String? {
+        if confirmsMissingCaseArchive {
+            return "The web feed did not return this case. Remove the case and its local attachments from this iPhone? The audit history is kept."
+        }
+        if choice == .useIPhoneVersion && item.rawReason == "server_missing_after_rebaseline" {
+            return "Send the iPhone copy back to the web?"
+        }
+        return choice.confirmationMessage
+    }
 
     var id: String {
         "\(item.id)-\(choice.rawValue)"

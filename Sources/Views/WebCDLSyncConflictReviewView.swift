@@ -66,6 +66,9 @@ struct WebCDLSyncConflictReviewView: View {
         if item.rawReason.hasPrefix("invalid_case") {
             return "The iPhone copy has a validation problem. Fix the case, or use the web version to replace this iPhone's copy."
         }
+        if item.rawReason == "server_missing_after_rebaseline" {
+            return "The web feed did not return this case during the full refresh."
+        }
         return "This case changed on both iPhone and web."
     }
 }

@@ -72,6 +72,30 @@ final class WebCDLSyncClientTests: XCTestCase {
         XCTAssertNil(request.httpBody)
     }
 
+    func testActiveCaseLookupRequiresExplicitCaseNotFoundBeforeConfirmingAbsence() async throws {
+        let stableId = UUID()
+        let http = FakeWebCDLSyncHTTPClient(responses: [
+            (200, "{}"),
+            (404, #"{"error":"not_found"}"#),
+            (404, #"{"error":"route_not_found"}"#)
+        ])
+        let client = try WebCDLSyncClient(httpClient: http, authTokenProvider: { "synthetic-token" })
+
+        let active = try await client.activeCaseExists(stableId)
+        let absent = try await client.activeCaseExists(stableId)
+
+        XCTAssertTrue(active)
+        XCTAssertFalse(absent)
+        XCTAssertEqual(http.requests.first?.httpMethod, "GET")
+        XCTAssertEqual(http.requests.first?.url?.path, "/v1/cdl-cases/\(stableId.uuidString.lowercased())")
+        do {
+            _ = try await client.activeCaseExists(stableId)
+            XCTFail("Expected an unrecognized 404 to leave case existence unverified")
+        } catch let error as WebCDLSyncError {
+            XCTAssertEqual(error, .syncDisabled)
+        }
+    }
+
     func testMissingTokenStopsBeforeNetwork() async throws {
         let httpClient = FakeWebCDLSyncHTTPClient(statusCode: 200, body: Self.pullJSON())
         let client = try WebCDLSyncClient(

@@ -23,7 +23,8 @@ struct WebCDLSyncFeed {
 
     func checkEpoch(_ epoch: String?) throws {
         var state = stateStore.load()
-        guard let epoch, epoch != state.feedEpoch else { return }
+        let expectedEpoch = state.rebaselinePending ? state.rebaselineEpoch : state.feedEpoch
+        guard let epoch, epoch != expectedEpoch else { return }
         state.beginRebaseline(epoch: epoch)
         try stateStore.save(state)
         throw WebCDLSyncFeedChange.rebaselineRequired
@@ -48,7 +49,6 @@ extension WebCDLSyncState {
         rebaselineEpoch = epoch
         rebaselineCursor = nil
         rebaselineUnseenStableIds = Set(perCaseServerSyncVersion.keys)
-        rebaselineReviewStableIds.formUnion(pendingItems.compactMap(\.stableId))
     }
 
     func retainingRebaselineReview(_ incoming: [WebCDLSyncPendingItem]) -> [WebCDLSyncPendingItem] {

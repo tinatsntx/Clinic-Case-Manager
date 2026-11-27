@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ShieldCheck } from "lucide-react";
-import { ApiError, createApiClient, type ApiClient } from "./api/client";
+import { ApiError, SessionExpiredError, createApiClient, type ApiClient } from "./api/client";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { ClinicSessionOwnership, useMountedOwnership } from "./auth/clinicSessionOwnership";
 import { defaultOidcHandlers, type OidcHandlers, type OidcLoginResult } from "./auth/oidc";
@@ -771,9 +771,8 @@ function ClinicAppContent({
   }, [outbox, outboxChanges, ownsScope, scopeKey]);
 
   // Replay queued envelopes when the browser comes back online. A running
-  // replay belongs to the session and outbox that started it (refresh changes
-  // with the session): once either changes or the page unmounts, it no longer
-  // publishes counts or errors and never refreshes with the old client.
+  // replay belongs to the sign-in and outbox that started it. Cleanup stops
+  // it from publishing counts or errors or refreshing after that scope ends.
   // Overlapping online events join one replay; only the latest handler
   // publishes, so the outcome is reported and refreshed once.
   const replayRunRef = useRef(0);
@@ -1823,7 +1822,7 @@ function ClinicAccess({
 }
 
 function AppContent(props: AppContentProps) {
-  const { session, logout, updateSession } = useAuth();
+  const { session, getSession, logout, updateSession } = useAuth();
   const [authError, setAuthError] = useState<string | null>(null);
   const [, setLocationVersion] = useState(0);
   const [outboxChanges] = useState(() => new EventTarget());
@@ -1831,11 +1830,11 @@ function AppContent(props: AppContentProps) {
   const { providedApiClient, authMode, devAuthEnabled, oidcHandlers } = props;
   const isCallback = authMode === "oidc" && window.location.pathname === "/auth/callback";
   const clientFor = useCallback(
-    (nextSession: Session) =>
+    (readSession: () => Session) =>
       providedApiClient ??
       createApiClient({
         baseUrl: webConfig.apiBaseUrl,
-        getSession: () => nextSession,
+        getSession: readSession,
         onSessionExpired: (expiredSession) => expireActiveSession.current?.(expiredSession),
         devAuthEnabled,
         authMode
@@ -1843,10 +1842,18 @@ function AppContent(props: AppContentProps) {
     [authMode, devAuthEnabled, providedApiClient]
   );
   const verifySession = useCallback(async (nextSession: Session) => {
-    const actor = await clientFor(nextSession).me();
+    const actor = await clientFor(() => nextSession).me();
     return verifiedSession(nextSession, actor);
   }, [clientFor]);
-  const apiClient = useMemo(() => session?.backendVerified ? clientFor(session) : null, [clientFor, session]);
+  const backendVerified = session?.backendVerified === true;
+  const apiClient = useMemo(() => {
+    if (!backendVerified) return null;
+    return clientFor(() => {
+      const current = getSession();
+      if (!current?.backendVerified) throw new SessionExpiredError();
+      return current;
+    });
+  }, [backendVerified, clientFor, getSession]);
 
   useLayoutEffect(() => {
     if (!session || isCallback) return;
@@ -1869,7 +1876,7 @@ function AppContent(props: AppContentProps) {
     }
 
     function endSession() {
-      if (stopped) return;
+      if (stopped || getSession() !== activeSession) return;
       stopWatchingSession();
       setAuthError("Session expired. Sign in again.");
       logout();
@@ -1888,7 +1895,7 @@ function AppContent(props: AppContentProps) {
     }
 
     function renewSession({ accessToken, expiresAt }: OidcLoginResult) {
-      if (stopped) return;
+      if (stopped || getSession() !== activeSession) return;
       if (!accessToken || expiresAt == null || !Number.isFinite(expiresAt) || isSessionExpired(activeSession)) {
         endSession();
         return;
@@ -1896,7 +1903,7 @@ function AppContent(props: AppContentProps) {
       if (accessToken === activeSession.accessToken && expiresAt === activeSession.expiresAt) return;
 
       const renewal = ++latestRenewal;
-      const isCurrent = () => !stopped && renewal === latestRenewal;
+      const isCurrent = () => !stopped && renewal === latestRenewal && getSession() === activeSession;
       void verifySession({ ...activeSession, accessToken, expiresAt, backendVerified: false }).then(
         (verified) => {
           if (!isCurrent()) return;
@@ -1928,7 +1935,7 @@ function AppContent(props: AppContentProps) {
       unsubscribeRenewal = oidcHandlers.subscribeToRenewal?.(activeSession.accessToken, renewSession, endSession);
     }
     return stopWatchingSession;
-  }, [authMode, isCallback, logout, oidcHandlers, session, updateSession, verifySession]);
+  }, [authMode, getSession, isCallback, logout, oidcHandlers, session, updateSession, verifySession]);
 
   useEffect(() => {
     const handlePopState = () => setLocationVersion((value) => value + 1);

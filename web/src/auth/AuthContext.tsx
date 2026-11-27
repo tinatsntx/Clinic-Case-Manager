@@ -1,8 +1,9 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Role, Session, WebAuthMode } from "../types";
 
 interface AuthContextValue {
   session: Session | null;
+  getSession(): Session | null;
   login(next: Session): void;
   logout(): void;
   updateSession(next: Session): void;
@@ -34,6 +35,12 @@ function roleAllows(role: Role | undefined, minimum: Role): boolean {
   return role ? rank[role] >= rank[minimum] : false;
 }
 
+function startSession(session: Session) {
+  // Requests retain this object for one sign-in. Renewal updates it, and logout revokes it.
+  const credentials: { current: Session | null } = { current: session };
+  return { session, credentials };
+}
+
 export function AuthProvider({
   children,
   initialSession,
@@ -45,7 +52,19 @@ export function AuthProvider({
   authMode: WebAuthMode;
   onOidcLogout?: () => Promise<void>;
 }) {
-  const [session, setSession] = useState<Session | null>(() => initialSession ?? loadStoredSession(authMode));
+  const [signedIn, setSignedIn] = useState(() => {
+    const session = initialSession ?? loadStoredSession(authMode);
+    return session ? startSession(session) : null;
+  });
+  const session = signedIn?.session ?? null;
+  const credentials = signedIn?.credentials;
+  const activeCredentials = useRef(credentials);
+  const getSession = useCallback(() => credentials?.current ?? null, [credentials]);
+
+  function revokeCredentials() {
+    if (activeCredentials.current) activeCredentials.current.current = null;
+    activeCredentials.current = undefined;
+  }
 
   function storeSession(next: Session | null) {
     const storage = storageFor(authMode);
@@ -59,25 +78,32 @@ export function AuthProvider({
   const value = useMemo<AuthContextValue>(
     () => ({
       session,
+      getSession,
       login(next) {
-        setSession(next);
+        revokeCredentials();
+        const nextSignIn = startSession(next);
+        activeCredentials.current = nextSignIn.credentials;
+        setSignedIn(nextSignIn);
         storeSession(next);
       },
       logout() {
-        setSession(null);
+        revokeCredentials();
+        setSignedIn(null);
         storeSession(null);
         if (authMode === "oidc") {
           void onOidcLogout?.();
         }
       },
       updateSession(next) {
-        setSession(next);
+        if (!credentials || credentials !== activeCredentials.current) return;
+        credentials.current = next;
+        setSignedIn({ session: next, credentials });
         storeSession(next);
       },
       canEdit: roleAllows(session?.role, "operator"),
       canArchive: roleAllows(session?.role, "admin")
     }),
-    [authMode, onOidcLogout, session]
+    [authMode, credentials, getSession, onOidcLogout, session]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

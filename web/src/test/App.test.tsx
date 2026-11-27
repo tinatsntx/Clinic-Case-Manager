@@ -1020,6 +1020,132 @@ describe("Clinic Case Manager web app", () => {
       expect(await manager.getUser()).toBeNull();
     });
 
+    async function startClinicWrite(path: string, method: "POST" | "PUT", listedCases: CDLCaseSyncEnvelope[] = []) {
+      const manager = await installManager();
+      const renewedToken = "synthetic-renewed-token";
+      const actor = { id: session.userId, role: session.role, authMode: "oidc" };
+      let finishWrite!: (response: Response) => void;
+      const pendingWrite = new Promise<Response>((resolve) => { finishWrite = resolve; });
+      const requests: { path: string; method: string; auth: string | null }[] = [];
+      let firstWrite: CDLCaseSyncEnvelope | undefined;
+      const isCaseWrite = (pathname: string, requestMethod: string) =>
+        requestMethod === method && (pathname === "/v1/cdl-cases" || pathname.startsWith("/v1/cdl-cases/"));
+      vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+        const pathname = new URL(url, window.location.origin).pathname;
+        requests.push({
+          path: pathname,
+          method: init.method ?? "GET",
+          auth: new Headers(init.headers).get("Authorization")
+        });
+        if (isCaseWrite(pathname, init.method ?? "GET")) {
+          const payload = JSON.parse(init.body as string) as CDLCaseSyncEnvelope;
+          if (firstWrite) return Response.json(payload);
+          firstWrite = payload;
+          return pendingWrite;
+        }
+        if (pathname === "/v1/me") return Response.json(actor);
+        if (pathname === "/health") return Response.json({ status: "ok", service: "synthetic-backend" });
+        if (pathname === "/v1/sync/iphone-dashboard") return Response.json({ snapshot: null });
+        if (pathname === "/v1/cdl-cases") return Response.json({ data: listedCases });
+        if (firstWrite && pathname === "/v1/cdl-cases/" + firstWrite.record.id) return Response.json(firstWrite);
+        return Response.json({ data: [] });
+      }));
+
+      window.history.replaceState({}, "", path);
+      render(<App initialSession={session} authOptions={{ authMode: "oidc" }} />);
+      await flushReact();
+
+      return {
+        requests,
+        writes: () => requests.filter((request) => isCaseWrite(request.path, request.method)),
+        renewedAuth: `Bearer ${renewedToken}`,
+        async renew() {
+          requests.length = 0;
+          await emitUserLoaded(manager, oidcUser({ accessToken: renewedToken, expiresAt: startTime / 1000 + 120 }));
+          expect(JSON.parse(sessionStorage.getItem(sessionKey)!)).toMatchObject({
+            accessToken: renewedToken,
+            backendVerified: true
+          });
+        },
+        async finish() {
+          if (!firstWrite) throw new Error("Expected a pending clinic write");
+          await act(async () => { finishWrite(Response.json(firstWrite)); });
+          return firstWrite.record.id;
+        }
+      };
+    }
+
+    async function startWalkoverBatch() {
+      const secondId = cases[1].record.id;
+      const clinic = await startClinicWrite("/cases", "PUT", [
+        queuedWalkoverCase,
+        {
+          ...queuedWalkoverCase,
+          record: { ...queuedWalkoverCase.record, id: secondId, doctorCaseId: "SYN-WO-202" },
+          sync: { ...queuedWalkoverCase.sync, stableId: secondId }
+        }
+      ]);
+      fireEvent.click(screen.getByRole("button", { name: "Walkover queue (2)" }));
+      fireEvent.click(screen.getByRole("button", { name: "Mark 2 sent to CDL" }));
+      return { clinic, secondId };
+    }
+
+    it.each([-1, 1])("finishes a walkover batch released %i ms from the old deadline with renewed credentials", async (offset) => {
+      const { clinic, secondId } = await startWalkoverBatch();
+      expect(clinic.writes()).toEqual([{
+        path: "/v1/cdl-cases/" + queuedWalkoverCase.record.id,
+        method: "PUT",
+        auth: `Bearer ${session.accessToken}`
+      }]);
+
+      await clinic.renew();
+      vi.setSystemTime(session.expiresAt! * 1000 + offset);
+      await clinic.finish();
+
+      expect.soft(clinic.writes()).toEqual([{
+        path: "/v1/cdl-cases/" + secondId,
+        method: "PUT",
+        auth: clinic.renewedAuth
+      }]);
+      expect(screen.queryByText("2 sent")).toBeInTheDocument();
+    });
+
+    it("refreshes with renewed credentials after a case create finishes past the old deadline", async () => {
+      const clinic = await startClinicWrite("/cases/new", "POST");
+      fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "Synthetic Provider" } });
+      fireEvent.change(screen.getByLabelText("Patient identifier"), { target: { value: "FICTION, F1234" } });
+      fireEvent.change(screen.getByLabelText("Case type"), { target: { value: "Crown" } });
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
+      expect(clinic.writes()).toEqual([{
+        path: "/v1/cdl-cases",
+        method: "POST",
+        auth: `Bearer ${session.accessToken}`
+      }]);
+
+      await clinic.renew();
+      clinic.requests.length = 0;
+      vi.setSystemTime(session.expiresAt! * 1000 + 1);
+      const id = await clinic.finish();
+
+      expect.soft(clinic.requests).toContainEqual({ path: "/v1/cdl-cases", method: "GET", auth: clinic.renewedAuth });
+      expect.soft(screen.queryByText(/Backend unavailable/)).not.toBeInTheDocument();
+      expect(window.location.pathname).toBe("/cases/" + id);
+    });
+
+    it("keeps the clinic client stable on renewal and stops a pending batch at sign-out", async () => {
+      const { clinic } = await startWalkoverBatch();
+      expect(clinic.writes()).toHaveLength(1);
+
+      await clinic.renew();
+      expect.soft(clinic.requests).toEqual([{ path: "/v1/me", method: "GET", auth: clinic.renewedAuth }]);
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sign out" })); });
+      expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+      clinic.requests.length = 0;
+      await clinic.finish();
+
+      expect(clinic.requests).toEqual([]);
+    });
+
     it.each([
       ["subject", { subject: "synthetic-other-account" }],
       ["issuer", { issuer: "https://different.example.invalid" }]

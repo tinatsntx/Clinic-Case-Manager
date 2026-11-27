@@ -104,7 +104,8 @@ export interface CaseStore {
   readCaseSyncPage(options: CaseSyncPageOptions): Promise<CaseSyncPage>;
   readSyncFeedEpoch(): Promise<SyncFeedEpoch>;
   syncFeedStatus(): Promise<SyncFeedStatus>;
-  withSyncFeedWriteLock<T>(write: () => Promise<T>): Promise<T>;
+  /** Runs one push item's epoch check, case write and audit in a single transaction. */
+  withSyncFeedItemTransaction<T>(stableId: string | null, write: () => Promise<T>): Promise<T>;
   addAuditEvent(event: AuditEvent): Promise<void>;
   listAuditEvents(recordId?: string, options?: AuditEventListOptions): Promise<AuditEvent[]>;
   /**

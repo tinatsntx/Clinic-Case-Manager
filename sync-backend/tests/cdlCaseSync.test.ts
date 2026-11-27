@@ -394,6 +394,85 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
     await app.close();
   });
 
+  it("shows the first committed item during a pull and rolls back the next item on audit failure", async () => {
+    const first = envelope(1);
+    const second = envelope(2);
+    let auditStarted!: () => void;
+    let failAudit!: () => void;
+    const atSecondAudit = new Promise<void>(resolve => { auditStarted = resolve; });
+    const allowFailure = new Promise<void>(resolve => { failAudit = resolve; });
+    const store = new class extends MemoryCaseStore {
+      override async addAuditEvent(event: AuditEvent): Promise<void> {
+        await super.addAuditEvent(event);
+        if (event.action === "create" && event.recordId === second.sync.stableId) {
+          auditStarted();
+          await allowFailure;
+          throw new Error("Synthetic audit failure");
+        }
+      }
+    }();
+    const service = new CDLCaseSyncService(store, 100, 1_048_576);
+    const actor = { id: "synthetic-operator", role: "operator", authMode: "dev" } as const;
+    const clientId = "synthetic-phone";
+    const push = service.push({ clientId, changes: [upsertChange(first), upsertChange(second)] }, actor);
+    const failure = expect(push).rejects.toThrow("Synthetic audit failure");
+    void failure.catch(() => {});
+    try {
+      await Promise.race([atSecondAudit, push]);
+      const pull = await service.pull({ clientId }, actor);
+      expect(pull.cases.map(item => item.sync.stableId)).toEqual([first.sync.stableId]);
+      expect(pull.nextCursor).toBe(Buffer.from(JSON.stringify({
+        v: 3, xid: "1", stableId: first.sync.stableId
+      })).toString("base64url"));
+      expect(await store.listAuditEvents(first.sync.stableId)).toMatchObject([{ action: "create" }]);
+      expect(await store.getCase(second.sync.stableId)).toBeNull();
+      expect(await store.listAuditEvents(second.sync.stableId)).toEqual([]);
+    } finally {
+      failAudit();
+      await failure;
+    }
+    expect(await store.readCaseSyncPage({ limit: 10 })).toMatchObject({
+      snapshotXmax: "2", rows: [{ position: { xid: "1", stableId: first.sync.stableId } }]
+    });
+    expect(await store.getCase(second.sync.stableId)).toBeNull();
+    expect(await store.listAuditEvents(second.sync.stableId)).toEqual([]);
+  });
+
+  it("reports a committed item and rejects remaining items when the epoch changes between them", async () => {
+    const current = { feedEpoch: uuid(80), reason: "initial" } as const;
+    const rebaseline = { feedEpoch: uuid(81), reason: "restore_rebaseline" } as const;
+    const store = new class extends MemoryCaseStore {
+      private epoch: typeof current | typeof rebaseline = current;
+
+      override async readSyncFeedEpoch() {
+        return this.epoch;
+      }
+
+      override async withSyncFeedItemTransaction<T>(stableId: string | null, write: () => Promise<T>): Promise<T> {
+        const result = await super.withSyncFeedItemTransaction(stableId, write);
+        this.epoch = rebaseline;
+        return result;
+      }
+    }([], current);
+    const service = new CDLCaseSyncService(store, 100, 1_048_576);
+    const actor = { id: "synthetic-operator", role: "operator", authMode: "dev" } as const;
+    const changes = [1, 2, 3].map(id => upsertChange(envelope(id)));
+    const push = await service.push({ clientId: "synthetic-phone", changes }, actor);
+
+    expect(push).toMatchObject({
+      feedEpoch: rebaseline.feedEpoch,
+      nextCursor: null,
+      accepted: [{ stableId: uuid(1), status: "inserted" }],
+      conflicts: [],
+      rejected: [2, 3].map(id => ({ stableId: uuid(id), operation: "upsert", error: "cursor_reset" }))
+    });
+    expect((await store.listCases()).map(item => item.sync.stableId)).toEqual([uuid(1)]);
+    expect(await store.listAuditEvents(undefined, { action: "iphone_sync_push" })).toMatchObject([
+      { changedFields: ["accepted:1", "conflicts:0", "rejected:2"] }
+    ]);
+    expect(service.syncFeedMetrics()).toEqual({ cdl_sync_epochless_push_rejections_total: 1 });
+  });
+
   it("accepts an epoch-less legacy push before any rebaseline and leaves the counter at zero", async () => {
     const store = new MemoryCaseStore();
     const app = appWithStore(store);

@@ -626,17 +626,15 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     return this.feedWriteConnection.getStore() ?? this.connectionPool;
   }
 
-  async withSyncFeedWriteLock<T>(write: () => Promise<T>): Promise<T> {
+  async withSyncFeedItemTransaction<T>(_stableId: string | null, write: () => Promise<T>): Promise<T> {
     if (!this.connectionPool.connect) throw new Error("Case sync push requires a transactional pool.");
     const connection = await this.connectionPool.connect();
     let destroy = false;
     try {
       await connection.query("BEGIN");
-      // The planned rebaseline acquires SHARE ROW EXCLUSIVE on cases before publishing.
-      // Keep every check and write on this connection so a waiting rebaseline cannot
-      // block a push's own row writes while the push holds the table lock.
+      // The rebaseline publisher takes SHARE ROW EXCLUSIVE on this table before
+      // inserting an epoch. Acquire our lock before reading that epoch.
       await connection.query("LOCK TABLE cdl_cases IN ROW EXCLUSIVE MODE");
-      await connection.query("LOCK TABLE sync_feed_epochs IN SHARE MODE");
       const result = await this.feedWriteConnection.run(connection, write);
       await connection.query("COMMIT");
       return result;

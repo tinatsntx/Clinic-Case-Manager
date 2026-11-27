@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { auditActions, type AuditEvent, type CDLCaseSyncEnvelope, type StoredIPhoneDashboardSnapshot } from "../types";
 import type { DoctorContactEnvelope } from "../validation/doctorContact";
@@ -37,9 +38,18 @@ function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
+interface SyncFeedItemTransaction {
+  stableId: string;
+  caseWrite?: CDLCaseSyncEnvelope;
+  audits: AuditEvent[];
+  finished: Promise<void>;
+}
+
 export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore {
   private readonly cases = new Map<string, CDLCaseSyncEnvelope>();
   private readonly auditEvents: AuditEvent[] = [];
+  private readonly syncFeedItem = new AsyncLocalStorage<SyncFeedItemTransaction>();
+  private readonly pendingCaseWrites = new Map<string, SyncFeedItemTransaction>();
   private readonly importSessions = new Map<string, IPhoneImportSessionRecord>();
   private iphoneDashboardSnapshot: StoredIPhoneDashboardSnapshot | null = null;
   private readonly labWorkLogs = new Map<string, LabWorkLogEnvelope>();
@@ -68,7 +78,7 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
   }
 
   async getCase(stableId: string): Promise<CDLCaseSyncEnvelope | null> {
-    const item = this.cases.get(stableId);
+    const item = this.caseInView(stableId);
     return item ? clone(item) : null;
   }
 
@@ -90,9 +100,62 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
     return { ...this.syncFeedEpoch, snapshotXmax: (this.lastCaseSyncXid + 1n).toString(), hasFutureRows: false };
   }
 
-  withSyncFeedWriteLock<T>(write: () => Promise<T>): Promise<T> {
-    // The in-memory epoch is fixed for the lifetime of the store.
+  async withSyncFeedItemTransaction<T>(stableId: string | null, write: () => Promise<T>): Promise<T> {
+    if (stableId === null) return write();
+    let finish!: () => void;
+    const finished = new Promise<void>(resolve => { finish = resolve; });
+    const transaction: SyncFeedItemTransaction = { stableId, audits: [], finished };
+    try {
+      const result = await this.syncFeedItem.run(transaction, write);
+      // Publish the case, its feed position and its audit rows without yielding.
+      if (transaction.caseWrite) this.commitCaseWrite(transaction.caseWrite);
+      for (const audit of transaction.audits) this.auditEvents.push(audit);
+      return result;
+    } finally {
+      if (this.pendingCaseWrites.get(stableId) === transaction) this.pendingCaseWrites.delete(stableId);
+      finish();
+    }
+  }
+
+  private async withCaseWrite<T>(stableId: string, write: () => T): Promise<T> {
+    const transaction = this.syncFeedItem.getStore();
+    if (transaction && transaction.stableId !== stableId) {
+      throw new Error("A sync feed item can write only its own case.");
+    }
+    let pending = this.pendingCaseWrites.get(stableId);
+    while (pending && pending !== transaction) {
+      await pending.finished;
+      pending = this.pendingCaseWrites.get(stableId);
+    }
+    if (transaction) this.pendingCaseWrites.set(stableId, transaction);
     return write();
+  }
+
+  private writeCase(envelope: CDLCaseSyncEnvelope): void {
+    const transaction = this.syncFeedItem.getStore();
+    if (transaction) transaction.caseWrite = envelope;
+    else this.commitCaseWrite(envelope);
+  }
+
+  private commitCaseWrite(envelope: CDLCaseSyncEnvelope): void {
+    this.cases.set(envelope.sync.stableId, envelope);
+    this.recordCaseSyncChange(envelope.sync.stableId);
+  }
+
+  private caseInView(stableId: string): CDLCaseSyncEnvelope | undefined {
+    const transaction = this.syncFeedItem.getStore();
+    const staged = transaction?.stableId === stableId ? transaction.caseWrite : undefined;
+    return staged ?? this.cases.get(stableId);
+  }
+
+  private get caseAudits(): AuditEvent[] {
+    const transaction = this.syncFeedItem.getStore();
+    return transaction ? [...this.auditEvents, ...transaction.audits] : this.auditEvents;
+  }
+
+  private writeAudit(event: AuditEvent): void {
+    const transaction = this.syncFeedItem.getStore();
+    (transaction?.audits ?? this.auditEvents).push(clone(event));
   }
 
   async readCaseSyncPage(options: CaseSyncPageOptions): Promise<CaseSyncPage> {
@@ -124,52 +187,54 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
   }
 
   async saveCase(envelope: CDLCaseSyncEnvelope, options: SaveCaseOptions = {}): Promise<CDLCaseSyncEnvelope | null> {
-    const existing = this.cases.get(envelope.sync.stableId);
-    if (options.expectedSyncVersion !== undefined && options.expectedSyncVersion !== null) {
-      if (!existing || existing.sync.syncVersion !== options.expectedSyncVersion) {
+    return this.withCaseWrite(envelope.sync.stableId, () => {
+      const existing = this.caseInView(envelope.sync.stableId);
+      if (options.expectedSyncVersion !== undefined && options.expectedSyncVersion !== null) {
+        if (!existing || existing.sync.syncVersion !== options.expectedSyncVersion) {
+          return null;
+        }
+      } else if (existing && !options.allowIdempotentUpsert) {
         return null;
       }
-    } else if (existing && !options.allowIdempotentUpsert) {
-      return null;
-    }
 
-    const copy = clone(envelope);
-    this.cases.set(copy.sync.stableId, copy);
-    this.recordCaseSyncChange(copy.sync.stableId);
-    return clone(copy);
+      const copy = clone(envelope);
+      this.writeCase(copy);
+      return clone(copy);
+    });
   }
 
   async applyCaseArchiveTransition(transition: CaseArchiveTransition): Promise<CDLCaseSyncEnvelope | null> {
-    assertCaseArchiveTransitionAudit(transition);
-    // No await between the version check, the audit insert and the case write: one atomic step,
-    // mirroring the single PostgreSQL statement.
-    const existing = this.cases.get(transition.stableId);
-    if (!existing || existing.sync.syncVersion !== transition.expectedSyncVersion) {
-      return null;
-    }
-    const archived = Boolean(existing.sync.deletedAt);
-    if (transition.kind === "archive" ? archived : !archived) {
-      return null;
-    }
-    const next: CDLCaseSyncEnvelope = clone({
-      ...existing,
-      sync: {
-        ...existing.sync,
-        syncVersion: existing.sync.syncVersion + 1,
-        baseSyncVersion: existing.sync.syncVersion,
-        updatedAt: transition.timestamp,
-        deletedAt: transition.kind === "archive" ? transition.timestamp : null,
-        updateSource: transition.updateSource,
-        sourceDeviceId: transition.sourceDeviceId,
-        updatedByUserId: transition.audit.actorId,
-        conflict: null
+    return this.withCaseWrite(transition.stableId, () => {
+      assertCaseArchiveTransitionAudit(transition);
+      // No await between the version check, the audit insert and the case write: one atomic step,
+      // mirroring the single PostgreSQL statement.
+      const existing = this.caseInView(transition.stableId);
+      if (!existing || existing.sync.syncVersion !== transition.expectedSyncVersion) {
+        return null;
       }
+      const archived = Boolean(existing.sync.deletedAt);
+      if (transition.kind === "archive" ? archived : !archived) {
+        return null;
+      }
+      const next: CDLCaseSyncEnvelope = clone({
+        ...existing,
+        sync: {
+          ...existing.sync,
+          syncVersion: existing.sync.syncVersion + 1,
+          baseSyncVersion: existing.sync.syncVersion,
+          updatedAt: transition.timestamp,
+          deletedAt: transition.kind === "archive" ? transition.timestamp : null,
+          updateSource: transition.updateSource,
+          sourceDeviceId: transition.sourceDeviceId,
+          updatedByUserId: transition.audit.actorId,
+          conflict: null
+        }
+      });
+      // The audit insert runs before the case write; if it throws, the case is left unchanged.
+      this.insertTransitionAuditEvent(transition.audit);
+      this.writeCase(next);
+      return clone(next);
     });
-    // The audit insert runs before the case write; if it throws, the case is left unchanged.
-    this.insertTransitionAuditEvent(transition.audit);
-    this.cases.set(next.sync.stableId, next);
-    this.recordCaseSyncChange(next.sync.stableId);
-    return clone(next);
   }
 
   /** Mirrors the audit_events CHECK constraints. Test doubles override this to simulate failure. */
@@ -177,10 +242,10 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
     if (!(auditActions as readonly string[]).includes(event.action)) {
       throw new Error("audit_events_action_check violation");
     }
-    if (this.auditEvents.some((candidate) => candidate.id === event.id)) {
+    if (this.caseAudits.some((candidate) => candidate.id === event.id)) {
       throw new Error("audit_events_pkey violation");
     }
-    this.auditEvents.push(clone(event));
+    this.writeAudit(event);
   }
 
   async casesSince(since?: string): Promise<CDLCaseSyncEnvelope[]> {
@@ -192,7 +257,7 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
   }
 
   async addAuditEvent(event: AuditEvent): Promise<void> {
-    this.auditEvents.push(clone(event));
+    this.writeAudit(event);
   }
 
   async listAuditEvents(recordId?: string, options: AuditEventListOptions = {}): Promise<AuditEvent[]> {
@@ -210,7 +275,7 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
 
   async findCaseAuditEvent(recordId: string, match: CaseAuditEventMatch): Promise<AuditEvent | null> {
     let latest: AuditEvent | null = null;
-    for (const event of this.auditEvents) {
+    for (const event of this.caseAudits) {
       if (
         event.recordId !== recordId ||
         event.action !== match.action ||

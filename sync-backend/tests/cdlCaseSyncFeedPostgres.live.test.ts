@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { Client, Pool } from "pg";
+import { readFile } from "node:fs/promises";
+import { Client, Pool, type PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { runMigrations } from "../src/db/migrate";
 import { PostgresCaseStore } from "../src/db/postgres";
 import { syntheticSeedCases } from "../src/db/seedData";
 import { CDLCaseSyncService } from "../src/services/cdlCaseSyncService";
+import type { AuditEvent } from "../src/types";
 
 const databaseUrl = process.env.CLINIC_POSTGRES_TEST_DATABASE_URL;
 const actor = { id: "synthetic-feed-operator", role: "operator", authMode: "dev" } as const;
@@ -17,10 +19,28 @@ function insertChange(item: (typeof syntheticSeedCases)[number]) {
   };
 }
 
+function freshCase() {
+  const seed = syntheticSeedCases[0];
+  const id = randomUUID();
+  return { ...seed, record: { ...seed.record, id }, sync: { ...seed.sync, stableId: id } };
+}
+
+async function publishEpoch(publisher: PoolClient): Promise<string> {
+  await publisher.query("LOCK TABLE cdl_cases IN SHARE ROW EXCLUSIVE MODE");
+  await publisher.query("UPDATE cdl_cases SET sync_xid = pg_current_xact_id()");
+  const { rows: [publication] } = await publisher.query(
+    "INSERT INTO sync_feed_epochs (reason) VALUES ('restore_rebaseline') RETURNING feed_epoch"
+  );
+  return publication.feed_epoch;
+}
+
 describe.skipIf(!databaseUrl)("PostgreSQL case sync feed epoch and xmax", () => {
   const database = "ccm_feed_test_" + randomUUID().replace(/-/gu, "");
   let bootstrap: Client | undefined;
+  const runtimeRole = database + "_runtime";
   let created = false;
+  let roleCreated = false;
+  let testUrl: string;
   let pool: Pool;
   let store: PostgresCaseStore;
   let service: CDLCaseSyncService;
@@ -32,8 +52,9 @@ describe.skipIf(!databaseUrl)("PostgreSQL case sync feed epoch and xmax", () => 
     await bootstrap.query(`CREATE DATABASE ${database} TEMPLATE template0`);
     created = true;
     url.pathname = `/${database}`;
-    await runMigrations(url.href);
-    await runMigrations(url.href);
+    testUrl = url.href;
+    await runMigrations(testUrl);
+    await runMigrations(testUrl);
     pool = new Pool({ connectionString: url.href, connectionTimeoutMillis: 5_000, statement_timeout: 15_000 });
     store = new PostgresCaseStore(url.href, pool);
     service = new CDLCaseSyncService(store, 100, 1_048_576);
@@ -46,9 +67,32 @@ describe.skipIf(!databaseUrl)("PostgreSQL case sync feed epoch and xmax", () => 
       try {
         if (created) await bootstrap!.query(`DROP DATABASE ${database} WITH (FORCE)`);
       } finally {
-        await bootstrap?.end();
+        try {
+          if (roleCreated) await bootstrap!.query(`DROP ROLE ${runtimeRole}`);
+        } finally {
+          await bootstrap?.end();
+        }
       }
     }
+  });
+
+  it("replays the raw migration and preserves the initial epoch and append-only trigger", async () => {
+    const selectEpochs = "SELECT generation, feed_epoch, reason FROM sync_feed_epochs ORDER BY generation";
+    const before = (await pool.query(selectEpochs)).rows;
+    expect(before).toEqual([{ generation: "1", feed_epoch: expect.any(String), reason: "initial" }]);
+
+    const sql = await readFile(new URL("../src/db/migrations/044_sync_feed_epoch.sql", import.meta.url), "utf8");
+    await pool.query(sql);
+    expect((await pool.query(selectEpochs)).rows).toEqual(before);
+
+    for (const mutation of [
+      "UPDATE sync_feed_epochs SET reason = reason",
+      "DELETE FROM sync_feed_epochs",
+      "TRUNCATE sync_feed_epochs"
+    ]) {
+      await expect(pool.query(mutation)).rejects.toMatchObject({ code: "55000" });
+    }
+    expect((await pool.query(selectEpochs)).rows).toEqual(before);
   });
 
   it("detects a future row and rejects its cursor without assigning a read xid", async () => {
@@ -103,10 +147,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL case sync feed epoch and xmax", () => 
     let waitingPush: ReturnType<typeof service.push> | undefined;
     try {
       await publisher.query("BEGIN");
-      await publisher.query("LOCK TABLE cdl_cases IN SHARE ROW EXCLUSIVE MODE");
-      await publisher.query("UPDATE cdl_cases SET sync_xid = pg_current_xact_id()");
-      const publication = await publisher.query("INSERT INTO sync_feed_epochs (reason) VALUES ('restore_rebaseline') RETURNING feed_epoch");
-      const feedEpoch = publication.rows[0].feed_epoch;
+      const feedEpoch = await publishEpoch(publisher);
       const { rows: [{ pid }] } = await publisher.query("SELECT pg_backend_pid() AS pid");
       waitingPush = service.push({ clientId, baseFeedEpoch: initial.feedEpoch, changes: [insertChange(stalePhoneCase)] }, actor);
       // Register a rejection handler while checking the lock wait.
@@ -123,14 +164,6 @@ describe.skipIf(!databaseUrl)("PostgreSQL case sync feed epoch and xmax", () => 
       await publisher.query("COMMIT");
       await rejected;
 
-      for (const sql of [
-        "UPDATE sync_feed_epochs SET reason = reason",
-        "DELETE FROM sync_feed_epochs",
-        "TRUNCATE sync_feed_epochs"
-      ]) {
-        await expect(pool.query(sql)).rejects.toMatchObject({ code: "55000" });
-      }
-
       await expect(service.push({ clientId, changes: [] }, actor)).rejects.toMatchObject({ statusCode: 410, feedEpoch });
       expect(service.syncFeedMetrics()).toEqual({ cdl_sync_epochless_push_rejections_total: 1 });
       expect(await store.getCase(stalePhoneCase.sync.stableId)).toBeNull();
@@ -144,6 +177,126 @@ describe.skipIf(!databaseUrl)("PostgreSQL case sync feed epoch and xmax", () => 
       await publisher.query("ROLLBACK");
       publisher.release();
       await waitingPush?.catch(() => {});
+    }
+  }, 15_000);
+
+  it("completes opposite-order pushes without a deadlock after both first writes", async () => {
+    const [a, b] = [freshCase(), freshCase()];
+    await store.saveCase(a);
+    await store.saveCase(b);
+    const { feedEpoch } = await store.readSyncFeedEpoch();
+    let firstWrites = 0;
+    class OpposingPushStore extends PostgresCaseStore {
+      private synchronized = false;
+
+      override async addAuditEvent(event: AuditEvent): Promise<void> {
+        await super.addAuditEvent(event);
+        if (event.action === "update" && !this.synchronized) {
+          this.synchronized = true;
+          firstWrites += 1;
+          // Hold the first write open until the other connection owns the other row.
+          await vi.waitFor(() => expect(firstWrites).toBe(2), { timeout: 5_000 });
+        }
+      }
+    }
+    const phones = [new OpposingPushStore(testUrl, pool), new OpposingPushStore(testUrl, pool)];
+    const results = await Promise.allSettled(phones.map(async (phone, index) => {
+      const service = new CDLCaseSyncService(phone, 100, 1_048_576);
+      const cases = index === 0 ? [a, b] : [b, a];
+      const changes = cases.map(item => ({
+        ...insertChange(item),
+        baseSyncVersion: item.sync.syncVersion,
+        case: { ...item, record: { ...item.record, product: `Synthetic phone edit ${index}` } }
+      }));
+      return service.push({ clientId: `${clientId}-${index}`, baseFeedEpoch: feedEpoch, changes }, actor);
+    }));
+
+    for (const [index, settled] of results.entries()) {
+      if (settled.status === "rejected") throw settled.reason;
+      const result = settled.value;
+      const [first, second] = index === 0 ? [a, b] : [b, a];
+      expect(result).toMatchObject({
+        feedEpoch,
+        accepted: [{ stableId: first.sync.stableId, status: "updated" }],
+        conflicts: [{ stableId: second.sync.stableId, serverSyncVersion: second.sync.syncVersion + 1 }],
+        rejected: []
+      });
+    }
+  }, 15_000);
+
+  it("pushes as a restricted runtime role with SELECT-only epoch access", async () => {
+    await pool.query(`CREATE ROLE ${runtimeRole} NOLOGIN`);
+    roleCreated = true;
+    await pool.query(`GRANT CONNECT ON DATABASE ${database} TO ${runtimeRole}`);
+    await pool.query(`GRANT USAGE ON SCHEMA public TO ${runtimeRole}`);
+    await pool.query(`GRANT SELECT, INSERT, UPDATE ON cdl_cases TO ${runtimeRole}`);
+    await pool.query(`GRANT SELECT, INSERT ON audit_events TO ${runtimeRole}`);
+    await pool.query(`GRANT SELECT ON sync_feed_epochs TO ${runtimeRole}`);
+
+    const runtime = new Pool({
+      connectionString: testUrl,
+      options: `-c role=${runtimeRole}`,
+      connectionTimeoutMillis: 5_000,
+      statement_timeout: 10_000
+    });
+    const item = freshCase();
+    try {
+      expect((await runtime.query(`
+        SELECT current_user AS role, has_table_privilege('sync_feed_epochs', 'SELECT') AS can_read,
+          has_table_privilege('sync_feed_epochs', 'INSERT, UPDATE, DELETE, TRUNCATE') AS can_mutate
+      `)).rows).toEqual([{ role: runtimeRole, can_read: true, can_mutate: false }]);
+      const { feedEpoch } = await store.readSyncFeedEpoch();
+      const runtimeStore = new PostgresCaseStore(testUrl, runtime);
+      const runtimeService = new CDLCaseSyncService(runtimeStore, 100, 1_048_576);
+      await expect(runtimeService.push({
+        clientId, baseFeedEpoch: feedEpoch, changes: [insertChange(item)]
+      }, actor)).resolves.toMatchObject({ accepted: [{ stableId: item.sync.stableId, status: "inserted" }] });
+      expect(await store.listAuditEvents(item.sync.stableId)).toMatchObject([{ action: "create" }]);
+    } finally {
+      await runtime.end();
+    }
+  }, 15_000);
+
+  it("preserves committed writes and rejects remaining items after a mid-batch publication", async () => {
+    const [first, second, third] = [freshCase(), freshCase(), freshCase()];
+    const { feedEpoch: baseFeedEpoch } = await store.readSyncFeedEpoch();
+    let publishedEpoch: string | undefined;
+    const interruptedStore = new class extends PostgresCaseStore {
+      override async withSyncFeedItemTransaction<T>(stableId: string | null, write: () => Promise<T>): Promise<T> {
+        const result = await super.withSyncFeedItemTransaction(stableId, write);
+        if (stableId === first.sync.stableId) {
+          const publisher = await pool.connect();
+          try {
+            await publisher.query("BEGIN");
+            publishedEpoch = await publishEpoch(publisher);
+            await publisher.query("COMMIT");
+          } finally {
+            await publisher.query("ROLLBACK");
+            publisher.release();
+          }
+        }
+        return result;
+      }
+    }(testUrl, pool);
+    const interruptedService = new CDLCaseSyncService(interruptedStore, 100, 1_048_576);
+    const result = await interruptedService.push({
+      clientId, baseFeedEpoch, changes: [first, second, third].map(insertChange)
+    }, actor);
+    expect(publishedEpoch).toEqual(expect.any(String));
+    expect(result).toMatchObject({
+      feedEpoch: publishedEpoch,
+      nextCursor: null,
+      accepted: [{ stableId: first.sync.stableId, status: "inserted" }],
+      conflicts: [],
+      rejected: [second, third].map(item => ({
+        stableId: item.sync.stableId, operation: "upsert", error: "cursor_reset"
+      }))
+    });
+    expect(await store.getCase(first.sync.stableId)).not.toBeNull();
+    expect(await store.listAuditEvents(first.sync.stableId)).toMatchObject([{ action: "create" }]);
+    for (const pending of [second, third]) {
+      expect(await store.getCase(pending.sync.stableId)).toBeNull();
+      expect(await store.listAuditEvents(pending.sync.stableId)).toEqual([]);
     }
   }, 15_000);
 });

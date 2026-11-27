@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import type { CaseStore, CaseSyncPage } from "../db/types";
+import type { CaseStore, CaseSyncPage, SyncFeedEpoch } from "../db/types";
 import type { Actor, AuditEvent, CDLCaseRecord, CDLCaseSyncEnvelope, IPhoneDashboardSnapshot, StoredIPhoneDashboardSnapshot } from "../types";
 import { cdlCaseEnvelopeSchema } from "../validation/cdlCase";
 import { archivedCaseMarker } from "./archivedCaseMarker";
@@ -116,6 +116,16 @@ export interface IPhoneSyncPushResponse {
   conflicts: IPhoneSyncConflict[];
   rejected: IPhoneSyncRejectedChange[];
   nextCursor: string | null;
+}
+
+type PushItemOutcome =
+  | { accepted: IPhoneSyncAcceptedChange }
+  | { conflict: IPhoneSyncConflict }
+  | { rejected: IPhoneSyncRejectedChange };
+
+function pushItemIdentity(rawChange: unknown) {
+  const record = typeof rawChange === "object" && rawChange !== null ? (rawChange as Record<string, unknown>) : {};
+  return { stableId: safeStableId(record.stableId), operation: safeOperation(record.operation) };
 }
 
 function byteLength(value: unknown): number {
@@ -413,78 +423,61 @@ export class CDLCaseSyncService {
     if (input.changes.length > this.maxBatch) {
       throw new SyncApiError("batch_too_large", "Sync push batch exceeds the configured maximum.");
     }
-    const response = await this.store.withSyncFeedWriteLock(async () => {
-      const epoch = await this.store.readSyncFeedEpoch();
-      if (input.baseFeedEpoch === undefined && epoch.reason !== "initial") {
-        this.epochlessPushRejections = Math.min(this.epochlessPushRejections + 1, Number.MAX_SAFE_INTEGER);
-        throw cursorReset(epoch.feedEpoch);
+    const initialEpoch = await this.store.readSyncFeedEpoch();
+    const reset = this.checkPushEpoch(input, initialEpoch);
+    if (reset) throw reset;
+    if (input.baseCursor) {
+      const cursor = decodeCursor(input.baseCursor);
+      const page = await this.store.readCaseSyncPage({
+        limit: 0,
+        cursorStableId: isBaselineCursor(cursor) ? undefined : cursor.stableId
+      });
+      if (page.feedEpoch !== initialEpoch.feedEpoch) {
+        throw this.resetPush(input, page.feedEpoch);
       }
-      if (input.baseFeedEpoch !== undefined && input.baseFeedEpoch !== epoch.feedEpoch) {
-        throw cursorReset(epoch.feedEpoch);
-      }
-      if (input.baseCursor) {
-        const cursor = decodeCursor(input.baseCursor);
-        const page = await this.store.readCaseSyncPage({
-          limit: 0,
-          cursorStableId: isBaselineCursor(cursor) ? undefined : cursor.stableId
-        });
-        validateCursorPosition(cursor, page);
-      }
-      return { ...await this.applyPush(input, actor), feedEpoch: epoch.feedEpoch };
-    });
+      validateCursorPosition(cursor, page);
+    }
 
-    // The push's own transaction holds the xid fence back until it commits.
-    return { ...response, nextCursor: await this.currentHighWaterCursor(response.feedEpoch) };
-  }
-
-  private async applyPush(input: PushRequest, actor: Actor): Promise<Omit<IPhoneSyncPushResponse, "feedEpoch" | "nextCursor">> {
     const accepted: IPhoneSyncAcceptedChange[] = [];
     const conflicts: IPhoneSyncConflict[] = [];
     const rejected: IPhoneSyncRejectedChange[] = [];
+    let feedEpoch = initialEpoch.feedEpoch;
 
-    for (const rawChange of input.changes) {
+    for (const [index, rawChange] of input.changes.entries()) {
       const parsed = pushChangeBaseSchema.safeParse(rawChange);
-      if (!parsed.success) {
-        const record = typeof rawChange === "object" && rawChange !== null ? (rawChange as Record<string, unknown>) : {};
-        rejected.push({
-          stableId: safeStableId(record.stableId),
-          operation: safeOperation(record.operation),
-          error: "invalid_change"
-        });
-        continue;
-      }
+      const outcome = await this.store.withSyncFeedItemTransaction(parsed.success ? parsed.data.stableId : null, async () => {
+        const epoch = await this.store.readSyncFeedEpoch();
+        const reset = this.checkPushEpoch(input, epoch);
+        if (reset) return { reset, feedEpoch: epoch.feedEpoch };
+        if (!parsed.success) return { rejected: { ...pushItemIdentity(rawChange), error: "invalid_change" } };
 
-      const change = parsed.data;
-      if (change.operation === "upsert") {
-        const result = await this.applyUpsert(change, input.clientId, rawChange, actor, new Date().toISOString());
-        if ("accepted" in result) accepted.push(result.accepted);
-        if ("conflict" in result) conflicts.push(result.conflict);
-        if ("rejected" in result) rejected.push(result.rejected);
-      } else {
-        if (!iphoneArchiveRoles.includes(actor.role)) {
-          rejected.push({ stableId: change.stableId, operation: change.operation, error: "insufficient_role" });
-          continue;
+        const result = await this.applyPushItem(parsed.data, input.clientId, rawChange, actor);
+        if ("conflict" in result) {
+          const conflict = result.conflict;
+          await this.store.addAuditEvent(
+            auditEvent(actor, "iphone_sync_conflict", conflict.stableId, [
+              `operation:${conflict.operation}`,
+              `reason:${conflict.reason}`,
+              ...conflict.conflictingFields.sort()
+            ])
+          );
         }
-        const result = await this.applyArchive(change, input.clientId, actor);
-        if ("accepted" in result) accepted.push(result.accepted);
-        if ("conflict" in result) conflicts.push(result.conflict);
-        if ("rejected" in result) rejected.push(result.rejected);
+        return result;
+      });
+
+      if ("reset" in outcome) {
+        if (index === 0) throw outcome.reset;
+        feedEpoch = outcome.feedEpoch;
+        for (const pending of input.changes.slice(index)) {
+          rejected.push({ ...pushItemIdentity(pending), error: "cursor_reset" });
+        }
+        break;
       }
+      if ("accepted" in outcome) accepted.push(outcome.accepted);
+      if ("conflict" in outcome) conflicts.push(outcome.conflict);
+      if ("rejected" in outcome) rejected.push(outcome.rejected);
     }
 
-    if (conflicts.length > 0) {
-      for (const conflict of conflicts) {
-        await this.store.addAuditEvent(
-          auditEvent(actor, "iphone_sync_conflict", conflict.stableId, [
-            `operation:${conflict.operation}`,
-            `reason:${conflict.reason}`,
-            ...conflict.conflictingFields.sort()
-          ])
-        );
-      }
-    }
-    // Accepted archives already wrote their one iphone_sync_archive row atomically with the case
-    // update (CDLCaseService.archiveCaseFromIPhone); nothing more is written for them here.
     await this.store.addAuditEvent(
       auditEvent(actor, "iphone_sync_push", metadataRecordId, countFields({
         accepted: accepted.length,
@@ -495,10 +488,38 @@ export class CDLCaseSyncService {
 
     return {
       serverTime: new Date().toISOString(),
+      feedEpoch,
+      nextCursor: feedEpoch === initialEpoch.feedEpoch ? await this.currentHighWaterCursor(feedEpoch) : null,
       accepted,
       conflicts,
       rejected
     };
+  }
+
+  private checkPushEpoch(input: PushRequest, epoch: SyncFeedEpoch): SyncApiError | null {
+    const stale = input.baseFeedEpoch === undefined
+      ? epoch.reason !== "initial"
+      : input.baseFeedEpoch !== epoch.feedEpoch;
+    return stale ? this.resetPush(input, epoch.feedEpoch) : null;
+  }
+
+  private resetPush(input: PushRequest, feedEpoch: string): SyncApiError {
+    if (input.baseFeedEpoch === undefined) {
+      this.epochlessPushRejections = Math.min(this.epochlessPushRejections + 1, Number.MAX_SAFE_INTEGER);
+    }
+    return cursorReset(feedEpoch);
+  }
+
+  private async applyPushItem(
+    change: PushChangeBase, clientId: string, rawChange: unknown, actor: Actor
+  ): Promise<PushItemOutcome> {
+    if (change.operation === "upsert") {
+      return this.applyUpsert(change, clientId, rawChange, actor, new Date().toISOString());
+    }
+    if (!iphoneArchiveRoles.includes(actor.role)) {
+      return { rejected: { stableId: change.stableId, operation: change.operation, error: "insufficient_role" } };
+    }
+    return this.applyArchive(change, clientId, actor);
   }
 
   private async applyUpsert(

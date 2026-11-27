@@ -441,7 +441,7 @@ final class CaseProofPopulatedUITests: XCTestCase {
         let alert = app.alerts["Case changed"]
         save.tap()
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
-        let conflictMessage = alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Notes, Status"))
+        let conflictMessage = alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Notes, Status"))
         XCTAssertTrue(conflictMessage.firstMatch.exists)
         alert.buttons["Keep editing"].tap()
         XCTAssertFalse(app.staticTexts["case.detail.saveToast"].exists)
@@ -519,7 +519,7 @@ final class CaseProofPopulatedUITests: XCTestCase {
         detail.buttons["Save"].tap()
         let failed = app.alerts["Save failed"]
         XCTAssertTrue(failed.waitForExistence(timeout: 5))
-        XCTAssertTrue(failed.staticTexts.containing(NSPredicate(
+        XCTAssertTrue(failed.staticTexts.matching(NSPredicate(
             format: "label BEGINSWITH %@", "Failed to save case:"
         )).firstMatch.exists)
         failed.buttons["OK"].tap()

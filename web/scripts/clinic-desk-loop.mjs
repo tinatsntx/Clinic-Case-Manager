@@ -365,8 +365,12 @@ async function textOf(locator) {
   return ((await locator.first().textContent()) ?? "").trim();
 }
 
+// The status counts only when the pill is actually rendered (non-empty box, not
+// hidden): a matching string in an invisible case detail must not pass.
 async function headerStatus(page) {
-  return textOf(page.locator(".page-header .status-cluster .status-pill"));
+  const pill = page.locator(".page-header .status-cluster .status-pill").first();
+  if ((await pill.count()) === 0 || !(await pill.isVisible())) return null;
+  return ((await pill.textContent()) ?? "").trim();
 }
 
 async function detailFieldValue(page, sectionLabel, fieldLabel) {

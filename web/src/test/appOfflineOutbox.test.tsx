@@ -1329,7 +1329,7 @@ describe("App offline outbox", () => {
     const { openOutbox } = await import("../offline/caseOutbox");
     const outbox = vi.mocked(openOutbox).mock.results.at(-1)!.value;
     const queued = { ...syntheticCase, sync: { ...syntheticCase.sync, stableId: "00000000-0000-4000-8000-00000000f501" } };
-    vi.mocked(outbox.listQueued).mockResolvedValue([{ id: 1, envelope: queued, queuedAt: "2026-06-01T10:00:00.000Z" }]);
+    await outbox.enqueue(queued);
     await waitFor(() => expect(api.listCases).toHaveBeenCalled());
     const listCallsBefore = vi.mocked(api.listCases).mock.calls.length;
 
@@ -1345,6 +1345,67 @@ describe("App offline outbox", () => {
     expect(outbox.remove).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/re-enter/)).not.toBeInTheDocument();
     expect(vi.mocked(api.listCases).mock.calls.length).toBe(listCallsBefore + 1);
+  });
+
+  it("picks up a case queued during replay when another online event arrives", async () => {
+    vi.useFakeTimers();
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = openOutbox("synthetic-rerun");
+    const first = separateCase("00000000-0000-4000-8000-00000000f501");
+    const second = separateCase("00000000-0000-4000-8000-00000000f502");
+    await outbox.enqueue(first);
+    let finishCreate!: () => void;
+    const createCase = vi.fn(async (envelope: CDLCaseSyncEnvelope) => envelope)
+      .mockImplementationOnce(() => new Promise((resolve) => { finishCreate = () => resolve(first); }));
+    render(<App apiClient={makeApi({ createCase })} initialSession={operatorSession} />);
+    await flushReact();
+    expect(createCase).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await outbox.enqueue(second);
+      window.dispatchEvent(new Event("online"));
+      window.dispatchEvent(new Event("online"));
+      finishCreate();
+    });
+
+    expect(createCase.mock.calls.map(([envelope]) => envelope)).toEqual([first, second]);
+    expect(await outbox.count()).toBe(0);
+  });
+
+  it("backs off failed online replay and cancels the retry on unmount", async () => {
+    vi.useFakeTimers();
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = openOutbox("synthetic-backoff");
+    await outbox.enqueue(syntheticCase);
+    const createCase = vi.fn().mockRejectedValue(new TypeError("Synthetic network failure"));
+    const { unmount } = render(<App apiClient={makeApi({ createCase })} initialSession={operatorSession} />);
+    await flushReact();
+    expect(createCase).toHaveBeenCalledTimes(1);
+    for (const [index, delay] of [5_000, 15_000, 60_000, 60_000].entries()) {
+      await act(() => vi.advanceTimersByTimeAsync(delay - 1));
+      expect(createCase).toHaveBeenCalledTimes(index + 1);
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(createCase).toHaveBeenCalledTimes(index + 2);
+    }
+    unmount();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(createCase).toHaveBeenCalledTimes(5);
+    expect(await outbox.count()).toBe(1);
+  });
+
+  it("explains that an offline save stays on this device without Web Locks", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false, locks: undefined });
+    const createCase = vi.fn().mockRejectedValue(new TypeError("Synthetic network failure"));
+    render(<App apiClient={makeApi({ createCase })} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /New Case/i }));
+    await user.type(screen.getByLabelText("Provider"), "Synthetic Provider");
+    await user.type(screen.getByLabelText("Patient identifier"), "OFFLINE, O0001");
+    await user.type(screen.getByLabelText("Case type"), "Crown");
+    await user.click(screen.getByRole("button", { name: /Save/i }));
+    expect(await screen.findByText(/stays on this device until you open the clinic desk in a supported browser/)).toBeInTheDocument();
+    expect(screen.queryByText(/will send when back online/)).not.toBeInTheDocument();
   });
 
   it("online event triggers replay and shows summary", async () => {

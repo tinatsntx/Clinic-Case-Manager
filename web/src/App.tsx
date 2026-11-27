@@ -823,7 +823,10 @@ function ClinicAppContent({
     if (!canEdit) return;
     const owner = new AbortController();
     let running = false;
-    let reconnected = false;
+    let pendingOnline = false;
+    let retryAttempt = 0;
+    let retryTimer: number | undefined;
+    const retryDelays = [5_000, 15_000, 60_000];
     const owns = () => {
       const current = getSession();
       return !owner.signal.aborted && ownsScope() && current?.backendVerified === true &&
@@ -833,7 +836,11 @@ function ClinicAppContent({
 
     async function processQueue() {
       if (!owns() || running) return;
+      window.clearTimeout(retryTimer);
+      const reconnected = pendingOnline;
+      pendingOnline = false;
       running = true;
+      let retryableFailure = false;
       let shouldRefresh = false;
       let storageError = false;
       let processed = false;
@@ -854,6 +861,8 @@ function ClinicAppContent({
 
           const result = await replayQueued(apiClient, outbox, owns, owner.signal);
           if (!owns()) return;
+          retryableFailure = result.retryableFailure === true;
+          if (!retryableFailure) retryAttempt = 0;
           if (result.sent > 0 || result.alreadySent > 0 || result.conflicts > 0) {
             setOutboxMessage(replaySummary(result));
             shouldRefresh = true;
@@ -873,9 +882,17 @@ function ClinicAppContent({
         }
       } finally {
         running = false;
-        reconnected = false;
         // Committed storage changes also belong to peers if this session ended mid-replay.
         if (processed) outboxChanges.publish(scopeKey);
+        if (owns() && navigator.onLine) {
+          if (pendingOnline) {
+            void processQueue();
+          } else if (retryableFailure) {
+            const delay = retryDelays[retryAttempt];
+            retryAttempt = Math.min(retryAttempt + 1, retryDelays.length - 1);
+            retryTimer = window.setTimeout(() => void processQueue(), delay);
+          }
+        }
       }
       if (shouldRefresh && owns()) await refresh();
       // Set after refresh so a successful list reload does not clear it.
@@ -885,13 +902,14 @@ function ClinicAppContent({
     }
 
     const handleOnline = () => {
-      reconnected = true;
+      pendingOnline = true;
       void processQueue();
     };
     window.addEventListener("online", handleOnline);
     void processQueue();
     return () => {
       owner.abort();
+      window.clearTimeout(retryTimer);
       window.removeEventListener("online", handleOnline);
     };
   }, [apiClient, authMode, canEdit, getSession, legacyOutbox, outbox, outboxChanges, ownsScope, refresh, scopeKey, userId]);
@@ -1256,7 +1274,9 @@ function ClinicAppContent({
         }
         outboxChanges.publish(scopeKey);
         if (!ownsScope()) return true;
-        setOutboxMessage("Saved to offline outbox – will send when back online");
+        setOutboxMessage(typeof navigator.locks?.request === "function" && !queueLockUnavailable
+          ? "Saved to offline outbox – will send when back online"
+          : "Saved to offline outbox. This case stays on this device until you open the clinic desk in a supported browser.");
         // Stay on the form (do not navigate) — the case is not on the backend yet.
         // The form's own setSaving(false) will be called by CaseFormPage after onSubmit resolves.
         return true;

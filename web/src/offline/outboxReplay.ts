@@ -25,6 +25,7 @@ export interface ReplayCounts {
 
 export interface ReplayResult extends ReplayCounts {
   remaining: number;
+  retryableFailure?: true;
 }
 
 /**
@@ -149,6 +150,7 @@ async function replayOnce(
   ownerSignal?: AbortSignal
 ): Promise<ReplayResult> {
   const items = await outbox.listQueued();
+  let retryableFailure = false;
   const counts: ReplayCounts = { sent: 0, alreadySent: 0, conflicts: 0 };
   // A stopped replay reports the items it left queued without touching storage.
   const stopped = (processed: number): ReplayResult => ({ ...counts, remaining: items.length - processed });
@@ -162,7 +164,8 @@ async function replayOnce(
       outcome = "sent";
     } catch (err) {
       if (!(err instanceof ApiError && err.status === 409)) {
-        // Network error or other non-HTTP failure — stop and keep remainder.
+        // Keep the remainder. Only transient failures schedule a timed retry.
+        retryableFailure = !(err instanceof ApiError) || err.status === 429 || err.status >= 500;
         break;
       }
       outcome = serverHoldsCase(err, item.envelope.sync.stableId) ? "alreadySent" : "conflicts";
@@ -194,5 +197,5 @@ async function replayOnce(
       "Queued cases were processed but the remaining offline queue could not be counted."
     );
   }
-  return { ...counts, remaining };
+  return retryableFailure ? { ...counts, remaining, retryableFailure: true } : { ...counts, remaining };
 }

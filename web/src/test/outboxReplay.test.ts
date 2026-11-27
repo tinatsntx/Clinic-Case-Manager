@@ -540,7 +540,7 @@ describe("replayQueued", () => {
       expect(replayQueued(apiClient, outbox)).toBe(stalled);
       await vi.advanceTimersByTimeAsync(OUTBOX_REPLAY_CREATE_TIMEOUT_MS);
 
-      expect(await stalled).toEqual({ sent: 0, alreadySent: 0, conflicts: 0, remaining: 1 });
+      expect(await stalled).toEqual({ sent: 0, alreadySent: 0, conflicts: 0, remaining: 1, retryableFailure: true });
       expect(createSignal?.aborted).toBe(true);
       expect(outbox.remove).not.toHaveBeenCalled();
 

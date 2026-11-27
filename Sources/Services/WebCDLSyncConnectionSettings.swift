@@ -616,26 +616,45 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         } else {
             task = Task { @MainActor in
                 defer { Self.oidcRefreshes[key] = nil }
-                @MainActor func canWriteCredentials() -> Bool {
-                    connectionIsCurrent() && bearerToken == initialToken &&
+                // Joined callers on other instances share this result, so only durable
+                // state shared by every instance (saved defaults and the stored session)
+                // decides whether the rotated session is kept. The creating instance's
+                // unsaved in-memory Settings edits only decide whether it adopts the
+                // token itself; each caller re-checks its own state after the await.
+                @MainActor func durableStateIsCurrent() -> Bool {
+                    defaults.string(forKey: Self.backendURLDefaultsKey) == savedBackendURL &&
+                        defaults.string(forKey: Self.accountIdentifierDefaultsKey) == savedAccount &&
                         (try? oidcSessionStore.loadSession()) == session
                 }
-                guard canWriteCredentials() else { throw WebCDLSyncConnectionError.backendIdentityVerificationFailed }
+                @MainActor func creatorMayAdopt() -> Bool {
+                    connectionIsCurrent() && bearerToken == initialToken
+                }
+                guard durableStateIsCurrent() else { throw WebCDLSyncConnectionError.backendIdentityVerificationFailed }
                 do {
                     let refreshed = try await oidcAuthenticator.refreshAccessToken(refreshToken: refreshToken)
-                    guard canWriteCredentials() else { throw WebCDLSyncConnectionError.backendIdentityVerificationFailed }
-                    try saveOIDCSession(refreshed, replacing: session)
+                    guard durableStateIsCurrent() else { throw WebCDLSyncConnectionError.backendIdentityVerificationFailed }
+                    if creatorMayAdopt() {
+                        try saveOIDCSession(refreshed, replacing: session)
+                    } else {
+                        let normalizedToken = refreshed.accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !normalizedToken.isEmpty else { throw WebCDLSyncOIDCDeviceCodeAuthError.invalidResponse }
+                        try oidcSessionStore.saveSession(refreshed)
+                        try tokenStore.saveToken(normalizedToken)
+                        postOIDCCredentialsChanged(previousAccessToken: session.accessToken)
+                    }
                     // Keychain serialization rounds the expiry date to milliseconds.
                     guard let stored = try oidcSessionStore.loadSession() else {
                         throw WebCDLSyncConnectionError.tokenStorageFailed
                     }
                     return stored
                 } catch WebCDLSyncOIDCDeviceCodeAuthError.sessionExpiredRequiresSignIn {
-                    guard canWriteCredentials() else { throw WebCDLSyncConnectionError.backendIdentityVerificationFailed }
+                    guard durableStateIsCurrent() else { throw WebCDLSyncConnectionError.backendIdentityVerificationFailed }
                     try? oidcSessionStore.deleteSession()
                     try? tokenStore.deleteToken()
-                    bearerToken = ""
-                    tokenStorageMessage = WebCDLSyncOIDCDeviceCodeAuthError.sessionExpiredRequiresSignIn.userMessage
+                    if creatorMayAdopt() {
+                        bearerToken = ""
+                        tokenStorageMessage = WebCDLSyncOIDCDeviceCodeAuthError.sessionExpiredRequiresSignIn.userMessage
+                    }
                     postOIDCCredentialsChanged()
                     throw WebCDLSyncOIDCDeviceCodeAuthError.sessionExpiredRequiresSignIn
                 }

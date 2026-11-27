@@ -248,6 +248,70 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertNotEqual(sessionStore.session?.expiresAt, authenticator.refreshedSession.expiresAt)
     }
 
+    func testCreatorsUnsavedSettingsEditDoesNotDiscardSharedRotatedRefresh() async throws {
+        let defaults = makeDefaults()
+        defaults.set("synthetic-refresh-account", forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey)
+        let session = WebCDLSyncOIDCTokenSession(
+            accessToken: "expired-synthetic-token",
+            refreshToken: "one-use-synthetic-refresh",
+            expiresAt: Date(timeIntervalSince1970: 100),
+            tokenType: "Bearer",
+            scope: nil
+        )
+        let tokenStore = MemoryWebCDLSyncTokenStore(initialToken: session.accessToken)
+        let sessionStore = MemoryWebCDLSyncOIDCSessionStore(initialSession: session)
+        let authenticator = FakeWebCDLSyncOIDCAuthenticator()
+        let refreshStarted = expectation(description: "First OIDC refresh is suspended")
+        var releaseRefresh: CheckedContinuation<Void, Never>?
+        authenticator.beforeRefreshResponse = {
+            await withCheckedContinuation { continuation in
+                if releaseRefresh == nil {
+                    releaseRefresh = continuation
+                    refreshStarted.fulfill()
+                } else {
+                    continuation.resume()
+                }
+            }
+        }
+        func makeSettings() -> WebCDLSyncConnectionSettings {
+            WebCDLSyncConnectionSettings(
+                defaults: defaults,
+                tokenStore: tokenStore,
+                oidcSessionStore: sessionStore,
+                oidcAuthenticator: authenticator,
+                now: { Date(timeIntervalSince1970: 1_000) }
+            )
+        }
+        let editingSettings = makeSettings()
+        let syncSettings = makeSettings()
+        let creator = Task { try await editingSettings.validAccessTokenForSync() }
+        await fulfillment(of: [refreshStarted], timeout: 2)
+        let release = try XCTUnwrap(releaseRefresh)
+        var joiner: Task<String?, Error>?
+        await withCheckedContinuation { (callerStarted: CheckedContinuation<Void, Never>) in
+            joiner = Task { @MainActor in
+                callerStarted.resume()
+                return try await syncSettings.validAccessTokenForSync()
+            }
+        }
+        // The creating instance's Settings field changes in memory only (not saved).
+        editingSettings.backendURL = "https://synthetic-unsaved-edit.example.invalid"
+        release.resume()
+
+        do {
+            _ = try await creator.value
+            XCTFail("The instance with unsaved Settings edits must not adopt the refreshed token.")
+        } catch WebCDLSyncConnectionError.backendIdentityVerificationFailed {
+        }
+        let joinerTask = try XCTUnwrap(joiner)
+        let joinedToken = try await joinerTask.value
+
+        XCTAssertEqual(authenticator.refreshTokens, ["one-use-synthetic-refresh"])
+        XCTAssertEqual(joinedToken, authenticator.refreshedSession.accessToken)
+        XCTAssertEqual(sessionStore.session?.refreshToken, authenticator.refreshedSession.refreshToken)
+        XCTAssertEqual(try tokenStore.loadToken(), authenticator.refreshedSession.accessToken)
+    }
+
     func testCaseDeletionStaysAvailableWithSyncDisabled() {
         let settings = WebCDLSyncConnectionSettings(
             defaults: makeDefaults(),

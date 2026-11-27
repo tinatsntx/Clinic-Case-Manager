@@ -3,15 +3,15 @@ import Foundation
 struct CDLCaseAuditEvent: Codable, Identifiable {
     let id: UUID
     let caseID: UUID
-    let timestamp: Date
+    @BackupAuditTimestamp private(set) var timestamp: Date
     let actor: String
     let action: String
     let details: String
 
-    init(caseID: UUID, actor: String, action: String, details: String) {
+    init(caseID: UUID, actor: String, action: String, details: String, timestamp: Date = .now) {
         self.id = UUID()
         self.caseID = caseID
-        self.timestamp = .now
+        self._timestamp = BackupAuditTimestamp(wrappedValue: timestamp)
         self.actor = actor
         self.action = action
         self.details = details
@@ -114,7 +114,7 @@ enum CDLCaseAuditService {
         let trimmedDetails = details.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedDetails.isEmpty else { return }
         queue.sync {
-            var items = loadEvents()
+            guard var items = try? readEvents(in: .documentsDirectory, quarantineUnreadable: true) else { return }
             items.append(
                 CDLCaseAuditEvent(
                     caseID: caseID,
@@ -204,7 +204,7 @@ enum CDLCaseAuditService {
     static func mergeBackupEvents(_ events: [CDLCaseAuditEvent], in directory: URL) throws {
         guard !events.isEmpty else { return }
         try queue.sync {
-            let current = try readEvents(in: directory)
+            let current = try readEvents(in: directory, quarantineUnreadable: true)
             var knownIDs = Set(current.map(\.id))
             let additions = events.filter { knownIDs.insert($0.id).inserted }
             if !additions.isEmpty {
@@ -217,13 +217,10 @@ enum CDLCaseAuditService {
         directory.appendingPathComponent("cdl_case_audit_log.json")
     }
 
-    private static func readEvents(in directory: URL) throws -> [CDLCaseAuditEvent] {
-        do {
-            let data = try Data(contentsOf: eventsURL(in: directory))
-            return try JSONDecoder().decode([CDLCaseAuditEvent].self, from: data)
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            return []
-        }
+    private static func readEvents(in directory: URL, quarantineUnreadable: Bool = false) throws -> [CDLCaseAuditEvent] {
+        try AuditHistoryFile.read(
+            CDLCaseAuditEvent.self, at: eventsURL(in: directory), quarantineUnreadable: quarantineUnreadable
+        )
     }
 
     private static func writeEvents(_ events: [CDLCaseAuditEvent], in directory: URL) throws {

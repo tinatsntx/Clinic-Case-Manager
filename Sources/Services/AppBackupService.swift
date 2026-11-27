@@ -68,7 +68,8 @@ enum AppBackupService {
 
     static func exportBackup(
         in context: ModelContext,
-        auditDirectory: URL = .documentsDirectory
+        auditDirectory: URL = .documentsDirectory,
+        onHistoryWarning: (String) -> Void = { _ in }
     ) throws -> URL {
         let cdlImageFilenames = try context.fetch(FetchDescriptor<CDLCaseLog>()).flatMap { row in
             (row.attachments ?? []) + (row.handoffProofAttachments ?? [])
@@ -96,15 +97,20 @@ enum AppBackupService {
             }
         }
 
+        let caseEvents = try? CDLCaseAuditService.backupEvents(in: auditDirectory)
+        let labEvents = try? LabWorkAuditService.backupEvents(in: auditDirectory)
         let payload = try makePayload(
             in: context,
             imageFilenames: copiedImageFilenames,
-            auditDirectory: auditDirectory
+            history: BackupHistory(caseEvents: caseEvents ?? [], labEvents: labEvents ?? [])
         )
-        let data = try encodedPayloadData(for: payload)
+        let data = try encodedPayloadData(for: payload, includesAuditHistory: true)
         let metadataURL = packageURL.appendingPathComponent(metadataFilename, isDirectory: false)
         try data.write(to: metadataURL, options: .atomic)
         completed = true
+        if caseEvents == nil || labEvents == nil {
+            onHistoryWarning("Some audit history could not be included in the backup.")
+        }
         return packageURL
     }
 
@@ -195,9 +201,12 @@ enum AppBackupService {
         return candidateURL
     }
 
-    private static func encodedPayloadData<T: Encodable>(for payload: T) throws -> Data {
+    private static func encodedPayloadData<T: Encodable>(for payload: T, includesAuditHistory: Bool = false) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
+        if includesAuditHistory {
+            encoder.userInfo[BackupAuditTimestamp.formatterKey] = BackupAuditTimestamp.makeFormatter()
+        }
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try encoder.encode(payload)
     }
@@ -205,13 +214,14 @@ enum AppBackupService {
     private static func decodedPayload(from data: Data) throws -> BackupPayload {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
+        decoder.userInfo[BackupAuditTimestamp.formatterKey] = BackupAuditTimestamp.makeFormatter()
         return try decoder.decode(BackupPayload.self, from: data)
     }
 
     private static func makePayload(
         in context: ModelContext,
         imageFilenames: [String],
-        auditDirectory: URL
+        history: BackupHistory
     ) throws -> BackupPayload {
         let patients = try context.fetch(FetchDescriptor<Patient>())
         let caseRecords = try context.fetch(FetchDescriptor<CaseRecord>())
@@ -241,10 +251,7 @@ enum AppBackupService {
             imageFilenames: imageFilenames,
             images: nil,
             settings: BackupSettings.snapshot(),
-            history: BackupHistory(
-                caseEvents: try CDLCaseAuditService.backupEvents(in: auditDirectory),
-                labEvents: try LabWorkAuditService.backupEvents(in: auditDirectory)
-            )
+            history: history
         )
     }
 

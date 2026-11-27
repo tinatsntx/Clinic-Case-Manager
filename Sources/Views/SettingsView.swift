@@ -120,6 +120,7 @@ struct SettingsView: View {
     @State private var showRestoreConfirm: Bool = false
     @State private var showWebUpload: Bool = false
     @State private var backupMessage: String?
+    @State private var backupHistoryWarning: String?
     @State private var backupMessageIsError: Bool = false
     @State private var aiConnectionMessage: String?
     @State private var aiConnectionIsError: Bool = false
@@ -302,8 +303,7 @@ struct SettingsView: View {
                             handleCompletedBackupExport(urls.first)
                             activeExportSheet = nil
                         } onCancel: {
-                            backupMessageIsError = false
-                            backupMessage = "Backup export was cancelled."
+                            handleCompletedBackupExport(nil)
                             activeExportSheet = nil
                         }
                     } else {
@@ -1039,6 +1039,11 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(backupMessageIsError ? ClinicVAColor.statusLate : ClinicVAColor.statusCompleted)
             }
+            if let backupHistoryWarning {
+                Text(backupHistoryWarning)
+                    .font(.caption)
+                    .foregroundStyle(ClinicVAColor.statusLate)
+            }
         }
     }
 
@@ -1055,8 +1060,11 @@ struct SettingsView: View {
     private func createBackup() async {
         isCreatingBackup = true
         defer { isCreatingBackup = false }
+        backupHistoryWarning = nil
         do {
-            let url = try AppBackupService.exportBackup(in: modelContext)
+            let url = try AppBackupService.exportBackup(in: modelContext) { warning in
+                backupHistoryWarning = warning
+            }
             preparedBackupURL = url
             backupMessageIsError = false
             backupMessage = "Backup bundle is ready. Choose where to save it."
@@ -1071,6 +1079,7 @@ struct SettingsView: View {
 
     private func restoreBackup() {
         guard let selectedRestoreURL else { return }
+        backupHistoryWarning = nil
         let accessed = selectedRestoreURL.startAccessingSecurityScopedResource()
         defer {
             if accessed {
@@ -1101,6 +1110,7 @@ struct SettingsView: View {
 
     private func handleCompletedBackupExport(_ url: URL?) {
         guard let url else {
+            backupHistoryWarning = nil
             backupMessageIsError = false
             backupMessage = "Backup export was cancelled."
             return

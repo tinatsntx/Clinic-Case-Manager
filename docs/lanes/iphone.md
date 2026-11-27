@@ -2,7 +2,7 @@
 
 Ownership: see "Parallel lanes" in `AGENTS.md`. One writer at a time. Replace the line below when you claim or release; keep history in git.
 
-Writer: Claude Code T3 conductor (claude-opus-5-5), assigned by Tina | model: per task | task: none active. Last local: IP-02 held conflict follow-ups and IP-05a backup v6 by Codex T3 implementation subagent (gpt-6.2-sol) | UTC: 2026-11-27T22:42:07Z | state: open
+Writer: Claude Code T3 conductor (claude-opus-5-5), assigned by Tina | model: per task | task: none active. Last local: IP-05a backup history confirmed review fixes by Codex T3 implementation subagent (gpt-6.2-sol) | UTC: 2026-11-27T22:56:05Z | state: open
 
 Prior lane status: Claude Code T3 conductor (claude-opus-5-5), assigned by Tina; runs at most one delegated writer in this lane at a time and records it here | model: per task | task: none active. Last local: admin-only iPhone archive controls and confirmed-review fixes for role revalidation, shared OIDC refresh, denial migration, deterministic swipe tests, and admin-only synthetic smoke (gpt-6.2-sol, Mac XCTest pending). Last pushed: batch 5 (50efe49a..716e4097) and batch 6 without the scan port (1d4d89db reports hang mitigation, a9861065 pan-choice protection, a374f558 UI test fixes); UI test fixes 147cb308; iOS Tests 45947559684 green on 147cb308 (1,242 unit, 26 UI, 0 failures). PARKED: PR 154 scan identity port (3 commits, local recovery ref refs/ccm-recovery/2026-11-27/iphone-pr154-port at 0f09d133). Reason: the readiness plan says to run the card-photo checks before proposing matching changes, the card-photo fixtures do not exist yet, and review keeps finding evidence-loss paths (two IDs on one OCR line; reversed comma names with one saved match; SSN + DoD ID false abstention). Resume after fictional card photos are added to Tests/Fixtures/LabCards. Other follow-ups: iPhone improvement events fall back to an 'unknown' version the backend rejects if bundle metadata is missing | UTC-updated: 2026-11-27T17:25:13Z | prior UTC: 2026-11-27T17:18:31Z | state: open
 
@@ -48,3 +48,12 @@ Claimed by Codex T3 implementation subagent (gpt-6.2-sol) at 2026-11-27T22:31:06
 - Held conflicts retain the reviewed version through rejection. An unchanged held archive points to Use Web Version and preserves the pending review.
 - Backup v6 includes operational settings and both audit histories. Legacy packages retain the existing restore path, and the web import export remains v5. History merges by event ID and retains existing entries.
 - Local only. Swift syntax parsing, iOS readiness checks, and git diff whitespace checks passed. Native compilation, XCTest, device restore, and independent exact-diff review are pending.
+
+## Stage 2 IP-05a confirmed review fixes
+
+Claimed by Codex T3 implementation subagent (gpt-6.2-sol) at 2026-11-27T22:52:02Z. Released at 2026-11-27T22:56:05Z.
+
+- v6 exports preserve records and readable history if one audit log cannot be read. Settings displays a generic history warning after saving.
+- Restore and subsequent audit writes quarantine unreadable logs with a timestamp before writing replacement events. A restore retry merges by event ID.
+- v6 history timestamps use fractional ISO 8601 timestamps and accept earlier whole-second values. The v5 web export retains its existing encoder settings.
+- Local only. Swift syntax parsing, iOS readiness checks, and git diff whitespace checks passed. Native compilation, XCTest, device verification, and independent exact-diff review are pending.

@@ -3,15 +3,15 @@ import Foundation
 struct LabWorkAuditEvent: Codable, Identifiable {
     let id: UUID
     let workID: UUID
-    let timestamp: Date
+    @BackupAuditTimestamp private(set) var timestamp: Date
     let actor: String
     let action: String
     let details: String
 
-    init(workID: UUID, actor: String, action: String, details: String) {
+    init(workID: UUID, actor: String, action: String, details: String, timestamp: Date = .now) {
         self.id = UUID()
         self.workID = workID
-        self.timestamp = .now
+        self._timestamp = BackupAuditTimestamp(wrappedValue: timestamp)
         self.actor = actor
         self.action = action
         self.details = details
@@ -73,7 +73,7 @@ enum LabWorkAuditService {
         let trimmedDetails = details.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedDetails.isEmpty else { return }
         queue.sync {
-            var items = loadEvents()
+            guard var items = try? readEvents(in: .documentsDirectory, quarantineUnreadable: true) else { return }
             items.append(
                 LabWorkAuditEvent(
                     workID: workID,
@@ -145,7 +145,7 @@ enum LabWorkAuditService {
     static func mergeBackupEvents(_ events: [LabWorkAuditEvent], in directory: URL) throws {
         guard !events.isEmpty else { return }
         try queue.sync {
-            let current = try readEvents(in: directory)
+            let current = try readEvents(in: directory, quarantineUnreadable: true)
             var knownIDs = Set(current.map(\.id))
             let additions = events.filter { knownIDs.insert($0.id).inserted }
             if !additions.isEmpty {
@@ -158,13 +158,10 @@ enum LabWorkAuditService {
         directory.appendingPathComponent("lab_work_audit_log.json")
     }
 
-    private static func readEvents(in directory: URL) throws -> [LabWorkAuditEvent] {
-        do {
-            let data = try Data(contentsOf: eventsURL(in: directory))
-            return try JSONDecoder().decode([LabWorkAuditEvent].self, from: data)
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-            return []
-        }
+    private static func readEvents(in directory: URL, quarantineUnreadable: Bool = false) throws -> [LabWorkAuditEvent] {
+        try AuditHistoryFile.read(
+            LabWorkAuditEvent.self, at: eventsURL(in: directory), quarantineUnreadable: quarantineUnreadable
+        )
     }
 
     private static func writeEvents(_ events: [LabWorkAuditEvent], in directory: URL) throws {

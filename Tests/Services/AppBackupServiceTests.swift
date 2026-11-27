@@ -588,6 +588,140 @@ final class AppBackupServiceTests: XCTestCase {
         }
     }
 
+    func testV6ExportWarnsAndKeepsRecordsAndReadableHistoryWhenEitherLogIsCorrupt() throws {
+        let source = ModelContext(try makeContainer())
+        source.insert(Patient(firstName: "Fictional", lastName: "Backup", last4: "0001"))
+        try source.save()
+        let caseEvent = CDLCaseAuditEvent(caseID: UUID(), actor: "Fictional staff", action: "create", details: "Case event")
+        let labEvent = LabWorkAuditEvent(workID: UUID(), actor: "Fictional staff", action: "create", details: "Lab event")
+        let corrupt = Data("synthetic-corrupt-log".utf8)
+
+        for corruptCaseLog in [true, false] {
+            let auditDirectory = try makeBackupTestDirectory()
+            defer { AppBackupService.cleanupPreparedBackup(at: auditDirectory) }
+            let filename = corruptCaseLog ? "cdl_case_audit_log.json" : "lab_work_audit_log.json"
+            let corruptURL = auditDirectory.appendingPathComponent(filename)
+            try corrupt.write(to: corruptURL, options: .atomic)
+            if corruptCaseLog {
+                try LabWorkAuditService.mergeBackupEvents([labEvent], in: auditDirectory)
+            } else {
+                try CDLCaseAuditService.mergeBackupEvents([caseEvent], in: auditDirectory)
+            }
+
+            var warnings: [String] = []
+            let package = try AppBackupService.exportBackup(in: source, auditDirectory: auditDirectory) {
+                warnings.append($0)
+            }
+            defer { AppBackupService.cleanupPreparedBackup(at: package) }
+            XCTAssertEqual(warnings, ["Some audit history could not be included in the backup."])
+            XCTAssertEqual(try Data(contentsOf: corruptURL), corrupt)
+
+            let data = try Data(contentsOf: AppBackupService.metadataURL(in: package))
+            let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let patients = try XCTUnwrap(payload["patients"] as? [[String: Any]])
+            XCTAssertEqual(patients.first?["lastName"] as? String, "Backup")
+            let history = try XCTUnwrap(payload["history"] as? [String: [[String: Any]]])
+            XCTAssertEqual(history["caseEvents"]?.compactMap { $0["id"] as? String }, corruptCaseLog ? [] : [caseEvent.id.uuidString])
+            XCTAssertEqual(history["labEvents"]?.compactMap { $0["id"] as? String }, corruptCaseLog ? [labEvent.id.uuidString] : [])
+        }
+    }
+
+    func testV6RestoreQuarantinesBothCorruptLogsAndCanBeRetried() throws {
+        let sourceAudit = try makeBackupTestDirectory()
+        defer { AppBackupService.cleanupPreparedBackup(at: sourceAudit) }
+        let destinationAudit = try makeBackupTestDirectory()
+        defer { AppBackupService.cleanupPreparedBackup(at: destinationAudit) }
+        let caseEvent = CDLCaseAuditEvent(caseID: UUID(), actor: "Fictional staff", action: "create", details: "Case event")
+        let labEvent = LabWorkAuditEvent(workID: UUID(), actor: "Fictional staff", action: "create", details: "Lab event")
+        try CDLCaseAuditService.mergeBackupEvents([caseEvent], in: sourceAudit)
+        try LabWorkAuditService.mergeBackupEvents([labEvent], in: sourceAudit)
+
+        let corruptLogs = [
+            "cdl_case_audit_log": Data("synthetic-corrupt-case-log".utf8),
+            "lab_work_audit_log": Data("synthetic-corrupt-lab-log".utf8)
+        ]
+        for (name, data) in corruptLogs {
+            try data.write(to: destinationAudit.appendingPathComponent("\(name).json"), options: .atomic)
+        }
+
+        let source = ModelContext(try makeContainer())
+        let package = try AppBackupService.exportBackup(in: source, auditDirectory: sourceAudit)
+        defer { AppBackupService.cleanupPreparedBackup(at: package) }
+        let destination = ModelContext(try makeContainer())
+        for _ in 0..<2 {
+            try AppBackupService.restoreBackup(from: package, in: destination, auditDirectory: destinationAudit)
+            XCTAssertEqual(try CDLCaseAuditService.backupEvents(in: destinationAudit).map(\.id), [caseEvent.id])
+            XCTAssertEqual(try LabWorkAuditService.backupEvents(in: destinationAudit).map(\.id), [labEvent.id])
+
+            let files = try FileManager.default.contentsOfDirectory(at: destinationAudit, includingPropertiesForKeys: nil)
+            for (name, data) in corruptLogs {
+                let quarantines = files.filter { $0.lastPathComponent.hasPrefix("\(name).quarantine-") }
+                XCTAssertEqual(quarantines.count, 1)
+                let quarantine = try XCTUnwrap(quarantines.first)
+                XCTAssertEqual(try Data(contentsOf: quarantine), data)
+            }
+        }
+    }
+
+    func testV6RoundTripPreservesSameSecondOrderAndReadsEarlierV6Timestamps() throws {
+        let sourceAudit = try makeBackupTestDirectory()
+        defer { AppBackupService.cleanupPreparedBackup(at: sourceAudit) }
+        let timestamp = Date(timeIntervalSince1970: 1_700_000_000)
+        let caseID = UUID()
+        let workID = UUID()
+        let offsets = [0.25, 0.75]
+        let caseEvents = offsets.map {
+            CDLCaseAuditEvent(caseID: caseID, actor: "Fictional staff", action: "update",
+                              details: "Case event", timestamp: timestamp.addingTimeInterval($0))
+        }
+        let labEvents = offsets.map {
+            LabWorkAuditEvent(workID: workID, actor: "Fictional staff", action: "update",
+                              details: "Lab event", timestamp: timestamp.addingTimeInterval($0))
+        }
+        try CDLCaseAuditService.mergeBackupEvents(caseEvents, in: sourceAudit)
+        try LabWorkAuditService.mergeBackupEvents(labEvents, in: sourceAudit)
+        let source = ModelContext(try makeContainer())
+        let package = try AppBackupService.exportBackup(in: source, auditDirectory: sourceAudit)
+        defer { AppBackupService.cleanupPreparedBackup(at: package) }
+        let metadata = AppBackupService.metadataURL(in: package)
+        let data = try Data(contentsOf: metadata)
+        var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var history = try XCTUnwrap(payload["history"] as? [String: [[String: Any]]])
+        let exportedAt = try XCTUnwrap(payload["exportedAt"] as? String)
+        XCTAssertNotNil(exportedAt.range(of: #"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$"#, options: .regularExpression))
+        for stream in ["caseEvents", "labEvents"] {
+            let events = try XCTUnwrap(history[stream])
+            XCTAssertEqual(events.compactMap { $0["timestamp"] as? String }, [
+                "2023-11-14T22:13:20.250Z", "2023-11-14T22:13:20.750Z"
+            ])
+        }
+
+        let destinationAudit = try makeBackupTestDirectory()
+        defer { AppBackupService.cleanupPreparedBackup(at: destinationAudit) }
+        let destination = ModelContext(try makeContainer())
+        try AppBackupService.restoreBackup(from: package, in: destination, auditDirectory: destinationAudit)
+        let restoredCases = try CDLCaseAuditService.backupEvents(in: destinationAudit)
+        let restoredLab = try LabWorkAuditService.backupEvents(in: destinationAudit)
+        XCTAssertEqual(restoredCases.map(\.timestamp), caseEvents.map(\.timestamp))
+        XCTAssertEqual(restoredLab.map(\.timestamp), labEvents.map(\.timestamp))
+        XCTAssertEqual(restoredCases.sorted { $0.timestamp > $1.timestamp }.map(\.id), caseEvents.reversed().map(\.id))
+        XCTAssertEqual(restoredLab.sorted { $0.timestamp > $1.timestamp }.map(\.id), labEvents.reversed().map(\.id))
+
+        for stream in ["caseEvents", "labEvents"] {
+            var events = try XCTUnwrap(history[stream])
+            for index in events.indices { events[index]["timestamp"] = "2023-11-14T22:13:20Z" }
+            history[stream] = events
+        }
+        payload["history"] = history
+        try JSONSerialization.data(withJSONObject: payload).write(to: metadata, options: .atomic)
+
+        let olderBackupAudit = try makeBackupTestDirectory()
+        defer { AppBackupService.cleanupPreparedBackup(at: olderBackupAudit) }
+        try AppBackupService.restoreBackup(from: package, in: destination, auditDirectory: olderBackupAudit)
+        XCTAssertEqual(try CDLCaseAuditService.backupEvents(in: olderBackupAudit).map(\.timestamp), [timestamp, timestamp])
+        XCTAssertEqual(try LabWorkAuditService.backupEvents(in: olderBackupAudit).map(\.timestamp), [timestamp, timestamp])
+    }
+
     func testPackageFixturesFromV2ThroughV5StillRestore() throws {
         let lab = LabSettingsService.shared
         let originalMappings = lab.doctorPanColorMappings

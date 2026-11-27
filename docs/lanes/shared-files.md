@@ -27,6 +27,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | `sync-backend/package.json` (one added `migrate:verify` script; `package-lock.json` must not change) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-01 review fix | 2026-11-27T20:30:00Z | 2026-11-27 (pushed with BE-01/BE-02 series) |
 | `.github/workflows/web-sync-ci.yml` (replace the single live archive step with one shared `*Postgres.live.test.ts` step) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-03 | 2026-11-27T21:00:00Z | 2026-11-27 (pushed with the BE-03 series) |
 | `web/src/App.tsx`, `web/src/api/client.ts` (`me()` AbortSignal only) | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-03 plus review follow-ups | 2026-11-27T21:00:00Z | 2026-11-27 (pushed with WEB-03) |
+| `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-04a plus WEB-03 follow-ups | 2026-11-27T21:40:00Z | |
 
 ## Migration numbers
 
@@ -34,7 +35,8 @@ The integration owner records each shared-file claim here before a lane edits it
 |---|---|---|
 | 041, 042 | `eddie/improvement-release-bd83734` (`041_improvement_event_receipt_retention.sql`, `042_improvement_event_replay_keys.sql`) | On `main` since `200ba681` (PR 173), byte-identical to the release branch; preserve filenames, contents and checksums |
 | 043 | Backend lane: archive/unarchive audit action (`043_cdl_case_archive_audit_actions.sql` or similar) | Used: `043_cdl_case_soft_restore_audit_action.sql`, on `main` since the 9e55dd7b range |
-| 044+ | Allocated by the integration owner after checking the release branch, `main` and this table | Open |
+| 044 | Backend lane: Stage 2 BE-11 restore-safe sync feed (`044_sync_feed_epoch.sql`; the plan's provisional 046) | Allocated 2026-11-27T21:40:00Z |
+| 045+ | Allocated by the integration owner after checking the release branch, `main` and this table | Open |
 
 ## Combined candidate
 

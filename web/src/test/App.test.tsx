@@ -5060,6 +5060,49 @@ describe("Clinic Case Manager web app", () => {
       expect(screen.queryByText("Archived - read only")).not.toBeInTheDocument();
     });
 
+    it("keeps the case in its Unarchiving state until the refreshed list holds the restored case", async () => {
+      const api = makeArchiveApi();
+      render(<App apiClient={api} initialSession={adminSession} />);
+      await openArchivedCase();
+      let releaseRefresh!: () => void;
+      vi.mocked(api.listCases).mockImplementationOnce(() => new Promise<CDLCaseSyncEnvelope[]>((resolve) => {
+        releaseRefresh = () => resolve([...cases, restoredCase]);
+      }));
+
+      await userEvent.click(screen.getByRole("button", { name: /Unarchive/ }));
+      await waitFor(() => expect(releaseRefresh).toBeTypeOf("function"));
+
+      expect(screen.getByText("Archived - read only")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Unarchiving/ })).toBeDisabled();
+      expect(screen.queryByText(/not in the archive/)).not.toBeInTheDocument();
+
+      await act(async () => { releaseRefresh(); });
+      await waitFor(() => expect(window.location.pathname).toBe(`/cases/${archivedCaseId}`));
+      expect(screen.queryByText(/not in the archive/)).not.toBeInTheDocument();
+    });
+
+    it("loads the archived list once per visit and fetches only history when opening a case", async () => {
+      const api = makeArchiveApi();
+      render(<App apiClient={api} initialSession={adminSession} />);
+      await openArchivedCase();
+      expect(await screen.findByText("Archived from iPhone")).toBeInTheDocument();
+      expect(api.syncSince).toHaveBeenCalledTimes(1);
+
+      await userEvent.click(screen.getByRole("button", { name: "Archived cases" }));
+      const list = await screen.findByRole("region", { name: "Archived cases" });
+      await userEvent.click(await within(list).findByRole("button", { name: "SYNTHETIC, ARCHIVED A" }));
+      expect(await screen.findByText("Archived from iPhone")).toBeInTheDocument();
+      expect(api.syncSince).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(api.auditForCase).mock.calls.filter(([id]) => id === archivedCaseId)).toHaveLength(2);
+
+      // Leaving the archived pages and coming back loads a fresh list.
+      await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Dashboard" }));
+      await screen.findByText("CDL Dashboard");
+      await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: /Archived Cases/ }));
+      await screen.findByRole("region", { name: "Archived cases" });
+      await waitFor(() => expect(api.syncSince).toHaveBeenCalledTimes(2));
+    });
+
     it("shows a stale unarchive as a sync conflict and retries with the server version", async () => {
       const serverRecord: CDLCaseSyncEnvelope = { ...archivedCase, sync: { ...archivedCase.sync, syncVersion: 6 } };
       const api = makeArchiveApi();
@@ -5124,6 +5167,11 @@ describe("Clinic Case Manager web app", () => {
       expect(api.unarchiveCase).not.toHaveBeenCalled();
     });
 
+    // Ownership here is mount-scoped (useMountedOwnership): it only turns false when sign-out
+    // remounts the clinic tree, so no test can flip it while the old handler's tree stays live.
+    // On an unmounted tree the handler's state setters are no-ops and refresh(), setRoute() and
+    // stillOnRoute() each check ownership themselves, so removing the handler's own checks
+    // after each await changes no observable behaviour. They are kept as defence in depth.
     it.each(["succeeds", "conflicts", "fails"] as const)("an Unarchive that %s after another account signs in leaves that account on its dashboard", async (outcome) => {
       const secondOperatorId = "synthetic-operator-b";
       let settleUnarchive!: () => void;

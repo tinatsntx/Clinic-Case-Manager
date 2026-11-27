@@ -860,14 +860,13 @@ function ClinicAppContent({
     return () => { active = false; };
   }, [apiClient, ownsScope, route]);
 
+  // The archived list is loaded once per visit to the archived pages (and on Retry).
+  // Moving between the list and an archived case reuses it; only the history is fetched.
+  const inArchivedRoutes = route.name === "archived" || route.name === "archived-detail";
   useEffect(() => {
-    setArchivedAuditEvents([]);
-    setArchivedAuditError(null);
-    setUnarchiveConflict(null);
-    if ((route.name !== "archived" && route.name !== "archived-detail") || !canArchive) return;
+    if (!inArchivedRoutes || !canArchive) return;
     let active = true;
-    const isCurrent = () => active && ownsScope() && routeRef.current === route;
-    const detailId = route.name === "archived-detail" ? route.id : null;
+    const isCurrent = () => active && ownsScope();
     setArchivedStatus("loading");
     void (async () => {
       try {
@@ -879,9 +878,20 @@ function ClinicAppContent({
         if (!isCurrent()) return;
         setArchivedCases([]);
         setArchivedStatus("failed");
-        return;
       }
-      if (!detailId) return;
+    })();
+    return () => { active = false; };
+  }, [apiClient, archivedReload, canArchive, inArchivedRoutes, ownsScope]);
+
+  useEffect(() => {
+    setArchivedAuditEvents([]);
+    setArchivedAuditError(null);
+    setUnarchiveConflict(null);
+    if (route.name !== "archived-detail" || !canArchive) return;
+    let active = true;
+    const isCurrent = () => active && ownsScope() && routeRef.current === route;
+    const detailId = route.id;
+    void (async () => {
       try {
         // Case history stays readable after archive; GET /v1/cdl-cases/:id does not.
         const audit = await apiClient.auditForCase(detailId);
@@ -1209,10 +1219,12 @@ function ClinicAppContent({
     try {
       const restored = await apiClient.unarchiveCase(id, item.sync.syncVersion);
       if (!ownsScope()) return;
-      setUnarchivingId(null);
-      setArchivedCases((current) => current.filter((candidate) => candidate.record.id !== id));
+      // Keep the case listed and the button in its "Unarchiving..." state until the refreshed
+      // case list holds the restored case, so the page never reads "not in the archive" meanwhile.
       await refresh();
       if (!ownsScope()) return;
+      setUnarchivingId(null);
+      setArchivedCases((current) => current.filter((candidate) => candidate.record.id !== id));
       if (stillOnRoute()) setRoute({ name: "detail", id: restored.record.id });
     } catch (err) {
       if (!ownsScope()) return;

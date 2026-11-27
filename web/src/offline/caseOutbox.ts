@@ -3,8 +3,9 @@
  *
  * Tiny IndexedDB wrapper for the offline case-create outbox.
  *
- * DB name is scoped by a caller-supplied key (derived from backendUrl+userId)
- * so different accounts on the same device get separate queues.
+ * DB names use a caller-supplied backend URL, auth mode and account key.
+ * Legacy names folded the URL and omitted the auth mode. The stored envelopes
+ * cannot establish the original destination, so v2 leaves those queues intact.
  *
  * Operations fail when IndexedDB is unavailable. A write is acknowledged only
  * after the transaction commits, never just when its request succeeds.
@@ -76,7 +77,6 @@ function committedRequest<T>(
   });
 }
 
-/** Build a scoped DB name from backend base URL and user ID. */
 function makeDbName(scopeKey: string): string {
   return `ccm-case-outbox-${scopeKey}`;
 }

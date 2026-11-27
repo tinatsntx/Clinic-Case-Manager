@@ -7,7 +7,8 @@
  * alone is never treated as a durable save.
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-import type { CDLCaseSyncEnvelope } from "../types";
+import type { BackendAuthMode, CDLCaseSyncEnvelope } from "../types";
+import { outboxScopeKey } from "../offline/outboxScope";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -295,6 +296,59 @@ describe("caseOutbox – in-memory shim path", () => {
     await outboxA.enqueue(syntheticEnvelope);
     expect(await outboxA.count()).toBe(1);
     expect(await outboxB.count()).toBe(0);
+  });
+
+  it("preserves the full URL, auth mode and account in independent v2 queues", async () => {
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const scopes: Array<[string, BackendAuthMode, string]> = [
+      ["https://synthetic.invalid/path", "oidc", "operator"],
+      ["https://synthetic.invalid/path/", "oidc", "operator"],
+      ["https://synthetic.invalid/path|a", "oidc", "operator"],
+      ["https://synthetic.invalid/path:a", "oidc", "operator"],
+      ["https://synthetic.invalid/path%a", "oidc", "operator"],
+      ["https://synthetic.invalid/path%7Ca", "oidc", "operator"],
+      ["https://synthetic.invalid/path", "oidc", "operator|:"],
+      ["https://synthetic.invalid/path", "oidc", "operator|%3A"],
+      ["https://synthetic.invalid/path", "oidc", "operator%7C:"],
+      ["https://synthetic.invalid/path", "token", "operator"],
+      ["https://synthetic.invalid/path", "dev", "operator"],
+      ["https://synthetic.invalid/long-common-prefix/a", "oidc", "operator"],
+      ["https://synthetic.invalid/long-common-prefix/b", "oidc", "operator"]
+    ];
+    const keys = scopes.map(([url, mode, user]) => outboxScopeKey(url, mode, user));
+    expect(new Set(keys).size).toBe(scopes.length);
+
+    await openOutbox(keys[0]).enqueue(syntheticEnvelope);
+    for (const key of keys.slice(1)) {
+      expect(await openOutbox(key).count()).toBe(0);
+    }
+    expect(await openOutbox(keys[0]).count()).toBe(1);
+  });
+
+  it("preserves ambiguous legacy entries without exposing them to any v2 queue", async () => {
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const legacyKey = (url: string, userId: string) =>
+      url.replace(/[^a-zA-Z0-9]/g, "-").slice(0, 40) + "-" + userId;
+    const originalUrl = "https://synthetic.invalid/x:y";
+    const collidingUrl = "https://synthetic.invalid/x|y";
+    const userId = syntheticEnvelope.sync.updatedByUserId!;
+    const legacy = openOutbox(legacyKey(originalUrl, userId));
+    expect(legacy.scopeKey).toBe(legacyKey(collidingUrl, userId));
+    const id = await legacy.enqueue(syntheticEnvelope);
+
+    for (const [url, mode, user] of [
+      [originalUrl, "oidc", userId],
+      [collidingUrl, "oidc", userId],
+      [originalUrl, "token", userId],
+      [originalUrl, "oidc", "another-synthetic-operator"]
+    ] as const) {
+      const outbox = openOutbox(outboxScopeKey(url, mode, user));
+      expect(await outbox.count()).toBe(0);
+      expect(await outbox.listQueued()).toEqual([]);
+    }
+    expect(await legacy.listQueued()).toEqual([
+      { id, envelope: syntheticEnvelope, queuedAt: expect.any(String) }
+    ]);
   });
 
   it("waits for transaction completion after both add and delete requests succeed", async () => {

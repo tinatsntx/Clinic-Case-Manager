@@ -13,6 +13,7 @@ import type {
 } from "./components/DoctorCaseTransferDialog";
 import { webConfig } from "./config";
 import { openOutbox } from "./offline/caseOutbox";
+import { outboxScopeKey } from "./offline/outboxScope";
 import { OutboxReplayStorageError, replayQueued, replaySummary } from "./offline/outboxReplay";
 import {
   createImprovementWorkflowRunId,
@@ -253,9 +254,8 @@ function AuthStatusPanel({
   );
 }
 
-function clinicScopeKey(session: Session): string {
-  const base = webConfig.apiBaseUrl.replace(/[^a-zA-Z0-9]/g, "-").slice(0, 40);
-  return base + "-" + session.userId;
+function clinicScopeKey(session: Session, authMode: WebAuthMode): string {
+  return outboxScopeKey(webConfig.apiBaseUrl, session.authMode ?? authMode, session.userId);
 }
 
 function ClinicAppContent({
@@ -2004,7 +2004,7 @@ function AppContent(props: AppContentProps) {
     if (session.backendVerified) setAuthError(null);
 
     const activeSession = session;
-    const scopeKey = clinicScopeKey(activeSession);
+    const scopeKey = clinicScopeKey(activeSession, authMode);
     let timer: number | undefined;
     let unsubscribeRenewal: (() => void) | undefined;
     let stopped = false;
@@ -2053,7 +2053,7 @@ function AppContent(props: AppContentProps) {
           if (!isCurrent()) return;
           if (
             isSessionExpired(activeSession) || isSessionExpired(verified) || verified.authMode !== "oidc" ||
-            clinicScopeKey(verified) !== scopeKey ||
+            clinicScopeKey(verified, authMode) !== scopeKey ||
             (verified.role === "caseproof_tester") !== (activeSession.role === "caseproof_tester")
           ) {
             endSession();
@@ -2108,7 +2108,7 @@ function AppContent(props: AppContentProps) {
 
   // The outbox and the tree use the same verified backend/account identity.
   // Signing out unmounts the tree, including when the same account signs back in.
-  const scopeKey = clinicScopeKey(session);
+  const scopeKey = clinicScopeKey(session, authMode);
   if (session.role === "caseproof_tester") {
     // Reuse the renewal-stable clinic client so a verified same-account renewal keeps the
     // tester's in-progress review (the workbench resets when its client identity changes).

@@ -10,6 +10,8 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
+import { webConfig } from "../config";
+import { outboxScopeKey } from "../offline/outboxScope";
 import { ApiError, type ApiClient } from "../api/client";
 import type { CDLCaseSyncEnvelope, Session } from "../types";
 
@@ -206,14 +208,14 @@ async function routeSecondOperatorOutbox(count: () => Promise<number> = async ()
   const { openOutbox } = await import("../offline/caseOutbox");
   const firstOutbox = openOutbox("synthetic-first-scope");
   const secondOutbox = {
-    scopeKey: `synthetic-backend-${secondOperatorId}`,
+    scopeKey: outboxScopeKey(webConfig.apiBaseUrl, "dev", secondOperatorId),
     enqueue: vi.fn().mockResolvedValue(1),
     listQueued: vi.fn().mockResolvedValue([]),
     remove: vi.fn().mockResolvedValue(undefined),
     count: vi.fn().mockImplementation(count)
   };
   vi.mocked(openOutbox).mockImplementation((scopeKey: string) =>
-    scopeKey.endsWith(`-${secondOperatorId}`) ? secondOutbox : firstOutbox
+    scopeKey === secondOutbox.scopeKey ? secondOutbox : firstOutbox
   );
   return {
     firstOutbox,

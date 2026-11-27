@@ -270,7 +270,7 @@ Retrying a transition that already applied writes no further history entries. A 
 - Non-admin write conflicts involving an archived server record use the same redacted envelope. The iPhone push conflict retains its required `serverRecord` and uses only `deletedAt` as a conflicting field. Legacy web conflicts use the marker in both record slots.
 - `GET /v1/audit/cdl-cases/:id` returns archived history to admins. For viewers and operators, the endpoint returns an empty list for an archived or unknown case. `GET /v1/audit/cdl-cases` filters out conflicts for archived or unknown cases for viewers and operators before applying the limit.
 - The iPhone dashboard snapshot's v2 overdue ID list and corresponding overdue count exclude IDs known to be archived for viewers and operators. Admins can read the original snapshot.
-- Earlier iPhone builds put an operator's rejected archive into Pending Sync Review. Roll out this server change to clinic phones after they receive the iPhone build that handles the rejection (iPhone commits `c80a3966` and `845ab1b0` on `main`): it hides delete for non-admins on connected phones and restores the server copy after a per-item `insufficient_role` archive rejection.
+- Earlier iPhone builds put an operator's rejected archive into Pending Sync Review. Roll out this server change to clinic phones after they receive the iPhone build that handles the rejection (iPhone commits `7f459ac8`, `0ea70442`, `808a189a` and `1d716a44` on `main`, first passing iOS Tests in run 46044229105): it hides delete for non-admins on connected phones and restores the server copy after a per-item `insufficient_role` archive rejection.
 
 ## Conflict Strategy
 

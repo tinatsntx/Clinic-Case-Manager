@@ -747,14 +747,17 @@ describe("Clinic Case Manager web app", () => {
     const popup = vi.spyOn(UserManager.prototype, "signinPopup")
       .mockResolvedValueOnce(user("synthetic-other-account-token", issuer, "synthetic-other-subject"))
       .mockResolvedValueOnce(user("synthetic-other-issuer-token", "https://other.example.invalid"))
-      .mockResolvedValueOnce(user("synthetic-recovered-token"));
+      .mockResolvedValue(user("synthetic-recovered-token"));
     try {
       await expect(defaultOidcHandlers.reauthenticate!(previous)).resolves.toBeNull();
       await expect(defaultOidcHandlers.reauthenticate!(previous)).resolves.toBeNull();
       await expect(defaultOidcHandlers.reauthenticate!(previous)).resolves.toMatchObject({
         accessToken: "synthetic-recovered-token", identity: { issuer, subject }
       });
-      expect(popup.mock.calls).toEqual(Array.from({ length: 3 }, () => [{
+      await expect(defaultOidcHandlers.reauthenticate!(previous, true)).resolves.toMatchObject({
+        accessToken: "synthetic-recovered-token", matchesPreviousIdentity: true
+      });
+      expect(popup.mock.calls).toEqual(Array.from({ length: 4 }, () => [{
         prompt: "login", login_hint: previous.email
       }]));
       expect(removeUser).toHaveBeenCalledTimes(2);
@@ -941,6 +944,7 @@ describe("Clinic Case Manager web app", () => {
         expect(screen.getByText(reason === "expired"
           ? "Session expired. Sign in again."
           : "Access could not be verified by the backend.")).toBeInTheDocument();
+        expect(Boolean(screen.queryByText("Session locked"))).toBe(reason === "revoked" || reason === "expired");
         expect(sessionStorage.getItem(sessionKey)).toBeNull();
         expect(screen.queryByRole("navigation", { name: "Primary" })).toBeNull();
         expect(screen.queryByLabelText("Delivery mode")).toBeNull();
@@ -1025,21 +1029,22 @@ describe("Clinic Case Manager web app", () => {
       return oidcHandlers;
     }
 
-    function expectSignedOut() {
-      expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    function expectLocked() {
+      expect(screen.getByText("Session locked")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Sign in( again)?$/ })).toBeInTheDocument();
       expect(screen.getByText("Session expired. Sign in again.")).toBeInTheDocument();
       expect(screen.queryByRole("navigation", { name: "Primary" })).not.toBeInTheDocument();
       expect(sessionStorage.getItem(sessionKey)).toBeNull();
     }
 
-    it("unmounts the clinic at the expiry deadline", async () => {
+    it("locks the clinic at the expiry deadline", async () => {
       const oidcHandlers = renderStaffSession();
       await act(async () => { await vi.advanceTimersByTimeAsync(4999); });
       expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
 
       await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-      expectSignedOut();
-      expect(oidcHandlers.signOut).toHaveBeenCalledOnce();
+      expectLocked();
+      expect(oidcHandlers.signOut).not.toHaveBeenCalled();
     });
 
     it.each(["focus", "visibilitychange"])("locks immediately on %s after sleep", async (event) => {
@@ -1053,7 +1058,7 @@ describe("Clinic Case Manager web app", () => {
       const target = event === "focus" ? window : document;
       await act(async () => { target.dispatchEvent(new Event(event)); });
 
-      expectSignedOut();
+      expectLocked();
     });
 
     it("re-arms a capped timer and locks if the final timer runs late", async () => {
@@ -1078,7 +1083,7 @@ describe("Clinic Case Manager web app", () => {
 
         vi.setSystemTime(expiresAt * 1000 + 61_000);
         await act(async () => { await vi.advanceTimersByTimeAsync(remaining); });
-        expectSignedOut();
+        expectLocked();
       } finally {
         browserWindow.setTimeout = fakeSetTimeout;
       }
@@ -1106,8 +1111,8 @@ describe("Clinic Case Manager web app", () => {
       });
 
       await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-      expectSignedOut();
-      expect(await manager.getUser()).toBeNull();
+      expectLocked();
+      expect(await manager.getUser()).not.toBeNull();
     });
 
     it("keeps CaseProof Packet 1 on Capture after a verified same-account OIDC renewal", async () => {
@@ -1289,11 +1294,11 @@ describe("Clinic Case Manager web app", () => {
       vi.setSystemTime(renewedExpiry * 1000 + 1);
       await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh web data" })); });
       expect(requests()).toEqual([]);
-      expectSignedOut();
+      expectLocked();
 
       await act(async () => { finishVerification(Response.json(actor)); });
-      expectSignedOut();
-      expect(await manager.getUser()).toBeNull();
+      expectLocked();
+      expect(await manager.getUser()).not.toBeNull();
     });
 
     async function startClinicWrite(path: string, method: "POST" | "PUT", listedCases: CDLCaseSyncEnvelope[] = []) {
@@ -1343,13 +1348,39 @@ describe("Clinic Case Manager web app", () => {
             backendVerified: true
           });
         },
-        async finish() {
+        async finish(response?: Response) {
           if (!firstWrite) throw new Error("Expected a pending clinic write");
-          await act(async () => { finishWrite(Response.json(firstWrite)); });
+          await act(async () => { finishWrite(response ?? Response.json(firstWrite)); });
           return firstWrite.record.id;
         }
       };
     }
+
+    it.each([401, 503])("handles HTTP %i from a clinic write", async (status) => {
+      const clinic = await startClinicWrite("/cases/new", "POST");
+      fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "Synthetic Provider" } });
+      fireEvent.change(screen.getByLabelText("Patient identifier"), { target: { value: "FICTION, F1234" } });
+      fireEvent.change(screen.getByLabelText("Case type"), { target: { value: "Crown" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await clinic.finish(Response.json({
+        error: status === 401 ? "authentication_required" : "identity_provider_unavailable"
+      }, { status }));
+      if (status === 503) {
+        expect(screen.getByLabelText("Patient identifier")).toHaveValue("FICTION, F1234");
+        expect(screen.queryByText("Session locked")).not.toBeInTheDocument();
+        return;
+      }
+      expect(screen.getByText("Session locked")).toBeInTheDocument();
+      expect(screen.queryByDisplayValue("FICTION, F1234")).not.toBeInTheDocument();
+      clinic.requests.length = 0;
+      await act(async () => {
+        window.dispatchEvent(new Event("online"));
+        window.dispatchEvent(new Event("focus"));
+        document.dispatchEvent(new Event("visibilitychange"));
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(clinic.requests).toEqual([]);
+    });
 
     async function startWalkoverBatch() {
       const secondId = cases[1].record.id;
@@ -1437,8 +1468,8 @@ describe("Clinic Case Manager web app", () => {
         expiresAt: startTime / 1000 + 120
       }));
 
-      expectSignedOut();
-      expect(await manager.getUser()).toBeNull();
+      expectLocked();
+      expect(await manager.getUser()).not.toBeNull();
     });
 
     it("locks if the backend verifies the renewed token for a different clinic account", async () => {
@@ -1456,8 +1487,8 @@ describe("Clinic Case Manager web app", () => {
       }));
 
       expect(me).toHaveBeenCalledTimes(2);
-      expectSignedOut();
-      expect(await manager.getUser()).toBeNull();
+      expectLocked();
+      expect(await manager.getUser()).not.toBeNull();
     });
 
     it.each(["silent renew error", "user unloaded", "access token expired"])(
@@ -1479,8 +1510,7 @@ describe("Clinic Case Manager web app", () => {
           }
         });
 
-        expectSignedOut();
-        expect(await manager.getUser()).toBeNull();
+        expectLocked();
       }
     );
   });

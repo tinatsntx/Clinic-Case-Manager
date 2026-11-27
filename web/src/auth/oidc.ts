@@ -8,11 +8,12 @@ export interface OidcLoginResult {
   email?: string;
   expiresAt?: number;
   identity?: OidcIdentity;
+  matchesPreviousIdentity?: boolean;
 }
 
 export interface OidcHandlers {
   signIn(): Promise<void>;
-  reauthenticate?(previous: Session): Promise<OidcLoginResult | null>;
+  reauthenticate?(previous: Session, allowAccountSwitch?: boolean): Promise<OidcLoginResult | null>;
   completeSignIn(): Promise<OidcLoginResult>;
   completeCallback?(): Promise<OidcLoginResult | undefined>;
   signOut(): Promise<void>;
@@ -61,7 +62,7 @@ export const defaultOidcHandlers: OidcHandlers = {
   async signIn() {
     await getUserManager().signinRedirect();
   },
-  async reauthenticate(previous) {
+  async reauthenticate(previous, allowAccountSwitch) {
     const manager = getUserManager();
     const storedUser = manager.getUser().catch(() => null);
     const popup = manager.signinPopup({
@@ -75,11 +76,12 @@ export const defaultOidcHandlers: OidcHandlers = {
       (stored && stored.access_token === previous.accessToken ? identityFromUser(stored) : undefined);
     if (identity) recoveredIdentities.set(previous, identity);
     const result = resultFromUser(user);
-    if (!identity || result.identity?.issuer !== identity.issuer || result.identity.subject !== identity.subject) {
-      await manager.removeUser();
-      return null;
-    }
-    return result;
+    const matchesPreviousIdentity = Boolean(identity &&
+      result.identity?.issuer === identity.issuer && result.identity.subject === identity.subject);
+    if (allowAccountSwitch) return { ...result, matchesPreviousIdentity };
+    if (matchesPreviousIdentity) return result;
+    await manager.removeUser();
+    return null;
   },
   async completeSignIn() {
     const user = await getUserManager().signinRedirectCallback();

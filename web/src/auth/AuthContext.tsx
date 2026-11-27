@@ -1,11 +1,14 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Role, Session, WebAuthMode } from "../types";
 
+type SessionStatus = "checking" | "restoring" | "active" | "locked";
+
 interface AuthContextValue {
   session: Session | null;
-  restoringSession: boolean;
+  status: SessionStatus | "signed-out";
   getSession(): Session | null;
   login(next: Session, restoringSession?: boolean): void;
+  lockSession(expected: Session): void;
   logout(): void;
   updateSession(next: Session): void;
   canEdit: boolean;
@@ -36,10 +39,15 @@ export function roleAllows(role: Role | undefined, minimum: Role): boolean {
   return role ? rank[role] >= rank[minimum] : false;
 }
 
-function startSession(session: Session, restoringSession = false) {
+function startSession(session: Session, restoringSession = false): {
+  session: Session;
+  credentials: { current: Session | null };
+  status: SessionStatus;
+} {
   // Requests retain this object for one sign-in. Renewal updates it, and logout revokes it.
   const credentials: { current: Session | null } = { current: session };
-  return { session, credentials, restoringSession };
+  const status: SessionStatus = session.backendVerified ? "active" : restoringSession ? "restoring" : "checking";
+  return { session, credentials, status };
 }
 
 export function AuthProvider({
@@ -61,7 +69,7 @@ export function AuthProvider({
     return stored ? startSession({ ...stored, backendVerified: false }, true) : null;
   });
   const session = signedIn?.session ?? null;
-  const restoringSession = signedIn?.restoringSession ?? false;
+  const status = signedIn?.status ?? "signed-out";
   const credentials = signedIn?.credentials;
   const activeCredentials = useRef(credentials);
   const getSession = useCallback(() => credentials?.current ?? null, [credentials]);
@@ -83,7 +91,7 @@ export function AuthProvider({
   const value = useMemo<AuthContextValue>(
     () => ({
       session,
-      restoringSession,
+      status,
       getSession,
       login(next, restore = false) {
         revokeCredentials();
@@ -91,6 +99,12 @@ export function AuthProvider({
         activeCredentials.current = nextSignIn.credentials;
         setSignedIn(nextSignIn);
         storeSession(next);
+      },
+      lockSession(expected) {
+        if (activeCredentials.current?.current !== expected || !signedIn) return;
+        revokeCredentials();
+        setSignedIn({ ...signedIn, status: "locked" });
+        storeSession(null);
       },
       logout() {
         revokeCredentials();
@@ -103,13 +117,13 @@ export function AuthProvider({
       updateSession(next) {
         if (!credentials || credentials !== activeCredentials.current) return;
         credentials.current = next;
-        setSignedIn({ session: next, credentials, restoringSession: false });
+        setSignedIn({ session: next, credentials, status: "active" });
         storeSession(next);
       },
-      canEdit: roleAllows(session?.role, "operator"),
-      canArchive: roleAllows(session?.role, "admin")
+      canEdit: status !== "locked" && roleAllows(session?.role, "operator"),
+      canArchive: status !== "locked" && roleAllows(session?.role, "admin")
     }),
-    [authMode, credentials, getSession, onOidcLogout, restoringSession, session]
+    [authMode, credentials, getSession, onOidcLogout, session, signedIn, status]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

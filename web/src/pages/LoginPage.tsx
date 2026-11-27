@@ -1,18 +1,22 @@
 import { CheckCircle2, LogIn, ShieldCheck } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useAuth } from "../auth/AuthContext";
-import type { Role, WebAuthMode } from "../types";
+import type { Role, Session, WebAuthMode } from "../types";
 
 export function LoginPage({
   devAuthEnabled,
   authMode,
   onOidcSignIn,
-  authError
+  authError,
+  onSessionSubmit,
+  lockedActions
 }: {
   devAuthEnabled: boolean;
   authMode: WebAuthMode;
   onOidcSignIn: () => Promise<void>;
   authError?: string | null;
+  onSessionSubmit?: (session: Session) => void;
+  lockedActions?: ReactNode;
 }) {
   const { login } = useAuth();
   const [userId, setUserId] = useState("synthetic-operator");
@@ -135,7 +139,7 @@ export function LoginPage({
             <button
               className="primary-button"
               onClick={() =>
-                login({
+                (onSessionSubmit ?? login)({
                   userId: tokenModeIsDev ? userId : "server-configured",
                   role: tokenModeIsDev ? role : "viewer",
                   apiToken: apiToken || undefined,
@@ -148,6 +152,7 @@ export function LoginPage({
             </button>
           </>
         )}
+        {lockedActions}
       </section>
 
       <footer className="public-footer">

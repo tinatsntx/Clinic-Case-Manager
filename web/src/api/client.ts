@@ -300,6 +300,7 @@ export interface CreateApiClientOptions {
   baseUrl: string;
   getSession: () => Session | null;
   onSessionExpired?: (session: Session) => void;
+  onUnauthorized?: (session: Session) => void;
   devAuthEnabled: boolean;
   authMode: WebAuthMode;
 }
@@ -2200,6 +2201,7 @@ export function createApiClient({
   baseUrl,
   getSession,
   onSessionExpired,
+  onUnauthorized,
   devAuthEnabled,
   authMode
 }: CreateApiClientOptions): ApiClient {
@@ -2212,6 +2214,7 @@ export function createApiClient({
     for (const [key, value] of Object.entries(authHeaders(session, devAuthEnabled, authMode))) {
       if (value) headers.set(key, value);
     }
+    return session;
   }
 
   async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -2220,12 +2223,13 @@ export function createApiClient({
     if (init.body && !isFormData(init.body)) {
       headers.set("Content-Type", "application/json");
     }
-    setRequestAuthHeaders(headers);
+    const session = setRequestAuthHeaders(headers);
     const response = await fetch(`${baseUrl}${path}`, {
       ...init,
       headers,
       credentials: "omit"
     });
+    if (response.status === 401 && session) onUnauthorized?.(session);
     let text: string;
     try {
       text = await response.text();
@@ -2249,11 +2253,12 @@ export function createApiClient({
 
   async function requestSyntheticVisionImage(path: string): Promise<string> {
     const headers = new Headers({ Accept: "image/png" });
-    setRequestAuthHeaders(headers);
+    const session = setRequestAuthHeaders(headers);
     const response = await fetch(`${baseUrl}${path}`, {
       headers,
       credentials: "omit"
     });
+    if (response.status === 401 && session) onUnauthorized?.(session);
     if (!response.ok) {
       const text = await response.text();
       let body: unknown = null;

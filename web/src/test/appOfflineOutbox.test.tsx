@@ -483,7 +483,7 @@ describe("App offline outbox", () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
       expect(screen.getByText(/Your draft is held in this tab/)).toBeInTheDocument();
       expect(screen.queryByLabelText("Patient identifier")).not.toBeInTheDocument();
-      expect(sessionStorage.getItem(oidcKey)).not.toContain("DRAFT, D0001");
+      expect(sessionStorage.getItem(oidcKey)).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
       await flushReact();
       expect(screen.getByText("Sign in with the same clinic account to resume offline capture.")).toBeInTheDocument();
@@ -510,6 +510,38 @@ describe("App offline outbox", () => {
       const { openOutbox } = await import("../offline/caseOutbox");
       const outbox = vi.mocked(openOutbox).mock.results.at(-1)!.value;
       expect(await outbox.listQueued()).toMatchObject([{ envelope: { sync: { updatedByUserId: operatorSession.userId } } }]);
+    });
+
+    it("recovers offline access after expiry without a draft or stored OIDC identity", async () => {
+      vi.useFakeTimers();
+      window.history.replaceState({}, "", "/");
+      const expiresAt = Math.floor(Date.now() / 1000) + 5;
+      sessionStorage.setItem("clinic-case-manager-web-oidc-session", JSON.stringify({
+        ...operatorSession, authMode: "oidc", accessToken: "synthetic-legacy-token", expiresAt
+      } satisfies Session));
+      const reauthenticate = vi.fn().mockResolvedValue({
+        userId: "synthetic-idp-subject",
+        accessToken: "synthetic-recovered-token",
+        expiresAt: expiresAt + 600,
+        identity: { issuer: "https://synthetic.example.invalid", subject: "synthetic-idp-subject" },
+        matchesPreviousIdentity: true
+      });
+      const oidcHandlers = { signIn: vi.fn(), completeSignIn: vi.fn(), signOut: vi.fn(), reauthenticate };
+      const me = vi.fn().mockRejectedValue(new ApiError(503, { error: "identity_provider_unavailable" }));
+      const api = makeApi({ me });
+      render(<App apiClient={api} authOptions={{ authMode: "oidc", oidcHandlers }} />);
+      await flushReact();
+      expect(screen.getByText("Offline, not yet verified")).toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      expect(screen.getByText("Session locked")).toBeInTheDocument();
+      expect(me).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
+      await flushReact();
+      expect(screen.getByText("Offline, not yet verified")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: `I am ${operatorSession.userId}` }));
+      expect(screen.getByRole("button", { name: "New Case" })).toBeInTheDocument();
+      expect(api.listCases).not.toHaveBeenCalled();
+      expect(api.createCase).not.toHaveBeenCalled();
     });
 
     it("keeps a new-case form open when verification finishes during entry", async () => {
@@ -572,6 +604,69 @@ describe("App offline outbox", () => {
         }
       }
     );
+  });
+
+  it.each(["same", "different"] as const)("isolates the retained edit and queue when the %s account signs in after a 401", async (account) => {
+    vi.useFakeTimers();
+    const { firstOutbox, restore } = await routeSecondOperatorOutbox();
+    const id = account === "same" ? operatorSession.userId : secondOperatorId;
+    const updateCase = vi.fn<ApiClient["updateCase"]>()
+      .mockRejectedValueOnce(new ApiError(401, { error: "authentication_required" }))
+      .mockImplementation(async (_id, envelope) => envelope);
+    const api = makeApi({
+      updateCase,
+      me: vi.fn().mockResolvedValue({ id, role: "operator", authMode: "dev" })
+    });
+    window.history.replaceState({}, "", `/cases/${syntheticCase.record.id}/edit`);
+    try {
+      render(<App apiClient={api} initialSession={operatorSession} />);
+      await flushReact();
+      await firstOutbox.enqueue(separateCase("00000000-0000-4000-8000-00000000f503"));
+      fireEvent.change(screen.getByLabelText("Patient identifier"), { target: { value: "LOCKED, L0001" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await flushReact();
+
+      expect(screen.getByText("Your session is no longer authorized. Sign in again.")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Patient identifier")).not.toBeInTheDocument();
+      expect(screen.queryByDisplayValue("LOCKED, L0001")).not.toBeInTheDocument();
+      expect(document.body.textContent).not.toContain(syntheticCase.record.patientIdentifier);
+      expect(api.createCase).not.toHaveBeenCalled();
+      expect(await firstOutbox.count()).toBe(1);
+      await act(async () => {
+        window.dispatchEvent(new Event("online"));
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(api.me).not.toHaveBeenCalled();
+      expect(api.createCase).not.toHaveBeenCalled();
+
+      vi.mocked(api.getCase).mockResolvedValue({
+        ...syntheticCase,
+        sync: { ...syntheticCase.sync, syncVersion: syntheticCase.sync.syncVersion + 1 }
+      });
+      fireEvent.change(screen.getByLabelText("User"), { target: { value: id } });
+      fireEvent.click(screen.getByRole("button", { name: /Enter dashboard/ }));
+      await flushReact();
+      if (account === "same") {
+        expect(screen.getByLabelText("Patient identifier")).toHaveValue("LOCKED, L0001");
+        expect(api.createCase).toHaveBeenCalledOnce();
+        expect(await firstOutbox.count()).toBe(0);
+        fireEvent.click(screen.getByRole("button", { name: "Save" }));
+        await flushReact();
+        expect(updateCase).toHaveBeenLastCalledWith(syntheticCase.record.id, expect.objectContaining({
+          record: expect.objectContaining({ patientIdentifier: "LOCKED, L0001" }),
+          sync: expect.objectContaining({ baseSyncVersion: syntheticCase.sync.syncVersion })
+        }));
+      } else {
+        expect(screen.getByText("CDL Dashboard")).toBeInTheDocument();
+        expect(window.location.pathname).toBe("/");
+        expect(screen.queryByText(/queued offline/)).not.toBeInTheDocument();
+        expect(screen.queryByDisplayValue("LOCKED, L0001")).not.toBeInTheDocument();
+        expect(api.createCase).not.toHaveBeenCalled();
+        expect(await firstOutbox.count()).toBe(1);
+      }
+    } finally {
+      restore();
+    }
   });
 
   it("counts a matching legacy row, shows the mismatched row and picks up a late write on reconnect", async () => {

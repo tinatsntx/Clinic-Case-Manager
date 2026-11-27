@@ -593,6 +593,16 @@ function ClinicAppContent({
   }, [formDirty]);
 
   useEffect(() => {
+    if (route.name !== "edit" || !formDirty) return;
+    function confirmLeavingDirtyForm(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener("beforeunload", confirmLeavingDirtyForm);
+    return () => window.removeEventListener("beforeunload", confirmLeavingDirtyForm);
+  }, [formDirty, route.name]);
+
+  useEffect(() => {
     setFormDirty(false);
     setPendingFormUpdate(false);
   }, [route]);
@@ -1893,7 +1903,7 @@ function ClinicAccess({
   setAuthError: (message: string | null) => void;
   verifySession: (session: Session) => Promise<Session>;
 }) {
-  const { session, login, logout, updateSession } = useAuth();
+  const { session, restoringSession, login, logout, updateSession } = useAuth();
   const isMounted = useMountedOwnership();
   const signInAttempt = useRef(0);
 
@@ -1903,18 +1913,28 @@ function ClinicAccess({
 
     let active = true;
     setAuthError(null);
+    function rejectSession() {
+      if (!active) return;
+      logout();
+      setAuthError("Access could not be verified by the backend.");
+    }
+
     void verifySession(session).then(
       (verified) => {
-        if (active && !isSessionExpired(verified)) updateSession(verified);
+        if (!active || isSessionExpired(verified)) return;
+        if (restoringSession && (
+          verified.userId !== session.userId ||
+          (session.authMode !== undefined && verified.authMode !== session.authMode)
+        )) {
+          rejectSession();
+          return;
+        }
+        updateSession(verified);
       },
-      () => {
-        if (!active) return;
-        logout();
-        setAuthError("Access could not be verified by the backend.");
-      }
+      rejectSession
     );
     return () => { active = false; };
-  }, [isCallback, logout, session, setAuthError, updateSession, verifySession]);
+  }, [isCallback, logout, restoringSession, session, setAuthError, updateSession, verifySession]);
 
   async function startOidcSignIn() {
     const attempt = ++signInAttempt.current;

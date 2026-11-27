@@ -9,6 +9,7 @@ import { defaultOidcHandlers, type OidcHandlers } from "../auth/oidc";
 import { CDL_TURNAROUND_SETTINGS_STORAGE_KEY } from "../domain/cdlTurnaroundPolicy";
 import type {
   AuditEvent,
+  AuthenticatedActor,
   CaseProofAccountScope,
   CaseProofLabDirectoryEntry,
   CaseProofPacketReadiness,
@@ -796,7 +797,10 @@ describe("Clinic Case Manager web app", () => {
       completeSignIn: vi.fn().mockRejectedValue(new Error("synthetic callback failure")),
       signOut: vi.fn().mockResolvedValue(undefined)
     };
-    render(<App apiClient={makeApi()} authOptions={{ authMode: "oidc", oidcHandlers }} />);
+    const api = makeApi({
+      me: vi.fn().mockResolvedValue({ id: session.userId, role: session.role, authMode: "oidc" })
+    });
+    render(<App apiClient={api} authOptions={{ authMode: "oidc", oidcHandlers }} />);
     expect(await screen.findByRole("navigation", { name: "Primary" })).toBeInTheDocument();
 
     act(() => {
@@ -812,6 +816,88 @@ describe("Clinic Case Manager web app", () => {
     expect(sessionStorage.getItem(sessionKey)).toBeNull();
     expect(sessionStorage.getItem("ccm.auth.return-path")).toBeNull();
     expect(oidcHandlers.signOut).toHaveBeenCalledOnce();
+  });
+
+  describe("reload on the case edit route", () => {
+    const editPath = `/cases/${cases[0].record.id}/edit`;
+    const sessionKey = "clinic-case-manager-web-oidc-session";
+    const actor: AuthenticatedActor = { id: operatorSession.userId, role: "operator", authMode: "oidc" };
+    const oidcHandlers = {
+      signIn: vi.fn(),
+      completeSignIn: vi.fn(),
+      signOut: vi.fn().mockResolvedValue(undefined)
+    };
+
+    function reload(api: ApiClient, expiresAt = Math.floor(Date.now() / 1000) + 600) {
+      sessionStorage.setItem(sessionKey, JSON.stringify({
+        ...operatorSession,
+        authMode: "oidc",
+        accessToken: "synthetic-reload-token",
+        expiresAt
+      } satisfies Session));
+      window.history.replaceState({}, "", editPath);
+      return render(<App apiClient={api} authOptions={{ authMode: "oidc", oidcHandlers }} />);
+    }
+
+    it("waits for backend verification, then saves an edit as the confirmed actor", async () => {
+      const user = userEvent.setup();
+      let confirmActor!: (actor: AuthenticatedActor) => void;
+      const me = vi.fn(() => new Promise<AuthenticatedActor>((resolve) => { confirmActor = resolve; }));
+      const api = makeApi({ me });
+      reload(api);
+
+      expect(screen.getByText("Verifying staff session...")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Delivery mode")).toBeNull();
+      expect(screen.queryByRole("navigation", { name: "Primary" })).toBeNull();
+      expect(me).toHaveBeenCalledOnce();
+      expect(api.listCases).not.toHaveBeenCalled();
+      expect(api.getCase).not.toHaveBeenCalled();
+      expect(api.updateCase).not.toHaveBeenCalled();
+
+      await act(async () => confirmActor(actor));
+      const deliveryMode = await screen.findByLabelText("Delivery mode");
+      await user.clear(deliveryMode);
+      await user.type(deliveryMode, "synthetic courier");
+
+      // Cancelling a browser reload keeps the dirty edit in this form.
+      const beforeUnload = new Event("beforeunload", { cancelable: true });
+      act(() => { window.dispatchEvent(beforeUnload); });
+      expect(beforeUnload.defaultPrevented).toBe(true);
+      expect(deliveryMode).toHaveValue("synthetic courier");
+
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      expect(await screen.findByText("Sync / Activity")).toBeInTheDocument();
+      expect(api.updateCase).toHaveBeenCalledExactlyOnceWith(cases[0].record.id, expect.objectContaining({
+        record: expect.objectContaining({ deliveryMode: "synthetic courier" }),
+        sync: expect.objectContaining({ updatedByUserId: actor.id })
+      }));
+    });
+
+    it.each(["expired", "revoked", "different account", "different auth mode"] as const)(
+      "prompts for sign-in before reading or editing a case with a %s stored session",
+      async (reason) => {
+        const me = vi.fn().mockResolvedValue({
+          ...actor,
+          id: reason === "different account" ? "synthetic-other-operator" : actor.id,
+          authMode: reason === "different auth mode" ? "token" : actor.authMode
+        });
+        if (reason === "revoked") me.mockRejectedValue(new ApiError(401, { error: "unauthorized" }));
+        const api = makeApi({ me });
+        reload(api, reason === "expired" ? Math.floor(Date.now() / 1000) - 1 : undefined);
+
+        expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+        expect(screen.getByText(reason === "expired"
+          ? "Session expired. Sign in again."
+          : "Access could not be verified by the backend.")).toBeInTheDocument();
+        expect(sessionStorage.getItem(sessionKey)).toBeNull();
+        expect(screen.queryByRole("navigation", { name: "Primary" })).toBeNull();
+        expect(screen.queryByLabelText("Delivery mode")).toBeNull();
+        expect(me).toHaveBeenCalledTimes(reason === "expired" ? 0 : 1);
+        expect(api.listCases).not.toHaveBeenCalled();
+        expect(api.getCase).not.toHaveBeenCalled();
+        expect(api.updateCase).not.toHaveBeenCalled();
+      }
+    );
   });
 
   describe("staff session expiry", () => {
@@ -880,7 +966,10 @@ describe("Clinic Case Manager web app", () => {
         completeSignIn: vi.fn(),
         signOut: vi.fn().mockResolvedValue(undefined)
       };
-      render(<App apiClient={makeApi()} authOptions={{ authMode: "oidc", oidcHandlers }} />);
+      const api = makeApi({
+        me: vi.fn().mockResolvedValue({ id: nextSession.userId, role: nextSession.role, authMode: "oidc" })
+      });
+      render(<App apiClient={api} authOptions={{ authMode: "oidc", oidcHandlers }} />);
       return oidcHandlers;
     }
 
@@ -926,7 +1015,7 @@ describe("Clinic Case Manager web app", () => {
         renderStaffSession({ ...session, expiresAt });
         await flushReact();
         expect(timeouts).toHaveBeenCalledWith(expect.any(Function), maxDelay);
-        const [runCappedTimer] = timeouts.mock.calls.find(([, delay]) => delay === maxDelay)!;
+        const [runCappedTimer] = timeouts.mock.calls.filter(([, delay]) => delay === maxDelay).at(-1)!;
         if (typeof runCappedTimer !== "function") throw new Error("Expected an expiry timer callback");
 
         vi.setSystemTime(startTime + maxDelay);
@@ -1259,7 +1348,9 @@ describe("Clinic Case Manager web app", () => {
 
     it("locks if the backend verifies the renewed token for a different clinic account", async () => {
       const manager = await installManager();
-      const me = vi.fn().mockResolvedValue({ id: "synthetic-other-clinic-user", role: "operator", authMode: "oidc" });
+      const me = vi.fn()
+        .mockResolvedValueOnce({ id: session.userId, role: session.role, authMode: "oidc" })
+        .mockResolvedValueOnce({ id: "synthetic-other-clinic-user", role: "operator", authMode: "oidc" });
       renderManagedSession(makeApi({ me }));
       await flushReact();
       expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
@@ -1269,7 +1360,7 @@ describe("Clinic Case Manager web app", () => {
         expiresAt: startTime / 1000 + 120
       }));
 
-      expect(me).toHaveBeenCalledOnce();
+      expect(me).toHaveBeenCalledTimes(2);
       expectSignedOut();
       expect(await manager.getUser()).toBeNull();
     });

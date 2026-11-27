@@ -3,6 +3,7 @@ import type { Role, Session, WebAuthMode } from "../types";
 
 interface AuthContextValue {
   session: Session | null;
+  restoringSession: boolean;
   getSession(): Session | null;
   login(next: Session): void;
   logout(): void;
@@ -35,10 +36,10 @@ function roleAllows(role: Role | undefined, minimum: Role): boolean {
   return role ? rank[role] >= rank[minimum] : false;
 }
 
-function startSession(session: Session) {
+function startSession(session: Session, restoringSession = false) {
   // Requests retain this object for one sign-in. Renewal updates it, and logout revokes it.
   const credentials: { current: Session | null } = { current: session };
-  return { session, credentials };
+  return { session, credentials, restoringSession };
 }
 
 export function AuthProvider({
@@ -53,10 +54,14 @@ export function AuthProvider({
   onOidcLogout?: () => Promise<void>;
 }) {
   const [signedIn, setSignedIn] = useState(() => {
-    const session = initialSession ?? loadStoredSession(authMode);
-    return session ? startSession(session) : null;
+    if (initialSession) return startSession(initialSession);
+
+    const stored = loadStoredSession(authMode);
+    // Persisted credentials are only a candidate until this mount verifies them.
+    return stored ? startSession({ ...stored, backendVerified: false }, true) : null;
   });
   const session = signedIn?.session ?? null;
+  const restoringSession = signedIn?.restoringSession ?? false;
   const credentials = signedIn?.credentials;
   const activeCredentials = useRef(credentials);
   const getSession = useCallback(() => credentials?.current ?? null, [credentials]);
@@ -78,6 +83,7 @@ export function AuthProvider({
   const value = useMemo<AuthContextValue>(
     () => ({
       session,
+      restoringSession,
       getSession,
       login(next) {
         revokeCredentials();
@@ -97,13 +103,13 @@ export function AuthProvider({
       updateSession(next) {
         if (!credentials || credentials !== activeCredentials.current) return;
         credentials.current = next;
-        setSignedIn({ session: next, credentials });
+        setSignedIn({ session: next, credentials, restoringSession: false });
         storeSession(next);
       },
       canEdit: roleAllows(session?.role, "operator"),
       canArchive: roleAllows(session?.role, "admin")
     }),
-    [authMode, credentials, getSession, onOidcLogout, session]
+    [authMode, credentials, getSession, onOidcLogout, restoringSession, session]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

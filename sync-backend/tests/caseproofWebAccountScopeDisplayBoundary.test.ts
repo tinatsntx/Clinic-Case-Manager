@@ -179,7 +179,7 @@ describe("CaseProof web account-scope display hardening boundary", () => {
   it("keeps the web client method no-argument, body-free, and query-free", () => {
     const methodSource = clientAccountScopeMethod();
 
-    expect(methodSource).toContain('request<{ scopes: CaseProofAccountScope[] }>("/v1/caseproof/account-scopes")');
+    expect(methodSource).toContain('requestOptional<{ scopes: CaseProofAccountScope[] }>("/v1/caseproof/account-scopes")');
     expect(methodSource).not.toMatch(/\?|URLSearchParams|searchParams|body\s*:|method\s*:/u);
     expect(methodSource).not.toMatch(
       /\b(?:userId|accountId|displayName|activeAccount|selectedAccount|switchAccount|accountChoice|setAccount)\b/u

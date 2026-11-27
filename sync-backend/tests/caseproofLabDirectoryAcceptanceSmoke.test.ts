@@ -182,7 +182,7 @@ describe("CaseProof lab-directory synthetic acceptance smoke", () => {
     expect(route).toContain('"/v1/caseproof/lab-directory"');
     expect(route).toContain('"/v1/caseproof/lab-directory/:entryId"');
     expect(route).not.toMatch(/\b(?:app\.post|app\.put|app\.patch|app\.delete)\b/u);
-    expect(webClient).toContain('request<{ entries: unknown[] }>("/v1/caseproof/lab-directory")');
+    expect(webClient).toContain('requestOptional<{ entries: unknown[] }>("/v1/caseproof/lab-directory")');
     expect(webClient).not.toMatch(/caseproof\/lab-directory\?\w+/iu);
     const labDirectorySection = settings.slice(
       settings.indexOf('aria-label="CaseProof lab directory"'),

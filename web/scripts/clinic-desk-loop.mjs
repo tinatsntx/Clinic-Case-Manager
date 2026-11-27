@@ -43,6 +43,13 @@ const PAUSED_RECEIVE_TIMEOUT_MS = 10_000;
  * catches a fallback on a timer source the paused clock does not control.
  */
 export const DESK_LOOP_SAVE_AFTER_HELD_TRACKING_MAX_MS = 500;
+/**
+ * Real-time (Node) bound from the successful case save response to the visible
+ * receive status while tracking is held. Covers a fallback placed after the save
+ * (before the status is published) on a timer source the paused clock does not
+ * control. Includes the status poll interval.
+ */
+export const DESK_LOOP_STATUS_AFTER_SAVE_MAX_MS = 750;
 
 export const DESK_LOOP_SCENARIOS = Object.freeze([
   Object.freeze({
@@ -742,6 +749,7 @@ async function runScenario(browser, coordinator, config, scenario, index, runTag
         { cause: error }
       );
     }
+    const saveRespondedAt = performance.now();
     receiverPage.off("request", onSaveRequest);
     assert.equal(put.status(), 200, "Receive save was not accepted.");
     if (unavailable) {
@@ -768,6 +776,11 @@ async function runScenario(browser, coordinator, config, scenario, index, runTag
           { cause: error }
         );
       }
+      const saveToStatusMs = performance.now() - saveRespondedAt;
+      assert.ok(
+        saveToStatusMs <= DESK_LOOP_STATUS_AFTER_SAVE_MAX_MS,
+        `The visible status appeared ${Math.round(saveToStatusMs)} ms (real time) after the receive save succeeded, over the ${DESK_LOOP_STATUS_AFTER_SAVE_MAX_MS} ms bound; Receive delays its status on optional tracking or a real-time fallback.`
+      );
       await waitFor(
         async () => receiveTracking().missing.length === 0,
         "Every receive optional tracking event was posted while tracking was held",
@@ -779,7 +792,8 @@ async function runScenario(browser, coordinator, config, scenario, index, runTag
       assert.equal(tracking.clientAborted.size - abortedBefore, 0, "Optional tracking was abandoned before the visible status completed.");
       pass(
         `${scenario.title}: case save and visible status completed while optional tracking was held and browser timers were paused ` +
-          `(save ${heldToSaveMs === null ? "sent before any tracking was held" : `sent ${Math.round(heldToSaveMs)} ms real time after tracking was held`})`
+          `(save ${heldToSaveMs === null ? "sent before any tracking was held" : `sent ${Math.round(heldToSaveMs)} ms real time after tracking was held`}; ` +
+          `status ${Math.round(saveToStatusMs)} ms after the save)`
       );
       await receiverContext.clock.resume();
       const heldCount = await tracking.release();

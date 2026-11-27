@@ -243,6 +243,8 @@ describe("clinic desk loop helpers", () => {
     expect(source).not.toMatch(/RECEIVE_TRACKING_POSTS/u);
     // A real-time bound, independent of the browser clock, also applies.
     expect(source).toContain("heldTrackingToSaveMs(");
+    expect(source).toContain("DESK_LOOP_STATUS_AFTER_SAVE_MAX_MS");
+    expect(source).toContain("performance.now() - saveRespondedAt");
     expect(source).toContain("DESK_LOOP_SAVE_AFTER_HELD_TRACKING_MAX_MS");
   });
 });

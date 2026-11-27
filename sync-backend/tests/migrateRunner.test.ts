@@ -625,13 +625,16 @@ describe("read-only migration ledger verification", () => {
     expect(result.stderr.trim()).toBe("matched=0 pending=0 mismatch=database_url_required");
   });
 
-  it("applies connection safeguards and prints only bounded output, including on timeout", () => {
+  it.each(["success", "timeout", "client_error", "pool_error"])("keeps verifier CLI output bounded on %s", (mode) => {
     const mockDriver = migrationDirectory({
       "mock-pg.cjs": `
         const pg = require(${JSON.stringify(require.resolve("pg"))});
         const assert = require("node:assert/strict");
-        pg.Pool = class {
+        const { EventEmitter } = require("node:events");
+        const mode = process.env.CCM_TEST_VERIFIER_MODE;
+        pg.Pool = class extends EventEmitter {
           constructor(config) {
+            super();
             assert.equal(config.connectionTimeoutMillis, 10_000);
             assert.equal(config.query_timeout, 20_000);
             assert.equal(config.statement_timeout, 15_000);
@@ -644,7 +647,7 @@ describe("read-only migration ledger verification", () => {
             assert.equal(url.searchParams.get("application_name"), "fictional_client");
           }
           async connect() {
-            return {
+            return Object.assign(new EventEmitter(), {
               async query(sql) {
                 if (sql === "BEGIN READ ONLY" || sql === "COMMIT" || sql === "ROLLBACK") return { rows: [] };
                 if (sql.includes("AS columns_valid")) return { rows: [{
@@ -652,47 +655,58 @@ describe("read-only migration ledger verification", () => {
                   mutation_trigger_valid: true, truncate_trigger_valid: true
                 }] };
                 if (sql.trim().startsWith("SELECT version, filename, checksum_sha256")) {
-                  if (process.env.CCM_TEST_FAIL_READ === "1") {
+                  if (mode === "client_error") {
+                    return new Promise((_resolve, reject) => {
+                      queueMicrotask(() => {
+                        const drop = new Error("fictional connection terminated");
+                        reject(drop);
+                        this.emit("error", drop);
+                      });
+                    });
+                  }
+                  if (mode === "timeout") {
                     throw Object.assign(new Error("lock timeout: " + process.env.DATABASE_URL), { code: "55P03" });
                   }
                   return { rows: ${JSON.stringify(manifest.slice(0, 42))} };
                 }
                 throw new Error("Unexpected query: " + sql);
               },
-              release() {}
-            };
+              release(destroy) {
+                assert.equal(destroy, mode === "client_error" || mode === "timeout");
+              }
+            });
           }
-          async end() {}
+          async end() {
+            if (mode === "pool_error") this.emit("error", new Error("fictional idle socket closed"));
+          }
         };
       `
     });
     const fingerprint = createHash("sha256")
       .update(JSON.stringify(["127.0.0.1", "5432", "fictional_db"])).digest("hex");
-    for (const failRead of ["0", "1"]) {
-      const result = spawnSync(process.execPath, [
-        "--require", join(mockDriver, "mock-pg.cjs"), "--import", "tsx",
-        resolve(process.cwd(), "src", "db", "verifyLedger.ts")
-      ], {
-        cwd: process.cwd(),
-        encoding: "utf8",
-        timeout: 15_000,
-        env: {
-          ...process.env,
-          DATABASE_URL: `${databaseUrl.replace(":1/", "/")}?application_name=fictional_client&query_timeout=0`,
-          PGPORT: "6543",
-          CCM_TEST_FAIL_READ: failRead
-        }
-      });
-
-      if (failRead === "0") {
-        expect(result.status).toBe(0);
-        expect(result.stdout.trim()).toBe(`matched=42 pending=1 target=sha256:${fingerprint}`);
-        expect(result.stderr).toBe("");
-      } else {
-        expect(result.status).toBe(1);
-        expect(result.stdout).toBe("");
-        expect(result.stderr.trim()).toBe(`matched=0 pending=0 target=sha256:${fingerprint} mismatch=verification_failed`);
+    const result = spawnSync(process.execPath, [
+      "--require", join(mockDriver, "mock-pg.cjs"), "--import", "tsx",
+      resolve(process.cwd(), "src", "db", "verifyLedger.ts")
+    ], {
+      cwd: process.cwd(),
+      encoding: "utf8",
+      timeout: 15_000,
+      env: {
+        ...process.env,
+        DATABASE_URL: `${databaseUrl.replace(":1/", "/")}?application_name=fictional_client&query_timeout=0`,
+        PGPORT: "6543",
+        CCM_TEST_VERIFIER_MODE: mode
       }
+    });
+
+    if (mode === "success") {
+      expect(result.status).toBe(0);
+      expect(result.stdout.trim()).toBe(`matched=42 pending=1 target=sha256:${fingerprint}`);
+      expect(result.stderr).toBe("");
+    } else {
+      expect(result.status).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr.trim()).toBe(`matched=0 pending=0 target=sha256:${fingerprint} mismatch=verification_failed`);
     }
   });
 });

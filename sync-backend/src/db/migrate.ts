@@ -9,12 +9,16 @@ interface MigrationQueryResult {
   rows?: unknown[];
 }
 
-interface MigrationClient {
+interface MigrationErrorEmitter {
+  on?(event: "error", listener: () => void): unknown;
+}
+
+interface MigrationClient extends MigrationErrorEmitter {
   query(sql: string, values?: unknown[]): Promise<MigrationQueryResult>;
   release(destroy?: boolean): void;
 }
 
-interface MigrationPool {
+interface MigrationPool extends MigrationErrorEmitter {
   connect(): Promise<MigrationClient>;
   end(): Promise<void>;
 }
@@ -429,8 +433,13 @@ export async function verifyMigrationLedgerReadOnly(
       idle_in_transaction_session_timeout: 30_000,
       keepAlive: true
     });
+    let connectionFailed = false;
+    const recordConnectionFailure = () => { connectionFailed = true; };
     try {
-      const client = await pool.connect();
+      pool.on?.("error", recordConnectionFailure);
+      const client: MigrationClient = await pool.connect();
+      // pg rejects pending queries and emits an error on a disconnected client.
+      client.on?.("error", recordConnectionFailure);
       let transactionClosed = false;
       try {
         await client.query("BEGIN READ ONLY");
@@ -455,6 +464,7 @@ export async function verifyMigrationLedgerReadOnly(
       }
     } finally {
       await pool.end();
+      if (connectionFailed) throw new Error("Ledger verification connection failed.");
     }
   } catch (error) {
     if (error instanceof MigrationLedgerMismatch) {

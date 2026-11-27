@@ -289,11 +289,12 @@ final class CaseProofPopulatedUITests: XCTestCase {
         XCTAssertEqual(patientID.value as? String, "SYNTHETIC, S0003")
 
         let hint = app.staticTexts["case.detail.receiptDraftHint"]
-        let close = app.buttons["Mark received + close now"]
-        let keepOpen = app.buttons["Mark received + keep open"]
+        let close = app.buttons["case.detail.receiptClose"]
+        let keepOpen = app.buttons["case.detail.receiptKeepOpen"]
 
         func assertReceiptActionsDisabled() {
-            revealReceiptDraftHint(hint, towardEarlierRows: false)
+            scrollCaseDetail { hint.exists && close.exists && keepOpen.exists }
+            XCTAssertTrue(hint.waitForExistence(timeout: 5), app.debugDescription)
             assertReceiptButton(close, isEnabled: false)
             assertReceiptButton(keepOpen, isEnabled: false)
         }
@@ -312,8 +313,9 @@ final class CaseProofPopulatedUITests: XCTestCase {
         for _ in 0..<8 where !patientID.isHittable { app.swipeDown() }
         XCTAssertTrue(patientID.isHittable)
         patientID.tap()
-        patientID.typeText("9\n")
+        patientID.typeText("9")
         XCTAssertNotEqual(patientID.value as? String, "SYNTHETIC, S0003")
+        dismissCaseDetailKeyboard()
         assertReceiptActionsDisabled()
 
         detail.buttons["Save"].tap()
@@ -328,9 +330,8 @@ final class CaseProofPopulatedUITests: XCTestCase {
         XCTAssertTrue(detail.waitForExistence(timeout: 5))
         XCTAssertEqual(patientID.value as? String, "SYNTHETIC, S0003")
         let awaitingReceipt = app.staticTexts["Received from Lab: not received yet"]
-        for _ in 0..<8 where !awaitingReceipt.isHittable { app.swipeUp() }
-        XCTAssertTrue(awaitingReceipt.isHittable)
-        for _ in 0..<4 where !keepOpen.isHittable { app.swipeUp() }
+        scrollCaseDetail { awaitingReceipt.exists && close.exists && keepOpen.exists }
+        XCTAssertTrue(awaitingReceipt.waitForExistence(timeout: 5))
         assertReceiptButton(close, isEnabled: true)
         assertReceiptButton(keepOpen, isEnabled: true)
         XCTAssertFalse(hint.exists)
@@ -346,13 +347,14 @@ final class CaseProofPopulatedUITests: XCTestCase {
 
         let detail = app.navigationBars["SYN-0004"]
         XCTAssertTrue(detail.waitForExistence(timeout: 5))
-        let keepOpen = app.buttons["Mark received + keep open"]
-        for _ in 0..<8 where !keepOpen.isHittable { app.swipeUp() }
+        let keepOpen = app.buttons["case.detail.receiptKeepOpen"]
+        scrollCaseDetail { keepOpen.isHittable }
         XCTAssertTrue(keepOpen.isHittable)
         keepOpen.tap()
 
-        let close = app.buttons["Close received case"]
+        let close = app.buttons["case.detail.receiptClose"]
         assertReceiptButton(close, isEnabled: true)
+        XCTAssertEqual(close.label, "Close received case")
         let notes = app.textViews["case.detail.notes"]
         for _ in 0..<12 where !notes.isHittable { app.swipeUp() }
         XCTAssertTrue(notes.isHittable)
@@ -361,14 +363,16 @@ final class CaseProofPopulatedUITests: XCTestCase {
         notes.typeText(addition)
         let editedNotes = notes.value as? String
         XCTAssertTrue(editedNotes?.contains(addition) == true)
+        dismissCaseDetailKeyboard()
 
         let hint = app.staticTexts["case.detail.receiptDraftHint"]
-        revealReceiptDraftHint(hint, towardEarlierRows: true)
+        scrollCaseDetail(towardEarlierRows: true) { hint.exists && close.exists }
+        XCTAssertTrue(hint.waitForExistence(timeout: 5), app.debugDescription)
         assertReceiptButton(close, isEnabled: false)
 
         detail.buttons["Save"].tap()
         assertReceiptButton(close, isEnabled: true)
-        for _ in 0..<4 where !close.isHittable { app.swipeDown() }
+        scrollCaseDetail(towardEarlierRows: true) { close.isHittable }
         XCTAssertTrue(close.isHittable)
         close.tap()
 
@@ -402,9 +406,10 @@ final class CaseProofPopulatedUITests: XCTestCase {
         let provider = app.textFields["Provider"]
         XCTAssertTrue(provider.waitForExistence(timeout: 5))
         provider.tap()
-        provider.typeText(" Revised\n")
+        provider.typeText(" Revised")
         let draftProvider = provider.value as? String
         XCTAssertTrue(draftProvider?.hasSuffix(" Revised") == true)
+        dismissCaseDetailKeyboard()
         let direction = app.buttons["case.detail.direction"]
         for _ in 0..<4 where !direction.isHittable { app.swipeUp() }
         XCTAssertTrue(direction.isHittable)
@@ -418,6 +423,7 @@ final class CaseProofPopulatedUITests: XCTestCase {
         notes.typeText(" Fictional draft note.")
         let draftNotes = notes.value as? String
         XCTAssertTrue(draftNotes?.contains("Fictional draft note.") == true)
+        dismissCaseDetailKeyboard()
         let receive = app.buttons["Simulate a concurrent lab return"]
         for _ in 0..<10 where !receive.isHittable { app.swipeDown() }
         XCTAssertTrue(receive.isHittable)
@@ -465,8 +471,14 @@ final class CaseProofPopulatedUITests: XCTestCase {
         save.tap()
         XCTAssertTrue(app.staticTexts["case.detail.saveToast"].waitForExistence(timeout: 5))
         app.navigationBars.buttons["Cases"].tap()
+        XCTAssertTrue(app.navigationBars["Cases"].waitForExistence(timeout: 5))
+        // The completed case is excluded by the default Open filter.
+        let allCases = app.buttons["cases.filter.all"]
+        for _ in 0..<4 where !allCases.isHittable { app.swipeDown() }
+        XCTAssertTrue(allCases.isHittable, app.debugDescription)
+        allCases.tap()
         for _ in 0..<4 where !row.isHittable { app.swipeUp() }
-        XCTAssertTrue(row.isHittable)
+        XCTAssertTrue(row.isHittable, app.debugDescription)
         row.tap()
         XCTAssertTrue(detail.waitForExistence(timeout: 5))
         XCTAssertEqual(provider.value as? String, draftProvider)
@@ -559,17 +571,27 @@ final class CaseProofPopulatedUITests: XCTestCase {
         XCTAssertTrue(app.buttons["case.detail.photo.0"].exists)
     }
 
-    private func revealReceiptDraftHint(_ hint: XCUIElement, towardEarlierRows: Bool) {
-        // Stay above the keyboard and use short drags to avoid skipping the Dates section.
-        let above = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.34))
-        let below = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.56))
+    private func dismissCaseDetailKeyboard() {
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.exists else { return }
+        let done = app.buttons["case.detail.keyboardDone"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5), app.debugDescription)
+        done.tap()
+        let dismissed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: keyboard)
+        XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+    }
+
+    private func scrollCaseDetail(towardEarlierRows: Bool = false, until targetIsReady: () -> Bool) {
+        // Short drags at the leading inset move the Form past embedded editors and pickers.
+        let form = app.collectionViews.firstMatch
+        let above = form.coordinate(withNormalizedOffset: CGVector(dx: 0.07, dy: 0.32))
+        let below = form.coordinate(withNormalizedOffset: CGVector(dx: 0.07, dy: 0.64))
         let start = towardEarlierRows ? above : below
         let end = towardEarlierRows ? below : above
         for _ in 0..<12 {
-            if hint.exists && hint.isHittable { break }
+            if targetIsReady() { return }
             start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0)
         }
-        XCTAssertTrue(hint.exists && hint.isHittable, app.debugDescription)
     }
 
     private func assertReceiptButton(_ button: XCUIElement, isEnabled: Bool) {

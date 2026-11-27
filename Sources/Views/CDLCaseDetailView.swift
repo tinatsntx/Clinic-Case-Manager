@@ -124,6 +124,15 @@ struct CDLCaseDetailView: View {
                     SheetsService.shared.autoPostIfEnabled(row: row)
                 }
             }
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") {
+                    UIApplication.shared.sendAction(
+                        #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil
+                    )
+                }
+                .accessibilityIdentifier("case.detail.keyboardDone")
+            }
         }
         .confirmationDialog("Delete this case?", isPresented: $showDeleteConfirm) {
             Button("Delete Case", role: .destructive) {
@@ -360,6 +369,7 @@ struct CDLCaseDetailView: View {
                         )
                     }
                     .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("case.detail.receiptClose")
                     if CDLCaseWorkflowService.isAwaitingCDLReturn(row) {
                         Button("Mark received + keep open") {
                             markReceived(
@@ -367,6 +377,7 @@ struct CDLCaseDetailView: View {
                                 displayedCaseNumber: displayedCaseNumber, disposition: .returned
                             )
                         }
+                        .accessibilityIdentifier("case.detail.receiptKeepOpen")
                     }
                 }
                 .disabled(hasDraftEdits)

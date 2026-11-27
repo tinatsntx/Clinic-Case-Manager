@@ -208,6 +208,7 @@ struct CDLCasesView: View {
                         statCardButton(filter: .receivedToday, title: "Received Today", value: listData.receivedTodayCount, tint: ClinicVAColor.statusCompleted)
                         statCardButton(filter: .dueToday, title: "Due Today", value: listData.dueTodayCount, tint: ClinicVAColor.healthAccent)
                         statCardButton(filter: .all, title: "All Cases", value: rows.count, tint: ClinicVAColor.secondaryText)
+                            .accessibilityIdentifier("cases.filter.all")
                     }
                     .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                 }

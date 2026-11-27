@@ -59,7 +59,14 @@ vi.mock("../offline/caseOutbox", () => {
   };
 
   return {
-    openOutbox: vi.fn().mockReturnValue(mockOutbox)
+    openOutbox: vi.fn().mockReturnValue(mockOutbox),
+    openLegacyOutbox: vi.fn().mockImplementation(() => ({
+      scopeKey: "synthetic-legacy",
+      enqueue: vi.fn(),
+      listQueued: vi.fn().mockResolvedValue([]),
+      remove: vi.fn().mockResolvedValue(undefined),
+      count: vi.fn().mockResolvedValue(0)
+    }))
   };
 });
 
@@ -254,6 +261,171 @@ describe("App offline outbox", () => {
     cleanup();
     vi.clearAllTimers();
     vi.useRealTimers();
+  });
+
+  describe("reload with stored credentials", () => {
+    const sessionKey = "clinic-case-manager-web-token-session";
+
+    function reload(api: ApiClient) {
+      localStorage.setItem(sessionKey, JSON.stringify(operatorSession));
+      window.history.replaceState({}, "", "/");
+      return render(<App apiClient={api} />);
+    }
+
+    it("keeps a stored OIDC session and sends its queue once after reconnect verifies the same account", async () => {
+      const { openOutbox } = await import("../offline/caseOutbox");
+      const outbox = openOutbox(outboxScopeKey(webConfig.apiBaseUrl, "oidc", operatorSession.userId));
+      await outbox.enqueue(syntheticCase);
+      vi.stubGlobal("navigator", { ...navigator, onLine: false });
+      const oidcKey = "clinic-case-manager-web-oidc-session";
+      sessionStorage.setItem(oidcKey, JSON.stringify({ ...operatorSession, authMode: "oidc", accessToken: "synthetic-token" }));
+      const signOut = vi.fn().mockResolvedValue(undefined);
+      const oidcHandlers = { signIn: vi.fn(), completeSignIn: vi.fn(), signOut };
+      const me = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue({
+        id: operatorSession.userId, role: "operator", authMode: "oidc"
+      });
+      const api = makeApi({ me });
+      window.history.replaceState({}, "", `/cases/${syntheticCase.record.id}/edit`);
+      render(<App apiClient={api} authOptions={{ authMode: "oidc", oidcHandlers }} />);
+
+      expect(await screen.findByText("Offline, not yet verified")).toBeInTheDocument();
+      expect(await screen.findByText("1 queued offline")).toBeInTheDocument();
+      expect(sessionStorage.getItem(oidcKey)).toContain("synthetic-token");
+      expect(signOut).not.toHaveBeenCalled();
+      expect(api.listCases).not.toHaveBeenCalled();
+      expect(api.getCase).not.toHaveBeenCalled();
+      expect(api.createCase).not.toHaveBeenCalled();
+      expect(screen.queryByText(syntheticCase.record.patientIdentifier)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Patient identifier")).not.toBeInTheDocument();
+
+      vi.stubGlobal("navigator", { ...navigator, onLine: true });
+      await act(async () => { window.dispatchEvent(new Event("online")); });
+      expect(await screen.findByText("1 queued case sent")).toBeInTheDocument();
+      expect(api.createCase).toHaveBeenCalledTimes(1);
+      expect(me).toHaveBeenCalledTimes(2);
+      expect(await outbox.count()).toBe(0);
+    });
+
+    it("retries a 503 periodically without clearing the session or loading the desk early", async () => {
+      vi.useFakeTimers();
+      const me = vi.fn().mockRejectedValueOnce(new ApiError(503, null)).mockResolvedValue({
+        id: operatorSession.userId, role: "operator", authMode: "dev"
+      });
+      const api = makeApi({ me });
+      reload(api);
+      await flushReact();
+      expect(screen.getByText("Offline, not yet verified")).toBeInTheDocument();
+      expect(localStorage.getItem(sessionKey)).not.toBeNull();
+      expect(api.listCases).not.toHaveBeenCalled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+      expect(me).toHaveBeenCalledTimes(2);
+      expect(screen.getByText("CDL Dashboard")).toBeInTheDocument();
+    });
+
+    it("keeps a new-case form open when verification finishes during entry", async () => {
+      const me = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue({
+        id: operatorSession.userId, role: "operator", authMode: "dev"
+      });
+      const api = makeApi({ me });
+      reload(api);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole("button", { name: "New Case" }));
+      await user.type(screen.getByLabelText("Provider"), "Synthetic Provider");
+      await act(async () => { window.dispatchEvent(new Event("online")); });
+      expect(await screen.findByText("Finish offline capture")).toBeInTheDocument();
+      expect(screen.getByLabelText("Provider")).toHaveValue("Synthetic Provider");
+      expect(api.listCases).not.toHaveBeenCalled();
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(await screen.findByText("CDL Dashboard")).toBeInTheDocument();
+    });
+
+    it.each(["same account", "different account", "forbidden"])(
+      "queues a new case locally before verification and handles %s on reconnect",
+      async (outcome) => {
+        const me = vi.fn()
+          .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+          .mockImplementation(() => outcome === "forbidden"
+            ? Promise.reject(new ApiError(403, null))
+            : Promise.resolve({
+              id: outcome === "same account" ? operatorSession.userId : secondOperatorId,
+              role: "operator",
+              authMode: "dev"
+            }));
+        const api = makeApi({ me });
+        reload(api);
+        const user = userEvent.setup();
+        await user.click(await screen.findByRole("button", { name: "New Case" }));
+        await user.type(screen.getByLabelText("Provider"), "Synthetic New Provider");
+        await user.type(screen.getByLabelText("Patient identifier"), "QUEUED, Q0002");
+        await user.type(screen.getByLabelText("Case type"), "Crown");
+        await user.click(screen.getByRole("button", { name: "Save" }));
+        expect(await screen.findByText("1 queued offline")).toBeInTheDocument();
+        expect(api.createCase).not.toHaveBeenCalled();
+        expect(api.listCases).not.toHaveBeenCalled();
+
+        await act(async () => { window.dispatchEvent(new Event("online")); });
+        const { openOutbox } = await import("../offline/caseOutbox");
+        const scope = outboxScopeKey(webConfig.apiBaseUrl, "dev", operatorSession.userId);
+        const outbox = openOutbox(scope);
+        if (outcome === "same account") {
+          expect(await screen.findByText("1 queued case sent")).toBeInTheDocument();
+          expect(api.createCase).toHaveBeenCalledOnce();
+          expect(vi.mocked(api.createCase).mock.calls[0][0].sync.updatedByUserId).toBe(operatorSession.userId);
+          expect(await outbox.count()).toBe(0);
+        } else {
+          expect(await screen.findByText("Access could not be verified by the backend.")).toBeInTheDocument();
+          expect(localStorage.getItem(sessionKey)).toBeNull();
+          expect(api.listCases).not.toHaveBeenCalled();
+          expect(api.createCase).not.toHaveBeenCalled();
+          expect(await outbox.count()).toBe(1);
+          expect(screen.queryByDisplayValue("QUEUED, Q0002")).not.toBeInTheDocument();
+        }
+      }
+    );
+  });
+
+  it("counts a matching legacy row, shows the mismatched row and picks up a late write on reconnect", async () => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    const { openLegacyOutbox } = await import("../offline/caseOutbox");
+    const mismatched = { ...syntheticCase, sync: { ...syntheticCase.sync, updatedByUserId: secondOperatorId } };
+    const listQueued = vi.fn().mockResolvedValueOnce([
+      { id: 1, envelope: mismatched },
+      { id: 2, envelope: syntheticCase }
+    ]);
+    const remove = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(openLegacyOutbox).mockReturnValueOnce({
+      scopeKey: "synthetic-legacy",
+      listQueued,
+      remove,
+      count: vi.fn(),
+      enqueue: vi.fn()
+    });
+    const api = makeApi();
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    expect(await screen.findByText("1 case from an earlier version needs review")).toBeInTheDocument();
+    expect(await screen.findByText("1 queued offline")).toBeInTheDocument();
+    expect(api.createCase).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledExactlyOnceWith(2);
+
+    const lateId = "00000000-0000-4000-8000-00000000f502";
+    listQueued.mockResolvedValue([
+      { id: 1, envelope: mismatched },
+      {
+        id: 3,
+        envelope: {
+          ...syntheticCase,
+          record: { ...syntheticCase.record, id: lateId },
+          sync: { ...syntheticCase.sync, stableId: lateId }
+        }
+      }
+    ]);
+    vi.stubGlobal("navigator", { ...navigator, onLine: true });
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    expect(await screen.findByText("2 queued cases sent")).toBeInTheDocument();
+    expect(api.createCase).toHaveBeenCalledTimes(2);
+    expect(remove.mock.calls).toEqual([[2], [3]]);
+    expect(listQueued).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("1 case from an earlier version needs review")).toBeInTheDocument();
   });
 
   it("enqueues a new case when createCase throws TypeError and browser is offline", async () => {

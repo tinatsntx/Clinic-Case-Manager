@@ -9,6 +9,9 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import type { BackendAuthMode, CDLCaseSyncEnvelope } from "../types";
 import { outboxScopeKey } from "../offline/outboxScope";
+import { inspectLegacyOutbox, moveLegacyCases } from "../offline/legacyCaseOutbox";
+import { replayQueued } from "../offline/outboxReplay";
+import { ApiError, type ApiClient } from "../api/client";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -298,11 +301,12 @@ describe("caseOutbox – in-memory shim path", () => {
     expect(await outboxB.count()).toBe(0);
   });
 
-  it("preserves the full URL, auth mode and account in independent v2 queues", async () => {
+  it("preserves distinct backends, auth modes and accounts in independent v2 queues", async () => {
     const { openOutbox } = await import("../offline/caseOutbox");
     const scopes: Array<[string, BackendAuthMode, string]> = [
       ["https://synthetic.invalid/path", "oidc", "operator"],
-      ["https://synthetic.invalid/path/", "oidc", "operator"],
+      ["https://synthetic.invalid:444/path", "oidc", "operator"],
+      ["https://synthetic.invalid/Path", "oidc", "operator"],
       ["https://synthetic.invalid/path|a", "oidc", "operator"],
       ["https://synthetic.invalid/path:a", "oidc", "operator"],
       ["https://synthetic.invalid/path%a", "oidc", "operator"],
@@ -325,30 +329,84 @@ describe("caseOutbox – in-memory shim path", () => {
     expect(await openOutbox(keys[0]).count()).toBe(1);
   });
 
-  it("preserves ambiguous legacy entries without exposing them to any v2 queue", async () => {
+  it("finds queued cases after cosmetic URL changes", async () => {
     const { openOutbox } = await import("../offline/caseOutbox");
-    const legacyKey = (url: string, userId: string) =>
-      url.replace(/[^a-zA-Z0-9]/g, "-").slice(0, 40) + "-" + userId;
-    const originalUrl = "https://synthetic.invalid/x:y";
-    const collidingUrl = "https://synthetic.invalid/x|y";
-    const userId = syntheticEnvelope.sync.updatedByUserId!;
-    const legacy = openOutbox(legacyKey(originalUrl, userId));
-    expect(legacy.scopeKey).toBe(legacyKey(collidingUrl, userId));
-    const id = await legacy.enqueue(syntheticEnvelope);
+    const scope = (url: string) => outboxScopeKey(url, "oidc", "synthetic-operator");
+    await openOutbox(scope("https://synthetic.invalid/path")).enqueue(syntheticEnvelope);
+    const sameQueue = openOutbox(scope("HTTPS://SYNTHETIC.invalid:443/path/"));
+    expect(await sameQueue.count()).toBe(1);
+  });
 
-    for (const [url, mode, user] of [
-      [originalUrl, "oidc", userId],
-      [collidingUrl, "oidc", userId],
-      [originalUrl, "token", userId],
-      [originalUrl, "oidc", "another-synthetic-operator"]
-    ] as const) {
-      const outbox = openOutbox(outboxScopeKey(url, mode, user));
-      expect(await outbox.count()).toBe(0);
-      expect(await outbox.listQueued()).toEqual([]);
+  describe("legacy rollout recovery", () => {
+    async function legacyQueues() {
+      const { openLegacyOutbox, openOutbox } = await import("../offline/caseOutbox");
+      const apiUrl = "https://synthetic.invalid";
+      const userId = "synthetic-operator";
+      // Seed the name used by the older build independently of the reader.
+      const oldTab = openOutbox("https---synthetic-invalid-synthetic-operator");
+      const legacy = openLegacyOutbox(apiUrl, userId);
+      const v2 = openOutbox(outboxScopeKey(apiUrl, "oidc", userId));
+      return { oldTab, legacy, v2, userId };
     }
-    expect(await legacy.listQueued()).toEqual([
-      { id, envelope: syntheticEnvelope, queuedAt: expect.any(String) }
-    ]);
+
+    it("counts, moves and replays a matching item once, including a later old-tab write", async () => {
+      const { oldTab, legacy, v2, userId } = await legacyQueues();
+      const createCase = vi.fn().mockResolvedValue(syntheticEnvelope);
+      for (let replay = 1; replay <= 2; replay++) {
+        await oldTab.enqueue(syntheticEnvelope);
+        const { movable, needsReview } = await inspectLegacyOutbox(legacy, userId);
+        expect(movable).toHaveLength(1);
+        expect(needsReview).toBe(0);
+        await moveLegacyCases(legacy, v2, movable, () => true);
+        expect(await oldTab.count()).toBe(0);
+        expect(await v2.count()).toBe(1);
+        expect(await replayQueued({ createCase } as unknown as ApiClient, v2)).toMatchObject({ sent: 1, remaining: 0 });
+        expect(createCase).toHaveBeenCalledTimes(replay);
+      }
+    });
+
+    it.each([
+      { updatedByUserId: "another-synthetic-user" },
+      { updateSource: "iphone" as const },
+      { stableId: "different-stable-id" }
+    ])("reports a mismatched item and keeps it out of replay (%j)", async (mismatch) => {
+      const { oldTab, legacy, v2, userId } = await legacyQueues();
+      await oldTab.enqueue({ ...syntheticEnvelope, sync: { ...syntheticEnvelope.sync, ...mismatch } });
+      const { movable, needsReview } = await inspectLegacyOutbox(legacy, userId);
+      expect(needsReview).toBe(1);
+      await moveLegacyCases(legacy, v2, movable, () => true);
+      const createCase = vi.fn();
+      await replayQueued({ createCase } as unknown as ApiClient, v2);
+      expect(createCase).not.toHaveBeenCalled();
+      expect(await oldTab.count()).toBe(1);
+    });
+
+    it("keeps both copies if interrupted after commit and recognizes the duplicate on replay", async () => {
+      const { oldTab, legacy, v2, userId } = await legacyQueues();
+      await oldTab.enqueue(syntheticEnvelope);
+      const { movable } = await inspectLegacyOutbox(legacy, userId);
+      let current = true;
+      const stoppingOutbox = {
+        ...v2,
+        async enqueue(envelope: CDLCaseSyncEnvelope) {
+          const id = await v2.enqueue(envelope);
+          current = false;
+          return id;
+        }
+      };
+      await moveLegacyCases(legacy, stoppingOutbox, movable, () => current);
+      expect(await oldTab.count()).toBe(1);
+      expect(await v2.count()).toBe(1);
+
+      await moveLegacyCases(legacy, v2, (await inspectLegacyOutbox(legacy, userId)).movable, () => true);
+      expect(await oldTab.count()).toBe(0);
+      const createCase = vi.fn().mockResolvedValueOnce(syntheticEnvelope).mockRejectedValueOnce(new ApiError(409, {
+        serverRecord: syntheticEnvelope,
+        conflictingFields: []
+      }));
+      expect(await replayQueued({ createCase } as unknown as ApiClient, v2))
+        .toEqual({ sent: 1, alreadySent: 1, conflicts: 0, remaining: 0 });
+    });
   });
 
   it("waits for transaction completion after both add and delete requests succeed", async () => {

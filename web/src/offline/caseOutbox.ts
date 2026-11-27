@@ -3,9 +3,8 @@
  *
  * Tiny IndexedDB wrapper for the offline case-create outbox.
  *
- * DB names use a caller-supplied backend URL, auth mode and account key.
- * Legacy names folded the URL and omitted the auth mode. The stored envelopes
- * cannot establish the original destination, so v2 leaves those queues intact.
+ * DB names use a caller-supplied scope key. Current queues include backend,
+ * auth mode and account. Rollout recovery also opens the exact legacy name.
  *
  * Operations fail when IndexedDB is unavailable. A write is acknowledged only
  * after the transaction commits, never just when its request succeeds.
@@ -120,4 +119,10 @@ export function openOutbox(scopeKey: string): CaseOutbox {
       return withDb((db) => committedRequest(db, "readonly", (store) => store.count()));
     }
   };
+}
+
+/** Use the original fold verbatim so an older tab can still write to this queue. */
+export function openLegacyOutbox(backendUrl: string, userId: string): CaseOutbox {
+  const foldedUrl = backendUrl.replace(/[^a-zA-Z0-9]/g, "-").slice(0, 40);
+  return openOutbox(`${foldedUrl}-${userId}`);
 }

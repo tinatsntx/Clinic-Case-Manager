@@ -1,8 +1,9 @@
 import type { BackendAuthMode } from "../types";
 
-/** Scope by the complete configured backend URL and the backend-verified identity. */
+/** Scope by the normalized backend URL, auth mode and account. */
 export function outboxScopeKey(backendUrl: string, authMode: BackendAuthMode, userId: string): string {
-  // A JSON tuple preserves the URL spelling and each field's boundaries. The
-  // pipe in the version prefix also keeps v2 names outside the legacy namespace.
-  return `v2|${JSON.stringify([backendUrl, authMode, userId])}`;
+  const url = new URL(backendUrl, window.location.origin);
+  const normalized = `${url.origin}${url.pathname.replace(/\/+$/, "")}${url.search}${url.hash}`;
+  // Keep field boundaries even when a path or account contains delimiters.
+  return `v2|${JSON.stringify([normalized, authMode, userId])}`;
 }

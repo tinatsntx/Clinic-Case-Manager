@@ -144,6 +144,10 @@ label {
   border-top: 6px solid var(--ccm-navy);
 }
 
+.auth-status-panel-wide {
+  width: min(960px, 100%);
+}
+
 .login-heading,
 .brand-block {
   display: flex;

@@ -818,6 +818,20 @@ describe("Clinic Case Manager web app", () => {
     expect(oidcHandlers.signOut).toHaveBeenCalledOnce();
   });
 
+  it("guards a dirty new-case form against reload", async () => {
+    window.history.replaceState({}, "", "/cases/new");
+    render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+    const provider = await screen.findByLabelText("Provider");
+    const cleanUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(cleanUnload);
+    expect(cleanUnload.defaultPrevented).toBe(false);
+    await userEvent.type(provider, "Synthetic New Provider");
+    const dirtyUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(dirtyUnload);
+    expect(dirtyUnload.defaultPrevented).toBe(true);
+    expect(provider).toHaveValue("Synthetic New Provider");
+  });
+
   describe("reload on the case edit route", () => {
     const editPath = `/cases/${cases[0].record.id}/edit`;
     const sessionKey = "clinic-case-manager-web-oidc-session";

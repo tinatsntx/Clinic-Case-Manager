@@ -288,20 +288,17 @@ final class CaseProofPopulatedUITests: XCTestCase {
         XCTAssertTrue(patientID.waitForExistence(timeout: 5))
         XCTAssertEqual(patientID.value as? String, "SYNTHETIC, S0003")
 
-        let hint = app.staticTexts["Save or discard your changes first"]
+        let hint = app.staticTexts["case.detail.receiptDraftHint"]
         let close = app.buttons["Mark received + close now"]
         let keepOpen = app.buttons["Mark received + keep open"]
 
         func assertReceiptActionsDisabled() {
-            for _ in 0..<8 where !hint.isHittable { app.swipeUp() }
-            XCTAssertTrue(hint.isHittable)
-            XCTAssertTrue(close.exists)
-            XCTAssertTrue(keepOpen.exists)
-            XCTAssertFalse(close.isEnabled)
-            XCTAssertFalse(keepOpen.isEnabled)
+            revealReceiptDraftHint(hint, towardEarlierRows: false)
+            assertReceiptButton(close, isEnabled: false)
+            assertReceiptButton(keepOpen, isEnabled: false)
         }
 
-        let status = element("case.detail.status").firstMatch
+        let status = app.buttons["case.detail.status"]
         for _ in 0..<8 where !status.isHittable { app.swipeUp() }
         XCTAssertTrue(status.isHittable)
         status.tap()
@@ -315,7 +312,7 @@ final class CaseProofPopulatedUITests: XCTestCase {
         for _ in 0..<8 where !patientID.isHittable { app.swipeDown() }
         XCTAssertTrue(patientID.isHittable)
         patientID.tap()
-        patientID.typeText("9")
+        patientID.typeText("9\n")
         XCTAssertNotEqual(patientID.value as? String, "SYNTHETIC, S0003")
         assertReceiptActionsDisabled()
 
@@ -334,8 +331,8 @@ final class CaseProofPopulatedUITests: XCTestCase {
         for _ in 0..<8 where !awaitingReceipt.isHittable { app.swipeUp() }
         XCTAssertTrue(awaitingReceipt.isHittable)
         for _ in 0..<4 where !keepOpen.isHittable { app.swipeUp() }
-        XCTAssertTrue(close.isEnabled)
-        XCTAssertTrue(keepOpen.isEnabled)
+        assertReceiptButton(close, isEnabled: true)
+        assertReceiptButton(keepOpen, isEnabled: true)
         XCTAssertFalse(hint.exists)
     }
 
@@ -355,8 +352,7 @@ final class CaseProofPopulatedUITests: XCTestCase {
         keepOpen.tap()
 
         let close = app.buttons["Close received case"]
-        XCTAssertTrue(close.waitForExistence(timeout: 5))
-        XCTAssertTrue(close.isEnabled)
+        assertReceiptButton(close, isEnabled: true)
         let notes = app.textViews["case.detail.notes"]
         for _ in 0..<12 where !notes.isHittable { app.swipeUp() }
         XCTAssertTrue(notes.isHittable)
@@ -366,16 +362,13 @@ final class CaseProofPopulatedUITests: XCTestCase {
         let editedNotes = notes.value as? String
         XCTAssertTrue(editedNotes?.contains(addition) == true)
 
-        let hint = app.staticTexts["Save or discard your changes first"]
-        for _ in 0..<12 where !hint.isHittable { app.swipeDown() }
-        XCTAssertTrue(hint.isHittable)
-        XCTAssertTrue(close.exists)
-        XCTAssertFalse(close.isEnabled)
+        let hint = app.staticTexts["case.detail.receiptDraftHint"]
+        revealReceiptDraftHint(hint, towardEarlierRows: true)
+        assertReceiptButton(close, isEnabled: false)
 
         detail.buttons["Save"].tap()
-        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: close)
-        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 5), .completed)
-        for _ in 0..<4 where !close.isHittable { app.swipeUp() }
+        assertReceiptButton(close, isEnabled: true)
+        for _ in 0..<4 where !close.isHittable { app.swipeDown() }
         XCTAssertTrue(close.isHittable)
         close.tap()
 
@@ -412,7 +405,7 @@ final class CaseProofPopulatedUITests: XCTestCase {
         provider.typeText(" Revised\n")
         let draftProvider = provider.value as? String
         XCTAssertTrue(draftProvider?.hasSuffix(" Revised") == true)
-        let direction = element("case.detail.direction").firstMatch
+        let direction = app.buttons["case.detail.direction"]
         for _ in 0..<4 where !direction.isHittable { app.swipeUp() }
         XCTAssertTrue(direction.isHittable)
         direction.tap()
@@ -448,15 +441,15 @@ final class CaseProofPopulatedUITests: XCTestCase {
         for _ in 0..<8 where !notes.isHittable { app.swipeUp() }
         XCTAssertTrue(notes.isHittable)
         XCTAssertEqual(notes.value as? String, draftNotes)
-        let status = element("case.detail.status").firstMatch
+        let status = app.buttons["case.detail.status"]
         for _ in 0..<12 where !status.isHittable { app.swipeDown() }
         XCTAssertTrue(status.isHittable)
-        XCTAssertEqual(status.value as? String, "rework")
+        assertDetailPickerSelection(status, title: "Status", selection: "rework")
 
         save.tap()
         XCTAssertTrue(alert.waitForExistence(timeout: 5))
         alert.buttons["Reload latest"].tap()
-        XCTAssertEqual(status.value as? String, "completed")
+        assertDetailPickerSelection(status, title: "Status", selection: "completed")
         let completion = element("case.detail.completedDate").firstMatch
         for _ in 0..<8 where !completion.isHittable { app.swipeUp() }
         XCTAssertTrue(completion.isHittable)
@@ -506,16 +499,16 @@ final class CaseProofPopulatedUITests: XCTestCase {
         let draftProvider = provider.value as? String
         XCTAssertNotEqual(draftProvider, originalProvider)
 
-        let direction = element("case.detail.direction").firstMatch
+        let direction = app.buttons["case.detail.direction"]
         for _ in 0..<4 where !direction.isHittable { app.swipeUp() }
         XCTAssertTrue(direction.isHittable)
         direction.tap()
         app.buttons["Outgoing"].tap()
 
-        let status = element("case.detail.status").firstMatch
+        let status = app.buttons["case.detail.status"]
         for _ in 0..<8 where !status.isHittable { app.swipeUp() }
         XCTAssertTrue(status.isHittable)
-        XCTAssertEqual(status.value as? String, "at Lab")
+        assertDetailPickerSelection(status, title: "Status", selection: "at Lab")
         detail.buttons["Save"].tap()
         let failed = app.alerts["Save failed"]
         XCTAssertTrue(failed.waitForExistence(timeout: 5))
@@ -523,7 +516,7 @@ final class CaseProofPopulatedUITests: XCTestCase {
             format: "label BEGINSWITH %@", "Failed to save case:"
         )).firstMatch.exists)
         failed.buttons["OK"].tap()
-        XCTAssertEqual(status.value as? String, "at Lab")
+        assertDetailPickerSelection(status, title: "Status", selection: "at Lab")
 
         let addPhoto = app.buttons["Add synthetic case photo"]
         for _ in 0..<12 where !addPhoto.isHittable { app.swipeUp() }
@@ -536,7 +529,7 @@ final class CaseProofPopulatedUITests: XCTestCase {
         XCTAssertFalse(app.alerts["Photo save failed"].exists)
         for _ in 0..<12 where !status.isHittable { app.swipeDown() }
         XCTAssertTrue(status.isHittable)
-        XCTAssertEqual(status.value as? String, "at Lab")
+        assertDetailPickerSelection(status, title: "Status", selection: "at Lab")
         for _ in 0..<8 where !provider.isHittable { app.swipeDown() }
         XCTAssertTrue(provider.isHittable)
         XCTAssertEqual(provider.value as? String, draftProvider)
@@ -549,10 +542,10 @@ final class CaseProofPopulatedUITests: XCTestCase {
         XCTAssertEqual(provider.value as? String, originalProvider)
         for _ in 0..<4 where !direction.isHittable { app.swipeUp() }
         XCTAssertTrue(direction.isHittable)
-        XCTAssertEqual(direction.value as? String, "Incoming")
+        assertDetailPickerSelection(direction, title: "Direction", selection: "Incoming")
         for _ in 0..<8 where !status.isHittable { app.swipeUp() }
         XCTAssertTrue(status.isHittable)
-        XCTAssertEqual(status.value as? String, "rework")
+        assertDetailPickerSelection(status, title: "Status", selection: "rework")
 
         let completion = element("case.detail.completedDate").firstMatch
         for _ in 0..<8 where !completion.isHittable { app.swipeUp() }
@@ -564,6 +557,38 @@ final class CaseProofPopulatedUITests: XCTestCase {
         for _ in 0..<12 where !addPhoto.isHittable { app.swipeUp() }
         XCTAssertTrue(addPhoto.isHittable)
         XCTAssertTrue(app.buttons["case.detail.photo.0"].exists)
+    }
+
+    private func revealReceiptDraftHint(_ hint: XCUIElement, towardEarlierRows: Bool) {
+        // Stay above the keyboard and use short drags to avoid skipping the Dates section.
+        let above = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.34))
+        let below = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.56))
+        let start = towardEarlierRows ? above : below
+        let end = towardEarlierRows ? below : above
+        for _ in 0..<12 {
+            if hint.exists && hint.isHittable { break }
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0)
+        }
+        XCTAssertTrue(hint.exists && hint.isHittable, app.debugDescription)
+    }
+
+    private func assertReceiptButton(_ button: XCUIElement, isEnabled: Bool) {
+        let state = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND enabled == %@", NSNumber(value: isEnabled)),
+            object: button
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [state], timeout: 5), .completed, button.debugDescription)
+    }
+
+    private func assertDetailPickerSelection(_ picker: XCUIElement, title: String, selection: String) {
+        // SwiftUI can report the selection in either the picker button's label or its value.
+        let selected = XCTNSPredicateExpectation(
+            predicate: NSPredicate(
+                format: "exists == true AND (label == %@ OR value == %@)", "\(title), \(selection)", selection
+            ),
+            object: picker
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed, picker.debugDescription)
     }
 
     private func requestSwipeDelete() -> XCUIElement {

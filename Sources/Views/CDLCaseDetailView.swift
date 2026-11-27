@@ -96,6 +96,7 @@ struct CDLCaseDetailView: View {
             auditSection
             overdueSection
         }
+        .scrollDismissesKeyboard(.immediately)
         .clinicScreenSurface()
         .navigationTitle(caseTitle)
         .toolbar {
@@ -371,6 +372,7 @@ struct CDLCaseDetailView: View {
                 .disabled(hasDraftEdits)
                 if hasDraftEdits {
                     Text("Save or discard your changes first")
+                        .accessibilityIdentifier("case.detail.receiptDraftHint")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

@@ -201,14 +201,38 @@ jobs:
           TEST_SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
         run: |
           set -euo pipefail
+
+          ui_log=build/test-logs/xcodebuild-ui-test.log
+          hang_sample=build/test-logs/hang-sample.txt
+          : > "$ui_log"
+          rm -f "$hang_sample" || true
+
+          # Capture the first idle timeout without delaying or failing the smoke tests.
+          (
+            trap '[[ -z "${diagnostic_pid:-}" ]] || kill "$diagnostic_pid" 2>/dev/null || true; exit 0' TERM
+            until grep -Fq 'App event loop idle notification not received' "$ui_log"; do
+              sleep 1 &
+              diagnostic_pid=$!
+              wait "$diagnostic_pid"
+            done
+            diagnostic_pid=
+            app_pid="$(pgrep -n -f '/ClinicCaseManagerAgent\.app/[^/[:space:]]+([[:space:]]|$)' || true)"
+            sample "${app_pid:-ClinicCaseManagerAgent}" 5 -file "$hang_sample" &
+            diagnostic_pid=$!
+            wait "$diagnostic_pid" || true
+          ) >/dev/null 2>&1 &
+          watcher_pid=$!
+          trap 'kill "$watcher_pid" 2>/dev/null || true; wait "$watcher_pid" 2>/dev/null || true' EXIT
+
           xcodebuild \
             -project ClinicCaseManagerAgent.xcodeproj \
             -scheme ClinicCaseManagerAgentUITests \
             -destination "platform=iOS Simulator,id=${TEST_SIMULATOR_UDID}" \
             -derivedDataPath build/DerivedData \
             -resultBundlePath build/test-logs/ClinicCaseManagerAgentUITests.xcresult \
+            -test-timeouts-enabled YES \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            test 2>&1 | tee build/test-logs/xcodebuild-ui-test.log
+            test 2>&1 | tee "$ui_log"
 
       - name: Upload test logs
         if: failure() && steps.checkout.outcome == 'success'

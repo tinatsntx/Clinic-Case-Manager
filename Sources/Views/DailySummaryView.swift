@@ -317,7 +317,7 @@ struct DailySummaryView: View {
                 .accessibilityIdentifier("reports.sectionPicker")
 
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 24) {
                         switch selectedPage {
                         case .overview:
                             overviewPage
@@ -971,16 +971,20 @@ struct DailySummaryView: View {
     @ViewBuilder
     private func doctorReportLaunchLabel(_ title: String, isLaunching: Bool) -> some View {
         HStack(spacing: 6) {
-            if isLaunching {
-                ProgressView()
-                    .controlSize(.mini)
-            }
-            if !isLaunching {
-                Image(systemName: "envelope")
-                    .accessibilityHidden(true)
-            }
-            Text(isLaunching ? "Opening..." : title)
+            Image(systemName: "envelope")
+                .opacity(isLaunching ? 0 : 1)
+                .overlay {
+                    if isLaunching {
+                        ProgressView()
+                            .controlSize(.mini)
+                    }
+                }
+                .accessibilityHidden(true)
+            Text(title)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(isLaunching ? Text("Opening…") : Text(""))
     }
 
     /// Marks the tapped button as busy, then does the contact backfill and sheet

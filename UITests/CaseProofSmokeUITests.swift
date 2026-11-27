@@ -660,6 +660,7 @@ final class CaseProofPopulatedUITests: XCTestCase {
     // Photos default on for users; UI test launches force them off so no
     // synthetic run can attach anything.
     func testDoctorReportCasePhotoToggleIsForcedOffInUITests() {
+        executionTimeAllowance = 60
         switchTab(named: "Reports", navigationTitle: "Reports")
         let picker = app.segmentedControls["reports.sectionPicker"]
         XCTAssertTrue(picker.waitForExistence(timeout: 10))

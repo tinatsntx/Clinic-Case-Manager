@@ -12,6 +12,11 @@ export interface OidcHandlers {
   signIn(): Promise<void>;
   completeSignIn(): Promise<OidcLoginResult>;
   signOut(): Promise<void>;
+  subscribeToRenewal?(
+    accessToken: string,
+    onRenewed: (result: OidcLoginResult) => void,
+    onSessionLost: () => void
+  ): () => void;
 }
 
 let userManager: UserManager | null = null;
@@ -51,5 +56,37 @@ export const defaultOidcHandlers: OidcHandlers = {
   },
   async signOut() {
     await getUserManager().removeUser();
+  },
+  subscribeToRenewal(accessToken, onRenewed, onSessionLost) {
+    const manager = getUserManager();
+    // Capture the OIDC identity associated with the active token before a
+    // renewal replaces the manager's stored user. Backend actor IDs can differ from sub.
+    const currentUser = manager.getUser().catch(() => null);
+    let subscribed = true;
+
+    const unsubscribe = [
+      // Both silent iframe and refresh-token sign-in raise UserLoaded on success.
+      manager.events.addUserLoaded(async (user) => {
+        const current = await currentUser;
+        if (!subscribed) return;
+        if (
+          !current || current.access_token !== accessToken ||
+          !current.profile.sub || !current.profile.iss ||
+          current.profile.sub !== user.profile.sub || current.profile.iss !== user.profile.iss
+        ) {
+          onSessionLost();
+          return;
+        }
+        onRenewed(resultFromUser(user));
+      }),
+      manager.events.addSilentRenewError(onSessionLost),
+      manager.events.addUserUnloaded(onSessionLost),
+      manager.events.addAccessTokenExpired(onSessionLost)
+    ];
+
+    return () => {
+      subscribed = false;
+      unsubscribe.forEach((remove) => remove());
+    };
   }
 };

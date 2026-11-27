@@ -1,10 +1,11 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { User, UserManager } from "oidc-client-ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { ApiError, createApiClient, type ApiClient } from "../api/client";
 import * as apiModule from "../api/client";
-import * as authContext from "../auth/AuthContext";
+import { defaultOidcHandlers } from "../auth/oidc";
 import { CDL_TURNAROUND_SETTINGS_STORAGE_KEY } from "../domain/cdlTurnaroundPolicy";
 import type {
   CaseProofAccountScope,
@@ -783,6 +784,50 @@ describe("Clinic Case Manager web app", () => {
       vi.setSystemTime(startTime);
     });
 
+    function oidcUser({
+      subject = session.userId,
+      issuer = "https://synthetic.example.invalid",
+      accessToken = session.accessToken!,
+      expiresAt = session.expiresAt!
+    } = {}) {
+      return new User({
+        access_token: accessToken,
+        token_type: "Bearer",
+        expires_at: expiresAt,
+        profile: { sub: subject, iss: issuer, aud: "synthetic-web", exp: expiresAt, iat: startTime / 1000 }
+      });
+    }
+
+    async function installManager() {
+      let manager: UserManager | undefined;
+      const redirect = vi.spyOn(UserManager.prototype, "signinRedirect").mockImplementation(
+        async function (this: UserManager) { manager = this; }
+      );
+      try {
+        await defaultOidcHandlers.signIn();
+      } finally {
+        redirect.mockRestore();
+      }
+      if (!manager) throw new Error("Expected the app's OIDC manager");
+      manager.stopSilentRenew();
+      await manager.storeUser(oidcUser());
+      return manager;
+    }
+
+    function renderManagedSession(api = makeApi({
+      me: vi.fn().mockResolvedValue({ id: session.userId, role: session.role, authMode: "oidc" })
+    })) {
+      sessionStorage.setItem(sessionKey, JSON.stringify(session));
+      return render(<App apiClient={api} authOptions={{ authMode: "oidc" }} />);
+    }
+
+    async function emitUserLoaded(manager: UserManager, user: User) {
+      await act(async () => {
+        await manager.storeUser(user);
+        await manager.getUser(true);
+      });
+    }
+
     function renderStaffSession(nextSession = session) {
       sessionStorage.setItem(sessionKey, JSON.stringify(nextSession));
       const oidcHandlers = {
@@ -854,46 +899,90 @@ describe("Clinic Case Manager web app", () => {
     });
 
     it("keeps the same clinic form and draft until the renewed deadline", async () => {
-      const RealAuthProvider = authContext.AuthProvider;
-      let updateSession: ReturnType<typeof authContext.useAuth>["updateSession"];
-      function SessionProbe() {
-        ({ updateSession } = authContext.useAuth());
-        return null;
-      }
-      const provider = vi.spyOn(authContext, "AuthProvider").mockImplementation(({ children, ...props }) => (
-        <RealAuthProvider {...props}>
-          <SessionProbe />
-          {children}
-        </RealAuthProvider>
-      ));
+      const manager = await installManager();
+      window.history.replaceState({}, "", "/cases/new");
+      renderManagedSession();
+      await flushReact();
+      const navigation = screen.getByRole("navigation", { name: "Primary" });
+      const patient = screen.getByLabelText("Patient identifier");
+      fireEvent.change(patient, { target: { value: "FICTION, F1234" } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+      const renewed = oidcUser({ accessToken: "synthetic-renewed-token", expiresAt: startTime / 1000 + 120 });
+      await emitUserLoaded(manager, renewed);
 
-      try {
-        window.history.replaceState({}, "", "/cases/new");
-        renderStaffSession();
+      await act(async () => { await vi.advanceTimersByTimeAsync(115_999); });
+      expect(screen.getByRole("navigation", { name: "Primary" })).toBe(navigation);
+      expect(screen.getByLabelText("Patient identifier")).toBe(patient);
+      expect(patient).toHaveValue("FICTION, F1234");
+      expect(JSON.parse(sessionStorage.getItem(sessionKey)!)).toMatchObject({
+        accessToken: renewed.access_token,
+        expiresAt: renewed.expires_at
+      });
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expectSignedOut();
+      expect(await manager.getUser()).toBeNull();
+    });
+
+    it.each([
+      ["subject", { subject: "synthetic-other-account" }],
+      ["issuer", { issuer: "https://different.example.invalid" }]
+    ])("locks immediately when renewal changes the OIDC %s", async (_claim, changes) => {
+      const manager = await installManager();
+      renderManagedSession();
+      await flushReact();
+      expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
+
+      await emitUserLoaded(manager, oidcUser({
+        ...changes,
+        accessToken: "synthetic-other-account-token",
+        expiresAt: startTime / 1000 + 120
+      }));
+
+      expectSignedOut();
+      expect(await manager.getUser()).toBeNull();
+    });
+
+    it("locks if the backend verifies the renewed token for a different clinic account", async () => {
+      const manager = await installManager();
+      const me = vi.fn().mockResolvedValue({ id: "synthetic-other-clinic-user", role: "operator", authMode: "oidc" });
+      renderManagedSession(makeApi({ me }));
+      await flushReact();
+      expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
+
+      await emitUserLoaded(manager, oidcUser({
+        accessToken: "synthetic-other-clinic-token",
+        expiresAt: startTime / 1000 + 120
+      }));
+
+      expect(me).toHaveBeenCalledOnce();
+      expectSignedOut();
+      expect(await manager.getUser()).toBeNull();
+    });
+
+    it.each(["silent renew error", "user unloaded", "access token expired"])(
+      "locks immediately on the manager's %s event",
+      async (event) => {
+        const manager = await installManager();
+        renderManagedSession();
         await flushReact();
-        const navigation = screen.getByRole("navigation", { name: "Primary" });
-        const patient = screen.getByLabelText("Patient identifier");
-        fireEvent.change(patient, { target: { value: "FICTION, F1234" } });
-        await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
-        act(() => {
-          updateSession({
-            ...session,
-            accessToken: "synthetic-renewed-token",
-            expiresAt: startTime / 1000 + 10
-          });
+        expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
+
+        await act(async () => {
+          if (event === "silent renew error") {
+            await manager.events._raiseSilentRenewError(new Error("Synthetic renewal failure"));
+          } else if (event === "user unloaded") {
+            await manager.removeUser();
+          } else {
+            await manager.events.load(oidcUser({ expiresAt: startTime / 1000 }), false);
+            await vi.advanceTimersByTimeAsync(1000);
+          }
         });
 
-        await act(async () => { await vi.advanceTimersByTimeAsync(5999); });
-        expect(screen.getByRole("navigation", { name: "Primary" })).toBe(navigation);
-        expect(screen.getByLabelText("Patient identifier")).toBe(patient);
-        expect(patient).toHaveValue("FICTION, F1234");
-
-        await act(async () => { await vi.advanceTimersByTimeAsync(1); });
         expectSignedOut();
-      } finally {
-        provider.mockRestore();
+        expect(await manager.getUser()).toBeNull();
       }
-    });
+    );
   });
 
   it("uses backend-confirmed /v1/me role for OIDC permissions", async () => {

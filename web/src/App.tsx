@@ -3,7 +3,7 @@ import { ShieldCheck } from "lucide-react";
 import { ApiError, createApiClient, type ApiClient } from "./api/client";
 import { AuthProvider, useAuth } from "./auth/AuthContext";
 import { ClinicSessionOwnership, useMountedOwnership } from "./auth/clinicSessionOwnership";
-import { defaultOidcHandlers, type OidcHandlers } from "./auth/oidc";
+import { defaultOidcHandlers, type OidcHandlers, type OidcLoginResult } from "./auth/oidc";
 import { Shell } from "./components/Shell";
 import { CaseProofTesterShell } from "./components/CaseProofTesterShell";
 import type {
@@ -1826,11 +1826,11 @@ function ClinicAccess({
 }
 
 function AppContent(props: AppContentProps) {
-  const { session, logout } = useAuth();
+  const { session, logout, updateSession } = useAuth();
   const [authError, setAuthError] = useState<string | null>(null);
   const [, setLocationVersion] = useState(0);
   const [outboxChanges] = useState(() => new EventTarget());
-  const { providedApiClient, authMode, devAuthEnabled } = props;
+  const { providedApiClient, authMode, devAuthEnabled, oidcHandlers } = props;
   const isCallback = authMode === "oidc" && window.location.pathname === "/auth/callback";
   const clientFor = useCallback(
     (nextSession: Session) =>
@@ -1852,35 +1852,79 @@ function AppContent(props: AppContentProps) {
   useLayoutEffect(() => {
     if (!session || isCallback) return;
     if (session.backendVerified) setAuthError(null);
-    if (session.expiresAt == null) return;
 
-    const expiresAtMs = session.expiresAt * 1000;
+    const activeSession = session;
+    const scopeKey = clinicScopeKey(activeSession);
     let timer: number | undefined;
+    let unsubscribeRenewal: (() => void) | undefined;
+    let stopped = false;
+    let latestRenewal = 0;
 
-    function stopWatchingExpiry() {
+    function stopWatchingSession() {
+      stopped = true;
       window.clearTimeout(timer);
       window.removeEventListener("focus", checkExpiry);
       document.removeEventListener("visibilitychange", checkExpiry);
+      unsubscribeRenewal?.();
+    }
+
+    function endSession() {
+      if (stopped) return;
+      stopWatchingSession();
+      setAuthError("Session expired. Sign in again.");
+      logout();
     }
 
     function checkExpiry() {
+      if (stopped || activeSession.expiresAt == null) return;
       window.clearTimeout(timer);
       // Recompute from the wall clock after sleep and after each capped timeout.
-      const remaining = expiresAtMs - Date.now();
+      const remaining = activeSession.expiresAt * 1000 - Date.now();
       if (remaining <= 0) {
-        stopWatchingExpiry();
-        setAuthError("Session expired. Sign in again.");
-        logout();
+        endSession();
         return;
       }
       timer = window.setTimeout(checkExpiry, Math.min(remaining, MAX_TIMEOUT_MS));
     }
 
-    window.addEventListener("focus", checkExpiry);
-    document.addEventListener("visibilitychange", checkExpiry);
-    checkExpiry();
-    return stopWatchingExpiry;
-  }, [isCallback, logout, session]);
+    function renewSession({ accessToken, expiresAt }: OidcLoginResult) {
+      if (stopped) return;
+      if (!accessToken || expiresAt == null || !Number.isFinite(expiresAt) || isExpired(activeSession)) {
+        endSession();
+        return;
+      }
+      if (accessToken === activeSession.accessToken && expiresAt === activeSession.expiresAt) return;
+
+      const renewal = ++latestRenewal;
+      const isCurrent = () => !stopped && renewal === latestRenewal;
+      void verifySession({ ...activeSession, accessToken, expiresAt, backendVerified: false }).then(
+        (verified) => {
+          if (!isCurrent()) return;
+          if (
+            isExpired(activeSession) || isExpired(verified) || verified.authMode !== "oidc" ||
+            clinicScopeKey(verified) !== scopeKey ||
+            (verified.role === "caseproof_tester") !== (activeSession.role === "caseproof_tester")
+          ) {
+            endSession();
+            return;
+          }
+          updateSession(verified);
+        },
+        () => { if (isCurrent()) endSession(); }
+      );
+    }
+
+    if (activeSession.expiresAt != null) {
+      window.addEventListener("focus", checkExpiry);
+      document.addEventListener("visibilitychange", checkExpiry);
+      checkExpiry();
+    }
+    if (!stopped && authMode === "oidc" && activeSession.authMode === "oidc" &&
+      activeSession.backendVerified && activeSession.accessToken) {
+      unsubscribeRenewal = oidcHandlers.subscribeToRenewal?.(activeSession.accessToken, renewSession, endSession);
+    }
+    return stopWatchingSession;
+  }, [authMode, isCallback, logout, oidcHandlers, session, updateSession, verifySession]);
 
   useEffect(() => {
     const handlePopState = () => setLocationVersion((value) => value + 1);

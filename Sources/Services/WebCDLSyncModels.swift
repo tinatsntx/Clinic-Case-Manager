@@ -308,6 +308,11 @@ struct WebCDLSyncRejectedChange: Codable, Equatable {
     var stableId: UUID?
     var operation: String?
     var error: String
+
+    var deniedArchiveStableId: UUID? {
+        guard operation == WebCDLSyncOperation.archive.rawValue, error == "insufficient_role" else { return nil }
+        return stableId
+    }
 }
 
 struct WebCDLSyncTombstone: Codable, Equatable {

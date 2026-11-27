@@ -122,6 +122,139 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         XCTAssertEqual(recorder.events.first?.stage, .transport)
     }
 
+    func testDeniedArchiveRestoresSameVersionWithoutPendingReviewOrEcho() async throws {
+        let context = ModelContext(try makeTwoWayContainer())
+        let missing = makeTwoWayCase(id: 41)
+        let key = missing.id.uuidString.lowercased()
+        let store = makeTwoWayStateStore()
+        var state = WebCDLSyncState.empty
+        state.lastPullCursor = "baseline"
+        state.perCaseServerSyncVersion[key] = 6
+        try store.save(state)
+
+        let client = TwoWayFakeWebCDLSyncClient()
+        client.pushResponseHandler = { request in
+            WebCDLSyncPushResponse(
+                serverTime: makeTwoWayDate(20),
+                accepted: [],
+                conflicts: [],
+                rejected: request.changes.filter { $0.operation == .archive }.map {
+                    WebCDLSyncRejectedChange(stableId: $0.stableId, operation: "archive", error: "insufficient_role")
+                },
+                nextCursor: nil
+            )
+        }
+        client.targetedPullHandler = { _ in
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(21),
+                nextCursor: "targeted-cursor-must-not-be-used",
+                hasMore: false,
+                cases: [WebCDLCaseSyncEnvelope(row: missing, sourceDeviceId: "web", syncVersion: 6, baseSyncVersion: 6)],
+                tombstones: []
+            )
+        }
+        let workflow = WebCDLSyncTwoWayWorkflow(
+            isEnabled: true,
+            clientId: "sample-iphone",
+            client: client,
+            stateStore: store,
+            improvementRecorder: CapturingImprovementEventRecorder()
+        )
+
+        let summary = try await workflow.sync(in: context, localCasesAreCompleteSnapshot: true)
+
+        XCTAssertEqual(client.pushRequests.flatMap(\.changes).map(\.operation), [.archive])
+        XCTAssertEqual(client.pullRequests.compactMap(\.stableIds), [[missing.id]])
+        XCTAssertEqual(summary.pulledCases, 1)
+        XCTAssertEqual(summary.pendingSummary.pushRejected, 0)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 0)
+        XCTAssertEqual(store.load().lastPullCursor, "baseline")
+        XCTAssertTrue(store.load().pendingItems.isEmpty)
+        XCTAssertTrue(store.load().pendingArchiveRestores.isEmpty)
+        XCTAssertNil(store.load().changeLedger[key]?.pendingOperation)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).map(\.id), [missing.id])
+
+        _ = try await workflow.sync(in: context, localCasesAreCompleteSnapshot: true)
+
+        XCTAssertEqual(client.pushRequests.flatMap(\.changes).map(\.operation), [.archive])
+        XCTAssertEqual(client.pullRequests.compactMap(\.stableIds), [[missing.id]])
+    }
+
+    func testLegacyArchiveDenialDoesNotRegenerateWhenTargetedPullFails() async throws {
+        let context = ModelContext(try makeTwoWayContainer())
+        let missing = makeTwoWayCase(id: 42)
+        let key = missing.id.uuidString.lowercased()
+        let archivedByAdmin = makeTwoWayCase(id: 43)
+        let archivedKey = archivedByAdmin.id.uuidString.lowercased()
+        context.insert(archivedByAdmin)
+        try context.save()
+        let originalRecord = WebCDLCaseSyncEnvelope.Record(row: archivedByAdmin)
+        let store = makeTwoWayStateStore()
+        var state = WebCDLSyncState.empty
+        state.lastPullCursor = "baseline"
+        state.perCaseServerSyncVersion = [key: 6, archivedKey: 6]
+        state.perCaseProjectionFingerprint[archivedKey] = WebCDLSyncProjection.fingerprint(for: originalRecord)
+        state.perCaseLocalOnlyFingerprint[archivedKey] = WebCDLSyncLocalOnlyProjection.fingerprint(for: archivedByAdmin)
+        state.pendingItems = [.rejectedPush(
+            WebCDLSyncRejectedChange(stableId: missing.id, operation: "archive", error: "insufficient_role")
+        )]
+        state.changeLedger[key] = WebCDLSyncChangeLedgerEntry(
+            stableId: missing.id,
+            pendingOperation: .archive,
+            lastErrorReason: "insufficient_role",
+            conflictState: .rejected
+        )
+        try store.save(state)
+
+        let client = TwoWayFakeWebCDLSyncClient()
+        client.targetedPullHandler = { _ in throw URLError(.notConnectedToInternet) }
+        client.pullResponses = [WebCDLSyncPullResponse(
+            serverTime: makeTwoWayDate(21),
+            nextCursor: "after-admin-archive",
+            hasMore: false,
+            cases: [],
+            tombstones: [WebCDLSyncTombstone(
+                stableId: archivedByAdmin.id,
+                syncVersion: 7,
+                updatedAt: makeTwoWayDate(21),
+                deletedAt: makeTwoWayDate(21)
+            )]
+        )]
+        let workflow = WebCDLSyncTwoWayWorkflow(
+            isEnabled: true,
+            clientId: "sample-iphone",
+            client: client,
+            stateStore: store,
+            improvementRecorder: CapturingImprovementEventRecorder()
+        )
+
+        let summary = try await workflow.sync(in: context, localCasesAreCompleteSnapshot: true)
+
+        XCTAssertEqual(summary.pulledTombstones, 1)
+        XCTAssertTrue(store.load().pendingItems.isEmpty)
+        XCTAssertEqual(store.load().pendingArchiveRestores, [missing.id])
+        XCTAssertNil(store.load().changeLedger[key])
+        XCTAssertEqual(store.load().lastPullCursor, "after-admin-archive")
+        XCTAssertTrue(client.pushRequests.flatMap(\.changes).isEmpty)
+        XCTAssertTrue(try context.fetch(FetchDescriptor<CDLCaseLog>()).isEmpty)
+
+        client.targetedPullHandler = { _ in
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(22),
+                nextCursor: nil,
+                hasMore: false,
+                cases: [WebCDLCaseSyncEnvelope(row: missing, sourceDeviceId: "web", syncVersion: 6, baseSyncVersion: 6)],
+                tombstones: []
+            )
+        }
+        _ = try await workflow.sync(in: context, localCasesAreCompleteSnapshot: true)
+
+        XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).map(\.id), [missing.id])
+        XCTAssertEqual(client.pullRequests.compactMap(\.stableIds), [[missing.id], [missing.id]])
+        XCTAssertTrue(client.pushRequests.flatMap(\.changes).isEmpty)
+        XCTAssertTrue(store.load().pendingArchiveRestores.isEmpty)
+    }
+
     func testWorkflowAppliesServerArchiveBeforePushCycleAndDoesNotEchoItBack() async throws {
         let container = try makeTwoWayContainer()
         let context = ModelContext(container)
@@ -1176,6 +1309,7 @@ private final class TwoWayFakeWebCDLSyncClient: WebCDLSyncClienting {
     var pushRequests: [WebCDLSyncPushRequest] = []
     var pullResponses: [WebCDLSyncPullResponse] = []
     var pullError: Error?
+    var targetedPullHandler: (([UUID]) throws -> WebCDLSyncPullResponse)?
     var pushResponseHandler: ((WebCDLSyncPushRequest) -> WebCDLSyncPushResponse)?
     var pushResponse = WebCDLSyncPushResponse(
         serverTime: makeTwoWayDate(1),
@@ -1188,6 +1322,9 @@ private final class TwoWayFakeWebCDLSyncClient: WebCDLSyncClienting {
     func pull(_ request: WebCDLSyncPullRequest) async throws -> WebCDLSyncPullResponse {
         pullRequests.append(request)
         if let pullError { throw pullError }
+        if let stableIds = request.stableIds, let targetedPullHandler {
+            return try targetedPullHandler(stableIds)
+        }
         if !pullResponses.isEmpty {
             return pullResponses.removeFirst()
         }

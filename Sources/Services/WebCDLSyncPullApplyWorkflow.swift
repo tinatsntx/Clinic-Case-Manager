@@ -35,10 +35,16 @@ struct WebCDLSyncPullApplyWorkflow {
             return .disabled()
         }
 
+        let restored = try await WebCDLSyncConflictResolutionService(
+            clientId: clientId,
+            client: client,
+            stateStore: stateStore,
+            now: now
+        ).restoreDeniedArchives(in: context)
         var pagesPulled = 0
-        var pulledCases = 0
+        var pulledCases = restored
         var pulledTombstones = 0
-        var accepted = 0
+        var accepted = restored
         var conflicts = 0
         var rejected = 0
         var pendingSummary = WebCDLSyncPendingSummary.empty

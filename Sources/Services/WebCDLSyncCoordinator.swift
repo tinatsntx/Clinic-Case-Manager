@@ -185,6 +185,7 @@ struct WebCDLSyncCoordinator {
             postPushPendingChanges = 0
             safeCursor = state.lastPullCursor
         }
+        let reviewRejections = pushResponse.rejected.filter { $0.deniedArchiveStableId == nil }
         let pushPendingSummary = WebCDLSyncPendingSummary(
             pulledChangesNeedingApply: 0,
             conflictingPulledChanges: 0,
@@ -195,10 +196,10 @@ struct WebCDLSyncCoordinator {
             additionalPullPages: 0,
             postPushServerChanges: postPushPendingChanges,
             pushConflicts: pushResponse.conflicts.count,
-            pushRejected: pushResponse.rejected.count
+            pushRejected: reviewRejections.count
         )
         let pushPendingItems = pushResponse.conflicts.map(WebCDLSyncPendingItem.pushConflict) +
-            pushResponse.rejected.map(WebCDLSyncPendingItem.rejectedPush) +
+            reviewRejections.map(WebCDLSyncPendingItem.rejectedPush) +
             postPushPendingItems(from: postPushPullResponse)
         var summary = WebCDLSyncSummary(
             status: .synced,
@@ -383,6 +384,7 @@ struct WebCDLSyncCoordinator {
             postPushPendingChanges = 0
             safeCursor = state.lastPullCursor
         }
+        let reviewRejections = pushResponse.rejected.filter { $0.deniedArchiveStableId == nil }
         let pushPendingSummary = WebCDLSyncPendingSummary(
             pulledChangesNeedingApply: 0,
             conflictingPulledChanges: 0,
@@ -393,10 +395,10 @@ struct WebCDLSyncCoordinator {
             additionalPullPages: 0,
             postPushServerChanges: postPushPendingChanges,
             pushConflicts: pushResponse.conflicts.count,
-            pushRejected: pushResponse.rejected.count
+            pushRejected: reviewRejections.count
         )
         let pushPendingItems = pushResponse.conflicts.map(WebCDLSyncPendingItem.pushConflict) +
-            pushResponse.rejected.map(WebCDLSyncPendingItem.rejectedPush) +
+            reviewRejections.map(WebCDLSyncPendingItem.rejectedPush) +
             postPushPendingItems(from: postPushPullResponse)
         var summary = WebCDLSyncSummary(
             status: .synced,
@@ -531,7 +533,8 @@ struct WebCDLSyncCoordinator {
         pendingPulledChanges: Int
     ) async throws -> WebCDLSyncPullResponse? {
         guard pendingPulledChanges == 0,
-              pushResponse.conflicts.isEmpty else {
+              pushResponse.conflicts.isEmpty,
+              !pushResponse.rejected.contains(where: { $0.deniedArchiveStableId != nil }) else {
             return nil
         }
         guard !pushResponse.accepted.isEmpty else {

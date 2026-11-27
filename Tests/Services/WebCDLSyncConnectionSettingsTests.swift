@@ -4,6 +4,93 @@ import XCTest
 
 @MainActor
 final class WebCDLSyncConnectionSettingsTests: XCTestCase {
+    @MainActor
+    func testCaseDeletionRequiresVerifiedAdminForConnectedPhonesEvenWhilePaused() async {
+        for role in ["admin", "operator", "viewer", "unknown"] {
+            let httpClient = MemoryWebCDLSyncHTTPClient(
+                statusCode: 200,
+                body: """
+                {"id":"synthetic-staff","role":"\(role)","authMode":"oidc"}
+                """
+            )
+            let settings = WebCDLSyncConnectionSettings(
+                defaults: makeDefaults(),
+                tokenStore: MemoryWebCDLSyncTokenStore(),
+                oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(),
+                syncHTTPClient: httpClient,
+                syncFeatureEnabled: true
+            )
+            XCTAssertTrue(settings.canDeleteCDLCase)
+            settings.accountIdentifier = "synthetic-staff"
+            settings.bearerToken = "sample-token"
+            XCTAssertTrue(settings.isPaused)
+            XCTAssertFalse(settings.canDeleteCDLCase)
+
+            await settings.refreshArchiveRole()
+
+            XCTAssertEqual(settings.canDeleteCDLCase, role == "admin")
+            XCTAssertEqual(httpClient.requests.count, 1)
+            settings.accountIdentifier = "other-synthetic-staff"
+            XCTAssertFalse(settings.canDeleteCDLCase)
+            settings.accountIdentifier = "synthetic-staff"
+            settings.bearerToken = "sample-replacement-token"
+            XCTAssertFalse(settings.canDeleteCDLCase)
+        }
+    }
+
+    @MainActor
+    func testPausedAdminCanVerifyRoleWithAnExpiredRefreshableSession() async {
+        let sessionStore = MemoryWebCDLSyncOIDCSessionStore(initialSession: WebCDLSyncOIDCTokenSession(
+            accessToken: "expired-sample-token",
+            refreshToken: "sample-refresh-token",
+            expiresAt: Date(timeIntervalSince1970: 100),
+            tokenType: "Bearer",
+            scope: nil
+        ))
+        let authenticator = FakeWebCDLSyncOIDCAuthenticator()
+        authenticator.refreshedSession = WebCDLSyncOIDCTokenSession(
+            accessToken: "fresh-sample-token",
+            refreshToken: "sample-rotated-token",
+            expiresAt: Date(timeIntervalSince1970: 10_000),
+            tokenType: "Bearer",
+            scope: nil
+        )
+        let httpClient = MemoryWebCDLSyncHTTPClient(
+            statusCode: 200,
+            body: """
+            {"id":"synthetic-admin","role":"admin","authMode":"oidc"}
+            """
+        )
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: makeDefaults(),
+            tokenStore: MemoryWebCDLSyncTokenStore(),
+            oidcSessionStore: sessionStore,
+            oidcAuthenticator: authenticator,
+            syncHTTPClient: httpClient,
+            now: { Date(timeIntervalSince1970: 1_000) },
+            syncFeatureEnabled: true
+        )
+        settings.accountIdentifier = "synthetic-admin"
+
+        await settings.refreshArchiveRole()
+
+        XCTAssertEqual(httpClient.requests.first?.value(forHTTPHeaderField: "Authorization"), "Bearer fresh-sample-token")
+        XCTAssertTrue(settings.isPaused)
+        XCTAssertTrue(settings.canDeleteCDLCase)
+    }
+
+    func testCaseDeletionStaysAvailableWithSyncDisabled() {
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: makeDefaults(),
+            tokenStore: MemoryWebCDLSyncTokenStore(),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(),
+            syncFeatureEnabled: false
+        )
+        settings.accountIdentifier = "synthetic-staff"
+        settings.bearerToken = "sample-token"
+        XCTAssertTrue(settings.canDeleteCDLCase)
+    }
+
     func testFeatureGateDefaultsOnForLiveSyncControls() {
         XCTAssertTrue(WebCDLSyncFeature.isEnabled)
     }

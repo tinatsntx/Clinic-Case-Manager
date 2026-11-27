@@ -87,6 +87,14 @@ struct WebCDLSyncApplyPlanner {
         let key = stableId.uuidString.lowercased()
         let serverSyncVersion = caseRecord.sync.syncVersion
         let localBaseSyncVersion = state.perCaseServerSyncVersion[key]
+        if localByStableId[key] == nil, state.pendingArchiveRestores.contains(stableId) {
+            plan.inserts.append(WebCDLSyncPulledCaseChange(
+                stableId: stableId,
+                serverSyncVersion: serverSyncVersion,
+                caseRecord: caseRecord
+            ))
+            return
+        }
 
         if let localBaseSyncVersion, serverSyncVersion <= localBaseSyncVersion {
             plan.noops.append(WebCDLSyncApplyNoop(

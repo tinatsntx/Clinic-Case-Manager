@@ -358,6 +358,69 @@ struct WebCDLSyncConflictResolutionService {
         return latestResponse
     }
 
+    // A targeted pull can omit a case that is still behind the server's sync fence.
+    // Keep its ID queued until the server supplies a record or tombstone.
+    @discardableResult
+    func restoreDeniedArchives(in context: ModelContext) async throws -> Int {
+        let snapshot = stateStore.load()
+        let ids = snapshot.pendingArchiveRestores.sorted { $0.uuidString < $1.uuidString }
+        guard !ids.isEmpty else { return 0 }
+        var cases: [WebCDLCaseSyncEnvelope] = []
+        var tombstones: [WebCDLSyncTombstone] = []
+        var foundKeys: Set<String> = []
+        do {
+            _ = try await pullTargetedCases(
+                ids,
+                state: snapshot,
+                allCases: &cases,
+                allTombstones: &tombstones,
+                foundKeys: &foundKeys
+            )
+        } catch {
+            try Task.checkCancellation()
+            // Keep the recovery queued and let the ordinary sync feed proceed.
+            return 0
+        }
+
+        var state = stateStore.load()
+        let localRows = try Self.localRowsByStableId(in: context)
+        var rowsToInsert: [CDLCaseLog] = []
+        for record in cases {
+            let id = record.sync.stableId
+            guard state.pendingArchiveRestores.remove(id) != nil else { continue }
+            let change = WebCDLSyncPulledCaseChange(
+                stableId: id,
+                serverSyncVersion: record.sync.syncVersion,
+                caseRecord: record
+            )
+            if let existing = localRows[Self.key(for: id)] {
+                // A prior save or local action may have restored the row during the pull.
+                // Preserve its edits and let normal sync compare them against the baseline.
+                if WebCDLCaseSyncEnvelope.Record(row: existing) == record.record {
+                    markWebCaseResolved(change, localRow: existing, state: &state)
+                }
+                continue
+            }
+            let row = try WebCDLSyncLocalCaseMapper.makeLocalCase(from: change)
+            markWebCaseResolved(change, localRow: row, state: &state)
+            rowsToInsert.append(row)
+        }
+        for tombstone in tombstones {
+            let id = tombstone.stableId
+            guard state.pendingArchiveRestores.remove(id) != nil else { continue }
+            if localRows[Self.key(for: id)] == nil {
+                removeSidecar(for: id, state: &state)
+            }
+        }
+
+        guard !foundKeys.isEmpty else { return 0 }
+        for row in rowsToInsert {
+            context.insert(row)
+        }
+        try persist(context: context, state: state)
+        return rowsToInsert.count
+    }
+
     private func useIPhoneVersion(
         stableId: UUID,
         in context: ModelContext
@@ -454,6 +517,23 @@ struct WebCDLSyncConflictResolutionService {
 
         if let rejected = response.rejected.first(where: { $0.stableId == stableId }) {
             WebCDLSyncChangeLedger.markRejected(rejected, in: &state, at: attemptedAt)
+            if rejected.deniedArchiveStableId != nil {
+                state.pendingItems = removingPendingItem(for: stableId, from: state.pendingItems)
+                try stateStore.save(state)
+                try await restoreDeniedArchives(in: context)
+                let restored = stateStore.load()
+                let stillQueued = restored.pendingArchiveRestores.contains(stableId)
+                return WebCDLSyncConflictResolutionResult(
+                    outcome: stillQueued ? .needsFreshPull : .resolvedUsingWeb,
+                    message: stillQueued
+                        ? "This account cannot delete the case. Sync will retry checking the web copy."
+                        : "This account cannot delete the case. The web version was kept.",
+                    pendingItemsRemaining: restored.pendingItems.count,
+                    accepted: 0,
+                    conflicts: 0,
+                    rejected: response.rejected.count
+                )
+            }
             state.pendingItems = replacePendingItem(for: stableId, with: .rejectedPush(rejected), in: state.pendingItems)
             state.lastSyncSummary = makeResolutionSummary(
                 state: state,

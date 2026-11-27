@@ -10,6 +10,7 @@ struct WebCDLSyncState: Codable, Equatable {
     var perCaseLocalOnlyFingerprint: [String: String]
     var changeLedger: [String: WebCDLSyncChangeLedgerEntry]
     var pendingItems: [WebCDLSyncPendingItem]
+    var pendingArchiveRestores: Set<UUID> = []
 
     static let empty = WebCDLSyncState(
         lastPullCursor: nil,
@@ -55,6 +56,7 @@ struct WebCDLSyncState: Codable, Equatable {
         case perCaseLocalOnlyFingerprint
         case changeLedger
         case pendingItems
+        case pendingArchiveRestores
     }
 
     init(from decoder: Decoder) throws {
@@ -86,6 +88,30 @@ struct WebCDLSyncState: Codable, Equatable {
             [WebCDLSyncPendingItem].self,
             forKey: .pendingItems
         ) ?? []
+        pendingArchiveRestores = try container.decodeIfPresent(
+            Set<UUID>.self,
+            forKey: .pendingArchiveRestores
+        ) ?? []
+
+        // Move denials saved by older clients out of the review and retry queues.
+        let legacyArchiveIds = pendingItems.compactMap { item -> UUID? in
+            guard item.operation == .archive, item.reason == "insufficient_role" else { return nil }
+            return item.stableId
+        } + changeLedger.values.compactMap { entry -> UUID? in
+            guard entry.pendingOperation == .archive, entry.lastErrorReason == "insufficient_role" else { return nil }
+            return entry.stableId
+        }
+        for id in Set(legacyArchiveIds) {
+            recordDeniedArchive(id)
+        }
+    }
+
+    mutating func recordDeniedArchive(_ id: UUID) {
+        pendingArchiveRestores.insert(id)
+        changeLedger.removeValue(forKey: id.uuidString.lowercased())
+        pendingItems.removeAll {
+            $0.stableId == id && $0.operation == .archive && $0.reason == "insufficient_role"
+        }
     }
 }
 

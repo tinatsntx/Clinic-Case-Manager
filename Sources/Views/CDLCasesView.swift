@@ -310,21 +310,18 @@ struct CDLCasesView: View {
                              }
                             .accessibilityIdentifier("cases.row.\(row.id.uuidString)")
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                // Keep the row visible until confirmation.
-                                Button {
-                                    pendingDeleteCaseIDs = [row.id]
-                                } label: {
-                                    Label("Delete", systemImage: "trash")
+                                if syncSettings.canDeleteCDLCase {
+                                    // Keep the row visible until confirmation.
+                                    Button {
+                                        pendingDeleteCaseIDs = [row.id]
+                                    } label: {
+                                        Label("Delete", systemImage: "trash")
+                                    }
+                                    .tint(.red)
                                 }
-                                .tint(.red)
                             }
                         }
-                        .onDelete { offsets in
-                            pendingDeleteCaseIDs = Set(offsets.compactMap { index in
-                                guard filteredRows.indices.contains(index) else { return nil }
-                                return filteredRows[index].id
-                            })
-                        }
+                        .onDelete(perform: syncSettings.canDeleteCDLCase ? requestCaseDeletion : nil)
                     }
                 }
             }
@@ -442,10 +439,13 @@ struct CDLCasesView: View {
             }
             .scrollDismissesKeyboard(.immediately)
         }
+        .task(id: syncSettings.archiveRoleScope) {
+            await syncSettings.refreshArchiveRole()
+        }
         .confirmationDialog(
             pendingDeleteCaseIDs.count == 1 ? "Delete this case?" : "Delete these cases?",
             isPresented: Binding(
-                get: { !pendingDeleteCaseIDs.isEmpty },
+                get: { syncSettings.canDeleteCDLCase && !pendingDeleteCaseIDs.isEmpty },
                 set: { if !$0 { pendingDeleteCaseIDs = [] } }
             ),
             titleVisibility: .automatic,
@@ -507,8 +507,16 @@ struct CDLCasesView: View {
         }
     }
 
+    private func requestCaseDeletion(at offsets: IndexSet) {
+        pendingDeleteCaseIDs = Set(offsets.compactMap { index in
+            guard filteredRows.indices.contains(index) else { return nil }
+            return filteredRows[index].id
+        })
+    }
+
     private func deleteCases(ids: Set<UUID>) {
         pendingDeleteCaseIDs = []
+        guard syncSettings.canDeleteCDLCase else { return }
         let rowsToDelete = rows.filter { ids.contains($0.id) }
         guard !rowsToDelete.isEmpty else { return }
 

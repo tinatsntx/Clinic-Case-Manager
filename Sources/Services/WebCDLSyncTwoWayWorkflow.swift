@@ -169,6 +169,7 @@ struct WebCDLSyncTwoWayWorkflow {
             coordinator: coordinator,
             localCasesAreCompleteSnapshot: localCasesAreCompleteSnapshot
         )
+        let restored = pushSummary.rejected > 0 ? try await resolver.restoreDeniedArchives(in: context) : 0
         var postPushAutomaticResolution = WebCDLSyncAutomaticConflictResolutionResult(
             attempted: 0,
             resolvedUsingIPhone: 0,
@@ -181,14 +182,14 @@ struct WebCDLSyncTwoWayWorkflow {
         }
         let summary = WebCDLSyncSummary(
             status: .synced,
-            pulledCases: pullSummary.pulledCases + pushSummary.pulledCases,
+            pulledCases: pullSummary.pulledCases + pushSummary.pulledCases + restored,
             pulledTombstones: pullSummary.pulledTombstones + pushSummary.pulledTombstones,
             pulledChangesPendingApply: postPushAutomaticResolution.pendingItemsRemaining,
             localCasesScanned: pushSummary.localCasesScanned,
             preparedLocalChanges: pushSummary.preparedLocalChanges,
             unsyncableLocalCasesNotSent: pushSummary.unsyncableLocalCasesNotSent,
             unchangedLocalCasesNotSent: pushSummary.unchangedLocalCasesNotSent,
-            accepted: pullSummary.accepted + pushSummary.accepted + automaticResolution.resolved + postPushAutomaticResolution.resolved,
+            accepted: pullSummary.accepted + pushSummary.accepted + restored + automaticResolution.resolved + postPushAutomaticResolution.resolved,
             conflicts: pullSummary.conflicts + pushSummary.conflicts,
             rejected: pullSummary.rejected + pushSummary.rejected,
             pendingSummary: pullSummary.pendingSummary.adding(pushSummary.pendingSummary),

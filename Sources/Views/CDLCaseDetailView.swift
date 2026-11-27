@@ -101,10 +101,12 @@ struct CDLCaseDetailView: View {
         .navigationTitle(caseTitle)
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
-                Button(role: .destructive) {
-                    showDeleteConfirm = true
-                } label: {
-                    Image(systemName: "trash")
+                if syncSettings.canDeleteCDLCase {
+                    Button(role: .destructive) {
+                        showDeleteConfirm = true
+                    } label: {
+                        Image(systemName: "trash")
+                    }
                 }
             }
             ToolbarItem(placement: .confirmationAction) {
@@ -134,8 +136,15 @@ struct CDLCaseDetailView: View {
                 .accessibilityIdentifier("case.detail.keyboardDone")
             }
         }
+        .task(id: syncSettings.archiveRoleScope) {
+            await syncSettings.refreshArchiveRole()
+        }
+        .onChange(of: syncSettings.canDeleteCDLCase) { _, canDelete in
+            if !canDelete { showDeleteConfirm = false }
+        }
         .confirmationDialog("Delete this case?", isPresented: $showDeleteConfirm) {
             Button("Delete Case", role: .destructive) {
+                guard syncSettings.canDeleteCDLCase else { return }
                 let stableId = row.id
                 let photoFiles = CasePhotoFileCleanupService.photoFilenames(of: row)
                 CDLCaseAuditService.log(action: "deleted", row: row, details: "Deleted case from detail screen")

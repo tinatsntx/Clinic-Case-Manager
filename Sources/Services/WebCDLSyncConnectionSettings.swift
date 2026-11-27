@@ -109,6 +109,13 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     @Published var completeSnapshotSyncApproved: Bool
     @Published var deviceRecordPushEnabled: Bool
     @Published private(set) var tokenStorageMessage: String?
+    @Published private var verifiedArchiveRole: (scope: ArchiveRoleScope, role: String, expiresAt: Date?)?
+
+    struct ArchiveRoleScope: Equatable {
+        let backendURL: String
+        let accountIdentifier: String
+        fileprivate let token: String
+    }
 
     private let defaults: UserDefaults
     private let tokenStore: WebCDLSyncSecureTokenStoring
@@ -196,6 +203,58 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
 
     var hasStoredToken: Bool {
         !bearerToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var archiveRoleScope: ArchiveRoleScope? {
+        guard syncFeatureEnabled, hasStoredToken else { return nil }
+        return ArchiveRoleScope(
+            backendURL: backendURL,
+            accountIdentifier: accountIdentifier,
+            token: bearerToken
+        )
+    }
+
+    var canDeleteCDLCase: Bool {
+        guard syncFeatureEnabled, hasStoredToken || completeSnapshotSyncApproved else { return true }
+        return currentArchiveRole == "admin"
+    }
+
+    private var currentArchiveRole: String? {
+        guard let verifiedArchiveRole, verifiedArchiveRole.scope == archiveRoleScope else { return nil }
+        if let expiresAt = verifiedArchiveRole.expiresAt, expiresAt <= now() { return nil }
+        return verifiedArchiveRole.role
+    }
+
+    @MainActor
+    func refreshArchiveRole() async {
+        guard let initialScope = archiveRoleScope,
+              !initialScope.accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              currentArchiveRole == nil else { return }
+        do {
+            guard let token = try await validAccessTokenForSync(),
+                  let scope = archiveRoleScope,
+                  scope.backendURL == initialScope.backendURL,
+                  scope.accountIdentifier == initialScope.accountIdentifier,
+                  scope.token == token else { return }
+            let expiresAt = archiveRoleExpiry(for: scope)
+            let client = try WebCDLSyncClient(
+                baseURLString: scope.backendURL,
+                httpClient: syncHTTPClient,
+                authTokenProvider: { scope.token }
+            )
+            let actor = try await client.me()
+            guard archiveRoleScope == scope, !Task.isCancelled else { return }
+            verifiedArchiveRole = (scope, actor.role, expiresAt)
+        } catch {
+            // Leave deletion unavailable until this connection's role can be verified.
+        }
+    }
+
+    private func archiveRoleExpiry(for scope: ArchiveRoleScope) -> Date? {
+        guard let session = try? oidcSessionStore.loadSession(), session.accessToken == scope.token else {
+            return nil
+        }
+        return session.expiresAt
     }
 
     var hasRefreshableOIDCSession: Bool {
@@ -355,6 +414,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         }
         let session = try await oidcAuthenticator.pollForToken(challenge: challenge)
         try saveOIDCSession(session)
+        verifiedArchiveRole = nil
         return session
     }
 
@@ -364,20 +424,32 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         guard syncFeatureEnabled else {
             throw WebCDLSyncConnectionError.backendIdentityVerificationFailed
         }
+        let originalBackendURL = backendURL
+        let originalAccount = accountIdentifier
+        guard let token = try await validAccessTokenForSync(),
+              let scope = archiveRoleScope,
+              scope.backendURL == originalBackendURL,
+              scope.accountIdentifier == originalAccount,
+              scope.token == token else {
+            throw WebCDLSyncConnectionError.backendIdentityVerificationFailed
+        }
+        let expiresAt = archiveRoleExpiry(for: scope)
         let client = try WebCDLSyncClient(
-            baseURLString: backendURL,
+            baseURLString: scope.backendURL,
             httpClient: syncHTTPClient,
-            authTokenProvider: {
-                try await self.validAccessTokenForSync()
-            }
+            authTokenProvider: { token }
         )
         let actor = try await client.me()
-        guard actor.authMode == "oidc",
+        guard archiveRoleScope == scope,
+              actor.authMode == "oidc",
               !actor.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw WebCDLSyncConnectionError.backendIdentityVerificationFailed
         }
         accountIdentifier = actor.id.trimmingCharacters(in: .whitespacesAndNewlines)
         try saveSettings()
+        if let verifiedScope = archiveRoleScope {
+            verifiedArchiveRole = (verifiedScope, actor.role, expiresAt)
+        }
         setCompleteSnapshotSyncApproved(true)
         resume()
         clearStoredSyncStatus()
@@ -471,11 +543,22 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
               !refreshToken.isEmpty else {
             return nil
         }
+        let initialBackendURL = backendURL
+        let initialAccount = accountIdentifier
+        let initialToken = bearerToken
+        func refreshIsCurrent() -> Bool {
+            backendURL == initialBackendURL &&
+                accountIdentifier == initialAccount &&
+                bearerToken == initialToken &&
+                (try? oidcSessionStore.loadSession()) == session
+        }
         do {
             let refreshed = try await oidcAuthenticator.refreshAccessToken(refreshToken: refreshToken)
+            guard refreshIsCurrent() else { throw WebCDLSyncConnectionError.backendIdentityVerificationFailed }
             try saveOIDCSession(refreshed)
             return refreshed.accessToken
         } catch WebCDLSyncOIDCDeviceCodeAuthError.sessionExpiredRequiresSignIn {
+            guard refreshIsCurrent() else { throw WebCDLSyncConnectionError.backendIdentityVerificationFailed }
             try? oidcSessionStore.deleteSession()
             try? tokenStore.deleteToken()
             bearerToken = ""
@@ -564,6 +647,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             ).clear()
         }
         bearerToken = ""
+        verifiedArchiveRole = nil
         isPaused = true
         let wasForegroundAutoSyncEnabled = foregroundAutoSyncEnabled
         foregroundAutoSyncEnabled = false

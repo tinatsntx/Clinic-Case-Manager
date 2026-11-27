@@ -120,6 +120,7 @@ enum WebCDLSyncChangeLedger {
         for row in localCases {
             let stableId = key(for: row.id)
             localCasesByStableId[stableId] = row
+            guard !state.pendingArchiveRestores.contains(row.id) else { continue }
             var entry = ledger[stableId] ?? WebCDLSyncChangeLedgerEntry(stableId: row.id)
             entry.lastKnownLocalUpdatedAt = row.updatedAt
             entry.lastKnownServerSyncVersion = state.perCaseServerSyncVersion[stableId]
@@ -189,7 +190,8 @@ enum WebCDLSyncChangeLedger {
             let localStableIds = Set(localCasesByStableId.keys)
             for (stableId, baseSyncVersion) in state.perCaseServerSyncVersion.sorted(by: { $0.key < $1.key }) {
                 guard !localStableIds.contains(stableId),
-                      let uuid = UUID(uuidString: stableId) else {
+                      let uuid = UUID(uuidString: stableId),
+                      !state.pendingArchiveRestores.contains(uuid) else {
                     continue
                 }
                 var entry = ledger[stableId] ?? WebCDLSyncChangeLedgerEntry(stableId: uuid)
@@ -391,7 +393,8 @@ enum WebCDLSyncChangeLedger {
         for stableId in state.changeLedger.keys.sorted() {
             guard var entry = ledger[stableId],
                   let operation = entry.pendingOperation,
-                  entry.conflictState == .none else {
+                  entry.conflictState == .none,
+                  !state.pendingArchiveRestores.contains(entry.stableId) else {
                 continue
             }
             if requireRetriableFailure {
@@ -552,6 +555,10 @@ enum WebCDLSyncChangeLedger {
     }
 
     static func markRejected(_ rejected: WebCDLSyncRejectedChange, in state: inout WebCDLSyncState, at attemptedAt: Date) {
+        if let id = rejected.deniedArchiveStableId {
+            state.recordDeniedArchive(id)
+            return
+        }
         guard let rejectedStableId = rejected.stableId else { return }
         let stableId = key(for: rejectedStableId)
         var entry = state.changeLedger[stableId] ?? WebCDLSyncChangeLedgerEntry(stableId: rejectedStableId)
@@ -572,6 +579,7 @@ enum WebCDLSyncChangeLedger {
         localRow _: CDLCaseLog,
         in state: inout WebCDLSyncState
     ) {
+        state.pendingArchiveRestores.remove(change.stableId)
         let stableId = key(for: change.stableId)
         var entry = state.changeLedger[stableId] ?? WebCDLSyncChangeLedgerEntry(stableId: change.stableId)
         entry.dirtySince = nil
@@ -588,6 +596,7 @@ enum WebCDLSyncChangeLedger {
     }
 
     static func markPulledTombstoneClean(_ change: WebCDLSyncPulledTombstoneChange, in state: inout WebCDLSyncState) {
+        state.pendingArchiveRestores.remove(change.stableId)
         state.changeLedger.removeValue(forKey: key(for: change.stableId))
     }
 

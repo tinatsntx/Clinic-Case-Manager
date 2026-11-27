@@ -274,6 +274,12 @@ struct WebCDLSyncManualActionRunner {
                 additionalDueUpsertStableIds: recoveredUpsertIdKeys,
                 preservingPendingItems: state.pendingItems
             )
+            try await WebCDLSyncConflictResolutionService(
+                clientId: config.accountIdentifier,
+                client: client,
+                stateStore: stateStore,
+                now: now
+            ).restoreDeniedArchives(in: context)
             try await uploadDashboardSnapshotAfterSyncIfSupported(
                 in: context,
                 client: client,

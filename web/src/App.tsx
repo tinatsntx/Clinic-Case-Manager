@@ -1283,6 +1283,12 @@ function ClinicAppContent({
     return <PublicPolicyPage kind={route.name} />;
   }
 
+  function clearHeldDraftFor(payload: CDLCaseSyncEnvelope) {
+    if (heldDraft.current?.scopeKey === scopeKey && heldDraft.current.record.id === payload.record.id) {
+      heldDraft.current = null;
+    }
+  }
+
   async function saveCase(payload: CDLCaseSyncEnvelope) {
     if (!ownsScope()) return false;
     setConflict(null);
@@ -1290,8 +1296,10 @@ function ClinicAppContent({
     setOutboxMessage(null);
     try {
       const saved = selectedCase ? await apiClient.updateCase(payload.record.id, payload) : await apiClient.createCase(payload);
+      // The server committed this edit even if the desk locked while the request was in flight,
+      // so it must never be offered again as an unsaved edit.
+      clearHeldDraftFor(payload);
       if (!ownsScope()) return true;
-      heldDraft.current = null;
       await refresh();
       if (!ownsScope()) return true;
       setRoute({ name: "detail", id: saved.record.id });
@@ -1316,6 +1324,8 @@ function ClinicAppContent({
           return false;
         }
         outboxChanges.publish(scopeKey);
+        // Queued durably in the offline outbox: no longer an unsaved draft.
+        clearHeldDraftFor(payload);
         if (!ownsScope()) return true;
         setOutboxMessage(typeof navigator.locks?.request === "function" && !queueLockUnavailable
           ? "Saved to offline outbox – will send when back online"

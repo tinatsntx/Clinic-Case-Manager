@@ -1099,6 +1099,46 @@ describe("Clinic Case Manager web app", () => {
       expect(screen.queryByDisplayValue(sentinel)).not.toBeInTheDocument();
     });
 
+    it("does not offer a save that committed during a lock as an unsaved edit", async () => {
+      const sentinel = "SYNTHETIC committed sentinel F8913";
+      const editPath = "/cases/" + cases[0].record.id + "/edit";
+      const identity = { issuer: "https://synthetic.example.invalid", subject: session.userId };
+      const me = vi.fn().mockResolvedValue({ id: session.userId, role: session.role, authMode: "oidc" });
+      let finishSave!: () => void;
+      const updateCase = vi.fn((_id: string, payload: CDLCaseSyncEnvelope) => new Promise<CDLCaseSyncEnvelope>((resolve) => {
+        finishSave = () => resolve({ ...payload, sync: { ...payload.sync, syncVersion: payload.sync.syncVersion + 1 } });
+      }));
+      const oidcHandlers = {
+        signIn: vi.fn(),
+        signOut: vi.fn(),
+        completeSignIn: vi.fn(),
+        reauthenticate: vi.fn().mockResolvedValue({
+          userId: session.userId,
+          identity,
+          accessToken: "synthetic-popup-token",
+          expiresAt: startTime / 1000 + 120
+        })
+      };
+      window.history.replaceState({}, "", editPath);
+      render(<App apiClient={makeApi({ me, updateCase })} initialSession={{ ...session, oidcIdentity: identity }}
+        authOptions={{ authMode: "oidc", oidcHandlers }} />);
+      await flushReact();
+      fireEvent.change(screen.getByLabelText("Delivery mode"), { target: { value: sentinel } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
+      expect(updateCase).toHaveBeenCalledOnce();
+
+      // The deadline locks the desk while the save is still in flight; the server then commits it.
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expectLocked();
+      await act(async () => { finishSave(); });
+      await flushReact();
+
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sign in again" })); });
+      expect(me).toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: "Resume your unsaved edit" })).not.toBeInTheDocument();
+    });
+
     it("requires a successful backend check after unavailable, 401, and then deadline expiry", async () => {
       const identity = { issuer: "https://synthetic.example.invalid", subject: session.userId };
       const me = vi.fn()

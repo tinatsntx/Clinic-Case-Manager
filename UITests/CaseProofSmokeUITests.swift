@@ -531,7 +531,8 @@ final class CaseProofPopulatedUITests: XCTestCase {
         assertDetailPickerSelection(status, title: "Status", selection: "at Lab")
 
         let addPhoto = app.buttons["Add synthetic case photo"]
-        for _ in 0..<12 where !addPhoto.isHittable { app.swipeUp() }
+        // Short, slow drags; fast full-screen swipes intermittently overshoot or settle mid-fling.
+        scrollCaseDetail(maxDrags: 24) { addPhoto.isHittable }
         XCTAssertTrue(addPhoto.isHittable)
         addPhoto.tap()
         let photo = app.buttons["case.detail.photo.0"]
@@ -566,7 +567,8 @@ final class CaseProofPopulatedUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Mark received + close now"].exists)
         XCTAssertFalse(app.buttons["Mark received + keep open"].exists)
 
-        for _ in 0..<12 where !addPhoto.isHittable { app.swipeUp() }
+        // Short, slow drags; fast full-screen swipes intermittently overshoot or settle mid-fling.
+        scrollCaseDetail(maxDrags: 24) { addPhoto.isHittable }
         XCTAssertTrue(addPhoto.isHittable)
         XCTAssertTrue(app.buttons["case.detail.photo.0"].exists)
     }
@@ -581,14 +583,14 @@ final class CaseProofPopulatedUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
     }
 
-    private func scrollCaseDetail(towardEarlierRows: Bool = false, until targetIsReady: () -> Bool) {
+    private func scrollCaseDetail(towardEarlierRows: Bool = false, maxDrags: Int = 12, until targetIsReady: () -> Bool) {
         // Short drags at the leading inset move the Form past embedded editors and pickers.
         let form = app.collectionViews.firstMatch
         let above = form.coordinate(withNormalizedOffset: CGVector(dx: 0.07, dy: 0.32))
         let below = form.coordinate(withNormalizedOffset: CGVector(dx: 0.07, dy: 0.64))
         let start = towardEarlierRows ? above : below
         let end = towardEarlierRows ? below : above
-        for _ in 0..<12 {
+        for _ in 0..<maxDrags {
             if targetIsReady() { return }
             start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0)
         }

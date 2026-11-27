@@ -407,6 +407,37 @@ describe("iPhone backup import", () => {
     await app.close();
   });
 
+  it("imports a v6 full backup and never keeps its device-only settings or history", async () => {
+    const app = appWithStore();
+    const sentinel = "synthetic-recipient-sentinel@example.invalid";
+    const payload = backupPayload([backupRecord()], {
+      schemaVersion: 6,
+      settings: { reportRecipients: [sentinel], panColors: [{ name: "Synthetic red" }] },
+      history: { caseEvents: [{ id: "synthetic-event", details: `changed patient ${sentinel}` }], labEvents: [] }
+    });
+    const dryRun = await app.inject({
+      method: "POST", url: "/v1/imports/iphone-backup/dry-run", headers: adminHeaders, payload
+    });
+    const commit = await app.inject({
+      method: "POST", url: "/v1/imports/iphone-backup/commit", headers: adminHeaders, payload
+    });
+    const list = await app.inject({ method: "GET", url: "/v1/cdl-cases", headers: viewerHeaders });
+    const imported = list.json().data[0] as CDLCaseSyncEnvelope;
+    const audit = await app.inject({
+      method: "GET", url: `/v1/audit/cdl-cases/${imported.record.id}`, headers: adminHeaders
+    });
+
+    expect(dryRun.statusCode).toBe(200);
+    expect(dryRun.json()).toMatchObject({ schemaVersion: 6, recordsFound: 1, newCases: 1, committed: false });
+    expect(commit.statusCode).toBe(200);
+    expect(commit.json()).toMatchObject({ newCases: 1, committed: true });
+    for (const body of [dryRun.body, commit.body, list.body, audit.body]) {
+      expect(body).not.toContain(sentinel);
+      expect(body).not.toContain("synthetic-event");
+    }
+    await app.close();
+  });
+
   it("commits new synthetic cases and writes metadata-only import audit events", async () => {
     const app = appWithStore();
     const response = await app.inject({

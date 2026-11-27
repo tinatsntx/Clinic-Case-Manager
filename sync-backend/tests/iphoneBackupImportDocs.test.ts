@@ -12,7 +12,9 @@ describe("iPhone backup import docs", () => {
 
     expect(doc).toContain(".ccmbackup");
     expect(doc).toContain("metadata.json");
-    expect(doc).toContain("schema is version `5`");
+    expect(doc).toContain("schema is version `6`");
+    expect(doc).toContain("web-import export stays at version `5`");
+    expect(doc).toContain("drops the v6 `settings` and `history` blocks");
     expect(doc).toContain("IPHONE_BACKUP_IMPORT_ENABLED=false");
     expect(doc).toContain("IPHONE_IMPORT_SESSION_ENABLED=true");
     expect(doc).toContain("X-Import-Session-Code");

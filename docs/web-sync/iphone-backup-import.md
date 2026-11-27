@@ -20,7 +20,7 @@ The current iPhone backup export creates a `.ccmbackup` package. The package con
 - `metadata.json`: JSON backup metadata and records.
 - `images/`: exported image files referenced by metadata.
 
-The current package schema is version `5`. The app also supports older backup metadata versions. The web import accepts JSON metadata with schema versions `1` through `5`.
+The current full-backup package schema is version `6`. It adds device-only `settings` and `history` blocks. The phone's web-import export stays at version `5`. The app also supports older backup metadata versions. The web import accepts JSON metadata with schema versions `1` through `6`. It reads only `cdlCases`, and drops the v6 `settings` and `history` blocks (which can hold report recipient emails and audit change details) when it parses the backup, before any use.
 
 For the web import, either choose the `.ccmbackup` package folder directly or choose `metadata.json` from inside the package. Legacy JSON backup files are also accepted. The `.ccmbackup` package is a directory-style package, not a zip archive. If package images are included in the folder upload, the web importer ignores them and reports a count-style warning; it does not import attachments or photos.
 

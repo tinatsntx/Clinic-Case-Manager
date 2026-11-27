@@ -67,7 +67,8 @@ const backupPayloadSchema = z
   })
   .passthrough();
 
-const supportedSchemaVersions = new Set([1, 2, 3, 4, 5]);
+// v6 adds device-only `settings` and `history` blocks (iPhone IP-05a). The web import never reads or keeps them.
+const supportedSchemaVersions = new Set([1, 2, 3, 4, 5, 6]);
 const sourceClient = "web-import";
 
 const warningText: Record<string, string> = {
@@ -259,7 +260,10 @@ function parsePayload(value: unknown): z.infer<typeof backupPayloadSchema> {
   if (!supportedSchemaVersions.has(parsed.data.schemaVersion)) {
     throw new IPhoneBackupImportError("unsupported_schema", "Unsupported iPhone backup schema version.");
   }
-  return parsed.data;
+  // Keep only what the import uses. Device-only blocks (settings with recipient emails, audit
+  // history with change details) and any other unknown keys are dropped here, before any use.
+  const { schemaVersion, exportedAt, cdlCases } = parsed.data;
+  return { schemaVersion, exportedAt, cdlCases };
 }
 
 function importInputFromBody(body: unknown, maxBytes: number): ImportInput {

@@ -19,6 +19,7 @@ import {
   SessionImprovementOutbox,
   type ImprovementEventDraft
 } from "./improvement/sessionImprovementOutbox";
+import { improvementBuildVersionFrom } from "./improvement/contracts";
 import {
   loadCdlTurnaroundRuleSettings,
   sanitizeCdlTurnaroundRuleSettings,
@@ -164,12 +165,9 @@ function buildLabelFromEnv(value: unknown): string {
 }
 
 const webBuildLabel = buildLabelFromEnv(import.meta.env.VITE_BUILD_COMMIT);
-const improvementBuildVersion = (() => {
-  const candidate = import.meta.env.VITE_BUILD_COMMIT;
-  return typeof candidate === "string" && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/u.test(candidate)
-    ? candidate
-    : "web.local";
-})();
+// Use the event contract's own version rule, so a build label it would reject (e.g. a label
+// without a digit) cannot make every optional tracking event be dropped.
+const improvementBuildVersion = improvementBuildVersionFrom(import.meta.env.VITE_BUILD_COMMIT);
 const IMPROVEMENT_POST_DEADLINE_MS = 3_000;
 
 interface WebBuildMetadata {

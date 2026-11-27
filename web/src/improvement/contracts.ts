@@ -113,6 +113,11 @@ function validVersion(value: unknown): value is string {
   return typeof value === "string" && VERSION_PATTERN.test(value) && (/\d/u.test(value) || value === "web.local");
 }
 
+/** The build version stamped on improvement events: the build commit when the event contract accepts it, else "web.local". */
+export function improvementBuildVersionFrom(buildCommit: unknown): string {
+  return validVersion(buildCommit) ? buildCommit : "web.local";
+}
+
 export function isStrictIsoOffsetDateTime(value: unknown): value is string {
   if (typeof value !== "string") return false;
   const match = ISO_OFFSET_PATTERN.exec(value);

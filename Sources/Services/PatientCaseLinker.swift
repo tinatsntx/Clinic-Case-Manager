@@ -70,14 +70,16 @@ enum PatientCaseLinker {
     }
 
     static func savePatientLink(
-        for row: CDLCaseLog, firstNameHint: String? = nil, in context: ModelContext, save: (ModelContext) throws -> Void
+        for row: CDLCaseLog, firstNameHint: String? = nil, in context: ModelContext,
+        savePendingChanges: Bool = false, save: (ModelContext) throws -> Void
     ) throws {
         var patients = try context.fetch(FetchDescriptor<Patient>())
-        guard let undo = linkPatient(for: row, firstNameHint: firstNameHint, in: context, patients: &patients)?.undo else { return }
+        let undo = linkPatient(for: row, firstNameHint: firstNameHint, in: context, patients: &patients)?.undo
+        guard savePendingChanges || undo != nil else { return }
         do {
             try save(context)
         } catch {
-            undo()
+            undo?()
             throw error
         }
     }

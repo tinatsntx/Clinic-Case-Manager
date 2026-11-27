@@ -274,7 +274,7 @@ final class CaseProofPopulatedUITests: XCTestCase {
         }
     }
 
-    func testDetailReceiptButtonsRejectInvalidPatientEditWithoutSavingIt() {
+    func testDetailReceiptButtonsDisableWithStagedEdits() {
         switchTab(named: "Cases", navigationTitle: "Cases")
         searchCases(for: "SYN-0004")
         let row = element("cases.row.00000000-0000-0000-0004-000000000003").firstMatch
@@ -287,20 +287,43 @@ final class CaseProofPopulatedUITests: XCTestCase {
         let patientID = app.textFields["Patient ID"]
         XCTAssertTrue(patientID.waitForExistence(timeout: 5))
         XCTAssertEqual(patientID.value as? String, "SYNTHETIC, S0003")
+
+        let hint = app.staticTexts["Save or discard your changes first"]
+        let close = app.buttons["Mark received + close now"]
+        let keepOpen = app.buttons["Mark received + keep open"]
+
+        func assertReceiptActionsDisabled() {
+            for _ in 0..<8 where !hint.isHittable { app.swipeUp() }
+            XCTAssertTrue(hint.isHittable)
+            XCTAssertTrue(close.exists)
+            XCTAssertTrue(keepOpen.exists)
+            XCTAssertFalse(close.isEnabled)
+            XCTAssertFalse(keepOpen.isEnabled)
+        }
+
+        let status = element("case.detail.status").firstMatch
+        for _ in 0..<8 where !status.isHittable { app.swipeUp() }
+        XCTAssertTrue(status.isHittable)
+        status.tap()
+        app.buttons["rework"].tap()
+        assertReceiptActionsDisabled()
+
+        for _ in 0..<8 where !status.isHittable { app.swipeDown() }
+        XCTAssertTrue(status.isHittable)
+        status.tap()
+        app.buttons["at Lab"].tap()
+        for _ in 0..<8 where !patientID.isHittable { app.swipeDown() }
+        XCTAssertTrue(patientID.isHittable)
         patientID.tap()
         patientID.typeText("9")
         XCTAssertNotEqual(patientID.value as? String, "SYNTHETIC, S0003")
+        assertReceiptActionsDisabled()
 
-        for title in ["Mark received + close now", "Mark received + keep open"] {
-            let button = app.buttons[title]
-            for _ in 0..<8 where !button.isHittable { app.swipeUp() }
-            XCTAssertTrue(button.isHittable)
-            button.tap()
-            let failed = app.alerts["Save failed"]
-            XCTAssertTrue(failed.waitForExistence(timeout: 5))
-            XCTAssertTrue(failed.staticTexts["Patient ID must be in LAST, X1234 format."].exists)
-            failed.buttons["OK"].tap()
-        }
+        detail.buttons["Save"].tap()
+        let failed = app.alerts["Save failed"]
+        XCTAssertTrue(failed.waitForExistence(timeout: 5))
+        XCTAssertTrue(failed.staticTexts["Patient ID must be in LAST, X1234 format."].exists)
+        failed.buttons["OK"].tap()
 
         app.navigationBars.buttons["Cases"].tap()
         XCTAssertTrue(row.waitForExistence(timeout: 5))
@@ -310,11 +333,17 @@ final class CaseProofPopulatedUITests: XCTestCase {
         let awaitingReceipt = app.staticTexts["Received from Lab: not received yet"]
         for _ in 0..<8 where !awaitingReceipt.isHittable { app.swipeUp() }
         XCTAssertTrue(awaitingReceipt.isHittable)
+        for _ in 0..<4 where !keepOpen.isHittable { app.swipeUp() }
+        XCTAssertTrue(close.isEnabled)
+        XCTAssertTrue(keepOpen.isEnabled)
+        XCTAssertFalse(hint.exists)
     }
 
-    func testDetailPhotoSaveDoesNotCommitDraftStatus() {
+    func testDetailPhotoSaveDoesNotCommitFailedToolbarSave() {
         app.terminate()
-        app.launchArguments.append(contentsOf: ["--cdl-detail-receipt-ui-tests", "--cdl-detail-photo-ui-tests"])
+        app.launchArguments.append(contentsOf: [
+            "--cdl-detail-receipt-ui-tests", "--cdl-detail-photo-ui-tests", "--cdl-detail-save-failure-ui-tests"
+        ])
         app.launch()
         switchTab(named: "Cases", navigationTitle: "Cases")
 
@@ -326,24 +355,58 @@ final class CaseProofPopulatedUITests: XCTestCase {
         row.tap()
         let detail = app.navigationBars[number]
         XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        let provider = app.textFields["Provider"]
+        XCTAssertTrue(provider.waitForExistence(timeout: 5))
+        let originalProvider = provider.value as? String
+        provider.tap()
+        provider.typeText(" Revised\n")
+        let draftProvider = provider.value as? String
+        XCTAssertNotEqual(draftProvider, originalProvider)
+
+        let direction = element("case.detail.direction").firstMatch
+        for _ in 0..<4 where !direction.isHittable { app.swipeUp() }
+        XCTAssertTrue(direction.isHittable)
+        direction.tap()
+        app.buttons["Outgoing"].tap()
+
         let status = element("case.detail.status").firstMatch
         for _ in 0..<8 where !status.isHittable { app.swipeUp() }
         XCTAssertTrue(status.isHittable)
-        status.tap()
-        app.buttons["at Lab"].tap()
+        XCTAssertEqual(status.value as? String, "at Lab")
+        detail.buttons["Save"].tap()
+        let failed = app.alerts["Save failed"]
+        XCTAssertTrue(failed.waitForExistence(timeout: 5))
+        XCTAssertTrue(failed.staticTexts.containing(NSPredicate(
+            format: "label BEGINSWITH %@", "Failed to save case:"
+        )).firstMatch.exists)
+        failed.buttons["OK"].tap()
+        XCTAssertEqual(status.value as? String, "at Lab")
 
         let addPhoto = app.buttons["Add synthetic case photo"]
         for _ in 0..<12 where !addPhoto.isHittable { app.swipeUp() }
         XCTAssertTrue(addPhoto.isHittable)
         addPhoto.tap()
+        let photo = app.buttons["case.detail.photo.0"]
+        for _ in 0..<4 where !photo.isHittable { app.swipeDown() }
+        XCTAssertTrue(photo.isHittable)
         XCTAssertFalse(app.alerts["Save failed"].exists)
         XCTAssertFalse(app.alerts["Photo save failed"].exists)
+        for _ in 0..<12 where !status.isHittable { app.swipeDown() }
+        XCTAssertTrue(status.isHittable)
+        XCTAssertEqual(status.value as? String, "at Lab")
+        for _ in 0..<8 where !provider.isHittable { app.swipeDown() }
+        XCTAssertTrue(provider.isHittable)
+        XCTAssertEqual(provider.value as? String, draftProvider)
         app.navigationBars.buttons["Cases"].tap()
 
         for _ in 0..<4 where !row.isHittable { app.swipeUp() }
         XCTAssertTrue(row.isHittable)
         row.tap()
         XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        XCTAssertEqual(provider.value as? String, originalProvider)
+        for _ in 0..<4 where !direction.isHittable { app.swipeUp() }
+        XCTAssertTrue(direction.isHittable)
+        XCTAssertEqual(direction.value as? String, "Incoming")
         for _ in 0..<8 where !status.isHittable { app.swipeUp() }
         XCTAssertTrue(status.isHittable)
         XCTAssertEqual(status.value as? String, "rework")

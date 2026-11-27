@@ -315,7 +315,7 @@ enum CDLCaseReceiveService {
             }
             if let storedRow = persisted.automatic, let editingRow = current.automatic, storedRow.id == editingRow.id {
                 try validateAutomaticPaperworkMatch(storedRow, editingRow, patientID: patientID)
-                return .existing(editingRow, context)
+                return .existing(storedRow, persistedContext)
             }
             if persisted.rows.isEmpty, current.rows.isEmpty {
                 return .createNew
@@ -475,11 +475,12 @@ enum CDLCaseReceiveService {
               CDLCaseWorkflowService.isAwaitingCDLReturn(row), let caseNumber = row.docCaseId else {
             throw ReceiveError.caseUnavailable
         }
-        let matches = PaperworkMatches(
-            caseNumber: caseNumber, rows: try persistedContext.fetch(FetchDescriptor<CDLCaseLog>())
-        )
-        if matches.blocksCreation {
-            return .review(paperworkReview(persisted: matches, matchesChanged: true))
+        let descriptor = FetchDescriptor<CDLCaseLog>()
+        let persisted = PaperworkMatches(caseNumber: caseNumber, rows: try persistedContext.fetch(descriptor))
+        // The destination fetch also sees its pending inserts and edits.
+        let current = PaperworkMatches(caseNumber: caseNumber, rows: try context.fetch(descriptor))
+        if persisted.blocksCreation || current.blocksCreation {
+            return .review(paperworkReview(persisted: persisted, current: current, matchesChanged: true))
         }
         context.insert(row)
         do {

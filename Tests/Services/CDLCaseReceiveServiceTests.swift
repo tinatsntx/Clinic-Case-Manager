@@ -389,14 +389,18 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
         try context.save()
         try assertCreatesNew("CN900002", in: context)
 
-        let matched = try matchedCase("CN900001-01", in: context)
+        guard case let .existing(matched, receiptContext) = try CDLCaseReceiveService.incomingPaperworkMatch(
+            caseNumber: "CN900001-01", patientID: "EXAMPLE, A1234", in: context
+        ) else {
+            return XCTFail("Expected an automatic match")
+        }
         XCTAssertEqual(matched.id, row.id)
         var paperwork = CDLCaseReceiveService.PaperworkFields(row: matched)
         paperwork.docCaseId = "CN900001-01"
         paperwork.product = "Fictional crown"
         try CDLCaseReceiveService.saveReturn(
             .full(.returned), to: matched, receivedAt: receivedAt, note: "Fictional return",
-            paperwork: paperwork, patientFirstNameHint: "Alex", in: context
+            paperwork: paperwork, patientFirstNameHint: "Alex", in: receiptContext
         )
 
         XCTAssertThrowsError(try CDLCaseReceiveService.incomingPaperworkMatch(
@@ -412,6 +416,45 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
         XCTAssertEqual(persisted.notes, "Original note\n\n[Lab return] Fictional return")
         XCTAssertEqual(persisted.product, "Fictional crown")
         XCTAssertEqual(try persistedContext.fetch(FetchDescriptor<Patient>()).first?.firstName, "Alex")
+    }
+
+    @MainActor
+    func testAutomaticPaperworkReceiptPreservesPhotoSavedInAnotherContext() throws {
+        let container = try makeContainer()
+        let importerContext = ModelContext(container)
+        let importerRow = makeCase()
+        importerContext.insert(importerRow)
+        try importerContext.save()
+        XCTAssertNil(importerRow.attachments)
+
+        let otherContext = ModelContext(container)
+        let updated = try storedCase(importerRow.id, in: otherContext)
+        let existingPhoto = "synthetic-send.jpg"
+        updated.attachments = [existingPhoto]
+        XCTAssertTrue(CDLCasePhotoRecordService.appendRecord(
+            filename: existingPhoto, kind: .outgoing, recordedAt: receivedAt, to: updated
+        ))
+        try otherContext.save()
+
+        guard case let .existing(matched, receiptContext) = try CDLCaseReceiveService.incomingPaperworkMatch(
+            caseNumber: "CN900001-01", patientID: "EXAMPLE, A1234", in: importerContext
+        ) else {
+            return XCTFail("Expected an automatic match")
+        }
+        XCTAssertFalse(receiptContext === importerContext)
+        XCTAssertTrue(matched.modelContext === receiptContext)
+        let incomingPhoto = "synthetic-receipt.jpg"
+        let photo = try CDLCaseReceiveService.saveReturn(
+            .full(.completed), to: matched, receivedAt: receivedAt, note: nil,
+            proofImage: UIImage(), in: receiptContext, stagePhoto: { _, _ in incomingPhoto }
+        )
+        XCTAssertEqual(photo, incomingPhoto)
+        let persistedContext = ModelContext(container)
+        let persisted = try storedCase(importerRow.id, in: persistedContext)
+        XCTAssertEqual(persisted.attachments, [existingPhoto, incomingPhoto])
+        let records = CDLCasePhotoRecordService.records(for: persisted)
+        XCTAssertEqual(records.map(\.filename), [existingPhoto, incomingPhoto])
+        XCTAssertEqual(records.map(\.kind), [CDLCasePhotoKind.outgoing.rawValue, CDLCasePhotoKind.received.rawValue])
     }
 
     @MainActor
@@ -468,6 +511,34 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
             let persisted = try persistedContext.fetch(FetchDescriptor<CDLCaseLog>())
             XCTAssertEqual(persisted.map(\.id), [existing.id])
             XCTAssertNil(persisted.first?.receivedFromCdlAt)
+        }
+    }
+
+    @MainActor
+    func testIncomingReturnInsertRejectsPendingExactAndFlattenedNumbers() throws {
+        for number in ["900001-01", "CN900001--01", "CN90000101"] {
+            let container = try makeContainer()
+            let context = ModelContext(container)
+            let draft = makeCase()
+            draft.direction = "Incoming"
+            draft.status = "intake"
+            try assertCreatesNew("CN900001-01", in: context)
+
+            let pending = makeCase(number: number)
+            context.insert(pending)
+            let outcome = try CDLCaseReceiveService.saveNewIncomingReturn(
+                .completed, to: draft, receivedAt: receivedAt, note: nil, in: context
+            )
+            guard case let .review(review) = outcome else {
+                return XCTFail("Expected the pending case to block insertion for \(number)")
+            }
+            XCTAssertTrue(review.matchesChanged)
+            XCTAssertFalse(review.canCreate)
+            XCTAssertTrue(review.candidates.isEmpty)
+            XCTAssertNil(draft.modelContext)
+            XCTAssertTrue(pending.modelContext === context)
+            XCTAssertNil(pending.receivedFromCdlAt)
+            XCTAssertTrue(try ModelContext(container).fetch(FetchDescriptor<CDLCaseLog>()).isEmpty)
         }
     }
 

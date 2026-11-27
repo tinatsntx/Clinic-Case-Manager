@@ -20,7 +20,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | `.github/workflows/web-sync-ci.yml` (desk-loop step) | Web lane: claude-opus-5-5 delegated writer, Chrome desk-loop CI check | 2026-11-27T02:48:46Z || 2026-11-27T04:37:31Z (pushed in 477677b1 range) |
 | `web/src/App.tsx` (improvement build-version line only) | Web lane: claude-opus-5-5 (conductor), desk-loop prerequisite fix | 2026-11-27T03:57:23Z || 2026-11-27T04:37:31Z (pushed in 477677b1 range) |
 | `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: claude-opus-5-5 delegated writer, archive UI | 2026-11-27T04:38:19Z || 2026-11-27T05:39:07Z (pushed in 6f23f031 range) |
-| `docs/web-sync/data-contract-v1.md`, `.github/workflows/web-sync-ci.yml` (only if a step must change), `web/src/api/client.ts` and `web/src/App.tsx` (only if web archive reads must change) | Backend lane: gpt-6.2-sol delegated writer, admin-only archived case reads (Tina decision 2026-11-27) | 2026-11-27T06:40:00Z | |
+| `docs/web-sync/data-contract-v1.md`, `.github/workflows/web-sync-ci.yml` (only if a step must change), `web/src/api/client.ts` and `web/src/App.tsx` (only if web archive reads must change) | Backend lane: gpt-6.2-sol delegated writer, admin-only archived case reads (Tina decision 2026-11-27). Only `docs/web-sync/data-contract-v1.md` and one web test (`web/src/test/outboxReplay.test.ts`) changed; the workflow, `App.tsx` and `client.ts` were not touched | 2026-11-27T06:40:00Z | 2026-11-27 (pushed `35feb9ab`, `e862a591`, `20d6a400`) |
 
 ## Migration numbers
 

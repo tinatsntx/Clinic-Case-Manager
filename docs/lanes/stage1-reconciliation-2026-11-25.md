@@ -115,3 +115,15 @@ Two PRs from `eddie/*` branches merged to `main` after the governance push, both
   - The CI ledger expectation is now 42.
   - The server capture-age cap is now 180 days and is checked per batch inside the store, so **Finding 1 is fixed on the backend**: an event inside the phone's 179-day window is no longer rejected for age.
 - **Claims gap continues (Finding 3).** Neither PR has a lane claim. PR 173 edits the shared files `sync-backend/src/config.ts` and `.github/workflows/web-sync-ci.yml`, and the Backend-lane files `sync-backend/src/routes/sync.ts`, `sync-backend/src/db/migrate.ts` and `sync-backend/tests/cdlCaseSync.test.ts`, without an integration-owner claim. No clinic lane was writing at the time, so nothing conflicted. These are recorded after the fact in `shared-files.md`. From now on, Eddie's Backend or iPhone paths need a claim before the edit.
+
+## Addendum 2026-11-27: PR closures (Tina approved)
+
+- **Closed without merging:**
+  - **157** and **160**: not needed. The audit is clean after the lock refresh.
+  - **158**: ported as `c26329ef`.
+  - **159**: the fix is on `main`, and iOS passes on `147cb308`.
+  - **156**: declined. `main` keeps conservative Receive precedence instead.
+- **Kept open:** 142 and 146 still carry needed work that is not on `main`. Their branches are the reference for it.
+  - **142:** iPhone patient-identity conflict handling (`Sources/Services`, `Sources/Views`) and the proxy error and log redaction in `ai-proxy/`, which needs Tina's OK.
+  - **146:** backend import authentication before buffering (`routes/imports.ts`, `importSessionService.ts`), the `ai-proxy/` changes, and the base branch that 147 and 148 are stacked on.
+- **Done on `main`:** their web parts (explicit photo extraction, session isolation and expiry, durable outbox acknowledgement).

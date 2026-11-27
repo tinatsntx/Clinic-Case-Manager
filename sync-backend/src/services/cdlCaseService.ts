@@ -205,7 +205,7 @@ export class CDLCaseService {
     const current = await this.store.getCase(input.sync.stableId);
     if (current) {
       if (hiddenFromActor(current, actor)) {
-        throw new NotFoundError("Case not found.");
+        throw new SyncConflictError(conflictFor(current, input, actor));
       }
       assertFreshBase(current, input, actor);
       return this.persistUpdatedCase(current, input, actor, "update");

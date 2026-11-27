@@ -16,7 +16,14 @@ function syntheticCase(id: string, patientIdentifier: string): CDLCaseSyncEnvelo
   const seed = syntheticSeedCases[0];
   return {
     ...seed,
-    record: { ...seed.record, id, patientIdentifier, doctorCaseId: `SAMPLE-${patientIdentifier.slice(-4)}` },
+    record: {
+      ...seed.record,
+      id,
+      patientIdentifier,
+      doctorCaseId: `SAMPLE-${patientIdentifier.slice(-4)}`,
+      cdlFollowUpAfterDate: "2026-05-31T15:00:00.000Z",
+      cdlPartialReturnRecords: ["Synthetic component return"]
+    },
     sync: { ...seed.sync, stableId: id }
   };
 }
@@ -35,33 +42,58 @@ function expectRedacted(marker: CDLCaseSyncEnvelope, archived: CDLCaseSyncEnvelo
     updatedByUserId: null,
     conflict: null
   });
-  expect(marker.record).toMatchObject({
+  expect(marker.record).toEqual({
     id: archived.record.id,
     caseDate: "1970-01-01T00:00:00.000Z",
-    patientIdentifier: "",
+    direction: "Outgoing",
+    status: "intake",
     providerName: "",
+    patientIdentifier: "",
+    caseType: "",
+    priority: "routine",
     labName: "",
     doctorCaseId: null,
+    digitalCase: null,
+    deliveryMode: null,
     product: null,
+    tooth: null,
+    shade: null,
+    shipDate: null,
+    estimatedArrivalAtCdl: null,
+    requestedReturnDate: null,
+    nextWalkoverDate: null,
+    sentToCdlAt: null,
+    receivedFromCdlAt: null,
+    completedAt: null,
+    cdlLastStatusRequestSentAt: null,
     cdlFollowUpResponseSummary: null,
-    requestedReturnDate: null
+    cdlPromisedReturnDate: null,
+    cdlFollowUpAfterDate: null,
+    cdlFollowUpRecordedAt: null,
+    needsReview: false
   });
+  expect(marker.record).not.toHaveProperty("cdlPartialReturnRecords");
   expect(marker.record).not.toHaveProperty("attachments");
   expect(marker.record).not.toHaveProperty("photoRecords");
 }
 
-export function registerArchivedCaseAccessTests(createStore: (caseIds: string[]) => CaseStore) {
+export function registerArchivedCaseAccessTests(createStore: (recordIds: string[]) => CaseStore) {
   describe("archived CDL case API access", () => {
     let app: ReturnType<typeof buildApp>;
     let store: CaseStore;
     let target: CDLCaseSyncEnvelope;
     let active: CDLCaseSyncEnvelope;
+    let unknownId: string;
 
     beforeEach(async () => {
       target = syntheticCase(randomUUID(), "SYNTHETIC, S9111");
       active = syntheticCase(randomUUID(), "SAMPLE, S9112");
-      store = createStore([target.record.id, active.record.id]);
-      app = buildApp({ config: testConfig({ iphoneBidirectionalSyncEnabled: true }), store });
+      unknownId = randomUUID();
+      store = createStore([target.record.id, active.record.id, unknownId]);
+      app = buildApp({
+        config: testConfig({ iphoneBidirectionalSyncEnabled: true, caseProofPacketReadinessEnabled: true }),
+        store
+      });
       target = (await store.saveCase(target))!;
       active = (await store.saveCase(active))!;
     });
@@ -79,6 +111,7 @@ export function registerArchivedCaseAccessTests(createStore: (caseIds: string[])
     it("serves only an archive marker to non-admins while preserving the existing admin feed", async () => {
       const caseId = target.record.id;
       const archived = await archive();
+      expect(archived.record.cdlPartialReturnRecords).toEqual(["Synthetic component return"]);
       for (const role of roles) {
         const roleHeaders = headers(role);
         const feed = await app.inject({ method: "GET", url: "/v1/sync/cdl-cases", headers: roleHeaders });
@@ -102,6 +135,11 @@ export function registerArchivedCaseAccessTests(createStore: (caseIds: string[])
           method: "GET", url: `/v1/caseproof/cases/${caseId}/readiness`, headers: roleHeaders
         });
         expect(readiness.statusCode).toBe(404);
+        expect(readiness.json()).toEqual({ error: "not_found" });
+        const activeReadiness = await app.inject({
+          method: "GET", url: `/v1/caseproof/cases/${active.record.id}/readiness`, headers: roleHeaders
+        });
+        expect(activeReadiness.statusCode).toBe(200);
 
         const pull = await app.inject({
           method: "POST", url: "/v1/sync/cdl-cases/pull", headers: roleHeaders,
@@ -118,12 +156,12 @@ export function registerArchivedCaseAccessTests(createStore: (caseIds: string[])
       }
     });
 
-    it("filters history using current archive state before applying the conflict list limit", async () => {
+    it("filters archived and unknown case history before applying the conflict list limit", async () => {
       const archivedId = target.record.id;
       const activeId = active.record.id;
-      // Both rows outrank pre-existing fixture conflicts, and the archived one is newest.
+      // Outrank pre-existing test conflicts, with the unknown case first and the archived case second.
       const later = Date.now() + 60_000;
-      for (const [recordId, timestamp] of [[activeId, later], [archivedId, later + 1]] as const) {
+      for (const [recordId, timestamp] of [[activeId, later], [archivedId, later + 1], [unknownId, later + 2]] as const) {
         await store.addAuditEvent({
           id: randomUUID(), recordId, timestamp: new Date(timestamp).toISOString(),
           actorId: "synthetic-conflict", role: "operator", action: "iphone_sync_conflict",
@@ -140,9 +178,17 @@ export function registerArchivedCaseAccessTests(createStore: (caseIds: string[])
         );
         const activeHistory = await app.inject({ method: "GET", url: `/v1/audit/cdl-cases/${activeId}`, headers: roleHeaders });
         expect(activeHistory.json().data).toEqual([expect.objectContaining({ recordId: activeId })]);
-        const recent = await app.inject({ method: "GET", url: "/v1/audit/cdl-cases?limit=1", headers: roleHeaders });
+        const unknownHistory = await app.inject({ method: "GET", url: `/v1/audit/cdl-cases/${unknownId}`, headers: roleHeaders });
+        expect(unknownHistory.statusCode).toBe(200);
+        expect(unknownHistory.json().data).toEqual(
+          role === "admin" ? [expect.objectContaining({ recordId: unknownId, action: "iphone_sync_conflict" })] : []
+        );
+        const expectedIds = role === "admin" ? [unknownId, archivedId] : [activeId];
+        const recent = await app.inject({
+          method: "GET", url: `/v1/audit/cdl-cases?limit=${expectedIds.length}`, headers: roleHeaders
+        });
         expect(recent.statusCode).toBe(200);
-        expect(recent.json().data).toEqual([expect.objectContaining({ recordId: role === "admin" ? archivedId : activeId })]);
+        expect(recent.json().data.map(({ recordId }: { recordId: string }) => recordId)).toEqual(expectedIds);
       }
       const restored = await app.inject({
         method: "POST", url: `/v1/cdl-cases/${archivedId}/unarchive`, headers: headers("admin"),
@@ -162,14 +208,25 @@ export function registerArchivedCaseAccessTests(createStore: (caseIds: string[])
         sync: { ...target.sync, baseSyncVersion: archived.sync.syncVersion }
       };
       const operator = headers("operator");
-      for (const request of [
-        { method: "POST" as const, url: "/v1/cdl-cases" },
-        { method: "PUT" as const, url: `/v1/cdl-cases/${caseId}` }
-      ]) {
-        const response = await app.inject({ ...request, headers: operator, payload: attempted });
-        expect(response.statusCode).toBe(404);
-        expect(response.json()).toEqual({ error: "not_found" });
+      for (const baseSyncVersion of [0, archived.sync.syncVersion]) {
+        const create = await app.inject({
+          method: "POST", url: "/v1/cdl-cases", headers: operator,
+          payload: { ...attempted, sync: { ...attempted.sync, baseSyncVersion } }
+        });
+        expect(create.statusCode).toBe(409);
+        const conflict = create.json();
+        expect(conflict).toMatchObject({
+          code: "sync_conflict", stableId: caseId, clientBaseSyncVersion: baseSyncVersion,
+          serverSyncVersion: archived.sync.syncVersion, conflictingFields: ["deletedAt"]
+        });
+        expectRedacted(conflict.serverRecord, archived);
+        expect(conflict.attemptedRecord).toEqual(conflict.serverRecord);
       }
+      const edit = await app.inject({
+        method: "PUT", url: `/v1/cdl-cases/${caseId}`, headers: operator, payload: attempted
+      });
+      expect(edit.statusCode).toBe(404);
+      expect(edit.json()).toEqual({ error: "not_found" });
       for (const role of roles) {
         const batch = await app.inject({
           method: "POST", url: "/v1/sync/cdl-cases/batch", headers: headers(role),

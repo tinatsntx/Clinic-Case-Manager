@@ -33,7 +33,6 @@ describe("bidirectional CDL sync docs", () => {
     expect(contract).toContain("| iPhone archive | `POST /v1/sync/cdl-cases/push` with `operation: \"archive\"` | `admin` |");
     expect(contract).toContain("| Unarchive | `POST /v1/cdl-cases/:id/unarchive` | `admin` |");
     expect(contract).toContain("Generic writes ignore the supplied `sync.deletedAt`.");
-    expect(contract).toContain("### Archived Case Reads");
     expect(contract).toContain("`changedFields`: `[\"deletedAt\"]`");
     for (const action of ["soft_delete", "iphone_sync_archive", "soft_restore"]) {
       expect(contract).toContain(`\`${action}\``);
@@ -58,5 +57,22 @@ describe("bidirectional CDL sync docs", () => {
     expect(contract).toContain("a later `batch_update`, `update`, or `soft_restore`");
     expect(contract).toContain("an `iphone_sync_archive` entry missing any of these details, such as a legacy entry written before this release");
     expect(contract).toContain("A phone whose identical archive retry spans the upgrade therefore gets a `backend_deleted` conflict");
+  });
+
+  it("documents redacted archived reads, tombstones, and admin-only iPhone archive", () => {
+    const contract = readRepoFile("docs/web-sync/data-contract-v1.md");
+    const comparison = readRepoFile("docs/web-sync/manual-or-bidirectional-sync.md");
+    const deployment = readRepoFile("docs/web-sync/production-deployment-checklist.md");
+
+    expect(contract).toContain("Viewers and operators receive a redacted archived marker with the same envelope shape.");
+    expect(contract).toContain("`POST /v1/sync/cdl-cases/pull` sends an archived row in the existing `tombstones` array for all roles, including targeted pulls.");
+    expect(contract).toContain("`GET /v1/audit/cdl-cases/:id` returns archived history to admins. For viewers and operators, the endpoint returns an empty list for an archived or unknown case.");
+    expect(contract).toContain("`GET /v1/audit/cdl-cases` filters out conflicts for archived or unknown cases for viewers and operators before applying the limit.");
+    expect(contract).toContain("Only admins can submit an archive that applies, and an operator's archive item returns `insufficient_role`.");
+    expect(contract).not.toContain("still returns history for an archived case");
+
+    for (const doc of [comparison, deployment]) {
+      expect(doc).toContain("Only admins can push an archive. An operator's archive push returns `insufficient_role`.");
+    }
   });
 });

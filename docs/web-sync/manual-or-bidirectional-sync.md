@@ -27,7 +27,7 @@ None of these means the iPhone is automatically syncing immediately after instal
 When explicitly enabled in a safe test environment, the backend can:
 
 - Let viewer-or-higher clients pull changed CDL case records and tombstones after an opaque cursor through `POST /v1/sync/cdl-cases/pull`.
-- Let operator/admin clients push CDL case `upsert` and `archive` changes through `POST /v1/sync/cdl-cases/push`.
+- Let operators and admins push CDL case `upsert` changes through `POST /v1/sync/cdl-cases/push`. Only admins can push an archive. An operator's archive push returns `insufficient_role`.
 - Reject stale writes with conflict responses based on `baseSyncVersion`.
 - Keep deletes as archive/soft-delete tombstones only.
 - Record metadata-only audit events for pull, push, conflict, and archive activity.

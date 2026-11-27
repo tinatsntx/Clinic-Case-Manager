@@ -237,7 +237,7 @@ Archive state (`sync.deletedAt`) changes only through the explicit transitions b
 | iPhone archive | `POST /v1/sync/cdl-cases/push` with `operation: "archive"` | `admin` | The change's `baseSyncVersion` must equal the server `syncVersion` | `iphone_sync_archive` |
 | Unarchive | `POST /v1/cdl-cases/:id/unarchive` | `admin` | Body `baseSyncVersion` must equal the server `syncVersion` | `soft_restore` |
 
-Generic writes ignore the supplied `sync.deletedAt`. An operator's direct create or edit targeting an archived ID returns `404`, and a legacy batch targeting an archived ID returns a per-item conflict. The iPhone upsert returns a `backend_deleted` conflict for an archived ID. The admin's legacy batch or create for an existing archived ID carries the server's archive state forward. The `update` and `batch_update` audit events only list changed record fields.
+Generic writes ignore the supplied `sync.deletedAt`. An operator's direct create targeting an archived ID returns `409 sync_conflict` with a redacted marker and `conflictingFields: ["deletedAt"]`. A direct edit returns `404`, and a legacy batch targeting an archived ID returns a per-item conflict. The iPhone upsert returns a `backend_deleted` conflict for an archived ID. The admin's legacy batch or create for an existing archived ID carries the server's archive state forward. The `update` and `batch_update` audit events only list changed record fields.
 
 Unarchive request body (synthetic values):
 
@@ -265,11 +265,12 @@ Retrying a transition that already applied writes no further history entries. A 
 ### Archived Case Reads
 
 - `GET /v1/cdl-cases` and `GET /v1/cdl-cases/:id` serve active records. The web desk replaces its case list on refresh. The admin Archived Cases page uses the legacy sync feed and the per-case audit endpoint.
-- `GET /v1/sync/cdl-cases` returns full archived envelopes to admins. Viewers and operators receive archived markers with the same envelope shape. Only the stable ID, sync version, update time, and archive time are copied from the case. Required fields carry fixed placeholders, including an empty patient identifier. Consumers must use `sync.deletedAt` to recognize the marker and remove any active copy.
+- `GET /v1/sync/cdl-cases` returns full archived envelopes to admins. Viewers and operators receive a redacted archived marker with the same envelope shape. Only the stable ID, sync version, update time, and archive time are copied from the case. Required fields carry fixed placeholders, including an empty patient identifier. Consumers must use `sync.deletedAt` to recognize the marker and remove any active copy.
 - `POST /v1/sync/cdl-cases/pull` sends an archived row in the existing `tombstones` array for all roles, including targeted pulls. The Swift client decodes and applies those tombstones through its existing archive handling. Local edits and iPhone-only data can require review. After unarchive, both feeds return the active envelope at its new version.
 - Non-admin write conflicts involving an archived server record use the same redacted envelope. The iPhone push conflict retains its required `serverRecord` and uses only `deletedAt` as a conflicting field. Legacy web conflicts use the marker in both record slots.
 - `GET /v1/audit/cdl-cases/:id` returns archived history to admins. For viewers and operators, the endpoint returns an empty list for an archived or unknown case. `GET /v1/audit/cdl-cases` filters out conflicts for archived or unknown cases for viewers and operators before applying the limit.
 - The iPhone dashboard snapshot's v2 overdue ID list and corresponding overdue count exclude IDs known to be archived for viewers and operators. Admins can read the original snapshot.
+- Earlier iPhone builds put an operator's rejected archive into Pending Sync Review. Roll out this server change to clinic phones after they receive the iPhone build that handles the rejection.
 
 ## Conflict Strategy
 

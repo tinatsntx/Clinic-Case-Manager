@@ -329,7 +329,7 @@ Use the standard `Build iOS IPA (unsigned)` workflow artifact for device testing
 When enabled in an approved non-PHI test, the sync API exposes:
 
 - `POST /v1/sync/cdl-cases/pull` for viewer-or-higher pull of active cases and tombstones after an opaque cursor.
-- `POST /v1/sync/cdl-cases/push` for operator/admin `upsert` and `archive` changes through existing conflict and soft-delete service paths.
+- `POST /v1/sync/cdl-cases/push` accepts `upsert` changes from operators and admins. Only admins can push an archive. An operator's archive push returns `insufficient_role`.
 - Metadata-only audit actions: `iphone_sync_pull`, `iphone_sync_push`, `iphone_sync_conflict`, and `iphone_sync_archive`.
 
 The current synced CDL case field set includes the first expanded operational scalar batch: `digitalCase`, `deliveryMode`, `shipDate`, `estimatedArrivalAtCdl`, and `nextWalkoverDate`, in addition to the earlier dashboard fields. These fields are available in the web case detail/create/edit UI, the backend API/database, backup import mapping, and the iPhone sync DTO/apply path. They are safe scalar workflow fields; attachments, images, labels/display aliases, free-text notes, raw OCR/charting text, handoff notes/proof attachments, report/PDF payloads, AI prompts/responses, Google Sheets state, audit records, and unrelated app entities remain excluded from sync until separately reviewed.

@@ -188,6 +188,49 @@ describe("replayQueued", () => {
     expect(outbox.remove).toHaveBeenCalledTimes(2);
   });
 
+  it("removes a create blocked by a redacted archived marker and replays the next item", async () => {
+    const archived = makeQueuedItem(1, "00000000-0000-0000-0000-000000001001");
+    const next = makeQueuedItem(2, "00000000-0000-0000-0000-000000001002");
+    const outbox = makeFakeOutbox([archived, next]);
+    const placeholderDate = "1970-01-01T00:00:00.000Z";
+    const archivedAt = "2026-06-02T10:00:00.000Z";
+    const marker: CDLCaseSyncEnvelope = {
+      ...archived.envelope,
+      record: {
+        ...archived.envelope.record,
+        caseDate: placeholderDate,
+        providerName: "",
+        patientIdentifier: "",
+        caseType: "",
+        labName: ""
+      },
+      sync: {
+        ...archived.envelope.sync,
+        syncVersion: 2,
+        createdAt: placeholderDate,
+        updatedAt: archivedAt,
+        deletedAt: archivedAt,
+        baseSyncVersion: null,
+        sourceDeviceId: null,
+        updatedByUserId: null
+      }
+    };
+    const apiClient = makeFakeApiClient((envelope) => Promise.resolve(envelope));
+    apiClient.createCase.mockRejectedValueOnce(new ApiError(409, {
+      code: "sync_conflict",
+      stableId: marker.sync.stableId,
+      conflictingFields: ["deletedAt"],
+      serverRecord: marker,
+      attemptedRecord: marker
+    }));
+
+    expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 1, alreadySent: 0, conflicts: 1, remaining: 0 });
+    expect(apiClient.createCase).toHaveBeenCalledTimes(2);
+    expect(apiClient.createCase).toHaveBeenNthCalledWith(2, next.envelope, { signal: expect.any(AbortSignal) });
+    expect(outbox.remove).toHaveBeenNthCalledWith(1, archived.id);
+    expect(outbox.remove).toHaveBeenNthCalledWith(2, next.id);
+  });
+
   it("network error path: stops replay and keeps remaining items in queue", async () => {
     const items = [
       makeQueuedItem(1, "00000000-0000-0000-0000-000000001001"),

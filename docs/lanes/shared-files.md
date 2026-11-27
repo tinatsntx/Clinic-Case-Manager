@@ -27,8 +27,8 @@ The integration owner records each shared-file claim here before a lane edits it
 | `sync-backend/package.json` (one added `migrate:verify` script; `package-lock.json` must not change) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-01 review fix | 2026-11-27T20:30:00Z | 2026-11-27 (pushed with BE-01/BE-02 series) |
 | `.github/workflows/web-sync-ci.yml` (replace the single live archive step with one shared `*Postgres.live.test.ts` step) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-03 | 2026-11-27T21:00:00Z | 2026-11-27 (pushed with the BE-03 series) |
 | `web/src/App.tsx`, `web/src/api/client.ts` (`me()` AbortSignal only) | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-03 plus review follow-ups | 2026-11-27T21:00:00Z | 2026-11-27 (pushed with WEB-03) |
-| `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-04a plus WEB-03 follow-ups | 2026-11-27T21:40:00Z | |
 | `docs/web-sync/data-contract-v1.md`, `docs/web-sync/database-backup-restore-drill.md` (BE-11 markers, `unprocessed` push items, counter scope) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-11 | 2026-11-27T21:40:00Z | 2026-11-27 (pushed with the BE-11 series) |
+| `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-04a plus WEB-03 follow-ups | 2026-11-27T21:40:00Z | 2026-11-27 (pushed with the WEB-04a series) |
 
 ## Migration numbers
 

@@ -19,6 +19,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | `sync-backend/src/platform/postgresImprovementStore.ts`, `sync-backend/tests/helpers/inMemoryImprovementStore.ts`, `sync-backend/tests/improvementProofCluster.live.test.ts`, `sync-backend/tests/postgresImprovementStore.test.ts` (Backend-lane paths) | Eddie (Grok bot), PR 175. **Not claimed beforehand**; recorded after the fact | none (merged 2026-11-26T18:38:14Z) | 2026-11-26T18:38:14Z (on merge) |
 | `.github/workflows/web-sync-ci.yml` (desk-loop step) | Web lane: claude-opus-5-5 delegated writer, Chrome desk-loop CI check | 2026-11-27T02:48:46Z || 2026-11-27T04:37:31Z (pushed in 477677b1 range) |
 | `web/src/App.tsx` (improvement build-version line only) | Web lane: claude-opus-5-5 (conductor), desk-loop prerequisite fix | 2026-11-27T03:57:23Z || 2026-11-27T04:37:31Z (pushed in 477677b1 range) |
+| `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: claude-opus-5-5 delegated writer, archive UI | 2026-11-27T04:38:19Z | |
 
 ## Migration numbers
 

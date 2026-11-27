@@ -632,6 +632,7 @@ describe("read-only migration ledger verification", () => {
         const pg = require(${JSON.stringify(require.resolve("pg"))});
         const assert = require("node:assert/strict");
         const { EventEmitter } = require("node:events");
+        const { appendFileSync } = require("node:fs");
         const mode = process.env.CCM_TEST_VERIFIER_MODE;
         pg.Pool = class extends EventEmitter {
           constructor(config) {
@@ -673,16 +674,24 @@ describe("read-only migration ledger verification", () => {
                 throw new Error("Unexpected query: " + sql);
               },
               release(destroy) {
-                assert.equal(destroy, mode === "client_error" || mode === "timeout");
+                appendFileSync(process.env.CCM_TEST_VERIFIER_RELEASE, JSON.stringify([destroy]) + "\\n");
               }
             });
           }
           async end() {
-            if (mode === "pool_error") this.emit("error", new Error("fictional idle socket closed"));
+            if (mode === "pool_error") {
+              await new Promise((resolve) => {
+                setImmediate(() => {
+                  this.emit("error", new Error("fictional idle socket closed"));
+                  resolve();
+                });
+              });
+            }
           }
         };
       `
     });
+    const releaseCalls = join(mockDriver, "release-calls.jsonl");
     const fingerprint = createHash("sha256")
       .update(JSON.stringify(["127.0.0.1", "5432", "fictional_db"])).digest("hex");
     const result = spawnSync(process.execPath, [
@@ -696,7 +705,8 @@ describe("read-only migration ledger verification", () => {
         ...process.env,
         DATABASE_URL: `${databaseUrl.replace(":1/", "/")}?application_name=fictional_client&query_timeout=0`,
         PGPORT: "6543",
-        CCM_TEST_VERIFIER_MODE: mode
+        CCM_TEST_VERIFIER_MODE: mode,
+        CCM_TEST_VERIFIER_RELEASE: releaseCalls
       }
     });
 
@@ -709,5 +719,8 @@ describe("read-only migration ledger verification", () => {
       expect(result.stdout).toBe("");
       expect(result.stderr.trim()).toBe(`matched=0 pending=0 target=sha256:${fingerprint} mismatch=verification_failed`);
     }
+    expect(readFileSync(releaseCalls, "utf8").trim()).toBe(
+      JSON.stringify([mode === "client_error" || mode === "timeout"])
+    );
   });
 });

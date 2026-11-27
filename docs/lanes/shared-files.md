@@ -29,7 +29,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | `web/src/App.tsx`, `web/src/api/client.ts` (`me()` AbortSignal only) | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-03 plus review follow-ups | 2026-11-27T21:00:00Z | 2026-11-27 (pushed with WEB-03) |
 | `docs/web-sync/data-contract-v1.md`, `docs/web-sync/database-backup-restore-drill.md` (BE-11 markers, `unprocessed` push items, counter scope) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-11 | 2026-11-27T21:40:00Z | 2026-11-27 (pushed with the BE-11 series) |
 | `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-04a plus WEB-03 follow-ups | 2026-11-27T21:40:00Z | 2026-11-27 (pushed with the WEB-04a series) |
-| `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts`, `sync-backend/tests/caseproofWebAccountScopeDisplayBoundary.test.ts` (CaseProof-lane files; one expected string each, `request` to `requestOptional`, after WEB-04a) | Integration owner (claude-opus-5-5), fix for red `main`. Eddie informed through Tina | 2026-11-27T22:15:00Z | 2026-11-27 (pushed) |
+| `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts`, `sync-backend/tests/caseproofWebAccountScopeDisplayBoundary.test.ts`, `sync-backend/tests/caseproofWebAccountScopeDisplayPlanDocs.test.ts` (CaseProof-lane files; one expected string each, `request` to `requestOptional`, after WEB-04a) | Integration owner (claude-opus-5-5), fix for red `main`. Eddie informed through Tina | 2026-11-27T22:15:00Z | 2026-11-27 (pushed) |
 
 ## Migration numbers
 

@@ -185,7 +185,7 @@ describe("CaseProof web account-scope display boundary", () => {
     expect(end).toBeGreaterThan(start);
     const methodSource = source.slice(start, end);
 
-    expect(methodSource).toContain('request<{ scopes: CaseProofAccountScope[] }>("/v1/caseproof/account-scopes")');
+    expect(methodSource).toContain('requestOptional<{ scopes: CaseProofAccountScope[] }>("/v1/caseproof/account-scopes")');
     expect(methodSource).not.toContain("/v1/case-proof/account-scopes");
     expect(methodSource).not.toMatch(/\?/u);
     expect(methodSource).not.toMatch(/\b(?:userId|accountId|displayName|activeAccount|selectedAccount|accountChoice)\b/u);

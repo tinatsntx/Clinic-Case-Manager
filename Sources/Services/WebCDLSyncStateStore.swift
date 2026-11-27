@@ -2,6 +2,13 @@ import Foundation
 
 struct WebCDLSyncState: Codable, Equatable {
     var lastPullCursor: String?
+    var feedEpoch: String? = nil
+    var rebaselinePending = false
+    var rebaselineEpoch: String?
+    var rebaselineCursor: String?
+    var cursorResetAttempted = false
+    var rebaselineUnseenStableIds: Set<String> = []
+    var rebaselineReviewStableIds: Set<UUID> = []
     var lastSuccessfulSyncAt: Date?
     var lastSyncSummary: WebCDLSyncSummary?
     var perCaseServerSyncVersion: [String: Int]
@@ -48,6 +55,13 @@ struct WebCDLSyncState: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case lastPullCursor
+        case feedEpoch
+        case rebaselinePending
+        case rebaselineEpoch
+        case rebaselineCursor
+        case cursorResetAttempted
+        case rebaselineUnseenStableIds
+        case rebaselineReviewStableIds
         case lastSuccessfulSyncAt
         case lastSyncSummary
         case perCaseServerSyncVersion
@@ -62,6 +76,13 @@ struct WebCDLSyncState: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         lastPullCursor = try container.decodeIfPresent(String.self, forKey: .lastPullCursor)
+        feedEpoch = try container.decodeIfPresent(String.self, forKey: .feedEpoch)
+        rebaselinePending = try container.decodeIfPresent(Bool.self, forKey: .rebaselinePending) ?? false
+        rebaselineEpoch = try container.decodeIfPresent(String.self, forKey: .rebaselineEpoch)
+        rebaselineCursor = try container.decodeIfPresent(String.self, forKey: .rebaselineCursor)
+        cursorResetAttempted = try container.decodeIfPresent(Bool.self, forKey: .cursorResetAttempted) ?? false
+        rebaselineUnseenStableIds = try container.decodeIfPresent(Set<String>.self, forKey: .rebaselineUnseenStableIds) ?? []
+        rebaselineReviewStableIds = try container.decodeIfPresent(Set<UUID>.self, forKey: .rebaselineReviewStableIds) ?? []
         lastSuccessfulSyncAt = try container.decodeIfPresent(Date.self, forKey: .lastSuccessfulSyncAt)
         lastSyncSummary = try container.decodeIfPresent(WebCDLSyncSummary.self, forKey: .lastSyncSummary)
         perCaseServerSyncVersion = try container.decodeIfPresent(

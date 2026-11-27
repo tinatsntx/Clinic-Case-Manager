@@ -100,6 +100,33 @@ struct WebCDLSyncTwoWayWorkflow {
         localCasesAreCompleteSnapshot: Bool
     ) async throws -> WebCDLSyncSummary {
 
+        let pullWorkflow = WebCDLSyncPullApplyWorkflow(
+            isEnabled: true,
+            clientId: clientId,
+            client: client,
+            backendIdentifier: backendIdentifier,
+            stateStore: stateStore,
+            now: now
+        )
+        do {
+            if stateStore.load().rebaselinePending {
+                return try await pullWorkflow.applyPages(in: context)
+            }
+            return try await performSync(
+                in: context,
+                localCasesAreCompleteSnapshot: localCasesAreCompleteSnapshot,
+                pullWorkflow: pullWorkflow
+            )
+        } catch {
+            return try await pullWorkflow.recover(from: error, in: context)
+        }
+    }
+
+    private func performSync(
+        in context: ModelContext,
+        localCasesAreCompleteSnapshot: Bool,
+        pullWorkflow: WebCDLSyncPullApplyWorkflow
+    ) async throws -> WebCDLSyncSummary {
         WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntries(
             in: context,
             stateStore: stateStore
@@ -126,15 +153,8 @@ struct WebCDLSyncTwoWayWorkflow {
             }
         }
 
-        let pullWorkflow = WebCDLSyncPullApplyWorkflow(
-            isEnabled: true,
-            clientId: clientId,
-            client: client,
-            backendIdentifier: backendIdentifier,
-            stateStore: stateStore,
-            now: now
-        )
-        var pullSummary = try await pullWorkflow.applyPulledChanges(in: context)
+        var pullSummary = try await pullWorkflow.applyPages(in: context)
+        if stateStore.load().rebaselinePending { return pullSummary }
         if pullSummary.pulledChangesPendingApply > 0 {
             let pulledAutomaticResolution = try await resolver.resolveAutomaticallyByLatestUpdate(in: context)
             automaticResolution = automaticResolution.adding(pulledAutomaticResolution)
@@ -144,7 +164,7 @@ struct WebCDLSyncTwoWayWorkflow {
                     automaticResolution: automaticResolution
                 )
             }
-            pullSummary = try await pullWorkflow.applyPulledChanges(in: context)
+            pullSummary = try await pullWorkflow.applyPages(in: context)
             if pullSummary.pulledChangesPendingApply > 0 {
                 return summaryWithAutomaticResolution(
                     pullSummary,

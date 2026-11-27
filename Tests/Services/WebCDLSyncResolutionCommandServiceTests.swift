@@ -377,7 +377,7 @@ final class WebCDLSyncResolutionCommandServiceTests: XCTestCase {
         let savedState = store.load()
         // Same effects as the existing testUseIPhoneVersionPushesSingleCaseWithLatestServerVersionAndClearsConflict
         XCTAssertTrue(savedState.pendingItems.isEmpty)
-        XCTAssertEqual(savedState.lastPullCursor, "after-resolution")
+        XCTAssertEqual(savedState.lastPullCursor, "before-conflict")
         XCTAssertEqual(savedState.perCaseServerSyncVersion[local.id.uuidString.lowercased()], 6)
         XCTAssertEqual(
             savedState.changeLedger[local.id.uuidString.lowercased()]?.conflictState,
@@ -434,7 +434,7 @@ final class WebCDLSyncResolutionCommandServiceTests: XCTestCase {
         let savedState = store.load()
         // Same effects as the existing testUseWebVersionAppliesFreshPulledServerCaseAndClearsConflict
         XCTAssertTrue(savedState.pendingItems.isEmpty)
-        XCTAssertEqual(savedState.lastPullCursor, "after-pull")
+        XCTAssertEqual(savedState.lastPullCursor, "before-conflict")
         XCTAssertEqual(savedState.perCaseServerSyncVersion[local.id.uuidString.lowercased()], 5)
         XCTAssertEqual(
             savedState.changeLedger[local.id.uuidString.lowercased()]?.conflictState,

@@ -3,6 +3,16 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class WebCDLSyncStateStoreTests: XCTestCase {
+    func testLegacyStateWithoutEpochOrReplayFieldsStillDecodes() throws {
+        let data = Data(#"{"lastPullCursor":"synthetic-old","perCaseServerSyncVersion":{}}"#.utf8)
+        let state = try WebCDLSyncCoding.makeDecoder().decode(WebCDLSyncState.self, from: data)
+
+        XCTAssertEqual(state.lastPullCursor, "synthetic-old")
+        XCTAssertNil(state.feedEpoch)
+        XCTAssertFalse(state.rebaselinePending)
+        XCTAssertFalse(state.cursorResetAttempted)
+    }
+
     func testSaveLoadAndClearState() throws {
         let suiteName = "WebCDLSyncStateStoreTests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))

@@ -184,7 +184,9 @@ final class WebCDLSyncBackgroundRefreshScheduler {
                 defaults.set(currentDate, forKey: Self.lastAttemptDefaultsKey)
                 var summaries: [WebCDLSyncSummary] = []
                 if settings.backgroundPullRefreshEnabled {
-                    summaries.append(try await refreshAction(context, settings))
+                    let refresh = try await refreshAction(context, settings)
+                    if refresh.replayedFeed { return refresh }
+                    summaries.append(refresh)
                 }
                 if settings.backgroundUploadRetryEnabled {
                     if let uploadSkipReason = backgroundUploadSkipReason(settings: settings, requireDue: true) {

@@ -402,7 +402,7 @@ struct ImprovementConfigurationService {
             return .networkUnavailable
         case .rateLimited, .serverUnavailable:
             return .temporarilyUnavailable
-        case .invalidResponse, .conflict, .payloadTooLarge:
+        case .invalidResponse, .conflict, .cursorReset, .payloadTooLarge:
             return .rejected(.malformedResponse)
         }
     }

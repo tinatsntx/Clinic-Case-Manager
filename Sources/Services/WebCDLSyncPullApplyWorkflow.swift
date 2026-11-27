@@ -35,12 +35,41 @@ struct WebCDLSyncPullApplyWorkflow {
             return .disabled()
         }
 
-        let restored = try await WebCDLSyncConflictResolutionService(
-            clientId: clientId,
-            client: client,
-            stateStore: stateStore,
-            now: now
-        ).restoreDeniedArchives(in: context)
+        do {
+            return try await applyPages(in: context)
+        } catch {
+            return try await recover(from: error, in: context)
+        }
+    }
+
+    func recover(from error: Error, in context: ModelContext) async throws -> WebCDLSyncSummary {
+        let feed = WebCDLSyncFeed(client: client, stateStore: stateStore)
+        if (error as? WebCDLSyncError) == .cursorReset {
+            guard try feed.recordCursorReset() else { throw WebCDLSyncError.cursorReset }
+        } else if !(error is WebCDLSyncFeedChange) {
+            throw error
+        }
+        // No recursive recovery and no pushes in this run, even after a successful replay.
+        do {
+            return try await applyPages(in: context)
+        } catch WebCDLSyncError.cursorReset {
+            _ = try feed.recordCursorReset()
+            throw WebCDLSyncError.cursorReset
+        } catch WebCDLSyncFeedChange.rebaselineRequired {
+            throw WebCDLSyncError.cursorReset
+        }
+    }
+
+    func applyPages(in context: ModelContext) async throws -> WebCDLSyncSummary {
+        var restored = 0
+        if !stateStore.load().rebaselinePending {
+            restored = try await WebCDLSyncConflictResolutionService(
+                clientId: clientId,
+                client: client,
+                stateStore: stateStore,
+                now: now
+            ).restoreDeniedArchives(in: context)
+        }
         var pagesPulled = 0
         var pulledCases = restored
         var pulledTombstones = 0
@@ -50,15 +79,44 @@ struct WebCDLSyncPullApplyWorkflow {
         var pendingSummary = WebCDLSyncPendingSummary.empty
         var pendingItems: [WebCDLSyncPendingItem] = []
         var advancedAtLeastOnePage = false
+        var replayedFeed = false
+        var requestedCursors = Set<String>()
 
         while true {
             pagesPulled += 1
-            let state = stateStore.load()
+            let requestState = stateStore.load()
+            let cursor = requestState.rebaselinePending ? requestState.rebaselineCursor : requestState.lastPullCursor
+            if let cursor { requestedCursors.insert(cursor) }
             let pullResponse = try await client.pull(WebCDLSyncPullRequest(
                 clientId: clientId,
-                sinceCursor: state.lastPullCursor,
+                sinceCursor: cursor,
                 limit: nil
             ))
+            var state = stateStore.load()
+            guard state.lastPullCursor == requestState.lastPullCursor,
+                  state.rebaselinePending == requestState.rebaselinePending,
+                  state.rebaselineCursor == requestState.rebaselineCursor,
+                  state.rebaselineEpoch == requestState.rebaselineEpoch,
+                  state.feedEpoch == requestState.feedEpoch else {
+                throw WebCDLSyncError.invalidResponse
+            }
+            if state.rebaselinePending {
+                if cursor != nil, pullResponse.feedEpoch != state.rebaselineEpoch {
+                    state.beginRebaseline(epoch: pullResponse.feedEpoch)
+                    try stateStore.save(state)
+                    throw WebCDLSyncFeedChange.rebaselineRequired
+                }
+                if cursor == nil {
+                    state.rebaselineEpoch = pullResponse.feedEpoch
+                    try stateStore.save(state)
+                }
+            } else if let epoch = pullResponse.feedEpoch, epoch != state.feedEpoch {
+                state.beginRebaseline(epoch: epoch)
+                try stateStore.save(state)
+                guard cursor == nil else {
+                    throw WebCDLSyncFeedChange.rebaselineRequired
+                }
+            }
             pulledCases += pullResponse.cases.count
             pulledTombstones += pullResponse.tombstones.count
 
@@ -68,15 +126,18 @@ struct WebCDLSyncPullApplyWorkflow {
                 localCases: localCases,
                 state: state
             )
+            let hasContinuationCursor = pullResponse.nextCursor.map {
+                !requestedCursors.contains($0)
+            } ?? false
+            let cannotContinuePaging = pullResponse.hasMore && !hasContinuationCursor
             var effectivePullResponse = pullResponse
-            if effectivePullResponse.nextCursor == nil {
-                effectivePullResponse.nextCursor = state.lastPullCursor
-            }
+            effectivePullResponse.nextCursor = pullResponse.nextCursor ?? cursor
             let applyResult = try WebCDLSyncLocalApplyService.apply(
                 plan: applyPlan,
                 pullResponse: effectivePullResponse,
                 context: context,
-                stateStore: stateStore
+                stateStore: stateStore,
+                allowsCursorAdvance: !state.rebaselinePending && !cannotContinuePaging
             )
 
             accepted += applyResult.inserted + applyResult.updated + applyResult.archived
@@ -88,11 +149,25 @@ struct WebCDLSyncPullApplyWorkflow {
                 applyResult,
                 additionalPullPages: 0
             )
-            let hasContinuationCursor = pullResponse.nextCursor != nil &&
-                pullResponse.nextCursor != state.lastPullCursor
             let reachedPageLimit = pullResponse.hasMore && pagesPulled >= maxPullPagesPerRun
-            let cannotContinuePaging = pullResponse.hasMore && !hasContinuationCursor
             let hasPagePendingWork = pagePendingSummary.hasIssues
+            if state.rebaselinePending {
+                replayedFeed = true
+                var staged = stateStore.load()
+                staged.rebaselineReviewStableIds.formUnion(applyResult.pendingItems.compactMap(\.stableId))
+                staged.pendingItems = staged.retainingRebaselineReview(applyResult.pendingItems)
+                if !hasPagePendingWork && !cannotContinuePaging {
+                    let returnedIds = pullResponse.cases.map { $0.sync.stableId } + pullResponse.tombstones.map(\.stableId)
+                    staged.rebaselineUnseenStableIds.subtract(returnedIds.map { $0.uuidString.lowercased() })
+                    if pullResponse.hasMore {
+                        staged.rebaselineCursor = pullResponse.nextCursor
+                    } else {
+                        finishRebaseline(&staged, cursor: effectivePullResponse.nextCursor)
+                        advancedAtLeastOnePage = true
+                    }
+                }
+                try stateStore.save(staged)
+            }
             if hasPagePendingWork || reachedPageLimit || cannotContinuePaging {
                 pendingSummary = pendingSummary.adding(WebCDLSyncPendingSummary.fromApplyResult(
                     applyResult,
@@ -109,9 +184,12 @@ struct WebCDLSyncPullApplyWorkflow {
             }
         }
 
-        let pendingApplyCount = pendingSummary.issueCount
         let completedAt = now()
         let finalState = stateStore.load()
+        pendingItems = finalState.retainingRebaselineReview(pendingItems)
+        let additionalReviewCount = max(0, pendingItems.count - pendingSummary.issueCount)
+        pendingSummary.pulledChangesNeedingApply += additionalReviewCount
+        let pendingApplyCount = pendingSummary.issueCount
         let summary = WebCDLSyncSummary(
             status: .synced,
             pulledCases: pulledCases,
@@ -123,7 +201,8 @@ struct WebCDLSyncPullApplyWorkflow {
             rejected: rejected,
             pendingSummary: pendingSummary,
             lastCursor: finalState.lastPullCursor,
-            completedAt: completedAt
+            completedAt: completedAt,
+            replayedFeed: replayedFeed
         )
 
         var nextState = finalState
@@ -134,5 +213,28 @@ struct WebCDLSyncPullApplyWorkflow {
         }
         try stateStore.save(nextState)
         return summary
+    }
+
+    private func finishRebaseline(_ state: inout WebCDLSyncState, cursor: String?) {
+        for key in state.rebaselineUnseenStableIds.sorted() {
+            guard let id = UUID(uuidString: key) else { continue }
+            state.rebaselineReviewStableIds.insert(id)
+            if !state.pendingItems.contains(where: { $0.stableId == id }) {
+                state.pendingItems.append(WebCDLSyncPendingItem(
+                    stableId: id,
+                    operation: state.changeLedger[key]?.pendingOperation ?? .upsert,
+                    reason: "server_missing_after_rebaseline",
+                    serverSyncVersion: nil,
+                    localBaseSyncVersion: state.perCaseServerSyncVersion[key]
+                ))
+            }
+        }
+        state.lastPullCursor = cursor
+        state.feedEpoch = state.rebaselineEpoch ?? state.feedEpoch
+        state.rebaselinePending = false
+        state.rebaselineEpoch = nil
+        state.rebaselineCursor = nil
+        state.rebaselineUnseenStableIds = []
+        state.cursorResetAttempted = false
     }
 }

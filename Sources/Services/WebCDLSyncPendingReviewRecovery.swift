@@ -62,21 +62,27 @@ enum WebCDLSyncPendingReviewRecovery {
         accountIdentifier: String,
         at date: Date
     ) async -> WebCDLSyncPendingReviewRecoveryResult {
-        return await recoverAndResolveIfPossible(
-            in: context,
-            stateStore: stateStore,
-            accountIdentifier: accountIdentifier,
-            sourceDeviceId: nil,
-            at: date,
-            clientProvider: {
-                try WebCDLSyncClient(
-                    baseURLString: settings.backendURL,
-                    authTokenProvider: {
-                        try await settings.validAccessTokenForSync()
+        do {
+            return try await WebCDLSyncRunGate.shared.run {
+                await recoverAndResolveIfPossible(
+                    in: context,
+                    stateStore: stateStore,
+                    accountIdentifier: accountIdentifier,
+                    sourceDeviceId: nil,
+                    at: date,
+                    clientProvider: {
+                        try WebCDLSyncClient(
+                            baseURLString: settings.backendURL,
+                            authTokenProvider: {
+                                try await settings.validAccessTokenForSync()
+                            }
+                        )
                     }
                 )
             }
-        )
+        } catch {
+            return WebCDLSyncPendingReviewRecoveryResult()
+        }
     }
 
     @MainActor
@@ -89,6 +95,9 @@ enum WebCDLSyncPendingReviewRecovery {
         at date: Date,
         clientProvider: @escaping () async throws -> WebCDLSyncClienting
     ) async -> WebCDLSyncPendingReviewRecoveryResult {
+        guard !stateStore.load().rebaselinePending else {
+            return WebCDLSyncPendingReviewRecoveryResult()
+        }
         let recoveredStableIds = WebCDLSyncChangeLedger.recoverLegacyValidationRejectedEntryIds(
             in: context,
             stateStore: stateStore
@@ -109,7 +118,15 @@ enum WebCDLSyncPendingReviewRecovery {
                 stateStore: stateStore,
                 now: { date }
             )
-            let automaticResolution = try await resolver.resolveAutomaticallyByLatestUpdate(in: context)
+            let automaticResolution: WebCDLSyncAutomaticConflictResolutionResult
+            do {
+                automaticResolution = try await resolver.resolveAutomaticallyByLatestUpdate(in: context)
+            } catch {
+                _ = try await WebCDLSyncPullApplyWorkflow(
+                    clientId: accountIdentifier, client: client, stateStore: stateStore, now: { date }
+                ).recover(from: error, in: context)
+                return WebCDLSyncPendingReviewRecoveryResult()
+            }
             return WebCDLSyncPendingReviewRecoveryResult(
                 recoveredLegacyValidationStableIds: recoveredStableIds,
                 automaticResolution: automaticResolution

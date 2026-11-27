@@ -155,12 +155,14 @@ struct WebCDLSyncPullResponse: Codable, Equatable {
     var hasMore: Bool
     var cases: [WebCDLCaseSyncEnvelope]
     var tombstones: [WebCDLSyncTombstone]
+    var feedEpoch: String? = nil
 }
 
 struct WebCDLSyncPushRequest: Codable, Equatable {
     var clientId: String
     var baseCursor: String?
     var changes: [WebCDLSyncPushChange]
+    var baseFeedEpoch: String? = nil
 }
 
 struct WebCDLSyncPushChange: Codable, Equatable {
@@ -185,6 +187,7 @@ struct WebCDLSyncPushResponse: Codable, Equatable {
     var conflicts: [WebCDLSyncConflict]
     var rejected: [WebCDLSyncRejectedChange]
     var nextCursor: String?
+    var feedEpoch: String? = nil
 }
 
 struct WebCDLDashboardSnapshotCounts: Codable, Equatable {
@@ -963,6 +966,7 @@ struct WebCDLSyncSummary: Codable, Equatable {
     var lastRetryReason: String?
     var lastCursor: String?
     var completedAt: Date?
+    var replayedFeed: Bool
 
     init(
         status: Status,
@@ -985,7 +989,8 @@ struct WebCDLSyncSummary: Codable, Equatable {
         nextRetryAt: Date? = nil,
         lastRetryReason: String? = nil,
         lastCursor: String?,
-        completedAt: Date?
+        completedAt: Date?,
+        replayedFeed: Bool = false
     ) {
         self.status = status
         self.pulledCases = pulledCases
@@ -1008,6 +1013,7 @@ struct WebCDLSyncSummary: Codable, Equatable {
         self.lastRetryReason = lastRetryReason
         self.lastCursor = lastCursor
         self.completedAt = completedAt
+        self.replayedFeed = replayedFeed
     }
 
     static func disabled() -> WebCDLSyncSummary {
@@ -1058,6 +1064,7 @@ struct WebCDLSyncSummary: Codable, Equatable {
         case lastRetryReason
         case lastCursor
         case completedAt
+        case replayedFeed
     }
 
     init(from decoder: Decoder) throws {
@@ -1092,6 +1099,7 @@ struct WebCDLSyncSummary: Codable, Equatable {
         lastRetryReason = try container.decodeIfPresent(String.self, forKey: .lastRetryReason)
         lastCursor = try container.decodeIfPresent(String.self, forKey: .lastCursor)
         completedAt = try container.decodeIfPresent(Date.self, forKey: .completedAt)
+        replayedFeed = try container.decodeIfPresent(Bool.self, forKey: .replayedFeed) ?? false
     }
 }
 

@@ -110,7 +110,7 @@ struct WebCDLSyncRetryPolicy: Equatable {
             return .insufficientRole
         case .syncDisabled:
             return .syncDisabled
-        case .conflict:
+        case .conflict, .cursorReset:
             return .conflict
         case .payloadTooLarge:
             return .payloadTooLarge

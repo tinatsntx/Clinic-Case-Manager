@@ -473,7 +473,7 @@ struct ImprovementEventUploadService {
             return .networkUnavailable
         case .syncDisabled, .rateLimited, .serverUnavailable:
             return .unavailable
-        case .conflict, .payloadTooLarge, .invalidResponse:
+        case .conflict, .cursorReset, .payloadTooLarge, .invalidResponse:
             return .retainedForRetry
         }
     }

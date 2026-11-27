@@ -53,6 +53,10 @@ struct WebCDLSyncCoordinator {
         self.honorRetryBackoff = honorRetryBackoff
     }
 
+    private var feed: WebCDLSyncFeed {
+        WebCDLSyncFeed(client: client, stateStore: stateStore)
+    }
+
     func previewSync(
         localCases: [CDLCaseLog],
         localCasesAreCompleteSnapshot: Bool = false
@@ -61,11 +65,19 @@ struct WebCDLSyncCoordinator {
             return .disabled()
         }
         let state = stateStore.load()
-        let pullResponse = try await client.pull(WebCDLSyncPullRequest(
-            clientId: clientId,
-            sinceCursor: state.lastPullCursor,
-            limit: nil
-        ))
+        let pullResponse: WebCDLSyncPullResponse
+        do {
+            pullResponse = try await feed.pullForReview(WebCDLSyncPullRequest(
+                clientId: clientId,
+                sinceCursor: state.lastPullCursor,
+                limit: nil
+            ))
+        } catch WebCDLSyncError.cursorReset {
+            _ = try feed.recordCursorReset()
+            throw WebCDLSyncError.cursorReset
+        } catch WebCDLSyncFeedChange.rebaselineRequired {
+            throw WebCDLSyncError.cursorReset
+        }
         let applyPlan = WebCDLSyncApplyPlanner().plan(
             pullResponse: pullResponse,
             localCases: localCases,
@@ -84,7 +96,7 @@ struct WebCDLSyncCoordinator {
         let pendingPulledChanges = pendingSummary.issueCount
         var nextState = state
         nextState.changeLedger = localChangePlan.changeLedger
-        nextState.pendingItems = pendingItems
+        nextState.pendingItems = state.retainingRebaselineReview(pendingItems)
         let summary = WebCDLSyncSummary(
             status: .previewed,
             pulledCases: pullResponse.cases.count,
@@ -114,11 +126,12 @@ struct WebCDLSyncCoordinator {
             return .disabled()
         }
         var state = stateStore.load()
-        let pullResponse = try await client.pull(WebCDLSyncPullRequest(
+        let pullResponse = try await feed.pullForReview(WebCDLSyncPullRequest(
             clientId: clientId,
             sinceCursor: state.lastPullCursor,
             limit: nil
         ))
+        state = stateStore.load()
         let applyPlan = WebCDLSyncApplyPlanner().plan(
             pullResponse: pullResponse,
             localCases: localCases,
@@ -154,7 +167,7 @@ struct WebCDLSyncCoordinator {
                 completedAt: now()
             ).withRetrySnapshot(WebCDLSyncRetryQueue.snapshot(state: state, now: now()))
             state.lastSyncSummary = summary
-            state.pendingItems = pendingItems
+            state.pendingItems = state.retainingRebaselineReview(pendingItems)
             try stateStore.save(state)
             return summary
         }
@@ -162,31 +175,16 @@ struct WebCDLSyncCoordinator {
         let attemptedAt = now()
         WebCDLSyncChangeLedger.markAttempted(localChangePlan.changes, in: &state, at: attemptedAt)
         try stateStore.save(state)
+        let baseCursor = pullResponse.nextCursor ?? state.lastPullCursor
         let pushResponse = try await client.push(WebCDLSyncPushRequest(
             clientId: clientId,
-            baseCursor: pullResponse.nextCursor,
-            changes: localChangePlan.changes
+            baseCursor: baseCursor,
+            changes: localChangePlan.changes,
+            baseFeedEpoch: pullResponse.feedEpoch
         ))
-        let postPushPullResponse = try await pullAfterAcceptedPushesIfSafe(
-            pullCursor: pullResponse.nextCursor,
-            pushResponse: pushResponse,
-            pendingPulledChanges: pendingPulledChanges
-        )
-        let postPushPendingChanges: Int
-        let safeCursor: String?
-        if let postPushPullResponse {
-            postPushPendingChanges = postPushPullResponse.cases.count +
-                postPushPullResponse.tombstones.count +
-                (postPushPullResponse.hasMore ? 1 : 0)
-            safeCursor = postPushPendingChanges == 0
-                ? (postPushPullResponse.nextCursor ?? pullResponse.nextCursor ?? state.lastPullCursor)
-                : state.lastPullCursor
-        } else {
-            postPushPendingChanges = 0
-            safeCursor = state.lastPullCursor
-        }
+        try feed.checkEpoch(pushResponse.feedEpoch)
         let reviewRejections = pushResponse.rejected.filter { $0.deniedArchiveStableId == nil }
-        let pushPendingSummary = WebCDLSyncPendingSummary(
+        var pushPendingSummary = WebCDLSyncPendingSummary(
             pulledChangesNeedingApply: 0,
             conflictingPulledChanges: 0,
             skippedExistingInserts: 0,
@@ -194,18 +192,17 @@ struct WebCDLSyncCoordinator {
             skippedLocallyChangedUpdates: 0,
             skippedArchives: 0,
             additionalPullPages: 0,
-            postPushServerChanges: postPushPendingChanges,
+            postPushServerChanges: 0,
             pushConflicts: pushResponse.conflicts.count,
             pushRejected: reviewRejections.count
         )
         let pushPendingItems = pushResponse.conflicts.map(WebCDLSyncPendingItem.pushConflict) +
-            reviewRejections.map(WebCDLSyncPendingItem.rejectedPush) +
-            postPushPendingItems(from: postPushPullResponse)
+            reviewRejections.map(WebCDLSyncPendingItem.rejectedPush)
         var summary = WebCDLSyncSummary(
             status: .synced,
             pulledCases: pullResponse.cases.count,
             pulledTombstones: pullResponse.tombstones.count,
-            pulledChangesPendingApply: pendingPulledChanges + postPushPendingChanges,
+            pulledChangesPendingApply: pendingPulledChanges,
             localCasesScanned: localChangePlan.localCasesScanned,
             preparedLocalChanges: localChangePlan.changes.count,
             unsyncableLocalCasesNotSent: localChangePlan.unsyncableLocalCasesNotSent,
@@ -214,13 +211,12 @@ struct WebCDLSyncCoordinator {
             conflicts: pushResponse.conflicts.count,
             rejected: pushResponse.rejected.count,
             pendingSummary: pushPendingSummary,
-            lastCursor: safeCursor,
+            lastCursor: state.lastPullCursor,
             completedAt: now()
         )
 
-        state.lastPullCursor = summary.lastCursor
         state.lastSuccessfulSyncAt = summary.completedAt
-        state.pendingItems = pushPendingItems
+        state.pendingItems = state.retainingRebaselineReview(pushPendingItems)
         for accepted in pushResponse.accepted {
             let stableId = accepted.stableId.uuidString.lowercased()
             if accepted.tombstone != nil, accepted.caseRecord == nil {
@@ -252,6 +248,35 @@ struct WebCDLSyncCoordinator {
         summary = summary.withRetrySnapshot(WebCDLSyncRetryQueue.snapshot(state: state, now: now()))
         state.lastSyncSummary = summary
         try stateStore.save(state)
+        let postPushPullResponse = try await pullAfterAcceptedPushesIfSafe(
+            pullCursor: baseCursor,
+            pushResponse: pushResponse,
+            pendingPulledChanges: pendingPulledChanges
+        )
+        let postPushPendingChanges: Int
+        let safeCursor: String?
+        if let postPushPullResponse {
+            postPushPendingChanges = postPushPullResponse.cases.count +
+                postPushPullResponse.tombstones.count +
+                (postPushPullResponse.hasMore ? 1 : 0)
+            safeCursor = postPushPendingChanges == 0
+                ? (postPushPullResponse.nextCursor ?? pullResponse.nextCursor ?? state.lastPullCursor)
+                : state.lastPullCursor
+        } else {
+            postPushPendingChanges = 0
+            safeCursor = state.lastPullCursor
+        }
+        pushPendingSummary.postPushServerChanges = postPushPendingChanges
+        summary.pendingSummary = pushPendingSummary
+        summary.pulledChangesPendingApply += postPushPendingChanges
+        summary.lastCursor = safeCursor
+        state = stateStore.load()
+        state.lastPullCursor = safeCursor
+        state.pendingItems = state.retainingRebaselineReview(
+            pushPendingItems + postPushPendingItems(from: postPushPullResponse)
+        )
+        state.lastSyncSummary = summary
+        try stateStore.save(state)
         return summary
     }
 
@@ -265,12 +290,13 @@ struct WebCDLSyncCoordinator {
         }
 
         var state = stateStore.load()
-        let pullResponse = try await client.pull(WebCDLSyncPullRequest(
+        let pullResponse = try await feed.pullForReview(WebCDLSyncPullRequest(
             clientId: clientId,
             sinceCursor: state.lastPullCursor,
             limit: nil
         ))
 
+        state = stateStore.load()
         let pulledChanges = pullResponse.cases.count +
             pullResponse.tombstones.count +
             (pullResponse.hasMore ? 1 : 0)
@@ -361,31 +387,16 @@ struct WebCDLSyncCoordinator {
         let attemptedAt = now()
         WebCDLSyncChangeLedger.markAttempted(localChangePlan.changes, in: &state, at: attemptedAt)
         try stateStore.save(state)
+        let baseCursor = pullResponse.nextCursor ?? state.lastPullCursor
         let pushResponse = try await client.push(WebCDLSyncPushRequest(
             clientId: clientId,
-            baseCursor: pullResponse.nextCursor,
-            changes: localChangePlan.changes
+            baseCursor: baseCursor,
+            changes: localChangePlan.changes,
+            baseFeedEpoch: pullResponse.feedEpoch
         ))
-        let postPushPullResponse = try await pullAfterAcceptedPushesIfSafe(
-            pullCursor: pullResponse.nextCursor,
-            pushResponse: pushResponse,
-            pendingPulledChanges: 0
-        )
-        let postPushPendingChanges: Int
-        let safeCursor: String?
-        if let postPushPullResponse {
-            postPushPendingChanges = postPushPullResponse.cases.count +
-                postPushPullResponse.tombstones.count +
-                (postPushPullResponse.hasMore ? 1 : 0)
-            safeCursor = postPushPendingChanges == 0
-                ? (postPushPullResponse.nextCursor ?? pullResponse.nextCursor ?? state.lastPullCursor)
-                : state.lastPullCursor
-        } else {
-            postPushPendingChanges = 0
-            safeCursor = state.lastPullCursor
-        }
+        try feed.checkEpoch(pushResponse.feedEpoch)
         let reviewRejections = pushResponse.rejected.filter { $0.deniedArchiveStableId == nil }
-        let pushPendingSummary = WebCDLSyncPendingSummary(
+        var pushPendingSummary = WebCDLSyncPendingSummary(
             pulledChangesNeedingApply: 0,
             conflictingPulledChanges: 0,
             skippedExistingInserts: 0,
@@ -393,18 +404,17 @@ struct WebCDLSyncCoordinator {
             skippedLocallyChangedUpdates: 0,
             skippedArchives: 0,
             additionalPullPages: 0,
-            postPushServerChanges: postPushPendingChanges,
+            postPushServerChanges: 0,
             pushConflicts: pushResponse.conflicts.count,
             pushRejected: reviewRejections.count
         )
         let pushPendingItems = pushResponse.conflicts.map(WebCDLSyncPendingItem.pushConflict) +
-            reviewRejections.map(WebCDLSyncPendingItem.rejectedPush) +
-            postPushPendingItems(from: postPushPullResponse)
+            reviewRejections.map(WebCDLSyncPendingItem.rejectedPush)
         var summary = WebCDLSyncSummary(
             status: .synced,
             pulledCases: 0,
             pulledTombstones: 0,
-            pulledChangesPendingApply: postPushPendingChanges + preservedPendingItems.count,
+            pulledChangesPendingApply: preservedPendingItems.count,
             localCasesScanned: localChangePlan.localCasesScanned,
             preparedLocalChanges: localChangePlan.changes.count,
             unsyncableLocalCasesNotSent: localChangePlan.unsyncableLocalCasesNotSent,
@@ -413,13 +423,12 @@ struct WebCDLSyncCoordinator {
             conflicts: pushResponse.conflicts.count,
             rejected: pushResponse.rejected.count,
             pendingSummary: pushPendingSummary,
-            lastCursor: safeCursor,
+            lastCursor: state.lastPullCursor,
             completedAt: now()
         )
 
-        state.lastPullCursor = summary.lastCursor
         state.lastSuccessfulSyncAt = summary.completedAt
-        state.pendingItems = preservedPendingItems + pushPendingItems
+        state.pendingItems = state.retainingRebaselineReview(preservedPendingItems + pushPendingItems)
         for accepted in pushResponse.accepted {
             let stableId = accepted.stableId.uuidString.lowercased()
             if accepted.tombstone != nil, accepted.caseRecord == nil {
@@ -449,6 +458,35 @@ struct WebCDLSyncCoordinator {
             WebCDLSyncChangeLedger.markRejected(rejected, in: &state, at: attemptedAt)
         }
         summary = summary.withRetrySnapshot(WebCDLSyncRetryQueue.snapshot(state: state, now: now()))
+        state.lastSyncSummary = summary
+        try stateStore.save(state)
+        let postPushPullResponse = try await pullAfterAcceptedPushesIfSafe(
+            pullCursor: baseCursor,
+            pushResponse: pushResponse,
+            pendingPulledChanges: 0
+        )
+        let postPushPendingChanges: Int
+        let safeCursor: String?
+        if let postPushPullResponse {
+            postPushPendingChanges = postPushPullResponse.cases.count +
+                postPushPullResponse.tombstones.count +
+                (postPushPullResponse.hasMore ? 1 : 0)
+            safeCursor = postPushPendingChanges == 0
+                ? (postPushPullResponse.nextCursor ?? pullResponse.nextCursor ?? state.lastPullCursor)
+                : state.lastPullCursor
+        } else {
+            postPushPendingChanges = 0
+            safeCursor = state.lastPullCursor
+        }
+        pushPendingSummary.postPushServerChanges = postPushPendingChanges
+        summary.pendingSummary = pushPendingSummary
+        summary.pulledChangesPendingApply += postPushPendingChanges
+        summary.lastCursor = safeCursor
+        state = stateStore.load()
+        state.lastPullCursor = safeCursor
+        state.pendingItems = state.retainingRebaselineReview(
+            preservedPendingItems + pushPendingItems + postPushPendingItems(from: postPushPullResponse)
+        )
         state.lastSyncSummary = summary
         try stateStore.save(state)
         return summary
@@ -551,7 +589,7 @@ struct WebCDLSyncCoordinator {
                 (accepted.stableId, accepted.syncVersion)
             }
         )
-        let followUp = try await client.pull(WebCDLSyncPullRequest(
+        let followUp = try await feed.pullForReview(WebCDLSyncPullRequest(
             clientId: clientId,
             sinceCursor: pullCursor,
             limit: nil

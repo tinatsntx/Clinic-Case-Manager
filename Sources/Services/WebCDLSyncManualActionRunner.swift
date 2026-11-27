@@ -155,6 +155,7 @@ struct WebCDLSyncManualActionRunner {
                 in: context,
                 localCasesAreCompleteSnapshot: true
             )
+            if summary.replayedFeed { return summary }
             try await uploadDashboardSnapshotAfterSyncIfSupported(
                 in: context,
                 client: client,
@@ -180,6 +181,15 @@ struct WebCDLSyncManualActionRunner {
         }
         let localConfig = try validatedLocalStateConfig()
         let stateStore = stateStoreFactory(localConfig.backendURLString, localConfig.accountIdentifier)
+        if stateStore.load().rebaselinePending {
+            let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
+            return try await WebCDLSyncPullApplyWorkflow(
+                clientId: config.accountIdentifier,
+                client: makeClient(token: config.token),
+                stateStore: stateStore,
+                now: now
+            ).applyPulledChanges(in: context)
+        }
         let currentDate = now()
         let recovery = await WebCDLSyncPendingReviewRecovery.recoverAndResolveIfPossible(
             in: context,
@@ -268,8 +278,9 @@ struct WebCDLSyncManualActionRunner {
             now: now,
             honorRetryBackoff: true
         )
+        let summary: WebCDLSyncSummary
         do {
-            let summary = try await coordinator.syncTrackedPendingChanges(
+            summary = try await coordinator.syncTrackedPendingChanges(
                 localCasesByStableId: localCasesByStableId,
                 additionalDueUpsertStableIds: recoveredUpsertIdKeys,
                 preservingPendingItems: state.pendingItems
@@ -280,6 +291,17 @@ struct WebCDLSyncManualActionRunner {
                 stateStore: stateStore,
                 now: now
             ).restoreDeniedArchives(in: context)
+        } catch {
+            do {
+                return try await WebCDLSyncPullApplyWorkflow(
+                    clientId: config.accountIdentifier, client: client, stateStore: stateStore, now: now
+                ).recover(from: error, in: context)
+            } catch {
+                recordRetryFailure(error, config: config)
+                throw error
+            }
+        }
+        do {
             try await uploadDashboardSnapshotAfterSyncIfSupported(
                 in: context,
                 client: client,
@@ -305,6 +327,7 @@ struct WebCDLSyncManualActionRunner {
             now: now
         )
         let summary = try await workflow.applyPulledChanges(in: context)
+        if summary.replayedFeed { return summary }
         try await uploadDashboardSnapshotAfterSyncIfSupported(
             in: context,
             client: client,
@@ -462,6 +485,8 @@ struct WebCDLSyncManualActionRunner {
         let category = policy.category(for: error)
         let store = stateStoreFactory(config.backendURLString, config.accountIdentifier)
         var state = store.load()
+        // A replay failure must leave queued work eligible for reconciliation.
+        guard !state.rebaselinePending else { return }
         let failureDate = now()
         let markedCount = WebCDLSyncChangeLedger.markFailureForPendingChanges(
             in: &state,

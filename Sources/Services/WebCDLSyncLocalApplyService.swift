@@ -27,7 +27,8 @@ enum WebCDLSyncLocalApplyService {
         plan: WebCDLSyncApplyPlan,
         pullResponse: WebCDLSyncPullResponse,
         context: ModelContext,
-        stateStore: WebCDLSyncStateStore
+        stateStore: WebCDLSyncStateStore,
+        allowsCursorAdvance: Bool = true
     ) throws -> WebCDLSyncLocalApplyResult {
         var localByStableId = try fetchLocalCasesByStableId(context: context)
         var inserted = 0
@@ -42,8 +43,11 @@ enum WebCDLSyncLocalApplyService {
         var updatesToApply: [PendingUpdate] = []
         var rowsToDelete: [CDLCaseLog] = []
         var pendingItems = plan.conflicts.map(WebCDLSyncPendingItem.applyConflict)
-        for conflict in plan.conflicts {
-            WebCDLSyncChangeLedger.markPulledConflict(conflict, in: &nextState)
+        if !nextState.rebaselinePending {
+            let heldIds = nextState.rebaselineReviewStableIds
+            for conflict in plan.conflicts where !heldIds.contains(conflict.stableId) {
+                WebCDLSyncChangeLedger.markPulledConflict(conflict, in: &nextState)
+            }
         }
 
         for change in plan.inserts {
@@ -150,7 +154,7 @@ enum WebCDLSyncLocalApplyService {
             archived += 1
         }
 
-        let cursorCanAdvance = plan.conflicts.isEmpty &&
+        let cursorCanAdvance = allowsCursorAdvance && plan.conflicts.isEmpty &&
             skippedExistingInserts == 0 &&
             skippedMissingUpdates == 0 &&
             skippedLocallyChangedUpdates == 0 &&

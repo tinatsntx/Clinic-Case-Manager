@@ -187,6 +187,57 @@ final class WebCDLSyncClientTests: XCTestCase {
         }
     }
 
+    func testCaseSyncMapsCursorResetStatusAndCodesOnBothEndpoints() async throws {
+        let cases: [(Int, String, WebCDLSyncError)] = [
+            (410, "synthetic non-JSON response", .cursorReset),
+            (400, #"{"error":"invalid_cursor"}"#, .cursorReset),
+            (400, #"{"error":"unknown_cursor"}"#, .cursorReset),
+            (400, #"{"error":"cursor_reset"}"#, .cursorReset),
+            (400, #"{"error":"validation_failed"}"#, .invalidResponse),
+            (400, "synthetic non-JSON response", .invalidResponse),
+            (409, #"{"error":"cursor_reset"}"#, .conflict)
+        ]
+        for (status, body, expected) in cases {
+            let http = FakeWebCDLSyncHTTPClient(responses: [(status, body), (status, body)])
+            let client = try WebCDLSyncClient(httpClient: http, authTokenProvider: { "synthetic-token" })
+            do {
+                _ = try await client.pull(WebCDLSyncPullRequest(clientId: "synthetic", sinceCursor: nil, limit: nil))
+                XCTFail("Expected pull to fail")
+            } catch let error as WebCDLSyncError {
+                XCTAssertEqual(error, expected)
+                XCTAssertFalse(error.userMessage.contains(body))
+            }
+            do {
+                _ = try await client.push(WebCDLSyncPushRequest(clientId: "synthetic", baseCursor: nil, changes: []))
+                XCTFail("Expected push to fail")
+            } catch let error as WebCDLSyncError {
+                XCTAssertEqual(error, expected)
+                XCTAssertFalse(error.userMessage.contains(body))
+            }
+        }
+    }
+
+    func testEpochDecodingAndOptionalPushEncoding() async throws {
+        let http = FakeWebCDLSyncHTTPClient(responses: [
+            (200, #"{"serverTime":"2026-01-01T00:00:00Z","hasMore":false,"cases":[],"tombstones":[],"feedEpoch":"one"}"#),
+            (200, #"{"serverTime":"2026-01-01T00:00:00Z","accepted":[],"conflicts":[],"rejected":[],"feedEpoch":"two"}"#),
+            (200, #"{"serverTime":"2026-01-01T00:00:00Z","accepted":[],"conflicts":[],"rejected":[]}"#)
+        ])
+        let client = try WebCDLSyncClient(httpClient: http, authTokenProvider: { "synthetic-token" })
+        let pull = try await client.pull(WebCDLSyncPullRequest(clientId: "synthetic", sinceCursor: nil, limit: nil))
+        let withEpoch = try await client.push(WebCDLSyncPushRequest(
+            clientId: "synthetic", baseCursor: nil, changes: [], baseFeedEpoch: pull.feedEpoch
+        ))
+        let legacy = try await client.push(WebCDLSyncPushRequest(clientId: "synthetic", baseCursor: nil, changes: []))
+        XCTAssertEqual(pull.feedEpoch, "one")
+        XCTAssertEqual(withEpoch.feedEpoch, "two")
+        XCTAssertNil(legacy.feedEpoch)
+        let firstBody = try XCTUnwrap(http.requests[1].httpBody)
+        let secondBody = try XCTUnwrap(http.requests[2].httpBody)
+        XCTAssertEqual((try JSONSerialization.jsonObject(with: firstBody) as? [String: Any])?["baseFeedEpoch"] as? String, "one")
+        XCTAssertNil((try JSONSerialization.jsonObject(with: secondBody) as? [String: Any])?["baseFeedEpoch"])
+    }
+
     func testIdentifiesOnlyLegacyDashboardContractValidationForSafeV1Fallback() async throws {
         let legacyBackendClient = try WebCDLSyncClient(
             httpClient: FakeWebCDLSyncHTTPClient(statusCode: 400, body: #"{"error":"validation_failed"}"#),

@@ -31,6 +31,7 @@ final class WebCDLSyncRetryPolicyTests: XCTestCase {
         XCTAssertTrue(policy.category(for: WebCDLSyncError.unauthorized).isRetriable)
         XCTAssertEqual(policy.category(for: WebCDLSyncError.conflict), .conflict)
         XCTAssertFalse(policy.category(for: WebCDLSyncError.conflict).isRetriable)
+        XCTAssertFalse(policy.category(for: WebCDLSyncError.cursorReset).isRetriable)
         XCTAssertEqual(policy.category(for: WebCDLSyncError.payloadTooLarge), .payloadTooLarge)
         XCTAssertFalse(policy.category(for: WebCDLSyncError.payloadTooLarge).isRetriable)
         XCTAssertEqual(policy.category(for: WebCDLSyncError.syncDisabled), .syncDisabled)

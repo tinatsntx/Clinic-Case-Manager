@@ -123,7 +123,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
     }
 
     func testDeniedArchiveRestoresSameVersionWithoutPendingReviewOrEcho() async throws {
-        let context = ModelContext(try makeTwoWayContainer())
+        let container = try makeTwoWayContainer()
+        let context = ModelContext(container)
         let missing = makeTwoWayCase(id: 41)
         let key = missing.id.uuidString.lowercased()
         let store = makeTwoWayStateStore()
@@ -206,7 +207,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
     }
 
     func testLegacyArchiveDenialDoesNotRegenerateWhenTargetedPullFails() async throws {
-        let context = ModelContext(try makeTwoWayContainer())
+        let container = try makeTwoWayContainer()
+        let context = ModelContext(container)
         let missing = makeTwoWayCase(id: 42)
         let key = missing.id.uuidString.lowercased()
         let archivedByAdmin = makeTwoWayCase(id: 43)
@@ -549,7 +551,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
 
         XCTAssertEqual(
             client.pullRequests.map(\.sinceCursor),
-            ["before-pull", "after-clean-pull", "after-clean-pull"]
+            ["before-pull", "after-clean-pull", "after-clean-pull", "after-clean-pull"]
         )
         XCTAssertEqual(client.pushRequests.count, 2)
         XCTAssertEqual(client.pushRequests[0].changes.map(\.stableId), [local.id])
@@ -562,7 +564,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         XCTAssertEqual(summary.resolvedUsingIPhone, 1)
         XCTAssertEqual(summary.accepted, 1)
         XCTAssertTrue(store.load().pendingItems.isEmpty)
-        XCTAssertEqual(store.load().lastPullCursor, "after-auto-iphone-resolution")
+        XCTAssertEqual(store.load().lastPullCursor, "after-clean-pull")
     }
 
     func testWorkflowAutomaticallyResolvesPreexistingPendingConflictUsingNewerIPhoneVersion() async throws {
@@ -598,6 +600,13 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
                 nextCursor: "after-conflict-snapshot",
                 hasMore: false,
                 cases: [serverEnvelope],
+                tombstones: []
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(31),
+                nextCursor: "before-conflict",
+                hasMore: false,
+                cases: [],
                 tombstones: []
             ),
             WebCDLSyncPullResponse(
@@ -646,7 +655,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
 
         XCTAssertEqual(
             client.pullRequests.map(\.sinceCursor),
-            ["before-conflict", "after-auto-iphone-resolution", "after-clean-pull"]
+            ["before-conflict", "before-conflict", "before-conflict", "after-clean-pull"]
         )
         XCTAssertEqual(client.pushRequests.count, 2)
         XCTAssertEqual(client.pushRequests[0].changes.map(\.stableId), [local.id])
@@ -926,7 +935,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
 
         XCTAssertEqual(
             client.pullRequests.map(\.sinceCursor),
-            ["before-pull", "before-pull", "after-web-update", "after-auto-resolution"]
+            ["before-pull", "before-pull", "before-pull", "after-auto-resolution"]
         )
         XCTAssertEqual(client.pushRequests.count, 1)
         XCTAssertTrue(client.pushRequests.first?.changes.isEmpty ?? false)
@@ -1327,6 +1336,66 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         )
         XCTAssertNil(state.changeLedger[key]?.lastErrorReason)
     }
+
+    func testPushCursorResetRunsFullPullBeforeAnyFurtherUpload() async throws {
+        let container = try makeTwoWayContainer()
+        let context = ModelContext(container)
+        let row = makeTwoWayCase(id: 201, status: "at-CDL")
+        context.insert(row)
+        try context.save()
+        let store = makeTwoWayStateStore()
+        var state = WebCDLSyncState.empty
+        state.lastPullCursor = "synthetic-saved"
+        state.feedEpoch = "synthetic-old"
+        try store.save(state)
+        let client = TwoWayFakeWebCDLSyncClient()
+        client.pushError = WebCDLSyncError.cursorReset
+        client.pullResponses = [
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(10), nextCursor: "synthetic-before-push", hasMore: false,
+                cases: [], tombstones: [], feedEpoch: "synthetic-old"
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(11), nextCursor: "synthetic-push-base", hasMore: false,
+                cases: [], tombstones: [], feedEpoch: "synthetic-old"
+            ),
+            WebCDLSyncPullResponse(
+                serverTime: makeTwoWayDate(12), nextCursor: "synthetic-recovered", hasMore: false,
+                cases: [], tombstones: [], feedEpoch: "synthetic-new"
+            )
+        ]
+        let workflow = WebCDLSyncTwoWayWorkflow(clientId: "synthetic", client: client, stateStore: store)
+
+        _ = try await workflow.sync(in: context)
+
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), ["synthetic-saved", "synthetic-before-push", nil])
+        XCTAssertTrue(client.pullRequests.allSatisfy { $0.stableIds == nil })
+        XCTAssertEqual(client.pushRequests.count, 1)
+        XCTAssertEqual(client.pushRequests.first?.baseFeedEpoch, "synthetic-old")
+        XCTAssertEqual(client.pushRequests.first?.changes.map(\.stableId), [row.id])
+        XCTAssertEqual(store.load().changeLedger[row.id.uuidString.lowercased()]?.pendingOperation, .upsert)
+        XCTAssertEqual(store.load().feedEpoch, "synthetic-new")
+        XCTAssertEqual(store.load().lastPullCursor, "synthetic-recovered")
+    }
+
+    func testLegacyPrePushPullOmitsEpochWithoutForgettingConfirmedEpoch() async throws {
+        let container = try makeTwoWayContainer()
+        let context = ModelContext(container)
+        let store = makeTwoWayStateStore()
+        var state = WebCDLSyncState.empty
+        state.lastPullCursor = "synthetic-saved"
+        state.feedEpoch = "synthetic-confirmed"
+        try store.save(state)
+        let client = TwoWayFakeWebCDLSyncClient()
+        let workflow = WebCDLSyncTwoWayWorkflow(clientId: "synthetic", client: client, stateStore: store)
+
+        _ = try await workflow.sync(in: context)
+
+        XCTAssertEqual(client.pushRequests.count, 1)
+        XCTAssertNil(client.pushRequests.first?.baseFeedEpoch)
+        XCTAssertEqual(store.load().feedEpoch, "synthetic-confirmed")
+    }
+
 }
 
 private final class TwoWayFakeWebCDLSyncClient: WebCDLSyncClienting {
@@ -1334,6 +1403,7 @@ private final class TwoWayFakeWebCDLSyncClient: WebCDLSyncClienting {
     var pushRequests: [WebCDLSyncPushRequest] = []
     var pullResponses: [WebCDLSyncPullResponse] = []
     var pullError: Error?
+    var pushError: Error?
     var targetedPullHandler: (([UUID]) throws -> WebCDLSyncPullResponse)?
     var pushResponseHandler: ((WebCDLSyncPushRequest) -> WebCDLSyncPushResponse)?
     var pushResponse = WebCDLSyncPushResponse(
@@ -1364,6 +1434,7 @@ private final class TwoWayFakeWebCDLSyncClient: WebCDLSyncClienting {
 
     func push(_ request: WebCDLSyncPushRequest) async throws -> WebCDLSyncPushResponse {
         pushRequests.append(request)
+        if let pushError { throw pushError }
         if let pushResponseHandler {
             return pushResponseHandler(request)
         }

@@ -79,8 +79,14 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         context.insert(local)
         try context.save()
         let store = makeConflictResolutionStateStore()
-        try store.save(conflictState(for: local))
+        var baseline = conflictState(for: local)
+        baseline.feedEpoch = "synthetic-confirmed"
+        try store.save(baseline)
         let client = ConflictResolutionFakeClient()
+        client.pullResponses = [WebCDLSyncPullResponse(
+            serverTime: makeConflictResolutionDate(18), nextCursor: "synthetic-preflight",
+            hasMore: false, cases: [], tombstones: [], feedEpoch: "synthetic-confirmed"
+        )]
         client.pushResponse = WebCDLSyncPushResponse(
             serverTime: makeConflictResolutionDate(20),
             accepted: [
@@ -103,14 +109,16 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
 
         XCTAssertEqual(result.outcome, .resolvedUsingIPhone)
         XCTAssertEqual(client.pushRequests.count, 1)
+        XCTAssertEqual(client.pushRequests.first?.baseFeedEpoch, "synthetic-confirmed")
         XCTAssertEqual(client.pushRequests.first?.changes.count, 1)
         XCTAssertEqual(client.pushRequests.first?.changes.first?.stableId, local.id)
         XCTAssertEqual(client.pushRequests.first?.changes.first?.baseSyncVersion, 5)
         XCTAssertEqual(client.pushRequests.first?.changes.first?.caseRecord?.record.status, "rework")
-        XCTAssertTrue(client.pullRequests.isEmpty)
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), ["before-conflict"])
+        XCTAssertNil(client.pullRequests.first?.stableIds)
         let state = store.load()
         XCTAssertTrue(state.pendingItems.isEmpty)
-        XCTAssertEqual(state.lastPullCursor, "after-resolution")
+        XCTAssertEqual(state.lastPullCursor, "before-conflict")
         XCTAssertEqual(state.perCaseServerSyncVersion[local.id.uuidString.lowercased()], 6)
         XCTAssertEqual(
             state.changeLedger[local.id.uuidString.lowercased()]?.conflictState,
@@ -118,6 +126,36 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         )
         XCTAssertEqual(state.lastSyncSummary?.conflictsResolved, 1)
         XCTAssertEqual(state.lastSyncSummary?.resolvedUsingIPhone, 1)
+    }
+
+    func testUseIPhoneVersionStopsAfterNewEpochAndKeepsTheSelectedChange() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "rework")
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        var before = conflictState(for: local)
+        before.feedEpoch = "synthetic-old"
+        try store.save(before)
+        let client = ConflictResolutionFakeClient()
+        client.pullResponses = ["synthetic-unverified", "synthetic-full"].map { cursor in
+            WebCDLSyncPullResponse(
+                serverTime: makeConflictResolutionDate(20), nextCursor: cursor, hasMore: false,
+                cases: [], tombstones: [], feedEpoch: "synthetic-new"
+            )
+        }
+        let service = makeConflictResolutionService(client: client, store: store)
+
+        let result = try await service.resolve(.useIPhoneVersion, stableId: local.id, in: context)
+
+        XCTAssertEqual(result.outcome, .needsFreshPull)
+        XCTAssertTrue(result.replayedFeed)
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), ["before-conflict", nil])
+        XCTAssertTrue(client.pushRequests.isEmpty)
+        XCTAssertEqual(store.load().pendingItems, before.pendingItems)
+        XCTAssertEqual(store.load().feedEpoch, "synthetic-new")
+        XCTAssertEqual(store.load().lastPullCursor, "synthetic-full")
     }
 
     func testUseIPhoneVersionRetriesRejectedLocalInsertWithBaseZero() async throws {
@@ -314,7 +352,7 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertEqual(rows.first?.notes, "Keep iPhone-only note.")
         let state = store.load()
         XCTAssertTrue(state.pendingItems.isEmpty)
-        XCTAssertEqual(state.lastPullCursor, "after-pull")
+        XCTAssertEqual(state.lastPullCursor, "before-conflict")
         XCTAssertEqual(state.perCaseServerSyncVersion[local.id.uuidString.lowercased()], 5)
         XCTAssertEqual(
             state.changeLedger[local.id.uuidString.lowercased()]?.conflictState,
@@ -435,7 +473,7 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertEqual(result.outcome, .resolvedUsingWeb)
         XCTAssertTrue(try context.fetch(FetchDescriptor<CDLCaseLog>()).isEmpty)
         XCTAssertTrue(store.load().pendingItems.isEmpty)
-        XCTAssertEqual(store.load().lastPullCursor, "after-pull")
+        XCTAssertEqual(store.load().lastPullCursor, "before-conflict")
         XCTAssertNil(store.load().perCaseServerSyncVersion[local.id.uuidString.lowercased()])
         XCTAssertTrue(client.pushRequests.isEmpty)
     }
@@ -484,7 +522,7 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertEqual(result.resolvedUsingIPhone, 1)
         XCTAssertEqual(result.resolvedUsingWeb, 0)
         XCTAssertEqual(result.pendingItemsRemaining, 0)
-        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), [Optional("before-conflict")])
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), ["before-conflict", "before-conflict"])
         XCTAssertEqual(client.pushRequests.count, 1)
         XCTAssertEqual(client.pushRequests.first?.changes.first?.caseRecord?.record.status, "rework")
         XCTAssertTrue(store.load().pendingItems.isEmpty)
@@ -543,7 +581,7 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertEqual(result.resolvedUsingIPhone, 1)
         XCTAssertEqual(result.resolvedUsingWeb, 0)
         XCTAssertEqual(result.pendingItemsRemaining, 0)
-        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), [Optional("before-conflict"), Optional("page-two")])
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), ["before-conflict", "page-two", "before-conflict"])
         XCTAssertEqual(client.pushRequests.count, 1)
         XCTAssertEqual(client.pushRequests.first?.changes.first?.caseRecord?.record.status, "rework")
         XCTAssertTrue(store.load().pendingItems.isEmpty)
@@ -667,9 +705,10 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertEqual(result.resolvedUsingIPhone, 1)
         XCTAssertEqual(result.resolvedUsingWeb, 0)
         XCTAssertEqual(result.pendingItemsRemaining, 0)
-        XCTAssertEqual(client.pullRequests.count, 2)
+        XCTAssertEqual(client.pullRequests.count, 3)
         XCTAssertNil(client.pullRequests.first?.stableIds)
-        XCTAssertEqual(client.pullRequests.last?.stableIds, [local.id])
+        XCTAssertEqual(client.pullRequests.dropFirst().first?.stableIds, [local.id])
+        XCTAssertNil(client.pullRequests.last?.stableIds)
         XCTAssertEqual(client.pushRequests.count, 1)
         let pushedRecord = client.pushRequests.first?.changes.first?.caseRecord?.record
         XCTAssertNil(pushedRecord?.tooth)
@@ -749,9 +788,10 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertEqual(result.resolvedUsingWeb, 0)
         XCTAssertEqual(result.skipped, 0)
         XCTAssertEqual(result.pendingItemsRemaining, 0)
-        XCTAssertEqual(client.pullRequests.count, 2)
+        XCTAssertEqual(client.pullRequests.count, 3)
         XCTAssertNil(client.pullRequests.first?.stableIds)
-        XCTAssertEqual(client.pullRequests.last?.stableIds, [local.id])
+        XCTAssertEqual(client.pullRequests.dropFirst().first?.stableIds, [local.id])
+        XCTAssertNil(client.pullRequests.last?.stableIds)
         XCTAssertEqual(client.pushRequests.count, 1)
         XCTAssertEqual(client.pushRequests.first?.changes.first?.baseSyncVersion, 0)
         XCTAssertNil(client.pushRequests.first?.changes.first?.caseRecord?.record.product)
@@ -824,9 +864,10 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertEqual(result.resolvedUsingIPhone, 1)
         XCTAssertEqual(result.skipped, 0)
         XCTAssertEqual(result.pendingItemsRemaining, 0)
-        XCTAssertEqual(client.pullRequests.count, 2)
+        XCTAssertEqual(client.pullRequests.count, 3)
         XCTAssertNil(client.pullRequests.first?.stableIds)
-        XCTAssertEqual(client.pullRequests.last?.stableIds, [local.id])
+        XCTAssertEqual(client.pullRequests.dropFirst().first?.stableIds, [local.id])
+        XCTAssertNil(client.pullRequests.last?.stableIds)
         XCTAssertEqual(client.pushRequests.count, 1)
         XCTAssertEqual(client.pushRequests.first?.changes.first?.baseSyncVersion, 0)
         XCTAssertNil(client.pushRequests.first?.changes.first?.caseRecord?.record.product)
@@ -919,9 +960,10 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertEqual(result.resolvedUsingIPhone, 1)
         XCTAssertEqual(result.skipped, 0)
         XCTAssertEqual(result.pendingItemsRemaining, 0)
-        XCTAssertEqual(client.pullRequests.count, 2)
+        XCTAssertEqual(client.pullRequests.count, 3)
         XCTAssertNil(client.pullRequests.first?.stableIds)
-        XCTAssertEqual(client.pullRequests.last?.stableIds, [local.id])
+        XCTAssertEqual(client.pullRequests.dropFirst().first?.stableIds, [local.id])
+        XCTAssertNil(client.pullRequests.last?.stableIds)
         XCTAssertEqual(client.pushRequests.count, 1)
         XCTAssertNil(client.pushRequests.first?.changes.first?.caseRecord?.record.tooth)
         XCTAssertTrue(store.load().pendingItems.isEmpty)
@@ -972,7 +1014,7 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertEqual(result.resolvedUsingIPhone, 1)
         XCTAssertEqual(result.skipped, 0)
         XCTAssertEqual(result.pendingItemsRemaining, 0)
-        XCTAssertEqual(client.pullRequests.count, 1)
+        XCTAssertEqual(client.pullRequests.count, 2)
         XCTAssertEqual(client.pushRequests.count, 1)
         XCTAssertNil(client.pushRequests.first?.changes.first?.caseRecord?.record.tooth)
         XCTAssertTrue(store.load().pendingItems.isEmpty)

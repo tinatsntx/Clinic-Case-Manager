@@ -233,7 +233,7 @@ enum ImprovementInstrumentationService {
             return .authentication
         case .insufficientRole:
             return .authorization
-        case .conflict:
+        case .conflict, .cursorReset:
             return .conflict
         case .networkUnavailable:
             return .network

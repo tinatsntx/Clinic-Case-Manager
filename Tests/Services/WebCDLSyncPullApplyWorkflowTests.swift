@@ -424,11 +424,207 @@ final class WebCDLSyncPullApplyWorkflowTests: XCTestCase {
         ])
         XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).map(\.id), [existing.id])
     }
+
+    func testCursorResetReplaysUntargetedAndKeepsPendingWork() async throws {
+        let container = try makePullApplyContainer()
+        let context = ModelContext(container)
+        let row = makePullApplyCase(id: 101)
+        let key = row.id.uuidString.lowercased()
+        let item = WebCDLSyncPendingItem(
+            stableId: row.id, operation: .upsert, reason: "local_changes_pending",
+            serverSyncVersion: nil, localBaseSyncVersion: nil
+        )
+        var state = WebCDLSyncState.empty
+        state.lastPullCursor = "synthetic-expired"
+        state.pendingItems = [item]
+        state.changeLedger[key] = WebCDLSyncChangeLedgerEntry(stableId: row.id, pendingOperation: .upsert)
+        let store = makePullApplyStateStore()
+        try store.save(state)
+        let client = PullApplyFakeWebCDLSyncClient()
+        client.pullResults = [.failure(.cursorReset), .success(recoveryPage(cursor: "synthetic-full"))]
+        let workflow = WebCDLSyncPullApplyWorkflow(clientId: "synthetic", client: client, stateStore: store)
+
+        _ = try await workflow.applyPulledChanges(in: context)
+
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), ["synthetic-expired", nil])
+        XCTAssertTrue(client.pullRequests.allSatisfy { $0.stableIds == nil })
+        XCTAssertEqual(store.load().pendingItems, [item])
+        XCTAssertEqual(store.load().changeLedger, state.changeLedger)
+        XCTAssertEqual(store.load().lastPullCursor, "synthetic-full")
+        XCTAssertFalse(store.load().rebaselinePending)
+        XCTAssertFalse(store.load().cursorResetAttempted)
+    }
+
+    func testRepeatedCursorResetStopsAcrossRunsUntilFullPullSucceeds() async throws {
+        let container = try makePullApplyContainer()
+        let context = ModelContext(container)
+        let store = makePullApplyStateStore()
+        var state = WebCDLSyncState.empty
+        state.lastPullCursor = "synthetic-expired"
+        try store.save(state)
+        let client = PullApplyFakeWebCDLSyncClient()
+        client.pullResults = Array(repeating: .failure(.cursorReset), count: 3)
+        let workflow = WebCDLSyncPullApplyWorkflow(clientId: "synthetic", client: client, stateStore: store)
+
+        for expectedRequestCount in [2, 3] {
+            do {
+                _ = try await workflow.applyPulledChanges(in: context)
+                XCTFail("Expected cursor recovery to stop")
+            } catch let error as WebCDLSyncError {
+                XCTAssertEqual(error, .cursorReset)
+            }
+            XCTAssertEqual(client.pullRequests.count, expectedRequestCount)
+            XCTAssertNil(store.load().lastPullCursor)
+            XCTAssertTrue(store.load().cursorResetAttempted)
+        }
+        client.pullResults = [.success(recoveryPage(cursor: "synthetic-full"))]
+        _ = try await workflow.applyPulledChanges(in: context)
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), ["synthetic-expired", nil, nil, nil])
+        XCTAssertFalse(store.load().cursorResetAttempted)
+    }
+
+    func testReplayNetworkFailureKeepsSavedCursorCleared() async throws {
+        let container = try makePullApplyContainer()
+        let context = ModelContext(container)
+        let store = makePullApplyStateStore()
+        var state = WebCDLSyncState.empty
+        state.lastPullCursor = "synthetic-expired"
+        try store.save(state)
+        let client = PullApplyFakeWebCDLSyncClient()
+        client.pullResults = [.failure(.cursorReset), .failure(.networkUnavailable)]
+        let workflow = WebCDLSyncPullApplyWorkflow(clientId: "synthetic", client: client, stateStore: store)
+
+        do {
+            _ = try await workflow.applyPulledChanges(in: context)
+            XCTFail("Expected full pull to fail")
+        } catch let error as WebCDLSyncError {
+            XCTAssertEqual(error, .networkUnavailable)
+        }
+
+        XCTAssertNil(store.load().lastPullCursor)
+        XCTAssertTrue(store.load().rebaselinePending)
+        XCTAssertTrue(store.load().cursorResetAttempted)
+    }
+
+    func testChangedEpochAndFirstSightWithSavedCursorRequireFullPull() async throws {
+        for oldEpoch in [nil, "synthetic-old"] as [String?] {
+            let container = try makePullApplyContainer()
+            let context = ModelContext(container)
+            let store = makePullApplyStateStore()
+            var state = WebCDLSyncState.empty
+            state.lastPullCursor = "synthetic-saved"
+            state.feedEpoch = oldEpoch
+            try store.save(state)
+            let client = PullApplyFakeWebCDLSyncClient()
+            client.pullResults = [
+                .success(recoveryPage(cursor: "synthetic-ignored", epoch: "synthetic-new")),
+                .success(recoveryPage(cursor: "synthetic-full", epoch: "synthetic-new"))
+            ]
+            let workflow = WebCDLSyncPullApplyWorkflow(clientId: "synthetic", client: client, stateStore: store)
+
+            _ = try await workflow.applyPulledChanges(in: context)
+
+            XCTAssertEqual(client.pullRequests.map(\.sinceCursor), ["synthetic-saved", nil])
+            XCTAssertEqual(store.load().lastPullCursor, "synthetic-full")
+            XCTAssertEqual(store.load().feedEpoch, "synthetic-new")
+            XCTAssertFalse(store.load().rebaselinePending)
+        }
+    }
+
+    func testFirstEpochWithoutCursorConfirmsOnlyAfterFinalSafePage() async throws {
+        let container = try makePullApplyContainer()
+        let context = ModelContext(container)
+        let store = makePullApplyStateStore()
+        let client = PullApplyFakeWebCDLSyncClient()
+        client.pullResults = [
+            .success(recoveryPage(cursor: "synthetic-page-two", epoch: "synthetic-first", hasMore: true)),
+            .success(recoveryPage(cursor: "synthetic-full", epoch: "synthetic-first"))
+        ]
+        let workflow = WebCDLSyncPullApplyWorkflow(
+            clientId: "synthetic", client: client, stateStore: store, maxPullPagesPerRun: 1
+        )
+
+        _ = try await workflow.applyPulledChanges(in: context)
+        XCTAssertNil(store.load().feedEpoch)
+        XCTAssertNil(store.load().lastPullCursor)
+        XCTAssertTrue(store.load().rebaselinePending)
+
+        _ = try await workflow.applyPulledChanges(in: context)
+        XCTAssertEqual(client.pullRequests.map(\.sinceCursor), [nil, "synthetic-page-two"])
+        XCTAssertEqual(store.load().feedEpoch, "synthetic-first")
+        XCTAssertEqual(store.load().lastPullCursor, "synthetic-full")
+        XCTAssertFalse(store.load().rebaselinePending)
+    }
+
+    func testUnsafeRestoredVersionCannotAdvanceCursorOrConfirmEpoch() async throws {
+        let container = try makePullApplyContainer()
+        let context = ModelContext(container)
+        let row = makePullApplyCase(id: 102)
+        context.insert(row)
+        try context.save()
+        let store = makePullApplyStateStore()
+        var state = trackedPullApplyState(for: row, syncVersion: 6, cursor: "synthetic-old-cursor")
+        state.feedEpoch = "synthetic-old"
+        try store.save(state)
+        let client = PullApplyFakeWebCDLSyncClient()
+        var unsafe = recoveryPage(cursor: "synthetic-full", epoch: "synthetic-new")
+        unsafe.cases = [WebCDLCaseSyncEnvelope(
+            row: makePullApplyCase(id: 102, status: "intake"),
+            sourceDeviceId: nil,
+            syncVersion: 2,
+            baseSyncVersion: 1
+        )]
+        client.pullResults = [.success(recoveryPage(cursor: "synthetic-ignore", epoch: "synthetic-new")), .success(unsafe)]
+        let workflow = WebCDLSyncPullApplyWorkflow(clientId: "synthetic", client: client, stateStore: store)
+
+        let summary = try await workflow.applyPulledChanges(in: context)
+
+        XCTAssertEqual(summary.pulledChangesPendingApply, 1)
+        XCTAssertNil(store.load().lastPullCursor)
+        XCTAssertEqual(store.load().feedEpoch, "synthetic-old")
+        XCTAssertTrue(store.load().rebaselinePending)
+        XCTAssertEqual(store.load().perCaseServerSyncVersion, state.perCaseServerSyncVersion)
+        XCTAssertEqual(row.status, "at-CDL")
+    }
+
+    func testCaseMissingFromFullReplayStaysLocalAndRequiresReview() async throws {
+        let container = try makePullApplyContainer()
+        let context = ModelContext(container)
+        let row = makePullApplyCase(id: 103)
+        context.insert(row)
+        try context.save()
+        let store = makePullApplyStateStore()
+        let state = trackedPullApplyState(for: row, syncVersion: 6, cursor: "synthetic-old")
+        try store.save(state)
+        let client = PullApplyFakeWebCDLSyncClient()
+        client.pullResults = [.failure(.cursorReset), .success(recoveryPage(cursor: "synthetic-full"))]
+        let workflow = WebCDLSyncPullApplyWorkflow(clientId: "synthetic", client: client, stateStore: store)
+
+        let summary = try await workflow.applyPulledChanges(in: context)
+
+        XCTAssertTrue(summary.replayedFeed)
+        XCTAssertEqual(summary.pulledChangesPendingApply, 1)
+        XCTAssertEqual(store.load().pendingItems.first?.reason, "server_missing_after_rebaseline")
+        XCTAssertEqual(store.load().pendingItems.first?.stableId, row.id)
+        XCTAssertEqual(store.load().perCaseServerSyncVersion, state.perCaseServerSyncVersion)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).map(\.id), [row.id])
+    }
+
+    private func recoveryPage(
+        cursor: String?, epoch: String? = nil, hasMore: Bool = false
+    ) -> WebCDLSyncPullResponse {
+        WebCDLSyncPullResponse(
+            serverTime: makePullApplyDate(20), nextCursor: cursor, hasMore: hasMore,
+            cases: [], tombstones: [], feedEpoch: epoch
+        )
+    }
+
 }
 
 private final class PullApplyFakeWebCDLSyncClient: WebCDLSyncClienting {
     var pullRequests: [WebCDLSyncPullRequest] = []
     var pullResponses: [WebCDLSyncPullResponse] = []
+    var pullResults: [Result<WebCDLSyncPullResponse, WebCDLSyncError>] = []
     var pullResponse = WebCDLSyncPullResponse(
         serverTime: makePullApplyDate(1),
         nextCursor: nil,
@@ -439,6 +635,9 @@ private final class PullApplyFakeWebCDLSyncClient: WebCDLSyncClienting {
 
     func pull(_ request: WebCDLSyncPullRequest) async throws -> WebCDLSyncPullResponse {
         pullRequests.append(request)
+        if !pullResults.isEmpty {
+            return try pullResults.removeFirst().get()
+        }
         if !pullResponses.isEmpty {
             return pullResponses.removeFirst()
         }

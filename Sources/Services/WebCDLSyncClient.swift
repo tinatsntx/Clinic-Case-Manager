@@ -7,6 +7,7 @@ enum WebCDLSyncError: Error, Equatable {
     case insufficientRole
     case syncDisabled
     case conflict
+    case cursorReset
     case payloadTooLarge
     case rateLimited
     case serverUnavailable
@@ -27,6 +28,8 @@ enum WebCDLSyncError: Error, Equatable {
             return "Web sync is disabled on the backend or not available at this endpoint."
         case .conflict:
             return "The web backend reported a sync conflict that needs review."
+        case .cursorReset:
+            return "Web sync could not verify the server feed. Local changes are still on this iPhone. Try Sync Now again after the web connection is stable."
         case .payloadTooLarge:
             return "The sync payload is too large for this sync window."
         case .rateLimited:
@@ -159,7 +162,7 @@ struct WebCDLSyncClient {
     func pull(_ request: WebCDLSyncPullRequest) async throws -> WebCDLSyncPullResponse {
         let urlRequest = try await buildRequest(path: "/v1/sync/cdl-cases/pull", body: request)
         let (data, response) = try await data(for: urlRequest)
-        try Self.validateSuccess(response)
+        try Self.validateCaseSyncSuccess(response, data: data)
         do {
             return try WebCDLSyncCoding.makeDecoder().decode(WebCDLSyncPullResponse.self, from: data)
         } catch {
@@ -170,7 +173,7 @@ struct WebCDLSyncClient {
     func push(_ request: WebCDLSyncPushRequest) async throws -> WebCDLSyncPushResponse {
         let urlRequest = try await buildRequest(path: "/v1/sync/cdl-cases/push", body: request)
         let (data, response) = try await data(for: urlRequest)
-        try Self.validateSuccess(response)
+        try Self.validateCaseSyncSuccess(response, data: data)
         do {
             return try WebCDLSyncCoding.makeDecoder().decode(WebCDLSyncPushResponse.self, from: data)
         } catch {
@@ -419,6 +422,18 @@ struct WebCDLSyncClient {
         } catch {
             throw WebCDLSyncError.networkUnavailable
         }
+    }
+
+    private static func validateCaseSyncSuccess(_ response: HTTPURLResponse, data: Data) throws {
+        if response.statusCode == 410 {
+            throw WebCDLSyncError.cursorReset
+        }
+        if response.statusCode == 400,
+           let code = try? JSONDecoder().decode(WebCDLSyncErrorEnvelope.self, from: data).error,
+           ["invalid_cursor", "unknown_cursor", "cursor_reset"].contains(code) {
+            throw WebCDLSyncError.cursorReset
+        }
+        try validateSuccess(response)
     }
 
     private static func validateSuccess(_ response: HTTPURLResponse) throws {

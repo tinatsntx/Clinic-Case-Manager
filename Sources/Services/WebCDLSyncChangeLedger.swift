@@ -120,7 +120,8 @@ enum WebCDLSyncChangeLedger {
         for row in localCases {
             let stableId = key(for: row.id)
             localCasesByStableId[stableId] = row
-            guard !state.pendingArchiveRestores.contains(row.id) else { continue }
+            guard !state.pendingArchiveRestores.contains(row.id),
+                  !state.rebaselineReviewStableIds.contains(row.id) else { continue }
             var entry = ledger[stableId] ?? WebCDLSyncChangeLedgerEntry(stableId: row.id)
             entry.lastKnownLocalUpdatedAt = row.updatedAt
             entry.lastKnownServerSyncVersion = state.perCaseServerSyncVersion[stableId]
@@ -191,7 +192,8 @@ enum WebCDLSyncChangeLedger {
             for (stableId, baseSyncVersion) in state.perCaseServerSyncVersion.sorted(by: { $0.key < $1.key }) {
                 guard !localStableIds.contains(stableId),
                       let uuid = UUID(uuidString: stableId),
-                      !state.pendingArchiveRestores.contains(uuid) else {
+                      !state.pendingArchiveRestores.contains(uuid),
+                      !state.rebaselineReviewStableIds.contains(uuid) else {
                     continue
                 }
                 var entry = ledger[stableId] ?? WebCDLSyncChangeLedgerEntry(stableId: uuid)
@@ -259,6 +261,7 @@ enum WebCDLSyncChangeLedger {
         )
 
         for row in localCases {
+            guard !state.rebaselineReviewStableIds.contains(row.id) else { continue }
             let stableId = key(for: row.id)
             guard var entry = recoverableValidationRejectedEntry(
                 nextState.changeLedger[stableId],
@@ -394,7 +397,8 @@ enum WebCDLSyncChangeLedger {
             guard var entry = ledger[stableId],
                   let operation = entry.pendingOperation,
                   entry.conflictState == .none,
-                  !state.pendingArchiveRestores.contains(entry.stableId) else {
+                  !state.pendingArchiveRestores.contains(entry.stableId),
+                  !state.rebaselineReviewStableIds.contains(entry.stableId) else {
                 continue
             }
             if requireRetriableFailure {

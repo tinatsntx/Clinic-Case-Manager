@@ -132,7 +132,7 @@ final class AppBackupServiceTests: XCTestCase {
         let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: metadata) as? [String: Any])
         let cases = try XCTUnwrap(payload["cdlCases"] as? [[String: Any]])
         let record = try XCTUnwrap(cases.first)
-        XCTAssertEqual(payload["schemaVersion"] as? Int, 5)
+        XCTAssertEqual(payload["schemaVersion"] as? Int, 6)
         XCTAssertEqual(record["notesFormat"] as? Int, 2)
         XCTAssertEqual((record["notesText"] as? String).map { Array($0.utf8) }, Array(note.utf8))
         XCTAssertEqual(record["doctorNumber"] as? String, "DOC00987")
@@ -248,6 +248,9 @@ final class AppBackupServiceTests: XCTestCase {
         let exported = try XCTUnwrap(cdlCases.first)
 
         XCTAssertEqual(cdlCases.count, 1)
+        XCTAssertEqual(object["schemaVersion"] as? Int, 5)
+        XCTAssertNil(object["settings"])
+        XCTAssertNil(object["history"])
         XCTAssertNil(object["patients"])
         XCTAssertNil(object["notes"])
         XCTAssertNil(object["appointments"])
@@ -462,6 +465,256 @@ final class AppBackupServiceTests: XCTestCase {
         XCTAssertNil(restoredRows.first?.activeTaskStepKeyForTiming)
     }
 
+    func testV6RoundTripsSettingsAndMergesHistoryOnce() throws {
+        let directory = try makeBackupTestDirectory()
+        defer { AppBackupService.cleanupPreparedBackup(at: directory) }
+        let sourceAudit = directory.appendingPathComponent("source-audit", isDirectory: true)
+        let destinationAudit = directory.appendingPathComponent("destination-audit", isDirectory: true)
+        for folder in [sourceAudit, destinationAudit] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+
+        let lab = LabSettingsService.shared
+        let turnaround = CDLTurnaroundPolicyService.shared
+        let daily = DailyLabReportDeliveryService.shared
+        let executive = ExecutiveReportDeliverySettingsService.shared
+        let doctor = DoctorReportDeliverySettingsService.shared
+        let originalLab = lab.backupSettings
+        let originalMappings = lab.doctorPanColorMappings
+        let originalTurnaround = turnaround.backupSettings
+        let originalDaily = daily.recipientEmail
+        let originalExecutive = executive.extraRecipientsText
+        let originalFrom = doctor.fromAddress
+        let originalPhotos = doctor.includeCasePhotos
+        defer {
+            lab.restoreBackupSettings(originalLab, panColors: originalMappings)
+            turnaround.restoreBackupSettings(originalTurnaround)
+            daily.recipientEmail = originalDaily
+            daily.saveSettings()
+            executive.extraRecipientsText = originalExecutive
+            executive.saveSettings()
+            doctor.fromAddress = originalFrom
+            doctor.saveSettings()
+            doctor.setIncludeCasePhotos(originalPhotos)
+        }
+
+        let mapping = LabDoctorPanColorMapping(doctorName: "Fictional Upsilon", panColorName: "Teal")
+        let task = LabTaskCatalogItem(
+            key: "custom.fictional-tray", displayName: "Fictional tray",
+            defaultTurnaroundDays: 5, defaultWorkUnitLabel: "tray", isBuiltIn: false
+        )
+        lab.doctorPanColorMappings = [mapping]
+        lab.doctorPresetsText = "Fictional Upsilon"
+        lab.defaultTechnicianName = "Fictional technician"
+        lab.combinedSectionsEnabled = false
+        lab.labExportEnabled = false
+        lab.taskCatalog = [task]
+        lab.autoPauseEnabled = false
+        lab.autoPauseCutoffMinutesAfterMidnight = 17 * 60
+        lab.autoResumeMinutesAfterMidnight = 8 * 60
+        lab.queueAgingReminderEnabled = false
+        turnaround.globalOverdueWorkdays = 15
+        turnaround.caseTypeOverrides = [CDLCaseTurnaroundOverride(caseType: "Synthetic crown", workdays: 9)]
+        daily.recipientEmail = "lab@example.test"
+        executive.extraRecipientsText = "executive@example.test"
+        doctor.fromAddress = "sender@example.test"
+        doctor.setIncludeCasePhotos(false)
+
+        let row = LabWorkLog(doctorName: mapping.doctorName, patientDisplayKey: "FICTIONAL, A0001",
+                             taskTypeKeys: [task.key], panColorName: mapping.panColorName)
+        let caseEvent = CDLCaseAuditEvent(
+            caseID: UUID(), actor: "Fictional staff", action: "archive", details: "Fictional archived case"
+        )
+        let labEvent = LabWorkAuditEvent(
+            workID: row.id, actor: "Fictional staff", action: "received", details: "Fictional tray arrived"
+        )
+        let existing = CDLCaseAuditEvent(
+            caseID: UUID(), actor: "Other fictional staff", action: "create", details: "Keep existing history"
+        )
+        try CDLCaseAuditService.mergeBackupEvents([caseEvent], in: sourceAudit)
+        try LabWorkAuditService.mergeBackupEvents([labEvent], in: sourceAudit)
+        try CDLCaseAuditService.mergeBackupEvents([existing], in: destinationAudit)
+
+        let source = ModelContext(try makeContainer())
+        source.insert(row)
+        try source.save()
+        let package = try AppBackupService.exportBackup(in: source, auditDirectory: sourceAudit)
+        defer { AppBackupService.cleanupPreparedBackup(at: package) }
+        let bytes = try Data(contentsOf: AppBackupService.metadataURL(in: package))
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        XCTAssertEqual(payload["schemaVersion"] as? Int, 6)
+        XCTAssertNotNil(payload["settings"])
+        XCTAssertNotNil(payload["history"])
+
+        lab.restoreBackupSettings(originalLab, panColors: [])
+        lab.taskCatalog = LabSettingsService.defaultTaskCatalog()
+        turnaround.globalOverdueWorkdays = 11
+        turnaround.caseTypeOverrides = []
+        daily.recipientEmail = "other-lab@example.test"
+        executive.extraRecipientsText = ""
+        doctor.fromAddress = "other-sender@example.test"
+        doctor.setIncludeCasePhotos(true)
+
+        let destination = ModelContext(try makeContainer())
+        for _ in 0..<2 {
+            let summary = try AppBackupService.restoreBackup(from: package, in: destination, auditDirectory: destinationAudit)
+            XCTAssertEqual(summary.labWorkLogs, 1)
+            XCTAssertEqual(try destination.fetch(FetchDescriptor<LabWorkLog>()).first?.id, row.id)
+            XCTAssertEqual(lab.doctorPanColorMappings, [mapping])
+            XCTAssertEqual(lab.doctorPresetsText, "Fictional Upsilon")
+            XCTAssertEqual(lab.defaultTechnicianName, "Fictional technician")
+            XCTAssertFalse(lab.combinedSectionsEnabled)
+            XCTAssertFalse(lab.labExportEnabled)
+            XCTAssertTrue(lab.taskCatalog.contains(task))
+            XCTAssertFalse(lab.autoPauseEnabled)
+            XCTAssertEqual(lab.autoPauseCutoffMinutesAfterMidnight, 17 * 60)
+            XCTAssertEqual(lab.autoResumeMinutesAfterMidnight, 8 * 60)
+            XCTAssertFalse(lab.queueAgingReminderEnabled)
+            XCTAssertEqual(turnaround.globalOverdueWorkdays, 15)
+            XCTAssertEqual(turnaround.overrideWorkdays(forCaseType: "Synthetic crown"), 9)
+            XCTAssertEqual(daily.recipientEmail, "lab@example.test")
+            XCTAssertEqual(executive.extraRecipientsText, "executive@example.test")
+            XCTAssertEqual(doctor.fromAddress, "sender@example.test")
+            XCTAssertFalse(doctor.includeCasePhotos)
+
+            let caseHistory = try CDLCaseAuditService.backupEvents(in: destinationAudit)
+            let labHistory = try LabWorkAuditService.backupEvents(in: destinationAudit)
+            XCTAssertEqual(caseHistory.map(\.id), [existing.id, caseEvent.id])
+            XCTAssertEqual(caseHistory.last?.caseID, caseEvent.caseID)
+            XCTAssertEqual(caseHistory.last?.details, caseEvent.details)
+            XCTAssertEqual(labHistory.map(\.id), [labEvent.id])
+            XCTAssertEqual(labHistory.first?.workID, row.id)
+            XCTAssertEqual(labHistory.first?.details, labEvent.details)
+        }
+    }
+
+    func testPackageFixturesFromV2ThroughV5StillRestore() throws {
+        let lab = LabSettingsService.shared
+        let originalMappings = lab.doctorPanColorMappings
+        let current = LabDoctorPanColorMapping(doctorName: "Fictional Current", panColorName: "Blue")
+        let backedUp = LabDoctorPanColorMapping(doctorName: "Fictional Backup", panColorName: "Red")
+        lab.doctorPanColorMappings = [current]
+        defer {
+            lab.doctorPanColorMappings = originalMappings
+            lab.saveSettings()
+        }
+
+        for version in 2...5 {
+            let directory = try makeBackupTestDirectory()
+            defer { AppBackupService.cleanupPreparedBackup(at: directory) }
+            let metadata = AppBackupService.metadataURL(in: directory)
+            let fixture = """
+            {
+              "schemaVersion": \(version),
+              "exportedAt": "2026-11-27T12:00:00Z",
+              "patients": [{
+                "id": "11111111-1111-1111-1111-111111111111",
+                "firstName": "Fictional",
+                "lastName": "Version\(version)",
+                "last4": "0001",
+                "dateOfBirth": "2000-01-01T12:00:00Z",
+                "risk": "low",
+                "createdAt": "2026-11-27T12:00:00Z",
+                "updatedAt": "2026-11-27T12:00:00Z"
+              }],
+              "caseRecords": [],
+              "tasks": [],
+              "notes": [],
+              "appointments": [],
+              "cdlCases": [],
+              "imageFilenames": []
+            }
+            """
+            var data = Data(fixture.utf8)
+            if version == 5 {
+                var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+                payload["labDoctorPanColorMappings"] = try JSONSerialization.jsonObject(
+                    with: JSONEncoder().encode([backedUp])
+                )
+                data = try JSONSerialization.data(withJSONObject: payload)
+            }
+            try data.write(to: metadata)
+            let destination = ModelContext(try makeContainer())
+            let summary = try AppBackupService.restoreBackup(
+                from: version.isMultiple(of: 2) ? directory : metadata,
+                in: destination, auditDirectory: directory
+            )
+            XCTAssertEqual(summary.patients, 1)
+            let patients = try destination.fetch(FetchDescriptor<Patient>())
+            XCTAssertEqual(patients.map(\.lastName), ["Version\(version)"])
+            XCTAssertEqual(lab.doctorPanColorMappings, version == 5 ? [current, backedUp] : [current])
+            XCTAssertTrue(try CDLCaseAuditService.backupEvents(in: directory).isEmpty)
+            XCTAssertTrue(try LabWorkAuditService.backupEvents(in: directory).isEmpty)
+        }
+    }
+
+    func testV6BackupExcludesSyntheticSecretsAndPreservesSyncConfigurationOnRestore() throws {
+        let defaults = UserDefaults.standard
+        let backendKey = WebCDLSyncConnectionSettings.backendURLDefaultsKey
+        let accountKey = WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey
+        let backend = "https://synthetic-backup.example.test"
+        let account = "synthetic-backup-account"
+        let cursor = "SYNTHETIC-CURSOR-MARKER"
+        let stateKey = WebCDLSyncStateStore.storageKey(backendIdentifier: backend, accountIdentifier: account)
+        // Put fictional values in preference storage without replacing a Keychain item.
+        let markers = [
+            "SyntheticBackupBearerToken": "SYNTHETIC-TOKEN-MARKER",
+            "SyntheticBackupPassword": "SYNTHETIC-PASSWORD-MARKER",
+            "SyntheticBackupOIDCSession": "SYNTHETIC-OIDC-MARKER",
+            backendKey: backend,
+            accountKey: account
+        ]
+        let keys = Array(markers.keys) + [stateKey]
+        let previous = keys.compactMap { key in defaults.object(forKey: key).map { (key, $0) } }
+        defer {
+            for key in keys { defaults.removeObject(forKey: key) }
+            for (key, value) in previous { defaults.set(value, forKey: key) }
+        }
+        for (key, value) in markers { defaults.set(value, forKey: key) }
+        let stateStore = WebCDLSyncStateStore(key: stateKey)
+        var state = WebCDLSyncState.empty
+        state.lastPullCursor = cursor
+        try stateStore.save(state)
+
+        let directory = try makeBackupTestDirectory()
+        defer { AppBackupService.cleanupPreparedBackup(at: directory) }
+        let source = ModelContext(try makeContainer())
+        let package = try AppBackupService.exportBackup(in: source, auditDirectory: directory)
+        defer { AppBackupService.cleanupPreparedBackup(at: package) }
+        let metadata = AppBackupService.metadataURL(in: package)
+        let bytes = try Data(contentsOf: metadata)
+        for marker in Array(markers.values) + [cursor] {
+            let raw = Data(marker.utf8)
+            XCTAssertNil(bytes.range(of: raw))
+            XCTAssertNil(bytes.range(of: Data(raw.base64EncodedString().utf8)))
+        }
+        if let stateBytes = defaults.data(forKey: stateKey) {
+            XCTAssertNil(bytes.range(of: Data(stateBytes.base64EncodedString().utf8)))
+        }
+
+        var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        payload["settings"] = [
+            "backendURL": "https://different.example.test",
+            "accountIdentifier": "different-account",
+            "bearerToken": "SYNTHETIC-REPLACEMENT-TOKEN",
+            "password": "SYNTHETIC-REPLACEMENT-PASSWORD",
+            "oidcSession": ["accessToken": "SYNTHETIC-REPLACEMENT-OIDC"],
+            "lastPullCursor": "SYNTHETIC-REPLACEMENT-CURSOR"
+        ] as [String: Any]
+        try JSONSerialization.data(withJSONObject: payload).write(to: metadata)
+        let destination = ModelContext(try makeContainer())
+        _ = try AppBackupService.restoreBackup(from: package, in: destination, auditDirectory: directory)
+        for (key, value) in markers { XCTAssertEqual(defaults.string(forKey: key), value) }
+        XCTAssertEqual(stateStore.load(), state)
+    }
+
+    private func makeBackupTestDirectory() throws -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SyntheticBackup-\(UUID().uuidString).ccmbackup", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
     private func makeContainer() throws -> ModelContainer {
         try ModelContainer(
             for: Patient.self,
@@ -487,22 +740,12 @@ final class AppBackupServiceTests: XCTestCase {
 
 
 extension AppBackupServiceTests {
-    func testBackupRoundTripsLabWorkPanColorAndPanMappings() throws {
+    func testBackupRoundTripsLabWorkPanColor() throws {
         let source = ModelContext(try makeContainer())
         source.insert(LabWorkLog(doctorName: "Sample Alpha", patientDisplayKey: "SYNTHETIC S 0000", taskTypeKeys: [LabWorkTaskType.customTray.rawValue], panColorName: "Green"))
         try source.save()
         let url = try AppBackupService.exportBackup(in: source)
         defer { AppBackupService.cleanupPreparedBackup(at: url) }
-        let metadata = url.appendingPathComponent("metadata.json")
-        var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: metadata)) as? [String: Any])
-        XCTAssertNotNil(payload["labDoctorPanColorMappings"])
-        // Use a synthetic mapping in the package, and keep shared settings out
-        // of restore tests. Verify its Codable round trip independently.
-        let mapping = LabDoctorPanColorMapping(doctorName: "Sample Alpha", panColorName: "Green")
-        payload["labDoctorPanColorMappings"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode([mapping]))
-        try JSONSerialization.data(withJSONObject: payload).write(to: metadata)
-        let mappedJSON = try JSONSerialization.data(withJSONObject: payload["labDoctorPanColorMappings"]!)
-        XCTAssertEqual(try JSONDecoder().decode([LabDoctorPanColorMapping].self, from: mappedJSON), [mapping])
         let destination = ModelContext(try makeContainer())
         _ = try AppBackupService.restoreBackup(from: url, in: destination, restoreLabSettings: false)
         XCTAssertEqual(try destination.fetch(FetchDescriptor<LabWorkLog>()).first?.panColorName, "Green")

@@ -136,26 +136,47 @@ enum LabWorkAuditService {
         }
     }
 
-    private static func eventsURL() -> URL? {
-        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
-            return nil
+    static func backupEvents(in directory: URL) throws -> [LabWorkAuditEvent] {
+        try queue.sync {
+            try readEvents(in: directory)
         }
-        return docs.appendingPathComponent("lab_work_audit_log.json")
+    }
+
+    static func mergeBackupEvents(_ events: [LabWorkAuditEvent], in directory: URL) throws {
+        guard !events.isEmpty else { return }
+        try queue.sync {
+            let current = try readEvents(in: directory)
+            var knownIDs = Set(current.map(\.id))
+            let additions = events.filter { knownIDs.insert($0.id).inserted }
+            if !additions.isEmpty {
+                try writeEvents(current + additions, in: directory)
+            }
+        }
+    }
+
+    private static func eventsURL(in directory: URL) -> URL {
+        directory.appendingPathComponent("lab_work_audit_log.json")
+    }
+
+    private static func readEvents(in directory: URL) throws -> [LabWorkAuditEvent] {
+        do {
+            let data = try Data(contentsOf: eventsURL(in: directory))
+            return try JSONDecoder().decode([LabWorkAuditEvent].self, from: data)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return []
+        }
+    }
+
+    private static func writeEvents(_ events: [LabWorkAuditEvent], in directory: URL) throws {
+        let data = try JSONEncoder().encode(events)
+        try data.write(to: eventsURL(in: directory), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     private static func loadEvents() -> [LabWorkAuditEvent] {
-        guard let url = eventsURL(),
-              let data = try? Data(contentsOf: url) else {
-            return []
-        }
-        return (try? JSONDecoder().decode([LabWorkAuditEvent].self, from: data)) ?? []
+        (try? readEvents(in: .documentsDirectory)) ?? []
     }
 
     private static func saveEvents(_ events: [LabWorkAuditEvent]) {
-        guard let url = eventsURL(),
-              let data = try? JSONEncoder().encode(events) else {
-            return
-        }
-        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try? writeEvents(events, in: .documentsDirectory)
     }
 }

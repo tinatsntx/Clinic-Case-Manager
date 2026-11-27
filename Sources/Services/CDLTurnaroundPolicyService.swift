@@ -103,6 +103,21 @@ final class CDLTurnaroundPolicyService: ObservableObject {
         }
     }
 
+    struct BackupSettings: Codable {
+        var globalOverdueWorkdays: Int?
+        var caseTypeOverrides: [CDLCaseTurnaroundOverride]?
+    }
+
+    var backupSettings: BackupSettings {
+        BackupSettings(globalOverdueWorkdays: globalOverdueWorkdays, caseTypeOverrides: caseTypeOverrides)
+    }
+
+    func restoreBackupSettings(_ settings: BackupSettings) {
+        globalOverdueWorkdays = settings.globalOverdueWorkdays ?? globalOverdueWorkdays
+        caseTypeOverrides = settings.caseTypeOverrides ?? caseTypeOverrides
+        saveSettings()
+    }
+
     func setCaseTypeOverride(caseType: String, workdays: Int) {
         let displayName = Self.displayCaseType(caseType)
         let key = Self.normalizedCaseTypeKey(displayName)

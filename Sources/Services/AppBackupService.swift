@@ -21,6 +21,7 @@ enum AppBackupError: LocalizedError {
     case imageWriteFailed
     case exportImageUnavailable
     case unsavedChanges
+    case historyRestoreFailed
 
     var errorDescription: String? {
         switch self {
@@ -38,6 +39,8 @@ enum AppBackupError: LocalizedError {
             return "A case photo could not be copied. No incomplete backup was created. Check photo storage and try again."
         case .unsavedChanges:
             return "Save or cancel pending changes before restoring a backup."
+        case .historyRestoreFailed:
+            return "Records and settings were restored, but some history could not be saved. Retry this backup to finish restoring history."
         }
     }
 }
@@ -56,12 +59,17 @@ struct AppBackupRestoreOperations {
 
 enum AppBackupService {
     private static let legacySchemaVersion = 1
-    private static let packageSchemaVersion = 5
+    private static let packageSchemaVersion = 6
+    private static let supportedPackageVersions = 2...packageSchemaVersion
+    private static let webImportSchemaVersion = 5
     private static let packageExtension = "ccmbackup"
     private static let metadataFilename = "metadata.json"
     private static let imagesDirectoryName = "images"
 
-    static func exportBackup(in context: ModelContext) throws -> URL {
+    static func exportBackup(
+        in context: ModelContext,
+        auditDirectory: URL = .documentsDirectory
+    ) throws -> URL {
         let cdlImageFilenames = try context.fetch(FetchDescriptor<CDLCaseLog>()).flatMap { row in
             (row.attachments ?? []) + (row.handoffProofAttachments ?? [])
         }
@@ -90,9 +98,8 @@ enum AppBackupService {
 
         let payload = try makePayload(
             in: context,
-            schemaVersion: packageSchemaVersion,
             imageFilenames: copiedImageFilenames,
-            embeddedImages: nil
+            auditDirectory: auditDirectory
         )
         let data = try encodedPayloadData(for: payload)
         let metadataURL = packageURL.appendingPathComponent(metadataFilename, isDirectory: false)
@@ -113,7 +120,7 @@ enum AppBackupService {
 
         let cdlCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
         let payload = WebImportMetadataPayload(
-            schemaVersion: packageSchemaVersion,
+            schemaVersion: webImportSchemaVersion,
             exportedAt: .now,
             cdlCases: cdlCases.map(WebImportMetadataPayload.CDLCaseRecord.init)
         )
@@ -128,13 +135,20 @@ enum AppBackupService {
         from fileURL: URL,
         in context: ModelContext,
         operations: AppBackupRestoreOperations = .live,
-        restoreLabSettings: Bool = true
+        restoreLabSettings: Bool = true,
+        auditDirectory: URL = .documentsDirectory
     ) throws -> AppBackupSummary {
         let values = try fileURL.resourceValues(forKeys: [.isDirectoryKey])
         if values.isDirectory == true {
-            return try restoreBackupPackage(from: fileURL, in: context, operations: operations, restoreLabSettings: restoreLabSettings)
+            return try restoreBackupPackage(
+                from: fileURL, in: context, operations: operations,
+                restoreLabSettings: restoreLabSettings, auditDirectory: auditDirectory
+            )
         }
-        return try restoreLegacyBackup(from: fileURL, in: context, operations: operations, restoreLabSettings: restoreLabSettings)
+        return try restoreLegacyBackup(
+            from: fileURL, in: context, operations: operations,
+            restoreLabSettings: restoreLabSettings, auditDirectory: auditDirectory
+        )
     }
 
     static func savePreparedBackup(from preparedBackupURL: URL, to directoryURL: URL) throws -> URL {
@@ -196,9 +210,8 @@ enum AppBackupService {
 
     private static func makePayload(
         in context: ModelContext,
-        schemaVersion: Int,
-        imageFilenames: [String]?,
-        embeddedImages: [BackupPayload.ImageBlob]?
+        imageFilenames: [String],
+        auditDirectory: URL
     ) throws -> BackupPayload {
         let patients = try context.fetch(FetchDescriptor<Patient>())
         let caseRecords = try context.fetch(FetchDescriptor<CaseRecord>())
@@ -212,7 +225,7 @@ enum AppBackupService {
         let operationalAssets = try context.fetch(FetchDescriptor<OperationalAsset>())
 
         return BackupPayload(
-            schemaVersion: schemaVersion,
+            schemaVersion: packageSchemaVersion,
             exportedAt: .now,
             patients: patients.map(BackupPayload.PatientRecord.init),
             caseRecords: caseRecords.map(BackupPayload.CaseRecordRecord.init),
@@ -221,20 +234,34 @@ enum AppBackupService {
             appointments: appointments.map(BackupPayload.AppointmentRecord.init),
             cdlCases: cdlCases.map(BackupPayload.CDLCaseRecord.init),
             labWorkLogs: labWorkLogs.map(BackupPayload.LabWorkRecord.init),
-            labDoctorPanColorMappings: LabSettingsService.shared.doctorPanColorMappings,
+            labDoctorPanColorMappings: nil,
             doctorContacts: doctorContacts.map(BackupPayload.DoctorContactRecord.init),
             doctorReportLogs: doctorReportLogs.map(BackupPayload.DoctorReportLogRecord.init),
             operationalAssets: operationalAssets.map(BackupPayload.OperationalAssetRecord.init),
             imageFilenames: imageFilenames,
-            images: embeddedImages
+            images: nil,
+            settings: BackupSettings.snapshot(),
+            history: BackupHistory(
+                caseEvents: try CDLCaseAuditService.backupEvents(in: auditDirectory),
+                labEvents: try LabWorkAuditService.backupEvents(in: auditDirectory)
+            )
         )
     }
 
-    private static func restoreLegacyBackup(from fileURL: URL, in context: ModelContext, operations: AppBackupRestoreOperations, restoreLabSettings: Bool) throws -> AppBackupSummary {
+    private static func restoreLegacyBackup(
+        from fileURL: URL,
+        in context: ModelContext,
+        operations: AppBackupRestoreOperations,
+        restoreLabSettings: Bool,
+        auditDirectory: URL
+    ) throws -> AppBackupSummary {
         let data = try Data(contentsOf: fileURL)
         let payload = try decodedPayload(from: data)
-        if ([packageSchemaVersion, 4, 3, 2].contains(payload.schemaVersion)), fileURL.lastPathComponent == metadataFilename {
-            return try restoreBackupPackage(from: fileURL.deletingLastPathComponent(), in: context, operations: operations, restoreLabSettings: restoreLabSettings)
+        if supportedPackageVersions.contains(payload.schemaVersion), fileURL.lastPathComponent == metadataFilename {
+            return try restoreBackupPackage(
+                from: fileURL.deletingLastPathComponent(), in: context, operations: operations,
+                restoreLabSettings: restoreLabSettings, auditDirectory: auditDirectory
+            )
         }
         guard payload.schemaVersion == legacySchemaVersion else {
             throw AppBackupError.unsupportedSchema(payload.schemaVersion)
@@ -257,22 +284,42 @@ enum AppBackupService {
         return lookup
     }
 
-    private static func restoreBackupPackage(from packageURL: URL, in context: ModelContext, operations: AppBackupRestoreOperations, restoreLabSettings: Bool) throws -> AppBackupSummary {
+    private static func restoreBackupPackage(
+        from packageURL: URL,
+        in context: ModelContext,
+        operations: AppBackupRestoreOperations,
+        restoreLabSettings: Bool,
+        auditDirectory: URL
+    ) throws -> AppBackupSummary {
         let metadataURL = packageURL.appendingPathComponent(metadataFilename, isDirectory: false)
         guard FileManager.default.fileExists(atPath: metadataURL.path) else {
             throw AppBackupError.invalidBackupPackage
         }
 
         let payload = try decodedPayload(from: Data(contentsOf: metadataURL))
-        guard [packageSchemaVersion, 4, 3, 2].contains(payload.schemaVersion) else {
+        guard supportedPackageVersions.contains(payload.schemaVersion) else {
             throw AppBackupError.unsupportedSchema(payload.schemaVersion)
         }
 
         let imagesDirectory = packageURL.appendingPathComponent(imagesDirectoryName, isDirectory: true)
-        return try replaceLocalData(with: payload, in: context, operations: operations, restoreLabSettings: restoreLabSettings) { filename in
+        let summary = try replaceLocalData(
+            with: payload, in: context, operations: operations, restoreLabSettings: restoreLabSettings
+        ) { filename in
             let imageURL = imagesDirectory.appendingPathComponent(filename, isDirectory: false)
             return try? Data(contentsOf: imageURL)
         }
+
+        if payload.schemaVersion >= 6 {
+            payload.settings?.restore(restoreLabSettings: restoreLabSettings)
+            do {
+                try CDLCaseAuditService.mergeBackupEvents(payload.history?.caseEvents ?? [], in: auditDirectory)
+                try LabWorkAuditService.mergeBackupEvents(payload.history?.labEvents ?? [], in: auditDirectory)
+            } catch {
+                // Event IDs make it safe to retry a partial history import.
+                throw AppBackupError.historyRestoreFailed
+            }
+        }
+        return summary
     }
 
     private static func replaceLocalData(
@@ -344,7 +391,8 @@ enum AppBackupService {
             // Only a successful durable save makes the originals obsolete.
             // An interruption before cleanup can leave unused files, not broken
             // references in the saved database.
-            if restoreLabSettings, let mappings = payload.labDoctorPanColorMappings, !mappings.isEmpty {
+            if payload.schemaVersion < 6, restoreLabSettings,
+               let mappings = payload.labDoctorPanColorMappings, !mappings.isEmpty {
                 let settings = LabSettingsService.shared
                 settings.doctorPanColorMappings = LabSettingsService.sanitizedDoctorPanColorMappings(settings.doctorPanColorMappings + mappings)
                 settings.saveSettings()
@@ -492,6 +540,69 @@ private struct WebImportMetadataPayload: Codable {
     var schemaVersion: Int
     var exportedAt: Date
     var cdlCases: [CDLCaseRecord]
+}
+
+// Select operational preferences explicitly, independent of connection and credential stores.
+private struct BackupSettings: Codable {
+    var panColors: [LabDoctorPanColorMapping]?
+    var turnaroundRules: CDLTurnaroundPolicyService.BackupSettings?
+    var labSettings: LabSettingsService.BackupSettings?
+    private var reportSettings: ReportSettings?
+
+    private struct ReportSettings: Codable {
+        var dailyLabRecipientEmail: String?
+        var executiveExtraRecipients: String?
+        var doctorFromAddress: String?
+        var doctorIncludeCasePhotos: Bool?
+    }
+
+    static func snapshot() -> BackupSettings {
+        let lab = LabSettingsService.shared
+        let doctor = DoctorReportDeliverySettingsService.shared
+        return BackupSettings(
+            panColors: lab.doctorPanColorMappings,
+            turnaroundRules: CDLTurnaroundPolicyService.shared.backupSettings,
+            labSettings: lab.backupSettings,
+            reportSettings: ReportSettings(
+                dailyLabRecipientEmail: DailyLabReportDeliveryService.shared.recipientEmail,
+                executiveExtraRecipients: ExecutiveReportDeliverySettingsService.shared.extraRecipientsText,
+                doctorFromAddress: doctor.fromAddress,
+                doctorIncludeCasePhotos: doctor.includeCasePhotos
+            )
+        )
+    }
+
+    func restore(restoreLabSettings: Bool) {
+        if restoreLabSettings {
+            LabSettingsService.shared.restoreBackupSettings(labSettings, panColors: panColors)
+        }
+        if let turnaroundRules {
+            CDLTurnaroundPolicyService.shared.restoreBackupSettings(turnaroundRules)
+        }
+        if let address = reportSettings?.dailyLabRecipientEmail {
+            let settings = DailyLabReportDeliveryService.shared
+            settings.recipientEmail = address
+            settings.saveSettings()
+        }
+        if let recipients = reportSettings?.executiveExtraRecipients {
+            let settings = ExecutiveReportDeliverySettingsService.shared
+            settings.extraRecipientsText = recipients
+            settings.saveSettings()
+        }
+        let doctor = DoctorReportDeliverySettingsService.shared
+        if let address = reportSettings?.doctorFromAddress {
+            doctor.fromAddress = address
+            doctor.saveSettings()
+        }
+        if let enabled = reportSettings?.doctorIncludeCasePhotos {
+            doctor.setIncludeCasePhotos(enabled)
+        }
+    }
+}
+
+private struct BackupHistory: Codable {
+    var caseEvents: [CDLCaseAuditEvent]?
+    var labEvents: [LabWorkAuditEvent]?
 }
 
 private struct BackupPayload: Codable {
@@ -1109,4 +1220,6 @@ private struct BackupPayload: Codable {
     var operationalAssets: [OperationalAssetRecord]?
     var imageFilenames: [String]?
     var images: [ImageBlob]?
+    var settings: BackupSettings?
+    var history: BackupHistory?
 }

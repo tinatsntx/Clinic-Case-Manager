@@ -195,26 +195,47 @@ enum CDLCaseAuditService {
         return String(trimmed.prefix(30)) + "..."
     }
 
-    private static func eventsURL() -> URL? {
-        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
-            return nil
+    static func backupEvents(in directory: URL) throws -> [CDLCaseAuditEvent] {
+        try queue.sync {
+            try readEvents(in: directory)
         }
-        return docs.appendingPathComponent("cdl_case_audit_log.json")
+    }
+
+    static func mergeBackupEvents(_ events: [CDLCaseAuditEvent], in directory: URL) throws {
+        guard !events.isEmpty else { return }
+        try queue.sync {
+            let current = try readEvents(in: directory)
+            var knownIDs = Set(current.map(\.id))
+            let additions = events.filter { knownIDs.insert($0.id).inserted }
+            if !additions.isEmpty {
+                try writeEvents(current + additions, in: directory)
+            }
+        }
+    }
+
+    private static func eventsURL(in directory: URL) -> URL {
+        directory.appendingPathComponent("cdl_case_audit_log.json")
+    }
+
+    private static func readEvents(in directory: URL) throws -> [CDLCaseAuditEvent] {
+        do {
+            let data = try Data(contentsOf: eventsURL(in: directory))
+            return try JSONDecoder().decode([CDLCaseAuditEvent].self, from: data)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return []
+        }
+    }
+
+    private static func writeEvents(_ events: [CDLCaseAuditEvent], in directory: URL) throws {
+        let data = try JSONEncoder().encode(events)
+        try data.write(to: eventsURL(in: directory), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     private static func loadEvents() -> [CDLCaseAuditEvent] {
-        guard let url = eventsURL(),
-              let data = try? Data(contentsOf: url) else {
-            return []
-        }
-        return (try? JSONDecoder().decode([CDLCaseAuditEvent].self, from: data)) ?? []
+        (try? readEvents(in: .documentsDirectory)) ?? []
     }
 
     private static func saveEvents(_ events: [CDLCaseAuditEvent]) {
-        guard let url = eventsURL(),
-              let data = try? JSONEncoder().encode(events) else {
-            return
-        }
-        try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try? writeEvents(events, in: .documentsDirectory)
     }
 }

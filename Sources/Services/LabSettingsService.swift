@@ -419,6 +419,51 @@ final class LabSettingsService: ObservableObject {
         }
     }
 
+    struct BackupSettings: Codable {
+        var doctorPresetsText: String?
+        var defaultTechnicianName: String?
+        var combinedSectionsEnabled: Bool?
+        var labExportEnabled: Bool?
+        var taskCatalog: [LabTaskCatalogItem]?
+        var autoPauseEnabled: Bool?
+        var autoPauseCutoffMinutesAfterMidnight: Int?
+        var autoResumeMinutesAfterMidnight: Int?
+        var queueAgingReminderEnabled: Bool?
+    }
+
+    var backupSettings: BackupSettings {
+        BackupSettings(
+            doctorPresetsText: doctorPresetsText,
+            defaultTechnicianName: defaultTechnicianName,
+            combinedSectionsEnabled: combinedSectionsEnabled,
+            labExportEnabled: labExportEnabled,
+            taskCatalog: taskCatalog,
+            autoPauseEnabled: autoPauseEnabled,
+            autoPauseCutoffMinutesAfterMidnight: autoPauseCutoffMinutesAfterMidnight,
+            autoResumeMinutesAfterMidnight: autoResumeMinutesAfterMidnight,
+            queueAgingReminderEnabled: queueAgingReminderEnabled
+        )
+    }
+
+    func restoreBackupSettings(_ settings: BackupSettings?, panColors: [LabDoctorPanColorMapping]?) {
+        guard settings != nil || panColors != nil else { return }
+        doctorPresetsText = settings?.doctorPresetsText ?? doctorPresetsText
+        defaultTechnicianName = settings?.defaultTechnicianName ?? defaultTechnicianName
+        combinedSectionsEnabled = settings?.combinedSectionsEnabled ?? combinedSectionsEnabled
+        labExportEnabled = settings?.labExportEnabled ?? labExportEnabled
+        taskCatalog = settings?.taskCatalog ?? taskCatalog
+        autoPauseEnabled = settings?.autoPauseEnabled ?? autoPauseEnabled
+        autoPauseCutoffMinutesAfterMidnight = Self.normalizedCutoffMinutes(
+            settings?.autoPauseCutoffMinutesAfterMidnight ?? autoPauseCutoffMinutesAfterMidnight
+        )
+        autoResumeMinutesAfterMidnight = Self.normalizedCutoffMinutes(
+            settings?.autoResumeMinutesAfterMidnight ?? autoResumeMinutesAfterMidnight
+        )
+        queueAgingReminderEnabled = settings?.queueAgingReminderEnabled ?? queueAgingReminderEnabled
+        doctorPanColorMappings = panColors ?? doctorPanColorMappings
+        saveSettings()
+    }
+
     private static func loadTaskCatalog() -> [LabTaskCatalogItem] {
         guard let data = UserDefaults.standard.data(forKey: Keys.taskCatalog),
               let stored = try? JSONDecoder().decode([LabTaskCatalogItem].self, from: data) else {

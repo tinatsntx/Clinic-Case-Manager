@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { ApiError, createApiClient, type ApiClient } from "../api/client";
 import * as apiModule from "../api/client";
+import * as authContext from "../auth/AuthContext";
 import { CDL_TURNAROUND_SETTINGS_STORAGE_KEY } from "../domain/cdlTurnaroundPolicy";
 import type {
   CaseProofAccountScope,
@@ -732,6 +733,167 @@ describe("Clinic Case Manager web app", () => {
     expect(window.location.pathname).toBe("/");
     expect(await screen.findByText("Staff sign-in")).toBeInTheDocument();
     expect(screen.getByText("Sign-in callback could not be verified. Try again.")).toBeInTheDocument();
+  });
+
+  it("clears the previous session when returning to sign in after a failed OIDC callback", async () => {
+    const session: Session = {
+      ...operatorSession,
+      authMode: "oidc",
+      accessToken: "synthetic-previous-token",
+      expiresAt: Math.floor(Date.now() / 1000) + 600
+    };
+    const sessionKey = "clinic-case-manager-web-oidc-session";
+    sessionStorage.setItem(sessionKey, JSON.stringify(session));
+    sessionStorage.setItem("ccm.auth.return-path", "/cases/new");
+    const oidcHandlers = {
+      signIn: vi.fn(),
+      completeSignIn: vi.fn().mockRejectedValue(new Error("synthetic callback failure")),
+      signOut: vi.fn().mockResolvedValue(undefined)
+    };
+    render(<App apiClient={makeApi()} authOptions={{ authMode: "oidc", oidcHandlers }} />);
+    expect(await screen.findByRole("navigation", { name: "Primary" })).toBeInTheDocument();
+
+    act(() => {
+      window.history.pushState({}, "", "/auth/callback");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Return to sign in" }));
+
+    expect(window.location.pathname).toBe("/");
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.getByText("Sign-in callback could not be verified. Try again.")).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Primary" })).not.toBeInTheDocument();
+    expect(sessionStorage.getItem(sessionKey)).toBeNull();
+    expect(sessionStorage.getItem("ccm.auth.return-path")).toBeNull();
+    expect(oidcHandlers.signOut).toHaveBeenCalledOnce();
+  });
+
+  describe("staff session expiry", () => {
+    const startTime = Date.parse("2026-06-01T10:00:00.000Z");
+    const session: Session = {
+      ...operatorSession,
+      authMode: "oidc",
+      accessToken: "synthetic-expiring-token",
+      expiresAt: startTime / 1000 + 5
+    };
+    const sessionKey = "clinic-case-manager-web-oidc-session";
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(startTime);
+    });
+
+    function renderStaffSession(nextSession = session) {
+      sessionStorage.setItem(sessionKey, JSON.stringify(nextSession));
+      const oidcHandlers = {
+        signIn: vi.fn(),
+        completeSignIn: vi.fn(),
+        signOut: vi.fn().mockResolvedValue(undefined)
+      };
+      render(<App apiClient={makeApi()} authOptions={{ authMode: "oidc", oidcHandlers }} />);
+      return oidcHandlers;
+    }
+
+    function expectSignedOut() {
+      expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+      expect(screen.getByText("Session expired. Sign in again.")).toBeInTheDocument();
+      expect(screen.queryByRole("navigation", { name: "Primary" })).not.toBeInTheDocument();
+      expect(sessionStorage.getItem(sessionKey)).toBeNull();
+    }
+
+    it("unmounts the clinic at the expiry deadline", async () => {
+      const oidcHandlers = renderStaffSession();
+      await act(async () => { await vi.advanceTimersByTimeAsync(4999); });
+      expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expectSignedOut();
+      expect(oidcHandlers.signOut).toHaveBeenCalledOnce();
+    });
+
+    it.each(["focus", "visibilitychange"])("locks immediately on %s after sleep", async (event) => {
+      renderStaffSession();
+      await flushReact();
+      expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
+
+      // Move the wall clock beyond expiry without running the pending timeout.
+      vi.setSystemTime(startTime + 61_000);
+      if (event === "visibilitychange") setDocumentVisibility("visible");
+      const target = event === "focus" ? window : document;
+      await act(async () => { target.dispatchEvent(new Event(event)); });
+
+      expectSignedOut();
+    });
+
+    it("re-arms a capped timer and locks if the final timer runs late", async () => {
+      const maxDelay = 2_147_483_647;
+      const expiresAt = startTime / 1000 + 2_147_484;
+      const browserWindow: Window = window;
+      const fakeSetTimeout = browserWindow.setTimeout;
+      const timeouts = vi.fn(fakeSetTimeout);
+      browserWindow.setTimeout = timeouts;
+      try {
+        renderStaffSession({ ...session, expiresAt });
+        await flushReact();
+        expect(timeouts).toHaveBeenCalledWith(expect.any(Function), maxDelay);
+        const [runCappedTimer] = timeouts.mock.calls.find(([, delay]) => delay === maxDelay)!;
+        if (typeof runCappedTimer !== "function") throw new Error("Expected an expiry timer callback");
+
+        vi.setSystemTime(startTime + maxDelay);
+        act(() => { runCappedTimer(); });
+        const remaining = expiresAt * 1000 - Date.now();
+        expect(timeouts).toHaveBeenCalledWith(runCappedTimer, remaining);
+        expect(screen.getByRole("navigation", { name: "Primary" })).toBeInTheDocument();
+
+        vi.setSystemTime(expiresAt * 1000 + 61_000);
+        await act(async () => { await vi.advanceTimersByTimeAsync(remaining); });
+        expectSignedOut();
+      } finally {
+        browserWindow.setTimeout = fakeSetTimeout;
+      }
+    });
+
+    it("keeps the same clinic form and draft until the renewed deadline", async () => {
+      const RealAuthProvider = authContext.AuthProvider;
+      let updateSession: ReturnType<typeof authContext.useAuth>["updateSession"];
+      function SessionProbe() {
+        ({ updateSession } = authContext.useAuth());
+        return null;
+      }
+      const provider = vi.spyOn(authContext, "AuthProvider").mockImplementation(({ children, ...props }) => (
+        <RealAuthProvider {...props}>
+          <SessionProbe />
+          {children}
+        </RealAuthProvider>
+      ));
+
+      try {
+        window.history.replaceState({}, "", "/cases/new");
+        renderStaffSession();
+        await flushReact();
+        const navigation = screen.getByRole("navigation", { name: "Primary" });
+        const patient = screen.getByLabelText("Patient identifier");
+        fireEvent.change(patient, { target: { value: "FICTION, F1234" } });
+        await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+        act(() => {
+          updateSession({
+            ...session,
+            accessToken: "synthetic-renewed-token",
+            expiresAt: startTime / 1000 + 10
+          });
+        });
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(5999); });
+        expect(screen.getByRole("navigation", { name: "Primary" })).toBe(navigation);
+        expect(screen.getByLabelText("Patient identifier")).toBe(patient);
+        expect(patient).toHaveValue("FICTION, F1234");
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+        expectSignedOut();
+      } finally {
+        provider.mockRestore();
+      }
+    });
   });
 
   it("uses backend-confirmed /v1/me role for OIDC permissions", async () => {

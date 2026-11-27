@@ -87,6 +87,7 @@ const SettingsPage = lazy(async () => {
 });
 
 const AUTH_RETURN_PATH_KEY = "ccm.auth.return-path";
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 interface AppAuthOptions {
   authMode?: WebAuthMode;
@@ -111,7 +112,7 @@ function isConflict(body: unknown): body is ConflictResponse {
 }
 
 function isExpired(session: Session): boolean {
-  return Boolean(session.expiresAt && Date.now() >= session.expiresAt * 1000);
+  return session.expiresAt != null && Date.now() >= session.expiresAt * 1000;
 }
 
 function verifiedSession(session: Session, actor: AuthenticatedActor): Session {
@@ -1742,29 +1743,29 @@ function ClinicAccess({
   oidcHandlers,
   caseProofSyntheticTesterHostEnabled,
   caseProofSyntheticVisionDemoEnabled,
+  isCallback,
+  authError,
+  setAuthError,
   verifySession
-}: AppContentProps & { verifySession: (session: Session) => Promise<Session> }) {
+}: AppContentProps & {
+  isCallback: boolean;
+  authError: string | null;
+  setAuthError: (message: string | null) => void;
+  verifySession: (session: Session) => Promise<Session>;
+}) {
   const { session, login, logout, updateSession } = useAuth();
   const isMounted = useMountedOwnership();
-  const [authError, setAuthError] = useState<string | null>(null);
-  const isCallback = authMode === "oidc" && window.location.pathname === "/auth/callback";
   const signInAttempt = useRef(0);
 
   useLayoutEffect(() => {
     signInAttempt.current += 1;
-    if (!session || isCallback) return;
-    if (isExpired(session)) {
-      logout();
-      setAuthError("Session expired. Sign in again.");
-      return;
-    }
-    if (session.backendVerified) return;
+    if (!session || isCallback || isExpired(session) || session.backendVerified) return;
 
     let active = true;
     setAuthError(null);
     void verifySession(session).then(
       (verified) => {
-        if (active) updateSession(verified);
+        if (active && !isExpired(verified)) updateSession(verified);
       },
       () => {
         if (!active) return;
@@ -1773,7 +1774,7 @@ function ClinicAccess({
       }
     );
     return () => { active = false; };
-  }, [isCallback, logout, session, updateSession, verifySession]);
+  }, [isCallback, logout, session, setAuthError, updateSession, verifySession]);
 
   async function startOidcSignIn() {
     const attempt = ++signInAttempt.current;
@@ -1797,6 +1798,7 @@ function ClinicAccess({
         onReturnToSignIn={(message) => {
           setAuthError(message);
           window.sessionStorage.removeItem(AUTH_RETURN_PATH_KEY);
+          if (session) logout();
           window.history.replaceState({}, "", "/");
           window.dispatchEvent(new PopStateEvent("popstate"));
         }}
@@ -1824,10 +1826,12 @@ function ClinicAccess({
 }
 
 function AppContent(props: AppContentProps) {
-  const { session } = useAuth();
+  const { session, logout } = useAuth();
+  const [authError, setAuthError] = useState<string | null>(null);
   const [, setLocationVersion] = useState(0);
   const [outboxChanges] = useState(() => new EventTarget());
   const { providedApiClient, authMode, devAuthEnabled } = props;
+  const isCallback = authMode === "oidc" && window.location.pathname === "/auth/callback";
   const clientFor = useCallback(
     (nextSession: Session) =>
       providedApiClient ??
@@ -1845,6 +1849,39 @@ function AppContent(props: AppContentProps) {
   }, [clientFor]);
   const apiClient = useMemo(() => session?.backendVerified ? clientFor(session) : null, [clientFor, session]);
 
+  useLayoutEffect(() => {
+    if (!session || isCallback) return;
+    if (session.backendVerified) setAuthError(null);
+    if (session.expiresAt == null) return;
+
+    const expiresAtMs = session.expiresAt * 1000;
+    let timer: number | undefined;
+
+    function stopWatchingExpiry() {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", checkExpiry);
+      document.removeEventListener("visibilitychange", checkExpiry);
+    }
+
+    function checkExpiry() {
+      window.clearTimeout(timer);
+      // Recompute from the wall clock after sleep and after each capped timeout.
+      const remaining = expiresAtMs - Date.now();
+      if (remaining <= 0) {
+        stopWatchingExpiry();
+        setAuthError("Session expired. Sign in again.");
+        logout();
+        return;
+      }
+      timer = window.setTimeout(checkExpiry, Math.min(remaining, MAX_TIMEOUT_MS));
+    }
+
+    window.addEventListener("focus", checkExpiry);
+    document.addEventListener("visibilitychange", checkExpiry);
+    checkExpiry();
+    return stopWatchingExpiry;
+  }, [isCallback, logout, session]);
+
   useEffect(() => {
     const handlePopState = () => setLocationVersion((value) => value + 1);
     window.addEventListener("popstate", handlePopState);
@@ -1858,8 +1895,16 @@ function AppContent(props: AppContentProps) {
     if (currentPath !== expectedPath) window.history.replaceState({}, "", expectedPath);
   }, []);
 
-  if (!session || !apiClient || isExpired(session) || (authMode === "oidc" && window.location.pathname === "/auth/callback")) {
-    return <ClinicAccess {...props} verifySession={verifySession} />;
+  if (!session || !apiClient || isExpired(session) || isCallback) {
+    return (
+      <ClinicAccess
+        {...props}
+        isCallback={isCallback}
+        authError={authError}
+        setAuthError={setAuthError}
+        verifySession={verifySession}
+      />
+    );
   }
 
   // The outbox and the tree use the same verified backend/account identity.

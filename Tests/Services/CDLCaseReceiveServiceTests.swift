@@ -29,6 +29,7 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
             renderer.fill(CGRect(x: 0, y: 0, width: 20, height: 20))
         }
         var attemptedPhoto: String?
+        var attemptedContext: ModelContext?
         var retryPhoto: String?
         defer {
             if let attemptedPhoto {
@@ -40,13 +41,16 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
         }
         XCTAssertThrowsError(try CDLCaseReceiveService.saveReturn(
             .full(.completed), to: row, receivedAt: receivedAt, note: identityNote, proofImage: image, in: context
-        ) { _ in
-            XCTAssertEqual(row.receivedFromCdlAt, self.receivedAt)
-            XCTAssertEqual(row.completedAt, self.receivedAt)
-            XCTAssertTrue(row.needsReview)
-            attemptedPhoto = row.attachments?.dropFirst().first
+        ) { savingContext in
+            XCTAssertFalse(savingContext === context)
+            attemptedContext = savingContext
+            let stagedRow = try storedCase(row.id, in: savingContext)
+            XCTAssertEqual(stagedRow.receivedFromCdlAt, self.receivedAt)
+            XCTAssertEqual(stagedRow.completedAt, self.receivedAt)
+            XCTAssertTrue(stagedRow.needsReview)
+            attemptedPhoto = stagedRow.attachments?.dropFirst().first
             XCTAssertNotNil(attemptedPhoto)
-            XCTAssertNotNil(row.photoRecords?.first)
+            XCTAssertNotNil(stagedRow.photoRecords?.first)
             throw Failure.save
         }) { error in
             XCTAssertEqual(error as? Failure, .save)
@@ -64,6 +68,7 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
         XCTAssertNil(ImageStorageService.shared.readData(filename: try XCTUnwrap(attemptedPhoto)))
         XCTAssertEqual(sibling.notes, "Unrelated pending edit")
 
+        try XCTUnwrap(attemptedContext).save()
         try context.save()
         let afterFailureContext = ModelContext(container)
         let afterFailure = try storedCase(row.id, in: afterFailureContext)
@@ -75,7 +80,7 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
 
         retryPhoto = try CDLCaseReceiveService.saveReturn(
             .full(.completed), to: row, receivedAt: receivedAt, note: identityNote, proofImage: image, in: context
-        )
+        ).photo
         let afterRetryContext = ModelContext(container)
         let received = try storedCase(row.id, in: afterRetryContext)
         XCTAssertEqual(received.status, "completed")
@@ -142,9 +147,11 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
             try context.save()
 
             var saveCount = 0
+            var attemptedContext: ModelContext?
             try CDLCaseReceiveService.saveReturn(
                 .full(.completed), to: row, receivedAt: receivedAt, note: identityNote, in: context
             ) { savingContext in
+                attemptedContext = savingContext
                 saveCount += 1
                 if saveCount == 1 {
                     try savingContext.save()
@@ -157,6 +164,7 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
             }
             XCTAssertEqual(saveCount, 2)
             XCTAssertEqual(try storedCase(row.id, in: ModelContext(container)).receivedFromCdlAt, receivedAt)
+            try XCTUnwrap(attemptedContext).save()
             try context.save()
 
             let afterLaterSave = ModelContext(container)
@@ -217,21 +225,25 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
     func testEachComponentCanRetryAfterSaveFailureIncludingFinalComponent() throws {
         let container = try makeContainer()
         let context = ModelContext(container)
-        let row = makeCase(caseType: CDLCaseClassificationService.dentureRPDComboCaseType)
+        var row = makeCase(caseType: CDLCaseClassificationService.dentureRPDComboCaseType)
         context.insert(row)
         try context.save()
         let components = CDLCaseComponentService.outstandingComponents(for: row)
         XCTAssertEqual(components.count, 2)
 
+        var receiptContext = context
         for (index, component) in components.enumerated() {
             let date = receivedAt.addingTimeInterval(Double(index) * 60)
             let recordsBefore = row.cdlPartialReturnRecords
             let notesBefore = row.notes
             let statusBefore = row.status
+            var attemptedContext: ModelContext?
             XCTAssertThrowsError(try CDLCaseReceiveService.saveReturn(
-                .component(component), to: row, receivedAt: date, note: "Component return", in: context
-            ) { _ in
-                XCTAssertEqual(CDLCaseComponentService.partialReturnRecords(for: row).count, index + 1)
+                .component(component), to: row, receivedAt: date, note: "Component return", in: receiptContext
+            ) { savingContext in
+                attemptedContext = savingContext
+                let stagedRow = try storedCase(row.id, in: savingContext)
+                XCTAssertEqual(CDLCaseComponentService.partialReturnRecords(for: stagedRow).count, index + 1)
                 throw Failure.save
             }) { error in
                 XCTAssertEqual(error as? Failure, .save)
@@ -243,15 +255,17 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
             XCTAssertNil(row.completedAt)
             XCTAssertNotNil(ReceiveKnownCaseIndex.explicitMatch(rowID: row.id, rows: [row]))
             XCTAssertTrue(CDLCaseComponentService.outstandingComponents(for: row).contains(component))
-            try context.save()
+            try XCTUnwrap(attemptedContext).save()
             let afterFailureContext = ModelContext(container)
             let afterFailure = try storedCase(row.id, in: afterFailureContext)
             XCTAssertEqual(afterFailure.cdlPartialReturnRecords, recordsBefore)
             XCTAssertNil(afterFailure.receivedFromCdlAt)
 
-            try CDLCaseReceiveService.saveReturn(
-                .component(component), to: row, receivedAt: date, note: "Component return", in: context
+            let receipt = try CDLCaseReceiveService.saveReturn(
+                .component(component), to: row, receivedAt: date, note: "Component return", in: receiptContext
             )
+            row = receipt.row
+            receiptContext = receipt.context
             let afterRetryContext = ModelContext(container)
             let received = try storedCase(row.id, in: afterRetryContext)
             XCTAssertEqual(CDLCaseComponentService.partialReturnRecords(for: received).map(\.componentKey),
@@ -344,6 +358,72 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
             XCTAssertEqual(stored.notes, "Original note\n\n[Received update] First receipt")
             XCTAssertNil(stored.cdlPartialReturnRecords)
         }
+    }
+
+    @MainActor
+    func testSheetAndQuickReceiptsPreserveEvidenceSavedAfterDisplay() throws {
+        let container = try makeContainer()
+        let displayContext = ModelContext(container)
+        let full = makeCase()
+        let combo = makeCase(number: "CN900001-02", caseType: CDLCaseClassificationService.dentureRPDComboCaseType)
+        let quick = makeCase(number: "CN900001-03")
+        let rows = [full, combo, quick]
+        rows.forEach { displayContext.insert($0) }
+        try displayContext.save()
+        let component = try XCTUnwrap(CDLCaseComponentService.outstandingComponents(for: combo).first)
+        for row in rows {
+            XCTAssertNil(row.attachments)
+            XCTAssertNil(row.photoRecords)
+        }
+
+        let otherContext = ModelContext(container)
+        let existingPhoto = "synthetic-send.jpg"
+        let incomingPhoto = "synthetic-receipt.jpg"
+        for row in rows {
+            let updated = try storedCase(row.id, in: otherContext)
+            updated.attachments = [existingPhoto]
+            XCTAssertTrue(CDLCasePhotoRecordService.appendRecord(
+                filename: existingPhoto, kind: .outgoing, recordedAt: receivedAt, to: updated
+            ))
+        }
+        try otherContext.save()
+        XCTAssertTrue(rows.allSatisfy { $0.attachments == nil && $0.photoRecords == nil })
+
+        let actions: [(CDLCaseLog, CDLCaseReceiveService.Return)] = [(full, .full(.completed)), (combo, .component(component))]
+        for (row, action) in actions {
+            let receipt = try CDLCaseReceiveService.saveReturn(
+                action, to: row, receivedAt: receivedAt, note: nil, proofImage: UIImage(), in: displayContext,
+                stagePhoto: { _, _ in incomingPhoto }
+            )
+            XCTAssertTrue(receipt.row.modelContext === receipt.context)
+            XCTAssertFalse(receipt.context === displayContext)
+            XCTAssertEqual(receipt.photo, incomingPhoto)
+            XCTAssertEqual(receipt.row.attachments, [existingPhoto, incomingPhoto])
+        }
+        let quickReceipt = try CDLCaseReceiveService.quickReceive(rowID: quick.id, rows: rows, in: displayContext)
+        XCTAssertTrue(quickReceipt.row.modelContext === quickReceipt.context)
+        XCTAssertFalse(quickReceipt.context === displayContext)
+        XCTAssertEqual(quickReceipt.row.attachments, [existingPhoto])
+
+        let readbackContext = ModelContext(container)
+        for row in [full, combo] {
+            let persisted = try storedCase(row.id, in: readbackContext)
+            XCTAssertEqual(persisted.attachments, [existingPhoto, incomingPhoto])
+            let records = CDLCasePhotoRecordService.records(for: persisted)
+            XCTAssertEqual(records.map(\.filename), [existingPhoto, incomingPhoto])
+            XCTAssertEqual(records.map(\.kind), [CDLCasePhotoKind.outgoing.rawValue, CDLCasePhotoKind.received.rawValue])
+        }
+        let receivedQuick = try storedCase(quick.id, in: readbackContext)
+        XCTAssertEqual(receivedQuick.status, "completed")
+        XCTAssertEqual(receivedQuick.attachments, [existingPhoto])
+        let quickRecords = CDLCasePhotoRecordService.records(for: receivedQuick)
+        XCTAssertEqual(quickRecords.map(\.filename), [existingPhoto])
+        XCTAssertEqual(quickRecords.map(\.kind), [CDLCasePhotoKind.outgoing.rawValue])
+        XCTAssertEqual(try storedCase(full.id, in: readbackContext).receivedFromCdlAt, receivedAt)
+        XCTAssertEqual(
+            CDLCaseComponentService.partialReturnRecords(for: try storedCase(combo.id, in: readbackContext)).map(\.componentKey),
+            [component.key]
+        )
     }
 
     @MainActor
@@ -448,7 +528,7 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
             .full(.completed), to: matched, receivedAt: receivedAt, note: nil,
             proofImage: UIImage(), in: receiptContext, stagePhoto: { _, _ in incomingPhoto }
         )
-        XCTAssertEqual(photo, incomingPhoto)
+        XCTAssertEqual(photo.photo, incomingPhoto)
         let persistedContext = ModelContext(container)
         let persisted = try storedCase(importerRow.id, in: persistedContext)
         XCTAssertEqual(persisted.attachments, [existingPhoto, incomingPhoto])
@@ -776,18 +856,21 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
         paperwork.doctorNumber = "DOC1234"
         paperwork.rxInstructionsRaw = "Fictional updated instructions"
         let updatedAt = matched.updatedAt
+        var attemptedContext: ModelContext?
         XCTAssertThrowsError(try CDLCaseReceiveService.saveReturn(
             .full(.completed), to: matched, receivedAt: receivedAt, note: "Fictional import",
-            paperwork: paperwork, in: receiptContext, save: { _ in
-                XCTAssertEqual(matched.receivedFromCdlAt, self.receivedAt)
-                XCTAssertEqual(matched.provider, "Fictional Updated Doctor")
+            paperwork: paperwork, in: receiptContext, save: { savingContext in
+                attemptedContext = savingContext
+                let stagedRow = try self.storedCase(matched.id, in: savingContext)
+                XCTAssertEqual(stagedRow.receivedFromCdlAt, self.receivedAt)
+                XCTAssertEqual(stagedRow.provider, "Fictional Updated Doctor")
                 throw Failure.save
             }
         )) {
             XCTAssertEqual($0 as? Failure, .save)
         }
 
-        try receiptContext.save()
+        try XCTUnwrap(attemptedContext).save()
         let persistedContext = ModelContext(container)
         let persisted = try storedCase(row.id, in: persistedContext)
         XCTAssertNil(persisted.receivedFromCdlAt)
@@ -808,12 +891,12 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
         let closed = makeCase()
         let received = makeCase(number: "CN900002")
         let removed = makeCase(number: "CN900003")
-        let rowIDs = [closed.id, received.id, removed.id]
         for row in [closed, received, removed] {
             detailContext.insert(row)
             XCTAssertTrue(CDLCaseWorkflowService.isAwaitingCDLReturn(row))
         }
         try detailContext.save()
+        let displayedCases = [closed, received, removed].map { ($0.id, $0.patientId, $0.docCaseId) }
 
         let otherContext = ModelContext(container)
         let closing = try storedCase(closed.id, in: otherContext)
@@ -826,9 +909,10 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
 
         let edits = try detailEdits()
         for disposition in CDLReceiveDisposition.allCases {
-            for id in rowIDs {
+            for (id, patientID, caseNumber) in displayedCases {
                 XCTAssertThrowsError(try CDLCaseReceiveService.receiveFromDetail(
-                    rowID: id, disposition: disposition, edits: edits,
+                    rowID: id, displayedPatientID: patientID, displayedCaseNumber: caseNumber,
+                    disposition: disposition, edits: edits,
                     receivedAt: receivedAt.addingTimeInterval(60), in: detailContext,
                     save: { _ in XCTFail("An unavailable case must never be saved") }
                 )) {
@@ -837,14 +921,58 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
             }
         }
         let persistedContext = ModelContext(container)
-        let persistedClosed = try storedCase(rowIDs[0], in: persistedContext)
-        let persistedReceived = try storedCase(rowIDs[1], in: persistedContext)
+        let persistedClosed = try storedCase(displayedCases[0].0, in: persistedContext)
+        let persistedReceived = try storedCase(displayedCases[1].0, in: persistedContext)
         XCTAssertEqual(persistedClosed.status, "completed")
         XCTAssertEqual(persistedClosed.completedAt, receivedAt)
         XCTAssertNil(persistedClosed.receivedFromCdlAt)
         XCTAssertEqual(persistedReceived.receivedFromCdlAt, receivedAt)
         XCTAssertEqual(persistedReceived.status, "at-CDL")
         XCTAssertEqual(try persistedContext.fetch(FetchDescriptor<CDLCaseLog>()).count, 2)
+    }
+
+    @MainActor
+    func testDetailRejectsChangedPatientAndCaseNumberBeforeAnySave() throws {
+        let container = try makeContainer()
+        let detailContext = ModelContext(container)
+        let patientChanged = makeCase()
+        let numberChanged = makeCase(number: "CN900001-02")
+        for row in [patientChanged, numberChanged] { detailContext.insert(row) }
+        try detailContext.save()
+        let displayedCases = [patientChanged, numberChanged].map { ($0.id, $0.patientId, $0.docCaseId) }
+
+        let otherContext = ModelContext(container)
+        let reassigned = try storedCase(patientChanged.id, in: otherContext)
+        reassigned.patientId = "EXAMPLE, B1234"
+        let renumbered = try storedCase(numberChanged.id, in: otherContext)
+        renumbered.docCaseId = "CN900001-03"
+        try otherContext.save()
+
+        let edits = try detailEdits()
+        for disposition in CDLReceiveDisposition.allCases {
+            for (id, patientID, caseNumber) in displayedCases {
+                XCTAssertThrowsError(try CDLCaseReceiveService.receiveFromDetail(
+                    rowID: id, displayedPatientID: patientID, displayedCaseNumber: caseNumber,
+                    disposition: disposition, edits: edits, receivedAt: receivedAt, in: detailContext,
+                    save: { _ in XCTFail("A changed identity must never be saved") }
+                )) {
+                    XCTAssertEqual($0 as? CDLCaseReceiveService.ReceiveError, .caseIdentityChanged)
+                    XCTAssertTrue($0.localizedDescription.contains("Reopen the case"))
+                }
+            }
+        }
+
+        let readbackContext = ModelContext(container)
+        let persistedPatientChange = try storedCase(patientChanged.id, in: readbackContext)
+        let persistedNumberChange = try storedCase(numberChanged.id, in: readbackContext)
+        XCTAssertEqual(persistedPatientChange.patientId, "EXAMPLE, B1234")
+        XCTAssertEqual(persistedNumberChange.docCaseId, "CN900001-03")
+        for row in [persistedPatientChange, persistedNumberChange] {
+            XCTAssertEqual(row.status, "at-CDL")
+            XCTAssertNil(row.receivedFromCdlAt)
+            XCTAssertNil(row.completedAt)
+        }
+        XCTAssertTrue(try readbackContext.fetch(FetchDescriptor<Patient>()).isEmpty)
     }
 
     @MainActor
@@ -855,22 +983,29 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
         context.insert(row)
         try context.save()
         XCTAssertNil(row.receivedFromCdlAt)
+        let displayed = CDLCaseSnapshot(row: row)
 
         let syncContext = ModelContext(container)
         let receiving = try storedCase(row.id, in: syncContext)
-        CDLCaseWorkflowService.applyReceive(to: receiving, disposition: .returned, receivedAt: receivedAt, note: nil)
+        receiving.patientId = " example, a1234 "
+        CDLCaseWorkflowService.applyReceive(to: receiving, disposition: .returned, receivedAt: receivedAt, note: identityNote)
         try syncContext.save()
 
-        let (closed, before) = try CDLCaseReceiveService.receiveFromDetail(
-            rowID: row.id, disposition: .completed, edits: detailEdits(),
+        let receipt = try CDLCaseReceiveService.receiveFromDetail(
+            rowID: row.id, displayedPatientID: displayed.patientId, displayedCaseNumber: displayed.docCaseId,
+            disposition: .completed, edits: detailEdits(),
             receivedAt: receivedAt.addingTimeInterval(60), in: context
         )
-        XCTAssertEqual(before.status, "rework")
-        XCTAssertEqual(closed.id, row.id)
-        let persisted = try storedCase(row.id, in: ModelContext(container))
+        XCTAssertEqual(receipt.before.status, "rework")
+        XCTAssertEqual(receipt.row.id, row.id)
+        XCTAssertTrue(receipt.row.modelContext === receipt.context)
+        XCTAssertFalse(receipt.context === context)
+        let readbackContext = ModelContext(container)
+        let persisted = try storedCase(row.id, in: readbackContext)
         XCTAssertEqual(persisted.receivedFromCdlAt, receivedAt)
         XCTAssertEqual(persisted.completedAt, receivedAt)
         XCTAssertEqual(persisted.status, "completed")
+        XCTAssertEqual(try readbackContext.fetch(FetchDescriptor<Patient>()).map(\.displayLabel), ["FICTIVE R 9876"])
     }
 
     @MainActor
@@ -885,9 +1020,14 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
             let edits = try CDLCaseReceiveService.DetailEdits(
                 patientID: " Fiction, C7890 ", provider: " Fictional changed provider ", caseType: " Bridge "
             )
+            var attemptedContext: ModelContext?
             XCTAssertThrowsError(try CDLCaseReceiveService.receiveFromDetail(
-                rowID: row.id, disposition: disposition, edits: edits, receivedAt: receivedAt, in: context,
-                save: { _ in throw Failure.save }
+                rowID: row.id, displayedPatientID: row.patientId, displayedCaseNumber: row.docCaseId,
+                disposition: disposition, edits: edits, receivedAt: receivedAt, in: context,
+                save: { savingContext in
+                    attemptedContext = savingContext
+                    throw Failure.save
+                }
             )) {
                 XCTAssertEqual($0 as? Failure, .save)
             }
@@ -898,12 +1038,14 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
             XCTAssertEqual(row.patientId, "EXAMPLE, A1234")
             XCTAssertEqual(row.provider, "Synthetic Doctor")
             XCTAssertEqual(row.caseType, "Crown")
+            try XCTUnwrap(attemptedContext).save()
 
-            let (received, before) = try CDLCaseReceiveService.receiveFromDetail(
-                rowID: row.id, disposition: disposition, edits: edits, receivedAt: receivedAt, in: context
+            let receipt = try CDLCaseReceiveService.receiveFromDetail(
+                rowID: row.id, displayedPatientID: row.patientId, displayedCaseNumber: row.docCaseId,
+                disposition: disposition, edits: edits, receivedAt: receivedAt, in: context
             )
-            XCTAssertEqual(received.id, row.id)
-            XCTAssertEqual(before.status, "at-CDL")
+            XCTAssertEqual(receipt.row.id, row.id)
+            XCTAssertEqual(receipt.before.status, "at-CDL")
             let persisted = try storedCase(row.id, in: ModelContext(container))
             XCTAssertEqual(persisted.receivedFromCdlAt, receivedAt)
             XCTAssertEqual(persisted.status, disposition.caseStatus)

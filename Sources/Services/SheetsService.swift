@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import os
 
 private enum SheetsPostError: LocalizedError {
@@ -49,7 +50,10 @@ final class SheetsService: NSObject, ObservableObject, URLSessionTaskDelegate {
         guard !row.isQueuedForWalkover else { return }
         guard !row.needsReview else { return }
         guard CDLCaseQualityService.issues(for: row).isEmpty else { return }
+        // A Receive result can be the only owner of the context that loaded this row.
+        let context = row.modelContext
         Task(priority: .utility) {
+            defer { withExtendedLifetime(context) {} }
             do {
                 try await post(row: row)
             } catch {

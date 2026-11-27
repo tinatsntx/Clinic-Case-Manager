@@ -11,6 +11,7 @@ enum CDLCaseReceiveService {
 
     enum ReceiveError: LocalizedError, Equatable {
         case caseUnavailable
+        case caseIdentityChanged
         case paperworkMatchChanged
         case paperworkPatientMismatch
         case invalidPatientID
@@ -24,6 +25,8 @@ enum CDLCaseReceiveService {
             switch self {
             case .caseUnavailable:
                 return CDLCaseReceiveService.unavailableMessage
+            case .caseIdentityChanged:
+                return "The patient ID or case number changed. Reopen the case before marking it received."
             case .componentUnavailable, .componentChoiceRequired:
                 return nil
             case .paperworkMatchChanged:
@@ -44,6 +47,13 @@ enum CDLCaseReceiveService {
 
     static let unavailableMessage = "The selected case is no longer open for Receive."
     private static let logger = Logger(subsystem: "com.tinatsntx.cliniccasemanageragent", category: "CDLCaseReceiveService")
+
+    struct SavedReturn {
+        let row: CDLCaseLog
+        let before: CDLCaseSnapshot
+        let photo: String?
+        let context: ModelContext
+    }
 
     struct DetailEdits {
         let patientID: String
@@ -235,13 +245,13 @@ enum CDLCaseReceiveService {
         rowID: UUID,
         rows: [CDLCaseLog],
         in context: ModelContext
-    ) throws -> (row: CDLCaseLog, before: CDLCaseSnapshot) {
+    ) throws -> SavedReturn {
         guard let row = ReceiveKnownCaseIndex.explicitMatch(rowID: rowID, rows: rows) else {
             throw ReceiveError.caseUnavailable
         }
-        let before = CDLCaseSnapshot(row: row)
-        try saveReturn(.full(.completed), to: row, receivedAt: .now, note: nil, in: context, requiresComponentChoice: true)
-        return (row, before)
+        return try saveReturn(
+            .full(.completed), to: row, receivedAt: .now, note: nil, in: context, requiresComponentChoice: true
+        )
     }
 
     static func canCloseReceivedCase(_ row: CDLCaseLog) -> Bool {
@@ -252,16 +262,21 @@ enum CDLCaseReceiveService {
 
     static func receiveFromDetail(
         rowID: UUID,
+        displayedPatientID: String,
+        displayedCaseNumber: String?,
         disposition: CDLReceiveDisposition,
         edits: DetailEdits,
         receivedAt: Date = .now,
         in context: ModelContext,
         save: (ModelContext) throws -> Void = { try $0.save() }
-    ) throws -> (row: CDLCaseLog, before: CDLCaseSnapshot) {
+    ) throws -> SavedReturn {
         // A pull can save through another context while detail shows a registered row.
         let persistedContext = ModelContext(context.container)
-        guard let persisted = try fetchCase(rowID, in: persistedContext),
-              !CDLCaseWorkflowService.isClosed(persisted),
+        guard let persisted = try fetchCase(rowID, in: persistedContext) else {
+            throw ReceiveError.caseUnavailable
+        }
+        try validateIdentity(of: persisted, patientID: displayedPatientID, caseNumber: displayedCaseNumber)
+        guard !CDLCaseWorkflowService.isClosed(persisted),
               let current = try fetchCase(rowID, in: context),
               !CDLCaseWorkflowService.isClosed(current) else {
             throw ReceiveError.caseUnavailable
@@ -274,12 +289,10 @@ enum CDLCaseReceiveService {
             throw ReceiveError.caseUnavailable
         }
 
-        let before = CDLCaseSnapshot(row: persisted)
-        try persistReturn(
-            .full(disposition), to: current, receivedAt: persisted.receivedFromCdlAt ?? receivedAt,
-            note: nil, paperwork: edits.paperwork(for: current), in: context, save: save
+        return try persistReturn(
+            .full(disposition), to: persisted, receivedAt: persisted.receivedFromCdlAt ?? receivedAt,
+            note: nil, paperwork: edits.paperwork(for: persisted), in: persistedContext, save: save
         )
-        return (current, before)
     }
 
     static func incomingPaperworkMatch(
@@ -359,6 +372,14 @@ enum CDLCaseReceiveService {
             ?? PatientIdentityFormatter.canonicalPatientIDFromLabel(value)
     }
 
+    private static func validateIdentity(of row: CDLCaseLog, patientID: String, caseNumber: String?) throws {
+        let storedID = canonicalPatientID(row.patientId) ?? row.patientId
+        let displayedID = canonicalPatientID(patientID) ?? patientID
+        guard storedID == displayedID, row.docCaseId == caseNumber else {
+            throw ReceiveError.caseIdentityChanged
+        }
+    }
+
     private struct PaperworkMatches {
         let rows: [CDLCaseLog]
         let exactRows: [CDLCaseLog]
@@ -424,13 +445,14 @@ enum CDLCaseReceiveService {
         requiresComponentChoice: Bool = false,
         stagePhoto: (UIImage, UUID) -> String? = { ImageStorageService.shared.save(image: $0, for: $1) },
         save: (ModelContext) throws -> Void = { try $0.save() }
-    ) throws -> String? {
+    ) throws -> SavedReturn {
         let persistedContext = ModelContext(context.container)
         guard CDLCaseWorkflowService.isAwaitingCDLReturn(row),
               let persisted = try fetchCase(row.id, in: persistedContext),
               CDLCaseWorkflowService.isAwaitingCDLReturn(persisted) else {
             throw ReceiveError.caseUnavailable
         }
+        try validateIdentity(of: persisted, patientID: row.patientId, caseNumber: row.docCaseId)
         let outstanding = CDLCaseComponentService.outstandingComponents(for: persisted)
         let currentOutstanding = CDLCaseComponentService.outstandingComponents(for: row)
         if requiresComponentChoice, !outstanding.isEmpty || !currentOutstanding.isEmpty {
@@ -442,14 +464,14 @@ enum CDLCaseReceiveService {
                 throw ReceiveError.componentUnavailable
             }
         }
-        // A stale component write can replace another context's partial return records.
+        // Require staff to review components again if the available choices changed.
         guard row.cdlPartialReturnRecords == persisted.cdlPartialReturnRecords,
               currentOutstanding == outstanding else {
             throw ReceiveError.caseUnavailable
         }
         return try persistReturn(
-            returned, to: row, receivedAt: receivedAt, note: note, proofImage: proofImage,
-            paperwork: paperwork, patientFirstNameHint: patientFirstNameHint, in: context,
+            returned, to: persisted, receivedAt: receivedAt, note: note, proofImage: proofImage,
+            paperwork: paperwork, patientFirstNameHint: patientFirstNameHint, in: persistedContext,
             stagePhoto: stagePhoto, save: save
         )
     }
@@ -484,11 +506,11 @@ enum CDLCaseReceiveService {
         }
         context.insert(row)
         do {
-            let savedPhoto = try persistReturn(
+            let receipt = try persistReturn(
                 .full(disposition), to: row, receivedAt: receivedAt, note: note, proofImage: proofImage,
                 patientFirstNameHint: patientFirstNameHint, in: context, save: { try $0.save() }
             )
-            return .saved(photo: savedPhoto)
+            return .saved(photo: receipt.photo)
         } catch {
             context.delete(row)
             throw error
@@ -507,7 +529,8 @@ enum CDLCaseReceiveService {
         in context: ModelContext,
         stagePhoto: (UIImage, UUID) -> String? = { ImageStorageService.shared.save(image: $0, for: $1) },
         save: (ModelContext) throws -> Void
-    ) throws -> String? {
+    ) throws -> SavedReturn {
+        let auditBefore = CDLCaseSnapshot(row: row)
         let savedPhoto: String?
         if let proofImage {
             guard let filename = stagePhoto(proofImage, row.id) else {
@@ -561,6 +584,6 @@ enum CDLCaseReceiveService {
         } catch {
             logger.error("Patient linking could not be saved after Receive.")
         }
-        return savedPhoto
+        return SavedReturn(row: row, before: auditBefore, photo: savedPhoto, context: context)
     }
 }

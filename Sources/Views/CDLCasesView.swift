@@ -837,7 +837,9 @@ struct CDLCasesView: View {
 
     private func quickMarkReceived(rowID: UUID) {
         do {
-            let (row, before) = try CDLCaseReceiveService.quickReceive(rowID: rowID, rows: rows, in: modelContext)
+            let receipt = try CDLCaseReceiveService.quickReceive(rowID: rowID, rows: rows, in: modelContext)
+            let row = receipt.row
+            let before = receipt.before
             CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: row.status)
             WebCDLSyncChangeTracker.recordUpsert(row: row)
             let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
@@ -2016,7 +2018,6 @@ struct ImportPaperworkSheet: View {
                     return
                 }
 
-                let before = CDLCaseSnapshot(row: existing)
                 var paperwork = CDLCaseReceiveService.PaperworkFields(row: existing)
                 paperwork.provider = doctor
                 paperwork.patientId = patientId
@@ -2034,9 +2035,9 @@ struct ImportPaperworkSheet: View {
                 paperwork.requestedReturnDate = requestedReturn ?? paperwork.requestedReturnDate
                 paperwork.rxInstructionsRaw = importedRxInstructions ?? paperwork.rxInstructionsRaw
                 paperwork.chartingNotesRaw = importedChartingNotes ?? paperwork.chartingNotesRaw
-                let savedCasePhoto: String?
+                let receipt: CDLCaseReceiveService.SavedReturn
                 do {
-                    savedCasePhoto = try CDLCaseReceiveService.saveReturn(
+                    receipt = try CDLCaseReceiveService.saveReturn(
                         .full(incomingDisposition), to: existing, receivedAt: .now, note: incomingNote,
                         proofImage: casePhotoImage, paperwork: paperwork,
                         patientFirstNameHint: result.patientFirstName, in: receiptContext
@@ -2046,15 +2047,17 @@ struct ImportPaperworkSheet: View {
                     saveAlertMessage = "Failed to update matching case: \(error.localizedDescription)"
                     return
                 }
-                CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: existing.status)
+                let received = receipt.row
+                let before = receipt.before
+                CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: received.status)
                 recordPersistedAIHumanReview()
-                WebCDLSyncChangeTracker.recordUpsert(row: existing)
-                if let savedCasePhoto {
-                    CDLCaseAuditService.log(action: "attachment", row: existing, details: "Added receive photo \(savedCasePhoto)")
+                WebCDLSyncChangeTracker.recordUpsert(row: received)
+                if let savedCasePhoto = receipt.photo {
+                    CDLCaseAuditService.log(action: "attachment", row: received, details: "Added receive photo \(savedCasePhoto)")
                 }
-                let summary = CDLCaseAuditService.changeSummary(from: before, to: existing)
-                CDLCaseAuditService.log(action: "import-updated", row: existing, details: summary.isEmpty ? "Incoming scan applied to existing case" : summary)
-                SheetsService.shared.autoPostIfEnabled(row: existing)
+                let summary = CDLCaseAuditService.changeSummary(from: before, to: received)
+                CDLCaseAuditService.log(action: "import-updated", row: received, details: summary.isEmpty ? "Incoming scan applied to existing case" : summary)
+                SheetsService.shared.autoPostIfEnabled(row: received)
                 showSaveSuccess(
                     incomingDisposition == .completed
                         ? "Updated existing case and marked it received."
@@ -3029,8 +3032,9 @@ struct ReceiveCDLCaseSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
-    @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var rows: [CDLCaseLog]
+    @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var queriedRows: [CDLCaseLog]
 
+    @State private var sessionReceipts: [UUID: CDLCaseReceiveService.SavedReturn] = [:]
     @State private var caseNumber: String = ""
     @State private var receivedAt: Date = .now
     @State private var note: String = ""
@@ -3054,6 +3058,14 @@ struct ReceiveCDLCaseSheet: View {
 
     private var hasReceivePhoto: Bool { proofImage != nil }
     private var scanDebugEnabled: Bool { UserDefaults.standard.bool(forKey: "debug.receiveBarcodeCapture") }
+
+    private var rows: [CDLCaseLog] {
+        // The next scan can arrive before the query refreshes after a component receipt.
+        queriedRows.map { row in
+            guard let received = sessionReceipts[row.id]?.row, received.updatedAt > row.updatedAt else { return row }
+            return received
+        }
+    }
 
     private var openRows: [CDLCaseLog] {
         rows.filter { CDLCaseWorkflowService.isAwaitingCDLReturn($0) }
@@ -3590,12 +3602,11 @@ struct ReceiveCDLCaseSheet: View {
         persistReceiveUpdate(row: row, returned: .component(component))
     }
 
-    private func persistReceiveUpdate(row: CDLCaseLog, returned: CDLCaseReceiveService.Return) {
-        let before = CDLCaseSnapshot(row: row)
-        let savedPhoto: String?
+    private func persistReceiveUpdate(row displayedRow: CDLCaseLog, returned: CDLCaseReceiveService.Return) {
+        let receipt: CDLCaseReceiveService.SavedReturn
         do {
-            savedPhoto = try CDLCaseReceiveService.saveReturn(
-                returned, to: row, receivedAt: receivedAt, note: note, proofImage: proofImage, in: modelContext
+            receipt = try CDLCaseReceiveService.saveReturn(
+                returned, to: displayedRow, receivedAt: receivedAt, note: note, proofImage: proofImage, in: modelContext
             )
         } catch CDLCaseReceiveService.ReceiveError.componentUnavailable {
             receiveAlertMessage = "This component is no longer outstanding for Receive."
@@ -3607,7 +3618,10 @@ struct ReceiveCDLCaseSheet: View {
             restoreScannerFocus()
             return
         }
-        if let savedPhoto {
+        let row = receipt.row
+        let before = receipt.before
+        sessionReceipts[row.id] = receipt
+        if let savedPhoto = receipt.photo {
             CDLCaseAuditService.log(action: "attachment", row: row, details: "Added receive photo \(savedPhoto)")
         }
         let auditAction: String

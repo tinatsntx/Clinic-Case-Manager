@@ -49,11 +49,12 @@ private struct CDLCaseDetailSaveSnapshot {
 
 struct CDLCaseDetailView: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.modelContext) private var modelContext
+    @Environment(\.modelContext) private var environmentContext
     @ObservedObject private var syncSettings = WebCDLSyncConnectionSettings.shared
     @StateObject private var turnaroundPolicy = CDLTurnaroundPolicyService.shared
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var allCases: [CDLCaseLog]
-    @Bindable var row: CDLCaseLog
+    private let initialRow: CDLCaseLog
+    @State private var savedReceipt: CDLCaseReceiveService.SavedReturn?
 
     @State private var draftPatientID: String?
     @State private var draftProvider: String?
@@ -77,6 +78,13 @@ struct CDLCaseDetailView: View {
     @State private var photoErrorMessage: String?
     @State private var syncStatusRefreshToken: Int = 0
     @State private var syncStateMemo = CDLCaseDetailSyncStateMemo()
+
+    init(row: CDLCaseLog) {
+        initialRow = row
+    }
+
+    private var row: CDLCaseLog { savedReceipt?.row ?? initialRow }
+    private var modelContext: ModelContext { savedReceipt?.context ?? environmentContext }
 
     private var caseTitle: String {
         let doc = (row.docCaseId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -284,6 +292,7 @@ struct CDLCaseDetailView: View {
 
     @ViewBuilder
     private var identitySection: some View {
+        @Bindable var row = self.row
         Section("Identity") {
             TextField("Patient ID", text: Binding(
                 get: { draftPatientID ?? row.patientId },
@@ -325,6 +334,7 @@ struct CDLCaseDetailView: View {
 
     @ViewBuilder
     private var caseSection: some View {
+        @Bindable var row = self.row
         Section("Case") {
             TextField("Case Type", text: Binding(
                 get: { draftCaseType ?? row.caseType },
@@ -355,6 +365,7 @@ struct CDLCaseDetailView: View {
 
     @ViewBuilder
     private var datesSection: some View {
+        @Bindable var row = self.row
         Section("Dates") {
             DatePicker("Sent to Lab", selection: Binding($row.sentToCdlAt, default: Date()), displayedComponents: .date)
             if row.receivedFromCdlAt != nil {
@@ -388,16 +399,24 @@ struct CDLCaseDetailView: View {
             }
             if !CDLCaseWorkflowService.isClosed(row) {
                 let rowID = row.id
+                let displayedPatientID = row.patientId
+                let displayedCaseNumber = row.docCaseId
                 let closeLabel = CDLCaseReceiveService.canCloseReceivedCase(row)
                     ? "Close received case" : "Mark received + close now"
                 Group {
                     Button(closeLabel) {
-                        markReceived(rowID: rowID, disposition: .completed)
+                        markReceived(
+                            rowID: rowID, displayedPatientID: displayedPatientID,
+                            displayedCaseNumber: displayedCaseNumber, disposition: .completed
+                        )
                     }
                     .buttonStyle(.borderedProminent)
                     if CDLCaseWorkflowService.isAwaitingCDLReturn(row) {
                         Button("Mark received + keep open") {
-                            markReceived(rowID: rowID, disposition: .returned)
+                            markReceived(
+                                rowID: rowID, displayedPatientID: displayedPatientID,
+                                displayedCaseNumber: displayedCaseNumber, disposition: .returned
+                            )
                         }
                     }
                 }
@@ -416,16 +435,22 @@ struct CDLCaseDetailView: View {
         }
     }
 
-    private func markReceived(rowID: UUID, disposition: CDLReceiveDisposition) {
+    private func markReceived(
+        rowID: UUID, displayedPatientID: String, displayedCaseNumber: String?, disposition: CDLReceiveDisposition
+    ) {
         guard !hasDraftEdits, let edits = validatedEdits() else { return }
         do {
-            let (received, before) = try CDLCaseReceiveService.receiveFromDetail(
-                rowID: rowID, disposition: disposition, edits: edits, in: modelContext
+            let receipt = try CDLCaseReceiveService.receiveFromDetail(
+                rowID: rowID, displayedPatientID: displayedPatientID, displayedCaseNumber: displayedCaseNumber,
+                disposition: disposition, edits: edits, in: modelContext
             )
+            savedReceipt = receipt
+            let received = receipt.row
+            let before = receipt.before
             clearDraftEdits()
             CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: received.status)
             WebCDLSyncChangeTracker.recordUpsert(row: received)
-            let summary = CDLCaseAuditService.changeSummary(from: initialSnapshot ?? before, to: received)
+            let summary = CDLCaseAuditService.changeSummary(from: before, to: received)
             CDLCaseAuditService.log(
                 action: "received", row: received,
                 details: summary.isEmpty ? disposition.auditSummary : summary
@@ -436,6 +461,8 @@ struct CDLCaseDetailView: View {
             showSaveToast(disposition == .completed ? "Case received and closed." : "Case received and kept open for follow-up.")
         } catch CDLCaseReceiveService.ReceiveError.caseUnavailable {
             persistErrorMessage = CDLCaseReceiveService.unavailableMessage
+        } catch let error as CDLCaseReceiveService.ReceiveError where error == .caseIdentityChanged {
+            persistErrorMessage = error.localizedDescription
         } catch {
             AppHaptics.error()
             persistErrorMessage = "Failed to mark case received: \(error.localizedDescription)"
@@ -444,6 +471,7 @@ struct CDLCaseDetailView: View {
 
     @ViewBuilder
     private var cdlFollowUpSection: some View {
+        @Bindable var row = self.row
         Section("CDL follow-up") {
             if let sentAt = row.cdlLastStatusRequestSentAt {
                 LabeledContent(
@@ -636,6 +664,7 @@ struct CDLCaseDetailView: View {
 
     @ViewBuilder
     private var notesSection: some View {
+        @Bindable var row = self.row
         Section("Notes") {
             TextEditor(text: Binding($row.notes, default: ""))
                 .accessibilityIdentifier("case.detail.notes")

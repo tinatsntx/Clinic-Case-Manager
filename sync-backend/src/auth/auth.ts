@@ -59,11 +59,18 @@ class IdentityProviderUnavailableError extends Error {}
 const fetchJwks: typeof fetch = async (input, init) => {
   try {
     const response = await fetch(input, init);
-    if (response.status >= 500) throw new IdentityProviderUnavailableError();
-    if (response.status !== 200) return response;
+    // Any non-200 from the key endpoint (5xx, 429, 408, other 4xx, redirects) says nothing
+    // about the presented token, so it is an identity-provider availability failure.
+    if (response.status !== 200) throw new IdentityProviderUnavailableError();
 
-    // Read the body here so a transport failure while reading it is also a 503.
-    return new Response(await response.arrayBuffer());
+    // Read and check the body here so a transport failure while reading it, or a body that is
+    // not a JWK set, is also a 503 rather than an invalid-token 401.
+    const body = await response.arrayBuffer();
+    const parsed: unknown = JSON.parse(new TextDecoder().decode(body));
+    if (typeof parsed !== "object" || parsed === null || !Array.isArray((parsed as { keys?: unknown }).keys)) {
+      throw new IdentityProviderUnavailableError();
+    }
+    return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
   } catch {
     throw new IdentityProviderUnavailableError();
   }

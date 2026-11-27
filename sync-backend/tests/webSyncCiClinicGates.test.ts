@@ -139,7 +139,12 @@ describe("web sync CI clinic-postgres job", () => {
     expect(ledgerStep.env).toEqual({ DATABASE_URL: "${{ env.CLINIC_DATABASE_URL }}" });
     expect(liveStep.run).toBe("npx vitest run tests/*Postgres.live.test.ts");
     expect(liveStep.env).toEqual({ CLINIC_POSTGRES_TEST_DATABASE_URL: "${{ env.CLINIC_DATABASE_URL }}" });
-    for (const filename of readdirSync(resolve(process.cwd(), "tests")).filter((name) => name.endsWith("Postgres.live.test.ts"))) {
+    const liveSuites = readdirSync(resolve(process.cwd(), "tests")).filter((name) => name.endsWith("Postgres.live.test.ts"));
+    // Required clinic live suites must stay matched by the CI glob; renaming or deleting one fails here.
+    for (const required of ["cdlCaseArchiveTransitionPostgres.live.test.ts", "migrationLedgerUpgradePostgres.live.test.ts"]) {
+      expect(liveSuites).toContain(required);
+    }
+    for (const filename of liveSuites) {
       expect(readText(resolve(process.cwd(), "tests", filename))).toContain("process.env.CLINIC_POSTGRES_TEST_DATABASE_URL");
     }
     expect(longTx.run).toBe("node - --local-synthetic < ../scripts/test-case-sync-late-commit.cjs");

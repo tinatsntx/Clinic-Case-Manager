@@ -143,7 +143,11 @@ describe("OIDC auth", () => {
   it.each([
     ["network failure", () => Promise.reject(new TypeError("fictional provider URL and error"))],
     ["timeout", () => Promise.reject(new DOMException("fictional provider URL and error", "TimeoutError"))],
-    ["upstream 5xx", () => Promise.resolve(new Response("fictional provider URL and error", { status: 502 }))]
+    ["upstream 5xx", () => Promise.resolve(new Response("fictional provider URL and error", { status: 502 }))],
+    ["rate limit 429", () => Promise.resolve(new Response("fictional provider URL and error", { status: 429 }))],
+    ["upstream 404", () => Promise.resolve(new Response("fictional provider URL and error", { status: 404 }))],
+    ["non-JSON 200", () => Promise.resolve(new Response("<html>fictional provider page</html>", { status: 200 }))],
+    ["200 without keys", () => Promise.resolve(Response.json({ fictional: true }))]
   ] as const)("returns bounded 503 on JWKS %s and verifies again after recovery", async (_label, unavailableFetch) => {
     const app = oidcApp({ oidcAuthDiagnosticsEnabled: true });
     const request = { method: "GET", url: "/v1/me", headers: await authHeaders() } as const;

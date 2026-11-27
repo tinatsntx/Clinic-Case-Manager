@@ -6,6 +6,15 @@
   <false/>
   <key>NSPrivacyAccessedAPITypes</key>
   <array>
+    <!-- ImprovementEventOutbox reads metadata for quarantine files under Application Support. -->
+    <dict>
+      <key>NSPrivacyAccessedAPIType</key>
+      <string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+      <key>NSPrivacyAccessedAPITypeReasons</key>
+      <array>
+        <string>C617.1</string>
+      </array>
+    </dict>
     <dict>
       <key>NSPrivacyAccessedAPIType</key>
       <string>NSPrivacyAccessedAPICategoryUserDefaults</string>

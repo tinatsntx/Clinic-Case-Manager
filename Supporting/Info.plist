@@ -18,6 +18,9 @@
   <string>$(MARKETING_VERSION)</string>
   <key>CFBundleVersion</key>
   <string>$(CURRENT_PROJECT_VERSION)</string>
+  <!-- Uses Apple-provided HTTPS/TLS and Keychain. SHA-256 is used for hashing. Pending Tina confirmation before distribution (plan D14). -->
+  <key>ITSAppUsesNonExemptEncryption</key>
+  <false/>
   <key>LSSupportsOpeningDocumentsInPlace</key>
   <true/>
   <key>BGTaskSchedulerPermittedIdentifiers</key>

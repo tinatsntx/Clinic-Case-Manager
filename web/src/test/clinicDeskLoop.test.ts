@@ -15,6 +15,8 @@ type DeskLoopModule = {
   newRunTag: (bytes?: Uint8Array) => string;
   trackingBatchEventCount: (postData: string | null) => number | null;
   trackingReceiptFor: (eventCount: number) => Record<string, unknown>;
+  DESK_LOOP_SAVE_AFTER_HELD_TRACKING_MAX_MS: number;
+  heldTrackingToSaveMs: (heldAts: readonly number[], saveIssuedAt: number | null) => number | null;
   trackingBatchEvents: (
     postData: string | null
   ) => Array<{ eventType: string | null; workflow: string | null; workflowRunId: string | null }> | null;
@@ -108,6 +110,18 @@ describe("clinic desk loop helpers", () => {
     expect(Object.keys(receipt).sort()).toEqual(["accepted", "duplicates", "expiredPruned", "schemaVersion"]);
     expect(receipt).toEqual({ schemaVersion: "ccm.improvementEventBatch.v1", accepted: 3, duplicates: 0, expiredPruned: 0 });
     expect(() => trackingReceiptFor(0)).toThrow();
+  });
+
+  it("measures real time from the first held tracking request to the case save", async () => {
+    const { DESK_LOOP_SAVE_AFTER_HELD_TRACKING_MAX_MS, heldTrackingToSaveMs } = await loadModule();
+    expect(DESK_LOOP_SAVE_AFTER_HELD_TRACKING_MAX_MS).toBe(500);
+    // No tracking held before the save: nothing to bound.
+    expect(heldTrackingToSaveMs([], 100)).toBeNull();
+    expect(heldTrackingToSaveMs([150, 200], 100)).toBeNull();
+    // Measured from the earliest request held before the save; later ones are ignored.
+    expect(heldTrackingToSaveMs([40, 10, 300], 100)).toBe(90);
+    expect(heldTrackingToSaveMs([1_000], 2_250)).toBeGreaterThan(DESK_LOOP_SAVE_AFTER_HELD_TRACKING_MAX_MS);
+    expect(() => heldTrackingToSaveMs([10], null)).toThrow();
   });
 
   it("waits for the receive's tracking event types across any number of batches", async () => {
@@ -227,5 +241,8 @@ describe("clinic desk loop helpers", () => {
     expect(source).toContain("clock.install()");
     expect(source).toContain("clock.pauseAt(");
     expect(source).not.toMatch(/RECEIVE_TRACKING_POSTS/u);
+    // A real-time bound, independent of the browser clock, also applies.
+    expect(source).toContain("heldTrackingToSaveMs(");
+    expect(source).toContain("DESK_LOOP_SAVE_AFTER_HELD_TRACKING_MAX_MS");
   });
 });

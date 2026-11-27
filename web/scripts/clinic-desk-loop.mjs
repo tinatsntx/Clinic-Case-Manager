@@ -7,8 +7,9 @@
 // coordinator then refreshes and sees the same result. Each receive runs twice:
 // once with optional tracking responding (a stubbed, valid receipt) and once with
 // optional tracking unavailable (held pending, with the receiver's browser clock
-// paused so no page timer can fire, until the case save and visible status
-// complete; then the clock resumes and tracking fails with 503).
+// paused so no timer Playwright's clock controls can fire, until the case save
+// and visible status complete; the save must also follow the held tracking
+// within a real-time bound; then the clock resumes and tracking fails with 503).
 //
 // Targets only the isolated local synthetic staging stack started by
 // scripts/web-sync-caseproof-synthetic-staging.mjs up. Fictional data only.
@@ -36,6 +37,12 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1"]);
 const SUPPORTED_CHANNELS = new Set(["", "chrome"]);
 /** Real-time bound on a receive while the receiver's browser clock is paused. */
 const PAUSED_RECEIVE_TIMEOUT_MS = 10_000;
+/**
+ * Real-time (Node) bound from the first held optional tracking request of a
+ * receive to its case save request. Independent of the browser clock, so it also
+ * catches a fallback on a timer source the paused clock does not control.
+ */
+export const DESK_LOOP_SAVE_AFTER_HELD_TRACKING_MAX_MS = 500;
 
 export const DESK_LOOP_SCENARIOS = Object.freeze([
   Object.freeze({
@@ -217,6 +224,17 @@ export function receiveTrackingProgress(batches, { status, priorRunIds }) {
   assert.ok(runIds.length <= 1, "More than one new case workflow posted optional tracking during the receive.");
   const types = runIds.length === 1 ? posted.get(runIds[0]) : new Set();
   return { runId: runIds[0] ?? null, missing: expected.filter((type) => !types.has(type)) };
+}
+
+/**
+ * Real-time milliseconds from the earliest optional tracking request held
+ * before the case save request to that save request, or null when no tracking
+ * request was held before it. Both times are Node performance.now() readings.
+ */
+export function heldTrackingToSaveMs(heldAts, saveIssuedAt) {
+  assert.ok(Number.isFinite(saveIssuedAt), "The case save request time is missing.");
+  const before = heldAts.filter((heldAt) => Number.isFinite(heldAt) && heldAt <= saveIssuedAt);
+  return before.length === 0 ? null : saveIssuedAt - Math.min(...before);
 }
 
 /** A valid receipt for a batch of eventCount events: every event accepted. */
@@ -518,7 +536,7 @@ async function installTrackingRoute(context, config, initialMode) {
       return;
     }
     if (state.mode === "hold") {
-      state.held.push({ route, request });
+      state.held.push({ route, request, heldAt: performance.now() });
       return;
     }
     state.unavailableResponses += 1;
@@ -674,12 +692,17 @@ async function runScenario(browser, coordinator, config, scenario, index, runTag
     const unavailable = scenario.tracking === "unavailable";
     let pausedAt = null;
     if (unavailable) {
-      // Freeze every page timer source Playwright's clock controls
-      // (setTimeout/setInterval, animation and idle callbacks, Date,
-      // performance, AbortSignal.timeout) before the click. Held tracking then
-      // cannot time out, and a receive that waits on tracking or on any timer
-      // fallback cannot reach its save. The jump to the pause point happens
+      // Freeze the page timer sources Playwright's clock controls
+      // (setTimeout/setInterval, requestAnimationFrame/requestIdleCallback,
+      // Date, performance, AbortSignal.timeout) before the click. Held tracking
+      // then cannot time out, and a receive that waits on tracking or on one of
+      // those timers cannot reach its save. The jump to the pause point happens
       // before the receive starts, so it advances nothing the receive schedules.
+      // The paused clock does NOT control scheduler.postTask delays, Web
+      // Animations or CSS animation events, MessageChannel/postMessage loops, or
+      // Worker timers; a fallback on those is caught only by the real-time
+      // bound below (DESK_LOOP_SAVE_AFTER_HELD_TRACKING_MAX_MS), so a fallback
+      // shorter than that bound would go unnoticed.
       const pageNow = await receiverPage.evaluate(() => Date.now());
       await receiverContext.clock.pauseAt(pageNow + 1_000);
       pausedAt = await receiverPage.evaluate(() => Date.now());
@@ -695,6 +718,18 @@ async function runScenario(browser, coordinator, config, scenario, index, runTag
     // Handled now so a failed click cannot leave it to reject unhandled when the
     // context closes; it is still awaited below on the success path.
     putResponse.catch(() => {});
+    let saveIssuedAt = null;
+    const onSaveRequest = (request) => {
+      if (
+        saveIssuedAt === null &&
+        request.method() === "PUT" &&
+        new URL(request.url()).origin === config.backendOrigin &&
+        new URL(request.url()).pathname === `/v1/cdl-cases/${caseId}`
+      ) {
+        saveIssuedAt = performance.now();
+      }
+    };
+    receiverPage.on("request", onSaveRequest);
     const startedAt = Date.now();
     await receiveButton.click();
     let put;
@@ -707,8 +742,16 @@ async function runScenario(browser, coordinator, config, scenario, index, runTag
         { cause: error }
       );
     }
+    receiverPage.off("request", onSaveRequest);
     assert.equal(put.status(), 200, "Receive save was not accepted.");
     if (unavailable) {
+      // Real-time check, independent of the browser clock: the save must
+      // follow the receive's held tracking promptly.
+      const heldToSaveMs = heldTrackingToSaveMs(tracking.held.map(({ heldAt }) => heldAt), saveIssuedAt);
+      assert.ok(
+        heldToSaveMs === null || heldToSaveMs <= DESK_LOOP_SAVE_AFTER_HELD_TRACKING_MAX_MS,
+        `The receive save was sent ${Math.round(heldToSaveMs ?? 0)} ms (real time) after optional tracking was held, over the ${DESK_LOOP_SAVE_AFTER_HELD_TRACKING_MAX_MS} ms bound; Receive waits on optional tracking or a real-time fallback.`
+      );
       const browserNow = () => receiverPage.evaluate(() => Date.now());
       const sentAt = JSON.parse(put.request().postData() ?? "null")?.record?.receivedFromCdlAt;
       assert.equal(sentAt, new Date(pausedAt).toISOString(), "The receive save was built after the browser clock advanced.");
@@ -734,7 +777,10 @@ async function runScenario(browser, coordinator, config, scenario, index, runTag
       assert.ok(tracking.pendingHeld() >= 1, "The visible status did not complete while optional tracking was still pending.");
       assert.equal(tracking.settled, tracking.posts - tracking.held.length, "A held optional tracking request settled before it was released.");
       assert.equal(tracking.clientAborted.size - abortedBefore, 0, "Optional tracking was abandoned before the visible status completed.");
-      pass(`${scenario.title}: case save and visible status completed while optional tracking was held and browser timers were paused`);
+      pass(
+        `${scenario.title}: case save and visible status completed while optional tracking was held and browser timers were paused ` +
+          `(save ${heldToSaveMs === null ? "sent before any tracking was held" : `sent ${Math.round(heldToSaveMs)} ms real time after tracking was held`})`
+      );
       await receiverContext.clock.resume();
       const heldCount = await tracking.release();
       assert.ok(heldCount >= 1, "No held optional tracking request to fail.");

@@ -83,3 +83,19 @@ final class LabCardPanColorIntakeTests: XCTestCase {
         XCTAssertNotNil(LabCardPanColorIntake.doctorConflictMessage(panDoctor: "Sample Alpha", scannedDoctor: "Synthetic Alpha"))
     }
 }
+
+extension LabCardPanColorIntakeTests {
+    func testLatePanScanPreservesManualChoiceManualClearAndSavedColor() {
+        for protectedColor in ["Blue", "", "Green"] {
+            var color = protectedColor
+            if LabCardPanColorIntake.shouldApplyObservation(preservingChoice: true) { color = "Red" }
+            XCTAssertEqual(color, protectedColor)
+        }
+    }
+
+    func testAutomaticPanSelectionCanRefreshAfterPhotoReplacement() {
+        var color = "Red"
+        if LabCardPanColorIntake.shouldApplyObservation(preservingChoice: false) { color = "Blue" }
+        XCTAssertEqual(color, "Blue")
+    }
+}

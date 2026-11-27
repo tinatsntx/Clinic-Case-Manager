@@ -2,6 +2,12 @@ import Foundation
 import UIKit
 
 enum LabCardPanColorIntake {
+    /// Manual and saved choices survive late scans, including manual clear.
+    /// Automatically detected colors remain replaceable by a newer scan.
+    static func shouldApplyObservation(preservingChoice: Bool) -> Bool {
+        !preservingChoice
+    }
+
     struct Outcome: Equatable {
         let selectedPanColorName: String?
         let mappedDoctor: String?

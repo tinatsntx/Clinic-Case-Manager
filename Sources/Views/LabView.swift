@@ -506,6 +506,7 @@ private struct QuickLogSection: View {
     @State private var doctorField = LabQuickLogDoctorField()
     @State private var showDoctorPicker = false
     @State private var selectedPanColorName: String = ""
+    @State private var panSelectionIsProtected = false
     @State private var patientDisplayKey: String = ""
     @State private var selectedTaskKeys: Set<String> = []
     @State private var primaryTaskKey: String?
@@ -605,7 +606,7 @@ private struct QuickLogSection: View {
                             doctorField.suggestion = nil
                             selectedPhotoImage = nil
                             caseCardScanMessage = nil
-                            selectedPanColorName = ""
+                            if !panSelectionIsProtected { selectedPanColorName = "" }
                             activePanDetectionID = nil
                             isDetectingPanColor = false
                             casePanColorDetectionMessage = nil
@@ -645,7 +646,7 @@ private struct QuickLogSection: View {
 
             if let scanDiagnostics { LabCaseCardScanDetailsView(diagnostics: scanDiagnostics) }
 
-            LabPanColorPicker(selection: $selectedPanColorName, message: casePanColorDetectionMessage, isWarning: casePanColorDetectionIsWarning, isDetecting: isDetectingPanColor, suggestion: scanSuggestions.panColor)
+            LabPanColorPicker(selection: panColorSelectionBinding, message: casePanColorDetectionMessage, isWarning: casePanColorDetectionIsWarning, isDetecting: isDetectingPanColor, suggestion: scanSuggestions.panColor)
 
             Button {
                 showDoctorPicker = true
@@ -944,6 +945,7 @@ private struct QuickLogSection: View {
         caseCardScanMessage = nil
         caseCardScanMessageIsError = false
         selectedPanColorName = ""
+        panSelectionIsProtected = false
         casePanColorDetectionMessage = nil
         casePanColorDetectionIsWarning = false
         scanSuggestions.clear()
@@ -1014,6 +1016,16 @@ private struct QuickLogSection: View {
         }
     }
 
+    private var panColorSelectionBinding: Binding<String> {
+        Binding(get: { selectedPanColorName }, set: { value in
+            panSelectionIsProtected = true
+            selectedPanColorName = value
+            scanSuggestions.panColor = nil
+            casePanColorDetectionMessage = nil
+            casePanColorDetectionIsWarning = false
+        })
+    }
+
     private func detectAndApplyPanColor(from image: UIImage) {
         let detectionID = UUID()
         activePanDetectionID = detectionID
@@ -1023,6 +1035,7 @@ private struct QuickLogSection: View {
             let observation = await LabCardPanColorIntake.observe(image: image)
             guard activePanDetectionID == detectionID, selectedPhotoImage === image else { return }
             isDetectingPanColor = false
+            guard LabCardPanColorIntake.shouldApplyObservation(preservingChoice: panSelectionIsProtected) else { return }
             let outcome = LabCardPanColorIntake.outcome(observation: observation, mappings: labSettings.doctorPanColorMappings)
             detectedPanColorName = outcome.selectedPanColorName
             selectedPanColorName = outcome.selectedPanColorName ?? ""
@@ -1143,6 +1156,7 @@ private struct QuickLogSection: View {
     }
 
     private func applyScanPanColorObservation(_ observation: LabCasePanColorObservation) {
+        guard LabCardPanColorIntake.shouldApplyObservation(preservingChoice: panSelectionIsProtected) else { return }
         let outcome = LabCardPanColorIntake.outcome(
             observation: observation,
             mappings: labSettings.doctorPanColorMappings
@@ -1706,6 +1720,7 @@ private struct LabWorkDetailView: View {
     let onUpdated: (String, Bool) -> Void
 
     @State private var selectedPanColorName: String
+    @State private var panSelectionIsProtected = false
     @State private var activePanDetectionID: UUID?
     @State private var isDetectingPanColor = false
     @State private var casePanColorDetectionMessage: String?
@@ -1769,6 +1784,7 @@ private struct LabWorkDetailView: View {
         self.onUpdated = onUpdated
         _doctorName = State(initialValue: row.doctorName)
         _selectedPanColorName = State(initialValue: row.panColorName ?? "")
+        _panSelectionIsProtected = State(initialValue: LabWorkLog.trimmedValue(row.panColorName) != nil)
         _patientDisplayKey = State(initialValue: row.patientDisplayKey)
         _selectedTaskKeys = State(initialValue: Set(row.taskTypeKeys))
         _primaryTaskKey = State(initialValue: row.primaryTaskTypeKey ?? row.taskTypeKeys.first)
@@ -1872,7 +1888,7 @@ private struct LabWorkDetailView: View {
             if let scanDiagnostics { LabCaseCardScanDetailsView(diagnostics: scanDiagnostics) }
 
             Section("Details") {
-                LabPanColorPicker(selection: $selectedPanColorName, message: casePanColorDetectionMessage, isWarning: casePanColorDetectionIsWarning, isDetecting: isDetectingPanColor, suggestion: scanSuggestions.panColor)
+                LabPanColorPicker(selection: panColorSelectionBinding, message: casePanColorDetectionMessage, isWarning: casePanColorDetectionIsWarning, isDetecting: isDetectingPanColor, suggestion: scanSuggestions.panColor)
                 caseCardSuggestions
                 TextField("Doctor", text: $doctorName)
                 TextField("Patient ID", text: $patientDisplayKey)
@@ -2359,6 +2375,7 @@ private struct LabWorkDetailView: View {
             let summary = LabWorkAuditService.changeSummary(from: before, to: row)
             LabWorkAuditService.log(action: "updated", row: row, details: summary.isEmpty ? "Updated lab work entry" : summary)
             SheetsService.shared.autoPostLabIfEnabled(row: row, exportEnabled: labSettings.labExportEnabled)
+            if row.panColorName != nil { panSelectionIsProtected = true }
             markPhotoForRemoval = false
             selectedPhotoItem = nil
             scanFilledPatientValue = nil
@@ -2637,6 +2654,16 @@ private struct LabWorkDetailView: View {
         }
     }
 
+    private var panColorSelectionBinding: Binding<String> {
+        Binding(get: { selectedPanColorName }, set: { value in
+            panSelectionIsProtected = true
+            selectedPanColorName = value
+            scanSuggestions.panColor = nil
+            casePanColorDetectionMessage = nil
+            casePanColorDetectionIsWarning = false
+        })
+    }
+
     private func detectAndApplyPanColor(from image: UIImage) {
         let detectionID = UUID()
         activePanDetectionID = detectionID
@@ -2645,6 +2672,7 @@ private struct LabWorkDetailView: View {
             let observation = await LabCardPanColorIntake.observe(image: image)
             guard activePanDetectionID == detectionID, selectedPhotoImage === image else { return }
             isDetectingPanColor = false
+            guard LabCardPanColorIntake.shouldApplyObservation(preservingChoice: panSelectionIsProtected) else { return }
             let outcome = LabCardPanColorIntake.outcome(observation: observation, mappings: labSettings.doctorPanColorMappings)
             selectedPanColorName = outcome.selectedPanColorName ?? ""
             casePanColorDetectionMessage = outcome.message
@@ -2716,7 +2744,8 @@ private struct LabWorkDetailView: View {
             scanFilledPatientValue = patientUpdate.scanFilledValue
             scanSuggestions.patient = patientUpdate.suggestion
             scanDiagnostics = result.diagnostics
-            if let observation = result.diagnostics?.panColor {
+            if let observation = result.diagnostics?.panColor,
+               LabCardPanColorIntake.shouldApplyObservation(preservingChoice: panSelectionIsProtected) {
                 let outcome = LabCardPanColorIntake.outcome(
                     observation: observation,
                     mappings: labSettings.doctorPanColorMappings

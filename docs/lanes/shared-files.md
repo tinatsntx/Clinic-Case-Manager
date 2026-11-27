@@ -24,6 +24,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | `docs/web-sync/data-contract-v1.md`, `docs/web-sync/database-backup-restore-drill.md` | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-02 (cursor reset and paging contract) | 2026-11-27T19:00:00Z | |
 | `web/src/App.tsx` | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-01 (outbox scope key v2) then WEB-02 (reload re-verify) | 2026-11-27T19:00:00Z | |
 | `scripts/check-ios-readiness.py`, `docs/staff/` (not in any lane table; assigned to the iPhone lane by the integration owner) | iPhone lane: gpt-6.2-sol delegated writer, Stage 2 IP-01 | 2026-11-27T19:00:00Z | |
+| `sync-backend/package.json` (one added `migrate:verify` script; `package-lock.json` must not change) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-01 review fix | 2026-11-27T20:30:00Z | |
 
 ## Migration numbers
 

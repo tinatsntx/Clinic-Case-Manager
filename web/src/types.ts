@@ -2,6 +2,11 @@ export type Role = "caseproof_tester" | "viewer" | "operator" | "admin";
 export type WebAuthMode = "token" | "oidc";
 export type BackendAuthMode = "dev" | "token" | "oidc";
 
+export interface OidcIdentity {
+  issuer: string;
+  subject: string;
+}
+
 export interface Session {
   userId: string;
   role: Role;
@@ -11,6 +16,7 @@ export interface Session {
   email?: string;
   expiresAt?: number;
   backendVerified?: boolean;
+  oidcIdentity?: OidcIdentity;
 }
 
 export interface AuthenticatedActor {

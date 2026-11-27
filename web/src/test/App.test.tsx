@@ -727,6 +727,36 @@ describe("Clinic Case Manager web app", () => {
     }
   });
 
+  it("uses the previous IdP token's issuer and subject to bind popup reauthentication across retries", async () => {
+    const issuer = "https://synthetic.example.invalid";
+    const subject = "synthetic-oidc-subject";
+    const expiresAt = Math.floor(Date.now() / 1000) + 600;
+    function user(accessToken: string, iss = issuer, sub = subject) {
+      return new User({
+        access_token: accessToken, token_type: "Bearer", expires_at: expiresAt,
+        profile: { iss, sub, aud: "synthetic-web", exp: expiresAt, iat: expiresAt - 600 }
+      });
+    }
+    const previous: Session = { ...operatorSession, authMode: "oidc", accessToken: "synthetic-previous-token" };
+    const getUser = vi.spyOn(UserManager.prototype, "getUser")
+      .mockResolvedValueOnce(user("synthetic-previous-token"))
+      .mockResolvedValue(user("synthetic-other-account-token"));
+    const popup = vi.spyOn(UserManager.prototype, "signinPopup")
+      .mockResolvedValueOnce(user("synthetic-other-account-token", issuer, "synthetic-other-subject"))
+      .mockResolvedValueOnce(user("synthetic-other-issuer-token", "https://other.example.invalid"))
+      .mockResolvedValueOnce(user("synthetic-recovered-token"));
+    try {
+      await expect(defaultOidcHandlers.reauthenticate!(previous)).resolves.toBeNull();
+      await expect(defaultOidcHandlers.reauthenticate!(previous)).resolves.toBeNull();
+      await expect(defaultOidcHandlers.reauthenticate!(previous)).resolves.toMatchObject({
+        accessToken: "synthetic-recovered-token", identity: { issuer, subject }
+      });
+    } finally {
+      getUser.mockRestore();
+      popup.mockRestore();
+    }
+  });
+
   it("forwards a silent OIDC callback to the parent without starting a clinic session", async () => {
     const callbackUrl = await openOidcCallback("si:s");
     const api = makeApi();

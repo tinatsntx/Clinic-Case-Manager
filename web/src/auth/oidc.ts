@@ -1,15 +1,18 @@
 import { UserManager, WebStorageStateStore, type User } from "oidc-client-ts";
 import { webConfig } from "../config";
+import type { OidcIdentity, Session } from "../types";
 
 export interface OidcLoginResult {
   accessToken: string;
   userId: string;
   email?: string;
   expiresAt?: number;
+  identity?: OidcIdentity;
 }
 
 export interface OidcHandlers {
   signIn(): Promise<void>;
+  reauthenticate?(previous: Session): Promise<OidcLoginResult | null>;
   completeSignIn(): Promise<OidcLoginResult>;
   completeCallback?(): Promise<OidcLoginResult | undefined>;
   signOut(): Promise<void>;
@@ -21,6 +24,7 @@ export interface OidcHandlers {
 }
 
 let userManager: UserManager | null = null;
+const recoveredIdentities = new WeakMap<Session, OidcIdentity>();
 
 function getUserManager(): UserManager {
   if (userManager) {
@@ -38,18 +42,40 @@ function getUserManager(): UserManager {
   return userManager;
 }
 
+function identityFromUser(user: User): OidcIdentity | undefined {
+  const { iss, sub } = user.profile;
+  return iss && sub ? { issuer: iss, subject: sub } : undefined;
+}
+
 function resultFromUser(user: User): OidcLoginResult {
   return {
     accessToken: user.access_token,
     userId: typeof user.profile.sub === "string" ? user.profile.sub : "oidc-user",
     email: typeof user.profile.email === "string" ? user.profile.email : undefined,
-    expiresAt: user.expires_at
+    expiresAt: user.expires_at,
+    identity: identityFromUser(user)
   };
 }
 
 export const defaultOidcHandlers: OidcHandlers = {
   async signIn() {
     await getUserManager().signinRedirect();
+  },
+  async reauthenticate(previous) {
+    const manager = getUserManager();
+    const storedUser = manager.getUser().catch(() => null);
+    const popup = manager.signinPopup();
+    // The backend actor ID can differ from the IdP subject. Older sessions
+    // can recover the binding from the IdP user that owns the exact old token.
+    const [stored, user] = await Promise.all([storedUser, popup]);
+    const identity = previous.oidcIdentity ?? recoveredIdentities.get(previous) ??
+      (stored && stored.access_token === previous.accessToken ? identityFromUser(stored) : undefined);
+    if (identity) recoveredIdentities.set(previous, identity);
+    const result = resultFromUser(user);
+    if (!identity || result.identity?.issuer !== identity.issuer || result.identity.subject !== identity.subject) {
+      return null;
+    }
+    return result;
   },
   async completeSignIn() {
     const user = await getUserManager().signinRedirectCallback();

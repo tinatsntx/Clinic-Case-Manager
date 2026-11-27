@@ -11,7 +11,7 @@ import type { BackendAuthMode, CDLCaseSyncEnvelope } from "../types";
 import { outboxScopeKey } from "../offline/outboxScope";
 import { inspectLegacyOutbox, moveLegacyCases } from "../offline/legacyCaseOutbox";
 import { replayQueued } from "../offline/outboxReplay";
-import { ApiError, type ApiClient } from "../api/client";
+import type { ApiClient } from "../api/client";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -349,6 +349,49 @@ describe("caseOutbox – in-memory shim path", () => {
       return { oldTab, legacy, v2, userId };
     }
 
+    it("rolls back database creation when the legacy database is missing", async () => {
+      const createObjectStore = vi.fn();
+      const open = vi.fn(() => {
+        const request: {
+          result: { createObjectStore: typeof createObjectStore };
+          error?: DOMException;
+          onupgradeneeded?: (event: { oldVersion: number }) => void;
+          onerror?: () => void;
+          transaction: { abort(): void };
+        } = {
+          result: { createObjectStore },
+          transaction: {
+            abort() {
+              request.error = new DOMException("Synthetic upgrade rolled back", "AbortError");
+              queueMicrotask(() => request.onerror?.());
+            }
+          }
+        };
+        queueMicrotask(() => request.onupgradeneeded?.({ oldVersion: 0 }));
+        return request;
+      });
+      Object.defineProperty(window, "indexedDB", { configurable: true, value: { open } });
+      const { legacy } = await legacyQueues();
+      expect(await legacy.listQueued()).toEqual([]);
+      expect(await legacy.count()).toBe(0);
+      expect(createObjectStore).not.toHaveBeenCalled();
+      expect(open).toHaveBeenCalledTimes(2);
+      expect(open).toHaveBeenCalledWith("ccm-case-outbox-https---synthetic-invalid-synthetic-operator", 1);
+    });
+
+    it("does not enqueue a second v2 copy when legacy deletion fails", async () => {
+      const { oldTab, legacy, v2, userId } = await legacyQueues();
+      await oldTab.enqueue(syntheticEnvelope);
+      const { movable } = await inspectLegacyOutbox(legacy, userId);
+      const brokenLegacy = { ...legacy, remove: vi.fn().mockRejectedValue(new Error("Synthetic delete failure")) };
+      await expect(moveLegacyCases(brokenLegacy, v2, movable, () => true)).rejects.toThrow("Synthetic delete failure");
+      await expect(moveLegacyCases(brokenLegacy, v2, movable, () => true)).rejects.toThrow("Synthetic delete failure");
+      expect(await v2.count()).toBe(1);
+      await moveLegacyCases(legacy, v2, movable, () => true);
+      expect(await oldTab.count()).toBe(0);
+      expect(await v2.count()).toBe(1);
+    });
+
     it("counts, moves and replays a matching item once, including a later old-tab write", async () => {
       const { oldTab, legacy, v2, userId } = await legacyQueues();
       const createCase = vi.fn().mockResolvedValue(syntheticEnvelope);
@@ -381,7 +424,7 @@ describe("caseOutbox – in-memory shim path", () => {
       expect(await oldTab.count()).toBe(1);
     });
 
-    it("keeps both copies if interrupted after commit and recognizes the duplicate on replay", async () => {
+    it("keeps both copies if interrupted after commit and deletes the legacy duplicate on retry", async () => {
       const { oldTab, legacy, v2, userId } = await legacyQueues();
       await oldTab.enqueue(syntheticEnvelope);
       const { movable } = await inspectLegacyOutbox(legacy, userId);
@@ -400,12 +443,11 @@ describe("caseOutbox – in-memory shim path", () => {
 
       await moveLegacyCases(legacy, v2, (await inspectLegacyOutbox(legacy, userId)).movable, () => true);
       expect(await oldTab.count()).toBe(0);
-      const createCase = vi.fn().mockResolvedValueOnce(syntheticEnvelope).mockRejectedValueOnce(new ApiError(409, {
-        serverRecord: syntheticEnvelope,
-        conflictingFields: []
-      }));
+      expect(await v2.count()).toBe(1);
+      const createCase = vi.fn().mockResolvedValue(syntheticEnvelope);
       expect(await replayQueued({ createCase } as unknown as ApiClient, v2))
-        .toEqual({ sent: 1, alreadySent: 1, conflicts: 0, remaining: 0 });
+        .toEqual({ sent: 1, alreadySent: 0, conflicts: 0, remaining: 0 });
+      expect(createCase).toHaveBeenCalledOnce();
     });
   });
 

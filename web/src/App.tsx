@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ShieldCheck } from "lucide-react";
 import { ApiError, SessionExpiredError, createApiClient, type ApiClient } from "./api/client";
-import { AuthProvider, useAuth } from "./auth/AuthContext";
+import { AuthProvider, roleAllows, useAuth } from "./auth/AuthContext";
 import { ClinicSessionOwnership, useMountedOwnership } from "./auth/clinicSessionOwnership";
 import { defaultOidcHandlers, type OidcHandlers, type OidcLoginResult } from "./auth/oidc";
 import { isSessionExpired } from "./auth/sessionExpiry";
@@ -13,7 +13,7 @@ import type {
 } from "./components/DoctorCaseTransferDialog";
 import { webConfig } from "./config";
 import { openLegacyOutbox, openOutbox } from "./offline/caseOutbox";
-import { inspectLegacyOutbox, moveLegacyCases } from "./offline/legacyCaseOutbox";
+import { inspectLegacyOutbox, moveLegacyCases, readCaseQueue, withCaseQueueLock } from "./offline/legacyCaseOutbox";
 import { outboxScopeKey } from "./offline/outboxScope";
 import { OutboxReplayStorageError, replayQueued, replaySummary } from "./offline/outboxReplay";
 import {
@@ -62,6 +62,7 @@ import type {
   CaseProofPacketReadiness,
   CaseProofRuntimePosture,
   CaseProofSyntheticTrialLabRoute,
+  CDLCaseRecord,
   CDLCaseSyncEnvelope,
   ConflictResponse,
   DoctorContactEnvelope,
@@ -95,6 +96,9 @@ const SettingsPage = lazy(async () => {
 const AUTH_RETURN_PATH_KEY = "ccm.auth.return-path";
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const SESSION_VERIFICATION_RETRY_MS = 30_000;
+const SESSION_VERIFICATION_TIMEOUT_MS = 15_000;
+const LEGACY_QUEUE_UNAVAILABLE = "Cases from an earlier version could not be checked or moved in offline storage.";
+const QUEUE_PERMISSION_REQUIRED = "Queued cases need someone with permission to capture cases. They can only be sent from the account that queued them.";
 
 interface AppAuthOptions {
   authMode?: WebAuthMode;
@@ -395,7 +399,8 @@ function ClinicAppContent({
   const [pendingFormUpdate, setPendingFormUpdate] = useState(false);
   const [turnaroundSettings, setTurnaroundSettings] = useState<CdlTurnaroundRuleSettings>(() => loadCdlTurnaroundRuleSettings());
   const [outboxCount, setOutboxCount] = useState(0);
-  const [legacyReviewCount, setLegacyReviewCount] = useState(0);
+  const [legacyReviewCount, setLegacyReviewCount] = useState<number | null>(0);
+  const [legacyDrainFailed, setLegacyDrainFailed] = useState(false);
   const [outboxMessage, setOutboxMessage] = useState<string | null>(null);
   const [availableUpdate, setAvailableUpdate] = useState<WebBuildMetadata | null>(null);
   const currentOverdue = useMemo(
@@ -793,10 +798,12 @@ function ClinicAppContent({
       if (!ownsScope()) return;
       const request = ++generation;
       const isCurrent = () => current && ownsScope() && request === generation;
-      void outbox.count().then(
-        (count) => { if (isCurrent()) setOutboxCount(count); },
-        () => { if (isCurrent()) setOutboxMessage("Offline saving is unavailable in this browser."); }
-      );
+      void readCaseQueue(outbox, legacyOutbox, userId).then(({ queued, needsReview }) => {
+        if (!isCurrent()) return;
+        setLegacyReviewCount(needsReview);
+        if (queued !== null) setOutboxCount(queued);
+        else setOutboxMessage((message) => message ?? "Offline saving is unavailable in this browser.");
+      });
     };
     outboxChanges.addEventListener(scopeKey, refreshCount);
     refreshCount();
@@ -804,56 +811,66 @@ function ClinicAppContent({
       current = false;
       outboxChanges.removeEventListener(scopeKey, refreshCount);
     };
-  }, [outbox, outboxChanges, ownsScope, scopeKey]);
+  }, [legacyOutbox, outbox, outboxChanges, ownsScope, scopeKey, userId]);
 
-  // Check the old queue on sign-in and on every replay. Older tabs can
-  // continue writing to it during rollout.
+  // Older tabs can continue writing to the legacy queue during rollout.
   useEffect(() => {
+    if (!canEdit) return;
     let effectActive = true;
     let running = false;
     let reconnected = false;
-    const owns = () => effectActive && ownsScope();
+    const owns = () => {
+      const current = getSession();
+      return effectActive && ownsScope() && current?.backendVerified === true &&
+        roleAllows(current.role, "operator") && !isSessionExpired(current);
+    };
 
     async function processQueue() {
       if (!owns() || running) return;
       running = true;
+      let shouldRefresh = false;
+      let storageError = false;
       try {
-        const { movable, needsReview } = await inspectLegacyOutbox(legacyOutbox, userId);
-        if (!owns()) return;
-        setLegacyReviewCount(needsReview);
-        await moveLegacyCases(legacyOutbox, outbox, movable, owns);
-        if (!owns()) return;
-        if (!reconnected) {
-          const count = await outbox.count();
+        await withCaseQueueLock(scopeKey, async () => {
           if (!owns()) return;
-          setOutboxCount(count);
-          if (!reconnected && (!navigator.onLine || count === 0)) return;
-        }
-        const result = await replayQueued(apiClient, outbox, owns);
-        if (!owns()) return;
-        setOutboxCount(result.remaining);
-        if (result.sent > 0 || result.alreadySent > 0 || result.conflicts > 0) {
-          setOutboxMessage(replaySummary(result));
-          await refresh();
-        }
+          try {
+            const { movable } = await inspectLegacyOutbox(legacyOutbox, userId);
+            await moveLegacyCases(legacyOutbox, outbox, movable, owns);
+            if (owns()) setLegacyDrainFailed(false);
+          } catch {
+            if (owns()) setLegacyDrainFailed(true);
+          }
+          if (!owns()) return;
+          if (!reconnected && (!navigator.onLine || await outbox.count() === 0)) return;
+          if (!owns()) return;
+
+          const result = await replayQueued(apiClient, outbox, owns);
+          if (!owns()) return;
+          if (result.sent > 0 || result.alreadySent > 0 || result.conflicts > 0) {
+            setOutboxMessage(replaySummary(result));
+            shouldRefresh = true;
+          }
+        });
       } catch (err) {
         if (!owns()) return;
         if (!reconnected && !(err instanceof OutboxReplayStorageError)) {
           setOutboxMessage("Queued cases could not be checked in offline storage.");
-          return;
+        } else {
+          storageError = true;
+          if (err instanceof OutboxReplayStorageError) {
+            setOutboxMessage(replaySummary(err.partial));
+            shouldRefresh = true;
+          }
         }
-        // Cases the server accepted before storage failed are still reported and listed.
-        if (err instanceof OutboxReplayStorageError) {
-          setOutboxMessage(replaySummary(err.partial));
-          void outbox.count().then((count) => { if (owns()) setOutboxCount(count); }).catch(() => undefined);
-          await refresh();
-          if (!owns()) return;
-        }
-        // Set after the refresh so a successful list reload does not clear it.
-        setError("Queued cases could not be read or updated. Keep this page open and retry when offline storage is available.");
       } finally {
         running = false;
         reconnected = false;
+        if (owns()) outboxChanges.dispatchEvent(new Event(scopeKey));
+      }
+      if (shouldRefresh && owns()) await refresh();
+      // Set after refresh so a successful list reload does not clear it.
+      if (storageError && owns()) {
+        setError("Queued cases could not be read or updated. Keep this page open and retry when offline storage is available.");
       }
     }
 
@@ -867,7 +884,7 @@ function ClinicAppContent({
       effectActive = false;
       window.removeEventListener("online", handleOnline);
     };
-  }, [apiClient, legacyOutbox, outbox, outboxChanges, ownsScope, refresh, scopeKey, userId]);
+  }, [apiClient, canEdit, getSession, legacyOutbox, outbox, outboxChanges, ownsScope, refresh, scopeKey, userId]);
 
   useEffect(() => {
     void refresh();
@@ -1233,9 +1250,10 @@ function ClinicAppContent({
           return true;
         }
         // A failed count must not turn a committed write into an apparent failure.
-        const nextCount = await outbox.count().catch(() => null);
+        const { queued: nextCount, needsReview } = await readCaseQueue(outbox, legacyOutbox, userId);
         if (!ownsScope()) return true;
         if (nextCount !== null) setOutboxCount(nextCount);
+        setLegacyReviewCount(needsReview);
         setOutboxMessage(`Saved to offline outbox – will send when back online${nextCount === null ? "" : ` (${nextCount} queued)`}`);
         // Stay on the form (do not navigate) — the case is not on the backend yet.
         // The form's own setSaving(false) will be called by CaseFormPage after onSubmit resolves.
@@ -1811,11 +1829,8 @@ function ClinicAppContent({
         </div>
       ) : null}
       {error ? <div className="error-banner">{error}</div> : null}
-      {legacyReviewCount > 0 ? (
-        <div className="outbox-status-banner" role="status">
-          {legacyReviewCount} {legacyReviewCount === 1 ? "case from an earlier version needs" : "cases from an earlier version need"} review
-        </div>
-      ) : null}
+      <LegacyQueueNotice needsReview={legacyReviewCount} drainFailed={legacyDrainFailed} />
+      {!canEdit && outboxCount > 0 ? <div className="outbox-status-banner" role="status">{QUEUE_PERMISSION_REQUIRED}</div> : null}
       {outboxMessage ? (
         <div className="outbox-status-banner" role="status" aria-live="polite">
           {outboxMessage}
@@ -1922,6 +1937,21 @@ function CaseProofTesterContent({
   );
 }
 
+function LegacyQueueNotice({ needsReview, drainFailed = false }: { needsReview: number | null; drainFailed?: boolean }) {
+  return (
+    <>
+      {needsReview ? (
+        <div className="outbox-status-banner" role="status">
+          {needsReview} {needsReview === 1 ? "case from an earlier version needs" : "cases from an earlier version need"} review
+        </div>
+      ) : null}
+      {needsReview === null || drainFailed ? (
+        <div className="outbox-status-banner" role="status">{LEGACY_QUEUE_UNAVAILABLE}</div>
+      ) : null}
+    </>
+  );
+}
+
 function ClinicAccess({
   authMode,
   devAuthEnabled,
@@ -1931,31 +1961,50 @@ function ClinicAccess({
   isCallback,
   authError,
   setAuthError,
-  verifySession
+  verifySession,
+  retainSessionForOfflineRecovery
 }: AppContentProps & {
   isCallback: boolean;
   authError: string | null;
   setAuthError: (message: string | null) => void;
   verifySession: (session: Session) => Promise<Session>;
+  retainSessionForOfflineRecovery: (session: Session | null) => void;
 }) {
   const { session, restoringSession, canEdit, getSession, login, logout, updateSession } = useAuth();
   const isMounted = useMountedOwnership();
   const signInAttempt = useRef(0);
   const [unavailable, setUnavailable] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
-  const [formDirty, setFormDirty] = useState(false);
+  const [captureDraft, setCaptureDraft] = useState<CDLCaseRecord | null>(null);
+  const [identityConfirmed, setIdentityConfirmed] = useState(false);
+  const [savingOffline, setSavingOffline] = useState(false);
+  const [reauthenticating, setReauthenticating] = useState(false);
   const [verifiedCandidate, setVerifiedCandidate] = useState<Session | null>(null);
-  const [queuedCount, setQueuedCount] = useState<number | null>(null);
+  const [queueStatus, setQueueStatus] = useState<Awaited<ReturnType<typeof readCaseQueue>> | null>(null);
+  const retryVerification = useRef<(() => Promise<void>) | null>(null);
   const scopeKey = session ? clinicScopeKey(session, authMode) : null;
   const candidateOutbox = useMemo(() => scopeKey ? openOutbox(scopeKey) : null, [scopeKey]);
+  const userId = session?.userId;
+  const legacyOutbox = useMemo(() => userId ? openLegacyOutbox(webConfig.apiBaseUrl, userId) : null, [userId]);
+  const verificationBlocksCapture = verifiedCandidate !== null && !roleAllows(verifiedCandidate.role, "operator");
+  const changedToTester = verifiedCandidate?.role === "caseproof_tester" && session?.role !== "caseproof_tester";
+  const canCapture = restoringSession && canEdit && !verificationBlocksCapture && candidateOutbox !== null;
 
-  useDirtyFormReloadGuard(captureOpen && formDirty);
+  const hasCaptureDraft = captureDraft !== null;
+  useDirtyFormReloadGuard(hasCaptureDraft);
+
+  useLayoutEffect(() => {
+    if (!unavailable || !canCapture || !oidcHandlers.reauthenticate || session?.authMode !== "oidc") return;
+    retainSessionForOfflineRecovery(session);
+    return () => retainSessionForOfflineRecovery(null);
+  }, [canCapture, oidcHandlers, retainSessionForOfflineRecovery, session, unavailable]);
 
   useLayoutEffect(() => {
     signInAttempt.current += 1;
     setUnavailable(false);
     setVerifiedCandidate(null);
     setCaptureOpen(false);
+    setIdentityConfirmed(false);
     if (!session || isCallback || isSessionExpired(session) || session.backendVerified) return;
 
     const candidate = session;
@@ -1985,7 +2034,7 @@ function ClinicAccess({
         verified = true;
         setVerifiedCandidate(confirmed);
       } catch (error) {
-        if (!owns()) return;
+        if (!owns() || isSessionExpired(candidate)) return;
         if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
           rejectSession();
         } else {
@@ -1996,33 +2045,67 @@ function ClinicAccess({
       }
     }
 
+    retryVerification.current = checkSession;
     void checkSession();
     window.addEventListener("online", checkSession);
     const timer = window.setInterval(checkSession, SESSION_VERIFICATION_RETRY_MS);
     return () => {
       active = false;
+      retryVerification.current = null;
       window.clearInterval(timer);
       window.removeEventListener("online", checkSession);
     };
   }, [authMode, getSession, isCallback, logout, restoringSession, session, setAuthError, verifySession]);
 
   useLayoutEffect(() => {
-    // Finish the local capture before replacing the form with the verified desk.
-    if (verifiedCandidate && !captureOpen && !isSessionExpired(verifiedCandidate)) {
-      updateSession(verifiedCandidate);
-    }
-  }, [captureOpen, updateSession, verifiedCandidate]);
+    if (!verifiedCandidate || changedToTester || isSessionExpired(verifiedCandidate)) return;
+    if (verificationBlocksCapture || (!captureOpen && !captureDraft)) updateSession(verifiedCandidate);
+  }, [captureDraft, captureOpen, changedToTester, updateSession, verificationBlocksCapture, verifiedCandidate]);
 
   useEffect(() => {
-    if (!unavailable || !candidateOutbox) return;
+    if ((!unavailable && !changedToTester && !hasCaptureDraft) || !candidateOutbox || !legacyOutbox || !userId) return;
     let active = true;
-    setQueuedCount(null);
-    void candidateOutbox.count().then(
-      (count) => { if (active) setQueuedCount(count); },
-      () => { if (active) setQueuedCount(null); }
-    );
+    void readCaseQueue(candidateOutbox, legacyOutbox, userId).then((status) => {
+      if (active) setQueueStatus(status);
+    });
     return () => { active = false; };
-  }, [candidateOutbox, unavailable]);
+  }, [candidateOutbox, changedToTester, hasCaptureDraft, legacyOutbox, unavailable, userId]);
+
+  function closeCapture() {
+    setCaptureDraft(null);
+    setCaptureOpen(false);
+  }
+
+  async function resumeSignIn() {
+    if (!session || !oidcHandlers.reauthenticate || reauthenticating) return;
+    const candidate = session;
+    setReauthenticating(true);
+    setAuthError(null);
+    try {
+      const result = await oidcHandlers.reauthenticate(candidate);
+      if (!isMounted() || getSession() !== candidate) return;
+      if (!result?.accessToken || result.expiresAt == null || !Number.isFinite(result.expiresAt)) {
+        setAuthError("Sign in with the same clinic account to resume offline capture.");
+        return;
+      }
+      const renewed = {
+        ...candidate,
+        accessToken: result.accessToken,
+        expiresAt: result.expiresAt,
+        oidcIdentity: result.identity ?? candidate.oidcIdentity,
+        backendVerified: false
+      };
+      if (isSessionExpired(renewed)) {
+        setAuthError("Sign-in returned an expired session. Try again.");
+        return;
+      }
+      login(renewed, true);
+    } catch {
+      if (isMounted() && getSession() === candidate) setAuthError("Sign-in could not be completed. Try again.");
+    } finally {
+      if (isMounted()) setReauthenticating(false);
+    }
+  }
 
   async function startOidcSignIn() {
     const attempt = ++signInAttempt.current;
@@ -2059,43 +2142,82 @@ function ClinicAccess({
     return <PublicPolicyPage kind={route.name} />;
   }
 
+  if (session && unavailable && canCapture && oidcHandlers.reauthenticate &&
+    session.authMode === "oidc" && isSessionExpired(session)) {
+    return (
+      <AuthStatusPanel subtitle="Session expired">
+        <p role="status">
+          {captureDraft ? "Your draft is held in this tab. " : ""}
+          Sign in again as {session.email ?? session.userId} to resume offline capture.
+        </p>
+        {authError ? <p role="status">{authError}</p> : null}
+        <button className="primary-button" type="button" disabled={reauthenticating || savingOffline} onClick={() => void resumeSignIn()}>
+          Sign in again
+        </button>
+        <button type="button" onClick={logout}>{captureDraft ? "Discard draft and sign out" : "Sign out"}</button>
+      </AuthStatusPanel>
+    );
+  }
+
   if (session && !isSessionExpired(session)) {
-    if (unavailable) {
-      const canCapture = restoringSession && canEdit && candidateOutbox !== null;
+    if (unavailable || changedToTester || (verifiedCandidate && captureDraft)) {
+      const accountName = verifiedCandidate?.email ?? session.email ?? session.userId;
+      const showForm = canCapture && identityConfirmed && captureOpen;
       return (
         <AuthStatusPanel
-          subtitle={verifiedCandidate ? "Finish offline capture" : "Offline, not yet verified"}
-          wide={captureOpen}
+          subtitle={changedToTester ? "Offline queue access" : verifiedCandidate ? "Finish offline capture" : "Offline, not yet verified"}
+          wide={showForm}
         >
           <p className="auth-status-copy" role="status">
-            {verifiedCandidate
-              ? "Access verified. Save or cancel the new case to open the clinic desk."
-              : "The backend is temporarily unavailable. Verification will retry automatically."}
+            {changedToTester
+              ? QUEUE_PERMISSION_REQUIRED
+              : verifiedCandidate
+                ? "Access verified. Save or cancel the new case to open the clinic desk."
+                : "The backend is temporarily unavailable. Verification will retry automatically."}
           </p>
-          <p role="status">{queuedCount === null ? "Queued case count unavailable." : `${queuedCount} queued offline`}</p>
-          {canCapture && captureOpen ? (
+          <p role="status">{queueStatus?.queued == null ? "Queued case count unavailable." : `${queueStatus.queued} queued offline`}</p>
+          {queueStatus ? <LegacyQueueNotice needsReview={queueStatus.needsReview} /> : null}
+          {canCapture ? <p>New cases will be queued under {accountName}.</p> : null}
+          {showForm ? (
             <CaseFormPage
               cases={[]}
               turnaroundSettings={defaultCdlTurnaroundRuleSettings()}
               conflict={null}
-              onDirtyChange={setFormDirty}
-              onCancel={() => { setFormDirty(false); setCaptureOpen(false); }}
+              initialDraft={captureDraft ?? undefined}
+              onDraftChange={setCaptureDraft}
+              onCancel={closeCapture}
               onSubmit={async (payload) => {
-                if (getSession() !== session) return false;
-                await candidateOutbox.enqueue(payload);
-                if (getSession() !== session) return true;
-                const count = await candidateOutbox.count().catch(() => null);
-                if (getSession() !== session) return true;
-                setQueuedCount(count);
-                setFormDirty(false);
-                setCaptureOpen(false);
-                return true;
+                if (getSession() !== session || isSessionExpired(session) || verificationBlocksCapture) return false;
+                setSavingOffline(true);
+                try {
+                  await candidateOutbox.enqueue(payload);
+                  if (getSession() === session) {
+                    closeCapture();
+                    if (legacyOutbox) {
+                      const status = await readCaseQueue(candidateOutbox, legacyOutbox, session.userId);
+                      if (getSession() === session) setQueueStatus(status);
+                    }
+                  }
+                  return true;
+                } finally {
+                  if (isMounted()) setSavingOffline(false);
+                }
               }}
             />
           ) : (
             <>
-              {canCapture ? <button className="primary-button" type="button" onClick={() => setCaptureOpen(true)}>New Case</button> : null}
-              <button type="button" onClick={logout}>Sign out</button>
+              {canCapture && !identityConfirmed ? (
+                <button className="primary-button" type="button" onClick={() => setIdentityConfirmed(true)}>I am {accountName}</button>
+              ) : canCapture ? (
+                <button className="primary-button" type="button" onClick={() => setCaptureOpen(true)}>
+                  {captureDraft ? "Resume draft" : "New Case"}
+                </button>
+              ) : null}
+              {changedToTester ? (
+                <button type="button" onClick={() => updateSession(verifiedCandidate)}>Open CaseProof</button>
+              ) : null}
+              {!verifiedCandidate ? <button type="button" onClick={() => void retryVerification.current?.()}>Retry verification</button> : null}
+              <button type="button" onClick={logout}>{captureDraft ? "Discard draft and sign out" : "Sign out"}</button>
             </>
           )}
         </AuthStatusPanel>
@@ -2104,6 +2226,7 @@ function ClinicAccess({
     return (
       <AuthStatusPanel subtitle="Checking access">
         <div className="auth-status-copy">Verifying staff session...</div>
+        <button type="button" onClick={logout}>Sign out</button>
       </AuthStatusPanel>
     );
   }
@@ -2120,6 +2243,10 @@ function AppContent(props: AppContentProps) {
   const [, setLocationVersion] = useState(0);
   const [outboxChanges] = useState(() => new EventTarget());
   const expireActiveSession = useRef<((session: Session) => void) | null>(null);
+  const offlineRecoverySession = useRef<Session | null>(null);
+  const retainSessionForOfflineRecovery = useCallback((candidate: Session | null) => {
+    offlineRecoverySession.current = candidate;
+  }, []);
   const { providedApiClient, authMode, devAuthEnabled, oidcHandlers } = props;
   const isCallback = authMode === "oidc" && window.location.pathname === "/auth/callback";
   const clientFor = useCallback(
@@ -2135,8 +2262,16 @@ function AppContent(props: AppContentProps) {
     [authMode, devAuthEnabled, providedApiClient]
   );
   const verifySession = useCallback(async (nextSession: Session) => {
-    const actor = await clientFor(() => nextSession).me();
-    return verifiedSession(nextSession, actor);
+    let timer: number | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = window.setTimeout(() => reject(new Error("Session verification timed out.")), SESSION_VERIFICATION_TIMEOUT_MS);
+    });
+    try {
+      const actor = await Promise.race([clientFor(() => nextSession).me(), timeout]);
+      return verifiedSession(nextSession, actor);
+    } finally {
+      window.clearTimeout(timer);
+    }
   }, [clientFor]);
   const backendVerified = session?.backendVerified === true;
   const apiClient = useMemo(() => {
@@ -2171,8 +2306,13 @@ function AppContent(props: AppContentProps) {
     function endSession() {
       if (stopped || getSession() !== activeSession) return;
       stopWatchingSession();
-      setAuthError("Session expired. Sign in again.");
-      logout();
+      if (offlineRecoverySession.current === activeSession) {
+        // Keep the expired candidate and draft in this tab for same-account reauthentication.
+        setAuthError("Session expired.");
+      } else {
+        setAuthError("Session expired. Sign in again.");
+        logout();
+      }
     }
 
     function checkExpiry() {
@@ -2252,6 +2392,7 @@ function AppContent(props: AppContentProps) {
         authError={authError}
         setAuthError={setAuthError}
         verifySession={verifySession}
+        retainSessionForOfflineRecovery={retainSessionForOfflineRecovery}
       />
     );
   }
@@ -2304,6 +2445,7 @@ function OidcCallbackPage({
           accessToken: result.accessToken,
           email: result.email,
           expiresAt: result.expiresAt,
+          oidcIdentity: result.identity,
           backendVerified: false
         });
       });

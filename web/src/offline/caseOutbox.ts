@@ -33,7 +33,7 @@ export interface CaseOutbox {
 const DB_VERSION = 1;
 const STORE_NAME = "queued-creates";
 
-function openDb(dbName: string): Promise<IDBDatabase> {
+function openDb(dbName: string, createIfMissing: boolean): Promise<IDBDatabase | null> {
   return new Promise((resolve, reject) => {
     if (typeof window === "undefined" || !window.indexedDB) {
       reject(new Error("Offline storage is unavailable."));
@@ -41,8 +41,15 @@ function openDb(dbName: string): Promise<IDBDatabase> {
     }
     const request = window.indexedDB.open(dbName, DB_VERSION);
     let blocked = false;
+    let missing = false;
     request.onupgradeneeded = (event) => {
-      const db = (event.target as IDBOpenDBRequest).result;
+      if (!createIfMissing && event.oldVersion === 0) {
+        missing = true;
+        // Aborting the first upgrade rolls back the database creation.
+        request.transaction!.abort();
+        return;
+      }
+      const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: "id", autoIncrement: true });
       }
@@ -51,7 +58,10 @@ function openDb(dbName: string): Promise<IDBDatabase> {
       if (blocked) request.result.close();
       else resolve(request.result);
     };
-    request.onerror = (event) => reject((event.target as IDBOpenDBRequest).error);
+    request.onerror = () => {
+      if (missing && request.error?.name === "AbortError") resolve(null);
+      else reject(request.error);
+    };
     request.onblocked = () => {
       blocked = true;
       reject(new Error("Offline storage is blocked by another open page."));
@@ -84,11 +94,15 @@ function makeDbName(scopeKey: string): string {
  * Open an outbox scoped to the given key.
  * Every operation rejects if durable storage cannot be used.
  */
-export function openOutbox(scopeKey: string): CaseOutbox {
+function makeOutbox(scopeKey: string, createIfMissing: boolean): CaseOutbox {
   const dbName = makeDbName(scopeKey);
 
-  async function withDb<T>(fn: (db: IDBDatabase) => Promise<T>): Promise<T> {
-    const db = await openDb(dbName);
+  async function withDb<T>(fn: (db: IDBDatabase) => Promise<T>, whenMissing?: T): Promise<T> {
+    const db = await openDb(dbName, createIfMissing);
+    if (!db) {
+      if (whenMissing === undefined) throw new Error("Offline storage does not exist.");
+      return whenMissing;
+    }
     try {
       return await fn(db);
     } finally {
@@ -108,21 +122,25 @@ export function openOutbox(scopeKey: string): CaseOutbox {
     },
 
     async listQueued(): Promise<QueuedEnvelope[]> {
-      return withDb((db) => committedRequest(db, "readonly", (store) => store.getAll()));
+      return withDb((db) => committedRequest(db, "readonly", (store) => store.getAll()), []);
     },
 
     async remove(id: number): Promise<void> {
-      await withDb((db) => committedRequest(db, "readwrite", (store) => store.delete(id)));
+      await withDb((db) => committedRequest(db, "readwrite", (store) => store.delete(id)), null);
     },
 
     async count(): Promise<number> {
-      return withDb((db) => committedRequest(db, "readonly", (store) => store.count()));
+      return withDb((db) => committedRequest(db, "readonly", (store) => store.count()), 0);
     }
   };
+}
+
+export function openOutbox(scopeKey: string): CaseOutbox {
+  return makeOutbox(scopeKey, true);
 }
 
 /** Use the original fold verbatim so an older tab can still write to this queue. */
 export function openLegacyOutbox(backendUrl: string, userId: string): CaseOutbox {
   const foldedUrl = backendUrl.replace(/[^a-zA-Z0-9]/g, "-").slice(0, 40);
-  return openOutbox(`${foldedUrl}-${userId}`);
+  return makeOutbox(`${foldedUrl}-${userId}`, false);
 }

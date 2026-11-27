@@ -5,7 +5,7 @@ interface AuthContextValue {
   session: Session | null;
   restoringSession: boolean;
   getSession(): Session | null;
-  login(next: Session): void;
+  login(next: Session, restoringSession?: boolean): void;
   logout(): void;
   updateSession(next: Session): void;
   canEdit: boolean;
@@ -31,7 +31,7 @@ function loadStoredSession(authMode: WebAuthMode): Session | null {
   }
 }
 
-function roleAllows(role: Role | undefined, minimum: Role): boolean {
+export function roleAllows(role: Role | undefined, minimum: Role): boolean {
   const rank: Record<Role, number> = { caseproof_tester: 0, viewer: 1, operator: 2, admin: 3 };
   return role ? rank[role] >= rank[minimum] : false;
 }
@@ -85,9 +85,9 @@ export function AuthProvider({
       session,
       restoringSession,
       getSession,
-      login(next) {
+      login(next, restore = false) {
         revokeCredentials();
-        const nextSignIn = startSession(next);
+        const nextSignIn = startSession(next, restore);
         activeCredentials.current = nextSignIn.credentials;
         setSignedIn(nextSignIn);
         storeSession(next);

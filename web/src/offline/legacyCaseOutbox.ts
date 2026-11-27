@@ -27,13 +27,47 @@ export async function moveLegacyCases(
   items: QueuedEnvelope[],
   isCurrent: () => boolean
 ): Promise<void> {
+  if (!items.length || !isCurrent()) return;
+  const queuedIds = new Set((await outbox.listQueued()).map(({ envelope }) => envelope.sync.stableId));
   for (const { id, envelope } of items) {
     if (!isCurrent()) return;
     if (id === undefined) continue;
-    // Commit the copy before deleting. If both copies survive, replay uses
-    // the stable id to recognize an already delivered case.
-    await outbox.enqueue(envelope);
+    const stableId = envelope.sync.stableId;
+    // A prior copy may have committed before deleting the legacy row.
+    if (!queuedIds.has(stableId)) {
+      await outbox.enqueue(envelope);
+      queuedIds.add(stableId);
+    }
     if (!isCurrent()) return;
     await legacy.remove(id);
+  }
+}
+
+export async function readCaseQueue(outbox: CaseOutbox, legacy: CaseOutbox, userId: string) {
+  const inspected = await inspectLegacyOutbox(legacy, userId).catch(() => null);
+  const queued = await (async () => {
+    if (!inspected?.movable.length) return outbox.count();
+    const current = await outbox.listQueued();
+    const ids = new Set(current.map(({ envelope }) => envelope.sync.stableId));
+    const currentUnique = ids.size;
+    for (const { envelope } of inspected.movable) ids.add(envelope.sync.stableId);
+    return current.length + ids.size - currentUnique;
+  })().catch(() => null);
+  return { queued, needsReview: inspected?.needsReview ?? null };
+}
+
+export async function withCaseQueueLock(scopeKey: string, process: () => Promise<void>): Promise<void> {
+  if (!navigator.locks?.request) return process();
+
+  let acquired = false;
+  try {
+    await navigator.locks.request(`ccm-case-outbox-${scopeKey}`, async () => {
+      acquired = true;
+      await process();
+    });
+  } catch (error) {
+    if (acquired) throw error;
+    // Browsers may expose Web Locks but decline them in a restricted context.
+    await process();
   }
 }

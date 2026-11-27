@@ -1,5 +1,5 @@
 import { AlertTriangle, Save } from "lucide-react";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
 import { useAuth } from "../auth/AuthContext";
 import { CaseSlipPhotoAid, EXTRACTABLE_FIELDS } from "../components/CaseSlipPhotoAid";
@@ -100,6 +100,8 @@ export function CaseFormPage({
   onCancel,
   externalUpdateAvailable = false,
   onDirtyChange,
+  initialDraft,
+  onDraftChange,
   extractAvailable = false,
   apiClient
 }: {
@@ -111,6 +113,8 @@ export function CaseFormPage({
   onCancel: () => void;
   externalUpdateAvailable?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
+  initialDraft?: CDLCaseRecord;
+  onDraftChange?: (draft: CDLCaseRecord | null) => void;
   /** Set to true when the AI extract endpoint is available for this session. */
   extractAvailable?: boolean;
   /** API client used for the extract call (only needed when extractAvailable is true). */
@@ -119,7 +123,7 @@ export function CaseFormPage({
   const ownsScope = useContext(ClinicSessionOwnership);
   const { session } = useAuth();
   const [baselineRecord, setBaselineRecord] = useState<CDLCaseRecord>(() => existing?.record ?? emptyRecord());
-  const [record, setRecord] = useState<CDLCaseRecord>(() => baselineRecord);
+  const [record, setRecord] = useState<CDLCaseRecord>(() => initialDraft ?? baselineRecord);
   // Fields the operator edited since the current scan started, including
   // fields cleared back to blank; a scan result never fills them.
   const editedDuringScanRef = useRef<Set<keyof CDLCaseRecord> | null>(null);
@@ -135,6 +139,10 @@ export function CaseFormPage({
 
   // Confidence map for AI-filled fields (record key => confidence 0-1).
   const [aiConfidenceMap, setAiConfidenceMap] = useState<Partial<Record<keyof CDLCaseRecord, number>>>({});
+
+  useLayoutEffect(() => {
+    onDraftChange?.(dirty ? record : null);
+  }, [dirty, onDraftChange, record]);
 
   useEffect(() => {
     onDirtyChange?.(dirty);

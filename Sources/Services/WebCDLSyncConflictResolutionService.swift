@@ -846,7 +846,20 @@ struct WebCDLSyncConflictResolutionService {
             guard let lookup = client as? WebCDLActiveCaseLookupClienting else {
                 throw WebCDLSyncError.invalidResponse
             }
-            if try await lookup.activeCaseExists(stableId) {
+            let caseExists: Bool
+            do {
+                caseExists = try await lookup.activeCaseExists(stableId)
+            } catch WebCDLSyncError.syncDisabled {
+                return WebCDLSyncConflictResolutionResult(
+                    outcome: .needsFreshPull,
+                    message: "Could not verify whether the case is active on the web. Refresh from web and try again.",
+                    pendingItemsRemaining: stateStore.load().pendingItems.count,
+                    accepted: 0,
+                    conflicts: 0,
+                    rejected: 0
+                )
+            }
+            if caseExists {
                 return WebCDLSyncConflictResolutionResult(
                     outcome: .needsFreshPull,
                     message: "This case is still active on the web. Refresh from web and try again.",

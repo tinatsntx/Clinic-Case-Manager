@@ -1449,6 +1449,20 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             XCTAssertEqual(store.load().rebaselineReviewStableIds, [stableId])
             XCTAssertEqual(client.activeCaseLookups, [stableId])
 
+            client.activeCaseLookupError = WebCDLSyncError.syncDisabled
+            let unverified = try await resolver.resolve(
+                choice, stableId: stableId, in: context, confirmedMissingCaseArchive: true
+            )
+            XCTAssertEqual(unverified.outcome, .needsFreshPull)
+            XCTAssertEqual(
+                unverified.message, "Could not verify whether the case is active on the web. Refresh from web and try again."
+            )
+            XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).map(\.id), [stableId])
+            XCTAssertEqual(store.load().rebaselineReviewStableIds, [stableId])
+            XCTAssertEqual(store.load().pendingItems.map(\.reason), ["server_missing_after_rebaseline"])
+            XCTAssertEqual(client.activeCaseLookups, [stableId, stableId])
+
+            client.activeCaseLookupError = nil
             client.activeCaseFound = false
             let confirmed = try await resolver.resolve(
                 choice, stableId: stableId, in: context, confirmedMissingCaseArchive: true
@@ -1641,6 +1655,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
 
 private final class TwoWayFakeWebCDLSyncClient: WebCDLSyncClienting, WebCDLActiveCaseLookupClienting {
     var activeCaseFound = false
+    var activeCaseLookupError: Error?
     var activeCaseLookups: [UUID] = []
     var pullRequests: [WebCDLSyncPullRequest] = []
     var pushRequests: [WebCDLSyncPushRequest] = []
@@ -1659,6 +1674,7 @@ private final class TwoWayFakeWebCDLSyncClient: WebCDLSyncClienting, WebCDLActiv
 
     func activeCaseExists(_ stableId: UUID) async throws -> Bool {
         activeCaseLookups.append(stableId)
+        if let activeCaseLookupError { throw activeCaseLookupError }
         return activeCaseFound
     }
 

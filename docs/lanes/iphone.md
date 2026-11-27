@@ -2,7 +2,7 @@
 
 Ownership: see "Parallel lanes" in `AGENTS.md`. One writer at a time. Replace the line below when you claim or release; keep history in git.
 
-Writer: Claude Code T3 conductor (claude-opus-5-5), assigned by Tina | model: per task | task: none active. Last local: Stage 2 IP-02 confirmed review fixes by Codex T3 implementation subagent (gpt-6.2-sol) | UTC: 2026-11-27T20:19:48Z | state: open
+Writer: Claude Code T3 conductor (claude-opus-5-5), assigned by Tina | model: per task | task: none active. Last local: Stage 2 IP-02 second confirmed review fixes by Codex T3 implementation subagent (gpt-6.2-sol) | UTC: 2026-11-27T20:38:05Z | state: open
 
 Prior lane status: Claude Code T3 conductor (claude-opus-5-5), assigned by Tina; runs at most one delegated writer in this lane at a time and records it here | model: per task | task: none active. Last local: admin-only iPhone archive controls and confirmed-review fixes for role revalidation, shared OIDC refresh, denial migration, deterministic swipe tests, and admin-only synthetic smoke (gpt-6.2-sol, Mac XCTest pending). Last pushed: batch 5 (50efe49a..716e4097) and batch 6 without the scan port (1d4d89db reports hang mitigation, a9861065 pan-choice protection, a374f558 UI test fixes); UI test fixes 147cb308; iOS Tests 45947559684 green on 147cb308 (1,242 unit, 26 UI, 0 failures). PARKED: PR 154 scan identity port (3 commits, local recovery ref refs/ccm-recovery/2026-11-27/iphone-pr154-port at 0f09d133). Reason: the readiness plan says to run the card-photo checks before proposing matching changes, the card-photo fixtures do not exist yet, and review keeps finding evidence-loss paths (two IDs on one OCR line; reversed comma names with one saved match; SSN + DoD ID false abstention). Resume after fictional card photos are added to Tests/Fixtures/LabCards. Other follow-ups: iPhone improvement events fall back to an 'unknown' version the backend rejects if bundle metadata is missing | UTC-updated: 2026-11-27T17:25:13Z | prior UTC: 2026-11-27T17:18:31Z | state: open
 
@@ -32,3 +32,11 @@ Claimed by Codex T3 implementation subagent (gpt-6.2-sol) at 2026-11-27T20:06:10
 - Use Web Version for a missing case is **pending Tina decision D8**. The implementation requires confirmation in Web Sync settings on the iPhone and a direct case lookup that verifies no active server copy. It uses the existing local case removal behavior, keeps the case audit history, and clears sync tracking without issuing a web archive.
 - Added synthetic regressions for both missing-case choices followed by normal two-way sync, paged replay with held conflicts, resolution during replay, queued commands after replay, and accepted push bookkeeping across a response epoch change.
 - Local only. Swift syntax parsing, iOS readiness checks and `git diff --check` passed. Read-only gpt-6-astra review caught the fenced-read issue addressed by the direct case lookup. Native compilation, XCTest and device verification are pending.
+
+## Stage 2 IP-02 second confirmed review fixes
+
+Claimed by Codex T3 implementation subagent (gpt-6.2-sol) at 2026-11-27T20:33:05Z. Released at 2026-11-27T20:38:05Z.
+
+- Held-case iPhone pushes use the pending, reviewed web version. A newer web version or a tombstone replaces the pending review and stops the push. A missing-case re-send uses base version 0 and surfaces a conflict if a web copy has reappeared.
+- Confirmed local removal of a missing case requires the case endpoint's explicit "case_not_found" reason. An unrouted 404 keeps the case and pending review on the iPhone.
+- Local only. Swift syntax parsing, iOS readiness checks and git diff whitespace checks passed. Native compilation, XCTest, device verification and independent exact-diff review are pending.

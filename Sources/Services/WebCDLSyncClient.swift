@@ -50,6 +50,7 @@ enum WebCDLDashboardSnapshotUploadError: Error, Equatable {
 
 private struct WebCDLSyncErrorEnvelope: Decodable {
     var error: String
+    var reason: String?
 }
 
 protocol WebCDLSyncHTTPClient {
@@ -186,7 +187,8 @@ struct WebCDLSyncClient {
         let request = try await buildAuthorizedRequest(path: "/v1/cdl-cases/\(id)", method: "GET")
         let (data, response) = try await data(for: request)
         if response.statusCode == 404,
-           (try? JSONDecoder().decode(WebCDLSyncErrorEnvelope.self, from: data).error) == "not_found" {
+           let body = try? JSONDecoder().decode(WebCDLSyncErrorEnvelope.self, from: data),
+           body.error == "not_found", body.reason == "case_not_found" {
             return false
         }
         try Self.validateSuccess(response)

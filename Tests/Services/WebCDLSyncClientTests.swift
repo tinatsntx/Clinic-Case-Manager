@@ -76,8 +76,8 @@ final class WebCDLSyncClientTests: XCTestCase {
         let stableId = UUID()
         let http = FakeWebCDLSyncHTTPClient(responses: [
             (200, "{}"),
-            (404, #"{"error":"not_found"}"#),
-            (404, #"{"error":"route_not_found"}"#)
+            (404, #"{"error":"not_found","reason":"case_not_found"}"#),
+            (404, #"{"error":"not_found"}"#)
         ])
         let client = try WebCDLSyncClient(httpClient: http, authTokenProvider: { "synthetic-token" })
 

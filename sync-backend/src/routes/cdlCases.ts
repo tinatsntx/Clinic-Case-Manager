@@ -48,6 +48,11 @@ export function registerCDLCaseRoutes(
       const { id } = idParamsSchema.parse(request.params);
       return reply.send(await service.getCase(id));
     } catch (error) {
+      if (error instanceof NotFoundError) {
+        // `reason` lets clients tell a missing or archived case from an unrouted path,
+        // which the global not-found handler also answers with { error: "not_found" }.
+        return reply.code(404).send({ error: "not_found", reason: "case_not_found" });
+      }
       return handleRouteError(error, reply);
     }
   });

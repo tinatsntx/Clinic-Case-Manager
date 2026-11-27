@@ -131,6 +131,7 @@ export function registerArchivedCaseAccessTests(createStore: (recordIds: string[
         expect(list.json().data).not.toContainEqual(expect.objectContaining({ record: archived.record }));
         const detail = await app.inject({ method: "GET", url: `/v1/cdl-cases/${caseId}`, headers: roleHeaders });
         expect(detail.statusCode).toBe(404);
+        expect(detail.json()).toEqual({ error: "not_found", reason: "case_not_found" });
         const readiness = await app.inject({
           method: "GET", url: `/v1/caseproof/cases/${caseId}/readiness`, headers: roleHeaders
         });

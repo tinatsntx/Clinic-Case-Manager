@@ -5,9 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { ApiError, createApiClient, type ApiClient } from "../api/client";
 import * as apiModule from "../api/client";
-import { defaultOidcHandlers } from "../auth/oidc";
+import { defaultOidcHandlers, type OidcHandlers } from "../auth/oidc";
 import { CDL_TURNAROUND_SETTINGS_STORAGE_KEY } from "../domain/cdlTurnaroundPolicy";
 import type {
+  AuditEvent,
   CaseProofAccountScope,
   CaseProofLabDirectoryEntry,
   CaseProofPacketReadiness,
@@ -5060,6 +5061,23 @@ describe("Clinic Case Manager web app", () => {
       expect(screen.queryByText("Archived - read only")).not.toBeInTheDocument();
     });
 
+    it("shows the committed restore when refreshing the list and loading the active detail both fail", async () => {
+      const api = makeArchiveApi();
+      render(<App apiClient={api} initialSession={adminSession} />);
+      await openArchivedCase();
+      vi.mocked(api.listCases).mockRejectedValueOnce(new Error("Synthetic list read failure"));
+      vi.mocked(api.getCase).mockRejectedValueOnce(new Error("Synthetic detail read failure"));
+
+      await userEvent.click(screen.getByRole("button", { name: /Unarchive/ }));
+
+      await waitFor(() => expect(api.getCase).toHaveBeenCalledWith(archivedCaseId));
+      expect(api.unarchiveCase).toHaveBeenCalledOnce();
+      expect(window.location.pathname).toBe(`/cases/${archivedCaseId}`);
+      expect(await screen.findByRole("heading", { name: "SYNTHETIC, ARCHIVED A" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+      expect(screen.queryByText("Loading case...")).not.toBeInTheDocument();
+    });
+
     it("keeps the case in its Unarchiving state until the refreshed list holds the restored case", async () => {
       const api = makeArchiveApi();
       render(<App apiClient={api} initialSession={adminSession} />);
@@ -5123,6 +5141,67 @@ describe("Clinic Case Manager web app", () => {
       await waitFor(() => expect(window.location.pathname).toBe(`/cases/${archivedCaseId}`));
       expect(api.unarchiveCase).toHaveBeenNthCalledWith(1, archivedCaseId, 5);
       expect(api.unarchiveCase).toHaveBeenNthCalledWith(2, archivedCaseId, 6);
+    });
+
+    it("keeps conflict history when the initial archive history resolves later", async () => {
+      const newerArchiveEvent = {
+        ...phoneArchiveEvent,
+        changedFields: ["deletedAt", "baseSyncVersion:5", "syncVersion:6"]
+      };
+      let releaseInitialHistory!: () => void;
+      const api = makeArchiveApi({
+        auditForCase: vi.fn()
+          .mockImplementationOnce(() => new Promise<AuditEvent[]>((resolve) => {
+            releaseInitialHistory = () => resolve([phoneArchiveEvent]);
+          }))
+          .mockResolvedValueOnce([newerArchiveEvent]),
+        unarchiveCase: vi.fn().mockRejectedValueOnce(staleConflict({
+          ...archivedCase,
+          sync: { ...archivedCase.sync, syncVersion: 6 }
+        }))
+      });
+      render(<App apiClient={api} initialSession={adminSession} />);
+      await openArchivedCase();
+      expect(api.auditForCase).toHaveBeenCalledOnce();
+
+      await userEvent.click(screen.getByRole("button", { name: /Unarchive/ }));
+      expect(await screen.findByText("archive status, from version 5 to 6")).toBeInTheDocument();
+      expect(api.auditForCase).toHaveBeenCalledTimes(2);
+
+      await flushLateWork(releaseInitialHistory);
+
+      expect(screen.queryByText("archive status, from version 4 to 5")).not.toBeInTheDocument();
+      expect(screen.getByText("archive status, from version 5 to 6")).toBeInTheDocument();
+    });
+
+    it("does not read archive history after a pending restore conflicts following OIDC renewal to viewer", async () => {
+      const expiresAt = Math.floor(Date.now() / 1000) + 600;
+      const session: Session = { ...adminSession, authMode: "oidc", accessToken: "synthetic-admin-token", expiresAt };
+      let settleUnarchive!: () => void;
+      const api = makeArchiveApi({
+        me: vi.fn().mockResolvedValue({ id: session.userId, role: "viewer", authMode: "oidc" }),
+        unarchiveCase: vi.fn().mockImplementationOnce(() => new Promise<CDLCaseSyncEnvelope>((_resolve, reject) => {
+          settleUnarchive = () => reject(staleConflict({ ...archivedCase, sync: { ...archivedCase.sync, syncVersion: 6 } }));
+        }))
+      });
+      const subscribeToRenewal = vi.fn<NonNullable<OidcHandlers["subscribeToRenewal"]>>(() => () => {});
+      const oidcHandlers = { signIn: vi.fn(), completeSignIn: vi.fn(), signOut: vi.fn(), subscribeToRenewal };
+      render(<App apiClient={api} initialSession={session} authOptions={{ authMode: "oidc", oidcHandlers }} />);
+      await openArchivedCase();
+      await screen.findByText("Archived from iPhone");
+      await userEvent.click(screen.getByRole("button", { name: /Unarchive/ }));
+      expect(api.unarchiveCase).toHaveBeenCalledOnce();
+      vi.mocked(api.auditForCase).mockClear();
+      vi.mocked(api.listCases).mockClear();
+
+      const renew = subscribeToRenewal.mock.calls[0][1];
+      await flushLateWork(() => renew({ accessToken: "synthetic-viewer-token", userId: session.userId, expiresAt: expiresAt + 600 }));
+      expect(await screen.findByText("Archived cases are available to admins only.")).toBeInTheDocument();
+      await flushLateWork(settleUnarchive);
+
+      expect(api.auditForCase).not.toHaveBeenCalled();
+      expect(api.listCases).not.toHaveBeenCalled();
+      expect(window.location.pathname).toBe(`/cases/archived/${archivedCaseId}`);
     });
 
     it("offers the active case when the conflict shows it was already restored", async () => {

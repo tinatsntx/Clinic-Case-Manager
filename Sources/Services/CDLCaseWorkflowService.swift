@@ -67,9 +67,11 @@ enum CDLReceiveDisposition: String, CaseIterable, Identifiable {
 
 enum CDLCaseWorkflowService {
     static func isAwaitingCDLReturn(_ row: CDLCaseLog) -> Bool {
-        let status = normalizedStatus(row.status)
-        guard status != "completed" else { return false }
-        return row.receivedFromCdlAt == nil && row.completedAt == nil
+        !isClosed(row) && row.receivedFromCdlAt == nil
+    }
+
+    static func isClosed(_ row: CDLCaseLog) -> Bool {
+        normalizedStatus(row.status) == "completed" || row.completedAt != nil
     }
 
     static func applyReceive(

@@ -1420,6 +1420,7 @@ struct ImportPaperworkSheet: View {
     @State private var cameraTarget: ImportCameraTarget = .paperwork
     @State private var cameraAlertMessage: String?
     @State private var saveAlertMessage: String?
+    @State private var paperworkReview: CDLCaseReceiveService.PaperworkReview?
     @State private var saveSuccessMessage: String?
 
     @State private var draftPatientId: String = ""
@@ -1481,6 +1482,29 @@ struct ImportPaperworkSheet: View {
             importerForm
                 .navigationTitle("Import Paperwork")
                 .toolbar { importerToolbar }
+        }
+        .confirmationDialog(
+            "Choose a case for this paperwork",
+            isPresented: Binding(
+                get: { paperworkReview != nil },
+                set: { if !$0 { paperworkReview = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: paperworkReview
+        ) { review in
+            ForEach(review.candidates) { candidate in
+                Button("\(candidate.caseNumber) · \(candidate.patientID)") {
+                    savePaperworkChoice(.existing(candidate.id))
+                }
+            }
+            if review.canCreate {
+                Button("Create as new case") {
+                    savePaperworkChoice(.createNew)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("A similar or duplicate CN exists. Compare the full case number and patient ID before choosing.")
         }
         .onDisappear {
             invalidateImportWork()
@@ -1877,7 +1901,13 @@ struct ImportPaperworkSheet: View {
         showCamera = true
     }
 
-    private func saveParsedCase(result: CDLParseResult) {
+    private func savePaperworkChoice(_ choice: CDLCaseReceiveService.PaperworkChoice) {
+        paperworkReview = nil
+        guard let result = parseResult else { return }
+        saveParsedCase(result: result, choice: choice)
+    }
+
+    private func saveParsedCase(result: CDLParseResult, choice: CDLCaseReceiveService.PaperworkChoice? = nil) {
         if let blockingIssue = importSaveBlockedReason(for: result) {
             saveAlertMessage = blockingIssue
             return
@@ -1914,7 +1944,6 @@ struct ImportPaperworkSheet: View {
             ? CDLWalkoverBatchService.suggestedWalkoverDate(from: .now)
             : nil
 
-        let normalizedPatientID = (patientId ?? "").uppercased()
         if requiresPhotoBeforeSave, casePhotoImage == nil {
             saveAlertMessage = "Add a case photo before saving incoming cases and non-digital outgoing cases."
             return
@@ -1924,13 +1953,14 @@ struct ImportPaperworkSheet: View {
             saveAlertMessage = "Add a note explaining why the lab returned this case."
             return
         }
-        if patientId == nil || normalizedPatientID.contains("UNKNOWN") || normalizedPatientID.hasPrefix("LAST,") || hasBlockedPatientToken(patientId) {
+        guard let patientId, !patientId.contains("UNKNOWN"), !patientId.hasPrefix("LAST,"),
+              !hasBlockedPatientToken(patientId) else {
             saveAlertMessage = "Patient name could not be parsed. Enter Patient ID as LAST, X1234."
             return
         }
 
-        if isOutgoing, let incomingCaseID = normalizedCaseKey(docCaseID) {
-            let duplicates = existingRows.filter { normalizedCaseKey($0.docCaseId) == incomingCaseID }
+        if isOutgoing, let incomingCaseID = CDLDocumentIdentifierService.legacyFlattenedCaseKey(docCaseID) {
+            let duplicates = existingRows.filter { CDLDocumentIdentifierService.legacyFlattenedCaseKey($0.docCaseId) == incomingCaseID }
             if !duplicates.isEmpty {
                 let duplicateCaseNumber = docCaseID ?? incomingCaseID
                 duplicateCaseNumberForReceive = duplicateCaseNumber
@@ -1939,23 +1969,29 @@ struct ImportPaperworkSheet: View {
             }
         }
         if !isOutgoing {
-            let matchingCase: CDLCaseLog?
+            let match: CDLCaseReceiveService.PaperworkMatch
             do {
-                matchingCase = try CDLCaseReceiveService.incomingPaperworkCase(caseNumber: draftDocCaseId, in: modelContext)
+                match = try CDLCaseReceiveService.incomingPaperworkMatch(
+                    caseNumber: draftDocCaseId, patientID: patientId, choice: choice, in: modelContext
+                )
             } catch CDLCaseReceiveService.ReceiveError.caseUnavailable {
-                saveAlertMessage = "This case was already received or closed. Review the existing record in Cases."
+                saveAlertMessage = "This case is no longer available for Receive. Verify the case number before saving."
                 return
             } catch {
                 saveAlertMessage = error.localizedDescription
                 return
             }
-            if let existing = matchingCase {
-                let existingPatientKey = normalizedPatientKey(existing.patientId)
-                let incomingPatientKey = normalizedPatientKey(patientId)
-                if let existingPatientKey, let incomingPatientKey, existingPatientKey != incomingPatientKey {
-                    saveAlertMessage = "Case number matched, but patient ID does not match existing record. Review manually in Cases."
-                    return
+            switch match {
+            case .createNew:
+                break
+            case let .review(review):
+                if review.candidates.isEmpty && !review.canCreate {
+                    saveAlertMessage = "This case number already exists and no matching case is awaiting receipt."
+                } else {
+                    paperworkReview = review
                 }
+                return
+            case let .existing(existing):
                 let resolvedProduct = product ?? cleanString(existing.product)
                 if resolvedProduct == nil {
                     saveAlertMessage = "Product could not be parsed. Please fill Product before saving."
@@ -1965,12 +2001,14 @@ struct ImportPaperworkSheet: View {
                 let before = CDLCaseSnapshot(row: existing)
                 var paperwork = CDLCaseReceiveService.PaperworkFields(row: existing)
                 paperwork.provider = doctor
-                if let patientId { paperwork.patientId = patientId }
+                paperwork.patientId = patientId
                 paperwork.caseType = caseType
                 paperwork.label = labelFromPatientId(paperwork.patientId)
                 paperwork.digitalCase = draftDigitalCase
                 paperwork.labName = labName
-                paperwork.docCaseId = docCaseID ?? paperwork.docCaseId
+                if choice == nil {
+                    paperwork.docCaseId = docCaseID ?? paperwork.docCaseId
+                }
                 paperwork.doctorNumber = CDLDocumentIdentifierService.storedDoctorNumber(draftDoctorNumber) ?? paperwork.doctorNumber
                 paperwork.product = resolvedProduct
                 paperwork.tooth = tooth ?? paperwork.tooth
@@ -2031,7 +2069,7 @@ struct ImportPaperworkSheet: View {
                     : (redoDetection.isRedo ? "rework" : "intake"))
                 : "intake",
             provider: doctor,
-            patientId: patientId ?? "UNKNOWN",
+            patientId: patientId,
             caseType: caseType,
             priority: "routine",
             sentToCdlAt: isOutgoing && draftDigitalCase ? .now : nil,
@@ -2217,7 +2255,7 @@ struct ImportPaperworkSheet: View {
         let targetDoctor = normalizedSimilarityToken(doctor)
         let targetCaseType = normalizedSimilarityToken(caseType)
         let targetProduct = normalizedSimilarityToken(product)
-        let excludedCaseID = normalizedCaseKey(excludingCaseID)
+        let excludedCaseID = CDLDocumentIdentifierService.legacyFlattenedCaseKey(excludingCaseID)
 
         for row in existingRows {
             guard normalizedPatientKey(row.patientId) == patientKey else { continue }
@@ -2226,7 +2264,7 @@ struct ImportPaperworkSheet: View {
             guard closedAt >= cutoff else { continue }
 
             if let excludedCaseID,
-               let rowCaseID = normalizedCaseKey(row.docCaseId),
+               let rowCaseID = CDLDocumentIdentifierService.legacyFlattenedCaseKey(row.docCaseId),
                rowCaseID == excludedCaseID {
                 continue
             }
@@ -3750,16 +3788,6 @@ private func resolvedDeliveryMode(existingValue: String?, direction: String, dig
     return trimmed
 }
 
-
-private func normalizedCaseKey(_ value: String?) -> String? {
-    guard let value else { return nil }
-    let cleaned = value
-        .uppercased()
-        .replacingOccurrences(of: " ", with: "")
-        .replacingOccurrences(of: "-", with: "")
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-    return cleaned.isEmpty ? nil : cleaned
-}
 
 private func canonicalPatientId(_ value: String?) -> String? {
     PatientIdentityFormatter.canonicalPatientID(from: value)

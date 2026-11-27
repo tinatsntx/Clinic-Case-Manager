@@ -26,6 +26,16 @@ enum CDLDocumentIdentifierService {
         return number
     }
 
+    /// The original importer compared CNs after dropping spaces and hyphens.
+    static func legacyFlattenedCaseKey(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let key = value.uppercased()
+            .replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "-", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return key.isEmpty ? nil : key
+    }
+
     /// Every visible CN in one OCR block.
     static func caseNumbers(in text: String) -> Set<String> {
         matches(in: normalizedDashes(text), pattern: caseNumberPattern)

@@ -306,9 +306,9 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
         let row = makeCase(number: "900001-01")
         context.insert(row)
         try context.save()
-        XCTAssertNil(try CDLCaseReceiveService.incomingPaperworkCase(caseNumber: "CN900002", in: context))
+        try assertCreatesNew("CN900002", in: context)
 
-        let matched = try XCTUnwrap(CDLCaseReceiveService.incomingPaperworkCase(caseNumber: "CN900001-01", in: context))
+        let matched = try matchedCase("CN900001-01", in: context)
         XCTAssertEqual(matched.id, row.id)
         var paperwork = CDLCaseReceiveService.PaperworkFields(row: matched)
         paperwork.docCaseId = "CN900001-01"
@@ -318,7 +318,9 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
             paperwork: paperwork, patientFirstNameHint: "Alex", in: context
         )
 
-        XCTAssertThrowsError(try CDLCaseReceiveService.incomingPaperworkCase(caseNumber: "CN900001-01", in: context)) {
+        XCTAssertThrowsError(try CDLCaseReceiveService.incomingPaperworkMatch(
+            caseNumber: "CN900001-01", patientID: "EXAMPLE, A1234", in: context
+        )) {
             XCTAssertEqual($0 as? CDLCaseReceiveService.ReceiveError, .caseUnavailable)
         }
         let persistedContext = ModelContext(container)
@@ -338,7 +340,7 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
         let row = makeCase()
         row.direction = "Incoming"
         row.status = "intake"
-        XCTAssertNil(try CDLCaseReceiveService.incomingPaperworkCase(caseNumber: "CN900001-01", in: context))
+        try assertCreatesNew("CN900001-01", in: context)
         context.insert(row)
         try CDLCaseReceiveService.saveReturn(.full(.completed), to: row, receivedAt: receivedAt, note: nil, in: context)
 
@@ -350,31 +352,129 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
     }
 
     @MainActor
-    func testIncomingPaperworkRejectsFlattenedFamilyAndDuplicateMatches() throws {
+    func testIncomingPaperworkOffersFlattenedFamilyAndDuplicateMatchesForReview() throws {
         let container = try makeContainer()
         let context = ModelContext(container)
         let row = makeCase()
         context.insert(row)
         try context.save()
 
-        // A missing suffix dash, bare family number, or permissively formatted
-        // full number can lead to a choice in Receive but cannot select here.
         for number in ["CN90000101", "CN900001", "CN900001 - 01"] {
-            XCTAssertThrowsError(try CDLCaseReceiveService.incomingPaperworkCase(caseNumber: number, in: context)) {
-                XCTAssertEqual($0 as? CDLCaseReceiveService.ReceiveError, .paperworkMatchNeedsReview)
-            }
+            let review = try reviewChoices(number, in: context)
+            XCTAssertEqual(review.candidates.map(\.id), [row.id])
+            XCTAssertEqual(review.canCreate, number != "CN900001 - 01")
         }
+
         let duplicate = makeCase(number: "900001-01")
         duplicate.status = "completed"
         context.insert(duplicate)
         try context.save()
 
-        XCTAssertThrowsError(try CDLCaseReceiveService.incomingPaperworkCase(caseNumber: "CN900001-01", in: context)) {
-            XCTAssertEqual($0 as? CDLCaseReceiveService.ReceiveError, .paperworkMatchNeedsReview)
+        let review = try reviewChoices("CN900001-01", in: context)
+        XCTAssertEqual(review.candidates.map(\.id), [row.id])
+        XCTAssertEqual(review.candidates.first?.patientID, "EXAMPLE, A1234")
+        XCTAssertFalse(review.canCreate)
+        XCTAssertEqual(try matchedCase("CN900001-01", choice: .existing(row.id), in: context).id, row.id)
+        XCTAssertThrowsError(try matchedCase("CN900001-01", choice: .existing(duplicate.id), in: context)) {
+            XCTAssertEqual($0 as? CDLCaseReceiveService.ReceiveError, .caseUnavailable)
         }
+
         let persistedContext = ModelContext(container)
         XCTAssertNil(try storedCase(row.id, in: persistedContext).receivedFromCdlAt)
         XCTAssertEqual(try storedCase(duplicate.id, in: persistedContext).status, "completed")
+    }
+
+    @MainActor
+    func testIncomingPaperworkCanChooseNewSuffixUntilExactCaseAppears() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let sibling = makeCase()
+        context.insert(sibling)
+        try context.save()
+
+        let number = "CN900001-02"
+        let review = try reviewChoices(number, in: context)
+        XCTAssertEqual(review.candidates.map(\.caseNumber), ["CN900001-01"])
+        XCTAssertTrue(review.canCreate)
+        try assertCreatesNew(number, choice: .createNew, in: context)
+        XCTAssertEqual(try matchedCase(number, choice: .existing(sibling.id), in: context).id, sibling.id)
+
+        let syncContext = ModelContext(container)
+        syncContext.insert(makeCase(number: number))
+        try syncContext.save()
+        XCTAssertThrowsError(try CDLCaseReceiveService.incomingPaperworkMatch(
+            caseNumber: number, patientID: "EXAMPLE, A1234", choice: .createNew, in: context
+        )) {
+            XCTAssertEqual($0 as? CDLCaseReceiveService.ReceiveError, .paperworkMatchChanged)
+        }
+    }
+
+    @MainActor
+    func testIncomingPaperworkRechecksPersistedPatientForAutomaticAndExplicitMatches() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let row = makeCase()
+        context.insert(row)
+        try context.save()
+        let number = "CN900001-01"
+        XCTAssertEqual(try matchedCase(number, in: context).id, row.id)
+
+        let syncContext = ModelContext(container)
+        let synced = try storedCase(row.id, in: syncContext)
+        // Same last name and digits, but a different initial.
+        synced.patientId = "EXAMPLE, B1234"
+        try syncContext.save()
+
+        for choice in [nil, .existing(row.id)] as [CDLCaseReceiveService.PaperworkChoice?] {
+            XCTAssertThrowsError(try matchedCase(number, choice: choice, in: context)) {
+                XCTAssertEqual($0 as? CDLCaseReceiveService.ReceiveError, .paperworkPatientMismatch)
+            }
+        }
+        XCTAssertEqual(try storedCase(row.id, in: ModelContext(container)).patientId, "EXAMPLE, B1234")
+        XCTAssertNil(try storedCase(row.id, in: ModelContext(container)).receivedFromCdlAt)
+    }
+
+    @MainActor
+    func testMalformedStoredNumberRequiresExplicitReviewEvenWithAnExactCase() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let malformed = makeCase(number: "CN900001--01")
+        context.insert(malformed)
+        try context.save()
+        let number = "CN900001-01"
+        XCTAssertNil(CDLCaseSearchService.receiveCaseNumber(malformed.docCaseId))
+        XCTAssertNil(ReceiveBarcodeNormalizer.strictCaseKey(malformed.docCaseId))
+
+        let malformedOnly = try reviewChoices(number, in: context)
+        XCTAssertEqual(malformedOnly.candidates.map(\.id), [malformed.id])
+        XCTAssertTrue(malformedOnly.canCreate)
+        let exact = makeCase()
+        context.insert(exact)
+        try context.save()
+
+        let review = try reviewChoices(number, in: context)
+        XCTAssertEqual(Set(review.candidates.map(\.id)), Set([malformed.id, exact.id]))
+        XCTAssertFalse(review.canCreate)
+    }
+
+    @MainActor
+    func testChosenPaperworkCaseCannotBeReceivedAfterItHasBeenReceivedElsewhere() throws {
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let row = makeCase()
+        context.insert(row)
+        try context.save()
+        let number = "CN900001-02"
+        XCTAssertEqual(try reviewChoices(number, in: context).candidates.map(\.id), [row.id])
+
+        let syncContext = ModelContext(container)
+        let synced = try storedCase(row.id, in: syncContext)
+        synced.receivedFromCdlAt = receivedAt
+        try syncContext.save()
+
+        XCTAssertThrowsError(try matchedCase(number, choice: .existing(row.id), in: context)) {
+            XCTAssertEqual($0 as? CDLCaseReceiveService.ReceiveError, .caseUnavailable)
+        }
     }
 
     @MainActor
@@ -384,7 +484,8 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
         let row = makeCase()
         context.insert(row)
         try context.save()
-        let matched = try XCTUnwrap(CDLCaseReceiveService.incomingPaperworkCase(caseNumber: "CN900001-01", in: context))
+        XCTAssertEqual(try reviewChoices("CN900001", in: context).candidates.map(\.id), [row.id])
+        let matched = try matchedCase("CN900001", choice: .existing(row.id), in: context)
         var paperwork = CDLCaseReceiveService.PaperworkFields(row: matched)
         paperwork.provider = "Fictional Updated Doctor"
         paperwork.doctorNumber = "DOC1234"
@@ -416,7 +517,7 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
     }
 
     @MainActor
-    func testDetailKeepOpenRejectsCasesClosedReceivedOrRemovedAfterRender() throws {
+    func testDetailReceiptsRejectUnavailableCasesAfterRender() throws {
         let container = try makeContainer()
         let detailContext = ModelContext(container)
         let closed = makeCase()
@@ -438,12 +539,17 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
         otherContext.delete(try storedCase(removed.id, in: otherContext))
         try otherContext.save()
 
-        for id in rowIDs {
-            XCTAssertThrowsError(try CDLCaseReceiveService.receiveAndKeepOpen(
-                rowID: id, receivedAt: receivedAt.addingTimeInterval(60), in: detailContext,
-                save: { _ in XCTFail("An unavailable case must never be saved") }
-            )) {
-                XCTAssertEqual($0 as? CDLCaseReceiveService.ReceiveError, .caseUnavailable)
+        let edits = try detailEdits()
+        for disposition in CDLReceiveDisposition.allCases {
+            let unavailableIDs = disposition == .returned ? rowIDs : [rowIDs[0], rowIDs[2]]
+            for id in unavailableIDs {
+                XCTAssertThrowsError(try CDLCaseReceiveService.receiveFromDetail(
+                    rowID: id, disposition: disposition, edits: edits,
+                    receivedAt: receivedAt.addingTimeInterval(60), in: detailContext,
+                    save: { _ in XCTFail("An unavailable case must never be saved") }
+                )) {
+                    XCTAssertEqual($0 as? CDLCaseReceiveService.ReceiveError, .caseUnavailable)
+                }
             }
         }
         let persistedContext = ModelContext(container)
@@ -458,30 +564,122 @@ final class CDLCaseReceiveServiceTests: XCTestCase {
     }
 
     @MainActor
-    func testDetailKeepOpenCanRetryAfterSaveFailure() throws {
+    func testDetailCloseUsesReceiptDateSavedAfterTheRowWasDisplayed() throws {
         let container = try makeContainer()
         let context = ModelContext(container)
         let row = makeCase()
         context.insert(row)
         try context.save()
-        let beforeUpdate = row.updatedAt
-        XCTAssertThrowsError(try CDLCaseReceiveService.receiveAndKeepOpen(
-            rowID: row.id, receivedAt: receivedAt, in: context, save: { _ in throw Failure.save }
-        )) {
-            XCTAssertEqual($0 as? Failure, .save)
-        }
         XCTAssertNil(row.receivedFromCdlAt)
-        XCTAssertEqual(row.status, "at-CDL")
-        XCTAssertEqual(row.updatedAt, beforeUpdate)
 
-        let (received, before) = try CDLCaseReceiveService.receiveAndKeepOpen(rowID: row.id, receivedAt: receivedAt, in: context)
-        XCTAssertEqual(received.id, row.id)
-        XCTAssertEqual(before.status, "at-CDL")
-        let persistedContext = ModelContext(container)
-        let persisted = try storedCase(row.id, in: persistedContext)
+        let syncContext = ModelContext(container)
+        let receiving = try storedCase(row.id, in: syncContext)
+        CDLCaseWorkflowService.applyReceive(to: receiving, disposition: .returned, receivedAt: receivedAt, note: nil)
+        try syncContext.save()
+
+        let (closed, before) = try CDLCaseReceiveService.receiveFromDetail(
+            rowID: row.id, disposition: .completed, edits: detailEdits(),
+            receivedAt: receivedAt.addingTimeInterval(60), in: context
+        )
+        XCTAssertEqual(before.status, "rework")
+        XCTAssertEqual(closed.id, row.id)
+        let persisted = try storedCase(row.id, in: ModelContext(container))
         XCTAssertEqual(persisted.receivedFromCdlAt, receivedAt)
-        XCTAssertEqual(persisted.status, "rework")
-        XCTAssertNil(persisted.completedAt)
+        XCTAssertEqual(persisted.completedAt, receivedAt)
+        XCTAssertEqual(persisted.status, "completed")
+    }
+
+    @MainActor
+    func testDetailReceiptsRestoreDatesAndIdentityEditsAfterSaveFailureAndCanRetry() throws {
+        for disposition in CDLReceiveDisposition.allCases {
+            let container = try makeContainer()
+            let context = ModelContext(container)
+            let row = makeCase()
+            context.insert(row)
+            try context.save()
+            let beforeUpdate = row.updatedAt
+            let edits = try CDLCaseReceiveService.DetailEdits(
+                patientID: " Fiction, C7890 ", provider: " Fictional changed provider ", caseType: " Bridge "
+            )
+            XCTAssertThrowsError(try CDLCaseReceiveService.receiveFromDetail(
+                rowID: row.id, disposition: disposition, edits: edits, receivedAt: receivedAt, in: context,
+                save: { _ in throw Failure.save }
+            )) {
+                XCTAssertEqual($0 as? Failure, .save)
+            }
+            XCTAssertNil(row.receivedFromCdlAt)
+            XCTAssertNil(row.completedAt)
+            XCTAssertEqual(row.status, "at-CDL")
+            XCTAssertEqual(row.updatedAt, beforeUpdate)
+            XCTAssertEqual(row.patientId, "EXAMPLE, A1234")
+            XCTAssertEqual(row.provider, "Synthetic Doctor")
+            XCTAssertEqual(row.caseType, "Crown")
+
+            let (received, before) = try CDLCaseReceiveService.receiveFromDetail(
+                rowID: row.id, disposition: disposition, edits: edits, receivedAt: receivedAt, in: context
+            )
+            XCTAssertEqual(received.id, row.id)
+            XCTAssertEqual(before.status, "at-CDL")
+            let persisted = try storedCase(row.id, in: ModelContext(container))
+            XCTAssertEqual(persisted.receivedFromCdlAt, receivedAt)
+            XCTAssertEqual(persisted.status, disposition.caseStatus)
+            XCTAssertEqual(persisted.completedAt, disposition == .completed ? receivedAt : nil)
+            XCTAssertEqual(persisted.patientId, "FICTION, C7890")
+            XCTAssertEqual(persisted.provider, "Fictional changed provider")
+            XCTAssertEqual(persisted.caseType, "Bridge")
+        }
+    }
+
+    func testDetailSaveAndReceiptEditsRequireValidPatientProviderAndCaseType() throws {
+        let invalidEdits: [(String, String, String, CDLCaseReceiveService.ReceiveError)] = [
+            ("EXAMPLE, A12", "Fictional provider", "Crown", .invalidPatientID),
+            ("EXAMPLE, A1234", "   ", "Crown", .missingProvider),
+            ("EXAMPLE, A1234", "Fictional provider", "   ", .missingCaseType)
+        ]
+        for (patientID, provider, caseType, expectedError) in invalidEdits {
+            XCTAssertThrowsError(try CDLCaseReceiveService.DetailEdits(
+                patientID: patientID, provider: provider, caseType: caseType
+            )) {
+                XCTAssertEqual($0 as? CDLCaseReceiveService.ReceiveError, expectedError)
+            }
+        }
+    }
+
+    private func detailEdits() throws -> CDLCaseReceiveService.DetailEdits {
+        try CDLCaseReceiveService.DetailEdits(patientID: "EXAMPLE, A1234", provider: "Synthetic Doctor", caseType: "Crown")
+    }
+
+    private func matchedCase(
+        _ number: String, choice: CDLCaseReceiveService.PaperworkChoice? = nil, in context: ModelContext
+    ) throws -> CDLCaseLog {
+        guard case let .existing(row) = try CDLCaseReceiveService.incomingPaperworkMatch(
+            caseNumber: number, patientID: "EXAMPLE, A1234", choice: choice, in: context
+        ) else {
+            XCTFail("Expected an existing case match")
+            throw Failure.save
+        }
+        return row
+    }
+
+    private func reviewChoices(_ number: String, in context: ModelContext) throws -> CDLCaseReceiveService.PaperworkReview {
+        guard case let .review(review) = try CDLCaseReceiveService.incomingPaperworkMatch(
+            caseNumber: number, patientID: "EXAMPLE, A1234", in: context
+        ) else {
+            XCTFail("Expected case choices for review")
+            throw Failure.save
+        }
+        return review
+    }
+
+    private func assertCreatesNew(
+        _ number: String, choice: CDLCaseReceiveService.PaperworkChoice? = nil, in context: ModelContext
+    ) throws {
+        guard case .createNew = try CDLCaseReceiveService.incomingPaperworkMatch(
+            caseNumber: number, patientID: "EXAMPLE, A1234", choice: choice, in: context
+        ) else {
+            XCTFail("Expected a new case")
+            return
+        }
     }
 
     private func makeContainer() throws -> ModelContainer {

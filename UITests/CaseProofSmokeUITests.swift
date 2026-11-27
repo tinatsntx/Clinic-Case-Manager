@@ -233,6 +233,44 @@ final class CaseProofPopulatedUITests: XCTestCase {
         }
     }
 
+    func testDetailReceiptButtonsRejectInvalidPatientEditWithoutSavingIt() {
+        switchTab(named: "Cases", navigationTitle: "Cases")
+        searchCases(for: "SYN-0004")
+        let row = element("cases.row.00000000-0000-0000-0004-000000000003").firstMatch
+        for _ in 0..<4 where !row.isHittable { app.swipeUp() }
+        XCTAssertTrue(row.isHittable)
+        row.tap()
+        let detail = app.navigationBars["SYN-0004"]
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+
+        let patientID = app.textFields["Patient ID"]
+        XCTAssertTrue(patientID.waitForExistence(timeout: 5))
+        XCTAssertEqual(patientID.value as? String, "SYNTHETIC, S0003")
+        patientID.tap()
+        patientID.typeText("9")
+        XCTAssertNotEqual(patientID.value as? String, "SYNTHETIC, S0003")
+
+        for title in ["Mark received + close now", "Mark received + keep open"] {
+            let button = app.buttons[title]
+            for _ in 0..<8 where !button.isHittable { app.swipeUp() }
+            XCTAssertTrue(button.isHittable)
+            button.tap()
+            let failed = app.alerts["Save failed"]
+            XCTAssertTrue(failed.waitForExistence(timeout: 5))
+            XCTAssertTrue(failed.staticTexts["Patient ID must be in LAST, X1234 format."].exists)
+            failed.buttons["OK"].tap()
+        }
+
+        app.navigationBars.buttons["Cases"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.tap()
+        XCTAssertTrue(detail.waitForExistence(timeout: 5))
+        XCTAssertEqual(patientID.value as? String, "SYNTHETIC, S0003")
+        let awaitingReceipt = app.staticTexts["Received from Lab: not received yet"]
+        for _ in 0..<8 where !awaitingReceipt.isHittable { app.swipeUp() }
+        XCTAssertTrue(awaitingReceipt.isHittable)
+    }
+
     private func requestSwipeDelete() -> XCUIElement {
         switchTab(named: "Cases", navigationTitle: "Cases")
         searchCases(for: "SYN-0004")

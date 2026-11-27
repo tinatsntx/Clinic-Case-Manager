@@ -18,6 +18,10 @@ struct CDLCaseDetailView: View {
     @StateObject private var turnaroundPolicy = CDLTurnaroundPolicyService.shared
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var allCases: [CDLCaseLog]
     @Bindable var row: CDLCaseLog
+
+    @State private var draftPatientID: String?
+    @State private var draftProvider: String?
+    @State private var draftCaseType: String?
     
     @State private var selectedItem: PhotosPickerItem?
     @State private var showCamera: Bool = false
@@ -41,10 +45,23 @@ struct CDLCaseDetailView: View {
         return doc.isEmpty ? "Case" : doc
     }
 
-    private var canSave: Bool {
-        !row.provider.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !row.caseType.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !row.patientId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    private func validatedEdits() -> CDLCaseReceiveService.DetailEdits? {
+        do {
+            return try CDLCaseReceiveService.DetailEdits(
+                patientID: draftPatientID ?? row.patientId,
+                provider: draftProvider ?? row.provider,
+                caseType: draftCaseType ?? row.caseType
+            )
+        } catch {
+            persistErrorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    private func clearIdentityDraft() {
+        draftPatientID = nil
+        draftProvider = nil
+        draftCaseType = nil
     }
 
     private var walkoverProofFilenames: [String] {
@@ -84,20 +101,17 @@ struct CDLCaseDetailView: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
+                    guard let edits = validatedEdits() else { return }
                     let before = initialSnapshot ?? CDLCaseSnapshot(row: row)
+                    edits.apply(to: row)
                     normalizeEditableFields()
-                    guard let canonicalID = canonicalPatientId(row.patientId) else {
-                        persistErrorMessage = "Patient ID must be in LAST, X1234 format."
-                        return
-                    }
-                    row.patientId = canonicalID
-                    row.label = labelFromPatientId(row.patientId)
                     _ = normalizeCaseDatesForStatus()
                     CDLLateCaseFollowUpService.normalizeFollowUpFields(on: row)
                     row.updatedAt = .now
                     CDLCaseQualityService.applyReviewFlag(to: row)
                     _ = PatientCaseLinker.ensurePatientExists(for: row, in: modelContext)
                     guard persistContext("Failed to save case") else { return }
+                    clearIdentityDraft()
                     CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: row.status)
                     WebCDLSyncChangeTracker.recordUpsert(row: row)
                     let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
@@ -112,7 +126,6 @@ struct CDLCaseDetailView: View {
                     refreshAuditEvents()
                     SheetsService.shared.autoPostIfEnabled(row: row)
                 }
-                .disabled(!canSave)
             }
         }
         .confirmationDialog("Delete this case?", isPresented: $showDeleteConfirm) {
@@ -248,8 +261,14 @@ struct CDLCaseDetailView: View {
     @ViewBuilder
     private var identitySection: some View {
         Section("Identity") {
-            TextField("Patient ID", text: $row.patientId)
-            TextField("Provider", text: $row.provider)
+            TextField("Patient ID", text: Binding(
+                get: { draftPatientID ?? row.patientId },
+                set: { draftPatientID = $0 }
+            ))
+            TextField("Provider", text: Binding(
+                get: { draftProvider ?? row.provider },
+                set: { draftProvider = $0 }
+            ))
             LabeledContent("Case number (CN)") {
                 TextField("CN number", text: Binding($row.docCaseId, default: ""))
                     .textInputAutocapitalization(.characters)
@@ -271,7 +290,10 @@ struct CDLCaseDetailView: View {
     @ViewBuilder
     private var caseSection: some View {
         Section("Case") {
-            TextField("Case Type", text: $row.caseType)
+            TextField("Case Type", text: Binding(
+                get: { draftCaseType ?? row.caseType },
+                set: { draftCaseType = $0 }
+            ))
             TextField("Lab", text: Binding($row.labName, default: CDLCaseLog.defaultLabName))
             TextField("Product", text: Binding($row.product, default: ""))
             TextField("Tooth", text: Binding($row.tooth, default: ""))
@@ -322,20 +344,15 @@ struct CDLCaseDetailView: View {
                     .font(.caption2)
                     .foregroundStyle(ClinicVAColor.statusDueSoon)
             }
-            if row.receivedFromCdlAt == nil || row.completedAt == nil {
+            if !CDLCaseWorkflowService.isClosed(row) {
+                let rowID = row.id
                 Button("Mark received + close now") {
-                    CDLCaseWorkflowService.applyReceive(
-                        to: row,
-                        disposition: .completed,
-                        receivedAt: row.receivedFromCdlAt ?? Date(),
-                        note: nil
-                    )
+                    markReceived(rowID: rowID, disposition: .completed)
                 }
                 .buttonStyle(.borderedProminent)
                 if CDLCaseWorkflowService.isAwaitingCDLReturn(row) {
-                    let rowID = row.id
                     Button("Mark received + keep open") {
-                        markReceivedAndKeepOpen(rowID: rowID)
+                        markReceived(rowID: rowID, disposition: .returned)
                     }
                 }
             }
@@ -347,20 +364,24 @@ struct CDLCaseDetailView: View {
         }
     }
 
-    private func markReceivedAndKeepOpen(rowID: UUID) {
+    private func markReceived(rowID: UUID, disposition: CDLReceiveDisposition) {
+        guard let edits = validatedEdits() else { return }
         do {
-            let (received, before) = try CDLCaseReceiveService.receiveAndKeepOpen(rowID: rowID, in: modelContext)
+            let (received, before) = try CDLCaseReceiveService.receiveFromDetail(
+                rowID: rowID, disposition: disposition, edits: edits, in: modelContext
+            )
+            clearIdentityDraft()
             CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: received.status)
             WebCDLSyncChangeTracker.recordUpsert(row: received)
             let summary = CDLCaseAuditService.changeSummary(from: initialSnapshot ?? before, to: received)
             CDLCaseAuditService.log(
                 action: "received", row: received,
-                details: summary.isEmpty ? CDLReceiveDisposition.returned.auditSummary : summary
+                details: summary.isEmpty ? disposition.auditSummary : summary
             )
             initialSnapshot = CDLCaseSnapshot(row: received)
             refreshAuditEvents()
             SheetsService.shared.autoPostIfEnabled(row: received)
-            showSaveToast("Case received and kept open for follow-up.")
+            showSaveToast(disposition == .completed ? "Case received and closed." : "Case received and kept open for follow-up.")
         } catch CDLCaseReceiveService.ReceiveError.caseUnavailable {
             persistErrorMessage = CDLCaseReceiveService.unavailableMessage
         } catch {
@@ -712,9 +733,6 @@ struct CDLCaseDetailView: View {
     }
 
     private func normalizeEditableFields() {
-        row.provider = row.provider.trimmingCharacters(in: .whitespacesAndNewlines)
-        row.caseType = row.caseType.trimmingCharacters(in: .whitespacesAndNewlines)
-        row.patientId = row.patientId.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         row.docCaseId = row.docCaseId?.trimmingCharacters(in: .whitespacesAndNewlines)
         row.product = row.product?.trimmingCharacters(in: .whitespacesAndNewlines)
         row.tooth = row.tooth?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -739,15 +757,6 @@ struct CDLCaseDetailView: View {
             requestedReturnDate: row.requestedReturnDate,
             comparisonRows: allCases
         )
-    }
-
-    private func canonicalPatientId(_ value: String?) -> String? {
-        PatientIdentityFormatter.canonicalPatientID(from: value)
-            ?? PatientIdentityFormatter.canonicalPatientIDFromLabel(value)
-    }
-
-    private func labelFromPatientId(_ value: String?) -> String? {
-        PatientIdentityFormatter.label(from: value)
     }
 
     private func showSaveToast(_ message: String) {

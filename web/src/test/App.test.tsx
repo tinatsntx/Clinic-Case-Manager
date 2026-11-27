@@ -841,7 +841,7 @@ describe("Clinic Case Manager web app", () => {
       });
     }
 
-    async function installManager() {
+    async function installManager(user = oidcUser()) {
       let manager: UserManager | undefined;
       const redirect = vi.spyOn(UserManager.prototype, "signinRedirect").mockImplementation(
         async function (this: UserManager) { manager = this; }
@@ -853,7 +853,7 @@ describe("Clinic Case Manager web app", () => {
       }
       if (!manager) throw new Error("Expected the app's OIDC manager");
       manager.stopSilentRenew();
-      await manager.storeUser(oidcUser());
+      await manager.storeUser(user);
       return manager;
     }
 
@@ -965,6 +965,96 @@ describe("Clinic Case Manager web app", () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(1); });
       expectSignedOut();
       expect(await manager.getUser()).toBeNull();
+    });
+
+    it("keeps CaseProof Packet 1 on Capture after a verified same-account OIDC renewal", async () => {
+      // Resolve the lazy workbench module before rendering with fake timers.
+      await import("../pages/caseproof/CaseProofSyntheticVisionDemo");
+      const testerSession = {
+        ...caseProofTesterSession,
+        accessToken: session.accessToken!,
+        expiresAt: session.expiresAt!
+      };
+      const manager = await installManager(oidcUser({ subject: testerSession.userId }));
+      const visionPath = "/v1/internal/caseproof/synthetic-vision";
+      const readinessPath = `${visionPath}/readiness`;
+      const fixturesPath = `${visionPath}/fixtures`;
+      const renewedToken = "synthetic-renewed-tester-token";
+      const renewedExpiry = startTime / 1000 + 120;
+      const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+        const path = new URL(url, window.location.origin).pathname;
+        if (path === "/v1/me" && new Headers(init.headers).get("Authorization") === `Bearer ${renewedToken}`) {
+          return Response.json({
+            id: testerSession.userId,
+            role: testerSession.role,
+            authMode: testerSession.authMode,
+            email: testerSession.email
+          });
+        }
+        if (path === readinessPath) {
+          return Response.json({
+            schemaVersion: "caseproof.syntheticVisionRuntimeReadiness.v1",
+            status: "ready",
+            syntheticOnly: true,
+            providerCallMade: false
+          });
+        }
+        if (path === fixturesPath) {
+          return Response.json({
+            schemaVersion: "caseproof.syntheticDentalEvidenceReview.v2",
+            fixtures: ["01", "02", "03", "04"].map((suffix, packetIndex) => ({
+              fixtureId: `synthetic-evidence-case-${suffix}-v2`,
+              packetLabel: `Packet ${packetIndex + 1}`,
+              assetVersion: `synthetic-evidence-assets-${suffix}-v2`,
+              evidenceAssets: ["01", "02", "03", "04", "05"].map((source) => ({
+                sourceId: `source-${source}`,
+                sourceLabel: `Source image ${source}`,
+                evidenceId: `evidence:source-${source}`,
+                mediaType: "image/png"
+              }))
+            }))
+          });
+        }
+        if (path.startsWith(`${fixturesPath}/synthetic-evidence-case-01-v2/assets/`)) {
+          const png = atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jr1sAAAAASUVORK5CYII=");
+          const bytes = Uint8Array.from(png, (byte) => byte.charCodeAt(0));
+          return new Response(bytes, { headers: { "Content-Type": "image/png" } });
+        }
+        return new Response(null, { status: 404 });
+      });
+      const fixtureRequests = () => fetchMock.mock.calls
+        .map(([url]) => new URL(url, window.location.origin).pathname)
+        .filter((path) => path === readinessPath || path === fixturesPath);
+      vi.stubGlobal("fetch", fetchMock);
+
+      render(
+        <App
+          initialSession={testerSession}
+          authOptions={{ authMode: "oidc" }}
+          caseProofSyntheticVisionDemoEnabled
+        />
+      );
+      await flushReact();
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Start Packet 1" })); });
+      expect(screen.getByText("1. Capture")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Packet 1" })).toBeInTheDocument();
+      expect(fixtureRequests()).toEqual([readinessPath, fixturesPath]);
+
+      await emitUserLoaded(manager, oidcUser({
+        subject: testerSession.userId,
+        accessToken: renewedToken,
+        expiresAt: renewedExpiry
+      }));
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+
+      expect(JSON.parse(sessionStorage.getItem(sessionKey)!)).toMatchObject({
+        accessToken: renewedToken,
+        expiresAt: renewedExpiry
+      });
+      expect(screen.queryByRole("button", { name: "Start Packet 1" })).not.toBeInTheDocument();
+      expect(screen.getByText("1. Capture")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Packet 1" })).toBeInTheDocument();
+      expect(fixtureRequests()).toEqual([readinessPath, fixturesPath]);
     });
 
     it("sends only verified renewable credentials and blocks refresh past the active deadline", async () => {

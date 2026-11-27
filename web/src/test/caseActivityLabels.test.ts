@@ -22,12 +22,18 @@ describe("case activity labels", () => {
     expect(fieldSummary([])).toBe("No field changes");
   });
 
-  it("does not apply the camel-case reformatting to prefixed sync details", () => {
-    expect(fieldLabel("clientId:iphone-synthetic-1")).toBe("clientId:iphone-synthetic-1");
-    expect(fieldLabel("baseSyncVersion:4")).toBe("baseSyncVersion:4");
+  it("never shows or reformats a prefixed sync detail", () => {
+    expect(fieldLabel("clientId:iphone-synthetic-1")).toBe("sync detail");
+    expect(fieldLabel("baseSyncVersion:4")).toBe("sync detail");
     expect(fieldLabel("someNewField")).toBe("some new field");
     expect(fieldLabel("deletedAt")).toBe("archive status");
-    expect(fieldSummary(["operation:archive", "reason:backend_deleted"])).toBe("operation: archive, reason: backend_deleted");
+  });
+
+  it("shows an unknown prefixed entry only as a neutral label, never its raw value", () => {
+    const summary = fieldSummary(["deletedAt", "deviceId:device-synthetic-9", "sessionToken:synthetic-token-1", "baseSyncVersion:2", "syncVersion:3"]);
+    expect(summary).toBe("archive status, sync detail, from version 2 to 3");
+    expect(summary).not.toMatch(/device-synthetic-9|synthetic-token-1|deviceId|sessionToken/);
+    expect(fieldSummary(["deviceId:device-synthetic-9"])).toBe("sync detail");
   });
 
   it("caps plain field names at six before the version detail", () => {

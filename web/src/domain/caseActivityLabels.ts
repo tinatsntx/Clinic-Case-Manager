@@ -70,13 +70,16 @@ const safeFieldLabels: Record<string, string> = {
   usedAt: "used time"
 };
 
+const syncDetailLabel = "sync detail";
+
 /**
  * Display label for one plain field name. Entries in `prefix:value` form are sync
- * details, not field names; `fieldSummary` handles them, and this never reformats one.
+ * details, not field names: they may carry identifiers, so this never shows or
+ * reformats one and returns a neutral label instead. `fieldSummary` reads the known ones.
  */
 export function fieldLabel(value: string): string {
   if (Object.prototype.hasOwnProperty.call(safeFieldLabels, value)) return safeFieldLabels[value];
-  if (value.includes(":")) return value;
+  if (value.includes(":")) return syncDetailLabel;
   return value.replace(/([A-Z])/g, " $1").toLowerCase();
 }
 
@@ -85,7 +88,8 @@ const versionPattern = /^\d+$/u;
 /**
  * Readable summary of a history entry's `changedFields`. The server-owned retry evidence an
  * iPhone archive records (`baseSyncVersion:B`, `syncVersion:B+1`, `clientId:<id>`) becomes
- * "from version B to B+1"; the pseudonymous client ID is never shown.
+ * "from version B to B+1"; the pseudonymous client ID is never shown, and any other
+ * prefixed entry is shown only as "sync detail".
  */
 export function fieldSummary(fields: readonly string[]): string {
   const labels: string[] = [];
@@ -108,7 +112,8 @@ export function fieldSummary(fields: readonly string[]): string {
       continue;
     }
     if (prefix === "clientId") continue;
-    labels.push(detail ? `${prefix}: ${detail}` : prefix);
+    // Unknown prefixed entries may carry identifiers; never show their raw value.
+    if (!labels.includes(syncDetailLabel)) labels.push(syncDetailLabel);
   }
   const shown = labels.slice(0, 6);
   if (fromVersion !== null && toVersion !== null) shown.push(`from version ${fromVersion} to ${toVersion}`);

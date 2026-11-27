@@ -185,13 +185,25 @@ POST /v1/sync/cdl-cases/pull
 POST /v1/sync/cdl-cases/push
 ```
 
-`pull` is viewer-readable and returns changed active case projections plus tombstones after an opaque cursor. Cursors encode backend ordering state and must not be treated as SQL, timestamps, or user-editable values by clients. Ordering is deterministic by backend change time and `stableId`, and pagination respects the configured maximum batch size.
+`pull` is viewer-readable and returns changed active case projections plus tombstones after an opaque cursor. In PostgreSQL, feed order is ascending by transaction ID (`sync_xid`, with legacy nulls treated as xid 0), then by `stableId`. The snapshot fence withholds positions at or above the oldest active transaction ID so a late commit can still appear on a later pull. Pagination respects the configured maximum batch size.
 
-`push` accepts partial batches of `upsert` and `archive` operations. Operators and admins can submit upserts. Only admins can submit an archive that applies, and an operator's archive item returns `insufficient_role`. The backend applies changes through the existing case service and compare-and-swap version checks. Accepted iPhone upserts receive a backend server ordering timestamp for cursor safety. The client edit time is used only for conflict reasoning. An `upsert` ignores the submitted `sync.deletedAt` and returns a conflict for an already archived case (see [Archive And Unarchive Authorization](#archive-and-unarchive-authorization)).
+`push` accepts partial batches of `upsert` and `archive` operations. Operators and admins can submit upserts. Only admins can submit an archive that applies, and an operator's archive item returns `insufficient_role`. The backend applies changes through the existing case service and compare-and-swap version checks. Accepted iPhone upserts receive a backend-issued update time and a PostgreSQL transaction ID for feed ordering. The client edit time is used only for conflict reasoning. An `upsert` ignores the submitted `sync.deletedAt` and returns a conflict for an already archived case (see [Archive And Unarchive Authorization](#archive-and-unarchive-authorization)).
 
 The sync API intentionally excludes attachments, images, raw OCR, free-text notes, and full backup payloads. Audit events for `iphone_sync_pull`, `iphone_sync_push`, `iphone_sync_conflict`, and `iphone_sync_archive` store counts, action metadata, record IDs, and changed field names only. Each accepted phone `archive` writes exactly one `iphone_sync_archive` history entry for the case, atomically with the archive itself.
 
 This foundation is safe to deploy disabled in PHI production, but it is not enough to start automated iPhone sync. Before enabling it for a real phone pilot, the team still needs follow-up iOS PRs for offline retry rules, conflict UX, physical-device no-network-when-disabled proof, backup/restore rehearsal, and owner signoff.
+
+### Cursor Recovery And Restore
+
+The current API emits v3 cursors and accepts legacy v1 and v2 cursors. An untargeted pull replays a known legacy cursor from the beginning of the xid feed and upgrades it to v3. Clients treat all cursors as opaque, preserve them as issued and use only a verified pull position to advance the saved cursor.
+
+**Specified, not yet implemented (IP-02, BE-11 and BE-12).** Successful pull and push responses add an opaque string field `feedEpoch`. Clients decode it as optional because older servers omit it. A missing epoch leaves the last known epoch intact. On a changed epoch, the phone marks rebaseline pending and starts a full pull before resuming incremental sync or queued pushes. The cursor stays at v3 because `cursorSchema` is `.strict()` and existing v3 servers reject both a new version and extra keys inside v3. The epoch belongs in the response body.
+
+A future xid at or above the server snapshot's xmax will return HTTP 410 `cursor_reset` on pull or when validating a push's base cursor, before applying push items. A phone that receives 410 `cursor_reset` or HTTP 400 `invalid_cursor` or `unknown_cursor` clears the saved cursor for that backend and account and starts one full pull without `sinceCursor` or a stable-ID filter. It keeps pending items and follows the full pull's `hasMore` and `nextCursor` under the normal page and safe-apply limits. A second reset in the same recovery attempt stops with a bounded error. A push that received a reset waits for reconciliation before retry.
+
+A restore rebaseline restamps all case rows, including tombstones, and publishes a new epoch atomically while writes are paused. The phone reestablishes its confirmed server baseline from the full feed, even when restored record versions are lower. Cases absent from the restored feed and cases with pending local changes stay available for review. Absence alone never deletes a local case or authorizes an automatic re-send. Pending items survive until reconciled, and incremental sync resumes only after the full pull and safe apply are complete.
+
+The response and paging additions preserve ordinary sync for older phones. A phone without IP-02 still needs intervention if it receives a reset. Release `7ce4d0bd` accepts only v1 and returns 400 `invalid_cursor` for v3. Rolling back to that release requires IP-02 on every clinic phone. Phones that pull during rollback receive v1 when the feed has a position to return, and the candidate replays that position on roll-forward. The old release's updates leave `sync_xid` stale, so a phone that keeps its v3 position across the rollback window can miss those updates. Selecting that rollback target also requires the planned update trigger (BE-13) or a documented roll-forward rebaseline. A later known-good target that emits v3 and stamps updates avoids both rollback-specific issues. Keeping the cursor at v3 preserves those targets.
 
 ## Paused-By-Default iPhone Sync Client
 
@@ -271,6 +283,19 @@ Retrying a transition that already applied writes no further history entries. A 
 - `GET /v1/audit/cdl-cases/:id` returns archived history to admins. For viewers and operators, the endpoint returns an empty list for an archived or unknown case. `GET /v1/audit/cdl-cases` filters out conflicts for archived or unknown cases for viewers and operators before applying the limit.
 - The iPhone dashboard snapshot's v2 overdue ID list and corresponding overdue count exclude IDs known to be archived for viewers and operators. Admins can read the original snapshot.
 - Earlier iPhone builds put an operator's rejected archive into Pending Sync Review. Roll out this server change to clinic phones after they receive the iPhone build that handles the rejection (iPhone commits `7f459ac8`, `0ea70442`, `808a189a` and `1d716a44` on `main`, first passing iOS Tests in run 46044229105): it hides delete for non-admins on connected phones and restores the server copy after a per-item `insufficient_role` archive rejection.
+
+### Case And Audit Paging
+
+**Specified, not yet implemented (BE-21 and BE-22).** Paged list requests take a decimal integer `limit` and an opaque `cursor` query parameter. For the first page, send `limit` and omit `cursor`. Responses keep `data` and add `nextCursor`, a string when another page exists and `null` at the end. Send that string as `cursor` with the same endpoint and filters. A malformed cursor or a cursor for a different endpoint, case, filter, or authorization scope returns 400. Apply authorization and archive filters before selecting a page. These list cursors are separate from the iPhone sync cursor.
+
+| Endpoint | Page size and default behavior | Keyset order |
+| --- | --- | --- |
+| `GET /v1/audit/cdl-cases/:id` | Opt in with `limit` or `cursor`. Default and maximum page size 500. Without either parameter, preserve the full existing history response. | `timestamp DESC, id DESC` |
+| `GET /v1/audit/cdl-cases` | Default 50, range 1–100 as today. Add `cursor` to continue the conflict list. | `timestamp DESC, id DESC` |
+| `GET /v1/cdl-cases` | Opt in with `limit` or `cursor`. Default 50, range 1–100. Without either parameter, preserve the full active case list. | `updatedAt DESC, stableId DESC` |
+| `GET /v1/cdl-cases/archived` | Admin only. Always paged, default 50, range 1–100. Return archived cases only. | `deletedAt DESC, stableId DESC` |
+
+Legacy unpaged responses may add `nextCursor: null` without changing their rows. The planned per-case audit paging path rejects the nil metadata record ID. Case and conflict audit preserve their existing role visibility. The companion `GET /v1/cdl-cases/archived/:id` is admin-only and returns 404 for an unknown or active case. The legacy sync feed and iPhone pull and push keep their existing request and response shapes apart from the additive epoch.
 
 ## Conflict Strategy
 

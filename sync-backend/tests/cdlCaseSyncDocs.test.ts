@@ -25,6 +25,37 @@ describe("bidirectional CDL sync docs", () => {
     expect(readiness).toContain("web/iPhone feature parity");
   });
 
+  it("documents the v3 xid feed and the planned bounded cursor reset", () => {
+    const contract = readRepoFile("docs/web-sync/data-contract-v1.md");
+
+    expect(contract).toContain("transaction ID (`sync_xid`, with legacy nulls treated as xid 0), then by `stableId`");
+    expect(contract).toContain("The cursor stays at v3 because `cursorSchema` is `.strict()`");
+    expect(contract).toContain("**Specified, not yet implemented (IP-02, BE-11 and BE-12).**");
+    expect(contract).toContain("Successful pull and push responses add an opaque string field `feedEpoch`");
+    expect(contract).toContain("A missing epoch leaves the last known epoch intact.");
+    expect(contract).toContain("410 `cursor_reset` or HTTP 400 `invalid_cursor` or `unknown_cursor`");
+    expect(contract).toContain("one full pull without `sinceCursor`");
+    expect(contract).toContain("A second reset in the same recovery attempt stops with a bounded error.");
+    expect(contract).toContain("Pending items survive until reconciled");
+    expect(contract).toContain("even when restored record versions are lower");
+    expect(contract).toContain("Release `7ce4d0bd` accepts only v1");
+    expect(contract).toContain("planned update trigger (BE-13) or a documented roll-forward rebaseline");
+  });
+
+  it("documents planned paging without changing legacy case and audit rows", () => {
+    const contract = readRepoFile("docs/web-sync/data-contract-v1.md");
+
+    expect(contract).toContain("**Specified, not yet implemented (BE-21 and BE-22).**");
+    expect(contract).toContain("`limit` and an opaque `cursor` query parameter");
+    expect(contract).toContain("Responses keep `data` and add `nextCursor`");
+    expect(contract).toContain("preserve the full existing history response");
+    expect(contract).toContain("preserve the full active case list");
+    expect(contract).toContain("Apply authorization and archive filters before selecting a page.");
+    expect(contract).toContain("| `GET /v1/audit/cdl-cases/:id` |");
+    expect(contract).toContain("| `GET /v1/audit/cdl-cases` | Default 50, range 1–100 as today.");
+    expect(contract).toContain("| `GET /v1/cdl-cases/archived` | Admin only. Always paged");
+  });
+
   it("documents the archive role matrix, generic-write rule, unarchive endpoint, and transition audit", () => {
     const contract = readRepoFile("docs/web-sync/data-contract-v1.md");
 

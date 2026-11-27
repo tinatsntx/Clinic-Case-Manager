@@ -162,6 +162,12 @@ Verification must confirm:
 - The backend can start against the restored database with synthetic-only configuration.
 - No PHI, real patient identifiers, screenshots, backups, or dumps are committed.
 
+### Case Sync After Restore
+
+**Specified, not yet implemented (IP-02, BE-11 and BE-12).** Keep sync and clinic writes paused through restore verification. PostgreSQL xid positions held by phones can be ahead of a point-in-time restore. A logical restore into another cluster can also leave case rows stamped with future xids.
+
+Before reopening writes, the planned rebaseline command will restamp active and archived rows and publish a new `feedEpoch` in the same transaction. Rehearse that each record and tombstone can be read from a full pull, that a future cursor returns 410 `cursor_reset`, and that phones on IP-02 recover once and retain pending work. The phone must complete a safe full pull before resuming incremental sync or sending queued changes. Lower restored versions and phone-held cases require reconciliation under the [cursor recovery contract](data-contract-v1.md#cursor-recovery-and-restore). Until this is available and rehearsed, keep connected phone sync paused after a restore.
+
 ## Migration Rollback Procedure
 
 The migration runner serializes execution with a PostgreSQL advisory lock and records each normalized SHA-256 receipt in the `ccm_schema_migrations` ledger. Row-mutation and truncate triggers provide append-only defense in depth, while the controlled database-role boundary and post-run verification remain required. Matching migrations become no-ops; changed, removed, renamed, malformed, duplicated, empty, or gapped migration sets fail closed. There is not yet a down-migration framework. Treat rollback as snapshot restore unless a later migration change adds a tested down migration.

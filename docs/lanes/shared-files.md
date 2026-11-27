@@ -21,6 +21,9 @@ The integration owner records each shared-file claim here before a lane edits it
 | `web/src/App.tsx` (improvement build-version line only) | Web lane: claude-opus-5-5 (conductor), desk-loop prerequisite fix | 2026-11-27T03:57:23Z || 2026-11-27T04:37:31Z (pushed in 477677b1 range) |
 | `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: claude-opus-5-5 delegated writer, archive UI | 2026-11-27T04:38:19Z || 2026-11-27T05:39:07Z (pushed in 6f23f031 range) |
 | `docs/web-sync/data-contract-v1.md`, `.github/workflows/web-sync-ci.yml` (only if a step must change), `web/src/api/client.ts` and `web/src/App.tsx` (only if web archive reads must change) | Backend lane: gpt-6.2-sol delegated writer, admin-only archived case reads (Tina decision 2026-11-27). Only `docs/web-sync/data-contract-v1.md` and one web test (`web/src/test/outboxReplay.test.ts`) changed; the workflow, `App.tsx` and `client.ts` were not touched | 2026-11-27T06:40:00Z | 2026-11-27 (pushed as `68085584`, `7a84ac00`, `5f5427a7`; release `4f8913e5`) |
+| `docs/web-sync/data-contract-v1.md`, `docs/web-sync/database-backup-restore-drill.md` | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-02 (cursor reset and paging contract) | 2026-11-27T19:00:00Z | |
+| `web/src/App.tsx` | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-01 (outbox scope key v2) then WEB-02 (reload re-verify) | 2026-11-27T19:00:00Z | |
+| `scripts/check-ios-readiness.py`, `docs/staff/` (not in any lane table; assigned to the iPhone lane by the integration owner) | iPhone lane: gpt-6.2-sol delegated writer, Stage 2 IP-01 | 2026-11-27T19:00:00Z | |
 
 ## Migration numbers
 

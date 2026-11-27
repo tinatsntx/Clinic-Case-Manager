@@ -166,7 +166,11 @@ Verification must confirm:
 
 **Specified, not yet implemented (IP-02, BE-11 and BE-12).** Keep sync and clinic writes paused through restore verification. PostgreSQL xid positions held by phones can be ahead of a point-in-time restore. A logical restore into another cluster can also leave case rows stamped with future xids.
 
+Before starting any restore, audit the installed build on every connected clinic iPhone and record that each includes IP-02 and IP-09. A missing or unverified upgrade blocks the restore. Repeat the build check before reopening phone sync. Pre-IP-02 phones retry 410 and require the upgrade to send `baseFeedEpoch` after a rebaseline.
+
 Before reopening writes, the planned rebaseline command will restamp active and archived rows and publish a new `feedEpoch` in the same transaction. Rehearse that each record and tombstone can be read from a full pull, that a future cursor returns 410 `cursor_reset`, that a stale-epoch push returns 410 `cursor_reset` before applying items, and that phones on IP-02 recover once and retain pending work. The phone must complete a safe full pull before resuming incremental sync or sending queued changes. Lower restored versions and phone-held cases require reconciliation under the [cursor recovery contract](data-contract-v1.md#cursor-recovery-and-restore). Until this is available and rehearsed, keep connected phone sync paused after a restore.
+
+In the synthetic rehearsal, send one push without `baseFeedEpoch` after the rebaseline and verify that it returns 410 before applying items and increments `cdl_sync_epochless_push_rejections_total` once. Record the aggregate count at reopening. Investigate any further increase and keep affected phones disconnected until their build is verified and recovery succeeds.
 
 ## Migration Rollback Procedure
 

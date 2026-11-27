@@ -41,6 +41,9 @@ describe("bidirectional CDL sync docs", () => {
     expect(contract).toContain("a mismatched `baseFeedEpoch` or a missing `baseFeedEpoch` after a restore rebaseline returns HTTP 410 `cursor_reset` with the current `feedEpoch` before applying any push items.");
     expect(contract).toContain("A future xid at or above the server snapshot's xmax will return HTTP 410 `cursor_reset` on pull or when validating a push's base cursor, before applying push items.");
     expect(contract).toContain("A missing epoch leaves the last known epoch intact.");
+    expect(contract).toContain("Install and verify IP-02 on every connected clinic iPhone before any restore.");
+    expect(contract).toContain("Pre-IP-02 builds treat this 410 as retryable and require the IP-02 upgrade to resume sync.");
+    expect(contract).toContain("cdl_sync_epochless_push_rejections_total");
     expect(contract).toContain("410 `cursor_reset` or HTTP 400 `invalid_cursor` or `unknown_cursor`");
     expect(contract).toContain("one full pull without `sinceCursor`");
     expect(contract).toContain("A second reset in the same recovery attempt stops with a bounded error.");
@@ -62,15 +65,21 @@ describe("bidirectional CDL sync docs", () => {
     for (const row of [
       "| `GET /v1/audit/cdl-cases/:id` | Opt in with `limit` or `cursor`. Default and maximum page size 500. Without either parameter, preserve the full existing history response. | `timestamp DESC, id DESC` |",
       "| `GET /v1/audit/cdl-cases` | Default 50, range 1–100 as today. Add `cursor` to continue the conflict list. | `timestamp DESC, id DESC` |",
-      "| `GET /v1/cdl-cases` | Opt in with `limit` or `cursor`. Default 50, range 1–100. Without either parameter, preserve the full active case list. | `server_updated_at DESC, stable_id DESC` |",
-      "| `GET /v1/archived-cdl-cases` | Admin only. Always paged, default 50, range 1–100. Return archived cases only. | `deletedAt DESC, stableId DESC` |"
+      "| `GET /v1/cdl-cases` | Opt in with `limit` or `cursor`. Default 50, range 1–100. Without either parameter, preserve the full active case list. | `COALESCE(sync_xid, '0'::xid8) DESC, stable_id DESC` |",
+      "| `GET /v1/archived-cdl-cases` | Admin only. Always paged, default 50, range 1–100. Return archived cases only. | `deleted_at DESC, stable_id DESC` |"
     ]) {
       expect(contract.split(/\r?\n/u)).toContain(row);
     }
-    expect(contract).toContain("`GET /v1/archived-cdl-cases/:id` is admin-only and returns 404 for an unknown or active case.");
-    expect(contract).toContain("An edit can move an unseen case ahead of the cursor");
+    expect(contract).toContain('`GET /v1/archived-cdl-cases/:id` is admin-only and returns HTTP 404 with `{ "error": "archived_case_not_found" }` for an unknown or active case.');
+    expect(contract).toContain("A write can move an unseen case ahead of the cursor");
+    expect(contract).toContain("A database restore rebaseline restamps the xids and invalidates active-list cursors.");
+    expect(contract).toContain("HTTP 400 `paging_cursor_expired`");
     expect(contract).toContain("Use a separate snapshot or aggregate endpoint for complete exports and counts.");
-    expect(contract).toContain("`/v1/archived-cdl-cases` and its detail route return 404");
+    expect(contract).toContain('returns HTTP 404 with `{ "error": "not_found" }` on both `/v1/archived-cdl-cases` paths.');
+    expect(contract).toContain("Only that status and code trigger the existing authorized legacy archived-case read path, including on a direct detail request.");
+    const plan = readRepoFile("docs/lanes/stage2-plan-2026-11-27.md");
+    expect(plan).toContain("Add admin-only `GET /v1/archived-cdl-cases` and `GET /v1/archived-cdl-cases/:id`.");
+    expect(plan).toContain("((COALESCE(sync_xid, '0'::xid8)) DESC, stable_id DESC) WHERE deleted_at IS NULL");
     expect(contract).toContain("reject the paging parameters with HTTP 400 `validation_failed`");
     expect(contract).toContain("For conflict audit, keep the supported `limit` and omit `cursor`.");
   });
@@ -80,6 +89,9 @@ describe("bidirectional CDL sync docs", () => {
 
     expect(drill).toContain("### Case Sync After Restore");
     expect(drill).toContain("keep connected phone sync paused after a restore");
+    expect(drill).toContain("Before starting any restore, audit the installed build on every connected clinic iPhone and record that each includes IP-02 and IP-09.");
+    expect(drill).toContain("A missing or unverified upgrade blocks the restore.");
+    expect(drill).toContain("increments `cdl_sync_epochless_push_rejections_total` once");
     expect(drill).toContain("a stale-epoch push returns 410 `cursor_reset` before applying items");
     expect(drill).toContain("The phone must complete a safe full pull before resuming incremental sync or sending queued changes.");
     expect(drill).toContain("### Read-Only Migration Ledger Check");

@@ -84,7 +84,9 @@ export default defineConfig(({ mode }) => {
     test: {
       environment: "jsdom",
       setupFiles: ["./src/test/setup.ts"],
-      globals: true
+      globals: true,
+      // Above the 3 s async-utility timeout in src/test/setup.ts.
+      testTimeout: 15000
     }
   };
 });

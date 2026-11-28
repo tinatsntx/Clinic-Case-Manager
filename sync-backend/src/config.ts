@@ -1028,7 +1028,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     }
   }
 
-  const syntheticOidcTokenTtlEnv = env.SYNTHETIC_OIDC_TOKEN_TTL_SECONDS?.trim();
+  const syntheticOidcTokenTtlEnv = env.SYNTHETIC_OIDC_TOKEN_TTL_SECONDS?.trim() || undefined;
   let syntheticOidcTokenTtlSeconds: number | undefined;
   if (syntheticOidcTokenTtlEnv !== undefined) {
     if (!syntheticOidcIdpEnabled) {

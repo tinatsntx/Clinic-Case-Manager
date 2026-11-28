@@ -220,6 +220,25 @@ describe("synthetic OIDC IdP", () => {
     }
   });
 
+  it("returns silent renewal to the app as temporarily unavailable while writes are paused", async () => {
+    const config = appConfig();
+    const app = buildApp({ config });
+    try {
+      const signedIn = await exchangeAuthorizationCode(app, "operator");
+      const cookie = `${signedIn.sessionCookie.name}=${signedIn.sessionCookie.value}`;
+      config.writesPaused = true;
+      const response = await app.inject({ url: `${authorizeUrl().interactivePath}&prompt=none`, headers: { cookie } });
+      expect(response.statusCode).toBe(302);
+      const location = new URL(response.headers.location!);
+      expect(location.origin + location.pathname).toBe(redirectUri);
+      expect(location.searchParams.get("error")).toBe("temporarily_unavailable");
+      expect(location.searchParams.get("state")).toBe("synthetic-state");
+      expect(location.searchParams.get("code")).toBeNull();
+    } finally {
+      await app.close();
+    }
+  });
+
   it("shows a plain page for invalid redirects, hints and state", async () => {
     const app = buildApp({ config: appConfig() });
     try {
@@ -329,7 +348,12 @@ describe("synthetic OIDC IdP", () => {
       const config = loadConfig({ ...syntheticEnv, SYNTHETIC_OIDC_TOKEN_TTL_SECONDS: value });
       expect(syntheticOidcTokenTtlSeconds(config)).toBe(Number(value));
     }
-    for (const value of ["", "29", "3601", "60.5", "1e2", "60s"]) {
+    for (const value of ["", "   "]) {
+      const config = loadConfig({ ...syntheticEnv, SYNTHETIC_OIDC_TOKEN_TTL_SECONDS: value });
+      expect(syntheticOidcTokenTtlSeconds(config)).toBe(SYNTHETIC_OIDC_TOKEN_TTL_SECONDS);
+    }
+    expect(() => loadConfig({ SYNTHETIC_OIDC_TOKEN_TTL_SECONDS: "" })).not.toThrow();
+    for (const value of ["29", "3601", "60.5", "1e2", "60s"]) {
       expect(() => loadConfig({ ...syntheticEnv, SYNTHETIC_OIDC_TOKEN_TTL_SECONDS: value }))
         .toThrow(/integer between 30 and 3600/u);
     }

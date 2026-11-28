@@ -39,7 +39,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | `sync-backend/src/app.ts`, `sync-backend/src/config.ts` | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-20 (failure drill, write pause, support runbook; D10/D11 placeholders). Also one `supportFailureCodes` Set in `web/src/api/client.ts` | 2026-11-28T03:10:00Z | 2026-11-28 (pushed with the BE-20 series) |
 | `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-12 ("Show older" for case history and conflicts) | 2026-11-28T02:30:00Z | 2026-11-28 (pushed with the WEB-12 series) |
 | `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-11 (archived page on the paged admin endpoint) | 2026-11-28T04:15:00Z | |
-| `sync-backend/src/config.ts` (only if BE-07 sets the token lifetime by env) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-07 (synthetic OIDC end-session and token lifetime) | 2026-11-28T04:15:00Z | |
+| `sync-backend/src/config.ts` (only if BE-07 sets the token lifetime by env) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-07 (synthetic OIDC end-session and token lifetime) | 2026-11-28T04:15:00Z | 2026-11-28 (pushed with the BE-07 series) |
 
 ## Migration numbers
 

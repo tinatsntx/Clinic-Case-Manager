@@ -403,11 +403,11 @@ export function registerSyntheticOidcIdpRoutes(app: FastifyInstance, config: App
     if (request.method === "GET" && (request.query as Record<string, unknown>).prompt === "none") {
       const session = browserSession(request);
       if (session && (!validated.params.identity_role || validated.params.identity_role === session.identityRole)) {
-        if (config.writesPaused) return reject(reply, "writes_paused", 503);
-        return redirectWithCode(reply, validated.params, session);
+        if (!config.writesPaused) return redirectWithCode(reply, validated.params, session);
       }
+      // Silent renewal runs in a hidden frame, so failures go back to the app as OAuth errors.
       const redirect = new URL(validated.params.redirect_uri);
-      redirect.searchParams.set("error", "login_required");
+      redirect.searchParams.set("error", session && config.writesPaused ? "temporarily_unavailable" : "login_required");
       if (validated.params.state) redirect.searchParams.set("state", validated.params.state);
       return reply.redirect(redirect.toString(), 302);
     }

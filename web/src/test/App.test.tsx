@@ -13641,7 +13641,7 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("SYNTHETIC, P5002")).toBeInTheDocument();
   });
 
-  it("creates a patient with correct web updateSource envelope", async () => {
+  it("requires four digits to create a patient with the web updateSource envelope", async () => {
     const createPatient = vi.fn().mockImplementation((payload: PatientEnvelope) => Promise.resolve(payload));
     render(
       <App
@@ -13658,9 +13658,28 @@ describe("Clinic Case Manager web app", () => {
     await screen.findByRole("heading", { name: "Patients" });
 
     await userEvent.click(screen.getByRole("button", { name: /New Patient/i }));
-    await userEvent.type(screen.getByPlaceholderText("LAST, I0000"), "SYNTHETIC, P9999");
-    await userEvent.type(screen.getByPlaceholderText("0000"), "9999");
-    await userEvent.click(screen.getByRole("button", { name: /Save/i }));
+    const form = within(screen.getByRole("region", { name: "New patient form" }));
+    const last4 = form.getByLabelText("Last 4");
+    const save = form.getByRole("button", { name: "Save" });
+    const user = userEvent.setup();
+    await user.type(form.getByLabelText("Display Key"), "SYNTHETIC, P9999");
+    expect(last4).toHaveAttribute("inputmode", "numeric");
+    expect(last4).toHaveAttribute("maxlength", "4");
+    expect(last4).toHaveAccessibleDescription("Enter exactly four digits.");
+    expect(save).toBeDisabled();
+
+    for (const invalidLast4 of ["999", "TEST", "99 9"]) {
+      await user.clear(last4);
+      await user.type(last4, invalidLast4);
+      expect(save).toBeDisabled();
+      await user.click(save);
+    }
+    expect(createPatient).not.toHaveBeenCalled();
+    await user.clear(last4);
+    await user.type(last4, "9999");
+    expect(save).toBeEnabled();
+    expect(form.queryByText("Enter exactly four digits.")).not.toBeInTheDocument();
+    await user.click(save);
 
     await waitFor(() => expect(createPatient).toHaveBeenCalledTimes(1));
     const payload = createPatient.mock.calls[0][0] as PatientEnvelope;
@@ -13692,6 +13711,38 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(screen.getByRole("button", { name: /Save/i }));
 
     expect(await screen.findByText(/Conflict/i)).toBeInTheDocument();
+  });
+
+  it("requires replacement of an invalid stored last4 before saving a patient edit", async () => {
+    const original = syntheticPatientsForTests[0];
+    const legacy = { ...original, record: { ...original.record, last4: "unknown" } };
+    const listPatients = vi.fn().mockResolvedValue([legacy]);
+    const updatePatient = vi.fn().mockImplementation((_id, payload: PatientEnvelope) => Promise.resolve(payload));
+    const user = userEvent.setup();
+    render(<App apiClient={makeApi({ listPatients, updatePatient })} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await user.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Patients" }));
+    await user.click(await screen.findByRole("button", { name: "Edit SYNTHETIC, P5001" }));
+
+    const form = within(await screen.findByRole("region", { name: "Edit patient form" }));
+    const last4 = form.getByLabelText("Last 4");
+    const save = form.getByRole("button", { name: "Save" });
+    expect(last4).toHaveValue("");
+    expect(last4).toHaveAccessibleDescription("Enter exactly four digits.");
+    expect(save).toBeDisabled();
+    await user.type(last4, "000X");
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(updatePatient).not.toHaveBeenCalled();
+
+    await user.clear(last4);
+    await user.type(last4, "0007");
+    expect(save).toBeEnabled();
+    await user.click(save);
+    expect(updatePatient).toHaveBeenCalledExactlyOnceWith(legacy.sync.stableId, expect.objectContaining({
+      record: expect.objectContaining({ last4: "0007" }),
+      sync: expect.objectContaining({ baseSyncVersion: legacy.sync.syncVersion, updateSource: "web" })
+    }));
   });
 
   it("keeps a patient edit based on the version opened until Reload latest", async () => {

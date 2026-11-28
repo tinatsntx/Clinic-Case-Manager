@@ -47,7 +47,7 @@ function syntheticPatientEnvelope(stableId: string, overrides: Record<string, un
     recordType: "patient" as const,
     record: {
       id: stableId,
-      last4: "S0001",
+      last4: "0001",
       riskLevel: "low" as const,
       displayKey: "SYNTHETIC S0001",
       createdAt: "2026-06-01T10:00:00.000Z",
@@ -233,6 +233,7 @@ describe("patient web write routes — create/update/delete round-trip", () => {
     const { patients } = listRes.json();
     expect(patients).toHaveLength(1);
     expect(patients[0].sync.stableId).toBe(id);
+    expect(patients[0].record.last4).toBe("0001");
   });
 
   it("PUT updates patient and bumps syncVersion when baseSyncVersion matches", async () => {
@@ -253,7 +254,7 @@ describe("patient web write routes — create/update/delete round-trip", () => {
       ...syntheticPatientEnvelope(id),
       record: {
         id,
-        last4: "S0002",
+        last4: "0002",
         riskLevel: "high" as const,
         displayKey: "UPDATED S0002",
         createdAt: "2026-06-01T10:00:00.000Z",
@@ -285,8 +286,50 @@ describe("patient web write routes — create/update/delete round-trip", () => {
     expect(updated.sync.syncVersion).toBe(2);
     expect(updated.sync.baseSyncVersion).toBe(1);
     expect(updated.record.riskLevel).toBe("high");
-    expect(updated.record.last4).toBe("S0002");
+    expect(updated.record.last4).toBe("0002");
   });
+
+  it.each(["000", "00000", "TEST", "    ", "00 1", " 0001 ", "0001\n", "\uFF10\uFF10\uFF10\uFF11", "0000000000"])(
+    "rejects web patient last4 %j before POST or PUT writes",
+    async (last4) => {
+      const store = new MemoryCaseStore();
+      const app = buildApp({ config: testConfig({ patientSyncEnabled: true }), store });
+      const id = patientId("25");
+      const valid = syntheticPatientEnvelope(id);
+      const invalid = { ...valid, record: { ...valid.record, last4 } };
+
+      const createRejected = await app.inject({
+        method: "POST",
+        url: "/v1/sync/patients",
+        headers: operatorHeaders,
+        payload: invalid
+      });
+      expect(createRejected.statusCode).toBe(400);
+      expect(createRejected.json()).toEqual({ error: "invalid_body" });
+      expect(await store.getPatient(id)).toBeNull();
+      expect(await store.listAuditEvents(id)).toHaveLength(0);
+
+      const created = await app.inject({
+        method: "POST",
+        url: "/v1/sync/patients",
+        headers: operatorHeaders,
+        payload: valid
+      });
+      expect(created.statusCode).toBe(201);
+      const saved = await store.getPatient(id);
+
+      const updateRejected = await app.inject({
+        method: "PUT",
+        url: `/v1/sync/patients/${id}`,
+        headers: operatorHeaders,
+        payload: { ...invalid, sync: { ...invalid.sync, baseSyncVersion: 1 } }
+      });
+      expect(updateRejected.statusCode).toBe(400);
+      expect(updateRejected.json()).toEqual({ error: "invalid_body" });
+      expect(await store.getPatient(id)).toEqual(saved);
+      expect(await store.listAuditEvents(id)).toHaveLength(1);
+    }
+  );
 
   it("PUT with stale baseSyncVersion returns 409 sync conflict", async () => {
     const store = new MemoryCaseStore();
@@ -447,7 +490,7 @@ describe("patient web write routes — create/update/delete round-trip", () => {
       ...syntheticPatientEnvelope(id),
       record: {
         id,
-        last4: "S0001",
+        last4: "0001",
         riskLevel: "low" as const,
         displayKey: "SYNTHETIC S0001",
         fullName: "SENSITIVE PHI NAME",

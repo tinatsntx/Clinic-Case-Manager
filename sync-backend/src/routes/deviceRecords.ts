@@ -10,7 +10,7 @@ import { PatientService, NotFoundError as PatientNotFoundError, SyncConflictErro
 import { TaskItemService, NotFoundError as TaskItemNotFoundError, SyncConflictError as TaskItemSyncConflictError } from "../services/taskItemService";
 import { doctorContactBatchSchema } from "../validation/doctorContact";
 import { operationalAssetBatchSchema } from "../validation/operationalAsset";
-import { patientBatchSchema, patientEnvelopeSchema, type PatientEnvelope } from "../validation/patient";
+import { patientBatchSchema, patientEnvelopeSchema, patientRecordSchema, type PatientEnvelope } from "../validation/patient";
 import { pendingReviewBatchSchema, pendingReviewResolutionRequestSchema } from "../validation/pendingReview";
 import { taskItemBatchSchema, taskItemEnvelopeSchema } from "../validation/taskItem";
 
@@ -21,6 +21,10 @@ const acknowledgeBodySchema = z
   .strict();
 
 const stableIdParamsSchema = z.object({ stableId: z.string().guid() }).strict();
+
+const webPatientEnvelopeSchema = patientEnvelopeSchema.safeExtend({
+  record: patientRecordSchema.extend({ last4: z.string().regex(/^[0-9]{4}$/u) })
+});
 
 async function disabled(_request: FastifyRequest, reply: FastifyReply) {
   return reply.code(404).send({ error: "not_found" });
@@ -337,7 +341,7 @@ export function registerDeviceRecordRoutes(
       preHandler: requireRole(config, "operator")
     },
     async (request, reply) => {
-      const parsed = patientEnvelopeSchema.safeParse(request.body);
+      const parsed = webPatientEnvelopeSchema.safeParse(request.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: "invalid_body" });
       }
@@ -374,7 +378,7 @@ export function registerDeviceRecordRoutes(
       if (!paramsParsed.success) {
         return reply.code(400).send({ error: "invalid_params" });
       }
-      const parsed = patientEnvelopeSchema.safeParse(request.body);
+      const parsed = webPatientEnvelopeSchema.safeParse(request.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: "invalid_body" });
       }

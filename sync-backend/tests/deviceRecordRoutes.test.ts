@@ -570,7 +570,7 @@ describe("patient sync routes (enabled)", () => {
     expect(response.statusCode).toBe(403);
   });
 
-  it("accepts a valid patient batch as operator", async () => {
+  it("accepts a legacy non-four-digit last4 in a phone patient batch", async () => {
     const store = new MemoryCaseStore();
     const app = buildApp({ config: testConfig({ patientSyncEnabled: true }), store });
     const response = await app.inject({
@@ -586,6 +586,7 @@ describe("patient sync routes (enabled)", () => {
       conflicts: [],
       rejected: []
     });
+    expect((await store.getPatient(syntheticPatientEnvelope().sync.stableId))?.record.last4).toBe("S0000");
   });
 
   it("accepts identical patient content at the current base as unchanged", async () => {

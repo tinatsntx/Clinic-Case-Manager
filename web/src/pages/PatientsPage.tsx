@@ -1,11 +1,13 @@
 import { AlertTriangle, ArrowLeft, RefreshCw, Save, Search, Trash2, UserPlus, Users } from "lucide-react";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
 import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
 import { ApiError, deviceWriteConflict, type ApiClient, type DeviceWriteConflict } from "../api/client";
 import { RecordConflictActions } from "../components/RecordConflictActions";
 import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope, PatientEnvelope, PatientRecord, TaskItemEnvelope } from "../types";
 import { FailureMessage, staffFailure, SupportReference, type SupportDetails, type StaffFailure } from "../components/SupportReference";
+
+const patientLast4Pattern = /^[0-9]{4}$/u;
 
 type RiskFilter = "all" | "low" | "medium" | "high";
 export type PatientListLoadStatus = "idle" | "ready" | "empty" | "disabled" | "error";
@@ -368,6 +370,8 @@ export function PatientsPage({
   // Create / edit form state
   const [formDisplayKey, setFormDisplayKey] = useState("");
   const [formLast4, setFormLast4] = useState("");
+  const last4ErrorId = useId();
+  const validLast4 = patientLast4Pattern.test(formLast4);
   const [formRiskLevel, setFormRiskLevel] = useState("low");
   const canManagePatientRows = canEdit && !caseDerived;
   const canArchivePatientRows = canArchive && !caseDerived;
@@ -450,7 +454,7 @@ export function PatientsPage({
 
   function openEdit(patient: PatientEnvelope) {
     setFormDisplayKey(patient.record.displayKey);
-    setFormLast4(patient.record.last4);
+    setFormLast4(patientLast4Pattern.test(patient.record.last4) ? patient.record.last4 : "");
     setFormRiskLevel(patient.record.riskLevel);
     setConflictMsg(null);
     setErrorMsg(null);
@@ -475,8 +479,7 @@ export function PatientsPage({
   async function handleCreate() {
     if (!ownsScope() || saving) return;
     const dk = formDisplayKey.trim();
-    const l4 = formLast4.trim();
-    if (!dk || !l4) return;
+    if (!dk || !validLast4) return;
     setSaving(true);
     setConflictMsg(null);
     setErrorMsg(null);
@@ -484,7 +487,7 @@ export function PatientsPage({
     const record: PatientRecord = {
       id: crypto.randomUUID(),
       displayKey: dk,
-      last4: l4,
+      last4: formLast4,
       riskLevel: formRiskLevel,
       createdAt: now,
       updatedAt: now
@@ -514,8 +517,7 @@ export function PatientsPage({
   async function handleEdit() {
     if (!ownsScope() || saving || !editBase || editConflict) return;
     const dk = formDisplayKey.trim();
-    const l4 = formLast4.trim();
-    if (!dk || !l4) return;
+    if (!dk || !validLast4) return;
     setSaving(true);
     setConflictMsg(null);
     setErrorMsg(null);
@@ -523,7 +525,7 @@ export function PatientsPage({
     const record: PatientRecord = {
       ...editBase.record,
       displayKey: dk,
-      last4: l4,
+      last4: formLast4,
       riskLevel: formRiskLevel,
       updatedAt: now
     };
@@ -770,15 +772,21 @@ export function PatientsPage({
                 placeholder="LAST, I0000"
               />
             </label>
-            <label>
-              Last 4
-              <input
-                value={formLast4}
-                onChange={(e) => setFormLast4(e.target.value)}
-                placeholder="0000"
-                maxLength={4}
-              />
-            </label>
+            <div>
+              <label>
+                Last 4
+                <input
+                  value={formLast4}
+                  onChange={(e) => setFormLast4(e.target.value)}
+                  placeholder="0000"
+                  inputMode="numeric"
+                  maxLength={4}
+                  aria-invalid={!validLast4}
+                  aria-describedby={validLast4 ? undefined : last4ErrorId}
+                />
+              </label>
+              {!validLast4 ? <small id={last4ErrorId}>Enter exactly four digits.</small> : null}
+            </div>
             <label>
               Risk Level
               <select value={formRiskLevel} onChange={(e) => setFormRiskLevel(e.target.value)}>
@@ -802,7 +810,7 @@ export function PatientsPage({
             </button>
             <button
               className="primary-button"
-              disabled={saving || editConflict !== null || !formDisplayKey.trim() || !formLast4.trim()}
+              disabled={saving || editConflict !== null || !formDisplayKey.trim() || !validLast4}
               onClick={showCreate ? handleCreate : handleEdit}
             >
               <Save size={16} /> {saving ? "Saving..." : "Save"}

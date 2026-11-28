@@ -64,6 +64,30 @@ final class Patient: Identifiable {
         set { risk = newValue.rawValue }
     }
 
+    func updateDisplayIdentity(firstName: String? = nil, lastName: String? = nil, last4: String? = nil) {
+        let first = firstName ?? self.firstName
+        let last = lastName ?? self.lastName
+        let suffix = last4 ?? self.last4
+        guard first != self.firstName || last != self.lastName || suffix != self.last4 else { return }
+        self.firstName = first
+        self.lastName = last
+        self.last4 = suffix
+        clinicDisplayKey = nil
+    }
+
+    func deleteFromPhone(in context: ModelContext) throws {
+        let tasks = try context.fetch(FetchDescriptor<TaskItem>())
+        let notes = try context.fetch(FetchDescriptor<CaseNote>())
+        let appointments = try context.fetch(FetchDescriptor<Appointment>())
+        let labRows = try context.fetch(FetchDescriptor<LabWorkLog>())
+        // Keep task and patient sidecar entries so the next pull can hold the deletions.
+        for task in tasks where task.patientID == id { context.delete(task) }
+        for note in notes where note.patientID == id { context.delete(note) }
+        for appointment in appointments where appointment.patientID == id { context.delete(appointment) }
+        for row in labRows where row.patientRecordID == id { row.patientRecordID = nil }
+        context.delete(self)
+    }
+
     var displayLabel: String {
         if let clinicDisplayKey { return clinicDisplayKey }
         let last = lastName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()

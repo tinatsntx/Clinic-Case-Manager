@@ -28,10 +28,12 @@ enum Seed {
         do {
             let patients = try context.fetch(FetchDescriptor<Patient>())
             for patient in patients {
-                patient.lastName = patient.lastName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
                 let initial = patient.firstName.trimmingCharacters(in: .whitespacesAndNewlines).first.map { String($0).uppercased() } ?? ""
-                patient.firstName = initial
-                patient.last4 = String(patient.last4.filter(\.isNumber).prefix(4))
+                patient.updateDisplayIdentity(
+                    firstName: initial,
+                    lastName: patient.lastName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+                    last4: String(patient.last4.filter(\.isNumber).prefix(4))
+                )
 
                 patient.phone = nil
                 patient.email = nil

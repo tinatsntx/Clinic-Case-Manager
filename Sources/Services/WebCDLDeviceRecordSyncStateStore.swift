@@ -48,6 +48,8 @@ struct WebCDLDeviceRecordSyncState: Codable, Equatable {
         var needsFullPull: PullReason?
         var reviewedServerFingerprint: String?
         var reviewedLocalFingerprint: String?
+        // The known clinic version when a previously tracked record disappeared from the phone.
+        var localDeletionBaseSyncVersion: Int?
     }
 
     private var records: [String: [String: Entry]] = [:]
@@ -63,7 +65,7 @@ struct WebCDLDeviceRecordSyncState: Codable, Equatable {
 
     func pushBase(for type: WebCDLDeviceRecordType, stableId: String, fingerprint: String) -> Int? {
         guard let entry = self[type, stableId],
-              entry.needsReview == nil, entry.needsFullPull == nil,
+              entry.needsReview == nil, entry.needsFullPull == nil, entry.localDeletionBaseSyncVersion == nil,
               let version = entry.serverSyncVersion, version >= 0 else { return nil }
         if entry.acceptedBaseline == Entry.Baseline(syncVersion: version, fingerprint: fingerprint) {
             return nil

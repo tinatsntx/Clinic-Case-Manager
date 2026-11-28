@@ -105,7 +105,7 @@ enum PatientCaseLinker {
         if let existing = matches.first {
             let before = (
                 firstName: existing.firstName, lastName: existing.lastName,
-                last4: existing.last4, updatedAt: existing.updatedAt
+                last4: existing.last4, clinicDisplayKey: existing.clinicDisplayKey, updatedAt: existing.updatedAt
             )
             let initial = c.firstInitial.prefix(1).uppercased()
             let existingInitial = String(before.firstName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased()
@@ -114,14 +114,13 @@ enum PatientCaseLinker {
             guard firstName != before.firstName || c.lastName != before.lastName || c.last4 != before.last4 else {
                 return (existing, nil)
             }
-            if firstName != before.firstName { existing.firstName = firstName }
-            if c.lastName != before.lastName { existing.lastName = c.lastName }
-            if c.last4 != before.last4 { existing.last4 = c.last4 }
+            existing.updateDisplayIdentity(firstName: firstName, lastName: c.lastName, last4: c.last4)
             existing.updatedAt = .now
             return (existing, {
                 existing.firstName = before.firstName
                 existing.lastName = before.lastName
                 existing.last4 = before.last4
+                existing.clinicDisplayKey = before.clinicDisplayKey
                 existing.updatedAt = before.updatedAt
             })
         }

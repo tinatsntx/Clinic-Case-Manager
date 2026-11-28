@@ -83,7 +83,6 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         let localPatient = try XCTUnwrap(fixture.context.fetch(FetchDescriptor<Patient>()).first)
         let localTask = try XCTUnwrap(fixture.context.fetch(FetchDescriptor<TaskItem>()).first)
         let localAsset = try XCTUnwrap(fixture.context.fetch(FetchDescriptor<OperationalAsset>()).first)
-        localPatient.firstName = "Fixture"
         localPatient.email = "local@example.test"
         localTask.title = "Local synthetic title"
         localAsset.notes = "Local synthetic note"
@@ -97,12 +96,101 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
 
         XCTAssertEqual(localPatient.riskLevel, .low)
         XCTAssertEqual(localPatient.displayLabel, "FIXTURE F 0101")
-        XCTAssertEqual(localPatient.firstName, "Fixture")
+        XCTAssertEqual(localPatient.firstName, "")
         XCTAssertEqual(localPatient.email, "local@example.test")
         XCTAssertEqual(localTask.taskStatus, .completed)
         XCTAssertEqual(localTask.title, "Local synthetic title")
         XCTAssertEqual(localAsset.name, "Synthetic camera")
         XCTAssertEqual(localAsset.notes, "Local synthetic note")
+    }
+
+    func testPhoneIdentityEditsReplacePulledKeyAndMatchingPullRestoresIt() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let local = Patient(id: patientID, firstName: "S", lastName: "Synthetic", last4: "0101", risk: .high)
+        fixture.context.insert(local)
+        let formatter = WebCDLDeviceRecordPushService.isoFormatter()
+        let edits: [(String, String, (Patient) -> Void)] = [
+            ("FIXTURE S 0101", "0101", { $0.updateDisplayIdentity(lastName: "Fixture") }),
+            ("FIXTURE R 0101", "0101", { $0.updateDisplayIdentity(firstName: "R") }),
+            ("FIXTURE R 0202", "0202", { $0.updateDisplayIdentity(last4: "0202") })
+        ]
+        try await fixture.refresh([list("patients", [patient(version: 1)]), (404, "{}"), (404, "{}")])
+        XCTAssertEqual(local.clinicDisplayKey, "SYNTHETIC S 0101")
+        XCTAssertEqual(local.displayLabel, "SYNTHETIC S 0101")
+
+        for (index, (label, last4, edit)) in edits.enumerated() {
+            edit(local)
+            XCTAssertNil(local.clinicDisplayKey)
+            XCTAssertEqual(local.displayLabel, label)
+            let projected = WebCDLDeviceRecordPushService.projection(of: local, formatter: formatter)
+            XCTAssertEqual(projected.displayKey, label)
+            XCTAssertEqual(projected.last4, last4)
+
+            let reply = try list("patients", [patient(version: index + 2, displayKey: label, last4: last4)])
+            try await fixture.refresh([reply, (404, "{}"), (404, "{}")])
+            XCTAssertEqual(local.clinicDisplayKey, label)
+        }
+    }
+
+    func testTrackedHardDeletesAreHeldAndNeverSeenRowsStillInsert() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let unrelatedTaskID = UUID()
+        let original = [
+            try list("patients", [patient(version: 1)]),
+            try list("taskItems", [
+                task(version: 2, status: .pending),
+                task(version: 4, status: .pending, id: unrelatedTaskID, patientId: UUID())
+            ]),
+            try list("operationalAssets", [asset(version: 3, name: "Synthetic scanner")])
+        ]
+        try await fixture.refresh(original)
+        let localPatient = try XCTUnwrap(fixture.context.fetch(FetchDescriptor<Patient>()).first)
+        let localAsset = try XCTUnwrap(fixture.context.fetch(FetchDescriptor<OperationalAsset>()).first)
+        let unrelatedTask = try XCTUnwrap(
+            fixture.context.fetch(FetchDescriptor<TaskItem>()).first { $0.id == unrelatedTaskID }
+        )
+        try localPatient.deleteFromPhone(in: fixture.context)
+        fixture.context.delete(unrelatedTask)
+        fixture.context.delete(localAsset)
+        try fixture.context.save()
+
+        let sidecar = fixture.store.deviceRecordStore
+        var state = try sidecar.load()
+        state[.taskItem, unrelatedTaskID.uuidString]?.serverSyncVersion = nil
+        state[.operationalAsset, assetID.uuidString]?.acceptedBaseline = nil
+        try sidecar.save(state)
+
+        let newPatientID = UUID()
+        let newTaskID = UUID()
+        let newAssetID = UUID()
+        let updated = [
+            try list("patients", [patient(version: 5), patient(version: 1, id: newPatientID)]),
+            try list("taskItems", [
+                task(version: 6, status: .completed),
+                task(version: 7, status: .completed, id: unrelatedTaskID),
+                task(version: 1, status: .pending, id: newTaskID, patientId: newPatientID)
+            ]),
+            try list("operationalAssets", [
+                asset(version: 8, name: "Synthetic scanner"),
+                asset(version: 1, name: "Synthetic camera", id: newAssetID)
+            ])
+        ]
+        try await fixture.refresh(updated)
+        try await fixture.refresh(updated)
+
+        XCTAssertEqual(try fixture.context.fetch(FetchDescriptor<Patient>()).map(\.id), [newPatientID])
+        XCTAssertEqual(try fixture.context.fetch(FetchDescriptor<TaskItem>()).map(\.id), [newTaskID])
+        XCTAssertEqual(try fixture.context.fetch(FetchDescriptor<OperationalAsset>()).map(\.id), [newAssetID])
+        state = try sidecar.load()
+        for (type, id, version) in [
+            (WebCDLDeviceRecordType.patient, patientID, 1),
+            (.taskItem, taskID, 2), (.operationalAsset, assetID, 3), (.taskItem, unrelatedTaskID, 4)
+        ] {
+            XCTAssertEqual(state[type, id.uuidString]?.localDeletionBaseSyncVersion, version)
+            XCTAssertNil(state.pushBase(for: type, stableId: id.uuidString, fingerprint: "synthetic"))
+        }
     }
 
     func testEditAgainstCurrentBaseAndKeepMineAfterClinicVersionChanges() async throws {
@@ -229,7 +317,11 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
     }
 
     func testFullPullAllowsBaseZeroOnlyForMissingRowsWithoutReview() async throws {
-        for reason in [WebCDLDeviceRecordSyncState.Entry.PullReason.unknownBaseVersion, .unconfirmedBatch] {
+        let cases: [(WebCDLDeviceRecordSyncState.Entry.PullReason, Int?, Int?)] = [
+            (.unknownBaseVersion, 1, 0), (.unconfirmedBatch, nil, 0),
+            (.unconfirmedBatch, 0, 0), (.unconfirmedBatch, 1, nil)
+        ]
+        for (reason, priorVersion, expectedBase) in cases {
             let fixture = try Fixture()
             defer { fixture.cleanup() }
             let local = try await seedTask(in: fixture)
@@ -238,15 +330,20 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
             var state = try sidecar.load()
             var held = try XCTUnwrap(state[.taskItem, taskID.uuidString])
             held.needsFullPull = reason
+            held.serverSyncVersion = priorVersion
             state[.taskItem, taskID.uuidString] = held
             try sidecar.save(state)
 
             try await fixture.refresh([(404, "{}"), list("taskItems", []), (404, "{}")])
 
             let cleared = try sidecar.load()
-            XCTAssertEqual(cleared[.taskItem, taskID.uuidString]?.serverSyncVersion, 0)
             XCTAssertNil(cleared[.taskItem, taskID.uuidString]?.needsFullPull)
-            XCTAssertEqual(pushBase(for: local, state: cleared), 0)
+            XCTAssertEqual(pushBase(for: local, state: cleared), expectedBase)
+            if expectedBase == nil {
+                XCTAssertEqual(cleared[.taskItem, taskID.uuidString]?.needsReview?.conflictingFields, ["deletedAt"])
+            } else {
+                XCTAssertNil(cleared[.taskItem, taskID.uuidString]?.needsReview)
+            }
 
             held.needsReview = .init(code: .backendDeleted, clientBaseSyncVersion: 1, conflictingFields: ["deletedAt"])
             state[.taskItem, taskID.uuidString] = held
@@ -273,6 +370,146 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         XCTAssertEqual(state[.taskItem, taskID.uuidString]?.needsReview?.conflictingFields, ["deletedAt"])
         XCTAssertNil(pushBase(for: local, state: state))
         XCTAssertEqual(local.taskStatus, .completed)
+    }
+
+    func testRemoveServerDeletedPatientFollowsThePhoneDeleteRule() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let liveTasks = try list("taskItems", [task(version: 2, status: .pending)])
+        try await fixture.refresh([list("patients", [patient(version: 1)]), liveTasks, (404, "{}")])
+        let local = try XCTUnwrap(fixture.context.fetch(FetchDescriptor<Patient>()).first)
+        fixture.context.insert(CaseNote(patientID: patientID, text: "Synthetic note"))
+        fixture.context.insert(Appointment(patientID: patientID, startsAt: .now))
+        let labRow = LabWorkLog(doctorName: "Synthetic", patientDisplayKey: "SYNTHETIC S 0101",
+                               patientRecordID: patientID, taskTypeKeys: [])
+        fixture.context.insert(labRow)
+        let missing = try list("patients", [])
+        try await fixture.refresh([missing, liveTasks, (404, "{}")])
+        let sidecar = fixture.store.deviceRecordStore
+        let reviewed = try XCTUnwrap(sidecar.load()[.patient, patientID.uuidString])
+        let formatter = WebCDLDeviceRecordPushService.isoFormatter()
+        let record = WebCDLPatientRecord.projection(of: local, formatter: formatter)
+        let fingerprint = try XCTUnwrap(record.projectionFingerprint())
+        let client = try WebCDLSyncClient(
+            httpClient: FakeWebCDLSyncHTTPClient(responses: [missing]), authTokenProvider: { "synthetic-token" }
+        )
+
+        let removed = try await WebCDLDeviceRecordPullService.resolveDeleted(
+            .removeFromPhone, stableId: patientID, reviewed: reviewed, reviewedLocalFingerprint: fingerprint,
+            fetch: client.fetchPatients, store: fixture.store, in: fixture.context
+        )
+
+        XCTAssertTrue(removed)
+        XCTAssertNil(try sidecar.load()[.patient, patientID.uuidString])
+        XCTAssertTrue(try fixture.context.fetch(FetchDescriptor<Patient>()).isEmpty)
+        XCTAssertTrue(try fixture.context.fetch(FetchDescriptor<TaskItem>()).isEmpty)
+        XCTAssertTrue(try fixture.context.fetch(FetchDescriptor<CaseNote>()).isEmpty)
+        XCTAssertTrue(try fixture.context.fetch(FetchDescriptor<Appointment>()).isEmpty)
+        XCTAssertNil(labRow.patientRecordID)
+
+        try await fixture.refresh([missing, liveTasks, (404, "{}")])
+        XCTAssertTrue(try fixture.context.fetch(FetchDescriptor<TaskItem>()).isEmpty)
+        XCTAssertEqual(try sidecar.load()[.taskItem, taskID.uuidString]?.localDeletionBaseSyncVersion, 2)
+    }
+
+    func testKeepBackendDeletedTaskAsNewRejectsStaleChoices() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let local = try await seedTask(in: fixture)
+        local.title = "Edited synthetic title"
+        local.taskStatus = .completed
+        let sidecar = fixture.store.deviceRecordStore
+        var state = try sidecar.load()
+        var entry = try XCTUnwrap(state[.taskItem, taskID.uuidString])
+        entry.serverSyncVersion = 2
+        entry.needsReview = .init(code: .backendDeleted, clientBaseSyncVersion: 1, conflictingFields: ["deletedAt"])
+        state[.taskItem, taskID.uuidString] = entry
+        try sidecar.save(state)
+        let formatter = WebCDLDeviceRecordPushService.isoFormatter()
+        let record = WebCDLTaskItemRecord.projection(of: local, formatter: formatter)
+        let fingerprint = try XCTUnwrap(record.projectionFingerprint())
+        let missing = try list("taskItems", [])
+        let live = try list("taskItems", [task(version: 3, status: .inProgress)])
+        let http = FakeWebCDLSyncHTTPClient(responses: [live, live, missing])
+        let client = try WebCDLSyncClient(httpClient: http, authTokenProvider: { "synthetic-token" })
+
+        for choice in [WebCDLDeviceRecordPullService.DeletedResolution.keepOnPhoneAsNew, .removeFromPhone] {
+            let stale = try await WebCDLDeviceRecordPullService.resolveDeleted(
+                choice, stableId: taskID, reviewed: entry, reviewedLocalFingerprint: fingerprint,
+                fetch: client.fetchTaskItems, store: fixture.store, in: fixture.context
+            )
+            XCTAssertFalse(stale)
+            XCTAssertEqual(local.id, taskID)
+            XCTAssertEqual(try sidecar.load(), state)
+        }
+
+        local.taskStatus = .canceled
+        let staleLocal = try await WebCDLDeviceRecordPullService.resolveDeleted(
+            .removeFromPhone, stableId: taskID, reviewed: entry, reviewedLocalFingerprint: fingerprint,
+            fetch: client.fetchTaskItems, store: fixture.store, in: fixture.context
+        )
+        XCTAssertFalse(staleLocal)
+        XCTAssertEqual(http.requests.count, 2)
+        local.taskStatus = .completed
+
+        let kept = try await WebCDLDeviceRecordPullService.resolveDeleted(
+            .keepOnPhoneAsNew, stableId: taskID, reviewed: entry, reviewedLocalFingerprint: fingerprint,
+            fetch: client.fetchTaskItems, store: fixture.store, in: fixture.context
+        )
+        XCTAssertTrue(kept)
+        XCTAssertNotEqual(local.id, taskID)
+        XCTAssertEqual(local.title, "Edited synthetic title")
+        XCTAssertEqual(local.taskStatus, .completed)
+        XCTAssertEqual(local.patientID, patientID)
+        XCTAssertTrue(try sidecar.load().entries(for: .taskItem).isEmpty)
+        XCTAssertEqual(try fixture.context.fetch(FetchDescriptor<TaskItem>()).map(\.id), [local.id])
+
+        try await fixture.refresh([(404, "{}"), missing, (404, "{}")])
+        XCTAssertEqual(pushBase(for: local, state: try sidecar.load()), 0)
+    }
+
+    func testKeepingServerDeletedPatientAsNewPreservesPhoneLinks() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let liveTasks = try list("taskItems", [task(version: 2, status: .pending)])
+        try await fixture.refresh([list("patients", [patient(version: 1)]), liveTasks, (404, "{}")])
+        let local = try XCTUnwrap(fixture.context.fetch(FetchDescriptor<Patient>()).first)
+        let localTask = try XCTUnwrap(fixture.context.fetch(FetchDescriptor<TaskItem>()).first)
+        let localCase = CaseRecord(patientID: patientID, title: "Synthetic case")
+        let localNote = CaseNote(patientID: patientID, text: "Synthetic note")
+        let appointment = Appointment(patientID: patientID, startsAt: .now)
+        let labRow = LabWorkLog(doctorName: "Synthetic", patientDisplayKey: "SYNTHETIC S 0101",
+                               patientRecordID: patientID, taskTypeKeys: [])
+        fixture.context.insert(localCase)
+        fixture.context.insert(localNote)
+        fixture.context.insert(appointment)
+        fixture.context.insert(labRow)
+        local.updateDisplayIdentity(lastName: "Fixture")
+        let missing = try list("patients", [])
+        try await fixture.refresh([missing, liveTasks, (404, "{}")])
+        let sidecar = fixture.store.deviceRecordStore
+        let reviewed = try XCTUnwrap(sidecar.load()[.patient, patientID.uuidString])
+        let formatter = WebCDLDeviceRecordPushService.isoFormatter()
+        let record = WebCDLPatientRecord.projection(of: local, formatter: formatter)
+        let fingerprint = try XCTUnwrap(record.projectionFingerprint())
+        let client = try WebCDLSyncClient(
+            httpClient: FakeWebCDLSyncHTTPClient(responses: [missing]), authTokenProvider: { "synthetic-token" }
+        )
+
+        let kept = try await WebCDLDeviceRecordPullService.resolveDeleted(
+            .keepOnPhoneAsNew, stableId: patientID, reviewed: reviewed, reviewedLocalFingerprint: fingerprint,
+            fetch: client.fetchPatients, store: fixture.store, in: fixture.context
+        )
+
+        XCTAssertTrue(kept)
+        XCTAssertNotEqual(local.id, patientID)
+        XCTAssertEqual(local.displayLabel, "FIXTURE 0101")
+        XCTAssertEqual(localTask.patientID, local.id)
+        XCTAssertEqual(localCase.patientID, local.id)
+        XCTAssertEqual(localNote.patientID, local.id)
+        XCTAssertEqual(appointment.patientID, local.id)
+        XCTAssertEqual(labRow.patientRecordID, local.id)
+        XCTAssertTrue(try sidecar.load().entries(for: .patient).isEmpty)
     }
 
     func testA404ForEachTypePreservesSidecarAndDoesNotConfirmAbsence() async throws {
@@ -333,23 +570,28 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         )
     }
 
-    private func patient(version: Int, risk: String = "high", displayKey: String = "SYNTHETIC S 0101", id: UUID? = nil) -> [String: Any] {
+    private func patient(
+        version: Int, risk: String = "high", displayKey: String = "SYNTHETIC S 0101",
+        last4: String = "0101", id: UUID? = nil
+    ) -> [String: Any] {
         row(.patient, id: id ?? patientID, version: version, fields: [
-            "displayKey": displayKey, "last4": "0101", "riskLevel": risk,
+            "displayKey": displayKey, "last4": last4, "riskLevel": risk,
             "firstName": "Ignored", "lastName": "Ignored", "email": "ignored@example.test",
             "phone": "ignored", "dateOfBirth": time, "insurance": "ignored"
         ])
     }
 
-    private func task(version: Int, status: TaskStatus, dueDate: String? = nil) -> [String: Any] {
-        row(.taskItem, id: taskID, version: version, fields: [
-            "patientId": patientID.uuidString, "status": status.rawValue,
+    private func task(
+        version: Int, status: TaskStatus, dueDate: String? = nil, id: UUID? = nil, patientId: UUID? = nil
+    ) -> [String: Any] {
+        row(.taskItem, id: id ?? taskID, version: version, fields: [
+            "patientId": (patientId ?? patientID).uuidString, "status": status.rawValue,
             "dueDate": dueDate as Any? ?? NSNull(), "title": "Ignored free text"
         ])
     }
 
-    private func asset(version: Int, name: String) -> [String: Any] {
-        row(.operationalAsset, id: assetID, version: version, fields: [
+    private func asset(version: Int, name: String, id: UUID? = nil) -> [String: Any] {
+        row(.operationalAsset, id: id ?? assetID, version: version, fields: [
             "name": name, "categoryKey": "scanner", "statusKey": "active", "repeatedIssueCount": 0,
             "installedAt": time, "notes": "Ignored free text", "internalOwner": "Ignored"
         ])
@@ -385,6 +627,7 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
             defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
             container = try ModelContainer(
                 for: Patient.self, TaskItem.self, OperationalAsset.self,
+                CaseRecord.self, CaseNote.self, Appointment.self, LabWorkLog.self,
                 configurations: ModelConfiguration(isStoredInMemoryOnly: true)
             )
             context = container.mainContext

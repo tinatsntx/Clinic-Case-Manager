@@ -256,19 +256,12 @@ struct PatientDetailView: View {
     }
 
     private func deletePatient() {
-        for task in allTasks where task.patientID == patient.id {
-            modelContext.delete(task)
+        do {
+            try patient.deleteFromPhone(in: modelContext)
+        } catch {
+            detailAlertMessage = "Failed to delete patient: \(error.localizedDescription)"
+            return
         }
-        for note in allNotes where note.patientID == patient.id {
-            modelContext.delete(note)
-        }
-        for appt in allAppts where appt.patientID == patient.id {
-            modelContext.delete(appt)
-        }
-        for labRow in allLabWork where labRow.patientRecordID == patient.id {
-            labRow.patientRecordID = nil
-        }
-        modelContext.delete(patient)
         if persist("Failed to delete patient") {
             dismiss()
         }
@@ -427,34 +420,39 @@ struct TaskRow: View {
 struct EditPatientView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
-    @Bindable var patient: Patient
+    let patient: Patient
+    @State private var original: Fields
+    @State private var draft: Fields
     @State private var editSaveErrorMessage: String?
+
+    init(patient: Patient) {
+        self.patient = patient
+        let fields = Fields(patient)
+        _original = State(initialValue: fields)
+        _draft = State(initialValue: fields)
+    }
 
     var body: some View {
         Form {
             Section("Identity") {
-                TextField("Last name", text: $patient.lastName)
+                TextField("Last name", text: $draft.lastName)
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
-                TextField("First initial", text: $patient.firstName)
+                TextField("First initial", text: $draft.firstName)
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
-                    .onChange(of: patient.firstName) { _, newValue in
-                        let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                        patient.firstName = trimmed.first.map { String($0).uppercased() } ?? ""
+                    .onChange(of: draft.firstName) { _, value in
+                        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                        draft.firstName = trimmed.first.map { String($0).uppercased() } ?? ""
                     }
-                TextField("DoD ID last4", text: $patient.last4)
+                TextField("DoD ID last4", text: $draft.last4)
                     .keyboardType(.numberPad)
-                    .onChange(of: patient.last4) { _, newValue in
-                        let digitsOnly = newValue.filter(\.isNumber)
-                        patient.last4 = String(digitsOnly.prefix(4))
+                    .onChange(of: draft.last4) { _, value in
+                        draft.last4 = String(value.filter(\.isNumber).prefix(4))
                     }
             }
             Section("Risk") {
-                Picker("Risk level", selection: Binding(
-                    get: { patient.riskLevel },
-                    set: { patient.riskLevel = $0 }
-                )) {
+                Picker("Risk level", selection: $draft.risk) {
                     ForEach(RiskLevel.allCases) { level in
                         Text(level.rawValue.capitalized).tag(level)
                     }
@@ -467,7 +465,7 @@ struct EditPatientView: View {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
-                    sanitize(patient: patient)
+                    guard applyEdits() else { return }
                     do {
                         try modelContext.save()
                         dismiss()
@@ -475,11 +473,8 @@ struct EditPatientView: View {
                         editSaveErrorMessage = error.localizedDescription
                     }
                 }
-                .disabled(patient.firstName.isEmpty || patient.lastName.isEmpty || patient.last4.count != 4)
+                .disabled(!canSave)
             }
-        }
-        .onAppear {
-            sanitize(patient: patient)
         }
         .alert("Couldn’t save patient", isPresented: Binding(
             get: { editSaveErrorMessage != nil },
@@ -491,15 +486,54 @@ struct EditPatientView: View {
         }
     }
 
-    private func sanitize(patient: Patient) {
-        patient.lastName = patient.lastName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let trimmedInitial = patient.firstName.trimmingCharacters(in: .whitespacesAndNewlines)
-        patient.firstName = trimmedInitial.first.map { String($0).uppercased() } ?? ""
-        patient.last4 = String(patient.last4.filter(\.isNumber).prefix(4))
+    private var canSave: Bool {
+        // A clinic pull supplies a display key and last4 without separate name fields.
+        let hasFirstName = !draft.firstName.isEmpty || original.firstName.isEmpty
+        let hasLastName = !draft.lastName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || original.lastName.isEmpty
+        return hasFirstName && hasLastName && draft.last4.count == 4
+    }
 
+    private func applyEdits() -> Bool {
+        let firstName = draft.firstName == original.firstName ? nil : draft.firstName
+        let lastName = draft.lastName == original.lastName ? nil :
+            draft.lastName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let last4 = draft.last4 == original.last4 ? nil : draft.last4
+        let risk = draft.risk == original.risk ? nil : draft.risk
+        let current = Fields(patient)
+        let editingIdentity = firstName != nil || lastName != nil || last4 != nil
+
+        guard !editingIdentity || current.clinicDisplayKey == original.clinicDisplayKey || current.clinicDisplayKey == nil,
+              firstName == nil || current.firstName == original.firstName || current.firstName == firstName,
+              lastName == nil || current.lastName == original.lastName || current.lastName == lastName,
+              last4 == nil || current.last4 == original.last4 || current.last4 == last4,
+              risk == nil || current.risk == original.risk || current.risk == risk else {
+            editSaveErrorMessage = "The patient changed while you were editing. Reopen the editor to review the current values."
+            return false
+        }
+
+        patient.updateDisplayIdentity(firstName: firstName, lastName: lastName, last4: last4)
+        if let risk { patient.riskLevel = risk }
+        patient.updatedAt = .now
         patient.phone = nil
         patient.email = nil
         patient.insurance = nil
         patient.dateOfBirth = Date(timeIntervalSince1970: 0)
+        return true
+    }
+
+    private struct Fields {
+        var firstName: String
+        var lastName: String
+        var last4: String
+        var risk: RiskLevel
+        let clinicDisplayKey: String?
+
+        init(_ patient: Patient) {
+            firstName = patient.firstName
+            lastName = patient.lastName
+            last4 = patient.last4
+            risk = patient.riskLevel
+            clinicDisplayKey = patient.clinicDisplayKey
+        }
     }
 }

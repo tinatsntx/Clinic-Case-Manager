@@ -1,3 +1,4 @@
+import Security
 import SwiftData
 import XCTest
 @testable import ClinicCaseManagerAgent
@@ -623,6 +624,24 @@ final class AppBackupServiceTests: XCTestCase {
             let history = try XCTUnwrap(payload["history"] as? [String: [[String: Any]]])
             XCTAssertEqual(history["caseEvents"]?.compactMap { $0["id"] as? String }, corruptCaseLog ? [] : [caseEvent.id.uuidString])
             XCTAssertEqual(history["labEvents"]?.compactMap { $0["id"] as? String }, corruptCaseLog ? [labEvent.id.uuidString] : [])
+
+            if corruptCaseLog {
+                try CDLCaseAuditService.mergeBackupEvents([caseEvent], in: auditDirectory)
+            } else {
+                try LabWorkAuditService.mergeBackupEvents([labEvent], in: auditDirectory)
+            }
+            warnings.removeAll()
+            let recoveredPackage = try AppBackupService.exportBackup(in: source, auditDirectory: auditDirectory) {
+                warnings.append($0)
+            }
+            defer { AppBackupService.cleanupPreparedBackup(at: recoveredPackage) }
+            XCTAssertEqual(warnings, ["Some audit history could not be included in the backup."])
+            let recoveredBytes = try Data(contentsOf: AppBackupService.metadataURL(in: recoveredPackage))
+            XCTAssertNil(recoveredBytes.range(of: corrupt))
+            let recoveredPayload = try XCTUnwrap(JSONSerialization.jsonObject(with: recoveredBytes) as? [String: Any])
+            let recoveredHistory = try XCTUnwrap(recoveredPayload["history"] as? [String: [[String: Any]]])
+            XCTAssertEqual(recoveredHistory["caseEvents"]?.compactMap { $0["id"] as? String }, [caseEvent.id.uuidString])
+            XCTAssertEqual(recoveredHistory["labEvents"]?.compactMap { $0["id"] as? String }, [labEvent.id.uuidString])
         }
     }
 
@@ -841,6 +860,70 @@ final class AppBackupServiceTests: XCTestCase {
         for (key, value) in markers { XCTAssertEqual(defaults.string(forKey: key), value) }
         XCTAssertEqual(stateStore.load(), state)
     }
+
+    #if targetEnvironment(simulator)
+    func testV6PackageExcludesFictionalKeychainCredentials() throws {
+        let bearer = "SYNTHETIC-KEYCHAIN-BEARER-\(UUID())"
+        let password = "SYNTHETIC-KEYCHAIN-PASSWORD-\(UUID())"
+        let access = "SYNTHETIC-OIDC-ACCESS-\(UUID())"
+        let refresh = "SYNTHETIC-OIDC-REFRESH-\(UUID())"
+        let session = WebCDLSyncOIDCTokenSession(
+            accessToken: access, refreshToken: refresh, expiresAt: Date(timeIntervalSince1970: 4_102_444_800),
+            tokenType: "Bearer", scope: nil
+        )
+        let sessionBytes = try WebCDLSyncCoding.makeEncoder().encode(session)
+        let inputs: [(account: String, bytes: Data)] = [
+            ("web-cdl-sync-bearer-token", Data(bearer.utf8)),
+            ("web-cdl-sync-oidc-token-session", sessionBytes),
+            ("synthetic-backup-password-\(UUID())", Data(password.utf8))
+        ]
+        var addedItems: [[String: Any]] = []
+        defer {
+            for query in addedItems { _ = SecItemDelete(query as CFDictionary) }
+        }
+        for input in inputs {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: "com.tinatsntx.cliniccasemanageragent",
+                kSecAttrAccount as String: input.account
+            ]
+            var item = query
+            item[kSecValueData as String] = input.bytes
+            let status = SecItemAdd(item as CFDictionary, nil)
+            if status == errSecDuplicateItem {
+                throw XCTSkip("The simulator already has a credential in this slot.")
+            }
+            if status == errSecMissingEntitlement {
+                throw XCTSkip("This test host lacks access to the simulator Keychain.")
+            }
+            guard status == errSecSuccess else {
+                return XCTFail("Could not seed fictional Keychain credentials (status \(status)).")
+            }
+            addedItems.append(query)
+        }
+        XCTAssertEqual(try WebCDLSyncKeychainTokenStore().loadToken(), bearer)
+        XCTAssertEqual(try WebCDLSyncOIDCKeychainSessionStore().loadSession(), session)
+
+        let auditDirectory = try makeBackupTestDirectory()
+        defer { AppBackupService.cleanupPreparedBackup(at: auditDirectory) }
+        let source = ModelContext(try makeContainer())
+        let package = try AppBackupService.exportBackup(in: source, auditDirectory: auditDirectory)
+        defer { AppBackupService.cleanupPreparedBackup(at: package) }
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: package, includingPropertiesForKeys: [.isRegularFileKey]))
+        let markers = [bearer, password, access, refresh].map { Data($0.utf8) } + [sessionBytes]
+        var scannedMetadata = false
+        for case let url as URL in files {
+            guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { continue }
+            scannedMetadata = scannedMetadata || url == AppBackupService.metadataURL(in: package)
+            let bytes = try Data(contentsOf: url)
+            for marker in markers {
+                XCTAssertNil(bytes.range(of: marker))
+                XCTAssertNil(bytes.range(of: Data(marker.base64EncodedString().utf8)))
+            }
+        }
+        XCTAssertTrue(scannedMetadata)
+    }
+    #endif
 
     private func makeBackupTestDirectory() throws -> URL {
         let directory = FileManager.default.temporaryDirectory

@@ -159,6 +159,10 @@ enum LabWorkAuditService {
         }
     }
 
+    static func hasQuarantinedHistory(in directory: URL) -> Bool {
+        AuditHistoryFile.hasQuarantinedHistory(for: eventsURL(in: directory))
+    }
+
     static func mergeBackupEvents(_ events: [LabWorkAuditEvent], in directory: URL) throws {
         guard !events.isEmpty else { return }
         try queue.sync {

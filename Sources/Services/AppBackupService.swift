@@ -108,7 +108,9 @@ enum AppBackupService {
         let metadataURL = packageURL.appendingPathComponent(metadataFilename, isDirectory: false)
         try data.write(to: metadataURL, options: .atomic)
         completed = true
-        if caseEvents == nil || labEvents == nil {
+        if caseEvents == nil || labEvents == nil ||
+            CDLCaseAuditService.hasQuarantinedHistory(in: auditDirectory) ||
+            LabWorkAuditService.hasQuarantinedHistory(in: auditDirectory) {
             onHistoryWarning("Some audit history could not be included in the backup.")
         }
         return packageURL
@@ -573,7 +575,8 @@ private struct WebImportMetadataPayload: Codable {
     var cdlCases: [CDLCaseRecord]
 }
 
-// Select operational preferences explicitly, independent of connection and credential stores.
+// Select operational preferences explicitly. The export never reads Keychain items,
+// OIDC sessions, token-store values, or Web Sync connection settings.
 private struct BackupSettings: Codable {
     var panColors: [LabDoctorPanColorMapping]?
     var turnaroundRules: CDLTurnaroundPolicyService.BackupSettings?

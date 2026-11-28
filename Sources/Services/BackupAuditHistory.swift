@@ -1,6 +1,16 @@
 import Foundation
 
 enum AuditHistoryFile {
+    static func hasQuarantinedHistory(for url: URL) -> Bool {
+        let names = try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)
+        let prefix = quarantinePrefix(for: url)
+        return names?.contains { $0.hasPrefix(prefix) && $0.hasSuffix(".json") } ?? false
+    }
+
+    private static func quarantinePrefix(for url: URL) -> String {
+        "\(url.deletingPathExtension().lastPathComponent).quarantine-"
+    }
+
     static func read<Event: Decodable>(
         _: Event.Type,
         at url: URL,
@@ -13,9 +23,8 @@ enum AuditHistoryFile {
         } catch {
             guard quarantineUnreadable else { throw error }
             let timestamp = ISO8601DateFormatter().string(from: .now).replacingOccurrences(of: ":", with: "-")
-            let basename = url.deletingPathExtension().lastPathComponent
             let quarantineURL = url.deletingLastPathComponent().appendingPathComponent(
-                "\(basename).quarantine-\(timestamp)-\(UUID().uuidString).json"
+                "\(quarantinePrefix(for: url))\(timestamp)-\(UUID().uuidString).json"
             )
             try FileManager.default.moveItem(at: url, to: quarantineURL)
             return []

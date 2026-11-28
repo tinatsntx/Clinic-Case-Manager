@@ -2,7 +2,7 @@
 
 Ownership: see "Parallel lanes" in `AGENTS.md`. One writer at a time. Replace the line below when you claim or release; keep history in git.
 
-Writer: Codex T3 implementation subagent | model: gpt-6.2-sol | task: IP-11a staff visibility and IP-05a backup v6 verification | UTC: 2026-11-28T06:18:27Z | state: claimed
+Writer: Codex T3 implementation subagent | model: gpt-6.2-sol | task: none active. Last local: IP-11a and IP-05a verification and follow-up | UTC: 2026-11-28T06:26:25Z | state: open
 
 Prior lane status: Claude Code T3 conductor (claude-opus-5-5), assigned by Tina; runs at most one delegated writer in this lane at a time and records it here | model: per task | task: none active. Last local: admin-only iPhone archive controls and confirmed-review fixes for role revalidation, shared OIDC refresh, denial migration, deterministic swipe tests, and admin-only synthetic smoke (gpt-6.2-sol, Mac XCTest pending). Last pushed: batch 5 (50efe49a..716e4097) and batch 6 without the scan port (1d4d89db reports hang mitigation, a9861065 pan-choice protection, a374f558 UI test fixes); UI test fixes 147cb308; iOS Tests 45947559684 green on 147cb308 (1,242 unit, 26 UI, 0 failures). PARKED: PR 154 scan identity port (3 commits, local recovery ref refs/ccm-recovery/2026-11-27/iphone-pr154-port at 0f09d133). Reason: the readiness plan says to run the card-photo checks before proposing matching changes, the card-photo fixtures do not exist yet, and review keeps finding evidence-loss paths (two IDs on one OCR line; reversed comma names with one saved match; SSN + DoD ID false abstention). Resume after fictional card photos are added to Tests/Fixtures/LabCards. Other follow-ups: iPhone improvement events fall back to an 'unknown' version the backend rejects if bundle metadata is missing | UTC-updated: 2026-11-27T17:25:13Z | prior UTC: 2026-11-27T17:18:31Z | state: open
 
@@ -96,3 +96,10 @@ Claimed at 2026-11-28T05:27:04Z. Released at 2026-11-28T05:36:00Z.
 - The iPhone shows engineering controls to a currently verified backend admin and preserves the full local-only UI. Expiration or a failed role refresh removes engineering controls while saved attribution remains available for offline work.
 - Staff keep Web Sync sign-in and connection status, App Lock, and the daily case and lab screens. The existing simulator test routes through Home, Cases, Lab, and Reports were checked in source.
 - The iOS readiness and Git whitespace checks passed. Native compilation, XCTest, simulator navigation, and independent exact-diff review are pending.
+
+
+## Stage 2 IP-05a credential and history follow-up
+
+- The pulled main already includes the v6 allowlisted operational settings and both audit histories, plus v2–v5 restore compatibility. The settings export reads no Keychain items, OIDC sessions, token-store values, or sync connection settings.
+- Exports warn when an unreadable audit log was previously quarantined and keep including the readable events. Added regression coverage for each audit stream and a simulator test scanning the package for fictional Keychain, bearer-token, and OIDC markers.
+- The iOS readiness and Git whitespace checks passed. Native compilation, XCTest, simulator Keychain behavior, and independent exact-diff review are pending.

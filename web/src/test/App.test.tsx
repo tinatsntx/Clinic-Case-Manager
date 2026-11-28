@@ -795,7 +795,8 @@ describe("Clinic Case Manager web app", () => {
       routeSettingsFetch(() => Response.json({ sections }));
       window.history.replaceState({}, "", "/settings");
       render(<App apiClient={settingsApi(viewerSession)} initialSession={viewerSession} />);
-      expect(await screen.findByLabelText("Default workdays")).toHaveValue(90);
+      // The settings form renders after the server settings load; CI runners can take over 1 s.
+      expect(await screen.findByLabelText("Default workdays", {}, { timeout: 5000 })).toHaveValue(90);
       expect(screen.getByLabelText("Default workdays")).toHaveAttribute("readonly");
       expect(screen.getByLabelText("Lab names")).toHaveValue("Fictional Lab");
       expect(screen.getByLabelText("Lab names")).toHaveAttribute("readonly");

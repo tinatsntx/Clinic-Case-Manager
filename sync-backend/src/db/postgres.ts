@@ -23,6 +23,9 @@ import {
   type CaseArchiveTransition,
   type CaseAuditEventMatch,
   type CaseStore,
+  type ArchivedCasePosition,
+  type CaseSyncPosition,
+  type PositionedCase,
   type CaseSyncPage,
   type CaseSyncPageOptions,
   type DoctorContactStore,
@@ -700,6 +703,48 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
       [includeDeleted]
     );
     return result.rows.map(rowToEnvelope);
+  }
+
+  async listActiveCasePage(limit: number, after?: CaseSyncPosition) {
+    // One statement gives the epoch and page the same MVCC snapshot. The left join
+    // preserves the epoch even when a cursor is past the last active case.
+    const { rows } = await this.pool.query(
+      `SELECT epoch.feed_epoch, epoch.reason, page.*
+       FROM (${currentSyncFeedEpoch}) epoch
+       LEFT JOIN (
+         SELECT c.*, COALESCE(c.sync_xid, '0'::xid8)::text AS paging_xid
+         FROM cdl_cases c
+         WHERE c.deleted_at IS NULL
+           ${after ? "AND (COALESCE(c.sync_xid, '0'::xid8), c.stable_id) < ($2::xid8, $3::uuid)" : ""}
+         ORDER BY COALESCE(c.sync_xid, '0'::xid8) DESC, c.stable_id DESC
+         LIMIT $1
+       ) page ON true
+       ORDER BY COALESCE(page.sync_xid, '0'::xid8) DESC, page.stable_id DESC`,
+      after ? [limit, after.xid, after.stableId] : [limit]
+    );
+    return {
+      feedEpoch: syncFeedEpochFromRow(rows[0]).feedEpoch,
+      rows: rows.filter((row) => row.stable_id !== null).map((row) => ({
+        envelope: rowToEnvelope(row),
+        position: { xid: String(row.paging_xid), stableId: String(row.stable_id) }
+      }))
+    };
+  }
+
+  async listArchivedCasePage(limit: number, after?: ArchivedCasePosition): Promise<PositionedCase<ArchivedCasePosition>[]> {
+    const { rows } = await this.pool.query(
+      `SELECT c.*, to_char(c.deleted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS paging_deleted_at
+       FROM cdl_cases c
+       WHERE c.deleted_at IS NOT NULL
+         ${after ? "AND (c.deleted_at, c.stable_id) < ($2::timestamptz, $3::uuid)" : ""}
+       ORDER BY c.deleted_at DESC, c.stable_id DESC
+       LIMIT $1`,
+      after ? [limit, after.deletedAt, after.stableId] : [limit]
+    );
+    return rows.map((row) => ({
+      envelope: rowToEnvelope(row),
+      position: { deletedAt: String(row.paging_deleted_at), stableId: String(row.stable_id) }
+    }));
   }
 
   async readCaseSyncPage(options: CaseSyncPageOptions): Promise<CaseSyncPage> {

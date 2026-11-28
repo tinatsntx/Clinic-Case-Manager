@@ -94,24 +94,24 @@ async function seedCase(client: Client) {
 }
 
 describe.skipIf(!databaseUrl)("PostgreSQL migration ledger upgrade and adoption", () => {
-  it.each([38, 40, 42])("upgrades ledger %i through 045 and preserves existing receipts", async (from) => {
+  it.each([38, 40, 42])("upgrades ledger %i through 047 and preserves existing receipts", async (from) => {
     await withScenarioDatabase(async (url, client) => {
       await migrateThrough(url, from);
       if (from === 38) await seedCase(client);
       const before = await receipts(client);
 
-      await migrateThrough(url, 45);
+      await migrateThrough(url, 47);
       const after = await receipts(client);
       expect(before).toHaveLength(from);
       expect(after.slice(0, from)).toEqual(before);
       expect(after.slice(from).map(({ version }) => version))
-        .toEqual(Array.from({ length: 45 - from }, (_, index) => from + index + 1));
+        .toEqual(Array.from({ length: 47 - from }, (_, index) => from + index + 1));
       expect(await feedIndex(client)).toEqual([{ indisvalid: true, indisready: true }]);
       if (from === 38) {
         const { rows } = await client.query("SELECT count(*)::int AS count FROM public.cdl_cases WHERE sync_xid IS NULL");
         expect(rows).toEqual([{ count: 1 }]);
       }
-      console.log(`upgrade_${from}_to_45 matched=${after.length} applied=${after.length - before.length}`);
+      console.log(`upgrade_${from}_to_47 matched=${after.length} applied=${after.length - before.length}`);
     });
   }, scenarioTimeout);
 
@@ -126,52 +126,57 @@ describe.skipIf(!databaseUrl)("PostgreSQL migration ledger upgrade and adoption"
       await client.query("BEGIN");
       try {
         await client.query("LOCK TABLE public.cdl_cases IN ROW EXCLUSIVE MODE");
-        await expect(migrateThrough(url, 45, 4_000)).rejects.toMatchObject({ cause: { code: "57014" } });
+        await expect(migrateThrough(url, 47, 4_000)).rejects.toMatchObject({ cause: { code: "57014" } });
       } finally {
         await client.query("ROLLBACK");
       }
 
       expect(await feedIndex(client)).toEqual([{ indisvalid: false, indisready: false }]);
       expect(await receipts(client)).toEqual(before);
-      await expect(migrateThrough(url, 45)).rejects.toMatchObject({ cause: { code: "42P07" } });
+      await expect(migrateThrough(url, 47)).rejects.toMatchObject({ cause: { code: "42P07" } });
       expect(await receipts(client)).toEqual(before);
 
       await client.query("DROP INDEX CONCURRENTLY public.cdl_cases_sync_feed_idx");
-      await migrateThrough(url, 45);
+      await migrateThrough(url, 47);
       const after = await receipts(client);
       expect(after.slice(0, 39)).toEqual(before);
-      expect(after.slice(39).map(({ version }) => version)).toEqual([40, 41, 42, 43, 44, 45]);
+      expect(after.slice(39).map(({ version }) => version)).toEqual([40, 41, 42, 43, 44, 45, 46, 47]);
       expect(await feedIndex(client)).toEqual([{ indisvalid: true, indisready: true }]);
       console.log(`invalid_index_recovery matched=${after.length} applied=${after.length - before.length}`);
     });
   }, scenarioTimeout);
 
-  it("refuses to record 045 over an invalid audit paging index", async () => {
+  it.each([
+    [45, "audit_events", "audit_events_action_timestamp_id_idx"],
+    [46, "cdl_cases", "cdl_cases_archived_page_idx"],
+    [47, "cdl_cases", "cdl_cases_active_page_idx"]
+  ])("refuses to record %i over an invalid paging index", async (version, table, index) => {
     await withScenarioDatabase(async (url, client) => {
-      await migrateThrough(url, 44);
+      await migrateThrough(url, version - 1);
       const before = await receipts(client);
       await client.query("BEGIN");
       try {
-        await client.query("LOCK TABLE public.audit_events IN ROW EXCLUSIVE MODE");
-        await expect(migrateThrough(url, 45, 4_000)).rejects.toMatchObject({ cause: { code: "57014" } });
+        await client.query(`LOCK TABLE public.${table} IN ROW EXCLUSIVE MODE`);
+        await expect(migrateThrough(url, version, 4_000)).rejects.toMatchObject({ cause: { code: "57014" } });
       } finally {
         await client.query("ROLLBACK");
       }
 
-      await expect(migrateThrough(url, 45)).rejects.toMatchObject({
-        cause: { message: expect.stringContaining("Follow the migration 045 recovery drill") }
+      const label = String(version).padStart(3, "0");
+      await expect(migrateThrough(url, version)).rejects.toMatchObject({
+        cause: { message: expect.stringContaining(`Follow the migration ${label} recovery drill`) }
       });
       expect(await receipts(client)).toEqual(before);
-      await client.query("DROP INDEX CONCURRENTLY public.audit_events_action_timestamp_id_idx");
-      await migrateThrough(url, 45);
-      expect((await receipts(client)).slice(0, 44)).toEqual(before);
-      expect((await receipts(client)).at(-1)?.version).toBe(45);
+      await client.query(`DROP INDEX CONCURRENTLY public.${index}`);
+      await migrateThrough(url, version);
+      expect((await receipts(client)).slice(0, version - 1)).toEqual(before);
+      expect((await receipts(client)).at(-1)?.version).toBe(version);
     });
   }, scenarioTimeout);
 
-  it("rejects a 045 ledger with a release ending at 042", async () => {
+  it("rejects a 047 ledger with a release ending at 042", async () => {
     await withScenarioDatabase(async (url, client) => {
-      await migrateThrough(url, 45);
+      await migrateThrough(url, 47);
       const before = await receipts(client);
       await expect(migrateThrough(url, 42)).rejects.toMatchObject({ label: "missing_from_release", matched: 42 });
       expect(await receipts(client)).toEqual(before);

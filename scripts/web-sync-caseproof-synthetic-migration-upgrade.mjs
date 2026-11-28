@@ -393,6 +393,20 @@ const concurrentIndexReplayChecks = {
     index: "audit_events_action_timestamp_id_idx",
     definition: 'CREATE INDEX audit_events_action_timestamp_id_idx ON public.audit_events USING btree (action, "timestamp" DESC, id DESC)',
     alias: "audit_paging_index_verified"
+  },
+  "046_cdl_cases_archived_page_index.sql": {
+    statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS cdl_cases_archived_page_idx ON cdl_cases (deleted_at DESC, stable_id DESC) WHERE deleted_at IS NOT NULL;",
+    table: "cdl_cases",
+    index: "cdl_cases_archived_page_idx",
+    definition: "CREATE INDEX cdl_cases_archived_page_idx ON public.cdl_cases USING btree (deleted_at DESC, stable_id DESC) WHERE (deleted_at IS NOT NULL)",
+    alias: "archived_page_index_verified"
+  },
+  "047_cdl_cases_active_page_index.sql": {
+    statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS cdl_cases_active_page_idx ON cdl_cases ((COALESCE(sync_xid, '0'::xid8)) DESC, stable_id DESC) WHERE deleted_at IS NULL;",
+    table: "cdl_cases",
+    index: "cdl_cases_active_page_idx",
+    definition: "CREATE INDEX cdl_cases_active_page_idx ON public.cdl_cases USING btree (COALESCE(sync_xid, ''0''::xid8) DESC, stable_id DESC) WHERE (deleted_at IS NULL)",
+    alias: "active_page_index_verified"
   }
 };
 

@@ -17,6 +17,9 @@ import {
   type CaseArchiveTransition,
   type CaseAuditEventMatch,
   type CaseStore,
+  type ArchivedCasePosition,
+  type CaseSyncPosition,
+  type PositionedCase,
   type CaseSyncPage,
   type CaseSyncPageOptions,
   type DoctorContactStore,
@@ -47,6 +50,12 @@ interface SyncFeedItemTransaction {
   caseWrite?: CDLCaseSyncEnvelope;
   audits: AuditEvent[];
   finished: Promise<void>;
+}
+
+function pagingTimestamp(value: string): string {
+  const fraction = /\.(\d+)/u.exec(value)?.[1] ?? "";
+  const micros = fraction.padEnd(6, "0").slice(3, 6);
+  return new Date(value).toISOString().replace(/Z$/u, micros + "Z");
 }
 
 function compareAuditPositions(a: AuditEventPosition, b: AuditEventPosition): number {
@@ -85,6 +94,40 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
       .filter((item) => includeDeleted || !item.sync.deletedAt)
       .sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt))
       .map(clone);
+  }
+
+  async listActiveCasePage(limit: number, after?: CaseSyncPosition) {
+    const boundary = after && BigInt(after.xid);
+    const rows = [...this.cases.values()]
+      .filter(({ sync }) => sync.deletedAt === null)
+      .map((envelope) => {
+        const stableId = envelope.sync.stableId.toLowerCase();
+        const xid = this.caseSyncXids.get(envelope.sync.stableId) ?? 0n;
+        return { envelope, stableId, xid };
+      })
+      .filter(({ xid, stableId }) => !after || xid < boundary! ||
+        (xid === boundary && stableId < after.stableId))
+      .sort((a, b) => a.xid === b.xid
+        ? b.stableId.localeCompare(a.stableId)
+        : a.xid > b.xid ? -1 : 1)
+      .slice(0, limit)
+      .map(({ envelope, stableId, xid }) => ({ envelope: clone(envelope), position: { xid: xid.toString(), stableId } }));
+
+    return { feedEpoch: this.syncFeedEpoch.feedEpoch, rows };
+  }
+
+  async listArchivedCasePage(limit: number, after?: ArchivedCasePosition): Promise<PositionedCase<ArchivedCasePosition>[]> {
+    return [...this.cases.values()]
+      .flatMap((envelope) => {
+        const { deletedAt, stableId } = envelope.sync;
+        return deletedAt ? [{ envelope, position: { deletedAt: pagingTimestamp(deletedAt), stableId: stableId.toLowerCase() } }] : [];
+      })
+      .filter(({ position }) => !after || position.deletedAt < after.deletedAt ||
+        (position.deletedAt === after.deletedAt && position.stableId < after.stableId))
+      .sort((a, b) => b.position.deletedAt.localeCompare(a.position.deletedAt) ||
+        b.position.stableId.localeCompare(a.position.stableId))
+      .slice(0, limit)
+      .map(({ envelope, position }) => ({ envelope: clone(envelope), position }));
   }
 
   async getCase(stableId: string): Promise<CDLCaseSyncEnvelope | null> {
@@ -296,13 +339,9 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
     options: AuditEventPageOptions
   ): Promise<PositionedAuditEvent[]> {
     return this.matchingAuditEvents(recordId, options)
-      .map((event) => {
-        // The cursor uses UTC with six fractional digits to match PostgreSQL timestamptz.
-        const fraction = /\.(\d+)/u.exec(event.timestamp)?.[1] ?? "";
-        const micros = fraction.padEnd(6, "0").slice(3, 6);
-        const timestamp = new Date(event.timestamp).toISOString().replace(/Z$/u, micros + "Z");
-        return { event, position: { timestamp, id: event.id.toLowerCase() } };
-      })
+      .map((event) => ({
+        event, position: { timestamp: pagingTimestamp(event.timestamp), id: event.id.toLowerCase() }
+      }))
       .filter(({ position }) => !options.after || compareAuditPositions(position, options.after) > 0)
       .sort((a, b) => compareAuditPositions(a.position, b.position))
       .slice(0, options.limit)

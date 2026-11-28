@@ -70,15 +70,30 @@ interface MigrationLedgerVerification {
   mismatch?: LedgerMismatchLabel | "invalid_release" | "verification_failed";
 }
 
-const AUDIT_PAGING_INDEX_MIGRATION = "045_audit_events_action_timestamp_index.sql";
-const VERIFY_AUDIT_PAGING_INDEX_SQL = `
+const pagingIndexChecks = new Map([
+  ["045_audit_events_action_timestamp_index.sql", {
+    index: "public.audit_events_action_timestamp_id_idx",
+    table: "public.audit_events",
+    definition: 'CREATE INDEX audit_events_action_timestamp_id_idx ON public.audit_events USING btree (action, "timestamp" DESC, id DESC)'
+  }],
+  ["046_cdl_cases_archived_page_index.sql", {
+    index: "public.cdl_cases_archived_page_idx",
+    table: "public.cdl_cases",
+    definition: "CREATE INDEX cdl_cases_archived_page_idx ON public.cdl_cases USING btree (deleted_at DESC, stable_id DESC) WHERE (deleted_at IS NOT NULL)"
+  }],
+  ["047_cdl_cases_active_page_index.sql", {
+    index: "public.cdl_cases_active_page_idx",
+    table: "public.cdl_cases",
+    definition: "CREATE INDEX cdl_cases_active_page_idx ON public.cdl_cases USING btree (COALESCE(sync_xid, '0'::xid8) DESC, stable_id DESC) WHERE (deleted_at IS NULL)"
+  }]
+]);
+const VERIFY_PAGING_INDEX_SQL = `
 SELECT EXISTS (
   SELECT 1 FROM pg_catalog.pg_index
-  WHERE indexrelid = to_regclass('public.audit_events_action_timestamp_id_idx')
-    AND indrelid = 'public.audit_events'::regclass
+  WHERE indexrelid = to_regclass($1)
+    AND indrelid = to_regclass($2)
     AND indisvalid AND indisready
-    AND pg_catalog.pg_get_indexdef(indexrelid) =
-      'CREATE INDEX audit_events_action_timestamp_id_idx ON public.audit_events USING btree (action, "timestamp" DESC, id DESC)'
+    AND pg_catalog.pg_get_indexdef(indexrelid) = $3
 ) AS verified`;
 const MIGRATION_FILENAME = /^(\d{3})_[a-z0-9_]+\.sql$/u;
 const MIGRATION_LOCK_SQL =
@@ -388,11 +403,14 @@ export async function runMigrations(
       try {
         if (!migration.noTransaction) await client.query("BEGIN");
         await client.query(migration.sql);
-        if (migration.filename === AUDIT_PAGING_INDEX_MIGRATION) {
+        const indexCheck = pagingIndexChecks.get(migration.filename);
+        if (indexCheck) {
           // IF NOT EXISTS also skips a leftover invalid index. Verify before recording a receipt.
-          const { rows } = await client.query(VERIFY_AUDIT_PAGING_INDEX_SQL);
+          const { rows } = await client.query(VERIFY_PAGING_INDEX_SQL, [
+            indexCheck.index, indexCheck.table, indexCheck.definition
+          ]);
           if ((rows?.[0] as { verified?: boolean } | undefined)?.verified !== true) {
-            throw new Error("Audit paging index did not verify. Follow the migration 045 recovery drill.");
+            throw new Error(`Paging index did not verify. Follow the migration ${migration.filename.slice(0, 3)} recovery drill.`);
           }
         }
         await client.query(INSERT_MIGRATION_LEDGER_SQL, [

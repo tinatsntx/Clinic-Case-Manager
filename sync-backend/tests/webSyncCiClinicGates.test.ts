@@ -216,7 +216,7 @@ describe("clinic migration ledger helper", () => {
         if (sql.includes("columns_valid")) {
           return { rows: [{ columns_valid: true, constraints_valid: true, mutation_trigger_valid: true, truncate_trigger_valid: true }] };
         }
-        if (sql.includes("pg_get_indexdef") && sql.includes("audit_events_action_timestamp_id_idx")) {
+        if (sql.includes("pg_get_indexdef") && sql.includes("AS verified")) {
           return { rows: [{ verified: true }] };
         }
         if (sql.includes("INSERT INTO public.ccm_schema_migrations")) inserted.push(values ?? []);

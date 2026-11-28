@@ -100,6 +100,39 @@ export function registerArchivedCaseAccessTests(createStore: (recordIds: string[
 
     afterEach(async () => app?.close());
 
+    it("serves archived reads only to admins and distinguishes missing details", async () => {
+      const archived = await archive();
+      const listUrl = "/v1/archived-cdl-cases";
+      const detailUrl = `${listUrl}/${archived.sync.stableId}`;
+      const get = (url: string, role: typeof roles[number]) =>
+        app.inject({ method: "GET", url, headers: headers(role) });
+
+      for (const role of ["viewer", "operator"] as const) {
+        for (const url of [listUrl, detailUrl, `${listUrl}/${unknownId}`]) {
+          const response = await get(url, role);
+          expect(response.statusCode).toBe(403);
+          expect(response.json()).toEqual({ error: "insufficient_role" });
+        }
+      }
+
+      const list = await get(listUrl, "admin");
+      expect(list.statusCode).toBe(200);
+      const listBody = list.json<{ data: CDLCaseSyncEnvelope[] }>();
+      expect(listBody.data).toContainEqual(archived);
+      expect(listBody.data.every(({ sync }) => sync.deletedAt !== null)).toBe(true);
+      const detail = await get(detailUrl, "admin");
+      expect(detail.statusCode).toBe(200);
+      expect(detail.json()).toEqual(archived);
+      for (const id of [active.sync.stableId, unknownId]) {
+        const response = await get(`${listUrl}/${id}`, "admin");
+        expect(response.statusCode).toBe(404);
+        expect(response.json()).toEqual({ error: "archived_case_not_found" });
+      }
+      const activeRoute = await get(`/v1/cdl-cases/${archived.sync.stableId}`, "admin");
+      expect(activeRoute.statusCode).toBe(404);
+      expect(activeRoute.json()).toEqual({ error: "not_found", reason: "case_not_found" });
+    });
+
     async function archive() {
       const response = await app.inject({
         method: "DELETE", url: `/v1/cdl-cases/${target.record.id}`, headers: headers("admin")

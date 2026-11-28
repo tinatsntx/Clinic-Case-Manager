@@ -223,5 +223,15 @@
     "version": 45,
     "filename": "045_audit_events_action_timestamp_index.sql",
     "checksum_sha256": "ef4cb855f275468e43366d084a253d643da594203852eb572e8931637a0e9216"
+  },
+  {
+    "version": 46,
+    "filename": "046_cdl_cases_archived_page_index.sql",
+    "checksum_sha256": "205704d72aa96fe9a801d65346c392c5a0efe4bc36ad543c45b9ab29cac2ab06"
+  },
+  {
+    "version": 47,
+    "filename": "047_cdl_cases_active_page_index.sql",
+    "checksum_sha256": "9061b04cd634b70ead1711111a896a4e80044aa712a850476499f8520c68cd48"
   }
 ]

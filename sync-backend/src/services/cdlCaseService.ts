@@ -17,6 +17,11 @@ import {
   encodeAuditCursor,
   type AuditPagingQuery
 } from "../validation/auditPaging";
+import {
+  activeCasePositionSchema, archivedCasePositionSchema, caseListPageSize, CasePagingCursorExpiredError,
+  type CaseListQuery
+} from "../validation/cdlCase";
+import { decodeListCursor, encodeListCursor, listCursorScope } from "../validation/listPaging";
 import { archivedCaseMarker } from "./archivedCaseMarker";
 
 export class NotFoundError extends Error {}
@@ -199,6 +204,39 @@ export class CDLCaseService {
 
   async listCases(): Promise<CDLCaseSyncEnvelope[]> {
     return this.store.listCases(false);
+  }
+
+  async listActivePage(actor: Actor, query: CaseListQuery) {
+    const limit = query.limit ?? caseListPageSize;
+    const scope = listCursorScope("active-cases", actor);
+    const after = query.cursor === undefined ? undefined : decodeListCursor(query.cursor, scope, activeCasePositionSchema);
+    const { feedEpoch, rows } = await this.store.listActiveCasePage(limit + 1, after);
+    if (after && after.feedEpoch !== feedEpoch) throw new CasePagingCursorExpiredError();
+
+    return {
+      data: rows.slice(0, limit).map(({ envelope }) => envelope),
+      nextCursor: rows.length > limit ? encodeListCursor(scope, { ...rows[limit - 1].position, feedEpoch }) : null
+    };
+  }
+
+  async listArchivedPage(actor: Actor, query: CaseListQuery) {
+    assertActorRole(actor, webArchiveRoles);
+    const limit = query.limit ?? caseListPageSize;
+    const scope = listCursorScope("archived-cases", actor);
+    const after = query.cursor === undefined ? undefined : decodeListCursor(query.cursor, scope, archivedCasePositionSchema);
+    const rows = await this.store.listArchivedCasePage(limit + 1, after);
+
+    return {
+      data: rows.slice(0, limit).map(({ envelope }) => envelope),
+      nextCursor: rows.length > limit ? encodeListCursor(scope, rows[limit - 1].position) : null
+    };
+  }
+
+  async getArchivedCase(id: string, actor: Actor): Promise<CDLCaseSyncEnvelope> {
+    assertActorRole(actor, webArchiveRoles);
+    const current = await this.store.getCase(id);
+    if (!current?.sync.deletedAt) throw new NotFoundError("Archived case not found.");
+    return current;
   }
 
   async getCase(id: string): Promise<CDLCaseSyncEnvelope> {

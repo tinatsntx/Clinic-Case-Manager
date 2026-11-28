@@ -73,10 +73,10 @@ describe("bidirectional CDL sync docs", () => {
     expect(drill).toContain("`cdl_sync_feed_future_rows`");
   });
 
-  it("documents shipped audit paging and planned case paging with legacy row compatibility", () => {
+  it("documents shipped audit and case paging with legacy row compatibility", () => {
     const contract = readRepoFile("docs/web-sync/data-contract-v1.md");
 
-    expect(contract).toContain("**Audit paging is implemented (BE-21). Case-list and archived-case paging are specified for BE-22.**");
+    expect(contract).toContain("**Audit paging is implemented (BE-21). Case-list and archived-case paging are implemented (BE-22).**");
     expect(contract).toContain("`limit` and an opaque `cursor` query parameter");
     expect(contract).toContain("Responses keep `data` and add `nextCursor`, a string when another page exists and `null` at the end.");
     expect(contract).toContain("A malformed cursor or a cursor for a different endpoint, case, filter, or authorization scope returns 400.");

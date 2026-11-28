@@ -302,7 +302,7 @@ Retrying a transition that already applied writes no further history entries. A 
 
 ### Case And Audit Paging
 
-**Audit paging is implemented (BE-21). Case-list and archived-case paging are specified for BE-22.** Paged list requests take a decimal integer `limit` and an opaque `cursor` query parameter. For the first page, send `limit` and omit `cursor`. Responses keep `data` and add `nextCursor`, a string when another page exists and `null` at the end. Send that string as `cursor` with the same endpoint and filters. A malformed cursor or a cursor for a different endpoint, case, filter, or authorization scope returns 400. Apply authorization and archive filters before selecting a page. These list cursors are separate from the iPhone sync cursor.
+**Audit paging is implemented (BE-21). Case-list and archived-case paging are implemented (BE-22).** Paged list requests take a decimal integer `limit` and an opaque `cursor` query parameter. For the first page, send `limit` and omit `cursor`. Responses keep `data` and add `nextCursor`, a string when another page exists and `null` at the end. Send that string as `cursor` with the same endpoint and filters. A malformed cursor or a cursor for a different endpoint, case, filter, or authorization scope returns 400. Apply authorization and archive filters before selecting a page. These list cursors are separate from the iPhone sync cursor.
 
 | Endpoint | Page size and default behavior | Keyset order |
 | --- | --- | --- |

@@ -234,7 +234,7 @@ function successfulMigrationExecutor(contract: {
     ) {
       return { code: 0, stdout: `${catalogOutputs.constraints}\n`, stderr: "" };
     }
-    if (input.includes("AS sync_feed_index_verified") || input.includes("AS audit_paging_index_verified")) {
+    if (/AS (?:sync_feed|audit_paging|archived_page|active_page)_index_verified/u.test(input)) {
       return { code: 0, stdout: "t\n", stderr: "" };
     }
     if (input.includes("indexdef")) {
@@ -492,6 +492,14 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
     const auditCreates = calls.filter((call) => call.input.includes("CREATE INDEX CONCURRENTLY IF NOT EXISTS audit_events_action_timestamp_id_idx"));
     expect(auditCreates).toHaveLength(1);
     expect(calls.filter((call) => call.input.includes("AS audit_paging_index_verified"))).toHaveLength(1);
+    for (const page of ["archived_page", "active_page"]) {
+      const creates = calls.filter((call) =>
+        call.input.includes("CREATE INDEX CONCURRENTLY IF NOT EXISTS cdl_cases_" + page + "_idx"));
+      const verifies = calls.filter((call) => call.input.includes("AS " + page + "_index_verified"));
+      expect(creates).toHaveLength(1);
+      expect(verifies).toHaveLength(1);
+      expect(calls.indexOf(verifies[0])).toBeGreaterThan(calls.indexOf(creates[0]));
+    }
     const ordinarySql = readFileSync(resolve(process.cwd(), "src/db/migrations/039_cdl_case_sync_changed_at.sql"), "utf8").replace(/\r\n?/gu, "\n").trim();
     expect(calls.filter((call) => call.input === `BEGIN;\n${ordinarySql}\nCOMMIT;\n`)).toHaveLength(2);
   });

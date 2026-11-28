@@ -72,6 +72,16 @@ export interface CaseSyncPosition {
   stableId: string;
 }
 
+export interface ArchivedCasePosition {
+  deletedAt: string;
+  stableId: string;
+}
+
+export interface PositionedCase<Position> {
+  position: Position;
+  envelope: CDLCaseSyncEnvelope;
+}
+
 export interface CaseSyncPageOptions {
   after?: CaseSyncPosition | null;
   limit: number;
@@ -109,6 +119,11 @@ export interface CaseSyncPage {
 
 export interface CaseStore {
   listCases(includeDeleted?: boolean): Promise<CDLCaseSyncEnvelope[]>;
+  listActiveCasePage(limit: number, after?: CaseSyncPosition): Promise<{
+    feedEpoch: string;
+    rows: PositionedCase<CaseSyncPosition>[];
+  }>;
+  listArchivedCasePage(limit: number, after?: ArchivedCasePosition): Promise<PositionedCase<ArchivedCasePosition>[]>;
   getCase(stableId: string): Promise<CDLCaseSyncEnvelope | null>;
   listArchivedCaseIds(stableIds: string[]): Promise<string[]>;
   saveCase(envelope: CDLCaseSyncEnvelope, options?: SaveCaseOptions): Promise<CDLCaseSyncEnvelope | null>;

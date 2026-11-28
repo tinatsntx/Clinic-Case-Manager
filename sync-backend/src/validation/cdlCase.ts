@@ -1,4 +1,23 @@
 import { z } from "zod";
+import { listPagingQuerySchema, pagingTimestampSchema } from "./listPaging";
+
+export const caseListPageSize = 50;
+export const caseListQuerySchema = listPagingQuerySchema(100);
+export type CaseListQuery = z.output<typeof caseListQuerySchema>;
+
+export const activeCasePositionSchema = z.object({
+  xid: z.string().regex(/^(0|[1-9][0-9]{0,19})$/u)
+    .refine((value) => value.length < 20 || value <= "18446744073709551615"),
+  stableId: z.string().guid(),
+  feedEpoch: z.uuid()
+});
+
+export const archivedCasePositionSchema = z.object({
+  deletedAt: pagingTimestampSchema,
+  stableId: z.string().guid()
+});
+
+export class CasePagingCursorExpiredError extends Error {}
 
 const isoDateTime = z.string().refine((value) => !Number.isNaN(Date.parse(value)), {
   message: "Expected ISO 8601 date-time string."

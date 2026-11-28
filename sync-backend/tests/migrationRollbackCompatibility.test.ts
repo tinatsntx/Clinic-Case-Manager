@@ -240,7 +240,7 @@ describe("migration rollback compatibility", () => {
       ALTER TYPE public.fictional_status ADD VALUE IF NOT EXISTS 'CASCADE' AFTER 'open';
       CREATE INDEX CONCURRENTLY IF NOT EXISTS example_idx
         ON public.fictional_cases (example DESC, id) WHERE deleted_at IS NULL;
-      CREATE INDEX xid_idx ON fictional_cases ((COALESCE(sync_xid, '0'::xid8)) DESC, stable_id DESC);
+      CREATE INDEX CONCURRENTLY IF NOT EXISTS xid_idx ON fictional_cases ((COALESCE(sync_xid, '0'::xid8)) DESC, stable_id DESC) WHERE deleted_at IS NULL;
       CREATE TABLE IF NOT EXISTS public.extra (id integer PRIMARY KEY, name text CHECK (length(name) <= 40));
       COMMENT ON COLUMN public.extra.name IS 'DROP INDEX';
       COMMIT;

@@ -751,14 +751,14 @@ describe("Clinic Case Manager web app", () => {
     }
   });
 
-  it.each(["expired activity", "prior lock"])("starts a legacy restored session locked with %s", async (reason) => {
+  it.each(["expired activity", "prior lock", "no idle record"])("starts a legacy restored session locked with %s", async (reason) => {
     const now = Date.now();
     const active: Session = { ...operatorSession, authMode: "oidc", accessToken: "fictional-old-token" };
     const scope = outboxScopeKey(webConfig.apiBaseUrl, "oidc", active.userId);
-    const activityAt = reason === "prior lock" ? now - 1_000 : now - 610_000;
+    const activityAt = reason === "no idle record" ? 0 : reason === "prior lock" ? now - 1_000 : now - 610_000;
     const lockedAt = reason === "prior lock" ? now - 2_000 : 0;
     const key = `ccm.auth.idle:${scope}`;
-    localStorage.setItem(key, JSON.stringify({ activityAt, lockedAt }));
+    if (activityAt) localStorage.setItem(key, JSON.stringify({ activityAt, lockedAt }));
     sessionStorage.setItem("clinic-case-manager-web-oidc-session", JSON.stringify(active));
     const me = vi.fn();
     render(<App apiClient={makeApi({ me })} authOptions={{ authMode: "oidc" }} />);
@@ -855,7 +855,7 @@ describe("Clinic Case Manager web app", () => {
       expect(within(lab).getAllByRole("option").map((option) => option.textContent)).toEqual(["CDL"]);
     });
 
-    it("keeps the lab picker disabled while loading and rejects an unlisted lab in a new-case draft", async () => {
+    it.each(["available", "unavailable"])("lets a draft choose CDL when settings become %s", async (outcome) => {
       vi.stubGlobal("indexedDB", makeFakeIndexedDB());
       const scope = outboxScopeKey(webConfig.apiBaseUrl, "dev", operatorSession.userId);
       await openCaseDraftStore(scope).save(caseDraftKey(), {
@@ -873,9 +873,10 @@ describe("Clinic Case Manager web app", () => {
       expect(screen.queryByRole("textbox", { name: "Lab" })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
 
-      resolveSettings(Response.json({ sections }));
+      resolveSettings(outcome === "available" ? Response.json({ sections }) : new Response(null, { status: 503 }));
       await waitFor(() => expect(lab).toBeEnabled());
-      expect(within(lab).queryByRole("option", { name: "Fictional Draft Lab" })).not.toBeInTheDocument();
+      expect(within(lab).getAllByRole("option").map((option) => option.textContent))
+        .toEqual(outcome === "available" ? ["Choose a lab", "CDL", "Fictional Lab"] : ["Choose a lab", "CDL"]);
       expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
       expect(createCase).not.toHaveBeenCalled();
       fireEvent.change(lab, { target: { value: "CDL" } });
@@ -888,11 +889,11 @@ describe("Clinic Case Manager web app", () => {
     it("sends If-Match and retains an admin's edit across conflict, reload and write pause", async () => {
       const writes: { version: string | null; body: unknown }[] = [];
       routeSettingsFetch((path, init) => {
-        if (path === clinicPath) return Response.json({ sections });
-        if (path !== clinicPath + "/labs") return new Response(null, { status: 404 });
-        if (init?.method !== "PUT") {
-          return Response.json({ section: "labs", value: ["Fictional Updated Lab"], version: 1 });
+        if (path === clinicPath) {
+          return Response.json({ sections: writes.length ? sections.map((entry) =>
+            entry.section === "labs" ? { ...entry, value: ["Fictional Updated Lab"], version: 1 } : entry) : sections });
         }
+        if (path !== clinicPath + "/labs" || init?.method !== "PUT") return new Response(null, { status: 404 });
         writes.push({ version: new Headers(init.headers).get("If-Match"), body: JSON.parse(String(init.body)) });
         if (writes.length === 1) return Response.json({ error: "sync_conflict", currentVersion: 1 }, { status: 409 });
         return Response.json({ error: "writes_paused" }, { status: 503 });
@@ -1265,7 +1266,7 @@ describe("Clinic Case Manager web app", () => {
       expiresAt: Math.floor(Date.now() / 1000) + 600
     };
     const sessionKey = "clinic-case-manager-web-oidc-session";
-    sessionStorage.setItem(sessionKey, JSON.stringify(session));
+    sessionStorage.setItem(sessionKey, JSON.stringify({ ...session, signedInAt: Date.now() }));
     sessionStorage.setItem("ccm.auth.return-path", "/cases/new");
     const oidcHandlers = {
       signIn: vi.fn(),
@@ -1322,8 +1323,9 @@ describe("Clinic Case Manager web app", () => {
         ...operatorSession,
         authMode: "oidc",
         accessToken: "synthetic-reload-token",
-        expiresAt
-      } satisfies Session));
+        expiresAt,
+        signedInAt: Date.now()
+      } satisfies Session & { signedInAt: number }));
       window.history.replaceState({}, "", editPath);
       return render(<App apiClient={api} authOptions={{ authMode: "oidc", oidcHandlers }} />);
     }
@@ -1438,7 +1440,7 @@ describe("Clinic Case Manager web app", () => {
     function renderManagedSession(api = makeApi({
       me: vi.fn().mockResolvedValue({ id: session.userId, role: session.role, authMode: "oidc" })
     })) {
-      sessionStorage.setItem(sessionKey, JSON.stringify(session));
+      sessionStorage.setItem(sessionKey, JSON.stringify({ ...session, signedInAt: startTime }));
       return render(<App apiClient={api} authOptions={{ authMode: "oidc" }} />);
     }
 
@@ -1450,7 +1452,7 @@ describe("Clinic Case Manager web app", () => {
     }
 
     function renderStaffSession(nextSession = session) {
-      sessionStorage.setItem(sessionKey, JSON.stringify(nextSession));
+      sessionStorage.setItem(sessionKey, JSON.stringify({ ...nextSession, signedInAt: startTime }));
       const oidcHandlers = {
         signIn: vi.fn(),
         completeSignIn: vi.fn(),
@@ -1593,7 +1595,7 @@ describe("Clinic Case Manager web app", () => {
         })
       };
       const api = makeApi({ me });
-      sessionStorage.setItem(sessionKey, JSON.stringify({ ...session, oidcIdentity: identity }));
+      sessionStorage.setItem(sessionKey, JSON.stringify({ ...session, oidcIdentity: identity, signedInAt: startTime }));
       render(<App apiClient={api} authOptions={{ authMode: "oidc", oidcHandlers }} />);
       await flushReact();
       fireEvent.click(screen.getByRole("button", { name: `I am ${session.userId}` }));

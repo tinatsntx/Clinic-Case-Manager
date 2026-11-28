@@ -37,6 +37,21 @@ afterEach(() => {
 });
 
 describe("token-mode sign-in after an earlier sign-out", () => {
+  it("requires a token for an undated restored session with no shared activity", async () => {
+    localStorage.setItem(storedSessionKey, JSON.stringify({
+      userId: actorId, role: "operator", authMode: "token", apiToken: "fictional-previous-token"
+    }));
+    const { api, me } = tokenApi();
+    render(<App apiClient={api} authOptions={{ authMode: "token", devAuthEnabled: false }} />);
+
+    expect(screen.getByText("Locked after 10 minutes without activity. Sign in again to continue.")).toBeInTheDocument();
+    expect(screen.getByLabelText("API token")).toHaveValue("");
+    expect(me).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("API token"), { target: { value: "fictional-fresh-token" } });
+    fireEvent.click(screen.getByRole("button", { name: /Enter dashboard/ }));
+    expect(await screen.findByTitle("Sign out")).toBeInTheDocument();
+  });
+
   it("opens the desk on a fresh sign-in and stamps the verified account's generation", async () => {
     markSignedOut(1);
     expect(signOutGeneration(scope)).toBe(1);

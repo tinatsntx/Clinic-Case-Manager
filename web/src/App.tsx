@@ -1645,6 +1645,7 @@ function ClinicAppContent({
       <CaseFormPage
         key="new"
         labOptions={labOptions}
+        labOptionsLoading={clinicSettings.source === "loading"}
         cases={cases}
         turnaroundSettings={turnaroundSettings}
         conflict={conflict}
@@ -1668,6 +1669,7 @@ function ClinicAppContent({
       <CaseFormPage
         key={selectedCase.record.id}
         labOptions={labOptions}
+        labOptionsLoading={clinicSettings.source === "loading"}
         existing={editBaseline ?? selectedCase}
         initialDraft={resumedDraft?.record}
         initialDraftBaseVersion={resumedDraft?.baseVersion}
@@ -2408,10 +2410,10 @@ function ClinicAccess({
           {showForm ? (
             <CaseFormPage
               cases={[]}
-              turnaroundSettings={cachedSettings
+              turnaroundSettings={cachedSettings && cachedSettings !== "feature-off"
                 ? clinicTurnaroundSettings(cachedSettings.turnaround_rules.value)
                 : defaultCdlTurnaroundRuleSettings()}
-              labOptions={cachedSettings ? caseFormLabs(cachedSettings.labs.value) : null}
+              labOptions={cachedSettings === "feature-off" ? undefined : cachedSettings ? caseFormLabs(cachedSettings.labs.value) : null}
               conflict={null}
               initialDraft={captureDraft ?? undefined}
               onDraftChange={setCaptureDraft}

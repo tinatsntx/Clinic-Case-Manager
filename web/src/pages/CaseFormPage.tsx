@@ -98,6 +98,7 @@ export function CaseFormPage({
   cases,
   turnaroundSettings,
   labOptions,
+  labOptionsLoading = false,
   conflict,
   onSubmit,
   onCancel,
@@ -116,6 +117,7 @@ export function CaseFormPage({
   turnaroundSettings: CdlTurnaroundRuleSettings;
   /** Undefined allows the legacy free-text field. Null limits entry to the default and existing lab. */
   labOptions?: string[] | null;
+  labOptionsLoading?: boolean;
   conflict: ConflictResponse | null;
   onSubmit: (payload: CDLCaseSyncEnvelope) => Promise<boolean | void>;
   onCancel: () => void;
@@ -511,7 +513,7 @@ export function CaseFormPage({
         <label>
           Lab
           {selectableLabs ? (
-            <select disabled={labOptions === null} value={labAllowed ? record.labName : ""}
+            <select disabled={labOptionsLoading} value={labAllowed ? record.labName : ""}
               onChange={(event) => update("labName", event.target.value)}>
               {!labAllowed && <option value="" disabled>Choose a lab</option>}
               {selectableLabs.map((lab) => <option key={lab} value={lab}>{lab}</option>)}

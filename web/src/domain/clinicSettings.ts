@@ -57,40 +57,42 @@ function cacheKey(baseUrl: string): string {
   return "ccm.clinic-settings-v1:" + baseUrl.replace(/\/+$/u, "");
 }
 
-export function readClinicSettingsCache(baseUrl: string): ClinicSettings | null {
+export function readClinicSettingsCache(baseUrl: string): ClinicSettings | "feature-off" | null {
   try {
     const cached = window.localStorage.getItem(cacheKey(baseUrl));
-    return cached ? parseClinicSettings(JSON.parse(cached)) : null;
+    const body: unknown = cached ? JSON.parse(cached) : null;
+    return body === "feature-off" || body === null ? body : parseClinicSettings(body);
   } catch {
     return null;
   }
 }
 
-export function mergeClinicSettings(current: ClinicSettings, incoming: Partial<ClinicSettings>): ClinicSettings {
-  function latest<S extends ClinicSettingsSection>(section: S): ClinicSettings[S] {
-    const entry = incoming[section];
-    return entry && entry.version >= current[section].version ? entry : current[section];
-  }
-  return { turnaround_rules: latest("turnaround_rules"), labs: latest("labs"), pan_colors: latest("pan_colors") };
+export function mergeClinicSettings(current: ClinicSettings, entry: ClinicSetting): ClinicSettings {
+  if (entry.version < current[entry.section].version) return current;
+  return { ...current, [entry.section]: entry };
 }
 
 export async function cacheClinicSettings(
   baseUrl: string,
-  update: ClinicSettings | ClinicSetting | null,
+  update: ClinicSettings | ClinicSetting | "feature-off",
   ownsScope: () => boolean
 ): Promise<void> {
   const key = cacheKey(baseUrl);
   const write = () => {
     if (!ownsScope()) return;
-    if (!update) {
-      window.localStorage.removeItem(key);
+    if (update === "feature-off") {
+      window.localStorage.setItem(key, JSON.stringify(update));
       return;
     }
-    const previous = readClinicSettingsCache(baseUrl);
-    const settings = "section" in update
-      ? previous && mergeClinicSettings(previous, { [update.section]: update })
-      : previous ? mergeClinicSettings(previous, update) : update;
-    if (settings) window.localStorage.setItem(key, JSON.stringify({ sections: Object.values(settings) }));
+    let settings: ClinicSettings;
+    if ("section" in update) {
+      const previous = readClinicSettingsCache(baseUrl);
+      if (!previous || previous === "feature-off") return;
+      settings = mergeClinicSettings(previous, update);
+    } else {
+      settings = update;
+    }
+    window.localStorage.setItem(key, JSON.stringify({ sections: Object.values(settings) }));
   };
   try {
     if (navigator.locks) await navigator.locks.request(key, write);

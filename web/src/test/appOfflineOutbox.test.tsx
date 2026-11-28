@@ -673,10 +673,31 @@ describe("App offline outbox", () => {
     const sessionKey = "clinic-case-manager-web-token-session";
 
     function reload(api: ApiClient) {
-      localStorage.setItem(sessionKey, JSON.stringify(operatorSession));
+      localStorage.setItem(sessionKey, JSON.stringify({ ...operatorSession, signedInAt: Date.now() }));
       window.history.replaceState({}, "", "/");
       return render(<App apiClient={api} />);
     }
+
+    it.each([true, false])("preserves offline lab entry after reload with feature-off marker=%s", async (featureOff) => {
+      if (featureOff) {
+        const listClinicSettings = vi.fn().mockRejectedValue(new ApiError(404, null));
+        const first = render(<App apiClient={makeApi({ listClinicSettings })} initialSession={operatorSession} />);
+        fireEvent.click(await screen.findByRole("button", { name: "New Case" }));
+        expect(await screen.findByRole("textbox", { name: "Lab" })).toHaveValue("CDL");
+        first.unmount();
+      }
+      reload(makeApi({ me: vi.fn().mockRejectedValue(new ApiError(503, null)) }));
+      await openOfflineCapture();
+      if (featureOff) {
+        const lab = screen.getByRole("textbox", { name: "Lab" });
+        fireEvent.change(lab, { target: { value: "Fictional Offline Lab" } });
+        expect(lab).toHaveValue("Fictional Offline Lab");
+      } else {
+        const lab = screen.getByRole("combobox", { name: "Lab" });
+        expect(lab).toBeEnabled();
+        expect(within(lab).getAllByRole("option").map((option) => option.textContent)).toEqual(["CDL"]);
+      }
+    });
 
     it("keeps a stored OIDC session and sends its queue once after reconnect verifies the same account", async () => {
       const { openOutbox } = await import("../offline/caseOutbox");
@@ -684,7 +705,9 @@ describe("App offline outbox", () => {
       await outbox.enqueue(syntheticCase);
       vi.stubGlobal("navigator", { ...navigator, onLine: false });
       const oidcKey = "clinic-case-manager-web-oidc-session";
-      sessionStorage.setItem(oidcKey, JSON.stringify({ ...operatorSession, authMode: "oidc", accessToken: "synthetic-token" }));
+      sessionStorage.setItem(oidcKey, JSON.stringify({
+        ...operatorSession, authMode: "oidc", accessToken: "synthetic-token", signedInAt: Date.now()
+      }));
       const signOut = vi.fn().mockResolvedValue(undefined);
       const oidcHandlers = { signIn: vi.fn(), completeSignIn: vi.fn(), signOut };
       const me = vi.fn().mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue({
@@ -809,8 +832,8 @@ describe("App offline outbox", () => {
       const oidcKey = "clinic-case-manager-web-oidc-session";
       sessionStorage.setItem(oidcKey, JSON.stringify({
         ...operatorSession, authMode: "oidc", email: "operator@example.invalid", accessToken: "synthetic-old-token",
-        oidcIdentity: identity, expiresAt
-      } satisfies Session));
+        oidcIdentity: identity, expiresAt, signedInAt: Date.now()
+      } satisfies Session & { signedInAt: number }));
       window.history.replaceState({}, "", "/");
       const reauthenticate = vi.fn().mockResolvedValueOnce(null).mockResolvedValue({
         userId: identity.subject, identity, accessToken: "synthetic-new-token", expiresAt: expiresAt + 600
@@ -863,8 +886,8 @@ describe("App offline outbox", () => {
       window.history.replaceState({}, "", "/");
       const expiresAt = Math.floor(Date.now() / 1000) + 5;
       sessionStorage.setItem("clinic-case-manager-web-oidc-session", JSON.stringify({
-        ...operatorSession, authMode: "oidc", accessToken: "synthetic-legacy-token", expiresAt
-      } satisfies Session));
+        ...operatorSession, authMode: "oidc", accessToken: "synthetic-legacy-token", expiresAt, signedInAt: Date.now()
+      } satisfies Session & { signedInAt: number }));
       const reauthenticate = vi.fn().mockResolvedValue({
         userId: "synthetic-idp-subject",
         accessToken: "synthetic-recovered-token",

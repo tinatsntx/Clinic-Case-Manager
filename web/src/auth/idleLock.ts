@@ -21,9 +21,8 @@ export function watchIdleLock(scope: string, signedInAt: number | undefined, tim
   let lastPointerMove = -Infinity;
   let channel: BroadcastChannel | undefined;
   const signIn = signedInAt ?? 0;
-  // An undated legacy session may have no shared activity yet. Its local grace
-  // period must never advance the shared deadline or supersede a recorded lock.
-  const fallbackActivity = signedInAt ?? Date.now();
+  // A restored legacy session needs a sign-in stamp or shared activity to establish its deadline.
+  const fallbackActivity = signedInAt ?? (restored ? Date.now() - timeoutMs : Date.now());
   try {
     channel = new window.BroadcastChannel(IDLE_TOPIC);
   } catch {

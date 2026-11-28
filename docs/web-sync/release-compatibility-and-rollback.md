@@ -30,12 +30,12 @@ The [version matrix](../../scripts/web-sync-ci-version-matrix.cjs) exercises the
 
 ## iPhones
 
-The minimum supported build contains IP-02 cursor recovery and the admin-only delete changes (`1d716a44` or later). Update every clinic phone below that minimum before any promotion or snapshot restore. Disconnecting and reconnecting does not count as recovery. Tina supplies the installed versions. Use a non-identifying device label.
+The minimum supported build contains IP-02 cursor recovery and the admin-only delete changes: a build from `656e4d9a` or later (IP-02 is `656e4d9a`; the admin-only delete changes landed earlier, by `1d716a44`). A snapshot restore also needs IP-09 restore reconciliation: a build from `3de2c3e2` or later. Update every clinic phone below the minimum before any promotion, and below the restore minimum before any snapshot restore. Disconnecting and reconnecting does not count as recovery. Tina supplies the installed versions. Use a non-identifying device label.
 
-| Clinic phone | App version | Build number | Build SHA | Minimum verified |
-| --- | --- | --- | --- | --- |
-| ____________________ | __________ | __________ | __________ | __________ |
-| ____________________ | __________ | __________ | __________ | __________ |
+| Clinic phone | App version | Build number | Build SHA | `656e4d9a` or later | `3de2c3e2` or later |
+| --- | --- | --- | --- | --- | --- |
+| ____________________ | __________ | __________ | __________ | __________ | __________ |
+| ____________________ | __________ | __________ | __________ | __________ | __________ |
 
 ## Database compatibility
 
@@ -43,7 +43,9 @@ Migrations are expand-only. Application rollback leaves the upgraded schema, mig
 
 The [release ledger manifest](../../sync-backend/tests/fixtures/migration-ledger-manifest.json) contains 52 migrations.
 
-Before the first promotion, confirm migration 048 is applied and its BE-13 update trigger is enabled. The rollback rehearsal verifies that the trigger stamps case edits saved by the old API.
+Before the first promotion, confirm migration 048 is applied and its BE-13 update trigger is enabled.
+
+**Health check.** API `7ce4d0bd` has no `/ready` route. While it is the rollback target, production must keep `healthCheckPath: /health`. Move the health check to `/ready` (D11) only once the rollback target itself serves `/ready`, or switch it back to `/health` before redeploying `7ce4d0bd`; otherwise the platform marks the rollback deploy unhealthy and never routes traffic to it. The rollback rehearsal verifies that the trigger stamps case edits saved by the old API.
 
 ### Migrations newer than the first rollback target
 
@@ -61,15 +63,18 @@ Before the first promotion, confirm migration 048 is applied and its BE-13 updat
 ## Application rollback
 
 1. If a deploy fails, keep real clinic data out of the web app while recovery is being verified. Confirm Tina's separate production rollback decision and the API and web versions approved for this rollback.
-2. Redeploy that API and web pair against the existing database with startup migrations disabled. Confirm the application versions and preserve the database and its migration receipts.
-3. Run the synthetic smoke for API health, web load, login, case list and detail, a stale edit returning 409, and audit lookup. Review logs for exposed tokens, database URLs or patient information before declaring recovery complete.
-4. Verify that supported phones resume case sync. IP-02 recovers from an invalid checkpoint with a fresh pull. The BE-13 database trigger in [migration 048](../../sync-backend/src/db/migrations/048_cdl_case_sync_xid_update_trigger.sql) records a new feed position for case updates written by the old API. When the candidate returns, a phone that kept its earlier v3 checkpoint can still receive those updates.
+2. Before redeploying, check the database. With Tina's separate `[TINA YES: prod DB read]`, run the [read-only migration ledger check](database-backup-restore-drill.md#read-only-migration-ledger-check) and confirm the receipts match the candidate with nothing pending, and that migration 048's trigger is enabled. If a migration failed, the ledger does not match, or an index build left an invalid index, stop and follow [Failed Migration Recovery](database-backup-restore-drill.md#failed-migration-recovery) before any redeploy.
+3. Confirm the production health check is `/health` (see Health check above). Redeploy that API and web pair against the existing database with startup migrations disabled. Confirm the application versions and preserve the database and its migration receipts.
+4. Run the synthetic smoke for API health, web load, login, case list and detail, a stale edit returning 409, and audit lookup. Review logs for exposed tokens, database URLs or patient information before declaring recovery complete.
+5. Verify that supported phones resume case sync. IP-02 recovers from an invalid checkpoint with a fresh pull. The BE-13 database trigger in [migration 048](../../sync-backend/src/db/migrations/048_cdl_case_sync_xid_update_trigger.sql) records a new feed position for case updates written by the old API. When the candidate returns, a phone that kept its earlier v3 checkpoint can still receive those updates.
 
 A snapshot restore is a separate recovery decision that replaces the database contents from a backup and establishes a new sync baseline for phones. Follow the [database backup and restore drill](database-backup-restore-drill.md#case-sync-after-restore) for the write pause, phone backups, isolated restore, feed rebaseline and verification before reopening writes.
 
 ## Owner sign-off
 
+This sign-off records that the evidence above was reviewed. It does not authorize a production promotion or a production rollback; each needs Tina's own separate decision at the time, recorded where production changes are approved.
+
 - Name: ____________________
 - Date: ____________________
-- Approved for promotion: ____________________
-- Approved rollback target: ____________________
+- Evidence reviewed for candidate SHA: ____________________
+- Rollback target confirmed (API and web pair): ____________________

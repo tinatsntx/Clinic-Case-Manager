@@ -15,7 +15,7 @@ Some items cannot be decided here because they need Tina's accounts, money, devi
 - *Why:* rolling back means returning to what was last known to work, which is the build serving today. BE-13 closes the gap in which phones miss updates made during a rollback window.
 
 **D2. Installed phone builds.**
-- **Policy:** the minimum supported build is the first one that contains IP-02 and the admin-only delete changes (`1d716a44` or later).
+- **Policy:** the minimum supported build is the first one that contains IP-02 and the admin-only delete changes: `656e4d9a` or later. A snapshot restore also needs IP-09: `3de2c3e2` or later. *(Corrected 2026-11-28 after the BE-17 fact-check: the earlier text said `1d716a44`, which has the admin-only delete changes but predates IP-02.)*
 - A phone below that build must update before any promotion or restore.
 - Disconnecting and reconnecting does not count as recovery.
 - *Why:* older builds cannot recover from a cursor reset and would stop syncing.

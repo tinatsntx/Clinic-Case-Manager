@@ -23,4 +23,18 @@ describe("release compatibility record", () => {
     expect(documented.at(-1)).toBe(manifest.at(-1)?.filename);
     expect(documented).toEqual(newerMigrations.map(({ filename }) => filename));
   });
+
+  it("names iPhone minimums that contain IP-02 and, for restore, IP-09", () => {
+    const iphones = record.split("## iPhones\n")[1]?.split("\n## ")[0] ?? "";
+    expect(iphones).toContain("a build from `656e4d9a` or later");
+    expect(iphones).toContain("a build from `3de2c3e2` or later");
+    expect(iphones).not.toMatch(/`1d716a44` or later/u);
+  });
+
+  it("keeps the rollback target on the /health check and the sign-off non-authorizing", () => {
+    expect(record).toContain("production must keep `healthCheckPath: /health`");
+    const signOff = record.split("## Owner sign-off\n")[1] ?? "";
+    expect(signOff).toContain("It does not authorize a production promotion or a production rollback");
+    expect(signOff).not.toMatch(/approved for promotion/iu);
+  });
 });

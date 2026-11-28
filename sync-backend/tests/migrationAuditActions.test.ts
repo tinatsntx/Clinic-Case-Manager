@@ -17,9 +17,9 @@ function allowedActions(sql: string): string[] {
 
 // The current canonical audit action CHECK. Every later audit action must be added in a new
 // migration that replaces this constraint and keeps every previously allowed action.
-const latestMigration = "050_device_record_push_audit_actions.sql";
+const latestMigration = "051_doctor_contact_authority.sql";
 const settingsAuditMigration = "049_clinic_settings.sql";
-const latestAuditMigration = latestMigration;
+const latestAuditMigration = "050_device_record_push_audit_actions.sql";
 const archiveAuditMigration = "043_cdl_case_soft_restore_audit_action.sql";
 const previousMigration = "017_patient_task_item_web_write_audit_actions.sql";
 

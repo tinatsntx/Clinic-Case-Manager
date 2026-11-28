@@ -46,6 +46,7 @@ import {
   registerCaseProofSyntheticVisionRoutes,
   type CaseProofSyntheticVisionRouteOptions
 } from "./routes/caseProofSyntheticVision";
+import { registerDoctorContactAuthorityRoutes } from "./routes/doctorContactAuthority";
 import { registerDeviceRecordRoutes } from "./routes/deviceRecords";
 import { registerExportRoutes } from "./routes/exports";
 import { registerImportRoutes } from "./routes/imports";
@@ -559,8 +560,13 @@ export function buildApp({
     // Disabled PUTs return 404 before the write pause and JSON body parsing.
     registerDisabledClinicSettingsWriteRoute(app);
   }
+  if (!config.caseProofSyntheticTesterHostEnabled) {
+    // Authority routes check their feature flag and admin role before the write pause.
+    registerDoctorContactAuthorityRoutes(app, config, caseStore);
+  }
   if (config.writesPaused) {
     app.addHook("onRoute", (route) => {
+      if (route.config?.deviceRecordPushEnabled === false) return;
       // Run after global CORS, before route-specific gates and body parsing.
       const hooks = route.onRequest ?? [];
       route.onRequest = [rejectPausedWrite, ...[hooks].flat()];

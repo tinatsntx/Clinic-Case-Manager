@@ -2,17 +2,22 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { auditActions, type Actor, type AuditEvent, type CDLCaseSyncEnvelope, type StoredIPhoneDashboardSnapshot } from "../types";
 import { clinicSettingsSchema, type ClinicSettingsSection, type ClinicSettingsValue } from "../validation/clinicSettings";
-import type { DoctorContactEnvelope } from "../validation/doctorContact";
+import type { DoctorContactEdit, DoctorContactEnvelope, DoctorContactItem } from "../validation/doctorContact";
 import type { LabWorkLogEnvelope } from "../validation/labWorkLog";
 import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
 import type { PatientEnvelope } from "../validation/patient";
 import type { PendingReviewBatch, PendingReviewResolutionRequest } from "../validation/pendingReview";
 import type { TaskItemEnvelope } from "../validation/taskItem";
+import {
+  contactEditableFields, doctorContactAudit, type DoctorContactAuthorityStore, type DoctorContactMutation,
+  type DoctorContactPage, type DoctorContactRead
+} from "./doctorContactAuthority";
 import { deviceRecordAudit, deviceRecordConflictMetadata, deviceRecordFieldValue, deviceRecordProjection } from "./deviceRecordPush";
 import {
   assertCaseArchiveTransitionAudit,
   clinicSettingsAuditEvent,
   clinicSettingsWithDefaults,
+  pendingReviewPushAudit,
   type ClinicSettingsRecord,
   type ClinicSettingsStore,
   SYNC_FEED_COUNT_LIMIT,
@@ -75,7 +80,7 @@ function compareAuditPositions(a: AuditEventPosition, b: AuditEventPosition): nu
   return a.id > b.id ? -1 : 1;
 }
 
-export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore, ClinicSettingsStore, DeviceRecordPushStore {
+export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, DoctorContactAuthorityStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore, ClinicSettingsStore, DeviceRecordPushStore {
   private readonly cases = new Map<string, CDLCaseSyncEnvelope>();
   private readonly auditEvents: AuditEvent[] = [];
   private readonly syncFeedItem = new AsyncLocalStorage<SyncFeedItemTransaction>();
@@ -85,6 +90,8 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
   private readonly labWorkLogs = new Map<string, LabWorkLogEnvelope>();
   private readonly clinicSettings = new Map<ClinicSettingsSection, ClinicSettingsRecord>();
   private readonly doctorContacts = new Map<string, DoctorContactEnvelope>();
+  private readonly doctorContactChanges = new Map<string, { practice: string | null; phone: string | null; position: bigint }>();
+  private doctorContactMark = 0n;
   private readonly pendingReviewProjections = new Map<string, PendingReviewProjection>();
   private readonly resolutionRequests = new Map<string, StoredResolutionRequest>();
   private readonly patients = new Map<string, PatientEnvelope>();
@@ -506,6 +513,106 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
     return result;
   }
 
+  private markDoctorContactChange(id: string, edit?: DoctorContactEdit): void {
+    const previous = this.doctorContactChanges.get(id);
+    this.doctorContactChanges.set(id, {
+      practice: edit ? edit.practice ?? null : previous?.practice ?? null,
+      phone: edit ? edit.phone ?? null : previous?.phone ?? null,
+      position: ++this.doctorContactMark
+    });
+  }
+
+  private doctorContactItem(id: string, envelope: DoctorContactEnvelope): DoctorContactItem {
+    const details = this.doctorContactChanges.get(id);
+    const { record, sync } = envelope;
+    return {
+      id,
+      name: record.doctorDisplayName,
+      practice: details?.practice ?? null,
+      phone: details?.phone ?? null,
+      email: record.emailTo || null,
+      emailCc: record.emailCC === null ? [] : [record.emailCC],
+      sendDailyReport: record.sendDailyReport,
+      ...(record.preferredTimezone ? { preferredTimezone: record.preferredTimezone } : {}),
+      syncVersion: sync.syncVersion,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt
+    };
+  }
+
+  async readDoctorContactPage(read: DoctorContactRead): Promise<DoctorContactPage> {
+    const upper = BigInt(read.upper ?? this.doctorContactMark);
+    const since = read.since === undefined ? null : BigInt(read.since);
+    const ids = [...this.doctorContacts.keys()].sort().filter((id) => {
+      if (read.after && id <= read.after) return false;
+      if (since === null) return !this.doctorContacts.get(id)!.sync.deletedAt;
+      const { position } = this.doctorContactChanges.get(id)!;
+      return (since === 0n || position > since) && position <= upper;
+    });
+    return {
+      feedEpoch: this.syncFeedEpoch.feedEpoch,
+      currentMark: String(this.doctorContactMark),
+      anchorKnown: read.after === undefined || this.doctorContacts.has(read.after),
+      entries: ids.slice(0, read.limit).map((id) => {
+        const contact = this.doctorContacts.get(id)!;
+        const { deletedAt, syncVersion } = contact.sync;
+        return deletedAt ? { stableId: id, deletedAt, syncVersion } : this.doctorContactItem(id, contact);
+      })
+    };
+  }
+
+  async mutateDoctorContact(
+    id: string, version: number, actor: Pick<Actor, "id" | "role">, edit?: DoctorContactEdit
+  ): Promise<DoctorContactMutation> {
+    const current = this.doctorContacts.get(id);
+    const currentVersion = current?.sync.syncVersion ?? 0;
+    const deletedAt = current?.sync.deletedAt ?? null;
+    if (!current && (!edit || version !== 0)) return { status: "not_found" };
+    if (currentVersion !== version) return { status: "version_conflict", currentVersion, deleted: deletedAt !== null };
+    if (!edit && deletedAt) return { status: "deleted", item: { stableId: id, syncVersion: version, deletedAt } };
+
+    const prior = current && this.doctorContactItem(id, current);
+    const audit = doctorContactAudit(id, edit ? current ? "update" : "create" : "delete", actor, edit
+      ? contactEditableFields.filter(([field]) => (edit[field] ?? null) !== (prior?.[field] ?? null)).map(([field]) => field) : []);
+    if (!edit || deletedAt) audit.changedFields.push("deletedAt");
+    const now = audit.timestamp;
+    const syncVersion = version + 1;
+    if (syncVersion > 2_147_483_647) throw new RangeError("Doctor contact sync version is out of range.");
+    const createdAt = current?.sync.createdAt ?? now;
+    const envelope: DoctorContactEnvelope = {
+      contractVersion: 1,
+      recordType: "doctorContact",
+      record: {
+        id,
+        createdAt,
+        updatedAt: now,
+        doctorDisplayName: edit?.name ?? current!.record.doctorDisplayName,
+        emailTo: edit ? edit.email ?? "" : current!.record.emailTo,
+        emailCC: current?.record.emailCC ?? null,
+        sendDailyReport: current?.record.sendDailyReport ?? true,
+        preferredTimezone: current?.record.preferredTimezone ?? null
+      },
+      sync: {
+        stableId: id,
+        syncVersion,
+        baseSyncVersion: version,
+        createdAt,
+        updatedAt: now,
+        deletedAt: edit ? null : now,
+        lastSyncedAt: current?.sync.lastSyncedAt ?? null,
+        updateSource: "web",
+        sourceDeviceId: null,
+        updatedByUserId: actor.id,
+        conflict: null
+      }
+    };
+    this.auditEvents.push(audit);
+    this.doctorContacts.set(id, envelope);
+    this.markDoctorContactChange(id, edit);
+    return edit ? { status: current ? "updated" : "created", item: this.doctorContactItem(id, envelope) }
+      : { status: "deleted", item: { stableId: id, syncVersion, deletedAt: now } };
+  }
+
   async getDoctorContact(stableId: string): Promise<DoctorContactEnvelope | null> {
     const item = this.doctorContacts.get(stableId.toLowerCase());
     return item ? clone(item) : null;
@@ -562,6 +669,7 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
     // No async boundary between the read, audit and write.
     this.auditEvents.push({ ...audit, changedFields });
     records.set(stableId, saved);
+    if (recordType === "doctorContact") this.markDoctorContactChange(stableId);
     return { status: "upserted", syncVersion };
   }
 
@@ -580,6 +688,7 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
     const audit = deviceRecordAudit(recordType, "conflict", key, actor);
     records.set(key, { ...current, sync: { ...current.sync, conflict: metadata } });
     this.auditEvents.push({ ...audit, changedFields: [...metadata.conflictingFields] });
+    if (recordType === "doctorContact") this.markDoctorContactChange(key);
     return true;
   }
 
@@ -594,7 +703,9 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
 
   async upsertDoctorContact(envelope: DoctorContactEnvelope): Promise<DoctorContactEnvelope> {
     const copy = clone(envelope);
-    this.doctorContacts.set(copy.sync.stableId.toLowerCase(), copy);
+    const id = copy.sync.stableId.toLowerCase();
+    this.doctorContacts.set(id, copy);
+    this.markDoctorContactChange(id);
     return clone(copy);
   }
 
@@ -607,12 +718,13 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
 
   // ─── PendingReviewStore ───────────────────────────────────────────────────
 
-  async replaceDeviceProjection(deviceId: string, batch: PendingReviewBatch): Promise<PendingReviewProjection> {
+  async replaceDeviceProjection(deviceId: string, batch: PendingReviewBatch, actor: Pick<Actor, "id" | "role">): Promise<PendingReviewProjection> {
     const projection: PendingReviewProjection = {
       deviceId,
       batch: clone(batch),
       storedAt: new Date().toISOString()
     };
+    this.auditEvents.push(pendingReviewPushAudit(deviceId, actor, projection.storedAt));
     this.pendingReviewProjections.set(deviceId, clone(projection));
     return clone(projection);
   }

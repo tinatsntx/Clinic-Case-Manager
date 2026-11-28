@@ -448,6 +448,12 @@ Restoring a deleted contact counts as an update. Mutations advance the version a
 - A phone-only contact has never been server-sourced. If a snapshot or delta contains a contact with the same name comparison key, using the [turnaround normalization and comparison rule](clinic-settings-sync-contract.md#turnaround-override-keys) on both names, the phone links the contact by adopting the server ID. It retains its local pan color only if the server has no color for that ID. It marks the linked contact for review if other fields differ. If no name matches, the contact stays local.
 - Automatic linking requires one local contact and one server contact for the key. An implicit `unspecified` fallback is ineligible for name linking, since different names can normalize to that fallback. Keep the local ID and hold a potential match for review when the match is ambiguous or relies on that fallback.
 
+#### BE-10 implementation notes
+
+The contact feed uses opaque, epoch-bound continuation cursors and checkpoints. PostgreSQL captures the epoch and the inclusive mark (one less than the snapshot xmin) with each page read. Pre-051 rows with no xid are included in the beginning read. The restore command restamps contacts and case rows before publishing their common epoch.
+
+Migration 051 retains the legacy email and report columns. The first CC stays in the legacy scalar column and later entries stay in a separate array. Clearing the scalar removes the first entry and promotes the next entry if present. Legacy pushes preserve practice, phone and later CC entries. Admin mutations and the pending-review projection replacement commit in the same transaction as their metadata-only audit events.
+
 ### Why It Matters For Fallback
 
 The web uses the legacy `emailTo` and `emailCC` fields to prefill recipients for doctor daily reports. It uses `sendDailyReport` to determine whether report delivery is active.

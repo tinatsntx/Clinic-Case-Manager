@@ -32,7 +32,7 @@ describe("restore rebaseline command", () => {
     vi.resetAllMocks();
     pg.connect.mockResolvedValue(undefined);
     pg.end.mockResolvedValue(undefined);
-    pg.query.mockResolvedValue({ rowCount: 2_000_000 });
+    pg.query.mockImplementation(async (sql: string) => ({ rowCount: 2_000_000, rows: [{ enabled: sql.startsWith("SELECT EXISTS") }] }));
   });
 
   it.each([
@@ -58,6 +58,9 @@ describe("restore rebaseline command", () => {
       ["SET LOCAL lock_timeout = '5s'"],
       ["LOCK TABLE cdl_cases IN SHARE ROW EXCLUSIVE MODE"],
       ["UPDATE cdl_cases SET sync_xid = pg_current_xact_id()"],
+      [expect.stringContaining("attname = 'sync_xid'")],
+      ["LOCK TABLE doctor_contacts IN SHARE ROW EXCLUSIVE MODE"],
+      ["UPDATE doctor_contacts SET sync_xid = pg_current_xact_id()"],
       ["INSERT INTO sync_feed_epochs (reason) VALUES ('restore_rebaseline')"],
       ["COMMIT"]
     ]);
@@ -95,10 +98,12 @@ describe("restore rebaseline command", () => {
   it("rolls back a failed publication and suppresses database error details", async () => {
     pg.query.mockImplementation(async (sql: string) => {
       if (sql.startsWith("INSERT")) throw new Error(`${sql} ${databaseUrl} synthetic-row-content`);
-      return { rowCount: 1 };
+      return { rowCount: 1, rows: [{ enabled: false }] };
     });
     const output = captureOutput();
     expect(await runRebaselineSyncFeedAfterRestore(confirmed, env, output)).toBe(1);
+    expect(pg.query.mock.calls).not.toContainEqual(["LOCK TABLE doctor_contacts IN SHARE ROW EXCLUSIVE MODE"]);
+    expect(pg.query.mock.calls).toContainEqual(["INSERT INTO sync_feed_epochs (reason) VALUES ('restore_rebaseline')"]);
     expect(pg.query.mock.calls.at(-1)).toEqual(["ROLLBACK"]);
     expect(pg.query.mock.calls).not.toContainEqual(["COMMIT"]);
     expect(pg.end).toHaveBeenCalledOnce();

@@ -50,6 +50,9 @@ function buildPausedApp() {
     config: testConfig({
       writesPaused: true,
       clinicSettingsSyncEnabled: true,
+      doctorContactSyncEnabled: true,
+      operationalAssetSyncEnabled: true,
+      pendingReviewSyncEnabled: true,
       supportFailureDrillEnabled: true,
       syntheticOidcIdpEnabled: true,
       iphoneBidirectionalSyncEnabled: true,

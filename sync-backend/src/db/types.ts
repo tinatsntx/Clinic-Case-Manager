@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import type { DoctorContactAuthorityStore } from "./doctorContactAuthority";
 import { clinicSettingsSectionSchema, defaultClinicSettings, type ClinicSettingsSection, type ClinicSettingsValue } from "../validation/clinicSettings";
 import type { Actor, AuditAction, AuditEvent, CDLCaseSyncEnvelope, StoredIPhoneDashboardSnapshot, UpdateSource } from "../types";
 import type { LabWorkLogEnvelope } from "../validation/labWorkLog";
@@ -119,7 +120,7 @@ export interface CaseSyncPage {
   hasWaiting: boolean;
 }
 
-export interface CaseStore {
+export interface CaseStore extends Partial<DoctorContactAuthorityStore> {
   listCases(includeDeleted?: boolean): Promise<CDLCaseSyncEnvelope[]>;
   listActiveCasePage(limit: number, after?: CaseSyncPosition): Promise<{
     feedEpoch: string;
@@ -286,8 +287,24 @@ export interface StoredResolutionRequest extends PendingReviewResolutionRequest 
   acknowledgedAt: string | null;
 }
 
+export function pendingReviewPushAudit(deviceId: string, actor: Pick<Actor, "id" | "role">, timestamp: string): AuditEvent {
+  // The projection is keyed by a client device string, while audit IDs are UUIDs.
+  const digest = createHash("sha256").update("pending-review-projection:").update(deviceId).digest("hex");
+  const recordId = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+  return {
+    id: randomUUID(),
+    actorId: actor.id,
+    role: actor.role,
+    action: "iphone_pending_review_push",
+    recordId,
+    sourceClient: "iphone",
+    timestamp,
+    changedFields: ["items"]
+  };
+}
+
 export interface PendingReviewStore {
-  replaceDeviceProjection(deviceId: string, batch: PendingReviewBatch): Promise<PendingReviewProjection>;
+  replaceDeviceProjection(deviceId: string, batch: PendingReviewBatch, actor: Pick<Actor, "id" | "role">): Promise<PendingReviewProjection>;
   listPendingReviewProjections(): Promise<PendingReviewProjection[]>;
   saveResolutionRequest(request: PendingReviewResolutionRequest): Promise<StoredResolutionRequest>;
   listUnacknowledgedResolutionRequests(): Promise<StoredResolutionRequest[]>;

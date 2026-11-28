@@ -439,7 +439,7 @@ export async function executeMigrationFiles(executor, containerId, database, fil
       const verified = await executeSql(executor, containerId, database, concurrentIndexReplaySql(fileName, sql));
       if (verified !== "t") throw new Error(`synthetic_migration_replay_index_mismatch:${fileName}`);
     } else {
-      // Transactional migrations, including the replay-safe 048 trigger, 049 clinic settings and 050 audit CHECK, run again during replay.
+      // Transactional migrations, including the replay-safe 048 trigger, 049 clinic settings, 050 audit CHECK and 051 doctor-contact authority, run again during replay.
       await executeSql(executor, containerId, database, noTransaction ? sql : transactionalMigrationSql(sql));
     }
   }

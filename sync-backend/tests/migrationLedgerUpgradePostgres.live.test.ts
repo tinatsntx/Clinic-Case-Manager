@@ -56,8 +56,9 @@ function migrateThrough(url: string, version: number, statementTimeout = 15_000)
   return withMigrationSubsetDirectory(version, (migrationsDir) => runMigrations(url, {
     migrationsDir,
     createPool: (connectionString) => {
-      const pool = new Pool({ connectionString, connectionTimeoutMillis: 5_000, statement_timeout: statementTimeout });
+      const pool = new Pool({ connectionString, max: 1, connectionTimeoutMillis: 5_000, statement_timeout: statementTimeout, query_timeout: statementTimeout + 1_000 });
       pool.on("error", () => {});
+      pool.on("connect", (client) => client.on("error", () => {}));
       return pool;
     }
   }));
@@ -94,24 +95,35 @@ async function seedCase(client: Client) {
 }
 
 describe.skipIf(!databaseUrl)("PostgreSQL migration ledger upgrade and adoption", () => {
-  it.each([38, 40, 42, 48, 49])("upgrades ledger %i through 050 and preserves existing receipts", async (from) => {
+  it.each([38, 40, 42, 48, 49, 50])("upgrades ledger %i through 051 and preserves existing receipts", async (from) => {
     await withScenarioDatabase(async (url, client) => {
       await migrateThrough(url, from);
       if (from === 38) await seedCase(client);
+      if (from === 50) {
+        await client.query(`INSERT INTO doctor_contacts
+          (stable_id, doctor_display_name, email_to, email_cc, send_daily_report,
+           preferred_timezone, created_at, updated_at, update_source)
+          VALUES ($1, 'Dr Fictional', 'doctor@example.test', 'report@example.test', false,
+                  'America/Chicago', now(), now(), 'iphone')`, [randomUUID()]);
+      }
       const before = await receipts(client);
 
-      await migrateThrough(url, 50);
+      await migrateThrough(url, 51);
       const after = await receipts(client);
       expect(before).toHaveLength(from);
       expect(after.slice(0, from)).toEqual(before);
       expect(after.slice(from).map(({ version }) => version))
-        .toEqual(Array.from({ length: 50 - from }, (_, index) => from + index + 1));
+        .toEqual(Array.from({ length: 51 - from }, (_, index) => from + index + 1));
       expect(await feedIndex(client)).toEqual([{ indisvalid: true, indisready: true }]);
       if (from === 38) {
         const { rows } = await client.query("SELECT count(*)::int AS count FROM public.cdl_cases WHERE sync_xid IS NULL");
         expect(rows).toEqual([{ count: 1 }]);
       }
-      console.log(`upgrade_${from}_to_50 matched=${after.length} applied=${after.length - before.length}`);
+      if (from === 50) {
+        const { rows } = await client.query("SELECT email, email_cc, practice, phone, sync_xid FROM doctor_contacts");
+        expect(rows).toEqual([{ email: "doctor@example.test", email_cc: "report@example.test", practice: null, phone: null, sync_xid: null }]);
+      }
+      console.log(`upgrade_${from}_to_51 matched=${after.length} applied=${after.length - before.length}`);
     });
   }, scenarioTimeout);
 
@@ -126,21 +138,21 @@ describe.skipIf(!databaseUrl)("PostgreSQL migration ledger upgrade and adoption"
       await client.query("BEGIN");
       try {
         await client.query("LOCK TABLE public.cdl_cases IN ROW EXCLUSIVE MODE");
-        await expect(migrateThrough(url, 50, 4_000)).rejects.toMatchObject({ cause: { code: "57014" } });
+        await expect(migrateThrough(url, 51, 4_000)).rejects.toMatchObject({ cause: { code: "57014" } });
       } finally {
         await client.query("ROLLBACK");
       }
 
       expect(await feedIndex(client)).toEqual([{ indisvalid: false, indisready: false }]);
       expect(await receipts(client)).toEqual(before);
-      await expect(migrateThrough(url, 50)).rejects.toMatchObject({ cause: { code: "42P07" } });
+      await expect(migrateThrough(url, 51)).rejects.toMatchObject({ cause: { code: "42P07" } });
       expect(await receipts(client)).toEqual(before);
 
       await client.query("DROP INDEX CONCURRENTLY public.cdl_cases_sync_feed_idx");
-      await migrateThrough(url, 50);
+      await migrateThrough(url, 51);
       const after = await receipts(client);
       expect(after.slice(0, 39)).toEqual(before);
-      expect(after.slice(39).map(({ version }) => version)).toEqual([40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50]);
+      expect(after.slice(39).map(({ version }) => version)).toEqual([40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51]);
       expect(await feedIndex(client)).toEqual([{ indisvalid: true, indisready: true }]);
       console.log(`invalid_index_recovery matched=${after.length} applied=${after.length - before.length}`);
     });
@@ -174,9 +186,9 @@ describe.skipIf(!databaseUrl)("PostgreSQL migration ledger upgrade and adoption"
     });
   }, scenarioTimeout);
 
-  it("rejects a 050 ledger with a release ending at 042", async () => {
+  it("rejects a 051 ledger with a release ending at 042", async () => {
     await withScenarioDatabase(async (url, client) => {
-      await migrateThrough(url, 50);
+      await migrateThrough(url, 51);
       const before = await receipts(client);
       await expect(migrateThrough(url, 42)).rejects.toMatchObject({ label: "missing_from_release", matched: 42 });
       expect(await receipts(client)).toEqual(before);

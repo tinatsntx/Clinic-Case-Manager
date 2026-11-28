@@ -10,16 +10,21 @@ import type {
 } from "../types";
 import type { LabPauseInterval, LabTaskStepTiming, LabWorkLogEnvelope } from "../validation/labWorkLog";
 import { clinicSettingsSchema, type ClinicSettingsSection, type ClinicSettingsValue } from "../validation/clinicSettings";
-import type { DoctorContactEnvelope } from "../validation/doctorContact";
+import type { DoctorContactEdit, DoctorContactEnvelope, DoctorContactItem } from "../validation/doctorContact";
 import type { PendingReviewBatch, PendingReviewItem, PendingReviewResolutionRequest } from "../validation/pendingReview";
 import type { PatientEnvelope } from "../validation/patient";
 import type { TaskItemEnvelope } from "../validation/taskItem";
 import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
+import {
+  contactEditableFields, doctorContactAudit, type DoctorContactAuthorityStore, type DoctorContactMutation,
+  type DoctorContactPage, type DoctorContactRead, type DoctorContactTombstone
+} from "./doctorContactAuthority";
 import { deviceRecordAudit, deviceRecordConflictMetadata, deviceRecordFieldValue, deviceRecordProjection } from "./deviceRecordPush";
 import {
   assertCaseArchiveTransitionAudit,
   clinicSettingsAuditEvent,
   clinicSettingsWithDefaults,
+  pendingReviewPushAudit,
   type ClinicSettingsRecord,
   type ClinicSettingsStore,
   SYNC_FEED_COUNT_LIMIT,
@@ -366,6 +371,30 @@ const DOCTOR_CONTACT_COLUMNS = [
   "conflict_metadata"
 ].join(", ");
 
+function rowToDoctorContactItem(row: CaseRow): DoctorContactItem {
+  return {
+    id: String(row.stable_id),
+    name: String(row.doctor_display_name),
+    practice: row.practice as string | null,
+    phone: row.phone as string | null,
+    email: row.email as string | null,
+    emailCc: [row.email_cc, ...(row.email_cc_tail as string[])].filter((value): value is string => typeof value === "string"),
+    sendDailyReport: Boolean(row.send_daily_report),
+    preferredTimezone: row.preferred_timezone == null ? undefined : String(row.preferred_timezone),
+    syncVersion: Number(row.sync_version),
+    createdAt: new Date(row.created_at as string).toISOString(),
+    updatedAt: new Date(row.updated_at as string).toISOString()
+  };
+}
+
+function rowToDoctorContactTombstone(row: CaseRow): DoctorContactTombstone {
+  return {
+    stableId: String(row.stable_id),
+    syncVersion: Number(row.sync_version),
+    deletedAt: new Date(row.deleted_at as string).toISOString()
+  };
+}
+
 export function rowToDoctorContactEnvelope(row: CaseRow): DoctorContactEnvelope {
   const stableId = String(row.stable_id);
   return {
@@ -640,7 +669,7 @@ export function caseArchiveTransitionSql(kind: CaseArchiveTransition["kind"]): s
     FROM transitioned`;
 }
 
-export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore, ClinicSettingsStore, DeviceRecordPushStore {
+export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, DoctorContactAuthorityStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore, ClinicSettingsStore, DeviceRecordPushStore {
   private readonly connectionPool: QueryablePool;
   private readonly feedWriteConnection = new AsyncLocalStorage<QueryableConnection>();
 
@@ -656,15 +685,21 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
   }
 
   async withSyncFeedItemTransaction<T>(_stableId: string | null, write: () => Promise<T>): Promise<T> {
-    if (!this.connectionPool.connect) throw new Error("Case sync push requires a transactional pool.");
+    return this.withTransaction(async (connection) => {
+      // The rebaseline publisher takes SHARE ROW EXCLUSIVE on this table before
+      // inserting an epoch. Acquire our lock before reading that epoch.
+      await connection.query("LOCK TABLE cdl_cases IN ROW EXCLUSIVE MODE");
+      return this.feedWriteConnection.run(connection, write);
+    });
+  }
+
+  private async withTransaction<T>(write: (connection: QueryableConnection) => Promise<T>): Promise<T> {
+    if (!this.connectionPool.connect) throw new Error("Write requires a transactional pool.");
     const connection = await this.connectionPool.connect();
     let destroy = false;
     try {
       await connection.query("BEGIN");
-      // The rebaseline publisher takes SHARE ROW EXCLUSIVE on this table before
-      // inserting an epoch. Acquire our lock before reading that epoch.
-      await connection.query("LOCK TABLE cdl_cases IN ROW EXCLUSIVE MODE");
-      const result = await this.feedWriteConnection.run(connection, write);
+      const result = await write(connection);
       await connection.query("COMMIT");
       return result;
     } catch (error) {
@@ -1191,7 +1226,11 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
   }
 
   async addAuditEvent(event: AuditEvent): Promise<void> {
-    await this.pool.query(
+    await this.insertAudit(this.pool, event);
+  }
+
+  private async insertAudit(connection: Queryable, event: AuditEvent): Promise<void> {
+    await connection.query(
       `INSERT INTO audit_events (
         id, actor_id, role, action, record_id, source_client, timestamp, changed_fields
       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
@@ -1425,6 +1464,88 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     return result.rows[0] ? rowToClinicSettings(result.rows[0]) : null;
   }
 
+  async readDoctorContactPage(read: DoctorContactRead): Promise<DoctorContactPage> {
+    // The page, epoch and xmin fence share one MVCC snapshot. The checkpoint
+    // is inclusive, so use xmin - 1 and retain the precision of xid8.
+    const { rows } = await this.pool.query(`
+      WITH fence AS MATERIALIZED (
+        SELECT (pg_snapshot_xmin(pg_current_snapshot())::text::numeric - 1)::text AS mark
+      ), page AS (
+        SELECT c.* FROM doctor_contacts c
+        WHERE ($1::uuid IS NULL OR c.stable_id > $1)
+          AND CASE WHEN $2::xid8 IS NULL THEN c.deleted_at IS NULL ELSE
+            ($2 = '0'::xid8 OR COALESCE(c.sync_xid, '0'::xid8) > $2)
+            AND COALESCE(c.sync_xid, '0'::xid8) <= COALESCE($3::xid8, (SELECT mark::xid8 FROM fence))
+          END
+        ORDER BY c.stable_id
+        LIMIT $4
+      )
+      SELECT page.*, f.mark, epoch.feed_epoch,
+        ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM doctor_contacts WHERE stable_id = $1)) AS anchor_known
+      FROM fence f CROSS JOIN (${currentSyncFeedEpoch}) epoch LEFT JOIN page ON true
+      ORDER BY page.stable_id`,
+      [read.after ?? null, read.since ?? null, read.upper ?? null, read.limit]);
+    const metadata = rows[0];
+    if (!metadata?.feed_epoch || metadata.mark == null) throw new Error("Doctor contact feed fence is unavailable.");
+    return {
+      feedEpoch: String(metadata.feed_epoch),
+      currentMark: String(metadata.mark),
+      anchorKnown: metadata.anchor_known === true,
+      entries: rows.filter((row) => row.stable_id != null).map((row) => row.deleted_at == null
+        ? rowToDoctorContactItem(row) : rowToDoctorContactTombstone(row))
+    };
+  }
+
+  async mutateDoctorContact(
+    id: string, version: number, actor: Pick<Actor, "id" | "role">, edit?: DoctorContactEdit
+  ): Promise<DoctorContactMutation> {
+    return this.withTransaction(async (connection) => {
+      const readLocked = async () => (await connection.query(
+        "SELECT * FROM doctor_contacts WHERE stable_id = $1 FOR UPDATE", [id]
+      )).rows[0];
+      let current = await readLocked();
+      if (!current) {
+        if (!edit || version !== 0) return { status: "not_found" };
+        const audit = doctorContactAudit(id, "create", actor, ["name", ...contactEditableFields.slice(1)
+          .filter(([field]) => edit[field] != null).map(([field]) => field)]);
+        const { rows } = await connection.query(`
+          INSERT INTO doctor_contacts (
+            stable_id, doctor_display_name, practice, phone, email_to, send_daily_report,
+            created_at, updated_at, base_sync_version, update_source, updated_by_user_id
+          ) VALUES ($1,$2,$3,$4,$5,true,$6,$6,0,'web',$7)
+          ON CONFLICT (stable_id) DO NOTHING RETURNING *`,
+          [id, edit.name, edit.practice ?? null, edit.phone ?? null, edit.email ?? "", audit.timestamp, actor.id]);
+        if (rows[0]) {
+          await this.insertAudit(connection, audit);
+          return { status: "created", item: rowToDoctorContactItem(rows[0]) };
+        }
+        // A concurrent create won the unique key. Read that committed version.
+        current = await readLocked();
+      }
+      if (!current) return { status: "not_found" };
+      const currentVersion = Number(current.sync_version);
+      const deleted = current.deleted_at != null;
+      if (currentVersion !== version) return { status: "version_conflict", currentVersion, deleted };
+      if (!edit && deleted) return { status: "deleted", item: rowToDoctorContactTombstone(current) };
+
+      const audit = doctorContactAudit(id, edit ? "update" : "delete", actor,
+        edit ? contactEditableFields
+          .filter(([field, column]) => (edit[field] ?? null) !== current[column]).map(([field]) => field) : []);
+      if (!edit || deleted) audit.changedFields.push("deletedAt");
+      const fields = edit ? "doctor_display_name = $5, practice = $6, phone = $7, email_to = $8, deleted_at = NULL" : "deleted_at = $3";
+      const { rows } = await connection.query(`
+        UPDATE doctor_contacts SET ${fields},
+          sync_version = sync_version + 1, base_sync_version = $2, updated_at = $3,
+          updated_by_user_id = $4, update_source = 'web', source_device_id = NULL,
+          conflict_metadata = NULL
+        WHERE stable_id = $1 RETURNING *`,
+        [id, version, audit.timestamp, actor.id, ...(edit ? [edit.name, edit.practice ?? null, edit.phone ?? null, edit.email ?? ""] : [])]);
+      await this.insertAudit(connection, audit);
+      return edit ? { status: "updated", item: rowToDoctorContactItem(rows[0]) }
+        : { status: "deleted", item: rowToDoctorContactTombstone(rows[0]) };
+    });
+  }
+
   async getDoctorContact(stableId: string): Promise<DoctorContactEnvelope | null> {
     const result = await this.pool.query(
       `SELECT ${DOCTOR_CONTACT_COLUMNS} FROM doctor_contacts WHERE stable_id = $1`,
@@ -1615,31 +1736,36 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
 
   // ─── PendingReviewStore ──────────────────────────────────────────────────────
 
-  async replaceDeviceProjection(deviceId: string, batch: PendingReviewBatch): Promise<PendingReviewProjection> {
-    const receivedAt = new Date().toISOString();
-    await this.pool.query(
-      "DELETE FROM pending_reviews WHERE device_id = $1",
-      [deviceId]
-    );
-    for (const item of batch.items) {
-      await this.pool.query(
-        `INSERT INTO pending_reviews (
-          device_id, stable_id, conflicting_fields, server_sync_version,
-          client_base_sync_version, reason, detected_at, received_at
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [
-          deviceId,
-          item.stableId,
-          item.conflictingFields,
-          item.serverSyncVersion,
-          item.clientBaseSyncVersion,
-          item.reason,
-          item.detectedAt,
-          receivedAt
-        ]
+  async replaceDeviceProjection(deviceId: string, batch: PendingReviewBatch, actor: Pick<Actor, "id" | "role">): Promise<PendingReviewProjection> {
+    return this.withTransaction(async (connection) => {
+      const receivedAt = new Date().toISOString();
+      // A device can have no rows to lock, including on its first push or a clear.
+      await connection.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", ["pending-review:" + deviceId]);
+      await connection.query(
+        "DELETE FROM pending_reviews WHERE device_id = $1",
+        [deviceId]
       );
-    }
-    return { deviceId, batch, storedAt: receivedAt };
+      for (const item of batch.items) {
+        await connection.query(
+          `INSERT INTO pending_reviews (
+            device_id, stable_id, conflicting_fields, server_sync_version,
+            client_base_sync_version, reason, detected_at, received_at
+          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+          [
+            deviceId,
+            item.stableId,
+            item.conflictingFields,
+            item.serverSyncVersion,
+            item.clientBaseSyncVersion,
+            item.reason,
+            item.detectedAt,
+            receivedAt
+          ]
+        );
+      }
+      await this.insertAudit(connection, pendingReviewPushAudit(deviceId, actor, receivedAt));
+      return { deviceId, batch, storedAt: receivedAt };
+    });
   }
 
   async listPendingReviewProjections(): Promise<PendingReviewProjection[]> {

@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { requireRole } from "../auth/auth";
 import type { AppConfig } from "../config";
-import type { CaseStore, DoctorContactStore, OperationalAssetStore, PatientStore, PendingReviewStore, TaskItemStore } from "../db/types";
+import type { CaseStore, DeviceRecordPushStore, DoctorContactStore, OperationalAssetStore, PatientStore, PendingReviewStore, TaskItemStore } from "../db/types";
 import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
 import { DeviceRecordPushService, type DeviceRecordPushWriter } from "../services/deviceRecordPushService";
 import { PatientService, NotFoundError as PatientNotFoundError, SyncConflictError as PatientSyncConflictError } from "../services/patientService";
@@ -31,6 +31,12 @@ export interface AuditWriter {
 }
 
 type CaseProjectionReader = Pick<CaseStore, "listCases">;
+
+declare module "fastify" {
+  interface FastifyContextConfig {
+    deviceRecordPushEnabled?: boolean;
+  }
+}
 
 function supportsVersionCheckedPush(store: Partial<DeviceRecordPushWriter>): store is DeviceRecordPushWriter {
   return typeof store.applyDeviceRecordPushWrite === "function" && typeof store.setDeviceRecordConflict === "function";
@@ -110,7 +116,7 @@ export function registerDeviceRecordRoutes(
   app: FastifyInstance,
   config: AppConfig,
   store: DoctorContactStore & PendingReviewStore & PatientStore & TaskItemStore & OperationalAssetStore & AuditWriter &
-    Partial<DeviceRecordPushWriter>,
+    Partial<DeviceRecordPushWriter & Pick<DeviceRecordPushStore, "getDoctorContact" | "getOperationalAsset">>,
   auditWriter?: AuditWriter & Partial<CaseProjectionReader>
 ): void {
   const patientService = new PatientService(store);
@@ -128,6 +134,8 @@ export function registerDeviceRecordRoutes(
   app.post(
     "/v1/sync/doctor-contacts/push",
     {
+      config: { deviceRecordPushEnabled: config.doctorContactSyncEnabled },
+      errorHandler: pushErrorHandler,
       onRequest: async (request, reply) => {
         if (!config.doctorContactSyncEnabled) {
           return disabled(request, reply);
@@ -137,13 +145,11 @@ export function registerDeviceRecordRoutes(
     },
     async (request, reply) => {
       const parsed = doctorContactBatchSchema.safeParse(request.body);
-      if (!parsed.success) {
+      if (!parsed.success || parsed.data.doctorContacts.some(({ sync }) => sync.updateSource !== "iphone")) {
         return reply.code(400).send({ error: "invalid_body" });
       }
-      const results = await Promise.all(
-        parsed.data.doctorContacts.map((envelope) => store.upsertDoctorContact(envelope))
-      );
-      return reply.code(200).send({ upserted: results.length });
+      if (!pushService || !store.getDoctorContact) throw new Error("Version-checked device-record push store is unavailable.");
+      return reply.send(await pushService.push(parsed.data.doctorContacts, request.actor!, (id) => store.getDoctorContact!(id)));
     }
   );
 
@@ -168,6 +174,7 @@ export function registerDeviceRecordRoutes(
   app.post(
     "/v1/sync/pending-reviews/push",
     {
+      config: { deviceRecordPushEnabled: config.pendingReviewSyncEnabled },
       onRequest: async (request, reply) => {
         if (!config.pendingReviewSyncEnabled) {
           return disabled(request, reply);
@@ -180,7 +187,7 @@ export function registerDeviceRecordRoutes(
       if (!parsed.success) {
         return reply.code(400).send({ error: "invalid_body" });
       }
-      await store.replaceDeviceProjection(parsed.data.deviceId, parsed.data);
+      await store.replaceDeviceProjection(parsed.data.deviceId, parsed.data, request.actor!);
       return reply.code(200).send({ replaced: true });
     }
   );
@@ -563,6 +570,8 @@ export function registerDeviceRecordRoutes(
   app.post(
     "/v1/sync/operational-assets/push",
     {
+      config: { deviceRecordPushEnabled: config.operationalAssetSyncEnabled },
+      errorHandler: pushErrorHandler,
       onRequest: async (request, reply) => {
         if (!config.operationalAssetSyncEnabled) {
           return disabled(request, reply);
@@ -572,13 +581,11 @@ export function registerDeviceRecordRoutes(
     },
     async (request, reply) => {
       const parsed = operationalAssetBatchSchema.safeParse(request.body);
-      if (!parsed.success) {
+      if (!parsed.success || parsed.data.operationalAssets.some(({ sync }) => sync.updateSource !== "iphone")) {
         return reply.code(400).send({ error: "invalid_body" });
       }
-      const results = await Promise.all(
-        parsed.data.operationalAssets.map((envelope) => store.upsertOperationalAsset(envelope))
-      );
-      return reply.code(200).send({ upserted: results.length });
+      if (!pushService || !store.getOperationalAsset) throw new Error("Version-checked device-record push store is unavailable.");
+      return reply.send(await pushService.push(parsed.data.operationalAssets, request.actor!, (id) => store.getOperationalAsset!(id)));
     }
   );
 

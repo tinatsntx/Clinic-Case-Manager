@@ -57,7 +57,9 @@ const reviewedExceptions = new Map<string, string>([
   // 049 creates a new table and expands the audit CHECK without removing old actions.
   ["049_clinic_settings.sql", "78da95a558599cc547507f9b577b3ca37afbe1cc2404afc676019626514f8050"],
   // 050 only expands the audit CHECK, retaining all actions used by earlier binaries.
-  ["050_device_record_push_audit_actions.sql", "519aceb675fa07485dbd731bdf61879e5c034255a1a9b153fc29fe6bf443920a"]
+  ["050_device_record_push_audit_actions.sql", "519aceb675fa07485dbd731bdf61879e5c034255a1a9b153fc29fe6bf443920a"],
+  // 051 adds nullable contact fields and stamps legacy writes without changing the legacy column contract.
+  ["051_doctor_contact_authority.sql", "b7496163f4ebf7f5e25a34dfb2717913afb18f385c38365c61a1982053dcb596"]
 ]);
 
 const name = String.raw`(?:[\p{L}_][\p{L}\p{N}_$]*|<identifier>)`;

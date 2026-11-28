@@ -32,6 +32,17 @@ async function publishRestoreRebaseline(client: Client): Promise<number> {
     // Match the case push lock order. Read or write the epoch only after this lock is held.
     await client.query("LOCK TABLE cdl_cases IN SHARE ROW EXCLUSIVE MODE");
     const restamp = await client.query("UPDATE cdl_cases SET sync_xid = pg_current_xact_id()");
+    // Older restore targets can predate contact authority. On an expanded
+    // schema, restamp both feeds before publishing their common epoch.
+    const contactAuthority = await client.query(`SELECT EXISTS (
+      SELECT 1 FROM pg_attribute
+      WHERE attrelid = to_regclass('public.doctor_contacts')
+        AND attname = 'sync_xid' AND NOT attisdropped
+    ) AS enabled`);
+    if (contactAuthority.rows[0].enabled) {
+      await client.query("LOCK TABLE doctor_contacts IN SHARE ROW EXCLUSIVE MODE");
+      await client.query("UPDATE doctor_contacts SET sync_xid = pg_current_xact_id()");
+    }
     await client.query("INSERT INTO sync_feed_epochs (reason) VALUES ('restore_rebaseline')");
     await client.query("COMMIT");
     return Math.min(restamp.rowCount ?? 0, SYNC_FEED_COUNT_LIMIT);

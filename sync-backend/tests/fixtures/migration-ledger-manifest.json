@@ -248,5 +248,10 @@
     "version": 50,
     "filename": "050_device_record_push_audit_actions.sql",
     "checksum_sha256": "519aceb675fa07485dbd731bdf61879e5c034255a1a9b153fc29fe6bf443920a"
+  },
+  {
+    "version": 51,
+    "filename": "051_doctor_contact_authority.sql",
+    "checksum_sha256": "b7496163f4ebf7f5e25a34dfb2717913afb18f385c38365c61a1982053dcb596"
   }
 ]

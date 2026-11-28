@@ -114,3 +114,24 @@ export type DoctorContactRecord = z.infer<typeof doctorContactRecordSchema>;
 export type DoctorContactSync = z.infer<typeof doctorContactSyncSchema>;
 export type DoctorContactEnvelope = z.infer<typeof doctorContactEnvelopeSchema>;
 export type DoctorContactBatch = z.infer<typeof doctorContactBatchSchema>;
+const optionalContactText = (max: number) => z.string().trim().max(max).nullish();
+
+export const doctorContactEditSchema = z.strictObject({
+  name: boundedText(160),
+  practice: optionalContactText(120),
+  phone: optionalContactText(40),
+  email: emailString(200).nullish()
+});
+
+export const doctorContactItemSchema = doctorContactEditSchema.extend({
+  id: z.string().guid(),
+  emailCc: z.array(emailString(200)).optional(),
+  sendDailyReport: z.boolean(),
+  preferredTimezone: ianaTimezone.optional(),
+  syncVersion: z.number().int().positive(),
+  createdAt: isoDateTime,
+  updatedAt: isoDateTime
+});
+
+export type DoctorContactEdit = z.infer<typeof doctorContactEditSchema>;
+export type DoctorContactItem = z.infer<typeof doctorContactItemSchema>;

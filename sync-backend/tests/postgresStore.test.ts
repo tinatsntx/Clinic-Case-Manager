@@ -30,6 +30,8 @@ class CapturingPool implements QueryablePool {
     return { rows: [] };
   }
 
+  async connect() { return { query: this.query.bind(this), release() {} }; }
+
   async end(): Promise<void> {}
 }
 
@@ -526,37 +528,25 @@ describe("PostgresCaseStore doctor-contact store seam", () => {
 });
 
 describe("PostgresCaseStore pending-review store seam", () => {
-  it("replaceDeviceProjection issues a DELETE then INSERTs one row per item", async () => {
+  it("replaces the projection and writes one metadata audit in the same transaction", async () => {
     const pool = new CapturingPool();
     const store = new PostgresCaseStore("postgres://synthetic.invalid/synthetic", pool);
     const batch = pendingReviewBatch("synthetic-device");
+    const projection = await store.replaceDeviceProjection("synthetic-device", batch, pushActor);
 
-    const projection = await store.replaceDeviceProjection("synthetic-device", batch);
-
-    // 1 DELETE + 2 INSERTs (one per item)
-    expect(pool.queries).toHaveLength(3);
-    expect(pool.queries[0].text).toContain("DELETE FROM pending_reviews");
-    expect(pool.queries[0].text).toContain("WHERE device_id = $1");
-    expect(pool.queries[0].values?.[0]).toBe("synthetic-device");
-    expect(pool.queries[1].text).toContain("INSERT INTO pending_reviews");
-    expect(pool.queries[2].text).toContain("INSERT INTO pending_reviews");
-    // Returned projection carries the batch and a storedAt timestamp
-    expect(projection.deviceId).toBe("synthetic-device");
-    expect(projection.batch).toBe(batch);
-    expect(typeof projection.storedAt).toBe("string");
-  });
-
-  it("replaceDeviceProjection INSERT includes conflicting_fields param", async () => {
-    const pool = new CapturingPool();
-    const store = new PostgresCaseStore("postgres://synthetic.invalid/synthetic", pool);
-    const batch = pendingReviewBatch("synthetic-device");
-
-    await store.replaceDeviceProjection("synthetic-device", batch);
-
-    const insertQuery = pool.queries[1];
-    expect(insertQuery.text).toContain("conflicting_fields");
-    // $3 in the INSERT is conflicting_fields
-    expect(insertQuery.values?.[2]).toEqual(["status", "priority"]);
+    const [begin, lock, clear, first, second, audit, commit] = pool.queries;
+    expect(begin.text).toBe("BEGIN");
+    expect(lock.text).toContain("pg_advisory_xact_lock");
+    expect(clear.text).toContain("DELETE FROM pending_reviews");
+    expect(first.text).toContain("INSERT INTO pending_reviews");
+    expect(first.values?.[2]).toEqual(["status", "priority"]);
+    expect(second.text).toContain("INSERT INTO pending_reviews");
+    expect(audit.text).toContain("INSERT INTO audit_events");
+    expect(audit.values).toEqual([expect.any(String), pushActor.id, pushActor.role, "iphone_pending_review_push",
+      expect.any(String), "iphone", projection.storedAt, ["items"]]);
+    expect(audit.values).not.toContain(batch.deviceId);
+    expect(commit.text).toBe("COMMIT");
+    expect(projection).toMatchObject({ deviceId: "synthetic-device", batch });
   });
 
   it("listPendingReviewProjections groups rows by device_id into projections", async () => {

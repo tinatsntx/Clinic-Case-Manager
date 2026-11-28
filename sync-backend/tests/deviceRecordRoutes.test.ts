@@ -145,10 +145,10 @@ describe("doctor contact sync routes (enabled)", () => {
       payload: syntheticDoctorContactBatch()
     });
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ upserted: 1 });
+    expect(response.json()).toMatchObject({ upserted: 1, accepted: [{ status: "upserted", syncVersion: 1 }], conflicts: [], rejected: [] });
   });
 
-  it("idempotent: pushing the same batch twice yields the same state", async () => {
+  it("a repeated legacy base-zero push leaves the same projection in place", async () => {
     const store = new MemoryCaseStore();
     const app = buildApp({ config: testConfig({ doctorContactSyncEnabled: true }), store });
     const batch = syntheticDoctorContactBatch();
@@ -975,7 +975,7 @@ describe("operational-asset sync routes (enabled)", () => {
       payload: syntheticOperationalAssetBatch()
     });
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ upserted: 1 });
+    expect(response.json()).toMatchObject({ upserted: 1, accepted: [{ status: "upserted", syncVersion: 1 }], conflicts: [], rejected: [] });
   });
 
   it("idempotent: pushing the same operational-asset batch twice yields the same state", async () => {

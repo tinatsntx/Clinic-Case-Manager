@@ -73,7 +73,6 @@ enum WebCDLSyncPendingReviewRecovery {
                     clientProvider: {
                         try WebCDLSyncClient(
                             baseURLString: settings.backendURL,
-                            recordFailure: { stateStore.recordSupportReference($0) },
                             authTokenProvider: {
                                 try await settings.validAccessTokenForSync()
                             }

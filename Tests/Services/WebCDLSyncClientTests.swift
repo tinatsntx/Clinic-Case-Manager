@@ -83,6 +83,18 @@ final class WebCDLSyncClientTests: XCTestCase {
         XCTAssertNil(store.supportReference())
     }
 
+    func testLegacyRequestReferenceWithoutSyncOutcomeIsHidden() throws {
+        let suiteName = "WebCDLSyncClientTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defaults.set(
+            ["requestId": "abcdef12-0000-4000-b000-000000000001"],
+            forKey: "state.lastFailureSupportReference"
+        )
+
+        XCTAssertNil(WebCDLSyncStateStore(defaults: defaults, key: "state").supportReference())
+    }
+
     func testRejectsInvalidBackendURLs() throws {
         XCTAssertThrowsError(try WebCDLSyncClient(
             baseURLString: "http://api.cliniccasemanager.app",
@@ -303,7 +315,13 @@ final class WebCDLSyncClientTests: XCTestCase {
         ]
         for (status, body, expected) in cases {
             let http = FakeWebCDLSyncHTTPClient(responses: [(status, body), (status, body)])
-            let client = try WebCDLSyncClient(httpClient: http, authTokenProvider: { "synthetic-token" })
+            http.headers = ["X-Request-Id": "abcdef12-0000-4000-b000-000000000001"]
+            var references: [WebCDLSyncSupportReference] = []
+            let client = try WebCDLSyncClient(
+                httpClient: http,
+                recordFailure: { if let reference = $0 { references.append(reference) } },
+                authTokenProvider: { "synthetic-token" }
+            )
             do {
                 _ = try await client.pull(WebCDLSyncPullRequest(clientId: "synthetic", sinceCursor: nil, limit: nil))
                 XCTFail("Expected pull to fail")
@@ -318,6 +336,24 @@ final class WebCDLSyncClientTests: XCTestCase {
                 XCTAssertEqual(error, expected)
                 XCTAssertFalse(error.userMessage.contains(body))
             }
+            XCTAssertEqual(references.count, expected == .cursorReset ? 0 : 2)
+        }
+    }
+
+    func testBestEffortResolutionRequestFailureDoesNotRecordSupportReference() async throws {
+        let http = FakeWebCDLSyncHTTPClient(statusCode: 500, body: "{}")
+        http.headers = ["X-Request-Id": "abcdef12-0000-4000-b000-000000000001"]
+        let client = try WebCDLSyncClient(
+            httpClient: http,
+            recordFailure: { _ in XCTFail("Best-effort requests must not record support references.") },
+            authTokenProvider: { "synthetic-token" }
+        )
+
+        do {
+            _ = try await client.fetchPendingReviewResolutionRequests()
+            XCTFail("Expected the request to fail.")
+        } catch {
+            XCTAssertEqual(error as? WebCDLSyncError, .serverUnavailable)
         }
     }
 
@@ -509,7 +545,7 @@ final class WebCDLSyncClientTests: XCTestCase {
     }
 }
 
-private final class FakeWebCDLSyncHTTPClient: WebCDLSyncHTTPClient {
+final class FakeWebCDLSyncHTTPClient: WebCDLSyncHTTPClient {
     private(set) var requests: [URLRequest] = []
     private var responses: [(Int, String)]
     var headers: [String: String]?

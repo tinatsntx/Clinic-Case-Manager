@@ -1374,6 +1374,7 @@ private final class PushTestFakeClientFactory: WebCDLSyncManualClientMaking {
 
     func makeClient(
         baseURLString: String,
+        recordFailure _: @escaping (WebCDLSyncSupportReference?) -> Void,
         authTokenProvider: @escaping () async throws -> String?
     ) throws -> WebCDLSyncClienting & WebCDLSyncDashboardSnapshotClienting {
         makeClientCallCount += 1

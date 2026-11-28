@@ -230,7 +230,7 @@ struct WebCDLSyncClient {
 
     func pull(_ request: WebCDLSyncPullRequest) async throws -> WebCDLSyncPullResponse {
         let urlRequest = try await buildRequest(path: "/v1/sync/cdl-cases/pull", body: request)
-        let (data, response) = try await data(for: urlRequest)
+        let (data, response) = try await data(for: urlRequest, tracksFailure: true)
         try validateCaseSyncSuccess(response, data: data)
         do {
             return try WebCDLSyncCoding.makeDecoder().decode(WebCDLSyncPullResponse.self, from: data)
@@ -242,7 +242,7 @@ struct WebCDLSyncClient {
 
     func push(_ request: WebCDLSyncPushRequest) async throws -> WebCDLSyncPushResponse {
         let urlRequest = try await buildRequest(path: "/v1/sync/cdl-cases/push", body: request)
-        let (data, response) = try await data(for: urlRequest)
+        let (data, response) = try await data(for: urlRequest, tracksFailure: true)
         try validateCaseSyncSuccess(response, data: data)
         do {
             return try WebCDLSyncCoding.makeDecoder().decode(WebCDLSyncPushResponse.self, from: data)
@@ -261,20 +261,20 @@ struct WebCDLSyncClient {
            body.error == "not_found", body.reason == "case_not_found" {
             return false
         }
-        try validateSuccess(response, data: data)
+        try validateSuccess(response)
         guard response.statusCode == 200 else { throw WebCDLSyncError.invalidResponse }
         return true
     }
 
     func putDashboardSnapshot(_ request: WebCDLDashboardSnapshotRequest) async throws -> WebCDLDashboardSnapshotResponse {
         let urlRequest = try await buildRequest(path: "/v1/sync/iphone-dashboard", method: "PUT", body: request)
-        let (data, response) = try await data(for: urlRequest)
+        let (data, response) = try await data(for: urlRequest, tracksFailure: true)
         if request.schemaVersion == 2,
            response.statusCode == 400,
            (try? JSONDecoder().decode(WebCDLSyncErrorEnvelope.self, from: data).error) == "validation_failed" {
             throw WebCDLDashboardSnapshotUploadError.unsupportedContract
         }
-        try validateSuccess(response, data: data)
+        try validateTrackedSuccess(response, data: data)
         do {
             return try WebCDLSyncCoding.makeDecoder().decode(WebCDLDashboardSnapshotResponse.self, from: data)
         } catch {
@@ -289,11 +289,10 @@ struct WebCDLSyncClient {
         if response.statusCode == 404 {
             return WebCDLDoctorContactBatchResponse(upserted: 0)
         }
-        try validateSuccess(response, data: data)
+        try validateSuccess(response)
         do {
             return try WebCDLSyncCoding.makeDecoder().decode(WebCDLDoctorContactBatchResponse.self, from: data)
         } catch {
-            recordResponseFailure(response, data: data)
             throw WebCDLSyncError.invalidResponse
         }
     }
@@ -304,11 +303,10 @@ struct WebCDLSyncClient {
         if response.statusCode == 404 {
             return WebCDLPendingReviewBatchResponse(replaced: false)
         }
-        try validateSuccess(response, data: data)
+        try validateSuccess(response)
         do {
             return try WebCDLSyncCoding.makeDecoder().decode(WebCDLPendingReviewBatchResponse.self, from: data)
         } catch {
-            recordResponseFailure(response, data: data)
             throw WebCDLSyncError.invalidResponse
         }
     }
@@ -322,14 +320,13 @@ struct WebCDLSyncClient {
         if response.statusCode == 404 {
             return WebCDLPendingReviewResolutionRequestsResponse(requests: [])
         }
-        try validateSuccess(response, data: data)
+        try validateSuccess(response)
         do {
             return try WebCDLSyncCoding.makeDecoder().decode(
                 WebCDLPendingReviewResolutionRequestsResponse.self,
                 from: data
             )
         } catch {
-            recordResponseFailure(response, data: data)
             throw WebCDLSyncError.invalidResponse
         }
     }
@@ -340,11 +337,11 @@ struct WebCDLSyncClient {
             path: "/v1/sync/pending-reviews/resolution-requests/acknowledge",
             body: body
         )
-        let (data, response) = try await self.data(for: urlRequest)
+        let (_, response) = try await self.data(for: urlRequest)
         if response.statusCode == 404 {
             return
         }
-        try validateSuccess(response, data: data)
+        try validateSuccess(response)
     }
 
     func postPatientBatch(_ request: WebCDLPatientBatchRequest) async throws -> WebCDLPatientBatchResponse {
@@ -353,11 +350,10 @@ struct WebCDLSyncClient {
         if response.statusCode == 404 {
             return WebCDLPatientBatchResponse(upserted: 0)
         }
-        try validateSuccess(response, data: data)
+        try validateSuccess(response)
         do {
             return try WebCDLSyncCoding.makeDecoder().decode(WebCDLPatientBatchResponse.self, from: data)
         } catch {
-            recordResponseFailure(response, data: data)
             throw WebCDLSyncError.invalidResponse
         }
     }
@@ -368,11 +364,10 @@ struct WebCDLSyncClient {
         if response.statusCode == 404 {
             return WebCDLTaskItemBatchResponse(upserted: 0)
         }
-        try validateSuccess(response, data: data)
+        try validateSuccess(response)
         do {
             return try WebCDLSyncCoding.makeDecoder().decode(WebCDLTaskItemBatchResponse.self, from: data)
         } catch {
-            recordResponseFailure(response, data: data)
             throw WebCDLSyncError.invalidResponse
         }
     }
@@ -383,11 +378,10 @@ struct WebCDLSyncClient {
         if response.statusCode == 404 {
             return WebCDLOperationalAssetBatchResponse(upserted: 0)
         }
-        try validateSuccess(response, data: data)
+        try validateSuccess(response)
         do {
             return try WebCDLSyncCoding.makeDecoder().decode(WebCDLOperationalAssetBatchResponse.self, from: data)
         } catch {
-            recordResponseFailure(response, data: data)
             throw WebCDLSyncError.invalidResponse
         }
     }
@@ -395,11 +389,10 @@ struct WebCDLSyncClient {
     func me() async throws -> WebCDLSyncAuthenticatedActor {
         let urlRequest = try await buildAuthorizedRequest(path: "/v1/me", method: "GET")
         let (data, response) = try await data(for: urlRequest)
-        try validateSuccess(response, data: data)
+        try validateSuccess(response)
         do {
             return try WebCDLSyncCoding.makeDecoder().decode(WebCDLSyncAuthenticatedActor.self, from: data)
         } catch {
-            recordResponseFailure(response, data: data)
             throw WebCDLSyncError.invalidResponse
         }
     }
@@ -416,7 +409,7 @@ struct WebCDLSyncClient {
         let urlRequest = try await buildAuthorizedRequest(path: "/v1/improvement/config", method: "GET")
         let (data, response) = try await self.data(for: urlRequest)
         guard response.statusCode == 200 else {
-            try validateSuccess(response, data: data)
+            try validateSuccess(response)
             throw WebCDLSyncError.invalidResponse
         }
         // Defense in depth only: this bounds decoding, not the download, which `data(for:)` has
@@ -441,13 +434,12 @@ struct WebCDLSyncClient {
         urlRequest.httpBody = encodedBatch
         let (data, response) = try await self.data(for: urlRequest)
         guard response.statusCode == 202 else {
-            try validateSuccess(response, data: data)
+            try validateSuccess(response)
             throw WebCDLSyncError.invalidResponse
         }
         do {
             return try WebCDLSyncCoding.makeDecoder().decode(ImprovementEventUploadReceiptV1.self, from: data)
         } catch {
-            recordResponseFailure(response, data: data)
             throw WebCDLSyncError.invalidResponse
         }
     }
@@ -508,30 +500,40 @@ struct WebCDLSyncClient {
         return url
     }
 
-    private func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+    private func data(
+        for request: URLRequest,
+        tracksFailure: Bool = false
+    ) async throws -> (Data, HTTPURLResponse) {
+        // A previous request in this run may have failed and recovered.
+        if tracksFailure { recordFailure(nil) }
         do {
             return try await httpClient.data(for: request)
         } catch let error as WebCDLSyncError {
-            recordFailure(nil)
             throw error
         } catch {
-            recordFailure(nil)
             throw WebCDLSyncError.networkUnavailable
         }
     }
 
     private func validateCaseSyncSuccess(_ response: HTTPURLResponse, data: Data) throws {
         if response.statusCode == 410 {
-            recordResponseFailure(response, data: data)
             throw WebCDLSyncError.cursorReset
         }
         if response.statusCode == 400,
            let code = try? JSONDecoder().decode(WebCDLSyncErrorEnvelope.self, from: data).error,
            ["invalid_cursor", "unknown_cursor", "cursor_reset"].contains(code) {
-            recordResponseFailure(response, data: data)
             throw WebCDLSyncError.cursorReset
         }
-        try validateSuccess(response, data: data)
+        try validateTrackedSuccess(response, data: data)
+    }
+
+    private func validateTrackedSuccess(_ response: HTTPURLResponse, data: Data) throws {
+        do {
+            try validateSuccess(response)
+        } catch {
+            recordResponseFailure(response, data: data)
+            throw error
+        }
     }
 
     private func recordResponseFailure(_ response: HTTPURLResponse, data: Data) {
@@ -547,9 +549,8 @@ struct WebCDLSyncClient {
         ))
     }
 
-    private func validateSuccess(_ response: HTTPURLResponse, data: Data) throws {
+    private func validateSuccess(_ response: HTTPURLResponse) throws {
         guard !(200..<300).contains(response.statusCode) else { return }
-        recordResponseFailure(response, data: data)
         switch response.statusCode {
         case 401:
             throw WebCDLSyncError.unauthorized

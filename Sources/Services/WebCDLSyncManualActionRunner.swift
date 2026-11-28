@@ -30,20 +30,23 @@ enum WebCDLSyncManualActionError: Error, Equatable {
 protocol WebCDLSyncManualClientMaking {
     func makeClient(
         baseURLString: String,
+        recordFailure: @escaping (WebCDLSyncSupportReference?) -> Void,
         authTokenProvider: @escaping () async throws -> String?
     ) throws -> WebCDLSyncClienting & WebCDLSyncDashboardSnapshotClienting
 }
 
 struct WebCDLSyncManualClientFactory: WebCDLSyncManualClientMaking {
-    var stateStore: WebCDLSyncStateStore? = nil
+    var httpClient: WebCDLSyncHTTPClient = URLSessionWebCDLSyncHTTPClient()
 
     func makeClient(
         baseURLString: String,
+        recordFailure: @escaping (WebCDLSyncSupportReference?) -> Void,
         authTokenProvider: @escaping () async throws -> String?
     ) throws -> WebCDLSyncClienting & WebCDLSyncDashboardSnapshotClienting {
         try WebCDLSyncClient(
             baseURLString: baseURLString,
-            recordFailure: { stateStore?.recordSupportReference($0) },
+            httpClient: httpClient,
+            recordFailure: recordFailure,
             authTokenProvider: authTokenProvider
         )
     }
@@ -115,9 +118,7 @@ struct WebCDLSyncManualActionRunner {
         self.completeSnapshotSyncApproved = completeSnapshotSyncApproved
         self.deviceRecordPushEnabled = deviceRecordPushEnabled
         self.sourceDeviceId = sourceDeviceId
-        self.clientFactory = clientFactory ?? WebCDLSyncManualClientFactory(
-            stateStore: stateStoreFactory(backendURLString, accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines))
-        )
+        self.clientFactory = clientFactory ?? WebCDLSyncManualClientFactory()
         self.stateStoreFactory = stateStoreFactory
         self.now = now
         self.honorRetryBackoff = honorRetryBackoff
@@ -144,33 +145,35 @@ struct WebCDLSyncManualActionRunner {
     }
 
     func syncNow(in context: ModelContext) async throws -> WebCDLSyncSummary {
-        let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
-        let client = try makeClient(token: config.token)
-        let workflow = WebCDLSyncTwoWayWorkflow(
-            isEnabled: true,
-            clientId: config.accountIdentifier,
-            sourceDeviceId: sourceDeviceId,
-            client: client,
-            stateStore: stateStoreFactory(config.backendURLString, config.accountIdentifier),
-            now: now,
-            honorRetryBackoff: honorRetryBackoff
-        )
-        do {
-            let summary = try await workflow.sync(
-                in: context,
-                localCasesAreCompleteSnapshot: true
-            )
-            if summary.replayedFeed { return summary }
-            try await uploadDashboardSnapshotAfterSyncIfSupported(
-                in: context,
+        try await runWithSupportReference { stateStore, recordFailure in
+            let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
+            let client = try makeClient(token: config.token, recordFailure: recordFailure)
+            let workflow = WebCDLSyncTwoWayWorkflow(
+                isEnabled: true,
+                clientId: config.accountIdentifier,
+                sourceDeviceId: sourceDeviceId,
                 client: client,
-                deviceId: sourceDeviceId,
-                capturedAt: now()
+                stateStore: stateStore,
+                now: now,
+                honorRetryBackoff: honorRetryBackoff
             )
-            return summary
-        } catch {
-            recordRetryFailure(error, config: config)
-            throw error
+            do {
+                let summary = try await workflow.sync(
+                    in: context,
+                    localCasesAreCompleteSnapshot: true
+                )
+                if summary.replayedFeed { return summary }
+                try await uploadDashboardSnapshotAfterSyncIfSupported(
+                    in: context,
+                    client: client,
+                    deviceId: sourceDeviceId,
+                    capturedAt: now()
+                )
+                return summary
+            } catch {
+                recordRetryFailure(error, config: config)
+                throw error
+            }
         }
     }
 
@@ -187,13 +190,15 @@ struct WebCDLSyncManualActionRunner {
         let localConfig = try validatedLocalStateConfig()
         let stateStore = stateStoreFactory(localConfig.backendURLString, localConfig.accountIdentifier)
         if stateStore.load().rebaselinePending {
-            let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
-            return try await WebCDLSyncPullApplyWorkflow(
-                clientId: config.accountIdentifier,
-                client: makeClient(token: config.token),
-                stateStore: stateStore,
-                now: now
-            ).applyPulledChanges(in: context)
+            return try await runWithSupportReference { stateStore, recordFailure in
+                let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
+                return try await WebCDLSyncPullApplyWorkflow(
+                    clientId: config.accountIdentifier,
+                    client: makeClient(token: config.token, recordFailure: recordFailure),
+                    stateStore: stateStore,
+                    now: now
+                ).applyPulledChanges(in: context)
+            }
         }
         let currentDate = now()
         let recovery = await WebCDLSyncPendingReviewRecovery.recoverAndResolveIfPossible(
@@ -271,42 +276,71 @@ struct WebCDLSyncManualActionRunner {
             retryUpsertIds,
             in: context
         )
-        let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
-        let client = try makeClient(token: config.token)
-        let coordinator = WebCDLSyncCoordinator(
-            isEnabled: true,
-            clientId: config.accountIdentifier,
-            sourceDeviceId: sourceDeviceId,
-            client: client,
-            backendIdentifier: config.backendURLString,
-            stateStore: stateStore,
-            now: now,
-            honorRetryBackoff: true
-        )
-        let summary: WebCDLSyncSummary
-        do {
-            summary = try await coordinator.syncTrackedPendingChanges(
-                localCasesByStableId: localCasesByStableId,
-                additionalDueUpsertStableIds: recoveredUpsertIdKeys,
-                preservingPendingItems: state.pendingItems
-            )
-            try await WebCDLSyncConflictResolutionService(
+        return try await runWithSupportReference { stateStore, recordFailure in
+            let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
+            let client = try makeClient(token: config.token, recordFailure: recordFailure)
+            let coordinator = WebCDLSyncCoordinator(
+                isEnabled: true,
                 clientId: config.accountIdentifier,
+                sourceDeviceId: sourceDeviceId,
                 client: client,
+                backendIdentifier: config.backendURLString,
                 stateStore: stateStore,
-                now: now
-            ).restoreDeniedArchives(in: context)
-        } catch {
+                now: now,
+                honorRetryBackoff: true
+            )
+            let summary: WebCDLSyncSummary
             do {
-                return try await WebCDLSyncPullApplyWorkflow(
-                    clientId: config.accountIdentifier, client: client, stateStore: stateStore, now: now
-                ).recover(from: error, in: context)
+                summary = try await coordinator.syncTrackedPendingChanges(
+                    localCasesByStableId: localCasesByStableId,
+                    additionalDueUpsertStableIds: recoveredUpsertIdKeys,
+                    preservingPendingItems: state.pendingItems
+                )
+                try await WebCDLSyncConflictResolutionService(
+                    clientId: config.accountIdentifier,
+                    client: client,
+                    stateStore: stateStore,
+                    now: now
+                ).restoreDeniedArchives(in: context)
+            } catch {
+                do {
+                    return try await WebCDLSyncPullApplyWorkflow(
+                        clientId: config.accountIdentifier, client: client, stateStore: stateStore, now: now
+                    ).recover(from: error, in: context)
+                } catch {
+                    recordRetryFailure(error, config: config)
+                    throw error
+                }
+            }
+            do {
+                try await uploadDashboardSnapshotAfterSyncIfSupported(
+                    in: context,
+                    client: client,
+                    deviceId: sourceDeviceId,
+                    capturedAt: now()
+                )
+                return summary
             } catch {
                 recordRetryFailure(error, config: config)
                 throw error
             }
         }
-        do {
+    }
+
+    func refreshFromServerOnly(in context: ModelContext) async throws -> WebCDLSyncSummary {
+        try await runWithSupportReference { stateStore, recordFailure in
+            let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
+            let client = try makeClient(token: config.token, recordFailure: recordFailure)
+            let workflow = WebCDLSyncPullApplyWorkflow(
+                isEnabled: true,
+                clientId: config.accountIdentifier,
+                client: client,
+                backendIdentifier: config.backendURLString,
+                stateStore: stateStore,
+                now: now
+            )
+            let summary = try await workflow.applyPulledChanges(in: context)
+            if summary.replayedFeed { return summary }
             try await uploadDashboardSnapshotAfterSyncIfSupported(
                 in: context,
                 client: client,
@@ -314,32 +348,7 @@ struct WebCDLSyncManualActionRunner {
                 capturedAt: now()
             )
             return summary
-        } catch {
-            recordRetryFailure(error, config: config)
-            throw error
         }
-    }
-
-    func refreshFromServerOnly(in context: ModelContext) async throws -> WebCDLSyncSummary {
-        let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
-        let client = try makeClient(token: config.token)
-        let workflow = WebCDLSyncPullApplyWorkflow(
-            isEnabled: true,
-            clientId: config.accountIdentifier,
-            client: client,
-            backendIdentifier: config.backendURLString,
-            stateStore: stateStoreFactory(config.backendURLString, config.accountIdentifier),
-            now: now
-        )
-        let summary = try await workflow.applyPulledChanges(in: context)
-        if summary.replayedFeed { return summary }
-        try await uploadDashboardSnapshotAfterSyncIfSupported(
-            in: context,
-            client: client,
-            deviceId: sourceDeviceId,
-            capturedAt: now()
-        )
-        return summary
     }
 
     func uploadDashboardSnapshot(in context: ModelContext) async throws {
@@ -439,8 +448,29 @@ struct WebCDLSyncManualActionRunner {
         )
     }
 
-    private func makeClient(token: String) throws -> WebCDLSyncClienting & WebCDLSyncDashboardSnapshotClienting {
-        try clientFactory.makeClient(baseURLString: backendURLString) {
+    private func runWithSupportReference(
+        _ run: (WebCDLSyncStateStore, @escaping (WebCDLSyncSupportReference?) -> Void) async throws -> WebCDLSyncSummary
+    ) async throws -> WebCDLSyncSummary {
+        let account = accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stateStore = stateStoreFactory(backendURLString, account)
+        var reference: WebCDLSyncSupportReference?
+        do {
+            let summary = try await run(stateStore, { reference = $0 })
+            stateStore.recordSupportReference(nil)
+            return summary
+        } catch {
+            let syncError = error as? WebCDLSyncError
+            let hasTrackedFailure = syncError != nil && syncError != .cursorReset
+            stateStore.recordSupportReference(hasTrackedFailure ? reference : nil)
+            throw error
+        }
+    }
+
+    private func makeClient(
+        token: String,
+        recordFailure: @escaping (WebCDLSyncSupportReference?) -> Void = { _ in }
+    ) throws -> WebCDLSyncClienting & WebCDLSyncDashboardSnapshotClienting {
+        try clientFactory.makeClient(baseURLString: backendURLString, recordFailure: recordFailure) {
             token
         }
     }

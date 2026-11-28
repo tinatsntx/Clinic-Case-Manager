@@ -182,16 +182,18 @@ final class WebCDLSyncStateStore {
             defaults.removeObject(forKey: supportReferenceKey)
             return
         }
-        var values = ["requestId": reference.requestId]
+        var values = ["requestId": reference.requestId, "outcome": "failed"]
         values["failureCode"] = reference.failureCode
         defaults.set(values, forKey: supportReferenceKey)
     }
 
     func supportReference() -> WebCDLSyncSupportReference? {
-        let values = defaults.dictionary(forKey: supportReferenceKey)
+        // Older builds stored individual request failures before the sync outcome was known.
+        guard let values = defaults.dictionary(forKey: supportReferenceKey),
+              values["outcome"] as? String == "failed" else { return nil }
         return WebCDLSyncSupportReference(
-            requestId: values?["requestId"] as? String,
-            failureCode: values?["failureCode"] as? String
+            requestId: values["requestId"] as? String,
+            failureCode: values["failureCode"] as? String
         )
     }
 

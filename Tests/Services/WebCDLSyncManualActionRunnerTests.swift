@@ -5,6 +5,49 @@ import XCTest
 
 @MainActor
 final class WebCDLSyncManualActionRunnerTests: XCTestCase {
+    func testSuccessfulSyncClearsReferenceFromEarlierServerFailure() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        let store = makeManualRunnerStateStore()
+        defer { store.clear() }
+        let emptyPull = #"{"serverTime":"2026-01-01T00:00:00Z","nextCursor":"synthetic-cursor","hasMore":false,"cases":[],"tombstones":[]}"#
+        let http = FakeWebCDLSyncHTTPClient(responses: [
+            (500, #"{"failureCode":"cdl_sync_pull_failed"}"#),
+            (200, emptyPull),
+            (200, emptyPull),
+            (200, "{}"),
+            (500, "{}")
+        ])
+        let requestId = "abcdef12-0000-4000-b000-000000000001"
+        http.headers = ["X-Request-Id": requestId]
+        let runner = WebCDLSyncManualActionRunner(
+            isEnabled: true,
+            backendURLString: WebCDLSyncClient.defaultBackendURLString,
+            accountIdentifier: "synthetic-account",
+            bearerToken: "synthetic-token",
+            isPaused: false,
+            completeSnapshotSyncApproved: true,
+            deviceRecordPushEnabled: true,
+            sourceDeviceId: "iphone-synthetic",
+            clientFactory: WebCDLSyncManualClientFactory(httpClient: http),
+            stateStoreFactory: { _, _ in store }
+        )
+
+        do {
+            _ = try await runner.syncNow(in: context)
+            XCTFail("Expected the first sync to fail.")
+        } catch {
+            XCTAssertEqual(error as? WebCDLSyncError, .serverUnavailable)
+        }
+        XCTAssertEqual(store.supportReference()?.requestId, requestId)
+        XCTAssertEqual(store.supportReference()?.failureCode, "cdl_sync_pull_failed")
+
+        let summary = try await runner.syncNow(in: context)
+        XCTAssertEqual(summary.status, .synced)
+        XCTAssertEqual(http.requests.last?.url?.path, "/v1/sync/pending-reviews/resolution-requests")
+        XCTAssertNil(store.supportReference())
+    }
+
     func testPreviewRefusesDisabledGateBeforeNetwork() async throws {
         let container = try makeManualRunnerContainer()
         let context = ModelContext(container)
@@ -1087,6 +1130,7 @@ private final class ManualRunnerFakeClientFactory: WebCDLSyncManualClientMaking 
 
     func makeClient(
         baseURLString: String,
+        recordFailure _: @escaping (WebCDLSyncSupportReference?) -> Void,
         authTokenProvider: @escaping () async throws -> String?
     ) throws -> WebCDLSyncClienting & WebCDLSyncDashboardSnapshotClienting {
         makeClientCallCount += 1

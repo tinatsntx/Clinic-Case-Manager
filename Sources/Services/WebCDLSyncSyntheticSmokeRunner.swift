@@ -398,7 +398,7 @@ struct WebCDLSyncSyntheticSmokeRunner {
     }
 
     private func makeClient(token: String) throws -> WebCDLSyncClienting {
-        try clientFactory.makeClient(baseURLString: backendURLString) {
+        try clientFactory.makeClient(baseURLString: backendURLString, recordFailure: { _ in }) {
             token
         }
     }

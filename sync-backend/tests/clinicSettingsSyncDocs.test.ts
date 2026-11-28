@@ -142,6 +142,7 @@ describe("Stage 2 clinic settings and device-record contracts", () => {
       "the final delta checkpoint is the upper mark captured on the first delta page",
       "Changes made while either is paging are returned on the next delta read, at their latest state.",
       "Convergence, not a frozen snapshot, is the guarantee",
+      "so one delta is not assumed to be enough",
       "one entry per contact, either the live item or a tombstone, never the intermediate mutations",
       "A complete snapshot is authoritative",
       "The feed carries the same `feedEpoch` as the CDL case feed",

@@ -422,14 +422,15 @@ private struct ClinicDoctorContactReconciler {
     }
 
     func hasHoldWithoutClinicValues() throws -> Bool {
-        let currentScope = scope
+        // Keep the store predicate to one comparison; the compiler times out type-checking the compound form.
+        let currentScope: String? = scope
         let descriptor = FetchDescriptor<DoctorContact>(
-            predicate: #Predicate {
-                $0.clinicAuthorityScope == currentScope && $0.clinicAuthorityName != nil &&
-                    $0.clinicReviewReason != nil && $0.clinicAuthorityValues == nil
-            }
+            predicate: #Predicate<DoctorContact> { $0.clinicAuthorityScope == currentScope }
         )
-        return try context.fetchCount(descriptor) > 0
+        let scoped: [DoctorContact] = try context.fetch(descriptor)
+        return scoped.contains { contact in
+            contact.clinicAuthorityName != nil && contact.clinicReviewReason != nil && contact.clinicAuthorityValues == nil
+        }
     }
 
     func apply(

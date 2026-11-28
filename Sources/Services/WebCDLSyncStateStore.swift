@@ -197,7 +197,53 @@ final class WebCDLSyncStateStore {
         )
     }
 
+    var clinicScope: String { "\(key).clinic" }
+    var clinicGeneration: String? { defaults.string(forKey: "\(clinicScope).generation") }
+    var isCurrentClinicScope: Bool {
+        defaults !== UserDefaults.standard ||
+            (defaults.bool(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalDefaultsKey) &&
+                clinicScope == Self.currentClinicStore().clinicScope)
+    }
+
+    static func currentClinicStore() -> WebCDLSyncStateStore {
+        let defaults = UserDefaults.standard
+        return WebCDLSyncStateStore(
+            defaults: defaults,
+            backendIdentifier: defaults.string(forKey: WebCDLSyncConnectionSettings.backendURLDefaultsKey)
+                ?? WebCDLSyncClient.defaultBackendURLString,
+            accountIdentifier: defaults.string(forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey) ?? ""
+        )
+    }
+
+    func loadClinicState() -> ClinicSyncState {
+        guard let data = defaults.data(forKey: clinicScope),
+              let state = try? JSONDecoder().decode(ClinicSyncState.self, from: data) else {
+            return ClinicSyncState()
+        }
+        return state
+    }
+
+    func updateClinicState(_ update: (inout ClinicSyncState) -> Void) throws {
+        var state = loadClinicState()
+        update(&state)
+        defaults.set(try JSONEncoder().encode(state), forKey: clinicScope)
+        if defaults === UserDefaults.standard { ClinicSettingsCache.shared.reload() }
+    }
+
+    func setClinicCursor(_ cursor: String?) {
+        let cursorKey = "\(clinicScope).cursor"
+        if let cursor {
+            defaults.set(cursor, forKey: cursorKey)
+        } else {
+            defaults.removeObject(forKey: cursorKey)
+        }
+    }
+
     func clear() {
+        defaults.set(UUID().uuidString, forKey: "\(clinicScope).generation")
+        defaults.removeObject(forKey: clinicScope)
+        setClinicCursor(nil)
+        if defaults === UserDefaults.standard { ClinicSettingsCache.shared.reload() }
         defaults.removeObject(forKey: key)
         recordSupportReference(nil)
     }

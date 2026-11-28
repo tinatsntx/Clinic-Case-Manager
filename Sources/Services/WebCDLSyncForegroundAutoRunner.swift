@@ -113,6 +113,10 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
         )
         let pendingItems = pendingItemsProvider(settings)
         guard pendingItems.isEmpty else {
+            _ = try? await runGate.run {
+                await Self.makeManualRunner(settings: settings, now: now)
+                    .refreshClinicSettingsIfDue(in: context, interval: configuration.minimumSuccessInterval)
+            }
             return skip(.pendingReviewItems(pendingItems.count), at: currentDate, trigger: reason)
         }
 
@@ -123,7 +127,13 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
         do {
             let summary = try await runGate.run {
                 defaults.set(currentDate, forKey: Self.lastAttemptDefaultsKey)
-                return try await syncAction(context, settings)
+                do {
+                    return try await syncAction(context, settings)
+                } catch {
+                    await Self.makeManualRunner(settings: settings, now: now)
+                        .refreshClinicSettingsIfDue(in: context, interval: configuration.minimumSuccessInterval)
+                    throw error
+                }
             }
             let successDate = now()
             defaults.set(successDate, forKey: Self.lastSuccessDefaultsKey)
@@ -232,7 +242,15 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
         context: ModelContext,
         settings: WebCDLSyncConnectionSettings
     ) async throws -> WebCDLSyncSummary {
-        let runner = WebCDLSyncManualActionRunner(
+        try await makeManualRunner(settings: settings).syncNow(in: context)
+    }
+
+    @MainActor
+    private static func makeManualRunner(
+        settings: WebCDLSyncConnectionSettings,
+        now: @escaping () -> Date = Date.init
+    ) -> WebCDLSyncManualActionRunner {
+        WebCDLSyncManualActionRunner(
             isEnabled: settings.syncFeatureEnabled,
             backendURLString: settings.backendURL,
             accountIdentifier: settings.accountIdentifier,
@@ -242,10 +260,10 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
             },
             isPaused: settings.isPaused,
             completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved,
+            now: now,
             honorRetryBackoff: true,
             canApplyConflictResolution: settings.conflictResolutionAuthorization()
         )
-        return try await runner.syncNow(in: context)
     }
 
     private static func safeMessage(for error: Error) -> String {

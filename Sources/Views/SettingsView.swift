@@ -91,6 +91,7 @@ private enum SettingsRoute: String, CaseIterable, Hashable {
 }
 
 struct SettingsView: View {
+    @ObservedObject private var clinicSettings = ClinicSettingsCache.shared
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var cdlRows: [CDLCaseLog]
@@ -227,7 +228,9 @@ struct SettingsView: View {
     }
 
     private var duplicateDoctorSuggestions: [DoctorDuplicateSuggestion] {
-        DoctorContactDedupeService.suggestions(from: doctorContacts)
+        DoctorContactDedupeService.suggestions(from: doctorContacts).filter {
+            !clinicSettings.manages($0.primary) && !clinicSettings.manages($0.duplicate)
+        }
     }
 
     private var operationalDueNowCount: Int {
@@ -358,7 +361,7 @@ struct SettingsView: View {
                 SettingsDirectoryRow(route: .labReports, detail: labSettings.queueAgingReminderEnabled ? "Queue reminders on" : "Queue reminders off")
             }
             NavigationLink(value: SettingsRoute.cdlRules) {
-                SettingsDirectoryRow(route: .cdlRules, detail: "\(cdlTurnaroundPolicy.globalOverdueWorkdays) workday late rule")
+                SettingsDirectoryRow(route: .cdlRules, detail: "\(cdlTurnaroundPolicy.effectiveDefaultWorkdays) workday late rule")
             }
         }
 
@@ -436,6 +439,12 @@ struct SettingsView: View {
             executiveReportDeliverySection
         case .cdlRules:
             cdlTurnaroundRulesSection
+            if let settings = clinicSettings.state.settings {
+                Section("Labs") {
+                    Text("Set by clinic admin").foregroundStyle(.secondary)
+                    ForEach(settings.offeredLabs, id: \.self) { Text($0) }
+                }
+            }
             cdlLateCaseRequestDeliverySection
         case .doctors:
             doctorDailyReportDeliverySection
@@ -742,8 +751,13 @@ struct SettingsView: View {
 
     private var cdlTurnaroundRulesSection: some View {
         Section("CDL turnaround rules") {
-            Stepper(value: $cdlTurnaroundPolicy.globalOverdueWorkdays, in: CDLTurnaroundPolicyService.minWorkdays...CDLTurnaroundPolicyService.maxWorkdays) {
-                Text("Global overdue rule: \(cdlTurnaroundPolicy.globalOverdueWorkdays) workdays")
+            if cdlTurnaroundPolicy.clinicRules != nil {
+                Text("Global overdue rule: \(cdlTurnaroundPolicy.effectiveDefaultWorkdays) workdays")
+                Text("Set by clinic admin").foregroundStyle(.secondary)
+            } else {
+                Stepper(value: $cdlTurnaroundPolicy.globalOverdueWorkdays, in: CDLTurnaroundPolicyService.minWorkdays...CDLTurnaroundPolicyService.maxWorkdays) {
+                    Text("Global overdue rule: \(cdlTurnaroundPolicy.effectiveDefaultWorkdays) workdays")
+                }
             }
             Text("Cases become late after they have been at CDL longer than the global rule or the case-type override below. Requested return dates are advisory; they no longer make a case late by themselves.")
                 .font(.caption2)
@@ -751,7 +765,7 @@ struct SettingsView: View {
 
             let summaries = cdlTurnaroundPolicy.policySummaries(from: cdlRows)
             if summaries.isEmpty {
-                Text("No case types yet. Add an override manually or import/save CDL cases first.")
+                Text(cdlTurnaroundPolicy.clinicRules == nil ? "No case types yet. Add an override manually or import/save CDL cases first." : "No case-type overrides.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             } else {
@@ -778,6 +792,7 @@ struct SettingsView: View {
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
+                        .disabled(cdlTurnaroundPolicy.clinicRules != nil)
                         if let average = summary.averageCompletedWorkdays {
                             Text(String(format: "Completed average: %.1f workdays across %d case(s). Effective warning rule: %d workdays.", average, summary.completedSampleCount, summary.effectiveWorkdays))
                                 .font(.caption2)
@@ -787,7 +802,7 @@ struct SettingsView: View {
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
-                        if summary.overrideWorkdays != nil {
+                        if cdlTurnaroundPolicy.clinicRules == nil, summary.overrideWorkdays != nil {
                             Button("Use global rule") {
                                 cdlTurnaroundPolicy.clearCaseTypeOverride(caseType: summary.displayName)
                             }
@@ -799,14 +814,16 @@ struct SettingsView: View {
                 }
             }
 
-            TextField("Add case type override", text: $newCDLTurnaroundCaseType)
-                .textInputAutocapitalization(.words)
-            Button("Add override") {
-                addCDLTurnaroundOverride()
-            }
-            .disabled(newCDLTurnaroundCaseType.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            if cdlTurnaroundPolicy.clinicRules == nil {
+                TextField("Add case type override", text: $newCDLTurnaroundCaseType)
+                    .textInputAutocapitalization(.words)
+                Button("Add override") {
+                    addCDLTurnaroundOverride()
+                }
+                .disabled(newCDLTurnaroundCaseType.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
-            Button("Save") { saveCDLTurnaroundPolicySettings() }
+                Button("Save") { saveCDLTurnaroundPolicySettings() }
+            }
 
             if let cdlTurnaroundMessage {
                 Text(cdlTurnaroundMessage)
@@ -872,9 +889,18 @@ struct SettingsView: View {
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
-                        Text("Pan color: \(labSettings.panColor(forDoctorName: doctor.name) ?? "Not set")")
+                        Text("Pan color: \(labSettings.panColor(for: doctor, clinic: clinicSettings) ?? "Not set")")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
+                        if let practice = doctor.practice {
+                            Text(practice).font(.caption2).foregroundStyle(.secondary)
+                        }
+                        if clinicSettings.state.hasContactAuthority, let reviewReason = doctor.clinicReviewReason {
+                            Text(reviewReason).font(.caption2).foregroundStyle(ClinicVAColor.statusDueSoon)
+                        }
+                        if clinicSettings.manages(doctor) || clinicSettings.managesPanColor(doctor) {
+                            Text("Set by clinic admin").font(.caption2).foregroundStyle(.secondary)
+                        }
                         HStack(spacing: 10) {
                             Button("Edit") {
                                 selectedDoctorForEdit = doctor
@@ -889,6 +915,7 @@ struct SettingsView: View {
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                         }
+                        .disabled(clinicSettings.manages(doctor))
                     }
                     .padding(.vertical, 4)
                 }
@@ -1082,7 +1109,7 @@ struct SettingsView: View {
         Section("About") {
             Text(appVersionLine).font(.footnote)
             Text("Pan label format: LASTNAME FIRST_INITIAL LAST4").font(.footnote)
-            Text("Overdue rule: at-CDL > \(cdlTurnaroundPolicy.globalOverdueWorkdays) workdays by default since 'Sent to CDL', with case-type overrides above. Weekends and U.S. federal holidays are excluded.").font(.footnote)
+            Text("Overdue rule: at-CDL > \(cdlTurnaroundPolicy.effectiveDefaultWorkdays) workdays by default since 'Sent to CDL', with case-type overrides above. Weekends and U.S. federal holidays are excluded.").font(.footnote)
             Text("Stored OCR excerpts are retained for case-type repair; operational case photos are retained.")
                 .font(.footnote)
         }
@@ -1328,6 +1355,7 @@ struct SettingsView: View {
     }
 
     private func deleteDoctorContact(_ doctor: DoctorContact) {
+        guard !clinicSettings.manages(doctor) else { return }
         let deletedDoctorName = doctor.name
         modelContext.delete(doctor)
         do {
@@ -1345,6 +1373,7 @@ struct SettingsView: View {
     }
 
     private func mergeDoctorContacts(primary: DoctorContact, duplicate: DoctorContact) {
+        guard !clinicSettings.manages(primary), !clinicSettings.manages(duplicate) else { return }
         let primaryPanColor = labSettings.panColor(forDoctorName: primary.name)
         let duplicatePanColor = labSettings.panColor(forDoctorName: duplicate.name)
         let duplicateDoctorName = duplicate.name
@@ -1446,7 +1475,7 @@ struct SettingsView: View {
         var doctorKeysByColorKey: [String: Set<String>] = [:]
         var displayNameByColorKey: [String: String] = [:]
 
-        for mapping in LabSettingsService.sanitizedDoctorPanColorMappings(labSettings.doctorPanColorMappings) {
+        for mapping in labSettings.effectivePanColors(for: doctorContacts, clinic: clinicSettings) {
             let colorKey = mapping.panColorKey
             guard !colorKey.isEmpty else { continue }
             doctorKeysByColorKey[colorKey, default: []].insert(mapping.doctorKey)

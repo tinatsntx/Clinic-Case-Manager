@@ -302,6 +302,30 @@ struct WebCDLSyncClient {
         }
     }
 
+    func fetchClinicSettings() async throws -> ClinicSettingsValues? {
+        let request = try await buildAuthorizedRequest(path: "/v1/settings/clinic", method: "GET")
+        let (data, response) = try await data(for: request)
+        if response.statusCode == 404 { return nil }
+        try validateSuccess(response)
+        return try WebCDLSyncCoding.makeDecoder().decode(ClinicSettingsValues.Response.self, from: data).values
+    }
+
+    func fetchDoctorContacts(query: URLQueryItem?) async throws -> ClinicDoctorContactPage? {
+        let request = try await buildAuthorizedRequest(
+            path: "/v1/doctor-contacts",
+            method: "GET",
+            query: query
+        )
+        let (data, response) = try await data(for: request)
+        if response.statusCode == 404 { return nil }
+        if response.statusCode == 410,
+           (try? JSONDecoder().decode(WebCDLSyncErrorEnvelope.self, from: data).error) == "cursor_reset" {
+            throw ClinicContactFeedError.cursorReset
+        }
+        try validateSuccess(response)
+        return try WebCDLSyncCoding.makeDecoder().decode(ClinicDoctorContactPage.self, from: data)
+    }
+
     func postDoctorContactBatch(_ request: WebCDLDoctorContactBatchRequest) async throws -> WebCDLDoctorContactBatchResponse {
         let urlRequest = try await buildRequest(path: "/v1/sync/doctor-contacts/push", body: request)
         let (data, response) = try await data(for: urlRequest)
@@ -491,27 +515,27 @@ struct WebCDLSyncClient {
         return request
     }
 
-    private func buildAuthorizedRequest(path: String, method: String) async throws -> URLRequest {
+    private func buildAuthorizedRequest(path: String, method: String, query: URLQueryItem? = nil) async throws -> URLRequest {
         let rawToken = try await authTokenProvider()
         let token = rawToken?.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let token, !token.isEmpty else {
             throw WebCDLSyncError.missingAuthToken
         }
-        var request = URLRequest(url: try endpointURL(path: path))
+        var request = URLRequest(url: try endpointURL(path: path, query: query))
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         return request
     }
 
-    private func endpointURL(path: String) throws -> URL {
+    private func endpointURL(path: String, query: URLQueryItem?) throws -> URL {
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
             throw WebCDLSyncError.invalidBackendURL
         }
         let existingPath = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         let prefix = existingPath.isEmpty ? "" : "/\(existingPath)"
         components.path = "\(prefix)\(path)"
-        components.query = nil
+        components.queryItems = query.map { [$0] }
         components.fragment = nil
         guard let url = components.url else {
             throw WebCDLSyncError.invalidBackendURL

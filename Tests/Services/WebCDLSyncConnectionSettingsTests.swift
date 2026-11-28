@@ -1785,6 +1785,22 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
             lastSyncSummary: nil,
             perCaseServerSyncVersion: ["00000000-0000-0000-0000-000000000001": 2]
         ))
+        try stateStore.updateClinicState { $0.contacts = ClinicContactProgress(checkpoint: "clinic-checkpoint") }
+        stateStore.setClinicCursor("clinic-page")
+        let anotherAccount = WebCDLSyncStateStore(
+            defaults: defaults,
+            backendIdentifier: "https://api.cliniccasemanager.app",
+            accountIdentifier: "synthetic-other-account"
+        )
+        let anotherBackend = WebCDLSyncStateStore(
+            defaults: defaults,
+            backendIdentifier: "https://api.cliniccasemanager.app/other",
+            accountIdentifier: "synthetic-admin"
+        )
+        XCTAssertNil(anotherAccount.loadClinicState().contacts)
+        XCTAssertNil(anotherBackend.loadClinicState().contacts)
+        try anotherAccount.updateClinicState { $0.contacts = ClinicContactProgress(checkpoint: "other-checkpoint") }
+
         defaults.set(Date(timeIntervalSince1970: 3), forKey: WebCDLSyncForegroundAutoRunner.lastEvaluationDefaultsKey)
         defaults.set(
             WebCDLSyncForegroundAutoRunStatus.Outcome.synced.rawValue,
@@ -1801,6 +1817,9 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertFalse(settings.backgroundPullRefreshEnabled)
         XCTAssertFalse(settings.backgroundUploadRetryEnabled)
         XCTAssertEqual(stateStore.load(), .empty)
+        XCTAssertNil(stateStore.loadClinicState().contacts)
+        XCTAssertNil(defaults.string(forKey: "\(stateStore.clinicScope).cursor"))
+        XCTAssertEqual(anotherAccount.loadClinicState().contacts?.checkpoint, "other-checkpoint")
         XCTAssertEqual(WebCDLSyncForegroundAutoRunner.statusSnapshot(defaults: defaults).outcome, .none)
         XCTAssertEqual(WebCDLSyncBackgroundRefreshScheduler.statusSnapshot(defaults: defaults).outcome, .none)
     }

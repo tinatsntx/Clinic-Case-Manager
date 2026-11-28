@@ -5,6 +5,7 @@ import SwiftUI
 struct DoctorContactEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @ObservedObject private var clinicSettings = ClinicSettingsCache.shared
     @StateObject private var labSettings = LabSettingsService.shared
 
     let doctor: DoctorContact?
@@ -26,9 +27,17 @@ struct DoctorContactEditorSheet: View {
         _emailTo = State(initialValue: doctor?.emailTo ?? "")
         _emailCC = State(initialValue: doctor?.emailCC ?? "")
         _phone = State(initialValue: doctor?.phone ?? "")
-        _casePanColor = State(initialValue: doctor.flatMap { LabSettingsService.shared.panColor(forDoctorName: $0.name) } ?? "")
+        _casePanColor = State(initialValue: doctor.flatMap { LabSettingsService.shared.panColor(for: $0) } ?? "")
         _sendDailyReport = State(initialValue: doctor?.sendDailyReport ?? true)
         _preferredTimezone = State(initialValue: doctor?.preferredTimezone ?? "America/Chicago")
+    }
+
+    private var isClinicContact: Bool {
+        doctor.map(clinicSettings.manages) ?? false
+    }
+
+    private var isClinicPanColor: Bool {
+        doctor.map(clinicSettings.managesPanColor) ?? false
     }
 
     private var title: String {
@@ -50,6 +59,10 @@ struct DoctorContactEditorSheet: View {
                         .keyboardType(.phonePad)
                     TextField("Case pan color", text: $casePanColor)
                         .textInputAutocapitalization(.words)
+                        .disabled(isClinicPanColor)
+                    if isClinicContact || isClinicPanColor {
+                        Text("Set by clinic admin").foregroundStyle(.secondary)
+                    }
                     TextField("Timezone", text: $preferredTimezone)
                         .textInputAutocapitalization(.never)
                     Toggle("Send daily report", isOn: $sendDailyReport)
@@ -57,6 +70,7 @@ struct DoctorContactEditorSheet: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
+                .disabled(isClinicContact)
 
                 if let validationMessage {
                     Section {
@@ -73,13 +87,14 @@ struct DoctorContactEditorSheet: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }
+                    Button("Save") { save() }.disabled(isClinicContact)
                 }
             }
         }
     }
 
     private func save() {
+        guard !isClinicContact else { return }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else {
             validationMessage = "Doctor name is required."
@@ -122,11 +137,11 @@ struct DoctorContactEditorSheet: View {
 
         do {
             try modelContext.save()
-            if let originalDoctorName,
+            if !isClinicPanColor, let originalDoctorName,
                DoctorDailyReportService.doctorIdentityKey(originalDoctorName) != DoctorDailyReportService.doctorIdentityKey(trimmedName) {
                 labSettings.setPanColor("", forDoctorName: originalDoctorName)
             }
-            labSettings.setPanColor(casePanColor, forDoctorName: trimmedName)
+            if !isClinicPanColor { labSettings.setPanColor(casePanColor, forDoctorName: trimmedName) }
             labSettings.saveSettings()
             onSaved?()
             dismiss()

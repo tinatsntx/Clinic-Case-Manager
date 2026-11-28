@@ -149,6 +149,7 @@ struct WebCDLSyncManualActionRunner {
 
     func syncNow(in context: ModelContext) async throws -> WebCDLSyncSummary {
         try await runWithSupportReference { stateStore, recordFailure in
+            let clinicGeneration = stateStore.clinicGeneration
             let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
             let client = try makeClient(token: config.token, recordFailure: recordFailure)
             let workflow = WebCDLSyncTwoWayWorkflow(
@@ -166,6 +167,9 @@ struct WebCDLSyncManualActionRunner {
                     in: context,
                     localCasesAreCompleteSnapshot: true
                 )
+                if stateStore.clinicGeneration == clinicGeneration, let clinicClient = client as? WebCDLSyncClient {
+                    await ClinicSettingsSyncService.refresh(client: clinicClient, store: stateStore, in: context, at: now())
+                }
                 if summary.replayedFeed { return summary }
                 try await uploadDashboardSnapshotAfterSyncIfSupported(
                     in: context,
@@ -334,6 +338,7 @@ struct WebCDLSyncManualActionRunner {
 
     func refreshFromServerOnly(in context: ModelContext) async throws -> WebCDLSyncSummary {
         try await runWithSupportReference { stateStore, recordFailure in
+            let clinicGeneration = stateStore.clinicGeneration
             let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
             let client = try makeClient(token: config.token, recordFailure: recordFailure)
             let workflow = WebCDLSyncPullApplyWorkflow(
@@ -345,6 +350,9 @@ struct WebCDLSyncManualActionRunner {
                 now: now
             )
             let summary = try await workflow.applyPulledChanges(in: context)
+            if stateStore.clinicGeneration == clinicGeneration, let clinicClient = client as? WebCDLSyncClient {
+                await ClinicSettingsSyncService.refresh(client: clinicClient, store: stateStore, in: context, at: now())
+            }
             if summary.replayedFeed { return summary }
             try await uploadDashboardSnapshotAfterSyncIfSupported(
                 in: context,
@@ -354,6 +362,19 @@ struct WebCDLSyncManualActionRunner {
             )
             return summary
         }
+    }
+
+    func refreshClinicSettingsIfDue(in context: ModelContext, interval: TimeInterval) async {
+        guard let local = try? validatedLocalStateConfig() else { return }
+        let store = stateStoreFactory(local.backendURLString, local.accountIdentifier)
+        let date = now()
+        let generation = store.clinicGeneration
+        guard store.isCurrentClinicScope,
+              store.loadClinicState().lastAttemptAt.map({ date.timeIntervalSince($0) >= interval }) ?? true,
+              let config = try? await validatedConfig(requiresCompleteSnapshotApproval: true),
+              store.clinicGeneration == generation,
+              let client = (try? makeClient(token: config.token)) as? WebCDLSyncClient else { return }
+        await ClinicSettingsSyncService.refresh(client: client, store: store, in: context, at: date)
     }
 
     func uploadDashboardSnapshot(in context: ModelContext) async throws {

@@ -26,12 +26,14 @@ enum DoctorContactDedupeService {
     /// its own name would route to exactly one doctor who has an email.
     static func strayContacts(in contacts: [DoctorContact]) -> [StrayDoctorContact] {
         contacts.compactMap { candidate in
-            guard DoctorDailyReportService.parseEmailList(candidate.emailTo).isEmpty,
+            guard !ClinicSettingsCache.shared.manages(candidate),
+                  DoctorDailyReportService.parseEmailList(candidate.emailTo).isEmpty,
                   DoctorDailyReportService.parseEmailList(candidate.emailCC).isEmpty else { return nil }
             let others = contacts.filter { $0.id != candidate.id }
             guard let doctor = others.first(where: {
                 DoctorDailyReportService.caseMatchesDoctor(providerName: candidate.name, doctor: $0, allDoctors: others)
-            }), !DoctorDailyReportService.parseEmailList(doctor.emailTo).isEmpty else { return nil }
+            }), !ClinicSettingsCache.shared.manages(doctor),
+                !DoctorDailyReportService.parseEmailList(doctor.emailTo).isEmpty else { return nil }
             return StrayDoctorContact(stray: candidate, doctor: doctor)
         }
     }

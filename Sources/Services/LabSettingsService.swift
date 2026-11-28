@@ -126,17 +126,20 @@ struct LabDoctorPanColorMapping: Identifiable, Codable, Hashable {
     var id: UUID
     var doctorName: String
     var panColorName: String
+    var contactID: UUID?
 
     private enum CodingKeys: String, CodingKey {
         case id
         case doctorName
         case panColorName
+        case contactID
     }
 
-    init(id: UUID = UUID(), doctorName: String = "", panColorName: String = "") {
+    init(id: UUID = UUID(), doctorName: String = "", panColorName: String = "", contactID: UUID? = nil) {
         self.id = id
         self.doctorName = doctorName
         self.panColorName = panColorName
+        self.contactID = contactID
     }
 
     init(from decoder: Decoder) throws {
@@ -144,13 +147,14 @@ struct LabDoctorPanColorMapping: Identifiable, Codable, Hashable {
         id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
         doctorName = try container.decode(String.self, forKey: .doctorName)
         panColorName = try container.decode(String.self, forKey: .panColorName)
+        contactID = try container.decodeIfPresent(UUID.self, forKey: .contactID)
     }
 
     var sanitized: LabDoctorPanColorMapping? {
         let trimmedDoctor = Self.trimmedDisplayValue(doctorName)
         let trimmedColor = Self.trimmedDisplayValue(panColorName)
         guard !trimmedDoctor.isEmpty, !trimmedColor.isEmpty else { return nil }
-        return LabDoctorPanColorMapping(id: id, doctorName: trimmedDoctor, panColorName: trimmedColor)
+        return LabDoctorPanColorMapping(id: id, doctorName: trimmedDoctor, panColorName: trimmedColor, contactID: contactID)
     }
 
     var doctorKey: String {
@@ -354,6 +358,27 @@ final class LabSettingsService: ObservableObject {
         taskCatalog.append(.custom())
     }
 
+    func panColor(for doctor: DoctorContact, clinic: ClinicSettingsCache = .shared) -> String? {
+        if clinic.managesPanColor(doctor) {
+            if let color = clinic.state.settings?.panColors[doctor.id] { return color }
+            // A removed clinic assignment clears the color, including any linked fallback.
+            return clinic.state.panColorAssignedIDs?.contains(doctor.id) == true ? nil : doctor.linkedLocalPanColor
+        }
+        return panColor(forDoctorName: doctor.name)
+    }
+
+    func effectivePanColors(for doctors: [DoctorContact], clinic: ClinicSettingsCache = .shared) -> [LabDoctorPanColorMapping] {
+        guard clinic.state.settings != nil else { return doctorPanColorMappings }
+        let managed = doctors.filter(clinic.managesPanColor)
+        let managedKeys = Set(managed.map { DoctorDailyReportService.doctorIdentityKey($0.name) })
+        let local = doctorPanColorMappings.filter { !managedKeys.contains($0.doctorKey) }
+        let clinicMappings = managed.compactMap { doctor -> LabDoctorPanColorMapping? in
+            guard let color = panColor(for: doctor, clinic: clinic) else { return nil }
+            return LabDoctorPanColorMapping(id: doctor.id, doctorName: doctor.name, panColorName: color, contactID: doctor.id)
+        }
+        return local + clinicMappings
+    }
+
     func panColor(forDoctorName doctorName: String) -> String? {
         let key = DoctorDailyReportService.doctorIdentityKey(doctorName)
         guard !key.isEmpty else { return nil }
@@ -527,8 +552,8 @@ final class LabSettingsService: ObservableObject {
 
         for item in stored {
             guard let sanitized = item.sanitized else { continue }
-            let key = sanitized.doctorKey
-            guard !key.isEmpty else { continue }
+            guard !sanitized.doctorKey.isEmpty || sanitized.contactID != nil else { continue }
+            let key = sanitized.contactID?.uuidString ?? "name:" + sanitized.doctorKey
             if mappingsByDoctorKey[key] == nil {
                 doctorKeyOrder.append(key)
             }

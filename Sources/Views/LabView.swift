@@ -48,6 +48,7 @@ private func labBusinessDayLabel(_ value: Double) -> String {
 }
 
 struct LabView: View {
+    @ObservedObject private var clinicSettings = ClinicSettingsCache.shared
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\LabWorkLog.receivedAt, order: .reverse), SortDescriptor(\LabWorkLog.updatedAt, order: .reverse)]) private var labRows: [LabWorkLog]
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var cdlRows: [CDLCaseLog]
@@ -198,7 +199,7 @@ struct LabView: View {
             labRows: labRows,
             cdlRows: cdlRows,
             presets: labSettings.doctorPresets,
-            panColorMappings: labSettings.doctorPanColorMappings
+            panColorMappings: labSettings.effectivePanColors(for: doctorContacts, clinic: clinicSettings)
         )
     }
 
@@ -513,6 +514,8 @@ struct LabView: View {
 }
 
 private struct QuickLogSection: View {
+    @ObservedObject private var clinicSettings = ClinicSettingsCache.shared
+    @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
     @ObservedObject private var syncSettings = WebCDLSyncConnectionSettings.shared
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
@@ -587,6 +590,12 @@ private struct QuickLogSection: View {
                     scanSuggestions.patient = nil
                 }
             }
+    }
+
+    private func doctorMappedToPanColor(for panColor: String) -> String? {
+        let mappings = labSettings.effectivePanColors(for: doctorContacts, clinic: clinicSettings)
+        let matches = LabSettingsService.doctorNames(forPanColorName: panColor, in: mappings)
+        return matches.count == 1 ? matches[0] : nil
     }
 
     var body: some View {
@@ -1031,7 +1040,7 @@ private struct QuickLogSection: View {
     }
 
     private func applyDoctorForPanColor(_ panColorName: String) {
-        guard let mappedDoctor = labSettings.doctorName(forPanColorName: panColorName) else { return }
+        guard let mappedDoctor = doctorMappedToPanColor(for: panColorName) else { return }
         if doctorField.source != .user {
             setProgrammaticDoctor(mappedDoctor, source: .panColor)
         }
@@ -1062,7 +1071,7 @@ private struct QuickLogSection: View {
             guard activePanDetectionID == detectionID, selectedPhotoImage === image else { return }
             isDetectingPanColor = false
             guard LabCardPanColorIntake.shouldApplyObservation(preservingChoice: panSelectionIsProtected) else { return }
-            let outcome = LabCardPanColorIntake.outcome(observation: observation, mappings: labSettings.doctorPanColorMappings)
+            let outcome = LabCardPanColorIntake.outcome(observation: observation, mappings: labSettings.effectivePanColors(for: doctorContacts, clinic: clinicSettings))
             detectedPanColorName = outcome.selectedPanColorName
             selectedPanColorName = outcome.selectedPanColorName ?? ""
             casePanColorDetectionMessage = outcome.message
@@ -1148,7 +1157,7 @@ private struct QuickLogSection: View {
                 return
             }
 
-            let panDoctor = labSettings.doctorName(forPanColorName: selectedPanColorName)
+            let panDoctor = doctorMappedToPanColor(for: selectedPanColorName)
             let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: panDoctor, scannedDoctor: result.doctorName ?? result.suggestedDoctor)
             if let scannedDoctorName = result.doctorName,
                doctorName == doctorAtScanStart, doctorField.source != .user, panDoctor == nil,
@@ -1185,7 +1194,7 @@ private struct QuickLogSection: View {
         guard LabCardPanColorIntake.shouldApplyObservation(preservingChoice: panSelectionIsProtected) else { return }
         let outcome = LabCardPanColorIntake.outcome(
             observation: observation,
-            mappings: labSettings.doctorPanColorMappings
+            mappings: labSettings.effectivePanColors(for: doctorContacts, clinic: clinicSettings)
         )
         guard outcome.selectedPanColorName != nil || detectedPanColorName == nil else { return }
         detectedPanColorName = outcome.selectedPanColorName
@@ -1737,6 +1746,7 @@ private struct LabWorkRowView: View {
 }
 
 private struct LabWorkDetailView: View {
+    @ObservedObject private var clinicSettings = ClinicSettingsCache.shared
     @ObservedObject private var syncSettings = WebCDLSyncConnectionSettings.shared
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
@@ -2265,6 +2275,12 @@ private struct LabWorkDetailView: View {
         }
     }
 
+    private func doctorMappedToPanColor(for panColor: String) -> String? {
+        let mappings = labSettings.effectivePanColors(for: doctorContacts, clinic: clinicSettings)
+        let matches = LabSettingsService.doctorNames(forPanColorName: panColor, in: mappings)
+        return matches.count == 1 ? matches[0] : nil
+    }
+
     var body: some View {
         detailPresentation
         .onAppear {
@@ -2287,7 +2303,7 @@ private struct LabWorkDetailView: View {
             syncCaptureState()
         }
         .onChange(of: selectedPanColorName) { _, value in
-            guard let mappedDoctor = labSettings.doctorName(forPanColorName: value) else { return }
+            guard let mappedDoctor = doctorMappedToPanColor(for: value) else { return }
             if doctorName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     scanSuggestions.doctor = scanSuggestions.doctor?.rebased(from: doctorName, to: mappedDoctor)
                     lastProgrammaticDoctorValue = mappedDoctor
@@ -2739,7 +2755,7 @@ private struct LabWorkDetailView: View {
             guard activePanDetectionID == detectionID, selectedPhotoImage === image else { return }
             isDetectingPanColor = false
             guard LabCardPanColorIntake.shouldApplyObservation(preservingChoice: panSelectionIsProtected) else { return }
-            let outcome = LabCardPanColorIntake.outcome(observation: observation, mappings: labSettings.doctorPanColorMappings)
+            let outcome = LabCardPanColorIntake.outcome(observation: observation, mappings: labSettings.effectivePanColors(for: doctorContacts, clinic: clinicSettings))
             selectedPanColorName = outcome.selectedPanColorName ?? ""
             casePanColorDetectionMessage = outcome.message
             scanSuggestions.panColor = outcome.suggestedPanColorName
@@ -2816,7 +2832,7 @@ private struct LabWorkDetailView: View {
                LabCardPanColorIntake.shouldApplyObservation(preservingChoice: panSelectionIsProtected) {
                 let outcome = LabCardPanColorIntake.outcome(
                     observation: observation,
-                    mappings: labSettings.doctorPanColorMappings
+                    mappings: labSettings.effectivePanColors(for: doctorContacts, clinic: clinicSettings)
                 )
                 if let panColorName = outcome.selectedPanColorName {
                     selectedPanColorName = panColorName
@@ -2850,7 +2866,7 @@ private struct LabWorkDetailView: View {
                 doctorName = scannedDoctorName
             }
 
-            if let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: labSettings.doctorName(forPanColorName: selectedPanColorName), scannedDoctor: result.doctorName ?? result.suggestedDoctor) {
+            if let conflict = LabCardPanColorIntake.doctorConflictMessage(panDoctor: doctorMappedToPanColor(for: selectedPanColorName), scannedDoctor: result.doctorName ?? result.suggestedDoctor) {
                 casePanColorDetectionMessage = conflict
                 casePanColorDetectionIsWarning = true
             }
@@ -3193,7 +3209,9 @@ private struct LabWorkloadEditor: View {
 
 
 private struct LabPanColorPicker: View {
+    @ObservedObject private var clinicSettings = ClinicSettingsCache.shared
     @StateObject private var settings = LabSettingsService.shared
+    @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
     @Binding var selection: String
     let message: String?
     let isWarning: Bool
@@ -3202,8 +3220,12 @@ private struct LabPanColorPicker: View {
     /// selected automatically.
     var suggestion: String? = nil
 
+    private var mappings: [LabDoctorPanColorMapping] {
+        settings.effectivePanColors(for: doctorContacts, clinic: clinicSettings)
+    }
+
     private var options: [String] {
-        let palette = settings.casePanColorOptions
+        let palette = LabSettingsService.panColorPickerOptions(from: mappings)
         return selection.isEmpty || palette.contains(selection) ? palette : palette + [selection]
     }
 
@@ -3228,7 +3250,7 @@ private struct LabPanColorPicker: View {
         } else if let message {
             Text(message).font(.caption2).foregroundStyle(isWarning ? ClinicVAColor.statusDueSoon : .secondary)
         } else if !selection.isEmpty {
-            let doctors = settings.doctorNames(forPanColorName: selection)
+            let doctors = LabSettingsService.doctorNames(forPanColorName: selection, in: mappings)
             Text(doctors.count == 1 ? "Pan color maps to \(doctors[0])." : "Choose the doctor manually; this color has no unique doctor mapping.")
                 .font(.caption2).foregroundStyle(.secondary)
         }

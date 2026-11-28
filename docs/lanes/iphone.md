@@ -2,7 +2,7 @@
 
 Ownership: see "Parallel lanes" in `AGENTS.md`. One writer at a time. Replace the line below when you claim or release; keep history in git.
 
-Writer: Codex T3 implementation subagent | model: gpt-6.2-sol | task: none active. Last local: IP-11a round-2 review fixes | UTC: 2026-11-28T07:43:03Z | state: open
+Writer: Codex T3 implementation subagent | model: gpt-6.2-sol | task: none active. Last local: IP-06 clinic settings and contact pull | UTC: 2026-11-28T08:35:47Z | state: open
 
 Prior lane status: Claude Code T3 conductor (claude-opus-5-5), assigned by Tina; runs at most one delegated writer in this lane at a time and records it here | model: per task | task: none active. Last local: admin-only iPhone archive controls and confirmed-review fixes for role revalidation, shared OIDC refresh, denial migration, deterministic swipe tests, and admin-only synthetic smoke (gpt-6.2-sol, Mac XCTest pending). Last pushed: batch 5 (50efe49a..716e4097) and batch 6 without the scan port (1d4d89db reports hang mitigation, a9861065 pan-choice protection, a374f558 UI test fixes); UI test fixes 147cb308; iOS Tests 45947559684 green on 147cb308 (1,242 unit, 26 UI, 0 failures). PARKED: PR 154 scan identity port (3 commits, local recovery ref refs/ccm-recovery/2026-11-27/iphone-pr154-port at 0f09d133). Reason: the readiness plan says to run the card-photo checks before proposing matching changes, the card-photo fixtures do not exist yet, and review keeps finding evidence-loss paths (two IDs on one OCR line; reversed comma names with one saved match; SSN + DoD ID false abstention). Resume after fictional card photos are added to Tests/Fixtures/LabCards. Other follow-ups: iPhone improvement events fall back to an 'unknown' version the backend rejects if bundle metadata is missing | UTC-updated: 2026-11-27T17:25:13Z | prior UTC: 2026-11-27T17:18:31Z | state: open
 
@@ -122,3 +122,11 @@ Claimed at 2026-11-28T07:31:31Z. Released at 2026-11-28T07:43:03Z.
 - Storage & Backup keeps routine backup and restore controls. One-time web backup upload requires engineering visibility and its sheet closes if that access is lost. Lab status text reads current engineering visibility before adding OCR diagnostics.
 - Foreground entry revalidates the role. Expiry hides engineering controls and preserves unsaved connection edits. A confirmed demotion, authorization denial, connection change, or disconnect discards the edits.
 - The iOS readiness script and Git whitespace checks passed. The independent exact-diff review found the push authorization gap addressed in this slice. Native compilation, XCTest, and simulator UI validation remain pending.
+
+## Stage 2 IP-06
+
+Claimed at 2026-11-28T08:21:37Z. Released at 2026-11-28T08:35:47Z.
+
+- Approved case sync and the foreground cadence refresh clinic turnaround, lab and pan-color settings and the authoritative doctor contact feed. A 404 returns the affected feature to local behavior. Failed reads preserve the last applied values.
+- Contact snapshots and deltas apply by ID and version. A stale cursor restarts a snapshot. An upgrade with unclassified local contacts reads from the beginning once before name linking. Legacy differences and unconfirmed deletions are held for review because older builds recorded no acceptance baseline.
+- Local verification passed for iOS readiness, Swift syntax parsing and Git whitespace. A read-only Astra review found the pan-color removal edge case covered by an added regression. Native compilation, XCTest and simulator validation are pending.

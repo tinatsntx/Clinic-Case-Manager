@@ -1065,6 +1065,7 @@ private struct BackupPayload: Codable {
         var name: String
         var emailTo: String
         var emailCC: String?
+        var practice: String?
         var phone: String?
         var sendDailyReport: Bool
         var preferredTimezone: String?
@@ -1076,6 +1077,7 @@ private struct BackupPayload: Codable {
             name = model.name
             emailTo = model.emailTo
             emailCC = model.emailCC
+            practice = model.practice
             phone = model.phone
             sendDailyReport = model.sendDailyReport
             preferredTimezone = model.preferredTimezone
@@ -1084,7 +1086,7 @@ private struct BackupPayload: Codable {
         }
 
         func model() -> DoctorContact {
-            DoctorContact(
+            let contact = DoctorContact(
                 id: id,
                 name: name,
                 emailTo: emailTo,
@@ -1095,6 +1097,8 @@ private struct BackupPayload: Codable {
                 createdAt: createdAt,
                 updatedAt: updatedAt
             )
+            contact.practice = practice
+            return contact
         }
     }
 

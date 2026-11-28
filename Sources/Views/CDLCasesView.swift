@@ -1092,7 +1092,7 @@ struct AddCDLCaseSheet: View {
     private var addCaseSection: some View {
         Section("Case") {
             TextField("Case type", text: $caseType)
-            TextField("Lab", text: $labName)
+            ClinicLabField(labName: $labName)
             TextField("Product (optional)", text: $product)
             Picker("Priority", selection: $priority) {
                 Text("routine").tag("routine")
@@ -1874,7 +1874,7 @@ struct ImportPaperworkSheet: View {
                 .accessibilityLabel("Doctor number (DOC)")
             TextField("Doctor", text: $draftDoctor)
             aiBadge(.doctor)
-            TextField("Lab", text: $draftLabName)
+            ClinicLabField(labName: $draftLabName)
             TextField("Product", text: $draftProduct)
             aiBadge(.product)
             TextField("Case type", text: $draftCaseType)

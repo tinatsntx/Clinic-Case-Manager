@@ -60,7 +60,7 @@ private struct CDLTurnaroundPolicyAggregate {
 }
 
 final class CDLTurnaroundPolicyService: ObservableObject {
-    static let shared = CDLTurnaroundPolicyService()
+    static let shared = CDLTurnaroundPolicyService(clinicSettings: .shared)
 
     static let defaultGlobalOverdueWorkdays = 11
     static let minWorkdays = 1
@@ -74,9 +74,15 @@ final class CDLTurnaroundPolicyService: ObservableObject {
     @Published var globalOverdueWorkdays: Int
     @Published var caseTypeOverrides: [CDLCaseTurnaroundOverride]
 
+    @Published private(set) var clinicRules: ClinicSettingsValues.Turnaround?
     private let defaults: UserDefaults
+    private var clinicSubscription: AnyCancellable?
 
-    init(defaults: UserDefaults = .standard) {
+    var effectiveDefaultWorkdays: Int {
+        clinicRules?.defaultWorkdays ?? Self.normalizedWorkdays(globalOverdueWorkdays)
+    }
+
+    init(defaults: UserDefaults = .standard, clinicSettings: ClinicSettingsCache? = nil) {
         self.defaults = defaults
 
         if defaults.object(forKey: Keys.globalOverdueWorkdays) == nil {
@@ -91,6 +97,10 @@ final class CDLTurnaroundPolicyService: ObservableObject {
         } else {
             caseTypeOverrides = []
         }
+        clinicSubscription = clinicSettings?.$state
+            .map { $0.settings?.turnaround }
+            .removeDuplicates()
+            .sink { [weak self] rules in self?.clinicRules = rules }
     }
 
     func saveSettings() {
@@ -119,6 +129,7 @@ final class CDLTurnaroundPolicyService: ObservableObject {
     }
 
     func setCaseTypeOverride(caseType: String, workdays: Int) {
+        guard clinicRules == nil else { return }
         let displayName = Self.displayCaseType(caseType)
         let key = Self.normalizedCaseTypeKey(displayName)
         guard !key.isEmpty else { return }
@@ -138,18 +149,29 @@ final class CDLTurnaroundPolicyService: ObservableObject {
     }
 
     func clearCaseTypeOverride(caseType: String) {
+        guard clinicRules == nil else { return }
         let key = Self.normalizedCaseTypeKey(caseType)
         caseTypeOverrides.removeAll { $0.id == key }
     }
 
     func overrideWorkdays(forCaseType caseType: String?) -> Int? {
-        let key = Self.normalizedCaseTypeKey(caseType)
+        let key = comparisonKey(caseType)
+        if let clinicRules { return clinicRules.overrideWorkdays(for: key) }
         guard !key.isEmpty else { return nil }
         return caseTypeOverrides.first { $0.id == key }?.workdays
     }
 
     func configuredWorkdays(forCaseType caseType: String?) -> Int {
-        overrideWorkdays(forCaseType: caseType) ?? Self.normalizedWorkdays(globalOverdueWorkdays)
+        overrideWorkdays(forCaseType: caseType) ?? effectiveDefaultWorkdays
+    }
+
+    private func comparisonKey(_ caseType: String?) -> String {
+        clinicRules == nil ? Self.normalizedCaseTypeKey(caseType) : ClinicSettingsValues.comparisonKey(caseType)
+    }
+
+    private var effectiveOverrides: [CDLCaseTurnaroundOverride] {
+        guard let clinicRules else { return caseTypeOverrides }
+        return clinicRules.caseTypeOverrides.map { CDLCaseTurnaroundOverride(caseType: $0.key, workdays: $0.value) }
     }
 
     static func turnaroundCaseType(for row: CDLCaseLog) -> String {
@@ -199,7 +221,7 @@ final class CDLTurnaroundPolicyService: ObservableObject {
 
         for row in comparisonRows {
             let displayName = Self.turnaroundCaseType(for: row)
-            let key = Self.normalizedCaseTypeKey(displayName)
+            let key = comparisonKey(displayName)
             guard !key.isEmpty else { continue }
 
             displayNameByKey[key] = displayNameByKey[key] ?? displayName
@@ -210,8 +232,8 @@ final class CDLTurnaroundPolicyService: ObservableObject {
             aggregatesByKey[key, default: CDLTurnaroundPolicyAggregate()].add(turnaround)
         }
 
-        for override in caseTypeOverrides {
-            displayNameByKey[override.id] = override.caseType
+        for override in effectiveOverrides {
+            if clinicRules == nil || displayNameByKey[override.id] == nil { displayNameByKey[override.id] = override.caseType }
         }
 
         let effectiveWorkdaysByCaseType = displayNameByKey.reduce(into: [String: Int]()) { result, entry in
@@ -229,7 +251,7 @@ final class CDLTurnaroundPolicyService: ObservableObject {
         forCaseType caseType: String?,
         evaluationContext: CDLTurnaroundPolicyEvaluationContext
     ) -> Int {
-        let key = Self.normalizedCaseTypeKey(caseType)
+        let key = comparisonKey(caseType)
         return evaluationContext.effectiveWorkdaysByCaseType[key] ?? configuredWorkdays(forCaseType: caseType)
     }
 
@@ -329,12 +351,12 @@ final class CDLTurnaroundPolicyService: ObservableObject {
         var displayNamesByKey: [String: String] = [:]
         for row in rows {
             let displayName = Self.turnaroundCaseType(for: row)
-            let key = Self.normalizedCaseTypeKey(displayName)
+            let key = comparisonKey(displayName)
             guard !key.isEmpty else { continue }
             displayNamesByKey[key] = displayNamesByKey[key] ?? displayName
         }
-        for override in caseTypeOverrides {
-            displayNamesByKey[override.id] = override.caseType
+        for override in effectiveOverrides {
+            if clinicRules == nil || displayNamesByKey[override.id] == nil { displayNamesByKey[override.id] = override.caseType }
         }
 
         return displayNamesByKey.keys.sorted {
@@ -356,10 +378,10 @@ final class CDLTurnaroundPolicyService: ObservableObject {
     }
 
     func completedTurnaroundStats(forCaseType caseType: String?, rows: [CDLCaseLog]) -> (average: Double, sampleCount: Int)? {
-        let key = Self.normalizedCaseTypeKey(caseType)
+        let key = comparisonKey(caseType)
         guard !key.isEmpty else { return nil }
         let values = rows.compactMap { row -> Double? in
-            guard Self.normalizedCaseTypeKey(Self.turnaroundCaseType(for: row)) == key else { return nil }
+            guard comparisonKey(Self.turnaroundCaseType(for: row)) == key else { return nil }
             guard row.receivedFromCdlAt != nil || row.completedAt != nil else { return nil }
             return row.turnaroundDays
         }

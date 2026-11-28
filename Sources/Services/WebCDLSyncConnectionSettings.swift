@@ -639,6 +639,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         bearerToken = normalizedToken
         defaults.set(normalizedBackendURL, forKey: Self.backendURLDefaultsKey)
         defaults.set(normalizedAccount, forKey: Self.accountIdentifierDefaultsKey)
+        if defaults === UserDefaults.standard { ClinicSettingsCache.shared.reload() }
         defaults.set(isPaused, forKey: Self.pausedDefaultsKey)
         defaults.set(foregroundAutoSyncEnabled, forKey: Self.foregroundAutoSyncEnabledDefaultsKey)
         defaults.set(backgroundPullRefreshEnabled, forKey: Self.backgroundPullRefreshEnabledDefaultsKey)
@@ -664,6 +665,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         }
         backendURL = normalizedBackendURL
         defaults.set(normalizedBackendURL, forKey: Self.backendURLDefaultsKey)
+        if defaults === UserDefaults.standard { ClinicSettingsCache.shared.reload() }
         defaults.set(isPaused, forKey: Self.pausedDefaultsKey)
         tokenStorageMessage = nil
     }

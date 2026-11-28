@@ -12,6 +12,13 @@ final class DoctorContact: Identifiable {
     var preferredTimezone: String?
     var createdAt: Date
     var updatedAt: Date
+    var practice: String?
+    var clinicAuthorityScope: String?
+    var clinicAuthorityVersion: Int?
+    var clinicAuthorityFingerprint: String?
+    var clinicAuthorityName: String?
+    var clinicReviewReason: String?
+    var linkedLocalPanColor: String?
 
     init(
         id: UUID = UUID(),

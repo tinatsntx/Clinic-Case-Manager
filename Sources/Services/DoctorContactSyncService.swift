@@ -3,6 +3,8 @@ import SwiftData
 
 enum DoctorContactSyncService {
     static func backfillFromCases(in context: ModelContext) -> Int {
+        // Case-derived placeholders must not recreate contacts the clinic removed.
+        guard !ClinicSettingsCache.shared.state.hasContactAuthority else { return 0 }
         do {
             let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
             let contacts = try context.fetch(FetchDescriptor<DoctorContact>())

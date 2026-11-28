@@ -333,7 +333,7 @@ struct CDLCaseDetailView: View {
     private var caseSection: some View {
         Section("Case") {
             TextField("Case Type", text: $draft.caseType)
-            TextField("Lab", text: Binding($draft.labName, default: CDLCaseLog.defaultLabName))
+            ClinicLabField(labName: Binding($draft.labName, default: CDLCaseLog.defaultLabName))
             TextField("Product", text: Binding($draft.product, default: ""))
             TextField("Tooth", text: Binding($draft.tooth, default: ""))
             TextField("Shade", text: Binding($draft.shade, default: ""))

@@ -505,7 +505,7 @@ private struct ClinicDoctorContactReconciler {
         }
         let incomingFingerprint = fingerprint(incoming)
         let localFingerprint = fingerprint(doctor)
-        let hasChanges = doctor.clinicAuthorityFingerprint == nil
+        let hasChanges = doctor.clinicAuthorityFingerprint == nil && doctor.clinicKeptOnPhoneScope == nil
             ? !item.matchesLegacyPush(from: doctor)
             : hasLocalEdits(doctor)
         if existing != nil, localFingerprint != incomingFingerprint, hasChanges {

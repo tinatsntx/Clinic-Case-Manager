@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 struct LabTaskCatalogItem: Identifiable, Codable, Hashable {
     var key: String
@@ -374,21 +375,37 @@ final class LabSettingsService: ObservableObject {
         let removedKeys = Set(doctors.filter(\.isPendingClinicRemoval).map {
             DoctorDailyReportService.doctorIdentityKey($0.name)
         })
-        let clinicMappings = active.filter(clinic.managesPanColor).compactMap { doctor -> LabDoctorPanColorMapping? in
+        let managed = active.filter(clinic.managesPanColor)
+        let managedKeys = Set(managed.map { DoctorDailyReportService.doctorIdentityKey($0.name) })
+        let clinicMappings = managed.compactMap { doctor -> LabDoctorPanColorMapping? in
             guard let color = panColor(for: doctor, clinic: clinic) else { return nil }
             return LabDoctorPanColorMapping(id: doctor.id, doctorName: doctor.name, panColorName: color, contactID: doctor.id)
         }
         let localKeys = Set(active.filter { !clinic.managesPanColor($0) }.map {
             DoctorDailyReportService.doctorIdentityKey($0.name)
         })
-        let suppressedKeys = Set(clinicMappings.map(\.doctorKey)).subtracting(localKeys)
+        let suppressedKeys = managedKeys.subtracting(localKeys)
             .union(removedKeys.subtracting(activeKeys))
         return doctorPanColorMappings.filter { !suppressedKeys.contains($0.doctorKey) } + clinicMappings
     }
 
     @discardableResult
-    func setLocalPanColor(_ color: String, for doctor: DoctorContact, clinic: ClinicSettingsCache = .shared) -> Bool {
+    @MainActor
+    func setLocalPanColor(
+        _ color: String, for doctor: DoctorContact, clinic: ClinicSettingsCache = .shared, in context: ModelContext
+    ) throws -> Bool {
         guard !doctor.isPendingClinicRemoval, !clinic.managesPanColor(doctor) else { return false }
+        if clinic.manages(doctor) {
+            let trimmedColor = LabDoctorPanColorMapping.trimmedDisplayValue(color)
+            let previousColor = doctor.linkedLocalPanColor
+            doctor.linkedLocalPanColor = trimmedColor.isEmpty ? nil : trimmedColor
+            do {
+                try context.save()
+            } catch {
+                doctor.linkedLocalPanColor = previousColor
+                throw error
+            }
+        }
         setPanColor(color, forDoctorName: doctor.name)
         return true
     }

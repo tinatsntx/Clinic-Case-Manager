@@ -130,3 +130,12 @@ Claimed at 2026-11-28T08:21:37Z. Released at 2026-11-28T08:35:47Z.
 - Approved case sync and the foreground cadence refresh clinic turnaround, lab and pan-color settings and the authoritative doctor contact feed. A 404 returns the affected feature to local behavior. Failed reads preserve the last applied values.
 - Contact snapshots and deltas apply by ID and version. A stale cursor restarts a snapshot. An upgrade with unclassified local contacts reads from the beginning once before name linking. Legacy differences and unconfirmed deletions are held for review because older builds recorded no acceptance baseline.
 - Local verification passed for iOS readiness, Swift syntax parsing and Git whitespace. A read-only Astra review found the pan-color removal edge case covered by an added regression. Native compilation, XCTest and simulator validation are pending.
+
+## Stage 2 IP-06 round-2 review fixes
+
+Claimed by Codex T3 implementation subagent (gpt-6.2-sol) for IP-06 pan-color persistence, mapping suppression, and contact re-adoption at 2026-11-28T09:08:47Z. Released at 2026-11-28T09:11:04Z. State: released.
+
+- Pan-color edits and clears saved during a clinic settings 404 persist on the managed contact. An explicit clinic assignment takes precedence.
+- Quick Log and Lab hide stale mappings for managed contacts without a color and retain mappings shared with active phone-only contacts.
+- Re-adoption after Keep as phone-only holds fingerprint differences, including phone and practice, for review.
+- Local iOS readiness and Git whitespace checks passed. Native compilation, XCTest execution, and independent exact-diff review are pending.

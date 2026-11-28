@@ -104,13 +104,20 @@ struct DoctorContactEditorSheet: View {
         }
     }
 
+    @MainActor
     private func save() {
         guard canSave else { return }
         if isClinicContact, let doctor {
-            guard labSettings.setLocalPanColor(casePanColor, for: doctor, clinic: clinicSettings) else { return }
-            labSettings.saveSettings()
-            onSaved?()
-            dismiss()
+            do {
+                guard try labSettings.setLocalPanColor(
+                    casePanColor, for: doctor, clinic: clinicSettings, in: modelContext
+                ) else { return }
+                labSettings.saveSettings()
+                onSaved?()
+                dismiss()
+            } catch {
+                validationMessage = "Could not save doctor contact: \(error.localizedDescription)"
+            }
             return
         }
 

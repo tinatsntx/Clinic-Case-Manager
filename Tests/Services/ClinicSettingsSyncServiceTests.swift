@@ -367,34 +367,123 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         XCTAssertEqual(lab.effectivePanColors(for: [keeping], clinic: clinic).map(\.panColorName), ["Purple"])
     }
 
-    func testContactsOnlyAuthorityAllowsSavingLocalPanColor() async throws {
+    func testReadoptingKeptContactsHoldsPhoneAndPracticeEdits() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
-        let server = item(alpha, name: "Synthetic Alpha", version: 1)
+        let cc = #"["one@example.test"]"#
+        let a = item(alpha, name: "Synthetic Alpha", version: 1, emailCCJSON: cc)
+        let b = item(beta, name: "Synthetic Beta", version: 1, emailCCJSON: cc)
+        let restored = [
+            item(alpha, name: "Synthetic Alpha", version: 3, emailCCJSON: cc),
+            item(beta, name: "Synthetic Beta", version: 3, emailCCJSON: cc)
+        ]
         let http = FakeWebCDLSyncHTTPClient(responses: [
-            (404, "{}"), page("snapshot", items: [server]), page("delta"),
-            (200, settingsJSON(colors: "{}")), page("next")
+            (404, "{}"), page("snapshot", items: [a, b]), page("initial"),
+            (404, "{}"), page("removed", tombstones: [tombstone(alpha, 2), tombstone(beta, 2)]),
+            (404, "{}"), page("readopted", items: restored)
         ])
         await fixture.refresh(http)
-        let doctor = try XCTUnwrap(fixture.contacts().first)
+        let contacts = try fixture.contacts()
+        let phoneEdit = try XCTUnwrap(contacts.first { $0.id == alpha })
+        let practiceEdit = try XCTUnwrap(contacts.first { $0.id == beta })
+        phoneEdit.phone = "555-0101"
+        practiceEdit.practice = "Synthetic Former Practice"
+
+        await fixture.refresh(http)
+        let clinic = ClinicSettingsCache(currentStore: { fixture.store })
+        for doctor in [phoneEdit, practiceEdit] {
+            XCTAssertTrue(doctor.isPendingClinicRemoval)
+            try ClinicSettingsSyncService.resolveContactReview(.keepOnPhone, for: doctor, clinic: clinic, in: fixture.context)
+            XCTAssertEqual(doctor.clinicKeptOnPhoneScope, clinic.scope)
+        }
+        phoneEdit.phone = "555-0102"
+        practiceEdit.practice = "Synthetic Phone-Edited Practice"
+
+        await fixture.refresh(http)
+
+        XCTAssertEqual(phoneEdit.phone, "555-0102")
+        XCTAssertEqual(practiceEdit.practice, "Synthetic Phone-Edited Practice")
+        for doctor in [phoneEdit, practiceEdit] {
+            XCTAssertEqual(doctor.clinicReviewReason, "Local changes need review")
+            XCTAssertEqual(doctor.clinicAuthorityVersion, 3)
+            XCTAssertNil(doctor.clinicKeptOnPhoneScope)
+            XCTAssertTrue(clinic.canUseClinicValues(doctor))
+        }
+        XCTAssertEqual(queries(http), [nil, "since=snapshot", "since=initial", "since=removed"])
+    }
+
+    func testManagedPanColorEditsSurviveSettings404AndClinicAssignmentWins() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let a = item(alpha, name: "Synthetic Alpha", version: 1)
+        let b = item(beta, name: "Synthetic Beta", version: 1)
+        let colors = #"{"\#(alpha.uuidString)":"Green Pearl"}"#
+        let http = FakeWebCDLSyncHTTPClient(responses: [
+            (404, "{}"), page("snapshot", items: [a, b]), page("delta"),
+            (200, settingsJSON(colors: "{}")), page("next"),
+            (200, settingsJSON(colors: colors)), page("assigned")
+        ])
+        await fixture.refresh(http)
+        let contacts = try fixture.contacts()
+        let doctor = try XCTUnwrap(contacts.first { $0.id == alpha })
+        let cleared = try XCTUnwrap(contacts.first { $0.id == beta })
         let clinic = ClinicSettingsCache(currentStore: { fixture.store })
         let lab = LabSettingsService.shared
         let originalMappings = lab.doctorPanColorMappings
         defer { lab.doctorPanColorMappings = originalMappings }
+        lab.doctorPanColorMappings = []
+        doctor.linkedLocalPanColor = "Purple"
+        cleared.linkedLocalPanColor = "Yellow"
+        lab.setPanColor("Yellow", forDoctorName: cleared.name)
+        try fixture.context.save()
 
         XCTAssertTrue(clinic.manages(doctor))
         XCTAssertFalse(clinic.managesPanColor(doctor))
         XCTAssertTrue(clinic.canEditContact(doctor))
-        XCTAssertTrue(lab.setLocalPanColor("Blue Pearl", for: doctor, clinic: clinic))
+        XCTAssertTrue(try lab.setLocalPanColor("  Blue  Pearl  ", for: doctor, clinic: clinic, in: fixture.context))
+        XCTAssertTrue(try lab.setLocalPanColor("   ", for: cleared, clinic: clinic, in: fixture.context))
         XCTAssertEqual(lab.panColor(for: doctor, clinic: clinic), "Blue Pearl")
         XCTAssertFalse(fixture.context.hasChanges)
+        let persistedContext = ModelContext(fixture.container)
+        let persisted = try persistedContext.fetch(FetchDescriptor<DoctorContact>())
+        XCTAssertEqual(persisted.first { $0.id == alpha }?.linkedLocalPanColor, "Blue Pearl")
+        let savedCleared = try XCTUnwrap(persisted.first { $0.id == beta })
+        XCTAssertNil(savedCleared.linkedLocalPanColor)
 
         await fixture.refresh(http)
         clinic.reload()
         XCTAssertTrue(clinic.managesPanColor(doctor))
         XCTAssertFalse(clinic.canEditContact(doctor))
-        XCTAssertFalse(lab.setLocalPanColor("Red", for: doctor, clinic: clinic))
+        XCTAssertEqual(lab.panColor(for: doctor, clinic: clinic), "Blue Pearl")
+        XCTAssertNil(lab.panColor(for: cleared, clinic: clinic))
+        XCTAssertEqual(lab.effectivePanColors(for: contacts, clinic: clinic).map(\.panColorName), ["Blue Pearl"])
+        XCTAssertFalse(try lab.setLocalPanColor("Red", for: doctor, clinic: clinic, in: fixture.context))
         XCTAssertEqual(lab.panColor(forDoctorName: doctor.name), "Blue Pearl")
+
+        await fixture.refresh(http)
+        clinic.reload()
+        XCTAssertEqual(lab.panColor(for: doctor, clinic: clinic), "Green Pearl")
+        XCTAssertEqual(lab.effectivePanColors(for: contacts, clinic: clinic).map(\.panColorName), ["Green Pearl"])
+    }
+
+    func testEffectivePanColorsHidesStaleMappingForManagedContactWithoutColor() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let doctor = DoctorContact(id: alpha, name: "Synthetic Alpha", emailTo: "")
+        doctor.clinicAuthorityScope = fixture.store.clinicScope
+        try fixture.store.updateClinicState {
+            $0.settings = .init(turnaround: .init(defaultWorkdays: 11, caseTypeOverrides: [:]), labs: [], panColors: [:])
+        }
+        let clinic = ClinicSettingsCache(currentStore: { fixture.store })
+        let lab = LabSettingsService.shared
+        let originalMappings = lab.doctorPanColorMappings
+        defer { lab.doctorPanColorMappings = originalMappings }
+        lab.doctorPanColorMappings = [LabDoctorPanColorMapping(doctorName: doctor.name, panColorName: "Red")]
+
+        XCTAssertTrue(clinic.managesPanColor(doctor))
+        XCTAssertEqual(lab.panColor(forDoctorName: doctor.name), "Red")
+        XCTAssertNil(lab.panColor(for: doctor, clinic: clinic))
+        XCTAssertTrue(lab.effectivePanColors(for: [doctor], clinic: clinic).isEmpty)
     }
 
     func testPhoneOnlySmithKeepsColorAlongsideManagedDrSmith() throws {
@@ -453,10 +542,13 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         """)
     }
 
-    private func item(_ id: UUID, name: String, version: Int, email: String? = nil) -> String {
+    private func item(
+        _ id: UUID, name: String, version: Int, email: String? = nil,
+        emailCCJSON: String = #"["one@example.test","two@example.test"]"#
+    ) -> String {
         let emailJSON = email.map { "\"\($0)\"" } ?? "null"
         return """
-        {"id":"\(id.uuidString)","name":"\(name)","practice":"Synthetic Practice","email":\(emailJSON),"emailCc":["one@example.test","two@example.test"],"preferredTimezone":"America/Chicago","syncVersion":\(version),"createdAt":"\(time)","updatedAt":"\(time)"}
+        {"id":"\(id.uuidString)","name":"\(name)","practice":"Synthetic Practice","email":\(emailJSON),"emailCc":\(emailCCJSON),"preferredTimezone":"America/Chicago","syncVersion":\(version),"createdAt":"\(time)","updatedAt":"\(time)"}
         """
     }
 

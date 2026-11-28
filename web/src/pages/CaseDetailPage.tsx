@@ -14,6 +14,7 @@ import {
 import { isResolvedOverdueCase, type CurrentOverdueResolution } from "../domain/cdlOverdueSource";
 import { requestedReturnFeasibility, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { AuditEvent, CaseProofPacketReadiness, CDLCaseSyncEnvelope } from "../types";
+import type { QueuedUpdateStatus } from "../offline/caseOutbox";
 import { formatDisplayDate } from "../utils/dateFormat";
 import { FailureMessage, type StaffFailure } from "../components/SupportReference";
 
@@ -213,6 +214,7 @@ export function CaseDetailPage({
   loadingOlder,
   onShowOlder,
   packetReadiness,
+  queuedEdit,
   onEdit,
   onArchive,
   onReceive
@@ -226,12 +228,13 @@ export function CaseDetailPage({
   loadingOlder?: boolean;
   onShowOlder?: () => void;
   packetReadiness?: CaseProofPacketReadiness | null;
+  queuedEdit?: QueuedUpdateStatus;
   onEdit: () => void;
   onArchive: () => void;
   onReceive: (status: "completed" | "rework") => void;
 }) {
   const { canEdit, canArchive } = useAuth();
-  const canReceive = canEdit && isAtCdlCase(item) && item.record.receivedFromCdlAt === null;
+  const canReceive = !queuedEdit && canEdit && isAtCdlCase(item) && item.record.receivedFromCdlAt === null;
   const qualityIssue = hasCdlQualityIssues(item);
   const returnFeasibility = requestedReturnFeasibility(item.record, turnaroundSettings, cases);
   const overdueByRule = isResolvedOverdueCase(item, currentOverdue);
@@ -326,7 +329,7 @@ export function CaseDetailPage({
           <StatusPill tone={item.record.status === "completed" ? "good" : qualityIssue ? "danger" : "neutral"}>
             {statusDisplayLabel(item.record.status)}
           </StatusPill>
-          {canEdit ? (
+          {canEdit && queuedEdit !== "deleted" ? (
             <button onClick={onEdit}>
               <Edit3 size={18} /> Edit
             </button>
@@ -341,7 +344,7 @@ export function CaseDetailPage({
               </button>
             </>
           ) : null}
-          {canArchive ? (
+          {canArchive && !queuedEdit ? (
             <button className="danger-button" onClick={onArchive}>
               <Archive size={18} /> Archive
             </button>

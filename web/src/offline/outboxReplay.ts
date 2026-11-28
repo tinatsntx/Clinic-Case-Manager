@@ -51,13 +51,11 @@ export class OutboxReplayStorageError extends Error {
 }
 
 /** Banner text for a finished replay; empty when nothing was processed. */
-export function replaySummary({ sent, alreadySent, conflicts, updateConflicts, deletedUpdates }: ReplayCounts): string {
+export function replaySummary({ sent, alreadySent, conflicts }: ReplayCounts): string {
   const parts: string[] = [];
   if (sent > 0) parts.push(`${sent} queued case${sent === 1 ? "" : "s"} sent`);
   if (alreadySent > 0) parts.push(`${alreadySent} already on the server`);
   if (conflicts > 0) parts.push(`${conflicts} conflict${conflicts === 1 ? "" : "s"} (re-enter)`);
-  if (updateConflicts) parts.push(`${updateConflicts} queued edit${updateConflicts === 1 ? " needs" : "s need"} review`);
-  if (deletedUpdates) parts.push(`${deletedUpdates} queued edit${deletedUpdates === 1 ? " is" : "s are"} for deleted cases`);
   return parts.join("; ");
 }
 
@@ -110,13 +108,16 @@ async function writeWithTimeout(
   try {
     const { envelope } = item;
     const options = { signal: controller.signal };
-    const write = item.kind === "update"
-      ? apiClient.updateCase(item.caseId, {
+    if (item.kind === "update") {
+      const baseSyncVersion = item.reviewedBaseSyncVersion ?? item.baseSyncVersion;
+      const write = apiClient.updateCase(item.caseId, {
         ...envelope,
-        sync: { ...envelope.sync, syncVersion: item.baseSyncVersion, baseSyncVersion: item.baseSyncVersion }
-      }, options)
-      : apiClient.createCase(envelope, options);
-    await Promise.race([write, timedOut]);
+        sync: { ...envelope.sync, syncVersion: baseSyncVersion, baseSyncVersion }
+      }, options);
+      await Promise.race([write, timedOut]);
+    } else {
+      await Promise.race([apiClient.createCase(envelope, options), timedOut]);
+    }
   } finally {
     clearTimeout(timer);
     ownerSignal?.removeEventListener("abort", abortForOwner);

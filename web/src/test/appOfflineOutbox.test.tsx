@@ -1291,6 +1291,211 @@ describe("App offline outbox", () => {
     expect(api.createCase).toHaveBeenCalledTimes(1);
   });
 
+  describe("queued edits to existing cases", () => {
+    const id = syntheticCase.record.id;
+    const editPath = `/cases/${id}/edit`;
+    const detailPath = `/cases/${id}`;
+    const scope = outboxScopeKey(webConfig.apiBaseUrl, "dev", operatorSession.userId);
+    const localEdit = "Fictional local bridge";
+    let storage: IDBFactory;
+    let outbox: import("../offline/caseOutbox").CaseOutbox;
+    let restoreMock: (() => void) | undefined;
+
+    beforeEach(async () => {
+      storage = window.indexedDB;
+      Object.defineProperty(window, "indexedDB", { configurable: true, value: makeFakeIndexedDB() });
+      const mocked = await import("../offline/caseOutbox");
+      const actual = await vi.importActual<typeof mocked>("../offline/caseOutbox");
+      const prior = vi.mocked(mocked.openOutbox).getMockImplementation();
+      restoreMock = () => { if (prior) vi.mocked(mocked.openOutbox).mockImplementation(prior); };
+      vi.mocked(mocked.openOutbox).mockImplementation(actual.openOutbox);
+      outbox = actual.openOutbox(scope);
+    });
+
+    afterEach(() => {
+      restoreMock?.();
+      Object.defineProperty(window, "indexedDB", { configurable: true, value: storage });
+    });
+
+    async function saveEditedCase() {
+      const caseType = await screen.findByLabelText("Case type");
+      fireEvent.change(caseType, { target: { value: localEdit } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await screen.findByText("Saved on this computer, will sync when online");
+    }
+
+    it("clears the draft, restores the saved values after an offline reload, and replays the original base", async () => {
+      vi.stubGlobal("navigator", { ...navigator, onLine: false });
+      const key = caseDraftKey(id);
+      const draftStore = openCaseDraftStore(scope);
+      await draftStore.save(key, { record: { ...syntheticCase.record, caseType: localEdit }, baseVersion: 1 });
+      window.history.replaceState({}, "", editPath);
+      const first = render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Restore saved draft" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await screen.findByText("Saved on this computer, will sync when online");
+      expect(await draftStore.load(key)).toBeNull();
+      expect(await screen.findByText("1 queued offline")).toBeInTheDocument();
+      expect(await outbox.listUpdates()).toMatchObject([{ baseSyncVersion: 1, envelope: { record: { caseType: localEdit } } }]);
+      expect(window.location.pathname).toBe(detailPath);
+      first.unmount();
+
+      const getCase = vi.fn().mockRejectedValue(new TypeError("Offline"));
+      const updateCase = vi.fn().mockResolvedValue(syntheticCase);
+      render(<App apiClient={makeApi({ getCase, updateCase })} initialSession={operatorSession} />);
+      expect(await screen.findByText(localEdit)).toBeInTheDocument();
+      expect(await screen.findByText("Saved on this computer, will sync when online")).toBeInTheDocument();
+      getCase.mockResolvedValue(syntheticCase);
+      vi.stubGlobal("navigator", { ...navigator, onLine: true });
+      act(() => window.dispatchEvent(new Event("online")));
+
+      await screen.findByText("1 queued case sent");
+      expect(updateCase).toHaveBeenCalledExactlyOnceWith(id, expect.objectContaining({
+        record: expect.objectContaining({ caseType: localEdit }),
+        sync: expect.objectContaining({ baseSyncVersion: 1 })
+      }), expect.objectContaining({ signal: expect.any(AbortSignal) }));
+      expect(await outbox.count()).toBe(0);
+    });
+
+    it.each([new TypeError("Failed to fetch"), new ApiError(503, { error: "writes_paused" })])(
+      "queues a failed edit while the browser reports being online (%s)",
+      async (failure) => {
+        const updateCase = vi.fn().mockRejectedValue(failure);
+        window.history.replaceState({}, "", editPath);
+        render(<App apiClient={makeApi({ updateCase })} initialSession={operatorSession} />);
+        await saveEditedCase();
+        expect(updateCase).toHaveBeenCalledOnce();
+        expect(await outbox.listUpdates()).toMatchObject([{ status: "pending", envelope: { record: { caseType: localEdit } } }]);
+        expect(screen.queryByText(/Save failed/)).not.toBeInTheDocument();
+      }
+    );
+
+    it.each(["keep", "server"] as const)("keeps a 409 queued until staff choose %s", async (choice) => {
+      await outbox.enqueueUpdate({
+        ...syntheticCase, record: { ...syntheticCase.record, caseType: localEdit },
+        sync: { ...syntheticCase.sync, baseSyncVersion: 1 }
+      });
+      const latest = {
+        ...syntheticCase, record: { ...syntheticCase.record, caseType: "Fictional server crown" },
+        sync: { ...syntheticCase.sync, syncVersion: 4 }
+      };
+      const updateCase = vi.fn().mockRejectedValueOnce(new ApiError(409, { code: "sync_conflict" })).mockResolvedValue(latest);
+      render(<App apiClient={makeApi({
+        updateCase, getCase: vi.fn().mockResolvedValue(latest), listCases: vi.fn().mockResolvedValue([latest])
+      })} initialSession={operatorSession} />);
+      await screen.findByText(/your queued edit needs review/i);
+      expect(await outbox.listUpdates()).toMatchObject([{ baseSyncVersion: 1, status: "conflicted" }]);
+      fireEvent.click(screen.getByRole("button", { name: "Review" }));
+      expect(window.location.pathname).toBe(detailPath);
+      expect(screen.getByRole("button", { name: "Keep my edit" })).toBeDisabled();
+
+      if (choice === "keep") {
+        fireEvent.click(screen.getByRole("button", { name: "Reload latest" }));
+        const comparison = await screen.findByRole("region", { name: "Latest server values" });
+        expect(within(comparison).getByText("Fictional server crown")).toBeInTheDocument();
+        expect(within(comparison).getByText(localEdit)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+        expect(await screen.findByLabelText("Case type")).toHaveValue(localEdit);
+        expect(updateCase).toHaveBeenCalledOnce();
+        fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        expect(screen.getByRole("button", { name: "Keep my edit" })).toBeDisabled();
+        fireEvent.click(screen.getByRole("button", { name: "Reload latest" }));
+        await waitFor(() => expect(screen.getByRole("button", { name: "Keep my edit" })).toBeEnabled());
+        fireEvent.click(screen.getByRole("button", { name: "Keep my edit" }));
+        await screen.findByText("1 queued case sent");
+        expect(updateCase).toHaveBeenNthCalledWith(2, id, expect.objectContaining({
+          record: expect.objectContaining({ caseType: localEdit }),
+          sync: expect.objectContaining({ baseSyncVersion: 4 })
+        }), expect.any(Object));
+      } else {
+        fireEvent.click(screen.getByRole("button", { name: "Use the server version" }));
+        expect(await screen.findByText("Fictional server crown")).toBeInTheDocument();
+        expect(updateCase).toHaveBeenCalledOnce();
+      }
+      await waitFor(async () => expect(await outbox.count()).toBe(0));
+    });
+
+    it.each(["latest loaded", "server unavailable"] as const)(
+      "keeps a dirty edit and its version after a peer discards the queue entry (%s)",
+      async (connection) => {
+        const latest = { ...syntheticCase, sync: { ...syntheticCase.sync, syncVersion: 4 } };
+        await outbox.enqueueUpdate({
+          ...syntheticCase, record: { ...syntheticCase.record, caseType: localEdit },
+          sync: { ...syntheticCase.sync, baseSyncVersion: 1 }
+        });
+        const [queued] = await outbox.listUpdates();
+        await outbox.changeUpdate(queued!, "conflicted");
+        const getCase = connection === "latest loaded" ? vi.fn().mockResolvedValue(latest)
+          : vi.fn().mockRejectedValue(new TypeError("Offline"));
+        const updateCase = vi.fn().mockResolvedValue(latest);
+        window.history.replaceState({}, "", editPath);
+        render(<App apiClient={makeApi({
+          updateCase, getCase, listCases: vi.fn().mockResolvedValue([latest])
+        })} initialSession={operatorSession} />);
+
+        const field = await screen.findByLabelText("Case type");
+        await waitFor(() => expect(field).toHaveValue(localEdit));
+        fireEvent.change(field, { target: { value: "Fictional in-progress edit" } });
+        const [conflicted] = await outbox.listUpdates();
+        expect(await outbox.changeUpdate(conflicted!, "remove")).toBe(true);
+        act(() => window.dispatchEvent(new Event("focus")));
+        await waitFor(() => expect(screen.queryByText(/your queued edit needs review/i)).not.toBeInTheDocument());
+        expect(screen.getByLabelText("Case type")).toHaveValue("Fictional in-progress edit");
+        fireEvent.click(screen.getByRole("button", { name: "Save" }));
+        await waitFor(() => expect(updateCase).toHaveBeenCalledExactlyOnceWith(id, expect.objectContaining({
+          record: expect.objectContaining({ caseType: "Fictional in-progress edit" }),
+          sync: expect.objectContaining({ baseSyncVersion: 1 })
+        })));
+      }
+    );
+
+    it("keeps a deleted edit until staff discard it", async () => {
+      await outbox.enqueueUpdate(syntheticCase);
+      const missing = new ApiError(404, { error: "not_found" });
+      const updateCase = vi.fn().mockRejectedValue(missing);
+      render(<App apiClient={makeApi({ updateCase, getCase: vi.fn().mockRejectedValue(missing) })} initialSession={operatorSession} />);
+      await screen.findByText(/case was deleted on the server/i);
+      expect(await outbox.listUpdates()).toMatchObject([{ status: "deleted" }]);
+      fireEvent.click(screen.getByRole("button", { name: "Review" }));
+      expect(window.location.pathname).toBe(detailPath);
+      fireEvent.click(screen.getByRole("button", { name: "Discard edit" }));
+      await waitFor(async () => expect(await outbox.count()).toBe(0));
+      expect(updateCase).toHaveBeenCalledOnce();
+    });
+
+    it("requires edit permission before storing an offline edit from a direct edit URL", async () => {
+      vi.stubGlobal("navigator", { ...navigator, onLine: false });
+      window.history.replaceState({}, "", editPath);
+      const updateCase = vi.fn();
+      render(<App apiClient={makeApi({ updateCase })} initialSession={{ ...operatorSession, role: "viewer" }} />);
+      fireEvent.change(await screen.findByLabelText("Case type"), { target: { value: localEdit } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(await screen.findByText("Offline editing requires case capture permission.")).toBeInTheDocument();
+      expect(await outbox.count()).toBe(0);
+      expect(updateCase).not.toHaveBeenCalled();
+    });
+
+    it("keeps the edit through lock and sign-out and hides it from a different account", async () => {
+      vi.stubGlobal("navigator", { ...navigator, onLine: false });
+      window.history.replaceState({}, "", editPath);
+      const health = vi.fn().mockResolvedValue({ ok: true, service: "clinic-case-manager-sync-backend", time: "2026-06-01T00:00:00.000Z" });
+      render(<App apiClient={makeApi({ health, me: vi.fn().mockResolvedValue({ id: secondOperatorId, role: "operator", authMode: "dev" }) })}
+        initialSession={operatorSession} />);
+      await saveEditedCase();
+      health.mockRejectedValueOnce(new ApiError(401, { error: "authentication_required" }));
+      fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
+      await screen.findByText("Your session is no longer authorized. Sign in again.");
+      expect(screen.queryByText(localEdit)).not.toBeInTheDocument();
+      expect(await outbox.count()).toBe(1);
+
+      await signOutAndSignInAsSecondOperator();
+      expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("Your queued cases will stay in this browser"));
+      expect(screen.queryByText("Saved on this computer, will sync when online")).not.toBeInTheDocument();
+      expect(screen.queryByText(localEdit)).not.toBeInTheDocument();
+      expect(await outbox.count()).toBe(1);
+    });
+  });
+
   it("does not enqueue when createCase throws TypeError but browser is online", async () => {
     // Browser is online (default)
     vi.stubGlobal("navigator", { ...navigator, onLine: true });

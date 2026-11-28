@@ -153,6 +153,30 @@ describe("caseOutbox – in-memory shim path", () => {
     }]);
   });
 
+  it("limits approval for a new server version to the reviewed edit", async () => {
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = openOutbox("edit-reviewed");
+    const payload = { ...syntheticEnvelope, sync: { ...syntheticEnvelope.sync, baseSyncVersion: 4 } };
+    await outbox.enqueueUpdate(payload);
+    const [pending] = await outbox.listUpdates();
+    expect(await outbox.changeUpdate(pending!, "conflicted")).toBe(true);
+    const [conflicted] = await outbox.listUpdates();
+    expect(await outbox.changeUpdate(conflicted!, 6)).toBe(true);
+    expect(await outbox.listUpdates()).toMatchObject([{
+      baseSyncVersion: 4, reviewedBaseSyncVersion: 6, status: "pending"
+    }]);
+
+    await outbox.enqueueUpdate({ ...payload, record: { ...payload.record, caseType: "Unreviewed bridge" } });
+    const [replacement] = await outbox.listUpdates();
+    expect(replacement?.reviewedBaseSyncVersion).toBeUndefined();
+    const updateCase = vi.fn().mockResolvedValue(payload);
+    await replayQueued({ updateCase } as unknown as ApiClient, outbox);
+    expect(updateCase).toHaveBeenCalledWith(payload.record.id, expect.objectContaining({
+      record: expect.objectContaining({ caseType: "Unreviewed bridge" }),
+      sync: expect.objectContaining({ baseSyncVersion: 4 })
+    }), expect.any(Object));
+  });
+
   it("replays an update with the original base and preserves order with queued creates", async () => {
     const { openOutbox } = await import("../offline/caseOutbox");
     const outbox = openOutbox("edit-replay");
@@ -180,7 +204,7 @@ describe("caseOutbox – in-memory shim path", () => {
     const createCase = vi.fn().mockResolvedValue(syntheticEnvelope);
     const api = { updateCase, createCase } as unknown as ApiClient;
     expect(await replayQueued(api, outbox)).toMatchObject({ sent: 1, remaining: 1 });
-    expect(await outbox.listUpdates()).toMatchObject([{ status: state, envelope: syntheticEnvelope }]);
+    expect(await outbox.listUpdates()).toMatchObject([{ status: state, envelope: { record: syntheticEnvelope.record } }]);
     expect(await replayQueued(api, outbox)).toMatchObject({ sent: 0, remaining: 1 });
     expect(updateCase).toHaveBeenCalledOnce();
   });

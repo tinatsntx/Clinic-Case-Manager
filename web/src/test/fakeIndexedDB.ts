@@ -109,7 +109,7 @@ export function makeFakeIndexedDB(outcome: "complete" | "manual" | "abort" | "er
     return {
       close() { closedDatabases.push(name); },
       createObjectStore() { return makeObjectStore(store); },
-      transaction(_storeName: string, _mode: string): IDBTransaction {
+      transaction(_storeName: string, mode: string): IDBTransaction {
         const pending = { ...store, records: new Map(store.records) };
         let completed = false;
         let cursorPending = false;
@@ -139,8 +139,10 @@ export function makeFakeIndexedDB(outcome: "complete" | "manual" | "abort" | "er
           complete() {
             if (completed) return;
             completed = true;
-            store.records = pending.records;
-            store.nextId = pending.nextId;
+            if (mode !== "readonly") {
+              store.records = pending.records;
+              store.nextId = pending.nextId;
+            }
             tx.oncomplete?.call(tx, new Event("complete"));
           },
           abort() { tx.onabort?.call(tx, new Event("abort")); },

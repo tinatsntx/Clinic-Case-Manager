@@ -33,6 +33,8 @@ export interface QueuedUpdate extends QueuedCase {
   kind: "update";
   caseId: string;
   baseSyncVersion: number;
+  /** The operator approved replaying this particular revision at this version. */
+  reviewedBaseSyncVersion?: number;
   status: QueuedUpdateStatus;
   /** An older replay or review must not change a replacement edit. */
   revision: string;
@@ -199,7 +201,7 @@ function makeOutbox(scopeKey: string, createIfMissing: boolean): CaseOutbox {
             kind: "update", caseId, baseSyncVersion, revision,
             status: previous?.status ?? "pending",
             queuedAt: previous?.queuedAt ?? new Date().toISOString(),
-            envelope: { ...envelope, sync: { ...envelope.sync, baseSyncVersion } }
+            envelope: { ...envelope, sync: { ...envelope.sync, syncVersion: baseSyncVersion, baseSyncVersion } }
           };
           return previous ? store.put({ ...update, id: previous.id }) : store.add(update);
         }
@@ -215,12 +217,12 @@ function makeOutbox(scopeKey: string, createIfMissing: boolean): CaseOutbox {
           if (current?.kind !== "update" || current.revision !== item.revision) return;
           if (change === "remove") return store.delete(item.id);
           if (typeof change === "number") {
+            if (current.status !== "conflicted") return;
             return store.put({
               ...current,
               revision: crypto.randomUUID(),
               status: "pending",
-              baseSyncVersion: change,
-              envelope: { ...current.envelope, sync: { ...current.envelope.sync, baseSyncVersion: change } }
+              reviewedBaseSyncVersion: change
             } satisfies QueuedUpdate);
           }
           return store.put({ ...current, status: change, revision: crypto.randomUUID() } satisfies QueuedUpdate);

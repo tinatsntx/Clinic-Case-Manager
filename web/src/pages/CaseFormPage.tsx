@@ -138,7 +138,8 @@ export function CaseFormPage({
   const [baselineRecord, setBaselineRecord] = useState<CDLCaseRecord>(() => existing?.record ?? emptyRecord());
   const [record, setRecord] = useState<CDLCaseRecord>(() => initialDraft ?? baselineRecord);
   const [restoredBaseVersion, setRestoredBaseVersion] = useState(initialDraftBaseVersion);
-  const baseVersion = restoredBaseVersion ?? existing?.sync.syncVersion ?? 0;
+  const [baselineVersion, setBaselineVersion] = useState(() => existing?.sync.syncVersion ?? 0);
+  const baseVersion = restoredBaseVersion ?? baselineVersion;
   const draftKey = caseDraftKey(existing?.record.id);
   const resumeInMemory = useRef(Boolean(initialDraft));
   const [storedDraft, setStoredDraft] = useState<Awaited<ReturnType<CaseDraftStore["load"]>> | undefined>(
@@ -215,6 +216,7 @@ export function CaseFormPage({
       setRestoredBaseVersion(undefined);
       if (existing) {
         setBaselineRecord(existing.record);
+        setBaselineVersion(existing.sync.syncVersion);
         setRecord(existing.record);
       }
     }

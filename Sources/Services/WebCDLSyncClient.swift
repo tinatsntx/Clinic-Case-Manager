@@ -330,7 +330,7 @@ struct WebCDLSyncClient {
         let urlRequest = try await buildRequest(path: "/v1/sync/doctor-contacts/push", body: request)
         let (data, response) = try await data(for: urlRequest)
         if response.statusCode == 404 {
-            return WebCDLDoctorContactBatchResponse(upserted: 0)
+            return .disabledRoute
         }
         try validateSuccess(response)
         do {
@@ -391,7 +391,7 @@ struct WebCDLSyncClient {
         let urlRequest = try await buildRequest(path: "/v1/sync/patients/push", body: request)
         let (data, response) = try await data(for: urlRequest)
         if response.statusCode == 404 {
-            return WebCDLPatientBatchResponse(upserted: 0)
+            return .disabledRoute
         }
         try validateSuccess(response)
         do {
@@ -405,7 +405,7 @@ struct WebCDLSyncClient {
         let urlRequest = try await buildRequest(path: "/v1/sync/task-items/push", body: request)
         let (data, response) = try await data(for: urlRequest)
         if response.statusCode == 404 {
-            return WebCDLTaskItemBatchResponse(upserted: 0)
+            return .disabledRoute
         }
         try validateSuccess(response)
         do {
@@ -419,7 +419,7 @@ struct WebCDLSyncClient {
         let urlRequest = try await buildRequest(path: "/v1/sync/operational-assets/push", body: request)
         let (data, response) = try await data(for: urlRequest)
         if response.statusCode == 404 {
-            return WebCDLOperationalAssetBatchResponse(upserted: 0)
+            return .disabledRoute
         }
         try validateSuccess(response)
         do {

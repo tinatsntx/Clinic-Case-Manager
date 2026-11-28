@@ -203,6 +203,10 @@ final class WebCDLSyncStateStore {
         )
     }
 
+    var deviceRecordStore: WebCDLDeviceRecordSyncStateStore {
+        WebCDLDeviceRecordSyncStateStore(defaults: defaults, caseStateKey: key)
+    }
+
     var clinicScope: String { "\(key).clinic" }
     var clinicGeneration: String? { defaults.string(forKey: "\(clinicScope).generation") }
     var isCurrentClinicScope: Bool {

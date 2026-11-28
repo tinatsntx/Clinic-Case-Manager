@@ -175,6 +175,8 @@ struct WebCDLSyncManualActionRunner {
                     in: context,
                     client: client,
                     deviceId: sourceDeviceId,
+                    stateStore: stateStore,
+                    clinicGeneration: clinicGeneration,
                     capturedAt: now()
                 )
                 return summary
@@ -286,6 +288,7 @@ struct WebCDLSyncManualActionRunner {
             in: context
         )
         return try await runWithSupportReference { stateStore, recordFailure in
+            let clinicGeneration = stateStore.clinicGeneration
             let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
             let client = try makeClient(token: config.token, recordFailure: recordFailure)
             let coordinator = WebCDLSyncCoordinator(
@@ -326,6 +329,8 @@ struct WebCDLSyncManualActionRunner {
                     in: context,
                     client: client,
                     deviceId: sourceDeviceId,
+                    stateStore: stateStore,
+                    clinicGeneration: clinicGeneration,
                     capturedAt: now()
                 )
                 return summary
@@ -358,6 +363,8 @@ struct WebCDLSyncManualActionRunner {
                 in: context,
                 client: client,
                 deviceId: sourceDeviceId,
+                stateStore: stateStore,
+                clinicGeneration: clinicGeneration,
                 capturedAt: now()
             )
             return summary
@@ -392,6 +399,8 @@ struct WebCDLSyncManualActionRunner {
         in context: ModelContext,
         client: WebCDLSyncClienting,
         deviceId: String?,
+        stateStore: WebCDLSyncStateStore,
+        clinicGeneration: String?,
         capturedAt: Date
     ) async throws {
         try await WebCDLDashboardSnapshotService.uploadSnapshotIfSupported(
@@ -401,36 +410,18 @@ struct WebCDLSyncManualActionRunner {
             capturedAt: capturedAt
         )
         guard deviceRecordPushEnabled, let deviceId = deviceId else { return }
-        let contacts = (try? context.fetch(FetchDescriptor<DoctorContact>())) ?? []
-        _ = await WebCDLDeviceRecordPushService.pushDoctorContactsIfSupported(
-            contacts: contacts,
-            client: client,
-            sourceDeviceId: deviceId,
-            capturedAt: capturedAt
-        )
-        let patients = (try? context.fetch(FetchDescriptor<Patient>())) ?? []
-        _ = await WebCDLDeviceRecordPushService.pushPatientsIfSupported(
-            patients: patients,
-            client: client,
-            sourceDeviceId: deviceId,
-            capturedAt: capturedAt
-        )
-        let taskItems = (try? context.fetch(FetchDescriptor<TaskItem>())) ?? []
-        _ = await WebCDLDeviceRecordPushService.pushTaskItemsIfSupported(
-            taskItems: taskItems,
-            client: client,
-            sourceDeviceId: deviceId,
-            capturedAt: capturedAt
-        )
-        let assets = (try? context.fetch(FetchDescriptor<OperationalAsset>())) ?? []
-        _ = await WebCDLDeviceRecordPushService.pushOperationalAssetsIfSupported(
-            assets: assets,
-            client: client,
-            sourceDeviceId: deviceId,
-            capturedAt: capturedAt
-        )
+        if let pushClient = client as? WebCDLDeviceRecordPushClienting {
+            try await WebCDLDeviceRecordPushService.push(
+                in: context,
+                client: pushClient,
+                store: stateStore.deviceRecordStore,
+                sourceDeviceId: deviceId,
+                canContinue: {
+                    stateStore.isCurrentClinicScope && stateStore.clinicGeneration == clinicGeneration
+                }
+            )
+        }
         guard let commandClient = client as? WebCDLResolutionCommandClienting else { return }
-        let stateStore = stateStoreFactory(backendURLString, accountIdentifier)
         let commandService = WebCDLSyncResolutionCommandService(
             clientId: accountIdentifier,
             sourceDeviceId: deviceId,

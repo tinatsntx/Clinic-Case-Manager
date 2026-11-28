@@ -1,0 +1,106 @@
+import Foundation
+
+enum WebCDLDeviceRecordType: String {
+    case doctorContact, patient, taskItem, operationalAsset
+
+    var conflictFields: Set<String> {
+        switch self {
+        case .doctorContact:
+            return ["doctorDisplayName", "emailTo", "emailCC", "sendDailyReport", "preferredTimezone", "deletedAt"]
+        case .patient:
+            return ["last4", "riskLevel", "displayKey", "deletedAt"]
+        case .taskItem:
+            return ["patientId", "dueDate", "status", "deletedAt"]
+        case .operationalAsset:
+            return [
+                "templateKey", "name", "categoryKey", "statusKey", "manufacturer", "modelName",
+                "serialNumber", "assetTag", "location", "systemURL", "vendorName", "installedAt",
+                "calibrationDueAt", "preventiveMaintenanceDueAt", "serviceFollowUpAt",
+                "warrantyExpiresAt", "licenseRenewsAt", "recordReviewDueAt", "serviceTicketReference",
+                "repeatedIssueCount", "deletedAt"
+            ]
+        }
+    }
+}
+
+struct WebCDLDeviceRecordSyncState: Codable, Equatable {
+    struct Entry: Codable, Equatable {
+        struct Baseline: Codable, Equatable {
+            let syncVersion: Int
+            let fingerprint: String
+        }
+
+        struct Conflict: Codable, Equatable {
+            let code: WebCDLDeviceRecordBatchResponse.Conflict.Code
+            let clientBaseSyncVersion: Int
+            let conflictingFields: [String]
+        }
+
+        enum PullReason: String, Codable {
+            case unknownBaseVersion
+            case unconfirmedBatch
+        }
+
+        // nil means the base is unknown. Zero requires a pull that confirmed absence.
+        var serverSyncVersion: Int?
+        var acceptedBaseline: Baseline?
+        var needsReview: Conflict?
+        var needsFullPull: PullReason?
+    }
+
+    private var records: [String: [String: Entry]] = [:]
+
+    subscript(type: WebCDLDeviceRecordType, stableId: String) -> Entry? {
+        get { records[type.rawValue]?[stableId.lowercased()] }
+        set { records[type.rawValue, default: [:]][stableId.lowercased()] = newValue }
+    }
+
+    func entries(for type: WebCDLDeviceRecordType) -> [String: Entry] {
+        records[type.rawValue] ?? [:]
+    }
+
+    func pushBase(for type: WebCDLDeviceRecordType, stableId: String, fingerprint: String) -> Int? {
+        guard let entry = self[type, stableId],
+              entry.needsReview == nil, entry.needsFullPull == nil,
+              let version = entry.serverSyncVersion, version >= 0 else { return nil }
+        if entry.acceptedBaseline == Entry.Baseline(syncVersion: version, fingerprint: fingerprint) {
+            return nil
+        }
+        return version
+    }
+}
+
+final class WebCDLDeviceRecordSyncStateStore {
+    private let defaults: UserDefaults
+    private let key: String
+
+    var sessionScope: String { key }
+
+    convenience init(
+        defaults: UserDefaults = .standard,
+        backendIdentifier: String,
+        accountIdentifier: String
+    ) {
+        self.init(
+            defaults: defaults,
+            caseStateKey: WebCDLSyncStateStore.storageKey(
+                backendIdentifier: backendIdentifier,
+                accountIdentifier: accountIdentifier
+            )
+        )
+    }
+
+    init(defaults: UserDefaults, caseStateKey: String) {
+        self.defaults = defaults
+        key = "\(caseStateKey).deviceRecords.v1"
+    }
+
+    func load() throws -> WebCDLDeviceRecordSyncState {
+        guard let data = defaults.data(forKey: key) else { return WebCDLDeviceRecordSyncState() }
+        return try JSONDecoder().decode(WebCDLDeviceRecordSyncState.self, from: data)
+    }
+
+    func save(_ state: WebCDLDeviceRecordSyncState) throws {
+        defaults.set(try JSONEncoder().encode(state), forKey: key)
+    }
+}

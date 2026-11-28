@@ -16,7 +16,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildDoctorContactBatches(
             contacts: contacts,
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.doctorContact, ids: contacts.map(\.id))
         )
 
         XCTAssertEqual(batches.count, 1)
@@ -32,7 +33,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildDoctorContactBatches(
             contacts: contacts,
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.doctorContact, ids: contacts.map(\.id))
         )
 
         XCTAssertEqual(batches.count, 1)
@@ -47,7 +49,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildDoctorContactBatches(
             contacts: contacts,
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.doctorContact, ids: contacts.map(\.id))
         )
 
         XCTAssertEqual(batches.count, 1)
@@ -62,7 +65,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildDoctorContactBatches(
             contacts: contacts,
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.doctorContact, ids: contacts.map(\.id))
         )
 
         XCTAssertEqual(batches.count, 1)
@@ -77,7 +81,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildDoctorContactBatches(
             contacts: contacts,
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.doctorContact, ids: contacts.map(\.id))
         )
 
         XCTAssertTrue(batches.isEmpty)
@@ -103,7 +108,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildDoctorContactBatches(
             contacts: [contact],
-            sourceDeviceId: "synthetic-device-001"
+            sourceDeviceId: "synthetic-device-001",
+            state: pushState(.doctorContact, ids: [contact].map(\.id), version: 7)
         )
 
         XCTAssertEqual(batches.count, 1)
@@ -117,8 +123,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
         XCTAssertEqual(envelope?.record.sendDailyReport, true)
         XCTAssertEqual(envelope?.record.preferredTimezone, "America/Chicago")
         XCTAssertEqual(envelope?.sync.stableId, id.uuidString.lowercased())
-        XCTAssertEqual(envelope?.sync.syncVersion, 1)
-        XCTAssertEqual(envelope?.sync.baseSyncVersion, 0)
+        XCTAssertEqual(envelope?.sync.syncVersion, 7)
+        XCTAssertEqual(envelope?.sync.baseSyncVersion, 7)
         XCTAssertEqual(envelope?.sync.updateSource, "iphone")
         XCTAssertEqual(envelope?.sync.sourceDeviceId, "synthetic-device-001")
     }
@@ -128,7 +134,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildDoctorContactBatches(
             contacts: [contact],
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.doctorContact, ids: [contact].map(\.id))
         )
 
         XCTAssertNil(batches.first?.doctorContacts.first?.record.emailCC)
@@ -150,7 +157,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildDoctorContactBatches(
             contacts: [contact],
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.doctorContact, ids: [contact].map(\.id))
         )
 
         let createdAtString = try? XCTUnwrap(batches.first?.doctorContacts.first?.record.createdAt)
@@ -173,7 +181,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildDoctorContactBatches(
             contacts: contacts,
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.doctorContact, ids: contacts.map(\.id))
         )
 
         XCTAssertEqual(batches.count, 2)
@@ -193,7 +202,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildDoctorContactBatches(
             contacts: contacts,
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.doctorContact, ids: contacts.map(\.id))
         )
 
         XCTAssertEqual(batches.count, 1)
@@ -308,23 +318,6 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
     // MARK: - Gate-off: no requests sent when client does not conform to push protocol
 
-    func testGateOffClientDoesNotConformToPushClientMeansNoRequest() async throws {
-        // When the client does NOT conform to WebCDLDeviceRecordPushClienting,
-        // pushDoctorContactsIfSupported returns a safe status string without making any call.
-        let contacts: [DoctorContact] = [
-            makeDoctorContact(id: 1, name: "Dr Synthetic One", emailTo: "dr.one@example.test")
-        ]
-
-        let status = await WebCDLDeviceRecordPushService.pushDoctorContactsIfSupported(
-            contacts: contacts,
-            client: WebCDLSyncNoopForGateTest(),
-            sourceDeviceId: "test-device",
-            capturedAt: makePushDate(0)
-        )
-
-        XCTAssertTrue(status.contains("0 doctor contacts"))
-    }
-
     func testGateOffPendingReviewsClientDoesNotConformMeansNoRequest() async throws {
         let items: [WebCDLSyncConflictReviewItem] = [
             WebCDLSyncConflictReviewItem(
@@ -351,26 +344,6 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
     }
 
     // MARK: - 404 treated as silent no-op
-
-    func testDoctorContactBatch404TreatedAsSilentNoOp() async throws {
-        let fakeClient = PushServiceFakeClient()
-        fakeClient.doctorContactResponse = WebCDLDoctorContactBatchResponse(upserted: 0)
-        fakeClient.doctorContactStatusCode = 404
-        let contacts: [DoctorContact] = [
-            makeDoctorContact(id: 1, name: "Dr Synthetic One", emailTo: "dr.one@example.test")
-        ]
-
-        let status = await WebCDLDeviceRecordPushService.pushDoctorContactsIfSupported(
-            contacts: contacts,
-            client: fakeClient,
-            sourceDeviceId: "test-device",
-            capturedAt: makePushDate(0)
-        )
-
-        // Should not throw, should return a safe count-only status
-        XCTAssertEqual(fakeClient.doctorContactBatchRequests.count, 1)
-        XCTAssertTrue(status.contains("0 doctor contacts pushed"))
-    }
 
     func testPendingReviewBatch404TreatedAsSilentNoOp() async throws {
         let fakeClient = PushServiceFakeClient()
@@ -402,25 +375,6 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
     }
 
     // MARK: - Push with gate on: request is sent
-
-    func testDoctorContactPushSendsRequestWhenGateOn() async throws {
-        let fakeClient = PushServiceFakeClient()
-        fakeClient.doctorContactResponse = WebCDLDoctorContactBatchResponse(upserted: 1)
-        let contacts: [DoctorContact] = [
-            makeDoctorContact(id: 1, name: "Dr Synthetic One", emailTo: "dr.one@example.test")
-        ]
-
-        let status = await WebCDLDeviceRecordPushService.pushDoctorContactsIfSupported(
-            contacts: contacts,
-            client: fakeClient,
-            sourceDeviceId: "test-device",
-            capturedAt: makePushDate(0)
-        )
-
-        XCTAssertEqual(fakeClient.doctorContactBatchRequests.count, 1)
-        XCTAssertEqual(fakeClient.doctorContactBatchRequests.first?.doctorContacts.count, 1)
-        XCTAssertTrue(status.contains("1 doctor contacts pushed"))
-    }
 
     func testPendingReviewPushSendsRequestWhenGateOn() async throws {
         let fakeClient = PushServiceFakeClient()
@@ -480,7 +434,10 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
             )
         ]
         let factory = PushTestFakeClientFactory(client: fakeClient)
+        let store = makePushTestStateStore()
+        try seedConfirmedMissing(in: context, store: store.deviceRecordStore)
         let runner = makePushTestRunner(
+            store: store,
             deviceRecordPushEnabled: false,
             clientFactory: factory
         )
@@ -515,7 +472,10 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
             )
         ]
         let factory = PushTestFakeClientFactory(client: fakeClient)
+        let store = makePushTestStateStore()
+        try seedConfirmedMissing(in: context, store: store.deviceRecordStore)
         let runner = makePushTestRunner(
+            store: store,
             deviceRecordPushEnabled: true,
             clientFactory: factory
         )
@@ -538,7 +498,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildPatientBatches(
             patients: [patient],
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.patient, ids: [patient].map(\.id))
         )
 
         let encoder = WebCDLSyncCoding.makeEncoder()
@@ -558,7 +519,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildPatientBatches(
             patients: [patient],
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.patient, ids: [patient].map(\.id))
         )
 
         let encoder = WebCDLSyncCoding.makeEncoder()
@@ -574,7 +536,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildPatientBatches(
             patients: [patient],
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.patient, ids: [patient].map(\.id))
         )
 
         let encoder = WebCDLSyncCoding.makeEncoder()
@@ -607,7 +570,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildPatientBatches(
             patients: [patient],
-            sourceDeviceId: "synthetic-device-001"
+            sourceDeviceId: "synthetic-device-001",
+            state: pushState(.patient, ids: [patient].map(\.id), version: 7)
         )
 
         XCTAssertEqual(batches.count, 1)
@@ -619,8 +583,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
         XCTAssertEqual(envelope?.record.riskLevel, "high")
         XCTAssertFalse(envelope?.record.displayKey.isEmpty ?? true)
         XCTAssertEqual(envelope?.sync.stableId, id.uuidString.lowercased())
-        XCTAssertEqual(envelope?.sync.syncVersion, 1)
-        XCTAssertEqual(envelope?.sync.baseSyncVersion, 0)
+        XCTAssertEqual(envelope?.sync.syncVersion, 7)
+        XCTAssertEqual(envelope?.sync.baseSyncVersion, 7)
         XCTAssertEqual(envelope?.sync.updateSource, "iphone")
         XCTAssertEqual(envelope?.sync.sourceDeviceId, "synthetic-device-001")
     }
@@ -633,7 +597,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildPatientBatches(
             patients: patients,
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.patient, ids: patients.map(\.id))
         )
 
         XCTAssertEqual(batches.count, 1)
@@ -648,7 +613,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildPatientBatches(
             patients: patients,
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.patient, ids: patients.map(\.id))
         )
 
         XCTAssertTrue(batches.isEmpty)
@@ -669,7 +635,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildPatientBatches(
             patients: patients,
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.patient, ids: patients.map(\.id))
         )
 
         XCTAssertEqual(batches.count, 2)
@@ -688,7 +655,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildTaskItemBatches(
             taskItems: [item],
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.taskItem, ids: [item].map(\.id))
         )
 
         let encoder = WebCDLSyncCoding.makeEncoder()
@@ -703,7 +671,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildTaskItemBatches(
             taskItems: [item],
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.taskItem, ids: [item].map(\.id))
         )
 
         let encoder = WebCDLSyncCoding.makeEncoder()
@@ -732,7 +701,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildTaskItemBatches(
             taskItems: [item],
-            sourceDeviceId: "synthetic-device-001"
+            sourceDeviceId: "synthetic-device-001",
+            state: pushState(.taskItem, ids: [item].map(\.id), version: 7)
         )
 
         XCTAssertEqual(batches.count, 1)
@@ -744,7 +714,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
         XCTAssertNotNil(envelope?.record.dueDate)
         XCTAssertEqual(envelope?.record.status, "inProgress")
         XCTAssertEqual(envelope?.sync.stableId, id.uuidString.lowercased())
-        XCTAssertEqual(envelope?.sync.syncVersion, 1)
+        XCTAssertEqual(envelope?.sync.syncVersion, 7)
+        XCTAssertEqual(envelope?.sync.baseSyncVersion, 7)
         XCTAssertEqual(envelope?.sync.updateSource, "iphone")
         XCTAssertEqual(envelope?.sync.sourceDeviceId, "synthetic-device-001")
     }
@@ -754,7 +725,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildTaskItemBatches(
             taskItems: [item],
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.taskItem, ids: [item].map(\.id))
         )
 
         let envelope = batches.first?.taskItems.first
@@ -772,7 +744,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildTaskItemBatches(
             taskItems: items,
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.taskItem, ids: items.map(\.id))
         )
 
         XCTAssertEqual(batches.count, 2)
@@ -783,7 +756,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
     func testBuildTaskItemBatchesReturnsEmptyWhenNoItems() {
         let batches = WebCDLDeviceRecordPushService.buildTaskItemBatches(
             taskItems: [],
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.taskItem, ids: [])
         )
 
         XCTAssertTrue(batches.isEmpty)
@@ -800,7 +774,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildOperationalAssetBatches(
             assets: [asset],
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.operationalAsset, ids: [asset].map(\.id))
         )
 
         let encoder = WebCDLSyncCoding.makeEncoder()
@@ -824,7 +799,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildOperationalAssetBatches(
             assets: [asset],
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.operationalAsset, ids: [asset].map(\.id))
         )
 
         let encoder = WebCDLSyncCoding.makeEncoder()
@@ -870,7 +846,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildOperationalAssetBatches(
             assets: [asset],
-            sourceDeviceId: "synthetic-device-001"
+            sourceDeviceId: "synthetic-device-001",
+            state: pushState(.operationalAsset, ids: [asset].map(\.id), version: 7)
         )
 
         XCTAssertEqual(batches.count, 1)
@@ -891,7 +868,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
         XCTAssertEqual(envelope?.record.vendorName, "VendorCo")
         XCTAssertEqual(envelope?.record.repeatedIssueCount, 2)
         XCTAssertEqual(envelope?.sync.stableId, id.uuidString.lowercased())
-        XCTAssertEqual(envelope?.sync.syncVersion, 1)
+        XCTAssertEqual(envelope?.sync.syncVersion, 7)
+        XCTAssertEqual(envelope?.sync.baseSyncVersion, 7)
         XCTAssertEqual(envelope?.sync.updateSource, "iphone")
         XCTAssertEqual(envelope?.sync.sourceDeviceId, "synthetic-device-001")
     }
@@ -908,7 +886,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildOperationalAssetBatches(
             assets: assets,
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.operationalAsset, ids: assets.map(\.id))
         )
 
         XCTAssertEqual(batches.count, 1)
@@ -928,174 +907,13 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         let batches = WebCDLDeviceRecordPushService.buildOperationalAssetBatches(
             assets: assets,
-            sourceDeviceId: "test-device"
+            sourceDeviceId: "test-device",
+            state: pushState(.operationalAsset, ids: assets.map(\.id))
         )
 
         XCTAssertEqual(batches.count, 2)
         XCTAssertEqual(batches[0].operationalAssets.count, 50)
         XCTAssertEqual(batches[1].operationalAssets.count, 5)
-    }
-
-    // MARK: - Gate-off: new types return safe status without request
-
-    func testGateOffPatientClientDoesNotConformMeansNoRequest() async throws {
-        let patients: [Patient] = [
-            makePatient(id: 7, firstName: "A", lastName: "B", last4: "0007")
-        ]
-
-        let status = await WebCDLDeviceRecordPushService.pushPatientsIfSupported(
-            patients: patients,
-            client: WebCDLSyncNoopForGateTest(),
-            sourceDeviceId: "test-device",
-            capturedAt: makePushDate(0)
-        )
-
-        XCTAssertTrue(status.contains("0 patients"))
-    }
-
-    func testGateOffTaskItemClientDoesNotConformMeansNoRequest() async throws {
-        let items: [TaskItem] = [
-            makeTaskItem(id: 4, title: "T", status: .pending)
-        ]
-
-        let status = await WebCDLDeviceRecordPushService.pushTaskItemsIfSupported(
-            taskItems: items,
-            client: WebCDLSyncNoopForGateTest(),
-            sourceDeviceId: "test-device",
-            capturedAt: makePushDate(0)
-        )
-
-        XCTAssertTrue(status.contains("0 task items"))
-    }
-
-    func testGateOffOperationalAssetClientDoesNotConformMeansNoRequest() async throws {
-        let assets: [OperationalAsset] = [
-            makeOperationalAsset(id: 5, name: "Asset")
-        ]
-
-        let status = await WebCDLDeviceRecordPushService.pushOperationalAssetsIfSupported(
-            assets: assets,
-            client: WebCDLSyncNoopForGateTest(),
-            sourceDeviceId: "test-device",
-            capturedAt: makePushDate(0)
-        )
-
-        XCTAssertTrue(status.contains("0 operational assets"))
-    }
-
-    // MARK: - 404 treated as silent no-op for new types
-
-    func testPatientBatch404TreatedAsSilentNoOp() async throws {
-        let fakeClient = PushServiceFakeClient()
-        fakeClient.patientResponse = WebCDLPatientBatchResponse(upserted: 0)
-        fakeClient.patientStatusCode = 404
-        let patients: [Patient] = [
-            makePatient(id: 8, firstName: "A", lastName: "B", last4: "0008")
-        ]
-
-        let status = await WebCDLDeviceRecordPushService.pushPatientsIfSupported(
-            patients: patients,
-            client: fakeClient,
-            sourceDeviceId: "test-device",
-            capturedAt: makePushDate(0)
-        )
-
-        XCTAssertEqual(fakeClient.patientBatchRequests.count, 1)
-        XCTAssertTrue(status.contains("0 patients pushed"))
-    }
-
-    func testTaskItemBatch404TreatedAsSilentNoOp() async throws {
-        let fakeClient = PushServiceFakeClient()
-        fakeClient.taskItemResponse = WebCDLTaskItemBatchResponse(upserted: 0)
-        fakeClient.taskItemStatusCode = 404
-        let items: [TaskItem] = [
-            makeTaskItem(id: 5, title: "T", status: .pending)
-        ]
-
-        let status = await WebCDLDeviceRecordPushService.pushTaskItemsIfSupported(
-            taskItems: items,
-            client: fakeClient,
-            sourceDeviceId: "test-device",
-            capturedAt: makePushDate(0)
-        )
-
-        XCTAssertEqual(fakeClient.taskItemBatchRequests.count, 1)
-        XCTAssertTrue(status.contains("0 task items pushed"))
-    }
-
-    func testOperationalAssetBatch404TreatedAsSilentNoOp() async throws {
-        let fakeClient = PushServiceFakeClient()
-        fakeClient.operationalAssetResponse = WebCDLOperationalAssetBatchResponse(upserted: 0)
-        fakeClient.operationalAssetStatusCode = 404
-        let assets: [OperationalAsset] = [
-            makeOperationalAsset(id: 6, name: "Asset")
-        ]
-
-        let status = await WebCDLDeviceRecordPushService.pushOperationalAssetsIfSupported(
-            assets: assets,
-            client: fakeClient,
-            sourceDeviceId: "test-device",
-            capturedAt: makePushDate(0)
-        )
-
-        XCTAssertEqual(fakeClient.operationalAssetBatchRequests.count, 1)
-        XCTAssertTrue(status.contains("0 operational assets pushed"))
-    }
-
-    // MARK: - Push with gate on: requests sent for new types
-
-    func testPatientPushSendsRequestWhenGateOn() async throws {
-        let fakeClient = PushServiceFakeClient()
-        fakeClient.patientResponse = WebCDLPatientBatchResponse(upserted: 1)
-        let patients: [Patient] = [
-            makePatient(id: 9, firstName: "A", lastName: "B", last4: "0009")
-        ]
-
-        let status = await WebCDLDeviceRecordPushService.pushPatientsIfSupported(
-            patients: patients,
-            client: fakeClient,
-            sourceDeviceId: "test-device",
-            capturedAt: makePushDate(0)
-        )
-
-        XCTAssertEqual(fakeClient.patientBatchRequests.count, 1)
-        XCTAssertTrue(status.contains("1 patients pushed"))
-    }
-
-    func testTaskItemPushSendsRequestWhenGateOn() async throws {
-        let fakeClient = PushServiceFakeClient()
-        fakeClient.taskItemResponse = WebCDLTaskItemBatchResponse(upserted: 1)
-        let items: [TaskItem] = [
-            makeTaskItem(id: 6, title: "T", status: .completed)
-        ]
-
-        let status = await WebCDLDeviceRecordPushService.pushTaskItemsIfSupported(
-            taskItems: items,
-            client: fakeClient,
-            sourceDeviceId: "test-device",
-            capturedAt: makePushDate(0)
-        )
-
-        XCTAssertEqual(fakeClient.taskItemBatchRequests.count, 1)
-        XCTAssertTrue(status.contains("1 task items pushed"))
-    }
-
-    func testOperationalAssetPushSendsRequestWhenGateOn() async throws {
-        let fakeClient = PushServiceFakeClient()
-        fakeClient.operationalAssetResponse = WebCDLOperationalAssetBatchResponse(upserted: 1)
-        let assets: [OperationalAsset] = [
-            makeOperationalAsset(id: 7, name: "Asset")
-        ]
-
-        let status = await WebCDLDeviceRecordPushService.pushOperationalAssetsIfSupported(
-            assets: assets,
-            client: fakeClient,
-            sourceDeviceId: "test-device",
-            capturedAt: makePushDate(0)
-        )
-
-        XCTAssertEqual(fakeClient.operationalAssetBatchRequests.count, 1)
-        XCTAssertTrue(status.contains("1 operational assets pushed"))
     }
 
     // MARK: - ManualActionRunner gate integration for new types
@@ -1126,7 +944,10 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
             )
         ]
         let factory = PushTestFakeClientFactory(client: fakeClient)
+        let store = makePushTestStateStore()
+        try seedConfirmedMissing(in: context, store: store.deviceRecordStore)
         let runner = makePushTestRunner(
+            store: store,
             deviceRecordPushEnabled: false,
             clientFactory: factory
         )
@@ -1164,7 +985,10 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
             )
         ]
         let factory = PushTestFakeClientFactory(client: fakeClient)
+        let store = makePushTestStateStore()
+        try seedConfirmedMissing(in: context, store: store.deviceRecordStore)
         let runner = makePushTestRunner(
+            store: store,
             deviceRecordPushEnabled: true,
             clientFactory: factory
         )
@@ -1177,9 +1001,184 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
         XCTAssertEqual(fakeClient.operationalAssetBatchRequests.first?.operationalAssets.first?.record.name, "Synthetic Asset")
     }
 
+
+    func testBuildersSendOnlyKnownUniqueEligibleRecords() {
+        let ordinary = makeDoctorContact(id: 1, name: "Synthetic eligible", emailTo: "eligible@example.test")
+        let managed = makeDoctorContact(id: 2, name: "Synthetic managed", emailTo: "managed@example.test")
+        managed.clinicAuthorityScope = "clinic"
+        let held = makeDoctorContact(id: 3, name: "Synthetic held", emailTo: "held@example.test")
+        held.clinicReviewReason = "Possible clinic contact match needs review"
+        let kept = makeDoctorContact(id: 4, name: "Synthetic phone only", emailTo: "kept@example.test")
+        kept.clinicKeptOnPhoneScope = "clinic"
+        let unknown = makeDoctorContact(id: 5, name: "Synthetic unknown", emailTo: "unknown@example.test")
+        let state = pushState(.doctorContact, ids: [ordinary, managed, held, kept].map(\.id), version: 4)
+
+        let batches = WebCDLDeviceRecordPushService.buildDoctorContactBatches(
+            contacts: [ordinary, ordinary, managed, held, kept, unknown],
+            sourceDeviceId: "test-device",
+            state: state
+        )
+
+        XCTAssertEqual(batches.flatMap(\.doctorContacts).map(\.sync.stableId), [ordinary.id.uuidString.lowercased()])
+        XCTAssertEqual(batches.first?.doctorContacts.first?.sync.baseSyncVersion, 4)
+    }
+
+    func testManualRunnerPersistsEachOutcomeAndPushesOnlySubsequentProjectedEdits() async throws {
+        let context = ModelContext(try makePushTestContainer())
+        let contacts = (1...6).map {
+            makeDoctorContact(id: $0, name: "Synthetic \($0)", emailTo: "doctor\($0)@example.test")
+        }
+        for contact in contacts { context.insert(contact) }
+        try context.save()
+
+        let ids = contacts.map { $0.id.uuidString.lowercased() }
+        let store = makePushTestStateStore()
+        try store.deviceRecordStore.save(pushState(.doctorContact, ids: contacts.map(\.id), version: 4))
+        let responseJSON = #"""
+        {
+          "upserted": 1,
+          "accepted": [
+            {"stableId":"\#(ids[0])","syncVersion":5,"status":"upserted"},
+            {"stableId":"\#(ids[1])","syncVersion":4,"status":"unchanged"}
+          ],
+          "conflicts": [
+            {"stableId":"\#(ids[2])","code":"sync_conflict","serverSyncVersion":8,
+             "clientBaseSyncVersion":4,"conflictingFields":["emailTo","synthetic-value@example.test"]},
+            {"stableId":"\#(ids[3])","code":"backend_deleted","serverSyncVersion":9,
+             "clientBaseSyncVersion":4,"conflictingFields":["deletedAt"]}
+          ],
+          "rejected": [
+            {"stableId":"\#(ids[4])","error":"unknown_base_version"},
+            {"stableId":"\#(ids[5])","error":"duplicate_stable_id"}
+          ]
+        }
+        """#
+        let fake = ManualRunnerFakeForPushTests()
+        fake.doctorContactResult = .success(
+            try JSONDecoder().decode(WebCDLDeviceRecordBatchResponse.self, from: Data(responseJSON.utf8))
+        )
+        let runner = makePushTestRunner(
+            store: store, deviceRecordPushEnabled: true, clientFactory: PushTestFakeClientFactory(client: fake)
+        )
+
+        _ = try await runner.syncNow(in: context)
+
+        let state = try store.deviceRecordStore.load()
+        XCTAssertEqual(state[.doctorContact, ids[0]]?.acceptedBaseline?.syncVersion, 5)
+        XCTAssertEqual(state[.doctorContact, ids[1]]?.acceptedBaseline?.syncVersion, 4)
+        XCTAssertEqual(state[.doctorContact, ids[2]]?.serverSyncVersion, 8)
+        XCTAssertEqual(state[.doctorContact, ids[2]]?.needsReview?.clientBaseSyncVersion, 4)
+        XCTAssertEqual(state[.doctorContact, ids[2]]?.needsReview?.code, .syncConflict)
+        XCTAssertEqual(state[.doctorContact, ids[2]]?.needsReview?.conflictingFields, ["emailTo"])
+        XCTAssertEqual(state[.doctorContact, ids[3]]?.needsReview?.code, .backendDeleted)
+        XCTAssertEqual(state[.doctorContact, ids[3]]?.needsReview?.conflictingFields, ["deletedAt"])
+        XCTAssertNil(state[.doctorContact, ids[4]]?.serverSyncVersion)
+        XCTAssertEqual(state[.doctorContact, ids[4]]?.needsFullPull, .unknownBaseVersion)
+        XCTAssertEqual(state[.doctorContact, ids[5]]?.needsFullPull, .unconfirmedBatch)
+        XCTAssertEqual(contacts[2].emailTo, "doctor3@example.test")
+
+        contacts[0].updatedAt = makePushDate(50)
+        contacts[0].phone = "555-0100"
+        contacts[2].emailTo = "still-local@example.test"
+        try context.save()
+        _ = try await runner.syncNow(in: context)
+        XCTAssertEqual(fake.doctorContactBatchRequests.count, 1)
+
+        contacts[0].emailTo = "edited@example.test"
+        try context.save()
+        fake.doctorContactResult = nil
+        _ = try await runner.syncNow(in: context)
+        let resent = try XCTUnwrap(fake.doctorContactBatchRequests.last?.doctorContacts.first)
+        XCTAssertEqual(fake.doctorContactBatchRequests.count, 2)
+        XCTAssertEqual(fake.doctorContactBatchRequests.last?.doctorContacts.count, 1)
+        XCTAssertEqual(resent.sync.stableId, ids[0])
+        XCTAssertEqual(resent.sync.baseSyncVersion, 5)
+        XCTAssertEqual(resent.record.emailTo, "edited@example.test")
+    }
+
+    func testManualRunnerStopsDevicePushForScopeAfterLegacyResponse() async throws {
+        let context = ModelContext(try makePushTestContainer())
+        context.insert(makeDoctorContact(id: 1, name: "Synthetic", emailTo: "local@example.test"))
+        context.insert(makePatient(id: 1, firstName: "A", lastName: "B", last4: "0001"))
+        try context.save()
+        let store = makePushTestStateStore()
+        try seedConfirmedMissing(in: context, store: store.deviceRecordStore)
+        let baseline = try store.deviceRecordStore.load()
+        let fake = ManualRunnerFakeForPushTests()
+        fake.doctorContactResult = .success(
+            try JSONDecoder().decode(WebCDLDeviceRecordBatchResponse.self, from: Data(#"{"upserted":1}"#.utf8))
+        )
+        let factory = PushTestFakeClientFactory(client: fake)
+
+        _ = try await makePushTestRunner(store: store, deviceRecordPushEnabled: true, clientFactory: factory)
+            .syncNow(in: context)
+        _ = try await makePushTestRunner(store: store, deviceRecordPushEnabled: true, clientFactory: factory)
+            .syncNow(in: context)
+
+        XCTAssertEqual(fake.doctorContactBatchRequests.count, 1)
+        XCTAssertTrue(fake.patientBatchRequests.isEmpty)
+        XCTAssertEqual(try store.deviceRecordStore.load(), baseline)
+    }
+
+    func testManualRunnerContinuesOtherRecordTypesAfterRoute404() async throws {
+        let context = ModelContext(try makePushTestContainer())
+        context.insert(makeDoctorContact(id: 1, name: "Synthetic", emailTo: "local@example.test"))
+        context.insert(makePatient(id: 1, firstName: "A", lastName: "B", last4: "0001"))
+        try context.save()
+        let store = makePushTestStateStore()
+        try seedConfirmedMissing(in: context, store: store.deviceRecordStore)
+        let fake = ManualRunnerFakeForPushTests()
+        fake.doctorContactResult = .success(.disabledRoute)
+
+        _ = try await makePushTestRunner(
+            store: store, deviceRecordPushEnabled: true, clientFactory: PushTestFakeClientFactory(client: fake)
+        ).syncNow(in: context)
+
+        XCTAssertEqual(fake.doctorContactBatchRequests.count, 1)
+        XCTAssertEqual(fake.patientBatchRequests.count, 1)
+    }
+
+    func testHTTP500HoldsWholeDeviceBatchAcrossPushRuns() async throws {
+        let context = ModelContext(try makePushTestContainer())
+        let contacts = (1...2).map {
+            makeDoctorContact(id: $0, name: "Synthetic \($0)", emailTo: "local@example.test")
+        }
+        for contact in contacts { context.insert(contact) }
+        try context.save()
+        let store = makePushTestStateStore().deviceRecordStore
+        let initial = pushState(.doctorContact, ids: contacts.map(\.id), version: 4)
+        try store.save(initial)
+        let http = FakeWebCDLSyncHTTPClient(responses: [(500, "{}")])
+        let client = try WebCDLSyncClient(httpClient: http, authTokenProvider: { "synthetic-token" })
+
+        try await WebCDLDeviceRecordPushService.push(
+            in: context, client: client, store: store, sourceDeviceId: "synthetic-device", canContinue: { true }
+        )
+        let held = try store.load()
+        for contact in contacts {
+            let entry = held[.doctorContact, contact.id.uuidString]
+            XCTAssertEqual(entry?.serverSyncVersion, 4)
+            XCTAssertEqual(entry?.needsFullPull, .unconfirmedBatch)
+            XCTAssertEqual(contact.emailTo, "local@example.test")
+        }
+
+        try await WebCDLDeviceRecordPushService.push(
+            in: context, client: client, store: store, sourceDeviceId: "synthetic-device", canContinue: { true }
+        )
+        XCTAssertEqual(http.requests.map { $0.url?.path }, ["/v1/sync/doctor-contacts/push"])
+    }
+
+    func testLegacyDetectionDistinguishesEmptyAcceptedFromMissingAndNull() throws {
+        let valid = Data(#"{"upserted":0,"accepted":[],"conflicts":[],"rejected":[]}"#.utf8)
+        let null = Data(#"{"upserted":0,"accepted":null,"conflicts":[],"rejected":[]}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(WebCDLDeviceRecordBatchResponse.self, from: valid).accepted, [])
+        XCTAssertThrowsError(try JSONDecoder().decode(WebCDLDeviceRecordBatchResponse.self, from: null))
+    }
+
     // MARK: - Helpers
 
     private func makePushTestRunner(
+        store: WebCDLSyncStateStore,
         deviceRecordPushEnabled: Bool,
         clientFactory: PushTestFakeClientFactory
     ) -> WebCDLSyncManualActionRunner {
@@ -1194,8 +1193,9 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
             deviceRecordPushEnabled: deviceRecordPushEnabled,
             sourceDeviceId: "iphone-device-under-test",
             clientFactory: clientFactory,
-            stateStoreFactory: { _, _ in makePushTestStateStore() },
-            now: { makePushDate(30) }
+            stateStoreFactory: { _, _ in store },
+            now: { makePushDate(30) },
+            canApplyConflictResolution: { true }
         )
     }
 }
@@ -1203,21 +1203,9 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 // MARK: - Fake client for push tests
 
 private final class PushServiceFakeClient: WebCDLSyncClienting, WebCDLSyncDashboardSnapshotClienting, WebCDLDeviceRecordPushClienting {
-    var doctorContactBatchRequests: [WebCDLDoctorContactBatchRequest] = []
     var pendingReviewBatchRequests: [WebCDLPendingReviewBatchRequest] = []
-    var patientBatchRequests: [WebCDLPatientBatchRequest] = []
-    var taskItemBatchRequests: [WebCDLTaskItemBatchRequest] = []
-    var operationalAssetBatchRequests: [WebCDLOperationalAssetBatchRequest] = []
-    var doctorContactResponse: WebCDLDoctorContactBatchResponse = WebCDLDoctorContactBatchResponse(upserted: 0)
     var pendingReviewResponse: WebCDLPendingReviewBatchResponse = WebCDLPendingReviewBatchResponse(replaced: false)
-    var patientResponse: WebCDLPatientBatchResponse = WebCDLPatientBatchResponse(upserted: 0)
-    var taskItemResponse: WebCDLTaskItemBatchResponse = WebCDLTaskItemBatchResponse(upserted: 0)
-    var operationalAssetResponse: WebCDLOperationalAssetBatchResponse = WebCDLOperationalAssetBatchResponse(upserted: 0)
-    var doctorContactStatusCode: Int = 200
     var pendingReviewStatusCode: Int = 200
-    var patientStatusCode: Int = 200
-    var taskItemStatusCode: Int = 200
-    var operationalAssetStatusCode: Int = 200
 
     func pull(_ request: WebCDLSyncPullRequest) async throws -> WebCDLSyncPullResponse {
         return WebCDLSyncPullResponse(
@@ -1244,11 +1232,8 @@ private final class PushServiceFakeClient: WebCDLSyncClienting, WebCDLSyncDashbo
     }
 
     func postDoctorContactBatch(_ request: WebCDLDoctorContactBatchRequest) async throws -> WebCDLDoctorContactBatchResponse {
-        doctorContactBatchRequests.append(request)
-        if doctorContactStatusCode == 404 {
-            return WebCDLDoctorContactBatchResponse(upserted: 0)
-        }
-        return doctorContactResponse
+        XCTFail("Unexpected device-record request")
+        throw WebCDLSyncError.invalidResponse
     }
 
     func postPendingReviewBatch(_ request: WebCDLPendingReviewBatchRequest) async throws -> WebCDLPendingReviewBatchResponse {
@@ -1260,27 +1245,18 @@ private final class PushServiceFakeClient: WebCDLSyncClienting, WebCDLSyncDashbo
     }
 
     func postPatientBatch(_ request: WebCDLPatientBatchRequest) async throws -> WebCDLPatientBatchResponse {
-        patientBatchRequests.append(request)
-        if patientStatusCode == 404 {
-            return WebCDLPatientBatchResponse(upserted: 0)
-        }
-        return patientResponse
+        XCTFail("Unexpected device-record request")
+        throw WebCDLSyncError.invalidResponse
     }
 
     func postTaskItemBatch(_ request: WebCDLTaskItemBatchRequest) async throws -> WebCDLTaskItemBatchResponse {
-        taskItemBatchRequests.append(request)
-        if taskItemStatusCode == 404 {
-            return WebCDLTaskItemBatchResponse(upserted: 0)
-        }
-        return taskItemResponse
+        XCTFail("Unexpected device-record request")
+        throw WebCDLSyncError.invalidResponse
     }
 
     func postOperationalAssetBatch(_ request: WebCDLOperationalAssetBatchRequest) async throws -> WebCDLOperationalAssetBatchResponse {
-        operationalAssetBatchRequests.append(request)
-        if operationalAssetStatusCode == 404 {
-            return WebCDLOperationalAssetBatchResponse(upserted: 0)
-        }
-        return operationalAssetResponse
+        XCTFail("Unexpected device-record request")
+        throw WebCDLSyncError.invalidResponse
     }
 }
 
@@ -1305,6 +1281,7 @@ private final class ManualRunnerFakeForPushTests: WebCDLSyncClienting, WebCDLSyn
     var patientBatchRequests: [WebCDLPatientBatchRequest] = []
     var taskItemBatchRequests: [WebCDLTaskItemBatchRequest] = []
     var operationalAssetBatchRequests: [WebCDLOperationalAssetBatchRequest] = []
+    var doctorContactResult: Result<WebCDLDeviceRecordBatchResponse, WebCDLSyncError>?
     var pullResponses: [WebCDLSyncPullResponse] = []
     var authTokenProvider: (() async throws -> String?)?
 
@@ -1341,7 +1318,8 @@ private final class ManualRunnerFakeForPushTests: WebCDLSyncClienting, WebCDLSyn
 
     func postDoctorContactBatch(_ request: WebCDLDoctorContactBatchRequest) async throws -> WebCDLDoctorContactBatchResponse {
         doctorContactBatchRequests.append(request)
-        return WebCDLDoctorContactBatchResponse(upserted: request.doctorContacts.count)
+        if let doctorContactResult { return try doctorContactResult.get() }
+        return acceptedPush(request.doctorContacts)
     }
 
     func postPendingReviewBatch(_ request: WebCDLPendingReviewBatchRequest) async throws -> WebCDLPendingReviewBatchResponse {
@@ -1350,17 +1328,17 @@ private final class ManualRunnerFakeForPushTests: WebCDLSyncClienting, WebCDLSyn
 
     func postPatientBatch(_ request: WebCDLPatientBatchRequest) async throws -> WebCDLPatientBatchResponse {
         patientBatchRequests.append(request)
-        return WebCDLPatientBatchResponse(upserted: request.patients.count)
+        return acceptedPush(request.patients)
     }
 
     func postTaskItemBatch(_ request: WebCDLTaskItemBatchRequest) async throws -> WebCDLTaskItemBatchResponse {
         taskItemBatchRequests.append(request)
-        return WebCDLTaskItemBatchResponse(upserted: request.taskItems.count)
+        return acceptedPush(request.taskItems)
     }
 
     func postOperationalAssetBatch(_ request: WebCDLOperationalAssetBatchRequest) async throws -> WebCDLOperationalAssetBatchResponse {
         operationalAssetBatchRequests.append(request)
-        return WebCDLOperationalAssetBatchResponse(upserted: request.operationalAssets.count)
+        return acceptedPush(request.operationalAssets)
     }
 }
 
@@ -1386,6 +1364,44 @@ private final class PushTestFakeClientFactory: WebCDLSyncManualClientMaking {
 
 // MARK: - Test helpers
 
+private func pushState(
+    _ type: WebCDLDeviceRecordType,
+    ids: [UUID],
+    version: Int = 0
+) -> WebCDLDeviceRecordSyncState {
+    var state = WebCDLDeviceRecordSyncState()
+    for id in ids {
+        state[type, id.uuidString] = .init(serverSyncVersion: version)
+    }
+    return state
+}
+
+@MainActor
+private func seedConfirmedMissing(in context: ModelContext, store: WebCDLDeviceRecordSyncStateStore) throws {
+    let idsByType: [(WebCDLDeviceRecordType, [UUID])] = [
+        (.doctorContact, try context.fetch(FetchDescriptor<DoctorContact>()).map(\.id)),
+        (.patient, try context.fetch(FetchDescriptor<Patient>()).map(\.id)),
+        (.taskItem, try context.fetch(FetchDescriptor<TaskItem>()).map(\.id)),
+        (.operationalAsset, try context.fetch(FetchDescriptor<OperationalAsset>()).map(\.id))
+    ]
+    var state = WebCDLDeviceRecordSyncState()
+    for (type, ids) in idsByType {
+        for id in ids {
+            state[type, id.uuidString] = .init(serverSyncVersion: 0)
+        }
+    }
+    try store.save(state)
+}
+
+private func acceptedPush<Envelope: WebCDLDeviceRecordEnvelope>(_ records: [Envelope]) -> WebCDLDeviceRecordBatchResponse {
+    WebCDLDeviceRecordBatchResponse(
+        upserted: records.count,
+        accepted: records.map {
+            .init(stableId: $0.record.id, syncVersion: $0.baseSyncVersion + 1, status: .upserted)
+        }
+    )
+}
+
 private func makePushTestContainer() throws -> ModelContainer {
     try ModelContainer(
         for: Patient.self,
@@ -1406,7 +1422,7 @@ private func makePushTestStateStore() -> WebCDLSyncStateStore {
     let suiteName = "WebCDLDeviceRecordPushServiceTests-\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suiteName) ?? .standard
     defaults.removePersistentDomain(forName: suiteName)
-    return WebCDLSyncStateStore(defaults: defaults, key: "state")
+    return WebCDLSyncStateStore(defaults: defaults, key: suiteName)
 }
 
 private func makeDoctorContact(

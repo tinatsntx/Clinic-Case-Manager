@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SwiftData
 
@@ -11,9 +12,116 @@ protocol WebCDLDeviceRecordPushClienting {
     func postOperationalAssetBatch(_ request: WebCDLOperationalAssetBatchRequest) async throws -> WebCDLOperationalAssetBatchResponse
 }
 
+struct WebCDLDeviceRecordBatchResponse: Decodable, Equatable {
+    struct Accepted: Decodable, Equatable {
+        enum Status: String, Decodable {
+            case upserted, unchanged
+        }
+
+        let stableId: String
+        let syncVersion: Int
+        let status: Status
+
+        func matches(base: Int) -> Bool {
+            guard syncVersion > 0 else { return false }
+            switch status {
+            case .upserted: return syncVersion > base
+            case .unchanged: return syncVersion == base
+            }
+        }
+    }
+
+    struct Conflict: Decodable, Equatable {
+        enum Code: String, Codable {
+            case syncConflict = "sync_conflict"
+            case backendDeleted = "backend_deleted"
+        }
+
+        let stableId: String
+        let code: Code
+        let serverSyncVersion: Int
+        let clientBaseSyncVersion: Int
+        let conflictingFields: [String]
+    }
+
+    struct Rejected: Decodable, Equatable {
+        enum Reason: String, Decodable {
+            case unknownBaseVersion = "unknown_base_version"
+            case duplicateStableId = "duplicate_stable_id"
+        }
+
+        let stableId: String
+        let error: Reason
+    }
+
+    let upserted: Int
+    let accepted: [Accepted]?
+    let conflicts: [Conflict]
+    let rejected: [Rejected]
+    let routeUnavailable: Bool
+
+    static let disabledRoute = Self(upserted: 0, routeUnavailable: true)
+
+    private enum CodingKeys: String, CodingKey {
+        case upserted, accepted, conflicts, rejected
+    }
+
+    init(
+        upserted: Int,
+        accepted: [Accepted]? = nil,
+        conflicts: [Conflict] = [],
+        rejected: [Rejected] = [],
+        routeUnavailable: Bool = false
+    ) {
+        self.upserted = upserted
+        self.accepted = accepted
+        self.conflicts = conflicts
+        self.rejected = rejected
+        self.routeUnavailable = routeUnavailable
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if container.contains(.accepted) {
+            upserted = try container.decode(Int.self, forKey: .upserted)
+            accepted = try container.decode([Accepted].self, forKey: .accepted)
+            conflicts = try container.decode([Conflict].self, forKey: .conflicts)
+            rejected = try container.decode([Rejected].self, forKey: .rejected)
+        } else {
+            upserted = try container.decodeIfPresent(Int.self, forKey: .upserted) ?? 0
+            accepted = nil
+            conflicts = []
+            rejected = []
+        }
+        routeUnavailable = false
+    }
+}
+
+protocol WebCDLDeviceRecordProjection: Encodable {
+    var id: String { get }
+    var createdAt: String { get set }
+    var updatedAt: String { get set }
+}
+
+extension WebCDLDeviceRecordProjection {
+    func projectionFingerprint() -> String? {
+        var projection = self
+        projection.createdAt = ""
+        projection.updatedAt = ""
+        guard let data = try? WebCDLSyncCoding.makeEncoder().encode(projection) else { return nil }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+protocol WebCDLDeviceRecordEnvelope: Encodable {
+    associatedtype Record: WebCDLDeviceRecordProjection
+    var record: Record { get }
+    var baseSyncVersion: Int { get }
+}
+
 // MARK: - DoctorContact batch models
 
-struct WebCDLDoctorContactRecord: Encodable, Equatable {
+struct WebCDLDoctorContactRecord: WebCDLDeviceRecordProjection, Equatable {
     var id: String
     var doctorDisplayName: String
     var emailTo: String
@@ -98,33 +206,19 @@ struct WebCDLDoctorContactSyncMeta: Encodable, Equatable {
     }
 }
 
-struct WebCDLDoctorContactEnvelope: Encodable, Equatable {
+struct WebCDLDoctorContactEnvelope: WebCDLDeviceRecordEnvelope, Equatable {
     var contractVersion: Int
     var recordType: String
     var record: WebCDLDoctorContactRecord
     var sync: WebCDLDoctorContactSyncMeta
+    var baseSyncVersion: Int { sync.baseSyncVersion }
 }
 
 struct WebCDLDoctorContactBatchRequest: Encodable, Equatable {
     var doctorContacts: [WebCDLDoctorContactEnvelope]
 }
 
-struct WebCDLDoctorContactBatchResponse: Decodable, Equatable {
-    var upserted: Int
-
-    enum CodingKeys: String, CodingKey {
-        case upserted
-    }
-
-    init(upserted: Int) {
-        self.upserted = upserted
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        upserted = try container.decodeIfPresent(Int.self, forKey: .upserted) ?? 0
-    }
-}
+typealias WebCDLDoctorContactBatchResponse = WebCDLDeviceRecordBatchResponse
 
 // MARK: - PendingReview batch models
 
@@ -202,7 +296,7 @@ struct WebCDLPendingReviewBatchResponse: Decodable, Equatable {
 
 // MARK: - Patient batch models
 
-struct WebCDLPatientRecord: Encodable, Equatable {
+struct WebCDLPatientRecord: WebCDLDeviceRecordProjection, Equatable {
     var id: String
     var last4: String
     var riskLevel: String
@@ -273,37 +367,23 @@ struct WebCDLPatientSyncMeta: Encodable, Equatable {
     }
 }
 
-struct WebCDLPatientEnvelope: Encodable, Equatable {
+struct WebCDLPatientEnvelope: WebCDLDeviceRecordEnvelope, Equatable {
     var contractVersion: Int
     var recordType: String
     var record: WebCDLPatientRecord
     var sync: WebCDLPatientSyncMeta
+    var baseSyncVersion: Int { sync.baseSyncVersion }
 }
 
 struct WebCDLPatientBatchRequest: Encodable, Equatable {
     var patients: [WebCDLPatientEnvelope]
 }
 
-struct WebCDLPatientBatchResponse: Decodable, Equatable {
-    var upserted: Int
-
-    enum CodingKeys: String, CodingKey {
-        case upserted
-    }
-
-    init(upserted: Int) {
-        self.upserted = upserted
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        upserted = try container.decodeIfPresent(Int.self, forKey: .upserted) ?? 0
-    }
-}
+typealias WebCDLPatientBatchResponse = WebCDLDeviceRecordBatchResponse
 
 // MARK: - TaskItem batch models
 
-struct WebCDLTaskItemRecord: Encodable, Equatable {
+struct WebCDLTaskItemRecord: WebCDLDeviceRecordProjection, Equatable {
     var id: String
     var patientId: String?
     var dueDate: String?
@@ -382,37 +462,23 @@ struct WebCDLTaskItemSyncMeta: Encodable, Equatable {
     }
 }
 
-struct WebCDLTaskItemEnvelope: Encodable, Equatable {
+struct WebCDLTaskItemEnvelope: WebCDLDeviceRecordEnvelope, Equatable {
     var contractVersion: Int
     var recordType: String
     var record: WebCDLTaskItemRecord
     var sync: WebCDLTaskItemSyncMeta
+    var baseSyncVersion: Int { sync.baseSyncVersion }
 }
 
 struct WebCDLTaskItemBatchRequest: Encodable, Equatable {
     var taskItems: [WebCDLTaskItemEnvelope]
 }
 
-struct WebCDLTaskItemBatchResponse: Decodable, Equatable {
-    var upserted: Int
-
-    enum CodingKeys: String, CodingKey {
-        case upserted
-    }
-
-    init(upserted: Int) {
-        self.upserted = upserted
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        upserted = try container.decodeIfPresent(Int.self, forKey: .upserted) ?? 0
-    }
-}
+typealias WebCDLTaskItemBatchResponse = WebCDLDeviceRecordBatchResponse
 
 // MARK: - OperationalAsset batch models
 
-struct WebCDLOperationalAssetRecord: Encodable, Equatable {
+struct WebCDLOperationalAssetRecord: WebCDLDeviceRecordProjection, Equatable {
     var id: String
     var templateKey: String?
     var name: String
@@ -598,33 +664,19 @@ struct WebCDLOperationalAssetSyncMeta: Encodable, Equatable {
     }
 }
 
-struct WebCDLOperationalAssetEnvelope: Encodable, Equatable {
+struct WebCDLOperationalAssetEnvelope: WebCDLDeviceRecordEnvelope, Equatable {
     var contractVersion: Int
     var recordType: String
     var record: WebCDLOperationalAssetRecord
     var sync: WebCDLOperationalAssetSyncMeta
+    var baseSyncVersion: Int { sync.baseSyncVersion }
 }
 
 struct WebCDLOperationalAssetBatchRequest: Encodable, Equatable {
     var operationalAssets: [WebCDLOperationalAssetEnvelope]
 }
 
-struct WebCDLOperationalAssetBatchResponse: Decodable, Equatable {
-    var upserted: Int
-
-    enum CodingKeys: String, CodingKey {
-        case upserted
-    }
-
-    init(upserted: Int) {
-        self.upserted = upserted
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        upserted = try container.decodeIfPresent(Int.self, forKey: .upserted) ?? 0
-    }
-}
+typealias WebCDLOperationalAssetBatchResponse = WebCDLDeviceRecordBatchResponse
 
 // MARK: - Service
 
@@ -635,10 +687,13 @@ enum WebCDLDeviceRecordPushService {
 
     static func buildDoctorContactBatches(
         contacts: [DoctorContact],
-        sourceDeviceId: String
+        sourceDeviceId: String,
+        state: WebCDLDeviceRecordSyncState
     ) -> [WebCDLDoctorContactBatchRequest] {
         let formatter = WebCDLDeviceRecordPushService.isoFormatter()
+        var seen: Set<String> = []
         let envelopes: [WebCDLDoctorContactEnvelope] = contacts.compactMap { contact in
+            guard canPushContact(contact) else { return nil }
             let trimmedName = contact.name.trimmingCharacters(in: .whitespacesAndNewlines)
             let trimmedEmail = contact.emailTo.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmedName.isEmpty, !trimmedEmail.isEmpty else {
@@ -663,12 +718,17 @@ enum WebCDLDeviceRecordPushService {
                 createdAt: formatter.string(from: contact.createdAt),
                 updatedAt: formatter.string(from: contact.updatedAt)
             )
+            guard seen.insert(idString).inserted,
+                  let fingerprint = record.projectionFingerprint(),
+                  let base = state.pushBase(for: .doctorContact, stableId: idString, fingerprint: fingerprint) else {
+                return nil
+            }
             let sync = WebCDLDoctorContactSyncMeta(
                 stableId: idString,
-                syncVersion: 1,
+                syncVersion: max(1, base),
                 createdAt: formatter.string(from: contact.createdAt),
                 updatedAt: formatter.string(from: contact.updatedAt),
-                baseSyncVersion: 0,
+                baseSyncVersion: base,
                 updateSource: "iphone",
                 sourceDeviceId: sourceDeviceId
             )
@@ -719,41 +779,13 @@ enum WebCDLDeviceRecordPushService {
         )
     }
 
-    // MARK: Push helpers
-
-    static func pushDoctorContactsIfSupported(
-        contacts: [DoctorContact],
-        client: WebCDLSyncClienting,
-        sourceDeviceId: String,
-        capturedAt: Date
-    ) async -> String {
-        guard let pushClient = client as? WebCDLDeviceRecordPushClienting else {
-            return "0 doctor contacts pushed (client does not support device record push)"
-        }
-        let batches = buildDoctorContactBatches(
-            contacts: contacts,
-            sourceDeviceId: sourceDeviceId
-        )
-        guard !batches.isEmpty else {
-            return "0 doctor contacts pushed"
-        }
-        var totalUpserted = 0
-        for batch in batches {
-            do {
-                let response = try await pushClient.postDoctorContactBatch(batch)
-                totalUpserted += response.upserted
-            } catch {
-                return "\(totalUpserted) doctor contacts pushed before error: \(safeErrorLabel(error))"
-            }
-        }
-        return "\(totalUpserted) doctor contacts pushed"
-    }
-
     static func buildPatientBatches(
         patients: [Patient],
-        sourceDeviceId: String
+        sourceDeviceId: String,
+        state: WebCDLDeviceRecordSyncState
     ) -> [WebCDLPatientBatchRequest] {
         let formatter = WebCDLDeviceRecordPushService.isoFormatter()
+        var seen: Set<String> = []
         let envelopes: [WebCDLPatientEnvelope] = patients.compactMap { patient in
             let trimmedLast4 = patient.last4.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmedLast4.isEmpty else {
@@ -773,12 +805,17 @@ enum WebCDLDeviceRecordPushService {
                 createdAt: formatter.string(from: patient.createdAt),
                 updatedAt: formatter.string(from: patient.updatedAt)
             )
+            guard seen.insert(idString).inserted,
+                  let fingerprint = record.projectionFingerprint(),
+                  let base = state.pushBase(for: .patient, stableId: idString, fingerprint: fingerprint) else {
+                return nil
+            }
             let sync = WebCDLPatientSyncMeta(
                 stableId: idString,
-                syncVersion: 1,
+                syncVersion: max(1, base),
                 createdAt: formatter.string(from: patient.createdAt),
                 updatedAt: formatter.string(from: patient.updatedAt),
-                baseSyncVersion: 0,
+                baseSyncVersion: base,
                 updateSource: "iphone",
                 sourceDeviceId: sourceDeviceId
             )
@@ -805,10 +842,12 @@ enum WebCDLDeviceRecordPushService {
 
     static func buildTaskItemBatches(
         taskItems: [TaskItem],
-        sourceDeviceId: String
+        sourceDeviceId: String,
+        state: WebCDLDeviceRecordSyncState
     ) -> [WebCDLTaskItemBatchRequest] {
         let formatter = WebCDLDeviceRecordPushService.isoFormatter()
-        let envelopes: [WebCDLTaskItemEnvelope] = taskItems.map { item in
+        var seen: Set<String> = []
+        let envelopes: [WebCDLTaskItemEnvelope] = taskItems.compactMap { item in
             let idString = item.id.uuidString.lowercased()
             let patientIdString: String? = item.patientID.map { $0.uuidString.lowercased() }
             let dueDateString: String? = item.dueDate.map { formatter.string(from: $0) }
@@ -820,12 +859,17 @@ enum WebCDLDeviceRecordPushService {
                 createdAt: formatter.string(from: item.createdAt),
                 updatedAt: formatter.string(from: item.updatedAt)
             )
+            guard seen.insert(idString).inserted,
+                  let fingerprint = record.projectionFingerprint(),
+                  let base = state.pushBase(for: .taskItem, stableId: idString, fingerprint: fingerprint) else {
+                return nil
+            }
             let sync = WebCDLTaskItemSyncMeta(
                 stableId: idString,
-                syncVersion: 1,
+                syncVersion: max(1, base),
                 createdAt: formatter.string(from: item.createdAt),
                 updatedAt: formatter.string(from: item.updatedAt),
-                baseSyncVersion: 0,
+                baseSyncVersion: base,
                 updateSource: "iphone",
                 sourceDeviceId: sourceDeviceId
             )
@@ -852,9 +896,11 @@ enum WebCDLDeviceRecordPushService {
 
     static func buildOperationalAssetBatches(
         assets: [OperationalAsset],
-        sourceDeviceId: String
+        sourceDeviceId: String,
+        state: WebCDLDeviceRecordSyncState
     ) -> [WebCDLOperationalAssetBatchRequest] {
         let formatter = WebCDLDeviceRecordPushService.isoFormatter()
+        var seen: Set<String> = []
         let envelopes: [WebCDLOperationalAssetEnvelope] = assets.compactMap { asset in
             let trimmedName = asset.name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmedName.isEmpty else {
@@ -890,12 +936,17 @@ enum WebCDLDeviceRecordPushService {
                 createdAt: formatter.string(from: asset.createdAt),
                 updatedAt: formatter.string(from: asset.updatedAt)
             )
+            guard seen.insert(idString).inserted,
+                  let fingerprint = record.projectionFingerprint(),
+                  let base = state.pushBase(for: .operationalAsset, stableId: idString, fingerprint: fingerprint) else {
+                return nil
+            }
             let sync = WebCDLOperationalAssetSyncMeta(
                 stableId: idString,
-                syncVersion: 1,
+                syncVersion: max(1, base),
                 createdAt: formatter.string(from: asset.createdAt),
                 updatedAt: formatter.string(from: asset.updatedAt),
-                baseSyncVersion: 0,
+                baseSyncVersion: base,
                 updateSource: "iphone",
                 sourceDeviceId: sourceDeviceId
             )
@@ -920,88 +971,164 @@ enum WebCDLDeviceRecordPushService {
         return batches
     }
 
-    static func pushPatientsIfSupported(
-        patients: [Patient],
-        client: WebCDLSyncClienting,
+    // The runner can be recreated between syncs. Keep these guards for the app session.
+    @MainActor private static var legacyScopes: Set<String> = []
+    @MainActor private static var activeScopes: Set<String> = []
+
+    @MainActor
+    static func push(
+        in context: ModelContext,
+        client: WebCDLDeviceRecordPushClienting,
+        store: WebCDLDeviceRecordSyncStateStore,
         sourceDeviceId: String,
-        capturedAt: Date
-    ) async -> String {
-        guard let pushClient = client as? WebCDLDeviceRecordPushClienting else {
-            return "0 patients pushed (client does not support device record push)"
-        }
-        let batches = buildPatientBatches(
-            patients: patients,
-            sourceDeviceId: sourceDeviceId
+        canContinue: () -> Bool
+    ) async throws {
+        let scope = store.sessionScope
+        guard canContinue(), !legacyScopes.contains(scope),
+              activeScopes.insert(scope).inserted else { return }
+        defer { activeScopes.remove(scope) }
+
+        let contacts = (try? context.fetch(FetchDescriptor<DoctorContact>())) ?? []
+        let contactBatches = buildDoctorContactBatches(
+            contacts: contacts, sourceDeviceId: sourceDeviceId, state: try store.load()
         )
-        guard !batches.isEmpty else {
-            return "0 patients pushed"
-        }
-        var totalUpserted = 0
-        for batch in batches {
-            do {
-                let response = try await pushClient.postPatientBatch(batch)
-                totalUpserted += response.upserted
-            } catch {
-                return "\(totalUpserted) patients pushed before error: \(safeErrorLabel(error))"
-            }
-        }
-        return "\(totalUpserted) patients pushed"
+        let contactsByID = Dictionary(grouping: contacts) { $0.id.uuidString.lowercased() }
+        guard try await pushBatches(
+            contactBatches, items: \.doctorContacts, type: .doctorContact, store: store,
+            canContinue: canContinue,
+            canSend: { id in
+                contactsByID[id]?.allSatisfy { !$0.isDeleted && canPushContact($0) } == true
+            },
+            post: client.postDoctorContactBatch
+        ) else { return }
+
+        let patients = (try? context.fetch(FetchDescriptor<Patient>())) ?? []
+        guard try await pushBatches(
+            buildPatientBatches(patients: patients, sourceDeviceId: sourceDeviceId, state: try store.load()),
+            items: \.patients, type: .patient, store: store, canContinue: canContinue,
+            post: client.postPatientBatch
+        ) else { return }
+
+        let tasks = (try? context.fetch(FetchDescriptor<TaskItem>())) ?? []
+        guard try await pushBatches(
+            buildTaskItemBatches(taskItems: tasks, sourceDeviceId: sourceDeviceId, state: try store.load()),
+            items: \.taskItems, type: .taskItem, store: store, canContinue: canContinue,
+            post: client.postTaskItemBatch
+        ) else { return }
+
+        let assets = (try? context.fetch(FetchDescriptor<OperationalAsset>())) ?? []
+        _ = try await pushBatches(
+            buildOperationalAssetBatches(assets: assets, sourceDeviceId: sourceDeviceId, state: try store.load()),
+            items: \.operationalAssets, type: .operationalAsset, store: store, canContinue: canContinue,
+            post: client.postOperationalAssetBatch
+        )
     }
 
-    static func pushTaskItemsIfSupported(
-        taskItems: [TaskItem],
-        client: WebCDLSyncClienting,
-        sourceDeviceId: String,
-        capturedAt: Date
-    ) async -> String {
-        guard let pushClient = client as? WebCDLDeviceRecordPushClienting else {
-            return "0 task items pushed (client does not support device record push)"
-        }
-        let batches = buildTaskItemBatches(
-            taskItems: taskItems,
-            sourceDeviceId: sourceDeviceId
-        )
-        guard !batches.isEmpty else {
-            return "0 task items pushed"
-        }
-        var totalUpserted = 0
-        for batch in batches {
+    @MainActor
+    private static func pushBatches<Request, Envelope: WebCDLDeviceRecordEnvelope>(
+        _ batches: [Request],
+        items: WritableKeyPath<Request, [Envelope]>,
+        type: WebCDLDeviceRecordType,
+        store: WebCDLDeviceRecordSyncStateStore,
+        canContinue: () -> Bool,
+        canSend: (String) -> Bool = { _ in true },
+        post: (Request) async throws -> WebCDLDeviceRecordBatchResponse
+    ) async throws -> Bool {
+        for var batch in batches {
+            guard canContinue() else { return false }
+            batch[keyPath: items] = batch[keyPath: items].filter { canSend($0.record.id) }
+            let submitted = batch[keyPath: items]
+            guard !submitted.isEmpty else { continue }
+            let response: WebCDLDeviceRecordBatchResponse
             do {
-                let response = try await pushClient.postTaskItemBatch(batch)
-                totalUpserted += response.upserted
+                response = try await post(batch)
             } catch {
-                return "\(totalUpserted) task items pushed before error: \(safeErrorLabel(error))"
+                // A partial batch may have committed before the 5xx or before the reply was lost.
+                switch error as? WebCDLSyncError {
+                case .serverUnavailable?, .invalidResponse?, .networkUnavailable?, nil:
+                    try holdUnconfirmed(submitted, type: type, store: store)
+                    return false
+                default:
+                    return true
+                }
             }
+            if response.routeUnavailable { return true }
+            guard let accepted = response.accepted else {
+                legacyScopes.insert(store.sessionScope)
+                return false
+            }
+            try apply(
+                accepted: accepted, conflicts: response.conflicts, rejected: response.rejected,
+                submitted: submitted, type: type, store: store
+            )
         }
-        return "\(totalUpserted) task items pushed"
+        return true
     }
 
-    static func pushOperationalAssetsIfSupported(
-        assets: [OperationalAsset],
-        client: WebCDLSyncClienting,
-        sourceDeviceId: String,
-        capturedAt: Date
-    ) async -> String {
-        guard let pushClient = client as? WebCDLDeviceRecordPushClienting else {
-            return "0 operational assets pushed (client does not support device record push)"
+    private static func holdUnconfirmed<Envelope: WebCDLDeviceRecordEnvelope>(
+        _ submitted: [Envelope],
+        type: WebCDLDeviceRecordType,
+        store: WebCDLDeviceRecordSyncStateStore
+    ) throws {
+        var state = try store.load()
+        for item in submitted {
+            var entry = state[type, item.record.id] ?? .init()
+            entry.needsFullPull = .unconfirmedBatch
+            state[type, item.record.id] = entry
         }
-        let batches = buildOperationalAssetBatches(
-            assets: assets,
-            sourceDeviceId: sourceDeviceId
-        )
-        guard !batches.isEmpty else {
-            return "0 operational assets pushed"
-        }
-        var totalUpserted = 0
-        for batch in batches {
-            do {
-                let response = try await pushClient.postOperationalAssetBatch(batch)
-                totalUpserted += response.upserted
-            } catch {
-                return "\(totalUpserted) operational assets pushed before error: \(safeErrorLabel(error))"
+        try store.save(state)
+    }
+
+    private static func apply<Envelope: WebCDLDeviceRecordEnvelope>(
+        accepted: [WebCDLDeviceRecordBatchResponse.Accepted],
+        conflicts: [WebCDLDeviceRecordBatchResponse.Conflict],
+        rejected: [WebCDLDeviceRecordBatchResponse.Rejected],
+        submitted: [Envelope],
+        type: WebCDLDeviceRecordType,
+        store: WebCDLDeviceRecordSyncStateStore
+    ) throws {
+        let acceptedByID = Dictionary(grouping: accepted) { $0.stableId.lowercased() }
+        let conflictsByID = Dictionary(grouping: conflicts) { $0.stableId.lowercased() }
+        let rejectedByID = Dictionary(grouping: rejected) { $0.stableId.lowercased() }
+        var state = try store.load()
+        for item in submitted {
+            let id = item.record.id
+            let acceptedItems = acceptedByID[id] ?? []
+            let conflictItems = conflictsByID[id] ?? []
+            let rejectedItems = rejectedByID[id] ?? []
+            var entry = state[type, id] ?? .init()
+            if acceptedItems.count + conflictItems.count + rejectedItems.count != 1 {
+                entry.needsFullPull = .unconfirmedBatch
+            } else if let result = acceptedItems.first,
+                      result.matches(base: item.baseSyncVersion),
+                      let fingerprint = item.record.projectionFingerprint() {
+                entry = .init(
+                    serverSyncVersion: result.syncVersion,
+                    acceptedBaseline: .init(syncVersion: result.syncVersion, fingerprint: fingerprint)
+                )
+            } else if let conflict = conflictItems.first, conflict.serverSyncVersion > 0,
+                      conflict.clientBaseSyncVersion == item.baseSyncVersion {
+                entry.serverSyncVersion = conflict.serverSyncVersion
+                entry.needsReview = .init(
+                    code: conflict.code,
+                    clientBaseSyncVersion: conflict.clientBaseSyncVersion,
+                    conflictingFields: Array(Set(conflict.conflictingFields).intersection(type.conflictFields)).sorted()
+                )
+            } else if rejectedItems.first?.error == .unknownBaseVersion {
+                entry.serverSyncVersion = nil
+                entry.needsFullPull = .unknownBaseVersion
+            } else {
+                // A duplicate rejection is unexpected after local deduplication.
+                entry.needsFullPull = .unconfirmedBatch
             }
+            state[type, id] = entry
         }
-        return "\(totalUpserted) operational assets pushed"
+        try store.save(state)
+    }
+
+    private static func canPushContact(_ contact: DoctorContact) -> Bool {
+        contact.clinicAuthorityScope == nil && contact.clinicReviewReason == nil &&
+            contact.clinicKeptOnPhoneScope == nil
     }
 
     static func pushPendingReviewsIfSupported(

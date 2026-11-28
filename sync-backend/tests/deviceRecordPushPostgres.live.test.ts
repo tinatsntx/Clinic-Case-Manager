@@ -35,7 +35,17 @@ describe.skipIf(!databaseUrl)("PostgreSQL version-checked pushes", () => {
     created = true;
 
     url.pathname = `/${database}`;
-    await runMigrations(url.href);
+    // Bound the migration runner's own pool so a stalled connection cannot outlive the hook.
+    await runMigrations(url.href, {
+      createPool: (target) => {
+        const migrationPool = new Pool({
+          connectionString: target, max: 1, connectionTimeoutMillis: 5_000, statement_timeout: 30_000, query_timeout: 30_000
+        });
+        migrationPool.on("error", () => {});
+        migrationPool.on("connect", (client) => client.on("error", () => {}));
+        return migrationPool as never;
+      }
+    });
     pool = new Pool({ connectionString: url.href, ...timeouts });
     pool.on("error", () => {});
     pool.on("connect", (client) => client.on("error", () => {}));

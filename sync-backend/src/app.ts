@@ -1,5 +1,5 @@
 import cors from "@fastify/cors";
-import { isAuthenticationRejectionReason } from "./auth/auth";
+import { isAuthenticationRejectionReason, StaffLinkAuthFailure } from "./auth/auth";
 import formBody from "@fastify/formbody";
 import helmet from "@fastify/helmet";
 import multipart from "@fastify/multipart";
@@ -51,6 +51,7 @@ import { registerDeviceRecordRoutes } from "./routes/deviceRecords";
 import { registerExportRoutes } from "./routes/exports";
 import { registerImportRoutes } from "./routes/imports";
 import { registerImprovementRoutes } from "./routes/improvement";
+import { registerStaffLinkRoutes } from "./routes/staffLinks";
 import { registerIdentityRoute } from "./routes/identity";
 import { registerLabWorkLogRoutes } from "./routes/labWorkLogs";
 import { registerClinicSettingsRoutes, registerDisabledClinicSettingsWriteRoute } from "./routes/clinicSettings";
@@ -563,6 +564,7 @@ export function buildApp({
   if (!config.caseProofSyntheticTesterHostEnabled) {
     // Authority routes check their feature flag and admin role before the write pause.
     registerDoctorContactAuthorityRoutes(app, config, caseStore);
+    registerStaffLinkRoutes(app, config, caseStore);
   }
   if (config.writesPaused) {
     app.addHook("onRoute", (route) => {
@@ -633,13 +635,20 @@ export function buildApp({
     registerDeviceRecordRoutes(app, config, deviceRecordStore, caseStore);
     registerCaseProofAccountScopeRoutes(app, config, resolvedCaseProofAccountStore);
     registerCaseProofLabDirectoryRoutes(app, config, resolvedCaseProofAccountStore, resolvedCaseProofLabDirectoryStore);
-    registerCaseProofExternalExchangeRoutes(
-      app,
-      config,
-      resolvedCaseProofAccountStore,
-      resolvedCaseProofExternalExchangeDraftStore,
-      caseProofExternalExchangeDraftSourceRetriever
-    );
+    app.register(async (app) => {
+      // These routes authenticate inside their own request policy hook.
+      app.setErrorHandler((error, request, reply) => {
+        if (error instanceof StaffLinkAuthFailure) return error.send(request, reply);
+        throw error;
+      });
+      registerCaseProofExternalExchangeRoutes(
+        app,
+        config,
+        resolvedCaseProofAccountStore,
+        resolvedCaseProofExternalExchangeDraftStore,
+        caseProofExternalExchangeDraftSourceRetriever
+      );
+    });
     registerCaseProofSyntheticTrialWorkspaceRoutes(
       app,
       config,

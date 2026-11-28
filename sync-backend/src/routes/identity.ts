@@ -12,12 +12,16 @@ export function registerIdentityRoute(app: FastifyInstance, config: AppConfig): 
     { preHandler: requireAnyRole(config, allowedRoles) },
     async (request, reply) => {
       const actor = request.actor!;
+      const linkedDoctor = !config.caseProofSyntheticTesterHostEnabled && request.staffDoctorContactId
+        ? await request.server.staffLinkStore?.findStaffLinkedDoctor(request.staffDoctorContactId)
+        : undefined;
       return reply.send({
         id: actor.id,
         role: actor.role,
         email: actor.email,
         displayName: actor.displayName,
-        authMode: actor.authMode
+        authMode: actor.authMode,
+        ...(linkedDoctor ? { linkedDoctor } : {})
       });
     }
   );

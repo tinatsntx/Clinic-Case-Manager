@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import type { StaffLinkStore } from "./staffLinks";
 import type { DoctorContactAuthorityStore } from "./doctorContactAuthority";
 import { clinicSettingsSectionSchema, defaultClinicSettings, type ClinicSettingsSection, type ClinicSettingsValue } from "../validation/clinicSettings";
 import type { Actor, AuditAction, AuditEvent, CDLCaseSyncEnvelope, StoredIPhoneDashboardSnapshot, UpdateSource } from "../types";
@@ -120,7 +121,7 @@ export interface CaseSyncPage {
   hasWaiting: boolean;
 }
 
-export interface CaseStore extends Partial<DoctorContactAuthorityStore> {
+export interface CaseStore extends Partial<DoctorContactAuthorityStore>, StaffLinkStore {
   listCases(includeDeleted?: boolean): Promise<CDLCaseSyncEnvelope[]>;
   listActiveCasePage(limit: number, after?: CaseSyncPosition): Promise<{
     feedEpoch: string;

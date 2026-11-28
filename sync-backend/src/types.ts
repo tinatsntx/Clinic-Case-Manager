@@ -60,7 +60,10 @@ export const auditActions = [
   "operational_asset_iphone_conflict",
   "doctor_contact_web_create",
   "doctor_contact_web_update",
-  "doctor_contact_web_delete"
+  "doctor_contact_web_delete",
+  "staff_link_create",
+  "staff_link_update",
+  "staff_link_deactivate"
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
 

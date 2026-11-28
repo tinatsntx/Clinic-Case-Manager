@@ -30,10 +30,10 @@ function oidcConfig(overrides = {}) {
   });
 }
 
-function oidcApp(overrides = {}) {
+function oidcApp(overrides = {}, store = new MemoryCaseStore(syntheticSeedCases)) {
   return buildApp({
     config: oidcConfig(overrides),
-    store: new MemoryCaseStore(syntheticSeedCases)
+    store
   });
 }
 
@@ -274,6 +274,13 @@ describe("OIDC auth", () => {
 
   it("admits only an exact scalar tester role on the isolated tester surface", async () => {
     const expectedClientId = "caseproof-synthetic-tester-client";
+    const store = new MemoryCaseStore();
+    const admin = { id: "fictional-admin", role: "admin", authMode: "oidc" } as const;
+    const doctorContactId = "00000000-0000-4000-8000-000000000001";
+    await store.mutateDoctorContact(doctorContactId, 0, admin, { name: "Fictional Doctor" });
+    await store.mutateStaffLink({ authMode: "oidc", issuer: harness.issuer }, "staff-synthetic-001", 0, admin, {
+      doctorContactId, active: true
+    });
     const app = oidcApp({
       caseProofSyntheticTesterHostEnabled: true,
       caseProofSyntheticTesterEnabled: true,
@@ -281,7 +288,7 @@ describe("OIDC auth", () => {
       caseProofSyntheticTesterExpectedClientId: expectedClientId,
       caseProofSyntheticTesterExpectedSubjectSha256: sha256("staff-synthetic-001"),
       caseProofSyntheticTesterExpectedEmailSha256: sha256("staff.synthetic@example.invalid")
-    });
+    }, store);
     const tester = await app.inject({
       method: "GET",
       url: "/v1/me",

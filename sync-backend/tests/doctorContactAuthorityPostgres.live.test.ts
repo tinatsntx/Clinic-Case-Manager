@@ -71,7 +71,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL doctor contact authority", () => {
   });
 
   beforeEach(async () => {
-    await pool.query("TRUNCATE doctor_contacts, pending_reviews, audit_events");
+    await pool.query("TRUNCATE clinic_staff_links, doctor_contacts, pending_reviews, audit_events");
   });
 
   function put(stableId: string, version: number, payload: object) {

@@ -2,6 +2,10 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { auditActions, type Actor, type AuditEvent, type CDLCaseSyncEnvelope, type StoredIPhoneDashboardSnapshot } from "../types";
 import { clinicSettingsSchema, type ClinicSettingsSection, type ClinicSettingsValue } from "../validation/clinicSettings";
+import {
+  checkStaffLinkMutation, nextStaffLink, publicStaffLink, type StaffLinkEdit, type StaffLinkMutation,
+  type StaffLoginScope, type StoredStaffLink
+} from "./staffLinks";
 import type { DoctorContactEdit, DoctorContactEnvelope, DoctorContactItem } from "../validation/doctorContact";
 import type { LabWorkLogEnvelope } from "../validation/labWorkLog";
 import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
@@ -89,6 +93,7 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
   private iphoneDashboardSnapshot: StoredIPhoneDashboardSnapshot | null = null;
   private readonly labWorkLogs = new Map<string, LabWorkLogEnvelope>();
   private readonly clinicSettings = new Map<ClinicSettingsSection, ClinicSettingsRecord>();
+  private readonly staffLinks = new Map<string, StoredStaffLink>();
   private readonly doctorContacts = new Map<string, DoctorContactEnvelope>();
   private readonly doctorContactChanges = new Map<string, { practice: string | null; phone: string | null; position: bigint }>();
   private doctorContactMark = 0n;
@@ -611,6 +616,47 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
     this.markDoctorContactChange(id, edit);
     return edit ? { status: current ? "updated" : "created", item: this.doctorContactItem(id, envelope) }
       : { status: "deleted", item: { stableId: id, syncVersion, deletedAt: now } };
+  }
+
+  private staffLinkKey(scope: StaffLoginScope, loginKey: string): string {
+    return JSON.stringify([scope.authMode, scope.issuer, loginKey]);
+  }
+
+  async findStaffLink(scope: StaffLoginScope, loginKey: string): Promise<StaffLinkEdit | null> {
+    const link = this.staffLinks.get(this.staffLinkKey(scope, loginKey));
+    return link ? { active: link.active, doctorContactId: link.doctorContactId } : null;
+  }
+
+  async findStaffLinkedDoctor(doctorContactId: string) {
+    const contact = this.doctorContacts.get(doctorContactId);
+    return contact && !contact.sync.deletedAt
+      ? { doctorContactId, name: this.doctorContactItem(doctorContactId, contact).name }
+      : null;
+  }
+
+  async listStaffLinks(scope: StaffLoginScope) {
+    return [...this.staffLinks.entries()]
+      .filter(([key, item]) => key === this.staffLinkKey(scope, item.loginKey))
+      .map(([, item]) => publicStaffLink(item))
+      .sort((left, right) => left.loginKey.localeCompare(right.loginKey));
+  }
+
+  async mutateStaffLink(
+    scope: StaffLoginScope, loginKey: string, version: number, actor: Actor, edit: StaffLinkEdit
+  ): Promise<StaffLinkMutation> {
+    const key = this.staffLinkKey(scope, loginKey);
+    const current = this.staffLinks.get(key);
+    const actingLink = this.staffLinks.get(this.staffLinkKey(scope, actor.id));
+    const conflict = checkStaffLinkMutation(scope, loginKey, version, actor, edit, current, actingLink);
+    if (conflict) return conflict;
+    if (edit.doctorContactId !== null && !this.doctorContacts.has(edit.doctorContactId)) {
+      return { status: "invalid_doctor_contact" };
+    }
+    // All operations are synchronous, so no request can observe a partial mutation.
+    const { status, item, audit } = nextStaffLink(loginKey, edit, actor, current);
+    this.writeAudit(audit);
+    this.staffLinks.set(key, item);
+    return { status, item: publicStaffLink(item) };
   }
 
   async getDoctorContact(stableId: string): Promise<DoctorContactEnvelope | null> {

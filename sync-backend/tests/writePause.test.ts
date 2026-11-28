@@ -118,7 +118,7 @@ it("rejects every registered write before validation, with CORS and the request 
     });
     expect(writes.map(({ method, path }) => `${method} ${path}`).sort()).toMatchSnapshot();
     for (const { method, path } of writes) {
-      const url = path.replace(/:[^/]+/gu, "00000000-0000-4000-8000-000000000001");
+      const url = path.replace(/:[^/]+|\*$/gu, "00000000-0000-4000-8000-000000000001");
       const body = method === "GET" || method === "HEAD" ? {} : { payload: "{" };
       const response = await app.inject({
         method,

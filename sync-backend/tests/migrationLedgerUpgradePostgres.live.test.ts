@@ -95,7 +95,7 @@ async function seedCase(client: Client) {
 }
 
 describe.skipIf(!databaseUrl)("PostgreSQL migration ledger upgrade and adoption", () => {
-  it.each([38, 40, 42, 48, 49, 50])("upgrades ledger %i through 051 and preserves existing receipts", async (from) => {
+  it.each([38, 40, 42, 48, 49, 50, 51])("upgrades ledger %i through 052 and preserves existing receipts", async (from) => {
     await withScenarioDatabase(async (url, client) => {
       await migrateThrough(url, from);
       if (from === 38) await seedCase(client);
@@ -108,12 +108,12 @@ describe.skipIf(!databaseUrl)("PostgreSQL migration ledger upgrade and adoption"
       }
       const before = await receipts(client);
 
-      await migrateThrough(url, 51);
+      await migrateThrough(url, 52);
       const after = await receipts(client);
       expect(before).toHaveLength(from);
       expect(after.slice(0, from)).toEqual(before);
       expect(after.slice(from).map(({ version }) => version))
-        .toEqual(Array.from({ length: 51 - from }, (_, index) => from + index + 1));
+        .toEqual(Array.from({ length: 52 - from }, (_, index) => from + index + 1));
       expect(await feedIndex(client)).toEqual([{ indisvalid: true, indisready: true }]);
       if (from === 38) {
         const { rows } = await client.query("SELECT count(*)::int AS count FROM public.cdl_cases WHERE sync_xid IS NULL");
@@ -123,7 +123,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL migration ledger upgrade and adoption"
         const { rows } = await client.query("SELECT email, email_cc, practice, phone, sync_xid FROM doctor_contacts");
         expect(rows).toEqual([{ email: "doctor@example.test", email_cc: "report@example.test", practice: null, phone: null, sync_xid: null }]);
       }
-      console.log(`upgrade_${from}_to_51 matched=${after.length} applied=${after.length - before.length}`);
+      console.log(`upgrade_${from}_to_52 matched=${after.length} applied=${after.length - before.length}`);
     });
   }, scenarioTimeout);
 
@@ -186,9 +186,9 @@ describe.skipIf(!databaseUrl)("PostgreSQL migration ledger upgrade and adoption"
     });
   }, scenarioTimeout);
 
-  it("rejects a 051 ledger with a release ending at 042", async () => {
+  it("rejects a 052 ledger with a release ending at 042", async () => {
     await withScenarioDatabase(async (url, client) => {
-      await migrateThrough(url, 51);
+      await migrateThrough(url, 52);
       const before = await receipts(client);
       await expect(migrateThrough(url, 42)).rejects.toMatchObject({ label: "missing_from_release", matched: 42 });
       expect(await receipts(client)).toEqual(before);

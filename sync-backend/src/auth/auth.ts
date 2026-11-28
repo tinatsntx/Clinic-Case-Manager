@@ -1,6 +1,7 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { createRemoteJWKSet, customFetch, jwtVerify } from "jose";
 import type { AppConfig } from "../config";
+import { defaultDevelopmentActorId, type StaffLinkStore, type StaffLoginScope } from "../db/staffLinks";
 import { failureMetadata } from "../observability/failureCodes";
 import { roleRank, roles, type Actor, type Role } from "../types";
 import {
@@ -11,8 +12,13 @@ import {
 } from "./caseProofSyntheticTesterIdentity";
 
 declare module "fastify" {
+  interface FastifyInstance {
+    staffLinkStore?: StaffLinkStore;
+  }
+
   interface FastifyRequest {
     actor?: Actor;
+    staffDoctorContactId?: string;
   }
 }
 
@@ -56,6 +62,7 @@ const authenticationRejectionReasons = [
   "oidc_unapproved_subject",
   "oidc_unknown_role",
   "token_auth_failed",
+  "staff_link_inactive",
 ] as const;
 
 export type AuthenticationRejectionReason = (typeof authenticationRejectionReasons)[number];
@@ -122,7 +129,7 @@ function displayNameClaim(value: unknown): string | undefined {
 
 const MAX_ACTOR_ID_LENGTH = 160;
 
-function opaqueActorId(value: unknown): string | null {
+export function opaqueActorId(value: unknown): string | null {
   if (typeof value !== "string" || !value || value.length > MAX_ACTOR_ID_LENGTH) return null;
   if (value.trim() !== value || /[\u0000-\u001f\u007f]/u.test(value)) return null;
   return value;
@@ -241,7 +248,7 @@ async function authenticateOidc(token: string, config: AppConfig): Promise<AuthR
 async function authenticateDetailed(request: FastifyRequest, config: AppConfig): Promise<AuthResult> {
   if (config.devAuthEnabled) {
     const role = normalizeRole(request.headers["x-dev-role"]) ?? "viewer";
-    const id = opaqueActorId(request.headers["x-dev-user"] ?? "local-dev-user");
+    const id = opaqueActorId(request.headers["x-dev-user"] ?? defaultDevelopmentActorId);
     if (!id) return { actor: null, reason: "invalid_actor_id" };
     return { actor: { id, role, authMode: "dev" } };
   }
@@ -271,8 +278,43 @@ async function authenticateDetailed(request: FastifyRequest, config: AppConfig):
   };
 }
 
+export function staffLoginScope(actor: Actor, config: AppConfig): StaffLoginScope {
+  return { authMode: actor.authMode, issuer: actor.authMode === "oidc" ? config.oidcIssuer! : "" };
+}
+
+export class StaffLinkAuthFailure extends Error {
+  constructor(readonly reason: "staff_link_inactive" | "database_unavailable") {
+    super(reason);
+  }
+
+  send(request: FastifyRequest, reply: FastifyReply) {
+    if (this.reason === "database_unavailable") {
+      request.log.warn(failureMetadata(this.reason));
+      return reply.code(503).send({ error: this.reason });
+    }
+    request.log.warn({ ...failureMetadata("authentication_rejected"), reason: this.reason });
+    return reply.code(403).send({ error: this.reason });
+  }
+}
+
+async function authenticateWithStaffLink(request: FastifyRequest, config: AppConfig): Promise<AuthResult> {
+  const result = await authenticateDetailed(request, config);
+  const store = request.server.staffLinkStore;
+  if (!result.actor || !store) return result;
+
+  let link;
+  try {
+    link = await store.findStaffLink(staffLoginScope(result.actor, config), result.actor.id);
+  } catch {
+    throw new StaffLinkAuthFailure("database_unavailable");
+  }
+  if (link?.active === false) throw new StaffLinkAuthFailure("staff_link_inactive");
+  request.staffDoctorContactId = link?.doctorContactId ?? undefined;
+  return result;
+}
+
 export async function authenticate(request: FastifyRequest, config: AppConfig): Promise<Actor | null> {
-  return (await authenticateDetailed(request, config)).actor;
+  return (await authenticateWithStaffLink(request, config)).actor;
 }
 
 function rejectAuthentication(request: FastifyRequest, reply: FastifyReply, config: AppConfig, reason?: AuthResult["reason"]) {
@@ -288,25 +330,27 @@ function rejectAuthentication(request: FastifyRequest, reply: FastifyReply, conf
   return reply.code(401).send(responseBody);
 }
 
-export function requireRole(config: AppConfig, minimumRole: Role) {
+function requireStaffRole(config: AppConfig, allows: (role: Role) => boolean) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
-    const { actor, reason } = await authenticateDetailed(request, config);
-    if (!actor) return rejectAuthentication(request, reply, config, reason);
-    if (roleRank[actor.role] < roleRank[minimumRole]) {
-      return reply.code(403).send({ error: "insufficient_role" });
+    let result: AuthResult;
+    try {
+      result = await authenticateWithStaffLink(request, config);
+    } catch (error) {
+      if (error instanceof StaffLinkAuthFailure) return error.send(request, reply);
+      throw error;
     }
+    const { actor, reason } = result;
+    if (!actor) return rejectAuthentication(request, reply, config, reason);
+    if (!allows(actor.role)) return reply.code(403).send({ error: "insufficient_role" });
     request.actor = actor;
   };
 }
 
+export function requireRole(config: AppConfig, minimumRole: Role) {
+  return requireStaffRole(config, (role) => roleRank[role] >= roleRank[minimumRole]);
+}
+
 export function requireAnyRole(config: AppConfig, allowedRoles: readonly Role[]) {
   const allowed = new Set<Role>(allowedRoles);
-  return async (request: FastifyRequest, reply: FastifyReply) => {
-    const { actor, reason } = await authenticateDetailed(request, config);
-    if (!actor) return rejectAuthentication(request, reply, config, reason);
-    if (!allowed.has(actor.role)) {
-      return reply.code(403).send({ error: "insufficient_role" });
-    }
-    request.actor = actor;
-  };
+  return requireStaffRole(config, (role) => allowed.has(role));
 }

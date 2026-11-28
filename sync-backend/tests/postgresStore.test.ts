@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app";
 import { testConfig } from "../src/config";
 import {
@@ -1352,6 +1352,7 @@ describe("audit routes with the PostgreSQL store", () => {
     }));
     const pool = new ScriptedPool([rows, rows, rows.slice(1), []]);
     const store = new PostgresCaseStore("postgresql://synthetic.invalid/synthetic", pool);
+    vi.spyOn(store, "findStaffLink").mockResolvedValue(null);
     const app = buildApp({ config: testConfig(), store });
     const url = `/v1/audit/cdl-cases/${recordId}`;
     const headers = { "x-dev-user": "synthetic-audit-viewer", "x-dev-role": "viewer" };

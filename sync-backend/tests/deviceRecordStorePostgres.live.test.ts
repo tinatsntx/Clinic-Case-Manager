@@ -56,7 +56,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL device-record push store", () => {
 
 
   beforeEach(async () => {
-    await pool.query("TRUNCATE patients, task_items, doctor_contacts, operational_assets, audit_events");
+    await pool.query("TRUNCATE patients, task_items, clinic_staff_links, doctor_contacts, operational_assets, audit_events");
   });
 
   function save(displayKey: string, baseSyncVersion: number, actor: { id: string; role: "operator" } = pushActor) {

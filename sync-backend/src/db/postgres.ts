@@ -10,6 +10,10 @@ import type {
 } from "../types";
 import type { LabPauseInterval, LabTaskStepTiming, LabWorkLogEnvelope } from "../validation/labWorkLog";
 import { clinicSettingsSchema, type ClinicSettingsSection, type ClinicSettingsValue } from "../validation/clinicSettings";
+import {
+  checkStaffLinkMutation, nextStaffLink, publicStaffLink, type StaffLinkEdit, type StaffLinkMutation,
+  type StaffLoginScope, type StoredStaffLink
+} from "./staffLinks";
 import type { DoctorContactEdit, DoctorContactEnvelope, DoctorContactItem } from "../validation/doctorContact";
 import type { PendingReviewBatch, PendingReviewItem, PendingReviewResolutionRequest } from "../validation/pendingReview";
 import type { PatientEnvelope } from "../validation/patient";
@@ -667,6 +671,17 @@ export function caseArchiveTransitionSql(kind: CaseArchiveTransition["kind"]): s
     )
     SELECT transitioned.*, (SELECT count(*) FROM transition_audit) AS archive_transition_audit_rows
     FROM transitioned`;
+}
+
+function staffLinkEdit(row: Record<string, unknown>): StaffLinkEdit {
+  return { active: row.active === true, doctorContactId: row.doctor_contact_id == null ? null : String(row.doctor_contact_id) };
+}
+
+function rowToStaffLink(row: Record<string, unknown>): StoredStaffLink {
+  return {
+    ...staffLinkEdit(row), id: String(row.id), loginKey: String(row.login_key), version: Number(row.version),
+    updatedAt: new Date(row.updated_at as string).toISOString(), updatedBy: String(row.updated_by)
+  };
 }
 
 export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, DoctorContactAuthorityStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore, ClinicSettingsStore, DeviceRecordPushStore {
@@ -1543,6 +1558,65 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
       await this.insertAudit(connection, audit);
       return edit ? { status: "updated", item: rowToDoctorContactItem(rows[0]) }
         : { status: "deleted", item: rowToDoctorContactTombstone(rows[0]) };
+    });
+  }
+
+  async findStaffLink(scope: StaffLoginScope, loginKey: string): Promise<StaffLinkEdit | null> {
+    const { rows } = await this.pool.query(
+      "SELECT active, doctor_contact_id FROM clinic_staff_links WHERE auth_mode = $1 AND issuer = $2 AND login_key = $3",
+      [scope.authMode, scope.issuer, loginKey]
+    );
+    return rows[0] ? staffLinkEdit(rows[0]) : null;
+  }
+
+  async findStaffLinkedDoctor(doctorContactId: string) {
+    const { rows } = await this.pool.query(
+      "SELECT doctor_display_name FROM doctor_contacts WHERE stable_id = $1 AND deleted_at IS NULL", [doctorContactId]
+    );
+    return rows[0] ? { doctorContactId, name: String(rows[0].doctor_display_name) } : null;
+  }
+
+  async listStaffLinks(scope: StaffLoginScope) {
+    const { rows } = await this.pool.query(
+      "SELECT * FROM clinic_staff_links WHERE auth_mode = $1 AND issuer = $2 ORDER BY login_key",
+      [scope.authMode, scope.issuer]
+    );
+    return rows.map((row) => publicStaffLink(rowToStaffLink(row)));
+  }
+
+  async mutateStaffLink(
+    scope: StaffLoginScope, loginKey: string, version: number, actor: Actor, edit: StaffLinkEdit
+  ): Promise<StaffLinkMutation> {
+    return this.withTransaction(async (connection) => {
+      await connection.query("SET LOCAL lock_timeout = '5s'");
+      // Serialize link mutations across admins and across absent as well as existing rows.
+      // Ordinary indexed authentication reads can continue during this lock.
+      await connection.query("LOCK TABLE clinic_staff_links IN SHARE ROW EXCLUSIVE MODE");
+      const { rows } = await connection.query(
+        "SELECT * FROM clinic_staff_links WHERE auth_mode = $1 AND issuer = $2 AND login_key = ANY($3::text[])",
+        [scope.authMode, scope.issuer, [loginKey, actor.id]]
+      );
+      const links = rows.map(rowToStaffLink);
+      const current = links.find((link) => link.loginKey === loginKey);
+      const actingLink = links.find((link) => link.loginKey === actor.id);
+      const conflict = checkStaffLinkMutation(scope, loginKey, version, actor, edit, current, actingLink);
+      if (conflict) return conflict;
+      if (edit.doctorContactId !== null) {
+        const contact = await connection.query("SELECT 1 FROM doctor_contacts WHERE stable_id = $1 FOR KEY SHARE", [edit.doctorContactId]);
+        if (!contact.rows.length) return { status: "invalid_doctor_contact" };
+      }
+      const { status, item, audit } = nextStaffLink(loginKey, edit, actor, current);
+      await connection.query(
+        `INSERT INTO clinic_staff_links (id, auth_mode, issuer, login_key, doctor_contact_id, active, version, updated_at, updated_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         ON CONFLICT (auth_mode, issuer, login_key) DO UPDATE SET
+           doctor_contact_id = EXCLUDED.doctor_contact_id, active = EXCLUDED.active, version = EXCLUDED.version,
+           updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by`,
+        [item.id, scope.authMode, scope.issuer, loginKey, item.doctorContactId, item.active,
+          item.version, item.updatedAt, item.updatedBy]
+      );
+      await this.insertAudit(connection, audit);
+      return { status, item: publicStaffLink(item) };
     });
   }
 

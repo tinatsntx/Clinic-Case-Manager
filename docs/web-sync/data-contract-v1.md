@@ -14,7 +14,31 @@ This contract does not require immediate SwiftData schema changes. Contract-only
 
 ## Authenticated Identity
 
-`GET /v1/me` returns the authenticated actor's `id`, `role`, `authMode` and `email` when available. An OIDC response may also contain `displayName`, taken from the verified `name` claim by default. Set `OIDC_DISPLAY_NAME_CLAIM` to select a different staff name claim. The server trims the name and omits it when it is absent, empty, longer than 120 characters or contains control characters. Token and development authentication omit `displayName`, and so does the CaseProof synthetic tester host, whose client accepts an exact identity key set. The response contains only actor identity fields.
+`GET /v1/me` returns the authenticated actor's `id`, `role`, `authMode` and `email` when available. An OIDC response may also contain `displayName`, taken from the verified `name` claim by default. Set `OIDC_DISPLAY_NAME_CLAIM` to select a different staff name claim. The server trims the name and omits it when it is absent, empty, longer than 120 characters or contains control characters. Token and development authentication omit `displayName`, and so does the CaseProof synthetic tester host, whose client accepts an exact identity key set.
+
+Clinic `/v1/me` may also return `linkedDoctor: { doctorContactId, name }` when an active link resolves to a doctor contact that has not been deleted. Clients can treat the field as optional. The CaseProof synthetic tester host keeps its exact response key set.
+
+## Staff Links
+
+Migration 052 adds `clinic_staff_links`. A login key is the opaque actor `id` from `/v1/me`, scoped by auth mode and, for OIDC, the configured issuer. Each row has an optional doctor contact reference, an active flag, a version (starting at 1), and update time and actor fields. An unlinked login keeps its existing access. An explicitly inactive link returns HTTP 403 with `staff_link_inactive` on the next authenticated request, including sync pull and push. If the link lookup fails, authentication returns HTTP 503 with `database_unavailable`. Health and readiness remain public.
+
+`GET /v1/staff-links` lists links in the signed-in admin's auth scope as `{ staffLinks: [...] }`. `PUT /v1/staff-links/:loginKey` accepts exactly `{ doctorContactId, active }`: a doctor-contact UUID or `null`, and a boolean. URL-encode the actor ID as the login key. Links expose `loginKey`, `doctorContactId`, `active`, `version`, `updatedAt`, and `updatedBy`.
+
+| Result | HTTP | Error or response |
+| --- | --- | --- |
+| List | 200 | Staff links in the current auth scope |
+| Create with `If-Match: "0"` | 201 | Link and version ETag |
+| Update with the current quoted version | 200 | Link and version ETag |
+| Missing or invalid precondition | 428 or 400 | `precondition_required` or `invalid_if_match` |
+| Invalid login key, body or unknown contact | 400 | `invalid_params`, `invalid_body` or `invalid_doctor_contact` |
+| Version mismatch | 409 | `version_conflict` with `currentVersion` (0 for an absent link) |
+| Writes paused | 503 | `writes_paused` |
+| Non-admin | 403 | `insufficient_role` |
+| Self-deactivation, an admin concurrently deactivated by another request, or deactivation of the token or default development login | 409 | `self_deactivation`, `last_active_admin` or `protected_login` |
+
+Roles come from verified authentication. A staff-link writer must still be an active admin when the serialized mutation runs. This leaves the acting admin able to sign in after any permitted mutation, even when the admin has no link. The configured token login and the default development login can be linked. Every successful mutation records its audit event in the same transaction and lists only changed field names in audit details.
+
+All staff can view all cases. Operators and admins can edit, receive and send to rework. Viewers have read access. The doctor link selects the default “My cases” filter. Coverage grants are deferred.
 
 ## API Envelope
 

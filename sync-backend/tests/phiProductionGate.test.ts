@@ -1085,7 +1085,7 @@ describe("PHI production resource gate: owner data-classification option", () =>
     const { formatReport } = await loadGate();
     const passing = await run();
     expect(passing.dataClassification).toEqual({ mode: "strict_phi", recordValid: false });
-    // The complete strict report, byte for byte as before the option existed (values taken from the fixture).
+    // The strict report includes the pause status and omits the owner-determination block.
     const fixture = validEnv();
     const host = (name: keyof typeof fixture) => new URL(fixture[name] as string).hostname;
     expect(formatReport(passing)).toBe(
@@ -1103,6 +1103,7 @@ describe("PHI production resource gate: owner data-classification option", () =>
         `- CORS host: ${host("PHI_CORS_ORIGIN")}`,
         `- Entra callback host: ${host("PHI_ENTRA_REDIRECT_URI")}`,
         "",
+        "WRITES_PAUSED is off.",
         "No secrets were printed.",
         ""
       ].join("\n")

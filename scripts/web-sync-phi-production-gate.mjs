@@ -954,8 +954,6 @@ export function formatReport(result) {
   const lines = ["PHI Production Resource Gate"];
   lines.push(`Status: ${result.ok ? "PASS" : "FAIL"}`);
 
-  lines.push("WRITES_PAUSED is " + result.writesPauseStatus + ".");
-
   if (result.dataClassification?.mode === DATA_CLASSIFICATION_OWNER_NOT_PHI) {
     const determination = OWNER_DATA_CLASSIFICATION_DETERMINATION;
     lines.push("");
@@ -1003,6 +1001,7 @@ export function formatReport(result) {
   }
 
   lines.push("");
+  lines.push("WRITES_PAUSED is " + result.writesPauseStatus + ".");
   lines.push("No secrets were printed.");
   return `${redactSensitive(lines.join("\n"))}\n`;
 }

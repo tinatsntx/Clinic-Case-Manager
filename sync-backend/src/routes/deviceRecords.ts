@@ -126,6 +126,7 @@ export function registerDeviceRecordRoutes(
   const patientService = new PatientService(store);
   const taskItemService = new TaskItemService(store);
   const pushService = supportsVersionCheckedPush(store) ? new DeviceRecordPushService(store) : null;
+  const pushContract = pushService ? "version-checked-v1" : undefined;
 
   function pushErrorHandler(error: { code?: string }, request: FastifyRequest, reply: FastifyReply) {
     if (error.code === "FST_ERR_CTP_INVALID_JSON_BODY" || error.code === "FST_ERR_CTP_EMPTY_JSON_BODY") {
@@ -169,7 +170,7 @@ export function registerDeviceRecordRoutes(
     },
     async (_request, reply) => {
       const contacts = await store.listDoctorContacts(false);
-      return reply.send({ doctorContacts: contacts });
+      return reply.send({ doctorContacts: contacts, pushContract: store.getDoctorContact ? pushContract : undefined });
     }
   );
 
@@ -323,10 +324,10 @@ export function registerDeviceRecordRoutes(
     async (_request, reply) => {
       const patients = await store.listPatients(false);
       if (patients.length > 0 || typeof auditWriter?.listCases !== "function") {
-        return reply.send({ patients });
+        return reply.send({ patients, pushContract });
       }
       const caseDerivedPatients = derivePatientsFromCases(await auditWriter.listCases(false));
-      return reply.send({ patients: caseDerivedPatients });
+      return reply.send({ patients: caseDerivedPatients, pushContract });
     }
   );
 
@@ -469,7 +470,7 @@ export function registerDeviceRecordRoutes(
     },
     async (_request, reply) => {
       const taskItems = await store.listTaskItems(false);
-      return reply.send({ taskItems });
+      return reply.send({ taskItems, pushContract });
     }
   );
 
@@ -613,7 +614,7 @@ export function registerDeviceRecordRoutes(
     },
     async (_request, reply) => {
       const operationalAssets = await store.listOperationalAssets(false);
-      return reply.send({ operationalAssets });
+      return reply.send({ operationalAssets, pushContract: store.getOperationalAsset ? pushContract : undefined });
     }
   );
 }

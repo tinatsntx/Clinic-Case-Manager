@@ -82,7 +82,9 @@ A successful batch response includes `{upserted, accepted[], conflicts[], reject
 - `duplicate_stable_id` rejects the second and later occurrences of the same `stableId` within the batch, regardless of the first item's outcome.
 - `unknown_base_version` rejects a nonzero base for a missing row, following the CDL push precedent in `cdlCaseSyncService.ts`. Under the integration-owner decision from the 2026-11-28 BE-04 round-2 review, reconcile by clearing the record's stored base and doing a full pull. Re-push at base 0 only if the server still has no row and there is nothing to review. Otherwise hold the record for review.
 
-The presence of the `accepted` key signals version-checked push capability. If it is missing, the phone treats the server as legacy, retains queued edits and stops pushing device records. Device-record push stays off until IP-08. New clients surface per-item conflicts for resolution.
+A client must see the top-level field `"pushContract": "version-checked-v1"` on a successful list read for that record type in the same sync run before pushing that type. The list endpoints are `GET /v1/sync/patients`, `GET /v1/sync/task-items`, `GET /v1/sync/operational-assets` and `GET /v1/sync/doctor-contacts`. The marker is present when the corresponding push is version-checked, including on the case-derived patient list, which uses the same patient push route. Older servers never send this field and may upsert unconditionally. If the marker is absent or the value is unrecognized, the client must retain queued edits and must not push that type.
+
+The presence of the `accepted` key confirms the version-checked response shape after a push. If it is missing, the phone retains queued edits and stops pushing device records. Device-record push stays off until IP-08. New clients surface per-item conflicts for resolution.
 
 The record update and its audit event commit atomically. Audit events carry metadata only (action, stable ID, actor ID and role, source, timestamp and changed-field names). Conflict audit and responses carry redacted metadata and field names only. They never echo record values, contact details or patient data.
 

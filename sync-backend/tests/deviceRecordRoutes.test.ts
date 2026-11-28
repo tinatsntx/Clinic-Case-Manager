@@ -195,6 +195,7 @@ describe("doctor contact sync routes (enabled)", () => {
     });
     expect(response.statusCode).toBe(200);
     expect(response.json().doctorContacts).toHaveLength(1);
+    expect(response.json().pushContract).toBe("version-checked-v1");
   });
 
   it("rejects a batch missing doctorContacts field with 400", async () => {
@@ -629,6 +630,7 @@ describe("patient sync routes (enabled)", () => {
     const response = await app.inject({ method: "GET", url: "/v1/sync/patients", headers: viewerHeaders });
     expect(response.statusCode).toBe(200);
     expect(response.json().patients).toHaveLength(1);
+    expect(response.json().pushContract).toBe("version-checked-v1");
   });
 
   it("derives patient rows from synced CDL cases when the patient table is empty", async () => {
@@ -647,6 +649,7 @@ describe("patient sync routes (enabled)", () => {
     expect(patients[0].record.riskLevel).toBe("low");
     expect(patients[0].sync.syncVersion).toBe(0);
     expect(patients[0].sync.updateSource).toBe("backend-import");
+    expect(response.json().pushContract).toBe("version-checked-v1");
     expect(patients[0].sync.lastSyncedAt).toBeNull();
     expect(patients[0].sync.sourceDeviceId).toBeNull();
     expect(patients[0].sync.conflict).toBeNull();
@@ -839,6 +842,7 @@ describe("task-item sync routes (enabled)", () => {
     const response = await app.inject({ method: "GET", url: "/v1/sync/task-items", headers: viewerHeaders });
     expect(response.statusCode).toBe(200);
     expect(response.json().taskItems).toHaveLength(1);
+    expect(response.json().pushContract).toBe("version-checked-v1");
   });
 
   it("rejects a task-item batch with excluded field title with 400", async () => {
@@ -1026,6 +1030,7 @@ describe("operational-asset sync routes (enabled)", () => {
     });
     expect(response.statusCode).toBe(200);
     expect(response.json().operationalAssets).toHaveLength(1);
+    expect(response.json().pushContract).toBe("version-checked-v1");
   });
 
   it("rejects an operational-asset batch with excluded field notes with 400", async () => {

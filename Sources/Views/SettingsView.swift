@@ -377,17 +377,19 @@ struct SettingsView: View {
             NavigationLink(value: SettingsRoute.storageBackup) {
                 SettingsDirectoryRow(route: .storageBackup, detail: casePhotoStorageLocation.title)
             }
-            NavigationLink(value: SettingsRoute.improvement) {
-                SettingsDirectoryRow(route: .improvement, detail: { () -> String in
-                    // Cheap flag read (no queue encoding); an unreadable queue is not reported as "Collection off".
-                    switch ImprovementEventOutbox.shared.collectionState() {
-                    case .on: return "Local collection on"
-                    case .off: return "Collection off"
-                    case .storageUnavailable: return "Queue temporarily unavailable"
-                    case .unreadableByThisVersion: return "Queue kept; update app to read it"
-                    case .pausedForStorage: return "Paused: queue full; upload to resume"
-                    }
-                }())
+            if syncSettings.staffVisibility.showsEngineering {
+                NavigationLink(value: SettingsRoute.improvement) {
+                    SettingsDirectoryRow(route: .improvement, detail: { () -> String in
+                        // Cheap flag read (no queue encoding); an unreadable queue is not reported as "Collection off".
+                        switch ImprovementEventOutbox.shared.collectionState() {
+                        case .on: return "Local collection on"
+                        case .off: return "Collection off"
+                        case .storageUnavailable: return "Queue temporarily unavailable"
+                        case .unreadableByThisVersion: return "Queue kept; update app to read it"
+                        case .pausedForStorage: return "Paused: queue full; upload to resume"
+                        }
+                    }())
+                }
             }
             NavigationLink(value: SettingsRoute.about) {
                 SettingsDirectoryRow(route: .about, detail: appVersionLine)
@@ -398,8 +400,10 @@ struct SettingsView: View {
     @ViewBuilder
     private func settingsDestination(for route: SettingsRoute) -> some View {
         if route == .improvement {
-            ImprovementSettingsView()
-                .clinicScreenSurface()
+            if syncSettings.staffVisibility.showsEngineering {
+                ImprovementSettingsView()
+                    .clinicScreenSurface()
+            }
         } else {
             Form {
                 settingsSections(for: route)
@@ -414,8 +418,10 @@ struct SettingsView: View {
     private func settingsSections(for route: SettingsRoute) -> some View {
         switch route {
         case .syncImport:
-            googleSheetsWebhookSection
-            aiOCRAssistSection
+            if syncSettings.staffVisibility.showsEngineering {
+                googleSheetsWebhookSection
+                aiOCRAssistSection
+            }
             webSyncSection
         case .labReports:
             auditSection

@@ -92,9 +92,11 @@ struct RootView: View {
                         .tabItem { Label("Tasks", systemImage: "checklist") }
                         .tag(RootTab.tasks)
 
-                    AgentView(agent: agent)
-                        .tabItem { Label("Agent", systemImage: "sparkles") }
-                        .tag(RootTab.agent)
+                    if webSyncSettings.staffVisibility.showsEngineering {
+                        AgentView(agent: agent)
+                            .tabItem { Label("Agent", systemImage: "sparkles") }
+                            .tag(RootTab.agent)
+                    }
 
                     SettingsView()
                         .tabItem { Label("Settings", systemImage: "gearshape") }
@@ -155,6 +157,11 @@ struct RootView: View {
         }
         .onChange(of: webSyncSettings.signedInIdentity) { _, _ in
             scheduleAutomaticBenchPauseRefresh(delay: 1)
+        }
+        .onChange(of: webSyncSettings.staffVisibility) { _, visibility in
+            if !visibility.showsEngineering, selectedTab == .agent {
+                selectedTab = .home
+            }
         }
         .onChange(of: selectedTab) { _, _ in
             AppHaptics.selection()

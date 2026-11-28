@@ -99,6 +99,7 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertFalse(local.requiresSignInForCaseAndLabEditing)
         XCTAssertEqual(local.caseAndLabEditor, CaseLabAuditActor(id: nil, name: CDLCaseAuditService.actorName))
         XCTAssertNil(local.caseAndLabEditingDeniedMessage)
+        XCTAssertEqual(local.staffVisibility, .engineering)
     }
 
     func testColdStartOfflineRetainsAttributionFromRefreshableOIDCSession() async throws {
@@ -128,6 +129,7 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         let expected = CaseLabAuditActor(id: "sample-staff", name: "staff@example.invalid")
         XCTAssertEqual(initial.caseAndLabEditor, expected)
         XCTAssertTrue(initial.canDeleteCDLCase)
+        XCTAssertEqual(initial.staffVisibility, .engineering)
         initial.setCompleteSnapshotSyncApproved(false)
 
         now = session.expiresAt.addingTimeInterval(1)
@@ -136,8 +138,10 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         let relaunched = loadSettings(httpClient: offline)
         XCTAssertEqual(relaunched.caseAndLabEditor, expected)
         XCTAssertFalse(relaunched.canDeleteCDLCase)
+        XCTAssertEqual(relaunched.staffVisibility, .staff)
         await relaunched.refreshArchiveRole(force: true)
         XCTAssertEqual(relaunched.caseAndLabEditor, expected)
+        XCTAssertEqual(relaunched.staffVisibility, .staff)
         XCTAssertEqual(authenticator.refreshTokens, ["fictional-refresh"])
         XCTAssertTrue(offline.requests.isEmpty)
 
@@ -363,20 +367,25 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         await observer.refreshArchiveRole()
         let scope = observer.archiveRoleScope
         XCTAssertTrue(observer.canDeleteCDLCase)
+        XCTAssertEqual(observer.staffVisibility, .engineering)
         now = session.expiresAt.addingTimeInterval(1)
 
         XCTAssertTrue(observer.canDeleteCDLCase)
+        XCTAssertEqual(observer.staffVisibility, .staff)
         let freshToken = try await writer.validAccessTokenForSync()
 
         XCTAssertEqual(freshToken, authenticator.refreshedSession.accessToken)
         XCTAssertEqual(observer.bearerToken, freshToken)
         XCTAssertEqual(observer.archiveRoleScope, scope)
         XCTAssertTrue(observer.canDeleteCDLCase)
+        XCTAssertEqual(observer.staffVisibility, .staff)
         XCTAssertEqual(httpClient.requests.count, 1)
     }
 
-    func testArchiveRoleRetriesSameScopeAndForegroundCheckDetectsDemotion() async {
+    func testArchiveRoleRetriesSameScopeAndForegroundCheckDetectsDemotion() async throws {
         let httpClient = MemoryWebCDLSyncHTTPClient(responses: [
+            (503, "{}"),
+            (200, #"{"id":"synthetic-staff","role":"admin","authMode":"token"}"#),
             (503, "{}"),
             (200, #"{"id":"synthetic-staff","role":"admin","authMode":"token"}"#),
             (200, #"{"id":"synthetic-staff","role":"operator","authMode":"token"}"#)
@@ -390,19 +399,30 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
             now: { now }
         )
         settings.accountIdentifier = "synthetic-staff"
+        try settings.saveSettings()
 
         await settings.refreshArchiveRole()
         XCTAssertFalse(settings.canDeleteCDLCase)
         XCTAssertTrue(settings.caseDeletionDeniedMessage?.contains("verify") == true)
+        XCTAssertEqual(settings.staffVisibility, .staff)
 
         now.addTimeInterval(31)
         await settings.refreshArchiveRole()
         XCTAssertTrue(settings.canDeleteCDLCase)
         XCTAssertNil(settings.caseDeletionDeniedMessage)
+        XCTAssertEqual(settings.staffVisibility, .engineering)
 
         await settings.refreshArchiveRole(force: true)
-        XCTAssertEqual(httpClient.requests.count, 3)
+        XCTAssertEqual(settings.staffVisibility, .staff)
+        XCTAssertEqual(settings.signedInIdentity?.id, "synthetic-staff")
+
+        await settings.refreshArchiveRole(force: true)
+        XCTAssertEqual(settings.staffVisibility, .engineering)
+
+        await settings.refreshArchiveRole(force: true)
+        XCTAssertEqual(httpClient.requests.count, 5)
         XCTAssertFalse(settings.canDeleteCDLCase)
+        XCTAssertEqual(settings.staffVisibility, .staff)
         XCTAssertEqual(settings.caseDeletionDeniedMessage, "Only sync admins can delete cases on this iPhone.")
     }
 

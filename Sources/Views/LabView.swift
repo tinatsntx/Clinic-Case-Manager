@@ -513,6 +513,7 @@ struct LabView: View {
 }
 
 private struct QuickLogSection: View {
+    @ObservedObject private var syncSettings = WebCDLSyncConnectionSettings.shared
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
     @Query(sort: [SortDescriptor(\LabWorkLog.receivedAt, order: .reverse), SortDescriptor(\LabWorkLog.updatedAt, order: .reverse)]) private var labRows: [LabWorkLog]
@@ -659,7 +660,9 @@ private struct QuickLogSection: View {
                 }
             }
 
-            if let scanDiagnostics { LabCaseCardScanDetailsView(diagnostics: scanDiagnostics) }
+            if syncSettings.staffVisibility.showsEngineering, let scanDiagnostics {
+                LabCaseCardScanDetailsView(diagnostics: scanDiagnostics)
+            }
 
             LabPanColorPicker(selection: panColorSelectionBinding, message: casePanColorDetectionMessage, isWarning: casePanColorDetectionIsWarning, isDetecting: isDetectingPanColor, suggestion: scanSuggestions.panColor)
 
@@ -1730,6 +1733,7 @@ private struct LabWorkRowView: View {
 }
 
 private struct LabWorkDetailView: View {
+    @ObservedObject private var syncSettings = WebCDLSyncConnectionSettings.shared
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
     @Query(sort: [SortDescriptor(\LabWorkLog.receivedAt, order: .reverse), SortDescriptor(\LabWorkLog.updatedAt, order: .reverse)]) private var labRows: [LabWorkLog]
@@ -1908,7 +1912,9 @@ private struct LabWorkDetailView: View {
                 }
             }
 
-            if let scanDiagnostics { LabCaseCardScanDetailsView(diagnostics: scanDiagnostics) }
+            if syncSettings.staffVisibility.showsEngineering, let scanDiagnostics {
+                LabCaseCardScanDetailsView(diagnostics: scanDiagnostics)
+            }
 
             Section("Details") {
                 LabPanColorPicker(selection: panColorSelectionBinding, message: casePanColorDetectionMessage, isWarning: casePanColorDetectionIsWarning, isDetecting: isDetectingPanColor, suggestion: scanSuggestions.panColor)

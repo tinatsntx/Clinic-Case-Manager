@@ -3091,6 +3091,8 @@ struct ReceiveCDLCaseSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @ObservedObject private var syncSettings = WebCDLSyncConnectionSettings.shared
+    @AppStorage("debug.receiveBarcodeCapture") private var scanDebugFlag = false
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var queriedRows: [CDLCaseLog]
 
     @State private var sessionReceipts: [UUID: CDLCaseReceiveService.SavedReturn] = [:]
@@ -3117,7 +3119,9 @@ struct ReceiveCDLCaseSheet: View {
     @FocusState private var focusedField: ReceiveFocusField?
 
     private var hasReceivePhoto: Bool { proofImage != nil }
-    private var scanDebugEnabled: Bool { UserDefaults.standard.bool(forKey: "debug.receiveBarcodeCapture") }
+    private var scanDebugEnabled: Bool {
+        scanDebugFlag && syncSettings.staffVisibility.showsEngineering
+    }
 
     private var rows: [CDLCaseLog] {
         // The next scan can arrive before the query refreshes after a component receipt.

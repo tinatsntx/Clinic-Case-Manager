@@ -8,6 +8,11 @@ struct WebCDLSyncSettingsView: View {
     @Environment(\.openURL) private var openURL
     @StateObject private var settings: WebCDLSyncConnectionSettings
     @State private var statusMessage: String?
+    @State private var signInResult: (message: String, isError: Bool)?
+    // Keep unsaved connection edits from changing the phone's verified scope.
+    @State private var backendURLEdit: String?
+    @State private var accountEdit: String?
+    @State private var tokenEdit: String?
     @State private var supportReference: WebCDLSyncSupportReference?
     @State private var statusIsError = false
     @State private var isRunningManualSync = false
@@ -32,6 +37,12 @@ struct WebCDLSyncSettingsView: View {
         _settings = StateObject(wrappedValue: settings)
     }
 
+    private var showsEngineering: Bool { settings.staffVisibility.showsEngineering }
+
+    private var hasConnectionEdits: Bool {
+        backendURLEdit != nil || accountEdit != nil || tokenEdit != nil
+    }
+
     private var canRunManualSync: Bool {
         canPreviewManualSync && settings.completeSnapshotSyncApproved
     }
@@ -41,7 +52,7 @@ struct WebCDLSyncSettingsView: View {
     }
 
     private var canPreviewManualSync: Bool {
-        settings.syncFeatureEnabled && !settings.isPaused && settings.hasStoredToken
+        settings.syncFeatureEnabled && !settings.isPaused && settings.hasStoredToken && !hasConnectionEdits
     }
 
     private var isRunningAnySync: Bool {
@@ -142,25 +153,31 @@ struct WebCDLSyncSettingsView: View {
                         .foregroundStyle(statusTint)
                 }
 
-                Text(settings.statusDetail)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                if showsEngineering {
+                    Text(settings.statusDetail)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
 
-                Text("This is the live two-way sync path for CDL case updates. The backup upload screen is a separate one-time import tool, not ongoing sync.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    Text("This is the live two-way sync path for CDL case updates. The backup upload screen is a separate one-time import tool, not ongoing sync.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
 
-                Text(liveReadinessHint)
-                    .font(.caption2)
-                    .foregroundStyle(settings.completeSnapshotSyncApproved && !settings.isPaused ? ClinicVAColor.statusCompleted : ClinicVAColor.statusDueSoon)
+                    Text(liveReadinessHint)
+                        .font(.caption2)
+                        .foregroundStyle(settings.completeSnapshotSyncApproved && !settings.isPaused ? ClinicVAColor.statusCompleted : ClinicVAColor.statusDueSoon)
 
-                if let supportReference {
-                    Button {
-                        UIPasteboard.general.string = supportReference.copyText
-                    } label: {
-                        Label(supportReference.label, systemImage: "doc.on.doc")
+                    if let supportReference {
+                        Button {
+                            UIPasteboard.general.string = supportReference.copyText
+                        } label: {
+                            Label(supportReference.label, systemImage: "doc.on.doc")
+                        }
+                        .accessibilityHint("Copies the full support reference and any failure code.")
                     }
-                    .accessibilityHint("Copies the full support reference and any failure code.")
+                } else if !settings.hasStoredToken {
+                    Text("Sign in with Microsoft Entra to connect this iPhone.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
 
                 if let tokenStorageMessage = settings.tokenStorageMessage {
@@ -170,161 +187,169 @@ struct WebCDLSyncSettingsView: View {
                 }
             }
 
-            Section("Connection") {
-                TextField("Backend API URL", text: $settings.backendURL)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-
-                if settings.hasRefreshableOIDCSession {
-                    LabeledContent("Microsoft sync session") {
-                        Text("Signed in")
-                            .foregroundStyle(ClinicVAColor.statusCompleted)
-                    }
-
-                    Text("The backend-verified account scope and refreshable Microsoft Entra session are saved privately in iOS. Use Disconnect and Clear Local Sync State to remove them.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                } else {
-                    TextField("Local account label", text: $settings.accountIdentifier)
+            if showsEngineering {
+                Section("Connection") {
+                    TextField("Backend API URL", text: Binding(
+                        get: { backendURLEdit ?? settings.backendURL }, set: { backendURLEdit = $0 }
+                    ))
+                        .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
 
-                    SecureField("Session token", text: $settings.bearerToken)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                    if settings.hasRefreshableOIDCSession {
+                        LabeledContent("Microsoft sync session") {
+                            Text("Signed in")
+                                .foregroundStyle(ClinicVAColor.statusCompleted)
+                        }
 
-                    Text("Manual token entry is an advanced pilot fallback. Microsoft Entra sign-in is preferred for live sync.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-
-                Toggle("Pause sync on this iPhone", isOn: pauseBinding)
-
-                Text("Microsoft Entra access and refresh tokens are stored in the iOS Keychain.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("Sync target approval") {
-                Toggle("Approve this iPhone for this backend", isOn: Binding(
-                    get: { settings.completeSnapshotSyncApproved },
-                    set: {
-                        settings.setCompleteSnapshotSyncApproved($0)
-                        refreshSyncStatus()
-                    }
-                ))
-                    .disabled(!settings.syncFeatureEnabled || isRunningAnySync || !settings.canChangeCompleteSnapshotSyncApproval)
-
-                Text("Sync Now and Foreground Auto-Sync can scan this iPhone's CDL cases, upload only pending sync changes, and use the complete local set only to detect archives. Background Web Refresh is pull-only; Background Upload Pending Changes can only send already tracked, due retry ledger changes after a successful manual or foreground sync baseline. Approve only for a synthetic rehearsal phone or a separately signed-off PHI production backend.")
-                    .font(.caption2)
-                    .foregroundStyle(ClinicVAColor.statusDueSoon)
-
-                Text("Preview Sync can run without this approval because it counts prepared local changes without pushing local case payloads.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-
-                Text(syncTargetApprovalHint)
-                    .font(.caption2)
-                    .foregroundStyle(settings.completeSnapshotSyncApproved ? ClinicVAColor.statusCompleted : ClinicVAColor.statusDueSoon)
-            }
-
-            Section("Foreground Auto-Sync") {
-                Toggle("Foreground Auto-Sync", isOn: foregroundAutoSyncBinding)
-                    .disabled(!settings.syncFeatureEnabled || isRunningAnySync)
-
-                Text("When enabled, the app keeps syncing while it is open: it uploads changed CDL cases in batches and checks for web changes every minute after the first approved sync.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-
-                if settings.foregroundAutoSyncEnabled {
-                    Text("Pending local changes: \(storedPendingLocalChangeCount).")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-
-                    Text("Waiting to retry: \(storedRetrySnapshot.retriablePending).")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-
-                    if storedRetrySnapshot.nonRetriablePending > 0 {
-                        Text("Needs review before retry: \(storedRetrySnapshot.nonRetriablePending).")
+                        Text("The backend-verified account scope and refreshable Microsoft Entra session are saved privately in iOS. Use Disconnect and Clear Local Sync State to remove them.")
                             .font(.caption2)
-                            .foregroundStyle(ClinicVAColor.statusDueSoon)
-                    }
+                            .foregroundStyle(.secondary)
+                    } else {
+                        TextField("Local account label", text: Binding(
+                            get: { accountEdit ?? settings.accountIdentifier }, set: { accountEdit = $0 }
+                        ))
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
 
-                    if let nextRetryAt = storedRetrySnapshot.nextRetryAt {
-                        Text("Next retry: \(formattedForegroundDate(nextRetryAt)).")
+                        SecureField("Session token", text: Binding(
+                            get: { tokenEdit ?? settings.bearerToken }, set: { tokenEdit = $0 }
+                        ))
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+
+                        Text("Manual token entry is an advanced pilot fallback. Microsoft Entra sign-in is preferred for live sync.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
 
-                    if let lastRetryReason = storedRetrySnapshot.lastRetryReason {
-                        Text("Last retry reason: \(friendlyRetryReason(lastRetryReason)).")
+                    Toggle("Pause sync on this iPhone", isOn: pauseBinding)
+
+                    Text("Microsoft Entra access and refresh tokens are stored in the iOS Keychain.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("Sync target approval") {
+                    Toggle("Approve this iPhone for this backend", isOn: Binding(
+                        get: { settings.completeSnapshotSyncApproved },
+                        set: {
+                            settings.setCompleteSnapshotSyncApproved($0)
+                            refreshSyncStatus()
+                        }
+                    ))
+                        .disabled(!settings.syncFeatureEnabled || isRunningAnySync || !settings.canChangeCompleteSnapshotSyncApproval)
+
+                    Text("Sync Now and Foreground Auto-Sync can scan this iPhone's CDL cases, upload only pending sync changes, and use the complete local set only to detect archives. Background Web Refresh is pull-only; Background Upload Pending Changes can only send already tracked, due retry ledger changes after a successful manual or foreground sync baseline. Approve only for a synthetic rehearsal phone or a separately signed-off PHI production backend.")
+                        .font(.caption2)
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
+
+                    Text("Preview Sync can run without this approval because it counts prepared local changes without pushing local case payloads.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+
+                    Text(syncTargetApprovalHint)
+                        .font(.caption2)
+                        .foregroundStyle(settings.completeSnapshotSyncApproved ? ClinicVAColor.statusCompleted : ClinicVAColor.statusDueSoon)
+                }
+
+                Section("Foreground Auto-Sync") {
+                    Toggle("Foreground Auto-Sync", isOn: foregroundAutoSyncBinding)
+                        .disabled(!settings.syncFeatureEnabled || isRunningAnySync)
+
+                    Text("When enabled, the app keeps syncing while it is open: it uploads changed CDL cases in batches and checks for web changes every minute after the first approved sync.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+
+                    if settings.foregroundAutoSyncEnabled {
+                        Text("Pending local changes: \(storedPendingLocalChangeCount).")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+
+                        Text("Waiting to retry: \(storedRetrySnapshot.retriablePending).")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+
+                        if storedRetrySnapshot.nonRetriablePending > 0 {
+                            Text("Needs review before retry: \(storedRetrySnapshot.nonRetriablePending).")
+                                .font(.caption2)
+                                .foregroundStyle(ClinicVAColor.statusDueSoon)
+                        }
+
+                        if let nextRetryAt = storedRetrySnapshot.nextRetryAt {
+                            Text("Next retry: \(formattedForegroundDate(nextRetryAt)).")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        if let lastRetryReason = storedRetrySnapshot.lastRetryReason {
+                            Text("Last retry reason: \(friendlyRetryReason(lastRetryReason)).")
+                                .font(.caption2)
+                                .foregroundStyle(ClinicVAColor.statusDueSoon)
+                        }
+
+                        Text("Auto-sync still requires Microsoft sign-in or a saved session token, this iPhone resumed, target approval, and the backend sync API enabled. It retries safe validation reviews automatically; only true tied or unsafe review items remain manual.")
                             .font(.caption2)
                             .foregroundStyle(ClinicVAColor.statusDueSoon)
+                    } else {
+                        Text("Off. Manual Sync Now remains available when the existing safety gates are satisfied.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
-
-                    Text("Auto-sync still requires Microsoft sign-in or a saved session token, this iPhone resumed, target approval, and the backend sync API enabled. It retries safe validation reviews automatically; only true tied or unsafe review items remain manual.")
-                        .font(.caption2)
-                        .foregroundStyle(ClinicVAColor.statusDueSoon)
-                } else {
-                    Text("Off. Manual Sync Now remains available when the existing safety gates are satisfied.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
                 }
-            }
 
-            Section("Background Web Refresh") {
-                Toggle("Background Web Refresh", isOn: backgroundPullRefreshBinding)
-                    .disabled(!settings.syncFeatureEnabled || isRunningAnySync || !settings.completeSnapshotSyncApproved)
+                Section("Background Web Refresh") {
+                    Toggle("Background Web Refresh", isOn: backgroundPullRefreshBinding)
+                        .disabled(!settings.syncFeatureEnabled || isRunningAnySync || !settings.completeSnapshotSyncApproved)
 
-                Text("When iOS allows it, the app checks for web changes in the background. This does not upload iPhone changes in the background.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-
-                Text("Local iPhone changes sync while the app is open or when you tap Sync Now.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-
-                if settings.backgroundPullRefreshEnabled {
-                    Text("Background refresh: On.")
-                        .font(.caption2)
-                        .foregroundStyle(ClinicVAColor.statusCompleted)
-
-                    Text("Background refresh still requires Microsoft sign-in or a saved session token, this iPhone resumed, target approval, and the backend sync API enabled. It retries safe validation reviews before deciding whether manual review is still needed.")
-                        .font(.caption2)
-                        .foregroundStyle(ClinicVAColor.statusDueSoon)
-                } else {
-                    Text("Background refresh: Off. No background task is scheduled and no background network call happens.")
+                    Text("When iOS allows it, the app checks for web changes in the background. This does not upload iPhone changes in the background.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+
+                    Text("Local iPhone changes sync while the app is open or when you tap Sync Now.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+
+                    if settings.backgroundPullRefreshEnabled {
+                        Text("Background refresh: On.")
+                            .font(.caption2)
+                            .foregroundStyle(ClinicVAColor.statusCompleted)
+
+                        Text("Background refresh still requires Microsoft sign-in or a saved session token, this iPhone resumed, target approval, and the backend sync API enabled. It retries safe validation reviews before deciding whether manual review is still needed.")
+                            .font(.caption2)
+                            .foregroundStyle(ClinicVAColor.statusDueSoon)
+                    } else {
+                        Text("Background refresh: Off. No background task is scheduled and no background network call happens.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
-            }
 
-            Section("Background Upload Pending Changes") {
-                Toggle("Background Upload Pending Changes", isOn: backgroundUploadRetryBinding)
-                    .disabled(!settings.syncFeatureEnabled || isRunningAnySync || !settings.completeSnapshotSyncApproved)
+                Section("Background Upload Pending Changes") {
+                    Toggle("Background Upload Pending Changes", isOn: backgroundUploadRetryBinding)
+                        .disabled(!settings.syncFeatureEnabled || isRunningAnySync || !settings.completeSnapshotSyncApproved)
 
-                Text("When iOS allows it, the app may retry already pending CDL upload changes that were recorded in the local sync ledger. It never performs first sync, never scans all CDL cases, and never infers archives from the complete local case list.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-
-                Text("Use Sync Now or Foreground Auto-Sync for the first approved sync and normal iPhone uploads. This setting only drains previously tracked pending changes after that baseline exists.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-
-                if settings.backgroundUploadRetryEnabled {
-                    Text("Background pending upload: On.")
-                        .font(.caption2)
-                        .foregroundStyle(ClinicVAColor.statusCompleted)
-
-                    Text("Background pending upload still requires Microsoft sign-in or a saved session token, this iPhone resumed, target approval, a successful manual or foreground sync baseline, a due retriable ledger entry, and the backend sync API enabled. Safe validation reviews are retried before true manual conflicts block the upload.")
-                        .font(.caption2)
-                        .foregroundStyle(ClinicVAColor.statusDueSoon)
-                } else {
-                    Text("Background pending upload: Off. No local iPhone changes are uploaded in the background.")
+                    Text("When iOS allows it, the app may retry already pending CDL upload changes that were recorded in the local sync ledger. It never performs first sync, never scans all CDL cases, and never infers archives from the complete local case list.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+
+                    Text("Use Sync Now or Foreground Auto-Sync for the first approved sync and normal iPhone uploads. This setting only drains previously tracked pending changes after that baseline exists.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+
+                    if settings.backgroundUploadRetryEnabled {
+                        Text("Background pending upload: On.")
+                            .font(.caption2)
+                            .foregroundStyle(ClinicVAColor.statusCompleted)
+
+                        Text("Background pending upload still requires Microsoft sign-in or a saved session token, this iPhone resumed, target approval, a successful manual or foreground sync baseline, a due retriable ledger entry, and the backend sync API enabled. Safe validation reviews are retried before true manual conflicts block the upload.")
+                            .font(.caption2)
+                            .foregroundStyle(ClinicVAColor.statusDueSoon)
+                    } else {
+                        Text("Background pending upload: Off. No local iPhone changes are uploaded in the background.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 
@@ -364,179 +389,189 @@ struct WebCDLSyncSettingsView: View {
                 }
             }
 
-            Section("Synthetic Sync Smoke") {
-                Text("Sync admins can create and archive a temporary synthetic case.\nDoes not upload your real iPhone cases.\nUse this before syncing real clinic data.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+            if showsEngineering {
+                Section("Synthetic Sync Smoke") {
+                    Text("Sync admins can create and archive a temporary synthetic case.\nDoes not upload your real iPhone cases.\nUse this before syncing real clinic data.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
 
-                Button(isRunningSyntheticSmoke ? "Running Synthetic Sync Smoke..." : "Run Synthetic Sync Smoke") {
-                    runSyntheticSmoke()
+                    Button(isRunningSyntheticSmoke ? "Running Synthetic Sync Smoke..." : "Run Synthetic Sync Smoke") {
+                        runSyntheticSmoke()
+                    }
+                    .disabled(!canRunSyntheticSmoke || isRunningAnySync || hasConnectionEdits)
                 }
-                .disabled(!canRunSyntheticSmoke || isRunningAnySync)
-            }
 
-            Section("Actions") {
-                Button("Save Connection Settings") {
-                    saveSettings()
+                Section("Actions") {
+                    Button("Save Connection Settings") {
+                        saveSettings()
+                    }
+                    .disabled(isRunningAnySync)
+
+                    Button(settings.isPaused ? "Resume Manual Sync" : "Pause Manual Sync") {
+                        togglePause()
+                    }
+                    .disabled(!settings.syncFeatureEnabled || isRunningAnySync)
+
+                    Button(isRunningManualSync ? "Running..." : "Preview Sync") {
+                        runManualAction(previewOnly: true)
+                    }
+                    .disabled(!canPreviewManualSync || isRunningAnySync)
+
+                    Button(isRunningManualSync ? "Running..." : "Sync Now") {
+                        runManualAction(previewOnly: false)
+                    }
+                    .disabled(!canRunManualSync || isRunningAnySync)
+
+                    Button(isRunningManualSync ? "Retrying..." : "Retry Pending Changes") {
+                        runRetryPendingChanges()
+                    }
+                    .disabled(!canRetryPendingChanges)
+
+                    Button("Disconnect and Clear Local Sync State", role: .destructive) {
+                        disconnect()
+                    }
+                    .disabled(isRunningAnySync)
                 }
-                .disabled(isRunningAnySync)
 
-                Button(settings.isPaused ? "Resume Manual Sync" : "Pause Manual Sync") {
-                    togglePause()
+                if let statusMessage {
+                    Section("Result") {
+                        Text(statusMessage)
+                            .font(.caption)
+                            .foregroundStyle(statusIsError ? ClinicVAColor.statusLate : ClinicVAColor.statusCompleted)
+                    }
                 }
-                .disabled(!settings.syncFeatureEnabled || isRunningAnySync)
 
-                Button(isRunningManualSync ? "Running..." : "Preview Sync") {
-                    runManualAction(previewOnly: true)
-                }
-                .disabled(!canPreviewManualSync || isRunningAnySync)
+                if !storedPendingItems.isEmpty {
+                    Section("Pending Sync Review") {
+                        Text("\(storedPendingItems.count) sync item\(storedPendingItems.count == 1 ? "" : "s") need\(storedPendingItems.count == 1 ? "s" : "") review before the cursor can safely advance.")
+                            .font(.caption)
+                            .foregroundStyle(ClinicVAColor.statusDueSoon)
 
-                Button(isRunningManualSync ? "Running..." : "Sync Now") {
-                    runManualAction(previewOnly: false)
-                }
-                .disabled(!canRunManualSync || isRunningAnySync)
-
-                Button(isRunningManualSync ? "Retrying..." : "Retry Pending Changes") {
-                    runRetryPendingChanges()
-                }
-                .disabled(!canRetryPendingChanges)
-
-                Button("Disconnect and Clear Local Sync State", role: .destructive) {
-                    disconnect()
-                }
-                .disabled(isRunningAnySync)
-            }
-
-            if let statusMessage {
-                Section("Result") {
-                    Text(statusMessage)
-                        .font(.caption)
-                        .foregroundStyle(statusIsError ? ClinicVAColor.statusLate : ClinicVAColor.statusCompleted)
-                }
-            }
-
-            if !storedPendingItems.isEmpty {
-                Section("Pending Sync Review") {
-                    Text("\(storedPendingItems.count) sync item\(storedPendingItems.count == 1 ? "" : "s") need\(storedPendingItems.count == 1 ? "s" : "") review before the cursor can safely advance.")
-                        .font(.caption)
-                        .foregroundStyle(ClinicVAColor.statusDueSoon)
-
-                    if storedConflictReviewItems.isEmpty {
-                        ForEach(storedPendingReviewMessages(), id: \.self) { message in
-                            Text(message)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+                        if storedConflictReviewItems.isEmpty {
+                            ForEach(storedPendingReviewMessages(), id: \.self) { message in
+                                Text(message)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } else {
+                            WebCDLSyncConflictReviewView(
+                                items: storedConflictReviewItems,
+                                isResolving: isResolvingSyncConflict,
+                                resolvingStableId: resolvingConflictResolution?.item.stableId,
+                                resolvingChoice: resolvingConflictResolution?.choice,
+                                resolve: requestConflictResolution
+                            )
                         }
-                    } else {
-                        WebCDLSyncConflictReviewView(
-                            items: storedConflictReviewItems,
-                            isResolving: isResolvingSyncConflict,
-                            resolvingStableId: resolvingConflictResolution?.item.stableId,
-                            resolvingChoice: resolvingConflictResolution?.choice,
-                            resolve: requestConflictResolution
-                        )
+
+                        Text("Choose which version to keep for each conflict. Use iPhone Version updates the web case with this iPhone's copy. Use Web Version updates the iPhone case with the web copy. Leave Unresolved keeps the item pending.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+
+                        Text("This review stores stable IDs, safe reason codes, changed field names, and version numbers only. It does not store tokens, notes, OCR, attachments, hidden backend fields, or raw case payload values.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Section("Sync activity") {
+                    Text(foregroundAutoRunStatus.title)
+                        .font(.headline)
+
+                    if let detail = foregroundAutoRunStatus.detail, !detail.isEmpty {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(foregroundStatusTint)
                     }
 
-                    Text("Choose which version to keep for each conflict. Use iPhone Version updates the web case with this iPhone's copy. Use Web Version updates the iPhone case with the web copy. Leave Unresolved keeps the item pending.")
+                    ForEach(foregroundStatusMetadata(), id: \.self) { message in
+                        Text(message)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    ForEach(retryStatusMetadata(), id: \.self) { message in
+                        Text(message)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Divider()
+
+                    Text(foregroundRefreshStatus.title)
+                        .font(.headline)
+
+                    if let detail = foregroundRefreshStatus.detail, !detail.isEmpty {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(foregroundRefreshTint)
+                    }
+
+                    ForEach(foregroundRefreshMetadata(), id: \.self) { message in
+                        Text(message)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Divider()
+
+                    Text(backgroundRefreshStatus.title)
+                        .font(.headline)
+
+                    if let detail = backgroundRefreshStatus.detail, !detail.isEmpty {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(backgroundRefreshTint)
+                    }
+
+                    ForEach(backgroundRefreshMetadata(), id: \.self) { message in
+                        Text(message)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Divider()
+
+                    Text(backgroundUploadStatus.title)
+                        .font(.headline)
+
+                    if let detail = backgroundUploadStatus.detail, !detail.isEmpty {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(backgroundUploadTint)
+                    }
+
+                    ForEach(backgroundUploadMetadata(), id: \.self) { message in
+                        Text(message)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Text("These are last-run status snapshots. If you just signed in, changed approval, or resumed sync, the next Preview Sync, Sync Now, or automatic check records a fresh skip/pass reason.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
 
-                    Text("This review stores stable IDs, safe reason codes, changed field names, and version numbers only. It does not store tokens, notes, OCR, attachments, hidden backend fields, or raw case payload values.")
+                    Text("This status stores sync timing, safe skip reasons, retry count, and summary counts only. It does not store patient identifiers, notes, OCR, attachments, tokens, or case payload values. Background Upload Pending Changes only sends already tracked due retry changes after a prior baseline; first sync and full local scans stay foreground/manual.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("Safety") {
+                    Text("Live two-way sync is available but paused by default. Manual and foreground auto-sync run only after Microsoft sign-in or a saved session token, backend identity verification, Resume Sync on this iPhone, and sync target approval.")
+                        .font(.caption2)
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
+
+                    Text("The backend must also have the iPhone sync API enabled. Keep using local iPhone data as the fallback if the network or backend is unavailable.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
             }
 
-            Section("Sync activity") {
-                Text(foregroundAutoRunStatus.title)
-                    .font(.headline)
-
-                if let detail = foregroundAutoRunStatus.detail, !detail.isEmpty {
-                    Text(detail)
+            if let signInResult {
+                Section("Sign-in result") {
+                    Text(signInResult.message)
                         .font(.caption)
-                        .foregroundStyle(foregroundStatusTint)
+                        .foregroundStyle(signInResult.isError ? ClinicVAColor.statusLate : ClinicVAColor.statusCompleted)
                 }
-
-                ForEach(foregroundStatusMetadata(), id: \.self) { message in
-                    Text(message)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-
-                ForEach(retryStatusMetadata(), id: \.self) { message in
-                    Text(message)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-
-                Divider()
-
-                Text(foregroundRefreshStatus.title)
-                    .font(.headline)
-
-                if let detail = foregroundRefreshStatus.detail, !detail.isEmpty {
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(foregroundRefreshTint)
-                }
-
-                ForEach(foregroundRefreshMetadata(), id: \.self) { message in
-                    Text(message)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-
-                Divider()
-
-                Text(backgroundRefreshStatus.title)
-                    .font(.headline)
-
-                if let detail = backgroundRefreshStatus.detail, !detail.isEmpty {
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(backgroundRefreshTint)
-                }
-
-                ForEach(backgroundRefreshMetadata(), id: \.self) { message in
-                    Text(message)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-
-                Divider()
-
-                Text(backgroundUploadStatus.title)
-                    .font(.headline)
-
-                if let detail = backgroundUploadStatus.detail, !detail.isEmpty {
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(backgroundUploadTint)
-                }
-
-                ForEach(backgroundUploadMetadata(), id: \.self) { message in
-                    Text(message)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-
-                Text("These are last-run status snapshots. If you just signed in, changed approval, or resumed sync, the next Preview Sync, Sync Now, or automatic check records a fresh skip/pass reason.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-
-                Text("This status stores sync timing, safe skip reasons, retry count, and summary counts only. It does not store patient identifiers, notes, OCR, attachments, tokens, or case payload values. Background Upload Pending Changes only sends already tracked due retry changes after a prior baseline; first sync and full local scans stay foreground/manual.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("Safety") {
-                Text("Live two-way sync is available but paused by default. Manual and foreground auto-sync run only after Microsoft sign-in or a saved session token, backend identity verification, Resume Sync on this iPhone, and sync target approval.")
-                    .font(.caption2)
-                    .foregroundStyle(ClinicVAColor.statusDueSoon)
-
-                Text("The backend must also have the iPhone sync API enabled. Keep using local iPhone data as the fallback if the network or backend is unavailable.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
             }
         }
         .clinicScreenSurface()
@@ -551,10 +586,16 @@ struct WebCDLSyncSettingsView: View {
                 await recoverOIDCScopeFromStoredSessionIfPossible()
             }
         }
+        .onChange(of: showsEngineering) { _, visible in
+            if !visible {
+                clearConnectionEdits()
+                pendingConflictResolution = nil
+            }
+        }
         .confirmationDialog(
             "Resolve Sync Conflict",
             isPresented: Binding(
-                get: { pendingConflictResolution != nil },
+                get: { showsEngineering && pendingConflictResolution != nil },
                 set: { isPresented in
                     if !isPresented {
                         pendingConflictResolution = nil
@@ -594,9 +635,21 @@ struct WebCDLSyncSettingsView: View {
         return settings.hasStoredToken ? ClinicVAColor.statusCompleted : ClinicVAColor.primaryBlue
     }
 
+    private func clearConnectionEdits() {
+        backendURLEdit = nil
+        accountEdit = nil
+        tokenEdit = nil
+    }
+
     private func saveSettings() {
+        guard showsEngineering else { return }
         do {
-            try settings.saveSettings()
+            try settings.saveSettings(
+                backendURL: backendURLEdit ?? settings.backendURL,
+                accountIdentifier: accountEdit ?? settings.accountIdentifier,
+                bearerToken: tokenEdit ?? settings.bearerToken
+            )
+            clearConnectionEdits()
             Task { await settings.refreshArchiveRole(force: true) }
             statusIsError = false
             statusMessage = settings.syncFeatureEnabled
@@ -834,7 +887,7 @@ struct WebCDLSyncSettingsView: View {
     }
 
     private func runConflictResolution(_ pending: PendingConflictResolution) {
-        guard !isResolvingSyncConflict else { return }
+        guard showsEngineering, !isResolvingSyncConflict else { return }
         isResolvingSyncConflict = true
         resolvingConflictResolution = pending
         statusIsError = false
@@ -917,36 +970,32 @@ struct WebCDLSyncSettingsView: View {
     private func startOIDCSignIn() {
         guard !isStartingOIDCSignIn else { return }
         do {
-            try settings.prepareOIDCSignIn()
+            try settings.prepareOIDCSignIn(backendURL: showsEngineering ? backendURLEdit : nil)
+            backendURLEdit = nil
+            statusMessage = nil
         } catch let error as WebCDLSyncConnectionError {
-            statusIsError = true
-            statusMessage = error.userMessage
+            signInResult = (error.userMessage, true)
             AppHaptics.error()
             return
         } catch {
-            statusIsError = true
-            statusMessage = "Could not save web sync settings before sign-in: \(error.localizedDescription)"
+            signInResult = ("Could not save web sync settings before sign-in: \(error.localizedDescription)", true)
             AppHaptics.error()
             return
         }
 
         isStartingOIDCSignIn = true
-        statusIsError = false
-        statusMessage = "Starting Microsoft Entra sign-in..."
+        signInResult = ("Starting Microsoft Entra sign-in...", false)
         Task { @MainActor in
             do {
                 let challenge = try await settings.requestOIDCDeviceCode()
                 deviceCodeChallenge = challenge
-                statusIsError = false
-                statusMessage = "Enter the Microsoft code, then return here to complete sign-in."
+                signInResult = ("Enter the Microsoft code, then return here to complete sign-in.", false)
                 AppHaptics.success()
             } catch let error as WebCDLSyncOIDCDeviceCodeAuthError {
-                statusIsError = true
-                statusMessage = error.userMessage
+                signInResult = (error.userMessage, true)
                 AppHaptics.error()
             } catch {
-                statusIsError = true
-                statusMessage = "Microsoft sign-in could not start."
+                signInResult = ("Microsoft sign-in could not start.", true)
                 AppHaptics.error()
             }
             isStartingOIDCSignIn = false
@@ -960,36 +1009,33 @@ struct WebCDLSyncSettingsView: View {
         }
 
         isCompletingOIDCSignIn = true
-        statusIsError = false
-        statusMessage = "Waiting for Microsoft sign-in to finish..."
+        signInResult = ("Waiting for Microsoft sign-in to finish...", false)
         Task { @MainActor in
             do {
                 _ = try await settings.completeOIDCDeviceCodeSignIn(challenge: deviceCodeChallenge)
-                let actor = try await settings.verifyOIDCSessionWithBackend()
+                _ = try await settings.verifyOIDCSessionWithBackend()
                 let snapshotUploaded = await uploadDashboardSnapshotAfterOIDCVerification()
                 self.deviceCodeChallenge = nil
-                statusIsError = false
-                statusMessage = snapshotUploaded
-                    ? "Microsoft Entra sign-in verified by the backend as \(actor.role). Sync is resumed for this approved backend/account, automatic sync is on, and the web dashboard snapshot was updated."
-                    : "Microsoft Entra sign-in verified by the backend as \(actor.role). Sync is resumed for this approved backend/account and automatic sync is on, but the web dashboard snapshot could not be uploaded yet. Run Sync Now after the backend is healthy."
+                signInResult = (
+                    snapshotUploaded
+                        ? "Signed in to Web Sync."
+                        : "Signed in to Web Sync. The web dashboard update is pending.",
+                    false
+                )
                 refreshStoredPendingItems()
                 refreshSyncStatus()
                 AppHaptics.success()
             } catch let error as WebCDLSyncConnectionError {
-                statusIsError = true
-                statusMessage = error.userMessage
+                signInResult = (error.userMessage, true)
                 AppHaptics.error()
             } catch let error as WebCDLSyncError {
-                statusIsError = true
-                statusMessage = error.userMessage
+                signInResult = (error.userMessage, true)
                 AppHaptics.error()
             } catch let error as WebCDLSyncOIDCDeviceCodeAuthError {
-                statusIsError = true
-                statusMessage = error.userMessage
+                signInResult = (error.userMessage, true)
                 AppHaptics.error()
             } catch {
-                statusIsError = true
-                statusMessage = "Microsoft sign-in could not be completed."
+                signInResult = ("Microsoft sign-in could not be completed.", true)
                 AppHaptics.error()
             }
             isCompletingOIDCSignIn = false

@@ -46,6 +46,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | `sync-backend/src/app.ts`, `sync-backend/src/config.ts` (BE-06 clinic settings routes and `CLINIC_SETTINGS_SYNC_ENABLED`) and `docs/web-sync/clinic-settings-sync-contract.md` (route notes only) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-06, plus the `/v1/me` display-name follow-up | 2026-11-28T08:30:00Z | 2026-11-28 (pushed with the BE-06 series) |
 | `sync-backend/src/app.ts` (the no-op device-record store only) and the CaseProof-lane files `scripts/web-sync-caseproof-synthetic-migration-upgrade.mjs`, `sync-backend/tests/caseproofControlledPilotRehearsal.test.ts` (only the additive 050 replay entry; Eddie informed through Tina) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-08 | 2026-11-28T10:00:00Z | 2026-11-28 (pushed with the BE-08 series) |
 | `web/src/App.tsx`, `web/src/api/client.ts` (writes-paused banner wiring and WEB-04b draft wiring) | Web lane: gpt-6.2-sol delegated writer, Stage 2 writes-paused banner (D10) then WEB-04b (durable per-user drafts) | 2026-11-28T09:10:00Z | 2026-11-28 (pushed with the banner and WEB-04b series) |
+| `web/src/App.tsx`, `web/src/api/client.ts`, `web/src/pages/SettingsPage.tsx` (WEB-05 idle-lock wiring, then WEB-08 server clinic settings) | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-05 then WEB-08 | 2026-11-28T11:30:00Z | |
 
 ## Migration numbers
 

@@ -223,7 +223,10 @@ async function authenticateOidc(token: string, config: AppConfig): Promise<AuthR
         id,
         role,
         email: actorEmail ?? undefined,
-        displayName: displayNameClaim(claims[config.oidcDisplayNameClaim]),
+        // The CaseProof tester client accepts an exact identity key set, so the tester host never adds a name.
+        displayName: config.caseProofSyntheticTesterHostEnabled
+          ? undefined
+          : displayNameClaim(claims[config.oidcDisplayNameClaim]),
         authMode: "oidc"
       }
     };

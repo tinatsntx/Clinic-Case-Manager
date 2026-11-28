@@ -14,7 +14,7 @@ This contract does not require immediate SwiftData schema changes. Contract-only
 
 ## Authenticated Identity
 
-`GET /v1/me` returns the authenticated actor's `id`, `role`, `authMode` and `email` when available. An OIDC response may also contain `displayName`, taken from the verified `name` claim by default. Set `OIDC_DISPLAY_NAME_CLAIM` to select a different staff name claim. The server trims the name and omits it when it is absent, empty, longer than 120 characters or contains control characters. Token and development authentication omit `displayName`. The response contains only actor identity fields.
+`GET /v1/me` returns the authenticated actor's `id`, `role`, `authMode` and `email` when available. An OIDC response may also contain `displayName`, taken from the verified `name` claim by default. Set `OIDC_DISPLAY_NAME_CLAIM` to select a different staff name claim. The server trims the name and omits it when it is absent, empty, longer than 120 characters or contains control characters. Token and development authentication omit `displayName`, and so does the CaseProof synthetic tester host, whose client accepts an exact identity key set. The response contains only actor identity fields.
 
 ## API Envelope
 

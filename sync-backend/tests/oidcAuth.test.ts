@@ -285,10 +285,12 @@ describe("OIDC auth", () => {
     const tester = await app.inject({
       method: "GET",
       url: "/v1/me",
-      headers: await authHeaders({ azp: expectedClientId, ccm_role: "caseproof_tester" })
+      headers: await authHeaders({ azp: expectedClientId, ccm_role: "caseproof_tester", name: "Fictional Tester" })
     });
     expect(tester.statusCode).toBe(200);
     expect(tester.json().role).toBe("caseproof_tester");
+    // web/src/api/caseProofTesterClient.ts parseActor requires exactly these keys.
+    expect(Object.keys(tester.json()).sort()).toEqual(["authMode", "email", "id", "role"]);
 
     const missingEmail = await app.inject({
       method: "GET",

@@ -199,7 +199,8 @@ describe.skipIf(!databaseUrl)("PostgreSQL doctor contact authority", () => {
       .toMatchObject({ email: null, emailCc: ["old-cc@example.test", "second@example.test", "third@example.test"],
         sendDailyReport: false, preferredTimezone: "America/Chicago" });
     const legacy = await app.inject({ method: "GET", url: "/v1/sync/doctor-contacts", headers: phone });
-    expect(legacy.json()).toEqual({ doctorContacts: [{
+    // BE-27: the legacy list read also advertises version-checked pushes.
+    expect(legacy.json()).toEqual({ pushContract: "version-checked-v1", doctorContacts: [{
       ...original, record: { ...original.record, ...report, emailTo: "", updatedAt: expect.any(String) },
       sync: {
         ...original.sync, syncVersion: 2, baseSyncVersion: 1, updatedAt: expect.any(String),

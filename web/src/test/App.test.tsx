@@ -593,6 +593,38 @@ describe("Clinic Case Manager web app", () => {
     vi.useRealTimers();
   });
 
+  it("sends the next OIDC account to the dashboard after signing out from a deep link", async () => {
+    const oldAccount: Session = {
+      ...operatorSession, authMode: "oidc", accessToken: "synthetic-old-token"
+    };
+    const newUser = "synthetic-next-staff";
+    const oidcHandlers = {
+      signIn: vi.fn().mockResolvedValue(undefined),
+      completeSignIn: vi.fn().mockResolvedValue({ userId: newUser, accessToken: "synthetic-next-token" }),
+      signOut: vi.fn().mockResolvedValue(undefined)
+    };
+    const api = makeApi({
+      me: vi.fn().mockResolvedValue({ id: newUser, role: "operator", authMode: "oidc" })
+    });
+    window.history.replaceState({}, "", "/cases?filter=overdue");
+    sessionStorage.setItem("ccm.auth.return-path", "/cases?filter=overdue");
+    render(<App apiClient={api} initialSession={oldAccount} authOptions={{ authMode: "oidc", oidcHandlers }} />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("heading", { name: "You are signed out" })).toBeInTheDocument();
+    expect(sessionStorage.getItem("ccm.auth.return-path")).toBeNull();
+    expect(window.location.pathname + window.location.search).toBe("/");
+
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(oidcHandlers.signIn).toHaveBeenCalledOnce();
+    act(() => {
+      window.history.replaceState({}, "", "/auth/callback");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(await screen.findByText("CDL Dashboard")).toBeInTheDocument();
+    expect(window.location.pathname + window.location.search).toBe("/");
+  });
+
   it("shows and copies only validated support details for a failed desk refresh", async () => {
     const user = userEvent.setup();
     const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();

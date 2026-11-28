@@ -12,12 +12,17 @@ export interface OidcLoginResult {
   matchesPreviousIdentity?: boolean;
 }
 
+export interface OidcSignOutRequest {
+  session: Session;
+  endProviderSession: boolean;
+}
+
 export interface OidcHandlers {
   signIn(): Promise<void>;
   reauthenticate?(previous: Session, allowAccountSwitch?: boolean): Promise<OidcLoginResult | null>;
   completeSignIn(): Promise<OidcLoginResult>;
   completeCallback?(): Promise<OidcLoginResult | undefined>;
-  signOut(): Promise<void>;
+  signOut(request?: OidcSignOutRequest): Promise<void>;
   subscribeToRenewal?(
     accessToken: string,
     onRenewed: (result: OidcLoginResult) => void,
@@ -93,8 +98,36 @@ export const defaultOidcHandlers: OidcHandlers = {
     const user = await getUserManager().signinCallback();
     return user && resultFromUser(user);
   },
-  async signOut() {
-    await getUserManager().removeUser();
+  async signOut(request) {
+    const manager = getUserManager();
+    manager.stopSilentRenew();
+    if (!request?.endProviderSession) {
+      await manager.removeUser();
+      return;
+    }
+
+    // Capture the hint before removing the OIDC user. The desk credentials have
+    // already been revoked, and the user store is cleared even if reading fails.
+    let user: User | null;
+    try {
+      user = await manager.getUser();
+    } finally {
+      await manager.removeUser();
+    }
+    const { session } = request;
+    if (user && (session.oidcIdentity
+      ? user.profile.iss !== session.oidcIdentity.issuer || user.profile.sub !== session.oidcIdentity.subject
+      : session.accessToken != null && user.access_token !== session.accessToken)) {
+      throw new Error("The stored OIDC user no longer owns the desk session.");
+    }
+
+    // The client discovers the endpoint and rejects when discovery has none.
+    await manager.signoutRedirect({
+      id_token_hint: user?.id_token,
+      post_logout_redirect_uri: new URL(webConfig.oidc.postLogoutRedirectUri, window.location.origin).href,
+      redirectMethod: "replace",
+      extraQueryParams: {}
+    });
   },
   subscribeToRenewal(accessToken, onRenewed, onSessionLost) {
     const manager = getUserManager();

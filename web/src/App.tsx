@@ -1,8 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ShieldCheck } from "lucide-react";
 import { ApiError, SessionExpiredError, createApiClient, type ApiClient } from "./api/client";
-import { AuthProvider, roleAllows, useAuth, type SessionLockReason } from "./auth/AuthContext";
+import { AUTH_RETURN_PATH_KEY, AuthProvider, roleAllows, useAuth, type SessionLockReason } from "./auth/AuthContext";
 import { ClinicSessionOwnership, useMountedOwnership } from "./auth/clinicSessionOwnership";
+import { confirmSignOut } from "./auth/confirmSignOut";
 import { defaultOidcHandlers, type OidcHandlers, type OidcLoginResult } from "./auth/oidc";
 import { isSessionExpired } from "./auth/sessionExpiry";
 import { Shell } from "./components/Shell";
@@ -96,7 +97,6 @@ const SettingsPage = lazy(async () => {
   return { default: module.SettingsPage };
 });
 
-const AUTH_RETURN_PATH_KEY = "ccm.auth.return-path";
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const SESSION_VERIFICATION_RETRY_MS = 30_000;
 const SESSION_VERIFICATION_TIMEOUT_MS = 15_000;
@@ -311,7 +311,7 @@ function ClinicAppContent({
   heldDraft: { current: HeldCaseDraft | null };
   onParkResumedDraft: () => void;
 }) {
-  const { canEdit, canArchive, getSession } = useAuth();
+  const { canEdit, canArchive, getSession, signOut } = useAuth();
   const isMounted = useMountedOwnership();
   const ownsScope = useCallback(() => isMounted() && getSession() !== null, [getSession, isMounted]);
   const canAccessArchive = useCallback(() => {
@@ -1849,6 +1849,10 @@ function ClinicAppContent({
       pollingEnabled={liveRefresh.pollingEnabled}
       pendingUpdate={Boolean(availableUpdate) || pendingFormUpdate}
       outboxCount={outboxCount}
+      onSignOut={() => void confirmSignOut(
+        (formDirty || Boolean(resumedDraft)) && (route.name === "edit" || route.name === "new"),
+        outbox, outboxCount, ownsScope, signOut
+      )}
       caseProofEnabled={caseProofEntryEnabled}
       onOpenPrivacy={() => setRoute({ name: "privacy" })}
       onOpenTerms={() => setRoute({ name: "terms" })}
@@ -1887,7 +1891,8 @@ function CaseProofTesterContent({
   devAuthEnabled,
   caseProofSyntheticVisionDemoEnabled
 }: AppContentProps) {
-  const { session, logout } = useAuth();
+  const { session, getSession, signOut } = useAuth();
+  const isMounted = useMountedOwnership();
   const [route, setRouteState] = useState<AppRoute>(() =>
     routeFromLocation(window.location.pathname, window.location.search)
   );
@@ -1952,8 +1957,12 @@ function CaseProofTesterContent({
     <CaseProofTesterShell
       identity={session?.email ?? session?.userId ?? "verified tester"}
       onSignOut={() => {
-        window.history.replaceState({}, "", "/");
-        logout();
+        if (!session) return;
+        const scope = clinicScopeKey(session, authMode);
+        void confirmSignOut(false, openOutbox(scope), 0, () => {
+          const current = getSession();
+          return isMounted() && current !== null && clinicScopeKey(current, authMode) === scope;
+        }, signOut);
       }}
       onOpenPrivacy={() => openPolicy("privacy")}
       onOpenTerms={() => openPolicy("terms")}
@@ -2012,7 +2021,7 @@ function ClinicAccess({
   discardDeskDraft: () => void;
   outboxChanges: ReturnType<typeof createCaseQueueChanges>;
 }) {
-  const { session, status, lockReason, canEdit, getSession, login, lockSession, logout, updateSession } = useAuth();
+  const { session, status, lockReason, canEdit, getSession, login, lockSession, logout, signOut, signOutStatus, updateSession } = useAuth();
   const restoringSession = status === "restoring";
   const locked = status === "locked";
   const isMounted = useMountedOwnership();
@@ -2041,6 +2050,16 @@ function ClinicAccess({
   }, [canCapture, hasCaptureDraft, locked, unavailable]);
 
   const hasDraft = hasCaptureDraft || hasDeskDraft;
+  const requestSignOut = () => {
+    if (savingOffline) return;
+    const attempt = signInAttempt.current;
+    void confirmSignOut(hasDraft, candidateOutbox, queueStatus?.queued ?? 0,
+      () => isMounted() && attempt === signInAttempt.current, () => {
+        signInAttempt.current += 1;
+        setAuthError(null);
+        signOut();
+      });
+  };
   const signOutLabel = hasDraft ? "Discard draft and sign out" : "Sign out";
   const canReauthenticate = authMode === "oidc" && Boolean(oidcHandlers.reauthenticate);
   useDirtyFormReloadGuard(hasDraft);
@@ -2214,10 +2233,13 @@ function ClinicAccess({
   }
 
   async function startOidcSignIn() {
+    if (signOutStatus === "signing-out") return;
     const attempt = ++signInAttempt.current;
     try {
       setAuthError(null);
-      window.sessionStorage.setItem(AUTH_RETURN_PATH_KEY, window.location.pathname + window.location.search);
+      if (!signOutStatus) {
+        window.sessionStorage.setItem(AUTH_RETURN_PATH_KEY, window.location.pathname + window.location.search);
+      }
       await oidcHandlers.signIn();
     } catch {
       if (isMounted() && signInAttempt.current === attempt) {
@@ -2245,11 +2267,6 @@ function ClinicAccess({
 
   if (locked && session) {
     const message = authError ?? "Session expired. Sign in again.";
-    const discardAndSignOut = () => {
-      signInAttempt.current += 1;
-      setAuthError(null);
-      logout();
-    };
     if (authMode !== "oidc") {
       return (
         <LoginPage
@@ -2258,7 +2275,7 @@ function ClinicAccess({
           onOidcSignIn={startOidcSignIn}
           authError={message}
           onSessionSubmit={(candidate) => void resumeSignIn(async () => ({ candidate }))}
-          lockedActions={<button type="button" onClick={discardAndSignOut}>{signOutLabel}</button>}
+          lockedActions={<button type="button" onClick={requestSignOut}>{signOutLabel}</button>}
         />
       );
     }
@@ -2274,7 +2291,7 @@ function ClinicAccess({
         >
           {canReauthenticate ? "Sign in again" : "Sign in"}
         </button>
-        <button type="button" onClick={discardAndSignOut}>{signOutLabel}</button>
+        <button type="button" onClick={requestSignOut}>{signOutLabel}</button>
       </AuthStatusPanel>
     );
   }
@@ -2348,7 +2365,7 @@ function ClinicAccess({
                 </button>
               ) : null}
               {!verifiedCandidate ? <button type="button" onClick={() => void retryVerification.current?.()}>Retry verification</button> : null}
-              <button type="button" onClick={logout}>{signOutLabel}</button>
+              <button type="button" onClick={requestSignOut}>{signOutLabel}</button>
             </>
           )}
         </AuthStatusPanel>
@@ -2357,7 +2374,7 @@ function ClinicAccess({
     return (
       <AuthStatusPanel subtitle="Checking access">
         <div className="auth-status-copy">Verifying staff session...</div>
-        <button type="button" onClick={logout}>{signOutLabel}</button>
+        <button type="button" onClick={requestSignOut}>{signOutLabel}</button>
       </AuthStatusPanel>
     );
   }
@@ -2383,7 +2400,7 @@ const optionalSessionEndpoints = new Set<keyof ApiClient>([
 ]);
 
 function AppContent(props: AppContentProps) {
-  const { session, status, getSession, lockSession, updateSession } = useAuth();
+  const { session, status, getSession, lockSession, signOut, updateSession } = useAuth();
   const [authError, setAuthError] = useState<string | null>(null);
   const [, setLocationVersion] = useState(0);
   const [outboxChanges] = useState(createCaseQueueChanges);
@@ -2632,6 +2649,10 @@ function AppContent(props: AppContentProps) {
           }}>Resume your unsaved edit</button>
         ) : <p>Editing requires case capture permission.</p>}
         <button type="button" onClick={discardDeskDraft}>Discard</button>
+        <button type="button" onClick={() => void confirmSignOut(true, openOutbox(scopeKey), 0, () => {
+          const current = getSession();
+          return current !== null && clinicScopeKey(current, authMode) === scopeKey;
+        }, signOut)}>Sign out</button>
       </AuthStatusPanel>
     );
   }

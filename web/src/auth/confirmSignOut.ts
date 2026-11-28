@@ -1,0 +1,20 @@
+import type { CaseOutbox } from "../offline/caseOutbox";
+
+export async function confirmSignOut(
+  hasDraft: boolean,
+  outbox: CaseOutbox | null,
+  knownQueued: number,
+  isCurrent: () => boolean,
+  signOut: () => void
+) {
+  const queued = await outbox?.count().catch(() => knownQueued) ?? knownQueued;
+  if (!isCurrent()) return;
+  const warnings: string[] = [];
+  if (hasDraft) warnings.push("Your unsaved case changes will be discarded.");
+  if (queued > 0) {
+    warnings.push("Your queued cases will stay in this browser and will send the next time you sign in with this account and are online.");
+  }
+  if (!warnings.length || window.confirm([...warnings, "Sign out anyway?"].join("\n\n"))) {
+    signOut();
+  }
+}

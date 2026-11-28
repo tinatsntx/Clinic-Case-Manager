@@ -37,6 +37,9 @@ export function caseProofSyntheticTesterHostEnabledFromEnv(value: unknown): bool
 const defaultRedirectUri =
   typeof window === "undefined" ? "/auth/callback" : `${window.location.origin}/auth/callback`;
 
+const defaultPostLogoutRedirectUri =
+  typeof window === "undefined" ? "/signed-out" : new URL("/signed-out", window.location.origin).href;
+
 export const webConfig = {
   apiBaseUrl: import.meta.env.VITE_API_BASE_URL || "http://localhost:8788",
   devAuthEnabled: import.meta.env.VITE_DEV_AUTH_ENABLED !== "false",
@@ -59,6 +62,7 @@ export const webConfig = {
     authority: import.meta.env.VITE_OIDC_AUTHORITY || "",
     clientId: import.meta.env.VITE_OIDC_CLIENT_ID || "",
     redirectUri: import.meta.env.VITE_OIDC_REDIRECT_URI || defaultRedirectUri,
+    postLogoutRedirectUri: import.meta.env.VITE_OIDC_POST_LOGOUT_REDIRECT_URI || defaultPostLogoutRedirectUri,
     scope: import.meta.env.VITE_OIDC_SCOPE || "openid profile email",
     audience: import.meta.env.VITE_OIDC_AUDIENCE || ""
   }

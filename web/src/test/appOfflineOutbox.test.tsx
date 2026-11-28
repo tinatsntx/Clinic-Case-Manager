@@ -307,9 +307,11 @@ describe("App offline outbox", () => {
   beforeEach(async () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
     vi.stubGlobal("navigator", { ...navigator, onLine: true, locks: { request: mockWebLocks() } });
     localStorage.clear();
     sessionStorage.clear();
+    window.history.replaceState({}, "", "/");
     // Clear the mock outbox state
     const { openOutbox } = await import("../offline/caseOutbox");
     const outbox = (openOutbox as ReturnType<typeof vi.fn>).mock.results[0]?.value;
@@ -324,6 +326,42 @@ describe("App offline outbox", () => {
     cleanup();
     vi.clearAllTimers();
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(["draft", "queue"] as const)("warns before signing out with a %s and lets the operator cancel or proceed", async (work) => {
+    vi.stubGlobal("navigator", { ...navigator, onLine: false });
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+    vi.stubGlobal("confirm", confirm);
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const scope = outboxScopeKey(webConfig.apiBaseUrl, "dev", operatorSession.userId);
+    const outbox = openOutbox(scope);
+    if (work === "queue") await outbox.enqueue(syntheticCase);
+
+    render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    if (work === "draft") {
+      await userEvent.click(screen.getByRole("button", { name: /New Case/i }));
+      await userEvent.type(screen.getByLabelText("Patient identifier"), "FICTIONAL, F0123");
+    }
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining(
+      work === "draft" ? "Your unsaved case changes will be discarded" : "the next time you sign in with this account"
+    ));
+    expect(screen.queryByRole("heading", { name: "You are signed out" })).not.toBeInTheDocument();
+    if (work === "draft") expect(screen.getByLabelText("Patient identifier")).toHaveValue("FICTIONAL, F0123");
+    else expect(await outbox.count()).toBe(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByRole("heading", { name: "You are signed out" })).toBeInTheDocument();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(window.location.pathname).toBe("/");
+    expect(screen.queryByLabelText("Patient identifier")).not.toBeInTheDocument();
+    if (work === "queue") {
+      expect(await outbox.listQueued()).toEqual([expect.objectContaining({ envelope: syntheticCase })]);
+      expect(outbox.remove).not.toHaveBeenCalled();
+    }
   });
 
   describe("reload with stored credentials", () => {
@@ -1289,8 +1327,7 @@ describe("App offline outbox", () => {
       await userEvent.click(screen.getByRole("button", { name: /Save/i }));
       await waitFor(() => expect(firstOutbox.enqueue).toHaveBeenCalledOnce());
 
-      // Sign in as the second operator while the first save is still pending
-      // (the new session keeps the New Case route, so wait for the shell).
+      // Sign in as the second operator while the first save is still pending.
       await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
       const user = await screen.findByLabelText("User");
       await userEvent.clear(user);

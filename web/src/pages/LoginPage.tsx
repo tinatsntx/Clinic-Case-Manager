@@ -18,7 +18,7 @@ export function LoginPage({
   onSessionSubmit?: (session: Session) => void;
   lockedActions?: ReactNode;
 }) {
-  const { login } = useAuth();
+  const { login, signOutStatus } = useAuth();
   const [userId, setUserId] = useState("synthetic-operator");
   const [role, setRole] = useState<Role>("operator");
   const [apiToken, setApiToken] = useState("");
@@ -102,9 +102,17 @@ export function LoginPage({
             </p>
           </div>
         </div>
+        {signOutStatus ? (
+          <div role="status">
+            <h2>You are signed out</h2>
+            {signOutStatus === "provider-session-may-persist" ? (
+              <p>Your identity provider may still have you signed in.</p>
+            ) : null}
+          </div>
+        ) : null}
         {authError ? <div className="error-banner">{authError}</div> : null}
         {authMode === "oidc" ? (
-          <button className="primary-button" onClick={() => void onOidcSignIn()}>
+          <button className="primary-button" disabled={signOutStatus === "signing-out"} onClick={() => void onOidcSignIn()}>
             <LogIn size={18} /> Sign in
           </button>
         ) : (

@@ -11,6 +11,7 @@ export function Shell({
   route,
   setRoute,
   onRefresh,
+  onSignOut,
   canCreate,
   canImport,
   canViewArchived = false,
@@ -34,6 +35,7 @@ export function Shell({
   route: AppRoute;
   setRoute: (route: AppRoute) => void;
   onRefresh: () => void;
+  onSignOut: () => void;
   canCreate: boolean;
   canImport: boolean;
   canViewArchived?: boolean;
@@ -53,7 +55,7 @@ export function Shell({
   onOpenTerms: () => void;
   onOpenSecurity: () => void;
 }) {
-  const { session, logout } = useAuth();
+  const { session } = useAuth();
   const casesActive = route.name === "cases" || route.name === "detail" || route.name === "new" || route.name === "edit";
   return (
     <div className="app-shell">
@@ -221,7 +223,7 @@ export function Shell({
               {outboxCount} queued offline
             </div>
           ) : null}
-          <button title="Sign out" onClick={logout}>
+          <button title="Sign out" onClick={onSignOut}>
             <LogOut size={18} /> Sign out
           </button>
           <nav className="app-legal-links" aria-label="Legal">

@@ -3,12 +3,37 @@ import { ApiError } from "../api/client";
 import { ClinicSessionOwnership, useMountedOwnership } from "../auth/clinicSessionOwnership";
 import { fieldLabel } from "../domain/caseActivityLabels";
 import type { QueuedUpdate } from "../offline/caseOutbox";
-import type { CDLCaseSyncEnvelope } from "../types";
+import type { CDLCaseRecord, CDLCaseSyncEnvelope } from "../types";
 
 function displayValue(value: unknown): string {
   if (value === null || value === undefined || value === "") return "Not set";
   if (typeof value === "boolean") return value ? "Yes" : "No";
   return typeof value === "object" ? JSON.stringify(value) : String(value);
+}
+
+export function CaseEditValues({ saved, draft, source }: {
+  saved: CDLCaseRecord;
+  draft: CDLCaseRecord;
+  source: "Server" | "Queued edit";
+}) {
+  const fields = new Set([...Object.keys(draft), ...Object.keys(saved)] as (keyof CDLCaseRecord)[]);
+  const differences = [...fields].filter((key) => key !== "id" && JSON.stringify(saved[key]) !== JSON.stringify(draft[key]));
+  const title = source === "Server" ? "Latest server values" : "Queued edit values";
+  return (
+    <section className="queued-case-edit-values" aria-label={title}>
+      <h3>{title}</h3>
+      {differences.length ? (
+        <table>
+          <thead><tr><th scope="col">Field</th><th scope="col">{source}</th><th scope="col">My edit</th></tr></thead>
+          <tbody>
+            {differences.map((key) => (
+              <tr key={key}><th scope="row">{fieldLabel(key)}</th><td>{displayValue(saved[key])}</td><td>{displayValue(draft[key])}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      ) : <p>{source === "Server" ? "The latest server values match your queued edit." : "The queued values match your form."}</p>}
+    </section>
+  );
 }
 
 export function QueuedCaseEditNotice({
@@ -19,7 +44,7 @@ export function QueuedCaseEditNotice({
   onReview: () => void;
   onKeepEditing: () => void;
   loadServer: () => Promise<CDLCaseSyncEnvelope>;
-  onChange: (action: "remove" | "deleted" | number) => Promise<boolean>;
+  onChange: (action: "remove" | "deleted" | "restore" | number) => Promise<boolean>;
 }) {
   const ownsScope = useContext(ClinicSessionOwnership);
   const isMounted = useMountedOwnership();
@@ -56,12 +81,18 @@ export function QueuedCaseEditNotice({
       });
       if (!current()) return;
       if (!latest || latest.sync.deletedAt) {
-        if (!await onChange("deleted") && current()) {
+        if (item.status === "deleted" || item.status === "rejected") {
+          setError("The case is still unavailable on the server. Your edit is still saved here.");
+        } else if (!await onChange("deleted") && current()) {
           setError("This queued edit changed. Review it again before continuing.");
         }
-      } else {
-        setServer(latest);
+        return;
       }
+      if (item.status === "deleted" && !await onChange("restore")) {
+        if (current()) setError("This queued edit changed. Review it again before continuing.");
+        return;
+      }
+      if (current()) setServer(latest);
     } catch {
       if (current()) setError("Review could not be completed. Your edit is still saved here.");
     } finally {
@@ -71,10 +102,9 @@ export function QueuedCaseEditNotice({
 
   const local = item.envelope.record;
   const latest = reviewing ? server?.record : undefined;
-  const fields = new Set([...Object.keys(local), ...Object.keys(latest ?? {})] as (keyof typeof local)[]);
-  const differences = latest ? [...fields].filter((key) => key !== "id" && JSON.stringify(latest[key]) !== JSON.stringify(local[key])) : [];
   const pending = item.status === "pending";
   const deleted = item.status === "deleted";
+  const rejected = item.status === "rejected";
 
   return (
     <section className="queued-case-edit" aria-label="Queued case edit">
@@ -82,27 +112,17 @@ export function QueuedCaseEditNotice({
         {!reviewing ? <><strong>{local.patientIdentifier}</strong>{" "}</> : null}
         {pending ? "Saved on this computer, will sync when online"
           : deleted ? "The case was deleted on the server. Your queued edit is still saved here."
+          : rejected ? "The server did not accept your queued edit. Your edit is still saved here."
           : "The case changed on the server. Your queued edit needs review."}
       </p>
       {error ? <p role="alert">{error}</p> : null}
-      {latest ? (
-        <section className="queued-case-edit-values" aria-label="Latest server values">
-          <h3>Latest server values</h3>
-          {differences.length ? (
-            <table>
-              <thead><tr><th scope="col">Field</th><th scope="col">Server</th><th scope="col">My edit</th></tr></thead>
-              <tbody>
-                {differences.map((key) => (
-                  <tr key={key}><th scope="row">{fieldLabel(key)}</th><td>{displayValue(latest[key])}</td><td>{displayValue(local[key])}</td></tr>
-                ))}
-              </tbody>
-            </table>
-          ) : <p>The latest server values match your queued edit.</p>}
-        </section>
-      ) : null}
+      {latest ? <CaseEditValues saved={latest} draft={local} source="Server" /> : null}
       {!reviewing ? <button type="button" onClick={onReview}>Review</button> : null}
-      {deleted ? (
-        <button type="button" disabled={busy} onClick={() => void apply("remove")}>Discard edit</button>
+      {deleted || rejected ? (
+        <div className="queued-case-edit-actions">
+          {reviewing ? <button type="button" disabled={busy} onClick={() => void reloadLatest()}>Reload latest</button> : null}
+          <button type="button" disabled={busy} onClick={() => void apply("remove")}>Discard edit</button>
+        </div>
       ) : !pending && reviewing ? (
         <div className="queued-case-edit-actions">
           <button type="button" disabled={busy} onClick={() => void reloadLatest()}>Reload latest</button>

@@ -26,7 +26,7 @@ export interface QueuedCreate extends QueuedCase {
   kind?: "create";
 }
 
-export type QueuedUpdateStatus = "pending" | "conflicted" | "deleted";
+export type QueuedUpdateStatus = "pending" | "conflicted" | "deleted" | "rejected";
 
 export interface QueuedUpdate extends QueuedCase {
   id: number;
@@ -42,6 +42,12 @@ export interface QueuedUpdate extends QueuedCase {
 
 export type QueuedEnvelope = QueuedCreate | QueuedUpdate;
 
+type EnqueueUpdateResult =
+  | { kind: "saved"; id: number }
+  | { kind: "revision-mismatch"; current: QueuedUpdate };
+
+export type QueuedUpdateChange = QueuedUpdateStatus | "remove" | "restore" | number;
+
 export interface CaseQueue {
   /** Backend+account scope this queue belongs to. */
   readonly scopeKey: string;
@@ -53,11 +59,11 @@ export interface CaseQueue {
 
 export interface CaseOutbox extends CaseQueue {
   listUpdates(): Promise<QueuedUpdate[]>;
-  enqueueUpdate(envelope: CDLCaseSyncEnvelope): Promise<number>;
+  enqueueUpdate(envelope: CDLCaseSyncEnvelope, expectedRevision: string | null): Promise<EnqueueUpdateResult>;
   /** Apply the change only if the exact queued revision is still current.
    * A number is a server version explicitly reviewed by the operator.
    */
-  changeUpdate(item: QueuedUpdate, change: QueuedUpdateStatus | "remove" | number): Promise<boolean>;
+  changeUpdate(item: QueuedUpdate, change: QueuedUpdateChange): Promise<boolean>;
 }
 
 const DB_VERSION = 2;
@@ -186,16 +192,21 @@ function makeOutbox(scopeKey: string, createIfMissing: boolean): CaseOutbox {
       return id as number;
     },
 
-    async enqueueUpdate(envelope): Promise<number> {
+    async enqueueUpdate(envelope, expectedRevision) {
       const caseId = envelope.record.id;
       const base = envelope.sync.baseSyncVersion;
       if (!createIfMissing || base === null) throw new Error("An offline edit needs a case version.");
       const revision = crypto.randomUUID();
+      let mismatch: QueuedUpdate | undefined;
       const id = await withDb((db) => modifyQueue<QueuedEnvelope[], IDBValidKey>(
         db,
         (store) => store.getAll(),
         (store, items) => {
           const previous = items.find((item): item is QueuedUpdate => item.kind === "update" && item.caseId === caseId);
+          if (previous && previous.revision !== expectedRevision) {
+            mismatch = previous;
+            return;
+          }
           const baseSyncVersion = previous?.baseSyncVersion ?? base;
           const update: Omit<QueuedUpdate, "id"> = {
             kind: "update", caseId, baseSyncVersion, revision,
@@ -206,7 +217,7 @@ function makeOutbox(scopeKey: string, createIfMissing: boolean): CaseOutbox {
           return previous ? store.put({ ...update, id: previous.id }) : store.add(update);
         }
       ));
-      return id!.value as number;
+      return mismatch ? { kind: "revision-mismatch", current: mismatch } : { kind: "saved", id: id!.value as number };
     },
 
     async changeUpdate(item, change): Promise<boolean> {
@@ -214,7 +225,13 @@ function makeOutbox(scopeKey: string, createIfMissing: boolean): CaseOutbox {
         db,
         (store) => store.get(item.id),
         (store, current) => {
-          if (current?.kind !== "update" || current.revision !== item.revision) return;
+          if (current?.kind !== "update" || current.revision !== item.revision || current.status !== item.status) return;
+          if (change === "restore") {
+            if (current.status !== "deleted") return;
+            // The envelope is unchanged, so the comparison just loaded still applies.
+            return store.put({ ...current, status: "conflicted" } satisfies QueuedUpdate);
+          }
+          if (change === "conflicted" && current.status !== "pending") return;
           if (change === "remove") return store.delete(item.id);
           if (typeof change === "number") {
             if (current.status !== "conflicted") return;

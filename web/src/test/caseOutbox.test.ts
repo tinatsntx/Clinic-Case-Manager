@@ -139,13 +139,15 @@ describe("caseOutbox – in-memory shim path", () => {
     const { openOutbox } = await import("../offline/caseOutbox");
     const outbox = openOutbox("edit-scope");
     const payload = { ...syntheticEnvelope, sync: { ...syntheticEnvelope.sync, baseSyncVersion: 4 } };
-    const id = await outbox.enqueueUpdate(payload);
+    const saved = await outbox.enqueueUpdate(payload, null);
     const [first] = await outbox.listUpdates();
     expect(await outbox.enqueueUpdate({
       ...payload,
       record: { ...payload.record, caseType: "Fictional bridge" },
       sync: { ...payload.sync, baseSyncVersion: 6 }
-    })).toBe(id);
+    }, first!.revision)).toEqual(saved);
+    const id = first!.id;
+    expect(saved).toEqual({ kind: "saved", id });
     expect(await outbox.changeUpdate(first!, "remove")).toBe(false);
     expect(await outbox.listUpdates()).toMatchObject([{
       id, status: "pending", baseSyncVersion: 4,
@@ -153,11 +155,42 @@ describe("caseOutbox – in-memory shim path", () => {
     }]);
   });
 
+  it.each(["pending", "conflicted"] as const)("does not replace a %s edit from a server or stale baseline", async (status) => {
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = openOutbox("mismatched-edit");
+    const peer = openOutbox(outbox.scopeKey);
+    await peer.enqueueUpdate(syntheticEnvelope, null);
+    if (status === "conflicted") {
+      const [pending] = await peer.listUpdates();
+      await peer.changeUpdate(pending!, status);
+    }
+    const [queued] = await peer.listUpdates();
+    const stalePayload = { ...syntheticEnvelope, record: { ...syntheticEnvelope.record, caseType: "Fictional stale draft" } };
+    for (const revision of [null, "older-revision"]) {
+      expect(await outbox.enqueueUpdate(stalePayload, revision)).toEqual({ kind: "revision-mismatch", current: queued });
+      expect(await outbox.listUpdates()).toEqual([queued]);
+    }
+  });
+
+  it("only restores an exact deleted snapshot and preserves its queued edit", async () => {
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = openOutbox("restore-edit");
+    await outbox.enqueueUpdate(syntheticEnvelope, null);
+    const [pending] = await outbox.listUpdates();
+    expect(await outbox.changeUpdate(pending!, "restore")).toBe(false);
+    expect(await outbox.changeUpdate(pending!, "deleted")).toBe(true);
+    const [deleted] = await outbox.listUpdates();
+    expect(await outbox.changeUpdate({ ...deleted!, revision: pending!.revision }, "restore")).toBe(false);
+    expect(await outbox.changeUpdate(deleted!, "restore")).toBe(true);
+    expect(await outbox.changeUpdate(deleted!, "remove")).toBe(false);
+    expect(await outbox.listUpdates()).toEqual([{ ...deleted, status: "conflicted" }]);
+  });
+
   it("limits approval for a new server version to the reviewed edit", async () => {
     const { openOutbox } = await import("../offline/caseOutbox");
     const outbox = openOutbox("edit-reviewed");
     const payload = { ...syntheticEnvelope, sync: { ...syntheticEnvelope.sync, baseSyncVersion: 4 } };
-    await outbox.enqueueUpdate(payload);
+    await outbox.enqueueUpdate(payload, null);
     const [pending] = await outbox.listUpdates();
     expect(await outbox.changeUpdate(pending!, "conflicted")).toBe(true);
     const [conflicted] = await outbox.listUpdates();
@@ -166,7 +199,8 @@ describe("caseOutbox – in-memory shim path", () => {
       baseSyncVersion: 4, reviewedBaseSyncVersion: 6, status: "pending"
     }]);
 
-    await outbox.enqueueUpdate({ ...payload, record: { ...payload.record, caseType: "Unreviewed bridge" } });
+    const [reviewed] = await outbox.listUpdates();
+    await outbox.enqueueUpdate({ ...payload, record: { ...payload.record, caseType: "Unreviewed bridge" } }, reviewed!.revision);
     const [replacement] = await outbox.listUpdates();
     expect(replacement?.reviewedBaseSyncVersion).toBeUndefined();
     const updateCase = vi.fn().mockResolvedValue(payload);
@@ -181,9 +215,10 @@ describe("caseOutbox – in-memory shim path", () => {
     const { openOutbox } = await import("../offline/caseOutbox");
     const outbox = openOutbox("edit-replay");
     const payload = { ...syntheticEnvelope, sync: { ...syntheticEnvelope.sync, baseSyncVersion: 4 } };
-    await outbox.enqueueUpdate(payload);
+    await outbox.enqueueUpdate(payload, null);
     await outbox.enqueue(syntheticEnvelope);
-    await outbox.enqueueUpdate({ ...payload, sync: { ...payload.sync, baseSyncVersion: 8 } });
+    const [original] = await outbox.listUpdates();
+    await outbox.enqueueUpdate({ ...payload, sync: { ...payload.sync, baseSyncVersion: 8 } }, original!.revision);
     const updateCase = vi.fn().mockResolvedValue(payload);
     const createCase = vi.fn().mockResolvedValue(syntheticEnvelope);
     expect(await replayQueued({ updateCase, createCase } as unknown as ApiClient, outbox)).toMatchObject({
@@ -195,15 +230,22 @@ describe("caseOutbox – in-memory shim path", () => {
     expect(updateCase.mock.invocationCallOrder[0]).toBeLessThan(createCase.mock.invocationCallOrder[0]!);
   });
 
-  it.each([[409, "conflicted"], [404, "deleted"]] as const)("retains a %s update as %s without replaying it again", async (status, state) => {
+  it.each([
+    [409, "conflicted", "updateConflicts"],
+    [404, "deleted", "deletedUpdates"],
+    [400, "rejected", "rejectedUpdates"],
+    [403, "rejected", "rejectedUpdates"],
+    [422, "rejected", "rejectedUpdates"]
+  ] as const)("retains a %s update as %s and sends the later create", async (status, state, countKey) => {
     const { openOutbox } = await import("../offline/caseOutbox");
     const outbox = openOutbox("edit-held");
-    await outbox.enqueueUpdate(syntheticEnvelope);
+    await outbox.enqueueUpdate(syntheticEnvelope, null);
     await outbox.enqueue(syntheticEnvelope);
     const updateCase = vi.fn().mockRejectedValue(new ApiError(status, null));
     const createCase = vi.fn().mockResolvedValue(syntheticEnvelope);
     const api = { updateCase, createCase } as unknown as ApiClient;
-    expect(await replayQueued(api, outbox)).toMatchObject({ sent: 1, remaining: 1 });
+    expect(await replayQueued(api, outbox)).toMatchObject({ sent: 1, remaining: 1, [countKey]: 1 });
+    expect(createCase).toHaveBeenCalledOnce();
     expect(await outbox.listUpdates()).toMatchObject([{ status: state, envelope: { record: syntheticEnvelope.record } }]);
     expect(await replayQueued(api, outbox)).toMatchObject({ sent: 0, remaining: 1 });
     expect(updateCase).toHaveBeenCalledOnce();
@@ -212,7 +254,7 @@ describe("caseOutbox – in-memory shim path", () => {
   it("keeps paused updates pending and retries them unchanged", async () => {
     const { openOutbox } = await import("../offline/caseOutbox");
     const outbox = openOutbox("edit-paused");
-    await outbox.enqueueUpdate(syntheticEnvelope);
+    await outbox.enqueueUpdate(syntheticEnvelope, null);
     const updateCase = vi.fn()
       .mockRejectedValueOnce(new ApiError(503, { error: "writes_paused" }))
       .mockResolvedValue(syntheticEnvelope);

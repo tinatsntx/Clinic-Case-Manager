@@ -9,6 +9,7 @@ const DELETE_FENCE_VERSION = 2;
 export interface CaseDraft {
   record: CDLCaseRecord;
   baseVersion: number;
+  queuedRevision?: string | null;
 }
 
 interface StoredDraft extends CaseDraft {

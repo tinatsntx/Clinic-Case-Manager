@@ -508,7 +508,7 @@ describe("App offline outbox", () => {
       await userEvent.click(screen.getByRole("button", { name: "Save" }));
       expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
         sync: expect.objectContaining({ baseSyncVersion: 3 })
-      }));
+      }), null);
     });
 
     it("keeps a pending draft on lock and clears it after explicit sign-out", async () => {
@@ -1370,11 +1370,97 @@ describe("App offline outbox", () => {
       }
     );
 
+    it.each([true, false])("keeps both edits when a peer queues from the same server version (online=%s)", async (online) => {
+      vi.stubGlobal("navigator", { ...navigator, onLine: online });
+      const draftStore = openCaseDraftStore(scope);
+      const key = caseDraftKey(id);
+      const updateCase = vi.fn().mockResolvedValue(syntheticCase);
+      window.history.replaceState({}, "", editPath);
+      render(<App apiClient={makeApi({ updateCase })} initialSession={operatorSession} />);
+      const field = await screen.findByLabelText("Case type");
+      await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
+      fireEvent.change(field, { target: { value: localEdit } });
+      await waitFor(async () => expect(await draftStore.load(key)).toMatchObject({ record: { caseType: localEdit } }));
+
+      const peerChange = "Fictional peer instructions";
+      await outbox.enqueueUpdate({
+        ...syntheticCase, record: { ...syntheticCase.record, product: peerChange }
+      }, null);
+      const [peer] = await outbox.listUpdates();
+      act(() => window.dispatchEvent(new Event("focus")));
+      await screen.findByText("Saved on this computer, will sync when online");
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(await screen.findByText(/another tab saved a queued change to this case/i)).toBeInTheDocument();
+      expect(within(screen.getByRole("region", { name: "Queued edit values" })).getByText(peerChange)).toBeInTheDocument();
+      expect(field).toHaveValue(localEdit);
+      expect(window.location.pathname).toBe(editPath);
+      expect(await draftStore.load(key)).toMatchObject({ record: { caseType: localEdit } });
+      expect(await outbox.listUpdates()).toEqual([peer]);
+      expect(updateCase).not.toHaveBeenCalled();
+    });
+
+    it.each([undefined, "older-queued-revision"])("keeps a restored draft with baseline %s separate from the current queue", async (queuedRevision) => {
+      vi.stubGlobal("navigator", { ...navigator, onLine: false });
+      const draftStore = openCaseDraftStore(scope);
+      const key = caseDraftKey(id);
+      await draftStore.save(key, {
+        record: { ...syntheticCase.record, caseType: localEdit },
+        baseVersion: 1,
+        ...(queuedRevision && { queuedRevision })
+      });
+      await outbox.enqueueUpdate({
+        ...syntheticCase, record: { ...syntheticCase.record, product: "Fictional peer product" }
+      }, null);
+      const [peer] = await outbox.listUpdates();
+      window.history.replaceState({}, "", editPath);
+      render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Restore saved draft" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      await screen.findByText(/another tab saved a queued change to this case/i);
+      expect(screen.getByLabelText("Case type")).toHaveValue(localEdit);
+      expect(await outbox.listUpdates()).toEqual([peer]);
+      expect(await draftStore.load(key)).toMatchObject({ record: { caseType: localEdit } });
+    });
+
+    it.each([false, true])("replaces the queued revision the form was built from (restore=%s)", async (restore) => {
+      vi.stubGlobal("navigator", { ...navigator, onLine: false });
+      const peerChange = "Fictional peer instructions";
+      await outbox.enqueueUpdate({
+        ...syntheticCase, record: { ...syntheticCase.record, product: peerChange }
+      }, null);
+      const [original] = await outbox.listUpdates();
+      if (restore) {
+        await openCaseDraftStore(scope).save(caseDraftKey(id), {
+          record: { ...original!.envelope.record, caseType: localEdit },
+          baseVersion: original!.baseSyncVersion,
+          queuedRevision: original!.revision
+        });
+      }
+      window.history.replaceState({}, "", editPath);
+      render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+      const field = await screen.findByLabelText("Case type");
+      if (restore) fireEvent.click(await screen.findByRole("button", { name: "Restore saved draft" }));
+      else {
+        await waitFor(() => expect(screen.getByLabelText(/^Product/)).toHaveValue(peerChange));
+        fireEvent.change(field, { target: { value: localEdit } });
+      }
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(window.location.pathname).toBe(detailPath));
+      const [replacement] = await outbox.listUpdates();
+      expect(replacement).toMatchObject({
+        id: original!.id, baseSyncVersion: original!.baseSyncVersion,
+        envelope: { record: { caseType: localEdit, product: peerChange } }
+      });
+      expect(replacement?.revision).not.toBe(original!.revision);
+    });
+
     it.each(["keep", "server"] as const)("keeps a 409 queued until staff choose %s", async (choice) => {
       await outbox.enqueueUpdate({
         ...syntheticCase, record: { ...syntheticCase.record, caseType: localEdit },
         sync: { ...syntheticCase.sync, baseSyncVersion: 1 }
-      });
+      }, null);
       const latest = {
         ...syntheticCase, record: { ...syntheticCase.record, caseType: "Fictional server crown" },
         sync: { ...syntheticCase.sync, syncVersion: 4 }
@@ -1422,7 +1508,7 @@ describe("App offline outbox", () => {
         await outbox.enqueueUpdate({
           ...syntheticCase, record: { ...syntheticCase.record, caseType: localEdit },
           sync: { ...syntheticCase.sync, baseSyncVersion: 1 }
-        });
+        }, null);
         const [queued] = await outbox.listUpdates();
         await outbox.changeUpdate(queued!, "conflicted");
         const getCase = connection === "latest loaded" ? vi.fn().mockResolvedValue(latest)
@@ -1450,7 +1536,7 @@ describe("App offline outbox", () => {
     );
 
     it("keeps a deleted edit until staff discard it", async () => {
-      await outbox.enqueueUpdate(syntheticCase);
+      await outbox.enqueueUpdate(syntheticCase, null);
       const missing = new ApiError(404, { error: "not_found" });
       const updateCase = vi.fn().mockRejectedValue(missing);
       render(<App apiClient={makeApi({ updateCase, getCase: vi.fn().mockRejectedValue(missing) })} initialSession={operatorSession} />);
@@ -1461,6 +1547,56 @@ describe("App offline outbox", () => {
       fireEvent.click(screen.getByRole("button", { name: "Discard edit" }));
       await waitFor(async () => expect(await outbox.count()).toBe(0));
       expect(updateCase).toHaveBeenCalledOnce();
+    });
+
+    it("shows the rejected edit, lets staff compare, and counts it until discarded", async () => {
+      await outbox.enqueueUpdate({
+        ...syntheticCase, record: { ...syntheticCase.record, caseType: localEdit }
+      }, null);
+      const updateCase = vi.fn().mockRejectedValue(new ApiError(403, { error: "forbidden" }));
+      render(<App apiClient={makeApi({ updateCase })} initialSession={operatorSession} />);
+      await screen.findByText(/the server did not accept your queued edit/i);
+      expect(await screen.findByText("1 queued offline")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Review" }));
+      fireEvent.click(screen.getByRole("button", { name: "Reload latest" }));
+      const values = await screen.findByRole("region", { name: "Latest server values" });
+      expect(within(values).getByText(localEdit)).toBeInTheDocument();
+      expect(await outbox.listUpdates()).toMatchObject([{ status: "rejected" }]);
+      fireEvent.click(screen.getByRole("button", { name: "Discard edit" }));
+      await waitFor(async () => expect(await outbox.count()).toBe(0));
+      expect(updateCase).toHaveBeenCalledOnce();
+    });
+
+    it("reviews a previously missing case only when it returns unarchived", async () => {
+      await outbox.enqueueUpdate({
+        ...syntheticCase, record: { ...syntheticCase.record, caseType: localEdit }
+      }, null);
+      const missing = new ApiError(404, { error: "not_found" });
+      const getCase = vi.fn().mockRejectedValue(missing);
+      const updateCase = vi.fn().mockRejectedValueOnce(missing);
+      render(<App apiClient={makeApi({ updateCase, getCase })} initialSession={operatorSession} />);
+      await screen.findByText(/case was deleted on the server/i);
+      fireEvent.click(screen.getByRole("button", { name: "Review" }));
+      await waitFor(() => expect(getCase).toHaveBeenCalled());
+      getCase.mockResolvedValue({ ...syntheticCase, sync: { ...syntheticCase.sync, deletedAt: "2026-06-01T00:00:00Z" } });
+      fireEvent.click(screen.getByRole("button", { name: "Reload latest" }));
+      await screen.findByText(/case is still unavailable/i);
+      expect(await outbox.listUpdates()).toMatchObject([{ status: "deleted" }]);
+
+      const restored = { ...syntheticCase, sync: { ...syntheticCase.sync, syncVersion: 4 } };
+      getCase.mockResolvedValue(restored);
+      fireEvent.click(screen.getByRole("button", { name: "Reload latest" }));
+      const values = await screen.findByRole("region", { name: "Latest server values" });
+      expect(within(values).getByText(syntheticCase.record.caseType)).toBeInTheDocument();
+      expect(within(values).getByText(localEdit)).toBeInTheDocument();
+      expect(await outbox.listUpdates()).toMatchObject([{ status: "conflicted", envelope: { record: { caseType: localEdit } } }]);
+      expect(updateCase).toHaveBeenCalledOnce();
+      updateCase.mockResolvedValue(restored);
+      fireEvent.click(screen.getByRole("button", { name: "Keep my edit" }));
+      await screen.findByText("1 queued case sent");
+      expect(updateCase).toHaveBeenNthCalledWith(2, id, expect.objectContaining({
+        sync: expect.objectContaining({ baseSyncVersion: 4 })
+      }), expect.any(Object));
     });
 
     it("requires edit permission before storing an offline edit from a direct edit URL", async () => {

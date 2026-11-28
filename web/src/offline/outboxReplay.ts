@@ -8,7 +8,7 @@
  *     from queue, count as already sent (an earlier replay, another tab or a
  *     create that committed after its timeout already delivered it)
  *   - Any other create 409 → remove from queue, count as conflict (user must re-enter)
- *   - Update 409 or 404 → keep the edit for the operator to resolve
+ *   - Non-retryable update 4xx → keep the edit for the operator to resolve and continue
  *   - Network/fetch error, or no response within the create timeout → stop and
  *     keep remainder in queue
  *   - Removal or final count failure → throw OutboxReplayStorageError with the
@@ -24,6 +24,7 @@ export interface ReplayCounts {
   conflicts: number;
   updateConflicts?: number;
   deletedUpdates?: number;
+  rejectedUpdates?: number;
 }
 
 export interface ReplayResult extends ReplayCounts {
@@ -51,11 +52,12 @@ export class OutboxReplayStorageError extends Error {
 }
 
 /** Banner text for a finished replay; empty when nothing was processed. */
-export function replaySummary({ sent, alreadySent, conflicts }: ReplayCounts): string {
+export function replaySummary({ sent, alreadySent, conflicts, rejectedUpdates = 0 }: ReplayCounts): string {
   const parts: string[] = [];
   if (sent > 0) parts.push(`${sent} queued case${sent === 1 ? "" : "s"} sent`);
   if (alreadySent > 0) parts.push(`${alreadySent} already on the server`);
   if (conflicts > 0) parts.push(`${conflicts} conflict${conflicts === 1 ? "" : "s"} (re-enter)`);
+  if (rejectedUpdates > 0) parts.push(`Server did not accept ${rejectedUpdates} queued edit${rejectedUpdates === 1 ? "" : "s"}`);
   return parts.join("; ");
 }
 
@@ -177,6 +179,8 @@ async function replayOnce(
     } catch (err) {
       if (item.kind === "update" && err instanceof ApiError && (err.status === 409 || err.status === 404)) {
         outcome = err.status === 409 ? "updateConflicts" : "deletedUpdates";
+      } else if (item.kind === "update" && err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 429) {
+        outcome = "rejectedUpdates";
       } else if (item.kind !== "update" && err instanceof ApiError && err.status === 409) {
         outcome = serverHoldsCase(err, item.envelope.sync.stableId) ? "alreadySent" : "conflicts";
       } else {
@@ -189,8 +193,8 @@ async function replayOnce(
     if (!isCurrent()) return stopped();
     try {
       if (item.kind === "update") {
-        if (outcome === "updateConflicts" || outcome === "deletedUpdates") {
-          const status = outcome === "updateConflicts" ? "conflicted" : "deleted";
+        if (outcome === "updateConflicts" || outcome === "deletedUpdates" || outcome === "rejectedUpdates") {
+          const status = outcome === "updateConflicts" ? "conflicted" : outcome === "deletedUpdates" ? "deleted" : "rejected";
           if (await outbox.changeUpdate(item, status)) counts[outcome] = (counts[outcome] ?? 0) + 1;
         } else {
           counts.sent++;

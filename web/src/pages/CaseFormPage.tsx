@@ -6,7 +6,8 @@ import { CaseSlipPhotoAid, EXTRACTABLE_FIELDS } from "../components/CaseSlipPhot
 import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import { requestedReturnFeasibility, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { ApiClient } from "../api/client";
-import { caseDraftKey, type CaseDraftStore } from "../offline/caseDraftStore";
+import { caseDraftKey, type CaseDraft, type CaseDraftStore } from "../offline/caseDraftStore";
+import { CaseEditValues } from "../components/QueuedCaseEditNotice";
 import type { CDLCaseRecord, CDLCaseSyncEnvelope, ConflictResponse, ExtractCasePayload, ExtractResponse, ExtractableField } from "../types";
 
 const patientPattern = /^[A-Z0-9 .'-]+, [A-Z][0-9]{4}$/u;
@@ -106,6 +107,9 @@ export function CaseFormPage({
   onDirtyChange,
   initialDraft,
   initialDraftBaseVersion,
+  initialDraftQueuedRevision,
+  existingQueuedRevision = null,
+  queuedEditMismatch,
   onDraftChange,
   draftStore,
   canFlushDraft,
@@ -119,13 +123,16 @@ export function CaseFormPage({
   labOptions?: string[] | null;
   labOptionsLoading?: boolean;
   conflict: ConflictResponse | null;
-  onSubmit: (payload: CDLCaseSyncEnvelope) => Promise<boolean | void>;
+  onSubmit: (payload: CDLCaseSyncEnvelope, expectedQueuedRevision?: string | null) => Promise<boolean | void>;
   onCancel: () => void;
   externalUpdateAvailable?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
   initialDraft?: CDLCaseRecord;
   initialDraftBaseVersion?: number;
-  onDraftChange?: (draft: CDLCaseRecord | null, baseVersion: number) => void;
+  initialDraftQueuedRevision?: string | null;
+  existingQueuedRevision?: string | null;
+  queuedEditMismatch?: CDLCaseRecord;
+  onDraftChange?: (draft: CDLCaseRecord | null, baseVersion: number, queuedRevision: string | null, existing?: CDLCaseSyncEnvelope) => void;
   draftStore?: CaseDraftStore;
   canFlushDraft?: (record: CDLCaseRecord) => boolean;
   /** Set to true when the AI extract endpoint is available for this session. */
@@ -135,11 +142,18 @@ export function CaseFormPage({
 }) {
   const ownsScope = useContext(ClinicSessionOwnership);
   const { session } = useAuth();
-  const [baselineRecord, setBaselineRecord] = useState<CDLCaseRecord>(() => existing?.record ?? emptyRecord());
+  const [baseline, setBaseline] = useState(() => ({
+    record: existing?.record ?? emptyRecord(), existing, queuedRevision: existingQueuedRevision
+  }));
+  const baselineRecord = baseline.record;
   const [record, setRecord] = useState<CDLCaseRecord>(() => initialDraft ?? baselineRecord);
-  const [restoredBaseVersion, setRestoredBaseVersion] = useState(initialDraftBaseVersion);
-  const [baselineVersion, setBaselineVersion] = useState(() => existing?.sync.syncVersion ?? 0);
-  const baseVersion = restoredBaseVersion ?? baselineVersion;
+  const [restoredDraft, setRestoredDraft] = useState<Pick<CaseDraft, "baseVersion" | "queuedRevision"> | undefined>(
+    initialDraftBaseVersion === undefined ? undefined : {
+      baseVersion: initialDraftBaseVersion, queuedRevision: initialDraftQueuedRevision
+    }
+  );
+  const baseVersion = restoredDraft?.baseVersion ?? baseline.existing?.sync.syncVersion ?? 0;
+  const queuedRevision = restoredDraft ? restoredDraft.queuedRevision ?? null : baseline.queuedRevision;
   const draftKey = caseDraftKey(existing?.record.id);
   const resumeInMemory = useRef(Boolean(initialDraft));
   const [storedDraft, setStoredDraft] = useState<Awaited<ReturnType<CaseDraftStore["load"]>> | undefined>(
@@ -165,8 +179,8 @@ export function CaseFormPage({
   const [aiConfidenceMap, setAiConfidenceMap] = useState<Partial<Record<keyof CDLCaseRecord, number>>>({});
 
   useLayoutEffect(() => {
-    onDraftChange?.(dirty ? record : null, baseVersion);
-  }, [baseVersion, dirty, onDraftChange, record]);
+    onDraftChange?.(dirty ? record : null, baseVersion, queuedRevision, baseline.existing);
+  }, [baseVersion, baseline.existing, dirty, onDraftChange, queuedRevision, record]);
 
   useEffect(() => {
     if (!draftStore || resumeInMemory.current) return;
@@ -190,12 +204,12 @@ export function CaseFormPage({
       pendingDraftWrite.current = null;
       if (canFlushDraft && !canFlushDraft(record)) return;
       lastWrittenRecord.current = record;
-      void draftStore.save(draftKey, { record, baseVersion });
+      void draftStore.save(draftKey, { record, baseVersion, ...(queuedRevision !== null && { queuedRevision }) });
     };
     pendingDraftWrite.current = write;
     const timer = window.setTimeout(() => pendingDraftWrite.current?.(), DRAFT_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [baseVersion, canFlushDraft, dirty, draftKey, draftStore, record, storedDraft]);
+  }, [baseVersion, canFlushDraft, dirty, draftKey, draftStore, queuedRevision, record, storedDraft]);
 
   useLayoutEffect(() => {
     if (!draftStore) return;
@@ -213,14 +227,13 @@ export function CaseFormPage({
 
   useEffect(() => {
     if (!dirty) {
-      setRestoredBaseVersion(undefined);
+      setRestoredDraft(undefined);
       if (existing) {
-        setBaselineRecord(existing.record);
-        setBaselineVersion(existing.sync.syncVersion);
+        setBaseline({ record: existing.record, existing, queuedRevision: existingQueuedRevision });
         setRecord(existing.record);
       }
     }
-  }, [dirty, existing, restoredBaseVersion]);
+  }, [dirty, existing, existingQueuedRevision, restoredDraft]);
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -394,7 +407,8 @@ export function CaseFormPage({
       }
     };
     try {
-      if (await onSubmit(payload) === false || !ownsScope()) return;
+      const saved = existing ? await onSubmit(payload, queuedRevision) : await onSubmit(payload);
+      if (saved === false || !ownsScope()) return;
       setPhotoResetKey((k) => k + 1);
       setAiFillMap({});
       setAiConfidenceMap({});
@@ -442,7 +456,7 @@ export function CaseFormPage({
           <button type="button" onClick={() => {
             if (storedDraft.expiresAt > Date.now()) {
               lastWrittenRecord.current = storedDraft.record;
-              setRestoredBaseVersion(storedDraft.baseVersion);
+              setRestoredDraft(storedDraft);
               setRecord(storedDraft.record);
               setDiscardScanKey((key) => key + 1);
               setAiFillMap({});
@@ -452,7 +466,7 @@ export function CaseFormPage({
           }}>Restore saved draft</button>
           <button type="button" onClick={() => {
             void draftStore?.discard(draftKey);
-            setRestoredBaseVersion(undefined);
+            setRestoredDraft(undefined);
             setStoredDraft(null);
           }}>Discard saved draft</button>
         </section>
@@ -479,6 +493,13 @@ export function CaseFormPage({
             </p>
           </div>
         </section>
+      ) : null}
+
+      {queuedEditMismatch ? (
+        <>
+          <p role="alert">Another tab saved a queued change to this case. Your entries are still here. Review the queued values below.</p>
+          <CaseEditValues saved={queuedEditMismatch} draft={record} source="Queued edit" />
+        </>
       ) : null}
 
       {!draftChoiceRequired && <CaseSlipPhotoAid

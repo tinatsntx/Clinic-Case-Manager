@@ -230,7 +230,8 @@ final class WebCDLSyncForegroundRefreshScheduler: ObservableObject {
                 try await settings.validAccessTokenForSync()
             },
             isPaused: settings.isPaused,
-            completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved
+            completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved,
+            canApplyConflictResolution: settings.conflictResolutionAuthorization()
         )
         return try await runner.refreshFromServerOnly(in: context)
     }

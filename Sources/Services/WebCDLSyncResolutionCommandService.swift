@@ -14,6 +14,7 @@ struct WebCDLSyncResolutionCommandService {
     private let resolutionClient: WebCDLResolutionCommandClienting
     private let conflictResolutionService: WebCDLSyncConflictResolutionService
     private let stateStore: WebCDLSyncStateStore
+    private let canApplyConflictResolution: @MainActor () -> Bool
 
     init(
         clientId: String,
@@ -21,7 +22,8 @@ struct WebCDLSyncResolutionCommandService {
         resolutionClient: WebCDLResolutionCommandClienting,
         conflictResolutionClient: WebCDLSyncClienting,
         stateStore: WebCDLSyncStateStore,
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        canApplyConflictResolution: @escaping @MainActor () -> Bool = { false }
     ) {
         self.clientId = clientId
         self.sourceDeviceId = sourceDeviceId
@@ -31,12 +33,17 @@ struct WebCDLSyncResolutionCommandService {
             sourceDeviceId: sourceDeviceId,
             client: conflictResolutionClient,
             stateStore: stateStore,
-            now: now
+            now: now,
+            canApplyConflictResolution: canApplyConflictResolution
         )
         self.stateStore = stateStore
+        self.canApplyConflictResolution = canApplyConflictResolution
     }
 
     func applyResolutionCommands(in context: ModelContext) async throws -> WebCDLSyncResolutionCommandSummary {
+        guard canApplyConflictResolution() else {
+            return WebCDLSyncResolutionCommandSummary(applied: 0, skipped: 0, stale: 0)
+        }
         let fetchResponse = try await resolutionClient.fetchPendingReviewResolutionRequests()
         let commands = fetchResponse.requests
         guard !commands.isEmpty else {
@@ -109,7 +116,7 @@ struct WebCDLSyncResolutionCommandService {
             }
         }
 
-        if !processedStableIds.isEmpty {
+        if canApplyConflictResolution(), !processedStableIds.isEmpty {
             try await resolutionClient.acknowledgePendingReviewResolutionRequests(stableIds: processedStableIds)
         }
 

@@ -62,6 +62,8 @@ enum WebCDLSyncPendingReviewRecovery {
         accountIdentifier: String,
         at date: Date
     ) async -> WebCDLSyncPendingReviewRecoveryResult {
+        let canApplyConflictResolution = settings.conflictResolutionAuthorization()
+        let backendURL = settings.backendURL
         do {
             return try await WebCDLSyncRunGate.shared.run {
                 await recoverAndResolveIfPossible(
@@ -70,11 +72,17 @@ enum WebCDLSyncPendingReviewRecovery {
                     accountIdentifier: accountIdentifier,
                     sourceDeviceId: nil,
                     at: date,
+                    canApplyConflictResolution: canApplyConflictResolution,
                     clientProvider: {
                         try WebCDLSyncClient(
-                            baseURLString: settings.backendURL,
+                            baseURLString: backendURL,
+                            httpClient: settings.syncHTTPClient,
                             authTokenProvider: {
-                                try await settings.validAccessTokenForSync()
+                                let token = try await settings.validAccessTokenForSync()
+                                guard await canApplyConflictResolution() else {
+                                    throw WebCDLSyncConflictAuthorizationError()
+                                }
+                                return token
                             }
                         )
                     }
@@ -93,6 +101,7 @@ enum WebCDLSyncPendingReviewRecovery {
         accountIdentifier: String,
         sourceDeviceId: String?,
         at date: Date,
+        canApplyConflictResolution: @escaping @MainActor () -> Bool,
         clientProvider: @escaping () async throws -> WebCDLSyncClienting
     ) async -> WebCDLSyncPendingReviewRecoveryResult {
         guard !stateStore.load().rebaselinePending else {
@@ -102,7 +111,7 @@ enum WebCDLSyncPendingReviewRecovery {
             in: context,
             stateStore: stateStore
         )
-        guard !stateStore.load().pendingItems.isEmpty else {
+        guard canApplyConflictResolution(), !stateStore.load().pendingItems.isEmpty else {
             return WebCDLSyncPendingReviewRecoveryResult(
                 recoveredLegacyValidationStableIds: recoveredStableIds,
                 automaticResolution: nil
@@ -116,12 +125,14 @@ enum WebCDLSyncPendingReviewRecovery {
                 sourceDeviceId: sourceDeviceId,
                 client: client,
                 stateStore: stateStore,
-                now: { date }
+                now: { date },
+                canApplyConflictResolution: canApplyConflictResolution
             )
             let automaticResolution: WebCDLSyncAutomaticConflictResolutionResult
             do {
                 automaticResolution = try await resolver.resolveAutomaticallyByLatestUpdate(in: context)
             } catch {
+                guard canApplyConflictResolution() else { throw error }
                 _ = try await WebCDLSyncPullApplyWorkflow(
                     clientId: accountIdentifier, client: client, stateStore: stateStore, now: { date }
                 ).recover(from: error, in: context)

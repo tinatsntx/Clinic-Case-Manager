@@ -242,7 +242,25 @@ struct WebCDLSyncClient {
     }
 
     func push(_ request: WebCDLSyncPushRequest) async throws -> WebCDLSyncPushResponse {
+        try await sendPush(request)
+    }
+
+    func pushConflictResolution(
+        _ request: WebCDLSyncPushRequest,
+        authorize: @escaping @MainActor () -> Bool
+    ) async throws -> WebCDLSyncPushResponse {
+        try await sendPush(request, authorize: authorize)
+    }
+
+    private func sendPush(
+        _ request: WebCDLSyncPushRequest,
+        authorize: (@MainActor () -> Bool)? = nil
+    ) async throws -> WebCDLSyncPushResponse {
         let urlRequest = try await buildRequest(path: "/v1/sync/cdl-cases/push", body: request)
+        // The credential provider can suspend or rotate the token while constructing this request.
+        if let authorize {
+            guard await authorize() else { throw WebCDLSyncConflictAuthorizationError() }
+        }
         let (data, response) = try await data(for: urlRequest, tracksFailure: true)
         try validateCaseSyncSuccess(response, data: data)
         do {

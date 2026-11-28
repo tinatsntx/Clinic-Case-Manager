@@ -2,7 +2,7 @@
 
 Ownership: see "Parallel lanes" in `AGENTS.md`. One writer at a time. Replace the line below when you claim or release; keep history in git.
 
-Writer: Codex T3 implementation subagent | model: gpt-6.2-sol | task: none active. Last local: IP-11a confirmed review fixes | UTC: 2026-11-28T06:42:46Z | state: open
+Writer: Codex T3 implementation subagent | model: gpt-6.2-sol | task: none active. Last local: IP-11a round-2 review fixes | UTC: 2026-11-28T07:43:03Z | state: open
 
 Prior lane status: Claude Code T3 conductor (claude-opus-5-5), assigned by Tina; runs at most one delegated writer in this lane at a time and records it here | model: per task | task: none active. Last local: admin-only iPhone archive controls and confirmed-review fixes for role revalidation, shared OIDC refresh, denial migration, deterministic swipe tests, and admin-only synthetic smoke (gpt-6.2-sol, Mac XCTest pending). Last pushed: batch 5 (50efe49a..716e4097) and batch 6 without the scan port (1d4d89db reports hang mitigation, a9861065 pan-choice protection, a374f558 UI test fixes); UI test fixes 147cb308; iOS Tests 45947559684 green on 147cb308 (1,242 unit, 26 UI, 0 failures). PARKED: PR 154 scan identity port (3 commits, local recovery ref refs/ccm-recovery/2026-11-27/iphone-pr154-port at 0f09d133). Reason: the readiness plan says to run the card-photo checks before proposing matching changes, the card-photo fixtures do not exist yet, and review keeps finding evidence-loss paths (two IDs on one OCR line; reversed comma names with one saved match; SSN + DoD ID false abstention). Resume after fictional card photos are added to Tests/Fixtures/LabCards. Other follow-ups: iPhone improvement events fall back to an 'unknown' version the backend rejects if bundle metadata is missing | UTC-updated: 2026-11-27T17:25:13Z | prior UTC: 2026-11-27T17:18:31Z | state: open
 
@@ -112,3 +112,13 @@ Claimed at 2026-11-28T06:36:49Z. Released at 2026-11-28T06:42:46Z.
 - Verified operators and admins can resolve pending sync conflicts. Viewers see the list and guidance to ask an operator or admin. Web Sync status exposes the copyable support reference when it has one.
 - OIDC role checks start ahead of expiry. A check that was already underway can retain still-current verification across access-token expiry. A failed check clears the role-based controls.
 - The iOS readiness script and Git whitespace checks passed. Native compilation, XCTest, simulator and device validation, and independent review are pending.
+
+## Stage 2 IP-11a round-2 review fixes
+
+Claimed at 2026-11-28T07:31:31Z. Released at 2026-11-28T07:43:03Z.
+
+- Choosing a side for a pending case is conflict resolution, including a timestamp-based web choice when it would discard nothing. Manual, automatic, and queued conflict resolution require a currently verified operator or admin and the same signed-in actor and target. An ordinary pull can still apply a newer web copy when the saved baseline and live case show no unsynced local edits. Legacy validation normalization remains retry bookkeeping.
+- Foreground sync uses the connection settings that the role monitor verifies. Conflict pushes check authorization again after obtaining the request credential. Web resolution checks again after pulling and after any direct case lookup before changing the local case.
+- Storage & Backup keeps routine backup and restore controls. One-time web backup upload requires engineering visibility and its sheet closes if that access is lost. Lab status text reads current engineering visibility before adding OCR diagnostics.
+- Foreground entry revalidates the role. Expiry hides engineering controls and preserves unsaved connection edits. A confirmed demotion, authorization denial, connection change, or disconnect discards the edits.
+- The iOS readiness script and Git whitespace checks passed. The independent exact-diff review found the push authorization gap addressed in this slice. Native compilation, XCTest, and simulator UI validation remain pending.

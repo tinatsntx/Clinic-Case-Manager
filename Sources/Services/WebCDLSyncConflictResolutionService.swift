@@ -87,6 +87,12 @@ protocol WebCDLActiveCaseLookupClienting {
 
 extension WebCDLSyncClient: WebCDLActiveCaseLookupClienting {}
 
+struct WebCDLSyncConflictAuthorizationError: LocalizedError {
+    var errorDescription: String? {
+        "Sync permissions or the signed-in account changed. The conflict is still pending review."
+    }
+}
+
 @MainActor
 struct WebCDLSyncConflictResolutionService {
     private static let automaticResolutionPullPageLimit = 5
@@ -97,19 +103,22 @@ struct WebCDLSyncConflictResolutionService {
     private let client: WebCDLSyncClienting
     private let stateStore: WebCDLSyncStateStore
     private let now: () -> Date
+    private let canApplyConflictResolution: @MainActor () -> Bool
 
     init(
         clientId: String,
         sourceDeviceId: String? = nil,
         client: WebCDLSyncClienting,
         stateStore: WebCDLSyncStateStore,
-        now: @escaping () -> Date = Date.init
+        now: @escaping () -> Date = Date.init,
+        canApplyConflictResolution: @escaping @MainActor () -> Bool = { false }
     ) {
         self.clientId = clientId
         self.sourceDeviceId = sourceDeviceId
         self.client = client
         self.stateStore = stateStore
         self.now = now
+        self.canApplyConflictResolution = canApplyConflictResolution
     }
 
     static func reviewItems(
@@ -155,6 +164,10 @@ struct WebCDLSyncConflictResolutionService {
         WebCDLSyncFeed(client: client, stateStore: stateStore)
     }
 
+    private func requireConflictResolutionPermission() throws {
+        guard canApplyConflictResolution() else { throw WebCDLSyncConflictAuthorizationError() }
+    }
+
     func resolve(
         _ choice: WebCDLSyncConflictResolutionChoice,
         stableId: UUID,
@@ -167,6 +180,7 @@ struct WebCDLSyncConflictResolutionService {
                 confirmedMissingCaseArchive: confirmedMissingCaseArchive
             )
         } catch {
+            if choice != .leaveUnresolved { try requireConflictResolutionPermission() }
             _ = try await WebCDLSyncPullApplyWorkflow(
                 clientId: clientId, client: client, stateStore: stateStore, now: now
             ).recover(from: error, in: context)
@@ -207,8 +221,10 @@ struct WebCDLSyncConflictResolutionService {
                 rejected: 0
             )
         case .useIPhoneVersion:
+            try requireConflictResolutionPermission()
             return try await useIPhoneVersion(stableId: stableId, in: context)
         case .useWebVersion:
+            try requireConflictResolutionPermission()
             return try await useWebVersion(
                 stableId: stableId, in: context, confirmedMissingCaseArchive: confirmedMissingCaseArchive
             )
@@ -223,7 +239,7 @@ struct WebCDLSyncConflictResolutionService {
             guard let id = item.stableId else { return false }
             return !state.rebaselineReviewStableIds.contains(id)
         }
-        guard !state.rebaselinePending, !pendingItems.isEmpty else {
+        guard !state.rebaselinePending, !pendingItems.isEmpty, canApplyConflictResolution() else {
             return WebCDLSyncAutomaticConflictResolutionResult(
                 attempted: 0,
                 resolvedUsingIPhone: 0,
@@ -250,7 +266,7 @@ struct WebCDLSyncConflictResolutionService {
         var skipped = 0
 
         for pending in pendingItems {
-            guard let stableId = pending.stableId else {
+            guard canApplyConflictResolution(), let stableId = pending.stableId else {
                 skipped += 1
                 continue
             }
@@ -269,16 +285,21 @@ struct WebCDLSyncConflictResolutionService {
 
             attempted += 1
             let result: WebCDLSyncConflictResolutionResult
-            switch choice {
-            case .useIPhoneVersion:
-                result = try await useIPhoneVersion(stableId: stableId, in: context)
-            case .useWebVersion:
-                result = try await applyWebVersion(
-                    stableId: stableId,
-                    in: context,
-                    response: response
-                )
-            case .leaveUnresolved:
+            do {
+                switch choice {
+                case .useIPhoneVersion:
+                    result = try await useIPhoneVersion(stableId: stableId, in: context)
+                case .useWebVersion:
+                    result = try await applyWebVersion(
+                        stableId: stableId,
+                        in: context,
+                        response: response
+                    )
+                case .leaveUnresolved:
+                    skipped += 1
+                    continue
+                }
+            } catch is WebCDLSyncConflictAuthorizationError {
                 skipped += 1
                 continue
             }
@@ -412,7 +433,10 @@ struct WebCDLSyncConflictResolutionService {
     // A targeted pull can omit a case that is still behind the server's sync fence.
     // Keep its ID queued until the server supplies a record or tombstone.
     @discardableResult
-    func restoreDeniedArchives(in context: ModelContext) async throws -> Int {
+    func restoreDeniedArchives(
+        in context: ModelContext,
+        requiresConflictResolutionPermission: Bool = false
+    ) async throws -> Int {
         let snapshot = stateStore.load()
         let ids = snapshot.pendingArchiveRestores.sorted { $0.uuidString < $1.uuidString }
         guard !ids.isEmpty else { return 0 }
@@ -437,6 +461,7 @@ struct WebCDLSyncConflictResolutionService {
             return 0
         }
 
+        if requiresConflictResolutionPermission { try requireConflictResolutionPermission() }
         var state = stateStore.load()
         let localRows = try Self.localRowsByStableId(in: context)
         var rowsToInsert: [CDLCaseLog] = []
@@ -495,6 +520,7 @@ struct WebCDLSyncConflictResolutionService {
                 clientId: clientId, sinceCursor: state.lastPullCursor, limit: nil
             ))
         }
+        try requireConflictResolutionPermission()
         state = stateStore.load()
         guard let pending = state.pendingItems.first(where: { $0.stableId == stableId }) else {
             return missingConflictResult(state: state)
@@ -612,13 +638,15 @@ struct WebCDLSyncConflictResolutionService {
 
         let attemptedAt = now()
         WebCDLSyncChangeLedger.markAttempted([change], in: &state, at: attemptedAt)
-        let response = try await client.push(WebCDLSyncPushRequest(
+        let request = WebCDLSyncPushRequest(
             clientId: clientId,
             baseCursor: state.lastPullCursor,
             changes: [change],
             baseFeedEpoch: prePushPull.feedEpoch
-        ))
+        )
+        let response = try await client.pushConflictResolution(request, authorize: canApplyConflictResolution)
 
+        try requireConflictResolutionPermission()
         if let conflict = response.conflicts.first(where: { $0.stableId == stableId }) {
             WebCDLSyncChangeLedger.markConflict(conflict, in: &state, at: attemptedAt)
             state.pendingItems = replacePendingItem(for: stableId, with: .pushConflict(conflict), in: state.pendingItems)
@@ -649,7 +677,7 @@ struct WebCDLSyncConflictResolutionService {
                 state.rebaselineReviewStableIds.remove(stableId)
                 try stateStore.save(state)
                 try feed.checkEpoch(response.feedEpoch)
-                try await restoreDeniedArchives(in: context)
+                try await restoreDeniedArchives(in: context, requiresConflictResolutionPermission: true)
                 let restored = stateStore.load()
                 let stillQueued = restored.pendingArchiveRestores.contains(stableId)
                 return WebCDLSyncConflictResolutionResult(
@@ -801,6 +829,7 @@ struct WebCDLSyncConflictResolutionService {
         response: WebCDLSyncPullResponse,
         confirmedMissingCaseArchive: Bool = false
     ) async throws -> WebCDLSyncConflictResolutionResult {
+        try requireConflictResolutionPermission()
         var state = stateStore.load()
         guard let pending = state.pendingItems.first(where: { $0.stableId == stableId }) else {
             return missingConflictResult(state: state)
@@ -881,6 +910,7 @@ struct WebCDLSyncConflictResolutionService {
                     rejected: 0
                 )
             }
+            try requireConflictResolutionPermission()
             if caseExists {
                 return WebCDLSyncConflictResolutionResult(
                     outcome: .needsFreshPull,

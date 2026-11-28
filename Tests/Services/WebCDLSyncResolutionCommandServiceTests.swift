@@ -572,7 +572,8 @@ private func makeResolutionCommandService(
         resolutionClient: commandClient,
         conflictResolutionClient: conflictClient,
         stateStore: store,
-        now: { makeResolutionCommandDate(30) }
+        now: { makeResolutionCommandDate(30) },
+        canApplyConflictResolution: { true }
     )
 }
 

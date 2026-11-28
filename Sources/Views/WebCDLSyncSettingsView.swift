@@ -31,7 +31,9 @@ struct WebCDLSyncSettingsView: View {
     @State private var backgroundUploadStatus = WebCDLSyncBackgroundRefreshScheduler.backgroundUploadStatusSnapshot()
     @State private var pendingConflictResolution: PendingConflictResolution?
     @State private var resolvingConflictResolution: PendingConflictResolution?
-    @State private var conflictResolutionResult: (message: String, isError: Bool)?
+    @State private var conflictResolutionResult: (
+        message: String, isError: Bool, scope: WebCDLSyncConnectionSettings.ArchiveRoleScope?
+    )?
     private let syncRunGate = WebCDLSyncRunGate.shared
 
     init(settings: WebCDLSyncConnectionSettings = .shared) {
@@ -39,10 +41,10 @@ struct WebCDLSyncSettingsView: View {
     }
 
     private var showsEngineering: Bool { settings.staffVisibility.showsEngineering }
-    private var canResolveSyncConflicts: Bool { settings.staffVisibility.canResolveSyncConflicts }
+    private var canResolveSyncConflicts: Bool { settings.canResolveSyncConflicts }
 
     private var hasConnectionEdits: Bool {
-        backendURLEdit != nil || accountEdit != nil || tokenEdit != nil
+        showsEngineering && (backendURLEdit != nil || accountEdit != nil || tokenEdit != nil)
     }
 
     private var canRunManualSync: Bool {
@@ -567,7 +569,8 @@ struct WebCDLSyncSettingsView: View {
                 }
             }
 
-            if let conflictResolutionResult {
+            if let conflictResolutionResult,
+               conflictResolutionResult.scope == nil || conflictResolutionResult.scope == settings.archiveRoleScope {
                 Section("Conflict Resolution Result") {
                     Text(conflictResolutionResult.message)
                         .font(.caption)
@@ -595,10 +598,8 @@ struct WebCDLSyncSettingsView: View {
                 await recoverOIDCScopeFromStoredSessionIfPossible()
             }
         }
-        .onChange(of: showsEngineering) { _, visible in
-            if !visible {
-                clearConnectionEdits()
-            }
+        .onChange(of: settings.engineeringDraftRevision) { _, _ in
+            clearConnectionEdits()
         }
         .onChange(of: canResolveSyncConflicts) { _, allowed in
             if !allowed {
@@ -607,7 +608,9 @@ struct WebCDLSyncSettingsView: View {
         }
         .onChange(of: settings.archiveRoleScope) { _, _ in
             pendingConflictResolution = nil
-            conflictResolutionResult = nil
+            if conflictResolutionResult?.scope != nil {
+                conflictResolutionResult = nil
+            }
             refreshStoredPendingItems()
             refreshSupportReference()
         }
@@ -723,7 +726,8 @@ struct WebCDLSyncSettingsView: View {
                         try await settings.validAccessTokenForSync()
                     },
                     isPaused: settings.isPaused,
-                    completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved
+                    completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved,
+                    canApplyConflictResolution: settings.conflictResolutionAuthorization()
                 )
                 let summary = try await syncRunGate.run {
                     try await (previewOnly
@@ -801,7 +805,8 @@ struct WebCDLSyncSettingsView: View {
                         try await settings.validAccessTokenForSync()
                     },
                     isPaused: settings.isPaused,
-                    completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved
+                    completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved,
+                    canApplyConflictResolution: settings.conflictResolutionAuthorization()
                 )
                 let summary = try await syncRunGate.run {
                     try await runner.retryTrackedPendingChangesOnly(in: modelContext)
@@ -911,23 +916,25 @@ struct WebCDLSyncSettingsView: View {
         guard canResolveSyncConflicts, !isResolvingSyncConflict, pending.scope == settings.archiveRoleScope else { return }
         isResolvingSyncConflict = true
         resolvingConflictResolution = pending
-        conflictResolutionResult = ("Preparing \(pending.choice.actionTitle.lowercased())...", false)
+        conflictResolutionResult = ("Preparing \(pending.choice.actionTitle.lowercased())...", false, pending.scope)
         Task { @MainActor in
             defer {
                 isResolvingSyncConflict = false
                 resolvingConflictResolution = nil
             }
             do {
-                try await recoverAndSaveSettingsForSyncAction()
-                guard canResolveSyncConflicts, pending.scope == settings.archiveRoleScope else {
-                    throw WebCDLSyncError.insufficientRole
+                let authorizeResolution = settings.conflictResolutionAuthorization()
+                guard pending.scope == settings.archiveRoleScope, authorizeResolution() else {
+                    throw WebCDLSyncConflictAuthorizationError()
                 }
+                try await recoverAndSaveSettingsForSyncAction()
+                guard authorizeResolution() else { throw WebCDLSyncConflictAuthorizationError() }
                 let auditActor = settings.caseAndLabEditor
                 if pending.choice != .leaveUnresolved && auditActor == nil {
-                    conflictResolutionResult = (SignedInIdentityStore.editingDeniedMessage, true)
+                    conflictResolutionResult = (SignedInIdentityStore.editingDeniedMessage, true, pending.scope)
                     return
                 }
-                conflictResolutionResult = ("\(pending.choice.actionTitle) is being applied...", false)
+                conflictResolutionResult = ("\(pending.choice.actionTitle) is being applied...", false, pending.scope)
                 let runner = WebCDLSyncManualActionRunner(
                     isEnabled: settings.syncFeatureEnabled,
                     backendURLString: settings.backendURL,
@@ -935,13 +942,12 @@ struct WebCDLSyncSettingsView: View {
                     bearerToken: settings.bearerToken,
                     authTokenProvider: {
                         let token = try await settings.validAccessTokenForSync()
-                        guard canResolveSyncConflicts, pending.scope == settings.archiveRoleScope else {
-                            throw WebCDLSyncError.insufficientRole
-                        }
+                        guard await authorizeResolution() else { throw WebCDLSyncConflictAuthorizationError() }
                         return token
                     },
                     isPaused: settings.isPaused,
-                    completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved
+                    completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved,
+                    canApplyConflictResolution: authorizeResolution
                 )
                 let result = try await syncRunGate.run {
                     try await runner.resolveConflict(
@@ -958,7 +964,7 @@ struct WebCDLSyncSettingsView: View {
                 }
                 guard pending.scope == settings.archiveRoleScope else { return }
                 let isError = isConflictResolutionError(result)
-                conflictResolutionResult = (result.message, isError)
+                conflictResolutionResult = (result.message, isError, pending.scope)
                 refreshStoredPendingItems()
                 refreshSyncStatus()
                 if isError {
@@ -967,7 +973,11 @@ struct WebCDLSyncSettingsView: View {
                     AppHaptics.success()
                 }
             } catch {
-                guard pending.scope == settings.archiveRoleScope else { return }
+                if pending.scope != settings.archiveRoleScope || error is WebCDLSyncConflictAuthorizationError {
+                    conflictResolutionResult = (WebCDLSyncConflictAuthorizationError().localizedDescription, true, nil)
+                    AppHaptics.error()
+                    return
+                }
                 let message: String
                 switch error {
                 case let error as WebCDLSyncRunGateError: message = error.userMessage
@@ -977,7 +987,7 @@ struct WebCDLSyncSettingsView: View {
                 case let error as WebCDLSyncError: message = error.userMessage
                 default: message = "Could not resolve the sync conflict. Try again."
                 }
-                conflictResolutionResult = (message, true)
+                conflictResolutionResult = (message, true, pending.scope)
                 AppHaptics.error()
             }
         }

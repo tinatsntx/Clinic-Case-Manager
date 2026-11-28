@@ -242,7 +242,8 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
             },
             isPaused: settings.isPaused,
             completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved,
-            honorRetryBackoff: true
+            honorRetryBackoff: true,
+            canApplyConflictResolution: settings.conflictResolutionAuthorization()
         )
         return try await runner.syncNow(in: context)
     }

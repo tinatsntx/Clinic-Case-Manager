@@ -246,6 +246,27 @@ final class WebCDLSyncClientTests: XCTestCase {
         XCTAssertEqual(httpClient.requests.map { $0.url?.path }, ["/v1/me"])
     }
 
+    @MainActor
+    func testConflictPushRechecksPermissionAfterTokenAcquisition() async throws {
+        let http = FakeWebCDLSyncHTTPClient(statusCode: 200, body: "{}")
+        let permission = ConflictPushTestPermission()
+        let client: WebCDLSyncClienting = try WebCDLSyncClient(
+            httpClient: http,
+            authTokenProvider: {
+                await permission.revoke()
+                return "fictional-token"
+            }
+        )
+        let request = WebCDLSyncPushRequest(clientId: "synthetic-phone", baseCursor: nil, changes: [])
+        do {
+            _ = try await client.pushConflictResolution(request, authorize: { permission.isAllowed })
+            XCTFail("The request should stop when permission changes during token acquisition")
+        } catch is WebCDLSyncConflictAuthorizationError {
+            XCTAssertFalse(permission.isAllowed)
+            XCTAssertTrue(http.requests.isEmpty)
+        }
+    }
+
     func testParsesPullAndPushResponses() async throws {
         let httpClient = FakeWebCDLSyncHTTPClient(
             responses: [
@@ -542,6 +563,15 @@ final class WebCDLSyncClientTests: XCTestCase {
           }
         }
         """
+    }
+}
+
+@MainActor
+private final class ConflictPushTestPermission {
+    private(set) var isAllowed = true
+
+    func revoke() {
+        isAllowed = false
     }
 }
 

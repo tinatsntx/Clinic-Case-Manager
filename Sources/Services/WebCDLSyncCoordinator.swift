@@ -3,6 +3,20 @@ import Foundation
 protocol WebCDLSyncClienting {
     func pull(_ request: WebCDLSyncPullRequest) async throws -> WebCDLSyncPullResponse
     func push(_ request: WebCDLSyncPushRequest) async throws -> WebCDLSyncPushResponse
+    func pushConflictResolution(
+        _ request: WebCDLSyncPushRequest,
+        authorize: @escaping @MainActor () -> Bool
+    ) async throws -> WebCDLSyncPushResponse
+}
+
+extension WebCDLSyncClienting {
+    func pushConflictResolution(
+        _ request: WebCDLSyncPushRequest,
+        authorize: @escaping @MainActor () -> Bool
+    ) async throws -> WebCDLSyncPushResponse {
+        guard await authorize() else { throw WebCDLSyncConflictAuthorizationError() }
+        return try await push(request)
+    }
 }
 
 protocol WebCDLSyncDashboardSnapshotClienting {

@@ -382,7 +382,7 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertEqual(httpClient.requests.count, 1)
     }
 
-    func testScheduledRoleRefreshKeepsEngineeringVisibleAcrossOIDCExpiry() async {
+    func testScheduledRoleRefreshHidesEngineeringAndKeepsDraftRevisionAcrossOIDCExpiry() async {
         let defaults = makeDefaults()
         defaults.set("synthetic-admin", forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey)
         let verifiedAt = Date(timeIntervalSince1970: 1_000)
@@ -408,6 +408,8 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         )
         await settings.refreshArchiveRole()
         XCTAssertTrue(settings.staffVisibility.showsEngineering)
+        let draftRevision = settings.engineeringDraftRevision
+        let authorizeResolution = settings.conflictResolutionAuthorization()
 
         now = session.expiresAt.addingTimeInterval(-331)
         await settings.refreshArchiveRole()
@@ -420,7 +422,9 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
 
         authenticator.beforeRefreshResponse = {
             now = session.expiresAt.addingTimeInterval(1)
-            XCTAssertTrue(settings.staffVisibility.showsEngineering)
+            XCTAssertFalse(settings.staffVisibility.showsEngineering)
+            XCTAssertFalse(authorizeResolution())
+            XCTAssertEqual(settings.engineeringDraftRevision, draftRevision)
         }
         defer { authenticator.beforeRefreshResponse = nil }
         now = session.expiresAt.addingTimeInterval(-300)
@@ -431,6 +435,85 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
                        "Bearer \(authenticator.refreshedSession.accessToken)")
         XCTAssertEqual(httpClient.requests.count, 3)
         XCTAssertTrue(settings.staffVisibility.showsEngineering)
+        XCTAssertTrue(authorizeResolution())
+        XCTAssertEqual(settings.engineeringDraftRevision, draftRevision)
+    }
+
+    func testBackgroundExpiryKeepsDraftUntilForegroundRevalidationConfirmsDemotion() async {
+        let defaults = makeDefaults()
+        defaults.set("synthetic-admin", forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey)
+        var now = Date(timeIntervalSince1970: 1_000)
+        let session = WebCDLSyncOIDCTokenSession(
+            accessToken: "fictional-access", refreshToken: "fictional-refresh",
+            expiresAt: now.addingTimeInterval(420), tokenType: "Bearer", scope: nil
+        )
+        let admin = #"{"id":"synthetic-admin","role":"admin","authMode":"oidc"}"#
+        let viewer = #"{"id":"synthetic-admin","role":"viewer","authMode":"oidc"}"#
+        let httpClient = MemoryWebCDLSyncHTTPClient(responses: [(200, admin), (503, "{}"), (200, viewer)])
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: MemoryWebCDLSyncTokenStore(initialToken: session.accessToken),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(initialSession: session),
+            oidcAuthenticator: FakeWebCDLSyncOIDCAuthenticator(),
+            syncHTTPClient: httpClient, now: { now }, syncFeatureEnabled: true
+        )
+        await settings.refreshArchiveRole()
+        let draftRevision = settings.engineeringDraftRevision
+        let authorizeResolution = settings.conflictResolutionAuthorization()
+        XCTAssertTrue(authorizeResolution())
+
+        now = session.expiresAt.addingTimeInterval(1)
+        XCTAssertEqual(settings.staffVisibility, .staff)
+        XCTAssertEqual(settings.engineeringDraftRevision, draftRevision)
+        XCTAssertFalse(authorizeResolution())
+
+        await settings.refreshArchiveRole(force: true)
+        XCTAssertEqual(settings.staffVisibility, .staff)
+        XCTAssertEqual(settings.engineeringDraftRevision, draftRevision)
+
+        await settings.refreshArchiveRole(force: true)
+        XCTAssertEqual(httpClient.requests.count, 3)
+        XCTAssertEqual(settings.staffVisibility, .staff)
+        XCTAssertNotEqual(settings.engineeringDraftRevision, draftRevision)
+        XCTAssertFalse(authorizeResolution())
+    }
+
+    func testDenialAccountChangeAndDisconnectDiscardEngineeringDrafts() async throws {
+        let defaults = makeDefaults()
+        let admin = #"{"id":"synthetic-admin","role":"admin","authMode":"token"}"#
+        let httpClient = MemoryWebCDLSyncHTTPClient(responses: [(200, admin), (401, "{}"), (200, admin), (403, "{}"), (200, admin)])
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: MemoryWebCDLSyncTokenStore(initialToken: "fictional-token"),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(),
+            syncHTTPClient: httpClient, syncFeatureEnabled: true
+        )
+        settings.accountIdentifier = "synthetic-admin"
+        try settings.saveSettings()
+
+        for _ in 0..<2 {
+            await settings.refreshArchiveRole(force: true)
+            let draftRevision = settings.engineeringDraftRevision
+            let authorizeResolution = settings.conflictResolutionAuthorization()
+            XCTAssertTrue(authorizeResolution())
+            await settings.refreshArchiveRole(force: true)
+            XCTAssertFalse(authorizeResolution())
+            XCTAssertNotEqual(settings.engineeringDraftRevision, draftRevision)
+        }
+
+        await settings.refreshArchiveRole(force: true)
+        let draftRevision = settings.engineeringDraftRevision
+        let authorizeResolution = settings.conflictResolutionAuthorization()
+        XCTAssertTrue(authorizeResolution())
+        settings.accountIdentifier = "synthetic-other-account"
+        XCTAssertFalse(authorizeResolution())
+        XCTAssertNotEqual(settings.engineeringDraftRevision, draftRevision)
+
+        let revisionBeforeDisconnect = settings.engineeringDraftRevision
+        try settings.disconnectAndClearLocalState()
+        XCTAssertNotEqual(settings.engineeringDraftRevision, revisionBeforeDisconnect)
+        XCTAssertTrue(settings.staffVisibility.showsEngineering)
+        XCTAssertFalse(settings.canResolveSyncConflicts)
     }
 
     func testArchiveRoleRetriesSameScopeAndForegroundCheckDetectsDemotion() async throws {

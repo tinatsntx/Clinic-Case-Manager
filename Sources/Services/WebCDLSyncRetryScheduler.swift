@@ -124,7 +124,8 @@ final class WebCDLSyncRetryScheduler: ObservableObject {
                 try await settings.validAccessTokenForSync()
             },
             isPaused: settings.isPaused,
-            completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved
+            completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved,
+            canApplyConflictResolution: settings.conflictResolutionAuthorization()
         )
         return try await runner.retryTrackedPendingChangesOnly(in: context)
     }

@@ -88,6 +88,7 @@ struct WebCDLSyncManualActionRunner {
     private let stateStoreFactory: (String, String) -> WebCDLSyncStateStore
     private let now: () -> Date
     private let honorRetryBackoff: Bool
+    private let canApplyConflictResolution: @MainActor () -> Bool
 
     init(
         isEnabled: Bool = WebCDLSyncFeature.isEnabled,
@@ -107,7 +108,8 @@ struct WebCDLSyncManualActionRunner {
             )
         },
         now: @escaping () -> Date = Date.init,
-        honorRetryBackoff: Bool = false
+        honorRetryBackoff: Bool = false,
+        canApplyConflictResolution: @escaping @MainActor () -> Bool = { false }
     ) {
         self.isEnabled = isEnabled
         self.backendURLString = backendURLString
@@ -122,6 +124,7 @@ struct WebCDLSyncManualActionRunner {
         self.stateStoreFactory = stateStoreFactory
         self.now = now
         self.honorRetryBackoff = honorRetryBackoff
+        self.canApplyConflictResolution = canApplyConflictResolution
     }
 
     func preview(in context: ModelContext) async throws -> WebCDLSyncSummary {
@@ -155,7 +158,8 @@ struct WebCDLSyncManualActionRunner {
                 client: client,
                 stateStore: stateStore,
                 now: now,
-                honorRetryBackoff: honorRetryBackoff
+                honorRetryBackoff: honorRetryBackoff,
+                canApplyConflictResolution: canApplyConflictResolution
             )
             do {
                 let summary = try await workflow.sync(
@@ -206,7 +210,8 @@ struct WebCDLSyncManualActionRunner {
             stateStore: stateStore,
             accountIdentifier: localConfig.accountIdentifier,
             sourceDeviceId: sourceDeviceId,
-            at: currentDate
+            at: currentDate,
+            canApplyConflictResolution: canApplyConflictResolution
         ) {
             let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
             return try makeClient(token: config.token)
@@ -411,7 +416,8 @@ struct WebCDLSyncManualActionRunner {
             resolutionClient: commandClient,
             conflictResolutionClient: client,
             stateStore: stateStore,
-            now: now
+            now: now,
+            canApplyConflictResolution: canApplyConflictResolution
         )
         _ = try? await commandService.applyResolutionCommands(in: context)
     }
@@ -434,6 +440,7 @@ struct WebCDLSyncManualActionRunner {
             return try await service.resolve(choice, stableId: stableId, in: context)
         }
 
+        guard canApplyConflictResolution() else { throw WebCDLSyncConflictAuthorizationError() }
         let config = try await validatedConfig(requiresCompleteSnapshotApproval: true)
         let client = try makeClient(token: config.token)
         let service = WebCDLSyncConflictResolutionService(
@@ -441,7 +448,8 @@ struct WebCDLSyncManualActionRunner {
             sourceDeviceId: sourceDeviceId,
             client: client,
             stateStore: stateStoreFactory(config.backendURLString, config.accountIdentifier),
-            now: now
+            now: now,
+            canApplyConflictResolution: canApplyConflictResolution
         )
         return try await service.resolve(
             choice, stableId: stableId, in: context, confirmedMissingCaseArchive: confirmedMissingCaseArchive

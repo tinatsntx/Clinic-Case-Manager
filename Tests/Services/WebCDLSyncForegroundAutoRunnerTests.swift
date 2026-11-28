@@ -157,6 +157,65 @@ final class WebCDLSyncForegroundAutoRunnerTests: XCTestCase {
         XCTAssertEqual(syncCallCount, 0)
     }
 
+    func testVerifiedViewerKeepsNewerWebConflictPendingDuringForegroundRecovery() async throws {
+        let container = try makeAutoRunnerContainer()
+        let context = ModelContext(container)
+        let local = makeAutoRunnerCase(id: 1)
+        local.status = "rework"
+        context.insert(local)
+        try context.save()
+
+        let server = makeAutoRunnerCase(id: 1)
+        server.updatedAt = makeAutoRunnerDate(20)
+        let webResponse = WebCDLSyncPullResponse(
+            serverTime: makeAutoRunnerDate(20), nextCursor: nil, hasMore: false,
+            cases: [WebCDLCaseSyncEnvelope(row: server, sourceDeviceId: "synthetic-web",
+                                          syncVersion: 5, baseSyncVersion: 4, lastSyncedAt: nil)],
+            tombstones: []
+        )
+        let http = AutoRunnerViewerHTTPClient(pullBody: try WebCDLSyncCoding.makeEncoder().encode(webResponse))
+        let credentials = AutoRunnerTokenStore(token: "synthetic-viewer-token")
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: makeAutoRunnerDefaults(),
+            tokenStore: credentials,
+            oidcSessionStore: credentials,
+            syncHTTPClient: http, syncFeatureEnabled: true
+        )
+        settings.accountIdentifier = "synthetic-viewer-\(UUID().uuidString)"
+        settings.isPaused = false
+        settings.foregroundAutoSyncEnabled = true
+        try settings.saveSettings()
+        settings.setCompleteSnapshotSyncApproved(true)
+        await settings.refreshArchiveRole(force: true)
+        XCTAssertFalse(settings.canResolveSyncConflicts)
+        XCTAssertEqual(settings.staffVisibility, .staff)
+
+        let store = WebCDLSyncStateStore(
+            backendIdentifier: settings.backendURL, accountIdentifier: settings.accountIdentifier
+        )
+        defer { store.clear() }
+        var original = store.load()
+        original.pendingItems = [WebCDLSyncPendingItem(
+            stableId: local.id, operation: .upsert, reason: "local_changes_pending",
+            serverSyncVersion: 5, localBaseSyncVersion: 4
+        )]
+        try store.save(original)
+        let runner = WebCDLSyncForegroundAutoRunner(
+            isEnabled: true, defaults: makeAutoRunnerDefaults(), runGate: WebCDLSyncRunGate(),
+            syncAction: { _, _ in
+                XCTFail("Foreground sync should stop for pending review")
+                return makeAutoRunnerSummary()
+            }
+        )
+
+        let result = await runner.runIfDue(in: context, settings: settings, reason: "test")
+
+        XCTAssertEqual(result, .skipped(.pendingReviewItems(1)))
+        XCTAssertEqual(http.paths, ["/v1/me"])
+        XCTAssertEqual(local.status, "rework")
+        XCTAssertEqual(store.load(), original)
+    }
+
     func testRunnerRecoversLegacyValidationRejectedPendingItemsBeforeSkipping() async throws {
         let container = try makeAutoRunnerContainer()
         let context = ModelContext(container)
@@ -455,8 +514,9 @@ final class WebCDLSyncForegroundAutoRunnerTests: XCTestCase {
     }
 }
 
-private final class AutoRunnerTokenStore: WebCDLSyncSecureTokenStoring {
+private final class AutoRunnerTokenStore: WebCDLSyncSecureTokenStoring, WebCDLSyncOIDCSessionStoring {
     var token: String
+    private var session: WebCDLSyncOIDCTokenSession?
 
     init(token: String) {
         self.token = token
@@ -473,6 +533,28 @@ private final class AutoRunnerTokenStore: WebCDLSyncSecureTokenStoring {
     func deleteToken() throws {
         token = ""
     }
+
+    func loadSession() -> WebCDLSyncOIDCTokenSession? { session }
+    func saveSession(_ session: WebCDLSyncOIDCTokenSession) { self.session = session }
+    func deleteSession() { session = nil }
+}
+
+private final class AutoRunnerViewerHTTPClient: WebCDLSyncHTTPClient {
+    private let pullBody: Data
+    private(set) var paths: [String] = []
+
+    init(pullBody: Data) {
+        self.pullBody = pullBody
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let url = try XCTUnwrap(request.url)
+        paths.append(url.path)
+        let actor = #"{"id":"synthetic-viewer","role":"viewer","authMode":"token"}"#
+        let body = url.path == "/v1/me" ? Data(actor.utf8) : pullBody
+        let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+        return (body, response)
+    }
 }
 
 @MainActor
@@ -486,9 +568,11 @@ private func makeAutoRunnerSettings(
     let suiteName = "WebCDLSyncForegroundAutoRunnerTests-\(UUID().uuidString)"
     let defaults = UserDefaults(suiteName: suiteName) ?? .standard
     defaults.removePersistentDomain(forName: suiteName)
+    let credentials = AutoRunnerTokenStore(token: token)
     let settings = WebCDLSyncConnectionSettings(
         defaults: defaults,
-        tokenStore: AutoRunnerTokenStore(token: token)
+        tokenStore: credentials,
+        oidcSessionStore: credentials
     )
     settings.backendURL = WebCDLSyncClient.defaultBackendURLString
     settings.accountIdentifier = account

@@ -2,6 +2,27 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class LabCaseCardScanServiceTests: XCTestCase {
+    func testStatusTextUsesCurrentEngineeringVisibilityForOCRDiagnostics() throws {
+        let result = LabCaseCardScanResult(
+            patientResolution: nil, doctorName: nil, matchedKnownDoctor: false,
+            debugEvidence: [
+                LabCardFieldEvidence(field: .patientName, rawText: "TEST, T0001", lines: [], confidence: 1),
+                LabCardFieldEvidence(field: .category, rawText: "Synthetic category", lines: [], confidence: 1)
+            ]
+        )
+        let summary = try XCTUnwrap(LabCaseCardScanService.debugSummary(for: result))
+        let routineMessage = "Confirm the last four digits."
+        let adminMessage = caseCardScanStatusMessage(routineMessage, debugSummary: summary, visibility: .engineering)
+        XCTAssertTrue(adminMessage.contains("Patient source: Patient Name"))
+        XCTAssertTrue(adminMessage.contains("Ignored Category: Synthetic category"))
+        for visibility in [StaffVisibility.editingStaff, .staff] {
+            XCTAssertEqual(
+                caseCardScanStatusMessage(routineMessage, debugSummary: summary, visibility: visibility),
+                routineMessage
+            )
+        }
+    }
+
     func testMergedAcceptedPatientSuppressesAIHintForLocalAndStructuredResults() throws {
         let accepted = try XCTUnwrap(LabPatientLinkService.resolve(input: "SYNTHETIC, S0000", patients: []))
         for structured in [false, true] {

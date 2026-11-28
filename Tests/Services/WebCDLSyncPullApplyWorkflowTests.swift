@@ -698,7 +698,7 @@ final class WebCDLSyncPullApplyWorkflowTests: XCTestCase {
         let noteId = withNote.id
         page.tombstones.removeAll { $0.stableId != noteId }
         client.pullResponses = [page]
-        let resolver = WebCDLSyncConflictResolutionService(clientId: "synthetic", client: client, stateStore: store)
+        let resolver = WebCDLSyncConflictResolutionService(clientId: "synthetic", client: client, stateStore: store, canApplyConflictResolution: { true })
         let resolution = try await resolver.resolve(.useWebVersion, stableId: noteId, in: context)
         XCTAssertEqual(resolution.outcome, .resolvedUsingWeb)
         XCTAssertTrue(try context.fetch(FetchDescriptor<CDLCaseLog>()).isEmpty)

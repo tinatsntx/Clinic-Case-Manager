@@ -26,6 +26,7 @@ struct WebCDLSyncTwoWayWorkflow {
     private let maxPushBatchesPerSync: Int
     private let honorRetryBackoff: Bool
     private let improvementRecorder: any ImprovementEventRecording
+    private let canApplyConflictResolution: @MainActor () -> Bool
 
     init(
         isEnabled: Bool = WebCDLSyncFeature.isEnabled,
@@ -38,7 +39,8 @@ struct WebCDLSyncTwoWayWorkflow {
         maxPushChangesPerRequest: Int = 100,
         maxPushBatchesPerSync: Int = 20,
         honorRetryBackoff: Bool = false,
-        improvementRecorder: any ImprovementEventRecording = ImprovementEventOutbox.shared
+        improvementRecorder: any ImprovementEventRecording = ImprovementEventOutbox.shared,
+        canApplyConflictResolution: @escaping @MainActor () -> Bool = { false }
     ) {
         self.isEnabled = isEnabled
         self.clientId = clientId
@@ -54,6 +56,7 @@ struct WebCDLSyncTwoWayWorkflow {
         self.maxPushBatchesPerSync = max(1, maxPushBatchesPerSync)
         self.honorRetryBackoff = honorRetryBackoff
         self.improvementRecorder = improvementRecorder
+        self.canApplyConflictResolution = canApplyConflictResolution
     }
 
     func sync(
@@ -137,7 +140,8 @@ struct WebCDLSyncTwoWayWorkflow {
             sourceDeviceId: sourceDeviceId,
             client: client,
             stateStore: stateStore,
-            now: now
+            now: now,
+            canApplyConflictResolution: canApplyConflictResolution
         )
         var automaticResolution = WebCDLSyncAutomaticConflictResolutionResult(
             attempted: 0,

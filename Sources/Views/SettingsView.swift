@@ -276,9 +276,14 @@ struct SettingsView: View {
             }
         }
         .sheet(isPresented: $showWebUpload) {
-            NavigationStack {
-                WebImportSessionUploadView()
+            if syncSettings.staffVisibility.showsEngineering {
+                NavigationStack {
+                    WebImportSessionUploadView()
+                }
             }
+        }
+        .onChange(of: syncSettings.staffVisibility.showsEngineering) { _, visible in
+            if !visible { showWebUpload = false }
         }
         .sheet(item: $activeDocumentSheet) { sheet in
             switch sheet {
@@ -377,6 +382,7 @@ struct SettingsView: View {
             NavigationLink(value: SettingsRoute.storageBackup) {
                 SettingsDirectoryRow(route: .storageBackup, detail: casePhotoStorageLocation.title)
             }
+            .accessibilityIdentifier("settings.storageBackup")
             if syncSettings.staffVisibility.showsEngineering {
                 NavigationLink(value: SettingsRoute.improvement) {
                     SettingsDirectoryRow(route: .improvement, detail: { () -> String in
@@ -1033,8 +1039,10 @@ struct SettingsView: View {
             }
             .foregroundStyle(ClinicVAColor.statusDueSoon)
 
-            Button("One-time backup upload (not live sync)") {
-                showWebUpload = true
+            if syncSettings.staffVisibility.showsEngineering {
+                Button("One-time backup upload (not live sync)") {
+                    showWebUpload = true
+                }
             }
 
             Text("Backup export uses a Files picker so you can save directly to iCloud Drive, SMB servers, or another cloud provider.")
@@ -1045,9 +1053,11 @@ struct SettingsView: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
 
-            Text("For always-up-to-date iPhone/web case activity, use Web Sync above. Backup upload is a separate one-time import tool.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            if syncSettings.staffVisibility.showsEngineering {
+                Text("For always-up-to-date iPhone/web case activity, use Web Sync above. Backup upload is a separate one-time import tool.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
 
             if let lastExportedBackupName {
                 Text("Last exported backup: \(lastExportedBackupName)")

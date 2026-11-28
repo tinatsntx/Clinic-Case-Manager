@@ -547,6 +547,7 @@ private struct QuickLogSection: View {
     @State private var isDetectingPanColor = false
     @State private var scanDiagnostics: LabCaseCardScanDiagnostics?
     @State private var caseCardScanMessage: String?
+    @State private var caseCardScanDebugSummary: String?
     @State private var caseCardScanMessageIsError: Bool = false
     @State private var casePanColorDetectionMessage: String?
     @State private var casePanColorDetectionIsWarning: Bool = false
@@ -650,7 +651,10 @@ private struct QuickLogSection: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 } else if let caseCardScanMessage {
-                    Text(caseCardScanMessage)
+                    Text(caseCardScanStatusMessage(
+                        caseCardScanMessage, debugSummary: caseCardScanDebugSummary,
+                        visibility: syncSettings.staffVisibility
+                    ))
                         .font(.caption2)
                         .foregroundStyle(caseCardScanMessageIsError ? .orange : .secondary)
                 } else {
@@ -1096,6 +1100,7 @@ private struct QuickLogSection: View {
         let patientAtScanStart = patientDisplayKey
         let doctorAtScanStart = doctorName
         caseCardScanMessageIsError = false
+        caseCardScanDebugSummary = nil
         caseCardScanMessage = LabCaseCardScanProgress.readingText.message
         defer {
             if activeCaseCardScanID == scanID { isScanningCaseCard = false }
@@ -1126,6 +1131,7 @@ private struct QuickLogSection: View {
             scanFilledPatientValue = patientUpdate.scanFilledValue
             scanSuggestions.patient = patientUpdate.suggestion
             scanDiagnostics = result.diagnostics
+            caseCardScanDebugSummary = LabCaseCardScanService.debugSummary(for: result)
             if let observation = result.diagnostics?.panColor {
                 applyScanPanColorObservation(observation)
             }
@@ -1136,8 +1142,7 @@ private struct QuickLogSection: View {
                         existingPatient: trimmedPatient,
                         existingDoctor: trimmedDoctor
                     ),
-                    result,
-                    overwriteExisting: overwriteExisting
+                    result
                 )
                 AppHaptics.error()
                 return
@@ -1165,8 +1170,7 @@ private struct QuickLogSection: View {
                     existingPatient: trimmedPatient,
                     existingDoctor: trimmedDoctor
                 ),
-                result,
-                overwriteExisting: overwriteExisting
+                result
             )
             AppHaptics.success()
         } catch {
@@ -1779,6 +1783,7 @@ private struct LabWorkDetailView: View {
     @State private var scanFilledPatientValue: String?
     @State private var scanDiagnostics: LabCaseCardScanDiagnostics?
     @State private var caseCardScanMessage: String?
+    @State private var caseCardScanDebugSummary: String?
     @State private var caseCardScanMessageIsError: Bool = false
     @State private var usesSuggestedDueDate: Bool = false
     @State private var isChoosingNextStep: Bool = false
@@ -1902,7 +1907,10 @@ private struct LabWorkDetailView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 } else if let caseCardScanMessage {
-                    Text(caseCardScanMessage)
+                    Text(caseCardScanStatusMessage(
+                        caseCardScanMessage, debugSummary: caseCardScanDebugSummary,
+                        visibility: syncSettings.staffVisibility
+                    ))
                         .font(.caption2)
                         .foregroundStyle(caseCardScanMessageIsError ? .orange : .secondary)
                 } else {
@@ -2772,6 +2780,7 @@ private struct LabWorkDetailView: View {
         let doctorAtScanStart = doctorName
         let doctorRevisionAtScanStart = doctorEditRevision
         caseCardScanMessageIsError = false
+        caseCardScanDebugSummary = nil
         caseCardScanMessage = LabCaseCardScanProgress.readingText.message
         defer { if activeCaseCardScanID == scanID { isScanningCaseCard = false } }
 
@@ -2802,6 +2811,7 @@ private struct LabWorkDetailView: View {
             scanFilledPatientValue = patientUpdate.scanFilledValue
             scanSuggestions.patient = patientUpdate.suggestion
             scanDiagnostics = result.diagnostics
+            caseCardScanDebugSummary = LabCaseCardScanService.debugSummary(for: result)
             if let observation = result.diagnostics?.panColor,
                LabCardPanColorIntake.shouldApplyObservation(preservingChoice: panSelectionIsProtected) {
                 let outcome = LabCardPanColorIntake.outcome(
@@ -2828,8 +2838,7 @@ private struct LabWorkDetailView: View {
                         existingPatient: trimmedPatient,
                         existingDoctor: trimmedDoctor
                     ),
-                    result,
-                    overwriteExisting: overwriteExisting
+                    result
                 )
                 AppHaptics.error()
                 return
@@ -2856,8 +2865,7 @@ private struct LabWorkDetailView: View {
                     existingPatient: trimmedPatient,
                     existingDoctor: trimmedDoctor
                 ),
-                result,
-                overwriteExisting: overwriteExisting
+                result
             )
             AppHaptics.success()
         } catch {
@@ -2925,14 +2933,9 @@ private func caseCardScanCanApplyValue(
 
 private func caseCardScanDetailedMessage(
     base: String,
-    _ result: LabCaseCardScanResult,
-    overwriteExisting: Bool
+    _ result: LabCaseCardScanResult
 ) -> String {
-    var parts = [base]
-    parts += result.warnings
-    if let summary = LabCaseCardScanService.debugSummary(for: result) {
-        parts.append(summary)
-    }
+    let parts = [base] + result.warnings
 
     var output: [String] = []
     var seen: Set<String> = []
@@ -2942,6 +2945,11 @@ private func caseCardScanDetailedMessage(
         output.append(trimmed)
     }
     return output.joined(separator: " ")
+}
+
+func caseCardScanStatusMessage(_ message: String, debugSummary: String?, visibility: StaffVisibility) -> String {
+    guard visibility.showsEngineering, let debugSummary else { return message }
+    return "\(message) \(debugSummary)"
 }
 
 private func caseCardScanMissingMessage(existingPatient: String, existingDoctor: String) -> String {

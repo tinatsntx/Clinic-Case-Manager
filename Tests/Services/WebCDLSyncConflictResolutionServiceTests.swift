@@ -52,6 +52,35 @@ final class WebCDLSyncConflictResolutionServiceTests: XCTestCase {
         XCTAssertEqual(items.first?.caseDisplayLabel, "SYNTHETIC, S0001 - Crown")
     }
 
+    func testUnverifiedResolutionCannotPullOrChangeAPendingConflict() async throws {
+        let container = try makeConflictResolutionContainer()
+        let context = ModelContext(container)
+        let local = makeConflictResolutionCase(id: 1, status: "rework")
+        context.insert(local)
+        try context.save()
+        let store = makeConflictResolutionStateStore()
+        let original = conflictState(for: local)
+        try store.save(original)
+        let client = ConflictResolutionFakeClient()
+        let service = WebCDLSyncConflictResolutionService(
+            clientId: "synthetic-account", client: client, stateStore: store
+        )
+
+        let automatic = try await service.resolveAutomaticallyByLatestUpdate(in: context)
+        XCTAssertEqual(automatic.attempted, 0)
+        XCTAssertEqual(automatic.pendingItemsRemaining, 1)
+        for choice in [WebCDLSyncConflictResolutionChoice.useWebVersion, .useIPhoneVersion] {
+            do {
+                _ = try await service.resolve(choice, stableId: local.id, in: context)
+                XCTFail("Unverified conflict resolution should throw")
+            } catch is WebCDLSyncConflictAuthorizationError {}
+        }
+        XCTAssertTrue(client.pullRequests.isEmpty)
+        XCTAssertTrue(client.pushRequests.isEmpty)
+        XCTAssertEqual(local.status, "rework")
+        XCTAssertEqual(store.load(), original)
+    }
+
     func testLeaveUnresolvedKeepsConflictPendingWithoutNetwork() async throws {
         let container = try makeConflictResolutionContainer()
         let context = ModelContext(container)
@@ -1293,7 +1322,8 @@ private func makeConflictResolutionService(
         sourceDeviceId: "iphone-device-under-test",
         client: client,
         stateStore: store,
-        now: { makeConflictResolutionDate(30) }
+        now: { makeConflictResolutionDate(30) },
+        canApplyConflictResolution: { true }
     )
 }
 

@@ -1088,6 +1088,50 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         XCTAssertEqual(store.load().pendingItems.count, 1)
     }
 
+    func testUseWebVersionRechecksPermissionAfterPullBeforeReplacingLocalEdit() async throws {
+        let container = try makeManualRunnerContainer()
+        let context = ModelContext(container)
+        let local = makeManualRunnerCase(id: 1)
+        local.status = "rework"
+        context.insert(local)
+        try context.save()
+
+        let store = makeManualRunnerStateStore()
+        var state = store.load()
+        state.pendingItems = [WebCDLSyncPendingItem(
+            stableId: local.id, operation: .upsert, reason: "local_changes_pending",
+            serverSyncVersion: 5, localBaseSyncVersion: 4
+        )]
+        try store.save(state)
+        let server = makeManualRunnerCase(id: 1)
+        let client = ManualRunnerFakeWebCDLSyncClient()
+        client.pullResponses = [WebCDLSyncPullResponse(
+            serverTime: makeManualRunnerDate(20), nextCursor: nil, hasMore: false,
+            cases: [WebCDLCaseSyncEnvelope(row: server, sourceDeviceId: "synthetic-web",
+                                          syncVersion: 5, baseSyncVersion: 4, lastSyncedAt: nil)],
+            tombstones: []
+        )]
+        var permission = true
+        client.beforePullResponse = { permission = false }
+        let runner = makeManualRunner(
+            clientFactory: ManualRunnerFakeClientFactory(client: client),
+            stateStore: store,
+            canApplyConflictResolution: { permission }
+        )
+
+        do {
+            _ = try await runner.resolveConflict(.useWebVersion, stableId: local.id, in: context)
+            XCTFail("Expected the in-flight resolution to stop when permission changed")
+        } catch is WebCDLSyncConflictAuthorizationError {
+            XCTAssertEqual(client.pullRequests.count, 1)
+            XCTAssertTrue(client.pushRequests.isEmpty)
+            XCTAssertEqual(local.status, "rework")
+            XCTAssertEqual(store.load(), state)
+            let savedRow = try XCTUnwrap(ModelContext(container).fetch(FetchDescriptor<CDLCaseLog>()).first)
+            XCTAssertEqual(savedRow.status, "rework")
+        }
+    }
+
     private func makeManualRunner(
         isEnabled: Bool = true,
         token: String = "synthetic-local-token",
@@ -1095,7 +1139,8 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
         completeSnapshotSyncApproved: Bool = true,
         clientFactory: ManualRunnerFakeClientFactory,
         stateStore: WebCDLSyncStateStore = makeManualRunnerStateStore(),
-        authTokenProvider: (() async throws -> String?)? = nil
+        authTokenProvider: (() async throws -> String?)? = nil,
+        canApplyConflictResolution: @escaping @MainActor () -> Bool = { true }
     ) -> WebCDLSyncManualActionRunner {
         WebCDLSyncManualActionRunner(
             isEnabled: isEnabled,
@@ -1108,7 +1153,8 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
             sourceDeviceId: "iphone-device-under-test",
             clientFactory: clientFactory,
             stateStoreFactory: { _, _ in stateStore },
-            now: { makeManualRunnerDate(30) }
+            now: { makeManualRunnerDate(30) },
+            canApplyConflictResolution: canApplyConflictResolution
         )
     }
 }
@@ -1148,6 +1194,7 @@ private final class ManualRunnerFakeWebCDLSyncClient: WebCDLSyncClienting, WebCD
     var pushRequests: [WebCDLSyncPushRequest] = []
     var dashboardSnapshotRequests: [WebCDLDashboardSnapshotRequest] = []
     var pullResponses: [WebCDLSyncPullResponse] = []
+    var beforePullResponse: (@MainActor () -> Void)?
     var pushResponse = WebCDLSyncPushResponse(
         serverTime: makeManualRunnerDate(2),
         accepted: [],
@@ -1162,6 +1209,7 @@ private final class ManualRunnerFakeWebCDLSyncClient: WebCDLSyncClienting, WebCD
     func pull(_ request: WebCDLSyncPullRequest) async throws -> WebCDLSyncPullResponse {
         _ = try await authTokenProvider?()
         pullRequests.append(request)
+        await beforePullResponse?()
         if !pullResponses.isEmpty {
             return pullResponses.removeFirst()
         }

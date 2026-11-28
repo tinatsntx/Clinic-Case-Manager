@@ -123,7 +123,8 @@ final class WebCDLSyncBidirectionalSmokeHarnessTests: XCTestCase {
             sourceDeviceId: "iphone-contract-smoke-device",
             client: client,
             stateStore: store,
-            now: { makeSmokeDate(100) }
+            now: { makeSmokeDate(100) },
+            canApplyConflictResolution: { true }
         )
     }
 }

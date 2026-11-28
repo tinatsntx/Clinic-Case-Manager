@@ -113,8 +113,8 @@ struct RootView: View {
                     .ignoresSafeArea()
             }
         }
-        .task(id: scenePhase == .active && !lockIsActive && launchWarning == nil ? webSyncSettings.archiveRoleScope : nil) {
-            guard scenePhase == .active, !lockIsActive, launchWarning == nil,
+        .task(id: scenePhase == .active && launchWarning == nil ? webSyncSettings.archiveRoleScope : nil) {
+            guard scenePhase == .active, launchWarning == nil,
                   webSyncSettings.archiveRoleScope != nil else { return }
             await webSyncSettings.monitorArchiveRole()
         }
@@ -337,8 +337,7 @@ struct RootView: View {
         initialDelay: TimeInterval = 0
     ) {
         guard launchWarning == nil, !lockIsActive, scenePhase == .active else { return }
-        let persistedSettings = WebCDLSyncConnectionSettings()
-        guard persistedSettings.foregroundAutoSyncEnabled else {
+        guard webSyncSettings.foregroundAutoSyncEnabled else {
             foregroundWebSyncLoopTask?.cancel()
             foregroundWebSyncLoopTask = nil
             return
@@ -362,10 +361,9 @@ struct RootView: View {
     @MainActor
     private func runForegroundWebSyncIfDue(reason: String, force: Bool = false) async {
         guard launchWarning == nil, !lockIsActive, scenePhase == .active else { return }
-        let persistedSettings = WebCDLSyncConnectionSettings()
         let retryResult = await webSyncRetryScheduler.runIfDue(
             in: modelContext,
-            settings: persistedSettings
+            settings: webSyncSettings
         )
         switch retryResult {
         case .retried, .failed, .skipped(.syncAlreadyRunning):
@@ -375,7 +373,7 @@ struct RootView: View {
         }
         _ = await webSyncAutoRunner.runIfDue(
             in: modelContext,
-            settings: persistedSettings,
+            settings: webSyncSettings,
             reason: reason,
             force: force
         )
@@ -383,8 +381,7 @@ struct RootView: View {
 
     private func scheduleForegroundWebSyncAfterLocalChange() {
         guard launchWarning == nil, !lockIsActive else { return }
-        let persistedSettings = WebCDLSyncConnectionSettings()
-        guard persistedSettings.foregroundAutoSyncEnabled else { return }
+        guard webSyncSettings.foregroundAutoSyncEnabled else { return }
 
         foregroundWebSyncTask?.cancel()
         foregroundWebSyncTask = Task {

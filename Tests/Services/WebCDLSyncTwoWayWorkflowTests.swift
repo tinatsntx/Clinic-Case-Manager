@@ -16,7 +16,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             clientId: "iphone-local-client-id",
             client: client,
             stateStore: store,
-            improvementRecorder: recorder
+            improvementRecorder: recorder,
+            canApplyConflictResolution: { true }
         )
 
         let summary = try await workflow.sync(in: context)
@@ -41,7 +42,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             client: client,
             stateStore: makeTwoWayStateStore(),
             now: { makeTwoWayDate(23) },
-            improvementRecorder: recorder
+            improvementRecorder: recorder,
+            canApplyConflictResolution: { true }
         )
 
         do {
@@ -58,7 +60,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         XCTAssertNil(recorder.events.first?.count)
     }
 
-    func testWorkflowAppliesServerInsertBeforePushCycleAndDoesNotEchoItBack() async throws {
+    func testWorkflowAllowsOrdinaryServerInsertWithoutConflictPermission() async throws {
         let container = try makeTwoWayContainer()
         let context = ModelContext(container)
         let insertedRow = makeTwoWayCase(id: 1, status: "intake")
@@ -159,7 +161,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             clientId: "sample-iphone",
             client: client,
             stateStore: store,
-            improvementRecorder: CapturingImprovementEventRecorder()
+            improvementRecorder: CapturingImprovementEventRecorder(),
+            canApplyConflictResolution: { true }
         )
 
         let summary = try await workflow.sync(in: context, localCasesAreCompleteSnapshot: true)
@@ -252,7 +255,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             clientId: "sample-iphone",
             client: client,
             stateStore: store,
-            improvementRecorder: CapturingImprovementEventRecorder()
+            improvementRecorder: CapturingImprovementEventRecorder(),
+            canApplyConflictResolution: { true }
         )
 
         let summary = try await workflow.sync(in: context, localCasesAreCompleteSnapshot: true)
@@ -341,7 +345,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             clientId: "iphone-local-client-id",
             client: client,
             stateStore: store,
-            now: { makeTwoWayDate(23) }
+            now: { makeTwoWayDate(23) },
+            canApplyConflictResolution: { true }
         )
 
         let summary = try await workflow.sync(in: context, localCasesAreCompleteSnapshot: true)
@@ -407,7 +412,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             clientId: "iphone-local-client-id",
             client: client,
             stateStore: store,
-            now: { makeTwoWayDate(23) }
+            now: { makeTwoWayDate(23) },
+            canApplyConflictResolution: { true }
         )
 
         let summary = try await workflow.sync(in: context)
@@ -544,7 +550,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             sourceDeviceId: "iphone-device-id",
             client: client,
             stateStore: store,
-            now: { makeTwoWayDate(25) }
+            now: { makeTwoWayDate(25) },
+            canApplyConflictResolution: { true }
         )
 
         let summary = try await workflow.sync(in: context)
@@ -648,7 +655,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             sourceDeviceId: "iphone-device-id",
             client: client,
             stateStore: store,
-            now: { makeTwoWayDate(34) }
+            now: { makeTwoWayDate(34) },
+            canApplyConflictResolution: { true }
         )
 
         let summary = try await workflow.sync(in: context)
@@ -712,7 +720,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             sourceDeviceId: "iphone-device-id",
             client: client,
             stateStore: store,
-            now: { makeTwoWayDate(34) }
+            now: { makeTwoWayDate(34) },
+            canApplyConflictResolution: { true }
         )
 
         let summary = try await workflow.sync(in: context)
@@ -821,7 +830,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             sourceDeviceId: "iphone-device-id",
             client: client,
             stateStore: store,
-            now: { makeTwoWayDate(25) }
+            now: { makeTwoWayDate(25) },
+            canApplyConflictResolution: { true }
         )
 
         let summary = try await workflow.sync(in: context)
@@ -928,7 +938,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             sourceDeviceId: "iphone-device-id",
             client: client,
             stateStore: store,
-            now: { makeTwoWayDate(25) }
+            now: { makeTwoWayDate(25) },
+            canApplyConflictResolution: { true }
         )
 
         let summary = try await workflow.sync(in: context)
@@ -985,7 +996,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             sourceDeviceId: "iphone-device-id",
             client: client,
             stateStore: store,
-            now: { makeTwoWayDate(24) }
+            now: { makeTwoWayDate(24) },
+            canApplyConflictResolution: { true }
         )
 
         let summary = try await workflow.sync(in: context)
@@ -1052,7 +1064,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             sourceDeviceId: "iphone-device-id",
             client: client,
             stateStore: store,
-            now: { makeTwoWayDate(24) }
+            now: { makeTwoWayDate(24) },
+            canApplyConflictResolution: { true }
         )
 
         let summary = try await workflow.sync(in: context)
@@ -1133,7 +1146,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             sourceDeviceId: "iphone-device-id",
             client: client,
             stateStore: store,
-            now: { makeTwoWayDate(24) }
+            now: { makeTwoWayDate(24) },
+            canApplyConflictResolution: { true }
         )
 
         let summary = try await workflow.sync(in: context)
@@ -1229,7 +1243,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             client: client,
             stateStore: store,
             now: { makeTwoWayDate(30) },
-            maxPushChangesPerRequest: 2
+            maxPushChangesPerRequest: 2,
+            canApplyConflictResolution: { true }
         )
 
         let summary = try await workflow.sync(in: context)
@@ -1316,7 +1331,8 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             sourceDeviceId: "iphone-device-id",
             client: client,
             stateStore: store,
-            now: { makeTwoWayDate(30) }
+            now: { makeTwoWayDate(30) },
+            canApplyConflictResolution: { true }
         )
 
         let summary = try await workflow.sync(in: context)
@@ -1364,7 +1380,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
                 cases: [], tombstones: [], feedEpoch: "synthetic-new"
             )
         ]
-        let workflow = WebCDLSyncTwoWayWorkflow(clientId: "synthetic", client: client, stateStore: store)
+        let workflow = WebCDLSyncTwoWayWorkflow(clientId: "synthetic", client: client, stateStore: store, canApplyConflictResolution: { true })
 
         _ = try await workflow.sync(in: context)
 
@@ -1418,12 +1434,12 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             XCTAssertEqual(ids, [stableId])
             return emptyFeed
         }
-        let workflow = WebCDLSyncTwoWayWorkflow(clientId: "synthetic", client: client, stateStore: store)
+        let workflow = WebCDLSyncTwoWayWorkflow(clientId: "synthetic", client: client, stateStore: store, canApplyConflictResolution: { true })
         _ = try await workflow.sync(in: context)
         XCTAssertEqual(store.load().pendingItems.map(\.reason), ["server_missing_after_rebaseline"])
         XCTAssertEqual(store.load().rebaselineReviewStableIds, [stableId])
 
-        let resolver = WebCDLSyncConflictResolutionService(clientId: "synthetic", client: client, stateStore: store)
+        let resolver = WebCDLSyncConflictResolutionService(clientId: "synthetic", client: client, stateStore: store, canApplyConflictResolution: { true })
         if choice == .useIPhoneVersion {
             client.pushResponse = WebCDLSyncPushResponse(
                 serverTime: makeTwoWayDate(21), accepted: [recoveryAcceptance(for: row, version: 1, base: 0)],
@@ -1528,7 +1544,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             XCTAssertEqual(ids, [row.id])
             return page
         }
-        let workflow = WebCDLSyncTwoWayWorkflow(clientId: "synthetic", client: client, stateStore: store)
+        let workflow = WebCDLSyncTwoWayWorkflow(clientId: "synthetic", client: client, stateStore: store, canApplyConflictResolution: { true })
 
         _ = try await workflow.sync(in: context)
         let held = store.load()
@@ -1549,7 +1565,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             serverTime: makeTwoWayDate(21), accepted: [recoveryAcceptance(for: row, version: 3, base: 2)],
             conflicts: [], rejected: [], nextCursor: "synthetic-push", feedEpoch: "synthetic-restored"
         )
-        let resolver = WebCDLSyncConflictResolutionService(clientId: "synthetic", client: client, stateStore: store)
+        let resolver = WebCDLSyncConflictResolutionService(clientId: "synthetic", client: client, stateStore: store, canApplyConflictResolution: { true })
         let resolution = try await resolver.resolve(choice, stableId: row.id, in: context)
         let resolved = store.load()
         if choice == .useIPhoneVersion {
@@ -1602,7 +1618,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         let client = TwoWayFakeWebCDLSyncClient()
         client.pullResponses = [page]
         client.targetedPullHandler = { _ in page }
-        let workflow = WebCDLSyncTwoWayWorkflow(clientId: "synthetic", client: client, stateStore: store)
+        let workflow = WebCDLSyncTwoWayWorkflow(clientId: "synthetic", client: client, stateStore: store, canApplyConflictResolution: { true })
         _ = try await workflow.sync(in: context)
         XCTAssertEqual(store.load().pendingItems.first?.reason, "server_restored")
         XCTAssertTrue(client.pushRequests.isEmpty)
@@ -1619,7 +1635,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             ],
             conflicts: [], rejected: [], nextCursor: "synthetic-archive", feedEpoch: "synthetic-restored"
         )
-        let resolver = WebCDLSyncConflictResolutionService(clientId: "synthetic", client: client, stateStore: store)
+        let resolver = WebCDLSyncConflictResolutionService(clientId: "synthetic", client: client, stateStore: store, canApplyConflictResolution: { true })
         let result = try await resolver.resolve(.useIPhoneVersion, stableId: stableId, in: context)
 
         XCTAssertEqual(result.outcome, .resolvedUsingIPhone)
@@ -1678,7 +1694,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             conflicts: [], rejected: [], nextCursor: "synthetic-push", feedEpoch: "synthetic-restored"
         )
 
-        let resolver = WebCDLSyncConflictResolutionService(clientId: "synthetic", client: client, stateStore: store)
+        let resolver = WebCDLSyncConflictResolutionService(clientId: "synthetic", client: client, stateStore: store, canApplyConflictResolution: { true })
         let resolution = try await resolver.resolve(.useIPhoneVersion, stableId: row.id, in: context)
         XCTAssertEqual(resolution.outcome, .resolvedUsingIPhone)
         XCTAssertEqual(client.pushRequests.first?.baseFeedEpoch, "synthetic-restored")
@@ -1689,7 +1705,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         XCTAssertEqual(store.load().feedEpoch, "synthetic-restored")
         XCTAssertEqual(store.load().lastPullCursor, "synthetic-complete")
         XCTAssertTrue(store.load().pendingItems.isEmpty)
-        let workflow = WebCDLSyncTwoWayWorkflow(clientId: "synthetic", client: client, stateStore: store)
+        let workflow = WebCDLSyncTwoWayWorkflow(clientId: "synthetic", client: client, stateStore: store, canApplyConflictResolution: { true })
         try await assertNormalSyncAfterRecovery(in: context, store: store, client: client, workflow: workflow)
     }
 
@@ -1718,7 +1734,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
             serverTime: makeTwoWayDate(21), accepted: [accepted], conflicts: [], rejected: [],
             nextCursor: "synthetic-push", feedEpoch: "synthetic-restored"
         )
-        let workflow = WebCDLSyncTwoWayWorkflow(clientId: "synthetic", client: client, stateStore: store)
+        let workflow = WebCDLSyncTwoWayWorkflow(clientId: "synthetic", client: client, stateStore: store, canApplyConflictResolution: { true })
 
         let result = try await workflow.sync(in: context)
 
@@ -1792,7 +1808,7 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         state.feedEpoch = "synthetic-confirmed"
         try store.save(state)
         let client = TwoWayFakeWebCDLSyncClient()
-        let workflow = WebCDLSyncTwoWayWorkflow(clientId: "synthetic", client: client, stateStore: store)
+        let workflow = WebCDLSyncTwoWayWorkflow(clientId: "synthetic", client: client, stateStore: store, canApplyConflictResolution: { true })
 
         _ = try await workflow.sync(in: context)
 

@@ -450,6 +450,38 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         XCTAssertNil(held.pushBase(for: .operationalAsset, stableId: assetID.uuidString, fingerprint: "changed"))
     }
 
+    func testPhoneOnlyAssetEditorOverlapKeepsBaseZeroAfterEmptyPull() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let local = OperationalAsset(id: assetID, name: "Synthetic Scanner", category: .other)
+        fixture.context.insert(local)
+        try fixture.context.save()
+        let store = fixture.store.deviceRecordStore
+        var state = WebCDLDeviceRecordSyncState()
+        state[.operationalAsset, assetID.uuidString] = .init(serverSyncVersion: 0)
+        try store.save(state)
+
+        let opened = OperationalAssetEditorDraft(local)
+        var draft = opened
+        draft.name = "Synthetic Phone Edit"
+        local.name = "Synthetic Concurrent Edit"
+        let conflicts = draft.apply(to: local, opened: opened)
+        XCTAssertEqual(conflicts, ["name"])
+        try DeviceRecordEditorMerge.recordReview(conflicts, for: local, type: .operationalAsset, in: store)
+        try fixture.context.save()
+
+        let http = try await fixture.refresh([(404, "{}"), (404, "{}"), list("operationalAssets", [])])
+
+        XCTAssertEqual(http.requests.compactMap { $0.url?.path }, [
+            "/v1/sync/patients", "/v1/sync/task-items", "/v1/sync/operational-assets"
+        ])
+        let after = try store.load()
+        XCTAssertEqual(local.name, "Synthetic Phone Edit")
+        XCTAssertNil(after[.operationalAsset, assetID.uuidString]?.needsReview)
+        XCTAssertNil(after[.operationalAsset, assetID.uuidString]?.editorConflictFields)
+        XCTAssertEqual(after.pushBase(for: .operationalAsset, stableId: assetID.uuidString, fingerprint: "synthetic"), 0)
+    }
+
     func testPatientEditorMergesD7FieldsAndHoldsOverlappingRisk() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
@@ -493,6 +525,56 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         draft.lastName = "SYNTHETICEDIT"
         XCTAssertEqual(draft.apply(to: local, opened: opened), ["displayKey"])
         XCTAssertEqual(local.displayLabel, "SYNTHETICEDIT T 0303")
+    }
+
+    func testPatientEditorSavesLast4ForOpaqueClinicKeyWithExistingNames() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let patient = Patient(id: patientID, firstName: "S", lastName: "SYNTHETIC", last4: "0101")
+        patient.clinicDisplayKey = "Imported identity label"
+        fixture.context.insert(patient)
+        try fixture.context.save()
+        let opened = PatientEditorDraft(patient)
+        var draft = opened
+        draft.last4 = "0303"
+
+        let saved = try patient.saveEdits(save: { try fixture.context.save() }) {
+            draft.apply(to: patient, opened: opened) != nil
+        }
+
+        XCTAssertTrue(saved)
+        let context = ModelContext(fixture.container)
+        let persisted = try XCTUnwrap(context.fetch(FetchDescriptor<Patient>()).first)
+        XCTAssertNil(persisted.clinicDisplayKey)
+        XCTAssertEqual(persisted.displayLabel, "SYNTHETIC S 0303")
+    }
+
+    func testPatientEditorScrubsLegacyFieldsWithoutChangingProjection() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let patient = Patient(
+            id: patientID, firstName: "S", lastName: "SYNTHETIC", last4: "0101",
+            dateOfBirth: Date(timeIntervalSince1970: 1_000), phone: "555-0101",
+            email: "synthetic@example.test", insurance: "Synthetic policy"
+        )
+        fixture.context.insert(patient)
+        try fixture.context.save()
+        let opened = PatientEditorDraft(patient)
+        let fingerprint = try XCTUnwrap(opened.revision.fingerprint)
+
+        let saved = try patient.saveEdits(save: { try fixture.context.save() }) {
+            opened.apply(to: patient, opened: opened) != nil
+        }
+
+        XCTAssertTrue(saved)
+        let context = ModelContext(fixture.container)
+        let persisted = try XCTUnwrap(context.fetch(FetchDescriptor<Patient>()).first)
+        XCTAssertNil(persisted.phone)
+        XCTAssertNil(persisted.email)
+        XCTAssertNil(persisted.insurance)
+        XCTAssertEqual(persisted.dateOfBirth, Date(timeIntervalSince1970: 0))
+        XCTAssertEqual(PatientEditorDraft(persisted).revision.fingerprint, fingerprint)
+        XCTAssertEqual(persisted.updatedAt, opened.revision.updatedAt)
     }
 
     func testLostReplyAdoptsSubmittedClinicVersionWithoutALaterEdit() async throws {

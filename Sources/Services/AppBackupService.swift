@@ -699,15 +699,12 @@ private struct BackupPayload: Codable {
                 }
                 return String(scalar)
             }.joined()
+            // Legacy backups still decode these fields. Restored patients use the scrubbed defaults.
             let restored = Patient(
                 id: id,
                 firstName: firstName,
                 lastName: lastName,
                 last4: Patient.isValidLast4(asciiLast4) ? asciiLast4 : last4,
-                dateOfBirth: dateOfBirth,
-                phone: phone,
-                email: email,
-                insurance: insurance,
                 risk: RiskLevel(rawValue: risk) ?? .low,
                 createdAt: createdAt,
                 updatedAt: updatedAt

@@ -734,10 +734,10 @@ private struct ClinicDoctorContactReconciler {
         let matchesLegacy = item.matchesLegacyPush(from: doctor)
         let firstAdoption = existing != nil && doctor.clinicAuthorityScope == nil &&
             doctor.clinicKeptOnPhoneScope == nil
-        // A positive pre-adoption base or submission came from the legacy projection.
-        // Matching legacy rows also cover contacts pushed by builds predating the sidecar.
-        let usedLegacyPush = firstAdoption && (matchesLegacy || prior?.submission != nil ||
-            (prior?.acceptedBaseline?.syncVersion ?? 0) > 0)
+        // An existing phone contact matched by ID may have been pushed before the sidecar
+        // existed, and the clinic may have edited its legacy fields since then.
+        let usedLegacyPush = firstAdoption || (existing != nil && doctor.clinicAuthorityScope == nil &&
+            (prior?.serverSyncVersion ?? 0) > 0)
         var omitted = prior?.legacyContactOmittedFields ?? []
         if usedLegacyPush {
             omitted = [.phone, .practice]

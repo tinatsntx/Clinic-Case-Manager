@@ -795,6 +795,9 @@ final class AppBackupServiceTests: XCTestCase {
                 "lastName": "Version\(version)",
                 "last4": "0001",
                 "dateOfBirth": "2000-01-01T12:00:00Z",
+                "phone": "555-0101",
+                "email": "synthetic@example.test",
+                "insurance": "Synthetic policy",
                 "risk": "low",
                 "createdAt": "2026-11-27T12:00:00Z",
                 "updatedAt": "2026-11-27T12:00:00Z"
@@ -824,6 +827,11 @@ final class AppBackupServiceTests: XCTestCase {
             XCTAssertEqual(summary.patients, 1)
             let patients = try destination.fetch(FetchDescriptor<Patient>())
             XCTAssertEqual(patients.map(\.lastName), ["Version\(version)"])
+            let patient = try XCTUnwrap(patients.first)
+            XCTAssertNil(patient.phone)
+            XCTAssertNil(patient.email)
+            XCTAssertNil(patient.insurance)
+            XCTAssertEqual(patient.dateOfBirth, Date(timeIntervalSince1970: 0))
             XCTAssertEqual(lab.doctorPanColorMappings, version == 5 ? [current, backedUp] : [current])
             XCTAssertTrue(try CDLCaseAuditService.backupEvents(in: directory).isEmpty)
             XCTAssertTrue(try LabWorkAuditService.backupEvents(in: directory).isEmpty)

@@ -573,14 +573,14 @@ struct PatientEditorDraft: Equatable {
         let identityChanged = first != current.firstName || last != current.lastName || suffix != current.last4
         var conflicts = merge.conflictFields
         if identityChanged {
-            // A clinic display key may be opaque. Partial edits cannot replace an identity
-            // whose unchanged components cannot be recovered.
-            if let key = current.clinicDisplayKey, PatientCaseLinker.components(fromClinicDisplayKey: key) == nil {
-                guard firstName != opened.firstName, lastName != opened.lastName else { return nil }
-                if key != opened.clinicDisplayKey { conflicts.append("displayKey") }
-            }
             guard Patient.isValidLast4(suffix) else { return nil }
-            if patient.clinicDisplayKey != nil && (first.isEmpty || last.isEmpty) { return nil }
+            if let key = current.clinicDisplayKey {
+                guard !first.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      !last.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+                if key != opened.clinicDisplayKey, PatientCaseLinker.components(fromClinicDisplayKey: key) == nil {
+                    conflicts.append("displayKey")
+                }
+            }
             patient.firstName = first
             patient.lastName = last
             patient.last4 = suffix
@@ -588,6 +588,10 @@ struct PatientEditorDraft: Equatable {
         }
         if risk != current.risk { patient.riskLevel = risk }
         if identityChanged || risk != current.risk { patient.updatedAt = date }
+        patient.phone = nil
+        patient.email = nil
+        patient.insurance = nil
+        patient.dateOfBirth = Date(timeIntervalSince1970: 0)
         return conflicts.mergingConflictFields(nil)
     }
 }

@@ -36,7 +36,8 @@ struct DeviceRecordEditorMerge {
         guard !fields.isEmpty else { return }
         var state = try store.load()
         let id = local.id.uuidString
-        var entry = state[type, id] ?? .init()
+        guard var entry = state[type, id],
+              (entry.serverSyncVersion ?? 0) > 0 || entry.acceptedBaseline != nil else { return }
         entry.editorConflictFields = fields.mergingConflictFields(entry.editorConflictFields)
         if entry.needsReview?.conflictingFields != ["deletedAt"] {
             let base = entry.needsReview?.clientBaseSyncVersion ??

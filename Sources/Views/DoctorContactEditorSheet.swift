@@ -159,9 +159,6 @@ struct DoctorContactEditorSheet: View {
                 savedDoctor = draft.makeContact()
                 modelContext.insert(savedDoctor)
             }
-            if !conflicts.isEmpty, savedDoctor.clinicReviewReason == nil {
-                savedDoctor.clinicReviewReason = "Local changes need review"
-            }
             do {
                 let sidecar = clinicSettings.currentDeviceRecordStore() ??
                     WebCDLSyncStateStore.currentClinicStore().deviceRecordStore
@@ -263,6 +260,9 @@ struct DoctorContactEditorDraft: Equatable {
             }
         }
         if changed { doctor.updatedAt = date }
+        if !merge.conflictFields.isEmpty, doctor.clinicAuthorityScope != nil, doctor.clinicReviewReason == nil {
+            doctor.clinicReviewReason = "Local changes need review"
+        }
         return merge.conflictFields
     }
 

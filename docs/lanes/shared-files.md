@@ -41,6 +41,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-11 (archived page on the paged admin endpoint) | 2026-11-28T04:15:00Z | 2026-11-28 (pushed with the WEB-11 series) |
 | `sync-backend/src/config.ts` (only if BE-07 sets the token lifetime by env) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-07 (synthetic OIDC end-session and token lifetime) | 2026-11-28T04:15:00Z | 2026-11-28 (pushed with the BE-07 series) |
 | `docs/web-sync/data-contract-v1.md`, `docs/web-sync/database-backup-restore-drill.md` (BE-13 trigger note and 048 recovery only) and CaseProof-lane files `scripts/web-sync-caseproof-synthetic-migration-upgrade.mjs`, `sync-backend/tests/caseproofControlledPilotRehearsal.test.ts` (only the additive 048 replay entry; Eddie informed through Tina) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-13 | 2026-11-28T05:10:00Z | |
+| `web/src/App.tsx` (only the sign-out guard wiring: unsaved form and queued outbox warning) | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-06 (complete sign-out) | 2026-11-28T05:30:00Z | |
 
 ## Migration numbers
 

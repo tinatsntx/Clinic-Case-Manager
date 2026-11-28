@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const requireScript = createRequire(import.meta.url);
-const { cursorVersion, logIsClean, releaseRejectedMigration, sameReceipts, upgradeMatches } = requireScript(
+const { cursorVersion, logIsClean, logProblems, releaseRejectedMigration, sameReceipts, upgradeMatches } = requireScript(
   resolve(process.cwd(), "../scripts/web-sync-ci-version-matrix.cjs")
 );
 
@@ -86,5 +86,9 @@ describe("clinic API version matrix", () => {
     expect(logIsClean(log(casePath), [{ ...request, status: 400 }], token)).toBe(false);
     expect(logIsClean(`${log(casePath)}\n${token}`, [request], token)).toBe(false);
     expect(logIsClean(`${log(casePath)}\nLOGSENTINEL`, [request], token)).toBe(false);
+    expect(logProblems(log(casePath), [request], token)).toEqual([]);
+    expect(logProblems(log(casePath), [{ ...request, status: 400 }], token)).toEqual(["unlogged:GET /v1/cdl-cases/:id 400"]);
+    expect(logProblems(`${log(casePath)}\nLOGSENTINEL`, [request], token)).toEqual(["pattern:fixture sentinel marker"]);
+    expect(logProblems(log(casePath), [], token)).toEqual(["no_requests"]);
   });
 });

@@ -70,18 +70,28 @@ function cursorVersion(cursor) {
   }
 }
 
-function logIsClean(log, requests, token) {
-  if (!scannerSelfTestPasses() || scanLogText(log, { ...FIXTURE_SENTINELS, token }).length) return false;
+// Bounded reasons only: scanner labels and request templates, never log text.
+function logProblems(log, requests, token) {
+  if (!scannerSelfTestPasses()) return ["scanner_self_test"];
+  const problems = scanLogText(log, { ...FIXTURE_SENTINELS, token }).map((label) => `pattern:${label}`);
+  if (requests.length === 0) problems.push("no_requests");
   const logged = loggedRequests(log);
-  return requests.length > 0 && requests.every(({ method, path, status }) => {
+  for (const { method, path, status } of requests) {
     // The release logs concrete paths. The candidate logs registered templates.
     const template = path.replace(FIXTURE.caseId, ":id");
     const pair = logged.findIndex((entry) => entry.method === method && entry.status === status &&
       (entry.path === path || entry.path === template));
-    if (pair < 0) return false;
+    if (pair < 0) {
+      problems.push(`unlogged:${method} ${template} ${status}`);
+      continue;
+    }
     logged.splice(pair, 1);
-    return true;
-  });
+  }
+  return problems;
+}
+
+function logIsClean(log, requests, token) {
+  return logProblems(log, requests, token).length === 0;
 }
 
 function readReceipts(pool) {
@@ -197,6 +207,12 @@ async function withApi(build, exercise) {
     check(health?.ok === true && health.buildCommit === build.env.BUILD_COMMIT, "API_BUILD");
     result = await exercise(call);
   } finally {
+    // Let the last request lines reach the pipe before stopping the server.
+    for (let attempt = 0; attempt < 30 && !closed &&
+      logProblems(Buffer.concat(logs).toString("utf8"), requests, token).some((p) => p.startsWith("unlogged:"));
+      attempt += 1) {
+      await delay(100);
+    }
     if (!closed) child.kill();
     if (!closed) await Promise.race([done, delay(5000, undefined, { ref: false })]);
     if (!closed) {
@@ -205,8 +221,9 @@ async function withApi(build, exercise) {
     }
     check(closed, "API_STOP");
   }
-  check(logBytes <= LOG_LIMIT &&
-    logIsClean(Buffer.concat(logs).toString("utf8"), requests, token), "API_LOG_SCAN");
+  check(logBytes <= LOG_LIMIT, "API_LOG_SCAN log_limit");
+  const problems = logProblems(Buffer.concat(logs).toString("utf8"), requests, token);
+  check(problems.length === 0, `API_LOG_SCAN ${problems.join("; ")}`);
   return result;
 }
 
@@ -425,4 +442,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { cursorVersion, logIsClean, releaseRejectedMigration, sameReceipts, upgradeMatches };
+module.exports = { cursorVersion, logIsClean, logProblems, releaseRejectedMigration, sameReceipts, upgradeMatches };

@@ -110,8 +110,11 @@ it.skipIf(!databaseUrl)("checks PostgreSQL connectivity and the release ledger, 
       await exerciseCheckedOutDisconnect();
       await exerciseShutdown("SIGTERM", url);
 
-      const sessions = await bootstrap.query("SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname = $1", [database]);
-      expect(sessions.rows).toEqual([{ count: 0 }]);
+      // A terminated backend can stay listed in pg_stat_activity briefly while it exits.
+      await vi.waitFor(async () => {
+        const sessions = await bootstrap.query("SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname = $1", [database]);
+        expect(sessions.rows).toEqual([{ count: 0 }]);
+      }, { timeout: 5_000, interval: 100 });
     } finally {
       try {
         await bootstrap.query(`DROP DATABASE ${database}`);

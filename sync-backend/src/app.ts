@@ -123,7 +123,7 @@ const stateChangingGetRoutes = new Set([
 ]);
 const readOnlyPostRoutes = new Set([
   "/v1/sync/cdl-cases/pull",
-  "/v1/sync/lab-work-logs/pull"
+  "/v1/sync/lab-work-logs/pull" // Disabled placeholder with no store calls.
 ]);
 
 async function rejectPausedWrite(request: FastifyRequest, reply: FastifyReply) {

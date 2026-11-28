@@ -219,6 +219,14 @@ describe("bounded request observability", () => {
 describe("bounded CLI diagnostics", () => {
   it.each([
     { entry: "server", env: { BUILD_COMMIT: credentialMarker }, component: "server", operation: "start", failureCode: "startup_failed" },
+    { entry: "server", env: { WRITES_PAUSED: credentialMarker }, component: "server", operation: "start", failureCode: "writes_pause_invalid" },
+    {
+      entry: "server",
+      env: { SUPPORT_FAILURE_DRILL_ENABLED: "true", PHI_PRODUCTION_RESOURCE_CONFIRMATION: credentialMarker },
+      component: "server",
+      operation: "start",
+      failureCode: "support_drill_forbidden"
+    },
     { entry: "db/migrate", env: { BUILD_COMMIT: credentialMarker }, component: "database", operation: "migrate", failureCode: "migration_failed" },
     { entry: "db/seed", env: { DATABASE_URL: "" }, component: "database", operation: "seed", failureCode: "seed_database_url_required" },
     {

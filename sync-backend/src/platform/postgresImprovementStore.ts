@@ -889,8 +889,12 @@ export class PostgresImprovementStore implements ImprovementStore {
     });
   }
 
-  async getConfig(scope: ImprovementAccountScope, contributorHash: string): Promise<ImprovementConfigResponse> {
-    await ensureBuiltinConfig(this.pool, scope);
+  async getConfig(
+    scope: ImprovementAccountScope,
+    contributorHash: string,
+    readOnly = false
+  ): Promise<ImprovementConfigResponse> {
+    if (!readOnly) await ensureBuiltinConfig(this.pool, scope);
     const result = await this.pool.query(
       `SELECT release.release_id, release.stage, config.config_version, config.layout_density,
               config.default_tab, config.default_sort, config.optional_shortcuts,
@@ -910,12 +914,14 @@ export class PostgresImprovementStore implements ImprovementStore {
       return builtinImprovementConfig;
     }
 
-    await this.pool.query(
-      `INSERT INTO improvement_canary_assignments (account_id, release_id, contributor_hash, assigned)
-       VALUES ($1, $2, $3, TRUE)
-       ON CONFLICT (account_id, release_id, contributor_hash) DO NOTHING`,
-      [scope.accountId, row.release_id, contributorHash]
-    );
+    if (!readOnly) {
+      await this.pool.query(
+        `INSERT INTO improvement_canary_assignments (account_id, release_id, contributor_hash, assigned)
+         VALUES ($1, $2, $3, TRUE)
+         ON CONFLICT (account_id, release_id, contributor_hash) DO NOTHING`,
+        [scope.accountId, row.release_id, contributorHash]
+      );
+    }
 
     return Object.freeze({
       schemaVersion: improvementSchemaVersion,

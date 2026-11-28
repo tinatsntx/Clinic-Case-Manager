@@ -121,7 +121,7 @@ export function registerSyncRoutes(
       return reply.code(413).send({ error: "payload_too_large" });
     }
     try {
-      return reply.send(await syncService.pull(request.body, request.actor!, request.log));
+      return reply.send(await syncService.pull(request.body, request.actor!, request.log, config.writesPaused));
     } catch (error) {
       return handleSyncError(error, reply);
     }

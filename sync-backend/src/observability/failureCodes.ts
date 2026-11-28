@@ -26,6 +26,8 @@ const failureContext = Object.freeze({
   shutdown_failed: { component: "server", operation: "shutdown" },
   shutdown_timeout: { component: "server", operation: "shutdown" },
   startup_failed: { component: "server", operation: "start" },
+  support_drill_forbidden: { component: "server", operation: "start" },
+  writes_pause_invalid: { component: "server", operation: "start" },
   migration_failed: { component: "database", operation: "migrate" },
   migration_connection_failed: { component: "database", operation: "migrate" },
   migration_ledger_mismatch: { component: "database", operation: "migrate" },

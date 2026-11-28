@@ -1,3 +1,4 @@
+import { OperationalFailure } from "./observability/failureCodes";
 import { roles, type Role } from "./types";
 
 export type AuthMode = "token" | "oidc";
@@ -302,7 +303,7 @@ const knownProductionHostnames = [
 ] as const;
 
 function isKnownProductionHostname(hostname: string): boolean {
-  const normalized = hostname.toLowerCase();
+  const normalized = hostname.toLowerCase().replace(/\.$/u, "");
   return knownProductionHostnames.some(
     (knownHostname) =>
       normalized === knownHostname || normalized.endsWith(`.${knownHostname}`)
@@ -310,7 +311,7 @@ function isKnownProductionHostname(hostname: string): boolean {
 }
 
 function hasProductionLookingHostLabel(hostname: string): boolean {
-  return hostname.toLowerCase().split(".").some((label) => /(^|-)(prod|production)(-|$)/.test(label));
+  return hostname.toLowerCase().split(".").some((label) => /(^|-)(prod|production|phi)(-|$)/.test(label));
 }
 
 function hasSyntheticStagingHostLabels(hostname: string): boolean {
@@ -490,29 +491,33 @@ function requireHostedSyntheticStagingIdentity(input: {
   }
 }
 
-function hasPhiProductionMarkers(env: NodeJS.ProcessEnv, corsOrigin: string): boolean {
-  if (Object.entries(env).some(([name, value]) => /^PHI_/i.test(name) && value?.trim())) return true;
+function supportDrillAllowed(env: NodeJS.ProcessEnv, nodeEnv: string, corsOrigin: string): boolean {
+  if (Object.entries(env).some(([name, value]) => /^PHI_/i.test(name) && value?.trim())) return false;
 
-  const isPhiResource = (value: string | undefined) => /(?:^|[._/-])phi(?:[._/-]|$)/iu.test(value ?? "");
-  const targets = [env.RENDER_SERVICE_NAME, env.RENDER_EXTERNAL_HOSTNAME, env.PGHOST, env.PGDATABASE, env.PGUSER];
-  if (env.DATABASE_URL) {
-    try {
-      const url = new URL(env.DATABASE_URL);
-      targets.push(url.hostname, decodeURIComponent(url.pathname), decodeURIComponent(url.username));
-    } catch {
-      // An unrecognized database target cannot be classified as safe for the drill.
-      return true;
-    }
+  const renderHost = env.RENDER_EXTERNAL_HOSTNAME?.trim() ?? "";
+  const renderService = env.RENDER_SERVICE_NAME?.trim() ?? "";
+  try {
+    const database = new URL(env.DATABASE_URL ?? "");
+    const origins = corsOrigin.split(",").map((origin) => new URL(origin.trim()).hostname);
+    // The synthetic staging guards also require an exact synthetic DB identity and no query overrides.
+    if (database.search || database.hash ||
+        ![renderHost, renderService, ...origins].every((host) =>
+          !host || isSafeHostedSyntheticHostname(host)
+        ) ||
+        (renderService && isKnownProductionHostname(renderService + ".onrender.com"))) return false;
+
+    if (nodeEnv !== "production" && boolEnv(env.CASEPROOF_SYNTHETIC_STAGING_ENABLED, false)) return true;
+
+    // Match the production-mode CI log exercise's disposable loopback target.
+    return env.CI === "true" && !renderHost && !renderService &&
+      corsOrigin === "https://clinic-ci.invalid" &&
+      (database.protocol === "postgresql:" || database.protocol === "postgres:") &&
+      database.hostname === "127.0.0.1" &&
+      database.username === "synthetic_bootstrap" && !database.password &&
+      database.pathname === "/ccm_clinic_ci";
+  } catch {
+    return false;
   }
-
-  return targets.some(isPhiResource) || corsOrigin.split(",").some((origin) => {
-    try {
-      const hostname = new URL(origin.trim()).hostname.replace(/\.$/u, "");
-      return isPhiResource(hostname) || hostname === "cliniccasemanager.app" || hostname.endsWith(".cliniccasemanager.app");
-    } catch {
-      return false;
-    }
-  });
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -537,11 +542,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const oidcRequiredMfaValue = env.OIDC_REQUIRED_MFA_VALUE?.trim() || undefined;
   const oidcAuthDiagnosticsEnabled = boolEnv(env.OIDC_AUTH_DIAGNOSTICS_ENABLED, false);
   const corsOrigin = env.CORS_ORIGIN || "http://localhost:5173";
-  const supportFailureDrillEnabled = boolEnv(env.SUPPORT_FAILURE_DRILL_ENABLED, false);
-  if (supportFailureDrillEnabled && hasPhiProductionMarkers(env, corsOrigin)) {
-    throw new Error("SUPPORT_FAILURE_DRILL_ENABLED must be false when PHI production markers are set.");
+  const supportFailureDrillEnabled = boolEnv(env.SUPPORT_FAILURE_DRILL_ENABLED?.trim(), false);
+  if (supportFailureDrillEnabled && !supportDrillAllowed(env, nodeEnv, corsOrigin)) {
+    throw new OperationalFailure("support_drill_forbidden");
   }
-  const writesPaused = boolEnv(env.WRITES_PAUSED, false);
+  const writePauseFlag = env.WRITES_PAUSED?.trim().toLowerCase() ?? "false";
+  if (!["true", "false", "1", "0"].includes(writePauseFlag)) {
+    throw new OperationalFailure("writes_pause_invalid");
+  }
+  const writesPaused = writePauseFlag === "true" || writePauseFlag === "1";
   const runMigrationsOnStart = boolEnv(env.RUN_MIGRATIONS_ON_START, false);
   const seedSyntheticData = boolEnv(env.SEED_SYNTHETIC_DATA, false);
   const syntheticOidcIdpEnabled = boolEnv(env.SYNTHETIC_OIDC_IDP_ENABLED, false);

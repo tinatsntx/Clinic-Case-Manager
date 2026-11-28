@@ -396,11 +396,21 @@ export class CDLCaseSyncService {
     return { cdl_sync_epochless_push_rejections_total: this.epochlessPushRejections };
   }
 
-  async pull(rawInput: unknown, actor: Actor, log?: Pick<FastifyBaseLogger, "warn">): Promise<IPhoneSyncPullResponse> {
-    return withSyncFailure("cdl_sync_pull_failed", () => this.pullPage(rawInput, actor, log));
+  async pull(
+    rawInput: unknown,
+    actor: Actor,
+    log?: Pick<FastifyBaseLogger, "warn">,
+    writesPaused = false
+  ): Promise<IPhoneSyncPullResponse> {
+    return withSyncFailure("cdl_sync_pull_failed", () => this.pullPage(rawInput, actor, writesPaused, log));
   }
 
-  private async pullPage(rawInput: unknown, actor: Actor, log?: Pick<FastifyBaseLogger, "warn">): Promise<IPhoneSyncPullResponse> {
+  private async pullPage(
+    rawInput: unknown,
+    actor: Actor,
+    writesPaused: boolean,
+    log?: Pick<FastifyBaseLogger, "warn">
+  ): Promise<IPhoneSyncPullResponse> {
     if (byteLength(rawInput) > this.maxBytes) {
       throw new SyncApiError("payload_too_large", "Sync request is too large.", 413);
     }
@@ -432,13 +442,15 @@ export class CDLCaseSyncService {
     const tombstones = page.filter(item => item.envelope.sync.deletedAt).map(item => tombstoneFor(item.envelope));
     const hasMore = result.rows.length > page.length;
 
-    await this.store.addAuditEvent(
-      auditEvent(actor, "iphone_sync_pull", metadataRecordId, countFields({
-        cases: activeCases.length,
-        tombstones: tombstones.length,
-        hasMore
-      }))
-    );
+    if (!writesPaused) {
+      await this.store.addAuditEvent(
+        auditEvent(actor, "iphone_sync_pull", metadataRecordId, countFields({
+          cases: activeCases.length,
+          tombstones: tombstones.length,
+          hasMore
+        }))
+      );
+    }
 
     return {
       serverTime: new Date().toISOString(),

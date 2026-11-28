@@ -65,7 +65,7 @@ export interface ImprovementStore {
     events: readonly ImprovementEventInput[]
   ): Promise<ImprovementEventWriteResult>;
   getSummary(scope: ImprovementAccountScope): Promise<ImprovementSummary>;
-  getConfig(scope: ImprovementAccountScope, contributorHash: string): Promise<ImprovementConfigResponse>;
+  getConfig(scope: ImprovementAccountScope, contributorHash: string, readOnly?: boolean): Promise<ImprovementConfigResponse>;
   /** Read-only, aggregate-only friction digest for the scoped account and a pre-validated window. */
   getFrictionDigest(
     scope: ImprovementAccountScope,

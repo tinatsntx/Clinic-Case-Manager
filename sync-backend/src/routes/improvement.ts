@@ -182,7 +182,8 @@ export function registerImprovementRoutes(
     return reply.send(
       await store.getConfig(
         scope,
-        deriveImprovementContributorHash(config.improvementHashSecret!, scope.accountId, request.actor!.id)
+        deriveImprovementContributorHash(config.improvementHashSecret!, scope.accountId, request.actor!.id),
+        config.writesPaused
       )
     );
   });

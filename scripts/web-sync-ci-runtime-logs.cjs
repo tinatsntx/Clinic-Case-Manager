@@ -246,6 +246,7 @@ async function exercise(options) {
       DEV_AUTH_ENABLED: "false",
       SYNC_API_TOKEN: apiToken,
       SYNC_API_ROLE: "admin",
+      CI: "true",
       SUPPORT_FAILURE_DRILL_ENABLED: "true",
       BUILD_COMMIT: buildCommit,
       SYNC_API_ACTOR_ID: FIXTURE.actorId,

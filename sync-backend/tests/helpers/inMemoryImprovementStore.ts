@@ -180,7 +180,7 @@ export class InMemoryImprovementStore implements ImprovementStore {
     };
   }
 
-  async getConfig(_scope: ImprovementAccountScope, contributorHash: string): Promise<ImprovementConfigResponse> {
+  async getConfig(_scope: ImprovementAccountScope, contributorHash: string, readOnly = false): Promise<ImprovementConfigResponse> {
     const bucket = Number.parseInt(contributorHash.slice(0, 8), 16) % 100;
     // Mirrors the Postgres join: an active release is never served once its candidate is 'rejected'
     // (an 'expired' candidate's still-unexpired release stays served).
@@ -201,7 +201,7 @@ export class InMemoryImprovementStore implements ImprovementStore {
       );
     if (!active) return builtinImprovementConfig;
     const assignmentKey = `${active.releaseId}\0${contributorHash}`;
-    if (!this.assignments.has(assignmentKey)) this.assignments.set(assignmentKey, this.now());
+    if (!readOnly && !this.assignments.has(assignmentKey)) this.assignments.set(assignmentKey, this.now());
     const candidate = this.candidates.get(active.candidateId)!;
     return {
       schemaVersion: improvementSchemaVersion,

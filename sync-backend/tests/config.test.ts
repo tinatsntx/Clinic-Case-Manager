@@ -33,6 +33,23 @@ function syntheticStagingEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessE
   };
 }
 
+it("accepts a support drill on the validated synthetic staging target", () => {
+  expect(loadConfig(syntheticStagingEnv({ SUPPORT_FAILURE_DRILL_ENABLED: "true" })).supportFailureDrillEnabled)
+    .toBe(true);
+});
+
+it.each([
+  { CORS_ORIGIN: "https://www.cliniccasemanager.app." },
+  { RENDER_EXTERNAL_HOSTNAME: "clinic-case-manager-sync-backend.onrender.com" },
+  { RENDER_SERVICE_NAME: "clinic-case-manager-sync-backend" },
+  { RENDER_SERVICE_NAME: "ccm-phi-instance" },
+  { DATABASE_URL: syntheticStagingEnv().DATABASE_URL + "?host=example-phi.invalid" },
+  { DATABASE_URL: syntheticStagingEnv().DATABASE_URL + "?user=ccm_sync_phi" }
+])("blocks the support drill when synthetic staging points outside isolation (%j)", (overrides) => {
+  expect(() => loadConfig(syntheticStagingEnv({ ...overrides, SUPPORT_FAILURE_DRILL_ENABLED: "true" })))
+    .toThrow("support_drill_forbidden");
+});
+
 function hostedDatabaseUrl(
   hostname = "caseproof-synthetic-staging-db.example.invalid",
   options: { password?: boolean; query?: boolean } = {}

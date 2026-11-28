@@ -8,7 +8,8 @@ import {
   loadEnvFile,
   mergeGateEnv,
   resolveDataClassification,
-  runPhiProductionGate
+  runPhiProductionGate,
+  validateSupportSafetyFlags
 } from "./web-sync-phi-production-gate.mjs";
 
 // --env-file is parsed with sync-backend's own dotenv package (shared with the PHI gate), so inline comments,
@@ -710,6 +711,7 @@ export function runPreflight(inputEnv = process.env, options = {}) {
     "OIDC_AUTH_DIAGNOSTICS_ENABLED",
     "Keep OIDC_AUTH_DIAGNOSTICS_ENABLED disabled for PHI production; use it only for temporary non-PHI rehearsal troubleshooting."
   );
+  const writesPauseStatus = validateSupportSafetyFlags(env, failures);
   validateLabWorkLogRuntimeFlags(env, failures);
   pushIf(
     failures,
@@ -910,6 +912,7 @@ export function runPreflight(inputEnv = process.env, options = {}) {
     ok: failures.length === 0,
     failures,
     safe,
+    writesPauseStatus,
     ...(dataClassification ? { dataClassification } : {}),
     checkedAt: new Date().toISOString()
   };
@@ -927,6 +930,8 @@ export function formatReport(result) {
       "Data classification: owner determination recorded (CCM_DATA_CLASSIFICATION_RECORD), not a BAA attestation; see the PHI gate report."
     );
   }
+
+  lines.push("WRITES_PAUSED is " + result.writesPauseStatus + ".");
 
   const safeEntries = [
     ["web", result.safe.webHost],

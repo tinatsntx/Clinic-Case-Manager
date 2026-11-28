@@ -321,6 +321,8 @@ const supportFailureCodes = new Set([
   "shutdown_failed",
   "shutdown_timeout",
   "startup_failed",
+  "support_drill_forbidden",
+  "writes_pause_invalid",
   "migration_failed",
   "migration_connection_failed",
   "migration_ledger_mismatch",

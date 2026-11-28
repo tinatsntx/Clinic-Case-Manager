@@ -494,6 +494,21 @@ function validateFalseFlag(env, failures, name, action) {
   pushIf(failures, !isExplicitFalse(env[name]), name, action);
 }
 
+export function validateSupportSafetyFlags(env, failures) {
+  const drill = env.SUPPORT_FAILURE_DRILL_ENABLED;
+  pushIf(failures, drill !== undefined && !isExplicitFalse(drill),
+    "SUPPORT_FAILURE_DRILL_ENABLED", "Set SUPPORT_FAILURE_DRILL_ENABLED=false for production.");
+
+  const pause = env.WRITES_PAUSED === undefined ? "false" : normalized(env.WRITES_PAUSED);
+  if (pause === "false" || pause === "0") return "off";
+  if (pause === "true" || pause === "1") {
+    failures.push({ name: "WRITES_PAUSED", action: "Writes are paused. Set WRITES_PAUSED=false before returning to normal service." });
+    return "on";
+  }
+  failures.push({ name: "WRITES_PAUSED", action: "Set WRITES_PAUSED to true, false, 1, or 0." });
+  return "invalid";
+}
+
 function isRealCalendarDate(year, month, day) {
   const date = new Date(Date.UTC(year, month - 1, day));
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
@@ -904,6 +919,7 @@ export function runPhiProductionGate(inputEnv = process.env, options = {}) {
   validateFalseFlag(env, failures, "DEV_AUTH_ENABLED", "Set DEV_AUTH_ENABLED=false.");
   validateFalseFlag(env, failures, "SYNTHETIC_OIDC_IDP_ENABLED", "Set SYNTHETIC_OIDC_IDP_ENABLED=false.");
   validateFalseFlag(env, failures, "OIDC_AUTH_DIAGNOSTICS_ENABLED", "Set OIDC_AUTH_DIAGNOSTICS_ENABLED=false.");
+  const writesPauseStatus = validateSupportSafetyFlags(env, failures);
   validateFalseFlag(env, failures, "SEED_SYNTHETIC_DATA", "Set SEED_SYNTHETIC_DATA=false.");
   pushIf(
     failures,
@@ -920,6 +936,7 @@ export function runPhiProductionGate(inputEnv = process.env, options = {}) {
     ok: failures.length === 0,
     failures,
     safe,
+    writesPauseStatus,
     dataClassification,
     checkedAt: new Date().toISOString()
   };
@@ -936,6 +953,8 @@ export function redactSensitive(value) {
 export function formatReport(result) {
   const lines = ["PHI Production Resource Gate"];
   lines.push(`Status: ${result.ok ? "PASS" : "FAIL"}`);
+
+  lines.push("WRITES_PAUSED is " + result.writesPauseStatus + ".");
 
   if (result.dataClassification?.mode === DATA_CLASSIFICATION_OWNER_NOT_PHI) {
     const determination = OWNER_DATA_CLASSIFICATION_DETERMINATION;

@@ -2848,3 +2848,19 @@ describe("web sync production preflight: owner data-classification option and no
     }
   });
 });
+
+it.each([
+  [" ON ", " TrUe ", "on", ["SUPPORT_FAILURE_DRILL_ENABLED", "WRITES_PAUSED"]],
+  ["1", "1", "on", ["SUPPORT_FAILURE_DRILL_ENABLED", "WRITES_PAUSED"]],
+  ["FaLsE", "0", "off", []],
+  [undefined, undefined, "off", []],
+  ["fictional-invalid-value", "fictional-invalid-value", "invalid", ["SUPPORT_FAILURE_DRILL_ENABLED", "WRITES_PAUSED"]],
+  ["false", "", "invalid", ["WRITES_PAUSED"]]
+] as const)("checks production support drill %j and write pause %j", async (drill, pause, status, failedFlags) => {
+  const { formatReport, runPreflight } = await loadPreflight();
+  const result = runPreflight(validEnv({ SUPPORT_FAILURE_DRILL_ENABLED: drill, WRITES_PAUSED: pause }));
+  expect(result.failures.map(({ name }) => name)).toEqual(failedFlags);
+  expect(result.ok).toBe(failedFlags.length === 0);
+  expect(formatReport(result)).toContain("WRITES_PAUSED is " + status + ".");
+  expect(formatReport(result)).not.toContain("fictional-invalid-value");
+});

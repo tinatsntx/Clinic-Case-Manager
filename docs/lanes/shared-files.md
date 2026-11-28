@@ -33,6 +33,8 @@ The integration owner records each shared-file claim here before a lane edits it
 | `docs/web-sync/data-contract-v1.md`, `docs/web-sync/database-backup-restore-drill.md` (BE-12 rebaseline command, feed-status route) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-12 | 2026-11-27T22:30:00Z | 2026-11-27 (pushed with the BE-12 series) |
 | `.github/workflows/web-sync-ci.yml` (desk-loop and Chrome steps run `if: ${{ !cancelled() }}`) | Integration owner (claude-opus-5-5), so the intermittent CaseProof browser failure no longer skips the required clinic desk loop | 2026-11-27T23:20:00Z | 2026-11-27 (pushed) |
 | `sync-backend/src/app.ts` | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-18 (request context and bounded failure codes), then BE-19 | 2026-11-28T00:00:00Z | 2026-11-28 (pushed with the BE-18/BE-19 series) |
+| `docs/web-sync/data-contract-v1.md` (BE-21 paging markers only) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-21 | 2026-11-28T01:40:00Z | |
+| `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-13 (support reference on failures) | 2026-11-28T01:40:00Z | |
 
 ## Migration numbers
 
@@ -41,7 +43,8 @@ The integration owner records each shared-file claim here before a lane edits it
 | 041, 042 | `eddie/improvement-release-bd83734` (`041_improvement_event_receipt_retention.sql`, `042_improvement_event_replay_keys.sql`) | On `main` since `200ba681` (PR 173), byte-identical to the release branch; preserve filenames, contents and checksums |
 | 043 | Backend lane: archive/unarchive audit action (`043_cdl_case_archive_audit_actions.sql` or similar) | Used: `043_cdl_case_soft_restore_audit_action.sql`, on `main` since the 9e55dd7b range |
 | 044 | Backend lane: Stage 2 BE-11 restore-safe sync feed (`044_sync_feed_epoch.sql`; the plan's provisional 046) | Used; on `main` with the BE-11 series. Replay-safe |
-| 045+ | Allocated by the integration owner after checking the release branch, `main` and this table | Open |
+| 045 | Backend lane: Stage 2 BE-21 audit history paging index (`045_audit_events_action_timestamp_index.sql`, concurrent; the plan's provisional 048) | Allocated 2026-11-28T01:40:00Z |
+| 046+ | Allocated by the integration owner after checking the release branch, `main` and this table | Open |
 
 ## Combined candidate
 

@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { expect, it, vi } from "vitest";
 import { createPostgresPool } from "../src/db/pool";
 import { exerciseShutdown } from "./helpers/exerciseShutdown";
@@ -12,6 +13,21 @@ it("logs a bounded pool failure without crashing or passing along the error", as
       component: "database", operation: "pool", failureCode: "database_pool_error"
     });
     expect(process.exitCode).toBeUndefined();
+  } finally {
+    await pool.end();
+  }
+});
+
+it("handles a client error while pg-pool has no idle listener attached", async () => {
+  const log = vi.fn();
+  const pool = createPostgresPool({}, log);
+  try {
+    const client = new EventEmitter();
+    pool.emit("connect", client);
+    client.emit("error", new Error("LOGSENTINEL-CLIENT-DETAIL"));
+    expect(log).toHaveBeenCalledExactlyOnceWith({
+      component: "database", operation: "pool", failureCode: "database_client_error"
+    });
   } finally {
     await pool.end();
   }

@@ -220,6 +220,27 @@ The custom-domain cutover config intentionally excludes the backend Render servi
    - set `RUN_MIGRATIONS_ON_START=false`
 9. Deploy the web service after the CSP placeholder and OIDC env values are final.
 
+### Readiness rollout and migration order
+
+Keep `RUN_MIGRATIONS_ON_START=false` for the readiness rollout. Use the non-PHI practice copy for the first rehearsal.
+
+1. Deploy a backend that serves `GET /ready` while Render still checks `/health`. Confirm both endpoints return 200.
+2. After Tina approves D11, set the rehearsal backend's single line in `deploy/render/web-sync-prod-rehearsal.yaml` to `healthCheckPath: /ready`. Verify Render reports a healthy rehearsal backend. The production change needs separate approval after rehearsal evidence is recorded.
+3. For the next release, pass the rollback scanner's expand-only migration check and back up the database. Run `npm run migrate` from the incoming release before deploying its backend. Verify the ledger with `npm run migrate:verify` from that same release.
+4. Before deploying the incoming backend, verify the running backend still returns 200 with `detail: "schema_ahead"` if the migration added ledger rows. Deploy the incoming backend and verify `/ready` returns 200 with `ok: true`.
+5. If the deploy fails, keep or redeploy the previously verified, rollback-compatible release with `/ready` support. Leave the expanded schema in place. The rollback target should also return 200 with `detail: "schema_ahead"` when the database contains newer migrations. Record the migrate, deploy, and rollback results before requesting the production health-check change.
+
+Readiness returns HTTP 503 with a bounded failure code. Use these codes to decide whether to proceed with a deploy.
+
+| Code | Meaning |
+| --- | --- |
+| `database_unavailable` | The DB connection or probe failed or timed out. |
+| `schema_behind` | One or more migrations required by the release are missing. |
+| `schema_mismatch` | The ledger is invalid or a recorded migration's filename or checksum differs from the release. |
+| `release_manifest_invalid` | The running artifact's migration manifest failed to load or validate. Check the artifact. This code logs once at backend startup. |
+
+`migrate:verify` is strict. Run it from the release whose complete ledger you expect to see. On an older release, extra applied migrations yield `missing_from_release` even when `/ready` returns 200 for that release. `/health` reports process liveness throughout the rollout.
+
 ## Production Env Preflight
 
 Create an untracked local file such as `.env.prod-rehearsal-preflight.local`. Do not commit it.

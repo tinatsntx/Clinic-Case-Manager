@@ -1,16 +1,21 @@
 import { Pool, type PoolConfig } from "pg";
-import { failureMetadata, writeBoundedFailure } from "../observability/failureCodes";
+import { failureMetadata, writeBoundedFailure, type FailureCode } from "../observability/failureCodes";
 
 type PoolFailureLogger = (metadata: ReturnType<typeof failureMetadata>) => void;
 
 export function createPostgresPool(config: PoolConfig, logFailure?: PoolFailureLogger): Pool {
   const pool = new Pool(config);
-  pool.on("error", () => {
+  function report(failureCode: FailureCode) {
     if (logFailure) {
-      logFailure(failureMetadata("database_pool_error"));
+      logFailure(failureMetadata(failureCode));
     } else {
-      writeBoundedFailure("database_pool_error");
+      writeBoundedFailure(failureCode);
     }
+  }
+  pool.on("error", () => report("database_pool_error"));
+  pool.on("connect", (client) => {
+    // pg-pool removes its idle error listener while the client is checked out.
+    client.on("error", () => report("database_client_error"));
   });
   return pool;
 }

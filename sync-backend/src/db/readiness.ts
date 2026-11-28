@@ -3,7 +3,13 @@ import { failureMetadata } from "../observability/failureCodes";
 import { createReadOnlyMigrationLedgerVerifier } from "./migrate";
 import { createPostgresPool } from "./pool";
 
-type ReadinessFailure = "database_unavailable" | "schema_behind";
+type ReadinessStatus =
+  | "database_unavailable"
+  | "schema_behind"
+  | "schema_mismatch"
+  | "release_manifest_invalid"
+  | "schema_ahead"
+  | undefined;
 const probeTimeoutMs = 2_000;
 const cacheDurationMs = 5_000;
 
@@ -20,35 +26,38 @@ export function createPostgresReadinessCheck(databaseUrl: string, log: FastifyBa
 
   let verify: ReturnType<typeof createReadOnlyMigrationLedgerVerifier> | undefined;
   try {
-    verify = createReadOnlyMigrationLedgerVerifier();
+    verify = createReadOnlyMigrationLedgerVerifier(undefined, { allowAhead: true });
   } catch {
-    // An invalid release manifest is a readiness failure, independent of liveness.
+    log.error(failureMetadata("release_manifest_invalid"));
   }
 
-  async function probe(): Promise<ReadinessFailure | undefined> {
-    if (!verify) return "schema_behind";
+  async function probe(verify: ReturnType<typeof createReadOnlyMigrationLedgerVerifier>): Promise<ReadinessStatus> {
     const result = await verify(() => pool.connect(), (client) => client.query("SELECT 1"));
     if (result.mismatch === "verification_failed") return "database_unavailable";
-    if (result.mismatch || result.pending > 0) return "schema_behind";
+    if (result.mismatch === "ledger_gap" && result.pending > 0) return "schema_behind";
+    if (result.mismatch) return "schema_mismatch";
+    if (result.pending > 0) return "schema_behind";
+    if (result.ahead) return "schema_ahead";
   }
 
-  let cached: { failure: ReadinessFailure | undefined; expiresAt: number } | undefined;
-  let inFlight: Promise<ReadinessFailure | undefined> | undefined;
+  let cached: { status: ReadinessStatus; expiresAt: number } | undefined;
+  let inFlight: Promise<ReadinessStatus> | undefined;
   return {
-    async check(): Promise<ReadinessFailure | undefined> {
+    async check(): Promise<ReadinessStatus> {
+      if (!verify) return "release_manifest_invalid";
       if (inFlight) return inFlight;
-      if (cached && cached.expiresAt > performance.now()) return cached.failure;
+      if (cached && cached.expiresAt > performance.now()) return cached.status;
 
       let timer: ReturnType<typeof setTimeout> | undefined;
       const timeout = new Promise<"database_unavailable">((resolve) => {
         timer = setTimeout(() => resolve("database_unavailable"), probeTimeoutMs);
       });
-      const pending = probe();
-      const result = Promise.race([pending, timeout]).then((failure) => {
+      const pending = probe(verify);
+      const result = Promise.race([pending, timeout]).then((status) => {
         clearTimeout(timer);
-        cached = { failure, expiresAt: performance.now() + cacheDurationMs };
-        if (failure) log.warn(failureMetadata(failure));
-        return failure;
+        cached = { status, expiresAt: performance.now() + cacheDurationMs };
+        if (status && status !== "schema_ahead") log.warn(failureMetadata(status));
+        return status;
       });
       inFlight = result;
       // Keep sharing the timed-out result until the underlying pool operation settles.

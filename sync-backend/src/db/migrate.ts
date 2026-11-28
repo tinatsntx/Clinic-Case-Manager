@@ -66,6 +66,7 @@ class MigrationLedgerMismatch extends Error {
 interface MigrationLedgerVerification {
   matched: number;
   pending: number;
+  ahead?: true;
   mismatch?: LedgerMismatchLabel | "invalid_release" | "verification_failed";
 }
 
@@ -260,7 +261,11 @@ function parseMigrationLedger(rows: unknown[]): MigrationLedgerRow[] {
   });
 }
 
-function verifyMigrationLedger(migrations: MigrationFile[], ledger: MigrationLedgerRow[]): Set<number> {
+function verifyMigrationLedger(
+  migrations: MigrationFile[],
+  ledger: MigrationLedgerRow[],
+  allowAhead = false
+): Set<number> {
   const migrationsByVersion = new Map(migrations.map((migration) => [migration.version, migration]));
   const appliedVersions = new Set<number>();
 
@@ -277,6 +282,7 @@ function verifyMigrationLedger(migrations: MigrationFile[], ledger: MigrationLed
 
     const migration = migrationsByVersion.get(receipt.version);
     if (!migration) {
+      if (allowAhead) continue;
       throw new MigrationLedgerMismatch("missing_from_release", `Applied migration ${receipt.filename} is missing from this release.`, index);
     }
     if (migration.filename !== receipt.filename) {
@@ -414,7 +420,8 @@ export async function runMigrations(
 }
 
 export function createReadOnlyMigrationLedgerVerifier(
-  migrationsDir = path.join(__dirname, "migrations")
+  migrationsDir = path.join(__dirname, "migrations"),
+  { allowAhead = false } = {}
 ) {
   const migrations = loadMigrationFiles(migrationsDir);
   return async function verify(
@@ -437,10 +444,12 @@ export function createReadOnlyMigrationLedgerVerifier(
         const ledger = parseMigrationLedger(rows.rows ?? []);
         const recordedVersions = new Set(ledger.map((receipt) => receipt.version));
         pending = migrations.filter((migration) => !recordedVersions.has(migration.version)).length;
-        const matched = verifyMigrationLedger(migrations, ledger).size;
+        verifyMigrationLedger(migrations, ledger, allowAhead);
+        const matched = migrations.length - pending;
         await client.query("COMMIT");
         transactionClosed = true;
-        return connectionFailed ? { matched: 0, pending: 0, mismatch: "verification_failed" } : { matched, pending };
+        if (connectionFailed) return { matched: 0, pending: 0, mismatch: "verification_failed" };
+        return ledger.length > matched ? { matched, pending, ahead: true } : { matched, pending };
       } catch (error) {
         if (error instanceof MigrationLedgerMismatch && !connectionFailed) {
           await client.query("ROLLBACK");

@@ -527,8 +527,9 @@ export function buildApp({
   if (!config.caseProofSyntheticTesterHostEnabled) {
     app.get("/ready", async (_request, reply) => {
       reply.header("Cache-Control", "no-store");
-      const failureCode = await readiness?.check();
-      if (failureCode) return reply.code(503).send({ ok: false, failureCode });
+      const status = await readiness?.check();
+      if (status === "schema_ahead") return { ok: true, detail: status };
+      if (status) return reply.code(503).send({ ok: false, failureCode: status });
       return { ok: true };
     });
   }

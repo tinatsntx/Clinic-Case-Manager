@@ -61,6 +61,20 @@ describe("PHI production deployment package docs", () => {
     expect(readiness).toContain("docs/web-sync/phi-production-runbook.md");
   });
 
+  it("documents the D11 rehearsal health-check change and migrate-before-deploy order", () => {
+    const rehearsal = readRepoFile("docs/web-sync/prod-rehearsal-runbook.md");
+    const plan = readRepoFile("docs/lanes/stage2-plan-2026-11-27.md");
+    for (const doc of [rehearsal, plan]) {
+      expect(doc).toContain("D11");
+      expect(doc).toContain("deploy/render/web-sync-prod-rehearsal.yaml");
+      expect(doc).toContain("healthCheckPath: /ready");
+      expect(doc).toContain("schema_ahead");
+    }
+    expect(rehearsal).toContain("Run `npm run migrate` from the incoming release before deploying its backend");
+    expect(rehearsal).toContain("Leave the expanded schema in place");
+    expect(rehearsal).toContain("missing_from_release");
+  });
+
   it("keeps completed smoke evidence separate from remaining owner gates", () => {
     const runbook = readRepoFile("docs/web-sync/phi-production-runbook.md");
     const goNoGo = readRepoFile("docs/web-sync/phi-pilot-go-no-go.md");

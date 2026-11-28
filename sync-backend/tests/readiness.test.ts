@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app";
 import { testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
+import * as migrate from "../src/db/migrate";
 import { createPostgresPool } from "../src/db/pool";
 import { releaseMigrationsDir } from "./helpers/migrationSubsetDirectory";
 
@@ -18,7 +19,7 @@ const ledger = readdirSync(releaseMigrationsDir).filter((filename) => filename.e
     .digest("hex")
 }));
 
-function fixture(rows = ledger) {
+function fixture(rows = ledger, logStream?: { write: (line: string) => void }) {
   const client = {
     query: vi.fn(async (sql: string) => {
       if (sql.includes("information_schema")) {
@@ -34,7 +35,8 @@ function fixture(rows = ledger) {
   const pool = { connect: vi.fn(async () => client), end: vi.fn(async () => {}) };
   vi.mocked(createPostgresPool).mockReturnValueOnce(pool as unknown as ReturnType<typeof createPostgresPool>);
   const app = buildApp({
-    config: testConfig({ databaseUrl: "postgresql://127.0.0.1/ccm_readiness_test" }),
+    config: testConfig({ databaseUrl: "postgresql://127.0.0.1/ccm_readiness_test", logLevel: logStream ? "warn" : "silent" }),
+    logStream,
     store: new MemoryCaseStore()
   });
   return { app, pool, client };
@@ -74,15 +76,63 @@ it("returns bounded 503 on a database failure without changing liveness", async 
   }
 });
 
+const aheadVersion = ledger.length + 1;
+const aheadReceipt = {
+  version: aheadVersion,
+  filename: `${String(aheadVersion).padStart(3, "0")}_synthetic_expansion.sql`,
+  checksum_sha256: "a".repeat(64)
+};
+
+it("returns 200 with a bounded detail when every release migration matches and the ledger is ahead", async () => {
+  const { app, client } = fixture([...ledger, aheadReceipt]);
+  try {
+    const response = await app.inject("/ready");
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ ok: true, detail: "schema_ahead" });
+    expect(client.query).toHaveBeenLastCalledWith("COMMIT");
+  } finally {
+    await app.close();
+  }
+});
+
 it.each([
-  ["a missing release migration", ledger.slice(0, -1)],
-  ["an interior ledger gap", ledger.filter((entry) => entry.version !== 2)]
-])("returns bounded 503 for %s", async (_description, rows) => {
-  const { app } = fixture(rows);
+  ["a missing release migration", ledger.slice(0, -1), "schema_behind"],
+  ["an interior ledger gap", ledger.filter((entry) => entry.version !== 2), "schema_behind"],
+  ["a checksum mismatch on an ahead ledger", [
+    { ...ledger[0], checksum_sha256: "b".repeat(64) }, ...ledger.slice(1), aheadReceipt
+  ], "schema_mismatch"],
+  ["a filename mismatch", [
+    { ...ledger[0], filename: "001_synthetic_rename.sql" }, ...ledger.slice(1)
+  ], "schema_mismatch"]
+] as const)("returns bounded 503 for %s", async (_description, rows, failureCode) => {
+  const { app } = fixture([...rows]);
   try {
     const response = await app.inject("/ready");
     expect(response.statusCode).toBe(503);
-    expect(response.json()).toEqual({ ok: false, failureCode: "schema_behind" });
+    expect(response.json()).toEqual({ ok: false, failureCode });
+  } finally {
+    await app.close();
+  }
+});
+
+it("logs an invalid release manifest once and returns a bounded failure without checking the database", async () => {
+  vi.spyOn(migrate, "createReadOnlyMigrationLedgerVerifier").mockImplementationOnce(() => {
+    throw new Error("LOGSENTINEL-MANIFEST-DETAIL");
+  });
+  const logs: string[] = [];
+  const { app, pool } = fixture(ledger, { write: (line) => { logs.push(line); } });
+  try {
+    for (const response of await Promise.all([app.inject("/ready"), app.inject("/ready")])) {
+      expect(response.statusCode).toBe(503);
+      expect(response.json()).toEqual({ ok: false, failureCode: "release_manifest_invalid" });
+    }
+    expect((await app.inject("/health")).statusCode).toBe(200);
+    expect(pool.connect).not.toHaveBeenCalled();
+    expect(logs).toHaveLength(1);
+    expect(JSON.parse(logs[0])).toMatchObject({
+      component: "database", operation: "check_readiness", failureCode: "release_manifest_invalid"
+    });
+    expect(logs[0]).not.toContain("LOGSENTINEL");
   } finally {
     await app.close();
   }

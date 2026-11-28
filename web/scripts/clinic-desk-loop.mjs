@@ -585,7 +585,8 @@ async function newContext(browser) {
 async function createCaseAsCoordinator(page, config, fictional) {
   await (await waitForVisible(page.getByRole("button", { name: "New Case", exact: true }), "New Case action")).click();
   await page.waitForURL((url) => url.pathname === "/cases/new", { timeout: ACTION_TIMEOUT_MS });
-  const form = page.locator("section.form-grid");
+  // The case form grid is a fieldset (disabled while a saved draft offer is pending); match the class only.
+  const form = page.locator(".form-grid");
   await waitForVisible(form, "New case form");
   await form.getByLabel("Patient identifier", { exact: true }).fill(fictional.patientIdentifier);
   await form.getByLabel("Provider", { exact: true }).fill(fictional.providerName);

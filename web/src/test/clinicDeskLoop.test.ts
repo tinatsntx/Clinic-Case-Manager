@@ -247,5 +247,9 @@ describe("clinic desk loop helpers", () => {
     expect(source).toContain("!(await pill.isVisible())");
     expect(source).toContain("performance.now() - saveRespondedAt");
     expect(source).toContain("DESK_LOOP_SAVE_AFTER_HELD_TRACKING_MAX_MS");
+    // The desk loop finds the new case form by its grid class.
+    expect(source).toContain('page.locator(".form-grid")');
+    const caseForm = readFileSync(resolve(process.cwd(), "src/pages/CaseFormPage.tsx"), "utf8");
+    expect(caseForm).toMatch(/className="form-grid"/u);
   });
 });

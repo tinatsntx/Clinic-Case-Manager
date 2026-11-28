@@ -45,12 +45,16 @@ function timestampLabel(value: string): string {
 export function SyncReviewPage({
   events,
   error,
+  loadingOlder,
+  onShowOlder,
   cases,
   pendingReviews,
   onOpenCase
 }: {
   events: AuditEvent[];
   error: StaffFailure | null;
+  loadingOlder: boolean;
+  onShowOlder?: () => void;
   cases: CDLCaseSyncEnvelope[];
   pendingReviews?: PendingReviewProjection[] | null;
   onOpenCase: (id: string) => void;
@@ -140,6 +144,7 @@ export function SyncReviewPage({
             ))}
           </ul>
         ) : null}
+        {onShowOlder ? <button type="button" disabled={loadingOlder} onClick={onShowOlder}>Show older</button> : null}
       </section>
     </div>
   );

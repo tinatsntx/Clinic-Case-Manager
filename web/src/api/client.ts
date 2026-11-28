@@ -73,6 +73,17 @@ import type {
 } from "../improvement/contracts";
 import { improvementSummaryEventTypes } from "../improvement/contracts";
 
+export interface AuditPage {
+  data: AuditEvent[];
+  nextCursor?: string | null;
+}
+
+function auditPageQuery(cursor?: string): string {
+  const params = new URLSearchParams({ limit: "50" });
+  if (cursor !== undefined) params.set("cursor", cursor);
+  return `?${params}`;
+}
+
 export interface ApiClient {
   health(): Promise<HealthResponse>;
   me(init?: { signal?: AbortSignal }): Promise<AuthenticatedActor>;
@@ -84,8 +95,8 @@ export interface ApiClient {
   /** Admin only. `baseSyncVersion` must equal the archived case's current `syncVersion`. */
   unarchiveCase(id: string, baseSyncVersion: number): Promise<CDLCaseSyncEnvelope>;
   syncSince(since?: string): Promise<CDLCaseSyncEnvelope[]>;
-  auditForCase(id: string): Promise<AuditEvent[]>;
-  listSyncConflictAudit(): Promise<AuditEvent[]>;
+  auditForCase(id: string, paging?: { cursor?: string }): Promise<AuditPage>;
+  listSyncConflictAudit(cursor?: string): Promise<AuditPage>;
   getIphoneDashboardSnapshot(): Promise<IPhoneDashboardSnapshot | null>;
   listDoctorContacts(): Promise<DoctorContactEnvelope[] | null>;
   listPendingReviews(): Promise<PendingReviewProjection[] | null>;
@@ -2359,10 +2370,12 @@ export function createApiClient({
     syncSince: async (since) =>
       (await request<{ data: CDLCaseSyncEnvelope[] }>(`/v1/sync/cdl-cases${since ? `?since=${encodeURIComponent(since)}` : ""}`))
         .data,
-    auditForCase: async (id) =>
-      (await request<{ data: AuditEvent[] }>(`/v1/audit/cdl-cases/${id}`)).data,
-    listSyncConflictAudit: async () =>
-      (await request<{ data: AuditEvent[] }>("/v1/audit/cdl-cases?limit=50")).data,
+    auditForCase: (id, paging) => {
+      const path = `/v1/audit/cdl-cases/${id}`;
+      return request<AuditPage>(paging ? `${path}${auditPageQuery(paging.cursor)}` : path);
+    },
+    listSyncConflictAudit: (cursor) =>
+      request<AuditPage>(`/v1/audit/cdl-cases${auditPageQuery(cursor)}`),
     getIphoneDashboardSnapshot: async () => {
       try {
         return (await request<{ snapshot: IPhoneDashboardSnapshot | null }>("/v1/sync/iphone-dashboard")).snapshot;

@@ -34,6 +34,7 @@ import {
 import { isOpenCdlCase } from "./domain/cdlCaseMetrics";
 import { resolveCurrentOverdueCases } from "./domain/cdlOverdueSource";
 import { doctorIdentityKey } from "./domain/doctorIdentity";
+import { useAuditPaging } from "./hooks/useAuditPaging";
 import { useLiveCdlRefresh } from "./hooks/useLiveCdlRefresh";
 import { LoginPage } from "./pages/LoginPage";
 import { CaseProofTesterLoginPage } from "./pages/CaseProofTesterLoginPage";
@@ -57,7 +58,6 @@ import { TasksPage } from "./pages/TasksPage";
 import { applyPwaUpdate } from "./pwa";
 import { pathForRoute, routeFromLocation, type AppRoute, type CaseRouteFilter } from "./routes/routes";
 import type {
-  AuditEvent,
   AuthenticatedActor,
   CaseProofAccountScope,
   CaseProofLabDirectoryEntry,
@@ -322,6 +322,12 @@ function ClinicAppContent({
     routeFromLocation(window.location.pathname, window.location.search)
   );
   const routeRef = useRef(route);
+  const ownsAuditScope = useCallback((target: AppRoute, owner: Session) =>
+    ownsScope() && routeRef.current === target && getSession() === owner &&
+    (target.name !== "archived-detail" || canAccessArchive()),
+  [canAccessArchive, getSession, ownsScope]);
+  const { rows: auditEvents, error: auditError, loadingOlder, showOlder, load: loadAudit } =
+    useAuditPaging(apiClient, route, session, ownsAuditScope);
   const [resumedDraft, setResumedDraft] = useState(() => {
     const draft = heldDraft.current;
     return draft?.scopeKey === scopeKey && draft.path === pathForRoute(route) ? draft : null;
@@ -408,10 +414,7 @@ function ClinicAppContent({
   const [caseProofPacketReadiness, setCaseProofPacketReadiness] =
     useState<CaseProofPacketReadiness | null | undefined>(undefined);
   const caseProofPacketReadinessGenerationRef = useRef(0);
-  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
-  const [auditError, setAuditError] = useState<StaffFailure | null>(null);
-  const [syncConflictEvents, setSyncConflictEvents] = useState<AuditEvent[]>([]);
-  const [syncConflictError, setSyncConflictError] = useState<StaffFailure | null>(null);
+  const [pendingReviewsError, setPendingReviewsError] = useState<StaffFailure | null>(null);
   const [conflict, setConflict] = useState<ConflictResponse | null>(null);
   // Admin-only archive view. Archived cases are read from the full sync listing
   // (GET /v1/sync/cdl-cases), the only read route that returns archived envelopes.
@@ -419,9 +422,6 @@ function ClinicAppContent({
   const [archivedStatus, setArchivedStatus] = useState<ArchivedCasesLoadStatus>("loading");
   const [archivedSupport, setArchivedSupport] = useState<SupportDetails>();
   const [archivedReload, setArchivedReload] = useState(0);
-  const [archivedAuditEvents, setArchivedAuditEvents] = useState<AuditEvent[]>([]);
-  const [archivedAuditError, setArchivedAuditError] = useState<StaffFailure | null>(null);
-  const archivedHistoryGenerationRef = useRef(0);
   const [unarchiveConflict, setUnarchiveConflict] = useState<{ caseId: string; conflict: ConflictResponse } | null>(null);
   const [unarchivingId, setUnarchivingId] = useState<string | null>(null);
   const [error, setError] = useState<StaffFailure | null>(null);
@@ -730,7 +730,8 @@ function ClinicAppContent({
   }, [apiClient, ownsScope]);
 
   const refreshWithOutcome = useCallback(async (failureMessage?: () => string | undefined): Promise<RefreshOutcome> => {
-    if (!ownsScope()) return "superseded";
+    const auditSession = getSession();
+    if (!ownsScope() || !auditSession) return "superseded";
     const refreshGeneration = refreshGenerationRef.current + 1;
     refreshGenerationRef.current = refreshGeneration;
     const superseded = () => refreshGenerationRef.current !== refreshGeneration || !ownsScope();
@@ -767,26 +768,13 @@ function ClinicAppContent({
             const item = await apiClient.getCase(currentRoute.id);
             if (stillOnRoute()) {
               setSelectedCase(item);
-              try {
-                const audit = await apiClient.auditForCase(currentRoute.id);
-                if (stillOnRoute()) {
-                  setAuditEvents(audit);
-                  setAuditError(null);
-                }
-              } catch (err) {
-                if (stillOnRoute()) {
-                  setAuditEvents([]);
-                  setAuditError(staffFailure("Could not load activity. Case data is still available.", err));
-                }
-              }
+              await loadAudit(currentRoute, auditSession, { preserveOlder: true });
               if (stillOnRoute() && currentRoute.name === "edit") setPendingFormUpdate(false);
             }
           } catch (err) {
             if (stillOnRoute()) {
               if (currentRoute.name === "edit") throw err;
               setSelectedCase(null);
-              setAuditEvents([]);
-              setAuditError(null);
               setRoute({ name: "cases" });
               setError(staffFailure("That case is no longer available. Showing the refreshed case list.", err));
             }
@@ -830,7 +818,7 @@ function ClinicAppContent({
       setError(staffFailure(failureMessage?.() ?? "Backend unavailable. Showing the last loaded view if one exists.", err));
       return "failed";
     }
-  }, [apiClient, loadPatientsForSyncView, ownsScope, setRoute]);
+  }, [apiClient, getSession, loadAudit, loadPatientsForSyncView, ownsScope, setRoute]);
 
   const refresh = useCallback(async (): Promise<void> => {
     await refreshWithOutcome();
@@ -968,22 +956,15 @@ function ClinicAppContent({
 
   useEffect(() => {
     let active = true;
-    const isCurrent = () => active && ownsScope() && routeRef.current === route;
-    async function loadSelected(id: string) {
+    const isCurrent = () => active && ownsAuditScope(route, session);
+    async function loadSelected(target: Extract<AppRoute, { name: "detail" | "edit" }>) {
+      const { id } = target;
+      if (!isCurrent()) return;
       try {
         const item = await apiClient.getCase(id);
         if (!isCurrent()) return;
         setSelectedCase(item);
-        try {
-          const audit = await apiClient.auditForCase(id);
-          if (!isCurrent()) return;
-          setAuditEvents(audit);
-          setAuditError(null);
-        } catch (err) {
-          if (!isCurrent()) return;
-          setAuditEvents([]);
-          setAuditError(staffFailure("Could not load activity. Case data is still available.", err));
-        }
+        await loadAudit(target, session);
       } catch (err) {
         if (!isCurrent()) return;
         if (selectedCaseRef.current?.record.id === id) {
@@ -993,16 +974,14 @@ function ClinicAppContent({
         }
       }
     }
-    setAuditEvents([]);
-    setAuditError(null);
     if (route.name === "detail" || route.name === "edit") {
-      void loadSelected(route.id);
+      void loadSelected(route);
     } else {
       setSelectedCase(null);
       setConflict(null);
     }
     return () => { active = false; };
-  }, [apiClient, ownsScope, route]);
+  }, [apiClient, loadAudit, ownsAuditScope, route, session]);
 
   // The archived list is loaded once per visit to the archived pages (and on Retry).
   // Moving between the list and an archived case reuses it; only the history is fetched.
@@ -1029,28 +1008,10 @@ function ClinicAppContent({
     return () => { active = false; };
   }, [apiClient, archivedReload, canAccessArchive, canArchive, inArchivedRoutes]);
 
-  const loadArchivedHistory = useCallback(async (detailRoute: Extract<AppRoute, { name: "archived-detail" }>) => {
-    const stillOnRoute = () => canAccessArchive() && routeRef.current === detailRoute;
-    if (!stillOnRoute()) return;
-    const generation = ++archivedHistoryGenerationRef.current;
-    const isCurrent = () => stillOnRoute() && archivedHistoryGenerationRef.current === generation;
-    try {
-      const audit = await apiClient.auditForCase(detailRoute.id);
-      if (!isCurrent()) return;
-      setArchivedAuditEvents(audit);
-      setArchivedAuditError(null);
-    } catch (err) {
-      if (isCurrent()) setArchivedAuditError(staffFailure("Could not load activity. Case data is still available.", err));
-    }
-  }, [apiClient, canAccessArchive]);
-
   useEffect(() => {
-    setArchivedAuditEvents([]);
-    setArchivedAuditError(null);
     setUnarchiveConflict(null);
-    if (route.name === "archived-detail" && canArchive) void loadArchivedHistory(route);
-    return () => { archivedHistoryGenerationRef.current += 1; };
-  }, [archivedReload, canArchive, loadArchivedHistory, route]);
+    if (route.name === "archived-detail" && canArchive) void loadAudit(route, session);
+  }, [archivedReload, canArchive, loadAudit, route, session]);
 
   useEffect(() => {
     if (
@@ -1065,32 +1026,24 @@ function ClinicAppContent({
   }, [caseProofPacketReadinessEnabled, loadCaseProofPacketReadiness, route]);
 
   useEffect(() => {
-    if (route.name !== "sync-review") {
-      return;
-    }
+    if (route.name !== "sync-review" || !ownsAuditScope(route, session)) return;
     let cancelled = false;
+    const isCurrent = () => !cancelled && ownsAuditScope(route, session);
+    setPendingReviews(null);
+    setPendingReviewsError(null);
+    void loadAudit(route, session);
     (async () => {
       try {
-        const [events, pendingReviewsResult] = await Promise.all([
-          apiClient.listSyncConflictAudit(),
-          apiClient.listPendingReviews()
-        ]);
-        if (!cancelled && ownsScope()) {
-          setSyncConflictEvents(events);
-          setSyncConflictError(null);
-          setPendingReviews(pendingReviewsResult);
-        }
+        const pendingReviewsResult = await apiClient.listPendingReviews();
+        if (isCurrent()) setPendingReviews(pendingReviewsResult);
       } catch (err) {
-        if (!cancelled && ownsScope()) {
-          setSyncConflictEvents([]);
-          setSyncConflictError(staffFailure("Could not load recorded sync conflicts from the backend.", err));
-        }
+        if (isCurrent()) setPendingReviewsError(staffFailure("Could not load pending iPhone reviews.", err));
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [apiClient, ownsScope, route]);
+  }, [apiClient, loadAudit, ownsAuditScope, route, session]);
 
   // Lazily probe AI extract availability the first time the "new" route opens.
   // We do NOT probe on every navigation — one probe per session is enough.
@@ -1397,7 +1350,7 @@ function ClinicAppContent({
         if (!stillArchived) {
           void refresh();
         } else {
-          void loadArchivedHistory(startedOnRoute);
+          void loadAudit(startedOnRoute, session);
         }
         return;
       }
@@ -1474,20 +1427,7 @@ function ClinicAppContent({
         configurationVersion: "builtin.v1",
         outcomeCode: "success"
       });
-      if (stillOnRoute()) {
-        try {
-          const audit = await apiClient.auditForCase(item.record.id);
-          if (stillOnRoute()) {
-            setAuditEvents(audit);
-            setAuditError(null);
-          }
-        } catch (err) {
-          if (stillOnRoute()) {
-            setAuditEvents([]);
-            setAuditError(staffFailure("Could not load activity. Case data is still available.", err));
-          }
-        }
-      }
+      if (stillOnRoute() && startedOnRoute.name === "detail") await loadAudit(startedOnRoute, session);
       await refresh();
       if (stillOnRoute()) setRoute({ name: "detail", id: item.record.id });
     } catch (err) {
@@ -1711,8 +1651,10 @@ function ClinicAppContent({
   } else if (route.name === "sync-review") {
     page = (
       <SyncReviewPage
-        events={syncConflictEvents}
-        error={syncConflictError}
+        events={auditEvents}
+        error={auditError ?? pendingReviewsError}
+        loadingOlder={loadingOlder}
+        onShowOlder={showOlder}
         cases={cases}
         pendingReviews={pendingReviews}
         onOpenCase={(id) => setRoute({ name: "detail", id })}
@@ -1864,8 +1806,10 @@ function ClinicAppContent({
         item={archivedItem}
         status={archivedStatus}
         loadSupport={archivedSupport}
-        auditEvents={archivedAuditEvents}
-        auditError={archivedAuditError}
+        auditEvents={auditEvents}
+        auditError={auditError}
+        loadingOlder={loadingOlder}
+        onShowOlder={showOlder}
         conflict={routeConflict}
         unarchiving={unarchivingId === route.id}
         activeCaseId={activeCaseId}
@@ -1883,6 +1827,8 @@ function ClinicAppContent({
         currentOverdue={currentOverdue}
         auditEvents={auditEvents}
         auditError={auditError}
+        loadingOlder={loadingOlder}
+        onShowOlder={showOlder}
         packetReadiness={caseProofPacketReadiness}
         onEdit={() => setRoute({ name: "edit", id: selectedCase.record.id })}
         onArchive={() => archiveCase(selectedCase.record.id)}

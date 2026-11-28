@@ -210,6 +210,8 @@ export function CaseDetailPage({
   currentOverdue,
   auditEvents,
   auditError,
+  loadingOlder,
+  onShowOlder,
   packetReadiness,
   onEdit,
   onArchive,
@@ -221,6 +223,8 @@ export function CaseDetailPage({
   currentOverdue: CurrentOverdueResolution;
   auditEvents: AuditEvent[];
   auditError?: StaffFailure | null;
+  loadingOlder?: boolean;
+  onShowOlder?: () => void;
   packetReadiness?: CaseProofPacketReadiness | null;
   onEdit: () => void;
   onArchive: () => void;
@@ -449,6 +453,7 @@ export function CaseDetailPage({
         </div>
         {auditError ? <div className="activity-warning"><FailureMessage failure={auditError} /></div> : null}
         <CaseActivityList events={auditEvents} />
+        {onShowOlder ? <button type="button" disabled={loadingOlder} onClick={onShowOlder}>Show older</button> : null}
       </section>
     </div>
   );

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { SigninState, User, UserManager, WebStorageStateStore } from "oidc-client-ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
-import { ApiError, createApiClient, type ApiClient } from "../api/client";
+import { ApiError, createApiClient, type ApiClient, type AuditPage } from "../api/client";
 import * as apiModule from "../api/client";
 import { defaultOidcHandlers, type OidcHandlers } from "../auth/oidc";
 import { CDL_TURNAROUND_SETTINGS_STORAGE_KEY } from "../domain/cdlTurnaroundPolicy";
@@ -317,7 +317,7 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     deleteCase: vi.fn().mockResolvedValue(cases[0]),
     unarchiveCase: vi.fn().mockImplementation((id: string) => Promise.resolve(cases.find((item) => item.record.id === id) ?? cases[0])),
     syncSince: vi.fn().mockResolvedValue(cases),
-    auditForCase: vi.fn().mockResolvedValue([
+    auditForCase: vi.fn().mockResolvedValue({ data: [
       {
         id: "00000000-0000-0000-0000-000000000901",
         actorId: "synthetic-operator",
@@ -328,8 +328,8 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
         timestamp: "2026-05-26T12:00:00.000Z",
         changedFields: ["status"]
       }
-    ]),
-    listSyncConflictAudit: vi.fn().mockResolvedValue([]),
+    ] }),
+    listSyncConflictAudit: vi.fn().mockResolvedValue({ data: [] }),
     getIphoneDashboardSnapshot: vi.fn().mockResolvedValue(null),
     listDoctorContacts: vi.fn().mockResolvedValue(null),
     listPendingReviews: vi.fn().mockResolvedValue(null),
@@ -4930,7 +4930,7 @@ describe("Clinic Case Manager web app", () => {
   });
 
   it("lists recorded sync conflicts on the Sync Review page", async () => {
-    const listSyncConflictAudit = vi.fn().mockResolvedValue([
+    const listSyncConflictAudit = vi.fn().mockResolvedValue({ data: [
       {
         id: "00000000-0000-0000-0000-000000000801",
         actorId: "synthetic-iphone",
@@ -4951,7 +4951,7 @@ describe("Clinic Case Manager web app", () => {
         timestamp: "2026-06-09T15:00:00.000Z",
         changedFields: ["operation:archive", "reason:backend_deleted"]
       }
-    ]);
+    ] });
     render(<App apiClient={makeApi({ listSyncConflictAudit })} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");
     await userEvent.click(screen.getByRole("button", { name: /Sync Review/i }));
@@ -4963,6 +4963,96 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("Fields: status")).toBeInTheDocument();
     expect(screen.getByText("Case not in current sync view")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Open case" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
+  });
+
+  const newestAudit: AuditEvent = {
+    id: "synthetic-audit-newest",
+    actorId: "synthetic-operator",
+    role: "operator",
+    action: "update",
+    recordId: cases[0].record.id,
+    sourceClient: "web",
+    timestamp: "2026-06-10T09:00:00.000Z",
+    changedFields: ["operation:upsert", "reason:stale_base", "status"]
+  };
+  const olderAudit: AuditEvent = {
+    ...newestAudit,
+    id: "synthetic-audit-older",
+    timestamp: "2026-06-09T09:00:00.000Z",
+    changedFields: ["operation:archive", "reason:backend_deleted", "deletedAt"]
+  };
+
+  async function openAuditSurface(kind: "case" | "conflicts", overrides: Partial<ApiClient>) {
+    render(<App apiClient={makeApi(overrides)} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(screen.getByRole("button", { name: kind === "case" ? /CDL Cases/i : /Sync Review/i }));
+    if (kind === "case") {
+      await userEvent.click(screen.getByRole("button", { name: "All" }));
+      await userEvent.click(screen.getByRole("button", { name: "SYNTHETIC, S0000" }));
+    }
+  }
+
+  it.each(["case", "conflicts"] as const)("appends older %s audit rows and stops at the end", async (kind) => {
+    const first = { data: [newestAudit], nextCursor: "older-page" };
+    // A response without nextCursor is also a terminal page.
+    const second = { data: [olderAudit] };
+    const auditForCase = vi.fn((_id: string, paging?: { cursor?: string }) => Promise.resolve(paging?.cursor ? second : first));
+    const listSyncConflictAudit = vi.fn((cursor?: string) => Promise.resolve(cursor ? second : first));
+    await openAuditSurface(kind, { auditForCase, listSyncConflictAudit });
+    await userEvent.click(await screen.findByRole("button", { name: "Show older" }));
+    expect(await screen.findByText(kind === "case" ? "2 events" : "2 recorded conflicts")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
+    if (kind === "case") {
+      expect(auditForCase).toHaveBeenCalledWith(cases[0].record.id, {});
+      expect(auditForCase).toHaveBeenLastCalledWith(cases[0].record.id, { cursor: "older-page" });
+    } else {
+      expect(listSyncConflictAudit).toHaveBeenLastCalledWith("older-page");
+      const rows = within(screen.getByRole("list", { name: "Recorded sync conflicts" })).getAllByRole("listitem");
+      expect(rows[0]).toHaveTextContent("Operation: upsert");
+      expect(rows[1]).toHaveTextContent("Operation: archive");
+    }
+  });
+
+  it("restarts case history without query parameters when the first page is rejected", async () => {
+    const auditForCase = vi.fn((_id: string, paging?: { cursor?: string }) => paging
+      ? Promise.reject(new ApiError(400, { error: "validation_failed" }))
+      : Promise.resolve({ data: [newestAudit, olderAudit] }));
+    await openAuditSurface("case", { auditForCase });
+    expect(await screen.findByText("2 events")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
+    expect(auditForCase.mock.calls).toEqual([[cases[0].record.id, {}], [cases[0].record.id]]);
+  });
+
+  it("restarts the conflict list without the rejected cursor and replaces the old rows", async () => {
+    const listSyncConflictAudit = vi.fn()
+      .mockResolvedValueOnce({ data: [newestAudit], nextCursor: "older-page" })
+      .mockRejectedValueOnce(new ApiError(400, { error: "validation_failed" }))
+      .mockResolvedValueOnce({ data: [olderAudit] });
+    await openAuditSurface("conflicts", { listSyncConflictAudit });
+    await userEvent.click(await screen.findByRole("button", { name: "Show older" }));
+    expect(await screen.findByText("Operation: archive")).toBeInTheDocument();
+    expect(screen.queryByText("Operation: upsert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
+    expect(listSyncConflictAudit.mock.calls).toEqual([[undefined], ["older-page"], []]);
+  });
+
+  it.each(["case", "conflicts"] as const)("keeps loaded %s audit rows and safe support details after an older page fails", async (kind) => {
+    const requestId = "abcdef12-3456-4789-abcd-ef1234567890";
+    const patientText = "FICTIONAL PATIENT TEST S0999";
+    const error = new ApiError(500, { error: patientText, issues: [patientText], failureCode: patientText }, requestId);
+    const first = { data: [newestAudit], nextCursor: "older-page" };
+    const older = vi.fn().mockRejectedValueOnce(error).mockResolvedValue({ data: [olderAudit], nextCursor: null });
+    const auditForCase = vi.fn((_id: string, paging?: { cursor?: string }) => paging?.cursor ? older() : Promise.resolve(first));
+    const listSyncConflictAudit = vi.fn((cursor?: string) => cursor ? older() : Promise.resolve(first));
+    await openAuditSurface(kind, { auditForCase, listSyncConflictAudit });
+    await userEvent.click(await screen.findByRole("button", { name: "Show older" }));
+    expect(await screen.findByText(kind === "case" ? "Could not load older activity." : "Could not load older sync conflicts.")).toBeInTheDocument();
+    expect(screen.getByText("Support reference: abcdef12")).toBeInTheDocument();
+    expect(screen.getByText(kind === "case" ? "1 events" : "1 recorded conflict")).toBeInTheDocument();
+    expect(screen.queryByText(patientText, { exact: false })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show older" }));
+    expect(await screen.findByText(kind === "case" ? "2 events" : "2 recorded conflicts")).toBeInTheDocument();
   });
 
   it("shows an empty Sync Review state when no conflicts are recorded", async () => {
@@ -5526,7 +5616,7 @@ describe("Clinic Case Manager web app", () => {
           Promise.resolve(id === archivedCaseId ? restoredCase : cases.find((item) => item.record.id === id) ?? cases[0])
         ),
         auditForCase: vi.fn().mockImplementation((id: string) =>
-          Promise.resolve(id === archivedCaseId ? (restored ? [phoneArchiveEvent, restoreEvent] : [phoneArchiveEvent]) : [])
+          Promise.resolve({ data: id === archivedCaseId ? (restored ? [phoneArchiveEvent, restoreEvent] : [phoneArchiveEvent]) : [] })
         ),
         unarchiveCase: vi.fn().mockImplementation(() => {
           restored = true;
@@ -5564,7 +5654,7 @@ describe("Clinic Case Manager web app", () => {
       expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: /Unarchive/ })).toBeInTheDocument();
       expect(api.getCase).not.toHaveBeenCalledWith(archivedCaseId);
-      expect(api.auditForCase).toHaveBeenCalledWith(archivedCaseId);
+      expect(api.auditForCase).toHaveBeenCalledWith(archivedCaseId, {});
     });
 
     it("unarchives at the current version, refreshes, and opens the active case", async () => {
@@ -5674,10 +5764,10 @@ describe("Clinic Case Manager web app", () => {
       let releaseInitialHistory!: () => void;
       const api = makeArchiveApi({
         auditForCase: vi.fn()
-          .mockImplementationOnce(() => new Promise<AuditEvent[]>((resolve) => {
-            releaseInitialHistory = () => resolve([phoneArchiveEvent]);
+          .mockImplementationOnce(() => new Promise<AuditPage>((resolve) => {
+            releaseInitialHistory = () => resolve({ data: [phoneArchiveEvent] });
           }))
-          .mockResolvedValueOnce([newerArchiveEvent]),
+          .mockResolvedValueOnce({ data: [newerArchiveEvent] }),
         unarchiveCase: vi.fn().mockRejectedValueOnce(staleConflict({
           ...archivedCase,
           sync: { ...archivedCase.sync, syncVersion: 6 }
@@ -12100,6 +12190,37 @@ describe("Clinic Case Manager web app", () => {
       });
     }
 
+    it.each(["case", "account"] as const)("drops the old cursor and late paging response after changing the %s", async (kind) => {
+      let rejectOlder!: (error: unknown) => void;
+      const older = new Promise<AuditPage>((_, reject) => { rejectOlder = reject; });
+      const auditForCase = vi.fn((id: string, paging?: { cursor?: string }) => {
+        if (paging?.cursor) return older;
+        return Promise.resolve(id === firstCase.record.id
+          ? { data: [newestAudit], nextCursor: "first-case-cursor" }
+          : { data: [] });
+      });
+      const secondAudit = vi.fn().mockResolvedValue({ data: [] });
+      const { firstApi, secondApi } = start({ auditForCase }, { auditForCase: secondAudit });
+      await screen.findByText("CDL Dashboard");
+      openPath("/cases/" + firstCase.record.id);
+      await userEvent.click(await screen.findByRole("button", { name: "Show older" }));
+      expect(firstApi.auditForCase).toHaveBeenLastCalledWith(firstCase.record.id, { cursor: "first-case-cursor" });
+
+      if (kind === "account") await signInAnotherAccountOnDashboard(secondId);
+      openPath("/cases/" + secondCase.record.id);
+      const currentApi = kind === "account" ? secondApi : firstApi;
+      await waitFor(() => expect(currentApi.auditForCase).toHaveBeenLastCalledWith(secondCase.record.id, {}));
+      await flushLateWork(() => rejectOlder(new ApiError(400, { error: "validation_failed" })));
+
+      expect(screen.queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
+      expect(screen.queryByText("Could not load older activity.")).not.toBeInTheDocument();
+      expect(firstApi.auditForCase).not.toHaveBeenCalledWith(firstCase.record.id);
+      if (kind === "account") {
+        // Sign-in may briefly reopen the current URL before navigating to Dashboard.
+        for (const [, paging] of secondAudit.mock.calls) expect(paging).toEqual({});
+      }
+    });
+
     it("discards a late case detail and does not request its audit", async () => {
       const pending = hold<CDLCaseSyncEnvelope>();
       const { firstApi, secondApi } = start({ getCase: vi.fn().mockReturnValue(pending.promise) });
@@ -12107,7 +12228,7 @@ describe("Clinic Case Manager web app", () => {
       await waitFor(() => expect(firstApi.getCase).toHaveBeenCalledWith(firstCase.record.id));
       await signInAnotherAccountOnDashboard(secondId);
       openPath("/cases/" + secondCase.record.id);
-      await waitFor(() => expect(secondApi.auditForCase).toHaveBeenCalledWith(secondCase.record.id));
+      await waitFor(() => expect(secondApi.auditForCase).toHaveBeenCalledWith(secondCase.record.id, {}));
       expect(screen.getByRole("heading", { name: secondCase.record.patientIdentifier })).toBeInTheDocument();
       await flushLateWork(() => pending.resolve(firstCase));
 
@@ -12126,12 +12247,12 @@ describe("Clinic Case Manager web app", () => {
       openPath("/cases/" + firstCase.record.id);
       await waitFor(() => expect(firstApi.getCase).toHaveBeenCalledWith(firstCase.record.id));
       openPath("/cases/" + secondCase.record.id);
-      await waitFor(() => expect(firstApi.auditForCase).toHaveBeenCalledWith(secondCase.record.id));
+      await waitFor(() => expect(firstApi.auditForCase).toHaveBeenCalledWith(secondCase.record.id, {}));
       expect(screen.getByRole("heading", { name: secondCase.record.patientIdentifier })).toBeInTheDocument();
       await flushLateWork(() => pending.resolve(firstCase));
 
       expect.soft(screen.queryByRole("heading", { name: secondCase.record.patientIdentifier })).toBeInTheDocument();
-      expect(firstApi.auditForCase).not.toHaveBeenCalledWith(firstCase.record.id);
+      expect(firstApi.auditForCase).not.toHaveBeenCalledWith(firstCase.record.id, {});
     });
 
     it("does not reload the previous account's patients after a late create", async () => {

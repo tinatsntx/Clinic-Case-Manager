@@ -97,6 +97,8 @@ export function ArchivedCaseDetailPage({
   loadSupport,
   auditEvents,
   auditError,
+  loadingOlder,
+  onShowOlder,
   conflict,
   unarchiving,
   activeCaseId,
@@ -109,6 +111,8 @@ export function ArchivedCaseDetailPage({
   loadSupport?: SupportDetails;
   auditEvents: AuditEvent[];
   auditError: StaffFailure | null;
+  loadingOlder: boolean;
+  onShowOlder?: () => void;
   conflict: ConflictResponse | null;
   unarchiving: boolean;
   /** Set when the case is active on the server (for example restored by someone else). */
@@ -214,6 +218,7 @@ export function ArchivedCaseDetailPage({
         </div>
         {auditError ? <div className="activity-warning"><FailureMessage failure={auditError} /></div> : null}
         <CaseActivityList events={auditEvents} />
+        {onShowOlder ? <button type="button" disabled={loadingOlder} onClick={onShowOlder}>Show older</button> : null}
       </section>
     </div>
   );

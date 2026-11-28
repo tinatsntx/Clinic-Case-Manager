@@ -44,6 +44,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | `web/src/App.tsx` (only the sign-out guard wiring: unsaved form and queued outbox warning) and, for the WEB-06 review fixes, the CaseProof-lane files `web/scripts/caseproof-local-human-trial.mjs` (allow the synthetic end-session round trip; checks not weakened) and `web/src/pages/CaseProofTesterLoginPage.tsx` (show the signed-out status); Eddie informed through Tina | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-06 (complete sign-out) | 2026-11-28T05:30:00Z | 2026-11-28 (pushed with the WEB-06 series) |
 | `docs/web-sync/device-owned-records-sync-contracts.md`, new `docs/web-sync/clinic-settings-sync-contract.md`, `docs/web-sync/README.md` (BE-04 contract), and for BE-05 the CaseProof-lane files `scripts/web-sync-caseproof-synthetic-migration-upgrade.mjs`, `sync-backend/tests/caseproofControlledPilotRehearsal.test.ts` (only the additive 049 replay entry; Eddie informed through Tina) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-04 then BE-05 | 2026-11-28T06:30:00Z | 2026-11-28 (pushed with the BE-04/BE-05 series) |
 | `sync-backend/src/app.ts`, `sync-backend/src/config.ts` (BE-06 clinic settings routes and `CLINIC_SETTINGS_SYNC_ENABLED`) and `docs/web-sync/clinic-settings-sync-contract.md` (route notes only) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-06, plus the `/v1/me` display-name follow-up | 2026-11-28T08:30:00Z | 2026-11-28 (pushed with the BE-06 series) |
+| `sync-backend/src/app.ts` (the no-op device-record store only) and the CaseProof-lane files `scripts/web-sync-caseproof-synthetic-migration-upgrade.mjs`, `sync-backend/tests/caseproofControlledPilotRehearsal.test.ts` (only the additive 050 replay entry; Eddie informed through Tina) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-08 | 2026-11-28T10:00:00Z | |
 | `web/src/App.tsx`, `web/src/api/client.ts` (writes-paused banner wiring and WEB-04b draft wiring) | Web lane: gpt-6.2-sol delegated writer, Stage 2 writes-paused banner (D10) then WEB-04b (durable per-user drafts) | 2026-11-28T09:10:00Z | |
 
 ## Migration numbers
@@ -57,7 +58,8 @@ The integration owner records each shared-file claim here before a lane edits it
 | 046, 047 | Backend lane: Stage 2 BE-22 partial concurrent indexes, archived page (`046_cdl_cases_archived_page_index.sql`) and active page (`047_cdl_cases_active_page_index.sql`), the plan's provisional 049 and 050 | Used; on `main` with the BE-22 series |
 | 048 | Backend lane: Stage 2 BE-13 `sync_xid` UPDATE trigger (`048_cdl_case_sync_xid_update_trigger.sql`; the plan's provisional 047). Checked: no `eddie/*` branch uses 048+ | Used; on `main` with the BE-13 series. Replay-safe |
 | 049 | Backend lane: Stage 2 BE-05 clinic settings table and settings audit action (`049_clinic_settings.sql`; the plan's provisional 044). Checked: no `eddie/*` branch uses 049+ | Used; on `main` with the BE-05 series. Replay-safe |
-| 050+ | Allocated by the integration owner after checking the release branch, `main` and this table | Open |
+| 050 | Backend lane: Stage 2 BE-08 device-record push and doctor-contact web audit actions (`050_device_record_push_audit_actions.sql`; the plan's provisional 045). Checked: no `eddie/*` branch uses 050+ | Allocated 2026-11-28 |
+| 051+ | Allocated by the integration owner after checking the release branch, `main` and this table | Open |
 
 ## Combined candidate
 

@@ -153,6 +153,8 @@ export function AuthProvider({
   // A lock revokes request credentials while retaining the account for sign-out.
   const account = useRef(session);
   const stamp = useRef(initialStamp);
+  // A fresh sign-in may carry a placeholder account (token mode) until the backend names the actor.
+  const awaitingFirstVerification = useRef(false);
   const signOutAttempt = useRef(0);
   const channel = useRef<ReturnType<typeof createSignOutChannel> | null>(null);
   const isOlderGeneration = useCallback((current: Session) => {
@@ -286,6 +288,7 @@ export function AuthProvider({
           signOutGeneration: signOutGeneration(sessionScope(next, authMode))
         };
         signOutAttempt.current += 1;
+        awaitingFirstVerification.current = !restore && !next.backendVerified;
         if (authMode === "oidc") clearPostLogoutRedirect();
         if (signOutStatus) clearReturnPath();
         setSignOutStatus(null);
@@ -316,6 +319,14 @@ export function AuthProvider({
         if (!credentials || credentials !== activeCredentials.current) return;
         const previous = account.current;
         if (!previous) return;
+        if (awaitingFirstVerification.current) {
+          awaitingFirstVerification.current = false;
+          const verifiedScope = sessionScope(next, authMode);
+          // Only a fresh, unverified sign-in is re-stamped; restored sessions keep their stored stamp.
+          if (!previous.backendVerified && sessionScope(previous, authMode) !== verifiedScope) {
+            stamp.current = { ...stamp.current, signOutGeneration: signOutGeneration(verifiedScope) };
+          }
+        }
         if (isOlderGeneration(previous) || isOlderGeneration(next)) {
           finishSignOut(previous);
           return;

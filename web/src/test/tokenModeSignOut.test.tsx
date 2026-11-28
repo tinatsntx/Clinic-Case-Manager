@@ -1,0 +1,73 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import App from "../App";
+import { signOutGeneration } from "../auth/signOutChannel";
+import { webConfig } from "../config";
+import { outboxScopeKey } from "../offline/outboxScope";
+
+// Token mode signs in with a placeholder account until the backend names the actor.
+const actorId = "fictional-token-actor";
+const scope = outboxScopeKey(webConfig.apiBaseUrl, "token", actorId);
+const storedSessionKey = "clinic-case-manager-web-token-session";
+
+function markSignedOut(generation: number) {
+  localStorage.setItem(`ccm.auth.signed-out:${scope}`, JSON.stringify({ generation, recordedAt: Date.now() }));
+}
+
+function tokenApi() {
+  const me = vi.fn(async () => ({ id: actorId, role: "operator", authMode: "token" }));
+  const api = new Proxy({ me } as Record<string, unknown>, {
+    get(target, key) {
+      return key in target ? target[key as string] : vi.fn(async () => { throw new Error(`unused ${String(key)}`); });
+    }
+  });
+  return { api: api as never, me };
+}
+
+function renderTokenApp() {
+  const { api, me } = tokenApi();
+  render(<App apiClient={api} initialSession={null} authOptions={{ authMode: "token", devAuthEnabled: false }} />);
+  return me;
+}
+
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+describe("token-mode sign-in after an earlier sign-out", () => {
+  it("opens the desk on a fresh sign-in and stamps the verified account's generation", async () => {
+    markSignedOut(1);
+    expect(signOutGeneration(scope)).toBe(1);
+    const me = renderTokenApp();
+
+    fireEvent.change(screen.getByLabelText("API token"), { target: { value: "fictional-token" } });
+    fireEvent.click(screen.getByRole("button", { name: /Enter dashboard/ }));
+
+    await waitFor(() => expect(me).toHaveBeenCalled());
+    expect(await screen.findByTitle("Sign out")).toBeInTheDocument();
+    expect(screen.queryByText("You are signed out")).not.toBeInTheDocument();
+    const stored = JSON.parse(localStorage.getItem(storedSessionKey) ?? "null");
+    expect(stored).toMatchObject({ userId: actorId, signOutGeneration: 1 });
+  });
+
+  it("still refuses a stored token session from before a later sign-out", async () => {
+    markSignedOut(1);
+    renderTokenApp();
+    fireEvent.change(screen.getByLabelText("API token"), { target: { value: "fictional-token" } });
+    fireEvent.click(screen.getByRole("button", { name: /Enter dashboard/ }));
+    expect(await screen.findByTitle("Sign out")).toBeInTheDocument();
+    const stored = localStorage.getItem(storedSessionKey);
+    expect(stored).toBeTruthy();
+    cleanup();
+
+    // Another tab signs this account out again; the stored record is now stale.
+    localStorage.setItem(storedSessionKey, stored!);
+    markSignedOut(2);
+    renderTokenApp();
+
+    expect(await screen.findByRole("button", { name: /Enter dashboard/ })).toBeInTheDocument();
+    expect(screen.queryByTitle("Sign out")).not.toBeInTheDocument();
+  });
+});

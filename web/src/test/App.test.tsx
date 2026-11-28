@@ -4995,8 +4995,8 @@ describe("Clinic Case Manager web app", () => {
 
   it.each(["case", "conflicts"] as const)("appends older %s audit rows and stops at the end", async (kind) => {
     const first = { data: [newestAudit], nextCursor: "older-page" };
-    // A response without nextCursor is also a terminal page.
-    const second = { data: [olderAudit] };
+    // A legacy response can omit nextCursor and repeat an already loaded event.
+    const second = { data: kind === "case" ? [olderAudit] : [newestAudit, olderAudit] };
     const auditForCase = vi.fn((_id: string, paging?: { cursor?: string }) => Promise.resolve(paging?.cursor ? second : first));
     const listSyncConflictAudit = vi.fn((cursor?: string) => Promise.resolve(cursor ? second : first));
     await openAuditSurface(kind, { auditForCase, listSyncConflictAudit });
@@ -5022,6 +5022,24 @@ describe("Clinic Case Manager web app", () => {
     expect(await screen.findByText("2 events")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
     expect(auditForCase.mock.calls).toEqual([[cases[0].record.id, {}], [cases[0].record.id]]);
+  });
+
+  it("refreshes new case activity while retaining expanded history and its cursor", async () => {
+    let newestRows = [newestAudit];
+    const auditForCase = vi.fn((_id: string, paging?: { cursor?: string }) => {
+      if (paging?.cursor === "older-page") return Promise.resolve({ data: [olderAudit], nextCursor: "oldest-page" });
+      if (paging?.cursor === "oldest-page") return Promise.resolve({ data: [], nextCursor: null });
+      return Promise.resolve({ data: newestRows, nextCursor: "older-page" });
+    });
+    await openAuditSurface("case", { auditForCase });
+    await userEvent.click(await screen.findByRole("button", { name: "Show older" }));
+    expect(await screen.findByText("2 events")).toBeInTheDocument();
+
+    newestRows = [{ ...newestAudit, id: "synthetic-audit-new", timestamp: "2026-06-11T09:00:00.000Z" }, newestAudit];
+    await userEvent.click(screen.getByRole("button", { name: "Refresh web data" }));
+    expect(await screen.findByText("3 events")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Show older" }));
+    expect(auditForCase).toHaveBeenLastCalledWith(cases[0].record.id, { cursor: "oldest-page" });
   });
 
   it("restarts the conflict list without the rejected cursor and replaces the old rows", async () => {
@@ -5633,6 +5651,18 @@ describe("Clinic Case Manager web app", () => {
       await userEvent.click(await within(list).findByRole("button", { name: "SYNTHETIC, ARCHIVED A" }));
       await screen.findByText("Archived - read only");
     }
+
+    it("appends older activity on an archived case", async () => {
+      const auditForCase = vi.fn((_id: string, paging?: { cursor?: string }) => Promise.resolve(paging?.cursor
+        ? { data: [{ ...restoreEvent, timestamp: "2026-05-25T10:00:00.000Z" }], nextCursor: null }
+        : { data: [phoneArchiveEvent], nextCursor: "archived-older-page" }));
+      render(<App apiClient={makeArchiveApi({ auditForCase })} initialSession={adminSession} />);
+      await openArchivedCase();
+      await userEvent.click(await screen.findByRole("button", { name: "Show older" }));
+      expect(await screen.findByText("2 events")).toBeInTheDocument();
+      expect(auditForCase.mock.calls).toEqual([[archivedCaseId, {}], [archivedCaseId, { cursor: "archived-older-page" }]]);
+      expect(screen.queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
+    });
 
     it("lists only archived cases and shows a read-only history with readable iPhone archive evidence", async () => {
       const api = makeArchiveApi();

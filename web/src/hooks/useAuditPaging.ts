@@ -50,18 +50,18 @@ export function useAuditPaging(
     const last = latest.current;
     const previous = last?.route === target && last.session === owner ? last : null;
     if (cursor !== undefined && (previous?.nextCursor !== cursor || previous.loadingOlder)) return;
-    // Background case refreshes must not collapse history the user has expanded.
-    if (preserveOlder && previous?.requestedOlder) return;
+    if (preserveOlder && previous?.loadingOlder) return;
+    const expanded = preserveOlder && previous?.requestedOlder ? previous : null;
 
     const started: AuditState = {
       route: target,
       session: owner,
       client: apiClient,
       rows: previous?.rows ?? [],
-      nextCursor: cursor ?? null,
-      error: null,
+      nextCursor: cursor ?? expanded?.nextCursor ?? null,
+      error: expanded?.error ?? null,
       loadingOlder: cursor !== undefined,
-      requestedOlder: cursor !== undefined
+      requestedOlder: cursor !== undefined || expanded !== null
     };
     const commit = (next: AuditState) => {
       latest.current = next;
@@ -85,10 +85,29 @@ export function useAuditPaging(
         page = conflicts ? await apiClient.listSyncConflictAudit() : await apiClient.auditForCase(target.id);
       }
       if (!isCurrent()) return;
+      let rows = page.data;
+      if (started.loadingOlder && !restarted) {
+        const loadedIds = new Set(started.rows.map((event) => event.id));
+        rows = [...started.rows, ...page.data.filter((event) => !loadedIds.has(event.id))];
+      }
+      let nextCursor = restarted ? null : page.nextCursor ?? null;
+      let keptExpanded = false;
+      if (expanded && nextCursor !== null) {
+        const newestIds = new Set(page.data.map((event) => event.id));
+        // An overlap proves the loaded range is continuous. Otherwise start again
+        // at the new first page so the next request can fill the gap.
+        if (expanded.rows.some((event) => newestIds.has(event.id))) {
+          rows = [...page.data, ...expanded.rows.filter((event) => !newestIds.has(event.id))];
+          nextCursor = expanded.nextCursor;
+          keptExpanded = true;
+        }
+      }
       commit({
         ...started,
-        rows: started.loadingOlder && !restarted ? [...started.rows, ...page.data] : page.data,
-        nextCursor: restarted ? null : page.nextCursor ?? null,
+        rows,
+        nextCursor,
+        error: null,
+        requestedOlder: !restarted && (started.loadingOlder || keptExpanded),
         loadingOlder: false
       });
     } catch (error) {
@@ -98,9 +117,10 @@ export function useAuditPaging(
         : conflicts ? "Could not load recorded sync conflicts from the backend." : "Could not load activity. Case data is still available.";
       commit({
         ...started,
-        rows: started.loadingOlder || target.name === "archived-detail" ? started.rows : [],
+        rows: started.loadingOlder || expanded !== null || target.name === "archived-detail" ? started.rows : [],
         nextCursor: restarted ? null : started.nextCursor,
         error: staffFailure(message, error),
+        requestedOlder: !restarted && started.requestedOlder,
         loadingOlder: false
       });
     }

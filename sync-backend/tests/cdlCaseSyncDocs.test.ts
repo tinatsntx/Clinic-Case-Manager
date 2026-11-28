@@ -51,7 +51,8 @@ describe("bidirectional CDL sync docs", () => {
     expect(contract).toContain("even when restored record versions are lower");
     expect(contract).toContain("Release `7ce4d0bd` accepts only v1 and returns 400 `invalid_cursor` for v3.");
     expect(contract).toContain("Rolling back to that release requires IP-02 on every clinic phone.");
-    expect(contract).toContain("planned update trigger (BE-13) or a documented roll-forward rebaseline");
+    expect(contract).toContain("Install migration 048 before the first promotion");
+    expect(contract).toContain("An UPDATE of the whole table therefore makes phones with earlier cursors re-pull every case and tombstone.");
   });
 
   it("documents the admin status contract and the restore verification order", () => {

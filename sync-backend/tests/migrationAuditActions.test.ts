@@ -18,7 +18,7 @@ function allowedActions(sql: string): string[] {
 // The current canonical audit action CHECK. Every later audit action must be added in a new
 // migration that replaces this constraint and keeps every previously allowed action.
 const latestAuditMigration = "043_cdl_case_soft_restore_audit_action.sql";
-const latestMigration = "047_cdl_cases_active_page_index.sql";
+const latestMigration = "048_cdl_case_sync_xid_update_trigger.sql";
 const previousMigration = "017_patient_task_item_web_write_audit_actions.sql";
 
 // Actions added after 017 (soft_restore: 043, admin-only CDL case unarchive).

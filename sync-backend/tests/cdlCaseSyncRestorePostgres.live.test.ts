@@ -8,6 +8,7 @@ import { runMigrations } from "../src/db/migrate";
 import { PostgresCaseStore } from "../src/db/postgres";
 import { syntheticSeedCases } from "../src/db/seedData";
 import type { IPhoneSyncPullResponse } from "../src/services/cdlCaseSyncService";
+import { setFixtureSyncXid } from "./helpers/setFixtureSyncXid";
 
 const databaseUrl = process.env.CLINIC_POSTGRES_TEST_DATABASE_URL;
 const [active, archiveFixture, incoming] = syntheticSeedCases;
@@ -120,7 +121,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL case feed after restore", () => {
     expect(oldCursor).toEqual(expect.any(String));
 
     // Simulate a logical restore whose stored xids are ahead of the target cluster.
-    await pool.query("UPDATE cdl_cases SET sync_xid = $1::xid8", [futureXid]);
+    await setFixtureSyncXid(pool, [active.sync.stableId, archived.sync.stableId], futureXid);
     for (const role of ["viewer", "operator"] as const) {
       expect((await status(role)).statusCode).toBe(403);
     }

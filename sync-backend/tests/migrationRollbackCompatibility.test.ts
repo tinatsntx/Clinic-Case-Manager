@@ -50,7 +50,10 @@ const reviewedExceptions = new Map<string, string>([
   [auditExpansion, "6228bd40ca7dfc40e4bac155b006a73ea46de89884794bc7ff9fed12ecec01e9"],
   // 044 seeds a new relation and enforces append-only history with a trigger on that relation.
   // The scanner deliberately review-gates DML and triggers. Older code uses neither object.
-  ["044_sync_feed_epoch.sql", "1a2c6f7717a071b918fc6dddcbc4667ef6864964fd7cfc2d7ed0242c5efa4a3c"]
+  ["044_sync_feed_epoch.sql", "1a2c6f7717a071b918fc6dddcbc4667ef6864964fd7cfc2d7ed0242c5efa4a3c"],
+  // 048 stamps only the feed xid on updates, including those from 7ce4d0bd.
+  // It preserves existing feed positions and the 039 insert default.
+  ["048_cdl_case_sync_xid_update_trigger.sql", "5644b26b55e617f1ef3ce4b3a42f8c8493b64e700bccf3ba974ef081a07d6c00"]
 ]);
 
 const name = String.raw`(?:[\p{L}_][\p{L}\p{N}_$]*|<identifier>)`;

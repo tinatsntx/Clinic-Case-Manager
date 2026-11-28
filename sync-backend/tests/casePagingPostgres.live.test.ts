@@ -8,6 +8,7 @@ import { testConfig } from "../src/config";
 import { runMigrations } from "../src/db/migrate";
 import { PostgresCaseStore } from "../src/db/postgres";
 import { activeCasesPath, caseId, casePagingContract, pagingCase } from "./helpers/casePaging";
+import { setFixtureSyncXid } from "./helpers/setFixtureSyncXid";
 
 const databaseUrl = process.env.CLINIC_POSTGRES_TEST_DATABASE_URL;
 const indexes = [
@@ -72,9 +73,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL case paging", () => {
 
   it("continues across shared xids and legacy null xids using descending stable IDs", async () => {
     for (const index of [300, 303, 301, 302]) await store.saveCase(pagingCase(index));
-    await pool!.query("UPDATE cdl_cases SET sync_xid = NULL WHERE stable_id = ANY($1::uuid[])", [
-      [caseId(301), caseId(302)]
-    ]);
+    await setFixtureSyncXid(pool!, [caseId(301), caseId(302)], null);
     await pool!.query("UPDATE cdl_cases SET sync_xid = pg_current_xact_id() WHERE stable_id = ANY($1::uuid[])", [
       [caseId(300), caseId(303)]
     ]);

@@ -94,24 +94,24 @@ async function seedCase(client: Client) {
 }
 
 describe.skipIf(!databaseUrl)("PostgreSQL migration ledger upgrade and adoption", () => {
-  it.each([38, 40, 42])("upgrades ledger %i through 047 and preserves existing receipts", async (from) => {
+  it.each([38, 40, 42])("upgrades ledger %i through 048 and preserves existing receipts", async (from) => {
     await withScenarioDatabase(async (url, client) => {
       await migrateThrough(url, from);
       if (from === 38) await seedCase(client);
       const before = await receipts(client);
 
-      await migrateThrough(url, 47);
+      await migrateThrough(url, 48);
       const after = await receipts(client);
       expect(before).toHaveLength(from);
       expect(after.slice(0, from)).toEqual(before);
       expect(after.slice(from).map(({ version }) => version))
-        .toEqual(Array.from({ length: 47 - from }, (_, index) => from + index + 1));
+        .toEqual(Array.from({ length: 48 - from }, (_, index) => from + index + 1));
       expect(await feedIndex(client)).toEqual([{ indisvalid: true, indisready: true }]);
       if (from === 38) {
         const { rows } = await client.query("SELECT count(*)::int AS count FROM public.cdl_cases WHERE sync_xid IS NULL");
         expect(rows).toEqual([{ count: 1 }]);
       }
-      console.log(`upgrade_${from}_to_47 matched=${after.length} applied=${after.length - before.length}`);
+      console.log(`upgrade_${from}_to_48 matched=${after.length} applied=${after.length - before.length}`);
     });
   }, scenarioTimeout);
 
@@ -126,21 +126,21 @@ describe.skipIf(!databaseUrl)("PostgreSQL migration ledger upgrade and adoption"
       await client.query("BEGIN");
       try {
         await client.query("LOCK TABLE public.cdl_cases IN ROW EXCLUSIVE MODE");
-        await expect(migrateThrough(url, 47, 4_000)).rejects.toMatchObject({ cause: { code: "57014" } });
+        await expect(migrateThrough(url, 48, 4_000)).rejects.toMatchObject({ cause: { code: "57014" } });
       } finally {
         await client.query("ROLLBACK");
       }
 
       expect(await feedIndex(client)).toEqual([{ indisvalid: false, indisready: false }]);
       expect(await receipts(client)).toEqual(before);
-      await expect(migrateThrough(url, 47)).rejects.toMatchObject({ cause: { code: "42P07" } });
+      await expect(migrateThrough(url, 48)).rejects.toMatchObject({ cause: { code: "42P07" } });
       expect(await receipts(client)).toEqual(before);
 
       await client.query("DROP INDEX CONCURRENTLY public.cdl_cases_sync_feed_idx");
-      await migrateThrough(url, 47);
+      await migrateThrough(url, 48);
       const after = await receipts(client);
       expect(after.slice(0, 39)).toEqual(before);
-      expect(after.slice(39).map(({ version }) => version)).toEqual([40, 41, 42, 43, 44, 45, 46, 47]);
+      expect(after.slice(39).map(({ version }) => version)).toEqual([40, 41, 42, 43, 44, 45, 46, 47, 48]);
       expect(await feedIndex(client)).toEqual([{ indisvalid: true, indisready: true }]);
       console.log(`invalid_index_recovery matched=${after.length} applied=${after.length - before.length}`);
     });
@@ -174,9 +174,9 @@ describe.skipIf(!databaseUrl)("PostgreSQL migration ledger upgrade and adoption"
     });
   }, scenarioTimeout);
 
-  it("rejects a 047 ledger with a release ending at 042", async () => {
+  it("rejects a 048 ledger with a release ending at 042", async () => {
     await withScenarioDatabase(async (url, client) => {
-      await migrateThrough(url, 47);
+      await migrateThrough(url, 48);
       const before = await receipts(client);
       await expect(migrateThrough(url, 42)).rejects.toMatchObject({ label: "missing_from_release", matched: 42 });
       expect(await receipts(client)).toEqual(before);

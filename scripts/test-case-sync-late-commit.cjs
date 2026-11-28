@@ -47,14 +47,21 @@ async function run() {
         if (Number(file.slice(0, 3)) < 39) fs.copyFileSync(path.join('./dist/db/migrations', file), path.join(oldMigrations, file));
       }
       await runMigrations(readerUrl, {migrationsDir: oldMigrations});
-      await readerPool.query(`INSERT INTO cdl_cases (
+      const insertLegacyShape = `INSERT INTO cdl_cases (
         stable_id, case_date, direction, status, provider_name, patient_identifier,
         case_type, priority, lab_name, created_at, updated_at, update_source
-      ) VALUES ($1, '2026-01-01', 'Outgoing', 'at-CDL', 'Synthetic Provider',
-        'SYNTHETIC, S0000', 'Crown', 'routine', 'CDL', '2026-01-01', '2026-01-01', 'synthetic')`, [fixtureIDs[0]]);
+      ) SELECT stable_id, '2026-01-01', 'Outgoing', 'at-CDL', 'Synthetic Provider',
+        'SYNTHETIC, S0000', 'Crown', 'routine', 'CDL', '2026-01-01', '2026-01-01', 'synthetic'
+        FROM unnest($1::uuid[]) AS fixture(stable_id)`;
+      const legacyIds = [fixtureIDs[0], fixtureIDs[8]];
+      await readerPool.query(insertLegacyShape, [legacyIds]);
       await runMigrations(readerUrl);
-      const migrated = (await readerPool.query('SELECT sync_xid FROM cdl_cases WHERE stable_id=$1', [fixtureIDs[0]])).rows[0];
-      assert.equal(migrated.sync_xid, null, 'existing rows remain NULL after migration039');
+      const migrated = (await readerPool.query(
+        'SELECT sync_xid FROM cdl_cases WHERE stable_id = ANY($1::uuid[])', [legacyIds]
+      )).rows;
+      assert.deepEqual(migrated, [{sync_xid: null}, {sync_xid: null}], 'existing rows remain NULL after upgrade');
+      const inserted = (await readerPool.query(insertLegacyShape + ' RETURNING sync_xid', [[fixtureIDs[7]]])).rows[0];
+      assert.notEqual(inserted.sync_xid, null, 'legacy-shaped inserts get the sync_xid default');
       console.log('PASS: real038-to039 migration leaves old row NULL; new insert default is separate.');
     } finally { fs.rmSync(oldMigrations, {recursive: true}); }
     const readerIdentity = (await readerPool.query(`SELECT current_user AS role,
@@ -68,11 +75,7 @@ async function run() {
     const reader = new PostgresCaseStore(readerUrl, readerPool);
     const service = new CDLCaseSyncService(reader, 100, 1000000);
     const pull = sinceCursor => service.pull({clientId: 'synthetic-fence', ...(sinceCursor ? {sinceCursor} : {})}, actor);
-    await reader.saveCase(fixture(0));
     // Legacy migration rows NULL are replayed as xid 0 and tie-break by UUID.
-    await reader.saveCase(fixture(8));
-    assert.notEqual((await readerPool.query('SELECT sync_xid FROM cdl_cases WHERE stable_id=$1', [fixtureIDs[8]])).rows[0].sync_xid, null);
-    await readerPool.query('UPDATE cdl_cases SET sync_xid = NULL WHERE stable_id = ANY($1::uuid[])', [[fixtureIDs[0], fixtureIDs[8]]]);
     const legacyPage = await reader.readCaseSyncPage({limit: 1});
     assert.deepEqual(legacyPage.rows.map(row => row.position), [{xid: '0', stableId: fixtureIDs[0]}]);
     const legacyNext = await reader.readCaseSyncPage({after: legacyPage.rows[0].position, limit: 1});

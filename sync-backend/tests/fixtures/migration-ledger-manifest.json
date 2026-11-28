@@ -233,5 +233,10 @@
     "version": 47,
     "filename": "047_cdl_cases_active_page_index.sql",
     "checksum_sha256": "9061b04cd634b70ead1711111a896a4e80044aa712a850476499f8520c68cd48"
+  },
+  {
+    "version": 48,
+    "filename": "048_cdl_case_sync_xid_update_trigger.sql",
+    "checksum_sha256": "5644b26b55e617f1ef3ce4b3a42f8c8493b64e700bccf3ba974ef081a07d6c00"
   }
 ]

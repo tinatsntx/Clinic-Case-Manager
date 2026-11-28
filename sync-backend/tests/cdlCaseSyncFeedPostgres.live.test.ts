@@ -7,6 +7,7 @@ import { PostgresCaseStore } from "../src/db/postgres";
 import { syntheticSeedCases } from "../src/db/seedData";
 import { CDLCaseSyncService } from "../src/services/cdlCaseSyncService";
 import type { AuditEvent } from "../src/types";
+import { setFixtureSyncXid } from "./helpers/setFixtureSyncXid";
 
 const databaseUrl = process.env.CLINIC_POSTGRES_TEST_DATABASE_URL;
 const actor = { id: "synthetic-feed-operator", role: "operator", authMode: "dev" } as const;
@@ -114,7 +115,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL case sync feed epoch and xmax", () => 
     expect(await store.syncFeedStatus()).toMatchObject({ ...initial, hasFutureRows: false });
 
     const futureXid = "18446744073709551615";
-    await pool.query("UPDATE cdl_cases SET sync_xid = $1::xid8 WHERE stable_id = $2", [futureXid, existing.sync.stableId]);
+    await setFixtureSyncXid(pool, [existing.sync.stableId], futureXid);
     const connection = await pool.connect();
     try {
       await connection.query("BEGIN");

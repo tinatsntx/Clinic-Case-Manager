@@ -2,4 +2,4 @@
 
 Ownership: see "Parallel lanes" in `AGENTS.md`. One writer at a time. Replace the line below when you claim or release; keep history in git.
 
-Writer: Codex | model: gpt-6.2-sol | task: BE-25 patient and task-item web PUT/DELETE record-level 404 | UTC: 2026-11-28T09:43:47Z | state: active
+Writer: none | model: none | task: none active. Last: Codex (gpt-6.2-sol) completed BE-25 locally in 3926ec2c. TypeScript, 131 focused tests, 467 Linux docs tests, 98 serial PostgreSQL tests and the PostgreSQL route smoke passed. Full-suite exceptions are recorded in the BE-25 handoff. | UTC: 2026-11-28T09:54:09Z | state: open

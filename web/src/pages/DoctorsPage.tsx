@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle2, Package, Search, Stethoscope } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { CaseTable } from "../components/CaseTable";
 import {
   DoctorCaseTransferDialog,
@@ -82,6 +82,7 @@ export function DoctorsPage({
   currentOverdue,
   doctorContacts,
   canEdit,
+  contactEditor,
   onOpenCase,
   onTransferCases
 }: {
@@ -89,6 +90,7 @@ export function DoctorsPage({
   currentOverdue: CurrentOverdueResolution;
   doctorContacts: DoctorContactEnvelope[] | null;
   canEdit: boolean;
+  contactEditor?: ReactNode;
   onOpenCase: (id: string) => void;
   onTransferCases: (assignments: DoctorCaseTransferAssignment[]) => Promise<DoctorCaseTransferResult>;
 }) {
@@ -265,6 +267,7 @@ export function DoctorsPage({
         <div className="empty-state">No doctors match this view.</div>
       )}
 
+      {contactEditor}
       {transferSelection ? (
         <DoctorCaseTransferDialog
           sourceDoctorName={transferSelection.sourceDoctorName}

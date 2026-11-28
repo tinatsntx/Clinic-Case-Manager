@@ -53,6 +53,7 @@ import { CaseDetailPage } from "./pages/CaseDetailPage";
 import { CaseFormPage } from "./pages/CaseFormPage";
 import { ArchivedCaseDetailPage, ArchivedCasesPage } from "./pages/ArchivedCasesPage";
 import { DoctorsPage } from "./pages/DoctorsPage";
+import { DoctorContactEditor } from "./components/DoctorContactEditor";
 import { ExecutiveReportPage } from "./pages/ExecutiveReportPage";
 import { ImportPage } from "./pages/ImportPage";
 import { LabOperationsPage } from "./pages/LabOperationsPage";
@@ -1616,6 +1617,14 @@ function ClinicAppContent({
         currentOverdue={currentOverdue}
         doctorContacts={doctorContacts}
         canEdit={canEdit}
+        contactEditor={canArchive && apiClient.listAuthoritativeDoctorContacts && apiClient.saveDoctorContact ? (
+          <DoctorContactEditor apiClient={apiClient} onSaved={() => {
+            if (!ownsScope()) return;
+            void loadOptionalSyncList(apiClient.listDoctorContacts()).then((items) => {
+              if (items !== null && ownsScope()) setDoctorContacts(items);
+            });
+          }} />
+        ) : null}
         onOpenCase={(id) => setRoute({ name: "detail", id })}
         onTransferCases={transferDoctorCases}
       />
@@ -1758,13 +1767,14 @@ function ClinicAppContent({
         canArchive={canArchive}
         apiClient={apiClient}
         userId={session?.userId ?? null}
-        onRefreshTaskItems={async () => {
-          if (!ownsScope()) return;
+        onRefreshTaskItems={async (preserveOnFailure) => {
+          if (!ownsScope()) return null;
           const taskItemsResult = await loadOptionalSyncList(apiClient.listTaskItems());
-          if (!ownsScope()) return;
-          setSyncTaskItems(taskItemsResult);
+          if (!ownsScope()) return null;
+          if (!preserveOnFailure || taskItemsResult !== null) setSyncTaskItems(taskItemsResult);
 
           await loadPatientsForSyncView();
+          return taskItemsResult;
         }}
       />
     );
@@ -2476,6 +2486,8 @@ const optionalSessionEndpoints = new Set<keyof ApiClient>([
   "listClinicSettings",
   "getClinicSetting",
   "saveClinicSetting",
+  "listAuthoritativeDoctorContacts",
+  "saveDoctorContact",
   "postImprovementEvents",
   "getImprovementConfig",
   "getImprovementSummary",

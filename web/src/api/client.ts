@@ -97,6 +97,19 @@ function pageQuery(cursor?: string): string {
   return `?${params}`;
 }
 
+export interface DoctorContactEdit {
+  name: string;
+  practice: string | null;
+  phone: string | null;
+  email: string | null;
+}
+
+export interface AuthoritativeDoctorContact extends Partial<DoctorContactEdit> {
+  id: string;
+  name: string;
+  syncVersion: number;
+}
+
 export interface ApiClient {
   health(): Promise<HealthResponse>;
   listClinicSettings?(): Promise<ClinicSettings | null>;
@@ -117,6 +130,8 @@ export interface ApiClient {
   listSyncConflictAudit(cursor?: string): Promise<AuditPage>;
   getIphoneDashboardSnapshot(): Promise<IPhoneDashboardSnapshot | null>;
   listDoctorContacts(): Promise<DoctorContactEnvelope[] | null>;
+  listAuthoritativeDoctorContacts?(): Promise<AuthoritativeDoctorContact[] | null>;
+  saveDoctorContact?(id: string, edit: DoctorContactEdit, version: number): Promise<AuthoritativeDoctorContact>;
   listPendingReviews(): Promise<PendingReviewProjection[] | null>;
   listPatients(): Promise<PatientEnvelope[] | null>;
   createPatient(payload: PatientEnvelope): Promise<PatientEnvelope | null>;
@@ -370,6 +385,23 @@ export class ApiError extends Error {
       ? failureCode
       : undefined;
   }
+}
+
+export interface DeviceWriteConflict {
+  deleted: boolean;
+  currentVersion: number | null;
+}
+
+export function deviceWriteConflict(error: unknown): DeviceWriteConflict | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  const body = objectRecord(error.body);
+  const sync = objectRecord(objectRecord(body?.serverRecord)?.sync);
+  const version = body?.error === "version_conflict" ? body.currentVersion : body?.serverSyncVersion;
+  return {
+    deleted: body?.deleted === true || body?.code === "backend_deleted" ||
+      (typeof sync?.deletedAt === "string" && sync.deletedAt.length > 0),
+    currentVersion: typeof version === "number" && Number.isSafeInteger(version) && version > 0 ? version : null
+  };
 }
 
 export class SessionExpiredError extends Error {
@@ -2454,6 +2486,32 @@ export function createApiClient({
         throw error;
       }
     },
+    listAuthoritativeDoctorContacts: async () => {
+      const items: AuthoritativeDoctorContact[] = [];
+      const seenCursors = new Set<string>();
+      let cursor: string | undefined;
+      try {
+        for (;;) {
+          const query = cursor ? "?" + new URLSearchParams({ cursor }) : "";
+          const page: { doctorContacts: AuthoritativeDoctorContact[]; hasMore: boolean; nextCursor: string } =
+            await requestOptional("/v1/doctor-contacts" + query);
+          items.push(...page.doctorContacts);
+          if (!page.hasMore) return items;
+          cursor = page.nextCursor;
+          if (!cursor || seenCursors.has(cursor)) throw new Error("Invalid doctor contact cursor.");
+          seenCursors.add(cursor);
+        }
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 404 || error.status === 403)) return null;
+        throw error;
+      }
+    },
+    saveDoctorContact: (id, edit, version) =>
+      requestOptional<AuthoritativeDoctorContact>("/v1/doctor-contacts/" + encodeURIComponent(id), {
+        method: "PUT",
+        headers: { "If-Match": '"' + version + '"' },
+        body: JSON.stringify(edit)
+      }),
     listPendingReviews: async () => {
       try {
         const body = await request<{ data?: PendingReviewProjection[]; pendingReviews?: PendingReviewProjection[] }>(

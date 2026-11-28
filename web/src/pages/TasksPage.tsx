@@ -1,12 +1,14 @@
 import { AlertTriangle, ClipboardCheck, Save, Trash2 } from "lucide-react";
 import { useContext, useState } from "react";
 import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
-import { ApiError, type ApiClient } from "../api/client";
+import { ApiError, deviceWriteConflict, type ApiClient, type DeviceWriteConflict } from "../api/client";
+import { RecordConflictActions } from "../components/RecordConflictActions";
 import type { PatientEnvelope, TaskItemEnvelope, TaskItemRecord } from "../types";
 import { FailureMessage, staffFailure, type StaffFailure } from "../components/SupportReference";
 
 export type TaskStatus = "pending" | "inProgress" | "completed" | "canceled";
 type StatusFilter = "all" | TaskStatus;
+type StatusDraft = { task: TaskItemEnvelope; status: TaskStatus; conflict?: DeviceWriteConflict };
 
 const STATUS_LABELS: Record<TaskStatus, string> = {
   pending: "Pending",
@@ -74,7 +76,7 @@ export function TasksPage({
   canArchive: boolean;
   apiClient: ApiClient;
   userId: string | null;
-  onRefreshTaskItems: () => Promise<void>;
+  onRefreshTaskItems: (preserveOnFailure?: boolean) => Promise<TaskItemEnvelope[] | null>;
 }) {
   const ownsScope = useContext(ClinicSessionOwnership);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -82,6 +84,7 @@ export function TasksPage({
   const [deleteTarget, setDeleteTarget] = useState<TaskItemEnvelope | null>(null);
   const [saving, setSaving] = useState(false);
   const [conflictMsg, setConflictMsg] = useState<string | null>(null);
+  const [statusDrafts, setStatusDrafts] = useState<Record<string, StatusDraft>>({});
   const [errorMsg, setErrorMsg] = useState<StaffFailure | null>(null);
 
   // Create form state
@@ -93,11 +96,12 @@ export function TasksPage({
     ? new Map(patients.map((p) => [p.record.id, p.record.displayKey]))
     : null;
 
-  const visibleTasks = taskItems
-    ? taskItems
-        .filter((t) => !t.sync.deletedAt)
-        .filter((t) => statusFilter === "all" || t.record.status === statusFilter)
-    : null;
+  const liveTasks = taskItems?.filter((task) => !task.sync.deletedAt) ?? [];
+  const liveIds = new Set(liveTasks.map((task) => task.sync.stableId));
+  const visibleTasks = [
+    ...liveTasks,
+    ...Object.values(statusDrafts).filter(({ task }) => !liveIds.has(task.sync.stableId)).map(({ task }) => task)
+  ].filter((task) => statusDrafts[task.sync.stableId] || statusFilter === "all" || task.record.status === statusFilter);
 
   const statusCounts = taskItems
     ? STATUS_FILTERS.reduce(
@@ -157,8 +161,23 @@ export function TasksPage({
     }
   }
 
+  function clearStatusDraft(id: string) {
+    setStatusDrafts((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  }
+
   async function handleStatusChange(task: TaskItemEnvelope, nextStatus: TaskStatus) {
     if (!ownsScope() || saving) return;
+    const id = task.sync.stableId;
+    const draft = statusDrafts[id];
+    if (draft?.conflict) {
+      setStatusDrafts((current) => ({ ...current, [id]: { ...draft, status: nextStatus } }));
+      return;
+    }
+    setStatusDrafts((current) => ({ ...current, [id]: { task, status: nextStatus } }));
     setSaving(true);
     setConflictMsg(null);
     setErrorMsg(null);
@@ -170,22 +189,45 @@ export function TasksPage({
     };
     const envelope = buildTaskEnvelope(record, task, userId);
     try {
-      const result = await apiClient.updateTaskItem(task.sync.stableId, envelope);
+      const result = await apiClient.updateTaskItem(id, envelope);
       if (!ownsScope()) return;
       if (result === null) {
+        clearStatusDraft(id);
         setErrorMsg("Task sync is not enabled on this backend.");
         return;
       }
       await onRefreshTaskItems();
+      if (ownsScope()) clearStatusDraft(id);
     } catch (err) {
       if (!ownsScope()) return;
-      if (isConflict409(err)) {
-        setConflictMsg(
-          "Sync conflict: the server has a newer version of this task. Refresh the list and try again."
-        );
+      const conflict = deviceWriteConflict(err);
+      if (conflict) {
+        setStatusDrafts((current) => ({ ...current, [id]: { task, status: nextStatus, conflict } }));
       } else {
+        clearStatusDraft(id);
         setErrorMsg(staffFailure("Status update failed. Check your role and backend connection.", err));
       }
+    } finally {
+      if (ownsScope()) setSaving(false);
+    }
+  }
+
+  async function reloadTask(id: string, draft: StatusDraft) {
+    if (!ownsScope() || saving || !draft.conflict) return;
+    setSaving(true);
+    setErrorMsg(null);
+    try {
+      const latest = await onRefreshTaskItems(true);
+      if (!ownsScope()) return;
+      if (latest === null) throw new Error("Task list unavailable.");
+      if (latest.some((item) => item.sync.stableId === id && !item.sync.deletedAt)) {
+        clearStatusDraft(id);
+      } else {
+        const conflict = { ...draft.conflict, deleted: true };
+        setStatusDrafts((current) => ({ ...current, [id]: { ...draft, conflict } }));
+      }
+    } catch (error) {
+      if (ownsScope()) setErrorMsg(staffFailure("Could not reload the task.", error));
     } finally {
       if (ownsScope()) setSaving(false);
     }
@@ -242,7 +284,7 @@ export function TasksPage({
         </div>
       ) : null}
 
-      {taskItems === null ? (
+      {taskItems === null && visibleTasks.length === 0 ? (
         <NotEnabledHint />
       ) : (
         <>
@@ -354,11 +396,11 @@ export function TasksPage({
             </div>
           ) : null}
 
-          {visibleTasks && visibleTasks.length === 0 ? (
+          {visibleTasks.length === 0 ? (
             <div className="empty-state">No tasks match this filter.</div>
           ) : null}
 
-          {visibleTasks && visibleTasks.length > 0 ? (
+          {visibleTasks.length > 0 ? (
             <section className="content-band" aria-label="Task list">
               <div className="table-scroll">
                 <table className="data-table">
@@ -373,6 +415,8 @@ export function TasksPage({
                   </thead>
                   <tbody>
                     {visibleTasks.map((t) => {
+                      const id = t.sync.stableId;
+                      const draft = statusDrafts[id];
                       const patientLabel =
                         patientDisplayKeyById?.get(t.record.patientId) ??
                         `…${t.record.patientId.slice(-8)}`;
@@ -397,7 +441,8 @@ export function TasksPage({
                           {canEdit ? (
                             <td>
                               <select
-                                value={t.record.status}
+                                value={draft?.status ?? t.record.status}
+                                id={"task-status-" + id}
                                 aria-label={`Status for ${patientLabel} task`}
                                 onChange={(e) => {
                                   void handleStatusChange(t, e.target.value as TaskStatus);
@@ -410,6 +455,13 @@ export function TasksPage({
                                   </option>
                                 ))}
                               </select>
+                              {draft?.conflict ? (
+                                <RecordConflictActions
+                                  record="task" conflict={draft.conflict} busy={saving}
+                                  onReload={() => void reloadTask(id, draft)}
+                                  onKeepEditing={() => document.getElementById("task-status-" + id)?.focus()}
+                                />
+                              ) : null}
                             </td>
                           ) : null}
                           {canArchive ? (
@@ -417,6 +469,7 @@ export function TasksPage({
                               <button
                                 type="button"
                                 aria-label={`Delete task for ${patientLabel}`}
+                                disabled={saving || Boolean(draft)}
                                 onClick={() => {
                                   setDeleteTarget(t);
                                   setErrorMsg(null);

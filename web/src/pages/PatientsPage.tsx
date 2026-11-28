@@ -1,7 +1,8 @@
 import { AlertTriangle, ArrowLeft, RefreshCw, Save, Search, Trash2, UserPlus, Users } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
-import { ApiError, type ApiClient } from "../api/client";
+import { ApiError, deviceWriteConflict, type ApiClient, type DeviceWriteConflict } from "../api/client";
+import { RecordConflictActions } from "../components/RecordConflictActions";
 import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope, PatientEnvelope, PatientRecord, TaskItemEnvelope } from "../types";
 import { FailureMessage, staffFailure, SupportReference, type SupportDetails, type StaffFailure } from "../components/SupportReference";
@@ -352,7 +353,10 @@ export function PatientsPage({
   const [riskFilter, setRiskFilter] = useState<RiskFilter>("all");
   const [localSelected, setLocalSelected] = useState<PatientEnvelope | null>(null);
   const [showCreate, setShowCreate] = useState(false);
-  const [showEdit, setShowEdit] = useState(false);
+  const [editBase, setEditBase] = useState<PatientEnvelope | null>(null);
+  const showEdit = editBase !== null;
+  const displayKeyInput = useRef<HTMLInputElement>(null);
+  const [editConflict, setEditConflict] = useState<DeviceWriteConflict | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PatientEnvelope | null>(null);
   const [saving, setSaving] = useState(false);
   const [conflictMsg, setConflictMsg] = useState<string | null>(null);
@@ -439,7 +443,8 @@ export function PatientsPage({
     setConflictMsg(null);
     setErrorMsg(null);
     setShowCreate(true);
-    setShowEdit(false);
+    setEditBase(null);
+    setEditConflict(null);
     clearSelectedPatient();
   }
 
@@ -449,17 +454,20 @@ export function PatientsPage({
     setFormRiskLevel(patient.record.riskLevel);
     setConflictMsg(null);
     setErrorMsg(null);
-    setShowEdit(true);
+    setEditBase(patient);
+    setEditConflict(null);
     setShowCreate(false);
     setLocalSelected(patient);
     onSelectPatient?.(patient.record.id);
   }
 
   function openPatient(patient: PatientEnvelope) {
+    if (saving) return;
     setLocalSelected(patient);
     onSelectPatient?.(patient.record.id);
     setShowCreate(false);
-    setShowEdit(false);
+    setEditBase(null);
+    setEditConflict(null);
     setConflictMsg(null);
     setDetailFocusRequest((value) => value + 1);
   }
@@ -504,7 +512,7 @@ export function PatientsPage({
   }
 
   async function handleEdit() {
-    if (!ownsScope() || saving || !selected) return;
+    if (!ownsScope() || saving || !editBase || editConflict) return;
     const dk = formDisplayKey.trim();
     const l4 = formLast4.trim();
     if (!dk || !l4) return;
@@ -513,32 +521,50 @@ export function PatientsPage({
     setErrorMsg(null);
     const now = new Date().toISOString();
     const record: PatientRecord = {
-      ...selected.record,
+      ...editBase.record,
       displayKey: dk,
       last4: l4,
       riskLevel: formRiskLevel,
       updatedAt: now
     };
-    const envelope = buildPatientEnvelope(record, selected, userId);
+    const envelope = buildPatientEnvelope(record, editBase, userId);
     try {
-      const result = await apiClient.updatePatient(selected.sync.stableId, envelope);
+      const result = await apiClient.updatePatient(editBase.sync.stableId, envelope);
       if (!ownsScope()) return;
       if (result === null) {
         setErrorMsg("Patient sync is not enabled on this backend.");
         return;
       }
-      setShowEdit(false);
+      setEditBase(null);
+      setEditConflict(null);
       clearSelectedPatient();
       await onRefreshPatients();
     } catch (err) {
       if (!ownsScope()) return;
-      if (isConflict409(err)) {
-        setConflictMsg(
-          "Sync conflict: the server has a newer version of this patient. Refresh the list and re-enter your changes."
-        );
+      const conflict = deviceWriteConflict(err);
+      if (conflict) {
+        setEditConflict(conflict);
       } else {
         setErrorMsg(staffFailure("Save failed. Check your role and backend connection.", err));
       }
+    } finally {
+      if (ownsScope()) setSaving(false);
+    }
+  }
+
+  async function reloadPatient() {
+    if (!ownsScope() || saving || !editBase || !editConflict) return;
+    setSaving(true);
+    setErrorMsg(null);
+    try {
+      const latest = await apiClient.listPatients();
+      if (!ownsScope()) return;
+      if (latest === null) throw new Error("Patient list unavailable.");
+      const patient = latest.find((item) => item.sync.stableId === editBase.sync.stableId && !item.sync.deletedAt);
+      if (patient) openEdit(patient);
+      else setEditConflict({ ...editConflict, deleted: true });
+    } catch (error) {
+      if (ownsScope()) setErrorMsg(staffFailure("Could not reload the patient.", error));
     } finally {
       if (ownsScope()) setSaving(false);
     }
@@ -559,7 +585,8 @@ export function PatientsPage({
       setDeleteTarget(null);
       if (selected?.sync.stableId === deleteTarget.sync.stableId) {
         clearSelectedPatient();
-        setShowEdit(false);
+        setEditBase(null);
+        setEditConflict(null);
       }
       await onRefreshPatients();
     } catch (err) {
@@ -634,7 +661,7 @@ export function PatientsPage({
             <RefreshCw size={16} /> Refresh
           </button>
           {canManagePatientRows ? (
-            <button className="primary-button" onClick={openCreate}>
+            <button className="primary-button" disabled={saving} onClick={openCreate}>
               <UserPlus size={16} /> New Patient
             </button>
           ) : null}
@@ -715,6 +742,68 @@ export function PatientsPage({
         />
       ) : null}
 
+      {((showCreate && canManagePatientRows) || (showEdit && canEdit)) ? (
+        <section className="content-band" aria-label={showCreate ? "New patient form" : "Edit patient form"}>
+          <div className="section-heading">
+            <h2>{showCreate ? "New Patient" : "Edit Patient"}</h2>
+          </div>
+          {editConflict ? (
+            <RecordConflictActions
+              record="patient" conflict={editConflict} busy={saving}
+              onReload={() => void reloadPatient()} onKeepEditing={() => displayKeyInput.current?.focus()}
+            />
+          ) : null}
+          <fieldset className="form-grid" disabled={saving}>
+            <label>
+              Display Key
+              <input
+                ref={displayKeyInput}
+                value={formDisplayKey}
+                onChange={(e) => setFormDisplayKey(e.target.value)}
+                placeholder="LAST, I0000"
+              />
+            </label>
+            <label>
+              Last 4
+              <input
+                value={formLast4}
+                onChange={(e) => setFormLast4(e.target.value)}
+                placeholder="0000"
+                maxLength={4}
+              />
+            </label>
+            <label>
+              Risk Level
+              <select value={formRiskLevel} onChange={(e) => setFormRiskLevel(e.target.value)}>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+              </select>
+            </label>
+          </fieldset>
+          <div className="form-actions">
+            <button disabled={saving}
+              onClick={() => {
+                setShowCreate(false);
+                setEditBase(null);
+                setEditConflict(null);
+                setConflictMsg(null);
+                setErrorMsg(null);
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              className="primary-button"
+              disabled={saving || editConflict !== null || !formDisplayKey.trim() || !formLast4.trim()}
+              onClick={showCreate ? handleCreate : handleEdit}
+            >
+              <Save size={16} /> {saving ? "Saving..." : "Save"}
+            </button>
+          </div>
+        </section>
+      ) : null}
+
       {loading ? (
         <div className="empty-state">Loading patient records...</div>
       ) : patients === null ? (
@@ -793,60 +882,6 @@ export function PatientsPage({
               ))}
             </div>
           </section>
-
-          {(showCreate || showEdit) && canManagePatientRows ? (
-            <section className="content-band" aria-label={showCreate ? "New patient form" : "Edit patient form"}>
-              <div className="section-heading">
-                <h2>{showCreate ? "New Patient" : "Edit Patient"}</h2>
-              </div>
-              <div className="form-grid">
-                <label>
-                  Display Key
-                  <input
-                    value={formDisplayKey}
-                    onChange={(e) => setFormDisplayKey(e.target.value)}
-                    placeholder="LAST, I0000"
-                  />
-                </label>
-                <label>
-                  Last 4
-                  <input
-                    value={formLast4}
-                    onChange={(e) => setFormLast4(e.target.value)}
-                    placeholder="0000"
-                    maxLength={4}
-                  />
-                </label>
-                <label>
-                  Risk Level
-                  <select value={formRiskLevel} onChange={(e) => setFormRiskLevel(e.target.value)}>
-                    <option value="low">Low</option>
-                    <option value="medium">Medium</option>
-                    <option value="high">High</option>
-                  </select>
-                </label>
-              </div>
-              <div className="form-actions">
-                <button
-                  onClick={() => {
-                    setShowCreate(false);
-                    setShowEdit(false);
-                    setConflictMsg(null);
-                    setErrorMsg(null);
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  className="primary-button"
-                  disabled={saving || !formDisplayKey.trim() || !formLast4.trim()}
-                  onClick={showCreate ? handleCreate : handleEdit}
-                >
-                  <Save size={16} /> {saving ? "Saving..." : "Save"}
-                </button>
-              </div>
-            </section>
-          ) : null}
 
           {deleteTarget ? (
             <div className="conflict-panel" role="alertdialog" aria-label="Confirm delete">
@@ -960,6 +995,7 @@ export function PatientsPage({
                                 <button
                                   type="button"
                                   aria-label={`Edit ${p.record.displayKey}`}
+                                  disabled={saving}
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     openEdit(p);

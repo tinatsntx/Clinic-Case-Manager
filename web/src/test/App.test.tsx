@@ -13672,6 +13672,70 @@ describe("Clinic Case Manager web app", () => {
     expect(await screen.findByText(/Conflict/i)).toBeInTheDocument();
   });
 
+  it("keeps a patient edit based on the version opened until Reload latest", async () => {
+    const original = syntheticPatientsForTests[0];
+    const newer = {
+      ...original,
+      record: { ...original.record, displayKey: "SYNTHETIC, P6001" },
+      sync: { ...original.sync, syncVersion: 3 }
+    };
+    const listPatients = vi.fn().mockResolvedValue([original]);
+    const updatePatient = vi.fn()
+      .mockRejectedValueOnce(new ApiError(409, {
+        code: "sync_conflict", serverSyncVersion: 3, serverRecord: newer
+      }))
+      .mockResolvedValue(newer);
+    render(<App apiClient={makeApi({ listPatients, updatePatient })} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Patients" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Edit SYNTHETIC, P5001" }));
+    const form = await screen.findByRole("region", { name: "Edit patient form" });
+    const key = within(form).getByLabelText("Display Key");
+    await userEvent.clear(key);
+    await userEvent.type(key, "SYNTHETIC, P7001");
+    listPatients.mockResolvedValue([newer]);
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await screen.findByRole("button", { name: "Edit SYNTHETIC, P6001" });
+
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(await within(form).findByText(/Sync conflict/)).toBeInTheDocument();
+    expect(updatePatient.mock.calls[0][1]).toMatchObject({
+      record: { displayKey: "SYNTHETIC, P7001" }, sync: { baseSyncVersion: 2 }
+    });
+    expect(key).toHaveValue("SYNTHETIC, P7001");
+    await userEvent.click(within(form).getByRole("button", { name: "Keep editing" }));
+    expect(key).toHaveFocus();
+    expect(within(form).getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.click(within(form).getByRole("button", { name: "Reload latest" }));
+    await waitFor(() => expect(key).toHaveValue("SYNTHETIC, P6001"));
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(updatePatient.mock.calls[1][1].sync.baseSyncVersion).toBe(3);
+  });
+
+  it("reports a deleted patient conflict and retains the non-admin's attempted fields", async () => {
+    const original = syntheticPatientsForTests[0];
+    const deleted = { ...original, sync: { ...original.sync, syncVersion: 3, deletedAt: original.sync.updatedAt } };
+    const listPatients = vi.fn().mockResolvedValue([original]);
+    const updatePatient = vi.fn().mockRejectedValue(new ApiError(409, {
+      code: "sync_conflict", serverSyncVersion: 3, serverRecord: deleted
+    }));
+    render(<App apiClient={makeApi({ listPatients, updatePatient })} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Patients" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Edit SYNTHETIC, P5001" }));
+    const form = await screen.findByRole("region", { name: "Edit patient form" });
+    const risk = within(form).getByLabelText("Risk Level");
+    await userEvent.selectOptions(risk, "high");
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(await within(form).findByText(/patient was deleted/)).toBeInTheDocument();
+    expect(risk).toHaveValue("high");
+    expect(within(form).queryByRole("button", { name: /Restore/ })).toBeNull();
+    listPatients.mockResolvedValue([]);
+    await userEvent.click(within(form).getByRole("button", { name: "Reload latest" }));
+    await waitFor(() => expect(within(form).getByRole("button", { name: "Reload latest" })).toBeEnabled());
+    expect(risk).toHaveValue("high");
+  });
+
   it("shows not-enabled hint when createPatient returns null", async () => {
     const createPatient = vi.fn().mockResolvedValue(null);
     render(
@@ -13773,13 +13837,22 @@ describe("Clinic Case Manager web app", () => {
     expect(completedCells).toHaveLength(0);
   });
 
-  it("status menu sends correct baseSyncVersion and shows conflict toast on 409", async () => {
-    const updateTaskItem = vi.fn().mockRejectedValue(new ApiError(409, { code: "conflict" }));
+  it("keeps a task status attempt on 409 and uses the latest version after reload", async () => {
+    const original = syntheticTasksForTests[0];
+    const newer = {
+      ...original,
+      record: { ...original.record, status: "inProgress" as const },
+      sync: { ...original.sync, syncVersion: 4 }
+    };
+    const listTaskItems = vi.fn().mockResolvedValue([original]);
+    const updateTaskItem = vi.fn().mockRejectedValueOnce(new ApiError(409, {
+      code: "sync_conflict", serverSyncVersion: 4, serverRecord: newer
+    })).mockResolvedValue(newer);
     render(
       <App
         apiClient={makeApi({
           listPatients: vi.fn().mockResolvedValue(syntheticPatientsForTests),
-          listTaskItems: vi.fn().mockResolvedValue(syntheticTasksForTests),
+          listTaskItems,
           updateTaskItem
         })}
         initialSession={operatorSession}
@@ -13800,8 +13873,117 @@ describe("Clinic Case Manager web app", () => {
     expect(payload.sync.updateSource).toBe("web");
     expect(payload.record.status).toBe("completed");
 
-    // 409 conflict toast
     expect(await screen.findByText(/Sync conflict/i)).toBeInTheDocument();
+    expect(statusSelect).toHaveValue("completed");
+    await userEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(statusSelect).toHaveFocus();
+    await userEvent.selectOptions(statusSelect, "canceled");
+    expect(statusSelect).toHaveValue("canceled");
+    expect(updateTaskItem).toHaveBeenCalledTimes(1);
+    listTaskItems.mockResolvedValue([newer]);
+    await userEvent.click(screen.getByRole("button", { name: "Reload latest" }));
+    await waitFor(() => expect(statusSelect).toHaveValue("inProgress"));
+    await userEvent.selectOptions(statusSelect, "completed");
+    expect(updateTaskItem.mock.calls[1][1].sync.baseSyncVersion).toBe(4);
+  });
+
+  it("keeps the attempted task status when the record is deleted", async () => {
+    const updateTaskItem = vi.fn().mockRejectedValue(new ApiError(409, {
+      code: "backend_deleted", serverSyncVersion: 4
+    }));
+    const listTaskItems = vi.fn().mockResolvedValue(syntheticTasksForTests);
+    window.history.replaceState({}, "", "/tasks");
+    render(<App apiClient={makeApi({
+      listPatients: vi.fn().mockResolvedValue(syntheticPatientsForTests), listTaskItems, updateTaskItem
+    })} initialSession={operatorSession} />);
+    const status = await screen.findByLabelText(/Status for SYNTHETIC, P5001 task/i);
+    await userEvent.selectOptions(status, "completed");
+    expect(await screen.findByText(/task was deleted/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Restore/ })).toBeNull();
+    listTaskItems.mockResolvedValue([]);
+    await userEvent.click(screen.getByRole("button", { name: "Reload latest" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reload latest" })).toBeEnabled());
+    expect(status).toHaveValue("completed");
+  });
+
+  describe("authoritative doctor contact editor", () => {
+    const contact = {
+      id: "00000000-0000-0000-0000-000000007001",
+      name: "Fictional Provider", phone: "555-0100", email: null, practice: "Fictional Clinic",
+      syncVersion: 2
+    };
+
+    function renderContacts(initialSession: Session, list: ApiClient["listAuthoritativeDoctorContacts"], save: ApiClient["saveDoctorContact"]) {
+      window.history.replaceState({}, "", "/doctors");
+      render(<App apiClient={makeApi({
+        listAuthoritativeDoctorContacts: list, saveDoctorContact: save
+      })} initialSession={initialSession} />);
+    }
+
+    it("keeps attempted contact values on 409 and reloads the authoritative fields and version", async () => {
+      const newer = { ...contact, phone: "555-0102", syncVersion: 3 };
+      const calls: RequestInit[] = [];
+      let reloaded = false;
+      vi.stubGlobal("fetch", vi.fn(async (input: string, init: RequestInit) => {
+        const path = new URL(input, "http://localhost").pathname;
+        if (path === "/v1/doctor-contacts") {
+          return Response.json({ doctorContacts: [reloaded ? newer : contact], hasMore: false });
+        }
+        if (path === "/v1/doctor-contacts/" + contact.id) {
+          calls.push(init);
+          if (calls.length === 1) {
+            return Response.json({ error: "version_conflict", currentVersion: 3, deleted: false }, { status: 409 });
+          }
+          return Response.json(newer);
+        }
+        return Response.json(null, { status: 404 });
+      }));
+      const client = createApiClient({ baseUrl: "http://localhost:8788", getSession: () => adminSession, devAuthEnabled: true, authMode: "token" });
+      renderContacts(adminSession, client.listAuthoritativeDoctorContacts, client.saveDoctorContact);
+      await userEvent.click(await screen.findByRole("button", { name: "Edit contact Fictional Provider" }));
+      const form = screen.getByRole("form", { name: "Edit doctor contact" });
+      const phone = within(form).getByLabelText("Phone");
+      await userEvent.clear(phone);
+      await userEvent.type(phone, "555-0101");
+      await userEvent.click(within(form).getByRole("button", { name: "Save contact" }));
+      expect(await within(form).findByText(/Sync conflict/)).toBeInTheDocument();
+      expect(phone).toHaveValue("555-0101");
+      expect(new Headers(calls[0].headers).get("If-Match")).toBe('"2"');
+      await userEvent.click(within(form).getByRole("button", { name: "Keep editing" }));
+      expect(phone).toHaveValue("555-0101");
+      reloaded = true;
+      await userEvent.click(within(form).getByRole("button", { name: "Reload latest" }));
+      await waitFor(() => expect(phone).toHaveValue("555-0102"));
+      await userEvent.click(within(form).getByRole("button", { name: "Save contact" }));
+      expect(new Headers(calls[1].headers).get("If-Match")).toBe('"3"');
+    });
+
+    it("restores a deleted contact only after an explicit admin action with the tombstone version", async () => {
+      const list = vi.fn().mockResolvedValue([contact]);
+      const save = vi.fn()
+        .mockRejectedValueOnce(new ApiError(409, { error: "version_conflict", currentVersion: 3, deleted: true }))
+        .mockResolvedValue({ ...contact, name: "Fictional Updated Provider", syncVersion: 4 });
+      renderContacts(adminSession, list, save);
+      await userEvent.click(await screen.findByRole("button", { name: "Edit contact Fictional Provider" }));
+      const form = screen.getByRole("form", { name: "Edit doctor contact" });
+      const name = within(form).getByLabelText("Name");
+      await userEvent.clear(name);
+      await userEvent.type(name, "Fictional Updated Provider");
+      await userEvent.click(within(form).getByRole("button", { name: "Save contact" }));
+      expect(await within(form).findByText(/contact was deleted/)).toBeInTheDocument();
+      expect(name).toHaveValue("Fictional Updated Provider");
+      expect(save).toHaveBeenCalledTimes(1);
+      await userEvent.click(within(form).getByRole("button", { name: "Restore contact" }));
+      expect(save).toHaveBeenLastCalledWith(contact.id, expect.objectContaining({ name: "Fictional Updated Provider" }), 3);
+    });
+
+    it("never mounts contact editing or restore controls for an operator", async () => {
+      const list = vi.fn().mockResolvedValue([contact]);
+      renderContacts(operatorSession, list, vi.fn());
+      await screen.findByRole("heading", { name: "Doctors" });
+      expect(screen.queryByRole("button", { name: /Edit contact|Restore contact/ })).toBeNull();
+      expect(list).not.toHaveBeenCalled();
+    });
   });
 
   it("iPhone Records page shows Manage buttons linking to Patients and Tasks pages", async () => {

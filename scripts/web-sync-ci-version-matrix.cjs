@@ -23,6 +23,7 @@ const CASE_ROUTE = `/v1/cdl-cases/${FIXTURE.caseId}`;
 const PULL = "/v1/sync/cdl-cases/pull";
 const PHONE_EDIT = "LOGSENTINEL phone edit";
 const UPGRADE_EDIT = "LOGSENTINEL upgrade edit";
+const CANDIDATE_PUSH_EDIT = "LOGSENTINEL candidate push edit";
 const ROLLBACK_EDIT = "LOGSENTINEL rollback edit";
 
 class MatrixFailure extends Error {}
@@ -285,12 +286,34 @@ async function upgradeApi(call, legacy) {
   const checkpoint = await pull(call, archivedFeed.nextCursor);
   check(cursorVersion(checkpoint?.nextCursor) === 3 &&
     findsEdit(checkpoint, UPGRADE_EDIT, restored.sync.syncVersion), "CANDIDATE_V3_PULL");
-  return { cursor: checkpoint.nextCursor, version: restored.sync.syncVersion };
+
+  // An installed older iPhone still sends its v1 cursor without a feed epoch.
+  const changed = edit(restored, CANDIDATE_PUSH_EDIT, "iphone");
+  const pushed = await call("POST", "/v1/sync/cdl-cases/push", 200, "CANDIDATE_V1_PUSH", {
+    clientId: FIXTURE.clientId,
+    baseCursor: legacy.cursor,
+    changes: [{
+      stableId: FIXTURE.caseId,
+      operation: "upsert",
+      baseSyncVersion: restored.sync.syncVersion,
+      clientUpdatedAt: changed.sync.updatedAt,
+      case: changed
+    }]
+  });
+  const accepted = pushed?.accepted?.[0];
+  check(pushed?.accepted?.length === 1 && pushed.conflicts?.length === 0 && pushed.rejected?.length === 0 &&
+    accepted?.stableId === FIXTURE.caseId && accepted.status === "updated" &&
+    accepted.syncVersion === restored.sync.syncVersion + 1, "CANDIDATE_V1_PUSH");
+
+  const pushedFeed = await pull(call, checkpoint.nextCursor, 200, "CANDIDATE_PUSH_V3_PULL");
+  check(cursorVersion(pushedFeed?.nextCursor) === 3 &&
+    findsEdit(pushedFeed, CANDIDATE_PUSH_EDIT, accepted.syncVersion), "CANDIDATE_PUSH_V3_PULL");
+  return { cursor: pushedFeed.nextCursor, version: accepted.syncVersion };
 }
 
 async function rollbackApi(call, checkpoint) {
   const current = await call("GET", CASE_ROUTE, 200, "ROLLBACK_READ");
-  check(current?.record?.cdlFollowUpResponseSummary === UPGRADE_EDIT &&
+  check(current?.record?.cdlFollowUpResponseSummary === CANDIDATE_PUSH_EDIT &&
     current?.sync?.syncVersion === checkpoint.version, "ROLLBACK_READ");
   const history = await call("GET", `/v1/audit/cdl-cases/${FIXTURE.caseId}`, 200, "ROLLBACK_AUDIT");
   check(history?.data?.some((event) => event.action === "soft_restore"), "ROLLBACK_SOFT_RESTORE_AUDIT");

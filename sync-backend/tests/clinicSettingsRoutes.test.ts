@@ -57,9 +57,9 @@ describe("clinic settings routes", () => {
   });
 
   it("requires sign-in and returns 404 for unknown sections", async () => {
-    app = buildApp({ config: testConfig({ clinicSettingsSyncEnabled: true, devAuthEnabled: false, syncApiToken: "fictional-admin-token", syncApiRole: "admin" }), store });
+    app = buildApp({ config: testConfig({ clinicSettingsSyncEnabled: true, devAuthEnabled: false, syncApiToken: "synthetic-token-value-000000", syncApiRole: "admin" }), store });
     expect((await app.inject({ url: path })).statusCode).toBe(401);
-    const headers = { authorization: "Bearer fictional-admin-token" };
+    const headers = { authorization: "Bearer synthetic-token-value-000000" };
     expect((await app.inject({ url: `${path}/fictional`, headers })).statusCode).toBe(404);
   });
 

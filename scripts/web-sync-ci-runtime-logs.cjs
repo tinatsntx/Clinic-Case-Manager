@@ -32,7 +32,8 @@ const SENSITIVE_LOG_PATTERNS = Object.freeze([
   ["email-like value", /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/iu],
   ["patient identifier field", /\bpatient_?identifier\b/iu],
   ["raw record payload", /"record"\s*:/iu],
-  ["fixture sentinel marker", /logsentinel/iu]
+  ["fixture sentinel marker", /logsentinel/iu],
+  ["raw exception stack", /"stack"\s*:/iu]
 ].map(([label, pattern]) => Object.freeze([label, pattern])));
 
 // Fictional values only. Each one is sent to the backend and must never be logged.
@@ -71,13 +72,13 @@ function scanLogText(text, exactValues = FIXTURE_SENTINELS) {
 }
 
 // Every request the exercise sends must appear in the INFO log as an
-// incoming/completed pair (same reqId) with this method, path and status.
+// incoming/completed pair (same reqId) with this method, route template and status.
 const EXPECTED_REQUESTS = Object.freeze([
   ["GET", "/health", 200],
   ["POST", "/v1/cdl-cases", 201],
-  ["GET", `/v1/cdl-cases/${FIXTURE.caseId}`, 200],
+  ["GET", "/v1/cdl-cases/:id", 200],
   ["POST", "/v1/sync/cdl-cases/pull", 200],
-  ["GET", `/v1/cdl-cases/${FIXTURE.caseId}`, 401],
+  ["GET", "/v1/cdl-cases/:id", 401],
   ["POST", "/v1/sync/cdl-cases/pull", 401],
   ["POST", "/v1/cdl-cases", 400]
 ].map(([method, path, status]) => Object.freeze({ method, path, status })));
@@ -92,7 +93,7 @@ function loggedRequests(text) {
     try { entry = JSON.parse(line); } catch { continue; }
     if (!entry || entry.level !== 30 || entry.reqId === undefined) continue;
     if (entry.msg === "incoming request" && entry.req && typeof entry.req.url === "string") {
-      incoming.set(entry.reqId, { method: entry.req.method, path: entry.req.url.split("?")[0] });
+      incoming.set(entry.reqId, { method: entry.req.method, path: entry.req.url });
     } else if (entry.msg === "request completed" && entry.res && Number.isInteger(entry.res.statusCode)) {
       completed.set(entry.reqId, entry.res.statusCode);
     }
@@ -111,7 +112,7 @@ function exercisedLogProblems(text, expected = EXPECTED_REQUESTS) {
   if (pairs.length === 0) return ["no INFO incoming/completed request log pair"];
   return expected
     .filter((want) => !pairs.some((got) => got.method === want.method && got.path === want.path && got.status === want.status))
-    .map((want) => `no INFO request log pair for ${want.method} ${want.path.replace(FIXTURE.caseId, ":id")} -> ${want.status}`);
+    .map((want) => `no INFO request log pair for ${want.method} ${want.path} -> ${want.status}`);
 }
 
 // Fail closed if the scanner itself stops detecting a synthesized leak.
@@ -262,7 +263,10 @@ async function exercise(options) {
     const envelope = syntheticCaseEnvelope(syntheticSeedCases[0], FIXTURE.patientIdentifier);
     expectStatus("authenticated synthetic case create", await call("POST", "/v1/cdl-cases", { token: apiToken, body: envelope }), 201,
       (json) => json && json.sync && json.sync.stableId === FIXTURE.caseId);
-    expectStatus("authenticated synthetic case read", await call("GET", `/v1/cdl-cases/${FIXTURE.caseId}`, { token: apiToken }), 200,
+    expectStatus("authenticated synthetic case read", await call("GET", `/v1/cdl-cases/${FIXTURE.caseId}?trace=logsentinel-query`, {
+      token: apiToken,
+      headers: { "x-request-id": "logsentinel-invalid-request-id" }
+    }), 200,
       (json) => json && json.record && json.record.patientIdentifier === FIXTURE.patientIdentifier);
     expectStatus("sync pull", await call("POST", "/v1/sync/cdl-cases/pull", { token: apiToken, body: { clientId: FIXTURE.clientId } }), 200,
       (json) => json && Array.isArray(json.cases) && json.cases.some((item) => item.sync && item.sync.stableId === FIXTURE.caseId));

@@ -3,12 +3,14 @@ import formBody from "@fastify/formbody";
 import helmet from "@fastify/helmet";
 import multipart from "@fastify/multipart";
 import rateLimit from "@fastify/rate-limit";
-import Fastify from "fastify";
+import Fastify, { LogController, type FastifyBaseLogger, type FastifyReply, type FastifyRequest } from "fastify";
 import { Pool } from "pg";
 import type { AppConfig } from "./config";
 import { MemoryCaseStore } from "./db/memoryStore";
 import { PostgresCaseStore } from "./db/postgres";
 import type { CaseStore, DoctorContactStore, LabWorkLogStore, OperationalAssetStore, PatientStore, PendingReviewStore, TaskItemStore } from "./db/types";
+import { failureMetadata, isFailureCode, OperationalFailure, type FailureCode } from "./observability/failureCodes";
+import { getRequestId, nonServerFailureStatus, requestIdHeader } from "./observability/requestContext";
 import { PostgresCaseProofAccountStore } from "./platform/caseProofPostgresAccountStore";
 import type { CaseProofAccountStore } from "./platform/caseProofAccountStoreContract";
 import {
@@ -98,22 +100,20 @@ export const APP_LOG_REDACTION_PATHS = Object.freeze([
   "improvementHashSecret"
 ]);
 
-export type AppOperationalFailureEvent =
-  | "improvement_retention_maintenance_failure"
-  | "unhandled_request_failure";
+class RequestLogController extends LogController {
+  override serviceUnavailable(logger: FastifyBaseLogger): void {
+    logger.warn(failureMetadata("server_closing"));
+  }
+}
 
-export function buildSafeOperationalFailureMetadata(
-  event: AppOperationalFailureEvent,
-  error: unknown
-): Readonly<{ event: AppOperationalFailureEvent; failureKind: "error" | "non_error" }> {
-  return Object.freeze({
-    event,
-    failureKind: error instanceof Error ? "error" : "non_error"
-  });
+function sendInternalFailure(request: FastifyRequest, reply: FastifyReply, failureCode: FailureCode) {
+  request.log.error(failureMetadata(failureCode));
+  return reply.code(500).send({ error: "internal_server_error", requestId: request.id, failureCode });
 }
 
 export interface BuildAppOptions {
   config: AppConfig;
+  logStream?: { write: (line: string) => void };
   store?: CaseStore;
   caseProofAccountStore?: ClosableCaseProofAccountStore;
   caseProofLabDirectoryStore?: ClosableCaseProofLabDirectoryStore;
@@ -318,6 +318,7 @@ function postgresCaseProofSyntheticVisionObservationStore(
 
 export function buildApp({
   config,
+  logStream,
   store,
   caseProofAccountStore,
   caseProofLabDirectoryStore,
@@ -398,8 +399,7 @@ export function buildApp({
     config.iphoneBidirectionalSyncMaxBatch,
     config.iphoneBidirectionalSyncMaxBytes,
     config.syncPullSettleMs,
-    config.syncFenceLagWarnMs,
-    waitMs => app.log.warn({ waitMs }, "Case sync fence is waiting")
+    config.syncFenceLagWarnMs
   );
   const importService = new IPhoneBackupImportService(caseStore, config.iphoneBackupImportMaxBytes);
   const importSessionService = new IPhoneImportSessionService(
@@ -418,9 +418,58 @@ export function buildApp({
         ? false
         : {
             level: config.logLevel,
-            redact: [...APP_LOG_REDACTION_PATHS]
+            stream: logStream,
+            base: { buildCommit: config.buildCommit ?? null },
+            redact: [...APP_LOG_REDACTION_PATHS],
+            serializers: {
+              req: (request: FastifyRequest) => ({
+                method: request.method,
+                url: request.routeOptions.url ?? "(unmatched)"
+              })
+            },
+            hooks: {
+              logMethod(args, method, level) {
+                const input = args[0] as { err?: unknown; failureCode?: unknown; waitMs?: unknown } | undefined;
+                if (level < 40 && !(input instanceof Error) && input?.err === undefined) {
+                  method.apply(this, args);
+                  return;
+                }
+                // Framework failures can pass raw errors or interpolate request URLs.
+                // Reconstruct the fields and message from the code, discarding that input.
+                const code = isFailureCode(input?.failureCode) ? input.failureCode : "framework_error";
+                const waitMs = code === "cdl_sync_fence_lag" && Number.isFinite(input?.waitMs)
+                  ? { waitMs: input?.waitMs }
+                  : {};
+                method.call(this, { ...failureMetadata(code), ...waitMs }, code);
+              }
+            }
           },
+    requestIdHeader: false,
+    genReqId: getRequestId,
+    logController: new RequestLogController(),
+    frameworkErrors(error, request: FastifyRequest, reply: FastifyReply) {
+      reply.header(requestIdHeader, request.id);
+      const statusCode = error.statusCode ?? 500;
+      if (statusCode >= 500) {
+        sendInternalFailure(request, reply, "framework_error");
+        return;
+      }
+      reply.code(statusCode).send({
+        error: "Bad Request",
+        code: error.code,
+        message: error.message,
+        statusCode
+      });
+    },
     bodyLimit: config.requestBodyLimitBytes
+  });
+
+  // Fastify can return a 503 while draining before any onRequest hook runs.
+  app.server.prependListener("request", (request, response) => {
+    response.setHeader(requestIdHeader, getRequestId(request));
+  });
+  app.addHook("onRequest", async (request, reply) => {
+    reply.header(requestIdHeader, request.id);
   });
 
   app.register(helmet, {
@@ -437,8 +486,10 @@ export function buildApp({
       "If-Match",
       "X-Dev-Role",
       "X-Dev-User",
-      "X-Import-Session-Code"
-    ]
+      "X-Import-Session-Code",
+      requestIdHeader
+    ],
+    exposedHeaders: [requestIdHeader]
   });
   if (!config.caseProofSyntheticTesterHostEnabled) {
     app.register(formBody);
@@ -507,11 +558,8 @@ export function buildApp({
       config,
       resolvedCaseProofSyntheticTrialWorkspaceStore
     );
-    resolvedImprovementStore?.startMaintenance?.((error) => {
-      app.log.error(
-        buildSafeOperationalFailureMetadata("improvement_retention_maintenance_failure", error),
-        "Bounded improvement retention maintenance failed."
-      );
+    resolvedImprovementStore?.startMaintenance?.(() => {
+      app.log.error(failureMetadata("improvement_retention_maintenance_failure"));
     });
     registerImprovementRoutes(app, config, resolvedCaseProofAccountStore, resolvedImprovementStore);
 
@@ -532,18 +580,14 @@ export function buildApp({
   app.setNotFoundHandler((_request, reply) => reply.code(404).send({ error: "not_found" }));
 
   app.setErrorHandler((error, request, reply) => {
-    const statusCode =
-      typeof error === "object" && error !== null && "statusCode" in error
-        ? Number((error as { statusCode?: unknown }).statusCode)
-        : undefined;
-    if (statusCode && statusCode < 500) {
+    const statusCode = nonServerFailureStatus(error);
+    if (statusCode !== undefined) {
       return reply.code(statusCode).send({ error: "request_failed" });
     }
-    request.log.error(
-      buildSafeOperationalFailureMetadata("unhandled_request_failure", error),
-      "Unhandled request failure"
-    );
-    return reply.code(500).send({ error: "internal_server_error" });
+    const failureCode = error instanceof OperationalFailure && isFailureCode(error.failureCode)
+      ? error.failureCode
+      : "unexpected_error";
+    return sendInternalFailure(request, reply, failureCode);
   });
 
   app.addHook("onClose", async () => {

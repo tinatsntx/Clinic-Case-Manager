@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
+import type { FastifyBaseLogger } from "fastify";
 import { z } from "zod";
 import type { CaseStore, CaseSyncPage, SyncFeedEpoch } from "../db/types";
+import { failureMetadata, OperationalFailure, type FailureCode } from "../observability/failureCodes";
+import { nonServerFailureStatus } from "../observability/requestContext";
 import type { Actor, AuditEvent, CDLCaseRecord, CDLCaseSyncEnvelope, IPhoneDashboardSnapshot, StoredIPhoneDashboardSnapshot } from "../types";
 import { cdlCaseEnvelopeSchema } from "../validation/cdlCase";
 import { archivedCaseMarker } from "./archivedCaseMarker";
@@ -64,6 +67,15 @@ export class SyncApiError extends Error {
     readonly feedEpoch?: string
   ) {
     super(message);
+  }
+}
+
+async function withSyncFailure<T>(failureCode: FailureCode, operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    if (error instanceof z.ZodError || nonServerFailureStatus(error) !== undefined) throw error;
+    throw new OperationalFailure(failureCode, { cause: error });
   }
 }
 
@@ -331,14 +343,17 @@ export class CDLCaseSyncService {
     private readonly maxBytes: number,
     _pullSettleMs = 0, // Deprecated compatibility option; XID correctness has no settle delay.
     private readonly fenceLagWarnMs = 300_000,
-    private readonly warnFenceLag: (waitMs: number) => void = waitMs => console.warn("Case sync fence is waiting", { waitMs })
+    private readonly warnFenceLag: (waitMs: number) => void = waitMs =>
+      console.warn(JSON.stringify({ ...failureMetadata("cdl_sync_fence_lag"), waitMs }))
   ) {
     this.caseService = new CDLCaseService(store);
   }
 
   async getIPhoneDashboardSnapshot(actor: Actor): Promise<StoredIPhoneDashboardSnapshot | null> {
-    const snapshot = await this.store.getIPhoneDashboardSnapshot();
-    return snapshot && this.visibleDashboardSnapshot(snapshot, actor);
+    return withSyncFailure("cdl_sync_dashboard_read_failed", async () => {
+      const snapshot = await this.store.getIPhoneDashboardSnapshot();
+      return snapshot && this.visibleDashboardSnapshot(snapshot, actor);
+    });
   }
 
   async saveIPhoneDashboardSnapshot(
@@ -346,13 +361,15 @@ export class CDLCaseSyncService {
     actor: Actor,
     updatedAt = new Date().toISOString()
   ): Promise<StoredIPhoneDashboardSnapshot> {
-    const snapshot = await this.store.saveIPhoneDashboardSnapshot({
-      ...input,
-      deviceId: input.deviceId ?? null,
-      updatedAt,
-      updatedByActorId: actor.id
+    return withSyncFailure("cdl_sync_dashboard_write_failed", async () => {
+      const snapshot = await this.store.saveIPhoneDashboardSnapshot({
+        ...input,
+        deviceId: input.deviceId ?? null,
+        updatedAt,
+        updatedByActorId: actor.id
+      });
+      return this.visibleDashboardSnapshot(snapshot, actor);
     });
-    return this.visibleDashboardSnapshot(snapshot, actor);
   }
 
   private async visibleDashboardSnapshot(snapshot: StoredIPhoneDashboardSnapshot, actor: Actor): Promise<StoredIPhoneDashboardSnapshot> {
@@ -369,15 +386,21 @@ export class CDLCaseSyncService {
   }
 
   async syncFeedStatus() {
-    const { feedEpoch, generation, hasFutureRows, counts } = await this.store.syncFeedStatus();
-    return { feedEpoch, generation, hasFutureRows, counts };
+    return withSyncFailure("cdl_sync_feed_status_unavailable", async () => {
+      const { feedEpoch, generation, hasFutureRows, counts } = await this.store.syncFeedStatus();
+      return { feedEpoch, generation, hasFutureRows, counts };
+    });
   }
 
   syncFeedMetrics(): { cdl_sync_epochless_push_rejections_total: number } {
     return { cdl_sync_epochless_push_rejections_total: this.epochlessPushRejections };
   }
 
-  async pull(rawInput: unknown, actor: Actor): Promise<IPhoneSyncPullResponse> {
+  async pull(rawInput: unknown, actor: Actor, log?: Pick<FastifyBaseLogger, "warn">): Promise<IPhoneSyncPullResponse> {
+    return withSyncFailure("cdl_sync_pull_failed", () => this.pullPage(rawInput, actor, log));
+  }
+
+  private async pullPage(rawInput: unknown, actor: Actor, log?: Pick<FastifyBaseLogger, "warn">): Promise<IPhoneSyncPullResponse> {
     if (byteLength(rawInput) > this.maxBytes) {
       throw new SyncApiError("payload_too_large", "Sync request is too large.", 413);
     }
@@ -396,7 +419,7 @@ export class CDLCaseSyncService {
       limit: limit + 1
     });
     validateCursorPosition(cursor, result);
-    if (!requestedStableIds) this.observeFence(result);
+    if (!requestedStableIds) this.observeFence(result, log);
     const page = result.rows.slice(0, limit);
     const last = page[page.length - 1];
     // Even an empty legacy replay upgrades once. xid 0 + minimum UUID keeps
@@ -427,7 +450,11 @@ export class CDLCaseSyncService {
     };
   }
 
-  async push(rawInput: unknown, actor: Actor): Promise<IPhoneSyncPushResponse> {
+  async push(rawInput: unknown, actor: Actor, log?: Pick<FastifyBaseLogger, "warn">): Promise<IPhoneSyncPushResponse> {
+    return withSyncFailure("cdl_sync_push_failed", () => this.pushBatch(rawInput, actor, log));
+  }
+
+  private async pushBatch(rawInput: unknown, actor: Actor, log?: Pick<FastifyBaseLogger, "warn">): Promise<IPhoneSyncPushResponse> {
     if (byteLength(rawInput) > this.maxBytes) {
       throw new SyncApiError("payload_too_large", "Sync request is too large.", 413);
     }
@@ -502,7 +529,7 @@ export class CDLCaseSyncService {
     return {
       serverTime: new Date().toISOString(),
       feedEpoch,
-      nextCursor: feedEpoch === initialEpoch.feedEpoch ? await this.currentHighWaterCursor(feedEpoch) : null,
+      nextCursor: feedEpoch === initialEpoch.feedEpoch ? await this.currentHighWaterCursor(feedEpoch, log) : null,
       accepted,
       conflicts,
       rejected,
@@ -676,7 +703,7 @@ export class CDLCaseSyncService {
     };
   }
 
-  private observeFence(page: CaseSyncPage): void {
+  private observeFence(page: CaseSyncPage, log?: Pick<FastifyBaseLogger, "warn">): void {
     if (!page.hasWaiting) { this.fenceWait = null; return; }
     const now = performance.now();
     if (!this.fenceWait || this.fenceWait.xid !== page.fenceXid) {
@@ -685,14 +712,19 @@ export class CDLCaseSyncService {
     const waitMs = Math.max(0, now - this.fenceWait.since);
     if (!this.fenceWait.warned && waitMs >= this.fenceLagWarnMs) {
       this.fenceWait.warned = true;
-      this.warnFenceLag(Math.floor(waitMs));
+      const elapsedMs = Math.floor(waitMs);
+      if (log) {
+        log.warn({ ...failureMetadata("cdl_sync_fence_lag"), waitMs: elapsedMs });
+      } else {
+        this.warnFenceLag(elapsedMs);
+      }
     }
   }
 
-  private async currentHighWaterCursor(feedEpoch: string): Promise<string | null> {
+  private async currentHighWaterCursor(feedEpoch: string, log?: Pick<FastifyBaseLogger, "warn">): Promise<string | null> {
     const page = await this.store.readCaseSyncPage({ limit: 1, descending: true });
     if (page.feedEpoch !== feedEpoch) return null;
-    this.observeFence(page);
+    this.observeFence(page, log);
     return page.rows[0] ? encodeCursor({ v: 3, ...page.rows[0].position }) : null;
   }
 }

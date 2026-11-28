@@ -2,10 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import pino from "pino";
 import { describe, expect, it } from "vitest";
-import {
-  APP_LOG_REDACTION_PATHS,
-  buildSafeOperationalFailureMetadata
-} from "../src/app";
+import { APP_LOG_REDACTION_PATHS } from "../src/app";
+import { failureMetadata } from "../src/observability/failureCodes";
 
 describe("CaseProof internal synthetic test logging boundaries", () => {
   it("redacts the tester asset-acceptance signing key", () => {
@@ -90,39 +88,24 @@ describe("CaseProof internal synthetic test logging boundaries", () => {
     expect(browserRunner).not.toMatch(/error instanceof Error \? error\.stack/iu);
   });
 
-  it("reduces operational failures to fixed metadata before Pino serialization", () => {
-    const bearerSentinel = ["Bear", "er ", "header", ".payload", ".signature"].join("");
-    const sensitiveError = new Error(
-      "CPTRIAL-ABCDEFGHIJKLMNOPQRSTUVWX user@example.invalid 11111111-1111-4111-8111-111111111111"
-    );
-    sensitiveError.stack = `${bearerSentinel}\n${sensitiveError.message}`;
+  it("redacts credential codes while retaining bounded failure codes", () => {
     const lines: string[] = [];
     const logger = pino(
       { level: "error", redact: [...APP_LOG_REDACTION_PATHS] },
       { write: (chunk: string) => lines.push(chunk) }
     );
 
-    logger.error(
-      buildSafeOperationalFailureMetadata("unhandled_request_failure", sensitiveError),
-      "Unhandled request failure"
-    );
-    logger.error(
-      buildSafeOperationalFailureMetadata("improvement_retention_maintenance_failure", "raw secret"),
-      "Bounded improvement retention maintenance failed."
-    );
+    logger.error({
+      ...failureMetadata("unexpected_error"),
+      code: "LOGSENTINEL-OIDC-CODE"
+    });
 
-    expect(lines).toHaveLength(2);
-    const serialized = lines.join("");
-    expect(serialized).not.toContain(sensitiveError.message);
-    expect(serialized).not.toContain(bearerSentinel);
-    expect(serialized).not.toContain("raw secret");
     expect(JSON.parse(lines[0]!)).toMatchObject({
-      event: "unhandled_request_failure",
-      failureKind: "error"
+      code: "[Redacted]",
+      component: "api",
+      operation: "handle_request",
+      failureCode: "unexpected_error"
     });
-    expect(JSON.parse(lines[1]!)).toMatchObject({
-      event: "improvement_retention_maintenance_failure",
-      failureKind: "non_error"
-    });
+    expect(lines.join("")).not.toContain("LOGSENTINEL-OIDC-CODE");
   });
 });

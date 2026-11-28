@@ -1,0 +1,44 @@
+const failureContext = Object.freeze({
+  unexpected_error: { component: "api", operation: "handle_request" },
+  framework_error: { component: "http", operation: "serve_request" },
+  authentication_rejected: { component: "auth", operation: "authenticate" },
+  identity_provider_unavailable: { component: "auth", operation: "authenticate" },
+  improvement_retention_maintenance_failure: { component: "improvement", operation: "retention_maintenance" },
+  cdl_sync_fence_lag: { component: "cdl_sync", operation: "observe_fence" },
+  cdl_sync_pull_failed: { component: "cdl_sync", operation: "pull" },
+  cdl_sync_push_failed: { component: "cdl_sync", operation: "push" },
+  cdl_sync_dashboard_read_failed: { component: "cdl_sync", operation: "read_dashboard" },
+  cdl_sync_dashboard_write_failed: { component: "cdl_sync", operation: "write_dashboard" },
+  cdl_sync_feed_future_rows: { component: "cdl_sync", operation: "check_feed" },
+  cdl_sync_feed_status_unavailable: { component: "cdl_sync", operation: "check_feed" },
+  server_closing: { component: "server", operation: "serve_request" },
+  startup_failed: { component: "server", operation: "start" },
+  migration_failed: { component: "database", operation: "migrate" },
+  migration_connection_failed: { component: "database", operation: "migrate" },
+  migration_ledger_mismatch: { component: "database", operation: "migrate" },
+  migration_database_url_required: { component: "database", operation: "migrate" },
+  migration_invalid_arguments: { component: "database", operation: "migrate" },
+  seed_failed: { component: "database", operation: "seed" },
+  seed_database_url_required: { component: "database", operation: "seed" }
+} as const);
+
+export type FailureCode = keyof typeof failureContext;
+
+export function failureMetadata(failureCode: FailureCode) {
+  return { ...failureContext[failureCode], failureCode };
+}
+
+export function isFailureCode(value: unknown): value is FailureCode {
+  return typeof value === "string" && Object.hasOwn(failureContext, value);
+}
+
+export class OperationalFailure extends Error {
+  constructor(readonly failureCode: FailureCode, options?: ErrorOptions) {
+    super(failureCode, options);
+  }
+}
+
+export function writeCliFailure(failureCode: FailureCode): void {
+  console.error(JSON.stringify(failureMetadata(failureCode)));
+  process.exitCode = 1;
+}

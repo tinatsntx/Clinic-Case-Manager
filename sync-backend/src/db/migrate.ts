@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Pool } from "pg";
 import { loadConfig } from "../config";
+import { OperationalFailure, writeCliFailure } from "../observability/failureCodes";
 import { tokenizeMigrationSql } from "./migrationSql";
 
 interface MigrationQueryResult {
@@ -326,7 +327,7 @@ export async function runMigrations(
     try {
       client = await pool.connect();
     } catch (error) {
-      throw new Error("Database migration connection failed.", { cause: error });
+      throw new OperationalFailure("migration_connection_failed", { cause: error });
     }
     try {
       await client.query(MIGRATION_LOCK_SQL);
@@ -474,24 +475,23 @@ export async function verifyMigrationLedgerReadOnly(
   }
 }
 
-// CLI entry (`npm run migrate`, `node dist/db/migrate.js`). dotenv is loaded HERE, not at module
-// scope, so importing runMigrations (src/server.ts, scripts/improvement-analysis-proof-server.ts,
-// tests) never reads a working-directory .env as a side effect. src/server.ts loads dotenv itself.
-// `dotenv/config` keeps the exact previous behavior, including DOTENV_CONFIG_* options.
-if (require.main === module) {
-  const args = process.argv.slice(2);
-  if (args.length > 0 || process.env.npm_config_verify !== undefined) {
-    console.error("Usage: npm run migrate. For a read-only check, use npm run migrate:verify.");
-    process.exitCode = 1;
-  } else {
-    require("dotenv/config");
-    const config = loadConfig();
-    if (!config.databaseUrl) {
-      throw new Error("DATABASE_URL is required to run migrations.");
-    }
-    runMigrations(config.databaseUrl).catch((error) => {
-      console.error(error instanceof Error ? error.message : "Migration failed.");
-      process.exit(1);
-    });
+export function migrationFailureCode(error: unknown) {
+  if (error instanceof MigrationLedgerMismatch) return "migration_ledger_mismatch";
+  if (error instanceof OperationalFailure) return error.failureCode;
+  return "migration_failed";
+}
+
+async function migrateCli(): Promise<void> {
+  if (process.argv.length > 2 || process.env.npm_config_verify !== undefined) {
+    throw new OperationalFailure("migration_invalid_arguments");
   }
+  // Keep cwd .env loading inside the CLI and inside the bounded error path.
+  require("dotenv/config");
+  const config = loadConfig();
+  if (!config.databaseUrl) throw new OperationalFailure("migration_database_url_required");
+  await runMigrations(config.databaseUrl);
+}
+
+if (require.main === module) {
+  migrateCli().catch((error) => writeCliFailure(migrationFailureCode(error)));
 }

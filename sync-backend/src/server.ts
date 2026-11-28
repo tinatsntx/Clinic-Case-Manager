@@ -1,18 +1,27 @@
-import "dotenv/config";
 import { buildApp } from "./app";
 import { loadConfig } from "./config";
-import { runMigrations } from "./db/migrate";
+import { migrationFailureCode, runMigrations } from "./db/migrate";
 import { seedSyntheticCases } from "./db/seed";
+import { OperationalFailure, writeCliFailure } from "./observability/failureCodes";
 
 async function main() {
+  require("dotenv/config");
   const config = loadConfig();
 
   if (config.databaseUrl && config.runMigrationsOnStart) {
-    await runMigrations(config.databaseUrl);
+    try {
+      await runMigrations(config.databaseUrl);
+    } catch (error) {
+      throw new OperationalFailure(migrationFailureCode(error), { cause: error });
+    }
   }
 
   if (config.databaseUrl && config.seedSyntheticData) {
-    await seedSyntheticCases(config.databaseUrl);
+    try {
+      await seedSyntheticCases(config.databaseUrl);
+    } catch (error) {
+      throw new OperationalFailure("seed_failed", { cause: error });
+    }
   }
 
   const app = buildApp({ config });
@@ -30,6 +39,5 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(error instanceof Error ? error.message : "Server failed to start.");
-  process.exit(1);
+  writeCliFailure(error instanceof OperationalFailure ? error.failureCode : "startup_failed");
 });

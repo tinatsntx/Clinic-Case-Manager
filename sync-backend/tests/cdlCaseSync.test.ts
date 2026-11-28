@@ -239,7 +239,9 @@ describe("admin case sync feed status", () => {
     const warn = vi.spyOn(app.log, "warn");
     try {
       await app.listen({ host: "127.0.0.1", port: 0 });
-      await vi.waitFor(() => expect(warn.mock.calls).toEqual([["cdl_sync_feed_future_rows"]]));
+      await vi.waitFor(() => expect(warn.mock.calls).toEqual([[{
+        component: "cdl_sync", operation: "check_feed", failureCode: "cdl_sync_feed_future_rows"
+      }]]));
     } finally {
       warn.mockRestore();
       await app.close();
@@ -494,7 +496,10 @@ describe("bidirectional iPhone CDL case sync API foundation", () => {
     const actor = { id: "synthetic-operator", role: "operator", authMode: "dev" } as const;
     const clientId = "synthetic-phone";
     const push = service.push({ clientId, changes: [upsertChange(first), upsertChange(second)] }, actor);
-    const failure = expect(push).rejects.toThrow("Synthetic audit failure");
+    const failure = expect(push).rejects.toMatchObject({
+      failureCode: "cdl_sync_push_failed",
+      cause: { message: "Synthetic audit failure" }
+    });
     void failure.catch(() => {});
     try {
       await Promise.race([atSecondAudit, push]);

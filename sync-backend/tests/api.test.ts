@@ -10,6 +10,44 @@ import { registerArchivedCaseAccessTests } from "./helpers/archivedCaseAccess";
 
 registerArchivedCaseAccessTests(() => new MemoryCaseStore());
 
+it("preserves 4xx bodies while returning a request ID", async () => {
+  const app = appWithSeed();
+  try {
+    const notFound = await app.inject({ url: "/missing" });
+    expect(notFound.statusCode).toBe(404);
+    expect(notFound.json()).toEqual({ error: "not_found" });
+    expect(notFound.headers["x-request-id"]).toEqual(expect.any(String));
+
+    const malformed = await app.inject({
+      method: "POST",
+      url: "/v1/cdl-cases",
+      headers: { "content-type": "application/json", ...operatorHeaders },
+      payload: "{"
+    });
+    expect(malformed.statusCode).toBe(400);
+    expect(malformed.json()).toEqual({ error: "request_failed" });
+    expect(malformed.headers["x-request-id"]).toEqual(expect.any(String));
+
+    const badUrl = await app.inject({ url: "/v1/cdl-cases/%00%zz", headers: viewerHeaders });
+    expect(badUrl.statusCode).toBe(400);
+    expect(badUrl.json()).toMatchObject({ error: "Bad Request", code: "FST_ERR_BAD_URL", statusCode: 400 });
+    expect(badUrl.headers["x-request-id"]).toEqual(expect.any(String));
+
+    const longPath = `/v1/cdl-cases/${"x".repeat(101)}`;
+    const longParam = await app.inject({ url: longPath, headers: viewerHeaders });
+    expect(longParam.statusCode).toBe(414);
+    expect(longParam.json()).toEqual({
+      error: "Bad Request",
+      code: "FST_ERR_MAX_PARAM_LENGTH",
+      message: `'${longPath}' is exceeding the max param length`,
+      statusCode: 414
+    });
+    expect(longParam.headers["x-request-id"]).toEqual(expect.any(String));
+  } finally {
+    await app.close();
+  }
+});
+
 const viewerHeaders = {
   "x-dev-user": "synthetic-viewer",
   "x-dev-role": "viewer"

@@ -1,4 +1,5 @@
 import { loadConfig } from "../config";
+import { OperationalFailure, writeCliFailure } from "../observability/failureCodes";
 import { PostgresCaseStore } from "./postgres";
 import { syntheticSeedCases } from "./seedData";
 
@@ -18,14 +19,15 @@ export async function seedSyntheticCases(databaseUrl: string): Promise<void> {
 
 // CLI entry only: dotenv is loaded here, not at module scope, so importing seedSyntheticCases
 // (src/server.ts, tests) never reads a working-directory .env as a side effect (as in migrate.ts).
-if (require.main === module) {
+async function seedCli(): Promise<void> {
   require("dotenv/config");
   const config = loadConfig();
-  if (!config.databaseUrl) {
-    throw new Error("DATABASE_URL is required to seed synthetic cases.");
-  }
-  seedSyntheticCases(config.databaseUrl).catch((error) => {
-    console.error(error instanceof Error ? error.message : "Seed failed.");
-    process.exit(1);
-  });
+  if (!config.databaseUrl) throw new OperationalFailure("seed_database_url_required");
+  await seedSyntheticCases(config.databaseUrl);
+}
+
+if (require.main === module) {
+  seedCli().catch((error) => writeCliFailure(
+    error instanceof OperationalFailure ? error.failureCode : "seed_failed"
+  ));
 }

@@ -1146,13 +1146,13 @@ describe("dotenv stays out of imported modules", () => {
       writeFileSync(join(cwd, ".env"), `DATABASE_URL=${socketUrl(join(cwd, "no-such-socket-dir"))}\n`);
       const withEnv = runTsx(join(backendRoot, "src", "db", "migrate.ts"), cwd);
       expect(withEnv.status).toBe(1);
-      expect(withEnv.stderr).toContain("Database migration connection failed.");
-      expect(withEnv.stderr).not.toContain("DATABASE_URL is required");
+      expect(withEnv.stderr).toContain('"failureCode":"migration_connection_failed"');
+      expect(withEnv.stderr).not.toContain("migration_database_url_required");
 
       rmSync(join(cwd, ".env"));
       const withoutEnv = runTsx(join(backendRoot, "src", "db", "migrate.ts"), cwd);
       expect(withoutEnv.status).not.toBe(0);
-      expect(withoutEnv.stderr).toContain("DATABASE_URL is required to run migrations.");
+      expect(withoutEnv.stderr).toContain('"failureCode":"migration_database_url_required"');
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

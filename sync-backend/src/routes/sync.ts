@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { requireRole } from "../auth/auth";
 import type { AppConfig } from "../config";
+import { failureMetadata } from "../observability/failureCodes";
 import { CDLCaseSyncService, SyncApiError } from "../services/cdlCaseSyncService";
 import { offsetDatetimeStringSchema } from "../validation/offsetDatetime";
 
@@ -37,9 +38,9 @@ export function registerSyncRoutes(
     app.addHook("onListen", async () => {
       try {
         const { hasFutureRows } = await syncService.syncFeedStatus();
-        if (hasFutureRows) app.log.warn("cdl_sync_feed_future_rows");
+        if (hasFutureRows) app.log.warn(failureMetadata("cdl_sync_feed_future_rows"));
       } catch {
-        app.log.warn("cdl_sync_feed_status_unavailable");
+        app.log.warn(failureMetadata("cdl_sync_feed_status_unavailable"));
       }
     });
   }
@@ -120,7 +121,7 @@ export function registerSyncRoutes(
       return reply.code(413).send({ error: "payload_too_large" });
     }
     try {
-      return reply.send(await syncService.pull(request.body, request.actor!));
+      return reply.send(await syncService.pull(request.body, request.actor!, request.log));
     } catch (error) {
       return handleSyncError(error, reply);
     }
@@ -137,7 +138,7 @@ export function registerSyncRoutes(
       return reply.code(413).send({ error: "payload_too_large" });
     }
     try {
-      return reply.send(await syncService.push(request.body, request.actor!));
+      return reply.send(await syncService.push(request.body, request.actor!, request.log));
     } catch (error) {
       return handleSyncError(error, reply);
     }
@@ -150,6 +151,7 @@ export function registerSyncRoutes(
     try {
       return reply.send(await syncService.syncFeedStatus());
     } catch {
+      request.log.warn(failureMetadata("cdl_sync_feed_status_unavailable"));
       return reply.code(503).send({ error: "sync_feed_status_unavailable" });
     }
   });

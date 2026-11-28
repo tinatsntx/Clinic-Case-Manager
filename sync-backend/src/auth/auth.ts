@@ -1,6 +1,7 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { createRemoteJWKSet, customFetch, jwtVerify } from "jose";
 import type { AppConfig } from "../config";
+import { failureMetadata } from "../observability/failureCodes";
 import { roleRank, roles, type Actor, type Role } from "../types";
 import {
   caseProofSyntheticTesterEmailSha256,
@@ -238,20 +239,13 @@ export async function authenticate(request: FastifyRequest, config: AppConfig): 
 
 function rejectAuthentication(request: FastifyRequest, reply: FastifyReply, config: AppConfig, reason?: string) {
   if (reason === identityProviderUnavailable) {
+    request.log.warn(failureMetadata(identityProviderUnavailable));
     return reply.code(503).send({ error: identityProviderUnavailable });
   }
   const responseBody: { error: string; reason?: string } = { error: "authentication_required" };
   if (config.authMode === "oidc" && config.oidcAuthDiagnosticsEnabled && reason) {
     responseBody.reason = reason;
-    request.log.warn(
-      {
-        reason,
-        authMode: config.authMode,
-        method: request.method,
-        path: request.url.split("?")[0]
-      },
-      "Authentication rejected"
-    );
+    request.log.warn(failureMetadata("authentication_rejected"));
   }
   return reply.code(401).send(responseBody);
 }

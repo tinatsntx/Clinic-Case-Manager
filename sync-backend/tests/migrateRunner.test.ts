@@ -498,7 +498,9 @@ describe("database migration runner", () => {
     );
 
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("Database migration connection failed.");
+    expect(JSON.parse(result.stderr)).toEqual({
+      component: "database", operation: "migrate", failureCode: "migration_connection_failed"
+    });
     expect(result.stderr).not.toContain(databaseUrl);
     expect(result.stderr).not.toContain("sensitive_user");
     expect(result.stderr).not.toContain("sensitive_password");
@@ -604,7 +606,9 @@ describe("read-only migration ledger verification", () => {
 
       expect(result.status).toBe(1);
       expect(result.stdout).toBe("");
-      expect(result.stderr.trim()).toBe("Usage: npm run migrate. For a read-only check, use npm run migrate:verify.");
+      expect(JSON.parse(result.stderr)).toEqual({
+        component: "database", operation: "migrate", failureCode: "migration_invalid_arguments"
+      });
     }
   );
 

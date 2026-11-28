@@ -126,9 +126,15 @@ function assertPrivacySafeBody(statusCode: number, body: string): void {
   for (const literal of forbiddenLiterals) {
     expect(body).not.toContain(literal);
   }
-  // No timestamps finer than a calendar date, no UUIDs, no hashes.
+  // A 500 can include its correlation ID. UUIDs elsewhere and all hashes remain forbidden.
+  let payloadWithoutRequestId = body;
+  if (statusCode === 500) {
+    const { requestId, ...payload } = parsed as Record<string, unknown>;
+    expect(requestId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu);
+    payloadWithoutRequestId = JSON.stringify(payload);
+  }
   expect(body).not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}/u);
-  expect(body).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu);
+  expect(payloadWithoutRequestId).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/iu);
   expect(body).not.toMatch(/[0-9a-f]{32,}/iu);
   if (statusCode === 200) assertDigestInvariants(parsed as ImprovementFrictionDigest);
 }
@@ -1028,7 +1034,11 @@ describe("friction digest route", () => {
       try {
         const response = await getDigest(app);
         expect(response.statusCode).toBe(500);
-        expect(response.json()).toEqual({ error: "internal_server_error" });
+        expect(response.json()).toEqual({
+          error: "internal_server_error",
+          requestId: response.headers["x-request-id"],
+          failureCode: "unexpected_error"
+        });
       } finally {
         await app.close();
       }
@@ -1042,7 +1052,11 @@ describe("friction digest route", () => {
       try {
         const response = await getDigest(app);
         expect(response.statusCode).toBe(500);
-        expect(response.json()).toEqual({ error: "internal_server_error" });
+        expect(response.json()).toEqual({
+          error: "internal_server_error",
+          requestId: response.headers["x-request-id"],
+          failureCode: "unexpected_error"
+        });
         expect(db.lastClient.statements.at(-1)?.text).toBe("ROLLBACK");
         expect(db.lastClient.releaseCount).toBe(1);
       } finally {

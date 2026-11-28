@@ -157,6 +157,8 @@ import {
   type CaseProofRuntimePostureState
 } from "../domain/caseProofRuntimePosture";
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
+import { ClinicSettingsPanel } from "../components/ClinicSettingsPanel";
+import type { useClinicSettings } from "../hooks/useClinicSettings";
 import type { CaseProofAccountScope, CaseProofLabDirectoryEntry } from "../types";
 
 function workdayText(value: number): string {
@@ -223,6 +225,9 @@ const caseProofSectionMapGroups: ReadonlyArray<{
 export function SettingsPage({
   turnaroundSettings,
   onOpenReports,
+  clinicSettings,
+  canManageClinicSettings,
+  writesPaused,
   backendConnected,
   backendService,
   doctorContactsAvailable,
@@ -242,6 +247,9 @@ export function SettingsPage({
 }: {
   turnaroundSettings: CdlTurnaroundRuleSettings;
   onOpenReports: () => void;
+  clinicSettings?: ReturnType<typeof useClinicSettings>;
+  canManageClinicSettings?: boolean;
+  writesPaused?: boolean;
   backendConnected: boolean;
   backendService: string | null;
   doctorContactsAvailable: boolean;
@@ -1225,18 +1233,22 @@ export function SettingsPage({
         </div>
       </header>
 
-      <section className="content-band" aria-label="CDL Turnaround Rules">
-        <div className="section-heading">
-          <div>
-            <h2>CDL Turnaround Rules</h2>
-            <span>{workdayText(turnaroundSettings.defaultWorkdays)} global, {overrideCount} case-type overrides</span>
+      {clinicSettings && clinicSettings.source !== "local" ? (
+        <ClinicSettingsPanel clinic={clinicSettings} canManage={Boolean(canManageClinicSettings)} writesPaused={Boolean(writesPaused)} />
+      ) : (
+        <section className="content-band" aria-label="CDL Turnaround Rules">
+          <div className="section-heading">
+            <div>
+              <h2>CDL Turnaround Rules</h2>
+              <span>{workdayText(turnaroundSettings.defaultWorkdays)} global, {overrideCount} case-type overrides</span>
+            </div>
           </div>
-        </div>
-        <div className="settings-cdl-summary">
-          <p>Edit the global turnaround rule and case-type overrides in the Reports page.</p>
-          <button onClick={onOpenReports}>Edit in Reports</button>
-        </div>
-      </section>
+          <div className="settings-cdl-summary">
+            <p>Edit the global turnaround rule and case-type overrides in the Reports page.</p>
+            <button onClick={onOpenReports}>Edit in Reports</button>
+          </div>
+        </section>
+      )}
 
       <section className="content-band" aria-label="Connection">
         <div className="section-heading">

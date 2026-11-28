@@ -39,6 +39,8 @@ import { resolveCurrentOverdueCases } from "./domain/cdlOverdueSource";
 import { doctorIdentityKey } from "./domain/doctorIdentity";
 import { useAuditPaging } from "./hooks/useAuditPaging";
 import { useArchivedCases } from "./hooks/useArchivedCases";
+import { useClinicSettings } from "./hooks/useClinicSettings";
+import { caseFormLabs, clinicTurnaroundSettings, readClinicSettingsCache } from "./domain/clinicSettings";
 import { useLiveCdlRefresh } from "./hooks/useLiveCdlRefresh";
 import { LoginPage } from "./pages/LoginPage";
 import { CaseProofTesterLoginPage } from "./pages/CaseProofTesterLoginPage";
@@ -466,7 +468,16 @@ function ClinicAppContent({
   const [extractAvailable, setExtractAvailable] = useState(false);
   const extractProbeRanRef = useRef(false);
   const [pendingFormUpdate, setPendingFormUpdate] = useState(false);
-  const [turnaroundSettings, setTurnaroundSettings] = useState<CdlTurnaroundRuleSettings>(() => loadCdlTurnaroundRuleSettings());
+  const [localTurnaroundSettings, setTurnaroundSettings] = useState<CdlTurnaroundRuleSettings>(() => loadCdlTurnaroundRuleSettings());
+  const clinicSettings = useClinicSettings(apiClient, canAccessArchive, ownsScope);
+  const serverTurnaround = clinicSettings.settings?.turnaround_rules.value;
+  const useLocalTurnaround = clinicSettings.source === "local";
+  const turnaroundSettings = useMemo<CdlTurnaroundRuleSettings>(() => {
+    if (serverTurnaround) return clinicTurnaroundSettings(serverTurnaround);
+    return useLocalTurnaround ? localTurnaroundSettings : defaultCdlTurnaroundRuleSettings();
+  }, [localTurnaroundSettings, serverTurnaround, useLocalTurnaround]);
+  const serverLabs = clinicSettings.settings?.labs.value;
+  const labOptions = useMemo(() => serverLabs ? caseFormLabs(serverLabs) : undefined, [serverLabs]);
   const [outboxCount, setOutboxCount] = useState(0);
   const [queueLockUnavailable, setQueueLockUnavailable] = useState(false);
   const [legacyReviewCount, setLegacyReviewCount] = useState<number | null>(0);
@@ -1620,7 +1631,7 @@ function ClinicAppContent({
       <ReportsPage
         cases={cases}
         turnaroundSettings={turnaroundSettings}
-        onTurnaroundSettingsChange={updateTurnaroundSettings}
+        onTurnaroundSettingsChange={clinicSettings.source === "local" ? updateTurnaroundSettings : undefined}
         onOpenCase={(id) => setRoute({ name: "detail", id })}
         doctorContacts={doctorContacts}
       />
@@ -1631,6 +1642,7 @@ function ClinicAppContent({
     page = (
       <CaseFormPage
         key="new"
+        labOptions={labOptions}
         cases={cases}
         turnaroundSettings={turnaroundSettings}
         conflict={conflict}
@@ -1653,6 +1665,7 @@ function ClinicAppContent({
     page = selectedCase ? (
       <CaseFormPage
         key={selectedCase.record.id}
+        labOptions={labOptions}
         existing={editBaseline ?? selectedCase}
         initialDraft={resumedDraft?.record}
         initialDraftBaseVersion={resumedDraft?.baseVersion}
@@ -1796,6 +1809,9 @@ function ClinicAppContent({
         <SettingsPage
           turnaroundSettings={turnaroundSettings}
           onOpenReports={() => setRoute({ name: "reports" })}
+          clinicSettings={clinicSettings}
+          canManageClinicSettings={canArchive}
+          writesPaused={writesPaused}
           backendConnected={health?.ok === true}
           backendService={health?.service ?? null}
           doctorContactsAvailable={doctorContacts !== null}
@@ -1876,7 +1892,10 @@ function ClinicAppContent({
     <Shell
       route={route}
       setRoute={setRoute}
-      onRefresh={liveRefresh.refreshNow}
+      onRefresh={() => {
+        void clinicSettings.refresh();
+        return liveRefresh.refreshNow();
+      }}
       canCreate={canEdit}
       canImport={canArchive}
       canViewArchived={canArchive && !archive.unavailable}
@@ -2357,6 +2376,7 @@ function ClinicAccess({
     if (unavailable || changedToTester || (verifiedCandidate && captureDraft)) {
       const accountName = verifiedCandidate?.email ?? session.email ?? session.userId;
       const showForm = canCapture && identityConfirmed && captureOpen;
+      const cachedSettings = showForm ? readClinicSettingsCache(webConfig.apiBaseUrl) : null;
       return (
         <AuthStatusPanel
           subtitle={verificationBlocksCapture ? "Offline queue access" : verifiedCandidate ? "Finish offline capture" : "Offline, not yet verified"}
@@ -2378,7 +2398,10 @@ function ClinicAccess({
           {showForm ? (
             <CaseFormPage
               cases={[]}
-              turnaroundSettings={defaultCdlTurnaroundRuleSettings()}
+              turnaroundSettings={cachedSettings
+                ? clinicTurnaroundSettings(cachedSettings.turnaround_rules.value)
+                : defaultCdlTurnaroundRuleSettings()}
+              labOptions={cachedSettings ? caseFormLabs(cachedSettings.labs.value) : undefined}
               conflict={null}
               initialDraft={captureDraft ?? undefined}
               onDraftChange={setCaptureDraft}
@@ -2438,6 +2461,9 @@ function ClinicAccess({
 }
 
 const optionalSessionEndpoints = new Set<keyof ApiClient>([
+  "listClinicSettings",
+  "getClinicSetting",
+  "saveClinicSetting",
   "postImprovementEvents",
   "getImprovementConfig",
   "getImprovementSummary",

@@ -2,12 +2,14 @@ import type { CDLCaseRecord, CDLCaseSyncEnvelope } from "../types";
 import { addBusinessDays, elapsedBusinessDays, parseDate, startOfLocalDay } from "./businessDays";
 
 export const DEFAULT_CDL_TURNAROUND_WORKDAYS = 11;
+export const MAX_CDL_TURNAROUND_WORKDAYS = 90;
 export const CDL_TURNAROUND_SETTINGS_STORAGE_KEY = "clinic-case-manager-cdl-turnaround-settings-v1";
 
 export interface CdlTurnaroundRuleSettings {
   defaultWorkdays: number;
   caseTypeOverrides: Record<string, number>;
   caseTypeLabels: Record<string, string>;
+  compareClinicOverrideKeys?: true;
 }
 
 export interface CaseTypeTurnaroundStats {
@@ -160,7 +162,7 @@ export function caseTypeDisplayLabel(value: string | null | undefined): string {
 export function sanitizeTurnaroundWorkdays(value: unknown, fallback = DEFAULT_CDL_TURNAROUND_WORKDAYS): number {
   const numeric = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
   if (!Number.isFinite(numeric)) return fallback;
-  return Math.max(1, Math.min(60, Math.round(numeric)));
+  return Math.max(1, Math.min(MAX_CDL_TURNAROUND_WORKDAYS, Math.round(numeric)));
 }
 
 export function sanitizeCdlTurnaroundRuleSettings(value: unknown): CdlTurnaroundRuleSettings {
@@ -183,7 +185,8 @@ export function sanitizeCdlTurnaroundRuleSettings(value: unknown): CdlTurnaround
   return {
     defaultWorkdays: sanitizeTurnaroundWorkdays(raw.defaultWorkdays, defaults.defaultWorkdays),
     caseTypeOverrides,
-    caseTypeLabels
+    caseTypeLabels,
+    ...(raw.compareClinicOverrideKeys === true && { compareClinicOverrideKeys: true })
   };
 }
 
@@ -202,13 +205,19 @@ export function saveCdlTurnaroundRuleSettings(settings: CdlTurnaroundRuleSetting
   storage.setItem(CDL_TURNAROUND_SETTINGS_STORAGE_KEY, JSON.stringify(sanitizeCdlTurnaroundRuleSettings(settings)));
 }
 
+function configuredOverride(key: string, settings: CdlTurnaroundRuleSettings): number | undefined {
+  if (!settings.compareClinicOverrideKeys) return settings.caseTypeOverrides[key];
+  const comparisonKey = key.replaceAll(" ", "");
+  return Object.entries(settings.caseTypeOverrides).find(([override]) => override.replaceAll(" ", "") === comparisonKey)?.[1];
+}
+
 export function turnaroundWorkdaysForCaseType(
   caseType: string | null | undefined,
   settings: CdlTurnaroundRuleSettings = defaultCdlTurnaroundRuleSettings()
 ): number {
   const sanitized = sanitizeCdlTurnaroundRuleSettings(settings);
   const key = normalizedCaseTypeKey(caseType);
-  return sanitized.caseTypeOverrides[key] ?? sanitized.defaultWorkdays;
+  return configuredOverride(key, sanitized) ?? sanitized.defaultWorkdays;
 }
 
 export function observedTurnaroundForCase(item: CDLCaseSyncEnvelope): number | null {
@@ -309,7 +318,8 @@ export function caseTypeTurnaroundStats(
   return [...labels.entries()]
     .map(([caseTypeKey, caseType]) => {
       const average = averageTurnaroundForCaseType(caseType, cases);
-      const configuredWorkdays = sanitized.caseTypeOverrides[caseTypeKey] ?? sanitized.defaultWorkdays;
+      const override = configuredOverride(caseTypeKey, sanitized);
+      const configuredWorkdays = override ?? sanitized.defaultWorkdays;
       const averageCeiling = average.averageWorkdays === null ? configuredWorkdays : Math.ceil(average.averageWorkdays);
       return {
         caseType,
@@ -318,7 +328,7 @@ export function caseTypeTurnaroundStats(
         averageWorkdays: average.averageWorkdays,
         configuredWorkdays,
         effectiveWorkdays: Math.max(configuredWorkdays, averageCeiling),
-        hasOverride: sanitized.caseTypeOverrides[caseTypeKey] !== undefined
+        hasOverride: override !== undefined
       };
     })
     .sort((a, b) => a.caseType.localeCompare(b.caseType));

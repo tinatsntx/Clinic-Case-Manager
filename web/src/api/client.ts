@@ -1,3 +1,11 @@
+import {
+  parseClinicSetting,
+  parseClinicSettings,
+  type ClinicSetting,
+  type ClinicSettingInput,
+  type ClinicSettings,
+  type ClinicSettingsSection
+} from "../domain/clinicSettings";
 import { isSessionExpired } from "../auth/sessionExpiry";
 import {
   CASEPROOF_SYNTHETIC_TRIAL_ONBOARDING_STEP_IDS,
@@ -91,6 +99,9 @@ function pageQuery(cursor?: string): string {
 
 export interface ApiClient {
   health(): Promise<HealthResponse>;
+  listClinicSettings?(): Promise<ClinicSettings | null>;
+  getClinicSetting?(section: ClinicSettingsSection): Promise<ClinicSetting>;
+  saveClinicSetting?(input: ClinicSettingInput, version: number): Promise<ClinicSetting>;
   me(init?: { signal?: AbortSignal }): Promise<AuthenticatedActor>;
   listCases(): Promise<CDLCaseSyncEnvelope[]>;
   getCase(id: string): Promise<CDLCaseSyncEnvelope>;
@@ -2407,6 +2418,28 @@ export function createApiClient({
         }
         throw error;
       }
+    },
+    listClinicSettings: async () => {
+      try {
+        return parseClinicSettings(await requestOptional<unknown>("/v1/settings/clinic"));
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
+    },
+    getClinicSetting: async (section) => {
+      const entry = parseClinicSetting(await requestOptional<unknown>("/v1/settings/clinic/" + section));
+      if (entry.section !== section) throw new Error("Unexpected clinic settings section.");
+      return entry;
+    },
+    saveClinicSetting: async ({ section, value }, version) => {
+      const entry = parseClinicSetting(await requestOptional<unknown>("/v1/settings/clinic/" + section, {
+        method: "PUT",
+        headers: { "If-Match": '"' + version + '"' },
+        body: JSON.stringify({ value })
+      }));
+      if (entry.section !== section) throw new Error("Unexpected clinic settings section.");
+      return entry;
     },
     listDoctorContacts: async () => {
       try {

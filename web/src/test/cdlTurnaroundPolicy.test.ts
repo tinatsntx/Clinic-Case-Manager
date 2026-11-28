@@ -276,10 +276,17 @@ describe("CDL turnaround policy - requested return feasibility warning", () => {
 });
 
 describe("CDL turnaround policy - sanitization", () => {
-  it("clamps workday counts into the 1..60 range and rounds", () => {
+  it("uses the separator-free comparison key for clinic overrides and keeps local matching", () => {
+    const settings = { defaultWorkdays: 11, caseTypeOverrides: { "night guard": 75 }, caseTypeLabels: {} };
+    expect(turnaroundWorkdaysForCaseType("NightGuard", settings)).toBe(11);
+    expect(turnaroundWorkdaysForCaseType("NightGuard", { ...settings, compareClinicOverrideKeys: true })).toBe(75);
+    expect(turnaroundWorkdaysForCaseType("NIGHT-GUARD", { ...settings, compareClinicOverrideKeys: true })).toBe(75);
+  });
+
+  it("clamps workday counts into the 1..90 range and rounds", () => {
     expect(sanitizeTurnaroundWorkdays(0)).toBe(1);
     expect(sanitizeTurnaroundWorkdays(-5)).toBe(1);
-    expect(sanitizeTurnaroundWorkdays(100)).toBe(60);
+    expect(sanitizeTurnaroundWorkdays(100)).toBe(90);
     expect(sanitizeTurnaroundWorkdays(7.6)).toBe(8);
     expect(sanitizeTurnaroundWorkdays("13")).toBe(13);
     expect(sanitizeTurnaroundWorkdays("not-a-number")).toBe(DEFAULT_CDL_TURNAROUND_WORKDAYS);
@@ -292,7 +299,7 @@ describe("CDL turnaround policy - sanitization", () => {
       caseTypeOverrides: { "Full Arch": 0, Implant: "x" },
       caseTypeLabels: { "full arch": "Full Arch", crown: "" }
     });
-    expect(sanitized.defaultWorkdays).toBe(60);
+    expect(sanitized.defaultWorkdays).toBe(90);
     expect(sanitized.caseTypeOverrides["full arch"]).toBe(1);
     expect(sanitized.caseTypeOverrides.implant).toBe(11); // non-numeric override falls back to the default
     expect(sanitized.caseTypeLabels["full arch"]).toBe("Full Arch");

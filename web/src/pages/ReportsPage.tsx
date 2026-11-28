@@ -1,3 +1,4 @@
+import { MAX_CDL_TURNAROUND_WORKDAYS } from "../domain/cdlTurnaroundPolicy";
 import { Clipboard, Download, FileText, Mail, SlidersHorizontal } from "lucide-react";
 import { useContext, useMemo, useState } from "react";
 import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
@@ -311,7 +312,7 @@ export function ReportsPage({
 }: {
   cases: CDLCaseSyncEnvelope[];
   turnaroundSettings: CdlTurnaroundRuleSettings;
-  onTurnaroundSettingsChange: (settings: CdlTurnaroundRuleSettings) => void;
+  onTurnaroundSettingsChange?: (settings: CdlTurnaroundRuleSettings) => void;
   onOpenCase: (id: string) => void;
   doctorContacts?: DoctorContactEnvelope[] | null;
 }) {
@@ -364,7 +365,7 @@ export function ReportsPage({
   );
 
   function updateDefaultWorkdays(value: string) {
-    onTurnaroundSettingsChange({
+    onTurnaroundSettingsChange?.({
       ...turnaroundSettings,
       defaultWorkdays: Number(value || DEFAULT_CDL_TURNAROUND_WORKDAYS)
     });
@@ -378,7 +379,7 @@ export function ReportsPage({
     } else {
       caseTypeOverrides[caseTypeKey] = Number(value);
     }
-    onTurnaroundSettingsChange({
+    onTurnaroundSettingsChange?.({
       ...turnaroundSettings,
       caseTypeOverrides,
       caseTypeLabels
@@ -457,8 +458,9 @@ export function ReportsPage({
             <input
               type="number"
               min={1}
-              max={60}
+              max={MAX_CDL_TURNAROUND_WORKDAYS}
               value={turnaroundSettings.defaultWorkdays}
+              readOnly={!onTurnaroundSettingsChange}
               onChange={(event) => updateDefaultWorkdays(event.target.value)}
             />
           </label>
@@ -478,13 +480,14 @@ export function ReportsPage({
                 <input
                   type="number"
                   min={1}
-                  max={60}
+                  max={MAX_CDL_TURNAROUND_WORKDAYS}
                   placeholder={String(turnaroundSettings.defaultWorkdays)}
                   value={stat.hasOverride ? stat.configuredWorkdays : ""}
+                  readOnly={!onTurnaroundSettingsChange}
                   onChange={(event) => updateCaseTypeOverride(stat.caseTypeKey, stat.caseType, event.target.value)}
                 />
               </label>
-              {stat.hasOverride ? (
+              {stat.hasOverride && onTurnaroundSettingsChange ? (
                 <button type="button" onClick={() => updateCaseTypeOverride(stat.caseTypeKey, stat.caseType, "")}>
                   Use global
                 </button>

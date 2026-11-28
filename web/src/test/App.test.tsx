@@ -695,6 +695,122 @@ describe("Clinic Case Manager web app", () => {
     }
   });
 
+  describe("server clinic settings", () => {
+    const clinicPath = "/v1/settings/clinic";
+    const sections = [
+      { section: "turnaround_rules", value: { defaultWorkdays: 90, caseTypeOverrides: { "night guard": 75 } }, version: 3 },
+      { section: "labs", value: ["Fictional Lab"], version: 0 },
+      { section: "pan_colors", value: { "00000000-0000-4000-8000-000000000111": "Fictional Blue" }, version: 1 }
+    ];
+    const setLocalRule = () => localStorage.setItem(CDL_TURNAROUND_SETTINGS_STORAGE_KEY,
+      JSON.stringify({ defaultWorkdays: 8, caseTypeOverrides: {}, caseTypeLabels: {} }));
+    const settingsApi = (session: Session, overrides: Partial<ApiClient> = {}) => {
+      const { listClinicSettings, getClinicSetting, saveClinicSetting } = createApiClient({
+        baseUrl: webConfig.apiBaseUrl, getSession: () => session, devAuthEnabled: true, authMode: "token"
+      });
+      return makeApi({ listClinicSettings, getClinicSetting, saveClinicSetting, ...overrides });
+    };
+    const routeSettingsFetch = (onRequest: (path: string, init?: RequestInit) => Response | Promise<Response>) => {
+      vi.stubGlobal("fetch", vi.fn((input: string, init?: RequestInit) => Promise.resolve(
+        input.startsWith(webConfig.apiBaseUrl)
+          ? onRequest(new URL(input).pathname, init)
+          : new Response(null, { status: 404 })
+      )));
+    };
+
+    it("uses server turnaround over local settings and gives non-admins read-only sections", async () => {
+      setLocalRule();
+      routeSettingsFetch(() => Response.json({ sections }));
+      window.history.replaceState({}, "", "/settings");
+      render(<App apiClient={settingsApi(viewerSession)} initialSession={viewerSession} />);
+      expect(await screen.findByLabelText("Default workdays")).toHaveValue(90);
+      expect(screen.getByLabelText("Default workdays")).toHaveAttribute("readonly");
+      expect(screen.getByLabelText("Lab names")).toHaveValue("Fictional Lab");
+      expect(screen.getByLabelText("Lab names")).toHaveAttribute("readonly");
+      expect(screen.getByLabelText("Doctor contact pan colors")).toHaveAttribute("readonly");
+      expect(screen.queryByRole("button", { name: "Save Labs" })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Reports" }));
+      expect(screen.getByLabelText("Global overdue rule")).toHaveValue(90);
+      expect(screen.getByLabelText("Global overdue rule")).toHaveAttribute("readonly");
+    });
+
+    it("uses the legacy local rule and free-text lab when the endpoint returns 404", async () => {
+      setLocalRule();
+      routeSettingsFetch(() => new Response(null, { status: 404 }));
+      window.history.replaceState({}, "", "/settings");
+      render(<App apiClient={settingsApi(operatorSession)} initialSession={operatorSession} />);
+      expect(await screen.findByText("8 workdays global, 0 case-type overrides")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Edit in Reports" }));
+      expect(screen.getByLabelText("Global overdue rule")).not.toHaveAttribute("readonly");
+      fireEvent.click(screen.getByRole("button", { name: "New Case" }));
+      expect(screen.getByRole("textbox", { name: "Lab" })).toHaveValue("CDL");
+    });
+
+    it("offers server labs and CDL, cached offline, and preserves an existing unlisted lab", async () => {
+      routeSettingsFetch(() => Response.json({ sections }));
+      window.history.replaceState({}, "", "/cases/new");
+      const first = render(<App apiClient={settingsApi(operatorSession)} initialSession={operatorSession} />);
+      const lab = await screen.findByRole("combobox", { name: "Lab" });
+      expect(within(lab).getAllByRole("option").map((option) => option.textContent)).toEqual(["CDL", "Fictional Lab"]);
+      first.unmount();
+
+      const existing = { ...cases[0], record: { ...cases[0].record, labName: "Fictional Legacy Lab" } };
+      const updateCase = vi.fn().mockResolvedValue(existing);
+      routeSettingsFetch(() => Promise.reject(new TypeError("Fictional network outage")));
+      window.history.replaceState({}, "", "/cases/" + existing.record.id + "/edit");
+      render(<App apiClient={settingsApi(operatorSession, {
+        listCases: vi.fn().mockResolvedValue([existing]), getCase: vi.fn().mockResolvedValue(existing), updateCase
+      })} initialSession={operatorSession} />);
+      const cachedLab = await screen.findByRole("combobox", { name: "Lab" });
+      expect(within(cachedLab).getAllByRole("option").map((option) => option.textContent))
+        .toEqual(["CDL", "Fictional Lab", "Fictional Legacy Lab"]);
+      expect(cachedLab).toHaveValue("Fictional Legacy Lab");
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
+      expect(updateCase).toHaveBeenCalledWith(existing.record.id, expect.objectContaining({
+        record: expect.objectContaining({ labName: "Fictional Legacy Lab" })
+      }));
+    });
+
+    it("always offers CDL when the server's list is empty", async () => {
+      routeSettingsFetch(() => Response.json({ sections: sections.map((entry) =>
+        entry.section === "labs" ? { ...entry, value: [] } : entry) }));
+      window.history.replaceState({}, "", "/cases/new");
+      render(<App apiClient={settingsApi(operatorSession)} initialSession={operatorSession} />);
+      const lab = await screen.findByRole("combobox", { name: "Lab" });
+      expect(within(lab).getAllByRole("option").map((option) => option.textContent)).toEqual(["CDL"]);
+    });
+
+    it("sends If-Match and retains an admin's edit across conflict, reload and write pause", async () => {
+      const writes: { version: string | null; body: unknown }[] = [];
+      routeSettingsFetch((path, init) => {
+        if (path === clinicPath) return Response.json({ sections });
+        if (path !== clinicPath + "/labs") return new Response(null, { status: 404 });
+        if (init?.method !== "PUT") {
+          return Response.json({ section: "labs", value: ["Fictional Updated Lab"], version: 1 });
+        }
+        writes.push({ version: new Headers(init.headers).get("If-Match"), body: JSON.parse(String(init.body)) });
+        if (writes.length === 1) return Response.json({ error: "sync_conflict", currentVersion: 1 }, { status: 409 });
+        return Response.json({ error: "writes_paused" }, { status: 503 });
+      });
+      window.history.replaceState({}, "", "/settings");
+      render(<App apiClient={settingsApi(adminSession)} initialSession={adminSession} />);
+      const lab = await screen.findByLabelText("Lab names");
+      fireEvent.change(lab, { target: { value: "Fictional Attempt" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save Labs" }));
+      expect(await screen.findByText(/Another admin changed this section/)).toBeInTheDocument();
+      expect(writes).toEqual([{ version: '"0"', body: { value: ["Fictional Attempt"] } }]);
+      expect(lab).toHaveValue("Fictional Attempt");
+
+      fireEvent.click(screen.getByRole("button", { name: "Reload latest values" }));
+      expect(await screen.findByText(/Latest saved values loaded/)).toBeInTheDocument();
+      expect(lab).toHaveValue("Fictional Attempt");
+      fireEvent.click(screen.getByRole("button", { name: "Save Labs" }));
+      expect(await screen.findByText("Saving is paused by the clinic admin.")).toBeInTheDocument();
+      expect(writes[1]).toEqual({ version: '"1"', body: { value: ["Fictional Attempt"] } });
+      expect(lab).toHaveValue("Fictional Attempt");
+    });
+  });
+
   it("sends the next OIDC account to the dashboard after signing out from a deep link", async () => {
     const oldAccount: Session = {
       ...operatorSession, authMode: "oidc", accessToken: "synthetic-old-token"

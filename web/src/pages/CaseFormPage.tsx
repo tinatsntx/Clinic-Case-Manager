@@ -97,6 +97,7 @@ export function CaseFormPage({
   existing,
   cases,
   turnaroundSettings,
+  labOptions,
   conflict,
   onSubmit,
   onCancel,
@@ -113,6 +114,7 @@ export function CaseFormPage({
   existing?: CDLCaseSyncEnvelope;
   cases: CDLCaseSyncEnvelope[];
   turnaroundSettings: CdlTurnaroundRuleSettings;
+  labOptions?: string[];
   conflict: ConflictResponse | null;
   onSubmit: (payload: CDLCaseSyncEnvelope) => Promise<boolean | void>;
   onCancel: () => void;
@@ -503,7 +505,12 @@ export function CaseFormPage({
         </label>
         <label>
           Lab
-          <input value={record.labName} onChange={(event) => update("labName", event.target.value)} />
+          {labOptions ? (
+            <select value={record.labName} onChange={(event) => update("labName", event.target.value)}>
+              {labOptions.map((lab) => <option key={lab} value={lab}>{lab}</option>)}
+              {labOptions.includes(record.labName) ? null : <option value={record.labName}>{record.labName}</option>}
+            </select>
+          ) : <input value={record.labName} onChange={(event) => update("labName", event.target.value)} />}
         </label>
         <label>
           Doctor case ID

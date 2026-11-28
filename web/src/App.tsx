@@ -2384,7 +2384,9 @@ function ClinicAccess({
   }
 
   if (locked && session) {
-    if (lockReason === "staff-link-inactive" || authError === staffAccessTurnedOff) {
+    // Only the locked session's own revocation replaces the lock screen. A refused sign-in by
+    // someone else on a shared desk shows inline, so the locked user can still sign in again.
+    if (lockReason === "staff-link-inactive") {
       return <StaffAccessTurnedOff onSignOut={requestSignOut} signOutLabel={signOutLabel} signingOut={savingOffline} />;
     }
     const idleMinutes = webConfig.idleLockMinutes;

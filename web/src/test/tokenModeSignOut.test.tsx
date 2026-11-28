@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
+import { ApiError } from "../api/client";
 import { signOutGeneration } from "../auth/signOutChannel";
 import { webConfig } from "../config";
 import { outboxScopeKey } from "../offline/outboxScope";
@@ -50,6 +51,27 @@ describe("token-mode sign-in after an earlier sign-out", () => {
     fireEvent.change(screen.getByLabelText("API token"), { target: { value: "fictional-fresh-token" } });
     fireEvent.click(screen.getByRole("button", { name: /Enter dashboard/ }));
     expect(await screen.findByTitle("Sign out")).toBeInTheDocument();
+  });
+
+  it("keeps the locked desk's sign-in when a different, deactivated login is refused", async () => {
+    localStorage.setItem(storedSessionKey, JSON.stringify({
+      userId: actorId, role: "operator", authMode: "token", apiToken: "fictional-previous-token"
+    }));
+    const me = vi.fn(async () => { throw new ApiError(403, { error: "staff_link_inactive" }); });
+    const api = new Proxy({ me } as Record<string, unknown>, {
+      get(target, key) {
+        return key in target ? target[key as string] : vi.fn(async () => { throw new Error(`unused ${String(key)}`); });
+      }
+    });
+    render(<App apiClient={api as never} authOptions={{ authMode: "token", devAuthEnabled: false }} />);
+    expect(screen.getByText("Locked after 10 minutes without activity. Sign in again to continue.")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("API token"), { target: { value: "fictional-other-token" } });
+    fireEvent.click(screen.getByRole("button", { name: /Enter dashboard/ }));
+
+    expect(await screen.findByText("Your access has been turned off by the clinic admin")).toBeInTheDocument();
+    expect(screen.getByLabelText("API token")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Enter dashboard/ })).toBeInTheDocument();
   });
 
   it("opens the desk on a fresh sign-in and stamps the verified account's generation", async () => {

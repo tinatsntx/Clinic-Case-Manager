@@ -41,7 +41,11 @@ const knownReasonCodes = [
   "server_change_after_push",
   "server_archive_after_push",
   "invalid_case",
-  "invalid_case_record"
+  "invalid_case_record",
+  // Restore rebaseline review reasons (iPhone IP-02 and IP-09).
+  "rebaseline_version_needs_review",
+  "server_missing_after_rebaseline",
+  "server_restored"
 ] as const;
 
 // Dynamic pattern: invalid_case_record_<fieldName> — field name portion must

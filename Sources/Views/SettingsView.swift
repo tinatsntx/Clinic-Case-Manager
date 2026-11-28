@@ -366,6 +366,13 @@ struct SettingsView: View {
         }
 
         Section("Device") {
+            NavigationLink {
+                AppLockSettingsView()
+            } label: {
+                Label("App Lock", systemImage: "lock.shield")
+            }
+            .accessibilityIdentifier("settings.appLock")
+
             NavigationLink(value: SettingsRoute.storageBackup) {
                 SettingsDirectoryRow(route: .storageBackup, detail: casePhotoStorageLocation.title)
             }

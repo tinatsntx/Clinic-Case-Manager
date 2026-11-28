@@ -1,6 +1,5 @@
 import SwiftUI
 import SwiftData
-import LocalAuthentication
 
 @main
 struct ClinicCaseManagerAgentApp: App {
@@ -24,6 +23,9 @@ private enum AppContainerBootstrap {
     @MainActor
     static func make() -> (container: ModelContainer, warning: String?) {
         AppUITestConfiguration.prepare()
+        if !AppUITestConfiguration.isEnabled {
+            AppLockConfiguration.enforceLegacyPreference()
+        }
         do {
             if AppUITestConfiguration.isEnabled {
                 let testContainer = try ModelContainer(

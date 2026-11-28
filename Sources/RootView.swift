@@ -1,6 +1,5 @@
 import SwiftUI
 import SwiftData
-import LocalAuthentication
 import UIKit
 import os
 
@@ -22,9 +21,8 @@ enum RootTab: Hashable {
 struct RootView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage(AppLockConfiguration.enabledDefaultsKey) private var appLockEnabled: Bool = false
     let launchWarning: String?
-    @State private var isUnlocked: Bool = !UserDefaults.standard.bool(forKey: AppLockConfiguration.enabledDefaultsKey)
+    @State private var isUnlocked = false
     @State private var showSeedBanner: Bool = true
     @State private var showLaunchWarning: Bool = true
     @StateObject private var agent = RuleBasedAgentService()
@@ -61,7 +59,7 @@ struct RootView: View {
     }
 
     private var lockIsActive: Bool {
-        appLockEnabled && !isUnlocked
+        AppLockConfiguration.isRequired && !AppUITestConfiguration.isEnabled && !isUnlocked
     }
 
     var body: some View {
@@ -105,6 +103,7 @@ struct RootView: View {
                 .tint(ClinicVAColor.primaryBlue)
                 .environmentObject(improvementConfiguration)
                 .allowsHitTesting(!lockIsActive)
+                .accessibilityHidden(lockIsActive)
             }
 
             if lockIsActive {
@@ -125,9 +124,6 @@ struct RootView: View {
                 startForegroundWebSyncLoop(reason: "app_launch", initialDelay: 8)
             }
             FileProtection.apply()
-            if appLockEnabled {
-                isUnlocked = false
-            }
         }
         .overlay(alignment: .top) {
             if !lockIsActive, showLaunchWarning, let launchWarning {
@@ -140,10 +136,7 @@ struct RootView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-            if appLockEnabled { isUnlocked = false }
-        }
-        .onChange(of: appLockEnabled) { _, newValue in
-            isUnlocked = !newValue
+            isUnlocked = false
         }
         .onChange(of: isUnlocked) { _, newValue in
             if newValue {
@@ -159,6 +152,7 @@ struct RootView: View {
                 cancelDeferredForegroundWork()
                 cancelForegroundWebSyncTasks()
                 if newValue == .background {
+                    isUnlocked = false
                     WebCDLSyncBackgroundRefreshScheduler.shared.scheduleIfEligible()
                 }
             }

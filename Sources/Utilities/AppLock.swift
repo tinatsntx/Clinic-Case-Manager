@@ -2,50 +2,79 @@ import SwiftUI
 import LocalAuthentication
 
 enum AppLockConfiguration {
-    static let enabledDefaultsKey = "appLockEnabled"
+    static let isRequired = true
+    private static let legacyEnabledKey = "appLockEnabled"
+
+    static func enforceLegacyPreference(in defaults: UserDefaults = .standard) {
+        // Older versions stored a Boolean. Normalize any saved value while the
+        // current lock policy remains independent of preferences.
+        guard let savedValue = defaults.object(forKey: legacyEnabledKey),
+              (savedValue as? Bool) != isRequired else { return }
+        defaults.set(isRequired, forKey: legacyEnabledKey)
+    }
 }
 
 struct AppLockView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Binding var isUnlocked: Bool
     @State private var errorText: String? = nil
-    @State private var isAuthenticating: Bool = false
+    @State private var authenticationContext: LAContext? = nil
+    @State private var shouldAuthenticateOnActivation = true
 
     var body: some View {
         VStack(spacing: 24) {
             Image(systemName: "lock.circle.fill").font(.system(size: 64))
                 .foregroundStyle(ClinicVAColor.navy)
             Text("Face ID / Touch ID / Passcode").font(.headline)
-            if let e = errorText {
-                Text(e).font(.footnote).foregroundStyle(ClinicVAColor.statusLate)
+            if let errorText {
+                Text(errorText).font(.footnote).foregroundStyle(ClinicVAColor.statusLate)
             }
             Button("Unlock") { authenticate() }
                 .buttonStyle(.borderedProminent)
                 .tint(ClinicVAColor.primaryBlue)
-                .disabled(isAuthenticating)
+                .disabled(authenticationContext != nil)
         }
         .padding()
-        .background(ClinicVAColor.background)
-        .onAppear(perform: authenticate)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(ClinicVAColor.background.ignoresSafeArea())
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .background {
+                cancelAuthentication()
+                shouldAuthenticateOnActivation = true
+            } else if phase == .active && shouldAuthenticateOnActivation {
+                shouldAuthenticateOnActivation = false
+                authenticate()
+            }
+        }
+        .onDisappear(perform: cancelAuthentication)
+    }
+
+    static func authenticationMessage(for error: NSError?) -> String {
+        if error?.domain == LAError.errorDomain, error?.code == LAError.Code.passcodeNotSet.rawValue {
+            return "Set a passcode in Settings > Face ID & Passcode, then return to Clinic Case Manager."
+        }
+        return error?.localizedDescription ?? "Device authentication is unavailable."
     }
 
     private func authenticate() {
-        guard !isAuthenticating else { return }
+        guard scenePhase == .active, authenticationContext == nil else { return }
 
         let context = LAContext()
         var error: NSError?
         let policy: LAPolicy = .deviceOwnerAuthentication
 
         guard context.canEvaluatePolicy(policy, error: &error) else {
-            errorText = error?.localizedDescription ?? "Device authentication is unavailable."
+            errorText = Self.authenticationMessage(for: error)
             return
         }
 
-        isAuthenticating = true
+        authenticationContext = context
         errorText = nil
-        let reason = "Unlock Clinic Case Manager"
-        context.evaluatePolicy(policy, localizedReason: reason) { success, authError in
+        context.evaluatePolicy(policy, localizedReason: "Unlock Clinic Case Manager") { success, authError in
             DispatchQueue.main.async {
-                isAuthenticating = false
+                // Ignore a reply from an attempt invalidated when the app went to the background.
+                guard authenticationContext === context else { return }
+                authenticationContext = nil
                 if success {
                     isUnlocked = true
                     return
@@ -56,19 +85,27 @@ struct AppLockView: View {
                     return
                 }
 
-                errorText = authError?.localizedDescription ?? "Failed to authenticate."
+                errorText = Self.authenticationMessage(for: authError.map { $0 as NSError })
             }
         }
+    }
+
+    private func cancelAuthentication() {
+        authenticationContext?.invalidate()
+        authenticationContext = nil
     }
 }
 
 struct AppLockSettingsView: View {
-    @AppStorage(AppLockConfiguration.enabledDefaultsKey) private var appLockEnabled: Bool = false
+    static var requirementBinding: Binding<Bool> { .constant(AppLockConfiguration.isRequired) }
+
     var body: some View {
         Form {
-            Toggle("Require Face ID / Touch ID", isOn: $appLockEnabled)
+            Toggle("Require device authentication", isOn: Self.requirementBinding)
                 .tint(ClinicVAColor.primaryBlue)
-            Text("When enabled, the app locks in background and requires device authentication to re-enter.")
+                .disabled(true)
+                .accessibilityIdentifier("appLock.requireDeviceAuthentication")
+            Text("The clinic requires App Lock. Unlock with Face ID, Touch ID, or your device passcode.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .clinicScreenSurface()

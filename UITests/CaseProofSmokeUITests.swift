@@ -170,6 +170,16 @@ final class CaseProofPopulatedUITests: XCTestCase {
 
         switchTab(named: "Reports", navigationTitle: "Reports")
         XCTAssertTrue(app.navigationBars["Reports"].exists)
+
+        switchTab(named: "Settings", navigationTitle: "Settings")
+        let appLockSettings = app.buttons["settings.appLock"]
+        for _ in 0..<6 where !appLockSettings.isHittable { app.swipeUp() }
+        XCTAssertTrue(appLockSettings.isHittable)
+        appLockSettings.tap()
+        let appLock = app.switches["appLock.requireDeviceAuthentication"]
+        XCTAssertTrue(appLock.waitForExistence(timeout: 5))
+        XCTAssertEqual(appLock.value as? String, "1")
+        XCTAssertFalse(appLock.isEnabled)
     }
 
     func testSwipeDeleteCancelKeepsCase() {

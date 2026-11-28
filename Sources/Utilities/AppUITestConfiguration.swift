@@ -23,7 +23,6 @@ enum AppUITestConfiguration {
         // Combined with the in-memory model container, UI tests use synthetic
         // data and cannot send it to configured integrations.
         UserDefaults.standard.setVolatileDomain([
-            "appLockEnabled": false,
             "SheetsAutoPost": false,
             "SheetsEndpointURL": "",
             "AIImportProxyEndpointURL": "",

@@ -102,7 +102,9 @@ describe.skipIf(!databaseUrl)("PostgreSQL case UPDATE xid stamping", () => {
     expect(await pull(after.nextCursor!)).toMatchObject({ cases: [], tombstones: [], nextCursor: after.nextCursor });
   }, 20_000);
 
-  it("preserves the current store's explicit xid stamp", async () => {
+  // The trigger overwrites NEW.sync_xid, so this cannot check the store's own stamp;
+  // postgresStore.test.ts pins that SQL. It checks current-API writes still land on the writer's xid.
+  it("keeps current-API updates on the writer's xid with the trigger installed", async () => {
     const writer = await pool.connect();
     try {
       await writer.query("BEGIN");

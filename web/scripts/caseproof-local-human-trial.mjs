@@ -46,12 +46,14 @@ const PROHIBITED_DEBUG_ENV_KEYS = Object.freeze([
   "NODE_OPTIONS",
   "PWDEBUG"
 ]);
+const SYNTHETIC_END_SESSION_PATH = "/synthetic-oidc/end-session";
 const BACKEND_READ_PATH_LIST = Object.freeze([
   "/health",
   "/synthetic-oidc/.well-known/openid-configuration",
   "/synthetic-oidc/jwks",
   "/synthetic-oidc/authorize",
   "/synthetic-oidc/authorize/complete",
+  SYNTHETIC_END_SESSION_PATH,
   "/v1/me",
   "/v1/cdl-cases",
   "/v1/sync/iphone-dashboard",
@@ -332,7 +334,8 @@ async function installRequestGuard(
       currentAllowedMutations.has(signature) ||
       currentAllowedMutationPatterns.some((pattern) => pattern.test(signature));
     if (method === "GET" || method === "HEAD") {
-      if (!BACKEND_READ_PATHS.has(requestUrl.pathname)) {
+      if (!BACKEND_READ_PATHS.has(requestUrl.pathname) ||
+          (requestUrl.pathname === SYNTHETIC_END_SESSION_PATH && method !== "GET")) {
         state.blockedRequests += 1;
         await route.abort("blockedbyclient");
         return;
@@ -342,7 +345,8 @@ async function installRequestGuard(
         request.headers()["access-control-request-method"] ?? ""
       ).toUpperCase();
       const readPreflight =
-        ["GET", "HEAD"].includes(requestedMethod) && BACKEND_READ_PATHS.has(requestUrl.pathname);
+        ["GET", "HEAD"].includes(requestedMethod) && BACKEND_READ_PATHS.has(requestUrl.pathname) &&
+        requestUrl.pathname !== SYNTHETIC_END_SESSION_PATH;
       if (!readPreflight && !allowedMutation(`${requestedMethod} ${requestUrl.pathname}`)) {
         state.blockedRequests += 1;
         await route.abort("blockedbyclient");
@@ -482,10 +486,19 @@ async function refreshOwnerSession(
   expectedHostedTrialWindowExpiresAt,
   authenticatePage
 ) {
-  await (await waitForVisible(
+  const signOut = await waitForVisible(
     page.getByRole("button", { name: "Sign out", exact: true })
-  )).click();
-  await waitForVisible(page.getByRole("button", { name: "Sign in", exact: true }));
+  );
+  await Promise.all([
+    page.waitForResponse((response) => {
+      const request = response.request();
+      return request.isNavigationRequest() && request.frame() === page.mainFrame() &&
+        new URL(response.url()).origin === webOrigin;
+    }, { timeout: ACTION_TIMEOUT_MS }),
+    signOut.click()
+  ]);
+  await waitForVisible(page.getByRole("heading", { name: "You are signed out", exact: true }));
+  await waitForEnabled(page.getByRole("button", { name: "Sign in", exact: true }));
   return signIn(
     page,
     webOrigin,

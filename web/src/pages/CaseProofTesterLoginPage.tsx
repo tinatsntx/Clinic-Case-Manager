@@ -1,13 +1,16 @@
 import { LogIn, ShieldCheck } from "lucide-react";
+import type { SignOutStatus } from "../auth/AuthContext";
 
 export function CaseProofTesterLoginPage({
   onSignIn,
   authError,
-  available
+  available,
+  signOutStatus
 }: {
   onSignIn: () => Promise<void>;
   authError?: string | null;
   available: boolean;
+  signOutStatus?: SignOutStatus | null;
 }) {
   return (
     <main className="caseproof-tester-login">
@@ -22,8 +25,16 @@ export function CaseProofTesterLoginPage({
           <ShieldCheck size={20} aria-hidden="true" />
           <span>Committed synthetic fixture images are sent for AI review. No clinic data is uploaded or saved.</span>
         </div>
+        {signOutStatus ? (
+          <div role="status">
+            <h2>You are signed out</h2>
+            {signOutStatus === "provider-session-may-persist" ? (
+              <p>Your identity provider may still have you signed in.</p>
+            ) : null}
+          </div>
+        ) : null}
         {authError ? <div className="error-banner">{authError}</div> : null}
-        {available ? <button className="primary-button" type="button" onClick={() => void onSignIn()}>
+        {available ? <button className="primary-button" type="button" disabled={signOutStatus === "signing-out"} onClick={() => void onSignIn()}>
           <LogIn size={18} aria-hidden="true" /> Sign in to the test
         </button> : <div className="caseproof-tester-login-closed" role="status">Evaluator access is closed</div>}
         <nav aria-label="Legal">

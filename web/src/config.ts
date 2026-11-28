@@ -40,6 +40,21 @@ const defaultRedirectUri =
 const defaultPostLogoutRedirectUri =
   typeof window === "undefined" ? "/signed-out" : new URL("/signed-out", window.location.origin).href;
 
+const redirectUri = import.meta.env.VITE_OIDC_REDIRECT_URI || defaultRedirectUri;
+
+function postLogoutRedirectUriFromEnv(value: string | undefined): string {
+  if (!value) return defaultPostLogoutRedirectUri;
+  try {
+    const origin = typeof window === "undefined" ? "http://localhost" : window.location.origin;
+    const callbackPath = new URL(redirectUri, origin).pathname;
+    const path = new URL(value, origin).pathname;
+    if (path !== "/" && path !== "/auth/callback" && path !== callbackPath) return value;
+  } catch {
+    // Invalid configuration falls back to the dedicated signed-out route.
+  }
+  return defaultPostLogoutRedirectUri;
+}
+
 export const webConfig = {
   apiBaseUrl: import.meta.env.VITE_API_BASE_URL || "http://localhost:8788",
   devAuthEnabled: import.meta.env.VITE_DEV_AUTH_ENABLED !== "false",
@@ -61,8 +76,8 @@ export const webConfig = {
   oidc: {
     authority: import.meta.env.VITE_OIDC_AUTHORITY || "",
     clientId: import.meta.env.VITE_OIDC_CLIENT_ID || "",
-    redirectUri: import.meta.env.VITE_OIDC_REDIRECT_URI || defaultRedirectUri,
-    postLogoutRedirectUri: import.meta.env.VITE_OIDC_POST_LOGOUT_REDIRECT_URI || defaultPostLogoutRedirectUri,
+    redirectUri,
+    postLogoutRedirectUri: postLogoutRedirectUriFromEnv(import.meta.env.VITE_OIDC_POST_LOGOUT_REDIRECT_URI),
     scope: import.meta.env.VITE_OIDC_SCOPE || "openid profile email",
     audience: import.meta.env.VITE_OIDC_AUDIENCE || ""
   }

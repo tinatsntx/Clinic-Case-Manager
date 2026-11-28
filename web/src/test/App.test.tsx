@@ -2949,11 +2949,13 @@ describe("Clinic Case Manager web app", () => {
     expect(api.listCases).not.toHaveBeenCalled();
   });
 
-  it("returns a signed-out tester to the CaseProof-only entry", async () => {
+  it("shows sign-out progress and the provider fallback on the CaseProof-only entry", async () => {
+    let rejectSignOut!: (error: Error) => void;
+    const pendingSignOut = new Promise<void>((_, reject) => { rejectSignOut = reject; });
     const oidcHandlers = {
       signIn: vi.fn().mockResolvedValue(undefined),
       completeSignIn: vi.fn(),
-      signOut: vi.fn().mockResolvedValue(undefined)
+      signOut: vi.fn().mockReturnValue(pendingSignOut)
     };
     render(
       <App
@@ -2972,6 +2974,11 @@ describe("Clinic Case Manager web app", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     expect(await screen.findByRole("heading", { name: "CaseProof evidence test" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "You are signed out" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in to the test" })).toBeDisabled();
+    await act(async () => rejectSignOut(new Error("Fictional provider failure")));
+    expect(screen.getByText("Your identity provider may still have you signed in.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in to the test" })).toBeEnabled();
     expect(screen.queryByText("Clinic Case Manager")).not.toBeInTheDocument();
     expect(oidcHandlers.signOut).toHaveBeenCalledTimes(1);
   });

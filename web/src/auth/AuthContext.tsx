@@ -2,14 +2,16 @@ import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRe
 import { flushSync } from "react-dom";
 import { webConfig } from "../config";
 import { outboxScopeKey } from "../offline/outboxScope";
-import { createSignOutChannel } from "./signOutChannel";
+import { POST_LOGOUT_REDIRECT_KEY } from "./postLogoutRedirect";
+import { createSignOutChannel, recordSignOut, restoreWindowElapsed, signedOutAt } from "./signOutChannel";
 import type { OidcSignOutRequest } from "./oidc";
 import type { Role, Session, WebAuthMode } from "../types";
 
 export type SessionLockReason = "deadline" | "backend-rejected" | "different-account" | "oidc-session-lost";
 
 type SessionStatus = "checking" | "restoring" | "active" | "locked";
-type SignOutStatus = "signed-out" | "signing-out" | "provider-session-may-persist";
+export type SignOutStatus = "signed-out" | "signing-out" | "provider-session-may-persist";
+type StoredSession = Session & { signedInAt?: number };
 
 export const AUTH_RETURN_PATH_KEY = "ccm.auth.return-path";
 
@@ -38,10 +40,10 @@ function storageKey(authMode: WebAuthMode): string {
   return `clinic-case-manager-web-${authMode}-session`;
 }
 
-function loadStoredSession(authMode: WebAuthMode): Session | null {
+function loadStoredSession(authMode: WebAuthMode): StoredSession | null {
   try {
     const raw = storageFor(authMode).getItem(storageKey(authMode));
-    return raw ? (JSON.parse(raw) as Session) : null;
+    return raw ? (JSON.parse(raw) as StoredSession) : null;
   } catch {
     return null;
   }
@@ -51,11 +53,18 @@ function sessionScope(session: Session, authMode: WebAuthMode): string {
   return outboxScopeKey(webConfig.apiBaseUrl, session.authMode ?? authMode, session.userId);
 }
 
+function cannotRestore(session: StoredSession, authMode: WebAuthMode): boolean {
+  const at = session.signedInAt ?? 0;
+  return at <= signedOutAt(sessionScope(session, authMode)) || restoreWindowElapsed(at);
+}
+
 function postLogoutStatus(authMode: WebAuthMode): SignOutStatus | null {
   if (authMode !== "oidc") return null;
   const current = new URL(window.location.href);
   try {
-    const redirect = new URL(webConfig.oidc.postLogoutRedirectUri, current.origin);
+    const pending = window.sessionStorage.getItem(POST_LOGOUT_REDIRECT_KEY);
+    if (!pending) return null;
+    const redirect = new URL(pending, current.origin);
     if (redirect.origin !== current.origin || redirect.pathname !== current.pathname) return null;
     return current.searchParams.has("error") ? "provider-session-may-persist" : "signed-out";
   } catch {
@@ -100,14 +109,19 @@ export function AuthProvider({
   authMode: WebAuthMode;
   onOidcLogout?: (request: OidcSignOutRequest) => Promise<void>;
 }) {
-  const [signOutStatus, setSignOutStatus] = useState(() => postLogoutStatus(authMode));
+  const [providerReturn] = useState(() => postLogoutStatus(authMode));
+  const [signOutStatus, setSignOutStatus] = useState(providerReturn);
+  const [restored] = useState(() => {
+    const stored = !providerReturn && !initialSession ? loadStoredSession(authMode) : null;
+    const rejected = stored !== null && cannotRestore(stored, authMode);
+    return { stored: rejected ? null : stored, rejected };
+  });
   const [signedIn, setSignedIn] = useState(() => {
-    if (signOutStatus) return null;
+    if (providerReturn) return null;
     if (initialSession) return startSession(initialSession);
 
-    const stored = loadStoredSession(authMode);
     // Persisted credentials are only a candidate until this mount verifies them.
-    return stored ? startSession({ ...stored, backendVerified: false }, true) : null;
+    return restored.stored ? startSession({ ...restored.stored, backendVerified: false }, true) : null;
   });
   const session = signedIn?.session ?? null;
   const status = signedIn?.status ?? "signed-out";
@@ -115,6 +129,7 @@ export function AuthProvider({
   const activeCredentials = useRef(credentials);
   // A lock revokes request credentials while retaining the account for sign-out.
   const account = useRef(session);
+  const signedInAt = useRef(restored.stored?.signedInAt ?? 0);
   const signOutAttempt = useRef(0);
   const channel = useRef<ReturnType<typeof createSignOutChannel> | null>(null);
   const getSession = useCallback(() => credentials?.current ?? null, [credentials]);
@@ -124,10 +139,12 @@ export function AuthProvider({
     activeCredentials.current = undefined;
   }, []);
 
-  const removeStoredSession = useCallback((previous: Session) => {
+  const removeStoredSession = useCallback((previous: Session, cutoff = signedInAt.current) => {
     const stored = loadStoredSession(authMode);
     // Token-mode tabs share localStorage. Another account may have signed in there.
-    if (!stored || sessionScope(stored, authMode) === sessionScope(previous, authMode)) {
+    if (!stored || (
+      sessionScope(stored, authMode) === sessionScope(previous, authMode) && (stored.signedInAt ?? 0) <= cutoff
+    )) {
       try {
         storageFor(authMode).removeItem(storageKey(authMode));
       } catch {
@@ -136,23 +153,30 @@ export function AuthProvider({
     }
   }, [authMode]);
 
-  const clearDeskSession = useCallback((previous: Session) => {
+  const clearDeskSession = useCallback((previous: Session, cutoff?: number) => {
     revokeCredentials();
     account.current = null;
     setSignedIn(null);
-    removeStoredSession(previous);
+    removeStoredSession(previous, cutoff);
   }, [removeStoredSession, revokeCredentials]);
 
-  const finishSignOut = useCallback((previous: Session, initiatedHere: boolean) => {
+  const finishSignOut = useCallback((previous: Session, peerSignOutAt?: number) => {
+    const initiatedHere = peerSignOutAt === undefined;
     const attempt = ++signOutAttempt.current;
     const scope = sessionScope(previous, authMode);
-    // Remove the dirty form's beforeunload guard before the browser navigates.
-    flushSync(() => {
-      clearDeskSession(previous);
+    const at = peerSignOutAt ?? Math.max(Date.now(), signedInAt.current, signedOutAt(scope) + 1);
+    const clear = () => {
+      clearDeskSession(previous, at);
       clearReturnPath();
       setSignOutStatus(initiatedHere && authMode === "oidc" ? "signing-out" : "signed-out");
-    });
-    if (initiatedHere) channel.current?.publish(scope);
+    };
+    // Remove the dirty form's beforeunload guard before the browser navigates.
+    if (initiatedHere) flushSync(clear);
+    else clear();
+    if (initiatedHere) {
+      recordSignOut(scope, at);
+      channel.current?.publish(scope, at);
+    }
     if (authMode === "oidc") {
       void (async () => {
         try {
@@ -168,24 +192,45 @@ export function AuthProvider({
   }, [authMode, clearDeskSession, onOidcLogout]);
 
   useLayoutEffect(() => {
-    if (!postLogoutStatus(authMode)) return;
+    if (!providerReturn && !restored.rejected) return;
     try {
-      storageFor(authMode).removeItem(storageKey(authMode));
+      if (providerReturn) window.sessionStorage.removeItem(POST_LOGOUT_REDIRECT_KEY);
+      const stored = loadStoredSession(authMode);
+      if (providerReturn || (stored && cannotRestore(stored, authMode))) {
+        storageFor(authMode).removeItem(storageKey(authMode));
+      }
     } catch {
       // The post-logout screen never restores a session.
     }
     clearReturnPath();
-  }, [authMode]);
+  }, [authMode, providerReturn, restored.rejected]);
 
   useLayoutEffect(() => {
-    const listener = createSignOutChannel((scope) => {
+    const listener = createSignOutChannel((scope, at) => {
       const current = account.current;
-      if (current && sessionScope(current, authMode) === scope) finishSignOut(current, false);
+      if (current && signedInAt.current <= at && sessionScope(current, authMode) === scope) {
+        finishSignOut(current, at);
+      }
     });
+    const checkForMissedSignOut = (event: Event) => {
+      const current = account.current;
+      if (!current) return;
+      const at = signedOutAt(sessionScope(current, authMode));
+      const resumedFromCache = event.type === "pageshow" && (event as PageTransitionEvent).persisted;
+      if (resumedFromCache && restoreWindowElapsed(signedInAt.current)) {
+        finishSignOut(current, signedInAt.current);
+      } else if (signedInAt.current <= at) {
+        finishSignOut(current, at);
+      }
+    };
     channel.current = listener;
+    window.addEventListener("pageshow", checkForMissedSignOut);
+    document.addEventListener("visibilitychange", checkForMissedSignOut);
     return () => {
       listener.close();
       channel.current = null;
+      window.removeEventListener("pageshow", checkForMissedSignOut);
+      document.removeEventListener("visibilitychange", checkForMissedSignOut);
     };
   }, [authMode, finishSignOut]);
 
@@ -199,11 +244,13 @@ export function AuthProvider({
         const nextSignIn = startSession(next, restore);
         activeCredentials.current = nextSignIn.credentials;
         account.current = next;
+        // Keep the marker for old tabs. Only this fresh sign-in supersedes it.
+        signedInAt.current = Math.max(Date.now(), signedOutAt(sessionScope(next, authMode)) + 1);
         signOutAttempt.current += 1;
         if (signOutStatus) clearReturnPath();
         setSignOutStatus(null);
         setSignedIn(nextSignIn);
-        storageFor(authMode).setItem(storageKey(authMode), JSON.stringify(next));
+        storageFor(authMode).setItem(storageKey(authMode), JSON.stringify({ ...next, signedInAt: signedInAt.current }));
       },
       lockReason: signedIn?.lockReason ?? null,
       lockSession(expected, reason) {
@@ -222,15 +269,25 @@ export function AuthProvider({
       },
       signOut() {
         const previous = account.current;
-        if (previous) finishSignOut(previous, true);
+        if (previous) finishSignOut(previous);
       },
       signOutStatus,
       updateSession(next) {
         if (!credentials || credentials !== activeCredentials.current) return;
+        const previous = account.current;
+        if (!previous) return;
+        const at = Math.max(
+          signedOutAt(sessionScope(previous, authMode)),
+          signedOutAt(sessionScope(next, authMode))
+        );
+        if (signedInAt.current <= at) {
+          finishSignOut(previous, at);
+          return;
+        }
         credentials.current = next;
         account.current = next;
         setSignedIn({ session: next, credentials, status: "active" });
-        storageFor(authMode).setItem(storageKey(authMode), JSON.stringify(next));
+        storageFor(authMode).setItem(storageKey(authMode), JSON.stringify({ ...next, signedInAt: signedInAt.current }));
       },
       canEdit: status !== "locked" && roleAllows(session?.role, "operator"),
       canArchive: status !== "locked" && roleAllows(session?.role, "admin")

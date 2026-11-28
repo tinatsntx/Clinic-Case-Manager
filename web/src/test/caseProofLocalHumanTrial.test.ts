@@ -105,6 +105,7 @@ describe("CaseProof local human-trial browser handoff", () => {
       "/synthetic-oidc/jwks",
       "/synthetic-oidc/authorize",
       "/synthetic-oidc/authorize/complete",
+      "/synthetic-oidc/end-session",
       "/v1/me",
       "/v1/cdl-cases",
       "/v1/sync/iphone-dashboard",

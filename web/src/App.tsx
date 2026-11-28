@@ -2380,7 +2380,7 @@ function ClinicAccess({
   }
 
   if (caseProofSyntheticTesterHostEnabled) {
-    return <CaseProofTesterLoginPage onSignIn={startOidcSignIn} authError={authError} available={caseProofSyntheticVisionDemoEnabled} />;
+    return <CaseProofTesterLoginPage onSignIn={startOidcSignIn} authError={authError} available={caseProofSyntheticVisionDemoEnabled} signOutStatus={signOutStatus} />;
   }
   return <LoginPage devAuthEnabled={devAuthEnabled} authMode={authMode} onOidcSignIn={startOidcSignIn} authError={authError} />;
 }

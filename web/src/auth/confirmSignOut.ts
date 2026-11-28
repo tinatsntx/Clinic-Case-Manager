@@ -7,7 +7,7 @@ export async function confirmSignOut(
   isCurrent: () => boolean,
   signOut: () => void
 ) {
-  const queued = await outbox?.count().catch(() => knownQueued) ?? knownQueued;
+  const queued = Math.max(knownQueued, await outbox?.count().catch(() => 0) ?? 0);
   if (!isCurrent()) return;
   const warnings: string[] = [];
   if (hasDraft) warnings.push("Your unsaved case changes will be discarded.");

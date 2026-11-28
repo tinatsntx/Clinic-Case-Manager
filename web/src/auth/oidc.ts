@@ -1,5 +1,6 @@
 import { UserManager, WebStorageStateStore, type User } from "oidc-client-ts";
 import type { SessionLockReason } from "./AuthContext";
+import { POST_LOGOUT_REDIRECT_KEY } from "./postLogoutRedirect";
 import { webConfig } from "../config";
 import type { OidcIdentity, Session } from "../types";
 
@@ -122,12 +123,19 @@ export const defaultOidcHandlers: OidcHandlers = {
     }
 
     // The client discovers the endpoint and rejects when discovery has none.
-    await manager.signoutRedirect({
-      id_token_hint: user?.id_token,
-      post_logout_redirect_uri: new URL(webConfig.oidc.postLogoutRedirectUri, window.location.origin).href,
-      redirectMethod: "replace",
-      extraQueryParams: {}
-    });
+    const redirectUri = new URL(webConfig.oidc.postLogoutRedirectUri, window.location.origin).href;
+    window.sessionStorage.setItem(POST_LOGOUT_REDIRECT_KEY, redirectUri);
+    try {
+      await manager.signoutRedirect({
+        id_token_hint: user?.id_token,
+        post_logout_redirect_uri: redirectUri,
+        redirectMethod: "replace",
+        extraQueryParams: {}
+      });
+    } catch (error) {
+      window.sessionStorage.removeItem(POST_LOGOUT_REDIRECT_KEY);
+      throw error;
+    }
   },
   subscribeToRenewal(accessToken, onRenewed, onSessionLost) {
     const manager = getUserManager();

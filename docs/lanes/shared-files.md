@@ -58,6 +58,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | `.github/workflows/web-sync-ci.yml` (one WEB-10 job or steps that serve web `63862417` against the candidate API; the `clinic-version-matrix` job may gain steps but its rehearsal step stays as is) | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-10 (previous web build against the candidate API) | 2026-11-28T20:30:00Z | 2026-11-28 (pushed with the WEB-10 series) |
 | CaseProof-lane file `web/scripts/caseproof-synthetic-staging-browser-smoke.mjs` and `web/scripts/caseproof-dental-evidence-ui-smoke.mjs` (every storage snapshot drops only the desk idle-activity key `ccm.auth.idle:*`, and only when its value is exactly the two timestamps; plus `404 /v1/settings/clinic` as an expected feature-off response in the staging smoke and `/v1/settings/clinic` in the local human-trial read allowlist and its test; no other check weakened; Eddie informed through Tina) | Integration owner (CI fix after WEB-05 broke the rehearsal at "operator onboarding continuation") | 2026-11-28T08:40:00Z | 2026-11-28 (pushed) |
 | `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-09b | 2026-11-28T10:41:22Z | 2026-11-28 (pushed with the WEB-09b series) |
+| `docs/web-sync/device-owned-records-sync-contracts.md` (Stage 2 Version-Checked Pushes capability preflight) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-27 | 2026-11-28T13:34:59Z | |
 
 ## Migration numbers
 

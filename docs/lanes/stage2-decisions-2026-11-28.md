@@ -61,7 +61,13 @@ Some items cannot be decided here because they need Tina's accounts, money, devi
 - **Alert channel:** email and SMS to both.
 - Client IPs in Render logs are accepted.
 - The failure drill runs only on synthetic staging and in CI, never on the practice copy (see the support runbook).
-- **Health check:** the rehearsal blueprint switches to `healthCheckPath: /ready` now. The production blueprint switches only after a rehearsal deploy shows migrate-then-deploy and rollback stay healthy.
+- **Health check:** approved to switch to `healthCheckPath: /ready`, in the runbook's order:
+  1. deploy a `/ready`-capable backend to rehearsal while it still uses `/health`;
+  2. switch the rehearsal blueprint;
+  3. verify a migrate-then-deploy and a rollback stay healthy;
+  4. only then switch the production blueprint.
+
+  The blueprint is not edited ahead of the deploy, because an older backend would answer `/ready` with 404 and be marked unhealthy.
 - *Action for Tina:* create the uptime-monitor account. It is a free tier, and it sends no patient data.
 
 ## Shared settings and data scope
@@ -132,4 +138,4 @@ Some items cannot be decided here because they need Tina's accounts, money, devi
 | Backend | BE-13 (migration 048), BE-04 (contract), BE-05/06 (clinic settings), BE-08–10 (version-checked device records), BE-23 (staff–doctor link). BE-24 needs no per-doctor policy beyond the role check (D13) |
 | Web | WEB-04b (durable per-user drafts), WEB-05 (10-minute idle lock), WEB-06 (complete sign-out, after BE-07), writes-paused banner (D10), WEB-08 (after BE-06), WEB-14 (after BE-23) |
 | iPhone | IP-03 (identity on every change), IP-04 (app lock on by default), IP-11a/11b (hide engineering screens, first-run setup), IP-05b (encrypted backup), IP-06 (after BE-06) |
-| Deploy | Rehearsal blueprint `healthCheckPath: /ready`. The production blueprint changes only after rehearsal |
+| Deploy | `healthCheckPath: /ready` in the rehearsal blueprint at the next rehearsal deploy (after a `/ready`-capable backend is running), then production after rehearsal |

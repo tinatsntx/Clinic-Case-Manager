@@ -541,11 +541,10 @@ describe("CaseFormPage scan-and-fill behaviour", () => {
   beforeEach(() => {
     mockCreate = vi.fn().mockReturnValue("blob:synthetic/fake-url");
     mockRevoke = vi.fn();
-    vi.stubGlobal("URL", {
-      ...URL,
+    vi.stubGlobal("URL", Object.assign(class extends URL {}, {
       createObjectURL: mockCreate,
       revokeObjectURL: mockRevoke
-    });
+    }));
     vi.stubGlobal("createImageBitmap", vi.fn().mockResolvedValue({
       width: 200,
       height: 100,

@@ -56,6 +56,35 @@ async function loadBrowser(): Promise<BrowserModule> {
   return import("../../scripts/caseproof-hosted-human-trial.mjs") as Promise<BrowserModule>;
 }
 
+it("refreshes the hosted owner in a fresh guarded tab without navigating the old tab to the provider", async () => {
+  // @ts-expect-error importing the Node-only browser runner for the refresh regression test
+  const { refreshOwnerSession } = await import("../../scripts/caseproof-local-human-trial.mjs");
+  const waitFor = vi.fn().mockResolvedValue(undefined);
+  const freshPage = {
+    getByRole: vi.fn().mockReturnValue({ waitFor }),
+    setDefaultTimeout: vi.fn(),
+    setDefaultNavigationTimeout: vi.fn(),
+    close: vi.fn().mockResolvedValue(undefined)
+  };
+  const guardedContext = { newPage: vi.fn().mockResolvedValue(freshPage) };
+  const oldPage = {
+    context: () => guardedContext,
+    close: vi.fn().mockResolvedValue(undefined),
+    getByRole: vi.fn(() => { throw new Error("Old page should not initiate sign-out"); }),
+    waitForResponse: vi.fn()
+  };
+  const authenticatePage = vi.fn().mockResolvedValue("fictional-owner");
+  await expect(refreshOwnerSession(oldPage, webOrigin, backendOrigin, windowExpiresAt, authenticatePage))
+    .resolves.toEqual({ page: freshPage, actorId: "fictional-owner" });
+
+  expect(guardedContext.newPage).toHaveBeenCalledOnce();
+  expect(authenticatePage).toHaveBeenCalledExactlyOnceWith(freshPage, "operator", undefined);
+  expect(freshPage.getByRole).toHaveBeenCalledWith("button", { name: "CaseProof", exact: true });
+  expect(waitFor).toHaveBeenCalledWith(expect.objectContaining({ state: "visible" }));
+  expect(oldPage.close).toHaveBeenCalledAfter(waitFor);
+  expect(oldPage.waitForResponse).not.toHaveBeenCalled();
+});
+
 function safeEnv(overrides: Record<string, string | undefined> = {}) {
   return {
     NODE_ENV: "staging",

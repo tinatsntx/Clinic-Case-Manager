@@ -1,6 +1,6 @@
 import { UserManager, WebStorageStateStore, type User } from "oidc-client-ts";
 import type { SessionLockReason } from "./AuthContext";
-import { POST_LOGOUT_REDIRECT_KEY } from "./postLogoutRedirect";
+import { clearPostLogoutRedirect, POST_LOGOUT_REDIRECT_KEY } from "./postLogoutRedirect";
 import { webConfig } from "../config";
 import type { OidcIdentity, Session } from "../types";
 
@@ -16,6 +16,7 @@ export interface OidcLoginResult {
 export interface OidcSignOutRequest {
   session: Session;
   endProviderSession: boolean;
+  signOutCouldNotBeSaved?: boolean;
 }
 
 export interface OidcHandlers {
@@ -34,21 +35,22 @@ export interface OidcHandlers {
 let userManager: UserManager | null = null;
 const recoveredIdentities = new WeakMap<Session, OidcIdentity>();
 
-function getUserManager(): UserManager {
-  if (userManager) {
-    return userManager;
-  }
-  userManager = new UserManager({
+function createUserManager(stateStore?: WebStorageStateStore): UserManager {
+  return new UserManager({
     authority: webConfig.oidc.authority,
     client_id: webConfig.oidc.clientId,
     redirect_uri: webConfig.oidc.redirectUri,
     response_type: "code",
     automaticSilentRenew: false,
     scope: webConfig.oidc.scope,
+    stateStore,
     userStore: new WebStorageStateStore({ store: window.sessionStorage }),
     extraQueryParams: webConfig.oidc.audience ? { audience: webConfig.oidc.audience } : undefined
   });
-  return userManager;
+}
+
+function getUserManager(): UserManager {
+  return userManager ??= createUserManager();
 }
 
 function identityFromUser(user: User): OidcIdentity | undefined {
@@ -68,6 +70,7 @@ function resultFromUser(user: User): OidcLoginResult {
 
 export const defaultOidcHandlers: OidcHandlers = {
   async signIn() {
+    clearPostLogoutRedirect();
     await getUserManager().signinRedirect();
   },
   async reauthenticate(previous, allowAccountSwitch) {
@@ -100,7 +103,9 @@ export const defaultOidcHandlers: OidcHandlers = {
     return user && resultFromUser(user);
   },
   async signOut(request) {
-    const manager = getUserManager();
+    // A rejected restore can need user cleanup before any manager exists and
+    // with localStorage unavailable. Sign-out needs only this tab's storage.
+    const manager = userManager ?? createUserManager(new WebStorageStateStore({ store: window.sessionStorage }));
     manager.stopSilentRenew();
     if (!request?.endProviderSession) {
       await manager.removeUser();
@@ -124,7 +129,11 @@ export const defaultOidcHandlers: OidcHandlers = {
 
     // The client discovers the endpoint and rejects when discovery has none.
     const redirectUri = new URL(webConfig.oidc.postLogoutRedirectUri, window.location.origin).href;
-    window.sessionStorage.setItem(POST_LOGOUT_REDIRECT_KEY, redirectUri);
+    window.sessionStorage.setItem(POST_LOGOUT_REDIRECT_KEY, JSON.stringify({
+      redirectUri,
+      recordedAt: Date.now(),
+      signOutCouldNotBeSaved: request.signOutCouldNotBeSaved
+    }));
     try {
       await manager.signoutRedirect({
         id_token_hint: user?.id_token,
@@ -133,7 +142,7 @@ export const defaultOidcHandlers: OidcHandlers = {
         extraQueryParams: {}
       });
     } catch (error) {
-      window.sessionStorage.removeItem(POST_LOGOUT_REDIRECT_KEY);
+      clearPostLogoutRedirect();
       throw error;
     }
   },

@@ -108,6 +108,9 @@ export function LoginPage({
             {signOutStatus === "provider-session-may-persist" ? (
               <p>Your identity provider may still have you signed in.</p>
             ) : null}
+            {signOutStatus === "other-tabs-may-stay-signed-in" ? (
+              <p>Sign-out could not be saved. Other tabs may still have you signed in.</p>
+            ) : null}
           </div>
         ) : null}
         {authError ? <div className="error-banner">{authError}</div> : null}
@@ -146,6 +149,7 @@ export function LoginPage({
             ) : null}
             <button
               className="primary-button"
+              disabled={signOutStatus === "signing-out"}
               onClick={() =>
                 (onSessionSubmit ?? login)({
                   userId: tokenModeIsDev ? userId : "server-configured",

@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AUTH_RETURN_PATH_KEY, AuthProvider, useAuth } from "../auth/AuthContext";
 import { confirmSignOut } from "../auth/confirmSignOut";
 import { defaultOidcHandlers, type OidcHandlers } from "../auth/oidc";
-import { POST_LOGOUT_REDIRECT_KEY } from "../auth/postLogoutRedirect";
-import { recordSignOut, RESTORED_SESSION_MAX_AGE_MS, signedOutAt } from "../auth/signOutChannel";
+import { POST_LOGOUT_REDIRECT_KEY, POST_LOGOUT_REDIRECT_MAX_AGE_MS } from "../auth/postLogoutRedirect";
+import { recordSignOut, RESTORED_SESSION_MAX_AGE_MS, signOutGeneration } from "../auth/signOutChannel";
 import { webConfig } from "../config";
 import { outboxScopeKey } from "../offline/outboxScope";
 import { LoginPage } from "../pages/LoginPage";
@@ -46,13 +46,14 @@ const firstAccount: Session = {
 };
 
 function Desk({ capture }: { capture?: (read: () => Session | null) => void }) {
-  const { session, getSession, signOut, lockSession } = useAuth();
+  const { session, getSession, signOut, lockSession, updateSession } = useAuth();
   useEffect(() => { capture?.(getSession); }, [capture, getSession]);
   if (session) {
     return <>
       <p>{session.userId}</p>
       <button onClick={signOut}>Sign out</button>
       <button onClick={() => lockSession(session, "deadline")}>Lock desk</button>
+      <button onClick={() => updateSession({ ...session, accessToken: "fictional-renewal" })}>Renew</button>
     </>;
   }
   return <LoginPage authMode="oidc" devAuthEnabled={false} onOidcSignIn={async () => {}} />;
@@ -127,7 +128,9 @@ describe("clinic desk sign-out", () => {
         expect(sessionStorage.getItem(AUTH_RETURN_PATH_KEY)).toBeNull();
         expect(window.location.pathname + window.location.search).toBe("/");
         expect(await manager.getUser()).toBeNull();
-        expect(sessionStorage.getItem(POST_LOGOUT_REDIRECT_KEY)).toBe(redirectUri);
+        expect(JSON.parse(sessionStorage.getItem(POST_LOGOUT_REDIRECT_KEY)!)).toMatchObject({
+          redirectUri, recordedAt: expect.any(Number)
+        });
         return { url };
       });
 
@@ -177,7 +180,9 @@ describe("clinic desk sign-out", () => {
 
   it("consumes the provider return marker once, including under Strict Mode", () => {
     window.history.replaceState({}, "", "/signed-out");
-    sessionStorage.setItem(POST_LOGOUT_REDIRECT_KEY, window.location.origin + "/signed-out");
+    sessionStorage.setItem(POST_LOGOUT_REDIRECT_KEY, JSON.stringify({
+      redirectUri: window.location.origin + "/signed-out", recordedAt: Date.now()
+    }));
     sessionStorage.setItem(sessionKey, JSON.stringify(firstAccount));
     sessionStorage.setItem(AUTH_RETURN_PATH_KEY, "/cases/fictional-case");
 
@@ -197,6 +202,39 @@ describe("clinic desk sign-out", () => {
     expect(screen.getByText(firstAccount.userId)).toBeInTheDocument();
   });
 
+  it("ignores a post-logout marker ten minutes later", () => {
+    window.history.replaceState({}, "", "/signed-out");
+    sessionStorage.setItem(POST_LOGOUT_REDIRECT_KEY, JSON.stringify({
+      redirectUri: window.location.href, recordedAt: Date.now() - POST_LOGOUT_REDIRECT_MAX_AGE_MS
+    }));
+    sessionStorage.setItem(sessionKey, JSON.stringify(firstAccount));
+    render(<AuthProvider authMode="oidc"><Desk /></AuthProvider>);
+    expect(screen.getByText(firstAccount.userId)).toBeInTheDocument();
+  });
+
+  it("clears a pending post-logout marker when starting a new provider sign-in", async () => {
+    sessionStorage.setItem(POST_LOGOUT_REDIRECT_KEY, JSON.stringify({
+      redirectUri: window.location.origin + "/signed-out", recordedAt: Date.now()
+    }));
+    vi.spyOn(UserManager.prototype, "signinRedirect").mockImplementation(async () => {
+      expect(sessionStorage.getItem(POST_LOGOUT_REDIRECT_KEY)).toBeNull();
+    });
+    await defaultOidcHandlers.signIn();
+  });
+
+  it("removes the tab's OIDC user after a rejected restore without calling the provider", async () => {
+    await installOidcUser();
+    const oidcUserKey = `oidc.user:${issuer}:synthetic-desk`;
+    expect(sessionStorage.getItem(oidcUserKey)).not.toBeNull();
+    await recordSignOut(outboxScopeKey(webConfig.apiBaseUrl, "oidc", firstAccount.userId));
+    sessionStorage.setItem(sessionKey, JSON.stringify(firstAccount));
+    render(<AuthProvider authMode="oidc" onOidcLogout={defaultOidcHandlers.signOut}><Desk /></AuthProvider>);
+    expect(screen.queryByText(firstAccount.userId)).not.toBeInTheDocument();
+    expect(sessionStorage.getItem(sessionKey)).toBeNull();
+    await waitFor(() => expect(sessionStorage.getItem(oidcUserKey)).toBeNull());
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
   it.each(["oidc", "token", "dev"] as const)("blocks an older %s session on restore while allowing a new sign-in", async (mode) => {
     const authMode = mode === "oidc" ? "oidc" : "token";
     const storage = mode === "oidc" ? sessionStorage : localStorage;
@@ -210,10 +248,10 @@ describe("clinic desk sign-out", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled());
     original.unmount();
-    expect(localStorage.getItem(`ccm.auth.signed-out:${scope}`)).toBe(String(at));
+    expect(signOutGeneration(scope)).toBe(1);
 
-    for (const signedInAt of [undefined, at - 1, at]) {
-      storage.setItem(key, JSON.stringify({ ...account, signedInAt }));
+    for (const signOutGeneration of [undefined, 0]) {
+      storage.setItem(key, JSON.stringify({ ...account, signedInAt: at, signOutGeneration }));
       const restored = render(<AuthProvider authMode={authMode}><Desk /></AuthProvider>);
       expect(screen.queryByText(account.userId)).not.toBeInTheDocument();
       expect(storage.getItem(key)).toBeNull();
@@ -225,18 +263,22 @@ describe("clinic desk sign-out", () => {
       return session ? <p>{session.userId}</p> : <button onClick={() => login(account)}>New sign-in</button>;
     }
     const fresh = render(<AuthProvider authMode={authMode}><SignIn /></AuthProvider>);
+    vi.mocked(Date.now).mockReturnValue(at - 60_000);
+    sessionStorage.setItem(POST_LOGOUT_REDIRECT_KEY, "fictional-stale-marker");
     fireEvent.click(screen.getByRole("button", { name: "New sign-in" }));
     expect(screen.getByText(account.userId)).toBeInTheDocument();
-    expect(JSON.parse(storage.getItem(key)!).signedInAt).toBeGreaterThan(at);
-    expect(localStorage.getItem(`ccm.auth.signed-out:${scope}`)).toBe(String(at));
+    expect(JSON.parse(storage.getItem(key)!)).toMatchObject({ signedInAt: at - 60_000, signOutGeneration: 1 });
+    expect(signOutGeneration(scope)).toBe(1);
+    if (mode === "oidc") expect(sessionStorage.getItem(POST_LOGOUT_REDIRECT_KEY)).toBeNull();
     fresh.unmount();
     render(<AuthProvider authMode={authMode}><Desk /></AuthProvider>);
     expect(screen.getByText(account.userId)).toBeInTheDocument();
   });
 
-  it("restores a different account despite an existing sign-out marker", () => {
+  it("restores a different account despite a legacy timestamp marker", () => {
     const at = Date.now();
-    recordSignOut(outboxScopeKey(webConfig.apiBaseUrl, "oidc", firstAccount.userId), at);
+    const scope = outboxScopeKey(webConfig.apiBaseUrl, "oidc", firstAccount.userId);
+    localStorage.setItem(`ccm.auth.signed-out:${scope}`, String(at));
     const other = { ...firstAccount, userId: "synthetic-staff-b", signedInAt: at - 1 };
     sessionStorage.setItem(sessionKey, JSON.stringify(other));
     const restored = render(<AuthProvider authMode="oidc"><Desk /></AuthProvider>);
@@ -249,22 +291,24 @@ describe("clinic desk sign-out", () => {
     blocked.unmount();
   });
 
-  it("prunes expired markers without reviving their old desk sessions or signing out a different account", () => {
+  it("prunes expired marker timestamps and retains the generation even after a backward clock step", async () => {
     const now = Date.now();
     const old = now - RESTORED_SESSION_MAX_AGE_MS;
     const scope = outboxScopeKey(webConfig.apiBaseUrl, "oidc", firstAccount.userId);
-    vi.spyOn(Date, "now").mockReturnValueOnce(old);
-    recordSignOut(scope, old);
-    recordSignOut("fictional-other-scope", now);
-    expect(signedOutAt(scope)).toBe(-1);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(old);
+    await recordSignOut(scope);
+    clock.mockReturnValue(now);
+    await recordSignOut("fictional-other-scope");
+    expect(JSON.parse(localStorage.getItem(`ccm.auth.signed-out:${scope}`)!)).toEqual({ generation: 1 });
 
-    for (const signedInAt of [undefined, old - 1]) {
-      sessionStorage.setItem(sessionKey, JSON.stringify({ ...firstAccount, signedInAt }));
+    clock.mockReturnValue(old - 5_000);
+    for (const signOutGeneration of [undefined, 0]) {
+      sessionStorage.setItem(sessionKey, JSON.stringify({ ...firstAccount, signedInAt: old, signOutGeneration }));
       const restored = render(<AuthProvider authMode="oidc"><Desk /></AuthProvider>);
       expect(screen.queryByText(firstAccount.userId)).not.toBeInTheDocument();
       restored.unmount();
     }
-    const other = { ...firstAccount, userId: "synthetic-staff-b", signedInAt: now - 1 };
+    const other = { ...firstAccount, userId: "synthetic-staff-b", signedInAt: old - 1 };
     sessionStorage.setItem(sessionKey, JSON.stringify(other));
     render(<AuthProvider authMode="oidc"><Desk /></AuthProvider>);
     expect(screen.getByText(other.userId)).toBeInTheDocument();
@@ -282,7 +326,7 @@ describe("clinic desk sign-out", () => {
       </>;
     }
     const at = Date.now() - 5_000;
-    sessionStorage.setItem(sessionKey, JSON.stringify({ ...firstAccount, signedInAt: at }));
+    sessionStorage.setItem(sessionKey, JSON.stringify({ ...firstAccount, signedInAt: at, signOutGeneration: 0 }));
     render(<AuthProvider authMode="oidc"><RenewingDesk /></AuthProvider>);
     fireEvent.change(screen.getByRole("textbox", { name: "Draft" }), { target: { value: "Fictional draft" } });
     fireEvent.click(screen.getByRole("button", { name: "Renew" }));
@@ -290,8 +334,58 @@ describe("clinic desk sign-out", () => {
     expect(screen.getByRole("textbox", { name: "Draft" })).toHaveValue("Fictional draft");
     expect(JSON.parse(sessionStorage.getItem(sessionKey)!)).toMatchObject({
       signedInAt: at,
+      signOutGeneration: 0,
       accessToken: "renewed-fictional-token"
     });
+  });
+
+  it("still limits restore age to 30 days with no sign-out marker", () => {
+    const signedInAt = Date.now() - RESTORED_SESSION_MAX_AGE_MS;
+    sessionStorage.setItem(sessionKey, JSON.stringify({ ...firstAccount, signedInAt, signOutGeneration: 0 }));
+    render(<AuthProvider authMode="oidc"><Desk /></AuthProvider>);
+    expect(screen.queryByText(firstAccount.userId)).not.toBeInTheDocument();
+  });
+
+  it.each(["visibilitychange", "pageshow", "renewal"] as const)("rejects a missed sign-out on %s despite a backward clock step", async (trigger) => {
+    let readCredentials: (() => Session | null) | undefined;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    render(<AuthProvider authMode="oidc" initialSession={firstAccount}><Desk capture={read => { readCredentials = read; }} /></AuthProvider>);
+    clock.mockReturnValue(Date.now() - 60_000);
+    await recordSignOut(outboxScopeKey(webConfig.apiBaseUrl, "oidc", firstAccount.userId));
+    expect(readCredentials?.()).toBeNull();
+
+    if (trigger === "renewal") fireEvent.click(screen.getByRole("button", { name: "Renew" }));
+    else act(() => (trigger === "pageshow" ? window : document).dispatchEvent(new Event(trigger)));
+    expect(screen.getByRole("heading", { name: "You are signed out" })).toBeInTheDocument();
+  });
+
+  it("fails closed and clears the OIDC user when localStorage cannot be read on a fresh mount", async () => {
+    await installOidcUser();
+    const oidcUserKey = `oidc.user:${issuer}:synthetic-desk`;
+    expect(sessionStorage.getItem(oidcUserKey)).not.toBeNull();
+    vi.resetModules();
+    const { defaultOidcHandlers: freshHandlers } = await import("../auth/oidc");
+    sessionStorage.setItem(sessionKey, JSON.stringify(firstAccount));
+    vi.spyOn(window, "localStorage", "get").mockImplementation(() => { throw new Error("Storage blocked"); });
+    render(<AuthProvider authMode="oidc" onOidcLogout={freshHandlers.signOut}><Desk /></AuthProvider>);
+    expect(screen.queryByText(firstAccount.userId)).not.toBeInTheDocument();
+    expect(sessionStorage.getItem(sessionKey)).toBeNull();
+    await waitFor(() => expect(sessionStorage.getItem(oidcUserKey)).toBeNull());
+  });
+
+  it("warns if the generation cannot be saved and still signs out locally", async () => {
+    const request = vi.fn<OidcHandlers["signOut"]>().mockResolvedValue(undefined);
+    const setItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+      if (this === localStorage) throw new Error("Storage blocked");
+      setItem.call(this, key, value);
+    });
+    sessionStorage.setItem(sessionKey, JSON.stringify(firstAccount));
+    render(<AuthProvider authMode="oidc" initialSession={firstAccount} onOidcLogout={request}><Desk /></AuthProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByText(/Sign-out could not be saved/)).toBeInTheDocument();
+    expect(sessionStorage.getItem(sessionKey)).toBeNull();
+    expect(request).toHaveBeenCalledWith({ session: firstAccount, endProviderSession: true, signOutCouldNotBeSaved: true });
   });
 
   it("warns about the known legacy queue when the v2 queue is empty", async () => {
@@ -340,5 +434,21 @@ describe("clinic desk sign-out", () => {
     expect(peerRequest).toHaveBeenCalledTimes(2);
     expect(peerRequest).toHaveBeenCalledWith({ session: firstAccount, endProviderSession: false });
     expect(differentRequest).not.toHaveBeenCalled();
+  });
+
+  it.each(["BroadcastChannel", "storage"] as const)("honors a sign-out signal already in flight on %s after a fresh sign-in", async (transport) => {
+    const scope = outboxScopeKey(webConfig.apiBaseUrl, "oidc", firstAccount.userId);
+    const key = `ccm.auth.signed-out:${scope}`;
+    await recordSignOut(scope);
+    render(<AuthProvider authMode="oidc" initialSession={firstAccount}><Desk /></AuthProvider>);
+    expect(screen.getByText(firstAccount.userId)).toBeInTheDocument();
+    if (transport === "storage") {
+      act(() => window.dispatchEvent(new StorageEvent("storage", { key, newValue: localStorage.getItem(key), storageArea: localStorage })));
+    } else {
+      const sender = new TestChannel("ccm.auth.sign-out");
+      sender.postMessage([scope, 2]);
+      sender.close();
+    }
+    expect(await screen.findByRole("heading", { name: "You are signed out" })).toBeInTheDocument();
   });
 });

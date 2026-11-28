@@ -479,13 +479,37 @@ async function assertSyntheticSessionWindow(page, expectedHostedTrialWindowExpir
   );
 }
 
-async function refreshOwnerSession(
+async function newOwnerPage(context) {
+  const page = await context.newPage();
+  page.setDefaultTimeout(ACTION_TIMEOUT_MS);
+  page.setDefaultNavigationTimeout(ACTION_TIMEOUT_MS);
+  return page;
+}
+
+export async function refreshOwnerSession(
   page,
   webOrigin,
   backendOrigin,
   expectedHostedTrialWindowExpiresAt,
   authenticatePage
 ) {
+  if (authenticatePage) {
+    // Hosted sessions are injected per tab. Use fresh session storage inside
+    // the same guarded context without starting an external IdP logout.
+    const freshPage = await newOwnerPage(page.context());
+    try {
+      const actorId = await signIn(
+        freshPage, webOrigin, backendOrigin, "operator", undefined,
+        expectedHostedTrialWindowExpiresAt, authenticatePage
+      );
+      await page.close();
+      return { page: freshPage, actorId };
+    } catch (error) {
+      await freshPage.close().catch(() => {});
+      throw error;
+    }
+  }
+
   const signOut = await waitForVisible(
     page.getByRole("button", { name: "Sign out", exact: true })
   );
@@ -499,15 +523,15 @@ async function refreshOwnerSession(
   ]);
   await waitForVisible(page.getByRole("heading", { name: "You are signed out", exact: true }));
   await waitForEnabled(page.getByRole("button", { name: "Sign in", exact: true }));
-  return signIn(
+  await signIn(
     page,
     webOrigin,
     backendOrigin,
     "operator",
     undefined,
-    expectedHostedTrialWindowExpiresAt,
-    authenticatePage
+    expectedHostedTrialWindowExpiresAt
   );
+  return { page, actorId: undefined };
 }
 
 async function openCaseProof(page, onStage = () => undefined) {
@@ -755,9 +779,7 @@ export async function runObserverAssistedHumanTrialBrowser(
       plan.backendOrigin,
       OWNER_MUTATIONS
     );
-    ownerPage = await ownerContext.newPage();
-    ownerPage.setDefaultTimeout(ACTION_TIMEOUT_MS);
-    ownerPage.setDefaultNavigationTimeout(ACTION_TIMEOUT_MS);
+    ownerPage = await newOwnerPage(ownerContext);
 
     stage.value = "owner_sign_in";
     const ownerActorId = await signIn(
@@ -790,13 +812,15 @@ export async function runObserverAssistedHumanTrialBrowser(
       assert.equal(ownerGuard.blockedMutations, 0, "owner_unapproved_mutation_blocked");
 
       stage.value = "owner_session_refresh";
-      const refreshedOwnerActorId = await refreshOwnerSession(
+      const ownerRefresh = await refreshOwnerSession(
         ownerPage,
         plan.webOrigin,
         plan.backendOrigin,
         plan.hostedTrialWindowExpiresAt,
         authenticatePage
       );
+      ownerPage = ownerRefresh.page;
+      const refreshedOwnerActorId = ownerRefresh.actorId;
       assert.equal(ownerGuard.blockedRequests, 0, "owner_external_request_blocked");
       assert.equal(ownerGuard.blockedMutations, 0, "owner_unapproved_mutation_blocked");
 

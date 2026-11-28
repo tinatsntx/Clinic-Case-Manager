@@ -1,4 +1,5 @@
 import type { WebAuthMode } from "./types";
+import { routeFromLocation } from "./routes/routes";
 
 function authModeFromEnv(value: unknown): WebAuthMode {
   return value === "oidc" ? "oidc" : "token";
@@ -46,9 +47,11 @@ function postLogoutRedirectUriFromEnv(value: string | undefined): string {
   if (!value) return defaultPostLogoutRedirectUri;
   try {
     const origin = typeof window === "undefined" ? "http://localhost" : window.location.origin;
-    const callbackPath = new URL(redirectUri, origin).pathname;
-    const path = new URL(value, origin).pathname;
-    if (path !== "/" && path !== "/auth/callback" && path !== callbackPath) return value;
+    const callbackPath = new URL(redirectUri, origin).pathname.replace(/\/+$/u, "");
+    const target = new URL(value, origin);
+    const path = target.pathname.replace(/\/+$/u, "");
+    if (target.origin === origin && path && path !== "/auth/callback" && path !== callbackPath &&
+      routeFromLocation(path).name === "dashboard") return value;
   } catch {
     // Invalid configuration falls back to the dedicated signed-out route.
   }

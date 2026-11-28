@@ -13,7 +13,39 @@ describe("clinic settings validation", () => {
   it("accepts 1 and 90 workdays and trims bounded lab names", () => {
     expect(clinicSettingsSchema.parse(rules)).toEqual(rules);
     expect(clinicSettingsSchema.parse({ ...labs, value: ["  Fictional Lab  "] })).toEqual(labs);
-    expect(clinicSettingsSchema.safeParse({ ...labs, value: Array(100).fill("x".repeat(120)) }).success).toBe(true);
+    const distinctLabs = Array.from({ length: 100 }, (_, index) => String(index).padStart(120, "x"));
+    expect(clinicSettingsSchema.parse({ ...labs, value: distinctLabs }).value).toEqual(distinctLabs);
+  });
+
+  it("normalizes arbitrary case types and accepts the entry and key length limits", () => {
+    const longestKey = "x".repeat(80);
+    const overrides = Object.fromEntries(Array.from({ length: 197 }, (_, index) => [`fixture ${index}`, 12]));
+    const value = {
+      defaultWorkdays: 90,
+      caseTypeOverrides: { ...overrides, "  Hybrid / Bar--2!!  ": 7, Unspecified: 8, [longestKey]: 9 }
+    };
+    expect(clinicSettingsSchema.parse({ section: "turnaround_rules", value })).toEqual({
+      section: "turnaround_rules",
+      value: { ...value, caseTypeOverrides: { ...overrides, "hybrid bar 2": 7, unspecified: 8, [longestKey]: 9 } }
+    });
+    expect(clinicSettingsSchema.safeParse({
+      section: "turnaround_rules",
+      value: { ...value, caseTypeOverrides: { ...value.caseTypeOverrides, extra: 10 } }
+    }).success).toBe(false);
+  });
+
+  it("trims free-text pan colors and allows no more than 500 contacts", () => {
+    const colors = Object.fromEntries(Array.from({ length: 501 }, (_, index) => [
+      `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`, "  Blue / Silver  "
+    ]));
+    expect(clinicSettingsSchema.safeParse({ section: "pan_colors", value: colors }).success).toBe(false);
+    delete colors["00000000-0000-4000-8000-000000000500"];
+    expect(clinicSettingsSchema.parse({ section: "pan_colors", value: colors }).value).toEqual(
+      Object.fromEntries(Object.keys(colors).map((id) => [id, "Blue / Silver"]))
+    );
+    const longestName = "x".repeat(40);
+    expect(clinicSettingsSchema.parse({ section: "pan_colors", value: { [contactId]: ` ${longestName} ` } }).value)
+      .toEqual({ [contactId]: longestName });
   });
 
   it("normalizes doctor contact IDs to lowercase", () => {
@@ -27,7 +59,8 @@ describe("clinic settings validation", () => {
 
   it.each([
     { ...labs, memo: "fictional memo" },
-    { ...labs, value: Array(101).fill("Fictional Lab") },
+    { ...labs, value: Array.from({ length: 101 }, (_, index) => `Fictional Lab ${index}`) },
+    { ...labs, value: ["Fictional Lab", " fictional LAB "] },
     { ...labs, value: ["x".repeat(121)] },
     { ...labs, value: ["   "] },
     { ...labs, value: ["Fictional\nLab"] },
@@ -37,11 +70,17 @@ describe("clinic settings validation", () => {
     { ...rules, value: { ...rules.value, defaultWorkdays: "90" } },
     { ...rules, value: { ...rules.value, defaultWorkdays: 1.5 } },
     { ...rules, value: { ...rules.value, caseTypeOverrides: { crown: 91 } } },
-    { ...rules, value: { ...rules.value, caseTypeOverrides: { "Fictional memo": 10 } } },
+    { ...rules, value: { ...rules.value, caseTypeOverrides: { ["x".repeat(81)]: 10 } } },
+    { ...rules, value: { ...rules.value, caseTypeOverrides: { "Custom--Type": 10, "custom type": 11 } } },
+    { ...rules, value: { ...rules.value, caseTypeOverrides: { "---": 10, unspecified: 11 } } },
+    { ...rules, value: { ...rules.value, caseTypeOverrides: JSON.parse('{"__proto__":10}') } },
     { ...rules, value: { ...rules.value, labOverrides: { "Fictional Lab": 10 } } },
     { section: "pan_colors", value: { "Fictional Doctor": "Blue" } },
     { section: "pan_colors", value: { [contactId]: "Blue", [contactId.toUpperCase()]: "Red" } },
-    { section: "pan_colors", value: { [contactId]: "Fictional color" } },
+    { section: "pan_colors", value: { [contactId]: "  " } },
+    { section: "pan_colors", value: { [contactId]: "x".repeat(41) } },
+    { section: "pan_colors", value: { [contactId]: "Blue\n" } },
+    { section: "pan_colors", value: { [contactId]: "Blue\u0085Green" } },
     { section: "pan_colors", value: JSON.parse('{"__proto__":"Blue"}') },
     { section: "diagnostics", value: {} }
   ])("rejects out-of-contract values %#", (settings) => {

@@ -4,6 +4,7 @@ import { Client, Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { runMigrations } from "../src/db/migrate";
 import { PostgresCaseStore } from "../src/db/postgres";
+import type { ClinicSettingsRecord } from "../src/db/types";
 
 const databaseUrl = process.env.CLINIC_POSTGRES_TEST_DATABASE_URL;
 const actor = { id: "synthetic-settings-admin", role: "admin" } as const;
@@ -70,22 +71,51 @@ describe.skipIf(!databaseUrl)("PostgreSQL clinic settings", () => {
       await save(["Starter Fictional Lab"], 0);
       await pool.query("TRUNCATE audit_events");
     }
-    const results = await Promise.all([
-      save(labs, base),
-      save(["Second Fictional Lab"], base)
-    ]);
-    const winners = results.filter((result) => result !== null);
-    expect(winners).toHaveLength(1);
-    expect(await store.getClinicSettings("labs")).toEqual(winners[0]);
-    expect(winners[0]).toMatchObject({ version: base + 1, updatedBy: actor.id });
+    const blocker = await pool.connect();
+    let saves: Promise<PromiseSettledResult<ClinicSettingsRecord | null>[]> | undefined;
+    try {
+      await blocker.query("BEGIN");
+      if (base === 1) {
+        await blocker.query("SELECT 1 FROM clinic_settings WHERE section = 'labs' FOR UPDATE");
+      } else {
+        await blocker.query("LOCK TABLE clinic_settings IN SHARE MODE");
+      }
+
+      saves = Promise.allSettled([save(labs, base), save(["Second Fictional Lab"], base)]);
+      await expect.poll(async () => {
+        const { rows } = await pool.query<{ waiting: number }>(`
+          SELECT count(*)::int AS waiting
+          FROM pg_stat_activity
+          WHERE datname = current_database() AND state = 'active'
+            AND wait_event_type = 'Lock' AND query LIKE 'WITH updated AS (%'
+        `);
+        return rows[0].waiting;
+      }, { timeout: 5_000 }).toBe(2);
+    } finally {
+      try {
+        await blocker.query("ROLLBACK");
+      } finally {
+        blocker.release();
+        await saves;
+      }
+    }
+
+    const results = await saves!;
+    const winner = expect.objectContaining({ version: base + 1, updatedBy: actor.id });
+    expect(results).toEqual(expect.arrayContaining([
+      { status: "fulfilled", value: winner },
+      { status: "fulfilled", value: null }
+    ]));
+    const saved = await store.getClinicSettings("labs");
+    expect(results).toContainEqual({ status: "fulfilled", value: saved });
     expect(await audits()).toEqual([expect.objectContaining({
       actorId: actor.id,
       role: actor.role,
       sourceClient: "web",
-      timestamp: winners[0].updatedAt,
+      timestamp: saved.updatedAt,
       changedFields: ["value"]
     })]);
-  });
+  }, 20_000);
 
   it.each([0, 1])("rolls back a save from version %i when its audit insert fails", async (base) => {
     if (base === 1) await save(labs, 0);

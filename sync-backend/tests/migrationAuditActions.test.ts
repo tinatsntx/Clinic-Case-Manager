@@ -17,12 +17,26 @@ function allowedActions(sql: string): string[] {
 
 // The current canonical audit action CHECK. Every later audit action must be added in a new
 // migration that replaces this constraint and keeps every previously allowed action.
-const latestMigration = "049_clinic_settings.sql";
+const latestMigration = "050_device_record_push_audit_actions.sql";
+const settingsAuditMigration = "049_clinic_settings.sql";
 const latestAuditMigration = latestMigration;
 const archiveAuditMigration = "043_cdl_case_soft_restore_audit_action.sql";
 const previousMigration = "017_patient_task_item_web_write_audit_actions.sql";
 
-const post017AuditActions = new Set<string>(["soft_restore", "clinic_settings_update"]);
+const deviceRecordAuditActions = [
+  "patient_iphone_push",
+  "patient_iphone_conflict",
+  "task_item_iphone_push",
+  "task_item_iphone_conflict",
+  "doctor_contact_iphone_push",
+  "doctor_contact_iphone_conflict",
+  "operational_asset_iphone_push",
+  "operational_asset_iphone_conflict",
+  "doctor_contact_web_create",
+  "doctor_contact_web_update",
+  "doctor_contact_web_delete"
+];
+const post017AuditActions = new Set<string>(["soft_restore", "clinic_settings_update", ...deviceRecordAuditActions]);
 
 // Audit actions that existed before lab-work-log actions were added (migrations 002-004 era).
 // These migrations predate lab_work_log_ actions, patient/task-item web write actions, and the
@@ -65,11 +79,17 @@ describe("audit action migrations", () => {
 
   it("adds clinic_settings_update in 049 without dropping any action 043 allowed", () => {
     const previous = allowedActions(readMigration(archiveAuditMigration));
-    const latest = allowedActions(readMigration(latestAuditMigration));
+    const latest = allowedActions(readMigration(settingsAuditMigration));
     expect(latest).toEqual([...previous, "clinic_settings_update"]);
   });
 
-  it("makes 049 the last migration that redefines the audit action constraint", () => {
+  it("adds all Stage 2 device-record actions in 050 without dropping any 049 action", () => {
+    const previous = allowedActions(readMigration(settingsAuditMigration));
+    const latest = allowedActions(readMigration(latestAuditMigration));
+    expect(latest).toEqual([...previous, ...deviceRecordAuditActions]);
+  });
+
+  it("makes 050 the last migration that redefines the audit action constraint", () => {
     const redefining = readdirSync(migrationsDir)
       .filter((file) => file.endsWith(".sql"))
       .sort()

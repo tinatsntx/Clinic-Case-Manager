@@ -243,5 +243,10 @@
     "version": 49,
     "filename": "049_clinic_settings.sql",
     "checksum_sha256": "78da95a558599cc547507f9b577b3ca37afbe1cc2404afc676019626514f8050"
+  },
+  {
+    "version": 50,
+    "filename": "050_device_record_push_audit_actions.sql",
+    "checksum_sha256": "519aceb675fa07485dbd731bdf61879e5c034255a1a9b153fc29fe6bf443920a"
   }
 ]

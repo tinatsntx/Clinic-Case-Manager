@@ -330,6 +330,32 @@ export interface TaskItemStore {
 
 import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
 
+export type DeviceRecordEnvelope = PatientEnvelope | TaskItemEnvelope | DoctorContactEnvelope | OperationalAssetEnvelope;
+export type DeviceRecordType = DeviceRecordEnvelope["recordType"];
+export type DeviceRecordConflict = NonNullable<DeviceRecordEnvelope["sync"]["conflict"]>;
+
+export type DeviceRecordPushResult =
+  | { status: "upserted" | "unchanged"; syncVersion: number }
+  | { status: "sync_conflict" | "backend_deleted" | "unknown_base_version" };
+
+export interface DeviceRecordPushStore {
+  getPatient(stableId: string): Promise<PatientEnvelope | null>;
+  getTaskItem(stableId: string): Promise<TaskItemEnvelope | null>;
+  getDoctorContact(stableId: string): Promise<DoctorContactEnvelope | null>;
+  getOperationalAsset(stableId: string): Promise<OperationalAssetEnvelope | null>;
+  applyDeviceRecordPushWrite(
+    envelope: DeviceRecordEnvelope,
+    actor: Pick<Actor, "id" | "role">
+  ): Promise<DeviceRecordPushResult>;
+  /** Returns false if the conflict's server version no longer identifies the stored row. */
+  setDeviceRecordConflict(
+    recordType: DeviceRecordType,
+    stableId: string,
+    conflict: DeviceRecordConflict,
+    actor: Pick<Actor, "id" | "role">
+  ): Promise<boolean>;
+}
+
 export interface OperationalAssetStore {
   upsertOperationalAsset(envelope: OperationalAssetEnvelope): Promise<OperationalAssetEnvelope>;
   listOperationalAssets(includeDeleted?: boolean): Promise<OperationalAssetEnvelope[]>;

@@ -55,7 +55,9 @@ const reviewedExceptions = new Map<string, string>([
   // It preserves existing feed positions and the 039 insert default.
   ["048_cdl_case_sync_xid_update_trigger.sql", "5644b26b55e617f1ef3ce4b3a42f8c8493b64e700bccf3ba974ef081a07d6c00"],
   // 049 creates a new table and expands the audit CHECK without removing old actions.
-  ["049_clinic_settings.sql", "78da95a558599cc547507f9b577b3ca37afbe1cc2404afc676019626514f8050"]
+  ["049_clinic_settings.sql", "78da95a558599cc547507f9b577b3ca37afbe1cc2404afc676019626514f8050"],
+  // 050 only expands the audit CHECK, retaining all actions used by earlier binaries.
+  ["050_device_record_push_audit_actions.sql", "519aceb675fa07485dbd731bdf61879e5c034255a1a9b153fc29fe6bf443920a"]
 ]);
 
 const name = String.raw`(?:[\p{L}_][\p{L}\p{N}_$]*|<identifier>)`;

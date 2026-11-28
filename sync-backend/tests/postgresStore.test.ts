@@ -18,7 +18,8 @@ import type { PendingReviewBatch } from "../src/validation/pendingReview";
 import type { PatientEnvelope } from "../src/validation/patient";
 import type { TaskItemEnvelope } from "../src/validation/taskItem";
 import type { OperationalAssetEnvelope } from "../src/validation/operationalAsset";
-import type { CaseArchiveTransition } from "../src/db/types";
+import type { CaseArchiveTransition, DeviceRecordConflict, DeviceRecordEnvelope, DeviceRecordPushStore } from "../src/db/types";
+import { pushActor, pushCases } from "./fixtures/deviceRecordPush";
 import type { AuditEvent, CDLCaseSyncEnvelope, IPhoneDashboardCounts, StoredIPhoneDashboardSnapshot } from "../src/types";
 
 class CapturingPool implements QueryablePool {
@@ -1400,5 +1401,107 @@ describe("audit routes with the PostgreSQL store", () => {
     } finally {
       await app.close();
     }
+  });
+});
+
+describe("device-record push stores", () => {
+  function readDeviceRecord(store: DeviceRecordPushStore, envelope: DeviceRecordEnvelope) {
+    const methods = {
+      patient: store.getPatient.bind(store),
+      taskItem: store.getTaskItem.bind(store),
+      doctorContact: store.getDoctorContact.bind(store),
+      operationalAsset: store.getOperationalAsset.bind(store)
+    };
+    return methods[envelope.recordType](envelope.sync.stableId);
+  }
+
+  function conflictFor(field: string, version: number): DeviceRecordConflict {
+    return {
+      code: "sync_conflict", conflictingFields: [field, "raw-sentinel@example.test", field],
+      serverSyncVersion: version, clientBaseSyncVersion: 0, resolutionRequired: true
+    };
+  }
+
+  it.each(pushCases)("uses one SQL statement per push or conflict on $table", async ({ envelope, table, action, field, column }) => {
+    const pool = new ScriptedPool([[{ status: "upserted", sync_version: 1, audit_rows: 1 }], [{ audit_rows: 1 }]]);
+    const store = new PostgresCaseStore("postgres://synthetic.invalid/synthetic", pool);
+    expect(await store.applyDeviceRecordPushWrite(envelope, pushActor)).toEqual({ status: "upserted", syncVersion: 1 });
+    expect(await store.setDeviceRecordConflict(envelope.recordType, envelope.sync.stableId, conflictFor(field, 1), pushActor)).toBe(true);
+    expect(pool.queries).toHaveLength(2);
+
+    const [push, conflict] = pool.queries;
+    expect(push.text).toContain(`SELECT * FROM ${table} WHERE stable_id = $1 FOR UPDATE`);
+    expect(push.text).toContain(`UPDATE ${table} AS target`);
+    expect(push.text).toContain(`${column} = i.${column}`);
+    expect(push.text).toContain("c.sync_version = $2");
+    expect(push.text).toContain("c.deleted_at IS NULL AND cardinality(c.changed_fields) > 0");
+    expect(push.text).toContain("ON CONFLICT (stable_id) DO NOTHING");
+    expect(push.text).toContain("INSERT INTO audit_events");
+    expect(push.text).toContain("changed_fields FROM saved");
+    expect(push.text).not.toContain("deleted_at =");
+    expect(push.values).toContain(`${action}_iphone_push`);
+    expect(push.values).not.toContain(envelope.sync.syncVersion);
+    expect(push.values).not.toContain(envelope.sync.updatedByUserId);
+
+    expect(conflict.text).toContain(`UPDATE ${table} SET conflict_metadata = $3::jsonb`);
+    expect(conflict.text).toContain("WHERE stable_id = $1 AND sync_version = $2");
+    expect(conflict.text).toContain("INSERT INTO audit_events");
+    expect(conflict.text).toContain("FROM conflicted");
+    expect(conflict.values).toContain(`${action}_iphone_conflict`);
+    expect(conflict.values?.at(-1)).toEqual([field]);
+    expect(JSON.stringify(conflict.values)).not.toContain("raw-sentinel");
+  });
+
+  it.each(pushCases)("enforces CAS, unchanged and conflict rules in memory for $table", async ({ envelope, field, value, action }) => {
+    const store = new MemoryCaseStore();
+    const id = envelope.sync.stableId;
+    const withBase = (baseSyncVersion: number) => ({ ...envelope, sync: { ...envelope.sync, baseSyncVersion } });
+    expect(await store.applyDeviceRecordPushWrite(withBase(1), pushActor)).toEqual({ status: "unknown_base_version" });
+    expect(await store.applyDeviceRecordPushWrite(envelope, pushActor)).toEqual({ status: "upserted", syncVersion: 1 });
+    const first = await readDeviceRecord(store, envelope);
+    expect(first?.sync).toMatchObject({ syncVersion: 1, deletedAt: null, updatedByUserId: pushActor.id, updateSource: "iphone" });
+    const audits = await store.listAuditEvents(id);
+    expect(audits).toHaveLength(1);
+
+    const stale = { ...withBase(0), record: { ...envelope.record, [field]: value } } as DeviceRecordEnvelope;
+    expect(await store.applyDeviceRecordPushWrite(stale, pushActor)).toEqual({ status: "sync_conflict" });
+    expect(await store.applyDeviceRecordPushWrite(withBase(1), pushActor)).toEqual({ status: "unchanged", syncVersion: 1 });
+    expect(await readDeviceRecord(store, envelope)).toEqual(first);
+    expect(await store.listAuditEvents(id)).toEqual(audits);
+
+    const changed = { ...stale, sync: { ...stale.sync, baseSyncVersion: 1 } };
+    expect(await store.applyDeviceRecordPushWrite(changed, pushActor)).toEqual({ status: "upserted", syncVersion: 2 });
+    const second = await readDeviceRecord(store, envelope);
+    expect(second?.record).toMatchObject({ [field]: value, createdAt: first?.record.createdAt });
+    expect(await store.listAuditEvents(id)).toContainEqual(expect.objectContaining({
+      action: `${action}_iphone_push`, actorId: pushActor.id, changedFields: [field]
+    }));
+
+    expect(await store.setDeviceRecordConflict(envelope.recordType, id, conflictFor(field, 1), pushActor)).toBe(false);
+    expect(await store.setDeviceRecordConflict(envelope.recordType, id, conflictFor(field, 2), pushActor)).toBe(true);
+    const conflicted = await readDeviceRecord(store, envelope);
+    expect(conflicted).toEqual({ ...second, sync: { ...second!.sync, conflict: { ...conflictFor(field, 2), conflictingFields: [field] } } });
+    expect(await store.listAuditEvents(id)).toHaveLength(3);
+    expect(await store.listAuditEvents(id)).toContainEqual(expect.objectContaining({
+      action: `${action}_iphone_conflict`, actorId: pushActor.id, changedFields: [field]
+    }));
+  });
+
+  it.each(pushCases)("preserves tombstones in memory for $table", async ({ envelope, field, value }) => {
+    const store = new MemoryCaseStore();
+    const tombstone = { ...envelope, sync: { ...envelope.sync, syncVersion: 4 } };
+    switch (tombstone.recordType) {
+      case "patient": await store.upsertPatient(tombstone); break;
+      case "taskItem": await store.upsertTaskItem(tombstone); break;
+      case "doctorContact": await store.upsertDoctorContact(tombstone); break;
+      case "operationalAsset": await store.upsertOperationalAsset(tombstone); break;
+    }
+    expect(await store.applyDeviceRecordPushWrite({
+      ...envelope,
+      record: { ...envelope.record, [field]: value },
+      sync: { ...envelope.sync, baseSyncVersion: 4, deletedAt: null }
+    } as DeviceRecordEnvelope, pushActor)).toEqual({ status: "backend_deleted" });
+    expect(await readDeviceRecord(store, envelope)).toEqual(tombstone);
+    expect(await store.listAuditEvents(envelope.sync.stableId)).toEqual([]);
   });
 });

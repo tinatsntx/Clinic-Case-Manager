@@ -49,7 +49,18 @@ export const auditActions = [
   "task_item_web_create",
   "task_item_web_update",
   "task_item_web_soft_delete",
-  "clinic_settings_update"
+  "clinic_settings_update",
+  "patient_iphone_push",
+  "patient_iphone_conflict",
+  "task_item_iphone_push",
+  "task_item_iphone_conflict",
+  "doctor_contact_iphone_push",
+  "doctor_contact_iphone_conflict",
+  "operational_asset_iphone_push",
+  "operational_asset_iphone_conflict",
+  "doctor_contact_web_create",
+  "doctor_contact_web_update",
+  "doctor_contact_web_delete"
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
 

@@ -15,6 +15,7 @@ import type { PendingReviewBatch, PendingReviewItem, PendingReviewResolutionRequ
 import type { PatientEnvelope } from "../validation/patient";
 import type { TaskItemEnvelope } from "../validation/taskItem";
 import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
+import { deviceRecordAudit, deviceRecordConflictMetadata, deviceRecordFieldValue, deviceRecordProjection } from "./deviceRecordPush";
 import {
   assertCaseArchiveTransitionAudit,
   clinicSettingsAuditEvent,
@@ -34,6 +35,11 @@ import {
   type PositionedCase,
   type CaseSyncPage,
   type CaseSyncPageOptions,
+  type DeviceRecordConflict,
+  type DeviceRecordEnvelope,
+  type DeviceRecordPushResult,
+  type DeviceRecordPushStore,
+  type DeviceRecordType,
   type DoctorContactStore,
   type ImportSessionUpdate,
   type ImportSessionUpdateOptions,
@@ -634,7 +640,7 @@ export function caseArchiveTransitionSql(kind: CaseArchiveTransition["kind"]): s
     FROM transitioned`;
 }
 
-export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore, ClinicSettingsStore {
+export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore, ClinicSettingsStore, DeviceRecordPushStore {
   private readonly connectionPool: QueryablePool;
   private readonly feedWriteConnection = new AsyncLocalStorage<QueryableConnection>();
 
@@ -1417,6 +1423,133 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
         audit.id, audit.role, audit.action, audit.recordId, audit.sourceClient, audit.changedFields]
     );
     return result.rows[0] ? rowToClinicSettings(result.rows[0]) : null;
+  }
+
+  async getDoctorContact(stableId: string): Promise<DoctorContactEnvelope | null> {
+    const result = await this.pool.query(
+      `SELECT ${DOCTOR_CONTACT_COLUMNS} FROM doctor_contacts WHERE stable_id = $1`,
+      [stableId]
+    );
+    return result.rows[0] ? rowToDoctorContactEnvelope(result.rows[0]) : null;
+  }
+
+  async getOperationalAsset(stableId: string): Promise<OperationalAssetEnvelope | null> {
+    const result = await this.pool.query(
+      `SELECT ${OPERATIONAL_ASSET_COLUMNS} FROM operational_assets WHERE stable_id = $1`,
+      [stableId]
+    );
+    return result.rows[0] ? rowToOperationalAssetEnvelope(result.rows[0]) : null;
+  }
+
+  async applyDeviceRecordPushWrite(
+    envelope: DeviceRecordEnvelope,
+    actor: Pick<Actor, "id" | "role">
+  ): Promise<DeviceRecordPushResult> {
+    const { recordType, record, sync } = envelope;
+    const { table, fields } = deviceRecordProjection[recordType];
+    const columns = fields.map(([, column]) => column);
+    const values = Object.fromEntries(fields.map((field) => [field[1], deviceRecordFieldValue(record, field)]));
+    const audit = deviceRecordAudit(recordType, "push", sync.stableId, actor);
+    const changes = fields.map(([name, column, format]) => {
+      const current = format === "timestamp" ? `date_trunc('milliseconds', c.${column})` : `c.${column}`;
+      return `CASE WHEN ${current} IS DISTINCT FROM i.${column} THEN '${name}' END`;
+    });
+
+    // Lock and compare the current tuple, including changes committed while waiting
+    // for that lock. The unique key handles simultaneous creates of a missing ID.
+    const result = await this.pool.query(
+      `WITH current_row AS MATERIALIZED (
+         SELECT * FROM ${table} WHERE stable_id = $1 FOR UPDATE
+       ), incoming AS (
+         SELECT * FROM jsonb_populate_record(NULL::${table}, $3::jsonb)
+       ), candidate AS (
+         SELECT c.stable_id, c.sync_version, c.deleted_at,
+                array_remove(ARRAY[${changes.join(", ")}]::text[], NULL) AS changed_fields
+         FROM current_row c CROSS JOIN incoming i
+       ), updated AS (
+         UPDATE ${table} AS target
+         SET ${columns.map((column) => `${column} = i.${column}`).join(", ")},
+             sync_version = c.sync_version + 1, base_sync_version = $2,
+             updated_at = $5, last_synced_at = $5, update_source = 'iphone',
+             source_device_id = $6, updated_by_user_id = $7, conflict_metadata = NULL
+         FROM candidate c CROSS JOIN incoming i
+         WHERE target.stable_id = c.stable_id AND c.sync_version = $2
+           AND c.deleted_at IS NULL AND cardinality(c.changed_fields) > 0
+         RETURNING target.stable_id, target.sync_version, c.changed_fields
+       ), inserted AS (
+         INSERT INTO ${table} (
+           stable_id, ${columns.join(", ")}, created_at, updated_at, last_synced_at,
+           sync_version, base_sync_version, update_source, source_device_id, updated_by_user_id
+         )
+         SELECT $1, ${columns.map((column) => `i.${column}`).join(", ")}, $4, $5, $5, 1, $2, 'iphone', $6, $7
+         FROM incoming i WHERE $2 = 0 AND NOT EXISTS (SELECT 1 FROM current_row)
+         ON CONFLICT (stable_id) DO NOTHING
+         RETURNING stable_id, sync_version, $11::text[] AS changed_fields
+       ), saved AS (
+         SELECT * FROM updated UNION ALL SELECT * FROM inserted
+       ), audited AS (
+         INSERT INTO audit_events (id, actor_id, role, action, record_id, source_client, timestamp, changed_fields)
+         SELECT $8, $7, $9, $10, stable_id, 'iphone', $5, changed_fields FROM saved
+         RETURNING id
+       )
+       SELECT CASE
+         WHEN saved.stable_id IS NOT NULL THEN 'upserted'
+         WHEN c.deleted_at IS NOT NULL THEN 'backend_deleted'
+         WHEN c.sync_version = $2 AND cardinality(c.changed_fields) = 0 THEN 'unchanged'
+         WHEN c.stable_id IS NULL AND $2 <> 0 THEN 'unknown_base_version'
+         ELSE 'sync_conflict'
+       END AS status, coalesce(saved.sync_version, c.sync_version) AS sync_version,
+       (SELECT count(*) FROM audited) AS audit_rows
+       FROM (SELECT 1) AS result
+       LEFT JOIN saved ON true LEFT JOIN candidate c ON true`,
+      [
+        sync.stableId, sync.baseSyncVersion ?? 0, JSON.stringify(values),
+        new Date(record.createdAt).toISOString(), audit.timestamp, sync.sourceDeviceId, actor.id,
+        audit.id, actor.role, audit.action, fields.map(([name]) => name)
+      ]
+    );
+    const row = result.rows[0];
+    switch (row?.status) {
+      case "upserted":
+        if (Number(row.audit_rows) !== 1) throw new Error("Device-record push audit row was not written.");
+        return { status: row.status, syncVersion: Number(row.sync_version) };
+      case "unchanged":
+        return { status: row.status, syncVersion: Number(row.sync_version) };
+      case "backend_deleted":
+      case "unknown_base_version":
+      case "sync_conflict":
+        return { status: row.status };
+      default:
+        throw new Error("Device-record push returned an unknown status.");
+    }
+  }
+
+  async setDeviceRecordConflict(
+    recordType: DeviceRecordType,
+    stableId: string,
+    conflict: DeviceRecordConflict,
+    actor: Pick<Actor, "id" | "role">
+  ): Promise<boolean> {
+    const { table } = deviceRecordProjection[recordType];
+    const metadata = deviceRecordConflictMetadata(recordType, conflict);
+    const audit = deviceRecordAudit(recordType, "conflict", stableId, actor);
+    const result = await this.pool.query(
+      `WITH conflicted AS (
+         UPDATE ${table} SET conflict_metadata = $3::jsonb
+         WHERE stable_id = $1 AND sync_version = $2
+         RETURNING stable_id
+       ), audited AS (
+         INSERT INTO audit_events (id, actor_id, role, action, record_id, source_client, timestamp, changed_fields)
+         SELECT $4, $5, $6, $7, stable_id, 'iphone', $8, $9 FROM conflicted
+         RETURNING id
+       )
+       SELECT (SELECT count(*) FROM audited) AS audit_rows FROM conflicted`,
+      [stableId, metadata.serverSyncVersion, JSON.stringify(metadata),
+        audit.id, actor.id, actor.role, audit.action, audit.timestamp, metadata.conflictingFields]
+    );
+    if (!result.rows[0]) return false;
+    if (Number(result.rows[0].audit_rows) !== 1) throw new Error("Device-record conflict audit row was not written.");
+    return true;
   }
 
   async upsertDoctorContact(envelope: DoctorContactEnvelope): Promise<DoctorContactEnvelope> {

@@ -8,6 +8,7 @@ import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
 import type { PatientEnvelope } from "../validation/patient";
 import type { PendingReviewBatch, PendingReviewResolutionRequest } from "../validation/pendingReview";
 import type { TaskItemEnvelope } from "../validation/taskItem";
+import { deviceRecordAudit, deviceRecordConflictMetadata, deviceRecordFieldValue, deviceRecordProjection } from "./deviceRecordPush";
 import {
   assertCaseArchiveTransitionAudit,
   clinicSettingsAuditEvent,
@@ -27,6 +28,11 @@ import {
   type PositionedCase,
   type CaseSyncPage,
   type CaseSyncPageOptions,
+  type DeviceRecordConflict,
+  type DeviceRecordEnvelope,
+  type DeviceRecordPushResult,
+  type DeviceRecordPushStore,
+  type DeviceRecordType,
   type DoctorContactStore,
   type ImportSessionUpdate,
   type ImportSessionUpdateOptions,
@@ -69,7 +75,7 @@ function compareAuditPositions(a: AuditEventPosition, b: AuditEventPosition): nu
   return a.id > b.id ? -1 : 1;
 }
 
-export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore, ClinicSettingsStore {
+export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore, ClinicSettingsStore, DeviceRecordPushStore {
   private readonly cases = new Map<string, CDLCaseSyncEnvelope>();
   private readonly auditEvents: AuditEvent[] = [];
   private readonly syncFeedItem = new AsyncLocalStorage<SyncFeedItemTransaction>();
@@ -500,9 +506,95 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
     return result;
   }
 
+  async getDoctorContact(stableId: string): Promise<DoctorContactEnvelope | null> {
+    const item = this.doctorContacts.get(stableId.toLowerCase());
+    return item ? clone(item) : null;
+  }
+
+  async getOperationalAsset(stableId: string): Promise<OperationalAssetEnvelope | null> {
+    const item = this.operationalAssets.get(stableId.toLowerCase());
+    return item ? clone(item) : null;
+  }
+
+  async applyDeviceRecordPushWrite(
+    envelope: DeviceRecordEnvelope,
+    actor: Pick<Actor, "id" | "role">
+  ): Promise<DeviceRecordPushResult> {
+    const { recordType, sync } = envelope;
+    const stableId = sync.stableId.toLowerCase();
+    const records = this.deviceRecords(recordType);
+    const current = records.get(stableId);
+    const base = sync.baseSyncVersion ?? 0;
+    if (current?.sync.deletedAt) return { status: "backend_deleted" };
+    if (!current && base !== 0) return { status: "unknown_base_version" };
+    if (current && base !== current.sync.syncVersion) return { status: "sync_conflict" };
+
+    const changedFields = deviceRecordProjection[recordType].fields
+      .filter((field) => !current || deviceRecordFieldValue(current.record, field) !== deviceRecordFieldValue(envelope.record, field))
+      .map(([name]) => name);
+    if (current && changedFields.length === 0) {
+      return { status: "unchanged", syncVersion: current.sync.syncVersion };
+    }
+
+    const audit = deviceRecordAudit(recordType, "push", stableId, actor);
+    const createdAt = current?.record.createdAt ?? new Date(envelope.record.createdAt).toISOString();
+    const syncVersion = base + 1;
+    if (syncVersion > 2_147_483_647) throw new RangeError("Device-record sync version is out of range.");
+    const saved = clone(current ?? envelope);
+    for (const field of deviceRecordProjection[recordType].fields) {
+      Object.assign(saved.record, { [field[0]]: deviceRecordFieldValue(envelope.record, field) });
+    }
+    Object.assign(saved.record, { id: stableId, createdAt, updatedAt: audit.timestamp });
+    saved.sync = {
+      stableId,
+      createdAt,
+      updatedAt: audit.timestamp,
+      deletedAt: null,
+      lastSyncedAt: audit.timestamp,
+      syncVersion,
+      baseSyncVersion: base,
+      updateSource: "iphone",
+      sourceDeviceId: sync.sourceDeviceId,
+      updatedByUserId: actor.id,
+      conflict: null
+    };
+
+    // No async boundary between the read, audit and write.
+    this.auditEvents.push({ ...audit, changedFields });
+    records.set(stableId, saved);
+    return { status: "upserted", syncVersion };
+  }
+
+  async setDeviceRecordConflict(
+    recordType: DeviceRecordType,
+    stableId: string,
+    conflict: DeviceRecordConflict,
+    actor: Pick<Actor, "id" | "role">
+  ): Promise<boolean> {
+    const key = stableId.toLowerCase();
+    const records = this.deviceRecords(recordType);
+    const current = records.get(key);
+    if (!current || current.sync.syncVersion !== conflict.serverSyncVersion) return false;
+
+    const metadata = deviceRecordConflictMetadata(recordType, conflict);
+    const audit = deviceRecordAudit(recordType, "conflict", key, actor);
+    records.set(key, { ...current, sync: { ...current.sync, conflict: metadata } });
+    this.auditEvents.push({ ...audit, changedFields: [...metadata.conflictingFields] });
+    return true;
+  }
+
+  private deviceRecords(recordType: DeviceRecordType): Map<string, DeviceRecordEnvelope> {
+    switch (recordType) {
+      case "patient": return this.patients;
+      case "taskItem": return this.taskItems;
+      case "doctorContact": return this.doctorContacts;
+      case "operationalAsset": return this.operationalAssets;
+    }
+  }
+
   async upsertDoctorContact(envelope: DoctorContactEnvelope): Promise<DoctorContactEnvelope> {
     const copy = clone(envelope);
-    this.doctorContacts.set(copy.sync.stableId, copy);
+    this.doctorContacts.set(copy.sync.stableId.toLowerCase(), copy);
     return clone(copy);
   }
 
@@ -556,12 +648,12 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
   // ─── PatientStore ─────────────────────────────────────────────────────────
 
   async getPatient(stableId: string): Promise<PatientEnvelope | null> {
-    const item = this.patients.get(stableId);
+    const item = this.patients.get(stableId.toLowerCase());
     return item ? clone(item) : null;
   }
 
   async savePatient(envelope: PatientEnvelope, options: SavePatientOptions = {}): Promise<PatientEnvelope | null> {
-    const existing = this.patients.get(envelope.sync.stableId);
+    const existing = this.patients.get(envelope.sync.stableId.toLowerCase());
     if (options.expectedSyncVersion !== undefined && options.expectedSyncVersion !== null) {
       if (!existing || existing.sync.syncVersion !== options.expectedSyncVersion) {
         return null;
@@ -571,13 +663,13 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
       return null;
     }
     const copy = clone(envelope);
-    this.patients.set(copy.sync.stableId, copy);
+    this.patients.set(copy.sync.stableId.toLowerCase(), copy);
     return clone(copy);
   }
 
   async upsertPatient(envelope: PatientEnvelope): Promise<PatientEnvelope> {
     const copy = clone(envelope);
-    this.patients.set(copy.sync.stableId, copy);
+    this.patients.set(copy.sync.stableId.toLowerCase(), copy);
     return clone(copy);
   }
 
@@ -591,12 +683,12 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
   // ─── TaskItemStore ────────────────────────────────────────────────────────
 
   async getTaskItem(stableId: string): Promise<TaskItemEnvelope | null> {
-    const item = this.taskItems.get(stableId);
+    const item = this.taskItems.get(stableId.toLowerCase());
     return item ? clone(item) : null;
   }
 
   async saveTaskItem(envelope: TaskItemEnvelope, options: SaveTaskItemOptions = {}): Promise<TaskItemEnvelope | null> {
-    const existing = this.taskItems.get(envelope.sync.stableId);
+    const existing = this.taskItems.get(envelope.sync.stableId.toLowerCase());
     if (options.expectedSyncVersion !== undefined && options.expectedSyncVersion !== null) {
       if (!existing || existing.sync.syncVersion !== options.expectedSyncVersion) {
         return null;
@@ -606,13 +698,13 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
       return null;
     }
     const copy = clone(envelope);
-    this.taskItems.set(copy.sync.stableId, copy);
+    this.taskItems.set(copy.sync.stableId.toLowerCase(), copy);
     return clone(copy);
   }
 
   async upsertTaskItem(envelope: TaskItemEnvelope): Promise<TaskItemEnvelope> {
     const copy = clone(envelope);
-    this.taskItems.set(copy.sync.stableId, copy);
+    this.taskItems.set(copy.sync.stableId.toLowerCase(), copy);
     return clone(copy);
   }
 
@@ -627,7 +719,7 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
 
   async upsertOperationalAsset(envelope: OperationalAssetEnvelope): Promise<OperationalAssetEnvelope> {
     const copy = clone(envelope);
-    this.operationalAssets.set(copy.sync.stableId, copy);
+    this.operationalAssets.set(copy.sync.stableId.toLowerCase(), copy);
     return clone(copy);
   }
 

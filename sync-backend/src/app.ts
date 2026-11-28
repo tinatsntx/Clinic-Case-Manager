@@ -219,8 +219,12 @@ function hasDeviceRecordStore(
   );
 }
 
-function noopDeviceRecordStore(): DoctorContactStore & PendingReviewStore & PatientStore & TaskItemStore & OperationalAssetStore & AuditWriter {
+function noopDeviceRecordStore(): DoctorContactStore & PendingReviewStore & PatientStore & TaskItemStore & OperationalAssetStore & AuditWriter & import("./db/types").DeviceRecordPushStore {
   return {
+    getDoctorContact: async () => null,
+    getOperationalAsset: async () => null,
+    applyDeviceRecordPushWrite: async () => ({ status: "unknown_base_version" }),
+    setDeviceRecordConflict: async () => false,
     upsertDoctorContact: async (e) => e,
     listDoctorContacts: async () => [],
     replaceDeviceProjection: async (deviceId, batch) => ({ deviceId, batch, storedAt: new Date().toISOString() }),

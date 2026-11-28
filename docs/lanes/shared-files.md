@@ -32,7 +32,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | `sync-backend/tests/caseproofLabDirectoryAcceptanceSmoke.test.ts`, `sync-backend/tests/caseproofWebAccountScopeDisplayBoundary.test.ts`, `sync-backend/tests/caseproofWebAccountScopeDisplayPlanDocs.test.ts` (CaseProof-lane files; one expected string each, `request` to `requestOptional`, after WEB-04a) | Integration owner (claude-opus-5-5), fix for red `main`. Eddie informed through Tina | 2026-11-27T22:15:00Z | 2026-11-27 (pushed) |
 | `docs/web-sync/data-contract-v1.md`, `docs/web-sync/database-backup-restore-drill.md` (BE-12 rebaseline command, feed-status route) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-12 | 2026-11-27T22:30:00Z | 2026-11-27 (pushed with the BE-12 series) |
 | `.github/workflows/web-sync-ci.yml` (desk-loop and Chrome steps run `if: ${{ !cancelled() }}`) | Integration owner (claude-opus-5-5), so the intermittent CaseProof browser failure no longer skips the required clinic desk loop | 2026-11-27T23:20:00Z | 2026-11-27 (pushed) |
-| `sync-backend/src/app.ts` | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-18 (request context and bounded failure codes) | 2026-11-28T00:00:00Z | |
+| `sync-backend/src/app.ts` | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-18 (request context and bounded failure codes), then BE-19 | 2026-11-28T00:00:00Z | 2026-11-28 (pushed with the BE-18/BE-19 series) |
 
 ## Migration numbers
 

@@ -235,8 +235,8 @@ Readiness returns HTTP 503 with a bounded failure code. Use these codes to decid
 | Code | Meaning |
 | --- | --- |
 | `database_unavailable` | The DB connection or probe failed or timed out. |
-| `schema_behind` | One or more migrations required by the release are missing. |
-| `schema_mismatch` | The ledger is invalid or a recorded migration's filename or checksum differs from the release. |
+| `schema_behind` | One or more migrations required by the release are missing from the end of the ledger. Run `npm run migrate` from this release. |
+| `schema_mismatch` | The ledger is invalid (including a gap inside it, which `npm run migrate` cannot fill) or a recorded migration's filename or checksum differs from the release. |
 | `release_manifest_invalid` | The running artifact's migration manifest failed to load or validate. Check the artifact. This code logs once at backend startup. |
 
 `migrate:verify` is strict. Run it from the release whose complete ledger you expect to see. On an older release, extra applied migrations yield `missing_from_release` even when `/ready` returns 200 for that release. `/health` reports process liveness throughout the rollout.

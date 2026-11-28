@@ -97,7 +97,7 @@ it("returns 200 with a bounded detail when every release migration matches and t
 
 it.each([
   ["a missing release migration", ledger.slice(0, -1), "schema_behind"],
-  ["an interior ledger gap", ledger.filter((entry) => entry.version !== 2), "schema_behind"],
+  ["an interior ledger gap", ledger.filter((entry) => entry.version !== 2), "schema_mismatch"],
   ["a checksum mismatch on an ahead ledger", [
     { ...ledger[0], checksum_sha256: "b".repeat(64) }, ...ledger.slice(1), aheadReceipt
   ], "schema_mismatch"],

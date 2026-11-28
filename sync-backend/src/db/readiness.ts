@@ -34,7 +34,7 @@ export function createPostgresReadinessCheck(databaseUrl: string, log: FastifyBa
   async function probe(verify: ReturnType<typeof createReadOnlyMigrationLedgerVerifier>): Promise<ReadinessStatus> {
     const result = await verify(() => pool.connect(), (client) => client.query("SELECT 1"));
     if (result.mismatch === "verification_failed") return "database_unavailable";
-    if (result.mismatch === "ledger_gap" && result.pending > 0) return "schema_behind";
+    // An interior gap is an invalid ledger: `npm run migrate` cannot fill it, so it is never "behind".
     if (result.mismatch) return "schema_mismatch";
     if (result.pending > 0) return "schema_behind";
     if (result.ahead) return "schema_ahead";

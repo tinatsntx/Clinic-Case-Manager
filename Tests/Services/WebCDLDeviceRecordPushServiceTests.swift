@@ -1181,6 +1181,14 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
         XCTAssertThrowsError(try JSONDecoder().decode(WebCDLDeviceRecordBatchResponse.self, from: null))
     }
 
+    func testVersionCheckedResponseRequiresBothOutcomeArrays() throws {
+        let missingConflicts = Data(#"{"upserted":0,"accepted":[],"rejected":[]}"#.utf8)
+        let missingRejected = Data(#"{"upserted":0,"accepted":[],"conflicts":[]}"#.utf8)
+
+        XCTAssertThrowsError(try JSONDecoder().decode(WebCDLDeviceRecordBatchResponse.self, from: missingConflicts))
+        XCTAssertThrowsError(try JSONDecoder().decode(WebCDLDeviceRecordBatchResponse.self, from: missingRejected))
+    }
+
     // MARK: - Helpers
 
     private func makePushTestRunner(

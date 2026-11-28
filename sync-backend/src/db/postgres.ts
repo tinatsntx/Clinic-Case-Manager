@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { Pool } from "pg";
+import { createPostgresPool } from "./pool";
 import type {
   AuditEvent,
   CDLCaseSyncEnvelope,
@@ -618,7 +618,7 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
   private readonly feedWriteConnection = new AsyncLocalStorage<QueryableConnection>();
 
   constructor(databaseUrl: string, pool?: QueryablePool) {
-    this.connectionPool = pool ?? new Pool({
+    this.connectionPool = pool ?? createPostgresPool({
       connectionString: databaseUrl,
       ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
     });

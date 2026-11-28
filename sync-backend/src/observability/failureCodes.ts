@@ -14,6 +14,13 @@ const failureContext = Object.freeze({
   cdl_sync_feed_future_rows: { component: "cdl_sync", operation: "check_feed" },
   cdl_sync_feed_status_unavailable: { component: "cdl_sync", operation: "check_feed" },
   server_closing: { component: "server", operation: "serve_request" },
+  database_unavailable: { component: "database", operation: "check_readiness" },
+  schema_behind: { component: "database", operation: "check_readiness" },
+  database_pool_error: { component: "database", operation: "pool" },
+  process_uncaught_exception: { component: "server", operation: "run" },
+  process_unhandled_rejection: { component: "server", operation: "run" },
+  shutdown_failed: { component: "server", operation: "shutdown" },
+  shutdown_timeout: { component: "server", operation: "shutdown" },
   startup_failed: { component: "server", operation: "start" },
   migration_failed: { component: "database", operation: "migrate" },
   migration_connection_failed: { component: "database", operation: "migrate" },
@@ -48,7 +55,11 @@ export function exitWithFailure(failureCode: FailureCode): never {
   }
 }
 
-export function writeCliFailure(failureCode: FailureCode): void {
+export function writeBoundedFailure(failureCode: FailureCode): void {
   console.error(JSON.stringify(failureMetadata(failureCode)));
+}
+
+export function writeCliFailure(failureCode: FailureCode): void {
+  writeBoundedFailure(failureCode);
   process.exitCode = 1;
 }

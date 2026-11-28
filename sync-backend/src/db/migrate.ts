@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { Pool } from "pg";
+import { createPostgresPool } from "./pool";
 import { loadConfig } from "../config";
 import { OperationalFailure, writeCliFailure } from "../observability/failureCodes";
 import { tokenizeMigrationSql } from "./migrationSql";
@@ -16,6 +16,7 @@ interface MigrationErrorEmitter {
 
 interface MigrationClient extends MigrationErrorEmitter {
   query(sql: string, values?: unknown[]): Promise<MigrationQueryResult>;
+  off?(event: "error", listener: () => void): unknown;
   release(destroy?: boolean): void;
 }
 
@@ -318,7 +319,7 @@ export async function runMigrations(
 ): Promise<void> {
   const migrationsDir = options.migrationsDir ?? path.join(__dirname, "migrations");
   const migrations = loadMigrationFiles(migrationsDir);
-  const pool = options.createPool?.(databaseUrl) ?? new Pool({ connectionString: databaseUrl });
+  const pool = options.createPool?.(databaseUrl) ?? createPostgresPool({ connectionString: databaseUrl });
 
   let client: MigrationClient | undefined;
   let lockAcquired = false;
@@ -412,37 +413,24 @@ export async function runMigrations(
   }
 }
 
-export async function verifyMigrationLedgerReadOnly(
-  databaseUrl: string,
-  options: MigrationRunnerOptions = {}
-): Promise<MigrationLedgerVerification> {
-  let migrations: MigrationFile[];
-  try {
-    migrations = loadMigrationFiles(options.migrationsDir ?? path.join(__dirname, "migrations"));
-  } catch {
-    return { matched: 0, pending: 0, mismatch: "invalid_release" };
-  }
-
-  let pending = 0;
-  try {
-    const pool = options.createPool?.(databaseUrl) ?? new Pool({
-      connectionString: databaseUrl,
-      connectionTimeoutMillis: 10_000,
-      query_timeout: 20_000,
-      statement_timeout: 15_000,
-      lock_timeout: 2_000,
-      idle_in_transaction_session_timeout: 30_000,
-      keepAlive: true
-    });
-    let connectionFailed = false;
-    const recordConnectionFailure = () => { connectionFailed = true; };
+export function createReadOnlyMigrationLedgerVerifier(
+  migrationsDir = path.join(__dirname, "migrations")
+) {
+  const migrations = loadMigrationFiles(migrationsDir);
+  return async function verify(
+    connect: MigrationPool["connect"],
+    beforeLedger?: (client: MigrationClient) => Promise<unknown>
+  ): Promise<MigrationLedgerVerification> {
+    let pending = 0;
     try {
-      pool.on?.("error", recordConnectionFailure);
-      const client: MigrationClient = await pool.connect();
+      const client = await connect();
+      let connectionFailed = false;
+      const recordConnectionFailure = () => { connectionFailed = true; };
       // pg rejects pending queries and emits an error on a disconnected client.
       client.on?.("error", recordConnectionFailure);
       let transactionClosed = false;
       try {
+        await beforeLedger?.(client);
         await client.query("BEGIN READ ONLY");
         validateMigrationLedgerSchema(await client.query(VALIDATE_MIGRATION_LEDGER_SQL));
         const rows = await client.query(READ_MIGRATION_LEDGER_SQL);
@@ -452,25 +440,57 @@ export async function verifyMigrationLedgerReadOnly(
         const matched = verifyMigrationLedger(migrations, ledger).size;
         await client.query("COMMIT");
         transactionClosed = true;
-        return { matched, pending };
+        return connectionFailed ? { matched: 0, pending: 0, mismatch: "verification_failed" } : { matched, pending };
       } catch (error) {
-        if (error instanceof MigrationLedgerMismatch) {
+        if (error instanceof MigrationLedgerMismatch && !connectionFailed) {
           await client.query("ROLLBACK");
           transactionClosed = true;
         }
         throw error;
       } finally {
+        client.off?.("error", recordConnectionFailure);
         // Destroy a failed connection to abort its read transaction without another query.
-        client.release(!transactionClosed);
+        client.release(!transactionClosed || connectionFailed);
       }
+    } catch (error) {
+      if (error instanceof MigrationLedgerMismatch) {
+        return { matched: error.matched, pending, mismatch: error.label };
+      }
+      return { matched: 0, pending: 0, mismatch: "verification_failed" };
+    }
+  };
+}
+
+export async function verifyMigrationLedgerReadOnly(
+  databaseUrl: string,
+  options: MigrationRunnerOptions = {}
+): Promise<MigrationLedgerVerification> {
+  let verify: ReturnType<typeof createReadOnlyMigrationLedgerVerifier>;
+  try {
+    verify = createReadOnlyMigrationLedgerVerifier(options.migrationsDir);
+  } catch {
+    return { matched: 0, pending: 0, mismatch: "invalid_release" };
+  }
+
+  try {
+    const pool = options.createPool?.(databaseUrl) ?? createPostgresPool({
+      connectionString: databaseUrl,
+      connectionTimeoutMillis: 10_000,
+      query_timeout: 20_000,
+      statement_timeout: 15_000,
+      lock_timeout: 2_000,
+      idle_in_transaction_session_timeout: 30_000,
+      keepAlive: true
+    });
+    let connectionFailed = false;
+    pool.on?.("error", () => { connectionFailed = true; });
+    try {
+      return await verify(() => pool.connect());
     } finally {
       await pool.end();
       if (connectionFailed) throw new Error("Ledger verification connection failed.");
     }
-  } catch (error) {
-    if (error instanceof MigrationLedgerMismatch) {
-      return { matched: error.matched, pending, mismatch: error.label };
-    }
+  } catch {
     return { matched: 0, pending: 0, mismatch: "verification_failed" };
   }
 }

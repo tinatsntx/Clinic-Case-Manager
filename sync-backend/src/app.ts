@@ -5,7 +5,8 @@ import helmet from "@fastify/helmet";
 import multipart from "@fastify/multipart";
 import rateLimit from "@fastify/rate-limit";
 import Fastify, { LogController, type FastifyBaseLogger, type FastifyReply, type FastifyRequest } from "fastify";
-import { Pool } from "pg";
+import { createPostgresPool } from "./db/pool";
+import { createPostgresReadinessCheck } from "./db/readiness";
 import type { AppConfig } from "./config";
 import { MemoryCaseStore } from "./db/memoryStore";
 import { PostgresCaseStore } from "./db/postgres";
@@ -219,7 +220,7 @@ function noopDeviceRecordStore(): DoctorContactStore & PendingReviewStore & Pati
 }
 
 function postgresCaseProofAccountStore(databaseUrl: string): ClosableCaseProofAccountStore {
-  const pool = new Pool({
+  const pool = createPostgresPool({
     connectionString: databaseUrl,
     ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
   });
@@ -229,7 +230,7 @@ function postgresCaseProofAccountStore(databaseUrl: string): ClosableCaseProofAc
 }
 
 function postgresCaseProofLabDirectoryStore(databaseUrl: string): ClosableCaseProofLabDirectoryStore {
-  const pool = new Pool({
+  const pool = createPostgresPool({
     connectionString: databaseUrl,
     ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
   });
@@ -241,7 +242,7 @@ function postgresCaseProofLabDirectoryStore(databaseUrl: string): ClosableCasePr
 function postgresCaseProofExternalExchangeDraftStore(
   databaseUrl: string
 ): ClosableCaseProofExternalExchangeDraftStore {
-  const pool = new Pool({
+  const pool = createPostgresPool({
     connectionString: databaseUrl,
     ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
   });
@@ -261,7 +262,7 @@ function postgresCaseProofSyntheticTrialWorkspaceStore(
   syntheticLabRouteEnabled: boolean,
   handoffRehearsalEnabled: boolean
 ): ClosableCaseProofSyntheticTrialWorkspaceStore {
-  const pool = new Pool({
+  const pool = createPostgresPool({
     connectionString: databaseUrl,
     ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
   });
@@ -291,7 +292,7 @@ function postgresCaseProofSyntheticTrialWorkspaceStore(
 }
 
 function postgresImprovementStore(databaseUrl: string): ClosableImprovementStore {
-  const pool = new Pool({
+  const pool = createPostgresPool({
     connectionString: databaseUrl,
     ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
   });
@@ -306,7 +307,7 @@ function postgresImprovementStore(databaseUrl: string): ClosableImprovementStore
 function postgresCaseProofSyntheticVisionObservationStore(
   databaseUrl: string
 ): ClosableCaseProofSyntheticVisionObservationStore {
-  const pool = new Pool({
+  const pool = createPostgresPool({
     connectionString: databaseUrl,
     ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined
   });
@@ -519,6 +520,19 @@ export function buildApp({
     timeWindow: config.rateLimitWindow
   });
 
+  const readiness = config.databaseUrl && !config.caseProofSyntheticTesterHostEnabled
+    ? createPostgresReadinessCheck(config.databaseUrl, app.log)
+    : undefined;
+
+  if (!config.caseProofSyntheticTesterHostEnabled) {
+    app.get("/ready", async (_request, reply) => {
+      reply.header("Cache-Control", "no-store");
+      const failureCode = await readiness?.check();
+      if (failureCode) return reply.code(503).send({ ok: false, failureCode });
+      return { ok: true };
+    });
+  }
+
   app.get("/health", async (_request, reply) => {
     reply.header("Cache-Control", "no-store");
     return {
@@ -604,13 +618,19 @@ export function buildApp({
   });
 
   app.addHook("onClose", async () => {
-    await caseStore.close?.();
-    await resolvedCaseProofAccountStore?.close?.();
-    await resolvedCaseProofLabDirectoryStore?.close?.();
-    await resolvedCaseProofExternalExchangeDraftStore?.close?.();
-    await resolvedCaseProofSyntheticTrialWorkspaceStore?.close?.();
-    await resolvedSyntheticVisionObservationStore?.close?.();
-    await resolvedImprovementStore?.close?.();
+    const closing = await Promise.allSettled([
+      Promise.resolve().then(() => caseStore.close?.()),
+      Promise.resolve().then(() => resolvedCaseProofAccountStore?.close?.()),
+      Promise.resolve().then(() => resolvedCaseProofLabDirectoryStore?.close?.()),
+      Promise.resolve().then(() => resolvedCaseProofExternalExchangeDraftStore?.close?.()),
+      Promise.resolve().then(() => resolvedCaseProofSyntheticTrialWorkspaceStore?.close?.()),
+      Promise.resolve().then(() => resolvedSyntheticVisionObservationStore?.close?.()),
+      Promise.resolve().then(() => resolvedImprovementStore?.close?.()),
+      Promise.resolve().then(() => readiness?.close())
+    ]);
+    if (closing.some((result) => result.status === "rejected")) {
+      throw new OperationalFailure("shutdown_failed");
+    }
   });
 
   return app;

@@ -21,7 +21,7 @@
 // does (src/db/migrate.ts loads dotenv only in its own CLI entry), so a working-directory .env can
 // never supply the disposable confirmation, the database URL, or the migration setting.
 import type { AddressInfo } from "node:net";
-import { Pool } from "pg";
+import { createPostgresPool } from "../src/db/pool";
 import { buildApp } from "../src/app";
 import { loadConfig, type AppConfig } from "../src/config";
 import { runMigrations } from "../src/db/migrate";
@@ -181,7 +181,7 @@ export async function launchProofServer(env: NodeJS.ProcessEnv, deps: ProofServe
 }
 
 const realDependencies: ProofServerDependencies = {
-  createPool: (databaseUrl) => new Pool({ connectionString: databaseUrl, max: 1 }) as unknown as ProofDbPool,
+  createPool: (databaseUrl) => createPostgresPool({ connectionString: databaseUrl, max: 1 }) as unknown as ProofDbPool,
   runMigrations: (databaseUrl, options) => runMigrations(databaseUrl, options),
   loadConfig: (env) => loadConfig(env),
   async startApp(config) {

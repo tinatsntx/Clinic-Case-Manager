@@ -3,6 +3,7 @@ import { loadConfig } from "./config";
 import { migrationFailureCode, runMigrations } from "./db/migrate";
 import { seedSyntheticCases } from "./db/seed";
 import { OperationalFailure, exitWithFailure } from "./observability/failureCodes";
+import { installFatalErrorHandlers, installShutdownHandlers } from "./serverLifecycle";
 
 async function main() {
   require("dotenv/config");
@@ -25,6 +26,7 @@ async function main() {
   }
 
   const app = buildApp({ config });
+  installShutdownHandlers(app);
   await app.listen({ port: config.port, host: "0.0.0.0" });
 
   // Keep the AI proxy warm so the first Rx scan of the day is not stuck
@@ -38,6 +40,7 @@ async function main() {
   }
 }
 
+installFatalErrorHandlers();
 main().catch((error) => {
   exitWithFailure(error instanceof OperationalFailure ? error.failureCode : "startup_failed");
 });

@@ -721,7 +721,11 @@ describe("read-only migration ledger verification", () => {
     } else {
       expect(result.status).toBe(1);
       expect(result.stdout).toBe("");
-      expect(result.stderr.trim()).toBe(`matched=0 pending=0 target=sha256:${fingerprint} mismatch=verification_failed`);
+      const lines = result.stderr.trim().split(/\r?\n/u);
+      const poolFailure = mode === "pool_error"
+        ? [JSON.stringify({ component: "database", operation: "pool", failureCode: "database_pool_error" })]
+        : [];
+      expect(lines).toEqual([...poolFailure, `matched=0 pending=0 target=sha256:${fingerprint} mismatch=verification_failed`]);
     }
     expect(readFileSync(releaseCalls, "utf8").trim()).toBe(
       JSON.stringify([mode === "client_error" || mode === "timeout"])

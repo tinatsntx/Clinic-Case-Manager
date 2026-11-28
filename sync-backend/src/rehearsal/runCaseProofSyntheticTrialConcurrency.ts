@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { Pool } from "pg";
+import type { Pool } from "pg";
+import { createPostgresPool } from "../db/pool";
 import { PostgresCaseProofSyntheticVisionObservationStore } from "../platform/caseProofPostgresSyntheticVisionObservationStore";
 import { PostgresCaseProofSyntheticTrialWorkspaceStore } from "../platform/caseProofPostgresSyntheticTrialWorkspaceStore";
 
@@ -128,7 +129,7 @@ async function requireResetTerminal(pool: Pool, workspaceId: string): Promise<vo
 }
 
 export async function runCaseProofSyntheticTrialConcurrency(): Promise<readonly string[]> {
-  const pool = new Pool({ connectionString: requireSyntheticStagingEnvironment(), max: 12 });
+  const pool = createPostgresPool({ connectionString: requireSyntheticStagingEnvironment(), max: 12 });
   const store = new PostgresCaseProofSyntheticTrialWorkspaceStore(pool, {
     caseSummariesEnabled: true,
     reviewProgressEnabled: true,

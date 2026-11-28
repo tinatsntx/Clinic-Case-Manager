@@ -58,6 +58,7 @@ const BACKEND_READ_PATH_LIST = Object.freeze([
   "/v1/cdl-cases",
   "/v1/sync/iphone-dashboard",
   "/v1/sync/doctor-contacts",
+  "/v1/settings/clinic",
   "/v1/caseproof/account-scopes",
   "/v1/caseproof/lab-directory",
   "/v1/internal/caseproof/runtime-posture",

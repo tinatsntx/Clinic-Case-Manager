@@ -284,6 +284,8 @@ const EXPECTED_BROWSER_CLIENT_RESPONSES = new Set([
   "404 /v1/caseproof/synthetic-trial-workspace/lab-route",
   "409 /v1/caseproof/synthetic-trial-workspace/report-back",
   "404 /v1/sync/doctor-contacts",
+  // The desk reads clinic settings (WEB-08); synthetic staging keeps that feature off.
+  "404 /v1/settings/clinic",
   "404 /v1/sync/iphone-dashboard",
   "404 /v1/sync/patients",
   "404 /v1/sync/task-items"

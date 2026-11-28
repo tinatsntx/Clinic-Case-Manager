@@ -3,6 +3,11 @@ import { describe, expect, it } from "vitest";
 import { loadConfig, testConfig } from "../src/config";
 import { caseProofSyntheticVisionAssetManifestSha256 } from "../src/platform/caseProofSyntheticDentalEvidenceRegistry";
 
+it("defaults the OIDC display name claim to name and accepts a configured claim", () => {
+  expect(loadConfig({}).oidcDisplayNameClaim).toBe("name");
+  expect(loadConfig({ OIDC_DISPLAY_NAME_CLAIM: "  staff_name " }).oidcDisplayNameClaim).toBe("staff_name");
+});
+
 describe("clinic settings sync flag", () => {
   it.each([
     [undefined, false], ["", false], ["   ", false], [" TrUe ", true],

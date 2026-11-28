@@ -307,7 +307,8 @@ describe("sync backend API", () => {
       headers: {
         authorization: "Bearer synthetic-token-value-000000",
         "x-user-role": "admin",
-        "x-user-id": "client-claimed-admin"
+        "x-user-id": "client-claimed-admin",
+        "x-user-name": "Fictional Staff"
       }
     });
 

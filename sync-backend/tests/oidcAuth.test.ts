@@ -141,6 +141,31 @@ describe("OIDC auth", () => {
   });
 
   it.each([
+    [undefined, { name: "  Fictional Staff  " }, "Fictional Staff"],
+    ["staff_name", { name: "Unused Fictional Name", staff_name: "  Fictional Staff  " }, "Fictional Staff"],
+    [undefined, { name: "X".repeat(120) }, "X".repeat(120)],
+    [undefined, { name: "X".repeat(121) }, undefined],
+    [undefined, { name: "Fictional\u0085 Staff" }, undefined],
+    [undefined, { name: "\tFictional Staff" }, undefined],
+    [undefined, { name: "   " }, undefined],
+    [undefined, { name: { fictional: "name" } }, undefined]
+  ] as const)("returns only a bounded display name from claim %j with input %j", async (claim, claims, expected) => {
+    const app = oidcApp(claim === undefined ? {} : { oidcDisplayNameClaim: claim });
+    try {
+      const response = await app.inject({ url: "/v1/me", headers: await authHeaders(claims) });
+      expect(response.statusCode).toBe(200);
+      const identity = response.json();
+      if (expected === undefined) {
+        expect(identity).not.toHaveProperty("displayName");
+      } else {
+        expect(identity.displayName).toBe(expected);
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
+  it.each([
     ["network failure", () => Promise.reject(new TypeError("fictional provider URL and error"))],
     ["timeout", () => Promise.reject(new DOMException("fictional provider URL and error", "TimeoutError"))],
     ["upstream 5xx", () => Promise.resolve(new Response("fictional provider URL and error", { status: 502 }))],

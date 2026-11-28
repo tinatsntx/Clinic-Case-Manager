@@ -34,6 +34,7 @@ export interface AppConfig {
   oidcJwksUrl?: string;
   oidcUserIdClaim: string;
   oidcEmailClaim: string;
+  oidcDisplayNameClaim: string;
   oidcRoleClaim: string;
   oidcMfaClaim?: string;
   oidcRequiredMfaValue?: string;
@@ -539,6 +540,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const oidcJwksUrl = env.OIDC_JWKS_URL?.trim();
   const oidcUserIdClaim = (env.OIDC_USER_ID_CLAIM || "sub").trim();
   const oidcEmailClaim = (env.OIDC_EMAIL_CLAIM || "email").trim();
+  const oidcDisplayNameClaim = env.OIDC_DISPLAY_NAME_CLAIM?.trim() || "name";
   const oidcRoleClaim = (env.OIDC_ROLE_CLAIM || "ccm_role").trim();
   const oidcMfaClaim = env.OIDC_MFA_CLAIM?.trim() || undefined;
   const oidcRequiredMfaValue = env.OIDC_REQUIRED_MFA_VALUE?.trim() || undefined;
@@ -1220,6 +1222,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     oidcJwksUrl,
     oidcUserIdClaim,
     oidcEmailClaim,
+    oidcDisplayNameClaim,
     oidcRoleClaim,
     oidcMfaClaim,
     oidcRequiredMfaValue,
@@ -1306,6 +1309,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     syncApiActorId: "sync-api-token",
     oidcUserIdClaim: "sub",
     oidcEmailClaim: "email",
+    oidcDisplayNameClaim: "name",
     oidcRoleClaim: "ccm_role",
     oidcAuthDiagnosticsEnabled: false,
     corsOrigin: "http://localhost:5173",

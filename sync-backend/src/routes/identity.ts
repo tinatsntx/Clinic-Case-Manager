@@ -16,6 +16,7 @@ export function registerIdentityRoute(app: FastifyInstance, config: AppConfig): 
         id: actor.id,
         role: actor.role,
         email: actor.email,
+        displayName: actor.displayName,
         authMode: actor.authMode
       });
     }

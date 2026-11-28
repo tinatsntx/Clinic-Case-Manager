@@ -14,6 +14,7 @@ export interface Actor {
   id: string;
   role: Role;
   email?: string;
+  displayName?: string;
   authMode: ActorAuthMode;
 }
 

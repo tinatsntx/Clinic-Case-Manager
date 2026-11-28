@@ -114,6 +114,12 @@ function stringClaim(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+function displayNameClaim(value: unknown): string | undefined {
+  if (typeof value !== "string" || /\p{Cc}/u.test(value)) return undefined;
+  const name = stringClaim(value);
+  return name && name.length <= 120 ? name : undefined;
+}
+
 const MAX_ACTOR_ID_LENGTH = 160;
 
 function opaqueActorId(value: unknown): string | null {
@@ -217,6 +223,7 @@ async function authenticateOidc(token: string, config: AppConfig): Promise<AuthR
         id,
         role,
         email: actorEmail ?? undefined,
+        displayName: displayNameClaim(claims[config.oidcDisplayNameClaim]),
         authMode: "oidc"
       }
     };

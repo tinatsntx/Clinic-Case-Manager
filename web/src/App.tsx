@@ -18,7 +18,7 @@ import { openLegacyOutbox, openOutbox } from "./offline/caseOutbox";
 import { createCaseQueueChanges } from "./offline/caseQueueChanges";
 import { inspectLegacyOutbox, moveLegacyCases, readCaseQueue, withCaseQueueLock } from "./offline/legacyCaseOutbox";
 import { outboxScopeKey } from "./offline/outboxScope";
-import { caseDraftKey, openCaseDraftStore } from "./offline/caseDraftStore";
+import { caseDraftKey, openCaseDraftStore, sweepExpiredCaseDrafts } from "./offline/caseDraftStore";
 import { OutboxReplayStorageError, replayQueued, replaySummary } from "./offline/outboxReplay";
 import {
   createImprovementWorkflowRunId,
@@ -2474,6 +2474,10 @@ function AppContent(props: AppContentProps) {
     setDraftChoicePending(false);
   }, []);
   const scopeKey = session ? clinicScopeKey(session, props.authMode) : null;
+  const signedInDraftScope = status === "active" ? scopeKey : undefined;
+  useEffect(() => {
+    void sweepExpiredCaseDrafts(signedInDraftScope ?? undefined);
+  }, [signedInDraftScope]);
   useLayoutEffect(() => {
     if (heldDraft.current?.scopeKey !== scopeKey) discardDeskDraft();
     else if (status === "locked" && heldDraft.current) parkResumedDraft();

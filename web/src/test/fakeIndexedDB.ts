@@ -6,6 +6,7 @@
 interface FakeStore {
   records: Map<IDBValidKey, unknown>;
   nextId: number;
+  version: number;
 }
 
 type TransactionControl = {
@@ -22,7 +23,7 @@ export function makeFakeIndexedDB(outcome: "complete" | "manual" | "abort" | "er
 
   function getOrCreateStore(name: string): FakeStore {
     if (!databases.has(name)) {
-      databases.set(name, { records: new Map(), nextId: 1 });
+      databases.set(name, { records: new Map(), nextId: 1, version: 0 });
     }
     return databases.get(name)!;
   }
@@ -46,7 +47,12 @@ export function makeFakeIndexedDB(outcome: "complete" | "manual" | "abort" | "er
     return req;
   }
 
-  function makeObjectStore(store: FakeStore, succeeded: () => void): IDBObjectStore {
+  function makeObjectStore(
+    store: FakeStore,
+    succeeded = () => {},
+    beginCursor = () => {},
+    endCursor = () => {}
+  ): IDBObjectStore {
     return {
       add(value: unknown) {
         const id = store.nextId++;
@@ -67,6 +73,25 @@ export function makeFakeIndexedDB(outcome: "complete" | "manual" | "abort" | "er
       getAll() {
         return makeFakeRequest(Array.from(store.records.values()), succeeded);
       },
+      openCursor() {
+        beginCursor();
+        const entries = store.records.entries();
+        const request = { result: null, onsuccess: null } as unknown as IDBRequest<IDBCursorWithValue | null>;
+        const advance = () => queueMicrotask(() => {
+          const next = entries.next();
+          let continued = false;
+          const cursor = next.done ? null : {
+            value: next.value[1],
+            delete: () => store.records.delete(next.value[0]),
+            continue() { continued = true; advance(); }
+          };
+          Object.assign(request, { result: cursor });
+          request.onsuccess?.call(request, new Event("success"));
+          if (!continued) endCursor();
+        });
+        advance();
+        return request;
+      },
       delete(key: unknown) {
         store.records.delete(key as IDBValidKey);
         return makeFakeRequest<undefined>(undefined, succeeded);
@@ -81,19 +106,29 @@ export function makeFakeIndexedDB(outcome: "complete" | "manual" | "abort" | "er
     const store = getOrCreateStore(name);
     return {
       close() { closedDatabases.push(name); },
+      createObjectStore() { return makeObjectStore(store); },
       transaction(_storeName: string, _mode: string): IDBTransaction {
-        const pending = { records: new Map(store.records), nextId: store.nextId };
+        const pending = { ...store, records: new Map(store.records) };
         let completed = false;
+        let cursorPending = false;
+        const requestSucceeded = () => {
+          control.requestSucceeded = true;
+          if (cursorPending) return;
+          if (outcome === "complete" || outcome === "request-error") queueMicrotask(control.complete);
+          if (outcome === "abort") queueMicrotask(control.abort);
+          if (outcome === "error") queueMicrotask(control.fail);
+        };
         const tx = {
           oncomplete: null,
           onabort: null,
           onerror: null,
           objectStore(_name: string): IDBObjectStore {
-            return makeObjectStore(pending, () => {
-              control.requestSucceeded = true;
-              if (outcome === "complete" || outcome === "request-error") queueMicrotask(control.complete);
-              if (outcome === "abort") queueMicrotask(control.abort);
-              if (outcome === "error") queueMicrotask(control.fail);
+            return makeObjectStore(pending, requestSucceeded, () => {
+              cursorPending = true;
+              requestSucceeded();
+            }, () => {
+              cursorPending = false;
+              requestSucceeded();
             });
           }
         } as unknown as IDBTransaction;
@@ -121,8 +156,12 @@ export function makeFakeIndexedDB(outcome: "complete" | "manual" | "abort" | "er
     } as unknown as IDBDatabase;
   }
 
-  function makeOpenRequest(name: string): IDBOpenDBRequest {
+  function makeOpenRequest(name: string, version?: number): IDBOpenDBRequest {
+    const store = getOrCreateStore(name);
+    const oldVersion = store.version;
+    const nextVersion = version ?? (oldVersion || 1);
     const db = makeFakeDb(name);
+    let error = nextVersion < oldVersion ? new DOMException("Older version requested", "VersionError") : null;
     const callbacks: {
       onsuccess?: ((ev: Event) => void) | null;
       onerror?: ((ev: Event) => void) | null;
@@ -131,18 +170,33 @@ export function makeFakeIndexedDB(outcome: "complete" | "manual" | "abort" | "er
     } = {};
     const req = {
       result: db,
-      error: null,
+      get error() { return error; },
+      transaction: {
+        abort() { error = new DOMException("Upgrade aborted", "AbortError"); },
+        objectStore() { return makeObjectStore(store); }
+      },
       get onsuccess() { return callbacks.onsuccess ?? null; },
       set onsuccess(fn) {
         callbacks.onsuccess = fn;
         // When blocked, the open succeeds only after the other page lets go.
         if (outcome === "blocked") setTimeout(() => fn?.({ target: req } as unknown as Event), 0);
-        else Promise.resolve().then(() => fn?.({ target: req } as unknown as Event));
+        else queueMicrotask(() => {
+          if (nextVersion > oldVersion) callbacks.onupgradeneeded?.({ oldVersion } as IDBVersionChangeEvent);
+          queueMicrotask(() => {
+            if (error) {
+              if (!oldVersion) databases.delete(name);
+              callbacks.onerror?.(new Event("error"));
+            } else {
+              store.version = nextVersion;
+              fn?.({ target: req } as unknown as Event);
+            }
+          });
+        });
       },
       get onerror() { return callbacks.onerror ?? null; },
-      set onerror(_fn) { /* not fired */ },
+      set onerror(fn) { callbacks.onerror = fn; },
       get onupgradeneeded() { return callbacks.onupgradeneeded ?? null; },
-      set onupgradeneeded(_fn) { /* not triggered in tests */ },
+      set onupgradeneeded(fn) { callbacks.onupgradeneeded = fn; },
       get onblocked() { return callbacks.onblocked ?? null; },
       set onblocked(fn) {
         callbacks.onblocked = fn;
@@ -155,8 +209,24 @@ export function makeFakeIndexedDB(outcome: "complete" | "manual" | "abort" | "er
   return {
     transactions,
     closedDatabases,
-    open(name: string, _version?: number): IDBOpenDBRequest {
-      return makeOpenRequest(name);
+    recordCount(name: string) { return databases.get(name)?.records.size; },
+    commitRecord(name: string, key: IDBValidKey, value: unknown) {
+      getOrCreateStore(name).records.set(key, value);
+    },
+    async databases(): Promise<IDBDatabaseInfo[]> {
+      return Array.from(databases, ([name, store]) => ({ name, version: store.version }));
+    },
+    deleteDatabase(name: string): IDBOpenDBRequest {
+      databases.delete(name);
+      return makeFakeRequest(undefined, () => {}) as unknown as IDBOpenDBRequest;
+    },
+    open(name: string, version?: number): IDBOpenDBRequest {
+      return makeOpenRequest(name, version);
     }
-  } as unknown as IDBFactory & { transactions: TransactionControl[]; closedDatabases: string[] };
+  } as unknown as IDBFactory & {
+    transactions: TransactionControl[];
+    closedDatabases: string[];
+    recordCount(name: string): number | undefined;
+    commitRecord(name: string, key: IDBValidKey, value: unknown): void;
+  };
 }

@@ -139,6 +139,7 @@ export function CaseFormPage({
   const [storedDraft, setStoredDraft] = useState<Awaited<ReturnType<CaseDraftStore["load"]>> | undefined>(
     initialDraft || !draftStore ? null : undefined
   );
+  const draftChoiceRequired = Boolean(draftStore && storedDraft !== null);
   const pendingDraftWrite = useRef<(() => void) | null>(null);
   const lastWrittenRecord = useRef<CDLCaseRecord | null>(null);
   // Fields the operator edited since the current scan started, including
@@ -205,12 +206,14 @@ export function CaseFormPage({
   }, [dirty, onDirtyChange]);
 
   useEffect(() => {
-    if (!existing || dirty) {
-      return;
+    if (!dirty) {
+      setRestoredBaseVersion(undefined);
+      if (existing) {
+        setBaselineRecord(existing.record);
+        setRecord(existing.record);
+      }
     }
-    setBaselineRecord(existing.record);
-    setRecord(existing.record);
-  }, [dirty, existing]);
+  }, [dirty, existing, restoredBaseVersion]);
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -333,7 +336,7 @@ export function CaseFormPage({
   }
 
   async function submit() {
-    if (validation || saving || storedDraft) return;
+    if (validation || saving || draftChoiceRequired) return;
     setSaving(true);
     setSaveError(null);
     const timestamp = new Date().toISOString();
@@ -438,6 +441,7 @@ export function CaseFormPage({
           }}>Restore saved draft</button>
           <button type="button" onClick={() => {
             void draftStore?.discard(draftKey);
+            setRestoredBaseVersion(undefined);
             setStoredDraft(null);
           }}>Discard saved draft</button>
         </section>
@@ -466,7 +470,7 @@ export function CaseFormPage({
         </section>
       ) : null}
 
-      <CaseSlipPhotoAid
+      {!draftChoiceRequired && <CaseSlipPhotoAid
         resetKey={photoResetKey}
         extractAvailable={extractAvailable}
         currentDraftFields={buildDraftFields()}
@@ -474,7 +478,7 @@ export function CaseFormPage({
         onExtract={handleExtract}
         onScanStart={() => { editedDuringScanRef.current = new Set(); }}
         discardScanKey={discardScanKey}
-      />
+      />}
 
       {hasAiFills ? (
         <div className="ai-fill-banner" role="status">
@@ -485,7 +489,8 @@ export function CaseFormPage({
         </div>
       ) : null}
 
-      <section className="form-grid">
+      <fieldset className="form-grid" disabled={draftChoiceRequired}
+        style={{ border: 0, margin: 0, minWidth: 0, padding: 0 }}>
         <label className={isAiFilled("patientIdentifier") ? "ai-filled" : undefined}>
           Patient identifier
           <AiTag recordKey="patientIdentifier" />
@@ -657,7 +662,7 @@ export function CaseFormPage({
           <input type="checkbox" checked={record.needsReview} onChange={(event) => update("needsReview", event.target.checked)} />
           Needs review
         </label>
-      </section>
+      </fieldset>
       {returnFeasibility && !returnFeasibility.feasible ? (
         <div className="form-warning">
           <strong>Requested return is earlier than the CDL timing rule.</strong>
@@ -677,11 +682,11 @@ export function CaseFormPage({
       <div className="form-actions">
         <button onClick={() => {
           pendingDraftWrite.current = null;
-          void draftStore?.discard(draftKey);
+          if (!draftChoiceRequired) void draftStore?.discard(draftKey);
           setPhotoResetKey((k) => k + 1);
           onCancel();
         }}>Cancel</button>
-        <button className="primary-button" disabled={Boolean(validation) || saving || Boolean(storedDraft)} onClick={submit}>
+        <button className="primary-button" disabled={Boolean(validation) || saving || draftChoiceRequired} onClick={submit}>
           <Save size={18} /> {saving ? "Saving" : "Save"}
         </button>
       </div>

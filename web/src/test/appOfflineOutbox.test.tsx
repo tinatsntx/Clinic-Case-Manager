@@ -10,9 +10,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
+import { AuthProvider } from "../auth/AuthContext";
 import { webConfig } from "../config";
 import { outboxScopeKey } from "../offline/outboxScope";
-import { CASE_DRAFT_LIFETIME_MS, caseDraftKey, openCaseDraftStore } from "../offline/caseDraftStore";
+import { CASE_DRAFT_LIFETIME_MS, caseDraftKey, openCaseDraftStore, sweepExpiredCaseDrafts } from "../offline/caseDraftStore";
+import { CaseFormPage } from "../pages/CaseFormPage";
 import { makeFakeIndexedDB } from "./fakeIndexedDB";
 import { ApiError, type ApiClient } from "../api/client";
 import type { AuthenticatedActor, CDLCaseSyncEnvelope, Session } from "../types";
@@ -370,6 +372,16 @@ describe("App offline outbox", () => {
     const scope = outboxScopeKey(webConfig.apiBaseUrl, "dev", operatorSession.userId);
     const newCase = caseDraftKey();
     const exampleDraft = { record: syntheticCase.record, baseVersion: 0 };
+    const databaseName = (owner: string) => `ccm-case-drafts-${owner}`;
+
+    function saveExpired(owner: string, key = newCase) {
+      const clock = vi.spyOn(Date, "now").mockReturnValueOnce(Date.now() - CASE_DRAFT_LIFETIME_MS);
+      try {
+        return openCaseDraftStore(owner).save(key, exampleDraft);
+      } finally {
+        clock.mockRestore();
+      }
+    }
 
     beforeEach(() => {
       vi.stubGlobal("indexedDB", makeFakeIndexedDB());
@@ -405,6 +417,41 @@ describe("App offline outbox", () => {
       expect(screen.getByLabelText("Patient identifier")).toHaveValue("");
     });
 
+    it("preserves an undecided restore offer when the user cancels and reopens the form", async () => {
+      await openCaseDraftStore(scope).save(newCase, exampleDraft);
+      window.history.replaceState({}, "", "/cases/new");
+      render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+
+      await screen.findByRole("button", { name: "Restore saved draft" });
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByLabelText("Patient identifier")).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "New Case" }));
+      await userEvent.click(await screen.findByRole("button", { name: "Restore saved draft" }));
+      expect(screen.getByLabelText("Patient identifier")).toHaveValue(exampleDraft.record.patientIdentifier);
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(await openCaseDraftStore(scope).load(newCase)).toBeNull();
+    });
+
+    it.each(["Restore", "Discard"])("locks the fields until the user chooses %s", async (choice) => {
+      await openCaseDraftStore(scope).save(newCase, exampleDraft);
+      window.history.replaceState({}, "", "/cases/new");
+      render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+
+      const button = await screen.findByRole("button", { name: `${choice} saved draft` });
+      const patient = screen.getByLabelText("Patient identifier");
+      expect(patient).toBeDisabled();
+      expect(screen.getByLabelText("Digital case")).toBeDisabled();
+      expect(screen.getByLabelText("Needs review")).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+      await userEvent.type(patient, "SYNTHETIC, S0123");
+      expect(patient).toHaveValue("");
+      await userEvent.click(button);
+      expect(patient).toBeEnabled();
+      expect(screen.getByLabelText("Digital case")).toBeEnabled();
+      expect(screen.getByLabelText("Needs review")).toBeEnabled();
+      expect(patient).toHaveValue(choice === "Restore" ? exampleDraft.record.patientIdentifier : "");
+    });
+
     it("preserves an existing-case draft's base version across a reload and removes it after saving", async () => {
       const key = caseDraftKey(syntheticCase.record.id);
       await openCaseDraftStore(scope).save(key, {
@@ -423,6 +470,39 @@ describe("App offline outbox", () => {
         sync: expect.objectContaining({ baseSyncVersion: 1 })
       })));
       expect(await openCaseDraftStore(scope).load(key)).toBeNull();
+    });
+
+    it("uses the newer server version after a restored edit returns to its clean baseline", async () => {
+      const draftStore = openCaseDraftStore(scope);
+      await draftStore.save(caseDraftKey(syntheticCase.record.id), {
+        record: { ...syntheticCase.record, caseType: "Fictional bridge" }, baseVersion: 1
+      });
+      const existing = { ...syntheticCase, sync: { ...syntheticCase.sync, syncVersion: 2 } };
+      const newer = {
+        ...existing,
+        record: { ...existing.record, labName: "Synthetic lab" },
+        sync: { ...existing.sync, syncVersion: 3 }
+      };
+      const onSubmit = vi.fn().mockResolvedValue(true);
+      const form = (server: CDLCaseSyncEnvelope) => (
+        <AuthProvider authMode="token" initialSession={operatorSession}>
+          <CaseFormPage cases={[]} existing={server} draftStore={draftStore}
+            turnaroundSettings={{ defaultWorkdays: 11, caseTypeOverrides: {}, caseTypeLabels: {} }}
+            conflict={null} onSubmit={onSubmit} onCancel={() => {}} />
+        </AuthProvider>
+      );
+      const { rerender } = render(form(existing));
+      await userEvent.click(await screen.findByRole("button", { name: "Restore saved draft" }));
+      const caseType = screen.getByLabelText("Case type");
+      expect(caseType).toHaveValue("Fictional bridge");
+      fireEvent.change(caseType, { target: { value: existing.record.caseType } });
+      rerender(form(newer));
+      expect(screen.getByLabelText("Lab")).toHaveValue("Synthetic lab");
+      fireEvent.change(caseType, { target: { value: "Synthetic restoration" } });
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+        sync: expect.objectContaining({ baseSyncVersion: 3 })
+      }));
     });
 
     it("keeps a pending draft on lock and clears it after explicit sign-out", async () => {
@@ -471,6 +551,92 @@ describe("App offline outbox", () => {
       expect(await desk.load(newCase)).toMatchObject(changed);
       await vi.advanceTimersByTimeAsync(1);
       expect(await desk.load(newCase)).toBeNull();
+    });
+
+    it("sweeps expired-only databases at signed-out startup and sign-in while preserving another user's draft", async () => {
+      const db = makeFakeIndexedDB();
+      vi.stubGlobal("indexedDB", db);
+      const startupScope = "synthetic-expired-at-startup";
+      const signInScope = "synthetic-expired-at-sign-in";
+      const recoverableScope = "synthetic-recoverable";
+      expect(await saveExpired(startupScope)).toBe(true);
+      expect(await saveExpired(recoverableScope, caseDraftKey(syntheticCase.record.id))).toBe(true);
+      expect(await openCaseDraftStore(recoverableScope).save(newCase, exampleDraft)).toBe(true);
+      const unrelated = indexedDB.open("synthetic-unrelated");
+      await new Promise<void>((resolve) => { unrelated.onsuccess = () => { unrelated.result.close(); resolve(); }; });
+
+      render(<App apiClient={makeApi()} initialSession={null} />);
+      await waitFor(() => expect(db.recordCount(databaseName(startupScope))).toBeUndefined());
+      expect(await saveExpired(signInScope)).toBe(true);
+      await userEvent.click(screen.getByRole("button", { name: /Enter dashboard/ }));
+      await screen.findByText("CDL Dashboard");
+      await waitFor(() => expect(db.recordCount(databaseName(signInScope))).toBeUndefined());
+      expect(await indexedDB.databases()).toContainEqual({ name: "synthetic-unrelated", version: 1 });
+      expect(db.recordCount(databaseName(recoverableScope))).toBe(1);
+      expect(await openCaseDraftStore(recoverableScope).load(newCase)).toMatchObject(exampleDraft);
+    });
+
+    it.each([true, false])("sweeps the known scope without database enumeration (Web Locks: %s)", async (withLocks) => {
+      const db = makeFakeIndexedDB();
+      const otherScope = "synthetic-not-enumerable";
+      vi.stubGlobal("indexedDB", { open: db.open, deleteDatabase: db.deleteDatabase });
+      if (!withLocks) vi.stubGlobal("navigator", { ...navigator, locks: undefined });
+      expect(await saveExpired(scope)).toBe(true);
+      expect(await saveExpired(otherScope)).toBe(true);
+
+      await expect(sweepExpiredCaseDrafts()).resolves.toBeUndefined();
+      expect(db.recordCount(databaseName(scope))).toBe(1);
+      await expect(sweepExpiredCaseDrafts(scope)).resolves.toBeUndefined();
+      expect(db.recordCount(databaseName(scope))).toBe(withLocks ? undefined : 0);
+      expect(db.recordCount(databaseName(otherScope))).toBe(1);
+    });
+
+    it("preserves recoverable version 1 drafts and fences old writers before deleting an empty database", async () => {
+      const db = makeFakeIndexedDB();
+      const expiredScope = "synthetic-legacy-expired";
+      const currentScope = "synthetic-legacy-current";
+      const racingScope = "synthetic-legacy-racing";
+      const unexpired = Date.now() + CASE_DRAFT_LIFETIME_MS;
+      const saveLegacyDraft = (owner: string, expiresAt: number) => new Promise<void>((resolve) => {
+        const open = db.open(databaseName(owner), 1);
+        open.onsuccess = () => {
+          const tx = open.result.transaction("drafts", "readwrite");
+          tx.objectStore("drafts").put({ ...exampleDraft, key: newCase, expiresAt, generation: 0 });
+          tx.oncomplete = () => { open.result.close(); resolve(); };
+        };
+      });
+      await saveLegacyDraft(expiredScope, Date.now());
+      await saveLegacyDraft(currentScope, unexpired);
+      await saveLegacyDraft(racingScope, Date.now());
+
+      let legacyOpen: Promise<string | undefined> | undefined;
+      vi.stubGlobal("indexedDB", {
+        ...db,
+        open(name: string, version?: number) {
+          if (name === databaseName(racingScope) && version === 2) {
+            // A v1 tab commits after the expiry scan and before the exclusive upgrade.
+            db.commitRecord(name, newCase, { ...exampleDraft, key: newCase, expiresAt: unexpired, generation: 0 });
+          }
+          return db.open(name, version);
+        },
+        deleteDatabase(name: string) {
+          const open = db.open(name, 1);
+          legacyOpen = new Promise((resolve) => {
+            open.onerror = () => resolve(open.error?.name);
+            open.onsuccess = () => { open.result.close(); resolve(undefined); };
+          });
+          return db.deleteDatabase(name);
+        }
+      });
+
+      await sweepExpiredCaseDrafts();
+      expect(await legacyOpen).toBe("VersionError");
+      expect(await db.databases()).toEqual([
+        { name: databaseName(currentScope), version: 1 },
+        { name: databaseName(racingScope), version: 1 }
+      ]);
+      expect(await openCaseDraftStore(currentScope).load(newCase)).toMatchObject(exampleDraft);
+      expect(await openCaseDraftStore(racingScope).load(newCase)).toMatchObject(exampleDraft);
     });
 
     it.each([true, false])("acknowledges a draft write after the transaction settles (commits: %s)", async (commits) => {

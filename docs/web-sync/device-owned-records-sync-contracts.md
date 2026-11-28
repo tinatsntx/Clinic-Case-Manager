@@ -90,9 +90,13 @@ The record update and its audit event commit atomically. Audit events carry meta
 
 | Route | Method | Condition | Status | Response |
 |---|---|---|---|---|
+| `/v1/sync/patients` | POST | Patient sync is on and `record.last4` is not exactly four ASCII digits | 400 | `{ "error": "invalid_body" }` |
+| `/v1/sync/patients/:stableId` | PUT | Patient sync is on and `record.last4` is not exactly four ASCII digits | 400 | `{ "error": "invalid_body" }` |
 | `/v1/sync/patients/:stableId` or `/v1/sync/task-items/:stableId` | PUT or DELETE | The route's sync flag is off | 404 | `{ "error": "not_found" }` |
 | `/v1/sync/patients/:stableId` or `/v1/sync/task-items/:stableId` | PUT or DELETE | The route's sync flag is on and the target row is absent or soft-deleted | 404 | `{ "error": "record_deleted" }` |
 | `/v1/sync/patients/:stableId` or `/v1/sync/task-items/:stableId` | PUT | The route's sync flag is on and the path ID differs from the envelope's stable ID | 404 | `{ "error": "not_found" }` |
+
+Phone batch pushes to `POST /v1/sync/patients/push` continue to use the existing patient validation.
 
 ## 1. Patient
 

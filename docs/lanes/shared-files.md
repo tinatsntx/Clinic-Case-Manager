@@ -59,7 +59,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | CaseProof-lane file `web/scripts/caseproof-synthetic-staging-browser-smoke.mjs` and `web/scripts/caseproof-dental-evidence-ui-smoke.mjs` (every storage snapshot drops only the desk idle-activity key `ccm.auth.idle:*`, and only when its value is exactly the two timestamps; plus `404 /v1/settings/clinic` as an expected feature-off response in the staging smoke and `/v1/settings/clinic` in the local human-trial read allowlist and its test; no other check weakened; Eddie informed through Tina) | Integration owner (CI fix after WEB-05 broke the rehearsal at "operator onboarding continuation") | 2026-11-28T08:40:00Z | 2026-11-28 (pushed) |
 | `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-09b | 2026-11-28T10:41:22Z | 2026-11-28 (pushed with the WEB-09b series) |
 | `docs/web-sync/device-owned-records-sync-contracts.md` (Stage 2 Version-Checked Pushes capability preflight) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-27 | 2026-11-28T13:34:59Z | 2026-11-28T13:43:16Z (completed locally in f15f9697) |
-| `docs/web-sync/device-owned-records-sync-contracts.md` | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-28 | 2026-11-28T16:24:11Z | |
+| `docs/web-sync/device-owned-records-sync-contracts.md` | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-28 | 2026-11-28T16:24:11Z | 2026-11-28T16:34:14Z (completed locally in 9c45cc30) |
 
 ## Migration numbers
 

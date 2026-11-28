@@ -46,7 +46,7 @@ enum AppUITestConfiguration {
             "WebCDLSyncForegroundAutoSyncEnabled": false,
             "WebCDLSyncBackgroundPullRefreshEnabled": false,
             "WebCDLSyncBackgroundUploadRetryEnabled": false,
-            "WebCDLDeviceRecordPushEnabled": false,
+            WebCDLSyncConnectionSettings.deviceRecordPushPreferenceDefaultsKey: false,
             "DoctorDailyReportIncludeCasePhotos": false,
             "CasePhotoStorageLocation": "caches",
             "CDLTurnaroundGlobalOverdueWorkdays": 11,

@@ -869,6 +869,96 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
         XCTAssertTrue(tasks.allSatisfy { $0.taskStatus == .completed })
     }
 
+
+    func testHTTP400RestoresSidecarAndStopsOnlyThatTypeForTheRun() async throws {
+        let context = ModelContext(try makePushTestContainer())
+        let patient = makePatient(id: 1, firstName: "Synthetic", lastName: "Example", last4: "0001")
+        let tasks = (1...51).map { makeTaskItem(id: $0, title: "Synthetic task", status: .completed) }
+        let asset = makeOperationalAsset(id: 1, name: "Synthetic scanner")
+        context.insert(patient)
+        for task in tasks { context.insert(task) }
+        context.insert(asset)
+        try context.save()
+        let store = makePushTestStateStore().deviceRecordStore
+        try seedConfirmedMissing(in: context, store: store)
+        var before = try store.load()
+        for task in tasks {
+            before[.taskItem, task.id.uuidString] = .init(
+                serverSyncVersion: 4, acceptedBaseline: .init(syncVersion: 4, fingerprint: "prior-fingerprint")
+            )
+        }
+        try store.save(before)
+
+        let invalidBody = #"{"error":"invalid_body"}"#
+        let http = FakeWebCDLSyncHTTPClient(responses: Array(repeating: (400, invalidBody), count: 3))
+        let client = try WebCDLSyncClient(httpClient: http, authTokenProvider: { "synthetic-token" })
+        try await WebCDLDeviceRecordPushService.push(
+            in: context, client: client, store: store, sourceDeviceId: "synthetic-device",
+            supportedTypes: [.patient, .taskItem, .operationalAsset], canContinue: { true }
+        )
+
+        XCTAssertEqual(try store.load(), before)
+        XCTAssertTrue(tasks.allSatisfy { $0.taskStatus == .completed })
+        XCTAssertEqual(patient.last4, "0001")
+        XCTAssertEqual(asset.name, "Synthetic scanner")
+        XCTAssertEqual(http.requests.map { $0.url?.path }, [
+            "/v1/sync/patients/push", "/v1/sync/task-items/push", "/v1/sync/operational-assets/push"
+        ])
+        for (request, itemKey) in zip(http.requests, ["patients", "taskItems", "operationalAssets"]) {
+            let body = try XCTUnwrap(request.httpBody)
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            XCTAssertEqual(Set(json.keys), [itemKey, "pushContract"])
+            XCTAssertEqual(json["pushContract"] as? String, "version-checked-v1")
+            XCTAssertEqual((json[itemKey] as? [[String: Any]])?.count, itemKey == "taskItems" ? 50 : 1)
+        }
+    }
+
+    func testHTTP400RetriesQueuedEditOnlyAfterNewListMarkerAndRecordsAcceptance() async throws {
+        let context = ModelContext(try makePushTestContainer())
+        let task = makeTaskItem(id: 1, title: "Synthetic task", status: .completed)
+        context.insert(task)
+        try context.save()
+        let store = makePushTestStateStore()
+        let markedList = #"{"taskItems":[],"pushContract":"version-checked-v1"}"#
+        let id = task.id.uuidString.lowercased()
+        let acceptance = """
+        {"upserted":1,"accepted":[{"stableId":"\(id)","syncVersion":1,"status":"upserted"}],
+         "conflicts":[],"rejected":[]}
+        """
+        let http = FakeWebCDLSyncHTTPClient(responses: [
+            (404, "{}"), (200, markedList), (404, "{}"), (400, #"{"error":"invalid_body"}"#),
+            (404, "{}"), (200, #"{"taskItems":[]}"#), (404, "{}"),
+            (404, "{}"), (200, markedList), (404, "{}"), (200, acceptance)
+        ])
+        let client = try WebCDLSyncClient(httpClient: http, authTokenProvider: { "synthetic-token" })
+
+        for expectedPosts in [1, 1, 2] {
+            let supportedTypes = await WebCDLDeviceRecordPullService.refresh(
+                client: client, store: store, in: context, generation: store.clinicGeneration
+            )
+            try await WebCDLDeviceRecordPushService.push(
+                in: context, client: client, store: store.deviceRecordStore, sourceDeviceId: "synthetic-device",
+                supportedTypes: supportedTypes, canContinue: { true }
+            )
+            XCTAssertEqual(http.requests.filter { $0.httpMethod == "POST" }.count, expectedPosts)
+            if expectedPosts == 1 {
+                let entry = try store.deviceRecordStore.load()[.taskItem, id]
+                XCTAssertEqual(entry, .init(serverSyncVersion: 0))
+                XCTAssertEqual(task.taskStatus, .completed)
+            }
+        }
+
+        let fingerprint = try XCTUnwrap(WebCDLDeviceRecordPushService.projection(
+            of: task, formatter: WebCDLDeviceRecordPushService.isoFormatter()
+        ).projectionFingerprint())
+        XCTAssertEqual(try store.deviceRecordStore.load()[.taskItem, id], .init(
+            serverSyncVersion: 1, acceptedBaseline: .init(syncVersion: 1, fingerprint: fingerprint)
+        ))
+        let listPaths = ["/v1/sync/patients", "/v1/sync/task-items", "/v1/sync/operational-assets"]
+        let pushPath = ["/v1/sync/task-items/push"]
+        XCTAssertEqual(http.requests.compactMap { $0.url?.path }, listPaths + pushPath + listPaths + listPaths + pushPath)
+    }
+
     func testHTTP500HoldsWholeDeviceBatchAcrossPushRuns() async throws {
         let context = ModelContext(try makePushTestContainer())
         let tasks = (1...2).map { makeTaskItem(id: $0, title: "Synthetic task", status: .pending) }

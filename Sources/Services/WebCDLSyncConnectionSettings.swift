@@ -113,11 +113,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     static let backgroundPullRefreshEnabledDefaultsKey = "WebCDLSyncBackgroundPullRefreshEnabled"
     static let backgroundUploadRetryEnabledDefaultsKey = "WebCDLSyncBackgroundUploadRetryEnabled"
     static let completeSnapshotApprovalDefaultsKey = "WebCDLSyncCompleteSnapshotApproved"
-    static let deviceRecordPushEnabledDefaultsKey = "WebCDLDeviceRecordPushEnabled"
-
-    // The rollback target accepts the same POST routes and ignores base versions.
-    // A GET capability cannot fence the POST across a backend version change.
-    static let deviceRecordPushAvailable = false
+    static let deviceRecordPushPreferenceDefaultsKey = "WebCDLDeviceRecordPushPreference"
     static let completeSnapshotApprovalBackendDefaultsKey = "WebCDLSyncCompleteSnapshotApprovedBackendURL"
     static let completeSnapshotApprovalAccountDefaultsKey = "WebCDLSyncCompleteSnapshotApprovedAccountIdentifier"
     private static let legacyProdRehearsalBackendHosts: Set<String> = [
@@ -141,7 +137,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     @Published var backgroundPullRefreshEnabled: Bool
     @Published var backgroundUploadRetryEnabled: Bool
     @Published var completeSnapshotSyncApproved: Bool
-    @Published var deviceRecordPushEnabled: Bool
+    @Published private(set) var deviceRecordPushEnabled: Bool
     @Published private(set) var tokenStorageMessage: String?
     @Published private var verifiedArchiveRole: (
         scope: ArchiveRoleScope, role: String, identity: SignedInIdentityStore?,
@@ -218,7 +214,8 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         backgroundPullRefreshEnabled = savedCompleteSnapshotSyncApproved ? savedBackgroundPullRefreshEnabled : false
         backgroundUploadRetryEnabled = savedCompleteSnapshotSyncApproved ? savedBackgroundUploadRetryEnabled : false
         completeSnapshotSyncApproved = savedCompleteSnapshotSyncApproved
-        deviceRecordPushEnabled = defaults.object(forKey: Self.deviceRecordPushEnabledDefaultsKey) as? Bool ?? true
+        // Earlier builds saved an implicit false under the legacy key.
+        deviceRecordPushEnabled = defaults.object(forKey: Self.deviceRecordPushPreferenceDefaultsKey) as? Bool ?? true
         if !savedCompleteSnapshotSyncApproved && savedBackgroundPullRefreshEnabled {
             defaults.set(false, forKey: Self.backgroundPullRefreshEnabledDefaultsKey)
         }
@@ -388,12 +385,6 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
 
     @MainActor
     func deviceRecordPushAuthorization() -> @MainActor () -> Bool {
-        guard Self.deviceRecordPushAvailable else { return { false } }
-        return deviceRecordPushEligibility()
-    }
-
-    @MainActor
-    func deviceRecordPushEligibility() -> @MainActor () -> Bool {
         let canWrite = conflictResolutionAuthorization()
         return {
             self.deviceRecordPushEnabled && self.completeSnapshotSyncApproved && !self.isPaused && canWrite()
@@ -684,7 +675,6 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         defaults.set(foregroundAutoSyncEnabled, forKey: Self.foregroundAutoSyncEnabledDefaultsKey)
         defaults.set(backgroundPullRefreshEnabled, forKey: Self.backgroundPullRefreshEnabledDefaultsKey)
         defaults.set(backgroundUploadRetryEnabled, forKey: Self.backgroundUploadRetryEnabledDefaultsKey)
-        defaults.set(deviceRecordPushEnabled, forKey: Self.deviceRecordPushEnabledDefaultsKey)
         if completeSnapshotSyncApproved {
             persistCompleteSnapshotApproval(
                 backendURL: normalizedBackendURL,
@@ -1040,7 +1030,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
 
     func setDeviceRecordPushEnabled(_ enabled: Bool) {
         deviceRecordPushEnabled = enabled
-        defaults.set(enabled, forKey: Self.deviceRecordPushEnabledDefaultsKey)
+        defaults.set(enabled, forKey: Self.deviceRecordPushPreferenceDefaultsKey)
     }
 
     func setCompleteSnapshotSyncApproved(_ approved: Bool) {

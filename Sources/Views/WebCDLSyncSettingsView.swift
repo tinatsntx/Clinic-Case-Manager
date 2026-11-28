@@ -245,12 +245,6 @@ struct WebCDLSyncSettingsView: View {
                             get: { settings.deviceRecordPushEnabled },
                             set: { settings.setDeviceRecordPushEnabled($0) }
                         ))
-                        .disabled(!WebCDLSyncConnectionSettings.deviceRecordPushAvailable)
-                        if !WebCDLSyncConnectionSettings.deviceRecordPushAvailable {
-                            Text("Device-record push is paused while the clinic’s rollback endpoint can accept unchecked writes.")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
                     }
 
                     Text("Microsoft Entra access and refresh tokens are stored in the iOS Keychain.")

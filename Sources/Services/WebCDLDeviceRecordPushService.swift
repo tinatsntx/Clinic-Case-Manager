@@ -11,6 +11,10 @@ protocol WebCDLDeviceRecordPushClienting {
     func postOperationalAssetBatch(_ request: WebCDLOperationalAssetBatchRequest) async throws -> WebCDLOperationalAssetBatchResponse
 }
 
+enum WebCDLDeviceRecordPushError: Error {
+    case badRequest
+}
+
 struct WebCDLDeviceRecordBatchResponse: Decodable, Equatable {
     struct Accepted: Decodable, Equatable {
         enum Status: String, Decodable {
@@ -318,6 +322,7 @@ struct WebCDLPatientEnvelope: WebCDLDeviceRecordEnvelope, Equatable {
 }
 
 struct WebCDLPatientBatchRequest: Encodable, Equatable {
+    let pushContract = WebCDLDeviceRecordPushService.versionCheckedContract
     var patients: [WebCDLPatientEnvelope]
 }
 
@@ -413,6 +418,7 @@ struct WebCDLTaskItemEnvelope: WebCDLDeviceRecordEnvelope, Equatable {
 }
 
 struct WebCDLTaskItemBatchRequest: Encodable, Equatable {
+    let pushContract = WebCDLDeviceRecordPushService.versionCheckedContract
     var taskItems: [WebCDLTaskItemEnvelope]
 }
 
@@ -615,6 +621,7 @@ struct WebCDLOperationalAssetEnvelope: WebCDLDeviceRecordEnvelope, Equatable {
 }
 
 struct WebCDLOperationalAssetBatchRequest: Encodable, Equatable {
+    let pushContract = WebCDLDeviceRecordPushService.versionCheckedContract
     var operationalAssets: [WebCDLOperationalAssetEnvelope]
 }
 
@@ -623,6 +630,7 @@ typealias WebCDLOperationalAssetBatchResponse = WebCDLDeviceRecordBatchResponse
 // MARK: - Service
 
 enum WebCDLDeviceRecordPushService {
+    static let versionCheckedContract = "version-checked-v1"
     static let batchMaxSize = 50
 
     // MARK: Batch builders
@@ -959,17 +967,23 @@ enum WebCDLDeviceRecordPushService {
             try store.save(inFlight)
 
             func clearUnsent() throws {
-                var current = try store.load()
+                let current = try store.load()
+                var restored = current
                 for item in submitted {
                     let id = item.record.id
-                    if current[type, id] == inFlight[type, id] { current[type, id] = before[type, id] }
+                    if current[type, id] == inFlight[type, id] { restored[type, id] = before[type, id] }
                 }
-                try store.save(current)
+                if restored != current { try store.save(restored) }
             }
 
             let response: WebCDLDeviceRecordBatchResponse
             do {
                 response = try await post(batch)
+            } catch WebCDLDeviceRecordPushError.badRequest {
+                // The marked request was rejected before any records were processed.
+                // A new sync must read the list marker again before trying this type.
+                try clearUnsent()
+                return true
             } catch {
                 guard canContinue() else { return false }
                 // A partial batch may have committed before the 5xx or before the reply was lost.

@@ -19,7 +19,7 @@ struct WebCDLDeviceRecordList<Record: Decodable> {
     let rows: [WebCDLDeviceRecordPullRow<Record>]
     let pushContract: String?
 
-    var supportsVersionCheckedPush: Bool { pushContract == "version-checked-v1" }
+    var supportsVersionCheckedPush: Bool { pushContract == WebCDLDeviceRecordPushService.versionCheckedContract }
 }
 
 protocol WebCDLDeviceRecordPullClienting {

@@ -105,6 +105,7 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
             bearerToken: "synthetic-token",
             isPaused: false,
             completeSnapshotSyncApproved: true,
+            deviceRecordPushEnabled: { false },
             sourceDeviceId: "iphone-synthetic",
             clientFactory: WebCDLSyncManualClientFactory(httpClient: http),
             stateStoreFactory: { _, _ in fixture.store },

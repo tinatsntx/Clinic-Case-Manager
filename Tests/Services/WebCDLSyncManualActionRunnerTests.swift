@@ -1157,6 +1157,7 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
             authTokenProvider: authTokenProvider,
             isPaused: isPaused,
             completeSnapshotSyncApproved: completeSnapshotSyncApproved,
+            deviceRecordPushEnabled: { false },
             sourceDeviceId: "iphone-device-under-test",
             clientFactory: clientFactory,
             stateStoreFactory: { _, _ in stateStore },

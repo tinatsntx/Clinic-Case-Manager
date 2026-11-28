@@ -27,6 +27,24 @@ struct DeviceRecordReviewSnapshot {
             entry.needsReview?.code == .backendDeleted || entry.needsReview?.conflictingFields == ["deletedAt"]
         }
 
+        var removalConfirmationMessage: String {
+            let message: String
+            if entry.needsReview?.code == .backendDeleted {
+                message = "The clinic removed this record. Removing it deletes the copy on this phone."
+            } else if entry.needsReview?.clientBaseSyncVersion == 0,
+                      (entry.serverSyncVersion ?? 0) <= 0, (entry.acceptedBaseline?.syncVersion ?? 0) <= 0 {
+                message = "This is the only copy. Removing it deletes it. Choose Keep on phone as new to save it."
+            } else if entry.reviewedServerFingerprint != nil, (entry.serverSyncVersion ?? 0) > 0 {
+                message = "Removes it from this phone only. The clinic copy stays."
+            } else {
+                message = "The clinic list no longer shows this record. Choose Keep on phone as new to save the phone copy."
+            }
+            if type == .patient {
+                return message + " Linked work on this phone is also removed."
+            }
+            return message
+        }
+
         var canChooseCopy: Bool {
             entry.reviewedLocalFingerprint != nil && entry.reviewedServerFingerprint != nil
         }
@@ -161,12 +179,7 @@ struct DeviceRecordReviewView: View {
             switch request.choice {
             case .keepMine: Text("Keep the phone changes.")
             case .useClinicCopy: Text("Replace the phone’s synced fields with the clinic copy.")
-            case .removeFromPhone:
-                if request.item.type == .patient {
-                    Text("Removes it from this phone only. The clinic copy stays. Linked work on this phone is also removed.")
-                } else {
-                    Text("Removes it from this phone only. The clinic copy stays.")
-                }
+            case .removeFromPhone: Text(request.item.removalConfirmationMessage)
             case .keepAsNew: Text("Keep the phone copy under a new ID so it can sync as a new record.")
             }
         }

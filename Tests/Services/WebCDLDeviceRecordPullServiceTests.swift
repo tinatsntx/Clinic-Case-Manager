@@ -783,6 +783,13 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         try await fixture.refresh([missing, liveTasks, (404, "{}")])
         let sidecar = fixture.store.deviceRecordStore
         let reviewed = try XCTUnwrap(sidecar.load()[.patient, patientID.uuidString])
+        let item = DeviceRecordReviewSnapshot.Item(
+            stableID: patientID, type: .patient, entry: reviewed, phoneRecordLabel: "Synthetic patient"
+        )
+        XCTAssertEqual(
+            item.removalConfirmationMessage,
+            "The clinic list no longer shows this record. Choose Keep on phone as new to save the phone copy. Linked work on this phone is also removed."
+        )
         let revision = try local.removalRevision(in: fixture.context)
         let client = try WebCDLSyncClient(
             httpClient: FakeWebCDLSyncHTTPClient(responses: [missing, missing]), authTokenProvider: { "synthetic-token" }
@@ -838,6 +845,13 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         entry.needsReview = .init(code: .backendDeleted, clientBaseSyncVersion: 1, conflictingFields: ["deletedAt"])
         state[.taskItem, taskID.uuidString] = entry
         try sidecar.save(state)
+        let item = DeviceRecordReviewSnapshot.Item(
+            stableID: taskID, type: .taskItem, entry: entry, phoneRecordLabel: "Synthetic task"
+        )
+        XCTAssertEqual(
+            item.removalConfirmationMessage,
+            "The clinic removed this record. Removing it deletes the copy on this phone."
+        )
         let revision = try local.removalRevision()
         let missing = try list("taskItems", [])
         let live = try list("taskItems", [task(version: 3, status: .inProgress)])
@@ -1159,6 +1173,18 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         XCTAssertNil(pushBase(for: restored, state: reviewed))
     }
 
+    func testRemovalMessageConfirmsClinicCopyWhenLiveClinicRowWasReviewed() {
+        let entry = WebCDLDeviceRecordSyncState.Entry(
+            serverSyncVersion: 1,
+            needsReview: .init(code: .syncConflict, clientBaseSyncVersion: 0, conflictingFields: ["status"]),
+            reviewedServerFingerprint: "synthetic-clinic-fingerprint"
+        )
+        let item = DeviceRecordReviewSnapshot.Item(
+            stableID: taskID, type: .taskItem, entry: entry, phoneRecordLabel: "Synthetic task"
+        )
+        XCTAssertEqual(item.removalConfirmationMessage, "Removes it from this phone only. The clinic copy stays.")
+    }
+
     func testLostCreateWithNoClinicCommitCanKeepTaskAsNew() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
@@ -1176,6 +1202,13 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         try await fixture.refresh([(404, "{}"), absent, (404, "{}")])
         let held = try XCTUnwrap(fixture.store.deviceRecordStore.load()[.taskItem, taskID.uuidString])
         XCTAssertEqual(held.needsReview?.conflictingFields, ["deletedAt"])
+        let item = DeviceRecordReviewSnapshot.Item(
+            stableID: taskID, type: .taskItem, entry: held, phoneRecordLabel: "Synthetic task"
+        )
+        XCTAssertEqual(
+            item.removalConfirmationMessage,
+            "This is the only copy. Removing it deletes it. Choose Keep on phone as new to save it."
+        )
         let client = try WebCDLSyncClient(
             httpClient: FakeWebCDLSyncHTTPClient(responses: [absent]), authTokenProvider: { "synthetic-token" }
         )

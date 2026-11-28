@@ -374,42 +374,29 @@ struct WebCDLSyncClient {
     }
 
     func postPatientBatch(_ request: WebCDLPatientBatchRequest) async throws -> WebCDLPatientBatchResponse {
-        let urlRequest = try await buildRequest(path: "/v1/sync/patients/push", body: request)
-        let (data, response) = try await data(for: urlRequest)
-        if response.statusCode == 404 {
-            return .disabledRoute
-        }
-        try validateSuccess(response)
-        do {
-            return try WebCDLSyncCoding.makeDecoder().decode(WebCDLPatientBatchResponse.self, from: data)
-        } catch {
-            throw WebCDLSyncError.invalidResponse
-        }
+        try await postVersionCheckedDeviceBatch(path: "/v1/sync/patients/push", body: request)
     }
 
     func postTaskItemBatch(_ request: WebCDLTaskItemBatchRequest) async throws -> WebCDLTaskItemBatchResponse {
-        let urlRequest = try await buildRequest(path: "/v1/sync/task-items/push", body: request)
-        let (data, response) = try await data(for: urlRequest)
-        if response.statusCode == 404 {
-            return .disabledRoute
-        }
-        try validateSuccess(response)
-        do {
-            return try WebCDLSyncCoding.makeDecoder().decode(WebCDLTaskItemBatchResponse.self, from: data)
-        } catch {
-            throw WebCDLSyncError.invalidResponse
-        }
+        try await postVersionCheckedDeviceBatch(path: "/v1/sync/task-items/push", body: request)
     }
 
     func postOperationalAssetBatch(_ request: WebCDLOperationalAssetBatchRequest) async throws -> WebCDLOperationalAssetBatchResponse {
-        let urlRequest = try await buildRequest(path: "/v1/sync/operational-assets/push", body: request)
-        let (data, response) = try await data(for: urlRequest)
-        if response.statusCode == 404 {
-            return .disabledRoute
+        try await postVersionCheckedDeviceBatch(path: "/v1/sync/operational-assets/push", body: request)
+    }
+
+    private func postVersionCheckedDeviceBatch<Batch: Encodable>(
+        path: String, body: Batch
+    ) async throws -> WebCDLDeviceRecordBatchResponse {
+        let request = try await buildRequest(path: path, body: body)
+        let (data, response) = try await data(for: request)
+        switch response.statusCode {
+        case 400: throw WebCDLDeviceRecordPushError.badRequest
+        case 404: return .disabledRoute
+        default: try validateSuccess(response)
         }
-        try validateSuccess(response)
         do {
-            return try WebCDLSyncCoding.makeDecoder().decode(WebCDLOperationalAssetBatchResponse.self, from: data)
+            return try WebCDLSyncCoding.makeDecoder().decode(WebCDLDeviceRecordBatchResponse.self, from: data)
         } catch {
             throw WebCDLSyncError.invalidResponse
         }

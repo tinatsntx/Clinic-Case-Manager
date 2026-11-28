@@ -513,6 +513,7 @@ private func makeBackgroundRefreshSettings(
     settings.backgroundPullRefreshEnabled = backgroundPullRefreshEnabled
     settings.backgroundUploadRetryEnabled = backgroundUploadRetryEnabled
     settings.completeSnapshotSyncApproved = completeSnapshotSyncApproved
+    settings.setDeviceRecordPushEnabled(false)
     return settings
 }
 

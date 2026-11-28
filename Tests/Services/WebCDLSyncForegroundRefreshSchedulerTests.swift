@@ -324,6 +324,7 @@ private func makeRefreshSchedulerSettings(
     settings.isPaused = paused
     settings.foregroundAutoSyncEnabled = foregroundAutoSyncEnabled
     settings.completeSnapshotSyncApproved = completeSnapshotSyncApproved
+    settings.setDeviceRecordPushEnabled(false)
     return settings
 }
 

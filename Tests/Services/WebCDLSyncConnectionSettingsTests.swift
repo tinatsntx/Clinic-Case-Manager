@@ -1260,40 +1260,51 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertFalse(defaults.bool(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalDefaultsKey))
     }
 
-    func testDeviceRecordPushEligibilityAndRollbackStop() async throws {
+    func testLegacyPushDefaultTurnsOnAndExplicitAdminOptOutPersists() async throws {
         let defaults = makeDefaults()
-        let operatorReply = #"{"id":"synthetic-operator","role":"operator","authMode":"token"}"#
-        let viewerReply = #"{"id":"synthetic-operator","role":"viewer","authMode":"token"}"#
-        let http = MemoryWebCDLSyncHTTPClient(responses: [(200, operatorReply), (200, viewerReply)])
+        defaults.set(false, forKey: "WebCDLDeviceRecordPushEnabled")
+        defaults.set("synthetic-admin", forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey)
+        let adminReply = #"{"id":"synthetic-admin","role":"admin","authMode":"token"}"#
+        let viewerReply = #"{"id":"synthetic-admin","role":"viewer","authMode":"token"}"#
+        let http = MemoryWebCDLSyncHTTPClient(responses: [(200, adminReply), (200, adminReply), (200, viewerReply)])
         let tokenStore = MemoryWebCDLSyncTokenStore(initialToken: "fictional-token")
         let settings = WebCDLSyncConnectionSettings(
             defaults: defaults, tokenStore: tokenStore, oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(),
             syncHTTPClient: http, syncFeatureEnabled: true
         )
         XCTAssertTrue(settings.deviceRecordPushEnabled)
-        XCTAssertFalse(settings.deviceRecordPushEligibility()())
-        settings.accountIdentifier = "synthetic-operator"
+        XCTAssertFalse(settings.deviceRecordPushAuthorization()())
         try settings.saveSettings()
+        XCTAssertNil(defaults.object(forKey: WebCDLSyncConnectionSettings.deviceRecordPushPreferenceDefaultsKey))
+        XCTAssertEqual(defaults.object(forKey: "WebCDLDeviceRecordPushEnabled") as? Bool, false)
         await settings.refreshArchiveRole(force: true)
-        XCTAssertFalse(settings.deviceRecordPushEligibility()())
+        XCTAssertFalse(settings.deviceRecordPushAuthorization()())
 
         settings.setCompleteSnapshotSyncApproved(true)
-        XCTAssertTrue(settings.deviceRecordPushEligibility()())
-        XCTAssertFalse(settings.deviceRecordPushAuthorization()())
-        let authorize = settings.deviceRecordPushEligibility()
+        XCTAssertTrue(settings.deviceRecordPushAuthorization()())
+        let authorize = settings.deviceRecordPushAuthorization()
+        settings.isPaused = true
+        XCTAssertFalse(authorize())
+        settings.isPaused = false
+        XCTAssertTrue(authorize())
         settings.setDeviceRecordPushEnabled(false)
         XCTAssertFalse(authorize())
+        try settings.saveSettings()
 
         let reloaded = WebCDLSyncConnectionSettings(
             defaults: defaults, tokenStore: tokenStore, oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(),
-            syncFeatureEnabled: true
+            syncHTTPClient: http, syncFeatureEnabled: true
         )
+        await reloaded.refreshArchiveRole(force: true)
+        XCTAssertTrue(reloaded.completeSnapshotSyncApproved)
+        XCTAssertTrue(reloaded.canResolveSyncConflicts)
         XCTAssertFalse(reloaded.deviceRecordPushEnabled)
+        XCTAssertFalse(reloaded.deviceRecordPushAuthorization()())
         settings.setDeviceRecordPushEnabled(true)
         XCTAssertTrue(authorize())
         await settings.refreshArchiveRole(force: true)
         XCTAssertFalse(authorize())
-        XCTAssertFalse(settings.deviceRecordPushEligibility()())
+        XCTAssertFalse(settings.deviceRecordPushAuthorization()())
     }
 
     func testCompleteSnapshotApprovalTogglePersistsRevocationImmediately() throws {

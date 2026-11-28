@@ -32,7 +32,9 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
             deviceRecordPushEnabled: true,
             sourceDeviceId: "iphone-synthetic",
             clientFactory: WebCDLSyncManualClientFactory(httpClient: http),
-            stateStoreFactory: { _, _ in store }
+            stateStoreFactory: { _, _ in store },
+            // The final resolution-requests fetch only runs for a verified conflict resolver.
+            canApplyConflictResolution: { true }
         )
 
         do {

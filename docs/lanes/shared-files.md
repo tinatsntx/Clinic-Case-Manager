@@ -35,6 +35,8 @@ The integration owner records each shared-file claim here before a lane edits it
 | `sync-backend/src/app.ts` | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-18 (request context and bounded failure codes), then BE-19 | 2026-11-28T00:00:00Z | 2026-11-28 (pushed with the BE-18/BE-19 series) |
 | `docs/web-sync/data-contract-v1.md`, `docs/web-sync/database-backup-restore-drill.md` (BE-21 paging and 045 recovery) and CaseProof-lane files `sync-backend/src/rehearsal/caseProofSyntheticStagingRehearsal.ts`, `sync-backend/tests/caseproofControlledPilotRehearsal.test.ts`, `scripts/web-sync-caseproof-synthetic-migration-upgrade.mjs` (only the additive `nextCursor` field and the 045 replay entry; checks made stricter, not weaker; Eddie informed through Tina) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-21 | 2026-11-28T01:40:00Z | 2026-11-28 (pushed with the BE-21 series) |
 | `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-13 (support reference on failures) | 2026-11-28T01:40:00Z | 2026-11-28 (pushed with WEB-13) |
+| `docs/web-sync/data-contract-v1.md`, `docs/web-sync/database-backup-restore-drill.md` (BE-22 markers and index recovery only) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-22 | 2026-11-28T02:30:00Z | |
+| `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-12 ("Show older" for case history and conflicts) | 2026-11-28T02:30:00Z | |
 
 ## Migration numbers
 
@@ -44,7 +46,8 @@ The integration owner records each shared-file claim here before a lane edits it
 | 043 | Backend lane: archive/unarchive audit action (`043_cdl_case_archive_audit_actions.sql` or similar) | Used: `043_cdl_case_soft_restore_audit_action.sql`, on `main` since the 9e55dd7b range |
 | 044 | Backend lane: Stage 2 BE-11 restore-safe sync feed (`044_sync_feed_epoch.sql`; the plan's provisional 046) | Used; on `main` with the BE-11 series. Replay-safe |
 | 045 | Backend lane: Stage 2 BE-21 audit history paging index (`045_audit_events_action_timestamp_index.sql`, concurrent; the plan's provisional 048) | Used; on `main` with the BE-21 series |
-| 046+ | Allocated by the integration owner after checking the release branch, `main` and this table | Open |
+| 046, 047 | Backend lane: Stage 2 BE-22 partial concurrent indexes, archived page (046) and active page (047), the plan's provisional 049 and 050 | Allocated 2026-11-28T02:30:00Z |
+| 048+ | Allocated by the integration owner after checking the release branch, `main` and this table | Open |
 
 ## Combined candidate
 

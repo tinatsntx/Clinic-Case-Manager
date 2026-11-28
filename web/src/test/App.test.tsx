@@ -5924,6 +5924,29 @@ describe("Clinic Case Manager web app", () => {
       }
     );
 
+    it("probes the archive routes again on the next visit after an unavailable result", async () => {
+      const listArchivedCases = vi.fn()
+        .mockRejectedValueOnce(missingRoute)
+        .mockResolvedValueOnce({ data: [archivedCase], nextCursor: null });
+      const api = makeArchiveApi({
+        listArchivedCases,
+        syncSince: vi.fn().mockRejectedValueOnce(missingRoute)
+      });
+      window.history.replaceState({}, "", archivePath);
+      render(<App apiClient={api} initialSession={adminSession} />);
+
+      expect(await screen.findByText("Archived cases are unavailable on this backend.")).toBeInTheDocument();
+      const nav = screen.getByRole("navigation", { name: "Primary" });
+      expect(within(nav).queryByRole("button", { name: /Archived Cases/ })).not.toBeInTheDocument();
+      await userEvent.click(within(nav).getByRole("button", { name: /Settings/ }));
+      await userEvent.click(await within(nav).findByRole("button", { name: /Archived Cases/ }));
+
+      const list = await screen.findByRole("region", { name: "Archived cases" });
+      expect(await within(list).findByRole("button", { name: archivedCase.record.patientIdentifier })).toBeInTheDocument();
+      expect(listArchivedCases).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText("Archived cases are unavailable on this backend.")).not.toBeInTheDocument();
+    });
+
     it("keeps loaded rows and retries the same cursor after an older page fails", async () => {
       const listArchivedCases = vi.fn()
         .mockResolvedValueOnce({ data: [archivedCase], nextCursor: "next-archive-page" })

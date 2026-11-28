@@ -69,6 +69,8 @@ export function useArchivedCases(
     listRows.current = emptyList.rows;
     setList(emptyList);
     setDetail(null);
+    // Leaving the archive shows its nav entry again, so the next visit probes the routes.
+    if (!inArchive) setUnavailable(false);
     return () => {
       listRequest.current = null;
       listChanges.current.clear();

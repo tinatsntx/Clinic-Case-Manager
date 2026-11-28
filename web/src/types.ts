@@ -17,6 +17,7 @@ export interface Session {
   expiresAt?: number;
   backendVerified?: boolean;
   oidcIdentity?: OidcIdentity;
+  linkedDoctor?: AuthenticatedActor["linkedDoctor"];
 }
 
 export interface AuthenticatedActor {
@@ -24,6 +25,7 @@ export interface AuthenticatedActor {
   role: Role;
   email?: string;
   authMode: BackendAuthMode;
+  linkedDoctor?: { doctorContactId: string; name: string };
 }
 
 export interface CaseProofAccountScope {

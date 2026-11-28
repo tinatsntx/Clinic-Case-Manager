@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { SigninState, User, UserManager, WebStorageStateStore } from "oidc-client-ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
-import { ApiError, createApiClient, type ApiClient, type AuditPage } from "../api/client";
+import { ApiError, createApiClient, type ApiClient, type AuditPage, type StaffLink } from "../api/client";
 import * as apiModule from "../api/client";
 import { defaultOidcHandlers, type OidcHandlers } from "../auth/oidc";
 import { AUTH_RETURN_PATH_KEY } from "../auth/AuthContext";
@@ -1841,6 +1841,27 @@ describe("Clinic Case Manager web app", () => {
       expect(screen.getByRole("button", { name: row.record.patientIdentifier })).toBe(rowButton);
       await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Show older" })); });
       expect(listArchivedCases.mock.calls).toEqual([[undefined], ["older-archive-page"]]);
+    });
+
+    it("keeps the chosen case ownership filter through same-account OIDC renewal", async () => {
+      const manager = await installManager();
+      const linkedDoctor = { doctorContactId: "00000000-0000-0000-0001-000000000401", name: "Dr Synthetic Alpha, DMD" };
+      const listCases = vi.fn().mockResolvedValue(cases);
+      const me = vi.fn().mockResolvedValue({ id: session.userId, role: session.role, authMode: "oidc", linkedDoctor });
+      window.history.replaceState({}, "", "/cases");
+      renderManagedSession(makeApi({ me, listCases }));
+      await flushReact();
+      const filter = screen.getByRole("combobox", { name: "Case ownership" });
+      expect(filter).toHaveValue("my");
+      fireEvent.change(filter, { target: { value: "all" } });
+      listCases.mockClear();
+      await emitUserLoaded(manager, oidcUser({ accessToken: "synthetic-renewed-token", expiresAt: startTime / 1000 + 120 }));
+
+      expect(me).toHaveBeenCalledTimes(2);
+      expect(listCases).not.toHaveBeenCalled();
+      expect(filter).toHaveValue("all");
+      expect(screen.getByText(cases[1].record.patientIdentifier)).toBeInTheDocument();
+      expect(JSON.parse(sessionStorage.getItem(sessionKey)!)).not.toHaveProperty("linkedDoctor");
     });
 
     it("keeps CaseProof Packet 1 on Capture after a verified same-account OIDC renewal", async () => {
@@ -13904,6 +13925,199 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(screen.getByRole("button", { name: "Reload latest" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Reload latest" })).toBeEnabled());
     expect(status).toHaveValue("completed");
+  });
+
+  describe("staff doctor links", () => {
+    const contacts = doctorCaseTransferContacts();
+    const linkedDoctor = { doctorContactId: contacts[0].record.id, name: "Dr Synthetic Alpha, DMD" };
+    const loginKey = "synthetic/lab+staff";
+    const link: StaffLink = {
+      loginKey, doctorContactId: contacts[0].record.id, active: true, version: 2,
+      updatedAt: "2026-07-14T14:00:00.000Z", updatedBy: adminSession.userId
+    };
+
+    function renderLinks(overrides: Partial<ApiClient>, session = adminSession) {
+      window.history.replaceState({}, "", "/doctors");
+      render(<App apiClient={makeApi({ listDoctorContacts: vi.fn().mockResolvedValue(contacts), ...overrides })}
+        initialSession={session} />);
+    }
+
+    it("defaults a linked login to My cases and remembers the selection across navigation", async () => {
+      window.history.replaceState({}, "", "/cases");
+      const me = vi.fn().mockResolvedValue({ id: operatorSession.userId, role: "operator", authMode: "dev", linkedDoctor });
+      render(<App apiClient={makeApi({ me })} initialSession={{ ...operatorSession, backendVerified: false }} />);
+      const filter = await screen.findByRole("combobox", { name: "Case ownership" });
+      const results = screen.getByRole("region", { name: "Case results" });
+      expect(filter).toHaveDisplayValue("My cases");
+      expect(await within(results).findByText(cases[0].record.patientIdentifier)).toBeInTheDocument();
+      expect(within(results).queryByText(cases[1].record.patientIdentifier)).not.toBeInTheDocument();
+
+      await userEvent.selectOptions(filter, "all");
+      expect(within(results).getByText(cases[1].record.patientIdentifier)).toBeInTheDocument();
+      await userEvent.selectOptions(filter, "my");
+      expect(within(results).queryByText(cases[1].record.patientIdentifier)).not.toBeInTheDocument();
+      await userEvent.selectOptions(filter, "all");
+      const nav = within(screen.getByRole("navigation", { name: "Primary" }));
+      await userEvent.click(nav.getByRole("button", { name: "Dashboard" }));
+      await userEvent.click(nav.getByRole("button", { name: "CDL Cases" }));
+      expect(screen.getByRole("combobox", { name: "Case ownership" })).toHaveDisplayValue("All cases");
+    });
+
+    it("keeps the default case queue across all doctors when the login has no link", async () => {
+      window.history.replaceState({}, "", "/cases");
+      render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+      const results = screen.getByRole("region", { name: "Case results" });
+      expect(await within(results).findByText(cases[0].record.patientIdentifier)).toBeInTheDocument();
+      expect(screen.getByRole("combobox", { name: "Provider filter" })).toHaveValue("all");
+      await userEvent.click(screen.getByRole("button", { name: "All" }));
+      for (const item of cases) expect(await within(results).findByText(item.record.patientIdentifier)).toBeInTheDocument();
+      expect(screen.queryByRole("combobox", { name: "Case ownership" })).not.toBeInTheDocument();
+    });
+
+    it("lists, creates, changes, deactivates and reactivates a link using quoted versions", async () => {
+      const writes: { path: string; version: string | null; edit: object }[] = [];
+      const createdKey = "synthetic/new+staff";
+      vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+        const path = new URL(url).pathname;
+        if (path === "/v1/staff-links") return Response.json({ staffLinks: [link] });
+        const version = new Headers(init.headers).get("If-Match");
+        const edit = JSON.parse(init.body as string);
+        writes.push({ path, version, edit });
+        return Response.json({ ...link, ...edit, loginKey: createdKey, version: Number(JSON.parse(version!)) + 1 },
+          { status: version === '"0"' ? 201 : 200 });
+      }));
+      const client = createApiClient({ baseUrl: "http://localhost:8788", getSession: () => adminSession, devAuthEnabled: true, authMode: "token" });
+      renderLinks({ listStaffLinks: client.listStaffLinks, saveStaffLink: client.saveStaffLink });
+      const section = await screen.findByRole("region", { name: "Staff links" });
+      expect(within(section).getByText(loginKey)).toBeInTheDocument();
+      await userEvent.click(within(section).getByRole("button", { name: "Add staff link" }));
+      const form = () => within(screen.getByRole("form", { name: "Edit staff link" }));
+      const save = () => userEvent.click(form().getByRole("button", { name: "Save staff link" }));
+      const edit = () => userEvent.click(within(section).getByRole("button", { name: "Edit staff link " + createdKey }));
+      await userEvent.type(form().getByLabelText("Login key"), createdKey);
+      await userEvent.selectOptions(form().getByLabelText("Linked doctor"), contacts[0].record.id);
+      await save();
+      const created = await within(section).findByRole("row", { name: new RegExp(createdKey.replace("+", "\\+")) });
+      expect(within(created).getByText(contacts[0].record.doctorDisplayName)).toBeInTheDocument();
+      await edit();
+      await userEvent.selectOptions(form().getByLabelText("Linked doctor"), contacts[1].record.id);
+      await save();
+      expect(within(created).getByText(contacts[1].record.doctorDisplayName)).toBeInTheDocument();
+      await edit();
+      await userEvent.click(form().getByLabelText("Active"));
+      await save();
+      expect(within(created).getByText("Inactive")).toBeInTheDocument();
+      await edit();
+      await userEvent.click(form().getByLabelText("Active"));
+      await save();
+      expect(within(created).getByText("Active")).toBeInTheDocument();
+      expect(writes).toEqual([
+        { path: "/v1/staff-links/synthetic%2Fnew%2Bstaff", version: '"0"', edit: { doctorContactId: contacts[0].record.id, active: true } },
+        ...[true, false, true].map((active, index) => ({
+          path: "/v1/staff-links/synthetic%2Fnew%2Bstaff", version: '"' + (index + 1) + '"',
+          edit: { doctorContactId: contacts[1].record.id, active }
+        }))
+      ]);
+    });
+
+    it("keeps the conflicting attempt until Reload latest and saves against the reloaded version", async () => {
+      const list = vi.fn().mockResolvedValueOnce([link]).mockResolvedValue([{ ...link, version: 3 }]);
+      const save = vi.fn().mockRejectedValueOnce(new ApiError(409, { error: "version_conflict", currentVersion: 3 }))
+        .mockResolvedValue({ ...link, active: false, version: 4 });
+      renderLinks({ listStaffLinks: list, saveStaffLink: save });
+      await userEvent.click(await screen.findByRole("button", { name: "Edit staff link " + loginKey }));
+      const form = within(screen.getByRole("form", { name: "Edit staff link" }));
+      await userEvent.click(form.getByLabelText("Active"));
+      await userEvent.click(form.getByRole("button", { name: "Save staff link" }));
+      expect(await form.findByRole("alert")).toHaveTextContent("Your attempted values are shown below");
+      expect(form.getByLabelText("Active")).not.toBeChecked();
+      expect(form.getByRole("button", { name: "Save staff link" })).toBeDisabled();
+      await userEvent.click(form.getByRole("button", { name: "Reload latest" }));
+      expect(form.getByLabelText("Active")).toBeChecked();
+      await userEvent.click(form.getByLabelText("Active"));
+      await userEvent.click(form.getByRole("button", { name: "Save staff link" }));
+      expect(save).toHaveBeenLastCalledWith(loginKey, { doctorContactId: link.doctorContactId, active: false }, 3);
+    });
+
+    it.each([
+      [409, "self_deactivation", "You can’t deactivate your own login."],
+      [409, "last_active_admin", "The clinic must keep at least one active admin."],
+      [503, "writes_paused", "Staff link changes are paused."]
+    ])("shows the staff-link refusal %s %s in plain words", async (status, error, message) => {
+      renderLinks({
+        listStaffLinks: vi.fn().mockResolvedValue([link]),
+        saveStaffLink: vi.fn().mockRejectedValue(new ApiError(status, { error }))
+      });
+      await userEvent.click(await screen.findByRole("button", { name: "Edit staff link " + loginKey }));
+      const form = within(screen.getByRole("form", { name: "Edit staff link" }));
+      await userEvent.click(form.getByLabelText("Active"));
+      await userEvent.click(form.getByRole("button", { name: "Save staff link" }));
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(form.getByLabelText("Active")).not.toBeChecked();
+      if (status === 503) expect(await screen.findByText("Saving is paused by the clinic admin.")).toBeInTheDocument();
+    });
+
+    it("never requests staff links for an operator", async () => {
+      const list = vi.fn().mockResolvedValue([link]);
+      renderLinks({ listStaffLinks: list, saveStaffLink: vi.fn() }, operatorSession);
+      await flushReact();
+      expect(screen.queryByRole("region", { name: "Staff links" })).not.toBeInTheDocument();
+      expect(list).not.toHaveBeenCalled();
+    });
+
+    it("hides the Staff links section when the endpoint returns 404", async () => {
+      const fetch = vi.fn().mockResolvedValue(Response.json({ error: "not_found" }, { status: 404 }));
+      vi.stubGlobal("fetch", fetch);
+      const client = createApiClient({ baseUrl: "http://localhost:8788", getSession: () => adminSession, devAuthEnabled: true, authMode: "token" });
+      renderLinks({ listStaffLinks: client.listStaffLinks, saveStaffLink: client.saveStaffLink });
+      await flushReact();
+      expect(fetch).toHaveBeenCalledWith("http://localhost:8788/v1/staff-links", expect.anything());
+      expect(screen.queryByRole("region", { name: "Staff links" })).not.toBeInTheDocument();
+    });
+
+    it.each([".", ".."])("rejects the dot-segment login key %s before sending a request", async (key) => {
+      const fetch = vi.fn();
+      vi.stubGlobal("fetch", fetch);
+      const client = createApiClient({ baseUrl: "http://localhost:8788", getSession: () => adminSession, devAuthEnabled: true, authMode: "token" });
+      await expect(client.saveStaffLink?.(key, { doctorContactId: null, active: true }, 0))
+        .rejects.toMatchObject({ status: 400, body: { error: "unsupported_login_key" } });
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it.each([false, true])("shows the revoked-access screen and sign-out (verified=%s)", async (backendVerified) => {
+      const inactive = new ApiError(403, { error: "staff_link_inactive" });
+      render(<App apiClient={makeApi({
+        me: vi.fn().mockRejectedValue(inactive),
+        listCases: vi.fn().mockRejectedValue(inactive)
+      })} initialSession={{ ...operatorSession, backendVerified }} />);
+      expect(await screen.findByText("Your access has been turned off by the clinic admin")).toBeInTheDocument();
+      expect(screen.queryByRole("navigation", { name: "Primary" })).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      expect(await screen.findByRole("button", { name: "Enter dashboard" })).toBeInTheDocument();
+    });
+
+    it("offers provider sign-out when the OIDC callback login is inactive", async () => {
+      window.history.replaceState({}, "", "/auth/callback");
+      const signOut = vi.fn().mockResolvedValue(undefined);
+      const oidcHandlers: OidcHandlers = {
+        signIn: vi.fn(),
+        completeSignIn: vi.fn().mockResolvedValue({
+          userId: operatorSession.userId, accessToken: "synthetic-inactive-token",
+          expiresAt: Math.floor(Date.now() / 1000) + 600
+        }),
+        signOut
+      };
+      const me = vi.fn().mockRejectedValue(new ApiError(403, { error: "staff_link_inactive" }));
+      render(<App apiClient={makeApi({ me })} initialSession={null} authOptions={{ authMode: "oidc", oidcHandlers }} />);
+      expect(await screen.findByText("Your access has been turned off by the clinic admin")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      expect(signOut).toHaveBeenCalledWith({
+        session: expect.objectContaining({ userId: operatorSession.userId, backendVerified: false }),
+        endProviderSession: true
+      });
+      expect(window.location.pathname).toBe("/");
+      expect(sessionStorage.getItem("clinic-case-manager-web-oidc-session")).toBeNull();
+    });
   });
 
   describe("authoritative doctor contact editor", () => {

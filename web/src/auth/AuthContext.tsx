@@ -9,7 +9,7 @@ import { createSignOutChannel, recordSignOut, restoreWindowElapsed, signOutGener
 import type { OidcSignOutRequest } from "./oidc";
 import type { Role, Session, WebAuthMode } from "../types";
 
-export type SessionLockReason = "idle" | "deadline" | "backend-rejected" | "different-account" | "oidc-session-lost";
+export type SessionLockReason = "idle" | "deadline" | "backend-rejected" | "different-account" | "oidc-session-lost" | "staff-link-inactive";
 
 type SessionStatus = "checking" | "restoring" | "active" | "locked";
 export type SignOutStatus = "signed-out" | "signing-out" | "provider-session-may-persist" | "other-tabs-may-stay-signed-in";
@@ -67,7 +67,8 @@ function cannotRestore(session: StoredSession, authMode: WebAuthMode): boolean {
 
 function persistSession(authMode: WebAuthMode, session: Session, stamp: SessionStamp) {
   try {
-    storageFor(authMode).setItem(storageKey(authMode), JSON.stringify({ ...session, ...stamp }));
+    const { linkedDoctor, ...storedSession } = session;
+    storageFor(authMode).setItem(storageKey(authMode), JSON.stringify({ ...storedSession, ...stamp }));
   } catch {
     // The sign-in still works for the lifetime of the tab.
   }

@@ -7,11 +7,13 @@ import { StatusPill } from "../components/StatusPill";
 import { WalkoverBatchPanel } from "../components/WalkoverBatchPanel";
 import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isQueuedWalkover, statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import { isResolvedOverdueCase, type CurrentOverdueResolution, type CurrentOverdueSourceMode } from "../domain/cdlOverdueSource";
+import { doctorIdentityKey } from "../domain/doctorIdentity";
 import type { CaseRouteFilter } from "../routes/routes";
 import type { CDLCaseSyncEnvelope, Session } from "../types";
 
 type QuickFilter = CaseRouteFilter;
 type SortMode = "updated" | "due";
+export type CaseOwnershipFilter = "my" | "all";
 
 const quickFilters: QuickFilter[] = ["attention", "open", "overdue", "review", "at-cdl", "due-today", "received-today", "all"];
 
@@ -82,6 +84,8 @@ export function CaseListPage({
   apiClient,
   session,
   onRefresh,
+  ownershipFilter = "all",
+  onOwnershipFilterChange,
 }: {
   cases: CDLCaseSyncEnvelope[];
   currentOverdue: CurrentOverdueResolution;
@@ -91,9 +95,13 @@ export function CaseListPage({
   apiClient?: ApiClient;
   session?: Session | null;
   onRefresh?: () => void;
+  ownershipFilter?: CaseOwnershipFilter;
+  onOwnershipFilterChange?: (filter: CaseOwnershipFilter) => void;
 }) {
+  const linkedDoctorName = session?.linkedDoctor?.name;
+  const linkedDoctorKey = doctorIdentityKey(linkedDoctorName ?? "");
   const [query, setQuery] = useState("");
-  const [quickFilter, setQuickFilter] = useState<QuickFilter>(initialQuickFilter ?? "attention");
+  const [quickFilter, setQuickFilter] = useState<QuickFilter>(initialQuickFilter ?? (linkedDoctorName ? "all" : "attention"));
   const [statusFilter, setStatusFilter] = useState("all");
   const [providerFilter, setProviderFilter] = useState("all");
   const [sortMode, setSortMode] = useState<SortMode>("updated");
@@ -107,16 +115,22 @@ export function CaseListPage({
   }, [initialQuickFilter]);
 
   const queuedWalkoverCases = useMemo(() => cases.filter(isQueuedWalkover), [cases]);
-  const providers = useMemo(() => [...new Set(cases.map((item) => item.record.providerName))].sort(), [cases]);
+  const scopedCases = useMemo(() => {
+    if (!linkedDoctorName || ownershipFilter !== "my") return cases;
+    return cases.filter(({ record }) => linkedDoctorKey
+      ? doctorIdentityKey(record.providerName) === linkedDoctorKey
+      : record.providerName.trim() === linkedDoctorName.trim());
+  }, [cases, linkedDoctorKey, linkedDoctorName, ownershipFilter]);
+  const providers = useMemo(() => [...new Set(scopedCases.map((item) => item.record.providerName))].sort(), [scopedCases]);
   const loweredQuery = query.trim().toLowerCase();
   const hasSearch = loweredQuery.length > 0;
   const refinedCases = useMemo(
     () =>
-      cases
+      scopedCases
         .filter((item) => statusFilter === "all" || item.record.status === statusFilter)
         .filter((item) => providerFilter === "all" || item.record.providerName === providerFilter)
         .filter((item) => matchesSearch(item, loweredQuery)),
-    [cases, loweredQuery, providerFilter, statusFilter]
+    [scopedCases, loweredQuery, providerFilter, statusFilter]
   );
   const queueCounts = useMemo(
     () =>
@@ -253,6 +267,15 @@ export function CaseListPage({
           <input placeholder="Search cases" value={query} onChange={(event) => setQuery(event.target.value)} />
         </label>
         <ScanReceiveButton cases={cases} onCaseFound={onOpenCase} />
+        {linkedDoctorName && onOwnershipFilterChange ? (
+          <select aria-label="Case ownership" value={ownershipFilter} onChange={(event) => {
+            setProviderFilter("all");
+            onOwnershipFilterChange(event.target.value === "my" ? "my" : "all");
+          }}>
+            <option value="my">My cases</option>
+            <option value="all">All cases</option>
+          </select>
+        ) : null}
         <select aria-label="Status filter" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
           <option value="all">All statuses</option>
           <option value="intake">{statusDisplayLabel("intake")}</option>
@@ -311,6 +334,7 @@ export function CaseListPage({
               setQuickFilter("all");
               setStatusFilter("all");
               setProviderFilter("all");
+              if (linkedDoctorName) onOwnershipFilterChange?.("all");
             }}>
               Show all cases
             </button>

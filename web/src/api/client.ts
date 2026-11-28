@@ -110,12 +110,26 @@ export interface AuthoritativeDoctorContact extends Partial<DoctorContactEdit> {
   syncVersion: number;
 }
 
+export interface StaffLinkEdit {
+  doctorContactId: string | null;
+  active: boolean;
+}
+
+export interface StaffLink extends StaffLinkEdit {
+  loginKey: string;
+  version: number;
+  updatedAt: string;
+  updatedBy: string;
+}
+
 export interface ApiClient {
   health(): Promise<HealthResponse>;
   listClinicSettings?(): Promise<ClinicSettings | null>;
   getClinicSetting?(section: ClinicSettingsSection): Promise<ClinicSetting>;
   saveClinicSetting?(input: ClinicSettingInput, version: number): Promise<ClinicSetting>;
   me(init?: { signal?: AbortSignal }): Promise<AuthenticatedActor>;
+  listStaffLinks?(signal?: AbortSignal): Promise<StaffLink[] | null>;
+  saveStaffLink?(loginKey: string, edit: StaffLinkEdit, version: number): Promise<StaffLink>;
   listCases(): Promise<CDLCaseSyncEnvelope[]>;
   getCase(id: string): Promise<CDLCaseSyncEnvelope>;
   listArchivedCases(cursor?: string): Promise<ArchivedCasesPageResult>;
@@ -415,11 +429,16 @@ export function isWritesPaused(error: unknown): boolean {
   return error instanceof ApiError && error.status === 503 && objectRecord(error.body)?.error === "writes_paused";
 }
 
+export function isStaffLinkInactive(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 403 && objectRecord(error.body)?.error === "staff_link_inactive";
+}
+
 export interface CreateApiClientOptions {
   baseUrl: string;
   getSession: () => Session | null;
   onSessionExpired?: (session: Session) => void;
   onUnauthorized?: (session: Session, optionalEndpoint: boolean) => void;
+  onStaffLinkInactive?: (session: Session) => void;
   onWritesPaused?: () => void;
   devAuthEnabled: boolean;
   authMode: WebAuthMode;
@@ -2322,10 +2341,17 @@ export function createApiClient({
   getSession,
   onSessionExpired,
   onUnauthorized,
+  onStaffLinkInactive,
   onWritesPaused,
   devAuthEnabled,
   authMode
 }: CreateApiClientOptions): ApiClient {
+  function responseError(response: Response, body: unknown, session: Session | null) {
+    const error = new ApiError(response.status, body, response.headers?.get("X-Request-Id"));
+    if (session && isStaffLinkInactive(error)) onStaffLinkInactive?.(session);
+    return error;
+  }
+
   function setRequestAuthHeaders(headers: Headers) {
     const session = getSession();
     if (session && isSessionExpired(session)) {
@@ -2367,7 +2393,7 @@ export function createApiClient({
       if (response.ok) throw error;
     }
     if (!response.ok) {
-      const error = new ApiError(response.status, body, response.headers?.get("X-Request-Id"));
+      const error = responseError(response, body, session);
       if (isWritesPaused(error)) onWritesPaused?.();
       throw error;
     }
@@ -2394,7 +2420,7 @@ export function createApiClient({
       } catch {
         body = null;
       }
-      throw new ApiError(response.status, body, response.headers?.get("X-Request-Id"));
+      throw responseError(response, body, session);
     }
     if (response.headers.get("content-type")?.split(";", 1)[0]?.trim() !== "image/png") {
       throw new Error("Malformed CaseProof synthetic vision asset response");
@@ -2409,6 +2435,25 @@ export function createApiClient({
   return {
     health: () => request<HealthResponse>("/health"),
     me: (init) => request<AuthenticatedActor>("/v1/me", { signal: init?.signal }),
+    listStaffLinks: async (signal) => {
+      try {
+        return (await requestOptional<{ staffLinks: StaffLink[] }>("/v1/staff-links", { signal })).staffLinks;
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
+    },
+    saveStaffLink: async (loginKey, edit, version) => {
+      // Browsers normalize these path segments even when the dots are escaped.
+      if (loginKey === "." || loginKey === "..") {
+        throw new ApiError(400, { error: "unsupported_login_key" });
+      }
+      return requestOptional<StaffLink>("/v1/staff-links/" + encodeURIComponent(loginKey), {
+        method: "PUT",
+        headers: { "If-Match": '"' + version + '"' },
+        body: JSON.stringify(edit)
+      });
+    },
     listCases: async () => (await request<{ data: CDLCaseSyncEnvelope[] }>("/v1/cdl-cases")).data,
     getCase: (id) => request<CDLCaseSyncEnvelope>(`/v1/cdl-cases/${id}`),
     listArchivedCases: (cursor) =>

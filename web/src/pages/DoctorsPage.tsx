@@ -83,6 +83,7 @@ export function DoctorsPage({
   doctorContacts,
   canEdit,
   contactEditor,
+  staffLinksEditor,
   onOpenCase,
   onTransferCases
 }: {
@@ -91,6 +92,7 @@ export function DoctorsPage({
   doctorContacts: DoctorContactEnvelope[] | null;
   canEdit: boolean;
   contactEditor?: ReactNode;
+  staffLinksEditor?: ReactNode;
   onOpenCase: (id: string) => void;
   onTransferCases: (assignments: DoctorCaseTransferAssignment[]) => Promise<DoctorCaseTransferResult>;
 }) {
@@ -268,6 +270,7 @@ export function DoctorsPage({
       )}
 
       {contactEditor}
+      {staffLinksEditor}
       {transferSelection ? (
         <DoctorCaseTransferDialog
           sourceDoctorName={transferSelection.sourceDoctorName}

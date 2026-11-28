@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ShieldCheck } from "lucide-react";
-import { ApiError, SessionExpiredError, createApiClient, isWritesPaused, type ApiClient } from "./api/client";
+import { ApiError, SessionExpiredError, createApiClient, isStaffLinkInactive, isWritesPaused, type ApiClient } from "./api/client";
 import { AUTH_RETURN_PATH_KEY, AuthProvider, roleAllows, useAuth, type SessionLockReason } from "./auth/AuthContext";
 import { ClinicSessionOwnership, useMountedOwnership } from "./auth/clinicSessionOwnership";
 import { confirmSignOut } from "./auth/confirmSignOut";
@@ -48,11 +48,12 @@ import { CaseProofTesterLoginPage } from "./pages/CaseProofTesterLoginPage";
 import type { CaseProofTrialWorkspaceAccess } from "./pages/caseproof/CaseProofTypes";
 import type { CaseProofSyntheticVisionDemoClient } from "./pages/caseproof/CaseProofSyntheticVisionTypes";
 import { DashboardPage } from "./pages/DashboardPage";
-import { CaseListPage } from "./pages/CaseListPage";
+import { CaseListPage, type CaseOwnershipFilter } from "./pages/CaseListPage";
 import { CaseDetailPage } from "./pages/CaseDetailPage";
 import { CaseFormPage } from "./pages/CaseFormPage";
 import { ArchivedCaseDetailPage, ArchivedCasesPage } from "./pages/ArchivedCasesPage";
 import { DoctorsPage } from "./pages/DoctorsPage";
+import { StaffLinksEditor } from "./components/StaffLinksEditor";
 import { DoctorContactEditor } from "./components/DoctorContactEditor";
 import { ExecutiveReportPage } from "./pages/ExecutiveReportPage";
 import { ImportPage } from "./pages/ImportPage";
@@ -147,6 +148,7 @@ function verifiedSession(session: Session, actor: AuthenticatedActor): Session {
     role: actor.role,
     email: actor.email,
     authMode: actor.authMode,
+    linkedDoctor: actor.linkedDoctor,
     backendVerified: true
   };
 }
@@ -299,12 +301,29 @@ function useDirtyFormReloadGuard(formDirty: boolean) {
   }, [formDirty]);
 }
 
+const staffAccessTurnedOff = "Your access has been turned off by the clinic admin";
+
+function StaffAccessTurnedOff({ onSignOut, signOutLabel = "Sign out", signingOut = false }: {
+  onSignOut: () => void;
+  signOutLabel?: string;
+  signingOut?: boolean;
+}) {
+  return (
+    <AuthStatusPanel subtitle="Clinic access" showLogo={false}>
+      <p role="status">{staffAccessTurnedOff}</p>
+      <button type="button" className="primary-button" onClick={onSignOut} disabled={signingOut}>{signOutLabel}</button>
+    </AuthStatusPanel>
+  );
+}
+
 function ClinicAppContent({
   apiClient,
   readHealth,
   writesPaused,
   session,
   scopeKey,
+  caseOwnershipFilter,
+  onCaseOwnershipFilterChange,
   authMode,
   outboxChanges,
   heldDraft,
@@ -317,6 +336,8 @@ function ClinicAppContent({
   writesPaused: boolean;
   session: Session;
   scopeKey: string;
+  caseOwnershipFilter: CaseOwnershipFilter;
+  onCaseOwnershipFilterChange: (filter: CaseOwnershipFilter) => void;
   authMode: WebAuthMode;
   outboxChanges: ReturnType<typeof createCaseQueueChanges>;
   heldDraft: { current: HeldCaseDraft | null };
@@ -1592,6 +1613,8 @@ function ClinicAppContent({
     page = (
       <CaseListPage
         cases={cases}
+        ownershipFilter={caseOwnershipFilter}
+        onOwnershipFilterChange={onCaseOwnershipFilterChange}
         initialQuickFilter={route.filter}
         onOpenCase={(id) => setRoute({ name: "detail", id })}
         canEdit={canEdit}
@@ -1617,6 +1640,9 @@ function ClinicAppContent({
         currentOverdue={currentOverdue}
         doctorContacts={doctorContacts}
         canEdit={canEdit}
+        staffLinksEditor={canArchive && apiClient.listStaffLinks && apiClient.saveStaffLink ? (
+          <StaffLinksEditor apiClient={apiClient} contacts={doctorContacts} writesPaused={writesPaused} />
+        ) : null}
         contactEditor={canArchive && apiClient.listAuthoritativeDoctorContacts && apiClient.saveDoctorContact ? (
           <DoctorContactEditor apiClient={apiClient} onSaved={() => {
             if (!ownsScope()) return;
@@ -2182,7 +2208,9 @@ function ClinicAccess({
         setVerifiedCandidate(confirmed);
       } catch (error) {
         if (!owns()) return;
-        if (error instanceof ApiError && error.status === 401) {
+        if (isStaffLinkInactive(error)) {
+          lockSession(candidate, "staff-link-inactive");
+        } else if (error instanceof ApiError && error.status === 401) {
           lockSession(candidate, "backend-rejected");
           setAuthError("Access could not be verified by the backend.");
         } else if (isSessionExpired(candidate)) {
@@ -2292,7 +2320,8 @@ function ClinicAccess({
       }
       login(confirmed);
     } catch (error) {
-      if (owns()) setAuthError(error instanceof ApiError && error.status === 503
+      if (owns()) setAuthError(isStaffLinkInactive(error) ? staffAccessTurnedOff :
+        error instanceof ApiError && error.status === 503
         ? "The backend is temporarily unavailable. Try signing in again."
         : "Sign-in could not be completed. Try again.");
     } finally {
@@ -2355,6 +2384,9 @@ function ClinicAccess({
   }
 
   if (locked && session) {
+    if (lockReason === "staff-link-inactive" || authError === staffAccessTurnedOff) {
+      return <StaffAccessTurnedOff onSignOut={requestSignOut} signOutLabel={signOutLabel} signingOut={savingOffline} />;
+    }
     const idleMinutes = webConfig.idleLockMinutes;
     const idleDuration = idleMinutes === 1 ? "1 minute" : `${idleMinutes} minutes`;
     const message = authError ?? (lockReason === "idle"
@@ -2483,6 +2515,8 @@ function ClinicAccess({
 }
 
 const optionalSessionEndpoints = new Set<keyof ApiClient>([
+  "listStaffLinks",
+  "saveStaffLink",
   "listClinicSettings",
   "getClinicSetting",
   "saveClinicSetting",
@@ -2530,6 +2564,7 @@ function AppContent(props: AppContentProps) {
     setDraftChoicePending(false);
   }, []);
   const scopeKey = session ? clinicScopeKey(session, props.authMode) : null;
+  const [caseOwnershipChoice, setCaseOwnershipChoice] = useState<{ scope: string; filter: CaseOwnershipFilter } | null>(null);
   const signedInDraftScope = status === "active" ? scopeKey : undefined;
   useEffect(() => {
     void sweepExpiredCaseDrafts(signedInDraftScope ?? undefined);
@@ -2538,6 +2573,9 @@ function AppContent(props: AppContentProps) {
     if (heldDraft.current?.scopeKey !== scopeKey) discardDeskDraft();
     else if (status === "locked" && heldDraft.current) parkResumedDraft();
   }, [discardDeskDraft, parkResumedDraft, scopeKey, status]);
+  useEffect(() => {
+    setCaseOwnershipChoice((choice) => choice?.scope === scopeKey ? choice : null);
+  }, [scopeKey]);
   const { providedApiClient, authMode, devAuthEnabled, oidcHandlers } = props;
   const isCallback = status !== "locked" && authMode === "oidc" && window.location.pathname === "/auth/callback";
   const clientFor = useCallback(
@@ -2550,6 +2588,9 @@ function AppContent(props: AppContentProps) {
           ? (expiredSession) => loseActiveSession.current?.(expiredSession, "deadline")
           : undefined,
         onUnauthorized,
+        onStaffLinkInactive: onUnauthorized
+          ? (rejected) => loseActiveSession.current?.(rejected, "staff-link-inactive")
+          : undefined,
         onWritesPaused: onUnauthorized ? reportWritesPaused : undefined,
         devAuthEnabled,
         authMode
@@ -2586,7 +2627,9 @@ function AppContent(props: AppContentProps) {
     if (checks.has(rejected) || isSessionExpired(rejected)) return;
     checks.add(rejected);
     void verifySession(rejected).catch((error: unknown) => {
-      if (error instanceof ApiError && error.status === 401) {
+      if (isStaffLinkInactive(error)) {
+        loseActiveSession.current?.(rejected, "staff-link-inactive");
+      } else if (error instanceof ApiError && error.status === 401) {
         loseActiveSession.current?.(rejected, "backend-rejected");
       }
     }).finally(() => checks.delete(rejected));
@@ -2616,6 +2659,7 @@ function AppContent(props: AppContentProps) {
             return await Reflect.apply(method, target, args);
           } catch (error) {
             if (error instanceof ApiError && error.status === 401) handleUnauthorized(current, optionalSessionEndpoints.has(key));
+            if (isStaffLinkInactive(error)) loseActiveSession.current?.(current, "staff-link-inactive");
             if (isWritesPaused(error)) reportWritesPaused();
             throw error;
           }
@@ -2692,6 +2736,10 @@ function AppContent(props: AppContentProps) {
           },
           (error: unknown) => {
             if (!isCurrent()) return;
+            if (isStaffLinkInactive(error)) {
+              endSession("staff-link-inactive");
+              return;
+            }
             if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
               endSession("backend-rejected");
               return;
@@ -2801,6 +2849,10 @@ function AppContent(props: AppContentProps) {
     <ClinicAppContent
       key={scopeKey}
       scopeKey={scopeKey}
+      caseOwnershipFilter={session.linkedDoctor
+        ? (caseOwnershipChoice?.scope === scopeKey ? caseOwnershipChoice.filter : "my")
+        : "all"}
+      onCaseOwnershipFilterChange={(filter) => setCaseOwnershipChoice({ scope: scopeKey, filter })}
       authMode={authMode}
       session={session}
       apiClient={apiClient}
@@ -2827,9 +2879,12 @@ function OidcCallbackPage({
   onReturnToSignIn: (message: string) => void;
 }) {
   const [status, setStatus] = useState<"pending" | "failed" | "forwarded">("pending");
+  const [inactiveSession, setInactiveSession] = useState<Session | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
   const completionPromise = useRef<Promise<{
     session: Session;
     reauthentication: OidcLoginResult["reauthentication"];
+    inactive?: true;
   } | undefined> | null>(null);
 
   useLayoutEffect(() => {
@@ -2838,7 +2893,7 @@ function OidcCallbackPage({
       const callback = oidcHandlers.completeCallback?.() ?? oidcHandlers.completeSignIn();
       completionPromise.current = callback.then(async (result) => {
         if (!result) return;
-        const session = await verifySession({
+        const candidate: Session = {
           userId: result.userId,
           role: "viewer",
           authMode: "oidc",
@@ -2847,8 +2902,13 @@ function OidcCallbackPage({
           expiresAt: result.expiresAt,
           oidcIdentity: result.identity,
           backendVerified: false
-        });
-        return { session, reauthentication: result.reauthentication };
+        };
+        try {
+          return { session: await verifySession(candidate), reauthentication: result.reauthentication };
+        } catch (error) {
+          if (!isStaffLinkInactive(error)) throw error;
+          return { session: candidate, reauthentication: result.reauthentication, inactive: true };
+        }
       });
     }
 
@@ -2862,6 +2922,10 @@ function OidcCallbackPage({
           return;
         }
         const { session, reauthentication } = result;
+        if (result.inactive) {
+          setInactiveSession(session);
+          return;
+        }
         if (isSessionExpired(session) || (!reauthentication && pendingReauthentication())) {
           setStatus("failed");
           return;
@@ -2882,6 +2946,17 @@ function OidcCallbackPage({
       active = false;
     };
   }, [login, oidcHandlers, verifySession]);
+
+  if (inactiveSession) {
+    return <StaffAccessTurnedOff signingOut={signingOut} onSignOut={() => {
+      setSigningOut(true);
+      window.sessionStorage.removeItem(AUTH_RETURN_PATH_KEY);
+      void oidcHandlers.signOut({ session: inactiveSession, endProviderSession: true }).then(
+        () => onReturnToSignIn(""),
+        () => onReturnToSignIn("The identity provider could not complete sign-out.")
+      );
+    }} />;
+  }
 
   if (status === "forwarded") return null;
 

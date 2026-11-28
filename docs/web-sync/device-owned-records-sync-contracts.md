@@ -61,9 +61,9 @@ Batch envelopes follow the same `{ "<recordTypePlural>": [...] }` pattern with `
 
 ## Stage 2 Version-Checked Pushes
 
-The integration owner decided D6 and D7 on 2026-11-28 under Tina's delegation. See the [Stage 2 decisions](../lanes/stage2-decisions-2026-11-28.md) and the [clinic settings contract](clinic-settings-sync-contract.md).
+The integration owner decided D6 and D7 on 2026-11-28 under Tina's delegation. The integration owner also decided the D6 addendum on 2026-11-28 under Tina's delegation, after the BE-04/BE-05 review. See the [Stage 2 decisions](../lanes/stage2-decisions-2026-11-28.md) and the [clinic settings contract](clinic-settings-sync-contract.md).
 
-The existing `.strict()` v1 batch and item schemas remain the push request. No new request fields are accepted. Each batch contains 1–50 items. The server processes items in order, rejects repeated `stableId` items and requires `updateSource: "iphone"`.
+The existing `.strict()` v1 batch and item schemas remain the push request. No new request fields are accepted. Each batch contains 1–50 items. A malformed body, any violation of the strict batch or item schemas (including an ID mismatch), or any `updateSource` other than `"iphone"` returns HTTP 400 `{ "error": "invalid_body" }` for the whole batch before any items are processed. The server processes valid batches in request order.
 
 - `baseSyncVersion` is the compare-and-set base. Use 0 to create a missing row and the last observed server version to edit an existing row. A legacy null base is treated as 0.
 - The server ignores client `syncVersion`, `updatedByUserId` and `deletedAt`. It assigns the next version, records the authenticated actor and preserves server deletion state. A push against a tombstone conflicts with `backend_deleted`.
@@ -77,7 +77,10 @@ A successful batch response includes `{upserted, accepted[], conflicts[], reject
 | `upserted` | Count of applied inserts and updates, retained for older clients. |
 | `accepted` | Items with `stableId`, server `syncVersion` and `status` of `upserted` or `unchanged`. An empty array is valid. |
 | `conflicts` | Items with `stableId`, bounded `code` (`sync_conflict` or `backend_deleted`), `serverSyncVersion`, `clientBaseSyncVersion` and `conflictingFields` (field names only). |
-| `rejected` | Items with `stableId` and a bounded reason `code`. Malformed request bodies still return 400. |
+| `rejected` | Items with `stableId` and one of the reason codes below. |
+
+- `duplicate_stable_id` rejects the second and later occurrences of the same `stableId` within the batch, regardless of the first item's outcome.
+- `unknown_base_version` rejects a nonzero base for a missing row. The client must reconcile before retrying.
 
 The presence of the `accepted` key signals version-checked push capability. If it is missing, the phone treats the server as legacy, retains queued edits and stops pushing device records. Device-record push stays off until IP-08. New clients surface per-item conflicts for resolution.
 
@@ -384,11 +387,38 @@ Note: the recon agent classified `serviceContact`, `internalOwner`, `billingOwne
 
 ### Stage 2 Authority and Pull
 
-Doctor contacts are clinic-wide and server-authoritative under D6. Web admins edit name, practice, phone and email. Viewers and phones read them. Name and primary email retain their existing `doctorDisplayName` and `emailTo` wire names. The strict legacy push projection below remains valid. Stage 2 adds practice and phone to the authoritative read and admin edit representation.
+Doctor contacts are clinic-wide and server-authoritative under D6. Web admins edit `name`, `practice`, `phone` and `email`. Viewers and phones read them. The legacy iPhone push schema stays email-required and continues to use `doctorDisplayName` and `emailTo`. The gated legacy endpoint applies the version checks above when enabled and surfaces per-item conflicts.
 
-- `GET /v1/sync/doctor-contacts` returns the full feed. `GET /v1/sync/doctor-contacts?since=<cursor>` returns changes after an opaque server cursor. The response retains `doctorContacts` and adds `tombstones` and `nextCursor`. Tombstones carry `stableId`, server `syncVersion` and `deletedAt` and omit contact details. Save the returned cursor after applying the contacts and tombstones. On an invalidated cursor, re-pull the full feed.
-- `PUT /v1/doctor-contacts/:id` requires an admin and `If-Match` with the last observed version. A stale version returns 409. A successful write increments the server version and audits field names only.
-- The legacy push endpoint remains gated and applies the version checks above when enabled. Its results surface conflicts. The phone normally applies server changes through GET.
+#### Authoritative contact schema and admin PUT body
+
+Both objects are strict and reject unknown fields. The authoritative read shape is a flat object. Admin PUT takes the four editable fields directly in the body, with the UUID from the path.
+
+| Field | Authoritative read | Admin PUT body |
+|---|---|---|
+| `id` | Required doctor contact UUID | — |
+| `name` | Required trimmed string, 1–120 characters | Same |
+| `practice` | Optional, nullable trimmed string, at most 120 characters | Same |
+| `phone` | Optional, nullable trimmed string, at most 40 characters | Same |
+| `email` | Optional, nullable trimmed string, at most 200 characters and a valid email address when present and non-null | Same |
+| `syncVersion` | Required positive integer assigned by the server | — |
+| `createdAt` | Required UTC ISO 8601 timestamp | — |
+| `updatedAt` | Required UTC ISO 8601 timestamp | — |
+
+PUT replaces the editable fields. Omission or null clears an optional field.
+
+#### Admin create, update and delete
+
+- Create with `PUT /v1/doctor-contacts/:id` and `If-Match: "0"` on a new UUID.
+- Update with the same PUT and a quoted `If-Match` containing the last observed version.
+- Remove with `DELETE /v1/doctor-contacts/:id` and the same version precondition. A successful delete writes a tombstone with `deletedAt`.
+- A stale version returns 409. A successful write advances the server version and its audit records field names only. BE-08's audit superset adds `doctor_contact_web_create`, `doctor_contact_web_update` and `doctor_contact_web_delete`.
+
+#### Contact feed and iPhone reconciliation
+
+- `GET /v1/sync/doctor-contacts` without `since` returns an authoritative snapshot of live contacts in `doctorContacts`, paged at up to 200 with `nextCursor`. The snapshot omits tombstones. While `hasMore` is true, pass `nextCursor` as `cursor` to continue the same snapshot.
+- `GET /v1/sync/doctor-contacts?since=<cursor>` returns changes in `doctorContacts` and tombstones in `tombstones`. Each tombstone carries only `stableId`, server `syncVersion` and `deletedAt`. Follow `hasMore` using `nextCursor` as `since` for the next delta page. Save the final `nextCursor` from either mode as the next incremental `since` checkpoint after applying the feed.
+- A stale or invalid cursor returns HTTP 410 `{ "error": "cursor_reset" }`. The phone clears that cursor and starts a new snapshot.
+- After applying every snapshot page, the phone removes server-sourced contacts missing from the snapshot. It holds missing contacts with unsent local edits for review. Phone-only contacts stay local until an admin creates them on the server.
 
 ### Why It Matters For Fallback
 
@@ -459,7 +489,7 @@ Note on recon correction and 2026-06-10 amendment: the recon agent classified `n
 - `preferredTimezone` when non-null must be a valid IANA timezone identifier string; max 80 chars.
 - `sendDailyReport` must be a boolean.
 - `stableId` must match `record.id`.
-- Unknown fields must be rejected by the strict legacy push schema, including `name`, `practice` and `phone`.
+- Unknown fields must be rejected by the strict legacy push schema, including `name`, `practice`, `phone` and `email`.
 
 ### Gate Flag
 
@@ -472,7 +502,7 @@ Note on recon correction and 2026-06-10 amendment: the recon agent classified `n
 3. Schema-only migration — a `doctor_contacts` table with only projected columns.
 4. Disabled-by-default read route behind the gate flag.
 5. Read-only web use: pre-fill `To:` and `CC:` email fields in web doctor report delivery; show `sendDailyReport` active/paused status.
-6. Stage 2 admin edits use the server-authoritative PUT contract above.
+6. Stage 2 admin writes use the server-authoritative PUT and DELETE contracts above.
 
 ---
 

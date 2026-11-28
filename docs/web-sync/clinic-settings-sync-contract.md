@@ -1,6 +1,6 @@
 # Clinic Settings Sync Contract
 
-The integration owner decided D6 and D7 on 2026-11-28 under Tina's delegation. Doctor contacts, the lab list, pan colors and turnaround rules are clinic-wide and server-owned. Admins edit on the web. Viewers and phones read. Sync connection, app lock, display preferences and diagnostics stay per device. The patient projection remains limited to displayKey, last 4 digits and risk only. See the [Stage 2 decisions](../lanes/stage2-decisions-2026-11-28.md) and [device-record contract](device-owned-records-sync-contracts.md#stage-2-authority-and-pull).
+The integration owner decided D6 and D7 on 2026-11-28 under Tina's delegation. Doctor contacts, the lab list, pan colors and turnaround rules are clinic-wide and server-owned. Admins edit on the web. Viewers and phones read. Sync connection, app lock, display preferences and diagnostics stay per device. The patient projection remains limited to displayKey, last 4 digits and risk only. See the [Stage 2 decisions](../lanes/stage2-decisions-2026-11-28.md) and [device-record contract](device-owned-records-sync-contracts.md#stage-2-authority-and-pull). The integration owner also decided the D6 addendum on 2026-11-28 under Tina's delegation, after the BE-04/BE-05 review.
 
 BE-05 adds storage in migration `049_clinic_settings.sql`. BE-06 adds the routes behind `CLINIC_SETTINGS_SYNC_ENABLED=false`. While the flag is off, these routes return 404.
 
@@ -17,11 +17,15 @@ BE-05 adds storage in migration `049_clinic_settings.sql`. BE-06 adds the routes
 | Section | Value | Version 0 default |
 |---|---|---|
 | `turnaround_rules` | `{ defaultWorkdays, caseTypeOverrides }`. Each workday value is an integer in 1–90. There are no per-lab turnaround rules in Stage 2. | `{ "defaultWorkdays": 11, "caseTypeOverrides": {} }` |
-| `labs` | An ordered array of up to 100 lab names. Each name is trimmed, 1–120 characters and excludes control characters. | `[]` |
-| `pan_colors` | An object keyed by doctor contact UUID, with one built-in iPhone color family per contact. The server returns lowercase IDs and rejects duplicate IDs that differ only by case. | `{}` |
+| `labs` | An ordered array of up to 100 lab names. Each name is trimmed, 1–120 characters and excludes control characters. Lab names are unique without regard to case. | `[]` |
+| `pan_colors` | An object keyed by doctor contact UUID with up to 500 entries and one free-text pan color name per contact. Names are 1–40 characters after trimming and exclude control characters. The server returns lowercase IDs and rejects duplicate IDs that differ only by case. | `{}` |
 
-The allowed `caseTypeOverrides` keys are the normalized turnaround categories `bridge`, `crown`, `denture`, `denture rpd combo`, `flipper`, `implant`, `model`, `night guard`, `retainer` and `rpd`. The default applies to case types without an override. BE-06 and WEB-08 align the existing backend reporting and web caps from 60 to 90 workdays. IP-06 uses the 90-workday cap.
+Any case type may have an override. `caseTypeOverrides` accepts up to 200 entries with normalized keys of 1–80 characters. The backend and web use `normalizedCaseTypeKey` to lowercase keys, collapse runs of characters outside `a-z` and `0-9` to one space, and trim. The normalized fallback is `unspecified`, which is also a valid explicit key. The server rejects keys that collide after normalization and rejects the raw key `__proto__`. The default applies to case types without an override. BE-06 and WEB-08 align the existing backend reporting and web caps from 60 to 90 workdays. IP-06 uses the 90-workday cap.
 
-The iPhone currently stores one pan-color name per normalized doctor name in `LabDoctorPanColorMapping`. Its picker offers ten built-in families and can display locally configured aliases. The shared setting carries the built-in family values from `LabCasePanColorFamily`: `Metal`, `Red`, `Orange`, `Yellow`, `Green`, `Blue`, `Purple`, `Pink`, `Black` and `White`. The doctor contact ID keeps the assignment stable across name changes. Multiple contacts may share a color. Omit a contact from the map to clear its assignment. Free text is limited to lab names.
+Clients compare keys after normalization. The iPhone uses its separator-stripping normalization on both the server key and the local case type key, so `night guard` matches `nightguard`.
+
+Clients always offer the built-in default lab `CDL`, even when the list is empty. Existing cases whose lab is outside the list stay valid.
+
+The iPhone currently stores one pan-color name per normalized doctor name in `LabDoctorPanColorMapping`. Its picker offers ten built-in families and can display locally configured aliases. Each client derives the family from the name as it does today. The doctor contact ID keeps the assignment stable across name changes. Multiple contacts may share a color. Omit a contact from the map to clear its assignment.
 
 IP-06 pulls clinic settings and server-authoritative contacts. The contact feed adds incremental reads and tombstones in BE-10. Older builds' doctor-contact pushes are version-checked when enabled, and device-record push stays off until IP-08.

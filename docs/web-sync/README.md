@@ -36,6 +36,6 @@ Do not enter PHI until the owner go/no-go package is signed, BAA/HIPAA/vendor po
 
 Google Sheets must not become the authoritative production database for PHI. It can remain an optional export/reporting integration only if privacy, security, BAA/HIPAA, and outbound URL controls are satisfied.
 
-Stage 2 sync uses the [clinic settings contract](clinic-settings-sync-contract.md) and the [device-record contract](device-owned-records-sync-contracts.md) for settings, doctor contacts and version-checked pushes.
+Stage 2 sync uses the [clinic settings contract](clinic-settings-sync-contract.md) and the [device-record contract](device-owned-records-sync-contracts.md) for settings, doctor contacts and version-checked pushes. Both contracts incorporate the 2026-11-28 D6 addendum.
 
 Use `../vision-goal-loop-status.md` as the live web/iOS/phone-browser parity scoreboard, including the mobile smoke checklist and the next smallest safe slice. For executive reporting parity, use `../executive-reporting-parity-map.md` before adding a web executive report route, export surface, delivery workflow, or backend report history. For in-house lab row-level parity, start with `../in-house-lab-workflow-contract.md`, `../in-house-lab-row-sync-contract.md`, and `../in-house-lab-runtime-plan.md` before adding storage, import, sync, or editing.

@@ -3,20 +3,18 @@ import XCTest
 
 final class StaffVisibilityTests: XCTestCase {
     func testDecisionTable() {
-        let cases: [(name: String, requiresSignIn: Bool, role: String?, expected: StaffVisibility)] = [
-            ("local-only", false, nil, .engineering),
-            ("connected admin", true, "admin", .engineering),
-            ("connected operator", true, "operator", .staff),
-            ("connected viewer", true, "viewer", .staff),
-            ("connected with an unrecognized role", true, "unknown", .staff),
-            ("connected before verification", true, nil, .staff)
+        let cases: [(name: String, requiresSignIn: Bool, role: String?, showsEngineering: Bool, canResolve: Bool)] = [
+            ("local-only", false, nil, true, true),
+            ("connected admin", true, "admin", true, true),
+            ("connected operator", true, "operator", false, true),
+            ("connected viewer", true, "viewer", false, false),
+            ("connected with an unrecognized role", true, "unknown", false, false),
+            ("connected before verification", true, nil, false, false)
         ]
         for entry in cases {
-            XCTAssertEqual(
-                StaffVisibility(requiresSignIn: entry.requiresSignIn, verifiedRole: entry.role),
-                entry.expected,
-                entry.name
-            )
+            let visibility = StaffVisibility(requiresSignIn: entry.requiresSignIn, verifiedRole: entry.role)
+            XCTAssertEqual(visibility.showsEngineering, entry.showsEngineering, entry.name)
+            XCTAssertEqual(visibility.canResolveSyncConflicts, entry.canResolve, entry.name)
         }
     }
 }

@@ -382,13 +382,65 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertEqual(httpClient.requests.count, 1)
     }
 
+    func testScheduledRoleRefreshKeepsEngineeringVisibleAcrossOIDCExpiry() async {
+        let defaults = makeDefaults()
+        defaults.set("synthetic-admin", forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey)
+        let verifiedAt = Date(timeIntervalSince1970: 1_000)
+        var now = verifiedAt
+        let session = WebCDLSyncOIDCTokenSession(
+            accessToken: "initial-fictional-token",
+            refreshToken: "initial-fictional-refresh",
+            expiresAt: verifiedAt.addingTimeInterval(420),
+            tokenType: "Bearer",
+            scope: nil
+        )
+        let authenticator = FakeWebCDLSyncOIDCAuthenticator()
+        let actor = #"{"id":"synthetic-admin","role":"admin","authMode":"oidc"}"#
+        let httpClient = MemoryWebCDLSyncHTTPClient(responses: [(200, actor), (200, actor), (200, actor)])
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults,
+            tokenStore: MemoryWebCDLSyncTokenStore(initialToken: session.accessToken),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(initialSession: session),
+            oidcAuthenticator: authenticator,
+            syncHTTPClient: httpClient,
+            now: { now },
+            syncFeatureEnabled: true
+        )
+        await settings.refreshArchiveRole()
+        XCTAssertTrue(settings.staffVisibility.showsEngineering)
+
+        now = session.expiresAt.addingTimeInterval(-331)
+        await settings.refreshArchiveRole()
+        XCTAssertEqual(httpClient.requests.count, 1)
+
+        now = session.expiresAt.addingTimeInterval(-330)
+        await settings.refreshArchiveRole()
+        XCTAssertEqual(httpClient.requests.count, 2)
+        XCTAssertTrue(authenticator.refreshTokens.isEmpty)
+
+        authenticator.beforeRefreshResponse = {
+            now = session.expiresAt.addingTimeInterval(1)
+            XCTAssertTrue(settings.staffVisibility.showsEngineering)
+        }
+        defer { authenticator.beforeRefreshResponse = nil }
+        now = session.expiresAt.addingTimeInterval(-300)
+        await settings.refreshArchiveRole()
+
+        XCTAssertEqual(authenticator.refreshTokens, ["initial-fictional-refresh"])
+        XCTAssertEqual(httpClient.requests.last?.value(forHTTPHeaderField: "Authorization"),
+                       "Bearer \(authenticator.refreshedSession.accessToken)")
+        XCTAssertEqual(httpClient.requests.count, 3)
+        XCTAssertTrue(settings.staffVisibility.showsEngineering)
+    }
+
     func testArchiveRoleRetriesSameScopeAndForegroundCheckDetectsDemotion() async throws {
         let httpClient = MemoryWebCDLSyncHTTPClient(responses: [
             (503, "{}"),
             (200, #"{"id":"synthetic-staff","role":"admin","authMode":"token"}"#),
             (503, "{}"),
             (200, #"{"id":"synthetic-staff","role":"admin","authMode":"token"}"#),
-            (200, #"{"id":"synthetic-staff","role":"operator","authMode":"token"}"#)
+            (200, #"{"id":"synthetic-staff","role":"operator","authMode":"token"}"#),
+            (200, #"{"id":"synthetic-staff","role":"viewer","authMode":"token"}"#)
         ])
         var now = Date(timeIntervalSince1970: 1_000)
         let settings = WebCDLSyncConnectionSettings(
@@ -405,25 +457,34 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertFalse(settings.canDeleteCDLCase)
         XCTAssertTrue(settings.caseDeletionDeniedMessage?.contains("verify") == true)
         XCTAssertEqual(settings.staffVisibility, .staff)
+        XCTAssertFalse(settings.staffVisibility.canResolveSyncConflicts)
 
         now.addTimeInterval(31)
         await settings.refreshArchiveRole()
         XCTAssertTrue(settings.canDeleteCDLCase)
         XCTAssertNil(settings.caseDeletionDeniedMessage)
         XCTAssertEqual(settings.staffVisibility, .engineering)
+        XCTAssertTrue(settings.staffVisibility.canResolveSyncConflicts)
 
         await settings.refreshArchiveRole(force: true)
         XCTAssertEqual(settings.staffVisibility, .staff)
+        XCTAssertFalse(settings.staffVisibility.canResolveSyncConflicts)
         XCTAssertEqual(settings.signedInIdentity?.id, "synthetic-staff")
 
         await settings.refreshArchiveRole(force: true)
         XCTAssertEqual(settings.staffVisibility, .engineering)
 
         await settings.refreshArchiveRole(force: true)
-        XCTAssertEqual(httpClient.requests.count, 5)
         XCTAssertFalse(settings.canDeleteCDLCase)
-        XCTAssertEqual(settings.staffVisibility, .staff)
+        XCTAssertEqual(settings.staffVisibility, .editingStaff)
+        XCTAssertFalse(settings.staffVisibility.showsEngineering)
+        XCTAssertTrue(settings.staffVisibility.canResolveSyncConflicts)
         XCTAssertEqual(settings.caseDeletionDeniedMessage, "Only sync admins can delete cases on this iPhone.")
+
+        await settings.refreshArchiveRole(force: true)
+        XCTAssertEqual(httpClient.requests.count, 6)
+        XCTAssertEqual(settings.staffVisibility, .staff)
+        XCTAssertFalse(settings.staffVisibility.canResolveSyncConflicts)
     }
 
     func testManualTokenRoleExpiresIfRevalidationKeepsFailing() async {

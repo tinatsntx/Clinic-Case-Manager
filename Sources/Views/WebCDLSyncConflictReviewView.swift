@@ -2,6 +2,7 @@ import SwiftUI
 
 struct WebCDLSyncConflictReviewView: View {
     let items: [WebCDLSyncConflictReviewItem]
+    let canResolve: Bool
     let isResolving: Bool
     let resolvingStableId: UUID?
     let resolvingChoice: WebCDLSyncConflictResolutionChoice?
@@ -27,16 +28,18 @@ struct WebCDLSyncConflictReviewView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(item.availableActions, id: \.rawValue) { action in
-                        Button(actionTitle(for: action, item: item), role: action == .leaveUnresolved ? .cancel : nil) {
-                            resolve(item, action)
+                if canResolve {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(item.availableActions, id: \.rawValue) { action in
+                            Button(actionTitle(for: action, item: item), role: action == .leaveUnresolved ? .cancel : nil) {
+                                resolve(item, action)
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(isResolving)
                         }
-                        .buttonStyle(.bordered)
-                        .disabled(isResolving)
                     }
+                    .font(.caption)
                 }
-                .font(.caption)
             }
             .padding(.vertical, 6)
         }
@@ -64,7 +67,9 @@ struct WebCDLSyncConflictReviewView: View {
 
     private func summaryText(for item: WebCDLSyncConflictReviewItem) -> String {
         if item.rawReason.hasPrefix("invalid_case") {
-            return "The iPhone copy has a validation problem. Fix the case, or use the web version to replace this iPhone's copy."
+            return canResolve
+                ? "The iPhone copy has a validation problem. Fix the case, or use the web version to replace this iPhone's copy."
+                : "The iPhone copy has a validation problem."
         }
         if item.rawReason == "server_missing_after_rebaseline" {
             return "The web feed did not return this case during the full refresh."

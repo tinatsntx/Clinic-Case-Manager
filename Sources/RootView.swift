@@ -163,7 +163,11 @@ struct RootView: View {
                 selectedTab = .home
             }
         }
-        .onChange(of: selectedTab) { _, _ in
+        .onChange(of: selectedTab) { _, tab in
+            if tab == .agent, !webSyncSettings.staffVisibility.showsEngineering {
+                selectedTab = .home
+                return
+            }
             AppHaptics.selection()
             startForegroundWebSyncLoop(reason: "tab_change", initialDelay: 8)
         }

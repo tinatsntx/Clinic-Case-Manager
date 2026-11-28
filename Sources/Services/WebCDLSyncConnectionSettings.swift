@@ -133,12 +133,12 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     @Published var deviceRecordPushEnabled: Bool
     @Published private(set) var tokenStorageMessage: String?
     @Published private var verifiedArchiveRole: (
-        scope: ArchiveRoleScope, role: String?, identity: SignedInIdentityStore?,
-        expiresAt: Date, engineeringExpiresAt: Date?
+        scope: ArchiveRoleScope, role: String, identity: SignedInIdentityStore?,
+        expiresAt: Date, staffAccessExpiresAt: Date?
     )?
     private var archiveRoleRefreshAfter: Date?
     private var archiveRoleCredentialGeneration = UUID()
-    private var latestArchiveRoleCheck = UUID()
+    private var activeArchiveRoleCheck: (id: UUID, retainsStaffAccess: Bool)?
     private var isAdoptingRotatedToken = false
     private var oidcCredentialsObservation: AnyCancellable?
 
@@ -331,15 +331,17 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
 
     var staffVisibility: StaffVisibility {
         let requiresSignIn = requiresSignInForCaseAndLabEditing
+        // A running recheck can cross OIDC expiry. The last verified role
+        // still has to be in scope and within its own verification lifetime.
         guard requiresSignIn,
-              currentArchiveRole == "admin",
-              let engineeringExpiresAt = verifiedArchiveRole?.engineeringExpiresAt,
-              engineeringExpiresAt > now(),
+              let role = currentArchiveRole,
+              let staffAccessExpiresAt = verifiedArchiveRole?.staffAccessExpiresAt,
+              staffAccessExpiresAt > now() || activeArchiveRoleCheck?.retainsStaffAccess == true,
               let verifiedID = verifiedArchiveRole?.identity?.actor.id,
               signedInIdentity?.id == verifiedID else {
             return StaffVisibility(requiresSignIn: requiresSignIn, verifiedRole: nil)
         }
-        return StaffVisibility(requiresSignIn: true, verifiedRole: currentArchiveRole)
+        return StaffVisibility(requiresSignIn: true, verifiedRole: role)
     }
 
     var caseDeletionDeniedMessage: String? {
@@ -373,24 +375,22 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     @MainActor
     func refreshArchiveRole(force: Bool = false) async {
         guard let scope = archiveRoleScope, !Task.isCancelled else { return }
-        if let verification = verifiedArchiveRole, verification.role != nil, verification.expiresAt <= now() {
-            verifiedArchiveRole?.role = nil
-        }
-        if let expiresAt = verifiedArchiveRole?.engineeringExpiresAt, expiresAt <= now() {
-            verifiedArchiveRole?.engineeringExpiresAt = nil
-        }
         if !force, let archiveRoleRefreshAfter, archiveRoleRefreshAfter > now() { return }
         archiveRoleRefreshAfter = now().addingTimeInterval(Self.archiveRoleRetryInterval)
         let initialCredentialGeneration = archiveRoleCredentialGeneration
         let check = UUID()
-        latestArchiveRoleCheck = check
+        let retainsStaffAccess = staffVisibility.canResolveSyncConflicts
+        activeArchiveRoleCheck = (check, retainsStaffAccess)
+        defer {
+            if activeArchiveRoleCheck?.id == check { activeArchiveRoleCheck = nil }
+        }
         var attemptedCredential: (token: String, generation: UUID)?
         do {
             let accessToken = try await validAccessTokenForSync()
-            guard archiveRoleScope == scope, latestArchiveRoleCheck == check, !Task.isCancelled else { return }
+            guard archiveRoleScope == scope, activeArchiveRoleCheck?.id == check, !Task.isCancelled else { return }
             guard let token = accessToken else {
                 if archiveRoleCredentialGeneration == initialCredentialGeneration {
-                    verifiedArchiveRole?.engineeringExpiresAt = nil
+                    verifiedArchiveRole?.staffAccessExpiresAt = nil
                 }
                 return
             }
@@ -404,7 +404,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             )
             let actor = try await client.me()
             guard archiveRoleScope == scope, archiveRoleCredentialGeneration == credentialGeneration,
-                  latestArchiveRoleCheck == check, bearerToken == token, !Task.isCancelled else { return }
+                  activeArchiveRoleCheck?.id == check, bearerToken == token, !Task.isCancelled else { return }
             if let session = try oidcSessionStore.loadSession(), session.accessToken == token,
                (actor.authMode != "oidc" || actor.id != scope.accountIdentifier) {
                 clearEditingIdentity(for: scope)
@@ -414,18 +414,18 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             cacheArchiveRole(actor, for: scope)
         } catch let error as WebCDLSyncError where error == .unauthorized || error == .insufficientRole {
             if let attemptedCredential, archiveRoleScope == scope,
-               latestArchiveRoleCheck == check, !Task.isCancelled,
+               activeArchiveRoleCheck?.id == check, !Task.isCancelled,
                archiveRoleCredentialGeneration == attemptedCredential.generation,
                bearerToken == attemptedCredential.token {
                 clearEditingIdentity(for: scope)
                 invalidateArchiveRole()
             }
         } catch {
-            // Local attribution survives a failed check. Engineering access needs a live verification.
+            // Local attribution survives a failed check. Role-based controls need live verification.
             let generation = attemptedCredential?.generation ?? initialCredentialGeneration
             if !Task.isCancelled, archiveRoleScope == scope,
-               latestArchiveRoleCheck == check, archiveRoleCredentialGeneration == generation {
-                verifiedArchiveRole?.engineeringExpiresAt = nil
+               activeArchiveRoleCheck?.id == check, archiveRoleCredentialGeneration == generation {
+                verifiedArchiveRole?.staffAccessExpiresAt = nil
             }
         }
     }
@@ -443,13 +443,18 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             // Ignore responses still in flight from before this denial.
             archiveRoleCredentialGeneration = UUID()
         }
-        let expiresAt = now().addingTimeInterval(Self.archiveRoleLifetime)
-        let oidcSession = try? oidcSessionStore.loadSession()
-        let engineeringExpiresAt = oidcSession?.accessToken == bearerToken
-            ? min(oidcSession?.expiresAt ?? expiresAt, expiresAt) : expiresAt
-        latestArchiveRoleCheck = UUID()
-        verifiedArchiveRole = (scope, actor.role, identity, expiresAt, engineeringExpiresAt)
-        archiveRoleRefreshAfter = now().addingTimeInterval(Self.archiveRoleRefreshInterval)
+        let verifiedAt = now()
+        let expiresAt = verifiedAt.addingTimeInterval(Self.archiveRoleLifetime)
+        var staffAccessExpiresAt = expiresAt
+        var refreshAfter = verifiedAt.addingTimeInterval(Self.archiveRoleRefreshInterval)
+        if let oidcSession = try? oidcSessionStore.loadSession(), oidcSession.accessToken == bearerToken {
+            staffAccessExpiresAt = min(oidcSession.expiresAt, expiresAt)
+            let refreshLead = Self.archiveRoleRetryInterval + WebCDLSyncOIDCTokenSession.defaultRefreshLeeway
+            refreshAfter = min(refreshAfter, staffAccessExpiresAt.addingTimeInterval(-refreshLead))
+        }
+        activeArchiveRoleCheck = nil
+        verifiedArchiveRole = (scope, actor.role, identity, expiresAt, staffAccessExpiresAt)
+        archiveRoleRefreshAfter = refreshAfter
     }
 
     private func clearEditingIdentity(for scope: ArchiveRoleScope? = nil) {
@@ -463,6 +468,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     private func invalidateArchiveRole() {
         verifiedArchiveRole = nil
         archiveRoleRefreshAfter = nil
+        activeArchiveRoleCheck = nil
         archiveRoleCredentialGeneration = UUID()
     }
 

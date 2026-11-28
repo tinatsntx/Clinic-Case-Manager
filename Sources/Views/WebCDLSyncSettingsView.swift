@@ -31,6 +31,7 @@ struct WebCDLSyncSettingsView: View {
     @State private var backgroundUploadStatus = WebCDLSyncBackgroundRefreshScheduler.backgroundUploadStatusSnapshot()
     @State private var pendingConflictResolution: PendingConflictResolution?
     @State private var resolvingConflictResolution: PendingConflictResolution?
+    @State private var conflictResolutionResult: (message: String, isError: Bool)?
     private let syncRunGate = WebCDLSyncRunGate.shared
 
     init(settings: WebCDLSyncConnectionSettings = .shared) {
@@ -38,6 +39,7 @@ struct WebCDLSyncSettingsView: View {
     }
 
     private var showsEngineering: Bool { settings.staffVisibility.showsEngineering }
+    private var canResolveSyncConflicts: Bool { settings.staffVisibility.canResolveSyncConflicts }
 
     private var hasConnectionEdits: Bool {
         backendURLEdit != nil || accountEdit != nil || tokenEdit != nil
@@ -165,19 +167,19 @@ struct WebCDLSyncSettingsView: View {
                     Text(liveReadinessHint)
                         .font(.caption2)
                         .foregroundStyle(settings.completeSnapshotSyncApproved && !settings.isPaused ? ClinicVAColor.statusCompleted : ClinicVAColor.statusDueSoon)
-
-                    if let supportReference {
-                        Button {
-                            UIPasteboard.general.string = supportReference.copyText
-                        } label: {
-                            Label(supportReference.label, systemImage: "doc.on.doc")
-                        }
-                        .accessibilityHint("Copies the full support reference and any failure code.")
-                    }
                 } else if !settings.hasStoredToken {
                     Text("Sign in with Microsoft Entra to connect this iPhone.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                }
+
+                if let supportReference {
+                    Button {
+                        UIPasteboard.general.string = supportReference.copyText
+                    } label: {
+                        Label(supportReference.label, systemImage: "doc.on.doc")
+                    }
+                    .accessibilityHint("Copies the full support reference and any failure code.")
                 }
 
                 if let tokenStorageMessage = settings.tokenStorageMessage {
@@ -441,38 +443,6 @@ struct WebCDLSyncSettingsView: View {
                     }
                 }
 
-                if !storedPendingItems.isEmpty {
-                    Section("Pending Sync Review") {
-                        Text("\(storedPendingItems.count) sync item\(storedPendingItems.count == 1 ? "" : "s") need\(storedPendingItems.count == 1 ? "s" : "") review before the cursor can safely advance.")
-                            .font(.caption)
-                            .foregroundStyle(ClinicVAColor.statusDueSoon)
-
-                        if storedConflictReviewItems.isEmpty {
-                            ForEach(storedPendingReviewMessages(), id: \.self) { message in
-                                Text(message)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                        } else {
-                            WebCDLSyncConflictReviewView(
-                                items: storedConflictReviewItems,
-                                isResolving: isResolvingSyncConflict,
-                                resolvingStableId: resolvingConflictResolution?.item.stableId,
-                                resolvingChoice: resolvingConflictResolution?.choice,
-                                resolve: requestConflictResolution
-                            )
-                        }
-
-                        Text("Choose which version to keep for each conflict. Use iPhone Version updates the web case with this iPhone's copy. Use Web Version updates the iPhone case with the web copy. Leave Unresolved keeps the item pending.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-
-                        Text("This review stores stable IDs, safe reason codes, changed field names, and version numbers only. It does not store tokens, notes, OCR, attachments, hidden backend fields, or raw case payload values.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
                 Section("Sync activity") {
                     Text(foregroundAutoRunStatus.title)
                         .font(.headline)
@@ -566,6 +536,45 @@ struct WebCDLSyncSettingsView: View {
                 }
             }
 
+            if !storedPendingItems.isEmpty {
+                Section("Pending Sync Review") {
+                    Text("\(storedPendingItems.count) sync item\(storedPendingItems.count == 1 ? "" : "s") need\(storedPendingItems.count == 1 ? "s" : "") review.")
+                        .font(.caption)
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
+
+                    if storedConflictReviewItems.isEmpty {
+                        ForEach(storedPendingReviewMessages(), id: \.self) { message in
+                            Text(message)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    } else {
+                        WebCDLSyncConflictReviewView(
+                            items: storedConflictReviewItems,
+                            canResolve: canResolveSyncConflicts,
+                            isResolving: isResolvingSyncConflict,
+                            resolvingStableId: resolvingConflictResolution?.item.stableId,
+                            resolvingChoice: resolvingConflictResolution?.choice,
+                            resolve: requestConflictResolution
+                        )
+                    }
+
+                    Text(canResolveSyncConflicts
+                         ? "Use iPhone Version updates the web case with this iPhone's copy. Use Web Version updates the iPhone case with the web copy. Leave Unresolved keeps the item pending."
+                         : "Ask an operator or admin to resolve these sync conflicts.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if let conflictResolutionResult {
+                Section("Conflict Resolution Result") {
+                    Text(conflictResolutionResult.message)
+                        .font(.caption)
+                        .foregroundStyle(conflictResolutionResult.isError ? ClinicVAColor.statusLate : ClinicVAColor.statusCompleted)
+                }
+            }
+
             if let signInResult {
                 Section("Sign-in result") {
                     Text(signInResult.message)
@@ -589,13 +598,23 @@ struct WebCDLSyncSettingsView: View {
         .onChange(of: showsEngineering) { _, visible in
             if !visible {
                 clearConnectionEdits()
+            }
+        }
+        .onChange(of: canResolveSyncConflicts) { _, allowed in
+            if !allowed {
                 pendingConflictResolution = nil
             }
+        }
+        .onChange(of: settings.archiveRoleScope) { _, _ in
+            pendingConflictResolution = nil
+            conflictResolutionResult = nil
+            refreshStoredPendingItems()
+            refreshSupportReference()
         }
         .confirmationDialog(
             "Resolve Sync Conflict",
             isPresented: Binding(
-                get: { showsEngineering && pendingConflictResolution != nil },
+                get: { canResolveSyncConflicts && pendingConflictResolution != nil },
                 set: { isPresented in
                     if !isPresented {
                         pendingConflictResolution = nil
@@ -879,38 +898,47 @@ struct WebCDLSyncSettingsView: View {
         _ item: WebCDLSyncConflictReviewItem,
         _ choice: WebCDLSyncConflictResolutionChoice
     ) {
+        guard canResolveSyncConflicts, !isResolvingSyncConflict else { return }
+        let pending = PendingConflictResolution(item: item, choice: choice, scope: settings.archiveRoleScope)
         if choice == .leaveUnresolved {
-            runConflictResolution(PendingConflictResolution(item: item, choice: choice))
+            runConflictResolution(pending)
             return
         }
-        pendingConflictResolution = PendingConflictResolution(item: item, choice: choice)
+        pendingConflictResolution = pending
     }
 
     private func runConflictResolution(_ pending: PendingConflictResolution) {
-        guard showsEngineering, !isResolvingSyncConflict else { return }
+        guard canResolveSyncConflicts, !isResolvingSyncConflict, pending.scope == settings.archiveRoleScope else { return }
         isResolvingSyncConflict = true
         resolvingConflictResolution = pending
-        statusIsError = false
-        statusMessage = "Preparing \(pending.choice.actionTitle.lowercased())..."
+        conflictResolutionResult = ("Preparing \(pending.choice.actionTitle.lowercased())...", false)
         Task { @MainActor in
+            defer {
+                isResolvingSyncConflict = false
+                resolvingConflictResolution = nil
+            }
             do {
                 try await recoverAndSaveSettingsForSyncAction()
+                guard canResolveSyncConflicts, pending.scope == settings.archiveRoleScope else {
+                    throw WebCDLSyncError.insufficientRole
+                }
                 let auditActor = settings.caseAndLabEditor
                 if pending.choice != .leaveUnresolved && auditActor == nil {
-                    statusIsError = true
-                    statusMessage = SignedInIdentityStore.editingDeniedMessage
-                    isResolvingSyncConflict = false
-                    resolvingConflictResolution = nil
+                    conflictResolutionResult = (SignedInIdentityStore.editingDeniedMessage, true)
                     return
                 }
-                statusMessage = "\(pending.choice.actionTitle) is being applied..."
+                conflictResolutionResult = ("\(pending.choice.actionTitle) is being applied...", false)
                 let runner = WebCDLSyncManualActionRunner(
                     isEnabled: settings.syncFeatureEnabled,
                     backendURLString: settings.backendURL,
                     accountIdentifier: settings.accountIdentifier,
                     bearerToken: settings.bearerToken,
                     authTokenProvider: {
-                        try await settings.validAccessTokenForSync()
+                        let token = try await settings.validAccessTokenForSync()
+                        guard canResolveSyncConflicts, pending.scope == settings.archiveRoleScope else {
+                            throw WebCDLSyncError.insufficientRole
+                        }
+                        return token
                     },
                     isPaused: settings.isPaused,
                     completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved
@@ -928,42 +956,30 @@ struct WebCDLSyncSettingsView: View {
                         details: pending.choice.actionTitle, actor: auditActor
                     )
                 }
-                statusIsError = isConflictResolutionError(result)
-                statusMessage = conflictResolutionSummaryMessage(result)
+                guard pending.scope == settings.archiveRoleScope else { return }
+                let isError = isConflictResolutionError(result)
+                conflictResolutionResult = (result.message, isError)
                 refreshStoredPendingItems()
                 refreshSyncStatus()
-                if statusIsError {
+                if isError {
                     AppHaptics.error()
                 } else {
                     AppHaptics.success()
                 }
-            } catch let error as WebCDLSyncRunGateError {
-                statusIsError = true
-                statusMessage = error.userMessage
-                AppHaptics.error()
-            } catch let error as WebCDLSyncConnectionError {
-                statusIsError = true
-                statusMessage = error.userMessage
-                AppHaptics.error()
-            } catch let error as WebCDLSyncManualActionError {
-                statusIsError = true
-                statusMessage = error.userMessage
-                AppHaptics.error()
-            } catch let error as WebCDLSyncOIDCDeviceCodeAuthError {
-                statusIsError = true
-                statusMessage = error.userMessage
-                AppHaptics.error()
-            } catch let error as WebCDLSyncError {
-                statusIsError = true
-                statusMessage = error.userMessage
-                AppHaptics.error()
             } catch {
-                statusIsError = true
-                statusMessage = "Could not resolve sync conflict: \(error.localizedDescription)"
+                guard pending.scope == settings.archiveRoleScope else { return }
+                let message: String
+                switch error {
+                case let error as WebCDLSyncRunGateError: message = error.userMessage
+                case let error as WebCDLSyncConnectionError: message = error.userMessage
+                case let error as WebCDLSyncManualActionError: message = error.userMessage
+                case let error as WebCDLSyncOIDCDeviceCodeAuthError: message = error.userMessage
+                case let error as WebCDLSyncError: message = error.userMessage
+                default: message = "Could not resolve the sync conflict. Try again."
+                }
+                conflictResolutionResult = (message, true)
                 AppHaptics.error()
             }
-            isResolvingSyncConflict = false
-            resolvingConflictResolution = nil
         }
     }
 
@@ -1092,10 +1108,6 @@ struct WebCDLSyncSettingsView: View {
             message += "\nNeeds review: " + pendingLines.joined(separator: " ")
         }
         return message
-    }
-
-    private func conflictResolutionSummaryMessage(_ result: WebCDLSyncConflictResolutionResult) -> String {
-        "\(result.message) Pending review items: \(result.pendingItemsRemaining). Accepted \(result.accepted), conflicts \(result.conflicts), rejected \(result.rejected)."
     }
 
     private func isConflictResolutionError(_ result: WebCDLSyncConflictResolutionResult) -> Bool {
@@ -1500,6 +1512,7 @@ struct WebCDLSyncSettingsView: View {
 private struct PendingConflictResolution: Identifiable {
     var item: WebCDLSyncConflictReviewItem
     var choice: WebCDLSyncConflictResolutionChoice
+    var scope: WebCDLSyncConnectionSettings.ArchiveRoleScope?
 
     var confirmsMissingCaseArchive: Bool {
         choice == .useWebVersion && item.rawReason == "server_missing_after_rebaseline"

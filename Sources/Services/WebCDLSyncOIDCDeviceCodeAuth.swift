@@ -86,13 +86,18 @@ struct WebCDLSyncOIDCDeviceCodeChallenge: Equatable {
 }
 
 struct WebCDLSyncOIDCTokenSession: Codable, Equatable {
+    static let defaultRefreshLeeway: TimeInterval = 300
+
     var accessToken: String
     var refreshToken: String?
     var expiresAt: Date
     var tokenType: String
     var scope: String?
 
-    func usableAccessToken(now: Date = Date(), refreshLeeway: TimeInterval = 300) -> String? {
+    func usableAccessToken(
+        now: Date = Date(),
+        refreshLeeway: TimeInterval = WebCDLSyncOIDCTokenSession.defaultRefreshLeeway
+    ) -> String? {
         let token = accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty else { return nil }
         guard expiresAt.timeIntervalSince(now) > refreshLeeway else { return nil }

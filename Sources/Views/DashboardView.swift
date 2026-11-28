@@ -18,6 +18,7 @@ struct DashboardView: View {
     @Query(sort: [SortDescriptor(\LabWorkLog.updatedAt, order: .reverse)]) private var labRows: [LabWorkLog]
     @Query(sort: [SortDescriptor(\OperationalAsset.updatedAt, order: .reverse)]) private var operationalAssets: [OperationalAsset]
     @StateObject private var turnaroundPolicy = CDLTurnaroundPolicyService.shared
+    @ObservedObject private var webSyncSettings = WebCDLSyncConnectionSettings.shared
 
     private var openTasks: [TaskItem] {
         tasksAll.filter { $0.taskStatus != .completed && $0.taskStatus != .canceled }
@@ -291,8 +292,10 @@ struct DashboardView: View {
                 }
                 .buttonStyle(DashboardPressStyle())
                 .accessibilityIdentifier("dashboard.quick.doctors")
-                Divider().padding(.leading, 64)
-                quickAction("Agent", symbol: "sparkles", tab: .agent)
+                if webSyncSettings.staffVisibility.showsEngineering {
+                    Divider().padding(.leading, 64)
+                    quickAction("Agent", symbol: "sparkles", tab: .agent)
+                }
             }
             .dashboardCard()
         }

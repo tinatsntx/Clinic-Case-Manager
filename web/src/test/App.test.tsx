@@ -591,6 +591,62 @@ describe("Clinic Case Manager web app", () => {
     vi.useRealTimers();
   });
 
+  it("shows and copies only validated support details for a failed desk refresh", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    const requestId = "abcdef12-3456-4789-abcd-ef1234567890";
+    const fictionalPatient = "Fictional Patient, F1234";
+    const client = createApiClient({ baseUrl: "https://synthetic.example", getSession: () => operatorSession, devAuthEnabled: true, authMode: "token" });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      requestId: "11111111-2222-4333-8444-555555555555",
+      failureCode: "unexpected_error",
+      error: fictionalPatient,
+      patient: fictionalPatient
+    }), { status: 500, headers: { "X-Request-Id": requestId } })));
+
+    render(<App apiClient={makeApi({ health: client.health })} initialSession={operatorSession} />);
+
+    const reference = await screen.findByText("Support reference: abcdef12");
+    expect(reference.parentElement?.textContent).not.toContain(fictionalPatient);
+    expect(screen.queryByText(fictionalPatient)).not.toBeInTheDocument();
+    expect(screen.getByText("Backend unavailable. Showing the last loaded view if one exists.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Copy support details" }));
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("Request ID: " + requestId + "\nFailure code: unexpected_error");
+    expect(await screen.findByText("Support details copied.")).toBeInTheDocument();
+  });
+
+  it("keeps the desk refresh failure wording without a reference when no response arrives", async () => {
+    const client = createApiClient({ baseUrl: "https://synthetic.example", getSession: () => operatorSession, devAuthEnabled: true, authMode: "token" });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+
+    render(<App apiClient={makeApi({ health: client.health })} initialSession={operatorSession} />);
+
+    expect(await screen.findByText("Backend unavailable. Showing the last loaded view if one exists.")).toBeInTheDocument();
+    expect(screen.queryByText(/Support reference:/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy support details" })).not.toBeInTheDocument();
+  });
+
+  it("updates the support reference from a failed save to a failed Receive", async () => {
+    const user = userEvent.setup();
+    const updateCase = vi.fn()
+      .mockRejectedValueOnce(new ApiError(500, { requestId: "11111111-2222-4333-8444-555555555555" }))
+      .mockRejectedValueOnce(new ApiError(500, { requestId: "abcdef12-3456-4789-abcd-ef1234567890" }));
+    const id = cases[0].record.id;
+    window.history.replaceState({}, "", "/cases/" + id + "/edit");
+
+    render(<App apiClient={makeApi({ updateCase })} initialSession={operatorSession} />);
+    await screen.findByLabelText("Delivery mode");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Save failed. The backend did not accept the case.")).toBeInTheDocument();
+    expect(screen.getByText("Support reference: 11111111")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(await screen.findByRole("button", { name: "Receive + close" }));
+    expect(await screen.findByText("Receive failed. Check your role and backend connection.")).toBeInTheDocument();
+    expect(screen.getByText("Support reference: abcdef12")).toBeInTheDocument();
+    expect(screen.queryByText("Support reference: 11111111")).not.toBeInTheDocument();
+  });
+
   it("renders token-mode staging login", () => {
     render(<App apiClient={makeApi()} initialSession={null} authOptions={{ authMode: "token", devAuthEnabled: true }} />);
     expect(screen.getByText("Local dev access")).toBeInTheDocument();

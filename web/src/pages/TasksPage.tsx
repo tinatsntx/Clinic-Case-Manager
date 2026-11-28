@@ -3,6 +3,7 @@ import { useContext, useState } from "react";
 import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
 import { ApiError, type ApiClient } from "../api/client";
 import type { PatientEnvelope, TaskItemEnvelope, TaskItemRecord } from "../types";
+import { FailureMessage, staffFailure, type StaffFailure } from "../components/SupportReference";
 
 export type TaskStatus = "pending" | "inProgress" | "completed" | "canceled";
 type StatusFilter = "all" | TaskStatus;
@@ -81,7 +82,7 @@ export function TasksPage({
   const [deleteTarget, setDeleteTarget] = useState<TaskItemEnvelope | null>(null);
   const [saving, setSaving] = useState(false);
   const [conflictMsg, setConflictMsg] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<StaffFailure | null>(null);
 
   // Create form state
   const [formPatientId, setFormPatientId] = useState("");
@@ -149,7 +150,7 @@ export function TasksPage({
       if (isConflict409(err)) {
         setConflictMsg("Conflict: a task with this ID already exists on the server. Refresh and try again.");
       } else {
-        setErrorMsg("Save failed. Check your role and backend connection.");
+        setErrorMsg(staffFailure("Save failed. Check your role and backend connection.", err));
       }
     } finally {
       if (ownsScope()) setSaving(false);
@@ -183,7 +184,7 @@ export function TasksPage({
           "Sync conflict: the server has a newer version of this task. Refresh the list and try again."
         );
       } else {
-        setErrorMsg("Status update failed. Check your role and backend connection.");
+        setErrorMsg(staffFailure("Status update failed. Check your role and backend connection.", err));
       }
     } finally {
       if (ownsScope()) setSaving(false);
@@ -204,9 +205,9 @@ export function TasksPage({
       }
       setDeleteTarget(null);
       await onRefreshTaskItems();
-    } catch {
+    } catch (err) {
       if (!ownsScope()) return;
-      setErrorMsg("Delete failed. Check your role and backend connection.");
+      setErrorMsg(staffFailure("Delete failed. Check your role and backend connection.", err));
     } finally {
       if (ownsScope()) setSaving(false);
     }
@@ -231,7 +232,7 @@ export function TasksPage({
 
       {errorMsg ? (
         <div className="error-banner" role="alert">
-          {errorMsg}
+          <FailureMessage failure={errorMsg} />
         </div>
       ) : null}
       {conflictMsg ? (

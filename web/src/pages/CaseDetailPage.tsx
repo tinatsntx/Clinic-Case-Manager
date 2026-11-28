@@ -15,6 +15,7 @@ import { isResolvedOverdueCase, type CurrentOverdueResolution } from "../domain/
 import { requestedReturnFeasibility, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { AuditEvent, CaseProofPacketReadiness, CDLCaseSyncEnvelope } from "../types";
 import { formatDisplayDate } from "../utils/dateFormat";
+import { FailureMessage, type StaffFailure } from "../components/SupportReference";
 
 function formatDate(value: string | null): string {
   return formatDisplayDate(value, {
@@ -219,7 +220,7 @@ export function CaseDetailPage({
   turnaroundSettings: CdlTurnaroundRuleSettings;
   currentOverdue: CurrentOverdueResolution;
   auditEvents: AuditEvent[];
-  auditError?: string | null;
+  auditError?: StaffFailure | null;
   packetReadiness?: CaseProofPacketReadiness | null;
   onEdit: () => void;
   onArchive: () => void;
@@ -446,7 +447,7 @@ export function CaseDetailPage({
           <Field label="Last source" value={sourceLabel(item.sync.updateSource)} />
           <Field label="Conflict review" value={item.sync.conflict ? "Needs review" : "No"} />
         </div>
-        {auditError ? <div className="activity-warning">{auditError}</div> : null}
+        {auditError ? <div className="activity-warning"><FailureMessage failure={auditError} /></div> : null}
         <CaseActivityList events={auditEvents} />
       </section>
     </div>

@@ -122,6 +122,25 @@ async function flushReact() {
   });
 }
 
+it("shows a support reference after a failed import preview", async () => {
+  const user = userEvent.setup();
+  const api = makeApi({
+    dryRunIphoneBackup: vi.fn().mockRejectedValue(new ApiError(500, {
+      requestId: "fedcba98-7654-4321-8765-abcdef123456",
+      failureCode: "unexpected_error",
+      error: "Fictional Patient, F1234"
+    }))
+  });
+  render(<ImportPage apiClient={api} onImported={async () => {}} />);
+
+  await user.upload(screen.getByLabelText("iPhone metadata JSON file"), new File(["{}"], "metadata.json"));
+  await user.click(screen.getByRole("button", { name: "Preview import" }));
+
+  expect(await screen.findByText("The backend could not process that backup metadata file.")).toBeInTheDocument();
+  expect(screen.getByText("Support reference: fedcba98")).toBeInTheDocument();
+  expect(screen.queryByText("Fictional Patient, F1234")).not.toBeInTheDocument();
+});
+
 describe("ImportPage export backend data button", () => {
   beforeEach(() => {
     // Stub URL.createObjectURL and URL.revokeObjectURL

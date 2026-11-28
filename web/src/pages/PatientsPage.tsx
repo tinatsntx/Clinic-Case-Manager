@@ -4,6 +4,7 @@ import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
 import { ApiError, type ApiClient } from "../api/client";
 import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import type { CDLCaseSyncEnvelope, PatientEnvelope, PatientRecord, TaskItemEnvelope } from "../types";
+import { FailureMessage, staffFailure, SupportReference, type SupportDetails, type StaffFailure } from "../components/SupportReference";
 
 type RiskFilter = "all" | "low" | "medium" | "high";
 export type PatientListLoadStatus = "idle" | "ready" | "empty" | "disabled" | "error";
@@ -323,6 +324,7 @@ export function PatientsPage({
   dashboardPatientCount = null,
   caseDerived = false,
   patientListStatus = "idle",
+  patientListSupport,
   lastRefreshedAt = null,
   webBuildLabel = "local build"
 }: {
@@ -341,6 +343,7 @@ export function PatientsPage({
   dashboardPatientCount?: number | null;
   caseDerived?: boolean;
   patientListStatus?: PatientListLoadStatus;
+  patientListSupport?: SupportDetails;
   lastRefreshedAt?: string | null;
   webBuildLabel?: string;
 }) {
@@ -353,7 +356,7 @@ export function PatientsPage({
   const [deleteTarget, setDeleteTarget] = useState<PatientEnvelope | null>(null);
   const [saving, setSaving] = useState(false);
   const [conflictMsg, setConflictMsg] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<StaffFailure | null>(null);
   const [detailFocusRequest, setDetailFocusRequest] = useState(0);
   const detailPanelRef = useRef<HTMLElement | null>(null);
   const patientRowRefs = useRef(new Map<string, HTMLTableRowElement>());
@@ -493,7 +496,7 @@ export function PatientsPage({
       if (isConflict409(err)) {
         setConflictMsg("Conflict: a patient with this ID already exists on the server. Refresh and try again.");
       } else {
-        setErrorMsg("Save failed. Check your role and backend connection.");
+        setErrorMsg(staffFailure("Save failed. Check your role and backend connection.", err));
       }
     } finally {
       if (ownsScope()) setSaving(false);
@@ -534,7 +537,7 @@ export function PatientsPage({
           "Sync conflict: the server has a newer version of this patient. Refresh the list and re-enter your changes."
         );
       } else {
-        setErrorMsg("Save failed. Check your role and backend connection.");
+        setErrorMsg(staffFailure("Save failed. Check your role and backend connection.", err));
       }
     } finally {
       if (ownsScope()) setSaving(false);
@@ -559,9 +562,9 @@ export function PatientsPage({
         setShowEdit(false);
       }
       await onRefreshPatients();
-    } catch {
+    } catch (err) {
       if (!ownsScope()) return;
-      setErrorMsg("Delete failed. Check your role and backend connection.");
+      setErrorMsg(staffFailure("Delete failed. Check your role and backend connection.", err));
     } finally {
       if (ownsScope()) setSaving(false);
     }
@@ -640,7 +643,7 @@ export function PatientsPage({
 
       {errorMsg ? (
         <div className="error-banner" role="alert">
-          {errorMsg}
+          <FailureMessage failure={errorMsg} />
         </div>
       ) : null}
       {conflictMsg ? (
@@ -696,6 +699,7 @@ export function PatientsPage({
             <small>Refreshed {compactDateTime(lastRefreshedAt)}</small>
           </article>
         </div>
+        <SupportReference details={patientListStatus === "error" ? patientListSupport : undefined} />
       </section>
 
       {shouldShowPatientListMismatch && dashboardPatientCount ? (

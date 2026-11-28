@@ -280,12 +280,63 @@ export interface BackendExportDocument {
   operationalAssets: unknown[];
 }
 
+// Keep this validation aligned with the backend request context.
+const requestIdPattern = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/i;
+const failureCodePattern = /^[a-z_]{1,64}$/;
+// Mirror the BE-18 vocabulary so free text that matches the pattern stays out of the clipboard.
+const supportFailureCodes = new Set([
+  "unexpected_error",
+  "framework_error",
+  "authentication_rejected",
+  "identity_provider_unavailable",
+  "improvement_retention_maintenance_failure",
+  "cdl_sync_fence_lag",
+  "cdl_sync_pull_failed",
+  "cdl_sync_push_failed",
+  "cdl_sync_dashboard_read_failed",
+  "cdl_sync_dashboard_write_failed",
+  "cdl_sync_feed_future_rows",
+  "cdl_sync_feed_status_unavailable",
+  "server_closing",
+  "database_unavailable",
+  "schema_behind",
+  "schema_mismatch",
+  "release_manifest_invalid",
+  "database_pool_error",
+  "database_client_error",
+  "process_uncaught_exception",
+  "process_unhandled_rejection",
+  "shutdown_failed",
+  "shutdown_timeout",
+  "startup_failed",
+  "migration_failed",
+  "migration_connection_failed",
+  "migration_ledger_mismatch",
+  "migration_database_url_required",
+  "migration_invalid_arguments",
+  "seed_failed",
+  "seed_database_url_required"
+]);
+
+function validRequestId(value: unknown): string | undefined {
+  return typeof value === "string" && value.length === 36 && requestIdPattern.test(value) ? value : undefined;
+}
+
 export class ApiError extends Error {
+  readonly requestId?: string;
+  readonly failureCode?: string;
   constructor(
     readonly status: number,
-    readonly body: unknown
+    readonly body: unknown,
+    requestIdHeader?: string | null
   ) {
     super(`API request failed with status ${status}`);
+    const metadata = objectRecord(body);
+    this.requestId = validRequestId(requestIdHeader) ?? validRequestId(metadata?.requestId);
+    const failureCode = metadata?.failureCode;
+    this.failureCode = typeof failureCode === "string" && failureCodePattern.test(failureCode) && supportFailureCodes.has(failureCode)
+      ? failureCode
+      : undefined;
   }
 }
 
@@ -2236,7 +2287,7 @@ export function createApiClient({
     } catch (error) {
       // An error status is reported even when its body cannot be read.
       if (response.ok) throw error;
-      throw new ApiError(response.status, null);
+      throw new ApiError(response.status, null, response.headers?.get("X-Request-Id"));
     }
     let body: unknown = null;
     try {
@@ -2246,7 +2297,7 @@ export function createApiClient({
       if (response.ok) throw error;
     }
     if (!response.ok) {
-      throw new ApiError(response.status, body);
+      throw new ApiError(response.status, body, response.headers?.get("X-Request-Id"));
     }
     return body as T;
   }
@@ -2264,14 +2315,14 @@ export function createApiClient({
     });
     if (response.status === 401 && session) onUnauthorized?.(session, true);
     if (!response.ok) {
-      const text = await response.text();
       let body: unknown = null;
       try {
+        const text = await response.text();
         body = text ? JSON.parse(text) : null;
       } catch {
         body = null;
       }
-      throw new ApiError(response.status, body);
+      throw new ApiError(response.status, body, response.headers?.get("X-Request-Id"));
     }
     if (response.headers.get("content-type")?.split(";", 1)[0]?.trim() !== "image/png") {
       throw new Error("Malformed CaseProof synthetic vision asset response");

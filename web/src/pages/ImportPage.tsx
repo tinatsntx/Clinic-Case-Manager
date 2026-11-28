@@ -4,6 +4,7 @@ import type { IPhoneBackupImportSummary, IPhoneImportSession } from "../types";
 import { useContext, useState } from "react";
 import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
 import { webConfig } from "../config";
+import { FailureMessage, staffFailure, type StaffFailure } from "../components/SupportReference";
 
 function importErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -220,14 +221,14 @@ export function ImportPage({
   const [dryRun, setDryRun] = useState<IPhoneBackupImportSummary | null>(null);
   const [commitResult, setCommitResult] = useState<IPhoneBackupImportSummary | null>(null);
   const [loading, setLoading] = useState<"dry-run" | "commit" | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<StaffFailure | null>(null);
   const [importSession, setImportSession] = useState<IPhoneImportSession | null>(null);
   const [uploadCode, setUploadCode] = useState<string | null>(null);
   const [sessionLoading, setSessionLoading] = useState<"create" | "refresh" | "cancel" | null>(null);
-  const [sessionError, setSessionError] = useState<string | null>(null);
+  const [sessionError, setSessionError] = useState<StaffFailure | null>(null);
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "error">("idle");
   const [exportLoading, setExportLoading] = useState(false);
-  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<StaffFailure | null>(null);
   const [exportDisabled, setExportDisabled] = useState(false);
   const [exportSummary, setExportSummary] = useState<string | null>(null);
 
@@ -303,7 +304,7 @@ export function ImportPage({
       const result = await apiClient.dryRunIphoneBackup(backupPayload);
       if (ownsScope()) setDryRun(result);
     } catch (err) {
-      if (ownsScope()) setError(importErrorMessage(err));
+      if (ownsScope()) setError(staffFailure(importErrorMessage(err), err));
     } finally {
       if (ownsScope()) setLoading(null);
     }
@@ -322,7 +323,7 @@ export function ImportPage({
       setCommitResult(result);
       await onImported();
     } catch (err) {
-      if (ownsScope()) setError(importErrorMessage(err));
+      if (ownsScope()) setError(staffFailure(importErrorMessage(err), err));
     } finally {
       if (ownsScope()) setLoading(null);
     }
@@ -339,7 +340,7 @@ export function ImportPage({
       setImportSession(result.session);
       setUploadCode(result.uploadCode);
     } catch (err) {
-      if (ownsScope()) setSessionError(importSessionErrorMessage(err));
+      if (ownsScope()) setSessionError(staffFailure(importSessionErrorMessage(err), err));
     } finally {
       if (ownsScope()) setSessionLoading(null);
     }
@@ -353,7 +354,7 @@ export function ImportPage({
       const result = await apiClient.getIphoneImportSession(importSession.id);
       if (ownsScope()) setImportSession(result);
     } catch (err) {
-      if (ownsScope()) setSessionError(importSessionErrorMessage(err));
+      if (ownsScope()) setSessionError(staffFailure(importSessionErrorMessage(err), err));
     } finally {
       if (ownsScope()) setSessionLoading(null);
     }
@@ -370,7 +371,7 @@ export function ImportPage({
       setImportSession(updated);
       setUploadCode(null);
     } catch (err) {
-      if (ownsScope()) setSessionError(importSessionErrorMessage(err));
+      if (ownsScope()) setSessionError(staffFailure(importSessionErrorMessage(err), err));
     } finally {
       if (ownsScope()) setSessionLoading(null);
     }
@@ -412,7 +413,7 @@ export function ImportPage({
       if (msg === null) {
         setExportDisabled(true);
       } else {
-        setExportError(msg);
+        setExportError(staffFailure(msg, err));
       }
     } finally {
       if (ownsScope()) setExportLoading(false);
@@ -472,7 +473,7 @@ export function ImportPage({
             <Upload size={18} /> {loading === "commit" ? "Importing..." : "Import cases"}
           </button>
         </div>
-        {error ? <div className="error-banner">{error}</div> : null}
+        {error ? <div className="error-banner"><FailureMessage failure={error} /></div> : null}
       </section>
 
       {dryRun ? <SummaryBlock title="Dry-run summary" summary={dryRun} /> : null}
@@ -508,7 +509,7 @@ export function ImportPage({
             <XCircle size={18} /> {sessionLoading === "cancel" ? "Cancelling..." : "Cancel session"}
           </button>
         </div>
-        {sessionError ? <div className="error-banner">{sessionError}</div> : null}
+        {sessionError ? <div className="error-banner"><FailureMessage failure={sessionError} /></div> : null}
         {importSession ? (
           <div className="session-status">
             <div>
@@ -583,7 +584,7 @@ export function ImportPage({
         {exportDisabled ? (
           <p className="muted-note">Export is disabled on this backend. Contact the owner to enable BACKEND_EXPORT_ENABLED.</p>
         ) : null}
-        {exportError ? <div className="error-banner">{exportError}</div> : null}
+        {exportError ? <div className="error-banner"><FailureMessage failure={exportError} /></div> : null}
         {exportSummary ? <p className="muted-note" role="status">{exportSummary}</p> : null}
       </section>
     </div>

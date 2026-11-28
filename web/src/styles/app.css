@@ -5120,6 +5120,14 @@ textarea {
   padding: 14px 16px;
 }
 
+.support-reference {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 6px;
+}
+
 .form-warning {
   display: grid;
   gap: 6px;

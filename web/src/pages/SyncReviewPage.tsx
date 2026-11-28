@@ -1,6 +1,7 @@
 import { GitMerge, Smartphone } from "lucide-react";
 import { StatusPill } from "../components/StatusPill";
 import type { AuditEvent, CDLCaseSyncEnvelope, PendingReviewProjection } from "../types";
+import { FailureMessage, type StaffFailure } from "../components/SupportReference";
 
 interface ConflictRow {
   event: AuditEvent;
@@ -49,7 +50,7 @@ export function SyncReviewPage({
   onOpenCase
 }: {
   events: AuditEvent[];
-  error: string | null;
+  error: StaffFailure | null;
   cases: CDLCaseSyncEnvelope[];
   pendingReviews?: PendingReviewProjection[] | null;
   onOpenCase: (id: string) => void;
@@ -115,7 +116,7 @@ export function SyncReviewPage({
           <h2>Recorded conflicts</h2>
           <GitMerge size={20} />
         </div>
-        {error ? <div className="activity-warning">{error}</div> : null}
+        {error ? <div className="activity-warning"><FailureMessage failure={error} /></div> : null}
         {rows.length === 0 && !error ? (
           <div className="empty-state">No sync conflicts have been recorded by the backend.</div>
         ) : null}

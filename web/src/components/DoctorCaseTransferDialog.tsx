@@ -2,6 +2,7 @@ import { useContext, useEffect, useId, useMemo, useState } from "react";
 import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
 import { doctorIdentityKey } from "../domain/doctorIdentity";
 import type { CDLCaseSyncEnvelope, DoctorContactEnvelope } from "../types";
+import { SupportReference, type SupportDetails } from "./SupportReference";
 
 export interface DoctorCaseTransferAssignment {
   caseId: string;
@@ -13,6 +14,7 @@ export interface DoctorCaseTransferResult {
   moved: number;
   conflicted: number;
   failed: number;
+  support?: SupportDetails;
   refreshStatus?: "complete" | "pending" | "failed";
 }
 
@@ -295,6 +297,7 @@ export function DoctorCaseTransferDialog({
               {result.failed > 0 ? (
                 <span>{result.failed} {result.failed === 1 ? "case failed" : "cases failed"} to update. Reopen the transfer after the case list refreshes to retry.</span>
               ) : null}
+              <SupportReference details={result.support} />
               {result.refreshStatus === "pending" ? (
                 <span>A newer case-list refresh is still finishing. Use Refresh before retrying any case.</span>
               ) : null}

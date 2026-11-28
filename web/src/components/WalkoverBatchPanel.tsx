@@ -3,6 +3,7 @@ import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
 import type { ApiClient } from "../api/client";
 import { ApiError } from "../api/client";
 import type { CDLCaseSyncEnvelope, Session } from "../types";
+import { SupportReference, supportDetailsFrom, type SupportDetails } from "./SupportReference";
 
 function isConflict(body: unknown): boolean {
   return typeof body === "object" && body !== null && (body as { code?: string }).code === "sync_conflict";
@@ -23,7 +24,7 @@ export function WalkoverBatchPanel({
   const [expanded, setExpanded] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set(queuedCases.map((c) => c.record.id)));
   const [busy, setBusy] = useState(false);
-  const [summary, setSummary] = useState<string | null>(null);
+  const [summary, setSummary] = useState<{ text: string; support?: SupportDetails } | null>(null);
 
   const selectedCases = queuedCases.filter((c) => selected.has(c.record.id));
   const count = selectedCases.length;
@@ -56,6 +57,7 @@ export function WalkoverBatchPanel({
     let successes = 0;
     let conflicts = 0;
     let failures = 0;
+    let support: SupportDetails | undefined;
 
     for (const item of selectedCases) {
       if (!ownsScope()) return;
@@ -87,6 +89,7 @@ export function WalkoverBatchPanel({
           conflicts++;
         } else {
           failures++;
+          support ??= supportDetailsFrom(err);
         }
       }
     }
@@ -96,7 +99,7 @@ export function WalkoverBatchPanel({
     if (successes > 0) parts.push(`${successes} sent`);
     if (conflicts > 0) parts.push(`${conflicts} conflict${conflicts > 1 ? "s" : ""} - refresh and retry`);
     if (failures > 0) parts.push(`${failures} failed`);
-    setSummary(parts.join(", "));
+    setSummary({ text: parts.join(", "), support });
     setBusy(false);
     if (successes > 0) {
       onBatchComplete();
@@ -175,9 +178,10 @@ export function WalkoverBatchPanel({
               {busy ? "Sending..." : `Mark ${count} sent to CDL`}
             </button>
           </div>
-          {summary && (
+          {summary?.text && (
             <div className="walkover-batch-summary" role="status" aria-live="polite">
-              {summary}
+              {summary.text}
+              <SupportReference details={summary.support} />
             </div>
           )}
         </div>

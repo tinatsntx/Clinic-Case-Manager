@@ -6,6 +6,7 @@ import { ClinicSessionOwnership, useMountedOwnership } from "./auth/clinicSessio
 import { defaultOidcHandlers, type OidcHandlers, type OidcLoginResult } from "./auth/oidc";
 import { isSessionExpired } from "./auth/sessionExpiry";
 import { Shell } from "./components/Shell";
+import { FailureMessage, staffFailure, supportDetailsFrom, type StaffFailure, type SupportDetails } from "./components/SupportReference";
 import { CaseProofTesterShell } from "./components/CaseProofTesterShell";
 import type {
   DoctorCaseTransferAssignment,
@@ -359,6 +360,7 @@ function ClinicAppContent({
   const [syncPatientsLoading, setSyncPatientsLoading] = useState(false);
   const [syncPatientsLoadAttempted, setSyncPatientsLoadAttempted] = useState(false);
   const [syncPatientsLoadStatus, setSyncPatientsLoadStatus] = useState<PatientListLoadStatus>("idle");
+  const [syncPatientsLoadSupport, setSyncPatientsLoadSupport] = useState<SupportDetails>();
   const patientLoadGenerationRef = useRef(0);
   const [syncTaskItems, setSyncTaskItems] = useState<TaskItemEnvelope[] | null>(null);
   const [syncOperationalAssets, setSyncOperationalAssets] = useState<OperationalAssetEnvelope[] | null>(null);
@@ -407,21 +409,22 @@ function ClinicAppContent({
     useState<CaseProofPacketReadiness | null | undefined>(undefined);
   const caseProofPacketReadinessGenerationRef = useRef(0);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
-  const [auditError, setAuditError] = useState<string | null>(null);
+  const [auditError, setAuditError] = useState<StaffFailure | null>(null);
   const [syncConflictEvents, setSyncConflictEvents] = useState<AuditEvent[]>([]);
-  const [syncConflictError, setSyncConflictError] = useState<string | null>(null);
+  const [syncConflictError, setSyncConflictError] = useState<StaffFailure | null>(null);
   const [conflict, setConflict] = useState<ConflictResponse | null>(null);
   // Admin-only archive view. Archived cases are read from the full sync listing
   // (GET /v1/sync/cdl-cases), the only read route that returns archived envelopes.
   const [archivedCases, setArchivedCases] = useState<CDLCaseSyncEnvelope[]>([]);
   const [archivedStatus, setArchivedStatus] = useState<ArchivedCasesLoadStatus>("loading");
+  const [archivedSupport, setArchivedSupport] = useState<SupportDetails>();
   const [archivedReload, setArchivedReload] = useState(0);
   const [archivedAuditEvents, setArchivedAuditEvents] = useState<AuditEvent[]>([]);
-  const [archivedAuditError, setArchivedAuditError] = useState<string | null>(null);
+  const [archivedAuditError, setArchivedAuditError] = useState<StaffFailure | null>(null);
   const archivedHistoryGenerationRef = useRef(0);
   const [unarchiveConflict, setUnarchiveConflict] = useState<{ caseId: string; conflict: ConflictResponse } | null>(null);
   const [unarchivingId, setUnarchivingId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<StaffFailure | null>(null);
   const [stale, setStale] = useState(false);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null);
   const [refreshState, setRefreshState] = useState<"idle" | "refreshing" | "failed">("idle");
@@ -680,12 +683,14 @@ function ClinicAppContent({
     try {
       let patientsResult: PatientEnvelope[] | null = null;
       let loadStatus: PatientListLoadStatus = "disabled";
+      let support: SupportDetails | undefined;
       try {
         patientsResult = await apiClient.listPatients();
         const hasActivePatientRows = patientsResult?.some((item) => !item.sync.deletedAt) ?? false;
         loadStatus = patientsResult === null ? "disabled" : hasActivePatientRows ? "ready" : "empty";
-      } catch {
+      } catch (error) {
         loadStatus = "error";
+        support = supportDetailsFrom(error);
       }
 
       if (!isCurrent()) return;
@@ -713,6 +718,7 @@ function ClinicAppContent({
         setCases(latestCases);
       }
       setSyncPatientsLoadStatus(loadStatus);
+      setSyncPatientsLoadSupport(support);
       setSyncPatientsDerivedFromCases(derivedRows);
       setSyncPatients(patientsResult);
     } finally {
@@ -723,7 +729,7 @@ function ClinicAppContent({
     }
   }, [apiClient, ownsScope]);
 
-  const refreshWithOutcome = useCallback(async (): Promise<RefreshOutcome> => {
+  const refreshWithOutcome = useCallback(async (failureMessage?: () => string | undefined): Promise<RefreshOutcome> => {
     if (!ownsScope()) return "superseded";
     const refreshGeneration = refreshGenerationRef.current + 1;
     refreshGenerationRef.current = refreshGeneration;
@@ -767,10 +773,10 @@ function ClinicAppContent({
                   setAuditEvents(audit);
                   setAuditError(null);
                 }
-              } catch {
+              } catch (err) {
                 if (stillOnRoute()) {
                   setAuditEvents([]);
-                  setAuditError("Could not load activity. Case data is still available.");
+                  setAuditError(staffFailure("Could not load activity. Case data is still available.", err));
                 }
               }
               if (stillOnRoute() && currentRoute.name === "edit") setPendingFormUpdate(false);
@@ -782,7 +788,7 @@ function ClinicAppContent({
               setAuditEvents([]);
               setAuditError(null);
               setRoute({ name: "cases" });
-              setError("That case is no longer available. Showing the refreshed case list.");
+              setError(staffFailure("That case is no longer available. Showing the refreshed case list.", err));
             }
           }
           if (superseded()) return "superseded";
@@ -816,12 +822,12 @@ function ClinicAppContent({
       if (superseded()) return "superseded";
       setRefreshState("idle");
       return "applied";
-    } catch {
+    } catch (err) {
       if (superseded()) return "superseded";
       setHealth(null);
       setStale(true);
       setRefreshState("failed");
-      setError("Backend unavailable. Showing the last loaded view if one exists.");
+      setError(staffFailure(failureMessage?.() ?? "Backend unavailable. Showing the last loaded view if one exists.", err));
       return "failed";
     }
   }, [apiClient, loadPatientsForSyncView, ownsScope, setRoute]);
@@ -973,17 +979,17 @@ function ClinicAppContent({
           if (!isCurrent()) return;
           setAuditEvents(audit);
           setAuditError(null);
-        } catch {
+        } catch (err) {
           if (!isCurrent()) return;
           setAuditEvents([]);
-          setAuditError("Could not load activity. Case data is still available.");
+          setAuditError(staffFailure("Could not load activity. Case data is still available.", err));
         }
-      } catch {
+      } catch (err) {
         if (!isCurrent()) return;
         if (selectedCaseRef.current?.record.id === id) {
-          setError((current) => current ?? "Could not refresh case details. Showing the last loaded case.");
+          setError((current) => current ?? staffFailure("Could not refresh case details. Showing the last loaded case.", err));
         } else {
-          setError("Unable to load that case from the backend.");
+          setError(staffFailure("Unable to load that case from the backend.", err));
         }
       }
     }
@@ -1006,15 +1012,17 @@ function ClinicAppContent({
     let active = true;
     const isCurrent = () => active && canAccessArchive();
     setArchivedStatus("loading");
+    setArchivedSupport(undefined);
     void (async () => {
       try {
         const all = await apiClient.syncSince();
         if (!isCurrent()) return;
         setArchivedCases(all.filter((item) => Boolean(item.sync.deletedAt)));
         setArchivedStatus("loaded");
-      } catch {
+      } catch (err) {
         if (!isCurrent()) return;
         setArchivedCases([]);
+        setArchivedSupport(supportDetailsFrom(err));
         setArchivedStatus("failed");
       }
     })();
@@ -1031,8 +1039,8 @@ function ClinicAppContent({
       if (!isCurrent()) return;
       setArchivedAuditEvents(audit);
       setArchivedAuditError(null);
-    } catch {
-      if (isCurrent()) setArchivedAuditError("Could not load activity. Case data is still available.");
+    } catch (err) {
+      if (isCurrent()) setArchivedAuditError(staffFailure("Could not load activity. Case data is still available.", err));
     }
   }, [apiClient, canAccessArchive]);
 
@@ -1072,10 +1080,10 @@ function ClinicAppContent({
           setSyncConflictError(null);
           setPendingReviews(pendingReviewsResult);
         }
-      } catch {
+      } catch (err) {
         if (!cancelled && ownsScope()) {
           setSyncConflictEvents([]);
-          setSyncConflictError("Could not load recorded sync conflicts from the backend.");
+          setSyncConflictError(staffFailure("Could not load recorded sync conflicts from the backend.", err));
         }
       }
     })();
@@ -1334,7 +1342,7 @@ function ClinicAppContent({
         // The form's own setSaving(false) will be called by CaseFormPage after onSubmit resolves.
         return true;
       }
-      setError("Save failed. The backend did not accept the case.");
+      setError(staffFailure("Save failed. The backend did not accept the case.", err));
       return false;
     }
   }
@@ -1347,9 +1355,9 @@ function ClinicAppContent({
       await refresh();
       if (!ownsScope()) return;
       setRoute({ name: "cases" });
-    } catch {
+    } catch (err) {
       if (!ownsScope()) return;
-      setError("Archive failed. Check your role and backend connection.");
+      setError(staffFailure("Archive failed. Check your role and backend connection.", err));
     }
   }
 
@@ -1366,11 +1374,10 @@ function ClinicAppContent({
       const restored = await apiClient.unarchiveCase(id, item.sync.syncVersion);
       if (!canAccessArchive()) return;
       // Keep the archive row and its pending state until the list refresh settles.
-      const refreshOutcome = await refreshWithOutcome();
+      await refreshWithOutcome(() => stillOnRoute() ? "Case restored. Could not refresh the case list." : undefined);
       if (!canAccessArchive()) return;
       setArchivedCases((current) => current.filter((candidate) => candidate.record.id !== id));
       if (stillOnRoute()) {
-        if (refreshOutcome === "failed") setError("Case restored. Could not refresh the case list.");
         setSelectedCase(restored);
         setRoute({ name: "detail", id: restored.record.id });
       }
@@ -1394,7 +1401,7 @@ function ClinicAppContent({
         }
         return;
       }
-      if (stillOnRoute()) setError("Unarchive failed. Check your role and backend connection.");
+      if (stillOnRoute()) setError(staffFailure("Unarchive failed. Check your role and backend connection.", err));
     } finally {
       if (ownsScope()) setUnarchivingId(null);
     }
@@ -1474,10 +1481,10 @@ function ClinicAppContent({
             setAuditEvents(audit);
             setAuditError(null);
           }
-        } catch {
+        } catch (err) {
           if (stillOnRoute()) {
             setAuditEvents([]);
-            setAuditError("Could not load activity. Case data is still available.");
+            setAuditError(staffFailure("Could not load activity. Case data is still available.", err));
           }
         }
       }
@@ -1502,7 +1509,7 @@ function ClinicAppContent({
         setRoute({ name: "edit", id: item.record.id });
         return;
       }
-      setError("Receive failed. Check your role and backend connection.");
+      setError(staffFailure("Receive failed. Check your role and backend connection.", err));
     }
   }
 
@@ -1559,6 +1566,7 @@ function ClinicAppContent({
           result.conflicted += 1;
         } else {
           result.failed += 1;
+          result.support ??= supportDetailsFrom(err);
         }
       }
     }
@@ -1736,6 +1744,7 @@ function ClinicAppContent({
         dashboardPatientCount={iphoneDashboardSnapshot?.counts.patients ?? null}
         caseDerived={showingCaseDerivedPatients}
         patientListStatus={syncPatientsLoadStatus}
+        patientListSupport={syncPatientsLoadSupport}
         lastRefreshedAt={lastRefreshedAt}
         webBuildLabel={webBuildLabel}
         onRefreshPatients={async () => {
@@ -1837,6 +1846,7 @@ function ClinicAppContent({
       <ArchivedCasesPage
         cases={archivedCases}
         status={archivedStatus}
+        loadSupport={archivedSupport}
         onOpenCase={(id) => setRoute({ name: "archived-detail", id })}
         onRetry={() => setArchivedReload((value) => value + 1)}
       />
@@ -1853,6 +1863,7 @@ function ClinicAppContent({
       <ArchivedCaseDetailPage
         item={archivedItem}
         status={archivedStatus}
+        loadSupport={archivedSupport}
         auditEvents={archivedAuditEvents}
         auditError={archivedAuditError}
         conflict={routeConflict}
@@ -1915,7 +1926,7 @@ function ClinicAppContent({
           <button type="button" onClick={applyUpdate}>Update now</button>
         </div>
       ) : null}
-      {error ? <div className="error-banner">{error}</div> : null}
+      {error ? <div className="error-banner"><FailureMessage failure={error} /></div> : null}
       <LegacyQueueNotice needsReview={legacyReviewCount} drainFailed={legacyDrainFailed} />
       {!canEdit && outboxCount > 0 ? <div className="outbox-status-banner" role="status">{QUEUE_PERMISSION_REQUIRED}</div> : null}
       {canEdit && queueLockUnavailable && outboxCount > 0 ? (

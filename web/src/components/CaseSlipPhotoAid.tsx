@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ApiError } from "../api/client";
 import type { ExtractCasePayload, ExtractResponse, ExtractableField } from "../types";
+import { FailureMessage, staffFailure, type StaffFailure } from "./SupportReference";
 
 // Fields the AI can return — used to build the required_fields list for the request.
 export const EXTRACTABLE_FIELDS: ExtractableField[] = [
@@ -257,7 +258,7 @@ export function CaseSlipPhotoAid({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [scanning, setScanning] = useState(false);
-  const [scanError, setScanError] = useState<string | null>(null);
+  const [scanError, setScanError] = useState<StaffFailure | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const currentUrlRef = useRef<string | null>(null);
   const scanGenerationRef = useRef(0);
@@ -395,7 +396,7 @@ export function CaseSlipPhotoAid({
         onExtractedRef.current?.(result.values, result.confidence_by_field);
       }
     } catch (error) {
-      if (isCurrent()) setScanError(scanFailureMessage(error, lastFailureElapsedMs));
+      if (isCurrent()) setScanError(staffFailure(scanFailureMessage(error, lastFailureElapsedMs), error));
     } finally {
       if (isCurrent()) {
         scanningRef.current = false;
@@ -469,7 +470,7 @@ export function CaseSlipPhotoAid({
                 </button>
               )}
               {scanError ? (
-                <span className="case-slip-scan-error" role="alert">{scanError}</span>
+                <span className="case-slip-scan-error" role="alert"><FailureMessage failure={scanError} /></span>
               ) : null}
             </div>
           )}

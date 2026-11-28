@@ -311,6 +311,13 @@ jobs:
           CLINIC_DESK_LOOP_BROWSER_CHANNEL: chrome
         run: node scripts/clinic-desk-loop.mjs
 
+      - name: Exercise clinic shared workstation in Chrome
+        if: ${{ !cancelled() }}
+        working-directory: web
+        env:
+          CLINIC_DESK_LOOP_BROWSER_CHANNEL: chrome
+        run: node scripts/clinic-shared-workstation.mjs
+
       - name: Review synthetic staging logs
         if: always()
         shell: bash

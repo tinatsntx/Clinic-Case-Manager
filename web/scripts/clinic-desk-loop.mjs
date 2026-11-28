@@ -335,7 +335,7 @@ async function delay(ms) {
   await new Promise((resolveDelay) => setTimeout(resolveDelay, ms));
 }
 
-async function waitFor(predicate, message, timeout = ACTION_TIMEOUT_MS) {
+export async function waitFor(predicate, message, timeout = ACTION_TIMEOUT_MS) {
   const deadline = Date.now() + timeout;
   let lastError;
   while (Date.now() < deadline) {
@@ -351,7 +351,7 @@ async function waitFor(predicate, message, timeout = ACTION_TIMEOUT_MS) {
   throw error;
 }
 
-async function waitForVisible(locator, message, timeout = ACTION_TIMEOUT_MS) {
+export async function waitForVisible(locator, message, timeout = ACTION_TIMEOUT_MS) {
   try {
     await locator.waitFor({ state: "visible", timeout });
   } catch {
@@ -415,7 +415,7 @@ async function activitySummary(page) {
   });
 }
 
-async function readVerifiedSession(page) {
+export async function readVerifiedSession(page) {
   return page.evaluate((key) => {
     try {
       return JSON.parse(window.sessionStorage.getItem(key) ?? "null");
@@ -430,22 +430,10 @@ async function readVerifiedSession(page) {
  * smoke): the role link picks the role claim; identityRole, when set, picks a
  * different synthetic subject for that same role.
  */
-async function signIn(page, config, role, identityRole) {
+export async function signIn(page, config, role, identityRole) {
   await page.goto(config.webOrigin, { waitUntil: "domcontentloaded" });
   await (await waitForVisible(page.getByRole("button", { name: "Sign in", exact: true }), "Sign-in button")).click();
-  const roleLink = await waitForVisible(
-    page.getByRole("link", { name: `Sign in as ${role}`, exact: true }),
-    "Synthetic OIDC role link"
-  );
-  if (identityRole) {
-    const href = await roleLink.getAttribute("href");
-    assert.ok(href, "Synthetic OIDC role link did not expose an OIDC URL.");
-    const distinctActorUrl = new URL(href, config.backendOrigin);
-    distinctActorUrl.searchParams.set("identity_role", identityRole);
-    await page.goto(distinctActorUrl.toString(), { waitUntil: "domcontentloaded" });
-  } else {
-    await roleLink.click();
-  }
+  await chooseSyntheticRole(page, config, role, identityRole);
   await page.waitForURL(
     (url) => url.origin === config.webOrigin && url.pathname === "/",
     { timeout: ACTION_TIMEOUT_MS }
@@ -464,6 +452,22 @@ async function signIn(page, config, role, identityRole) {
   sensitive.add(session.accessToken);
   if (session.email) sensitive.add(session.email);
   return { userId: session.userId, accessToken: session.accessToken };
+}
+
+export async function chooseSyntheticRole(page, config, role, identityRole) {
+  const roleLink = await waitForVisible(
+    page.getByRole("link", { name: `Sign in as ${role}`, exact: true }),
+    "Synthetic OIDC role link"
+  );
+  if (identityRole) {
+    const href = await roleLink.getAttribute("href");
+    assert.ok(href, "Synthetic OIDC role link did not expose an OIDC URL.");
+    const distinctActorUrl = new URL(href, config.backendOrigin);
+    distinctActorUrl.searchParams.set("identity_role", identityRole);
+    await page.goto(distinctActorUrl.toString(), { waitUntil: "domcontentloaded" });
+  } else {
+    await roleLink.click();
+  }
 }
 
 async function backendJson(context, config, actor, path) {
@@ -578,7 +582,7 @@ async function installTrackingRoute(context, config, initialMode) {
   return state;
 }
 
-async function newContext(browser) {
+export async function newContext(browser) {
   return browser.newContext({ viewport: { width: 1440, height: 1000 }, serviceWorkers: "block" });
 }
 
@@ -854,7 +858,7 @@ async function runScenario(browser, coordinator, config, scenario, index, runTag
   }
 }
 
-async function assertReachable(config, fetchImpl = fetch) {
+export async function assertReachable(config, fetchImpl = fetch) {
   const targets = [
     { name: "web", url: `${config.webOrigin}/` },
     { name: "backend", url: `${config.backendOrigin}/health` }
@@ -876,13 +880,13 @@ async function assertReachable(config, fetchImpl = fetch) {
   }
 }
 
-async function saveFailureScreenshot(config, page) {
+export async function saveFailureScreenshot(config, page, label = "Clinic desk loop") {
   if (!config?.failureScreenshotDir || !page || page.isClosed()) return;
   try {
     mkdirSync(config.failureScreenshotDir, { recursive: true });
     const path = join(config.failureScreenshotDir, `failure-${Date.now()}.png`);
     await page.screenshot({ path, fullPage: true, timeout: 5_000 });
-    process.stdout.write("Clinic desk loop: failure screenshot written under RUNNER_TEMP (not uploaded).\n");
+    process.stdout.write(label + ": failure screenshot written under RUNNER_TEMP (not uploaded).\n");
   } catch {
     // Screenshots are optional diagnostics.
   }

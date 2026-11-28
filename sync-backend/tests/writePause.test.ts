@@ -25,6 +25,7 @@ vi.mock("fastify", async (importOriginal) => {
 const admin = { "x-dev-role": "admin", "x-dev-user": "fictional-admin" };
 const getWithWrites = [
   "/synthetic-oidc/authorize/complete",
+  "/synthetic-oidc/end-session",
   "/v1/exports/backend-data",
   "/v1/imports/iphone-backup/sessions/:id"
 ];

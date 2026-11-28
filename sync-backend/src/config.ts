@@ -50,6 +50,7 @@ export interface AppConfig {
   syntheticOidcIdpEnabled: boolean;
   syntheticOidcClientId: string;
   syntheticOidcRedirectUri?: string;
+  syntheticOidcTokenTtlSeconds?: number;
   iphoneBackupImportEnabled: boolean;
   iphoneBackupImportMaxBytes: number;
   iphoneImportSessionEnabled: boolean;
@@ -1027,6 +1028,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     }
   }
 
+  const syntheticOidcTokenTtlEnv = env.SYNTHETIC_OIDC_TOKEN_TTL_SECONDS?.trim();
+  let syntheticOidcTokenTtlSeconds: number | undefined;
+  if (syntheticOidcTokenTtlEnv !== undefined) {
+    if (!syntheticOidcIdpEnabled) {
+      throw new Error("SYNTHETIC_OIDC_TOKEN_TTL_SECONDS requires SYNTHETIC_OIDC_IDP_ENABLED=true.");
+    }
+    syntheticOidcTokenTtlSeconds = Number(syntheticOidcTokenTtlEnv);
+    if (!/^\d{2,4}$/u.test(syntheticOidcTokenTtlEnv) ||
+        syntheticOidcTokenTtlSeconds < 30 || syntheticOidcTokenTtlSeconds > 3600) {
+      throw new Error("SYNTHETIC_OIDC_TOKEN_TTL_SECONDS must be an integer between 30 and 3600.");
+    }
+  }
+
   if (syntheticOidcIdpEnabled) {
     if (nodeEnv === "production") {
       throw new Error("SYNTHETIC_OIDC_IDP_ENABLED must be false in production.");
@@ -1214,6 +1228,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     syntheticOidcIdpEnabled,
     syntheticOidcClientId,
     syntheticOidcRedirectUri,
+    syntheticOidcTokenTtlSeconds,
     iphoneBackupImportEnabled,
     iphoneBackupImportMaxBytes,
     iphoneImportSessionEnabled,

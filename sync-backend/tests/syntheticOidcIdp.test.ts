@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createLocalJWKSet, jwtVerify } from "jose";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app";
-import { testConfig, type AppConfig } from "../src/config";
+import { loadConfig, testConfig, type AppConfig } from "../src/config";
 import {
   LOCAL_CASEPROOF_TRIAL_OIDC_TOKEN_TTL_SECONDS,
   SYNTHETIC_OIDC_TOKEN_TTL_SECONDS,
@@ -13,6 +13,18 @@ const issuer = "https://clinic-case-manager-sync-backend.onrender.com/synthetic-
 const audience = "clinic-case-manager-sync-api";
 const clientId = "clinic-case-manager-synthetic-web";
 const redirectUri = "https://clinic-case-manager-web-synthetic-staging.onrender.com/auth/callback";
+const returnTo = new URL("/signed-out?source=staging", redirectUri).toString();
+const logoutPath = "/synthetic-oidc/end-session";
+const syntheticEnv = {
+  NODE_ENV: "test",
+  AUTH_MODE: "oidc",
+  OIDC_ISSUER: issuer,
+  OIDC_AUDIENCE: audience,
+  OIDC_JWKS_URL: `${issuer}/jwks`,
+  SYNTHETIC_OIDC_IDP_ENABLED: "true",
+  SYNTHETIC_OIDC_CLIENT_ID: clientId,
+  SYNTHETIC_OIDC_REDIRECT_URI: redirectUri
+};
 
 function appConfig(overrides: Partial<AppConfig> = {}) {
   return testConfig({
@@ -57,8 +69,13 @@ function authorizeUrl(role?: string, identityRole?: string) {
   }
   return {
     verifier,
-    path: `/synthetic-oidc/authorize/complete?${params.toString()}`
+    path: `/synthetic-oidc/authorize/complete?${params.toString()}`,
+    interactivePath: `/synthetic-oidc/authorize?${params.toString()}`
   };
+}
+
+function logoutUrl(params: Record<string, string>): string {
+  return `${logoutPath}?${new URLSearchParams(params)}`;
 }
 
 async function exchangeAuthorizationCode(
@@ -87,11 +104,9 @@ async function exchangeAuthorizationCode(
     }).toString()
   });
   expect(token.statusCode).toBe(200);
-  return token.json() as {
-    access_token: string;
-    expires_in: number;
-    id_token: string;
-    token_type: string;
+  return {
+    ...token.json<{ access_token: string; expires_in: number; id_token: string; token_type: string }>(),
+    sessionCookie: authorize.cookies[0]
   };
 }
 
@@ -104,6 +119,7 @@ describe("synthetic OIDC IdP", () => {
     });
 
     expect(response.statusCode).toBe(404);
+    expect((await app.inject(logoutPath)).statusCode).toBe(404);
     await app.close();
   });
 
@@ -123,6 +139,7 @@ describe("synthetic OIDC IdP", () => {
       issuer,
       authorization_endpoint: `${issuer}/authorize`,
       token_endpoint: `${issuer}/token`,
+      end_session_endpoint: `${issuer}/end-session`,
       jwks_uri: `${issuer}/jwks`,
       code_challenge_methods_supported: ["S256"],
       claims_supported: expect.arrayContaining(["sub", "email", "ccm_role", "amr"])
@@ -150,6 +167,194 @@ describe("synthetic OIDC IdP", () => {
     expect(response.body).toContain("Sign in as operator");
     expect(response.body).toContain("Sign in as admin");
     await app.close();
+  });
+
+  it("ends the provider session and round-trips state only to the registered origin", async () => {
+    const app = buildApp({ config: appConfig() });
+    try {
+      const signedIn = await exchangeAuthorizationCode(app, "operator");
+      expect(signedIn.sessionCookie).toMatchObject({
+        httpOnly: true, secure: true, sameSite: "Lax", path: "/synthetic-oidc"
+      });
+      const cookie = `${signedIn.sessionCookie.name}=${signedIn.sessionCookie.value}`;
+      const { interactivePath, verifier } = authorizeUrl();
+      const silent = `${interactivePath}&prompt=none`;
+      const resumed = await app.inject({ url: silent, headers: { cookie } });
+      expect(resumed.statusCode).toBe(302);
+      const pendingCode = new URL(resumed.headers.location!).searchParams.get("code");
+      expect(pendingCode).toBeTruthy();
+
+      const state = " staged & + state ";
+      const response = await app.inject({
+        url: logoutUrl({ id_token_hint: signedIn.id_token, post_logout_redirect_uri: returnTo, state }),
+        headers: { cookie }
+      });
+      expect(response.statusCode).toBe(302);
+      expect(response.cookies[0]).toMatchObject({ name: signedIn.sessionCookie.name, maxAge: 0 });
+      expect(response.headers["cache-control"]).toBe("no-store");
+      expect(response.headers["referrer-policy"]).toBe("no-referrer");
+      const location = new URL(response.headers.location!);
+      expect(location.origin).toBe(new URL(redirectUri).origin);
+      expect(location.pathname).toBe("/signed-out");
+      expect(location.searchParams.get("state")).toBe(state);
+      expect(location.searchParams.get("source")).toBe("staging");
+
+      const pendingExchange = await app.inject({
+        method: "POST",
+        url: "/synthetic-oidc/token",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        payload: new URLSearchParams({
+          grant_type: "authorization_code", client_id: clientId, redirect_uri: redirectUri,
+          code: pendingCode!, code_verifier: verifier
+        }).toString()
+      });
+      expect(pendingExchange.json()).toEqual({ error: "invalid_grant" });
+      const replayed = await app.inject({ url: silent, headers: { cookie } });
+      const denied = new URL(replayed.headers.location!);
+      expect(denied.searchParams.get("error")).toBe("login_required");
+      expect(denied.searchParams.get("code")).toBeNull();
+      expect((await app.inject({ url: interactivePath, headers: { cookie } })).body)
+        .toContain("Sign in as operator");
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("shows a plain page for invalid redirects, hints and state", async () => {
+    const app = buildApp({ config: appConfig() });
+    try {
+      const { access_token, id_token } = await exchangeAuthorizationCode(app, "viewer");
+      for (const params of [
+        { post_logout_redirect_uri: "https://elsewhere.invalid/signed-out" },
+        { post_logout_redirect_uri: "//elsewhere.invalid/signed-out" },
+        { post_logout_redirect_uri: `https://${new URL(redirectUri).host}@elsewhere.invalid` },
+        { post_logout_redirect_uri: returnTo, id_token_hint: access_token },
+        { post_logout_redirect_uri: returnTo, id_token_hint: "x".repeat(4097) },
+        { post_logout_redirect_uri: returnTo, state: "x".repeat(1025) },
+        { post_logout_redirect_uri: returnTo, client_id: "foreign-client" }
+      ]) {
+        const response = await app.inject(logoutUrl({ id_token_hint: id_token, ...params }));
+        expect(response.statusCode).toBe(200);
+        expect(response.headers.location).toBeUndefined();
+        expect(response.body).toBe("Signed out of Synthetic OIDC.");
+      }
+      const duplicate = await app.inject(`${logoutUrl({ post_logout_redirect_uri: returnTo, state: "first" })}&state=second`);
+      expect(duplicate.headers.location).toBeUndefined();
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("ends only the hinted session when a logout form POST omits the cookie", async () => {
+    const app = buildApp({ config: appConfig() });
+    try {
+      const signedIn = await exchangeAuthorizationCode(app, "operator");
+      const otherBrowser = await exchangeAuthorizationCode(app, "viewer");
+      const response = await app.inject({
+        method: "POST",
+        url: logoutPath,
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        payload: new URLSearchParams({
+          id_token_hint: signedIn.id_token, client_id: clientId, post_logout_redirect_uri: returnTo
+        }).toString()
+      });
+      expect(response.statusCode).toBe(302);
+      expect(response.headers.location).toBe(returnTo);
+      expect(response.headers["set-cookie"]).toBeUndefined();
+
+      const silent = `${authorizeUrl().interactivePath}&prompt=none`;
+      const oldCookie = `${signedIn.sessionCookie.name}=${signedIn.sessionCookie.value}`;
+      const oldSession = await app.inject({ url: silent, headers: { cookie: oldCookie } });
+      expect(new URL(oldSession.headers.location!).searchParams.get("error")).toBe("login_required");
+      const otherCookie = `${otherBrowser.sessionCookie.name}=${otherBrowser.sessionCookie.value}`;
+      const otherSession = await app.inject({ url: silent, headers: { cookie: otherCookie } });
+      expect(new URL(otherSession.headers.location!).searchParams.get("code")).toBeTruthy();
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("asks for confirmation before ending an active session without a matching hint", async () => {
+    const app = buildApp({ config: appConfig() });
+    try {
+      const previous = await exchangeAuthorizationCode(app, "viewer");
+      const active = await exchangeAuthorizationCode(app, "operator");
+      const cookie = `${active.sessionCookie.name}=${active.sessionCookie.value}`;
+      const mismatched = await app.inject({
+        url: logoutUrl({ id_token_hint: previous.id_token, post_logout_redirect_uri: returnTo }),
+        headers: { cookie }
+      });
+      expect(mismatched.statusCode).toBe(200);
+      expect(mismatched.headers["set-cookie"]).toBeUndefined();
+      expect(mismatched.body).toContain("Sign out of Synthetic OIDC?");
+      expect(mismatched.body).not.toContain(returnTo);
+
+      const initial = await app.inject({ url: logoutUrl({ post_logout_redirect_uri: returnTo }), headers: { cookie } });
+      const confirmation = initial.body.match(/name="logout_confirmation" value="([^"]+)"/u)?.[1];
+      expect(confirmation).toBeTruthy();
+      const response = await app.inject({
+        method: "POST",
+        url: logoutPath,
+        headers: { cookie, "content-type": "application/x-www-form-urlencoded" },
+        payload: new URLSearchParams({
+          logout_confirmation: confirmation!, post_logout_redirect_uri: returnTo, state: "confirmed"
+        }).toString()
+      });
+      expect(response.statusCode).toBe(302);
+      expect(new URL(response.headers.location!).searchParams.get("state")).toBe("confirmed");
+      expect(response.cookies[0].maxAge).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("accepts a recently expired hint from the synthetic issuer", async () => {
+    const app = buildApp({ config: loadConfig({ ...syntheticEnv, SYNTHETIC_OIDC_TOKEN_TTL_SECONDS: "30" }) });
+    try {
+      const tokens = await exchangeAuthorizationCode(app, "viewer");
+      vi.setSystemTime(Date.now() + 31_000);
+      const response = await app.inject(logoutUrl({ id_token_hint: tokens.id_token, post_logout_redirect_uri: returnTo }));
+      expect(response.headers.location).toBe(returnTo);
+      vi.setSystemTime(Date.now() + 3600_000);
+      const stale = await app.inject(logoutUrl({ id_token_hint: tokens.id_token, post_logout_redirect_uri: returnTo }));
+      expect(stale.headers.location).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+      await app.close();
+    }
+  });
+
+  it("validates the lifetime override inside the synthetic IdP gate", () => {
+    for (const value of ["30", "60", "3600"]) {
+      const config = loadConfig({ ...syntheticEnv, SYNTHETIC_OIDC_TOKEN_TTL_SECONDS: value });
+      expect(syntheticOidcTokenTtlSeconds(config)).toBe(Number(value));
+    }
+    for (const value of ["", "29", "3601", "60.5", "1e2", "60s"]) {
+      expect(() => loadConfig({ ...syntheticEnv, SYNTHETIC_OIDC_TOKEN_TTL_SECONDS: value }))
+        .toThrow(/integer between 30 and 3600/u);
+    }
+    expect(() => loadConfig({ SYNTHETIC_OIDC_TOKEN_TTL_SECONDS: "60" }))
+      .toThrow(/requires SYNTHETIC_OIDC_IDP_ENABLED=true/u);
+    expect(() => loadConfig({ ...syntheticEnv, NODE_ENV: "production", SYNTHETIC_OIDC_TOKEN_TTL_SECONDS: "60" }))
+      .toThrow(/SYNTHETIC_OIDC_IDP_ENABLED must be false in production/u);
+  });
+
+  it("sets both JWT expirations and expires_in from the configured lifetime", async () => {
+    const app = buildApp({ config: loadConfig({ ...syntheticEnv, SYNTHETIC_OIDC_TOKEN_TTL_SECONDS: "60" }) });
+    try {
+      const tokens = await exchangeAuthorizationCode(app, "operator");
+      expect(tokens.expires_in).toBe(60);
+      const keys = createLocalJWKSet((await app.inject("/synthetic-oidc/jwks")).json());
+      for (const [token, expectedAudience] of [[tokens.access_token, audience], [tokens.id_token, clientId]]) {
+        const { payload } = await jwtVerify(token, keys, { issuer, audience: expectedAudience });
+        expect(payload.exp! - payload.iat!).toBe(60);
+        await expect(jwtVerify(token, keys, {
+          issuer, audience: expectedAudience, currentDate: new Date(payload.exp! * 1000)
+        })).rejects.toMatchObject({ code: "ERR_JWT_EXPIRED" });
+      }
+    } finally {
+      await app.close();
+    }
   });
 
   it("exchanges a real PKCE code and accepts the MFA-verified access token at /v1/me", async () => {

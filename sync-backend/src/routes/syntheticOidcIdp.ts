@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { FastifyInstance, FastifyReply } from "fastify";
-import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from "jose";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { exportJWK, generateKeyPair, jwtVerify, SignJWT, type CryptoKey, type JWK } from "jose";
 import type { AppConfig } from "../config";
 import type { Role } from "../types";
 
@@ -11,22 +11,34 @@ interface AuthCode {
   redirectUri: string;
   codeChallenge: string;
   nonce?: string;
+  sessionId: string;
   role: Role;
   subject: string;
   email: string;
   expiresAt: number;
 }
 
+interface SyntheticSession {
+  id: string;
+  role: Role;
+  identityRole: Role;
+  expiresAt: number;
+  logoutNonce: string;
+}
+
 interface SyntheticOidcKeys {
   kid: string;
   publicJwk: JWK;
+  publicKey: CryptoKey;
   privateKey: CryptoKey;
 }
 
 const codeTtlMs = 2 * 60 * 1000;
 export const SYNTHETIC_OIDC_TOKEN_TTL_SECONDS = 15 * 60;
 export const LOCAL_CASEPROOF_TRIAL_OIDC_TOKEN_TTL_SECONDS = 60 * 60;
-const syntheticCodes = new Map<string, AuthCode>();
+const sessionCookieName = "ccm_synthetic_oidc_session";
+const logoutPath = "/synthetic-oidc/end-session";
+const logoutHintGraceSeconds = 60 * 60;
 let keysPromise: Promise<SyntheticOidcKeys> | null = null;
 
 function issuer(config: AppConfig): string {
@@ -61,6 +73,54 @@ function htmlEscape(value: string): string {
     .replaceAll('"', "&quot;");
 }
 
+function sessionCookie(config: AppConfig, value: string, maxAgeSeconds: number): string {
+  const secure = issuer(config).startsWith("https://") ? "; Secure" : "";
+  return `${sessionCookieName}=${value}; Path=/synthetic-oidc; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure}`;
+}
+
+function logoutRedirect(config: AppConfig, value: unknown): URL | undefined {
+  if (typeof value !== "string" || value.length > 2048 || !config.syntheticOidcRedirectUri) return;
+  try {
+    const requested = new URL(value);
+    const registered = new URL(config.syntheticOidcRedirectUri);
+    if ((requested.protocol === "http:" || requested.protocol === "https:") &&
+        !requested.username && !requested.password && requested.origin === registered.origin) {
+      return requested;
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+async function logoutHintSessionId(config: AppConfig, hint: string): Promise<string | undefined> {
+  const { publicKey } = await syntheticKeys();
+  try {
+    const { payload } = await jwtVerify(hint, publicKey, {
+      algorithms: ["RS256"],
+      issuer: issuer(config),
+      audience: config.syntheticOidcClientId,
+      typ: "JWT",
+      requiredClaims: ["sub", "iat", "exp", "sid"],
+      clockTolerance: logoutHintGraceSeconds
+    });
+    return typeof payload.sid === "string" ? payload.sid : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function logoutConfirmation(session: SyntheticSession, redirect?: URL, state?: string): string {
+  const fields = [
+    ["logout_confirmation", session.logoutNonce],
+    ["post_logout_redirect_uri", redirect?.toString()],
+    ["state", state]
+  ].map(([name, value]) => value === undefined
+    ? ""
+    : `<input type="hidden" name="${name}" value="${htmlEscape(value)}">`).join("");
+  return `<!doctype html><title>Synthetic OIDC sign-out</title><h1>Sign out of Synthetic OIDC?</h1>
+<form method="post" action="${logoutPath}">${fields}<button type="submit">Sign out</button></form>`;
+}
+
 function syntheticIdentity(role: Role): { subject: string; email: string } {
   return {
     subject: `synthetic-${role}-staff`,
@@ -81,6 +141,7 @@ async function syntheticKeys(): Promise<SyntheticOidcKeys> {
     const publicJwk = (await exportJWK(publicKey)) as JWK;
     return {
       kid,
+      publicKey,
       publicJwk: {
         ...publicJwk,
         kid,
@@ -93,11 +154,11 @@ async function syntheticKeys(): Promise<SyntheticOidcKeys> {
   return keysPromise;
 }
 
-function cleanExpiredCodes(): void {
+function cleanExpired<T extends { expiresAt: number }>(entries: Map<string, T>): void {
   const now = Date.now();
-  for (const [code, item] of syntheticCodes) {
-    if (item.expiresAt < now) {
-      syntheticCodes.delete(code);
+  for (const [key, item] of entries) {
+    if (item.expiresAt <= now) {
+      entries.delete(key);
     }
   }
 }
@@ -212,6 +273,7 @@ export function syntheticOidcTokenTtlSeconds(
   config: AppConfig,
   nowMs = Date.now()
 ): number {
+  if (config.syntheticOidcTokenTtlSeconds !== undefined) return config.syntheticOidcTokenTtlSeconds;
   return config.caseProofSyntheticStagingEnabled &&
     (config.caseProofSyntheticStagingProfile === "exact_local" ||
       (config.caseProofSyntheticStagingProfile === "hosted_synthetic" &&
@@ -260,9 +322,10 @@ async function issueTokens(config: AppConfig, item: AuthCode): Promise<{ accessT
     ccm_role: item.role,
     ...(item.nonce ? { nonce: item.nonce } : {}),
     ...hostedTrialClaims,
-    ...mfaClaims
+    ...mfaClaims,
+    sid: item.sessionId
   })
-    .setProtectedHeader({ alg: "RS256", kid: keys.kid })
+    .setProtectedHeader({ alg: "RS256", kid: keys.kid, typ: "JWT" })
     .setIssuer(issuer(config))
     .setAudience(item.clientId)
     .setIssuedAt(now)
@@ -277,11 +340,42 @@ export function registerSyntheticOidcIdpRoutes(app: FastifyInstance, config: App
     return;
   }
 
+  const syntheticCodes = new Map<string, AuthCode>();
+  const sessions = new Map<string, SyntheticSession>();
+
+  function browserSession(request: FastifyRequest): SyntheticSession | undefined {
+    const prefix = `${sessionCookieName}=`;
+    const cookie = request.headers.cookie?.split(";").map((part) => part.trim())
+      .find((part) => part.startsWith(prefix));
+    const session = cookie && sessions.get(cookie.slice(prefix.length));
+    return session && session.expiresAt > Date.now() ? session : undefined;
+  }
+
+  function redirectWithCode(reply: FastifyReply, params: Record<string, string>, session: SyntheticSession) {
+    cleanExpired(syntheticCodes);
+    const code = randomUUID();
+    syntheticCodes.set(code, {
+      clientId: params.client_id,
+      redirectUri: params.redirect_uri,
+      codeChallenge: params.code_challenge,
+      nonce: params.nonce,
+      sessionId: session.id,
+      role: session.role,
+      ...syntheticIdentity(session.identityRole),
+      expiresAt: Date.now() + codeTtlMs
+    });
+    const redirect = new URL(params.redirect_uri);
+    redirect.searchParams.set("code", code);
+    if (params.state) redirect.searchParams.set("state", params.state);
+    return reply.redirect(redirect.toString(), 302);
+  }
+
   app.get("/synthetic-oidc/.well-known/openid-configuration", async (_request, reply) =>
     reply.send({
       issuer: issuer(config),
       authorization_endpoint: endpoint(config, "/authorize"),
       token_endpoint: endpoint(config, "/token"),
+      end_session_endpoint: endpoint(config, "/end-session"),
       jwks_uri: endpoint(config, "/jwks"),
       response_types_supported: ["code"],
       grant_types_supported: ["authorization_code"],
@@ -304,6 +398,19 @@ export function registerSyntheticOidcIdpRoutes(app: FastifyInstance, config: App
     if (!validated.ok) {
       return reject(reply, validated.error);
     }
+    reply.header("Cache-Control", "no-store");
+    // Interactive requests keep the role chooser used by the synthetic desk flows.
+    if (request.method === "GET" && (request.query as Record<string, unknown>).prompt === "none") {
+      const session = browserSession(request);
+      if (session && (!validated.params.identity_role || validated.params.identity_role === session.identityRole)) {
+        if (config.writesPaused) return reject(reply, "writes_paused", 503);
+        return redirectWithCode(reply, validated.params, session);
+      }
+      const redirect = new URL(validated.params.redirect_uri);
+      redirect.searchParams.set("error", "login_required");
+      if (validated.params.state) redirect.searchParams.set("state", validated.params.state);
+      return reply.redirect(redirect.toString(), 302);
+    }
     return reply.type("text/html").send(authorizePage(config, validated.params));
   });
 
@@ -316,30 +423,69 @@ export function registerSyntheticOidcIdpRoutes(app: FastifyInstance, config: App
     if (!syntheticIdentityRoles.includes(role as (typeof syntheticIdentityRoles)[number])) {
       return reject(reply, "invalid_role");
     }
-    const identityRole = (validated.params.identity_role as Role | undefined) ?? (role as Role);
-    const identity = syntheticIdentity(identityRole);
-    const code = randomUUID();
-    syntheticCodes.set(code, {
-      clientId: validated.params.client_id,
-      redirectUri: validated.params.redirect_uri,
-      codeChallenge: validated.params.code_challenge,
-      nonce: validated.params.nonce,
+    cleanExpired(sessions);
+    const previous = browserSession(request);
+    if (previous) sessions.delete(previous.id);
+    const sessionTtl = syntheticOidcTokenTtlSeconds(config);
+    const session: SyntheticSession = {
+      id: randomUUID(),
       role: role as Role,
-      subject: identity.subject,
-      email: identity.email,
-      expiresAt: Date.now() + codeTtlMs
-    });
+      identityRole: (validated.params.identity_role as Role | undefined) ?? (role as Role),
+      expiresAt: Date.now() + sessionTtl * 1000,
+      logoutNonce: randomUUID()
+    };
+    sessions.set(session.id, session);
+    reply.header("Cache-Control", "no-store").header("Set-Cookie", sessionCookie(config, session.id, sessionTtl));
+    return redirectWithCode(reply, validated.params, session);
+  });
 
-    const redirect = new URL(validated.params.redirect_uri);
-    redirect.searchParams.set("code", code);
-    if (validated.params.state) {
-      redirect.searchParams.set("state", validated.params.state);
+  app.route({
+    method: ["GET", "POST"],
+    url: logoutPath,
+    exposeHeadRoute: false,
+    bodyLimit: 16 * 1024,
+    async handler(request, reply) {
+      reply.header("Cache-Control", "no-store").header("Referrer-Policy", "no-referrer");
+      if (config.writesPaused) return reject(reply, "writes_paused", 503);
+      const params = ((request.method === "GET" ? request.query : request.body) ?? {}) as Record<string, unknown>;
+      const { id_token_hint: hint, state, client_id: clientId, logout_confirmation: confirmation } = params;
+      const session = browserSession(request);
+      const validClient = clientId === undefined || clientId === config.syntheticOidcClientId;
+      const validState = state === undefined || (typeof state === "string" &&
+        state.length > 0 && state.length <= 1024 && !/[^\x20-\x7e]/u.test(state));
+      const hintSessionId = validClient && typeof hint === "string" && hint.length > 0 && hint.length <= 4096
+        ? await logoutHintSessionId(config, hint)
+        : undefined;
+      const redirect = validClient && validState && (hint === undefined || hintSessionId)
+        ? logoutRedirect(config, params.post_logout_redirect_uri)
+        : undefined;
+      const confirmed = request.method === "POST" && session && confirmation === session.logoutNonce;
+      if (session && !confirmed && hintSessionId !== session.id) {
+        const confirmedRedirect = hint === undefined ? redirect : undefined;
+        return reply.type("text/html").send(logoutConfirmation(session, confirmedRedirect,
+          confirmedRedirect && typeof state === "string" ? state : undefined));
+      }
+      // A cross-site form POST may omit the Lax cookie even when its signed hint is valid.
+      const sessionIdToEnd = session?.id ?? hintSessionId;
+      if (sessionIdToEnd) {
+        sessions.delete(sessionIdToEnd);
+        for (const [code, item] of syntheticCodes) {
+          if (item.sessionId === sessionIdToEnd) syntheticCodes.delete(code);
+        }
+      }
+      if (session) {
+        reply.header("Set-Cookie", sessionCookie(config, "", 0));
+      }
+      if (redirect) {
+        if (typeof state === "string") redirect.searchParams.set("state", state);
+        return reply.redirect(redirect.toString(), 302);
+      }
+      return reply.type("text/plain").send("Signed out of Synthetic OIDC.");
     }
-    return reply.redirect(redirect.toString(), 302);
   });
 
   app.post("/synthetic-oidc/token", async (request, reply) => {
-    cleanExpiredCodes();
+    cleanExpired(syntheticCodes);
     const body = request.body as Record<string, unknown>;
     const grantType = textParam(body.grant_type);
     const code = textParam(body.code);

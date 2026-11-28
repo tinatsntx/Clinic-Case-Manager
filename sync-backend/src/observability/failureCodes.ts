@@ -3,6 +3,7 @@ import { writeSync } from "node:fs";
 const failureContext = Object.freeze({
   unexpected_error: { component: "api", operation: "handle_request" },
   framework_error: { component: "http", operation: "serve_request" },
+  support_failure_drill: { component: "support", operation: "failure_drill" },
   authentication_rejected: { component: "auth", operation: "authenticate" },
   identity_provider_unavailable: { component: "auth", operation: "authenticate" },
   improvement_retention_maintenance_failure: { component: "improvement", operation: "retention_maintenance" },

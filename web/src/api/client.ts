@@ -298,6 +298,7 @@ const failureCodePattern = /^[a-z_]{1,64}$/;
 const supportFailureCodes = new Set([
   "unexpected_error",
   "framework_error",
+  "support_failure_drill",
   "authentication_rejected",
   "identity_provider_unavailable",
   "improvement_retention_maintenance_failure",

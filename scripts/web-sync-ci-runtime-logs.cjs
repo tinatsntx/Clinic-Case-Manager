@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Clinic CI gate: start the BUILT backend at INFO level against the disposable
 // clinic database, exercise health, an authenticated synthetic case create +
-// read, a sync pull, and auth/validation failures with fictional sentinel
+// read, a sync pull, auth/validation failures and a deliberate 500 with fictional sentinel
 // values, then require the captured runtime log to be non-empty and free of
 // sensitive patterns and of every exact fixture sentinel.
 //
@@ -80,7 +80,8 @@ const EXPECTED_REQUESTS = Object.freeze([
   ["POST", "/v1/sync/cdl-cases/pull", 200],
   ["GET", "/v1/cdl-cases/:id", 401],
   ["POST", "/v1/sync/cdl-cases/pull", 401],
-  ["POST", "/v1/cdl-cases", 400]
+  ["POST", "/v1/cdl-cases", 400],
+  ["POST", "/v1/support/failure-drill", 500]
 ].map(([method, path, status]) => Object.freeze({ method, path, status })));
 
 // Pure: pair Fastify INFO "incoming request"/"request completed" records by reqId.
@@ -113,6 +114,38 @@ function exercisedLogProblems(text, expected = EXPECTED_REQUESTS) {
   return expected
     .filter((want) => !pairs.some((got) => got.method === want.method && got.path === want.path && got.status === want.status))
     .map((want) => `no INFO request log pair for ${want.method} ${want.path} -> ${want.status}`);
+}
+
+const drillFailureCode = "support_failure_drill";
+const requestIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+const drillLogKeys = ["buildCommit", "component", "failureCode", "level", "msg", "operation", "reqId", "time"];
+
+// Pure: require one bounded error record tied to the response and the running build.
+function drillLogProblems(text, requestId, buildCommit) {
+  const errors = [];
+  for (const line of text.split(/\r?\n/u)) {
+    let entry;
+    try { entry = JSON.parse(line); } catch { continue; }
+    if (entry?.failureCode === drillFailureCode || (entry?.reqId === requestId && entry?.level >= 40)) {
+      errors.push(entry);
+    }
+  }
+  if (errors.length !== 1) return ["expected exactly one failure log record for the support drill"];
+  const [entry] = errors;
+  if (
+    entry.level !== 50 ||
+    !Number.isSafeInteger(entry.time) ||
+    entry.reqId !== requestId ||
+    !requestIdPattern.test(requestId) ||
+    entry.buildCommit !== buildCommit ||
+    !/^[0-9a-f]{40}$/u.test(buildCommit) ||
+    entry.failureCode !== drillFailureCode ||
+    entry.msg !== drillFailureCode ||
+    entry.component !== "support" ||
+    entry.operation !== "failure_drill" ||
+    Object.keys(entry).sort().join(",") !== drillLogKeys.join(",")
+  ) return ["malformed support drill failure log record"];
+  return [];
 }
 
 // Fail closed if the scanner itself stops detecting a synthesized leak.
@@ -197,6 +230,7 @@ async function exercise(options) {
   const { syntheticSeedCases } = require(path.resolve(process.cwd(), "dist", "db", "seedData"));
   const apiToken = `clinic-ci-${randomBytes(24).toString("hex")}`;
   const wrongToken = `clinic-ci-wrong-${randomBytes(24).toString("hex")}`;
+  const buildCommit = process.env.GITHUB_SHA || "0".repeat(40);
   const baseUrl = `http://127.0.0.1:${options.port}`;
 
   fs.mkdirSync(path.dirname(path.resolve(options.log)), { recursive: true });
@@ -211,7 +245,9 @@ async function exercise(options) {
       AUTH_MODE: "token",
       DEV_AUTH_ENABLED: "false",
       SYNC_API_TOKEN: apiToken,
-      SYNC_API_ROLE: "operator",
+      SYNC_API_ROLE: "admin",
+      SUPPORT_FAILURE_DRILL_ENABLED: "true",
+      BUILD_COMMIT: buildCommit,
       SYNC_API_ACTOR_ID: FIXTURE.actorId,
       CORS_ORIGIN: "https://clinic-ci.invalid",
       LOG_LEVEL: "info",
@@ -238,7 +274,7 @@ async function exercise(options) {
     const text = await response.text();
     let json;
     try { json = JSON.parse(text); } catch { json = undefined; }
-    return { status: response.status, json };
+    return { status: response.status, json, requestId: response.headers.get("x-request-id") };
   }
 
   function expectStatus(label, result, status, predicate = () => true) {
@@ -248,6 +284,7 @@ async function exercise(options) {
     console.log(`PASS: ${label} (HTTP ${status}).`);
   }
 
+  let drillRequestId;
   try {
     let healthy = false;
     for (let attempt = 0; attempt < 120 && !exited; attempt += 1) {
@@ -280,11 +317,23 @@ async function exercise(options) {
       body: syntheticCaseEnvelope(syntheticSeedCases[0], FIXTURE.invalidPatientIdentifier)
     }), 400, (json) => json && json.error === "validation_failed");
 
+    const drill = await call("POST", "/v1/support/failure-drill", {
+      token: apiToken,
+      body: { patientIdentifier: FIXTURE.patientIdentifier, credential: wrongToken }
+    });
+    expectStatus("admin synthetic failure drill", drill, 500, (json) =>
+      json?.error === "internal_server_error" && json.failureCode === drillFailureCode &&
+      requestIdPattern.test(drill.requestId) && json.requestId === drill.requestId &&
+      Object.keys(json).length === 3
+    );
+    drillRequestId = drill.requestId;
+
     // Pino writes asynchronously: give the server up to 10 s to flush the
     // last request records before stopping it. The scan below still fails
     // if any expected pair never appears.
     for (let attempt = 0; attempt < 40 && !exited; attempt += 1) {
-      if (exercisedLogProblems(fs.readFileSync(options.log, "utf8")).length === 0) break;
+      const text = fs.readFileSync(options.log, "utf8");
+      if (exercisedLogProblems(text).length === 0 && drillLogProblems(text, drillRequestId, buildCommit).length === 0) break;
       await sleep(250);
     }
   } finally {
@@ -302,6 +351,8 @@ async function exercise(options) {
     "API token value": apiToken,
     "rejected token value": wrongToken
   });
+  findings.push(...drillLogProblems(fs.readFileSync(options.log, "utf8"), drillRequestId, buildCommit));
+  if (findings.length === 0) console.log("PASS: exactly one bounded support drill failure record matched the response.");
   report(findings);
 }
 
@@ -328,6 +379,7 @@ module.exports = {
   FIXTURE,
   FIXTURE_SENTINELS,
   SENSITIVE_LOG_PATTERNS,
+  drillLogProblems,
   exercisedLogProblems,
   loggedRequests,
   scanLogFiles,

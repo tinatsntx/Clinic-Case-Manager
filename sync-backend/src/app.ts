@@ -53,6 +53,7 @@ import { registerImprovementRoutes } from "./routes/improvement";
 import { registerIdentityRoute } from "./routes/identity";
 import { registerLabWorkLogRoutes } from "./routes/labWorkLogs";
 import { registerReportRoutes } from "./routes/reports";
+import { registerSupportDrillRoute } from "./routes/supportDrill";
 import { registerSyncRoutes } from "./routes/sync";
 import { registerSyntheticOidcIdpRoutes } from "./routes/syntheticOidcIdp";
 import { CDLCaseService } from "./services/cdlCaseService";
@@ -111,6 +112,27 @@ class RequestLogController extends LogController {
 function sendInternalFailure(request: FastifyRequest, reply: FastifyReply, failureCode: FailureCode) {
   request.log.error(failureMetadata(failureCode));
   return reply.code(500).send({ error: "internal_server_error", requestId: request.id, failureCode });
+}
+
+// Safe methods normally read. These GET handlers persist an audit event, an
+// import session expiry, or a synthetic authorization code.
+const stateChangingGetRoutes = new Set([
+  "/v1/exports/backend-data",
+  "/v1/imports/iphone-backup/sessions/:id",
+  "/synthetic-oidc/authorize/complete"
+]);
+const readOnlyPostRoutes = new Set([
+  "/v1/sync/cdl-cases/pull",
+  "/v1/sync/lab-work-logs/pull"
+]);
+
+async function rejectPausedWrite(request: FastifyRequest, reply: FastifyReply) {
+  const path = request.routeOptions.url ?? "";
+  const method = request.method;
+  if (method === "OPTIONS" || method === "TRACE") return;
+  if ((method === "GET" || method === "HEAD") && !stateChangingGetRoutes.has(path)) return;
+  if (method === "POST" && readOnlyPostRoutes.has(path)) return;
+  return reply.header("Cache-Control", "no-store").code(503).send({ error: "writes_paused" });
 }
 
 export interface BuildAppOptions {
@@ -520,6 +542,15 @@ export function buildApp({
     timeWindow: config.rateLimitWindow
   });
 
+  if (config.writesPaused) {
+    app.addHook("onRoute", (route) => {
+      // Run after global CORS, before route-specific gates and body parsing.
+      const hooks = route.onRequest ?? [];
+      route.onRequest = [rejectPausedWrite, ...[hooks].flat()];
+    });
+  }
+  const writePauseStatus = config.writesPaused ? { writesPaused: true } : {};
+
   const readiness = config.databaseUrl && !config.caseProofSyntheticTesterHostEnabled
     ? createPostgresReadinessCheck(config.databaseUrl, app.log)
     : undefined;
@@ -528,9 +559,9 @@ export function buildApp({
     app.get("/ready", async (_request, reply) => {
       reply.header("Cache-Control", "no-store");
       const status = await readiness?.check();
-      if (status === "schema_ahead") return { ok: true, detail: status };
-      if (status) return reply.code(503).send({ ok: false, failureCode: status });
-      return { ok: true };
+      if (status === "schema_ahead") return { ok: true, detail: status, ...writePauseStatus };
+      if (status) return reply.code(503).send({ ok: false, failureCode: status, ...writePauseStatus });
+      return { ok: true, ...writePauseStatus };
     });
   }
 
@@ -538,6 +569,7 @@ export function buildApp({
     reply.header("Cache-Control", "no-store");
     return {
       ok: true,
+      ...writePauseStatus,
       service: config.caseProofSyntheticTesterHostEnabled
         ? "caseproof-synthetic-tester-backend"
         : "clinic-case-manager-sync-backend",
@@ -562,6 +594,7 @@ export function buildApp({
       observationStore: resolvedSyntheticVisionObservationStore
     });
     registerSyntheticOidcIdpRoutes(app, config);
+    registerSupportDrillRoute(app, config);
     registerCaseProofRuntimePostureRoute(app, config);
     registerCDLCaseRoutes(app, config, service);
     if (config.caseProofPacketReadinessEnabled) {
@@ -586,9 +619,11 @@ export function buildApp({
       config,
       resolvedCaseProofSyntheticTrialWorkspaceStore
     );
-    resolvedImprovementStore?.startMaintenance?.(() => {
-      app.log.error(failureMetadata("improvement_retention_maintenance_failure"));
-    });
+    if (!config.writesPaused) {
+      resolvedImprovementStore?.startMaintenance?.(() => {
+        app.log.error(failureMetadata("improvement_retention_maintenance_failure"));
+      });
+    }
     registerImprovementRoutes(app, config, resolvedCaseProofAccountStore, resolvedImprovementStore);
 
     const exportStore: ExportStore = {

@@ -39,6 +39,8 @@ export interface AppConfig {
   oidcAuthDiagnosticsEnabled: boolean;
   corsOrigin: string;
   logLevel: string;
+  supportFailureDrillEnabled: boolean;
+  writesPaused: boolean;
   requestBodyLimitBytes: number;
   rateLimitMax: number;
   rateLimitWindow: string;
@@ -488,6 +490,31 @@ function requireHostedSyntheticStagingIdentity(input: {
   }
 }
 
+function hasPhiProductionMarkers(env: NodeJS.ProcessEnv, corsOrigin: string): boolean {
+  if (Object.entries(env).some(([name, value]) => /^PHI_/i.test(name) && value?.trim())) return true;
+
+  const isPhiResource = (value: string | undefined) => /(?:^|[._/-])phi(?:[._/-]|$)/iu.test(value ?? "");
+  const targets = [env.RENDER_SERVICE_NAME, env.RENDER_EXTERNAL_HOSTNAME, env.PGHOST, env.PGDATABASE, env.PGUSER];
+  if (env.DATABASE_URL) {
+    try {
+      const url = new URL(env.DATABASE_URL);
+      targets.push(url.hostname, decodeURIComponent(url.pathname), decodeURIComponent(url.username));
+    } catch {
+      // An unrecognized database target cannot be classified as safe for the drill.
+      return true;
+    }
+  }
+
+  return targets.some(isPhiResource) || corsOrigin.split(",").some((origin) => {
+    try {
+      const hostname = new URL(origin.trim()).hostname.replace(/\.$/u, "");
+      return isPhiResource(hostname) || hostname === "cliniccasemanager.app" || hostname.endsWith(".cliniccasemanager.app");
+    } catch {
+      return false;
+    }
+  });
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const nodeEnv = (env.NODE_ENV || "development").trim().toLowerCase();
   const buildCommit = (env.RENDER_GIT_COMMIT || env.BUILD_COMMIT)?.trim() || undefined;
@@ -510,6 +537,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const oidcRequiredMfaValue = env.OIDC_REQUIRED_MFA_VALUE?.trim() || undefined;
   const oidcAuthDiagnosticsEnabled = boolEnv(env.OIDC_AUTH_DIAGNOSTICS_ENABLED, false);
   const corsOrigin = env.CORS_ORIGIN || "http://localhost:5173";
+  const supportFailureDrillEnabled = boolEnv(env.SUPPORT_FAILURE_DRILL_ENABLED, false);
+  if (supportFailureDrillEnabled && hasPhiProductionMarkers(env, corsOrigin)) {
+    throw new Error("SUPPORT_FAILURE_DRILL_ENABLED must be false when PHI production markers are set.");
+  }
+  const writesPaused = boolEnv(env.WRITES_PAUSED, false);
   const runMigrationsOnStart = boolEnv(env.RUN_MIGRATIONS_ON_START, false);
   const seedSyntheticData = boolEnv(env.SEED_SYNTHETIC_DATA, false);
   const syntheticOidcIdpEnabled = boolEnv(env.SYNTHETIC_OIDC_IDP_ENABLED, false);
@@ -1161,6 +1193,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     oidcRequiredMfaValue,
     oidcAuthDiagnosticsEnabled,
     corsOrigin,
+    supportFailureDrillEnabled,
+    writesPaused,
     logLevel: env.LOG_LEVEL || (nodeEnv === "production" ? "info" : "warn"),
     requestBodyLimitBytes: intEnv(env.REQUEST_BODY_LIMIT_BYTES, 1_048_576),
     rateLimitMax: intEnv(env.RATE_LIMIT_MAX, 300),
@@ -1242,6 +1276,8 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     oidcAuthDiagnosticsEnabled: false,
     corsOrigin: "http://localhost:5173",
     logLevel: "silent",
+    supportFailureDrillEnabled: false,
+    writesPaused: false,
     requestBodyLimitBytes: 1_048_576,
     rateLimitMax: 10_000,
     rateLimitWindow: "1 minute",

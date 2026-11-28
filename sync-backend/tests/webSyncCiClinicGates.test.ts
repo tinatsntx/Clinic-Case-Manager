@@ -376,11 +376,32 @@ describe("clinic runtime log scanner", () => {
 
     // An incoming record without its completion (or the wrong status) does not count.
     const lines = requestPairLines(expectedRequests);
-    const lastCompletion = lines.length - 1;
+    const lastCompletion = expectedRequests.findIndex((request) => request.method === "POST" && request.status === 400) * 2 + 1;
     const unpaired = [listening, ...lines.filter((_, index) => index !== lastCompletion)].join("\n");
     expect(runtimeLogs.exercisedLogProblems(unpaired)).toEqual(["no INFO request log pair for POST /v1/cdl-cases -> 400"]);
     const wrongStatus = cleanLog.replace('"statusCode":400', '"statusCode":500');
     expect(runtimeLogs.exercisedLogProblems(wrongStatus)).toEqual(["no INFO request log pair for POST /v1/cdl-cases -> 400"]);
+  });
+
+  it("requires one bounded drill error tied to the HTTP response and release", () => {
+    const requestId = "00000000-0000-4000-8000-000000000001";
+    const buildCommit = "a".repeat(40);
+    const code = "support_failure_drill";
+    const record = { level: 50, time: 2, buildCommit, reqId: requestId, failureCode: code,
+      component: "support", operation: "failure_drill", msg: code };
+    const line = JSON.stringify(record);
+
+    expect(runtimeLogs.drillLogProblems(line, requestId, buildCommit)).toEqual([]);
+    for (const text of [
+      "", [line, line].join("\n"),
+      [line, JSON.stringify({ level: 50, reqId: requestId, failureCode: "framework_error" })].join("\n"),
+      JSON.stringify({ ...record, reqId: "00000000-0000-4000-8000-000000000002" }),
+      JSON.stringify({ ...record, buildCommit: "b".repeat(40) }),
+      JSON.stringify({ ...record, err: "fixture-detail" }),
+      JSON.stringify({ ...record, operation: "unexpected" })
+    ]) {
+      expect(runtimeLogs.drillLogProblems(text, requestId, buildCommit)).toHaveLength(1);
+    }
   });
 
   it("sends a schema-valid fictional case and a schema-invalid one", () => {

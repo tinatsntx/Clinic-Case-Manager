@@ -326,20 +326,6 @@ struct WebCDLSyncClient {
         return try WebCDLSyncCoding.makeDecoder().decode(ClinicDoctorContactPage.self, from: data)
     }
 
-    func postDoctorContactBatch(_ request: WebCDLDoctorContactBatchRequest) async throws -> WebCDLDoctorContactBatchResponse {
-        let urlRequest = try await buildRequest(path: "/v1/sync/doctor-contacts/push", body: request)
-        let (data, response) = try await data(for: urlRequest)
-        if response.statusCode == 404 {
-            return .disabledRoute
-        }
-        try validateSuccess(response)
-        do {
-            return try WebCDLSyncCoding.makeDecoder().decode(WebCDLDoctorContactBatchResponse.self, from: data)
-        } catch {
-            throw WebCDLSyncError.invalidResponse
-        }
-    }
-
     func postPendingReviewBatch(_ request: WebCDLPendingReviewBatchRequest) async throws -> WebCDLPendingReviewBatchResponse {
         let urlRequest = try await buildRequest(path: "/v1/sync/pending-reviews/push", body: request)
         let (data, response) = try await data(for: urlRequest)
@@ -618,26 +604,32 @@ struct WebCDLSyncClient {
 extension WebCDLSyncClient: WebCDLDeviceRecordPullClienting {
     private struct PatientList: Decodable {
         let patients: [WebCDLDeviceRecordPullRow<WebCDLPatientRecord>]
+        let pushContract: String?
     }
 
     private struct TaskItemList: Decodable {
         let taskItems: [WebCDLDeviceRecordPullRow<WebCDLTaskItemRecord>]
+        let pushContract: String?
     }
 
     private struct OperationalAssetList: Decodable {
         let operationalAssets: [WebCDLDeviceRecordPullRow<WebCDLOperationalAssetRecord>]
+        let pushContract: String?
     }
 
-    func fetchPatients() async throws -> [WebCDLDeviceRecordPullRow<WebCDLPatientRecord>]? {
-        try await fetchDeviceRecords("/v1/sync/patients", as: PatientList.self)?.patients
+    func fetchPatients() async throws -> WebCDLDeviceRecordList<WebCDLPatientRecord>? {
+        guard let list = try await fetchDeviceRecords("/v1/sync/patients", as: PatientList.self) else { return nil }
+        return .init(rows: list.patients, pushContract: list.pushContract)
     }
 
-    func fetchTaskItems() async throws -> [WebCDLDeviceRecordPullRow<WebCDLTaskItemRecord>]? {
-        try await fetchDeviceRecords("/v1/sync/task-items", as: TaskItemList.self)?.taskItems
+    func fetchTaskItems() async throws -> WebCDLDeviceRecordList<WebCDLTaskItemRecord>? {
+        guard let list = try await fetchDeviceRecords("/v1/sync/task-items", as: TaskItemList.self) else { return nil }
+        return .init(rows: list.taskItems, pushContract: list.pushContract)
     }
 
-    func fetchOperationalAssets() async throws -> [WebCDLDeviceRecordPullRow<WebCDLOperationalAssetRecord>]? {
-        try await fetchDeviceRecords("/v1/sync/operational-assets", as: OperationalAssetList.self)?.operationalAssets
+    func fetchOperationalAssets() async throws -> WebCDLDeviceRecordList<WebCDLOperationalAssetRecord>? {
+        guard let list = try await fetchDeviceRecords("/v1/sync/operational-assets", as: OperationalAssetList.self) else { return nil }
+        return .init(rows: list.operationalAssets, pushContract: list.pushContract)
     }
 
     private func fetchDeviceRecords<List: Decodable>(_ path: String, as type: List.Type) async throws -> List? {

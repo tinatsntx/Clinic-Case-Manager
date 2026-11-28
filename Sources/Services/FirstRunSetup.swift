@@ -104,7 +104,14 @@ final class FirstRunSetup {
                 for _ in 0..<10 {
                     let summary = try await workflow.applyPulledChanges(in: context)
                     guard summary.status == .synced else { throw WebCDLSyncError.invalidResponse }
-                    if !summary.pendingSummary.hasIssues { return }
+                    if !summary.pendingSummary.hasIssues {
+                        #if DEBUG && targetEnvironment(simulator)
+                        if AppUITestConfiguration.usesFirstRunSetup {
+                            try await FirstRunSetupUITestBackend.seedReviewIfRequested(settings: settings, in: context)
+                        }
+                        #endif
+                        return
+                    }
                     guard summary.pendingSummary.issueCount == summary.pendingSummary.additionalPullPages,
                           summary.pendingSummary.additionalPullPages > 0 else { break }
                 }

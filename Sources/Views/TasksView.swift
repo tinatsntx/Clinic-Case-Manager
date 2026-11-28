@@ -11,6 +11,9 @@ private enum TaskListFilter: String, CaseIterable, Identifiable {
 }
 
 struct TasksView: View {
+    @State private var removalSelection: [(TaskItem, DeviceRecordRemovalRevision)] = []
+    @State private var showRemovalConfirmation = false
+
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\TaskItem.updatedAt, order: .reverse)]) private var tasks: [TaskItem]
     @Query(sort: [SortDescriptor(\Patient.lastName), SortDescriptor(\Patient.firstName), SortDescriptor(\Patient.last4)]) private var patients: [Patient]
@@ -164,6 +167,12 @@ struct TasksView: View {
                 AddTaskSheet()
                     .presentationDetents([.medium, .large])
             }
+            .confirmationDialog("Remove selected records?", isPresented: $showRemovalConfirmation) {
+                Button("Remove", role: .destructive) { removeSelectedRecords() }
+                Button("Cancel", role: .cancel) { removalSelection = [] }
+            } message: {
+                Text("Removes it from this phone only. The clinic copy stays.")
+            }
             .alert("Tasks", isPresented: Binding(
                 get: { taskAlertMessage != nil },
                 set: { if !$0 { taskAlertMessage = nil } }
@@ -216,10 +225,33 @@ struct TasksView: View {
 
     private func delete(at offsets: IndexSet) {
         do {
-            let selection = offsets.map { filtered[$0] }
+            removalSelection = try offsets.map { index in
+                let record = filtered[index]
+                return (record, try record.removalRevision())
+            }
+            let state = try WebCDLSyncStateStore.currentClinicStore().deviceRecordStore.load()
+            if removalSelection.contains(where: { state.mayHaveClinicCopy(.taskItem, id: $0.0.id) }) {
+                showRemovalConfirmation = true
+            } else {
+                removeSelectedRecords()
+            }
+        } catch {
+            taskAlertMessage = error.localizedDescription
+        }
+    }
+
+    private func removeSelectedRecords() {
+        defer { removalSelection = [] }
+        do {
+            for (record, revision) in removalSelection {
+                guard !record.isDeleted, try record.removalRevision() == revision else {
+                    taskAlertMessage = "The record changed. Review it before removing it."
+                    return
+                }
+            }
             if modelContext.hasChanges { try modelContext.save() }
             let scope = WebCDLSyncStateStore.currentClinicStore().deviceRecordBackendScope
-            for task in selection { task.deleteFromPhone(in: modelContext, backendScope: scope) }
+            for (task, _) in removalSelection { task.deleteFromPhone(in: modelContext, backendScope: scope) }
             if !persist("Failed to delete task") { modelContext.rollback() }
         } catch {
             taskAlertMessage = error.localizedDescription

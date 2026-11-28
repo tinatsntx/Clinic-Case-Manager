@@ -91,6 +91,12 @@ private enum SettingsRoute: String, CaseIterable, Hashable {
 }
 
 struct SettingsView: View {
+    private let opensDoctorContacts: Bool
+
+    init(opensDoctorContacts: Bool = false) {
+        self.opensDoctorContacts = opensDoctorContacts
+    }
+
     @ObservedObject private var clinicSettings = ClinicSettingsCache.shared
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
@@ -250,14 +256,20 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                settingsDirectorySections
-            }
-            .clinicScreenSurface()
-            .navigationTitle("Settings")
-            .navigationDestination(for: SettingsRoute.self) { route in
-                settingsDestination(for: route)
+        Group {
+            if opensDoctorContacts {
+                settingsDestination(for: .doctors)
+            } else {
+                NavigationStack {
+                    Form {
+                        settingsDirectorySections
+                    }
+                    .clinicScreenSurface()
+                    .navigationTitle("Settings")
+                    .navigationDestination(for: SettingsRoute.self) { route in
+                        settingsDestination(for: route)
+                    }
+                }
             }
         }
         .onAppear {

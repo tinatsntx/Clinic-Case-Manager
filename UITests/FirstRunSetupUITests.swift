@@ -45,6 +45,35 @@ final class FirstRunSetupUITests: XCTestCase {
         XCTAssertFalse(app.switches["Foreground Auto-Sync"].exists)
     }
 
+    func testHomeShowsRecordReviewUntilClinicCopyIsAccepted() {
+        let app = launch(additionalArguments: ["--first-run-device-record-review"])
+        defer { app.terminate() }
+
+        completeSignIn(in: app)
+        XCTAssertTrue(app.buttons["Go to Home"].waitForExistence(timeout: 10))
+        app.buttons["Go to Home"].tap()
+        let banner = app.buttons["home.deviceRecordReview"]
+        XCTAssertTrue(banner.waitForExistence(timeout: 10))
+        XCTAssertEqual(banner.label, "1 records need review")
+        banner.tap()
+
+        XCTAssertTrue(app.navigationBars["Needs review"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["status"].exists)
+        let clinicCopy = app.buttons["deviceRecordReview.taskItem.useClinicCopy"]
+        XCTAssertTrue(clinicCopy.exists)
+        clinicCopy.tap()
+        let confirm = app.buttons.matching(NSPredicate(
+            format: "label == %@ AND identifier != %@", "Use clinic copy", "deviceRecordReview.taskItem.useClinicCopy"
+        )).firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+
+        XCTAssertTrue(app.staticTexts["No records need review."].waitForExistence(timeout: 10))
+        app.navigationBars.buttons["Home"].tap()
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 5))
+        XCTAssertFalse(banner.exists)
+    }
+
     func testLocalOnlyChoiceOpensHome() {
         let app = launch()
         defer { app.terminate() }

@@ -2,6 +2,9 @@ import SwiftData
 import SwiftUI
 
 struct OperationalAssetsView: View {
+    @State private var removalSelection: [(OperationalAsset, DeviceRecordRemovalRevision)] = []
+    @State private var showRemovalConfirmation = false
+
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\OperationalAsset.updatedAt, order: .reverse)]) private var assets: [OperationalAsset]
     @State private var activeEditor: OperationalAssetEditorContext?
@@ -139,6 +142,12 @@ struct OperationalAssetsView: View {
         .onAppear {
             _ = OperationalAssetBootstrapService.ensureStarterRecordsIfNeeded(in: modelContext)
         }
+        .confirmationDialog("Remove selected records?", isPresented: $showRemovalConfirmation) {
+            Button("Remove", role: .destructive) { removeSelectedRecords() }
+            Button("Cancel", role: .cancel) { removalSelection = [] }
+        } message: {
+            Text("Removes it from this phone only. The clinic copy stays.")
+        }
         .sheet(item: $activeEditor) { editor in
             NavigationStack {
                 OperationalAssetEditorSheet(asset: editor.asset) {
@@ -161,10 +170,36 @@ struct OperationalAssetsView: View {
 
     private func deleteAssets(_ offsets: IndexSet) {
         do {
+            removalSelection = try offsets.map { index in
+                let record = assets[index]
+                return (record, try record.removalRevision())
+            }
+            let state = try WebCDLSyncStateStore.currentClinicStore().deviceRecordStore.load()
+            if removalSelection.contains(where: { state.mayHaveClinicCopy(.operationalAsset, id: $0.0.id) }) {
+                showRemovalConfirmation = true
+            } else {
+                removeSelectedRecords()
+            }
+        } catch {
+            statusMessageIsError = true
+            statusMessage = error.localizedDescription
+        }
+    }
+
+    private func removeSelectedRecords() {
+        defer { removalSelection = [] }
+        do {
+            for (record, revision) in removalSelection {
+                guard !record.isDeleted, try record.removalRevision() == revision else {
+                    statusMessageIsError = true
+                    statusMessage = "The record changed. Review it before removing it."
+                    return
+                }
+            }
             if modelContext.hasChanges { try modelContext.save() }
             let scope = WebCDLSyncStateStore.currentClinicStore().deviceRecordBackendScope
-            for index in offsets {
-                assets[index].deleteFromPhone(in: modelContext, backendScope: scope)
+            for (asset, _) in removalSelection {
+                asset.deleteFromPhone(in: modelContext, backendScope: scope)
             }
             do { try modelContext.save() } catch {
                 modelContext.rollback()

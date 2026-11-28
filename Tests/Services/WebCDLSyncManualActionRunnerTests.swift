@@ -34,7 +34,7 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
             bearerToken: "synthetic-token",
             isPaused: false,
             completeSnapshotSyncApproved: true,
-            deviceRecordPushEnabled: true,
+            deviceRecordPushEnabled: { true },
             sourceDeviceId: "iphone-synthetic",
             clientFactory: WebCDLSyncManualClientFactory(httpClient: http),
             stateStoreFactory: { _, _ in store },

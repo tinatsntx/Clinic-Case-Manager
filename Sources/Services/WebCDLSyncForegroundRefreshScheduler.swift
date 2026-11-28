@@ -231,6 +231,7 @@ final class WebCDLSyncForegroundRefreshScheduler: ObservableObject {
             },
             isPaused: settings.isPaused,
             completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved,
+            deviceRecordPushEnabled: settings.deviceRecordPushAuthorization(),
             canApplyConflictResolution: settings.conflictResolutionAuthorization()
         )
         return try await runner.refreshFromServerOnly(in: context)

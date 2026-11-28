@@ -168,7 +168,14 @@ struct PatientsView: View {
                 Button("Remove", role: .destructive) { removeSelectedPatients() }
                 Button("Cancel", role: .cancel) { removalSelection = [] }
             } message: {
-                if removalSelection.contains(where: { $0.1.hasLinkedCaseRecords }) {
+                let state = try? WebCDLSyncStateStore.currentClinicStore().deviceRecordStore.load()
+                if removalSelection.contains(where: { state?.mayHaveClinicCopy(.patient, id: $0.0.id) == true }) {
+                    if removalSelection.contains(where: { $0.1.hasLinkedCaseRecords }) {
+                        Text("Removes it from this phone only. The clinic copy stays. Linked case records are also removed from this phone.")
+                    } else {
+                        Text("Removes it from this phone only. The clinic copy stays.")
+                    }
+                } else if removalSelection.contains(where: { $0.1.hasLinkedCaseRecords }) {
                     Text("Their linked case records are removed too.")
                 }
             }

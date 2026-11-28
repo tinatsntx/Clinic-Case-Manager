@@ -1260,6 +1260,42 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertFalse(defaults.bool(forKey: WebCDLSyncConnectionSettings.completeSnapshotApprovalDefaultsKey))
     }
 
+    func testDeviceRecordPushEligibilityAndRollbackStop() async throws {
+        let defaults = makeDefaults()
+        let operatorReply = #"{"id":"synthetic-operator","role":"operator","authMode":"token"}"#
+        let viewerReply = #"{"id":"synthetic-operator","role":"viewer","authMode":"token"}"#
+        let http = MemoryWebCDLSyncHTTPClient(responses: [(200, operatorReply), (200, viewerReply)])
+        let tokenStore = MemoryWebCDLSyncTokenStore(initialToken: "fictional-token")
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: defaults, tokenStore: tokenStore, oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(),
+            syncHTTPClient: http, syncFeatureEnabled: true
+        )
+        XCTAssertTrue(settings.deviceRecordPushEnabled)
+        XCTAssertFalse(settings.deviceRecordPushEligibility()())
+        settings.accountIdentifier = "synthetic-operator"
+        try settings.saveSettings()
+        await settings.refreshArchiveRole(force: true)
+        XCTAssertFalse(settings.deviceRecordPushEligibility()())
+
+        settings.setCompleteSnapshotSyncApproved(true)
+        XCTAssertTrue(settings.deviceRecordPushEligibility()())
+        XCTAssertFalse(settings.deviceRecordPushAuthorization()())
+        let authorize = settings.deviceRecordPushEligibility()
+        settings.setDeviceRecordPushEnabled(false)
+        XCTAssertFalse(authorize())
+
+        let reloaded = WebCDLSyncConnectionSettings(
+            defaults: defaults, tokenStore: tokenStore, oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(),
+            syncFeatureEnabled: true
+        )
+        XCTAssertFalse(reloaded.deviceRecordPushEnabled)
+        settings.setDeviceRecordPushEnabled(true)
+        XCTAssertTrue(authorize())
+        await settings.refreshArchiveRole(force: true)
+        XCTAssertFalse(authorize())
+        XCTAssertFalse(settings.deviceRecordPushEligibility()())
+    }
+
     func testCompleteSnapshotApprovalTogglePersistsRevocationImmediately() throws {
         let defaults = makeDefaults()
         defaults.set("https://api.cliniccasemanager.app", forKey: WebCDLSyncConnectionSettings.backendURLDefaultsKey)

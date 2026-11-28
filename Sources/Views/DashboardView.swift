@@ -21,6 +21,10 @@ struct DashboardView: View {
     @StateObject private var turnaroundPolicy = CDLTurnaroundPolicyService.shared
     @ObservedObject private var webSyncSettings = WebCDLSyncConnectionSettings.shared
     @State private var initialSyncNeedsAttention = false
+    @State private var recordReviewCount = 0
+    @State private var showsDeviceRecordReview = false
+
+    @Environment(\.modelContext) private var modelContext
 
     private var openTasks: [TaskItem] {
         tasksAll.filter { $0.taskStatus != .completed && $0.taskStatus != .canceled }
@@ -119,6 +123,15 @@ struct DashboardView: View {
                 LazyVStack(alignment: .leading, spacing: 28) {
                     workspaceHeader
 
+                    if recordReviewCount > 0 {
+                        Button {
+                            showsDeviceRecordReview = true
+                        } label: {
+                            Label("\(recordReviewCount) records need review", systemImage: "exclamationmark.circle")
+                        }
+                        .accessibilityIdentifier("home.deviceRecordReview")
+                    }
+
                     if initialSyncNeedsAttention {
                         NavigationLink {
                             WebCDLSyncSettingsView()
@@ -207,17 +220,25 @@ struct DashboardView: View {
             }
             .clinicScreenSurface()
             .navigationTitle("Home")
+            .navigationDestination(isPresented: $showsDeviceRecordReview) {
+                DeviceRecordReviewView()
+            }
         }
-        .onAppear(perform: refreshInitialSyncStatus)
-        .onChange(of: webSyncSettings.archiveRoleScope) { _, _ in refreshInitialSyncStatus() }
+        .onAppear(perform: refreshSyncIndicators)
+        .onChange(of: webSyncSettings.archiveRoleScope) { _, _ in refreshSyncIndicators() }
+        .onChange(of: webSyncSettings.completeSnapshotSyncApproved) { _, _ in refreshSyncIndicators() }
+        .onChange(of: [patients.count, tasksAll.count, operationalAssets.count]) { _, _ in refreshSyncIndicators() }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in
-            refreshInitialSyncStatus()
+            refreshSyncIndicators()
         }
     }
 
-    private func refreshInitialSyncStatus() {
+    private func refreshSyncIndicators() {
         initialSyncNeedsAttention = webSyncSettings.completeSnapshotSyncApproved &&
             webSyncSettings.firstRunStateStore().initialSyncNeedsAttention
+        recordReviewCount = ((try? DeviceRecordReviewSnapshot.load(
+            settings: webSyncSettings, in: modelContext
+        )) ?? .init()).count
     }
 
     private var workspaceHeader: some View {

@@ -2,6 +2,9 @@ import SwiftUI
 import SwiftData
 
 struct PatientDetailView: View {
+    @State private var taskRemoval: (TaskItem, DeviceRecordRemovalRevision)?
+    @State private var showTaskRemoval = false
+
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     let patient: Patient
@@ -121,7 +124,7 @@ struct PatientDetailView: View {
                                         updateTask(task, status: .completed)
                                     }
                                     Button("Delete", role: .destructive) {
-                                        deleteTask(task)
+                                        confirmTaskRemoval(task)
                                     }
                                 }
                             Divider()
@@ -227,9 +230,22 @@ struct PatientDetailView: View {
             }
             Button("Cancel", role: .cancel) { removalRevision = nil }
         } message: {
-            if removalRevision?.hasLinkedCaseRecords == true {
+            let state = try? WebCDLSyncStateStore.currentClinicStore().deviceRecordStore.load()
+            if state?.mayHaveClinicCopy(.patient, id: patient.id) == true {
+                if removalRevision?.hasLinkedCaseRecords == true {
+                    Text("Removes it from this phone only. The clinic copy stays. Linked case records are also removed from this phone.")
+                } else {
+                    Text("Removes it from this phone only. The clinic copy stays.")
+                }
+            } else if removalRevision?.hasLinkedCaseRecords == true {
                 Text("Its linked case records are removed too.")
             }
+        }
+        .confirmationDialog("Remove task?", isPresented: $showTaskRemoval, presenting: taskRemoval) { selection in
+            Button("Remove", role: .destructive) { deleteTask(selection.0, reviewed: selection.1) }
+            Button("Cancel", role: .cancel) { taskRemoval = nil }
+        } message: { _ in
+            Text("Removes it from this phone only. The clinic copy stays.")
         }
         .alert("Patient update failed", isPresented: Binding(
             get: { detailAlertMessage != nil },
@@ -286,8 +302,27 @@ struct PatientDetailView: View {
         }
     }
 
-    private func deleteTask(_ task: TaskItem) {
+    private func confirmTaskRemoval(_ task: TaskItem) {
         do {
+            let state = try WebCDLSyncStateStore.currentClinicStore().deviceRecordStore.load()
+            if state.mayHaveClinicCopy(.taskItem, id: task.id) {
+                taskRemoval = (task, try task.removalRevision())
+                showTaskRemoval = true
+            } else {
+                deleteTask(task, reviewed: try task.removalRevision())
+            }
+        } catch {
+            detailAlertMessage = error.localizedDescription
+        }
+    }
+
+    private func deleteTask(_ task: TaskItem, reviewed: DeviceRecordRemovalRevision) {
+        defer { taskRemoval = nil }
+        do {
+            guard !task.isDeleted, try task.removalRevision() == reviewed else {
+                detailAlertMessage = "The task changed. Review it before removing it."
+                return
+            }
             if modelContext.hasChanges { try modelContext.save() }
             let scope = WebCDLSyncStateStore.currentClinicStore().deviceRecordBackendScope
             task.deleteFromPhone(in: modelContext, backendScope: scope)

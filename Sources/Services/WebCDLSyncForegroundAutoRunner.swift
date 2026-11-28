@@ -260,6 +260,7 @@ final class WebCDLSyncForegroundAutoRunner: ObservableObject {
             },
             isPaused: settings.isPaused,
             completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved,
+            deviceRecordPushEnabled: settings.deviceRecordPushAuthorization(),
             now: now,
             honorRetryBackoff: true,
             canApplyConflictResolution: settings.conflictResolutionAuthorization()

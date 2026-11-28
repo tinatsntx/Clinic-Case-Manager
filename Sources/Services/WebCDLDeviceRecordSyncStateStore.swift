@@ -95,6 +95,12 @@ struct WebCDLDeviceRecordSyncState: Codable, Equatable {
         records[type.rawValue] ?? [:]
     }
 
+    func mayHaveClinicCopy(_ type: WebCDLDeviceRecordType, id: UUID) -> Bool {
+        guard let entry = self[type, id.uuidString] else { return false }
+        return (entry.serverSyncVersion ?? 0) > 0 || (entry.acceptedBaseline?.syncVersion ?? 0) > 0 ||
+            entry.submission != nil || entry.needsFullPull == .unconfirmedBatch
+    }
+
     func pushBase(for type: WebCDLDeviceRecordType, stableId: String, fingerprint: String) -> Int? {
         guard let entry = self[type, stableId],
               entry.wasRestored != true, entry.needsReview == nil, entry.needsFullPull == nil, entry.localDeletionBaseSyncVersion == nil,

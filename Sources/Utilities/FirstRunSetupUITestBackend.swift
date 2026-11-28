@@ -1,5 +1,6 @@
 #if DEBUG && targetEnvironment(simulator)
 import Foundation
+import SwiftData
 
 enum FirstRunSetupUITestBackend {
     static func makeConnectionSettings() -> WebCDLSyncConnectionSettings {
@@ -10,6 +11,23 @@ enum FirstRunSetupUITestBackend {
                 failsCasePull: ProcessInfo.processInfo.arguments.contains("--first-run-setup-case-failure")
             ),
             syncFeatureEnabled: true
+        )
+    }
+
+    private static let reviewTaskID = UUID(uuidString: "00000000-0000-4000-8000-000000000022")!
+    private static var usesRecordReviewFixture: Bool {
+        ProcessInfo.processInfo.arguments.contains("--first-run-device-record-review")
+    }
+
+    @MainActor
+    static func seedReviewIfRequested(settings: WebCDLSyncConnectionSettings, in context: ModelContext) async throws {
+        guard usesRecordReviewFixture else { return }
+        let local = TaskItem(id: reviewTaskID, title: "Synthetic phone task")
+        context.insert(local)
+        try context.save()
+        let store = settings.firstRunStateStore()
+        await WebCDLDeviceRecordPullService.refresh(
+            client: try settings.firstRunSyncClient(), store: store, in: context, generation: store.clinicGeneration
         )
     }
 
@@ -84,6 +102,19 @@ enum FirstRunSetupUITestBackend {
                     cases: [WebCDLCaseSyncEnvelope(row: row, sourceDeviceId: "synthetic-web", syncVersion: 1, baseSyncVersion: 0)],
                     tombstones: []
                 ))
+            case ("GET", "/v1/sync/task-items") where FirstRunSetupUITestBackend.usesRecordReviewFixture:
+                status = 200
+                let id = FirstRunSetupUITestBackend.reviewTaskID.uuidString.lowercased()
+                body = Data("""
+                {"taskItems":[{"contractVersion":1,"recordType":"taskItem",
+                  "record":{"id":"\(id)","patientId":null,"dueDate":null,"status":"completed",
+                    "createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"},
+                  "sync":{"stableId":"\(id)","syncVersion":2,"deletedAt":null}}],
+                  "pushContract":"version-checked-v1"}
+                """.utf8)
+            case ("GET", "/v1/sync/patients"), ("GET", "/v1/sync/operational-assets"):
+                status = 404
+                body = Data()
             default:
                 throw WebCDLSyncError.invalidResponse
             }

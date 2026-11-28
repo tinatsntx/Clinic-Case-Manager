@@ -1159,6 +1159,107 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         XCTAssertNil(pushBase(for: restored, state: reviewed))
     }
 
+    func testLostCreateWithNoClinicCommitCanKeepTaskAsNew() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let local = TaskItem(id: taskID, patientID: patientID, title: "Synthetic task")
+        fixture.context.insert(local)
+        try fixture.context.save()
+        let absent = try list("taskItems", [])
+        try await fixture.refresh([(404, "{}"), absent, (404, "{}")])
+        let submitted = try await loseTaskPushReply(in: fixture)
+        XCTAssertEqual(submitted.serverSyncVersion, 0)
+        local.title = "Later local title"
+        local.updatedAt = local.updatedAt.addingTimeInterval(1)
+        try fixture.context.save()
+
+        try await fixture.refresh([(404, "{}"), absent, (404, "{}")])
+        let held = try XCTUnwrap(fixture.store.deviceRecordStore.load()[.taskItem, taskID.uuidString])
+        XCTAssertEqual(held.needsReview?.conflictingFields, ["deletedAt"])
+        let client = try WebCDLSyncClient(
+            httpClient: FakeWebCDLSyncHTTPClient(responses: [absent]), authTokenProvider: { "synthetic-token" }
+        )
+        let resolved = try await WebCDLDeviceRecordPullService.resolveDeleted(
+            .keepOnPhoneAsNew, stableId: taskID, reviewed: held, reviewedLocalRevision: local.removalRevision(),
+            fetch: client.fetchTaskItems, store: fixture.store, in: fixture.context
+        )
+        XCTAssertTrue(resolved)
+        XCTAssertNotEqual(local.id, taskID)
+        XCTAssertEqual(local.title, "Later local title")
+        XCTAssertEqual(local.patientID, patientID)
+        try await fixture.refresh([(404, "{}"), absent, (404, "{}")])
+        let state = try fixture.store.deviceRecordStore.load()
+        XCTAssertNil(state[.taskItem, taskID.uuidString])
+        XCTAssertEqual(pushBase(for: local, state: state), 0)
+    }
+
+    func testTwoPhoneTaskConflictsKeepBothEditsUntilAChoiceAndRetry() async throws {
+        let first = try Fixture()
+        defer { first.cleanup() }
+        let second = try Fixture()
+        defer { second.cleanup() }
+        let phoneOneTask = try await seedTask(in: first)
+        let phoneTwoTask = try await seedTask(in: second)
+        phoneOneTask.taskStatus = .completed
+        phoneOneTask.updatedAt = phoneOneTask.updatedAt.addingTimeInterval(1)
+        phoneTwoTask.taskStatus = .inProgress
+        phoneTwoTask.title = "Phone two local title"
+        phoneTwoTask.updatedAt = phoneTwoTask.updatedAt.addingTimeInterval(1)
+        try first.context.save()
+        try second.context.save()
+
+        func push(_ fixture: Fixture, response: String) async throws -> (base: Int, status: String) {
+            let http = FakeWebCDLSyncHTTPClient(responses: [(200, response)])
+            let client = try WebCDLSyncClient(httpClient: http, authTokenProvider: { "synthetic-token" })
+            try await WebCDLDeviceRecordPushService.push(
+                in: fixture.context, client: client, store: fixture.store.deviceRecordStore,
+                sourceDeviceId: fixture.suite, supportedTypes: [.taskItem], canContinue: { true }
+            )
+            XCTAssertEqual(http.requests.first?.url?.path, "/v1/sync/task-items/push")
+            let body = try XCTUnwrap(http.requests.first?.httpBody)
+            let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+            let records = try XCTUnwrap(object["taskItems"] as? [[String: Any]])
+            let envelope = try XCTUnwrap(records.first)
+            let sync = try XCTUnwrap(envelope["sync"] as? [String: Any])
+            let record = try XCTUnwrap(envelope["record"] as? [String: Any])
+            return (try XCTUnwrap(sync["baseSyncVersion"] as? Int), try XCTUnwrap(record["status"] as? String))
+        }
+
+        let id = taskID.uuidString.lowercased()
+        let firstReply = """
+        {"upserted":1,"accepted":[{"stableId":"\(id)","syncVersion":2,"status":"upserted"}],"conflicts":[],"rejected":[]}
+        """
+        let secondReply = """
+        {"upserted":0,"accepted":[],"conflicts":[{"stableId":"\(id)","serverSyncVersion":2,"clientBaseSyncVersion":1,"code":"sync_conflict","conflictingFields":["status"]}],"rejected":[]}
+        """
+        let firstBatch = try await push(first, response: firstReply)
+        XCTAssertEqual(firstBatch.base, 1)
+        XCTAssertEqual(firstBatch.status, TaskStatus.completed.rawValue)
+        let racingBatch = try await push(second, response: secondReply)
+        XCTAssertEqual(racingBatch.base, 1)
+        XCTAssertEqual(racingBatch.status, TaskStatus.inProgress.rawValue)
+
+        let firstClinicEdit = try list("taskItems", [task(version: 2, status: .completed)])
+        try await second.refresh([(404, "{}"), firstClinicEdit, (404, "{}")])
+        let held = try XCTUnwrap(second.store.deviceRecordStore.load()[.taskItem, id])
+        XCTAssertEqual(held.needsReview?.conflictingFields, ["status"])
+        XCTAssertEqual(phoneOneTask.taskStatus, .completed)
+        XCTAssertEqual(phoneTwoTask.taskStatus, .inProgress)
+        XCTAssertEqual(try first.store.deviceRecordStore.load()[.taskItem, id]?.acceptedBaseline?.syncVersion, 2)
+        let kept = try await resolve(.keepMine, reviewed: held, reply: firstClinicEdit, in: second)
+        XCTAssertTrue(kept)
+        let nextReply = """
+        {"upserted":1,"accepted":[{"stableId":"\(id)","syncVersion":3,"status":"upserted"}],"conflicts":[],"rejected":[]}
+        """
+        let retryBatch = try await push(second, response: nextReply)
+        XCTAssertEqual(retryBatch.base, 2)
+        XCTAssertEqual(retryBatch.status, TaskStatus.inProgress.rawValue)
+        let secondClinicEdit = try list("taskItems", [task(version: 3, status: .inProgress)])
+        try await first.refresh([(404, "{}"), secondClinicEdit, (404, "{}")])
+        XCTAssertEqual(phoneOneTask.taskStatus, .inProgress)
+        XCTAssertEqual(phoneTwoTask.title, "Phone two local title")
+    }
+
     private func loseTaskPushReply(in fixture: Fixture) async throws -> WebCDLDeviceRecordSyncState.Entry {
         let http = FakeWebCDLSyncHTTPClient(responses: [])
         http.transportError = URLError(.networkConnectionLost)
@@ -1166,7 +1267,7 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         let sidecar = fixture.store.deviceRecordStore
         try await WebCDLDeviceRecordPushService.push(
             in: fixture.context, client: client, store: sidecar,
-            sourceDeviceId: "synthetic-device", canContinue: { true }
+            sourceDeviceId: "synthetic-device", supportedTypes: [.taskItem], canContinue: { true }
         )
         XCTAssertEqual(http.requests.map { $0.url?.path }, ["/v1/sync/task-items/push"])
         return try XCTUnwrap(sidecar.load()[.taskItem, taskID.uuidString])

@@ -240,6 +240,19 @@ struct WebCDLSyncSettingsView: View {
 
                     Toggle("Pause sync on this iPhone", isOn: pauseBinding)
 
+                    if settings.archiveRoleScope != nil, settings.staffVisibility.showsEngineering {
+                        Toggle("Push patients, tasks and assets", isOn: Binding(
+                            get: { settings.deviceRecordPushEnabled },
+                            set: { settings.setDeviceRecordPushEnabled($0) }
+                        ))
+                        .disabled(!WebCDLSyncConnectionSettings.deviceRecordPushAvailable)
+                        if !WebCDLSyncConnectionSettings.deviceRecordPushAvailable {
+                            Text("Device-record push is paused while the clinic’s rollback endpoint can accept unchecked writes.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
                     Text("Microsoft Entra access and refresh tokens are stored in the iOS Keychain.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -741,6 +754,7 @@ struct WebCDLSyncSettingsView: View {
                     },
                     isPaused: settings.isPaused,
                     completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved,
+                    deviceRecordPushEnabled: settings.deviceRecordPushAuthorization(),
                     canApplyConflictResolution: settings.conflictResolutionAuthorization()
                 )
                 let summary = try await syncRunGate.run {
@@ -820,6 +834,7 @@ struct WebCDLSyncSettingsView: View {
                     },
                     isPaused: settings.isPaused,
                     completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved,
+                    deviceRecordPushEnabled: settings.deviceRecordPushAuthorization(),
                     canApplyConflictResolution: settings.conflictResolutionAuthorization()
                 )
                 let summary = try await syncRunGate.run {
@@ -961,6 +976,7 @@ struct WebCDLSyncSettingsView: View {
                     },
                     isPaused: settings.isPaused,
                     completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved,
+                    deviceRecordPushEnabled: settings.deviceRecordPushAuthorization(),
                     canApplyConflictResolution: authorizeResolution
                 )
                 let result = try await syncRunGate.run {
@@ -1093,7 +1109,8 @@ struct WebCDLSyncSettingsView: View {
                 try await settings.validAccessTokenForSync()
             },
             isPaused: settings.isPaused,
-            completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved
+            completeSnapshotSyncApproved: settings.completeSnapshotSyncApproved,
+            deviceRecordPushEnabled: settings.deviceRecordPushAuthorization()
         )
         do {
             try await runner.uploadDashboardSnapshot(in: modelContext)

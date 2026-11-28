@@ -82,7 +82,7 @@ struct WebCDLSyncManualActionRunner {
     private let authTokenProvider: () async throws -> String?
     private let isPaused: Bool
     private let completeSnapshotSyncApproved: Bool
-    private let deviceRecordPushEnabled: Bool
+    private let deviceRecordPushEnabled: @MainActor () -> Bool
     private let sourceDeviceId: String
     private let clientFactory: WebCDLSyncManualClientMaking
     private let stateStoreFactory: (String, String) -> WebCDLSyncStateStore
@@ -98,7 +98,7 @@ struct WebCDLSyncManualActionRunner {
         authTokenProvider: (() async throws -> String?)? = nil,
         isPaused: Bool,
         completeSnapshotSyncApproved: Bool = false,
-        deviceRecordPushEnabled: Bool = false,
+        deviceRecordPushEnabled: @escaping @MainActor () -> Bool = { false },
         sourceDeviceId: String = WebCDLSyncDeviceIdentifierStore().loadOrCreate(),
         clientFactory: WebCDLSyncManualClientMaking? = nil,
         stateStoreFactory: @escaping (String, String) -> WebCDLSyncStateStore = { backendIdentifier, accountIdentifier in
@@ -167,7 +167,9 @@ struct WebCDLSyncManualActionRunner {
                     in: context,
                     localCasesAreCompleteSnapshot: true
                 )
-                await refreshDeviceAndClinicRecords(client: client, store: stateStore, in: context, generation: clinicGeneration)
+                let supportedTypes = await refreshDeviceAndClinicRecords(
+                    client: client, store: stateStore, in: context, generation: clinicGeneration
+                )
                 if summary.replayedFeed { return summary }
                 try await uploadDashboardSnapshotAfterSyncIfSupported(
                     in: context,
@@ -175,6 +177,7 @@ struct WebCDLSyncManualActionRunner {
                     deviceId: sourceDeviceId,
                     stateStore: stateStore,
                     clinicGeneration: clinicGeneration,
+                    supportedTypes: supportedTypes,
                     capturedAt: now()
                 )
                 return summary
@@ -323,12 +326,19 @@ struct WebCDLSyncManualActionRunner {
                 }
             }
             do {
+                var supportedTypes: Set<WebCDLDeviceRecordType> = []
+                if deviceRecordPushEnabled(), let pullClient = client as? WebCDLDeviceRecordPullClienting {
+                    supportedTypes = await WebCDLDeviceRecordPullService.refresh(
+                        client: pullClient, store: stateStore, in: context, generation: clinicGeneration
+                    )
+                }
                 try await uploadDashboardSnapshotAfterSyncIfSupported(
                     in: context,
                     client: client,
                     deviceId: sourceDeviceId,
                     stateStore: stateStore,
                     clinicGeneration: clinicGeneration,
+                    supportedTypes: supportedTypes,
                     capturedAt: now()
                 )
                 return summary
@@ -353,7 +363,9 @@ struct WebCDLSyncManualActionRunner {
                 now: now
             )
             let summary = try await workflow.applyPulledChanges(in: context)
-            await refreshDeviceAndClinicRecords(client: client, store: stateStore, in: context, generation: clinicGeneration)
+            let supportedTypes = await refreshDeviceAndClinicRecords(
+                client: client, store: stateStore, in: context, generation: clinicGeneration
+            )
             if summary.replayedFeed { return summary }
             try await uploadDashboardSnapshotAfterSyncIfSupported(
                 in: context,
@@ -361,6 +373,7 @@ struct WebCDLSyncManualActionRunner {
                 deviceId: sourceDeviceId,
                 stateStore: stateStore,
                 clinicGeneration: clinicGeneration,
+                supportedTypes: supportedTypes,
                 capturedAt: now()
             )
             return summary
@@ -372,13 +385,14 @@ struct WebCDLSyncManualActionRunner {
         store: WebCDLSyncStateStore,
         in context: ModelContext,
         generation: String?
-    ) async {
+    ) async -> Set<WebCDLDeviceRecordType> {
         if store.clinicGeneration == generation, let clinicClient = client as? WebCDLSyncClient {
             await ClinicSettingsSyncService.refresh(client: clinicClient, store: store, in: context, at: now())
         }
-        if let pullClient = client as? WebCDLDeviceRecordPullClienting {
-            await WebCDLDeviceRecordPullService.refresh(client: pullClient, store: store, in: context, generation: generation)
-        }
+        guard let pullClient = client as? WebCDLDeviceRecordPullClienting else { return [] }
+        return await WebCDLDeviceRecordPullService.refresh(
+            client: pullClient, store: store, in: context, generation: generation
+        )
     }
 
     func refreshClinicSettingsIfDue(in context: ModelContext, interval: TimeInterval) async {
@@ -411,6 +425,7 @@ struct WebCDLSyncManualActionRunner {
         deviceId: String?,
         stateStore: WebCDLSyncStateStore,
         clinicGeneration: String?,
+        supportedTypes: Set<WebCDLDeviceRecordType>,
         capturedAt: Date
     ) async throws {
         try await WebCDLDashboardSnapshotService.uploadSnapshotIfSupported(
@@ -419,19 +434,22 @@ struct WebCDLSyncManualActionRunner {
             deviceId: deviceId,
             capturedAt: capturedAt
         )
-        guard deviceRecordPushEnabled, let deviceId = deviceId else { return }
-        if let pushClient = client as? WebCDLDeviceRecordPushClienting {
+        guard deviceRecordPushEnabled(), let deviceId = deviceId else { return }
+        if !supportedTypes.isEmpty, let pushClient = client as? WebCDLDeviceRecordPushClienting {
             try await WebCDLDeviceRecordPushService.push(
                 in: context,
                 client: pushClient,
                 store: stateStore.deviceRecordStore,
                 sourceDeviceId: deviceId,
+                supportedTypes: supportedTypes,
                 canContinue: {
-                    stateStore.isCurrentClinicScope && stateStore.clinicGeneration == clinicGeneration
+                    !Task.isCancelled && deviceRecordPushEnabled() &&
+                        stateStore.isCurrentClinicScope && stateStore.clinicGeneration == clinicGeneration
                 }
             )
         }
-        guard let commandClient = client as? WebCDLResolutionCommandClienting else { return }
+        guard !Task.isCancelled, stateStore.isCurrentClinicScope, stateStore.clinicGeneration == clinicGeneration,
+              let commandClient = client as? WebCDLResolutionCommandClienting else { return }
         let commandService = WebCDLSyncResolutionCommandService(
             clientId: accountIdentifier,
             sourceDeviceId: deviceId,

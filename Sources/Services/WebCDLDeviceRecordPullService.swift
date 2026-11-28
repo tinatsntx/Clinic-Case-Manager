@@ -15,10 +15,17 @@ struct WebCDLDeviceRecordPullRow<Record: Decodable>: Decodable {
     let sync: Sync
 }
 
+struct WebCDLDeviceRecordList<Record: Decodable> {
+    let rows: [WebCDLDeviceRecordPullRow<Record>]
+    let pushContract: String?
+
+    var supportsVersionCheckedPush: Bool { pushContract == "version-checked-v1" }
+}
+
 protocol WebCDLDeviceRecordPullClienting {
-    func fetchPatients() async throws -> [WebCDLDeviceRecordPullRow<WebCDLPatientRecord>]?
-    func fetchTaskItems() async throws -> [WebCDLDeviceRecordPullRow<WebCDLTaskItemRecord>]?
-    func fetchOperationalAssets() async throws -> [WebCDLDeviceRecordPullRow<WebCDLOperationalAssetRecord>]?
+    func fetchPatients() async throws -> WebCDLDeviceRecordList<WebCDLPatientRecord>?
+    func fetchTaskItems() async throws -> WebCDLDeviceRecordList<WebCDLTaskItemRecord>?
+    func fetchOperationalAssets() async throws -> WebCDLDeviceRecordList<WebCDLOperationalAssetRecord>?
 }
 
 protocol WebCDLPullableRecord: WebCDLDeviceRecordProjection, Decodable {
@@ -70,41 +77,52 @@ enum WebCDLDeviceRecordPullService {
         case keepOnPhoneAsNew
     }
 
+    @discardableResult
     static func refresh(
         client: WebCDLDeviceRecordPullClienting,
         store: WebCDLSyncStateStore,
         in context: ModelContext,
         generation: String?
-    ) async {
+    ) async -> Set<WebCDLDeviceRecordType> {
         let sidecar = store.deviceRecordStore
         guard canApply(store, generation: generation),
-              WebCDLDeviceRecordSyncStateStore.beginOperation(scope: sidecar.sessionScope) else { return }
+              WebCDLDeviceRecordSyncStateStore.beginOperation(scope: sidecar.sessionScope) else { return [] }
         defer { WebCDLDeviceRecordSyncStateStore.endOperation(scope: sidecar.sessionScope) }
 
-        await refreshType(fetch: client.fetchPatients, store: store, generation: generation, in: context)
-        await refreshType(fetch: client.fetchTaskItems, store: store, generation: generation, in: context)
-        await refreshType(fetch: client.fetchOperationalAssets, store: store, generation: generation, in: context)
+        var supported: Set<WebCDLDeviceRecordType> = []
+        if await refreshType(fetch: client.fetchPatients, store: store, generation: generation, in: context) {
+            supported.insert(.patient)
+        }
+        if await refreshType(fetch: client.fetchTaskItems, store: store, generation: generation, in: context) {
+            supported.insert(.taskItem)
+        }
+        if await refreshType(fetch: client.fetchOperationalAssets, store: store, generation: generation, in: context) {
+            supported.insert(.operationalAsset)
+        }
+        return supported
     }
 
     private static func refreshType<Record: WebCDLPullableRecord>(
-        fetch: () async throws -> [WebCDLDeviceRecordPullRow<Record>]?,
+        fetch: () async throws -> WebCDLDeviceRecordList<Record>?,
         store: WebCDLSyncStateStore,
         generation: String?,
         in context: ModelContext
-    ) async {
-        guard canApply(store, generation: generation) else { return }
+    ) async -> Bool {
+        guard canApply(store, generation: generation) else { return false }
         do {
             let revisions = Dictionary(
                 try context.fetch(FetchDescriptor<Record.Local>()).map { ($0.id, $0.updatedAt) },
                 uniquingKeysWith: { first, _ in first }
             )
-            guard let rows = try await fetch(), canApply(store, generation: generation) else { return }
+            guard let list = try await fetch(), canApply(store, generation: generation) else { return false }
             try apply(
-                rows, store: store.deviceRecordStore, backendScope: store.deviceRecordBackendScope,
+                list.rows, store: store.deviceRecordStore, backendScope: store.deviceRecordBackendScope,
                 revisions: revisions, in: context
             )
+            return list.supportsVersionCheckedPush
         } catch {
             // Optional endpoints have independent feature gates and failures.
+            return false
         }
     }
 
@@ -302,14 +320,15 @@ enum WebCDLDeviceRecordPullService {
         _ resolution: Resolution,
         stableId: UUID,
         reviewed: WebCDLDeviceRecordSyncState.Entry,
-        fetch: () async throws -> [WebCDLDeviceRecordPullRow<Record>]?,
+        fetch: () async throws -> WebCDLDeviceRecordList<Record>?,
         store: WebCDLSyncStateStore,
-        in context: ModelContext
+        in context: ModelContext,
+        canResolve: @MainActor () -> Bool = { true }
     ) async throws -> Bool {
         let generation = store.clinicGeneration
         let sidecar = store.deviceRecordStore
         let id = stableId.uuidString.lowercased()
-        guard canApply(store, generation: generation),
+        guard canApply(store, generation: generation), canResolve(),
               reviewed.needsReview?.code == .syncConflict, reviewed.needsFullPull == nil,
               let fingerprint = reviewed.reviewedServerFingerprint,
               let localFingerprint = reviewed.reviewedLocalFingerprint,
@@ -322,11 +341,11 @@ enum WebCDLDeviceRecordPullService {
         }), Record.projection(of: before, formatter: formatter).projectionFingerprint() == localFingerprint,
            reviewed.reviewedLocalUpdatedAt.map({ $0 == before.updatedAt }) ?? true else { return false }
         let localUpdatedAt = before.updatedAt
-        guard let rows = try await fetch(), canApply(store, generation: generation) else { return false }
+        guard let list = try await fetch(), canApply(store, generation: generation), canResolve() else { return false }
 
         var state = try sidecar.load()
         guard state[Record.type, id] == reviewed,
-              let row = try realRows(rows, formatter: formatter).live[stableId],
+              let row = try realRows(list.rows, formatter: formatter).live[stableId],
               row.sync.syncVersion == reviewed.serverSyncVersion,
               row.record.projectionFingerprint() == fingerprint,
               let local = try context.fetch(FetchDescriptor<Record.Local>()).first(where: {
@@ -362,14 +381,15 @@ enum WebCDLDeviceRecordPullService {
         stableId: UUID,
         reviewed: WebCDLDeviceRecordSyncState.Entry,
         reviewedLocalRevision: DeviceRecordRemovalRevision,
-        fetch: () async throws -> [WebCDLDeviceRecordPullRow<Record>]?,
+        fetch: () async throws -> WebCDLDeviceRecordList<Record>?,
         store: WebCDLSyncStateStore,
-        in context: ModelContext
+        in context: ModelContext,
+        canResolve: @MainActor () -> Bool = { true }
     ) async throws -> Bool {
         let generation = store.clinicGeneration
         let sidecar = store.deviceRecordStore
         let id = stableId.uuidString.lowercased()
-        guard canApply(store, generation: generation), reviewed.needsFullPull == nil,
+        guard canApply(store, generation: generation), canResolve(), reviewed.needsFullPull == nil,
               let review = reviewed.needsReview,
               review.code == .backendDeleted ||
                 (review.code == .syncConflict && review.conflictingFields == ["deletedAt"]),
@@ -386,8 +406,8 @@ enum WebCDLDeviceRecordPullService {
 
         let initialState = try sidecar.load()
         guard initialState[Record.type, id] == reviewed, try currentLocal() != nil else { return false }
-        guard let rows = try await fetch(), canApply(store, generation: generation) else { return false }
-        let (live, unavailableIDs) = try realRows(rows, formatter: formatter)
+        guard let list = try await fetch(), canApply(store, generation: generation), canResolve() else { return false }
+        let (live, unavailableIDs) = try realRows(list.rows, formatter: formatter)
         var state = try sidecar.load()
         guard live[stableId] == nil, !unavailableIDs.contains(stableId), state[Record.type, id] == reviewed,
               let local = try currentLocal() else { return false }

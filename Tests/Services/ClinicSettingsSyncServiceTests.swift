@@ -330,9 +330,6 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         let resolved = try XCTUnwrap(sidecar.load()[.doctorContact, alpha.uuidString])
         XCTAssertNil(resolved.needsReview)
         XCTAssertEqual(resolved.acceptedBaseline?.syncVersion, 2)
-        XCTAssertTrue(WebCDLDeviceRecordPushService.buildDoctorContactBatches(
-            contacts: [held], sourceDeviceId: "synthetic-phone", state: try sidecar.load()
-        ).isEmpty)
     }
 
     func testUseClinicValuesPreservesOmittedFieldsAfterRestoredOrPreSidecarAdoption() async throws {
@@ -552,26 +549,16 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         XCTAssertEqual(try store.load()[.doctorContact, id.uuidString]?.serverSyncVersion, 0)
         XCTAssertEqual(queries(absent), [nil, "since=0", "since=empty"])
 
-        let ack = """
-        {"upserted":1,"accepted":[{"stableId":"\(id.uuidString)","syncVersion":1,"status":"upserted"}],"conflicts":[],"rejected":[]}
-        """
-        let pushHTTP = FakeWebCDLSyncHTTPClient(responses: [(200, ack)])
-        let pushClient = try WebCDLSyncClient(httpClient: pushHTTP, authTokenProvider: { "synthetic-token" })
-        try await WebCDLDeviceRecordPushService.push(
-            in: fixture.context, client: pushClient, store: store,
-            sourceDeviceId: "synthetic-phone", canContinue: { true }
+        // An older iPhone already accepted the legacy projection. Stage 2 phones only adopt it.
+        let projection = WebCDLDeviceRecordPushService.projection(
+            of: local, formatter: WebCDLDeviceRecordPushService.isoFormatter()
         )
-        XCTAssertEqual(pushHTTP.requests.map { $0.url?.path }, ["/v1/sync/doctor-contacts/push"])
-        let body = try XCTUnwrap(pushHTTP.requests.first?.httpBody)
-        let json = String(decoding: body, as: UTF8.self)
-        XCTAssertTrue(json.contains(id.uuidString.lowercased()))
-        XCTAssertFalse(json.contains("555-0102"))
-        XCTAssertFalse(json.contains("Phone practice"))
-        let accepted = try XCTUnwrap(store.load()[.doctorContact, id.uuidString])
-        XCTAssertEqual(accepted.serverSyncVersion, 1)
-        XCTAssertEqual(accepted.acceptedBaseline?.syncVersion, 1)
-        XCTAssertNil(accepted.needsFullPull)
-        XCTAssertNil(accepted.submission)
+        let fingerprint = try XCTUnwrap(projection.projectionFingerprint())
+        var previous = try store.load()
+        previous[.doctorContact, id.uuidString] = .init(
+            serverSyncVersion: 1, acceptedBaseline: .init(syncVersion: 1, fingerprint: fingerprint)
+        )
+        try store.save(previous)
 
         let blank = item(id, name: "Synthetic Alpha", version: 1, email: "phone@example.test",
                          emailCCJSON: "[]", practiceJSON: "null")
@@ -600,6 +587,30 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         XCTAssertNotNil(local.clinicReviewReason)
         XCTAssertEqual(try store.load()[.doctorContact, id.uuidString]?.needsReview?.conflictingFields, ["phone"])
         XCTAssertEqual(queries(clinic), ["since=ready", "since=adopted", "since=renamed"])
+    }
+
+    func testRemovingPhoneOnlyContactLeavesItRemovedAfterClinicRefresh() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let id = UUID(uuidString: "00000000-0000-4000-8000-000000000099")!
+        let local = DoctorContact(id: id, name: "Synthetic local", emailTo: "local@example.test")
+        fixture.context.insert(local)
+        try fixture.context.save()
+        let first = FakeWebCDLSyncHTTPClient(responses: [
+            (404, "{}"), page("empty"), page("history"), page("ready")
+        ])
+        await fixture.refresh(first)
+        XCTAssertEqual(try fixture.store.deviceRecordStore.load()[.doctorContact, id.uuidString]?.serverSyncVersion, 0)
+        XCTAssertNil(local.clinicAuthorityScope)
+
+        // Settings deletes a phone-only contact directly from the model context.
+        fixture.context.delete(local)
+        try fixture.context.save()
+        let next = FakeWebCDLSyncHTTPClient(responses: [(404, "{}"), page("next")])
+        await fixture.refresh(next)
+        XCTAssertTrue(try fixture.context.fetch(FetchDescriptor<DoctorContact>()).isEmpty)
+        XCTAssertNil(try fixture.store.deviceRecordStore.load()[.doctorContact, id.uuidString])
+        XCTAssertEqual(queries(next), ["since=ready"])
     }
 
     func testContactEditorMergesOpenDraftAfterClinicAdoption() async throws {

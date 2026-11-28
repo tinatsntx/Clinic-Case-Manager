@@ -179,13 +179,15 @@ async function replayOnce(
     } catch (err) {
       if (item.kind === "update" && err instanceof ApiError && (err.status === 409 || err.status === 404)) {
         outcome = err.status === 409 ? "updateConflicts" : "deletedUpdates";
-      } else if (item.kind === "update" && err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 429) {
+      } else if (item.kind === "update" && err instanceof ApiError && err.status >= 400 && err.status < 500 &&
+        err.status !== 401 && err.status !== 408 && err.status !== 429) {
+        // 401 (a replaced or expired credential) and 408 are not the server judging the edit.
         outcome = "rejectedUpdates";
       } else if (item.kind !== "update" && err instanceof ApiError && err.status === 409) {
         outcome = serverHoldsCase(err, item.envelope.sync.stableId) ? "alreadySent" : "conflicts";
       } else {
         // Keep the remainder. Only transient failures schedule a timed retry.
-        retryableFailure = !(err instanceof ApiError) || err.status === 429 || err.status >= 500;
+        retryableFailure = !(err instanceof ApiError) || err.status === 408 || err.status === 429 || err.status >= 500;
         writesPaused = isWritesPaused(err);
         break;
       }

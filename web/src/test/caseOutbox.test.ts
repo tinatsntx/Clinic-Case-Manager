@@ -251,6 +251,37 @@ describe("caseOutbox – in-memory shim path", () => {
     expect(updateCase).toHaveBeenCalledOnce();
   });
 
+  it("sends a corrected edit of a rejected change once more", async () => {
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = openOutbox("edit-rejected-corrected");
+    await outbox.enqueueUpdate(syntheticEnvelope, null);
+    const updateCase = vi.fn()
+      .mockRejectedValueOnce(new ApiError(422, null))
+      .mockResolvedValue(syntheticEnvelope);
+    const api = { updateCase } as unknown as ApiClient;
+    expect(await replayQueued(api, outbox)).toMatchObject({ rejectedUpdates: 1, remaining: 1 });
+    const [rejected] = await outbox.listUpdates();
+    expect(rejected).toMatchObject({ status: "rejected" });
+    const corrected = { ...syntheticEnvelope, record: { ...syntheticEnvelope.record, caseType: "Corrected synthetic crown" } };
+    expect(await outbox.enqueueUpdate(corrected, rejected!.revision)).toMatchObject({ kind: "saved" });
+    expect(await outbox.listUpdates()).toMatchObject([{ status: "pending", envelope: { record: { caseType: "Corrected synthetic crown" } } }]);
+    expect(await replayQueued(api, outbox)).toMatchObject({ sent: 1, remaining: 0 });
+    expect(updateCase).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([401, 408])("keeps a %s update pending for a later retry", async (status) => {
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = openOutbox(`edit-unjudged-${status}`);
+    await outbox.enqueueUpdate(syntheticEnvelope, null);
+    const updateCase = vi.fn().mockRejectedValueOnce(new ApiError(status, null)).mockResolvedValue(syntheticEnvelope);
+    const api = { updateCase } as unknown as ApiClient;
+    const first = await replayQueued(api, outbox);
+    expect(first).toMatchObject({ sent: 0, remaining: 1 });
+    expect(first.retryableFailure ?? false).toBe(status === 408);
+    expect(await outbox.listUpdates()).toMatchObject([{ status: "pending" }]);
+    expect(await replayQueued(api, outbox)).toMatchObject({ sent: 1, remaining: 0 });
+  });
+
   it("keeps paused updates pending and retries them unchanged", async () => {
     const { openOutbox } = await import("../offline/caseOutbox");
     const outbox = openOutbox("edit-paused");

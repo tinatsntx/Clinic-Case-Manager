@@ -210,7 +210,8 @@ function makeOutbox(scopeKey: string, createIfMissing: boolean): CaseOutbox {
           const baseSyncVersion = previous?.baseSyncVersion ?? base;
           const update: Omit<QueuedUpdate, "id"> = {
             kind: "update", caseId, baseSyncVersion, revision,
-            status: previous?.status ?? "pending",
+            // A corrected edit of a rejected change is sent once more.
+            status: previous?.status === "rejected" ? "pending" : previous?.status ?? "pending",
             queuedAt: previous?.queuedAt ?? new Date().toISOString(),
             envelope: { ...envelope, sync: { ...envelope.sync, syncVersion: baseSyncVersion, baseSyncVersion } }
           };

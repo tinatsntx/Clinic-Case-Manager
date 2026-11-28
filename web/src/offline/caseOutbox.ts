@@ -1,7 +1,7 @@
 /**
  * caseOutbox.ts
  *
- * Tiny IndexedDB wrapper for the offline case-create outbox.
+ * Tiny IndexedDB wrapper for the offline case outbox.
  *
  * DB names use a caller-supplied scope key. Current queues include backend,
  * auth mode and account. Rollout recovery also opens the exact legacy name.
@@ -12,7 +12,7 @@
 
 import type { CDLCaseSyncEnvelope } from "../types";
 
-export interface QueuedEnvelope {
+interface QueuedCase {
   /** Auto-assigned by IndexedDB */
   id?: number;
   /** The case envelope to send */
@@ -21,7 +21,26 @@ export interface QueuedEnvelope {
   queuedAt: string;
 }
 
-export interface CaseOutbox {
+export interface QueuedCreate extends QueuedCase {
+  /** Older callers and version 1 rows have an implicit create kind. */
+  kind?: "create";
+}
+
+export type QueuedUpdateStatus = "pending" | "conflicted" | "deleted";
+
+export interface QueuedUpdate extends QueuedCase {
+  id: number;
+  kind: "update";
+  caseId: string;
+  baseSyncVersion: number;
+  status: QueuedUpdateStatus;
+  /** An older replay or review must not change a replacement edit. */
+  revision: string;
+}
+
+export type QueuedEnvelope = QueuedCreate | QueuedUpdate;
+
+export interface CaseQueue {
   /** Backend+account scope this queue belongs to. */
   readonly scopeKey: string;
   enqueue(envelope: CDLCaseSyncEnvelope): Promise<number>;
@@ -30,7 +49,16 @@ export interface CaseOutbox {
   count(): Promise<number>;
 }
 
-const DB_VERSION = 1;
+export interface CaseOutbox extends CaseQueue {
+  listUpdates(): Promise<QueuedUpdate[]>;
+  enqueueUpdate(envelope: CDLCaseSyncEnvelope): Promise<number>;
+  /** Apply the change only if the exact queued revision is still current.
+   * A number is a server version explicitly reviewed by the operator.
+   */
+  changeUpdate(item: QueuedUpdate, change: QueuedUpdateStatus | "remove" | number): Promise<boolean>;
+}
+
+const DB_VERSION = 2;
 const STORE_NAME = "queued-creates";
 
 function openDb(dbName: string, createIfMissing: boolean): Promise<IDBDatabase | null> {
@@ -39,7 +67,7 @@ function openDb(dbName: string, createIfMissing: boolean): Promise<IDBDatabase |
       reject(new Error("Offline storage is unavailable."));
       return;
     }
-    const request = window.indexedDB.open(dbName, DB_VERSION);
+    const request = window.indexedDB.open(dbName, createIfMissing ? DB_VERSION : 1);
     let blocked = false;
     let missing = false;
     request.onupgradeneeded = (event) => {
@@ -52,6 +80,14 @@ function openDb(dbName: string, createIfMissing: boolean): Promise<IDBDatabase |
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: "id", autoIncrement: true });
+      } else if (createIfMissing && event.oldVersion === 1) {
+        const cursor = request.transaction!.objectStore(STORE_NAME).openCursor();
+        cursor.onsuccess = () => {
+          const row = cursor.result;
+          if (!row) return;
+          row.update({ ...row.value, kind: "create" });
+          row.continue();
+        };
       }
     };
     request.onsuccess = () => {
@@ -86,6 +122,32 @@ function committedRequest<T>(
   });
 }
 
+/** Read and write in the same transaction, including across tabs. */
+function modifyQueue<T, R>(
+  db: IDBDatabase,
+  read: (store: IDBObjectStore) => IDBRequest<T>,
+  write: (store: IDBObjectStore, current: T) => IDBRequest<R> | IDBRequest<undefined> | undefined
+): Promise<{ value: R | undefined } | undefined> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    const store = tx.objectStore(STORE_NAME);
+    let result: { value: R | undefined } | undefined;
+    tx.oncomplete = () => resolve(result);
+    tx.onabort = () => reject(new Error("Offline storage transaction was aborted."));
+    tx.onerror = () => reject(new Error("Offline storage transaction failed."));
+    const request = read(store);
+    request.onsuccess = () => {
+      try {
+        const change = write(store, request.result);
+        if (change) change.onsuccess = () => { result = { value: change.result }; };
+      } catch (error) {
+        reject(error);
+        tx.abort();
+      }
+    };
+  });
+}
+
 function makeDbName(scopeKey: string): string {
   return `ccm-case-outbox-${scopeKey}`;
 }
@@ -115,14 +177,65 @@ function makeOutbox(scopeKey: string, createIfMissing: boolean): CaseOutbox {
 
     async enqueue(envelope: CDLCaseSyncEnvelope): Promise<number> {
       const id = await withDb((db) => committedRequest(db, "readwrite", (store) => store.add({
+        kind: "create",
         envelope,
         queuedAt: new Date().toISOString()
-      } satisfies Omit<QueuedEnvelope, "id">)));
+      } satisfies QueuedCreate)));
       return id as number;
+    },
+
+    async enqueueUpdate(envelope): Promise<number> {
+      const caseId = envelope.record.id;
+      const base = envelope.sync.baseSyncVersion;
+      if (!createIfMissing || base === null) throw new Error("An offline edit needs a case version.");
+      const revision = crypto.randomUUID();
+      const id = await withDb((db) => modifyQueue<QueuedEnvelope[], IDBValidKey>(
+        db,
+        (store) => store.getAll(),
+        (store, items) => {
+          const previous = items.find((item): item is QueuedUpdate => item.kind === "update" && item.caseId === caseId);
+          const baseSyncVersion = previous?.baseSyncVersion ?? base;
+          const update: Omit<QueuedUpdate, "id"> = {
+            kind: "update", caseId, baseSyncVersion, revision,
+            status: previous?.status ?? "pending",
+            queuedAt: previous?.queuedAt ?? new Date().toISOString(),
+            envelope: { ...envelope, sync: { ...envelope.sync, baseSyncVersion } }
+          };
+          return previous ? store.put({ ...update, id: previous.id }) : store.add(update);
+        }
+      ));
+      return id!.value as number;
+    },
+
+    async changeUpdate(item, change): Promise<boolean> {
+      const result = await withDb((db) => modifyQueue<QueuedEnvelope | undefined, IDBValidKey>(
+        db,
+        (store) => store.get(item.id),
+        (store, current) => {
+          if (current?.kind !== "update" || current.revision !== item.revision) return;
+          if (change === "remove") return store.delete(item.id);
+          if (typeof change === "number") {
+            return store.put({
+              ...current,
+              revision: crypto.randomUUID(),
+              status: "pending",
+              baseSyncVersion: change,
+              envelope: { ...current.envelope, sync: { ...current.envelope.sync, baseSyncVersion: change } }
+            } satisfies QueuedUpdate);
+          }
+          return store.put({ ...current, status: change, revision: crypto.randomUUID() } satisfies QueuedUpdate);
+        }
+      ));
+      return result !== undefined;
     },
 
     async listQueued(): Promise<QueuedEnvelope[]> {
       return withDb((db) => committedRequest(db, "readonly", (store) => store.getAll()), []);
+    },
+
+    async listUpdates(): Promise<QueuedUpdate[]> {
+      const items = await withDb<QueuedEnvelope[]>((db) => committedRequest(db, "readonly", (store) => store.getAll()), []);
+      return items.filter((item): item is QueuedUpdate => item.kind === "update");
     },
 
     async remove(id: number): Promise<void> {
@@ -140,7 +253,7 @@ export function openOutbox(scopeKey: string): CaseOutbox {
 }
 
 /** Use the original fold verbatim so an older tab can still write to this queue. */
-export function openLegacyOutbox(backendUrl: string, userId: string): CaseOutbox {
+export function openLegacyOutbox(backendUrl: string, userId: string): CaseQueue {
   const foldedUrl = backendUrl.replace(/[^a-zA-Z0-9]/g, "-").slice(0, 40);
   return makeOutbox(`${foldedUrl}-${userId}`, false);
 }

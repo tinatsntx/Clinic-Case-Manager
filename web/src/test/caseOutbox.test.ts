@@ -11,7 +11,7 @@ import type { BackendAuthMode, CDLCaseSyncEnvelope } from "../types";
 import { outboxScopeKey } from "../offline/outboxScope";
 import { inspectLegacyOutbox, moveLegacyCases } from "../offline/legacyCaseOutbox";
 import { replayQueued } from "../offline/outboxReplay";
-import type { ApiClient } from "../api/client";
+import { ApiError, type ApiClient } from "../api/client";
 import { makeFakeIndexedDB } from "./fakeIndexedDB";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -117,6 +117,88 @@ describe("caseOutbox – in-memory shim path", () => {
     expect(items[0]?.queuedAt).toBeTruthy();
   });
 
+  it("upgrades version 1 in place, preserving the queued create and its ID", async () => {
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const name = "ccm-case-outbox-upgrade-scope";
+    const open = window.indexedDB.open(name, 1);
+    const queuedAt = "2026-06-01T10:00:00.000Z";
+    await new Promise<void>((resolve, reject) => {
+      open.onupgradeneeded = () => open.result
+        .createObjectStore("queued-creates", { keyPath: "id", autoIncrement: true })
+        .add({ envelope: syntheticEnvelope, queuedAt });
+      open.onsuccess = () => { open.result.close(); resolve(); };
+      open.onerror = () => reject(open.error);
+    });
+    expect(await openOutbox("upgrade-scope").listQueued()).toEqual([
+      { id: 1, kind: "create", envelope: syntheticEnvelope, queuedAt }
+    ]);
+    expect(await window.indexedDB.databases()).toContainEqual({ name, version: 2 });
+  });
+
+  it("replaces an edit in place and preserves the original base and newer revision", async () => {
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = openOutbox("edit-scope");
+    const payload = { ...syntheticEnvelope, sync: { ...syntheticEnvelope.sync, baseSyncVersion: 4 } };
+    const id = await outbox.enqueueUpdate(payload);
+    const [first] = await outbox.listUpdates();
+    expect(await outbox.enqueueUpdate({
+      ...payload,
+      record: { ...payload.record, caseType: "Fictional bridge" },
+      sync: { ...payload.sync, baseSyncVersion: 6 }
+    })).toBe(id);
+    expect(await outbox.changeUpdate(first!, "remove")).toBe(false);
+    expect(await outbox.listUpdates()).toMatchObject([{
+      id, status: "pending", baseSyncVersion: 4,
+      envelope: { record: { caseType: "Fictional bridge" }, sync: { baseSyncVersion: 4 } }
+    }]);
+  });
+
+  it("replays an update with the original base and preserves order with queued creates", async () => {
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = openOutbox("edit-replay");
+    const payload = { ...syntheticEnvelope, sync: { ...syntheticEnvelope.sync, baseSyncVersion: 4 } };
+    await outbox.enqueueUpdate(payload);
+    await outbox.enqueue(syntheticEnvelope);
+    await outbox.enqueueUpdate({ ...payload, sync: { ...payload.sync, baseSyncVersion: 8 } });
+    const updateCase = vi.fn().mockResolvedValue(payload);
+    const createCase = vi.fn().mockResolvedValue(syntheticEnvelope);
+    expect(await replayQueued({ updateCase, createCase } as unknown as ApiClient, outbox)).toMatchObject({
+      sent: 2, remaining: 0
+    });
+    expect(updateCase).toHaveBeenCalledWith(payload.record.id, expect.objectContaining({
+      sync: expect.objectContaining({ baseSyncVersion: 4, syncVersion: 4 })
+    }), expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(updateCase.mock.invocationCallOrder[0]).toBeLessThan(createCase.mock.invocationCallOrder[0]!);
+  });
+
+  it.each([[409, "conflicted"], [404, "deleted"]] as const)("retains a %s update as %s without replaying it again", async (status, state) => {
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = openOutbox("edit-held");
+    await outbox.enqueueUpdate(syntheticEnvelope);
+    await outbox.enqueue(syntheticEnvelope);
+    const updateCase = vi.fn().mockRejectedValue(new ApiError(status, null));
+    const createCase = vi.fn().mockResolvedValue(syntheticEnvelope);
+    const api = { updateCase, createCase } as unknown as ApiClient;
+    expect(await replayQueued(api, outbox)).toMatchObject({ sent: 1, remaining: 1 });
+    expect(await outbox.listUpdates()).toMatchObject([{ status: state, envelope: syntheticEnvelope }]);
+    expect(await replayQueued(api, outbox)).toMatchObject({ sent: 0, remaining: 1 });
+    expect(updateCase).toHaveBeenCalledOnce();
+  });
+
+  it("keeps paused updates pending and retries them unchanged", async () => {
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = openOutbox("edit-paused");
+    await outbox.enqueueUpdate(syntheticEnvelope);
+    const updateCase = vi.fn()
+      .mockRejectedValueOnce(new ApiError(503, { error: "writes_paused" }))
+      .mockResolvedValue(syntheticEnvelope);
+    const api = { updateCase } as unknown as ApiClient;
+    expect(await replayQueued(api, outbox)).toMatchObject({ remaining: 1, retryableFailure: true, writesPaused: true });
+    expect(await outbox.listUpdates()).toMatchObject([{ status: "pending", baseSyncVersion: 0 }]);
+    expect(await replayQueued(api, outbox)).toMatchObject({ sent: 1, remaining: 0 });
+    expect(updateCase.mock.calls[1]?.slice(0, 2)).toEqual(updateCase.mock.calls[0]?.slice(0, 2));
+  });
+
   it("remove deletes the item so count returns 0", async () => {
     const { openOutbox } = await import("../offline/caseOutbox");
     const outbox = openOutbox("synthetic-test-scope");
@@ -193,7 +275,13 @@ describe("caseOutbox – in-memory shim path", () => {
       const apiUrl = "https://synthetic.invalid";
       const userId = "synthetic-operator";
       // Seed the name used by the older build independently of the reader.
-      const oldTab = openOutbox("https---synthetic-invalid-synthetic-operator");
+      const open = window.indexedDB.open("ccm-case-outbox-https---synthetic-invalid-synthetic-operator", 1);
+      await new Promise<void>((resolve, reject) => {
+        open.onupgradeneeded = () => open.result.createObjectStore("queued-creates", { keyPath: "id", autoIncrement: true });
+        open.onsuccess = () => { open.result.close(); resolve(); };
+        open.onerror = () => reject(open.error);
+      });
+      const oldTab = openLegacyOutbox(apiUrl, userId);
       const legacy = openLegacyOutbox(apiUrl, userId);
       const v2 = openOutbox(outboxScopeKey(apiUrl, "oidc", userId));
       return { oldTab, legacy, v2, userId };
@@ -221,7 +309,8 @@ describe("caseOutbox – in-memory shim path", () => {
         return request;
       });
       Object.defineProperty(window, "indexedDB", { configurable: true, value: { open } });
-      const { legacy } = await legacyQueues();
+      const { openLegacyOutbox } = await import("../offline/caseOutbox");
+      const legacy = openLegacyOutbox("https://synthetic.invalid", "synthetic-operator");
       expect(await legacy.listQueued()).toEqual([]);
       expect(await legacy.count()).toBe(0);
       expect(createObjectStore).not.toHaveBeenCalled();

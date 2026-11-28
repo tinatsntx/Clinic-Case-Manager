@@ -59,9 +59,10 @@ export function makeFakeIndexedDB(outcome: "complete" | "manual" | "abort" | "er
         store.records.set(id, { ...(value as object), id });
         return makeFakeRequest<IDBValidKey>(id, succeeded);
       },
-      put(value: { key: string }) {
-        store.records.set(value.key, value);
-        return makeFakeRequest<IDBValidKey>(value.key, succeeded);
+      put(value: { key?: string; id?: number }) {
+        const key = value.key ?? value.id!;
+        store.records.set(key, value);
+        return makeFakeRequest<IDBValidKey>(key, succeeded);
       },
       get(key: IDBValidKey) {
         return makeFakeRequest(store.records.get(key), succeeded);
@@ -83,6 +84,7 @@ export function makeFakeIndexedDB(outcome: "complete" | "manual" | "abort" | "er
           const cursor = next.done ? null : {
             value: next.value[1],
             delete: () => store.records.delete(next.value[0]),
+            update: (value: unknown) => store.records.set(next.value[0], value),
             continue() { continued = true; advance(); }
           };
           Object.assign(request, { result: cursor });

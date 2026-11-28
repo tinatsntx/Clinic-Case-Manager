@@ -1,9 +1,9 @@
-import type { CaseOutbox } from "../offline/caseOutbox";
+import type { CaseQueue } from "../offline/caseOutbox";
 import { openCaseDraftStore } from "../offline/caseDraftStore";
 
 export async function confirmSignOut(
   hasDraft: boolean,
-  outbox: CaseOutbox | null,
+  outbox: CaseQueue | null,
   knownQueued: number,
   isCurrent: () => boolean,
   signOut: () => void,

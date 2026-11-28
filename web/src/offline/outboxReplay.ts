@@ -1,13 +1,14 @@
 /**
  * outboxReplay.ts
  *
- * Sequential replay engine for the offline case-create outbox.
+ * Sequential replay engine for the offline case outbox.
  * Processes queued envelopes one at a time:
  *   - Success  → remove from queue, count as sent
  *   - 409 whose server record is this stable id with the same content → remove
  *     from queue, count as already sent (an earlier replay, another tab or a
  *     create that committed after its timeout already delivered it)
- *   - Any other 409 → remove from queue, count as conflict (user must re-enter)
+ *   - Any other create 409 → remove from queue, count as conflict (user must re-enter)
+ *   - Update 409 or 404 → keep the edit for the operator to resolve
  *   - Network/fetch error, or no response within the create timeout → stop and
  *     keep remainder in queue
  *   - Removal or final count failure → throw OutboxReplayStorageError with the
@@ -21,6 +22,8 @@ export interface ReplayCounts {
   sent: number;
   alreadySent: number;
   conflicts: number;
+  updateConflicts?: number;
+  deletedUpdates?: number;
 }
 
 export interface ReplayResult extends ReplayCounts {
@@ -48,11 +51,13 @@ export class OutboxReplayStorageError extends Error {
 }
 
 /** Banner text for a finished replay; empty when nothing was processed. */
-export function replaySummary({ sent, alreadySent, conflicts }: ReplayCounts): string {
+export function replaySummary({ sent, alreadySent, conflicts, updateConflicts, deletedUpdates }: ReplayCounts): string {
   const parts: string[] = [];
   if (sent > 0) parts.push(`${sent} queued case${sent === 1 ? "" : "s"} sent`);
   if (alreadySent > 0) parts.push(`${alreadySent} already on the server`);
   if (conflicts > 0) parts.push(`${conflicts} conflict${conflicts === 1 ? "" : "s"} (re-enter)`);
+  if (updateConflicts) parts.push(`${updateConflicts} queued edit${updateConflicts === 1 ? " needs" : "s need"} review`);
+  if (deletedUpdates) parts.push(`${deletedUpdates} queued edit${deletedUpdates === 1 ? " is" : "s are"} for deleted cases`);
   return parts.join("; ");
 }
 
@@ -85,13 +90,10 @@ function serverHoldsCase(error: ApiError, stableId: string): boolean {
 /** How long one replayed create may wait for the server before the replay stops. */
 export const OUTBOX_REPLAY_CREATE_TIMEOUT_MS = 30_000;
 
-// Bounds a replayed create so a stalled request cannot hold the per-scope
-// replay lock (and so every later reconnect) open until the page reloads. The
-// request is aborted and the create rejects as a non-409 failure, which stops
-// the replay and keeps the item queued for the next reconnect.
-async function createWithTimeout(
+// Bound the time a stalled write can hold the scope lock.
+async function writeWithTimeout(
   apiClient: ApiClient,
-  envelope: QueuedEnvelope["envelope"],
+  item: QueuedEnvelope,
   ownerSignal?: AbortSignal
 ): Promise<void> {
   const controller = new AbortController();
@@ -100,13 +102,21 @@ async function createWithTimeout(
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timedOut = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {
-      const reason = new Error("Replayed case create timed out.");
+      const reason = new Error("Replayed case write timed out.");
       controller.abort(reason);
       reject(reason);
     }, OUTBOX_REPLAY_CREATE_TIMEOUT_MS);
   });
   try {
-    await Promise.race([apiClient.createCase(envelope, { signal: controller.signal }), timedOut]);
+    const { envelope } = item;
+    const options = { signal: controller.signal };
+    const write = item.kind === "update"
+      ? apiClient.updateCase(item.caseId, {
+        ...envelope,
+        sync: { ...envelope.sync, syncVersion: item.baseSyncVersion, baseSyncVersion: item.baseSyncVersion }
+      }, options)
+      : apiClient.createCase(envelope, options);
+    await Promise.race([write, timedOut]);
   } finally {
     clearTimeout(timer);
     ownerSignal?.removeEventListener("abort", abortForOwner);
@@ -154,41 +164,51 @@ async function replayOnce(
   let retryableFailure = false;
   let writesPaused = false;
   const counts: ReplayCounts = { sent: 0, alreadySent: 0, conflicts: 0 };
-  // A stopped replay reports the items it left queued without touching storage.
-  const stopped = (processed: number): ReplayResult => ({ ...counts, remaining: items.length - processed });
+  let leftQueued = items.length;
+  const stopped = (): ReplayResult => ({ ...counts, remaining: leftQueued });
 
-  for (const [index, item] of items.entries()) {
-    if (!isCurrent()) return stopped(index);
-    if (item.id === undefined) continue;
-    let outcome: keyof ReplayCounts;
+  for (const item of items) {
+    if (!isCurrent()) return stopped();
+    if (item.id === undefined || (item.kind === "update" && item.status !== "pending")) continue;
+    let outcome: keyof ReplayCounts = "sent";
     try {
-      await createWithTimeout(apiClient, item.envelope, ownerSignal);
-      outcome = "sent";
+      await writeWithTimeout(apiClient, item, ownerSignal);
     } catch (err) {
-      if (!(err instanceof ApiError && err.status === 409)) {
+      if (item.kind === "update" && err instanceof ApiError && (err.status === 409 || err.status === 404)) {
+        outcome = err.status === 409 ? "updateConflicts" : "deletedUpdates";
+      } else if (item.kind !== "update" && err instanceof ApiError && err.status === 409) {
+        outcome = serverHoldsCase(err, item.envelope.sync.stableId) ? "alreadySent" : "conflicts";
+      } else {
         // Keep the remainder. Only transient failures schedule a timed retry.
         retryableFailure = !(err instanceof ApiError) || err.status === 429 || err.status >= 500;
         writesPaused = isWritesPaused(err);
         break;
       }
-      outcome = serverHoldsCase(err, item.envelope.sync.stableId) ? "alreadySent" : "conflicts";
     }
-    // Stopped mid-item: the entry stays queued for the next replay (a create
-    // the server accepted then comes back as already sent).
-    if (!isCurrent()) return stopped(index);
-    // Removal is a storage step, not part of the create: a failure here is
-    // surfaced to the caller instead of being mistaken for a create error. The
-    // item stays queued; its stable id makes a later replay report it as
-    // already sent. The throw carries the counts so far, including this item.
-    counts[outcome]++;
+    if (!isCurrent()) return stopped();
     try {
-      await outbox.remove(item.id);
+      if (item.kind === "update") {
+        if (outcome === "updateConflicts" || outcome === "deletedUpdates") {
+          const status = outcome === "updateConflicts" ? "conflicted" : "deleted";
+          if (await outbox.changeUpdate(item, status)) counts[outcome] = (counts[outcome] ?? 0) + 1;
+        } else {
+          counts.sent++;
+          if (await outbox.changeUpdate(item, "remove")) leftQueued--;
+        }
+      } else {
+        counts[outcome] = (counts[outcome] ?? 0) + 1;
+        await outbox.remove(item.id);
+        leftQueued--;
+      }
     } catch (error) {
-      throw new OutboxReplayStorageError({ ...counts }, { cause: error });
+      throw new OutboxReplayStorageError(
+        { ...counts }, { cause: error },
+        item.kind === "update" ? "A queued edit could not be updated in offline storage." : undefined
+      );
     }
   }
 
-  if (!isCurrent()) return stopped(items.length);
+  if (!isCurrent()) return stopped();
   let remaining: number;
   try {
     remaining = await outbox.count();

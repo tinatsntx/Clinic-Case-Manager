@@ -1,12 +1,12 @@
-import type { CaseOutbox, QueuedEnvelope } from "./caseOutbox";
+import type { CaseQueue, QueuedCreate } from "./caseOutbox";
 
-export async function inspectLegacyOutbox(legacy: CaseOutbox, userId: string) {
-  const movable: QueuedEnvelope[] = [];
+export async function inspectLegacyOutbox(legacy: CaseQueue, userId: string) {
+  const movable: QueuedCreate[] = [];
   let needsReview = 0;
   for (const item of await legacy.listQueued()) {
     const sync = item.envelope?.sync;
     if (
-      item.id !== undefined &&
+      item.kind !== "update" && item.id !== undefined &&
       sync?.updatedByUserId === userId &&
       sync.updateSource === "web" &&
       item.envelope.record?.id === sync.stableId &&
@@ -22,13 +22,13 @@ export async function inspectLegacyOutbox(legacy: CaseOutbox, userId: string) {
 }
 
 export async function moveLegacyCases(
-  legacy: CaseOutbox,
-  outbox: CaseOutbox,
-  items: QueuedEnvelope[],
+  legacy: CaseQueue,
+  outbox: CaseQueue,
+  items: QueuedCreate[],
   isCurrent: () => boolean
 ): Promise<void> {
   if (!items.length || !isCurrent()) return;
-  const queuedIds = new Set((await outbox.listQueued()).map(({ envelope }) => envelope.sync.stableId));
+  const queuedIds = createIds(await outbox.listQueued());
   for (const { id, envelope } of items) {
     if (!isCurrent()) return;
     if (id === undefined) continue;
@@ -43,12 +43,16 @@ export async function moveLegacyCases(
   }
 }
 
-export async function readCaseQueue(outbox: CaseOutbox, legacy: CaseOutbox, userId: string) {
+function createIds(items: Awaited<ReturnType<CaseQueue["listQueued"]>>) {
+  return new Set(items.filter((item) => item.kind !== "update").map(({ envelope }) => envelope.sync.stableId));
+}
+
+export async function readCaseQueue(outbox: CaseQueue, legacy: CaseQueue, userId: string) {
   const inspected = await inspectLegacyOutbox(legacy, userId).catch(() => null);
   const queued = await (async () => {
     if (!inspected?.movable.length) return outbox.count();
     const current = await outbox.listQueued();
-    const ids = new Set(current.map(({ envelope }) => envelope.sync.stableId));
+    const ids = createIds(current);
     const currentUnique = ids.size;
     for (const { envelope } of inspected.movable) ids.add(envelope.sync.stableId);
     return current.length + ids.size - currentUnique;

@@ -78,6 +78,9 @@ function makeFakeOutbox(initialItems: QueuedEnvelope[], scopeKey = "synthetic-ba
   return {
     scopeKey,
     enqueue: vi.fn().mockResolvedValue(99),
+    enqueueUpdate: vi.fn(),
+    listUpdates: vi.fn(),
+    changeUpdate: vi.fn(),
     // Return a snapshot copy so loop iterators are not affected by removes.
     listQueued: vi.fn().mockImplementation(async () => [...items]),
     remove: vi.fn().mockImplementation(async (id: number) => {

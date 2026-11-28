@@ -30,6 +30,9 @@ vi.mock("../offline/caseOutbox", () => {
 
   const mockOutbox = {
     scopeKey: "synthetic-backend-synthetic-operator",
+    enqueueUpdate: vi.fn(),
+    listUpdates: vi.fn().mockResolvedValue([]),
+    changeUpdate: vi.fn(),
     enqueue: vi.fn().mockImplementation(async (envelope: CDLCaseSyncEnvelope) => {
       const id = nextId++;
       queuedItems.push({ id, envelope, queuedAt: new Date().toISOString() });
@@ -263,6 +266,9 @@ async function routeSecondOperatorOutbox(count: () => Promise<number> = async ()
   const firstOutbox = openOutbox("synthetic-first-scope");
   const secondOutbox = {
     scopeKey: outboxScopeKey(webConfig.apiBaseUrl, "dev", secondOperatorId),
+    enqueueUpdate: vi.fn(),
+    listUpdates: vi.fn().mockResolvedValue([]),
+    changeUpdate: vi.fn(),
     enqueue: vi.fn().mockResolvedValue(1),
     listQueued: vi.fn().mockResolvedValue([]),
     remove: vi.fn().mockResolvedValue(undefined),

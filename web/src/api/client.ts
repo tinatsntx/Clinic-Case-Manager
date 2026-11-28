@@ -135,7 +135,7 @@ export interface ApiClient {
   listArchivedCases(cursor?: string): Promise<ArchivedCasesPageResult>;
   getArchivedCase(id: string): Promise<CDLCaseSyncEnvelope>;
   createCase(payload: CDLCaseSyncEnvelope, init?: Pick<RequestInit, "signal">): Promise<CDLCaseSyncEnvelope>;
-  updateCase(id: string, payload: CDLCaseSyncEnvelope): Promise<CDLCaseSyncEnvelope>;
+  updateCase(id: string, payload: CDLCaseSyncEnvelope, init?: Pick<RequestInit, "signal">): Promise<CDLCaseSyncEnvelope>;
   deleteCase(id: string): Promise<CDLCaseSyncEnvelope>;
   /** Admin only. `baseSyncVersion` must equal the archived case's current `syncVersion`. */
   unarchiveCase(id: string, baseSyncVersion: number): Promise<CDLCaseSyncEnvelope>;
@@ -2466,10 +2466,11 @@ export function createApiClient({
         body: JSON.stringify(payload),
         signal: init?.signal
       }),
-    updateCase: (id, payload) =>
+    updateCase: (id, payload, init) =>
       request<CDLCaseSyncEnvelope>(`/v1/cdl-cases/${id}`, {
         method: "PUT",
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
+        signal: init?.signal
       }),
     deleteCase: (id) => request<CDLCaseSyncEnvelope>(`/v1/cdl-cases/${id}`, { method: "DELETE" }),
     unarchiveCase: (id, baseSyncVersion) =>

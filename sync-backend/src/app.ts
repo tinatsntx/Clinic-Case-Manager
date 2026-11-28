@@ -1,4 +1,5 @@
 import cors from "@fastify/cors";
+import { isAuthenticationRejectionReason } from "./auth/auth";
 import formBody from "@fastify/formbody";
 import helmet from "@fastify/helmet";
 import multipart from "@fastify/multipart";
@@ -412,6 +413,8 @@ export function buildApp({
   const labWorkLogImportService = new LabWorkLogImportService(resolvedLabWorkLogStore);
   const deviceRecordStore = hasDeviceRecordStore(caseStore) ? caseStore : noopDeviceRecordStore();
 
+  const corsOrigins = config.corsOrigin.split(",").map((origin) => origin.trim());
+  const allowAnyOrigin = corsOrigins.includes("*");
   const app = Fastify({
     logger:
       config.logLevel === "silent"
@@ -429,7 +432,7 @@ export function buildApp({
             },
             hooks: {
               logMethod(args, method, level) {
-                const input = args[0] as { err?: unknown; failureCode?: unknown; waitMs?: unknown } | undefined;
+                const input = args[0] as { err?: unknown; failureCode?: unknown; waitMs?: unknown; reason?: unknown } | undefined;
                 if (level < 40 && !(input instanceof Error) && input?.err === undefined) {
                   method.apply(this, args);
                   return;
@@ -440,7 +443,10 @@ export function buildApp({
                 const waitMs = code === "cdl_sync_fence_lag" && Number.isFinite(input?.waitMs)
                   ? { waitMs: input?.waitMs }
                   : {};
-                method.call(this, { ...failureMetadata(code), ...waitMs }, code);
+                const reason = code === "authentication_rejected" && isAuthenticationRejectionReason(input?.reason)
+                  ? { reason: input.reason }
+                  : {};
+                method.call(this, { ...failureMetadata(code), ...waitMs, ...reason }, code);
               }
             }
           },
@@ -449,6 +455,13 @@ export function buildApp({
     logController: new RequestLogController(),
     frameworkErrors(error, request: FastifyRequest, reply: FastifyReply) {
       reply.header(requestIdHeader, request.id);
+      // Router rejections skip the CORS plugin's onRequest hook.
+      const origin = request.headers.origin;
+      if (!allowAnyOrigin) reply.header("Vary", "Origin");
+      if (allowAnyOrigin || (origin && corsOrigins.includes(origin))) {
+        reply.header("Access-Control-Allow-Origin", allowAnyOrigin ? "*" : origin);
+        reply.header("Access-Control-Expose-Headers", requestIdHeader);
+      }
       const statusCode = error.statusCode ?? 500;
       if (statusCode >= 500) {
         sendInternalFailure(request, reply, "framework_error");
@@ -476,7 +489,7 @@ export function buildApp({
     global: true
   });
   app.register(cors, {
-    origin: config.corsOrigin.split(",").map((origin) => origin.trim()),
+    origin: corsOrigins,
     credentials: false,
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allowedHeaders: [

@@ -1,3 +1,5 @@
+import { writeSync } from "node:fs";
+
 const failureContext = Object.freeze({
   unexpected_error: { component: "api", operation: "handle_request" },
   framework_error: { component: "http", operation: "serve_request" },
@@ -35,6 +37,14 @@ export function isFailureCode(value: unknown): value is FailureCode {
 export class OperationalFailure extends Error {
   constructor(readonly failureCode: FailureCode, options?: ErrorOptions) {
     super(failureCode, options);
+  }
+}
+
+export function exitWithFailure(failureCode: FailureCode): never {
+  try {
+    writeSync(2, JSON.stringify(failureMetadata(failureCode)) + "\n");
+  } finally {
+    process.exit(1);
   }
 }
 

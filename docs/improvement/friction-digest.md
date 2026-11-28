@@ -129,7 +129,7 @@ Every error body has the form `{ "error": "<code>" }`, with no other fields. The
 | 503    | `improvement_store_unavailable`    | No improvement store is configured.                                                          |
 | 500    | `internal_server_error`            | Unexpected failure. The error message is not returned or logged.                             |
 
-When `AUTH_MODE=oidc` and `OIDC_AUTH_DIAGNOSTICS_ENABLED=true`, a `401` body also has a `reason` field. Its value is one of a fixed set of diagnostic strings, such as `missing_bearer_token` or `oidc_token_expired`. It never contains user, token, or query data. The same reason is logged as a warning with the auth mode, HTTP method, and path, and the query string is left out.
+When `AUTH_MODE=oidc` and `OIDC_AUTH_DIAGNOSTICS_ENABLED=true`, a `401` body also has a `reason` field. Its value is one of a fixed set of diagnostic strings, such as `missing_bearer_token` or `oidc_token_expired`. It never contains user, token, or query data. The warning records the same bounded reason with the failure code `authentication_rejected` and request ID.
 
 ## Privacy Design
 

@@ -11,7 +11,9 @@ import { registerArchivedCaseAccessTests } from "./helpers/archivedCaseAccess";
 registerArchivedCaseAccessTests(() => new MemoryCaseStore());
 
 it("preserves 4xx bodies while returning a request ID", async () => {
-  const app = appWithSeed();
+  const origin = "https://clinic-observability.invalid";
+  const app = buildApp({ config: testConfig({ corsOrigin: origin }) });
+  const headers = { ...viewerHeaders, origin };
   try {
     const notFound = await app.inject({ url: "/missing" });
     expect(notFound.statusCode).toBe(404);
@@ -28,13 +30,13 @@ it("preserves 4xx bodies while returning a request ID", async () => {
     expect(malformed.json()).toEqual({ error: "request_failed" });
     expect(malformed.headers["x-request-id"]).toEqual(expect.any(String));
 
-    const badUrl = await app.inject({ url: "/v1/cdl-cases/%00%zz", headers: viewerHeaders });
+    const badUrl = await app.inject({ url: "/v1/cdl-cases/%00%zz", headers });
     expect(badUrl.statusCode).toBe(400);
     expect(badUrl.json()).toMatchObject({ error: "Bad Request", code: "FST_ERR_BAD_URL", statusCode: 400 });
     expect(badUrl.headers["x-request-id"]).toEqual(expect.any(String));
 
     const longPath = `/v1/cdl-cases/${"x".repeat(101)}`;
-    const longParam = await app.inject({ url: longPath, headers: viewerHeaders });
+    const longParam = await app.inject({ url: longPath, headers });
     expect(longParam.statusCode).toBe(414);
     expect(longParam.json()).toEqual({
       error: "Bad Request",
@@ -43,6 +45,14 @@ it("preserves 4xx bodies while returning a request ID", async () => {
       statusCode: 414
     });
     expect(longParam.headers["x-request-id"]).toEqual(expect.any(String));
+    for (const response of [badUrl, longParam]) {
+      expect(response.headers["access-control-allow-origin"]).toBe(origin);
+      expect(response.headers["access-control-expose-headers"]).toBe("X-Request-Id");
+      expect(response.headers.vary).toBe("Origin");
+    }
+    const disallowed = await app.inject({ url: longPath, headers: { origin: "https://other.invalid" } });
+    expect(disallowed.headers["access-control-allow-origin"]).toBeUndefined();
+    expect(disallowed.headers.vary).toBe("Origin");
   } finally {
     await app.close();
   }

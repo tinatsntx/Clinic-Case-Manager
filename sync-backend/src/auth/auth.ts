@@ -36,7 +36,35 @@ function highestRecognizedRole(value: unknown): Role | null {
   return normalizeRole(value);
 }
 
-function roleFailureReason(value: unknown): string {
+const authenticationRejectionReasons = [
+  "invalid_actor_id",
+  "missing_bearer_token",
+  "oidc_invalid_audience",
+  "oidc_invalid_claim",
+  "oidc_invalid_issuer",
+  "oidc_invalid_signature",
+  "oidc_invalid_subject",
+  "oidc_jwt_verification_failed",
+  "oidc_mfa_required",
+  "oidc_missing_config",
+  "oidc_missing_email",
+  "oidc_missing_role",
+  "oidc_missing_subject",
+  "oidc_token_expired",
+  "oidc_unapproved_client",
+  "oidc_unapproved_email",
+  "oidc_unapproved_subject",
+  "oidc_unknown_role",
+  "token_auth_failed",
+] as const;
+
+export type AuthenticationRejectionReason = (typeof authenticationRejectionReasons)[number];
+
+export function isAuthenticationRejectionReason(value: unknown): value is AuthenticationRejectionReason {
+  return authenticationRejectionReasons.some((reason) => reason === value);
+}
+
+function roleFailureReason(value: unknown): AuthenticationRejectionReason {
   if (value === undefined || value === null || (Array.isArray(value) && value.length === 0)) {
     return "oidc_missing_role";
   }
@@ -79,7 +107,7 @@ const fetchJwks: typeof fetch = async (input, init) => {
 
 interface AuthResult {
   actor: Actor | null;
-  reason?: string;
+  reason?: AuthenticationRejectionReason | typeof identityProviderUnavailable;
 }
 
 function stringClaim(value: unknown): string | null {
@@ -101,7 +129,7 @@ function mfaMatches(value: unknown, requiredValue: string): boolean {
   return String(value) === requiredValue;
 }
 
-function jwtFailureReason(error: unknown): string {
+function jwtFailureReason(error: unknown): AuthenticationRejectionReason {
   const code = typeof error === "object" && error !== null && "code" in error ? String((error as { code?: unknown }).code) : "";
   const claim =
     typeof error === "object" && error !== null && "claim" in error ? String((error as { claim?: unknown }).claim) : "";
@@ -237,7 +265,7 @@ export async function authenticate(request: FastifyRequest, config: AppConfig): 
   return (await authenticateDetailed(request, config)).actor;
 }
 
-function rejectAuthentication(request: FastifyRequest, reply: FastifyReply, config: AppConfig, reason?: string) {
+function rejectAuthentication(request: FastifyRequest, reply: FastifyReply, config: AppConfig, reason?: AuthResult["reason"]) {
   if (reason === identityProviderUnavailable) {
     request.log.warn(failureMetadata(identityProviderUnavailable));
     return reply.code(503).send({ error: identityProviderUnavailable });
@@ -245,7 +273,7 @@ function rejectAuthentication(request: FastifyRequest, reply: FastifyReply, conf
   const responseBody: { error: string; reason?: string } = { error: "authentication_required" };
   if (config.authMode === "oidc" && config.oidcAuthDiagnosticsEnabled && reason) {
     responseBody.reason = reason;
-    request.log.warn(failureMetadata("authentication_rejected"));
+    request.log.warn({ ...failureMetadata("authentication_rejected"), reason });
   }
   return reply.code(401).send(responseBody);
 }

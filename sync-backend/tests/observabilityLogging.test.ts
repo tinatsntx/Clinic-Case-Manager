@@ -168,6 +168,38 @@ describe("bounded request observability", () => {
     }
   });
 
+  it("logs only closed OIDC diagnostic reasons when diagnostics are enabled", async () => {
+    const chunks: string[] = [];
+    const app = buildApp({
+      config: testConfig({
+        authMode: "oidc",
+        devAuthEnabled: false,
+        oidcAuthDiagnosticsEnabled: true,
+        logLevel: "warn"
+      }),
+      logStream: { write: (chunk) => chunks.push(chunk) }
+    });
+    try {
+      const response = await app.inject({
+        url: "/v1/me?detail=LOGSENTINEL-QUERY",
+        headers: { authorization: `Basic ${credentialMarker}` }
+      });
+      expect(response.statusCode).toBe(401);
+      expect(response.json()).toMatchObject({ reason: "missing_bearer_token" });
+      expect(failureLines(chunks)).toEqual([expect.objectContaining({
+        reqId: response.headers["x-request-id"],
+        failureCode: "authentication_rejected",
+        reason: "missing_bearer_token"
+      })]);
+
+      app.log.warn({ failureCode: "authentication_rejected", reason: credentialMarker });
+      expect(failureLines(chunks).at(-1)).not.toHaveProperty("reason");
+      expect(chunks.join("")).not.toMatch(/logsentinel/i);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("discards raw framework warnings even when they carry an error and a message", async () => {
     const { app, chunks } = captureLogs();
     try {

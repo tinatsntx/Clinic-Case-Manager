@@ -2,7 +2,7 @@ import { buildApp } from "./app";
 import { loadConfig } from "./config";
 import { migrationFailureCode, runMigrations } from "./db/migrate";
 import { seedSyntheticCases } from "./db/seed";
-import { OperationalFailure, writeCliFailure } from "./observability/failureCodes";
+import { OperationalFailure, exitWithFailure } from "./observability/failureCodes";
 
 async function main() {
   require("dotenv/config");
@@ -39,5 +39,5 @@ async function main() {
 }
 
 main().catch((error) => {
-  writeCliFailure(error instanceof OperationalFailure ? error.failureCode : "startup_failed");
+  exitWithFailure(error instanceof OperationalFailure ? error.failureCode : "startup_failed");
 });

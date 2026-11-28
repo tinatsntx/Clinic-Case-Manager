@@ -1250,8 +1250,9 @@ No case activity recorded this week.
     }
 
     private func presentLateCaseRequestEmailComposer() {
-        if let message = WebCDLSyncConnectionSettings.shared.caseAndLabEditingDeniedMessage {
-            reportErrorMessage = message
+        // Capture the editor now, so a sign-in lapse while composing still stamps the sent request.
+        guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
+            reportErrorMessage = SignedInIdentityStore.editingDeniedMessage
             return
         }
         let toRecipients = cdlLateCaseDelivery.resolvedToRecipients()
@@ -1269,16 +1270,14 @@ No case activity recorded this week.
             reportDate: selectedDay,
             toRecipients: toRecipients,
             ccRecipients: ccRecipients,
-            items: cdlLateCases
+            items: cdlLateCases,
+            auditActor: auditActor
         )
         showLateCaseMailComposer = true
     }
 
     private func markLateCaseRequestSent(_ draft: CDLLateCaseMailDraft) {
-        guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
-            reportErrorMessage = "Email sent. " + SignedInIdentityStore.editingDeniedMessage
-            return
-        }
+        let auditActor = draft.auditActor
         let sentAt = Date()
         let caseIDs = Set(draft.items.map(\.id))
         let matchingRows = rows.filter { caseIDs.contains($0.id) }
@@ -1626,6 +1625,7 @@ private struct CDLLateCaseMailDraft: Identifiable {
     let toRecipients: [String]
     let ccRecipients: [String]
     let items: [CDLLateCaseMailItem]
+    let auditActor: CaseLabAuditActor
 
     var subject: String {
         "CDL Late Cases Status Request - \(DoctorDailyReportService.dayLabel(reportDate, timeZone: DoctorDailyReportService.defaultTimeZone))"

@@ -73,6 +73,10 @@ private struct PreparedConsolidatedDispatch: Identifiable {
     let htmlAttachmentFileName: String
     /// Frozen when prepared; only these photos are marked sent on `.sent`.
     let photoAttachment: CasePhotoReportAttachment?
+    /// Captured when prepared, so a sign-in lapse while composing still records the sent photos.
+    let auditActor: CaseLabAuditActor?
+    /// Photos were left out because this iPhone needed sign-in; they stay waiting.
+    let photosWithheldForSignIn: Bool
 }
 
 private struct ConsolidatedRecipients {
@@ -715,7 +719,10 @@ struct DoctorDailyReportDispatchView: View {
         recipients: ConsolidatedRecipients,
         photoAttachment: CasePhotoReportAttachment?
     ) {
-        let finalReport = report.withCasePhotos(photoAttachment)
+        let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor
+        let photosWithheldForSignIn = auditActor == nil && !(photoAttachment?.items.isEmpty ?? true)
+        let attachedPhotos = photosWithheldForSignIn ? nil : photoAttachment
+        let finalReport = report.withCasePhotos(attachedPhotos)
         // Render the email body here, while the button still shows its busy state,
         // so the mail sheet opens immediately instead of stalling mid-presentation.
         activeConsolidatedDispatch = PreparedConsolidatedDispatch(
@@ -726,7 +733,9 @@ struct DoctorDailyReportDispatchView: View {
             subject: finalReport.subject,
             htmlBody: finalReport.htmlBody,
             htmlAttachmentFileName: finalReport.htmlAttachmentFileName,
-            photoAttachment: photoAttachment
+            photoAttachment: attachedPhotos,
+            auditActor: auditActor,
+            photosWithheldForSignIn: photosWithheldForSignIn
         )
     }
 
@@ -924,9 +933,7 @@ struct DoctorDailyReportDispatchView: View {
         for log in logs { modelContext.insert(log) }
 
         let photoItems = dispatch.photoAttachment?.items ?? []
-        let auditActor = result == .sent && !photoItems.isEmpty
-            ? WebCDLSyncConnectionSettings.shared.caseAndLabEditor
-            : nil
+        let auditActor = result == .sent && !photoItems.isEmpty ? dispatch.auditActor : nil
         var stampedCaseIDs: [UUID] = []
         var originalPhotoRecords: [(row: CDLCaseLog, records: [String]?)] = []
         if auditActor != nil {
@@ -960,9 +967,9 @@ struct DoctorDailyReportDispatchView: View {
             let photoNote = photoCount > 0 ? ", with \(photoCount) case photo\(photoCount == 1 ? "" : "s") attached" : ""
             dispatchMessageIsError = false
             dispatchMessage = "Combined doctor report sent to \(report.snapshots.count) doctor section\(report.snapshots.count == 1 ? "" : "s") in one Bcc email\(photoNote)."
-            if !photoItems.isEmpty && auditActor == nil {
+            if dispatch.photosWithheldForSignIn {
                 dispatchMessageIsError = true
-                dispatchMessage = "Combined report sent. This iPhone needs sign-in to update case photo history."
+                dispatchMessage = "Combined report sent without case photos. Sign in under Settings > Web Sync to send them; they stay waiting for the next report."
             } else if dismissWhenFinished {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     dismiss()

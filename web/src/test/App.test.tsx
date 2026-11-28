@@ -1333,6 +1333,131 @@ describe("Clinic Case Manager web app", () => {
       }
     });
 
+    it("keeps a dirty edit on its original base version through renewal and a late route load", async () => {
+      const manager = await installManager();
+      const original = cases[0];
+      const newer: CDLCaseSyncEnvelope = {
+        ...original,
+        record: { ...original.record, deliveryMode: "Synthetic server update" },
+        sync: { ...original.sync, syncVersion: original.sync.syncVersion + 1 }
+      };
+      let resolveEditLoad!: (item: CDLCaseSyncEnvelope) => void;
+      const editLoad = new Promise<CDLCaseSyncEnvelope>((resolve) => { resolveEditLoad = resolve; });
+      const getCase = vi.fn().mockResolvedValue(original);
+      const updateCase = vi.fn(async (_id: string, payload: CDLCaseSyncEnvelope) => {
+        if (payload.sync.baseSyncVersion === newer.sync.syncVersion) return payload;
+        throw new ApiError(409, {
+          code: "sync_conflict",
+          stableId: original.record.id,
+          serverSyncVersion: newer.sync.syncVersion,
+          clientBaseSyncVersion: payload.sync.baseSyncVersion,
+          conflictingFields: ["deliveryMode"],
+          serverRecord: newer,
+          attemptedRecord: payload,
+          resolutionRequired: true
+        });
+      });
+      window.history.replaceState({}, "", `/cases/${original.record.id}`);
+      renderManagedSession(makeApi({
+        me: vi.fn().mockResolvedValue({ id: session.userId, role: session.role, authMode: "oidc" }),
+        getCase,
+        updateCase
+      }));
+      await flushReact();
+
+      getCase.mockClear().mockImplementationOnce(() => editLoad).mockResolvedValue(newer);
+      fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+      const delivery = screen.getByLabelText("Delivery mode");
+      fireEvent.change(delivery, { target: { value: "Synthetic local draft" } });
+      expect(getCase).toHaveBeenCalledOnce();
+
+      const renewed = oidcUser({ accessToken: "synthetic-renewed-token", expiresAt: startTime / 1000 + 120 });
+      await emitUserLoaded(manager, renewed);
+      expect(JSON.parse(sessionStorage.getItem(sessionKey)!)).toMatchObject({ accessToken: renewed.access_token });
+      expect(getCase).toHaveBeenCalledOnce();
+
+      await act(async () => { resolveEditLoad(newer); });
+      expect(delivery).toHaveValue("Synthetic local draft");
+      expect(screen.getByText(`Base version ${original.sync.syncVersion}`)).toBeInTheDocument();
+      expect(screen.getByText("Finish or discard your changes before refreshing this form.")).toBeInTheDocument();
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); });
+
+      expect(updateCase).toHaveBeenCalledOnce();
+      expect(updateCase.mock.calls[0][1].sync.baseSyncVersion).toBe(original.sync.syncVersion);
+      expect(screen.getByText("Sync conflict")).toBeInTheDocument();
+    });
+
+    it.each(["detail", "archived-detail", "sync-review"] as const)(
+      "keeps expanded history and its cursor on %s through same-account renewal",
+      async (surface) => {
+        const manager = await installManager();
+        const original = cases[0];
+        const isArchive = surface === "archived-detail";
+        const isReview = surface === "sync-review";
+        const role = isArchive ? "admin" : session.role;
+        const path = isReview ? "/sync-review" : `${isArchive ? "/cases/archived" : "/cases"}/${original.record.id}`;
+        const getCase = vi.fn().mockResolvedValue(original);
+        const syncSince = vi.fn().mockResolvedValue([
+          { ...original, sync: { ...original.sync, deletedAt: "2026-05-25T12:00:00.000Z" } }
+        ]);
+        const listPendingReviews = vi.fn().mockResolvedValue([]);
+        const event: AuditEvent = {
+          id: "synthetic-first-event",
+          actorId: "synthetic-audit-actor",
+          role: "operator",
+          action: "update",
+          recordId: original.record.id,
+          sourceClient: "web",
+          timestamp: "2026-05-25T12:00:00.000Z",
+          changedFields: ["operation:upsert", "reason:stale_base", "status"]
+        };
+        const page = (cursor?: string): AuditPage => {
+          if (cursor === "oldest-page") return { data: [], nextCursor: null };
+          if (cursor === "older-page") {
+            return {
+              data: [{ ...event, id: "synthetic-older-event", timestamp: "2026-05-24T12:00:00.000Z" }],
+              nextCursor: "oldest-page"
+            };
+          }
+          return { data: [event], nextCursor: "older-page" };
+        };
+        const auditForCase = vi.fn(async (_id: string, paging?: { cursor?: string }) => page(paging?.cursor));
+        const listSyncConflictAudit = vi.fn(async (cursor?: string) => page(cursor));
+        window.history.replaceState({}, "", path);
+        renderManagedSession(makeApi({
+          me: vi.fn().mockResolvedValue({ id: session.userId, role, authMode: "oidc" }),
+          getCase,
+          syncSince,
+          listPendingReviews,
+          auditForCase,
+          listSyncConflictAudit
+        }));
+        await flushReact();
+        await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Show older" })); });
+
+        const expandedCount = isReview ? "2 recorded conflicts" : "2 shown, more available";
+        const count = screen.getByText(expandedCount);
+        const pending = isReview ? screen.getByRole("region", { name: "Live pending on iPhone" }) : null;
+        const reads = [getCase, syncSince, listPendingReviews, auditForCase, listSyncConflictAudit];
+        const beforeRenewal = reads.map((read) => read.mock.calls.length);
+        const renewed = oidcUser({ accessToken: "synthetic-renewed-token", expiresAt: startTime / 1000 + 120 });
+        await emitUserLoaded(manager, renewed);
+
+        expect(JSON.parse(sessionStorage.getItem(sessionKey)!)).toMatchObject({ accessToken: renewed.access_token });
+        expect(reads.map((read) => read.mock.calls.length)).toEqual(beforeRenewal);
+        expect(screen.getByText(expandedCount)).toBe(count);
+        if (pending) expect(screen.getByRole("region", { name: "Live pending on iPhone" })).toBe(pending);
+        await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Show older" })); });
+        if (isReview) {
+          expect(listSyncConflictAudit).toHaveBeenLastCalledWith("oldest-page");
+        } else {
+          expect(auditForCase).toHaveBeenLastCalledWith(original.record.id, { cursor: "oldest-page" });
+          expect(screen.getByText("2 events")).toBeInTheDocument();
+        }
+        expect(screen.queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
+      }
+    );
+
     it("keeps CaseProof Packet 1 on Capture after a verified same-account OIDC renewal", async () => {
       // Resolve the lazy workbench module before rendering with fake timers.
       await import("../pages/caseproof/CaseProofSyntheticVisionDemo");
@@ -5000,6 +5125,7 @@ describe("Clinic Case Manager web app", () => {
     const auditForCase = vi.fn((_id: string, paging?: { cursor?: string }) => Promise.resolve(paging?.cursor ? second : first));
     const listSyncConflictAudit = vi.fn((cursor?: string) => Promise.resolve(cursor ? second : first));
     await openAuditSurface(kind, { auditForCase, listSyncConflictAudit });
+    if (kind === "case") expect(await screen.findByText("1 shown, more available")).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Show older" }));
     expect(await screen.findByText(kind === "case" ? "2 events" : "2 recorded conflicts")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
@@ -5033,11 +5159,11 @@ describe("Clinic Case Manager web app", () => {
     });
     await openAuditSurface("case", { auditForCase });
     await userEvent.click(await screen.findByRole("button", { name: "Show older" }));
-    expect(await screen.findByText("2 events")).toBeInTheDocument();
+    expect(await screen.findByText("2 shown, more available")).toBeInTheDocument();
 
     newestRows = [{ ...newestAudit, id: "synthetic-audit-new", timestamp: "2026-06-11T09:00:00.000Z" }, newestAudit];
     await userEvent.click(screen.getByRole("button", { name: "Refresh web data" }));
-    expect(await screen.findByText("3 events")).toBeInTheDocument();
+    expect(await screen.findByText("3 shown, more available")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Show older" }));
     expect(auditForCase).toHaveBeenLastCalledWith(cases[0].record.id, { cursor: "oldest-page" });
   });
@@ -5067,7 +5193,7 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Show older" }));
     expect(await screen.findByText(kind === "case" ? "Could not load older activity." : "Could not load older sync conflicts.")).toBeInTheDocument();
     expect(screen.getByText("Support reference: abcdef12")).toBeInTheDocument();
-    expect(screen.getByText(kind === "case" ? "1 events" : "1 recorded conflict")).toBeInTheDocument();
+    expect(screen.getByText(kind === "case" ? "1 shown, more available" : "1 recorded conflict")).toBeInTheDocument();
     expect(screen.queryByText(patientText, { exact: false })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Show older" }));
     expect(await screen.findByText(kind === "case" ? "2 events" : "2 recorded conflicts")).toBeInTheDocument();
@@ -5658,6 +5784,7 @@ describe("Clinic Case Manager web app", () => {
         : { data: [phoneArchiveEvent], nextCursor: "archived-older-page" }));
       render(<App apiClient={makeArchiveApi({ auditForCase })} initialSession={adminSession} />);
       await openArchivedCase();
+      expect(await screen.findByText("1 shown, more available")).toBeInTheDocument();
       await userEvent.click(await screen.findByRole("button", { name: "Show older" }));
       expect(await screen.findByText("2 events")).toBeInTheDocument();
       expect(auditForCase.mock.calls).toEqual([[archivedCaseId, {}], [archivedCaseId, { cursor: "archived-older-page" }]]);
@@ -6356,6 +6483,18 @@ describe("Clinic Case Manager web app", () => {
     expect(within(liveSection).getByText("Fields: status, providerName")).toBeInTheDocument();
     expect(within(liveSection).getByText("SYN-CASE-101")).toBeInTheDocument();
     expect(within(liveSection).getByRole("button", { name: "Open case" })).toBeInTheDocument();
+  });
+
+  it("shows a pending iPhone review failure alongside an empty recorded conflicts list", async () => {
+    await openAuditSurface("conflicts", {
+      listPendingReviews: vi.fn().mockRejectedValue(new ApiError(503, { error: "unavailable" }))
+    });
+
+    const liveSection = await screen.findByRole("region", { name: "Live pending on iPhone" });
+    expect(within(liveSection).getByText("Could not load pending iPhone reviews.")).toBeInTheDocument();
+    const recordedSection = screen.getByRole("heading", { name: "Recorded conflicts" }).closest("section")!;
+    expect(within(recordedSection).getByText("No sync conflicts have been recorded by the backend.")).toBeInTheDocument();
+    expect(within(recordedSection).queryByText("Could not load pending iPhone reviews.")).not.toBeInTheDocument();
   });
 
   it("omits live pending section when pending reviews are null (feature off)", async () => {

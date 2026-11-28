@@ -49,6 +49,7 @@ export function SyncReviewPage({
   onShowOlder,
   cases,
   pendingReviews,
+  pendingReviewsError,
   onOpenCase
 }: {
   events: AuditEvent[];
@@ -57,6 +58,7 @@ export function SyncReviewPage({
   onShowOlder?: () => void;
   cases: CDLCaseSyncEnvelope[];
   pendingReviews?: PendingReviewProjection[] | null;
+  pendingReviewsError?: StaffFailure | null;
   onOpenCase: (id: string) => void;
 }) {
   const rows = events.map(parseConflict);
@@ -76,18 +78,19 @@ export function SyncReviewPage({
         </div>
       </header>
 
-      {pendingReviews !== null && pendingReviews !== undefined ? (
+      {pendingReviews || pendingReviewsError ? (
         <section className="content-band" aria-label="Live pending on iPhone">
           <div className="section-heading">
             <div>
               <h2>Live pending on iPhone</h2>
-              <span>{pendingReviews.length} {pendingReviews.length === 1 ? "device" : "devices"} with pending reviews</span>
+              {pendingReviews ? <span>{pendingReviews.length} {pendingReviews.length === 1 ? "device" : "devices"} with pending reviews</span> : null}
             </div>
             <Smartphone size={20} />
           </div>
-          {pendingReviews.length === 0 ? (
+          {pendingReviewsError ? <div className="activity-warning"><FailureMessage failure={pendingReviewsError} /></div> : null}
+          {pendingReviews?.length === 0 ? (
             <div className="empty-state">No pending reviews on any iPhone device.</div>
-          ) : (
+          ) : pendingReviews ? (
             <ul className="sync-review-list" aria-label="Live pending iPhone reviews">
               {pendingReviews.map((projection) => (
                 <li key={projection.deviceId} className="sync-review-item">
@@ -111,7 +114,7 @@ export function SyncReviewPage({
                 </li>
               ))}
             </ul>
-          )}
+          ) : null}
         </section>
       ) : null}
 

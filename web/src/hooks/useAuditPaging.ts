@@ -2,13 +2,13 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ApiError, type ApiClient } from "../api/client";
 import { staffFailure, type StaffFailure } from "../components/SupportReference";
 import type { AppRoute } from "../routes/routes";
-import type { AuditEvent, Session } from "../types";
+import type { AuditEvent, Role } from "../types";
 
 type AuditRoute = Extract<AppRoute, { name: "detail" | "edit" | "archived-detail" | "sync-review" }>;
 
 interface AuditState {
   route: AuditRoute;
-  session: Session;
+  role: Role;
   client: ApiClient;
   rows: AuditEvent[];
   nextCursor: string | null;
@@ -26,8 +26,8 @@ function pagingRejected(error: unknown): boolean {
 export function useAuditPaging(
   apiClient: ApiClient,
   route: AppRoute,
-  session: Session,
-  ownsAuditScope: (route: AuditRoute, session: Session) => boolean
+  role: Role,
+  getAuditRole: (route: AuditRoute) => Role | null
 ) {
   const [state, setState] = useState<AuditState | null>(null);
   const latest = useRef<AuditState | null>(null);
@@ -38,24 +38,23 @@ export function useAuditPaging(
       activeClient.current = null;
       latest.current = null;
     };
-  }, [apiClient, route, session]);
+  }, [apiClient, route, role]);
 
   const load = useCallback(async (
     target: AuditRoute,
-    owner: Session,
     { cursor, preserveOlder = false }: { cursor?: string; preserveOlder?: boolean } = {}
   ) => {
-    const ownsRequest = () => activeClient.current === apiClient && ownsAuditScope(target, owner);
-    if (!ownsRequest()) return;
+    const ownerRole = getAuditRole(target);
+    if (activeClient.current !== apiClient || ownerRole === null) return;
     const last = latest.current;
-    const previous = last?.route === target && last.session === owner ? last : null;
+    const previous = last?.route === target && last.role === ownerRole && last.client === apiClient ? last : null;
     if (cursor !== undefined && (previous?.nextCursor !== cursor || previous.loadingOlder)) return;
     if (preserveOlder && previous?.loadingOlder) return;
     const expanded = preserveOlder && previous?.requestedOlder ? previous : null;
 
     const started: AuditState = {
       route: target,
-      session: owner,
+      role: ownerRole,
       client: apiClient,
       rows: previous?.rows ?? [],
       nextCursor: cursor ?? expanded?.nextCursor ?? null,
@@ -68,7 +67,8 @@ export function useAuditPaging(
       setState(next);
     };
     commit(started);
-    const isCurrent = () => ownsRequest() && latest.current === started;
+    const isCurrent = () => activeClient.current === apiClient && latest.current === started &&
+      getAuditRole(target) === ownerRole;
     const conflicts = target.name === "sync-review";
     let restarted = false;
     try {
@@ -124,15 +124,15 @@ export function useAuditPaging(
         loadingOlder: false
       });
     }
-  }, [apiClient, ownsAuditScope]);
+  }, [apiClient, getAuditRole]);
 
-  const visible = state?.session === session && state.route === route && state.client === apiClient ? state : null;
+  const visible = state?.role === role && state.route === route && state.client === apiClient ? state : null;
   const cursor = visible?.nextCursor;
   return {
     rows: visible?.rows ?? [],
     error: visible?.error ?? null,
     loadingOlder: visible?.loadingOlder ?? false,
-    showOlder: visible && cursor != null ? () => void load(visible.route, session, { cursor }) : undefined,
+    showOlder: visible && cursor != null ? () => void load(visible.route, { cursor }) : undefined,
     load
   };
 }

@@ -208,7 +208,7 @@ export function ArchivedCaseDetailPage({
       <section className="content-band">
         <div className="section-heading">
           <h2>Sync / Activity</h2>
-          <span>{auditEvents.length} events</span>
+          <span>{onShowOlder ? `${auditEvents.length} shown, more available` : `${auditEvents.length} events`}</span>
         </div>
         <div className="sync-status-grid">
           <Field label="Sync version" value={item.sync.syncVersion} />

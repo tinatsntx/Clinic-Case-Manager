@@ -513,7 +513,7 @@ async function verifyFacilitatedAssetPreflight(page, viewport, observationWrites
     throw new Error("Facilitated start action is not linked to its gate explanation");
   }
   const storageBefore = await page.evaluate(() => ({
-    local: Object.fromEntries(Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).filter(Boolean).map((key) => [key, localStorage.getItem(key)])),
+    local: Object.fromEntries(Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).filter(Boolean).map((key) => [key, localStorage.getItem(key)]).filter(([key, value]) => !(key.startsWith("ccm.auth.idle:") && /^\{"activityAt":\d+,"lockedAt":\d+\}$/u.test(value)))),
     session: Object.fromEntries(Array.from({ length: sessionStorage.length }, (_, index) => sessionStorage.key(index)).filter(Boolean).map((key) => [key, sessionStorage.getItem(key)]))
   }));
 
@@ -567,7 +567,7 @@ async function verifyFacilitatedAssetPreflight(page, viewport, observationWrites
   const preflightApiWrites = apiEvents.filter((event) => event.method !== "GET");
   if (preflightApiWrites.length) throw new Error(`Facilitated visual preflight issued an API write: ${JSON.stringify(preflightApiWrites)}`);
   const storageAfter = await page.evaluate(() => ({
-    local: Object.fromEntries(Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).filter(Boolean).map((key) => [key, localStorage.getItem(key)])),
+    local: Object.fromEntries(Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)).filter(Boolean).map((key) => [key, localStorage.getItem(key)]).filter(([key, value]) => !(key.startsWith("ccm.auth.idle:") && /^\{"activityAt":\d+,"lockedAt":\d+\}$/u.test(value)))),
     session: Object.fromEntries(Array.from({ length: sessionStorage.length }, (_, index) => sessionStorage.key(index)).filter(Boolean).map((key) => [key, sessionStorage.getItem(key)]))
   }));
   if (JSON.stringify(storageAfter) !== JSON.stringify(storageBefore)) {

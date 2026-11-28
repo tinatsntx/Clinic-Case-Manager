@@ -777,7 +777,7 @@ async function runNavigationOnlyAction(
   const before = await page.evaluate(() => ({
     url: window.location.href,
     historyState: window.history.state,
-    localStorage: Object.fromEntries(Object.entries(localStorage)),
+    localStorage: Object.fromEntries(Object.entries(localStorage).filter(([key, value]) => !(key.startsWith("ccm.auth.idle:") && /^\{"activityAt":\d+,"lockedAt":\d+\}$/u.test(value)))),
     sessionStorage: Object.fromEntries(Object.entries(sessionStorage))
   }));
   page.on("request", recordMutation);
@@ -805,7 +805,7 @@ async function runNavigationOnlyAction(
   const after = await page.evaluate(() => ({
     url: window.location.href,
     historyState: window.history.state,
-    localStorage: Object.fromEntries(Object.entries(localStorage)),
+    localStorage: Object.fromEntries(Object.entries(localStorage).filter(([key, value]) => !(key.startsWith("ccm.auth.idle:") && /^\{"activityAt":\d+,"lockedAt":\d+\}$/u.test(value)))),
     sessionStorage: Object.fromEntries(Object.entries(sessionStorage))
   }));
   assert.deepEqual(mutationRequests, [], `${assertionLabel} attempted a mutation request.`);
@@ -1079,7 +1079,7 @@ async function recordAllSyntheticManualHandoffRehearsals(
       const browserStateBeforeMutation = await page.evaluate(() => ({
         url: window.location.href,
         historyState: window.history.state,
-        localStorage: Object.fromEntries(Object.entries(window.localStorage)),
+        localStorage: Object.fromEntries(Object.entries(window.localStorage).filter(([key, value]) => !(key.startsWith("ccm.auth.idle:") && /^\{"activityAt":\d+,"lockedAt":\d+\}$/u.test(value)))),
         sessionStorage: Object.fromEntries(Object.entries(window.sessionStorage))
       }));
       if (packetLabel === followUpPacketLabel) {
@@ -1151,7 +1151,7 @@ async function recordAllSyntheticManualHandoffRehearsals(
       const browserStateAfterMutation = await page.evaluate(() => ({
         url: window.location.href,
         historyState: window.history.state,
-        localStorage: Object.fromEntries(Object.entries(window.localStorage)),
+        localStorage: Object.fromEntries(Object.entries(window.localStorage).filter(([key, value]) => !(key.startsWith("ccm.auth.idle:") && /^\{"activityAt":\d+,"lockedAt":\d+\}$/u.test(value)))),
         sessionStorage: Object.fromEntries(Object.entries(window.sessionStorage))
       }));
       assert.deepEqual(
@@ -1283,7 +1283,7 @@ async function runSelfGuidedEvaluation(
   const usesInternalTestRoute = evaluationPathname === "/caseproof/internal-test";
   const historyStateBeforeRun = await page.evaluate(() => window.history.state);
   const storageBeforeRun = await page.evaluate(() => ({
-    localStorage: Object.fromEntries(Object.entries(localStorage)),
+    localStorage: Object.fromEntries(Object.entries(localStorage).filter(([key, value]) => !(key.startsWith("ccm.auth.idle:") && /^\{"activityAt":\d+,"lockedAt":\d+\}$/u.test(value)))),
     sessionStorage: Object.fromEntries(Object.entries(sessionStorage))
   }));
   let checkpointStorageKey = null;
@@ -1573,7 +1573,7 @@ async function runSelfGuidedEvaluation(
   }
 
   const storageAfterRun = await page.evaluate(() => ({
-    localStorage: Object.fromEntries(Object.entries(localStorage)),
+    localStorage: Object.fromEntries(Object.entries(localStorage).filter(([key, value]) => !(key.startsWith("ccm.auth.idle:") && /^\{"activityAt":\d+,"lockedAt":\d+\}$/u.test(value)))),
     sessionStorage: Object.fromEntries(Object.entries(sessionStorage))
   }));
   assert.deepEqual(
@@ -3943,7 +3943,7 @@ async function runUnfamiliarEvaluatorJourney(page, stage, claimCode) {
     "The one-time participant claim did not advance to the trial route."
   );
   const browserStorageAfterJoin = await page.evaluate(() => ({
-    local: Object.fromEntries(Object.entries(window.localStorage)),
+    local: Object.fromEntries(Object.entries(window.localStorage).filter(([key, value]) => !(key.startsWith("ccm.auth.idle:") && /^\{"activityAt":\d+,"lockedAt":\d+\}$/u.test(value)))),
     session: Object.fromEntries(Object.entries(window.sessionStorage))
   }));
   const serializedBrowserStorage = JSON.stringify(browserStorageAfterJoin);

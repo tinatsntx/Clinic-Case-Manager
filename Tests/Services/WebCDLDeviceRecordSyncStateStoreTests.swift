@@ -3,6 +3,22 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class WebCDLDeviceRecordSyncStateStoreTests: XCTestCase {
+    func testUnreadableSidecarLoadsAsEmptySoNothingIsPushed() throws {
+        let suite = "WebCDLDeviceRecordSyncStateStoreTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let backend = "https://clinic.example.test"
+        let account = "synthetic-operator"
+        let key = WebCDLSyncStateStore.storageKey(backendIdentifier: backend, accountIdentifier: account)
+            + ".deviceRecords.v1"
+        defaults.set(Data("not a sidecar".utf8), forKey: key)
+
+        let loaded = try WebCDLSyncStateStore(
+            defaults: defaults, backendIdentifier: backend, accountIdentifier: account
+        ).deviceRecordStore.load()
+        XCTAssertEqual(loaded, WebCDLDeviceRecordSyncState())
+    }
+
     func testReloadScopesByBackendAccountTypeAndStableID() throws {
         let suite = "WebCDLDeviceRecordSyncStateStoreTests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

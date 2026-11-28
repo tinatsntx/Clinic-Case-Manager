@@ -97,7 +97,10 @@ final class WebCDLDeviceRecordSyncStateStore {
 
     func load() throws -> WebCDLDeviceRecordSyncState {
         guard let data = defaults.data(forKey: key) else { return WebCDLDeviceRecordSyncState() }
-        return try JSONDecoder().decode(WebCDLDeviceRecordSyncState.self, from: data)
+        // An unreadable sidecar (corrupt, or written by a newer build) must not fail every sync.
+        // Starting empty is safe: no record has a known base, so nothing is pushed until a pull
+        // establishes one.
+        return (try? JSONDecoder().decode(WebCDLDeviceRecordSyncState.self, from: data)) ?? WebCDLDeviceRecordSyncState()
     }
 
     func save(_ state: WebCDLDeviceRecordSyncState) throws {

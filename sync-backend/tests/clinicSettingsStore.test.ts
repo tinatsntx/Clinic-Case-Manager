@@ -48,6 +48,34 @@ describe("clinic settings validation", () => {
       .toEqual({ [contactId]: longestName });
   });
 
+  it.each([
+    { "Night Guard": 5, nightguard: 6 },
+    { "Custom--Type": 10, "custom type": 11 },
+    { "": 5, Unspecified: 6 }
+  ])("rejects overrides that share a comparison key (%#)", (caseTypeOverrides) => {
+    const result = clinicSettingsSchema.safeParse({
+      ...rules, value: { ...rules.value, caseTypeOverrides }
+    });
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({ message: "Duplicate normalized case type." })
+    ]);
+  });
+
+  it.each(["夜間用", "---", "unspecified!"])("rejects an implicit unspecified override from %j", (key) => {
+    const result = clinicSettingsSchema.safeParse({
+      ...rules, value: { ...rules.value, caseTypeOverrides: { [key]: 5 } }
+    });
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({ message: "Only an empty or explicit unspecified key may normalize to unspecified." })
+    ]);
+  });
+
+  it.each(["", "   ", " Unspecified "])("normalizes a valid unspecified override from %j", (key) => {
+    expect(clinicSettingsSchema.parse({
+      ...rules, value: { ...rules.value, caseTypeOverrides: { [key]: 5 } }
+    }).value).toEqual({ ...rules.value, caseTypeOverrides: { unspecified: 5 } });
+  });
+
   it("normalizes doctor contact IDs to lowercase", () => {
     expect(clinicSettingsSchema.parse({ section: "pan_colors", value: { [contactId.toUpperCase()]: "Blue" } }))
       .toEqual({ section: "pan_colors", value: { [contactId]: "Blue" } });
@@ -71,8 +99,6 @@ describe("clinic settings validation", () => {
     { ...rules, value: { ...rules.value, defaultWorkdays: 1.5 } },
     { ...rules, value: { ...rules.value, caseTypeOverrides: { crown: 91 } } },
     { ...rules, value: { ...rules.value, caseTypeOverrides: { ["x".repeat(81)]: 10 } } },
-    { ...rules, value: { ...rules.value, caseTypeOverrides: { "Custom--Type": 10, "custom type": 11 } } },
-    { ...rules, value: { ...rules.value, caseTypeOverrides: { "---": 10, unspecified: 11 } } },
     { ...rules, value: { ...rules.value, caseTypeOverrides: JSON.parse('{"__proto__":10}') } },
     { ...rules, value: { ...rules.value, labOverrides: { "Fictional Lab": 10 } } },
     { section: "pan_colors", value: { "Fictional Doctor": "Blue" } },

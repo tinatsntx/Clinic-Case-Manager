@@ -14,15 +14,26 @@ const caseTypeOverrides = withoutPrototypeKey
   .pipe(z.record(z.string(), workdays))
   .refine((overrides) => Object.keys(overrides).length <= 200, "At most 200 case type overrides are allowed.")
   .transform((overrides, context) => {
-    const entries = Object.entries(overrides);
-    const normalized = new Map(entries.map(([key, days]) => [normalizedCaseTypeKey(key), days]));
-    if (normalized.size !== entries.length) {
-      context.issues.push({ code: "custom", input: overrides, message: "Duplicate normalized case type." });
-      return z.NEVER;
-    }
-    if ([...normalized.keys()].some((key) => key.length > 80)) {
-      context.issues.push({ code: "custom", input: overrides, message: "Normalized case type exceeds 80 characters." });
-      return z.NEVER;
+    const normalized = new Map<string, number>();
+    const comparisonKeys = new Set<string>();
+    for (const [rawKey, days] of Object.entries(overrides)) {
+      const key = normalizedCaseTypeKey(rawKey);
+      const explicitKey = rawKey.trim().toLowerCase();
+      if (key === "unspecified" && explicitKey !== "" && explicitKey !== "unspecified") {
+        context.issues.push({ code: "custom", input: overrides, message: "Only an empty or explicit unspecified key may normalize to unspecified." });
+        return z.NEVER;
+      }
+      if (key.length > 80) {
+        context.issues.push({ code: "custom", input: overrides, message: "Normalized case type exceeds 80 characters." });
+        return z.NEVER;
+      }
+      const comparisonKey = key.replaceAll(" ", "");
+      if (comparisonKeys.has(comparisonKey)) {
+        context.issues.push({ code: "custom", input: overrides, message: "Duplicate normalized case type." });
+        return z.NEVER;
+      }
+      comparisonKeys.add(comparisonKey);
+      normalized.set(key, days);
     }
     return Object.fromEntries(normalized);
   });

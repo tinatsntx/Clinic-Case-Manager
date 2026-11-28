@@ -80,7 +80,7 @@ A successful batch response includes `{upserted, accepted[], conflicts[], reject
 | `rejected` | Items with `stableId` and one of the reason codes below. |
 
 - `duplicate_stable_id` rejects the second and later occurrences of the same `stableId` within the batch, regardless of the first item's outcome.
-- `unknown_base_version` rejects a nonzero base for a missing row. The client must reconcile before retrying.
+- `unknown_base_version` rejects a nonzero base for a missing row, following the CDL push precedent in `cdlCaseSyncService.ts`. Under the integration-owner decision from the 2026-11-28 BE-04 round-2 review, reconcile by clearing the record's stored base and doing a full pull. Re-push at base 0 only if the server still has no row and there is nothing to review. Otherwise hold the record for review.
 
 The presence of the `accepted` key signals version-checked push capability. If it is missing, the phone treats the server as legacy, retains queued edits and stops pushing device records. Device-record push stays off until IP-08. New clients surface per-item conflicts for resolution.
 
@@ -387,42 +387,69 @@ Note: the recon agent classified `serviceContact`, `internalOwner`, `billingOwne
 
 ### Stage 2 Authority and Pull
 
-Doctor contacts are clinic-wide and server-authoritative under D6. Web admins edit `name`, `practice`, `phone` and `email`. Viewers and phones read them. The legacy iPhone push schema stays email-required and continues to use `doctorDisplayName` and `emailTo`. The gated legacy endpoint applies the version checks above when enabled and surfaces per-item conflicts.
+Doctor contacts are clinic-wide and server-authoritative under D6. Web admins edit `name`, `practice`, `phone` and `email`.
+
+**Integration-owner decisions (2026-11-28, BE-04 round-2 review).** `GET /v1/sync/doctor-contacts` keeps returning legacy envelopes to existing phones and web readers. The authoritative Stage 2 feed is `GET /v1/doctor-contacts`, available to any signed-in role and supporting `since` and `cursor`. BE-10 implements the authoritative feed and admin writes.
+
+The legacy iPhone push schema stays email-required and continues to use `doctorDisplayName` and `emailTo`. A contact without an email appears in the legacy read envelope with `emailTo: ""`. Older phone builds can store these contacts locally and skip them when building a push. The gated legacy push applies the version checks above when enabled and surfaces per-item conflicts.
 
 #### Authoritative contact schema and admin PUT body
 
-Both objects are strict and reject unknown fields. The authoritative read shape is a flat object. Admin PUT takes the four editable fields directly in the body, with the UUID from the path.
+Both objects are strict and reject unknown fields. The authoritative objects use lower camel case, including `emailCc`. The read shape is a flat object. Admin PUT takes the four editable fields directly in the body, with the UUID from the path.
 
 | Field | Authoritative read | Admin PUT body |
 |---|---|---|
 | `id` | Required doctor contact UUID | — |
-| `name` | Required trimmed string, 1–120 characters | Same |
+| `name` | Required trimmed string, 1–160 characters | Same |
 | `practice` | Optional, nullable trimmed string, at most 120 characters | Same |
 | `phone` | Optional, nullable trimmed string, at most 40 characters | Same |
 | `email` | Optional, nullable trimmed string, at most 200 characters and a valid email address when present and non-null | Same |
+| `emailCc` | Optional list of trimmed email addresses, each 1–200 characters and valid under the legacy email format | Server-preserved |
+| `sendDailyReport` | Optional boolean | Server-preserved |
+| `preferredTimezone` | Optional trimmed IANA time zone identifier, 1–80 characters, with the legacy slash-delimited format | Server-preserved |
 | `syncVersion` | Required positive integer assigned by the server | — |
 | `createdAt` | Required UTC ISO 8601 timestamp | — |
 | `updatedAt` | Required UTC ISO 8601 timestamp | — |
 
-PUT replaces the editable fields. Omission or null clears an optional field.
+The 160-character name bound matches legacy `doctorDisplayName` and CDL `providerName`. PUT replaces the editable fields. Omission or null clears an optional editable field. The server preserves the report fields on admin update, delete and restore. A populated legacy `emailCC` maps to a one-entry `emailCc` list. The legacy read projects the first entry into `emailCC`, or null when the list is empty or absent. BE-08–10 must preserve other entries when applying an accepted legacy push's scalar CC change and verify that existing report fields round-trip.
 
 #### Admin create, update and delete
 
-- Create with `PUT /v1/doctor-contacts/:id` and `If-Match: "0"` on a new UUID.
-- Update with the same PUT and a quoted `If-Match` containing the last observed version.
-- Remove with `DELETE /v1/doctor-contacts/:id` and the same version precondition. A successful delete writes a tombstone with `deletedAt`.
-- A stale version returns 409. A successful write advances the server version and its audit records field names only. BE-08's audit superset adds `doctor_contact_web_create`, `doctor_contact_web_update` and `doctor_contact_web_delete`.
+Both `PUT /v1/doctor-contacts/:id` and `DELETE /v1/doctor-contacts/:id` require an admin and an `If-Match` header with a quoted version. The path ID is a UUID. Version 0 is the create precondition for PUT. The ETag on a successful PUT is the new version in quotes.
+
+| Method | Condition | Status | Response | Audit action |
+|---|---|---|---|---|
+| PUT or DELETE | Non-admin signed-in role | 403 | Forbidden | — |
+| PUT or DELETE | Writes paused | 503 | `{ "error": "writes_paused" }` | — |
+| PUT or DELETE | Missing `If-Match` | 428 | `{ "error": "precondition_required" }` | — |
+| PUT or DELETE | Malformed `If-Match` | 400 | Invalid precondition | — |
+| PUT | `If-Match: "0"` on a new ID | 201 | Item and version ETag | `doctor_contact_web_create` |
+| PUT or DELETE | `If-Match: "0"` on an existing live ID | 409 | `{ "error": "version_conflict", "currentVersion": <version>, "deleted": false }` | — |
+| PUT or DELETE | `If-Match: "0"` on a tombstone | 409 | `{ "error": "version_conflict", "currentVersion": <version>, "deleted": true }` | — |
+| PUT | Matching live version | 200 | Updated item and version ETag | `doctor_contact_web_update` |
+| PUT | Matching tombstone version | 200 | Restored item and new version ETag | `doctor_contact_web_update` |
+| PUT or DELETE | Stale version | 409 | `{ "error": "version_conflict", "currentVersion": <version>, "deleted": <boolean> }` | — |
+| PUT or DELETE | Nonzero `If-Match` on an unknown ID | 404 | `{ "error": "not_found" }` | — |
+| DELETE | `If-Match: "0"` on an unknown ID | 404 | `{ "error": "not_found" }` | — |
+| DELETE | Matching live version | 200 | New tombstone with `deletedAt` | `doctor_contact_web_delete` |
+| DELETE | Matching tombstone version | 200 | Existing tombstone (idempotent) | — |
+
+Restoring a deleted contact counts as an update. Mutations advance the version and commit atomically with their audit event. A repeated DELETE with the current tombstone version returns that tombstone without a second mutation or audit event. BE-08's audit superset adds `doctor_contact_web_create`, `doctor_contact_web_update` and `doctor_contact_web_delete`. Audit records field names only.
 
 #### Contact feed and iPhone reconciliation
 
-- `GET /v1/sync/doctor-contacts` without `since` returns an authoritative snapshot of live contacts in `doctorContacts`, paged at up to 200 with `nextCursor`. The snapshot omits tombstones. While `hasMore` is true, pass `nextCursor` as `cursor` to continue the same snapshot.
-- `GET /v1/sync/doctor-contacts?since=<cursor>` returns changes in `doctorContacts` and tombstones in `tombstones`. Each tombstone carries only `stableId`, server `syncVersion` and `deletedAt`. Follow `hasMore` using `nextCursor` as `since` for the next delta page. Save the final `nextCursor` from either mode as the next incremental `since` checkpoint after applying the feed.
-- A stale or invalid cursor returns HTTP 410 `{ "error": "cursor_reset" }`. The phone clears that cursor and starts a new snapshot.
-- After applying every snapshot page, the phone removes server-sourced contacts missing from the snapshot. It holds missing contacts with unsent local edits for review. Phone-only contacts stay local until an admin creates them on the server.
+- Start an authoritative snapshot of live contacts with `GET /v1/doctor-contacts` and no paging parameters. The server captures a high-water mark on the first page. The snapshot reflects the live set at that mark, and every snapshot continuation cursor carries the same mark.
+- Start a delta with `GET /v1/doctor-contacts?since=<checkpoint>`. Delta results carry changed live contacts in `doctorContacts` and deletions in `tombstones`. Each tombstone carries only `stableId`, server `syncVersion` and `deletedAt`.
+- Both modes return `{ doctorContacts, tombstones, hasMore, nextCursor }`. Pages contain up to 200 entries total in stable order by contact ID. The `tombstones` array is always present and is empty in snapshots.
+- While `hasMore` is true, pass `nextCursor` as `cursor` to continue the same snapshot or delta. When `hasMore` is false, save `nextCursor` as the checkpoint for the next `since` read after applying the feed. The final snapshot checkpoint is the high-water mark captured on the first page. Changes made during snapshot paging are returned on the first delta read after the snapshot. Clients apply feed entries idempotently by ID and version.
+- `cursor` and `since` are mutually exclusive. Sending both returns HTTP 400. A stale or invalid `cursor` or `since` returns HTTP 410 `{ "error": "cursor_reset" }`. The phone clears its saved cursor or checkpoint and starts a new snapshot.
+- Server-sourced means the contact appeared in any server read or was accepted by a push. Once the phone has applied the complete snapshot, it removes server-sourced contacts missing from the snapshot. It also applies removals from delta tombstones. In both cases, if a contact has unsent local edits, the phone retains it and holds it for review.
+- A phone-only contact has never been server-sourced. If a snapshot or delta contains a contact with the same name comparison key, using the [turnaround normalization and comparison rule](clinic-settings-sync-contract.md#turnaround-override-keys) on both names, the phone links the contact by adopting the server ID. It retains its local pan color only if the server has no color for that ID. It marks the linked contact for review if other fields differ. If no name matches, the contact stays local.
+- Automatic linking requires one local contact and one server contact for the key. An implicit `unspecified` fallback is ineligible for name linking, since different names can normalize to that fallback. Keep the local ID and hold a potential match for review when the match is ambiguous or relies on that fallback.
 
 ### Why It Matters For Fallback
 
-DoctorContact email addresses (`emailTo`, `emailCC`) are the `To:` and `CC:` values for doctor daily report emails. Today the web Email buttons for doctor report delivery have an empty `To:` field because those addresses live only on the iPhone. Syncing the DoctorContact projection closes that gap: the web can pre-fill the `To:` field from the synced email, eliminating manual re-entry. This is the highest-value record type for an immediate first web-sync slice because the gap is visible to every user who clicks Email on the web app.
+The web uses the legacy `emailTo` and `emailCC` fields to prefill recipients for doctor daily reports. It uses `sendDailyReport` to determine whether report delivery is active.
 
 ### Record Type
 
@@ -434,7 +461,7 @@ DoctorContact email addresses (`emailTo`, `emailCC`) are the `To:` and `CC:` val
 |---|---|---|---:|---|---|
 | `id` | `id` | UUID string | yes | row identity | Must match `sync.stableId`. |
 | `name` | `doctorDisplayName` | string | yes | join key to case provider names; mailto prefill lookup | Trim; min 1; max 160 chars (same bound as the CDL row `providerName`). Amended 2026-06-10: provider display names already sync to the backend on every CDL case row (`record.providerName`) and render on the web Doctors page, so projecting the same display name here adds no new exposure class and is required to join a contact to a provider for `To:` prefill. |
-| `emailTo` | `emailTo` | string | yes | `To:` prefill for report email | Primary recipient. Trim; max 200 chars. Validated as email format. |
+| `emailTo` | `emailTo` | string | yes | `To:` prefill for report email | Primary recipient. Trim; max 200 chars. A valid email is required on push. A read can return the empty string. |
 | `emailCC` | `emailCC` | string/null | no | `CC:` prefill for report email | Optional second recipient. Trim; max 200 chars. Validated as email format when present. |
 | `sendDailyReport` | `sendDailyReport` | boolean | yes | active/paused display | Controls whether the contact appears in active delivery lists. |
 | `preferredTimezone` | `preferredTimezone` | string/null | no | report scheduling | IANA timezone identifier, e.g. `America/Chicago`. Validated against known identifiers. Max 80 chars. |
@@ -481,7 +508,7 @@ Note on recon correction and 2026-06-10 amendment: the recon agent classified `n
 }
 ```
 
-### Validation Rules
+### Legacy Push Validation Rules
 
 - Reject `recordType` values other than `doctorContact`.
 - `emailTo` must be a non-empty trimmed string matching a basic email format; max 200 chars.

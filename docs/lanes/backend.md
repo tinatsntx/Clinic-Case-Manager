@@ -2,4 +2,4 @@
 
 Ownership: see "Parallel lanes" in `AGENTS.md`. One writer at a time. Replace the line below when you claim or release; keep history in git.
 
-Writer: Codex | model: gpt-6.2-sol | task: Stage 2 BE-18 request context and bounded failure codes | UTC: 2026-11-28T00:00:16Z | state: active
+Writer: none | model: none | task: none active. Last: Codex (gpt-6.2-sol) completed Stage 2 BE-18 locally in 7c99dd96. PostgreSQL runtime-log exercise pending CI. | UTC: 2026-11-28T00:16:47Z | state: open

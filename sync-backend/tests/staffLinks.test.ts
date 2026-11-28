@@ -48,6 +48,11 @@ describe("staff link routes", () => {
         { action: "staff_link_deactivate", changedFields: ["active"] },
         { action: "staff_link_update", changedFields: ["active"] }
       ]));
+    const deactivations = async () =>
+      (await store.listAuditEvents()).filter(({ action }) => action === "staff_link_deactivate").length;
+    const before = await deactivations();
+    expect((await put("fictional-created-inactive", '"0"', { ...emptyLink, active: false })).statusCode).toBe(201);
+    expect(await deactivations()).toBe(before + 1);
   });
 
   it.each(["viewer", "operator"])("refuses %s on both routes", async (role) => {

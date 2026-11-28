@@ -62,7 +62,8 @@ export function nextStaffLink(loginKey: string, edit: StaffLinkEdit, actor: Acto
   if (current?.active !== edit.active) changedFields.push("active");
   const audit: AuditEvent = {
     id: randomUUID(), actorId: actor.id, role: actor.role,
-    action: !current ? "staff_link_create" : current.active && !edit.active ? "staff_link_deactivate" : "staff_link_update",
+    // A login with no link counts as active, so creating an inactive link is a deactivation.
+    action: (current?.active ?? true) && !edit.active ? "staff_link_deactivate" : !current ? "staff_link_create" : "staff_link_update",
     recordId: item.id, sourceClient: "web", timestamp: item.updatedAt, changedFields
   };
   return { item, audit, status: current ? "updated" as const : "created" as const };

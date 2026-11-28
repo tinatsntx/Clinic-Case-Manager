@@ -114,7 +114,8 @@ describe.skipIf(!databaseUrl)("PostgreSQL clinic staff links", () => {
     const { rows } = await pool.query(`
       SELECT a.action, a.changed_fields FROM audit_events a JOIN clinic_staff_links l ON l.id = a.record_id
       WHERE l.login_key = $1`, [key]);
-    expect(rows).toEqual([{ action: "staff_link_create", changed_fields: ["active"] }]);
+    const action = winner.json().active ? "staff_link_create" : "staff_link_deactivate";
+    expect(rows).toEqual([{ action, changed_fields: ["active"] }]);
   });
 
   it("keeps an admin active when two admins try to deactivate each other", async () => {

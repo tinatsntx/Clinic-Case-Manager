@@ -423,8 +423,11 @@ final class LabSettingsService: ObservableObject {
         let oldKey = DoctorDailyReportService.doctorIdentityKey(oldName)
         guard oldKey != DoctorDailyReportService.doctorIdentityKey(newName),
               let color = panColor(forDoctorName: oldName),
+              // A contact pending clinic removal still counts: "Keep on phone" leaves it relying on
+              // this name mapping (hidden meanwhile by effectivePanColors), as the removeFromPhone
+              // orphan check already assumes.
               !contacts.contains(where: {
-                  !$0.isPendingClinicRemoval && DoctorDailyReportService.doctorIdentityKey($0.name) == oldKey
+                  DoctorDailyReportService.doctorIdentityKey($0.name) == oldKey
               }) else { return }
 
         setPanColor("", forDoctorName: oldName)

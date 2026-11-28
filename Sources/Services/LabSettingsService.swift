@@ -392,22 +392,46 @@ final class LabSettingsService: ObservableObject {
     @discardableResult
     @MainActor
     func setLocalPanColor(
-        _ color: String, for doctor: DoctorContact, clinic: ClinicSettingsCache = .shared, in context: ModelContext
+        _ color: String, for doctor: DoctorContact, previousDoctorName: String? = nil,
+        clinic: ClinicSettingsCache = .shared, in context: ModelContext
     ) throws -> Bool {
         guard !doctor.isPendingClinicRemoval, !clinic.managesPanColor(doctor) else { return false }
-        if clinic.manages(doctor) {
+        let previousColor = doctor.linkedLocalPanColor
+        if doctor.clinicAuthorityScope == clinic.scope {
             let trimmedColor = LabDoctorPanColorMapping.trimmedDisplayValue(color)
-            let previousColor = doctor.linkedLocalPanColor
             doctor.linkedLocalPanColor = trimmedColor.isEmpty ? nil : trimmedColor
-            do {
-                try context.save()
-            } catch {
-                doctor.linkedLocalPanColor = previousColor
-                throw error
-            }
+        }
+        do {
+            if context.hasChanges { try context.save() }
+        } catch {
+            doctor.linkedLocalPanColor = previousColor
+            throw error
+        }
+        try clinic.clearPriorPanColorAssignment(for: doctor.id)
+
+        if let previousDoctorName,
+           DoctorDailyReportService.doctorIdentityKey(previousDoctorName) !=
+            DoctorDailyReportService.doctorIdentityKey(doctor.name) {
+            setPanColor("", forDoctorName: previousDoctorName)
         }
         setPanColor(color, forDoctorName: doctor.name)
         return true
+    }
+
+    @MainActor
+    func movePanColorMapping(from oldName: String, to newName: String, alongside contacts: [DoctorContact]) {
+        let oldKey = DoctorDailyReportService.doctorIdentityKey(oldName)
+        guard oldKey != DoctorDailyReportService.doctorIdentityKey(newName),
+              let color = panColor(forDoctorName: oldName),
+              !contacts.contains(where: {
+                  !$0.isPendingClinicRemoval && DoctorDailyReportService.doctorIdentityKey($0.name) == oldKey
+              }) else { return }
+
+        setPanColor("", forDoctorName: oldName)
+        if panColor(forDoctorName: newName) == nil {
+            setPanColor(color, forDoctorName: newName)
+        }
+        saveDoctorPanColorMappings()
     }
 
     func panColor(forDoctorName doctorName: String) -> String? {
@@ -470,6 +494,10 @@ final class LabSettingsService: ObservableObject {
         if let data = try? JSONEncoder().encode(taskCatalog) {
             UserDefaults.standard.set(data, forKey: Keys.taskCatalog)
         }
+        saveDoctorPanColorMappings()
+    }
+
+    private func saveDoctorPanColorMappings() {
         if let data = try? JSONEncoder().encode(doctorPanColorMappings) {
             UserDefaults.standard.set(data, forKey: Keys.doctorPanColorMappings)
         }

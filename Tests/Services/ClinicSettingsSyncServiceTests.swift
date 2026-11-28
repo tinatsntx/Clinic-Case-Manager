@@ -541,6 +541,129 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         XCTAssertEqual(lab.effectivePanColors(for: contacts, clinic: clinic).map(\.panColorName), ["Green Pearl"])
     }
 
+    func testLocalPanColorsSurviveBothEndpointsReturning404() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let a = item(alpha, name: "Synthetic Alpha", version: 1)
+        let b = item(beta, name: "Synthetic Beta", version: 1)
+        let assigned = #"{"\#(beta.uuidString)":"Green Pearl"}"#
+        let http = FakeWebCDLSyncHTTPClient(responses: [
+            (200, settingsJSON(colors: assigned)), page("initial", items: [a, b]), page("before-outage"),
+            (404, "{}"), (404, "{}"),
+            (200, settingsJSON(colors: "{}")), page("restored", items: [a, b]), page("restored-delta"),
+            (200, settingsJSON(colors: assigned)), page("reassigned")
+        ])
+        let lab = LabSettingsService.shared
+        let originalMappings = lab.doctorPanColorMappings
+        defer { lab.doctorPanColorMappings = originalMappings }
+        lab.doctorPanColorMappings = []
+
+        await fixture.refresh(http)
+        let clinic = ClinicSettingsCache(currentStore: { fixture.store })
+        let contacts = try fixture.contacts()
+        let unassigned = try XCTUnwrap(contacts.first { $0.id == alpha })
+        let formerlyAssigned = try XCTUnwrap(contacts.first { $0.id == beta })
+        unassigned.linkedLocalPanColor = "Purple"
+        formerlyAssigned.linkedLocalPanColor = "Yellow"
+        lab.setPanColor("Purple", forDoctorName: unassigned.name)
+        lab.setPanColor("Yellow", forDoctorName: formerlyAssigned.name)
+        try fixture.context.save()
+        XCTAssertEqual(lab.panColor(for: formerlyAssigned, clinic: clinic), "Green Pearl")
+        XCTAssertEqual(clinic.state.panColorAssignedIDs, Set([beta]))
+
+        await fixture.refresh(http)
+        clinic.reload()
+        XCTAssertNil(clinic.state.settings)
+        XCTAssertFalse(clinic.manages(unassigned))
+        XCTAssertFalse(clinic.manages(formerlyAssigned))
+        XCTAssertTrue(try lab.setLocalPanColor("Blue Pearl", for: unassigned, clinic: clinic, in: fixture.context))
+
+        // The full editor saves contact fields and the pan color together when the contact feed is off.
+        let oldName = formerlyAssigned.name
+        formerlyAssigned.name = "Synthetic Beta Phone"
+        formerlyAssigned.phone = "555-0100"
+        XCTAssertTrue(try lab.setLocalPanColor(
+            "Red", for: formerlyAssigned, previousDoctorName: oldName, clinic: clinic, in: fixture.context
+        ))
+        XCTAssertNil(lab.panColor(forDoctorName: oldName))
+        XCTAssertEqual(lab.panColor(forDoctorName: formerlyAssigned.name), "Red")
+        let savedContext = ModelContext(fixture.container)
+        let saved = try savedContext.fetch(FetchDescriptor<DoctorContact>())
+        XCTAssertEqual(saved.first { $0.id == alpha }?.linkedLocalPanColor, "Blue Pearl")
+        XCTAssertEqual(saved.first { $0.id == beta }?.linkedLocalPanColor, "Red")
+        XCTAssertEqual(saved.first { $0.id == beta }?.phone, "555-0100")
+        XCTAssertFalse(fixture.store.loadClinicState().panColorAssignedIDs?.contains(beta) ?? false)
+
+        await fixture.refresh(http)
+        clinic.reload()
+        XCTAssertTrue(clinic.managesPanColor(unassigned))
+        XCTAssertTrue(clinic.managesPanColor(formerlyAssigned))
+        XCTAssertEqual(lab.panColor(for: unassigned, clinic: clinic), "Blue Pearl")
+        XCTAssertEqual(lab.panColor(for: formerlyAssigned, clinic: clinic), "Red")
+        XCTAssertEqual(Set(lab.effectivePanColors(for: contacts, clinic: clinic).map(\.panColorName)), ["Blue Pearl", "Red"])
+        XCTAssertEqual(formerlyAssigned.phone, "555-0100")
+
+        await fixture.refresh(http)
+        clinic.reload()
+        XCTAssertEqual(lab.panColor(for: formerlyAssigned, clinic: clinic), "Green Pearl")
+        XCTAssertEqual(queries(http), [nil, "since=initial", "since=before-outage", nil, "since=restored", "since=restored-delta"])
+    }
+
+    func testClinicRenameMovesOldMappingUnderManagedName() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let oldName = "Synthetic Former Name"
+        let newName = "Synthetic Updated Name"
+        let a = item(alpha, name: oldName, version: 1)
+        let renamed = item(alpha, name: newName, version: 2)
+        let assigned = #"{"\#(alpha.uuidString)":"Green Pearl"}"#
+        let settings = settingsJSON(colors: assigned)
+        let http = FakeWebCDLSyncHTTPClient(responses: [
+            (200, settings), page("snapshot", items: [a]), page("delta"),
+            (200, settings), page("renamed", items: [renamed]),
+            (404, "{}"), (404, "{}")
+        ])
+        let lab = LabSettingsService.shared
+        let originalMappings = lab.doctorPanColorMappings
+        let mappingKey = "LabDoctorPanColorMappings"
+        let originalStoredMappings = UserDefaults.standard.data(forKey: mappingKey)
+        defer {
+            lab.doctorPanColorMappings = originalMappings
+            UserDefaults.standard.set(originalStoredMappings, forKey: mappingKey)
+        }
+        lab.doctorPanColorMappings = [LabDoctorPanColorMapping(doctorName: oldName, panColorName: "Red")]
+
+        await fixture.refresh(http)
+        let clinic = ClinicSettingsCache(currentStore: { fixture.store })
+        let initial = try fixture.contacts()
+        XCTAssertEqual(lab.effectivePanColors(for: initial, clinic: clinic).map(\.panColorName), ["Green Pearl"])
+
+        await fixture.refresh(http)
+        clinic.reload()
+        let contacts = try fixture.contacts()
+        XCTAssertEqual(contacts.map(\.id), [alpha])
+        XCTAssertEqual(contacts.map(\.name), [newName])
+        XCTAssertEqual(contacts.first?.clinicAuthorityVersion, 2)
+        XCTAssertEqual(
+            try fixture.store.deviceRecordStore.load()[.doctorContact, alpha.uuidString]?.acceptedBaseline?.syncVersion, 2
+        )
+        XCTAssertNil(lab.panColor(forDoctorName: oldName))
+        XCTAssertEqual(lab.panColor(forDoctorName: newName), "Red")
+        let stored = try XCTUnwrap(UserDefaults.standard.data(forKey: mappingKey))
+        let storedMappings = try JSONDecoder().decode([LabDoctorPanColorMapping].self, from: stored)
+        XCTAssertEqual(storedMappings.map(\.doctorName), [newName])
+        let effective = lab.effectivePanColors(for: contacts, clinic: clinic)
+        XCTAssertEqual(effective.map(\.doctorName), [newName])
+        XCTAssertEqual(effective.map(\.panColorName), ["Green Pearl"])
+
+        await fixture.refresh(http)
+        clinic.reload()
+        let offline = lab.effectivePanColors(for: contacts, clinic: clinic)
+        XCTAssertEqual(offline.map(\.doctorName), [newName])
+        XCTAssertEqual(offline.map(\.panColorName), ["Red"])
+        XCTAssertEqual(queries(http), [nil, "since=snapshot", "since=delta", "since=renamed"])
+    }
+
     func testEffectivePanColorsHidesStaleMappingForManagedContactWithoutColor() throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }

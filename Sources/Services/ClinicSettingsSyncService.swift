@@ -155,6 +155,17 @@ final class ClinicSettingsCache: ObservableObject {
             state.panColorAssignedIDs?.contains(doctor.id) == true
     }
 
+    func clearPriorPanColorAssignment(for id: UUID) throws {
+        let store = currentStore()
+        guard store.isCurrentClinicScope, store.clinicScope == scope else { return }
+        let saved = store.loadClinicState()
+        guard saved.settings?.panColors[id] == nil,
+              saved.panColorAssignedIDs?.contains(id) == true else { return }
+        // A phone edit supersedes a removed assignment until the clinic assigns a color again.
+        try store.updateClinicState { _ = $0.panColorAssignedIDs?.remove(id) }
+        reload()
+    }
+
     func canEditContact(_ doctor: DoctorContact) -> Bool {
         !doctor.isPendingClinicRemoval && (!manages(doctor) || !managesPanColor(doctor))
     }
@@ -246,6 +257,7 @@ enum ClinicSettingsSyncService {
         let stableId = doctor.id.uuidString.lowercased()
         var resolvedEntry: WebCDLDeviceRecordSyncState.Entry?
         var orphanedPanColorName: String? = nil
+        var panColorRename: (oldName: String, otherContacts: [DoctorContact])?
         switch choice {
         case .useClinicValues:
             guard clinic.canUseClinicValues(doctor), let data = doctor.clinicAuthorityValues else { return }
@@ -259,6 +271,10 @@ enum ClinicSettingsSyncService {
                 serverSyncVersion: item.syncVersion,
                 acceptedBaseline: .init(syncVersion: item.syncVersion, fingerprint: fingerprint)
             )
+            if item.name != doctor.name {
+                let others = try context.fetch(FetchDescriptor<DoctorContact>()).filter { $0.id != doctor.id }
+                panColorRename = (doctor.name, others)
+            }
             item.apply(to: doctor)
             doctor.clinicReviewReason = nil
         case .removeFromPhone:
@@ -289,6 +305,11 @@ enum ClinicSettingsSyncService {
             throw error
         }
 
+        if let rename = panColorRename {
+            LabSettingsService.shared.movePanColorMapping(
+                from: rename.oldName, to: doctor.name, alongside: rename.otherContacts
+            )
+        }
         if let sidecar {
             var state = try sidecar.load()
             state[.doctorContact, stableId] = resolvedEntry
@@ -496,6 +517,7 @@ private struct ClinicDoctorContactReconciler {
         // Persist any unrelated pending work before the reconciliation transaction.
         if context.hasChanges { try context.save() }
         let existing = try context.fetch(FetchDescriptor<DoctorContact>())
+        let previousNames = existing.filter { $0.clinicAuthorityScope == scope }.map { ($0.id, $0.name) }
         var contacts = Dictionary(existing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var deviceRecords = try sidecar.load()
         do {
@@ -544,6 +566,11 @@ private struct ClinicDoctorContactReconciler {
         } catch {
             context.rollback()
             throw error
+        }
+        let reconciled = Array(contacts.values)
+        for (id, oldName) in previousNames {
+            guard let doctor = contacts[id], !doctor.isPendingClinicRemoval, doctor.name != oldName else { continue }
+            LabSettingsService.shared.movePanColorMapping(from: oldName, to: doctor.name, alongside: reconciled)
         }
         try sidecar.save(deviceRecords)
     }

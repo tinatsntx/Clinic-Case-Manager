@@ -141,7 +141,9 @@ struct DoctorContactEditorSheet: View {
         }
 
         let originalDoctorName = doctor?.name
+        let savedDoctor: DoctorContact
         if let doctor {
+            savedDoctor = doctor
             doctor.name = trimmedName
             doctor.emailTo = trimmedTo.isEmpty ? "" : toList.joined(separator: ",")
             doctor.emailCC = normalizedCC.isEmpty ? nil : normalizedCC
@@ -150,7 +152,7 @@ struct DoctorContactEditorSheet: View {
             doctor.preferredTimezone = tz.isEmpty ? "America/Chicago" : tz
             doctor.updatedAt = .now
         } else {
-            let created = DoctorContact(
+            savedDoctor = DoctorContact(
                 name: trimmedName,
                 emailTo: trimmedTo.isEmpty ? "" : toList.joined(separator: ","),
                 emailCC: normalizedCC.isEmpty ? nil : normalizedCC,
@@ -158,16 +160,18 @@ struct DoctorContactEditorSheet: View {
                 sendDailyReport: sendDailyReport,
                 preferredTimezone: tz.isEmpty ? "America/Chicago" : tz
             )
-            modelContext.insert(created)
+            modelContext.insert(savedDoctor)
         }
 
         do {
-            try modelContext.save()
-            if !isClinicPanColor, let originalDoctorName,
-               DoctorDailyReportService.doctorIdentityKey(originalDoctorName) != DoctorDailyReportService.doctorIdentityKey(trimmedName) {
-                labSettings.setPanColor("", forDoctorName: originalDoctorName)
+            if isClinicPanColor {
+                try modelContext.save()
+            } else {
+                guard try labSettings.setLocalPanColor(
+                    casePanColor, for: savedDoctor, previousDoctorName: originalDoctorName,
+                    clinic: clinicSettings, in: modelContext
+                ) else { return }
             }
-            if !isClinicPanColor { labSettings.setPanColor(casePanColor, forDoctorName: trimmedName) }
             labSettings.saveSettings()
             onSaved?()
             dismiss()

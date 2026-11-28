@@ -7,8 +7,7 @@ import { fieldLabel, sourceLabel } from "../domain/caseActivityLabels";
 import type { AuditEvent, CDLCaseSyncEnvelope, ConflictResponse } from "../types";
 import { formatDisplayDate } from "../utils/dateFormat";
 import { FailureMessage, SupportReference, type SupportDetails, type StaffFailure } from "../components/SupportReference";
-
-export type ArchivedCasesLoadStatus = "loading" | "loaded" | "failed";
+import type { ArchivedCasesLoadStatus } from "../hooks/useArchivedCases";
 
 function formatDate(value: string | null): string {
   return formatDisplayDate(value, {
@@ -36,17 +35,19 @@ export function ArchivedCasesPage({
   status,
   loadSupport,
   onOpenCase,
+  onShowOlder,
   onRetry
 }: {
   cases: CDLCaseSyncEnvelope[];
   status: ArchivedCasesLoadStatus;
   loadSupport?: SupportDetails;
   onOpenCase: (id: string) => void;
+  onShowOlder?: () => void;
   onRetry: () => void;
 }) {
   const { canArchive } = useAuth();
   if (!canArchive) return <AdminOnly />;
-  const sorted = [...cases].sort((a, b) => (b.sync.deletedAt ?? "").localeCompare(a.sync.deletedAt ?? ""));
+
   return (
     <div className="page-stack">
       <header className="page-header">
@@ -58,19 +59,21 @@ export function ArchivedCasesPage({
       <section className="content-band" aria-label="Archived cases">
         <div className="section-heading">
           <h2><Archive size={18} /> Archived</h2>
-          <span>{status === "loaded" ? `${sorted.length} cases` : null}</span>
+          <span>{cases.length > 0 ? `${cases.length} ${onShowOlder ? "shown, more available" : "cases"}` : null}</span>
         </div>
-        {status === "loading" ? <div className="empty-state">Loading archived cases...</div> : null}
+        {status === "loading" && cases.length === 0 ? <div className="empty-state">Loading archived cases...</div> : null}
+        {status === "unavailable" ? <div className="empty-state">Archived cases are unavailable on this backend.</div> : null}
         {status === "failed" ? (
           <div className="activity-warning" role="alert">
-            Could not load archived cases.<SupportReference details={loadSupport} />{" "}
-            <button type="button" onClick={onRetry}><RefreshCw size={16} /> Retry</button>
+            {onShowOlder ? "Could not load older archived cases." : "Could not load archived cases."}
+            <SupportReference details={loadSupport} />{" "}
+            {!onShowOlder ? <button type="button" onClick={onRetry}><RefreshCw size={16} /> Retry</button> : null}
           </div>
         ) : null}
-        {status === "loaded" && !sorted.length ? <div className="empty-state">No archived cases.</div> : null}
-        {status === "loaded" && sorted.length ? (
+        {status === "loaded" && !cases.length ? <div className="empty-state">No archived cases.</div> : null}
+        {cases.length > 0 ? (
           <div className="audit-list activity-list">
-            {sorted.map((item) => (
+            {cases.map((item) => (
               <div key={item.record.id}>
                 <strong>
                   <button type="button" className="link-button" onClick={() => onOpenCase(item.record.id)}>
@@ -85,6 +88,9 @@ export function ArchivedCasesPage({
             ))}
           </div>
         ) : null}
+        {onShowOlder ? (
+          <button type="button" disabled={status === "loading"} onClick={onShowOlder}>Show older</button>
+        ) : null}
       </section>
     </div>
   );
@@ -95,6 +101,7 @@ export function ArchivedCaseDetailPage({
   item,
   status,
   loadSupport,
+  onRetry,
   auditEvents,
   auditError,
   loadingOlder,
@@ -109,6 +116,7 @@ export function ArchivedCaseDetailPage({
   item: CDLCaseSyncEnvelope | null;
   status: ArchivedCasesLoadStatus;
   loadSupport?: SupportDetails;
+  onRetry: () => void;
   auditEvents: AuditEvent[];
   auditError: StaffFailure | null;
   loadingOlder: boolean;
@@ -158,7 +166,13 @@ export function ArchivedCaseDetailPage({
         </header>
         {conflictPanel}
         {status === "loading" ? <div className="empty-state">Loading archived case...</div> : null}
-        {status === "failed" ? <div className="activity-warning" role="alert">Could not load archived cases.<SupportReference details={loadSupport} /></div> : null}
+        {status === "failed" ? (
+          <div className="activity-warning" role="alert">
+            Could not load archived case.<SupportReference details={loadSupport} />{" "}
+            <button type="button" onClick={onRetry}><RefreshCw size={16} /> Retry</button>
+          </div>
+        ) : null}
+        {status === "unavailable" ? <div className="empty-state">Archived cases are unavailable on this backend.</div> : null}
         {status === "loaded" ? (
           <div className="empty-state">
             This case is not in the archive.{" "}

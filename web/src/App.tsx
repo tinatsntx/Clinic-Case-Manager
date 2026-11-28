@@ -35,6 +35,7 @@ import { isOpenCdlCase } from "./domain/cdlCaseMetrics";
 import { resolveCurrentOverdueCases } from "./domain/cdlOverdueSource";
 import { doctorIdentityKey } from "./domain/doctorIdentity";
 import { useAuditPaging } from "./hooks/useAuditPaging";
+import { useArchivedCases } from "./hooks/useArchivedCases";
 import { useLiveCdlRefresh } from "./hooks/useLiveCdlRefresh";
 import { LoginPage } from "./pages/LoginPage";
 import { CaseProofTesterLoginPage } from "./pages/CaseProofTesterLoginPage";
@@ -44,7 +45,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { CaseListPage } from "./pages/CaseListPage";
 import { CaseDetailPage } from "./pages/CaseDetailPage";
 import { CaseFormPage } from "./pages/CaseFormPage";
-import { ArchivedCaseDetailPage, ArchivedCasesPage, type ArchivedCasesLoadStatus } from "./pages/ArchivedCasesPage";
+import { ArchivedCaseDetailPage, ArchivedCasesPage } from "./pages/ArchivedCasesPage";
 import { DoctorsPage } from "./pages/DoctorsPage";
 import { ExecutiveReportPage } from "./pages/ExecutiveReportPage";
 import { ImportPage } from "./pages/ImportPage";
@@ -316,8 +317,9 @@ function ClinicAppContent({
   const canAccessArchive = useCallback(() => {
     // OIDC renewal can change roles without remounting the clinic.
     const current = getSession();
-    return ownsScope() && current?.backendVerified === true && current.role === "admin" && !isSessionExpired(current);
-  }, [getSession, ownsScope]);
+    return ownsScope() && current?.backendVerified === true && current.role === "admin" &&
+      clinicScopeKey(current, authMode) === scopeKey && !isSessionExpired(current);
+  }, [authMode, getSession, ownsScope, scopeKey]);
   const [route, setRouteState] = useState<AppRoute>(() =>
     routeFromLocation(window.location.pathname, window.location.search)
   );
@@ -420,14 +422,14 @@ function ClinicAppContent({
   const caseProofPacketReadinessGenerationRef = useRef(0);
   const [pendingReviewsError, setPendingReviewsError] = useState<StaffFailure | null>(null);
   const [conflict, setConflict] = useState<ConflictResponse | null>(null);
-  // Admin-only archive view. Archived cases are read from the full sync listing
-  // (GET /v1/sync/cdl-cases), the only read route that returns archived envelopes.
-  const [archivedCases, setArchivedCases] = useState<CDLCaseSyncEnvelope[]>([]);
-  const [archivedStatus, setArchivedStatus] = useState<ArchivedCasesLoadStatus>("loading");
-  const [archivedSupport, setArchivedSupport] = useState<SupportDetails>();
-  const [archivedReload, setArchivedReload] = useState(0);
+  const archive = useArchivedCases(apiClient, route, canArchive, canAccessArchive);
   const [unarchiveConflict, setUnarchiveConflict] = useState<{ caseId: string; conflict: ConflictResponse } | null>(null);
   const [unarchivingId, setUnarchivingId] = useState<string | null>(null);
+  const archiveRoleOwner = useRef({});
+  useLayoutEffect(() => {
+    archiveRoleOwner.current = {};
+    setUnarchivingId(null);
+  }, [canArchive]);
   const [error, setError] = useState<StaffFailure | null>(null);
   const [stale, setStale] = useState(false);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<string | null>(null);
@@ -997,35 +999,10 @@ function ClinicAppContent({
     return () => { active = false; };
   }, [apiClient, getAuditRole, loadAudit, role, route]);
 
-  // The archived list is loaded once per visit to the archived pages (and on Retry).
-  // Moving between the list and an archived case reuses it; only the history is fetched.
-  const inArchivedRoutes = route.name === "archived" || route.name === "archived-detail";
-  useEffect(() => {
-    if (!inArchivedRoutes || !canArchive || !canAccessArchive()) return;
-    let active = true;
-    const isCurrent = () => active && canAccessArchive();
-    setArchivedStatus("loading");
-    setArchivedSupport(undefined);
-    void (async () => {
-      try {
-        const all = await apiClient.syncSince();
-        if (!isCurrent()) return;
-        setArchivedCases(all.filter((item) => Boolean(item.sync.deletedAt)));
-        setArchivedStatus("loaded");
-      } catch (err) {
-        if (!isCurrent()) return;
-        setArchivedCases([]);
-        setArchivedSupport(supportDetailsFrom(err));
-        setArchivedStatus("failed");
-      }
-    })();
-    return () => { active = false; };
-  }, [apiClient, archivedReload, canAccessArchive, canArchive, inArchivedRoutes]);
-
   useEffect(() => {
     setUnarchiveConflict(null);
     if (route.name === "archived-detail" && canArchive) void loadAudit(route);
-  }, [archivedReload, canArchive, loadAudit, route]);
+  }, [canArchive, loadAudit, route]);
 
   useEffect(() => {
     if (
@@ -1333,33 +1310,31 @@ function ClinicAppContent({
     const id = item.record.id;
     const startedOnRoute = routeRef.current;
     if (startedOnRoute.name !== "archived-detail" || startedOnRoute.id !== id) return;
-    const stillOnRoute = () => canAccessArchive() && routeRef.current === startedOnRoute;
+    const owner = archiveRoleOwner.current;
+    const ownsArchive = () => archiveRoleOwner.current === owner && canAccessArchive();
+    const stillOnRoute = () => ownsArchive() && routeRef.current === startedOnRoute;
     setUnarchivingId(id);
     setUnarchiveConflict(null);
     setError(null);
     try {
       const restored = await apiClient.unarchiveCase(id, item.sync.syncVersion);
-      if (!canAccessArchive()) return;
+      if (!ownsArchive()) return;
       // Keep the archive row and its pending state until the list refresh settles.
       await refreshWithOutcome(() => stillOnRoute() ? "Case restored. Could not refresh the case list." : undefined);
-      if (!canAccessArchive()) return;
-      setArchivedCases((current) => current.filter((candidate) => candidate.record.id !== id));
+      if (!ownsArchive()) return;
+      archive.updateArchiveRow(id, null);
       if (stillOnRoute()) {
         setSelectedCase(restored);
         setRoute({ name: "detail", id: restored.record.id });
       }
     } catch (err) {
-      if (!canAccessArchive()) return;
+      if (!ownsArchive()) return;
       if (err instanceof ApiError && isConflict(err.body)) {
         const conflictBody = err.body;
         const serverRecord = conflictBody.serverRecord;
         const stillArchived = Boolean(serverRecord?.sync.deletedAt);
         // Keep the server's current version so a retry sends it.
-        setArchivedCases((current) =>
-          stillArchived
-            ? current.map((candidate) => (candidate.record.id === id ? serverRecord : candidate))
-            : current.filter((candidate) => candidate.record.id !== id)
-        );
+        archive.updateArchiveRow(id, stillArchived ? serverRecord : null);
         if (stillOnRoute()) setUnarchiveConflict({ caseId: id, conflict: conflictBody });
         if (!stillArchived) {
           void refresh();
@@ -1370,7 +1345,7 @@ function ClinicAppContent({
       }
       if (stillOnRoute()) setError(staffFailure("Unarchive failed. Check your role and backend connection.", err));
     } finally {
-      if (ownsScope()) setUnarchivingId(null);
+      if (ownsArchive()) setUnarchivingId(null);
     }
   }
 
@@ -1801,15 +1776,15 @@ function ClinicAppContent({
   } else if (route.name === "archived") {
     page = (
       <ArchivedCasesPage
-        cases={archivedCases}
-        status={archivedStatus}
-        loadSupport={archivedSupport}
+        cases={archive.list.rows}
+        status={archive.list.status === "idle" ? "loading" : archive.list.status}
+        loadSupport={archive.list.support}
+        onShowOlder={archive.showOlder}
         onOpenCase={(id) => setRoute({ name: "archived-detail", id })}
-        onRetry={() => setArchivedReload((value) => value + 1)}
+        onRetry={archive.retryList}
       />
     );
   } else if (route.name === "archived-detail") {
-    const archivedItem = archivedCases.find((item) => item.record.id === route.id) ?? null;
     const routeConflict = unarchiveConflict?.caseId === route.id ? unarchiveConflict.conflict : null;
     const activeCaseId =
       cases.some((item) => item.record.id === route.id) ||
@@ -1818,9 +1793,10 @@ function ClinicAppContent({
         : null;
     page = (
       <ArchivedCaseDetailPage
-        item={archivedItem}
-        status={archivedStatus}
-        loadSupport={archivedSupport}
+        item={archive.detail?.item ?? null}
+        status={archive.detail?.status ?? "loading"}
+        loadSupport={archive.detail?.support}
+        onRetry={archive.retryDetail}
         auditEvents={auditEvents}
         auditError={auditError}
         loadingOlder={loadingOlder}
@@ -1861,7 +1837,7 @@ function ClinicAppContent({
       onRefresh={liveRefresh.refreshNow}
       canCreate={canEdit}
       canImport={canArchive}
-      canViewArchived={canArchive}
+      canViewArchived={canArchive && !archive.unavailable}
       cases={cases}
       health={health}
       stale={stale}

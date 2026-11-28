@@ -41,6 +41,8 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     updateCase: vi.fn().mockResolvedValue(null),
     deleteCase: vi.fn().mockResolvedValue(null),
     unarchiveCase: vi.fn().mockResolvedValue(null),
+    listArchivedCases: vi.fn().mockResolvedValue({ data: [], nextCursor: null }),
+    getArchivedCase: vi.fn().mockRejectedValue(new ApiError(404, { error: "archived_case_not_found" })),
     syncSince: vi.fn().mockResolvedValue([]),
     auditForCase: vi.fn().mockResolvedValue({ data: [] }),
     listSyncConflictAudit: vi.fn().mockResolvedValue({ data: [] }),

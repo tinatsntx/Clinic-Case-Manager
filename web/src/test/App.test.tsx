@@ -316,6 +316,8 @@ function makeApi(overrides: Partial<ApiClient> = {}): ApiClient {
     updateCase: vi.fn().mockImplementation((_id: string, payload: CDLCaseSyncEnvelope) => Promise.resolve({ ...payload, sync: { ...payload.sync, syncVersion: 2 } })),
     deleteCase: vi.fn().mockResolvedValue(cases[0]),
     unarchiveCase: vi.fn().mockImplementation((id: string) => Promise.resolve(cases.find((item) => item.record.id === id) ?? cases[0])),
+    listArchivedCases: vi.fn().mockResolvedValue({ data: [], nextCursor: null }),
+    getArchivedCase: vi.fn().mockRejectedValue(new ApiError(404, { error: "archived_case_not_found" })),
     syncSince: vi.fn().mockResolvedValue(cases),
     auditForCase: vi.fn().mockResolvedValue({ data: [
       {
@@ -1397,9 +1399,9 @@ describe("Clinic Case Manager web app", () => {
         const role = isArchive ? "admin" : session.role;
         const path = isReview ? "/sync-review" : `${isArchive ? "/cases/archived" : "/cases"}/${original.record.id}`;
         const getCase = vi.fn().mockResolvedValue(original);
-        const syncSince = vi.fn().mockResolvedValue([
-          { ...original, sync: { ...original.sync, deletedAt: "2026-05-25T12:00:00.000Z" } }
-        ]);
+        const getArchivedCase = vi.fn().mockResolvedValue({
+          ...original, sync: { ...original.sync, deletedAt: "2026-05-25T12:00:00.000Z" }
+        });
         const listPendingReviews = vi.fn().mockResolvedValue([]);
         const event: AuditEvent = {
           id: "synthetic-first-event",
@@ -1427,7 +1429,7 @@ describe("Clinic Case Manager web app", () => {
         renderManagedSession(makeApi({
           me: vi.fn().mockResolvedValue({ id: session.userId, role, authMode: "oidc" }),
           getCase,
-          syncSince,
+          getArchivedCase,
           listPendingReviews,
           auditForCase,
           listSyncConflictAudit
@@ -1438,7 +1440,7 @@ describe("Clinic Case Manager web app", () => {
         const expandedCount = isReview ? "2 recorded conflicts" : "2 shown, more available";
         const count = screen.getByText(expandedCount);
         const pending = isReview ? screen.getByRole("region", { name: "Live pending on iPhone" }) : null;
-        const reads = [getCase, syncSince, listPendingReviews, auditForCase, listSyncConflictAudit];
+        const reads = [getCase, getArchivedCase, listPendingReviews, auditForCase, listSyncConflictAudit];
         const beforeRenewal = reads.map((read) => read.mock.calls.length);
         const renewed = oidcUser({ accessToken: "synthetic-renewed-token", expiresAt: startTime / 1000 + 120 });
         await emitUserLoaded(manager, renewed);
@@ -1457,6 +1459,31 @@ describe("Clinic Case Manager web app", () => {
         expect(screen.queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
       }
     );
+
+    it("keeps the archive list and its cursor through same-admin OIDC renewal", async () => {
+      const manager = await installManager();
+      const row = {
+        ...cases[0], sync: { ...cases[0].sync, deletedAt: "2026-05-25T12:00:00.000Z" }
+      };
+      const listArchivedCases = vi.fn()
+        .mockResolvedValueOnce({ data: [row], nextCursor: "older-archive-page" })
+        .mockResolvedValueOnce({ data: [], nextCursor: null });
+      window.history.replaceState({}, "", "/cases/archived");
+      renderManagedSession(makeApi({
+        me: vi.fn().mockResolvedValue({ id: session.userId, role: "admin", authMode: "oidc" }),
+        listArchivedCases
+      }));
+      await flushReact();
+      const rowButton = screen.getByRole("button", { name: row.record.patientIdentifier });
+      const renewed = oidcUser({ accessToken: "synthetic-renewed-token", expiresAt: startTime / 1000 + 120 });
+      await emitUserLoaded(manager, renewed);
+
+      expect(JSON.parse(sessionStorage.getItem(sessionKey)!)).toMatchObject({ accessToken: renewed.access_token });
+      expect(listArchivedCases).toHaveBeenCalledOnce();
+      expect(screen.getByRole("button", { name: row.record.patientIdentifier })).toBe(rowButton);
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Show older" })); });
+      expect(listArchivedCases.mock.calls).toEqual([[undefined], ["older-archive-page"]]);
+    });
 
     it("keeps CaseProof Packet 1 on Capture after a verified same-account OIDC renewal", async () => {
       // Resolve the lazy workbench module before rendering with fake timers.
@@ -5788,6 +5815,10 @@ describe("Clinic Case Manager web app", () => {
     function makeArchiveApi(overrides: Partial<ApiClient> = {}) {
       let restored = false;
       return makeApi({
+        listArchivedCases: vi.fn().mockImplementation(() =>
+          Promise.resolve({ data: restored ? [] : [archivedCase], nextCursor: null })
+        ),
+        getArchivedCase: vi.fn().mockResolvedValue(archivedCase),
         syncSince: vi.fn().mockResolvedValue([...cases, archivedCase]),
         listCases: vi.fn().mockImplementation(() => Promise.resolve(restored ? [...cases, restoredCase] : cases)),
         getCase: vi.fn().mockImplementation((id: string) =>
@@ -5811,6 +5842,160 @@ describe("Clinic Case Manager web app", () => {
       await userEvent.click(await within(list).findByRole("button", { name: "SYNTHETIC, ARCHIVED A" }));
       await screen.findByText("Archived - read only");
     }
+
+    const archivePath = "/cases/archived";
+    const missingRoute = new ApiError(404, { error: "not_found" });
+    const supportId = "92875e9e-4d13-4a65-8ad5-9a17fbcd2a56";
+    const olderId = "00000000-0000-0000-0000-000000000180";
+    const olderCase: CDLCaseSyncEnvelope = {
+      ...archivedCase,
+      record: { ...archivedCase.record, id: olderId, patientIdentifier: "SYNTHETIC, ARCHIVED B" },
+      sync: { ...archivedCase.sync, stableId: olderId, deletedAt: "2026-05-24T00:00:00.000Z" }
+    };
+
+    it("appends older archived cases in server order without duplicating a row", async () => {
+      const listArchivedCases = vi.fn()
+        .mockResolvedValueOnce({ data: [archivedCase], nextCursor: "next-archive-page" })
+        .mockResolvedValueOnce({ data: [archivedCase, olderCase], nextCursor: null });
+      const api = makeArchiveApi({ listArchivedCases });
+      window.history.replaceState({}, "", archivePath);
+      render(<App apiClient={api} initialSession={adminSession} />);
+
+      const list = await screen.findByRole("region", { name: "Archived cases" });
+      await userEvent.click(await within(list).findByRole("button", { name: "Show older" }));
+      await within(list).findByRole("button", { name: olderCase.record.patientIdentifier });
+      expect(within(list).getAllByRole("button").map((button) => button.textContent)).toEqual([
+        archivedCase.record.patientIdentifier, olderCase.record.patientIdentifier
+      ]);
+      expect(listArchivedCases.mock.calls).toEqual([[undefined], ["next-archive-page"]]);
+      expect(api.syncSince).not.toHaveBeenCalled();
+    });
+
+    it("falls back to the unpaged archived subset of the legacy sync feed on 404 not_found", async () => {
+      const api = makeArchiveApi({ listArchivedCases: vi.fn().mockRejectedValue(missingRoute) });
+      window.history.replaceState({}, "", archivePath);
+      render(<App apiClient={api} initialSession={adminSession} />);
+
+      const list = await screen.findByRole("region", { name: "Archived cases" });
+      expect(await within(list).findByRole("button", { name: archivedCase.record.patientIdentifier })).toBeInTheDocument();
+      expect(within(list).getAllByRole("button")).toHaveLength(1);
+      expect(api.syncSince).toHaveBeenCalledOnce();
+    });
+
+    it.each(["new", "legacy"] as const)("loads direct detail through the %s route", async (mode) => {
+      const api = makeArchiveApi(mode === "legacy" ? {
+        getArchivedCase: vi.fn().mockRejectedValue(missingRoute)
+      } : {});
+      window.history.replaceState({}, "", `${archivePath}/${archivedCaseId}`);
+      render(<App apiClient={api} initialSession={adminSession} />);
+
+      expect(await screen.findByRole("heading", { name: archivedCase.record.patientIdentifier })).toBeInTheDocument();
+      expect(api.getArchivedCase).toHaveBeenCalledExactlyOnceWith(archivedCaseId);
+      expect(api.listArchivedCases).not.toHaveBeenCalled();
+      expect(api.getCase).not.toHaveBeenCalledWith(archivedCaseId);
+      expect(api.syncSince).toHaveBeenCalledTimes(mode === "legacy" ? 1 : 0);
+    });
+
+    it("treats archived_case_not_found as missing without reading the legacy feed", async () => {
+      const api = makeArchiveApi({
+        getArchivedCase: vi.fn().mockRejectedValue(new ApiError(404, { error: "archived_case_not_found" }))
+      });
+      window.history.replaceState({}, "", `${archivePath}/${archivedCaseId}`);
+      render(<App apiClient={api} initialSession={adminSession} />);
+
+      expect(await screen.findByText(/this case is not in the archive/i)).toBeInTheDocument();
+      expect(api.syncSince).not.toHaveBeenCalled();
+    });
+
+    it.each([archivePath, `${archivePath}/${archivedCaseId}`])(
+      "hides archive navigation when both read paths are absent on %s",
+      async (path) => {
+        const api = makeArchiveApi({
+          listArchivedCases: vi.fn().mockRejectedValue(missingRoute),
+          getArchivedCase: vi.fn().mockRejectedValue(missingRoute),
+          syncSince: vi.fn().mockRejectedValue(missingRoute)
+        });
+        window.history.replaceState({}, "", path);
+        render(<App apiClient={api} initialSession={adminSession} />);
+
+        expect(await screen.findByText("Archived cases are unavailable on this backend.")).toBeInTheDocument();
+        expect(within(screen.getByRole("navigation", { name: "Primary" })).queryByRole("button", { name: /Archived Cases/ })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Unarchive" })).not.toBeInTheDocument();
+      }
+    );
+
+    it("keeps loaded rows and retries the same cursor after an older page fails", async () => {
+      const listArchivedCases = vi.fn()
+        .mockResolvedValueOnce({ data: [archivedCase], nextCursor: "next-archive-page" })
+        .mockRejectedValueOnce(new ApiError(503, { error: "not_found", message: "SYNTHETIC private detail" }, supportId))
+        .mockResolvedValueOnce({ data: [olderCase], nextCursor: null });
+      const api = makeArchiveApi({ listArchivedCases });
+      window.history.replaceState({}, "", archivePath);
+      render(<App apiClient={api} initialSession={adminSession} />);
+
+      const list = await screen.findByRole("region", { name: "Archived cases" });
+      await userEvent.click(await within(list).findByRole("button", { name: "Show older" }));
+      const alert = await within(list).findByRole("alert");
+      expect(alert).toHaveTextContent("Could not load older archived cases.");
+      expect(alert).toHaveTextContent("92875e9e");
+      expect(alert).not.toHaveTextContent("SYNTHETIC");
+      expect(within(list).getByRole("button", { name: archivedCase.record.patientIdentifier })).toBeInTheDocument();
+      expect(api.syncSince).not.toHaveBeenCalled();
+
+      await userEvent.click(within(list).getByRole("button", { name: "Show older" }));
+      expect(await within(list).findByRole("button", { name: olderCase.record.patientIdentifier })).toBeInTheDocument();
+      expect(listArchivedCases.mock.calls).toEqual([[undefined], ["next-archive-page"], ["next-archive-page"]]);
+    });
+
+    it("keeps legacy authorization failures visible and omits response text", async () => {
+      const api = makeArchiveApi({
+        getArchivedCase: vi.fn().mockRejectedValue(missingRoute),
+        syncSince: vi.fn().mockRejectedValue(new ApiError(403, { error: "insufficient_role", message: "SYNTHETIC private detail" }, supportId))
+      });
+      window.history.replaceState({}, "", `${archivePath}/${archivedCaseId}`);
+      render(<App apiClient={api} initialSession={adminSession} />);
+
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent("Could not load archived case.");
+      expect(alert).toHaveTextContent("92875e9e");
+      expect(alert).not.toHaveTextContent("SYNTHETIC");
+      expect(api.syncSince).toHaveBeenCalledOnce();
+    });
+
+    it("drops pending archive rows and their cursor when another admin signs in", async () => {
+      const secondAdminId = "synthetic-admin-b";
+      let releasePage!: () => void;
+      const listArchivedCases = vi.fn()
+        .mockResolvedValueOnce({ data: [archivedCase], nextCursor: "next-archive-page" })
+        .mockImplementationOnce(() => new Promise((resolve) => {
+          releasePage = () => resolve({ data: [olderCase], nextCursor: "old-account-cursor" });
+        }))
+        .mockResolvedValue({ data: [], nextCursor: null });
+      const api = makeArchiveApi({
+        listArchivedCases,
+        me: vi.fn().mockResolvedValue({ id: secondAdminId, role: "admin", authMode: "dev" })
+      });
+      window.history.replaceState({}, "", archivePath);
+      render(<App apiClient={api} initialSession={adminSession} />);
+
+      await userEvent.click(await screen.findByRole("button", { name: "Show older" }));
+      expect(releasePage).toBeTypeOf("function");
+      await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      const user = await screen.findByLabelText("User");
+      await userEvent.clear(user);
+      await userEvent.type(user, secondAdminId);
+      await userEvent.click(screen.getByRole("button", { name: /Enter dashboard/ }));
+      const navigation = await screen.findByRole("navigation", { name: "Primary" });
+      if (window.location.pathname !== archivePath) {
+        await userEvent.click(within(navigation).getByRole("button", { name: /Archived Cases/ }));
+      }
+      expect(await screen.findByText("No archived cases.")).toBeInTheDocument();
+      await flushLateWork(releasePage);
+
+      expect(listArchivedCases.mock.calls).toEqual([[undefined], ["next-archive-page"], [undefined]]);
+      expect(screen.queryByRole("button", { name: "Show older" })).not.toBeInTheDocument();
+      expect(screen.queryByText(olderCase.record.patientIdentifier)).not.toBeInTheDocument();
+    });
 
     it("appends older activity on an archived case", async () => {
       const auditForCase = vi.fn((_id: string, paging?: { cursor?: string }) => Promise.resolve(paging?.cursor
@@ -5903,26 +6088,60 @@ describe("Clinic Case Manager web app", () => {
       expect(screen.queryByText(/not in the archive/)).not.toBeInTheDocument();
     });
 
-    it("loads the archived list once per visit and fetches only history when opening a case", async () => {
+    it("ignores a stale archive detail read after restore finishes on a revisited route", async () => {
+      let finishRestore!: () => void;
+      let finishOldRead!: () => void;
+      const api = makeArchiveApi({
+        listArchivedCases: vi.fn().mockResolvedValue({ data: [], nextCursor: null }),
+        getArchivedCase: vi.fn().mockResolvedValueOnce(archivedCase)
+          .mockImplementationOnce(() => new Promise((resolve) => {
+            finishOldRead = () => resolve(archivedCase);
+          })),
+        unarchiveCase: vi.fn().mockImplementationOnce(() => new Promise((resolve) => {
+          finishRestore = () => resolve(restoredCase);
+        }))
+      });
+      const detailPath = `${archivePath}/${archivedCaseId}`;
+      window.history.replaceState({}, "", detailPath);
+      render(<App apiClient={api} initialSession={adminSession} />);
+      await userEvent.click(await screen.findByRole("button", { name: "Unarchive" }));
+      await userEvent.click(screen.getByRole("button", { name: "Archived cases" }));
+      await screen.findByText("No archived cases.");
+      await act(async () => {
+        window.history.replaceState({}, "", detailPath);
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      expect(finishOldRead).toBeTypeOf("function");
+
+      await flushLateWork(finishRestore);
+      expect(await screen.findByText(/this case is not in the archive/i)).toBeInTheDocument();
+      await flushLateWork(finishOldRead);
+      expect(screen.queryByRole("button", { name: "Unarchive" })).not.toBeInTheDocument();
+      expect(screen.getByText(/this case is not in the archive/i)).toBeInTheDocument();
+    });
+
+    it("loads the archived list once per visit and reuses its case rows", async () => {
       const api = makeArchiveApi();
       render(<App apiClient={api} initialSession={adminSession} />);
       await openArchivedCase();
       expect(await screen.findByText("Archived from iPhone")).toBeInTheDocument();
-      expect(api.syncSince).toHaveBeenCalledTimes(1);
+      expect(api.listArchivedCases).toHaveBeenCalledTimes(1);
 
       await userEvent.click(screen.getByRole("button", { name: "Archived cases" }));
       const list = await screen.findByRole("region", { name: "Archived cases" });
       await userEvent.click(await within(list).findByRole("button", { name: "SYNTHETIC, ARCHIVED A" }));
       expect(await screen.findByText("Archived from iPhone")).toBeInTheDocument();
-      expect(api.syncSince).toHaveBeenCalledTimes(1);
+      expect(api.listArchivedCases).toHaveBeenCalledTimes(1);
       expect(vi.mocked(api.auditForCase).mock.calls.filter(([id]) => id === archivedCaseId)).toHaveLength(2);
+      expect(api.getArchivedCase).not.toHaveBeenCalled();
+      expect(api.syncSince).not.toHaveBeenCalled();
 
       // Leaving the archived pages and coming back loads a fresh list.
       await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Dashboard" }));
       await screen.findByText("CDL Dashboard");
       await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: /Archived Cases/ }));
       await screen.findByRole("region", { name: "Archived cases" });
-      await waitFor(() => expect(api.syncSince).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(api.listArchivedCases).toHaveBeenCalledTimes(2));
     });
 
     it("shows a stale unarchive as a sync conflict and retries with the server version", async () => {
@@ -6046,6 +6265,8 @@ describe("Clinic Case Manager web app", () => {
       expect(within(screen.getByRole("navigation", { name: "Primary" })).queryByRole("button", { name: /Archived Cases/ })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Unarchive/ })).not.toBeInTheDocument();
       expect(screen.queryByText("SYNTHETIC, ARCHIVED A")).not.toBeInTheDocument();
+      expect(api.listArchivedCases).not.toHaveBeenCalled();
+      expect(api.getArchivedCase).not.toHaveBeenCalled();
       expect(api.syncSince).not.toHaveBeenCalled();
       expect(api.unarchiveCase).not.toHaveBeenCalled();
     });

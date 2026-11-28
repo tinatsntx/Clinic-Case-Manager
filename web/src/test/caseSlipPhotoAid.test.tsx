@@ -26,6 +26,8 @@ function makeApi() {
     updateCase: vi.fn().mockResolvedValue(null),
     deleteCase: vi.fn().mockResolvedValue(null),
     unarchiveCase: vi.fn().mockResolvedValue(null),
+    listArchivedCases: vi.fn(),
+    getArchivedCase: vi.fn(),
     syncSince: vi.fn().mockResolvedValue([]),
     auditForCase: vi.fn().mockResolvedValue({ data: [] }),
     listSyncConflictAudit: vi.fn().mockResolvedValue({ data: [] }),

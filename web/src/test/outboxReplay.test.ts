@@ -98,6 +98,8 @@ function makeFakeApiClient(createCase: (envelope: CDLCaseSyncEnvelope) => Promis
     updateCase: vi.fn(),
     deleteCase: vi.fn(),
     unarchiveCase: vi.fn(),
+    listArchivedCases: vi.fn().mockResolvedValue({ data: [], nextCursor: null }),
+    getArchivedCase: vi.fn().mockRejectedValue(new ApiError(404, { error: "archived_case_not_found" })),
     syncSince: vi.fn(),
     auditForCase: vi.fn(),
     listSyncConflictAudit: vi.fn(),

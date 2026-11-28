@@ -146,6 +146,17 @@ Use synthetic cases and a synthetic doctor whose report email is your own addres
 - Log a case for a new provider (for example `Dr Synthetic Beta`) and reopen the screen. Verify exactly one email-less contact is added for it.
 - Older builds may already have created an email-less `Tran`-style contact. Verify opening the report screen does not delete it. It still holds those cases, and the merge suggestions don't flag it yet. Delete it in Settings > Doctor contacts, then verify the case moves back under `Dr Synthetic Tran` in the combined report.
 
+## Stage 2 Script 13. First-run setup with a staff account
+
+Use a fresh synthetic test phone, a non-admin clinic account, and a test clinic with known settings, contacts and cases.
+
+1. Launch the app. Verify App Lock asks for device authentication. After unlocking, check that setup shows the practice address from the build when provided. Enter a mistyped address and verify **Try again** keeps your entry. The approved HTTPS address should let you request a sign-in code.
+2. Open **Microsoft sign-in**, enter the device code, and return to the app. Unlock again if prompted, then tap **Complete sign-in**. Verify you never see a session token field, connection controls, diagnostics, CaseProof, or Agent in setup as staff.
+3. Verify the clinic settings and case downloads finish and the ready screen says sync runs automatically while the app is open. Tap **Go to Home**. In Cases and Lab, confirm the synthetic cases and the test settings and doctor contacts are in use.
+4. In Settings > Sync & Import > Web Sync, verify the status says automatic sync is on. Keep the app open and confirm a new synthetic backend case appears without manual sync. Verify connection edits and engineering controls are hidden. Verify a separately signed-in admin can still edit the connection.
+5. On a fresh test install, interrupt the settings download after sign-in. Verify **Try again** and **Go to Home** are offered. Restore the connection and retry. Repeat with only the case download interrupted. If you go to Home while either download is failing, verify **Clinic sync needs attention** is shown and the signed-in session is retained. Verify the message clears after the next successful catch-up.
+6. Relaunch the completed phone and verify setup stays dismissed. On another fresh test install, choose **Use this phone without a clinic connection** and confirm Home opens and setup stays dismissed after relaunch. Upgrade a test phone with a local case, a phone with only a doctor contact, and a phone with a saved connection. Verify each opens directly to its normal screen and keeps its records or connection.
+
 # Case photo and prescription regression checks
 
 - Photograph a white card in a metal pan and a pink pan containing red wax. Confirm the selected color refers to the pan; ambiguous photos should request a manual choice.

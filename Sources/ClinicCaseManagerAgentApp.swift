@@ -8,11 +8,11 @@ struct ClinicCaseManagerAgentApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(launchWarning: bootstrap.warning)
+            RootView(launchWarning: bootstrap.warning, showsFirstRunSetup: bootstrap.showsFirstRunSetup)
                 .modelContainer(bootstrap.container)
         }
         .backgroundTask(.appRefresh(WebCDLSyncBackgroundRefreshScheduler.taskIdentifier)) {
-            if bootstrap.warning == nil {
+            if bootstrap.warning == nil, !AppUITestConfiguration.usesFirstRunSetup {
                 await backgroundRefreshScheduler.runRefresh(container: bootstrap.container)
             }
         }
@@ -21,7 +21,7 @@ struct ClinicCaseManagerAgentApp: App {
 
 private enum AppContainerBootstrap {
     @MainActor
-    static func make() -> (container: ModelContainer, warning: String?) {
+    static func make() -> (container: ModelContainer, warning: String?, showsFirstRunSetup: Bool) {
         AppUITestConfiguration.prepare()
         if !AppUITestConfiguration.isEnabled {
             AppLockConfiguration.enforceLegacyPreference()
@@ -48,7 +48,13 @@ private enum AppContainerBootstrap {
                     try AppUITestSyntheticFixtures.populate(in: testContainer.mainContext)
                 }
                 #endif
-                return (testContainer, nil)
+                let showsSetup = AppUITestConfiguration.usesFirstRunSetup && FirstRunSetupGate.shouldShow(
+                    in: testContainer.mainContext,
+                    hasConnection: WebCDLSyncConnectionSettings.shared.hasConfiguredConnection,
+                    defaults: AppUITestConfiguration.firstRunDefaults,
+                    hasOtherLocalRecords: { false }
+                )
+                return (testContainer, nil, showsSetup)
             }
             let container = try ModelContainer(
                 for: Patient.self,
@@ -63,7 +69,11 @@ private enum AppContainerBootstrap {
                 OperationalAsset.self
             )
             CDLPrivacyService.migrateCaseNotesIfNeeded(in: container)
-            return (container, nil)
+            let showsSetup = FirstRunSetupGate.shouldShow(
+                in: container.mainContext,
+                hasConnection: WebCDLSyncConnectionSettings.shared.hasConfiguredConnection
+            )
+            return (container, nil, showsSetup)
         } catch {
             // Keep the app launchable even if the on-disk store is temporarily unreadable.
             do {
@@ -81,7 +91,7 @@ private enum AppContainerBootstrap {
                     configurations: ModelConfiguration(isStoredInMemoryOnly: true)
                 )
                 let warning = "The saved data store could not be opened. This launch is in temporary memory mode only."
-                return (fallback, warning)
+                return (fallback, warning, false)
             } catch {
                 fatalError("Failed to create ModelContainer. Persistent + fallback init both failed: \(error)")
             }

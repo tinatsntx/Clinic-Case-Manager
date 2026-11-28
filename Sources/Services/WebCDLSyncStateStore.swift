@@ -172,6 +172,12 @@ final class WebCDLSyncStateStore {
     func save(_ state: WebCDLSyncState) throws {
         let data = try WebCDLSyncCoding.makeEncoder().encode(state)
         defaults.set(data, forKey: key)
+        if let summary = state.lastSyncSummary,
+           summary.status == .synced, !summary.pendingSummary.hasIssues,
+           let completedAt = summary.completedAt,
+           let startedAt = loadClinicState().initialCasePullStartedAt, completedAt >= startedAt {
+            try? updateClinicState { $0.initialCasePullStartedAt = nil }
+        }
     }
 
     // Last-failure status is separate from the sync state and per-case ledger.
@@ -213,6 +219,11 @@ final class WebCDLSyncStateStore {
                 ?? WebCDLSyncClient.defaultBackendURLString,
             accountIdentifier: defaults.string(forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey) ?? ""
         )
+    }
+
+    var initialSyncNeedsAttention: Bool {
+        let clinic = loadClinicState()
+        return clinic.initialSettingsPending == true || clinic.initialCasePullStartedAt != nil
     }
 
     func loadClinicState() -> ClinicSyncState {

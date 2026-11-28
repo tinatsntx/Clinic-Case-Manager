@@ -1,3 +1,4 @@
+import Combine
 import SwiftData
 import SwiftUI
 
@@ -19,6 +20,7 @@ struct DashboardView: View {
     @Query(sort: [SortDescriptor(\OperationalAsset.updatedAt, order: .reverse)]) private var operationalAssets: [OperationalAsset]
     @StateObject private var turnaroundPolicy = CDLTurnaroundPolicyService.shared
     @ObservedObject private var webSyncSettings = WebCDLSyncConnectionSettings.shared
+    @State private var initialSyncNeedsAttention = false
 
     private var openTasks: [TaskItem] {
         tasksAll.filter { $0.taskStatus != .completed && $0.taskStatus != .canceled }
@@ -117,6 +119,15 @@ struct DashboardView: View {
                 LazyVStack(alignment: .leading, spacing: 28) {
                     workspaceHeader
 
+                    if initialSyncNeedsAttention {
+                        NavigationLink {
+                            WebCDLSyncSettingsView()
+                        } label: {
+                            Label("Clinic sync needs attention", systemImage: "exclamationmark.circle")
+                        }
+                        .accessibilityIdentifier("home.initialSyncNeedsAttention")
+                    }
+
                     DashboardSection(title: "Today's workload", subtitle: "A live view of your clinic") {
                         LazyVGrid(columns: metricColumns, spacing: 12) {
                             metricButton("Cases open", id: "cases", value: cdlSummary.openCount,
@@ -197,6 +208,16 @@ struct DashboardView: View {
             .clinicScreenSurface()
             .navigationTitle("Home")
         }
+        .onAppear(perform: refreshInitialSyncStatus)
+        .onChange(of: webSyncSettings.archiveRoleScope) { _, _ in refreshInitialSyncStatus() }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in
+            refreshInitialSyncStatus()
+        }
+    }
+
+    private func refreshInitialSyncStatus() {
+        initialSyncNeedsAttention = webSyncSettings.completeSnapshotSyncApproved &&
+            webSyncSettings.firstRunStateStore().initialSyncNeedsAttention
     }
 
     private var workspaceHeader: some View {

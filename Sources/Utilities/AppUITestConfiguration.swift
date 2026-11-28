@@ -9,6 +9,20 @@ enum AppUITestConfiguration {
         #endif
     }
 
+    // This suite is only accessed by the opt-in, in-memory setup UI-test launch.
+    static let firstRunDefaults: UserDefaults = {
+        let suite = "ClinicCaseManager.FirstRunSetupUITests"
+        guard let defaults = UserDefaults(suiteName: suite) else {
+            preconditionFailure("Could not create isolated first-run UI-test settings.")
+        }
+        defaults.removePersistentDomain(forName: suite)
+        return defaults
+    }()
+
+    static var usesFirstRunSetup: Bool {
+        isEnabled && ProcessInfo.processInfo.arguments.contains("--first-run-setup-ui-tests")
+    }
+
     static var usesPopulatedSyntheticData: Bool {
         #if DEBUG && targetEnvironment(simulator)
         return isEnabled && ProcessInfo.processInfo.arguments.contains("--caseproof-populated-ui-tests")

@@ -8,6 +8,7 @@ struct WebCDLSyncSettingsView: View {
     @Environment(\.openURL) private var openURL
     @StateObject private var settings: WebCDLSyncConnectionSettings
     @State private var statusMessage: String?
+    @State private var initialSyncNeedsAttention = false
     @State private var signInResult: (message: String, isError: Bool)?
     // Keep unsaved connection edits from changing the phone's verified scope.
     @State private var backendURLEdit: String?
@@ -173,6 +174,16 @@ struct WebCDLSyncSettingsView: View {
                     Text("Sign in with Microsoft Entra to connect this iPhone.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                }
+
+                if initialSyncNeedsAttention {
+                    Text("Clinic sync needs attention. Keep the app open to try again.")
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
+                }
+
+                if settings.completeSnapshotSyncApproved, settings.foregroundAutoSyncEnabled {
+                    Text("Automatic sync is on while the app is open.")
+                        .font(.caption)
                 }
 
                 if let supportReference {
@@ -590,8 +601,10 @@ struct WebCDLSyncSettingsView: View {
         .navigationTitle("Web Sync")
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in
             refreshSupportReference()
+            refreshInitialSyncStatus()
         }
         .onAppear {
+            refreshInitialSyncStatus()
             refreshStoredPendingItems()
             refreshSyncStatus()
             Task { @MainActor in
@@ -613,6 +626,7 @@ struct WebCDLSyncSettingsView: View {
             }
             refreshStoredPendingItems()
             refreshSupportReference()
+            refreshInitialSyncStatus()
         }
         .confirmationDialog(
             "Resolve Sync Conflict",
@@ -1258,6 +1272,11 @@ struct WebCDLSyncSettingsView: View {
             in: modelContext,
             state: state
         )) ?? []
+    }
+
+    private func refreshInitialSyncStatus() {
+        initialSyncNeedsAttention = settings.completeSnapshotSyncApproved &&
+            settings.firstRunStateStore().initialSyncNeedsAttention
     }
 
     private func recoverOIDCScopeFromStoredSessionIfPossible() async {

@@ -108,6 +108,8 @@ struct ClinicSyncState: Codable, Equatable {
     var contactFeedEnabled: Bool?
     var panColorAssignedIDs: Set<UUID>?
     var lastAttemptAt: Date?
+    var initialSettingsPending: Bool?
+    var initialCasePullStartedAt: Date?
 
     var hasContactAuthority: Bool { contactFeedEnabled ?? (contacts != nil) }
 }
@@ -279,15 +281,23 @@ enum ClinicSettingsSyncService {
         }
     }
 
+    @discardableResult
     static func refresh(
         client: WebCDLSyncClient, store: WebCDLSyncStateStore, in context: ModelContext, at date: Date
-    ) async {
-        guard store.isCurrentClinicScope, runningScopes.insert(store.clinicScope).inserted else { return }
+    ) async -> Bool {
+        guard store.isCurrentClinicScope, runningScopes.insert(store.clinicScope).inserted else { return false }
         defer { runningScopes.remove(store.clinicScope) }
         let generation = store.clinicGeneration
         try? store.updateClinicState { $0.lastAttemptAt = date }
 
         // The feature gates are independent. A network or decode failure leaves the prior value applied.
+        var settingsUpdated = false
+        var contactsUpdated = false
+        defer {
+            if settingsUpdated, contactsUpdated, store.loadClinicState().initialSettingsPending == true {
+                try? store.updateClinicState { $0.initialSettingsPending = nil }
+            }
+        }
         do {
             let settings = try await client.fetchClinicSettings()
             try checkScope(store, generation: generation)
@@ -297,6 +307,7 @@ enum ClinicSettingsSyncService {
                     state.panColorAssignedIDs = (state.panColorAssignedIDs ?? []).union(settings.panColors.keys)
                 }
             }
+            settingsUpdated = true
         } catch {}
 
         do {
@@ -313,14 +324,20 @@ enum ClinicSettingsSyncService {
             for attempt in 0...1 {
                 do {
                     if progress.checkpoint == nil {
-                        guard let snapshot = try await read(client, query: nil, store: store, generation: generation) else { return }
+                        guard let snapshot = try await read(client, query: nil, store: store, generation: generation) else {
+                            contactsUpdated = true
+                            return settingsUpdated
+                        }
                         var history: Batch?
                         if !progress.didReadHistory, try reconcile.hasLegacyContacts() {
                             history = try await read(
                                 client, query: URLQueryItem(name: "since", value: "0"),
                                 store: store, generation: generation
                             )
-                            guard history != nil else { return }
+                            guard history != nil else {
+                                contactsUpdated = true
+                                return settingsUpdated
+                            }
                         }
                         progress.tombstoneVersions = [:]
                         try reconcile.apply(snapshot: snapshot.items, batch: history, progress: &progress, settings: store.loadClinicState().settings)
@@ -331,26 +348,31 @@ enum ClinicSettingsSyncService {
                             $0.contactFeedEnabled = true
                         }
                     }
-                    guard let checkpoint = progress.checkpoint,
-                          let delta = try await read(
-                            client, query: URLQueryItem(name: "since", value: checkpoint),
-                            store: store, generation: generation
-                          ) else { return }
+                    guard let checkpoint = progress.checkpoint else { return false }
+                    guard let delta = try await read(
+                        client, query: URLQueryItem(name: "since", value: checkpoint),
+                        store: store, generation: generation
+                    ) else {
+                        contactsUpdated = true
+                        return settingsUpdated
+                    }
                     try reconcile.apply(snapshot: nil, batch: delta, progress: &progress, settings: store.loadClinicState().settings)
                     progress.checkpoint = delta.checkpoint
                     try store.updateClinicState { $0.contacts = progress }
-                    return
+                    contactsUpdated = true
+                    return settingsUpdated
                 } catch ClinicContactFeedError.cursorReset {
                     progress.checkpoint = nil
                     try store.updateClinicState { state in
                         if state.contacts != nil { state.contacts = progress }
                     }
-                    if attempt == 1 { return }
+                    if attempt == 1 { return false }
                 }
             }
         } catch {
             // Optional clinic reads must not turn a successful case sync into a failure.
         }
+        return false
     }
 
     private static func checkScope(_ store: WebCDLSyncStateStore, generation: String?) throws {

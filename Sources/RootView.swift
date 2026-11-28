@@ -4,7 +4,6 @@ import UIKit
 import os
 
 private let rootLogger = Logger(subsystem: "com.tinatsntx.cliniccasemanageragent", category: "RootView")
-private let rootStartupMaintenanceLastRunKey = "RootViewStartupMaintenanceLastRunAt"
 private let rootStartupMaintenanceMinimumInterval: TimeInterval = 6 * 60 * 60
 
 enum RootTab: Hashable {
@@ -22,6 +21,7 @@ struct RootView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
     let launchWarning: String?
+    @State private var showsFirstRunSetup: Bool
     @State private var isUnlocked = false
     @State private var showSeedBanner: Bool = true
     @State private var showLaunchWarning: Bool = true
@@ -38,8 +38,9 @@ struct RootView: View {
     @State private var foregroundWebSyncTask: Task<Void, Never>?
     @State private var foregroundWebSyncLoopTask: Task<Void, Never>?
 
-    init(launchWarning: String? = nil) {
+    init(launchWarning: String? = nil, showsFirstRunSetup: Bool = false) {
         self.launchWarning = launchWarning
+        _showsFirstRunSetup = State(initialValue: showsFirstRunSetup)
         _selectedTab = State(initialValue: Self.initialTab())
         Self.configureAppAppearance()
     }
@@ -66,6 +67,10 @@ struct RootView: View {
         ZStack {
             if let launchWarning {
                 DataStoreUnavailableView(message: launchWarning)
+            } else if showsFirstRunSetup {
+                FirstRunSetupView(settings: webSyncSettings, context: modelContext, onFinish: finishFirstRunSetup)
+                    .allowsHitTesting(!lockIsActive)
+                    .accessibilityHidden(lockIsActive)
             } else {
                 TabView(selection: $selectedTab) {
                     DashboardView(selectedTab: $selectedTab)
@@ -133,7 +138,7 @@ struct RootView: View {
             }
         }
         .overlay(alignment: .top) {
-            if !lockIsActive, showSeedBanner && Seed.shouldShowSeedBanner(in: modelContext) {
+            if !lockIsActive, !showsFirstRunSetup, showSeedBanner && Seed.shouldShowSeedBanner(in: modelContext) {
                 SeedBanner(show: $showSeedBanner)
             }
         }
@@ -150,7 +155,7 @@ struct RootView: View {
             } else if launchWarning == nil {
                 cancelDeferredForegroundWork()
                 cancelForegroundWebSyncTasks()
-                if newValue == .background {
+                if newValue == .background, !showsFirstRunSetup, !AppUITestConfiguration.usesFirstRunSetup {
                     WebCDLSyncBackgroundRefreshScheduler.shared.scheduleIfEligible()
                 }
             }
@@ -209,6 +214,16 @@ struct RootView: View {
                 AppLockWindow(isUnlocked: $isUnlocked)
             }
         }
+    }
+
+    private func finishFirstRunSetup() {
+        let defaults = AppUITestConfiguration.usesFirstRunSetup ? AppUITestConfiguration.firstRunDefaults : .standard
+        defaults.set(true, forKey: FirstRunSetupGate.completionKey)
+        selectedTab = .home
+        showsFirstRunSetup = false
+        scheduleStartupMaintenanceIfNeeded()
+        scheduleAutomaticBenchPauseRefresh(delay: 1.5)
+        startForegroundWebSyncLoop(reason: "setup_finished", initialDelay: 5)
     }
 
     private static func configureAppAppearance() {
@@ -287,7 +302,7 @@ struct RootView: View {
     }
 
     private func scheduleStartupMaintenanceIfNeeded(delay: TimeInterval = 1.5) {
-        guard launchWarning == nil, !AppUITestConfiguration.isEnabled else { return }
+        guard launchWarning == nil, !showsFirstRunSetup, !AppUITestConfiguration.isEnabled else { return }
         startupMaintenanceTask?.cancel()
         startupMaintenanceTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
@@ -302,7 +317,7 @@ struct RootView: View {
         defaults: UserDefaults = .standard,
         referenceDate: Date = Date()
     ) {
-        if let lastRun = defaults.object(forKey: rootStartupMaintenanceLastRunKey) as? Date,
+        if let lastRun = defaults.object(forKey: FirstRunSetupGate.startupMaintenanceKey) as? Date,
            referenceDate.timeIntervalSince(lastRun) < rootStartupMaintenanceMinimumInterval {
             return
         }
@@ -311,11 +326,11 @@ struct RootView: View {
         _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
         _ = DoctorContactSyncService.backfillFromCases(in: modelContext)
         _ = OperationalAssetBootstrapService.ensureStarterRecordsIfNeeded(in: modelContext)
-        defaults.set(referenceDate, forKey: rootStartupMaintenanceLastRunKey)
+        defaults.set(referenceDate, forKey: FirstRunSetupGate.startupMaintenanceKey)
     }
 
     private func scheduleAutomaticBenchPauseRefresh(delay: TimeInterval) {
-        guard launchWarning == nil else { return }
+        guard launchWarning == nil, !showsFirstRunSetup else { return }
         autoPauseRefreshTask?.cancel()
         autoPauseRefreshTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
@@ -325,7 +340,8 @@ struct RootView: View {
     }
 
     private func runForegroundWebSyncIfNeeded(reason: String, force: Bool = false) {
-        guard launchWarning == nil, !lockIsActive, scenePhase == .active else { return }
+        guard launchWarning == nil, !showsFirstRunSetup, !lockIsActive, scenePhase == .active,
+              !AppUITestConfiguration.usesFirstRunSetup else { return }
         Task { @MainActor in
             await runForegroundWebSyncIfDue(reason: reason, force: force)
         }
@@ -336,7 +352,8 @@ struct RootView: View {
         forceInitialRun: Bool = false,
         initialDelay: TimeInterval = 0
     ) {
-        guard launchWarning == nil, !lockIsActive, scenePhase == .active else { return }
+        guard launchWarning == nil, !showsFirstRunSetup, !lockIsActive, scenePhase == .active,
+              !AppUITestConfiguration.usesFirstRunSetup else { return }
         guard webSyncSettings.foregroundAutoSyncEnabled else {
             foregroundWebSyncLoopTask?.cancel()
             foregroundWebSyncLoopTask = nil
@@ -360,7 +377,8 @@ struct RootView: View {
 
     @MainActor
     private func runForegroundWebSyncIfDue(reason: String, force: Bool = false) async {
-        guard launchWarning == nil, !lockIsActive, scenePhase == .active else { return }
+        guard launchWarning == nil, !showsFirstRunSetup, !lockIsActive, scenePhase == .active,
+              !AppUITestConfiguration.usesFirstRunSetup else { return }
         let retryResult = await webSyncRetryScheduler.runIfDue(
             in: modelContext,
             settings: webSyncSettings
@@ -380,7 +398,7 @@ struct RootView: View {
     }
 
     private func scheduleForegroundWebSyncAfterLocalChange() {
-        guard launchWarning == nil, !lockIsActive else { return }
+        guard launchWarning == nil, !showsFirstRunSetup, !lockIsActive, !AppUITestConfiguration.usesFirstRunSetup else { return }
         guard webSyncSettings.foregroundAutoSyncEnabled else { return }
 
         foregroundWebSyncTask?.cancel()

@@ -83,7 +83,14 @@ struct WebCDLSyncKeychainTokenStore: WebCDLSyncSecureTokenStoring {
 }
 
 final class WebCDLSyncConnectionSettings: ObservableObject {
-    static let shared = WebCDLSyncConnectionSettings(observesSavedOIDCCredentials: true)
+    static let shared: WebCDLSyncConnectionSettings = {
+        #if DEBUG && targetEnvironment(simulator)
+        if AppUITestConfiguration.usesFirstRunSetup {
+            return FirstRunSetupUITestBackend.makeConnectionSettings()
+        }
+        #endif
+        return WebCDLSyncConnectionSettings(observesSavedOIDCCredentials: true)
+    }()
 
     private static let oidcCredentialsChanged = Notification.Name("WebCDLSyncOIDCCredentialsChanged")
     private static let editingSignInRequiredDefaultsKey = "WebCDLSyncEditingSignInRequired"
@@ -249,6 +256,20 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
 
     var syncFeatureEnabled: Bool {
         syncFeatureEnabledOverride ?? WebCDLSyncFeature.isEnabled
+    }
+
+    var hasConfiguredConnection: Bool {
+        func hasValue(_ key: String) -> Bool {
+            guard let value = defaults.string(forKey: key) else { return false }
+            return !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+
+        // A bundled URL is a suggestion, while a saved URL represents configuration.
+        return hasValue(Self.backendURLDefaultsKey) ||
+            hasValue(Self.accountIdentifierDefaultsKey) ||
+            defaults.bool(forKey: Self.editingSignInRequiredDefaultsKey) ||
+            defaults.bool(forKey: Self.completeSnapshotApprovalDefaultsKey) ||
+            hasStoredToken || hasRecoverableOIDCSession || tokenStorageMessage != nil
     }
 
     var hasStoredToken: Bool {
@@ -419,6 +440,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             attemptedCredential = (token, credentialGeneration)
             let client = try WebCDLSyncClient(
                 baseURLString: scope.backendURL,
+                allowTestHosts: AppUITestConfiguration.usesFirstRunSetup,
                 httpClient: syncHTTPClient,
                 authTokenProvider: { token }
             )
@@ -670,6 +692,13 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         tokenStorageMessage = nil
     }
 
+    func validatedFirstRunAddress(_ address: String) throws -> String {
+        guard !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw WebCDLSyncConnectionError.invalidBackendURL
+        }
+        return try normalizedBackendURL(from: address)
+    }
+
     func requestOIDCDeviceCode() async throws -> WebCDLSyncOIDCDeviceCodeChallenge {
         guard syncFeatureEnabled else {
             throw WebCDLSyncOIDCDeviceCodeAuthError.invalidProviderConfiguration
@@ -684,14 +713,60 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     func completeOIDCDeviceCodeSignIn(
         challenge: WebCDLSyncOIDCDeviceCodeChallenge
     ) async throws -> WebCDLSyncOIDCTokenSession {
-        guard syncFeatureEnabled else {
-            throw WebCDLSyncOIDCDeviceCodeAuthError.invalidProviderConfiguration
-        }
-        let session = try await oidcAuthenticator.pollForToken(challenge: challenge)
+        let session = try await exchangeOIDCDeviceCode(challenge)
         clearEditingIdentity()
         invalidateArchiveRole()
         try saveOIDCSession(session)
         return session
+    }
+
+    func exchangeOIDCDeviceCode(
+        _ challenge: WebCDLSyncOIDCDeviceCodeChallenge
+    ) async throws -> WebCDLSyncOIDCTokenSession {
+        guard syncFeatureEnabled else {
+            throw WebCDLSyncOIDCDeviceCodeAuthError.invalidProviderConfiguration
+        }
+        return try await oidcAuthenticator.pollForToken(challenge: challenge)
+    }
+
+    @MainActor
+    func verifyFirstRunOIDCSession(_ session: WebCDLSyncOIDCTokenSession, backendURL: String) async throws {
+        let address = try validatedFirstRunAddress(backendURL)
+        // Allow a retry if saving this same session failed partway through.
+        func canSaveSession() -> Bool {
+            !hasConfiguredConnection || ((try? oidcSessionStore.loadSession()) == session &&
+                (address == self.backendURL || defaults.string(forKey: Self.backendURLDefaultsKey) == nil))
+        }
+        guard syncFeatureEnabled, canSaveSession() else {
+            throw WebCDLSyncConnectionError.backendIdentityVerificationFailed
+        }
+        guard let token = session.usableAccessToken(now: now(), refreshLeeway: 0) else {
+            throw WebCDLSyncOIDCDeviceCodeAuthError.sessionExpiredRequiresSignIn
+        }
+        let actor = try await fetchOIDCActor(backendURL: address, token: token)
+        guard canSaveSession() else {
+            throw WebCDLSyncConnectionError.backendIdentityVerificationFailed
+        }
+        try saveOIDCSession(session)
+        try prepareOIDCSignIn(backendURL: address)
+        try approveVerifiedOIDCActor(actor, enableBackgroundSync: false)
+        guard completeSnapshotSyncApproved else {
+            throw WebCDLSyncConnectionError.backendIdentityVerificationFailed
+        }
+    }
+
+    func firstRunStateStore() -> WebCDLSyncStateStore {
+        WebCDLSyncStateStore(defaults: defaults, backendIdentifier: backendURL, accountIdentifier: accountIdentifier)
+    }
+
+    @MainActor
+    func firstRunSyncClient() throws -> WebCDLSyncClient {
+        try WebCDLSyncClient(
+            baseURLString: backendURL,
+            allowTestHosts: AppUITestConfiguration.usesFirstRunSetup,
+            httpClient: syncHTTPClient,
+            authTokenProvider: { try await self.validAccessTokenForSync() }
+        )
     }
 
     @MainActor
@@ -708,14 +783,9 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             throw WebCDLSyncConnectionError.backendIdentityVerificationFailed
         }
         let credentialGeneration = archiveRoleCredentialGeneration
-        let client = try WebCDLSyncClient(
-            baseURLString: originalBackendURL,
-            httpClient: syncHTTPClient,
-            authTokenProvider: { token }
-        )
         let actor: WebCDLSyncAuthenticatedActor
         do {
-            actor = try await client.me()
+            actor = try await fetchOIDCActor(backendURL: originalBackendURL, token: token)
         } catch let error as WebCDLSyncError where error == .unauthorized || error == .insufficientRole {
             if backendURL == originalBackendURL, accountIdentifier == originalAccount,
                archiveRoleCredentialGeneration == credentialGeneration, bearerToken == token {
@@ -725,11 +795,31 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             throw error
         }
         guard backendURL == originalBackendURL, accountIdentifier == originalAccount,
-              archiveRoleCredentialGeneration == credentialGeneration, bearerToken == token,
-              actor.authMode == "oidc",
+              archiveRoleCredentialGeneration == credentialGeneration, bearerToken == token else {
+            throw WebCDLSyncConnectionError.backendIdentityVerificationFailed
+        }
+        try approveVerifiedOIDCActor(actor, enableBackgroundSync: true)
+        return actor
+    }
+
+    @MainActor
+    private func fetchOIDCActor(backendURL: String, token: String) async throws -> WebCDLSyncAuthenticatedActor {
+        let client = try WebCDLSyncClient(
+            baseURLString: backendURL,
+            allowTestHosts: AppUITestConfiguration.usesFirstRunSetup,
+            httpClient: syncHTTPClient,
+            authTokenProvider: { token }
+        )
+        let actor = try await client.me()
+        guard actor.authMode == "oidc",
               !actor.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw WebCDLSyncConnectionError.backendIdentityVerificationFailed
         }
+        return actor
+    }
+
+    @MainActor
+    private func approveVerifiedOIDCActor(_ actor: WebCDLSyncAuthenticatedActor, enableBackgroundSync: Bool) throws {
         accountIdentifier = actor.id.trimmingCharacters(in: .whitespacesAndNewlines)
         try saveSettings()
         if let verifiedScope = archiveRoleScope {
@@ -739,9 +829,10 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         resume()
         clearStoredSyncStatus()
         setForegroundAutoSyncEnabled(true)
-        setBackgroundPullRefreshEnabled(true)
-        setBackgroundUploadRetryEnabled(true)
-        return actor
+        if enableBackgroundSync {
+            setBackgroundPullRefreshEnabled(true)
+            setBackgroundUploadRetryEnabled(true)
+        }
     }
 
     @MainActor
@@ -1062,7 +1153,10 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     private func normalizedBackendURL(from rawValue: String) throws -> String {
         let url: URL
         do {
-            url = try WebCDLSyncClient.validatedBaseURL(Self.migratedBackendURLString(from: rawValue))
+            url = try WebCDLSyncClient.validatedBaseURL(
+                Self.migratedBackendURLString(from: rawValue),
+                allowTestHosts: AppUITestConfiguration.usesFirstRunSetup
+            )
         } catch {
             throw WebCDLSyncConnectionError.invalidBackendURL
         }

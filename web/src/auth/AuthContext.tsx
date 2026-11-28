@@ -8,7 +8,7 @@ import { createSignOutChannel, recordSignOut, restoreWindowElapsed, signOutGener
 import type { OidcSignOutRequest } from "./oidc";
 import type { Role, Session, WebAuthMode } from "../types";
 
-export type SessionLockReason = "deadline" | "backend-rejected" | "different-account" | "oidc-session-lost";
+export type SessionLockReason = "idle" | "deadline" | "backend-rejected" | "different-account" | "oidc-session-lost";
 
 type SessionStatus = "checking" | "restoring" | "active" | "locked";
 export type SignOutStatus = "signed-out" | "signing-out" | "provider-session-may-persist" | "other-tabs-may-stay-signed-in";
@@ -20,6 +20,7 @@ export const AUTH_RETURN_PATH_KEY = "ccm.auth.return-path";
 interface AuthContextValue {
   session: Session | null;
   status: SessionStatus | "signed-out";
+  signedInAt: number;
   getSession(): Session | null;
   login(next: Session, restoringSession?: boolean): void;
   lockReason: SessionLockReason | null;
@@ -119,12 +120,14 @@ export function AuthProvider({
   children,
   initialSession,
   authMode,
-  onOidcLogout
+  onOidcLogout,
+  onOidcClearStoredUser
 }: {
   children: ReactNode;
   initialSession?: Session | null;
   authMode: WebAuthMode;
   onOidcLogout?: (request: OidcSignOutRequest) => Promise<void>;
+  onOidcClearStoredUser?: () => Promise<void>;
 }) {
   const [providerReturn] = useState(() => postLogoutStatus(authMode));
   const [signOutStatus, setSignOutStatus] = useState(providerReturn);
@@ -154,6 +157,7 @@ export function AuthProvider({
   // A lock revokes request credentials while retaining the account for sign-out.
   const account = useRef(session);
   const stamp = useRef(initialStamp);
+  const mountedAt = useRef(Date.now());
   // A fresh sign-in may carry a placeholder account (token mode) until the backend names the actor.
   const awaitingFirstVerification = useRef(false);
   const signOutAttempt = useRef(0);
@@ -231,7 +235,13 @@ export function AuthProvider({
   }, [authMode, clearDeskSession, onOidcLogout, removeStoredSession]);
 
   const rejectedSession = useRef(restored.rejected);
+  const clearOrphanedOidcUser = useRef(authMode === "oidc" && !session && !restored.rejected &&
+    window.location.pathname !== "/auth/callback");
   useLayoutEffect(() => {
+    if (clearOrphanedOidcUser.current) {
+      clearOrphanedOidcUser.current = false;
+      void onOidcClearStoredUser?.().catch(() => {});
+    }
     const rejected = rejectedSession.current;
     if (!providerReturn && !rejected) return;
     rejectedSession.current = null;
@@ -248,7 +258,7 @@ export function AuthProvider({
     if (authMode === "oidc" && rejected) {
       void (async () => onOidcLogout?.({ session: rejected, endProviderSession: false }))().catch(() => {});
     }
-  }, [authMode, onOidcLogout, providerReturn]);
+  }, [authMode, onOidcClearStoredUser, onOidcLogout, providerReturn]);
 
   useLayoutEffect(() => {
     const listener = createSignOutChannel((scope) => {
@@ -281,6 +291,7 @@ export function AuthProvider({
       session,
       status,
       getSession,
+      signedInAt: stamp.current.signedInAt ?? mountedAt.current,
       login(next, restore = false) {
         revokeCredentials();
         const nextSignIn = startSession(next, restore);

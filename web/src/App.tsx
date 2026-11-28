@@ -5,6 +5,7 @@ import { AUTH_RETURN_PATH_KEY, AuthProvider, roleAllows, useAuth, type SessionLo
 import { ClinicSessionOwnership, useMountedOwnership } from "./auth/clinicSessionOwnership";
 import { confirmSignOut } from "./auth/confirmSignOut";
 import { defaultOidcHandlers, type OidcHandlers, type OidcLoginResult } from "./auth/oidc";
+import { watchIdleLock } from "./auth/idleLock";
 import { isSessionExpired } from "./auth/sessionExpiry";
 import { Shell } from "./components/Shell";
 import { FailureMessage, staffFailure, supportDetailsFrom, type StaffFailure, type SupportDetails } from "./components/SupportReference";
@@ -2286,7 +2287,8 @@ function ClinicAccess({
       if (!signOutStatus) {
         window.sessionStorage.setItem(AUTH_RETURN_PATH_KEY, window.location.pathname + window.location.search);
       }
-      await oidcHandlers.signIn();
+      if (locked) await oidcHandlers.signIn({ prompt: "login" });
+      else await oidcHandlers.signIn();
     } catch {
       if (isMounted() && signInAttempt.current === attempt) {
         setAuthError("Sign-in could not be started.");
@@ -2312,7 +2314,11 @@ function ClinicAccess({
   }
 
   if (locked && session) {
-    const message = authError ?? "Session expired. Sign in again.";
+    const idleMinutes = webConfig.idleLockMinutes;
+    const idleDuration = idleMinutes === 1 ? "1 minute" : `${idleMinutes} minutes`;
+    const message = authError ?? (lockReason === "idle"
+      ? `Locked after ${idleDuration} without activity. Sign in again to continue.`
+      : "Session expired. Sign in again.");
     if (authMode !== "oidc") {
       return (
         <LoginPage
@@ -2446,7 +2452,7 @@ const optionalSessionEndpoints = new Set<keyof ApiClient>([
 ]);
 
 function AppContent(props: AppContentProps) {
-  const { session, status, getSession, lockSession, signOut, updateSession } = useAuth();
+  const { session, status, signedInAt, getSession, lockSession, signOut, updateSession } = useAuth();
   const [writesPaused, setWritesPaused] = useState(false);
   const writeStatusRevision = useRef(0);
   const reportWritesPaused = useCallback(() => {
@@ -2592,9 +2598,7 @@ function AppContent(props: AppContentProps) {
       if (stopped || getSession() !== activeSession) return;
       stopWatchingSession();
       lockSession(activeSession, reason);
-      setAuthError(reason === "backend-rejected"
-        ? "Your session is no longer authorized. Sign in again."
-        : "Session expired. Sign in again.");
+      setAuthError(reason === "backend-rejected" ? "Your session is no longer authorized. Sign in again." : null);
     }
 
     function checkExpiry() {
@@ -2668,6 +2672,16 @@ function AppContent(props: AppContentProps) {
     }
     return stopWatchingSession;
   }, [authMode, getSession, isCallback, lockSession, oidcHandlers, session, status, updateSession, verifySession]);
+
+  const trackDeskIdle = !isCallback && (status === "active" || status === "restoring") &&
+    session?.role !== "caseproof_tester";
+  useLayoutEffect(() => {
+    if (!trackDeskIdle || !scopeKey) return;
+    return watchIdleLock(scopeKey, signedInAt, webConfig.idleLockMinutes * 60_000, () => {
+      const current = getSession();
+      if (current) loseActiveSession.current?.(current, "idle");
+    });
+  }, [getSession, scopeKey, signedInAt, trackDeskIdle]);
 
   useEffect(() => {
     const handlePopState = () => setLocationVersion((value) => value + 1);
@@ -2855,7 +2869,12 @@ export default function App({
   const oidcHandlers = authOptions.oidcHandlers ?? defaultOidcHandlers;
 
   return (
-    <AuthProvider initialSession={initialSession} authMode={authMode} onOidcLogout={oidcHandlers.signOut}>
+    <AuthProvider
+      initialSession={initialSession}
+      authMode={authMode}
+      onOidcLogout={oidcHandlers.signOut}
+      onOidcClearStoredUser={oidcHandlers.clearStoredUser}
+    >
       <AppContent
         providedApiClient={apiClient}
         authMode={authMode}

@@ -6,6 +6,11 @@ import App from "../App";
 import { ApiError, createApiClient, type ApiClient, type AuditPage } from "../api/client";
 import * as apiModule from "../api/client";
 import { defaultOidcHandlers, type OidcHandlers } from "../auth/oidc";
+import { webConfig } from "../config";
+import { openOutbox } from "../offline/caseOutbox";
+import { caseDraftKey, openCaseDraftStore } from "../offline/caseDraftStore";
+import { outboxScopeKey } from "../offline/outboxScope";
+import { makeFakeIndexedDB } from "./fakeIndexedDB";
 import { CDL_TURNAROUND_SETTINGS_STORAGE_KEY } from "../domain/cdlTurnaroundPolicy";
 import type {
   AuditEvent,
@@ -591,6 +596,103 @@ describe("Clinic Case Manager web app", () => {
     cleanup();
     vi.clearAllTimers();
     vi.useRealTimers();
+  });
+
+  it("hides and holds a draft and the queue after ten idle minutes despite health polling", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("indexedDB", makeFakeIndexedDB());
+    vi.stubGlobal("navigator", Object.create(navigator, { onLine: { value: false } }));
+    const scope = outboxScopeKey(webConfig.apiBaseUrl, "dev", operatorSession.userId);
+    const outbox = openOutbox(scope);
+    await outbox.enqueue(cases[0]);
+    const health = vi.fn().mockResolvedValue({ ok: true, writesPaused: true });
+    const me = vi.fn().mockResolvedValue({ id: operatorSession.userId, role: "operator", authMode: "dev" });
+    window.history.replaceState({}, "", "/cases/new");
+    render(<App apiClient={makeApi({ health, me })} initialSession={operatorSession} />);
+    await flushReact();
+    fireEvent.change(screen.getByLabelText("Patient identifier"), { target: { value: "FICTION, F1234" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(599_999); });
+    expect(health.mock.calls.length).toBeGreaterThan(1);
+    expect(screen.getByLabelText("Patient identifier")).toHaveValue("FICTION, F1234");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(screen.getByText("Locked after 10 minutes without activity. Sign in again to continue.")).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("FICTION, F1234")).not.toBeInTheDocument();
+    expect(await outbox.count()).toBe(1);
+    expect((await openCaseDraftStore(scope).load(caseDraftKey()))?.record.patientIdentifier).toBe("FICTION, F1234");
+
+    fireEvent.change(screen.getByLabelText("User"), { target: { value: operatorSession.userId } });
+    fireEvent.click(screen.getByRole("button", { name: "Enter dashboard" }));
+    await flushReact();
+    fireEvent.click(screen.getByRole("button", { name: "Resume your unsaved edit" }));
+    await flushReact();
+    expect(screen.getByLabelText("Patient identifier")).toHaveValue("FICTION, F1234");
+  });
+
+  it("uses a fresh OIDC login after idle and hands off to a different verified account", async () => {
+    vi.useFakeTimers();
+    const subject = "fictional-other-subject";
+    const identity = { issuer: "https://synthetic.example.invalid", subject };
+    const oidcHandlers = {
+      signIn: vi.fn(),
+      signOut: vi.fn(),
+      completeSignIn: vi.fn(),
+      reauthenticate: vi.fn().mockResolvedValue({
+        identity, userId: subject, accessToken: "synthetic-other-token",
+        expiresAt: Math.floor(Date.now() / 1000) + 1800, matchesPreviousIdentity: false
+      })
+    };
+    const active: Session = {
+      ...operatorSession, authMode: "oidc", accessToken: "synthetic-current-token",
+      expiresAt: Math.floor(Date.now() / 1000) + 1800,
+      oidcIdentity: { ...identity, subject: "fictional-old-subject" }
+    };
+    window.history.replaceState({}, "", "/cases/new");
+    render(<App initialSession={active} authOptions={{ authMode: "oidc", oidcHandlers }}
+      apiClient={makeApi({ me: vi.fn().mockResolvedValue({ id: "fictional-other-user", role: "operator", authMode: "oidc" }) })} />);
+    await flushReact();
+    fireEvent.change(screen.getByLabelText("Patient identifier"), { target: { value: "FICTION, F6789" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(600_000); });
+    expect(screen.getByText("Locked after 10 minutes without activity. Sign in again to continue.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
+    await flushReact();
+    expect(oidcHandlers.reauthenticate).toHaveBeenCalledWith(active, true);
+    expect(oidcHandlers.signOut).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Resume your unsaved edit" })).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue("FICTION, F6789")).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe("/");
+  });
+
+  it("passes prompt=login to the OIDC redirect when popup reauthentication is unavailable", async () => {
+    vi.useFakeTimers();
+    const redirect = vi.spyOn(UserManager.prototype, "signinRedirect").mockResolvedValue();
+    const oidcHandlers = { ...defaultOidcHandlers, reauthenticate: undefined };
+    try {
+      render(<App apiClient={makeApi()} initialSession={{ ...operatorSession, authMode: "oidc" }}
+        authOptions={{ authMode: "oidc", oidcHandlers }} />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(600_000); });
+      fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+      expect(redirect).toHaveBeenCalledWith({ prompt: "login" });
+    } finally {
+      redirect.mockRestore();
+    }
+  });
+
+  it("clears the leftover OIDC user when a locked tab reloads outside the callback", async () => {
+    vi.useFakeTimers();
+    const clearUser = vi.spyOn(UserManager.prototype, "removeUser").mockResolvedValue();
+    const active: Session = { ...operatorSession, authMode: "oidc" };
+    try {
+      const first = render(<App apiClient={makeApi()} initialSession={active} authOptions={{ authMode: "oidc" }} />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(600_000); });
+      expect(sessionStorage.getItem("clinic-case-manager-web-oidc-session")).toBeNull();
+      expect(clearUser).not.toHaveBeenCalled();
+      first.unmount();
+      render(<App apiClient={makeApi()} authOptions={{ authMode: "oidc" }} />);
+      await flushReact();
+      expect(clearUser).toHaveBeenCalledOnce();
+    } finally {
+      clearUser.mockRestore();
+    }
   });
 
   it("sends the next OIDC account to the dashboard after signing out from a deep link", async () => {

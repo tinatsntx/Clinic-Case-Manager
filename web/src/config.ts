@@ -35,6 +35,13 @@ export function caseProofSyntheticTesterHostEnabledFromEnv(value: unknown): bool
   return value === "true";
 }
 
+const DEFAULT_IDLE_LOCK_MINUTES = 10;
+
+export function idleLockMinutesFromEnv(value: unknown): number {
+  const minutes = typeof value === "string" && value.trim() ? Number(value) : NaN;
+  return Number.isFinite(minutes) ? Math.min(60, Math.max(1, Math.round(minutes))) : DEFAULT_IDLE_LOCK_MINUTES;
+}
+
 const defaultRedirectUri =
   typeof window === "undefined" ? "/auth/callback" : `${window.location.origin}/auth/callback`;
 
@@ -62,6 +69,7 @@ export const webConfig = {
   apiBaseUrl: import.meta.env.VITE_API_BASE_URL || "http://localhost:8788",
   devAuthEnabled: import.meta.env.VITE_DEV_AUTH_ENABLED !== "false",
   authMode: authModeFromEnv(import.meta.env.VITE_AUTH_MODE),
+  idleLockMinutes: idleLockMinutesFromEnv(import.meta.env.VITE_IDLE_LOCK_MINUTES),
   cdlLiveRefreshIntervalMs: liveRefreshIntervalFromEnv(import.meta.env.VITE_CDL_LIVE_REFRESH_INTERVAL_MS),
   caseProofSyntheticDraftPersistenceEnabled: caseProofSyntheticDraftPersistenceEnabledFromEnv(
     import.meta.env.VITE_CASEPROOF_SYNTHETIC_DRAFT_PERSISTENCE_ENABLED,

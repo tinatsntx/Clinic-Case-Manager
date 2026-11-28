@@ -20,7 +20,8 @@ export interface OidcSignOutRequest {
 }
 
 export interface OidcHandlers {
-  signIn(): Promise<void>;
+  signIn(options?: { prompt: "login" }): Promise<void>;
+  clearStoredUser?(): Promise<void>;
   reauthenticate?(previous: Session, allowAccountSwitch?: boolean): Promise<OidcLoginResult | null>;
   completeSignIn(): Promise<OidcLoginResult>;
   completeCallback?(): Promise<OidcLoginResult | undefined>;
@@ -69,9 +70,12 @@ function resultFromUser(user: User): OidcLoginResult {
 }
 
 export const defaultOidcHandlers: OidcHandlers = {
-  async signIn() {
+  async signIn(options) {
     clearPostLogoutRedirect();
-    await getUserManager().signinRedirect();
+    await getUserManager().signinRedirect(options);
+  },
+  async clearStoredUser() {
+    await defaultOidcHandlers.signOut();
   },
   async reauthenticate(previous, allowAccountSwitch) {
     const manager = getUserManager();

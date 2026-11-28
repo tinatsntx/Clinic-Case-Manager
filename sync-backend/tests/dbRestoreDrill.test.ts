@@ -96,8 +96,20 @@ function validVerificationCaptures(overrides: Record<string, string> = {}) {
     restoredAuditActionSummary: "create:1,update:2",
     sourceAuditAssociationFingerprint: associationFingerprint,
     restoredAuditAssociationFingerprint: associationFingerprint,
-    sourceSampleStableId: "11111111-1111-4111-8111-111111111111",
-    restoredSampleStableId: "11111111-1111-4111-8111-111111111111",
+    sourceArchivedCaseCount: "1",
+    restoredArchivedCaseCount: "1",
+    sourceContactCount: "2",
+    restoredContactCount: "2",
+    sourceCaseFingerprint: "a".repeat(64),
+    restoredCaseFingerprint: "a".repeat(64),
+    sourceContactFingerprint: "b".repeat(64),
+    restoredContactFingerprint: "b".repeat(64),
+    rebaselineReceipt: JSON.stringify({
+      status: "restore_rebaseline_complete", restampedRows: 3, epochsPublished: 1
+    }),
+    feedVerification: JSON.stringify({
+      activeRows: 2, tombstoneRows: 1, contactRows: 2, epochlessPushRejections: 1
+    }),
     ...overrides
   };
 }
@@ -181,7 +193,7 @@ describe("web sync database restore drill", () => {
 
   it("uses an explicit restore admin database URL in the plan", async () => {
     const { buildDrillPlan } = await loadDrill();
-    const adminUrl = "postgres://admin_user:" + "admin-password" + "@postgres:5432/postgres";
+    const adminUrl = "postgres://admin_user:" + "admin-password" + "@localhost:5433/postgres";
 
     const plan = buildDrillPlan(validEnv({
       RESTORE_DATABASE_URL: "postgres://localhost:5433/ccm_sync_dev_restore_drill",
@@ -219,7 +231,7 @@ describe("web sync database restore drill", () => {
   it("redacts restore admin database passwords in output", async () => {
     const { buildDrillPlan, formatPlan } = await loadDrill();
     const password = "admin-password-value";
-    const adminUrl = "postgres://admin_user:" + password + "@postgres:5432/postgres";
+    const adminUrl = "postgres://admin_user:" + password + "@localhost:5433/postgres";
 
     const report = formatPlan(buildDrillPlan(validEnv({
       RESTORE_ADMIN_DATABASE_URL: adminUrl
@@ -232,7 +244,7 @@ describe("web sync database restore drill", () => {
 
   it("preserves explicit restore admin URL in execution env", async () => {
     const { buildDrillPlan, buildRunEnv } = await loadDrill();
-    const adminUrl = "postgres://admin_user:" + "admin-password" + "@postgres:5432/postgres";
+    const adminUrl = "postgres://admin_user:" + "admin-password" + "@localhost:5433/postgres";
     const env = validEnv({ RESTORE_ADMIN_DATABASE_URL: adminUrl });
     const plan = buildDrillPlan(env);
 
@@ -279,7 +291,8 @@ describe("web sync database restore drill", () => {
     expect(commandText).toContain("npm --prefix sync-backend run migrate");
     expect(commandText).toContain("npm --prefix sync-backend run seed");
     expect(commandText).toContain("pg_dump --format=custom");
-    expect(commandText).toContain("DROP DATABASE IF EXISTS");
+    expect(commandText).not.toContain("DROP DATABASE");
+    expect(plan.cleanup.args.at(-1)).toBe('DROP DATABASE "ccm_sync_dev_restore_drill";');
     expect(commandText).toContain("CREATE DATABASE");
     expect(commandText).toContain("pg_restore --dbname");
     expect(commandText).toContain("SELECT count(*) FROM cdl_cases;");
@@ -363,7 +376,6 @@ describe("web sync database restore drill", () => {
     expect(commandText).toContain("human_ownership_reviewed::text");
     expect(reviewFingerprintSql).not.toContain("created_at");
     expect(reviewFingerprintSql).not.toContain("updated_at");
-    expect(commandText).toContain("ORDER BY updated_at DESC, stable_id DESC LIMIT 1");
   });
 
   it("marks source and restored verification commands for capture", async () => {
@@ -382,7 +394,7 @@ describe("web sync database restore drill", () => {
       expect.objectContaining({ captureKey: "sourceAuditEventCount" }),
       expect.objectContaining({ captureKey: "sourceAuditActionSummary" }),
       expect.objectContaining({ captureKey: "sourceAuditAssociationFingerprint" }),
-      expect.objectContaining({ captureKey: "sourceSampleStableId" }),
+      expect.objectContaining({ drillStep: "source" }),
       expect.objectContaining({ captureKey: "restoredCaseCount" }),
       expect.objectContaining({ captureKey: "restoredLabWorkLogCount" }),
       expect.objectContaining({ captureKey: "restoredCaseProofAccountCount" }),
@@ -445,13 +457,12 @@ describe("web sync database restore drill", () => {
       expect.objectContaining({ captureKey: "sourceCaseProofInvitationAssociationFingerprint" }),
       expect.objectContaining({ captureKey: "restoredCaseProofSyntheticTrialInvitationCount" }),
       expect.objectContaining({ captureKey: "restoredCaseProofInvitationAssociationFingerprint" }),
-      expect.objectContaining({ captureKey: "restoredSampleStableId" })
+      expect.objectContaining({ captureKey: "feedVerification" })
     ]));
   });
 
   it("passes restore verification when source and restored values match", async () => {
     const { formatRestoreVerificationResult, validateRestoreVerification } = await loadDrill();
-    const stableId = "11111111-1111-4111-8111-111111111111";
 
     const result = validateRestoreVerification(validVerificationCaptures({
       sourceCaseProofAccountCount: "1",
@@ -492,11 +503,12 @@ describe("web sync database restore drill", () => {
       restoredAuditEventCount: "3",
       sourceAuditActionSummary: "create:1,update:2",
       restoredAuditActionSummary: "create:1,update:2",
-      sourceSampleStableId: stableId,
-      restoredSampleStableId: stableId
     }));
 
     expect(result.ok).toBe(true);
+    expect(formatRestoreVerificationResult(result)).toMatch(/^PASS/);
+    expect(formatRestoreVerificationResult(result)).toContain("case SHA-256 " + "a".repeat(64));
+    expect(formatRestoreVerificationResult(result)).toContain("contact SHA-256 " + "b".repeat(64));
     expect(formatRestoreVerificationResult(result)).toContain(
       "CaseProof synthetic trial onboarding progress count 4"
     );
@@ -782,13 +794,10 @@ describe("web sync database restore drill", () => {
 
   it("fails restore verification when case counts differ", async () => {
     const { validateRestoreVerification } = await loadDrill();
-    const stableId = "11111111-1111-4111-8111-111111111111";
 
     const result = validateRestoreVerification(validVerificationCaptures({
       sourceCaseCount: "3",
       restoredCaseCount: "2",
-      sourceSampleStableId: stableId,
-      restoredSampleStableId: stableId
     }));
 
     expect(result.ok).toBe(false);
@@ -797,13 +806,10 @@ describe("web sync database restore drill", () => {
 
   it("fails restore verification when lab work log counts differ", async () => {
     const { validateRestoreVerification } = await loadDrill();
-    const stableId = "11111111-1111-4111-8111-111111111111";
 
     const result = validateRestoreVerification(validVerificationCaptures({
       sourceLabWorkLogCount: "2",
       restoredLabWorkLogCount: "1",
-      sourceSampleStableId: stableId,
-      restoredSampleStableId: stableId
     }));
 
     expect(result.ok).toBe(false);
@@ -996,28 +1002,47 @@ describe("web sync database restore drill", () => {
     expect(report).not.toContain(unsafeFingerprint);
   });
 
-  it("fails restore verification when sample stable IDs differ", async () => {
-    const { validateRestoreVerification } = await loadDrill();
-
-    const result = validateRestoreVerification(validVerificationCaptures({
-      sourceSampleStableId: "11111111-1111-4111-8111-111111111111",
-      restoredSampleStableId: "22222222-2222-4222-8222-222222222222"
-    }));
-
-    expect(result.ok).toBe(false);
-    expect(result.failures.join(" ")).toContain("stable_id values differ");
+  it("captures clinic contents around the dump and rebaselines before checking the feeds", async () => {
+    const { buildDrillPlan } = await loadDrill();
+    const { commands } = buildDrillPlan(validEnv(), { backupFile: "fictional.dump" });
+    const dump = commands.findIndex(({ command }) => command === "pg_dump");
+    const restore = commands.findIndex(({ command }) => command === "pg_restore");
+    const rebaseline = commands.findIndex(({ drillStep }) => drillStep === "rebaseline");
+    const verify = commands.findIndex(({ drillStep }) => drillStep === "verify");
+    expect(commands[rebaseline].args).toEqual(["--confirm-writes-paused"]);
+    expect(commands.findIndex(({ drillStep }) => drillStep === "source")).toBeLessThan(dump);
+    expect(verify).toBeGreaterThan(rebaseline);
+    for (const key of ["CaseFingerprint", "ContactFingerprint", "ArchivedCaseCount", "ContactCount"]) {
+      const before = commands.findIndex(({ captureKey }) => captureKey === "source" + key);
+      const after = commands.findIndex(({ captureKey }) => captureKey === "restored" + key);
+      expect(before).toBeGreaterThanOrEqual(0);
+      expect(before).toBeLessThan(dump);
+      expect(after).toBeGreaterThan(restore);
+      expect(after).toBeLessThan(rebaseline);
+      expect(commands[before].args.at(-1)).toBe(commands[after].args.at(-1));
+    }
+    const caseSql = commands.find(({ captureKey }) => captureKey === "sourceCaseFingerprint").args.at(-1);
+    const contactSql = commands.find(({ captureKey }) => captureKey === "sourceContactFingerprint").args.at(-1);
+    expect(caseSql).toContain("ARRAY['sync_xid', 'last_synced_at']");
+    expect(contactSql).toContain("ARRAY['sync_xid']");
+    expect(caseSql).toContain("ORDER BY row.stable_id");
+    expect(contactSql).toContain("ORDER BY row.stable_id");
   });
 
-  it("fails restore verification when a sample stable ID is empty", async () => {
-    const { validateRestoreVerification } = await loadDrill();
-
-    const result = validateRestoreVerification(validVerificationCaptures({
-      sourceSampleStableId: "",
-      restoredSampleStableId: "22222222-2222-4222-8222-222222222222"
-    }));
-
-    expect(result.ok).toBe(false);
-    expect(result.failures.join(" ")).toContain("Source sample stable_id was empty");
+  it.each([
+    ["restoredCaseFingerprint", "c".repeat(64), "case_content_fingerprint_mismatch"],
+    ["restoredContactFingerprint", "malformed-private-value", "contact_content_fingerprint_mismatch"],
+    ["restoredArchivedCaseCount", "2", "archived_case_count_mismatch"],
+    ["restoredContactCount", "1", "contact_count_mismatch"],
+    ["rebaselineReceipt", "", "restore_rebaseline_missing_or_invalid"],
+    ["feedVerification", '{"activeRows":1,"tombstoneRows":1,"contactRows":2,"epochlessPushRejections":1}',
+      "restored_feed_verification_mismatch"]
+  ])("fails the drill with invalid %s evidence", async (key, value, label) => {
+    const { formatRestoreVerificationResult, validateRestoreVerification } = await loadDrill();
+    const report = formatRestoreVerificationResult(validateRestoreVerification(validVerificationCaptures({ [key]: value })));
+    expect(report).toMatch(/^FAIL/);
+    expect(report).toContain(label);
+    expect(report).not.toContain("malformed-private-value");
   });
 
   it("does not print database passwords or URLs in restore verification failures", async () => {
@@ -1028,8 +1053,8 @@ describe("web sync database restore drill", () => {
     const report = formatRestoreVerificationResult(validateRestoreVerification(validVerificationCaptures({
       sourceCaseCount: "3",
       restoredCaseCount: "2",
-      sourceSampleStableId: databaseUrl,
-      restoredSampleStableId: ""
+      sourceCaseFingerprint: databaseUrl,
+      restoredCaseFingerprint: ""
     })));
 
     expect(report).not.toContain(password);

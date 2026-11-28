@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -8,6 +9,22 @@ const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "postgres"]);
 const SAFE_DB_NAME_PATTERN = /(?:dev|test|staging|synthetic|drill)/i;
 const SAFE_DB_IDENTIFIER_PATTERN = /^[a-zA-Z0-9_]+$/;
+const CONTENT_FINGERPRINT_PATTERN = /^[0-9a-f]{64}$/;
+const CLINIC_CAPTURE_SQL = {
+  ArchivedCaseCount: "SELECT count(*) FROM public.cdl_cases WHERE deleted_at IS NOT NULL;",
+  ContactCount: "SELECT count(*) FROM public.doctor_contacts;",
+  // Hash each row in SQL before aggregation, with a fixed timezone for timestamp serialization.
+  CaseFingerprint: contentFingerprintSql("cdl_cases", "ARRAY['sync_xid', 'last_synced_at']"),
+  ContactFingerprint: contentFingerprintSql("doctor_contacts", "ARRAY['sync_xid']")
+};
+
+function contentFingerprintSql(table, excludedKeys) {
+  return `SET TIME ZONE 'UTC';
+    SELECT encode(sha256(convert_to(COALESCE(string_agg(
+      encode(sha256(convert_to((to_jsonb(row) - ${excludedKeys})::text, 'UTF8')), 'hex'),
+      '' ORDER BY row.stable_id
+    ), ''), 'UTF8')), 'hex') FROM public.${table} AS row;`;
+}
 const ASSOCIATION_FINGERPRINT_PATTERN = /^[0-9a-f]{32}$/;
 const CASEPROOF_MEMBERSHIP_ASSOCIATION_FINGERPRINT_SQL =
   "SELECT md5(COALESCE(string_agg(account_id::text || ':' || user_id || ':' || role || ':' || status, ',' ORDER BY account_id::text, user_id, role, status), '')) FROM caseproof_account_memberships;";
@@ -101,6 +118,10 @@ function parseDatabaseUrl(name, value, failures) {
 
   if (!["postgres:", "postgresql:"].includes(parsed.protocol)) {
     failures.push({ name, action: `${name} must use postgres:// or postgresql://.` });
+  }
+
+  if (parsed.search || parsed.hash) {
+    failures.push({ name, action: `${name} must use explicit URL connection fields without query or fragment overrides.` });
   }
 
   const databaseName = decodeURIComponent(parsed.pathname.replace(/^\//, ""));
@@ -250,6 +271,13 @@ export function validateDrillEnv(inputEnv = process.env) {
         action: "RESTORE_ADMIN_DATABASE_URL host must be localhost, 127.0.0.1, or a local Docker service name such as postgres."
       });
     }
+    if (admin.host.toLowerCase() !== restore.host.toLowerCase() ||
+        (admin.url.port || "5432") !== (restore.url.port || "5432")) {
+      failures.push({
+        name: "RESTORE_ADMIN_DATABASE_URL",
+        action: "The maintenance connection must be on the restore cluster."
+      });
+    }
     if (!isAllowedAdminDatabaseName(admin.databaseName)) {
       failures.push({
         name: "RESTORE_ADMIN_DATABASE_URL",
@@ -275,7 +303,7 @@ export function validateDrillEnv(inputEnv = process.env) {
 }
 
 function commandDisplay(command) {
-  return `${command.command} ${command.args.join(" ")}`.trim();
+  return command.command ? `${command.command} ${command.args.join(" ")}`.trim() : "(in-process API check)";
 }
 
 export function buildDrillPlan(inputEnv = process.env, options = {}) {
@@ -292,6 +320,12 @@ export function buildDrillPlan(inputEnv = process.env, options = {}) {
   const sourceUrlPlaceholder = "$DATABASE_URL";
   const restoreUrlPlaceholder = "$RESTORE_DATABASE_URL";
   const adminUrlPlaceholder = "$RESTORE_ADMIN_DATABASE_URL";
+  const clinicCaptures = (side, url) => Object.entries(CLINIC_CAPTURE_SQL).map(([key, sql]) => ({
+    label: `Capture ${side} ${key}`,
+    command: "psql",
+    args: [url, "-At", "-c", sql],
+    captureKey: side + key
+  }));
 
   commands.push({
     label: "Run migrations against the source synthetic database",
@@ -519,11 +553,11 @@ export function buildDrillPlan(inputEnv = process.env, options = {}) {
     args: [sourceUrlPlaceholder, "-At", "-c", AUDIT_ASSOCIATION_FINGERPRINT_SQL],
     captureKey: "sourceAuditAssociationFingerprint"
   });
+  commands.push(...clinicCaptures("source", sourceUrlPlaceholder));
   commands.push({
-    label: "Record a known synthetic case identifier",
-    command: "psql",
-    args: [sourceUrlPlaceholder, "-At", "-c", "SELECT stable_id FROM cdl_cases ORDER BY updated_at DESC, stable_id DESC LIMIT 1;"],
-    captureKey: "sourceSampleStableId"
+    label: "Capture pre-backup case cursor and contact checkpoint",
+    drillStep: "source",
+    args: []
   });
   commands.push({
     label: "Create custom-format backup",
@@ -531,19 +565,15 @@ export function buildDrillPlan(inputEnv = process.env, options = {}) {
     args: ["--format=custom", "--no-owner", "--no-privileges", "--file", backupFile, sourceUrlPlaceholder]
   });
   commands.push({
-    label: "Drop isolated restore database if it exists",
-    command: "psql",
-    args: [adminUrlPlaceholder, "-v", "ON_ERROR_STOP=1", "-c", `DROP DATABASE IF EXISTS ${quoteSqlIdentifier(restoreDatabaseName)};`]
-  });
-  commands.push({
     label: "Create isolated restore database",
+    createsScratch: true,
     command: "psql",
-    args: [adminUrlPlaceholder, "-v", "ON_ERROR_STOP=1", "-c", `CREATE DATABASE ${quoteSqlIdentifier(restoreDatabaseName)};`]
+    args: [adminUrlPlaceholder, "-v", "ON_ERROR_STOP=1", "-c", `CREATE DATABASE ${quoteSqlIdentifier(restoreDatabaseName)} TEMPLATE template0;`]
   });
   commands.push({
     label: "Restore backup into isolated database",
     command: "pg_restore",
-    args: ["--dbname", restoreUrlPlaceholder, "--clean", "--if-exists", "--no-owner", backupFile]
+    args: ["--dbname", restoreUrlPlaceholder, "--exit-on-error", "--no-owner", "--no-privileges", backupFile]
   });
   commands.push({
     label: "Verify restored case count",
@@ -761,18 +791,36 @@ export function buildDrillPlan(inputEnv = process.env, options = {}) {
     args: [restoreUrlPlaceholder, "-At", "-c", AUDIT_ASSOCIATION_FINGERPRINT_SQL],
     captureKey: "restoredAuditAssociationFingerprint"
   });
+  const restoredContent = clinicCaptures("restored", restoreUrlPlaceholder);
+  commands.push(...restoredContent);
   commands.push({
-    label: "Verify restored synthetic sample exists",
-    command: "psql",
-    args: [restoreUrlPlaceholder, "-At", "-c", "SELECT stable_id FROM cdl_cases ORDER BY updated_at DESC, stable_id DESC LIMIT 1;"],
-    captureKey: "restoredSampleStableId"
+    label: "Rebaseline restored feed",
+    command: "rebaselineSyncFeedAfterRestore",
+    args: ["--confirm-writes-paused"],
+    captureKey: "rebaselineReceipt",
+    drillStep: "rebaseline"
+  });
+  commands.push(...restoredContent.filter(({ captureKey }) => captureKey.endsWith("Fingerprint")).map((capture) => ({
+    ...capture,
+    label: "Recheck " + capture.captureKey + " after rebaseline"
+  })));
+  commands.push({
+    label: "Verify restored case and doctor-contact API feeds",
+    captureKey: "feedVerification",
+    drillStep: "verify",
+    args: []
   });
 
   return {
     ...validation,
     backupFile,
     adminUrl,
-    commands
+    commands,
+    cleanup: {
+      label: "Drop scratch database created by this run",
+      command: "psql",
+      args: [adminUrlPlaceholder, "-v", "ON_ERROR_STOP=1", "-c", `DROP DATABASE ${quoteSqlIdentifier(restoreDatabaseName)};`]
+    }
   };
 }
 
@@ -790,14 +838,23 @@ function captureStdout(stdout) {
 }
 
 function runCommand(command, env, cwd) {
-  const result = spawnSync(command.command, command.args.map((arg) => {
+  const npmCli = command.command === "npm" && process.platform === "win32"
+    ? process.env.npm_execpath || join(dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js")
+    : undefined;
+  const args = command.args.map((arg) => {
     if (arg === "$DATABASE_URL") return env.DATABASE_URL;
     if (arg === "$RESTORE_DATABASE_URL") return env.RESTORE_DATABASE_URL;
     if (arg === "$RESTORE_ADMIN_DATABASE_URL") return env.RESTORE_ADMIN_DATABASE_URL;
     return arg;
-  }), {
+  });
+  if (command.command === "psql") args.unshift("-X", "-v", "ON_ERROR_STOP=1");
+  const childEnv = { ...process.env, ...env, PGCONNECT_TIMEOUT: "5" };
+  delete childEnv.PGHOSTADDR;
+  delete childEnv.PGSERVICE;
+  const result = spawnSync(npmCli ? process.execPath : command.command, npmCli ? [npmCli, ...args] : args, {
     cwd,
-    env: { ...process.env, ...env },
+    timeout: 300_000,
+    env: childEnv,
     encoding: "utf8",
     stdio: "pipe"
   });
@@ -891,8 +948,6 @@ export function validateRestoreVerification(captures) {
   const restoredAuditActionSummary = trim(captures.restoredAuditActionSummary);
   const sourceAuditAssociationFingerprint = trim(captures.sourceAuditAssociationFingerprint);
   const restoredAuditAssociationFingerprint = trim(captures.restoredAuditAssociationFingerprint);
-  const sourceSampleStableId = trim(captures.sourceSampleStableId);
-  const restoredSampleStableId = trim(captures.restoredSampleStableId);
   const failures = [];
 
   if (!sourceCaseCount) {
@@ -1601,15 +1656,8 @@ export function validateRestoreVerification(captures) {
   ) {
     failures.push("Source/restored audit associations differ.");
   }
-  if (!sourceSampleStableId) {
-    failures.push("Source sample stable_id was empty.");
-  }
-  if (!restoredSampleStableId) {
-    failures.push("Restored sample stable_id was empty.");
-  }
-  if (sourceSampleStableId && restoredSampleStableId && sourceSampleStableId !== restoredSampleStableId) {
-    failures.push("Source/restored sample stable_id values differ.");
-  }
+  const content = validateClinicContent(captures, failures);
+  const clinicEvidence = validateClinicCaptures(captures, failures, content);
 
   return {
     ok: failures.length === 0,
@@ -1686,14 +1734,68 @@ export function validateRestoreVerification(captures) {
     restoredAuditActionSummary,
     sourceAuditAssociationFingerprint,
     restoredAuditAssociationFingerprint,
-    sourceSampleStableId,
-    restoredSampleStableId
+    ...clinicEvidence
+  };
+}
+
+function readCount(value) {
+  const count = Number(value);
+  return /^\d+$/.test(trim(value)) && Number.isSafeInteger(count) ? count : undefined;
+}
+
+function parseCapture(value) {
+  try {
+    return JSON.parse(value);
+  } catch {
+    return undefined;
+  }
+}
+
+function validateClinicContent(captures, failures) {
+  const sourceCases = readCount(captures.sourceCaseCount);
+  const sourceArchived = readCount(captures.sourceArchivedCaseCount);
+  const sourceContacts = readCount(captures.sourceContactCount);
+  if (sourceCases === undefined || sourceCases !== readCount(captures.restoredCaseCount)) {
+    failures.push("case_count_mismatch");
+  }
+  if (sourceArchived === undefined || sourceArchived === 0 || sourceCases <= sourceArchived ||
+      sourceArchived !== readCount(captures.restoredArchivedCaseCount)) {
+    failures.push("archived_case_count_mismatch");
+  }
+  if (sourceContacts === undefined || sourceContacts === 0 ||
+      sourceContacts !== readCount(captures.restoredContactCount)) {
+    failures.push("contact_count_mismatch");
+  }
+  for (const [key, label] of [["CaseFingerprint", "case"], ["ContactFingerprint", "contact"]]) {
+    const source = trim(captures["source" + key]);
+    const restored = trim(captures["restored" + key]);
+    if (!CONTENT_FINGERPRINT_PATTERN.test(source) || source !== restored) {
+      failures.push(`${label}_content_fingerprint_mismatch`);
+    }
+  }
+  return { sourceCases, sourceArchived, sourceContacts };
+}
+
+function validateClinicCaptures(captures, failures, { sourceCases, sourceArchived, sourceContacts }) {
+  const receipt = parseCapture(captures.rebaselineReceipt);
+  if (receipt?.status !== "restore_rebaseline_complete" || receipt.epochsPublished !== 1 ||
+      receipt.restampedRows !== Math.min(sourceCases, 1_000_000)) {
+    failures.push("restore_rebaseline_missing_or_invalid");
+  }
+  const feeds = parseCapture(captures.feedVerification);
+  if (!feeds || feeds.activeRows !== sourceCases - sourceArchived || feeds.tombstoneRows !== sourceArchived ||
+      feeds.contactRows !== sourceContacts || feeds.epochlessPushRejections !== 1) {
+    failures.push("restored_feed_verification_mismatch");
+  }
+  return { sourceArchived, sourceContacts, feeds,
+    caseFingerprint: trim(captures.sourceCaseFingerprint),
+    contactFingerprint: trim(captures.sourceContactFingerprint)
   };
 }
 
 export function formatRestoreVerificationResult(result) {
   if (result.ok) {
-    return `PASS: Restore verification matched source case count ${result.sourceCaseCount}, lab work log count ${result.sourceLabWorkLogCount}, CaseProof account count ${result.sourceCaseProofAccountCount}, CaseProof membership count ${result.sourceCaseProofMembershipCount}, CaseProof lab directory count ${result.sourceCaseProofLabDirectoryCount}, CaseProof external exchange draft count ${result.sourceCaseProofExternalExchangeDraftCount}, CaseProof synthetic trial onboarding progress count ${result.sourceCaseProofSyntheticTrialOnboardingProgressCount}, CaseProof synthetic trial review progress count ${result.sourceCaseProofSyntheticTrialReviewProgressCount}, CaseProof missing-information resolution count ${result.sourceCaseProofMissingInformationResolutionCount}, CaseProof production-hold choice count ${result.sourceCaseProofProductionHoldChoiceCount}, CaseProof synthetic trial handoff rehearsal count ${result.sourceCaseProofSyntheticTrialHandoffRehearsalCount}, CaseProof synthetic trial handoff rehearsal event count ${result.sourceCaseProofSyntheticTrialHandoffRehearsalEventCount}, CaseProof synthetic case summary count ${result.sourceCaseProofSyntheticCaseSummaryCount}, CaseProof synthetic trial report-back count ${result.sourceCaseProofSyntheticTrialReportBackCount}, CaseProof synthetic trial evaluation receipt count ${result.sourceCaseProofSyntheticTrialEvaluationReceiptCount}, CaseProof synthetic trial observation count ${result.sourceCaseProofSyntheticTrialObservationCount}, CaseProof facilitated synthetic vision observation count ${result.sourceCaseProofFacilitatedVisionObservationCount}, CaseProof synthetic trial follow-up retest count ${result.sourceCaseProofSyntheticTrialFollowUpRetestCount}, CaseProof synthetic trial invitation count ${result.sourceCaseProofSyntheticTrialInvitationCount}, audit event count ${result.sourceAuditEventCount}, metadata-only audit action summary ${result.sourceAuditActionSummary}, privacy-safe membership/onboarding/review-progress/missing-information-resolution/production-hold-choice/handoff-rehearsal/handoff-event/case-summary/report-back/evaluation-receipt/observation/facilitated-synthetic-vision-observation/follow-up-retest/invitation/audit association fingerprints, and sample stable_id.\n`;
+    return `PASS: Restore verification matched source case count ${result.sourceCaseCount}, lab work log count ${result.sourceLabWorkLogCount}, CaseProof account count ${result.sourceCaseProofAccountCount}, CaseProof membership count ${result.sourceCaseProofMembershipCount}, CaseProof lab directory count ${result.sourceCaseProofLabDirectoryCount}, CaseProof external exchange draft count ${result.sourceCaseProofExternalExchangeDraftCount}, CaseProof synthetic trial onboarding progress count ${result.sourceCaseProofSyntheticTrialOnboardingProgressCount}, CaseProof synthetic trial review progress count ${result.sourceCaseProofSyntheticTrialReviewProgressCount}, CaseProof missing-information resolution count ${result.sourceCaseProofMissingInformationResolutionCount}, CaseProof production-hold choice count ${result.sourceCaseProofProductionHoldChoiceCount}, CaseProof synthetic trial handoff rehearsal count ${result.sourceCaseProofSyntheticTrialHandoffRehearsalCount}, CaseProof synthetic trial handoff rehearsal event count ${result.sourceCaseProofSyntheticTrialHandoffRehearsalEventCount}, CaseProof synthetic case summary count ${result.sourceCaseProofSyntheticCaseSummaryCount}, CaseProof synthetic trial report-back count ${result.sourceCaseProofSyntheticTrialReportBackCount}, CaseProof synthetic trial evaluation receipt count ${result.sourceCaseProofSyntheticTrialEvaluationReceiptCount}, CaseProof synthetic trial observation count ${result.sourceCaseProofSyntheticTrialObservationCount}, CaseProof facilitated synthetic vision observation count ${result.sourceCaseProofFacilitatedVisionObservationCount}, CaseProof synthetic trial follow-up retest count ${result.sourceCaseProofSyntheticTrialFollowUpRetestCount}, CaseProof synthetic trial invitation count ${result.sourceCaseProofSyntheticTrialInvitationCount}, audit event count ${result.sourceAuditEventCount}, metadata-only audit action summary ${result.sourceAuditActionSummary}, privacy-safe membership/onboarding/review-progress/missing-information-resolution/production-hold-choice/handoff-rehearsal/handoff-event/case-summary/report-back/evaluation-receipt/observation/facilitated-synthetic-vision-observation/follow-up-retest/invitation/audit association fingerprints. Archived cases ${result.sourceArchived}, doctor contacts ${result.sourceContacts}, case SHA-256 ${result.caseFingerprint}, contact SHA-256 ${result.contactFingerprint}, pulled active cases ${result.feeds.activeRows}, pulled tombstones ${result.feeds.tombstoneRows}, contact snapshot rows ${result.feeds.contactRows}, epoch-less push rejections ${result.feeds.epochlessPushRejections}.\n`;
   }
 
   return [
@@ -1714,7 +1816,7 @@ export function formatPlan(plan) {
     return `${lines.join("\n")}\n`;
   }
 
-  lines.push("PASS: Database restore drill safety checks passed for a local synthetic database.");
+  lines.push("READY: Database restore drill safety checks passed for a local synthetic database.");
   lines.push("");
   lines.push("Safe targets:");
   lines.push(`- source host: ${plan.source.host}`);
@@ -1729,7 +1831,7 @@ export function formatPlan(plan) {
   lines.push(`- Export DATABASE_URL=${redactDatabaseUrl(plan.source.raw)}`);
   lines.push(`- Export RESTORE_DATABASE_URL=${redactDatabaseUrl(plan.restore.raw)}`);
   lines.push(`- Export RESTORE_ADMIN_DATABASE_URL=${redactDatabaseUrl(plan.adminUrl)}`);
-  for (const command of plan.commands) {
+  for (const command of [...plan.commands, plan.cleanup]) {
     lines.push(`- ${command.label}: ${commandDisplay(command)}`);
   }
   return `${lines.join("\n")}\n`;
@@ -1765,7 +1867,7 @@ function parseArgs(argv) {
   return args;
 }
 
-export function main(argv = process.argv.slice(2), baseEnv = process.env, cwd = REPO_ROOT) {
+export async function main(argv = process.argv.slice(2), baseEnv = process.env, cwd = REPO_ROOT) {
   const args = parseArgs(argv);
   if (args.help) {
     process.stdout.write(`${usage()}\n`);
@@ -1775,13 +1877,9 @@ export function main(argv = process.argv.slice(2), baseEnv = process.env, cwd = 
   const fileEnv = args.envFile ? loadEnvFile(args.envFile) : {};
   const env = args.envFile ? { ...baseEnv, ...fileEnv } : { ...baseEnv };
   const plan = buildDrillPlan(env, { backupFile: args.backupFile });
-  process.stdout.write(formatPlan(plan));
-
-  if (!plan.ok) {
-    return 1;
-  }
-  if (args.dryRun) {
-    return 0;
+  if (!plan.ok || args.dryRun) {
+    process.stdout.write(formatPlan(plan));
+    return plan.ok ? 0 : 1;
   }
 
   const missingTools = ["pg_dump", "pg_restore", "psql"].filter((tool) => !toolExists(tool));
@@ -1793,37 +1891,75 @@ export function main(argv = process.argv.slice(2), baseEnv = process.env, cwd = 
 
   const runEnv = buildRunEnv(env, plan);
   const captures = {};
+  let scratchCreated = false;
+  let source;
+  let result;
+  let failed = false;
+  const backendRequire = createRequire(join(REPO_ROOT, "sync-backend", "package.json"));
+  const { require: requireTs } = backendRequire("tsx/cjs/api");
+  const backend = requireTs("../sync-backend/src/rehearsal/verifyRestoreDrillFeeds.ts", import.meta.url);
 
-  for (const command of plan.commands) {
-    process.stdout.write(`Running: ${command.label}\n`);
-    const result = runCommand(command, runEnv, cwd);
-    if (result.status !== 0) {
-      process.stderr.write(`FAIL: ${command.label} failed with exit ${result.status}.\n`);
-      if (result.stderr) process.stderr.write(result.stderr);
-      return result.status;
+  try {
+    for (const command of plan.commands) {
+      process.stdout.write(`Running: ${command.label}\n`);
+      if (command.drillStep === "source") {
+        source = await backend.readDrillSource(runEnv.DATABASE_URL);
+        continue;
+      }
+      if (command.drillStep === "rebaseline") {
+        const failures = [];
+        validateClinicContent(captures, failures);
+        if (failures.length) {
+          process.stderr.write(formatRestoreVerificationResult({ ok: false, failures }));
+          failed = true;
+          break;
+        }
+        captures.rebaselineReceipt = await backend.rebaselineDrillTarget(
+          runEnv.RESTORE_DATABASE_URL, source, command.args
+        );
+        continue;
+      }
+      if (command.drillStep === "verify") {
+        captures.feedVerification = JSON.stringify(await backend.verifyDrillTarget(runEnv.RESTORE_DATABASE_URL, source));
+        continue;
+      }
+      if (command.command === "pg_dump") {
+        try {
+          closeSync(openSync(resolve(cwd, plan.backupFile), "wx", 0o600));
+        } catch {
+          process.stderr.write("FAIL: backup_file_not_created.\n");
+          failed = true;
+          break;
+        }
+      }
+      const execution = runCommand(command, runEnv, cwd);
+      if (execution.status !== 0) {
+        process.stderr.write(`FAIL: ${command.label} failed with exit ${execution.status}.\n`);
+        failed = true;
+        break;
+      }
+      if (command.createsScratch) scratchCreated = true;
+      if (command.captureKey) captures[command.captureKey] = captureStdout(execution.stdout);
     }
-    if (command.captureKey) {
-      captures[command.captureKey] = captureStdout(result.stdout);
-    } else if (result.stdout) {
-      process.stdout.write(result.stdout);
+    if (!failed) result = validateRestoreVerification(captures);
+  } catch (error) {
+    process.stderr.write(`FAIL: ${error instanceof backend.RestoreDrillCheckError ? error.message : "restore_drill_check_failed"}.\n`);
+    failed = true;
+  } finally {
+    if (scratchCreated && runCommand(plan.cleanup, runEnv, cwd).status !== 0) {
+      process.stderr.write("FAIL: scratch_database_cleanup_failed.\n");
+      failed = true;
     }
   }
 
-  const verification = validateRestoreVerification(captures);
-  process.stdout.write(formatRestoreVerificationResult(verification));
-  if (!verification.ok) {
-    return 1;
-  }
-
-  process.stdout.write("PASS: Database backup/restore drill completed against local synthetic databases.\n");
-  return 0;
+  if (failed) return 1;
+  process.stdout.write(formatRestoreVerificationResult(result));
+  return result.ok ? 0 : 1;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === currentFile) {
-  try {
-    process.exitCode = main();
-  } catch (error) {
-    process.stderr.write(`FAIL: ${error instanceof Error ? error.message : "Unexpected database restore drill error"}\n`);
+  main().then((exitCode) => { process.exitCode = exitCode; }).catch(() => {
+    process.stderr.write("FAIL: restore_drill_setup_failed.\n");
     process.exitCode = 1;
-  }
+  });
 }

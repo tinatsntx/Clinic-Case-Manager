@@ -8,7 +8,7 @@ Run the drill in this order:
 2. Synthetic-only staging database.
 3. PHI production database rehearsal before go-live, using an isolated restore target and owner signoff.
 
-Keep the iPhone app disconnected during this drill. Enable the sync API only on an isolated synthetic backend when running the BE-12 API verification below. Before any future iPhone connection, export a fresh iPhone `.ccmbackup` and keep the iPhone workflow local-first and offline-capable.
+Run failure scenarios only in synthetic staging or CI (D11). Use disposable local synthetic data for the executable drill. Keep clinic phones disconnected through backup and restore. Use only approved synthetic phones for the device rehearsal against the isolated backend.
 
 ## Scope And Safety Rules
 
@@ -27,13 +27,9 @@ Keep the iPhone app disconnected during this drill. Enable the sync API only on 
 
 ## Local Synthetic Drill
 
-Create or use a local PostgreSQL database whose name includes `dev`, `test`, `staging`, `synthetic`, or `drill`, for example `ccm_sync_dev`.
+Use two isolated PostgreSQL 16 clusters. The source database name must include `dev`, `test`, `staging`, `synthetic`, or `drill`. Prepare the source schema and fictional fixtures before pausing writes. Include at least one active case, one archived case, and one authoritative doctor contact. The executable runs the migrations and idempotent synthetic seed on the source for setup, then keeps both API verifiers paused for all reads.
 
-From the repository root, start the local stack if needed:
-
-```powershell
-docker compose -f docker-compose.web-sync.yml up -d postgres
-```
+Use an older transaction-ID timeline on the scratch cluster. A PostgreSQL v3 case cursor has no epoch and gets 410 when its xid is at or above the restored cluster's snapshot limit. A same-cluster restore or an in-range pre-backup cursor can return 200 with the new epoch, which a current phone handles by discarding the old cursor. This drill requires the separate ahead-of-timeline 410 scenario. On disposable clusters, use a fresh scratch cluster and a source with sufficient committed transactions before stamping the fictional cases. The drill captures its cursor from the source API before the dump.
 
 From `sync-backend`, run a dry run first:
 
@@ -41,16 +37,13 @@ From `sync-backend`, run a dry run first:
 $env:ALLOW_SYNTHETIC_DB_DRILL="true"
 $env:NODE_ENV="development"
 $env:DATABASE_URL="postgres://localhost:5433/ccm_sync_dev"
+$env:RESTORE_DATABASE_URL="postgres://localhost:5434/ccm_sync_restore_drill"
 npm run drill:db-restore -- --dry-run
 ```
 
-The dry run must print `PASS`, safe host/database names, and a command plan. It must not print passwords.
+The dry run reports safety checks and the command plan. For execution, put the PostgreSQL 16 client tools on PATH, complete the write pause and D8 phone backup steps below, then rerun without `--dry-run`. The executable verifies the existing routes in process without exposing a listening API.
 
-To execute the local drill, install PostgreSQL client tools so `pg_dump`, `pg_restore`, and `psql` are available. Then run the same command without `--dry-run`.
-
-If create/drop database commands need a separate maintenance connection, set `RESTORE_ADMIN_DATABASE_URL` to a local/docker-safe database such as `postgres` or `template1`. If it is omitted, the drill derives the admin connection from `RESTORE_DATABASE_URL` by using the `postgres` database. Dry-run output must show only redacted admin connection details.
-
-If the tools are unavailable, use the printed dry-run command plan manually after installing them. Do not mark the restore drill complete until an actual restore into an isolated database has been verified.
+The script creates a new scratch database and drops it after the checks, including on verification failure. If the name already exists, choose a fresh one. If create/drop commands need a maintenance connection, set `RESTORE_ADMIN_DATABASE_URL` to a database on the same host and port as the scratch target. Otherwise the script uses `postgres` on the scratch cluster. Supply credentials through the environment. Connection URLs use explicit fields without query overrides.
 
 ## Backup Or Snapshot Creation
 
@@ -78,7 +71,7 @@ Restore into a separate database, not the source database:
 ```powershell
 $env:RESTORE_DATABASE_URL="postgres://localhost:5433/ccm_sync_dev_restore_drill"
 createdb ccm_sync_dev_restore_drill
-pg_restore --dbname $env:RESTORE_DATABASE_URL --clean --if-exists --no-owner ccm-sync-backup.dump
+pg_restore --dbname $env:RESTORE_DATABASE_URL --exit-on-error --no-owner --no-privileges ccm-sync-backup.dump
 ```
 
 If using `psql` instead of `createdb`, connect to a maintenance database and create an isolated restore target:
@@ -93,6 +86,8 @@ Record the source values before backup, then run the same checks against the res
 
 ```sql
 SELECT count(*) FROM cdl_cases;
+SELECT count(*) FROM cdl_cases WHERE deleted_at IS NOT NULL;
+SELECT count(*) FROM doctor_contacts;
 SELECT count(*) FROM lab_work_logs;
 SELECT count(*) FROM caseproof_accounts;
 SELECT count(*) FROM caseproof_account_memberships;
@@ -137,10 +132,6 @@ SELECT md5(COALESCE(
     ORDER BY record_id::text, timestamp, id::text),
   ''
 )) FROM audit_events;
-SELECT stable_id, status, updated_at
-FROM cdl_cases
-ORDER BY updated_at DESC
-LIMIT 5;
 ```
 
 Verification must confirm:
@@ -156,7 +147,8 @@ Verification must confirm:
 - Restored `audit_events` count matches the source count recorded before backup. Empty, nonnumeric, or mismatched audit count evidence fails the drill.
 - The source/restored stable metadata-only audit action summary matches exactly. It contains only aggregate `action:count` values (or `none:0`), never audit payloads, actor IDs, record IDs, patient identifiers, URLs, or secrets.
 - Privacy-safe comparison fingerprints for membership/account, onboarding/workspace, review-progress scope, and audit/record associations match exactly. The review-progress fingerprint may include workspace/account/synthetic/user/summary scope, schema version, revision, and the five fixed booleans only; it excludes timestamps and raw PHI/free text. The fingerprints are integrity comparisons, not security hashes, and raw association values are never printed in the result.
-- A known synthetic case ID exists after restore.
+- Source and restored SHA-256 case and contact fingerprints match. The drill hashes canonical row JSON in UTC, then hashes the ordered row digests, sorted by stable ID. Case fingerprints omit `sync_xid` and the last-sync timestamp `last_synced_at`. Contact fingerprints omit `sync_xid`. Archive state, clinical dates, version counters, and record timestamps remain part of the comparison.
+- Archived case and doctor contact counts match the source. Record aggregate counts and digests only.
 - Audit rows restore successfully without exporting or displaying raw audit rows.
 - Soft-deleted rows remain soft-deleted through `deleted_at`, not hard deleted.
 - The backend can start against the restored database with synthetic-only configuration.
@@ -164,17 +156,17 @@ Verification must confirm:
 
 ### Case Sync After Restore
 
-**BE-11 server recovery checks and BE-12 restore operations are implemented.** Keep sync and clinic writes paused through restore verification. PostgreSQL xid positions held by phones can be ahead of a point-in-time restore. A logical restore into another cluster can also leave case rows stamped with future xids.
+1. **Pause writes.** Pause phone sync and block all clinic write paths. Drain in-flight writes and stop background writers. Set `WRITES_PAUSED=true`, restart the backend instances, and verify the marker on each instance using the [support runbook](support-diagnosis-runbook.md#pause-and-resume-writes).
+2. **Verify phone builds and back up every phone (D8).** Verify that every connected phone is running a build with IP-02 and IP-09. Export a fresh iPhone `.ccmbackup` on every phone while writes are paused. Verify each export completed and is retrievable in its approved storage location. Record completion and build per device in the restricted drill record. Keep phones disconnected after export. A missing backup or unverified build blocks the restore.
+3. **Capture and dump.** Record the source fingerprints and counts. On the paused synthetic verifier, take an actual case feed cursor and terminal doctor-contact checkpoint before running `pg_dump`. Keep the tokens private.
+4. **Restore into scratch (D9).** Load the custom dump into a fresh isolated database. For a manual recovery, apply and verify the target release migrations before rebaseline. The executable migrates its synthetic source first so the restored dump already contains the target schema.
+5. **Compare the scratch contents.** Match the source fingerprints, total and archived case counts, and contact counts. Keep writes paused on any mismatch.
+6. **Rebaseline.** Record the scratch epoch and generation from the admin feed-status route. From the built `sync-backend`, run `node dist/admin/rebaselineSyncFeedAfterRestore.js --confirm-writes-paused` with the scratch `DATABASE_URL`. The command locks and restamps cases and, on schema 051 or later, doctor contacts. It publishes one epoch in the same transaction. `restore_rebaseline_lock_unavailable` means a table lock could not be acquired within five seconds. Check for in-flight writes and rerun the verification after resolving them.
+7. **Check the feeds.** Confirm a changed epoch, one generation advance, zero future case rows (startup logs `cdl_sync_feed_future_rows` if any remain), and the expected active and tombstone counts from `GET /v1/sync/cdl-cases/feed-status`. Page a null-cursor case pull and a full authoritative doctor-contact snapshot starting at `since=0`, which includes deleted contacts. Verify the source identities and counts, with each case and tombstone delivered exactly once. Send the actual pre-backup case cursor and contact checkpoint to their respective routes and verify both return 410 `cursor_reset`. Record only counts, hashes and fixed check labels.
+8. **Rehearse a rejected push.** On the isolated synthetic verifier only, enable writes for the rejection probe. Send one push without `baseFeedEpoch` and verify 410 `cursor_reset` and an increment of one in `cdl_sync_epochless_push_rejections_total` from admin `GET /v1/sync/cdl-cases/metrics`. Record the counter before and after the probe. Also confirm a stale-epoch push returns 410 `cursor_reset` before applying items. Keep clinic writes paused. The counter is per backend process and resets on restart or deploy.
+9. **Reopen only after every check passes.** Reconfirm IP-02 and IP-09 on every connected phone before reopening, and verify each approved synthetic phone completes a safe full pull before incremental sync or queued changes resume. Exercise the lower-version and phone-held case recovery in the [cursor recovery contract](data-contract-v1.md#cursor-recovery-and-restore). For a phone-held case, **Use iPhone Version** sends it for review. **Use Web Version** requires explicit confirmation, removes it from that phone, and preserves local audit history. At reopening, record the rejection counter on every backend instance. Re-record after a restart or deploy, investigate subsequent increases, and keep affected phones disconnected until their builds and recovery are verified.
 
-Before starting any restore, audit the installed build on every connected clinic iPhone and record that each includes IP-02 and IP-09. A missing or unverified upgrade blocks the restore. Repeat the build check before reopening phone sync. Pre-IP-02 phones retry 410 and require the upgrade to send `baseFeedEpoch` after a rebaseline.
-
-1. Pause phone sync and block access to all clinic write paths. Drain in-flight writes and stop background writers before restoring. Set `WRITES_PAUSED=true`, restart the backend instances, and verify the marker on each instance as described in the [support runbook](support-diagnosis-runbook.md#pause-and-resume-writes). Keep the restored backend paused when taking it online for verification.
-2. Restore the target database and apply the target release migrations, including 044 for feed epochs, 048 for case UPDATE stamping, 049 for clinic settings, 050 for device-record audit actions, 051 for the authoritative doctor-contact feed, and 052 for clinic staff links and their audit actions. Keep write access closed and limit backend access to restoration verification. Record the restored database's epoch and generation from the admin feed-status route before running the command.
-3. From the built `sync-backend`, supply the restored target's `DATABASE_URL` with an explicit host and database name through the environment using a database role that can update `cdl_cases` and `doctor_contacts` and insert into `sync_feed_epochs`. Run `node dist/admin/rebaselineSyncFeedAfterRestore.js --confirm-writes-paused`. The command requires the flag, takes the case table publisher lock and, on a schema with migration 051, the doctor contact table lock, restamps active and archived cases and every doctor contact, and publishes one new epoch in the same transaction. It prints only fixed labels and counts capped at 1,000,000. Each successful run publishes a new epoch. It waits at most 5 seconds for each table lock. `restore_rebaseline_lock_unavailable` means case or doctor contact writes are still in flight: the pause is not complete, nothing was changed, and the command can be rerun once writers are drained. If the command fails for any other reason (`restore_rebaseline_failed`), keep writes paused and inspect feed status before deciding whether to rerun it.
-4. With an admin session, call `GET /v1/sync/cdl-cases/feed-status`. Confirm the epoch and generation changed from the restored baseline, `hasFutureRows` is `false`, `counts.futureRows` is `0`, and the active and tombstone counts agree with the restore evidence, subject to the count cap. The route remains available while phone sync is disabled. At startup, `cdl_sync_feed_future_rows` indicates future rows and `cdl_sync_feed_status_unavailable` indicates a failed status check. The codes carry no row or connection details.
-5. On the isolated synthetic backend, enable the sync API for the verifier and confirm each record and tombstone appears exactly once in a paged full pull and a future cursor returns 410 `cursor_reset`. After the paused checks pass, restart only the isolated, restricted synthetic verifier with writes enabled and confirm that a stale-epoch push returns 410 `cursor_reset` before applying items. Keep the clinic backend paused through this check. Reopen writes only after verification succeeds. Keep phone sync paused until the required phone builds and recovery rehearsal have been verified. Phones must complete a safe full pull before incremental sync or queued changes resume. Lower restored versions and phone-held cases require reconciliation under the [cursor recovery contract](data-contract-v1.md#cursor-recovery-and-restore).
-
-In the synthetic rehearsal, send one push without `baseFeedEpoch` after the rebaseline and verify that it returns 410 before applying items and increments `cdl_sync_epochless_push_rejections_total` once. At reopening, use the admin-only `GET /v1/sync/cdl-cases/metrics` endpoint to record the counter on every backend instance. The count is in memory per backend process on each instance and resets on process restart or deploy. Re-record it on every instance after any restart or deploy. Investigate any further increase and keep affected phones disconnected until their build is verified and recovery succeeds.
+The executable reports restore `PASS` only after content and feed verification succeeds and the scratch database is removed. Record physical-phone verification separately before signoff.
 
 ## Migration Rollback Procedure
 
@@ -258,6 +250,8 @@ The verifier opens a `BEGIN READ ONLY` transaction and inspects the ledger schem
 A mismatch exits nonzero and reports one label. For example, a 001–042 file set checking a ledger with a 043 receipt reports `missing_from_release`. Stop before running migrations and reconcile the exact release and ledger. The check verifies receipts. It does not prove the live schema or the rollback API is compatible, and a pending count alone does not authorize a migration.
 
 ## Failed Deploy Rollback
+
+Application rollback redeploys a compatible previous release against the existing database. Snapshot restore replaces a database timeline and follows the isolated restore and rebaseline sequence above.
 
 If a backend or web deploy fails:
 

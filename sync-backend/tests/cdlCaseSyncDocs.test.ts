@@ -63,13 +63,17 @@ describe("bidirectional CDL sync docs", () => {
     expect(contract).toContain("`Cache-Control: private, no-store`");
     expect(contract).toContain("Counts are capped independently at 1,000,000.");
     const restoreSection = drill.split("### Case Sync After Restore")[1].split("\n## ")[0];
-    const steps = restoreSection.split(/\r?\n/u).filter(line => /^[1-5]\. /u.test(line));
+    const steps = restoreSection.split(/\r?\n/u).filter(line => /^[1-9]\. /u.test(line));
     expect(steps).toEqual([
-      expect.stringContaining("1. Pause phone sync"),
-      expect.stringContaining("2. Restore the target database"),
+      expect.stringContaining("Pause writes"),
+      expect.stringContaining("fresh iPhone `.ccmbackup` on every phone"),
+      expect.stringContaining("`pg_dump`"),
+      expect.stringContaining("fresh isolated database"),
+      expect.stringContaining("source fingerprints"),
       expect.stringContaining("node dist/admin/rebaselineSyncFeedAfterRestore.js --confirm-writes-paused"),
       expect.stringContaining("GET /v1/sync/cdl-cases/feed-status"),
-      expect.stringContaining("Reopen writes only after verification succeeds.")
+      expect.stringContaining("`cdl_sync_epochless_push_rejections_total`"),
+      expect.stringContaining("Reopen only after every check passes")
     ]);
     expect(drill).toContain("`cdl_sync_feed_future_rows`");
   });
@@ -108,12 +112,12 @@ describe("bidirectional CDL sync docs", () => {
     const drill = readRepoFile("docs/web-sync/database-backup-restore-drill.md");
 
     expect(drill).toContain("### Case Sync After Restore");
-    expect(drill).toContain("Keep phone sync paused until the required phone builds and recovery rehearsal have been verified.");
-    expect(drill).toContain("Before starting any restore, audit the installed build on every connected clinic iPhone and record that each includes IP-02 and IP-09.");
-    expect(drill).toContain("A missing or unverified upgrade blocks the restore.");
-    expect(drill).toContain("increments `cdl_sync_epochless_push_rejections_total` once");
+    expect(drill).toContain("every connected phone is running a build with IP-02 and IP-09");
+    expect(drill).toContain("A missing backup or unverified build blocks the restore.");
+    expect(drill).toContain("an increment of one in `cdl_sync_epochless_push_rejections_total`");
     expect(drill).toContain("a stale-epoch push returns 410 `cursor_reset` before applying items");
-    expect(drill).toContain("Phones must complete a safe full pull before incremental sync or queued changes resume.");
+    expect(drill).toContain("Reconfirm IP-02 and IP-09 on every connected phone before reopening");
+    expect(drill).toContain("a safe full pull before incremental sync or queued changes resume");
     expect(drill).toContain("### Read-Only Migration Ledger Check");
     expect(drill).toContain("[TINA YES: prod DB read]");
     expect(drill).toContain("npm run migrate:verify");

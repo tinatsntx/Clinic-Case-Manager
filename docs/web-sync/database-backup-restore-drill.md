@@ -1,6 +1,8 @@
-# Database Backup, Restore, And Migration Rollback Drill
+# Database Backup, Snapshot Restore, and Failed Migration Recovery Drill
 
 This drill is required before any PHI production pilot for the web sync backend. It is not approval to use the current web sync stack with real clinic data.
+
+A snapshot restore recovers a copy of the database from a backup and requires a new phone sync baseline. For a deploy failure on a healthy, compatible database, follow the [application rollback record](release-compatibility-and-rollback.md#application-rollback) to redeploy the approved API and web pair on the existing database.
 
 Run the drill in this order:
 
@@ -70,8 +72,8 @@ Restore into a separate database, not the source database:
 
 ```powershell
 # Use a separate scratch cluster (D9), not the source cluster. The cursor-reset check needs its own timeline.
-$env:RESTORE_DATABASE_URL="postgres://scratch-drill-host:5432/ccm_sync_dev_restore_drill"
-createdb --host scratch-drill-host ccm_sync_dev_restore_drill
+$env:RESTORE_DATABASE_URL="postgres://scratch-drill-host.invalid:5432/ccm_sync_dev_restore_drill"
+createdb --host scratch-drill-host.invalid ccm_sync_dev_restore_drill
 pg_restore --dbname $env:RESTORE_DATABASE_URL --exit-on-error --no-owner --no-privileges ccm-sync-backup.dump
 ```
 
@@ -158,7 +160,7 @@ Verification must confirm:
 ### Case Sync After Restore
 
 1. **Pause writes.** Pause phone sync and block all clinic write paths. Drain in-flight writes and stop background writers. Set `WRITES_PAUSED=true`, restart the backend instances, and verify the marker on each instance using the [support runbook](support-diagnosis-runbook.md#pause-and-resume-writes).
-2. **Verify phone builds and back up every phone (D8).** Verify that every connected phone is running a build with IP-02 and IP-09. Export a fresh iPhone `.ccmbackup` on every phone while writes are paused. Verify each export completed and is retrievable in its approved storage location. Record completion and build per device in the restricted drill record. Keep phones disconnected after export. A missing backup or unverified build blocks the restore.
+2. **Verify phone builds and back up every phone (D8).** Verify that every connected phone is running a build with IP-02 and IP-09. Verify the [minimum supported build](release-compatibility-and-rollback.md#iphones) from D2 as well. Export a fresh iPhone `.ccmbackup` on every phone while writes are paused. Verify each export completed and is retrievable in its approved storage location. Record completion and build per device in the restricted drill record. Keep phones disconnected after export. A missing backup or unverified build blocks the restore.
 3. **Capture and dump.** Record the source fingerprints and counts. On the paused synthetic verifier, take an actual case feed cursor and terminal doctor-contact checkpoint before running `pg_dump`. Keep the tokens private.
 4. **Restore into scratch (D9).** Load the custom dump into a fresh isolated database on a separate scratch cluster. The executable migrates its synthetic source first, so the restored dump already contains the target schema.
 5. **Compare the scratch contents.** Right after `pg_restore`, before applying any newer migrations, match the source fingerprints, total and archived case counts, and contact counts. Keep writes paused on any mismatch. For a manual recovery, then apply and verify the target release migrations and recheck the counts before the rebaseline.
@@ -167,11 +169,11 @@ Verification must confirm:
 8. **Rehearse a rejected push.** On the isolated synthetic verifier only, enable writes for the rejection probe. Send one push without `baseFeedEpoch` and verify 410 `cursor_reset` and an increment of one in `cdl_sync_epochless_push_rejections_total` from admin `GET /v1/sync/cdl-cases/metrics`. Record the counter before and after the probe. Also confirm a stale-epoch push returns 410 `cursor_reset` before applying items. Keep clinic writes paused. The counter is per backend process and resets on restart or deploy.
 9. **Reopen only after every check passes.** Reconfirm IP-02 and IP-09 on every connected phone before reopening, and verify each approved synthetic phone completes a safe full pull before incremental sync or queued changes resume. Exercise the lower-version and phone-held case recovery in the [cursor recovery contract](data-contract-v1.md#cursor-recovery-and-restore). For a phone-held case, **Use iPhone Version** sends it for review. **Use Web Version** requires explicit confirmation, removes it from that phone, and preserves local audit history. At reopening, record the rejection counter on every backend instance. Re-record after a restart or deploy, investigate subsequent increases, and keep affected phones disconnected until their builds and recovery are verified.
 
-The executable reports restore `PASS` only after content and feed verification succeeds and the scratch database is removed. After a manual verification, drop the scratch database (`dropdb --host scratch-drill-host ccm_sync_dev_restore_drill`) as D9 requires. Record physical-phone verification separately before signoff.
+The executable reports restore `PASS` only after content and feed verification succeeds and the scratch database is removed. After a manual verification, drop the scratch database (`dropdb --host scratch-drill-host.invalid ccm_sync_dev_restore_drill`) as D9 requires. Record physical-phone verification separately before signoff.
 
-## Migration Rollback Procedure
+## Failed Migration Recovery
 
-The migration runner serializes execution with a PostgreSQL advisory lock and records each normalized SHA-256 receipt in the `ccm_schema_migrations` ledger. Row-mutation and truncate triggers provide append-only defense in depth, while the controlled database-role boundary and post-run verification remain required. Matching migrations become no-ops; changed, removed, renamed, malformed, duplicated, empty, or gapped migration sets fail closed. There is not yet a down-migration framework. Treat rollback as snapshot restore unless a later migration change adds a tested down migration.
+The migration runner serializes execution with a PostgreSQL advisory lock and records each normalized SHA-256 receipt in the `ccm_schema_migrations` ledger. Row-mutation and truncate triggers provide append-only defense in depth, while the controlled database-role boundary and post-run verification remain required. Matching migrations become no-ops. Changed, removed, renamed, malformed, duplicated, empty, or gapped migration sets fail closed. For a failed migration, use the applicable recovery steps below. When database contents must be recovered, rehearse restoring the snapshot into an isolated database. Successful expand-only migrations stay applied during an application rollback.
 
 ### Recover a failed migration 040 index build
 
@@ -231,10 +233,10 @@ If migration validation fails:
 
 1. Stop the deployment.
 2. Keep the iPhone workflow local-first and disconnected.
-3. Restore the last known-good snapshot into an isolated database.
-4. Point staging/backend rollback candidate at the restored database.
-5. Verify case count, known case, audit rows, and health checks.
-6. Redeploy the previous backend/web commit if needed.
+3. If database recovery requires a restore, load the last known-good snapshot into an isolated database.
+4. For that restore, point the isolated staging backend at the restored database.
+5. Verify case count, known case, audit rows, and health checks against the restored copy.
+6. If application rollback is also needed, follow the separate [application rollback procedure](release-compatibility-and-rollback.md#application-rollback).
 7. Do not retry migration until the failure is fixed and reviewed.
 
 ### Read-Only Migration Ledger Check
@@ -252,15 +254,7 @@ A mismatch exits nonzero and reports one label. For example, a 001–042 file se
 
 ## Failed Deploy Rollback
 
-Application rollback redeploys a compatible previous release against the existing database. Snapshot restore replaces a database timeline and follows the isolated restore and rebaseline sequence above.
-
-If a backend or web deploy fails:
-
-1. Do not enter real clinic data through the web app.
-2. Revert to the previous known-good deploy in the hosting provider.
-3. Confirm the database was not migrated. If it was migrated, follow the migration rollback procedure.
-4. Run synthetic smoke: `/health`, web load, login, case list, case detail, conflict `409`, audit lookup.
-5. Review logs for tokens, database URLs, and PHI before declaring recovery complete.
+Use the [application rollback procedure](release-compatibility-and-rollback.md#application-rollback) for the approved release pair, database checks, synthetic smoke and log review. If recovery also requires a database restore, use the [isolated restore and phone rebaseline sequence](#case-sync-after-restore).
 
 ## Bad Web Edit Rollback
 
@@ -306,7 +300,7 @@ Before any PHI pilot, complete a production-like drill with synthetic data in pr
 - BAA/HIPAA-capable posture confirmed for hosting, database, logs, backups, and auth.
 - Provider backup/snapshot enabled and tested.
 - Restore into isolated database completed.
-- Migration rollback rehearsal completed.
+- Snapshot restore and failed migration recovery rehearsal completed. Record the application rollback rehearsal separately in the [release compatibility record](release-compatibility-and-rollback.md).
 - PHI production preflight prints `PASS`.
 - Web CSP/header smoke passes on the final production origins.
 - Backend and web smoke tests pass with synthetic data only.

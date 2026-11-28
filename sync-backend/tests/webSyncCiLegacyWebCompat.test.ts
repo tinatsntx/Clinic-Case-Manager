@@ -41,6 +41,7 @@ describe("WEB-10 rollback web compatibility job", () => {
     expect(exercise?.run).toMatch(/node dist\/db\/migrate\.js[\s\S]*node dist\/db\/seed\.js[\s\S]*node dist\/server\.js/u);
     expect(exercise?.run).toContain('CORS_ORIGIN="$LEGACY_WEB_ORIGIN"');
     expect(exercise?.run).toContain("AUTH_MODE=token DEV_AUTH_ENABLED=false");
+    expect(exercise?.run).toContain("export DOCTOR_CONTACT_SYNC_ENABLED=true AI_EXTRACT_ENABLED=false\n");
     expect(exercise?.run).toContain('require("node:crypto").randomBytes(24)');
     expect(exercise?.run).toContain("node scripts/legacy-web-compat-smoke.mjs");
   });

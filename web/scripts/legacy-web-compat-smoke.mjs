@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright";
 
 const seedPatient = "SYNTHETIC, S0000";
@@ -5,15 +6,14 @@ const newPatient = "SYNTHETIC, W0010";
 const seedCasePath = "/v1/cdl-cases/00000000-0000-0000-0000-000000000101";
 const editedCaseType = "Synthetic crown - WEB-10 edit";
 const timeout = 15_000;
+const quietPeriod = 500;
+const doctorContactsPath = "/v1/sync/doctor-contacts";
+const photoProbePath = "/v1/ai/extract-case";
+const featureOffBody = '{"error":"not_found"}';
 
-// The archived client treats doctor contacts and its new-case photo probe as optional.
-const featureOff404s = new Set([
-  "GET /v1/sync/doctor-contacts",
-  "POST /v1/ai/extract-case"
-]);
 const knownPaths = new Set([
   "/health", "/v1/me", "/v1/cdl-cases", "/v1/sync/iphone-dashboard",
-  "/v1/sync/doctor-contacts", "/v1/ai/extract-case", "/v1/internal/caseproof/runtime-posture"
+  doctorContactsPath, photoProbePath, "/v1/internal/caseproof/runtime-posture"
 ]);
 
 function routeLabel(path) {
@@ -37,7 +37,16 @@ async function main() {
   let browser;
   let httpFailure;
   let pageFailed = false;
+  let failure;
   const monitors = [];
+  const photoProbe404s = [];
+  const inFlight = new Set();
+  let lastApiActivity;
+
+  function recordHttpFailure(message, failureStage = stage) {
+    httpFailure ??= `${message} during ${failureStage}`;
+  }
+
   try {
     const webOrigin = loopbackOrigin("LEGACY_WEB_ORIGIN");
     const apiOrigin = loopbackOrigin("LEGACY_WEB_API_ORIGIN");
@@ -54,6 +63,21 @@ async function main() {
       const resourceErrors = new Set();
       const monitor = { page, staleSavePending: false, unexpectedConsole: false, expectedConsole, resourceErrors };
       monitors.push(monitor);
+      page.on("request", (request) => {
+        if (new URL(request.url()).origin !== apiOrigin) return;
+        inFlight.add(request);
+        lastApiActivity = performance.now();
+      });
+      function settleRequest(request) {
+        if (!inFlight.delete(request)) return;
+        lastApiActivity = performance.now();
+      }
+      page.on("requestfinished", settleRequest);
+      page.on("requestfailed", (request) => {
+        if (!inFlight.has(request)) return;
+        settleRequest(request);
+        recordHttpFailure(`request failed ${request.method()} ${routeLabel(new URL(request.url()).pathname)}`);
+      });
       page.on("pageerror", () => { pageFailed = true; });
       page.on("console", (message) => {
         if (message.type() !== "error") return;
@@ -68,8 +92,8 @@ async function main() {
         const { origin, pathname } = new URL(response.url());
         const method = response.request().method();
         if (origin === apiOrigin) {
-          if (status === 404 && featureOff404s.has(`${method} ${pathname}`)) {
-            expectedConsole.add(`${status} ${response.url()}`);
+          if (status === 404 && method === "POST" && pathname === photoProbePath) {
+            photoProbe404s.push({ response, expectedConsole, probeStage: stage });
             return;
           }
           if (status === 409 && monitor.staleSavePending && method === "PUT" && pathname === seedCasePath) {
@@ -80,7 +104,7 @@ async function main() {
         }
         const safeMethod = ["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"].includes(method) ? method : "HTTP";
         const route = origin === apiOrigin ? routeLabel(pathname) : "web resource";
-        httpFailure ??= `unexpected ${status} ${safeMethod} ${route}`;
+        recordHttpFailure(`unexpected ${status} ${safeMethod} ${route}`);
       });
       return monitor;
     }
@@ -95,7 +119,7 @@ async function main() {
     function requireStatus(response, status) {
       if (response.status() !== status) {
         const path = routeLabel(new URL(response.url()).pathname);
-        httpFailure ??= `expected ${status}, got ${response.status()} ${response.request().method()} ${path}`;
+        recordHttpFailure(`expected ${status}, got ${response.status()} ${response.request().method()} ${path}`);
         throw new Error("Unexpected HTTP status");
       }
     }
@@ -108,13 +132,15 @@ async function main() {
     async function signInAndList(page) {
       await page.goto(webOrigin);
       await page.getByLabel("API token", { exact: true }).fill(token);
-      const [actor, cases] = await Promise.all([
+      const [actor, cases, doctorContacts] = await Promise.all([
         apiResponse(page, "GET", "/v1/me"),
         apiResponse(page, "GET", "/v1/cdl-cases"),
+        apiResponse(page, "GET", doctorContactsPath),
         button(page, "Enter dashboard").click()
       ]);
       requireStatus(actor, 200);
       requireStatus(cases, 200);
+      requireStatus(doctorContacts, 200);
       await button(page, "CDL Cases").click();
       await heading(page, "CDL Cases");
       await button(page, "All").click();
@@ -167,7 +193,7 @@ async function main() {
 
     stage = "create a case and see it in the case list";
     const [photoProbe] = await Promise.all([
-      apiResponse(page, "POST", "/v1/ai/extract-case"), button(page, "New Case").click()
+      apiResponse(page, "POST", photoProbePath), button(page, "New Case").click()
     ]);
     requireStatus(photoProbe, 404);
     await heading(page, "New CDL Case");
@@ -182,27 +208,49 @@ async function main() {
     await button(page, newPatient).waitFor();
 
     stage = "drain desk requests";
-    await Promise.all(monitors.map(({ page: open }) => open.waitForLoadState("networkidle")));
+    lastApiActivity = performance.now();
+    const drainDeadline = lastApiActivity + timeout;
+    while (true) {
+      const now = performance.now();
+      if (now >= drainDeadline) {
+        stage = `drain desk requests (no ${quietPeriod} ms API quiet period within ${timeout} ms)`;
+        throw new Error("API requests did not become idle");
+      }
+      if (inFlight.size === 0 && now - lastApiActivity >= quietPeriod) break;
+      await delay(50);
+    }
+    // The feature-off response identifies the registered route with its flag disabled.
+    for (const { response, expectedConsole, probeStage } of photoProbe404s) {
+      const body = await response.text().catch(() => undefined);
+      if (body === featureOffBody) {
+        expectedConsole.add(`404 ${response.url()}`);
+      } else {
+        recordHttpFailure(`unexpected 404 body POST ${photoProbePath}`, probeStage);
+      }
+    }
     stage = undefined;
   } catch {
     // Playwright errors can contain selectors, input values, URLs and response details.
   } finally {
-    if (browser) await browser.close().catch(() => { stage ??= "close browser"; });
+    const consoleFailed = monitors.some(({ unexpectedConsole, resourceErrors, expectedConsole }) =>
+      unexpectedConsole || [...resourceErrors].some((error) => !expectedConsole.has(error))
+    );
+    failure = httpFailure ?? stage ?? (pageFailed ? "unexpected browser page error" : undefined)
+      ?? (consoleFailed ? "unexpected browser console error" : undefined);
+    if (browser) await browser.close().catch(() => { failure ??= "close browser"; });
   }
 
-  const consoleFailed = monitors.some(({ unexpectedConsole, resourceErrors, expectedConsole }) =>
-    unexpectedConsole || [...resourceErrors].some((error) => !expectedConsole.has(error))
-  );
-  const failure = httpFailure ?? (pageFailed ? "unexpected browser page error" : undefined)
-    ?? (consoleFailed ? "unexpected browser console error" : undefined) ?? stage;
   if (failure) {
     console.error(`FAIL WEB-10 ${failure}`);
     process.exitCode = 1;
   } else {
     console.log("PASS WEB-10 token sign-in, list and case detail");
+    console.log("PASS WEB-10 doctor contacts returned 200 in both rollback web sessions");
     console.log("PASS WEB-10 case update returned 200 and advanced the displayed version");
     console.log("PASS WEB-10 stale edit returned 409 and displayed the sync conflict");
     console.log("PASS WEB-10 case create returned 201 and appeared in the list");
+    console.log("PASS WEB-10 AI extract probe returned the exact feature-off 404 body");
+    console.log("PASS WEB-10 all API requests drained with no unexpected responses");
   }
 }
 

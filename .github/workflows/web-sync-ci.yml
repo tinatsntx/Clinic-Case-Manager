@@ -294,7 +294,7 @@ jobs:
           export NODE_ENV=production DOTENV_CONFIG_PATH=/dev/null PGCONNECT_TIMEOUT=5 PORT=18789
           export AUTH_MODE=token DEV_AUTH_ENABLED=false SYNC_API_ROLE=admin SYNC_API_ACTOR_ID=synthetic-web-compat
           export CORS_ORIGIN="$LEGACY_WEB_ORIGIN" LOG_LEVEL=info IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true
-          export DOCTOR_CONTACT_SYNC_ENABLED=false AI_EXTRACT_ENABLED=false
+          export DOCTOR_CONTACT_SYNC_ENABLED=true AI_EXTRACT_ENABLED=false
           export RUN_MIGRATIONS_ON_START=false SEED_SYNTHETIC_DATA=false
           SYNC_API_TOKEN=$(node -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("hex"))')
           export SYNC_API_TOKEN

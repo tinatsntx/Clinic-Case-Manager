@@ -10,7 +10,7 @@ import { createPostgresReadinessCheck } from "./db/readiness";
 import type { AppConfig } from "./config";
 import { MemoryCaseStore } from "./db/memoryStore";
 import { PostgresCaseStore } from "./db/postgres";
-import type { CaseStore, DoctorContactStore, LabWorkLogStore, OperationalAssetStore, PatientStore, PendingReviewStore, TaskItemStore } from "./db/types";
+import type { CaseStore, ClinicSettingsStore, DoctorContactStore, LabWorkLogStore, OperationalAssetStore, PatientStore, PendingReviewStore, TaskItemStore } from "./db/types";
 import { failureMetadata, isFailureCode, OperationalFailure, type FailureCode } from "./observability/failureCodes";
 import { getRequestId, nonServerFailureStatus, requestIdHeader } from "./observability/requestContext";
 import { PostgresCaseProofAccountStore } from "./platform/caseProofPostgresAccountStore";
@@ -52,6 +52,7 @@ import { registerImportRoutes } from "./routes/imports";
 import { registerImprovementRoutes } from "./routes/improvement";
 import { registerIdentityRoute } from "./routes/identity";
 import { registerLabWorkLogRoutes } from "./routes/labWorkLogs";
+import { registerClinicSettingsRoutes, registerDisabledClinicSettingsWriteRoute } from "./routes/clinicSettings";
 import { registerReportRoutes } from "./routes/reports";
 import { registerSupportDrillRoute } from "./routes/supportDrill";
 import { registerSyncRoutes } from "./routes/sync";
@@ -435,6 +436,14 @@ export function buildApp({
   const labWorkLogImportPlanner = new LabWorkLogImportPlanner(resolvedLabWorkLogStore);
   const labWorkLogImportService = new LabWorkLogImportService(resolvedLabWorkLogStore);
   const deviceRecordStore = hasDeviceRecordStore(caseStore) ? caseStore : noopDeviceRecordStore();
+  const settingsStore = caseStore as CaseStore & Partial<ClinicSettingsStore>;
+  const clinicSettingsStore = config.clinicSettingsSyncEnabled &&
+    typeof settingsStore.getClinicSettings === "function" && typeof settingsStore.saveClinicSettings === "function"
+    ? settingsStore as CaseStore & ClinicSettingsStore
+    : undefined;
+  if (config.clinicSettingsSyncEnabled && !clinicSettingsStore) {
+    throw new Error("Clinic settings sync requires a clinic settings store.");
+  }
 
   const corsOrigins = config.corsOrigin.split(",").map((origin) => origin.trim());
   const allowAnyOrigin = corsOrigins.includes("*");
@@ -542,6 +551,10 @@ export function buildApp({
     timeWindow: config.rateLimitWindow
   });
 
+  if (!config.caseProofSyntheticTesterHostEnabled && !config.clinicSettingsSyncEnabled) {
+    // Disabled PUTs return 404 before the write pause and JSON body parsing.
+    registerDisabledClinicSettingsWriteRoute(app);
+  }
   if (config.writesPaused) {
     app.addHook("onRoute", (route) => {
       // Run after global CORS, before route-specific gates and body parsing.
@@ -603,7 +616,10 @@ export function buildApp({
     registerSyncRoutes(app, config, syncService);
     registerImportRoutes(app, config, importService, importSessionService);
     registerLabWorkLogRoutes(app, config, labWorkLogImportPlanner, labWorkLogImportService);
-    registerReportRoutes(app, config, caseStore);
+    if (clinicSettingsStore) {
+      registerClinicSettingsRoutes(app, config, clinicSettingsStore);
+    }
+    registerReportRoutes(app, config, caseStore, clinicSettingsStore);
     registerDeviceRecordRoutes(app, config, deviceRecordStore, caseStore);
     registerCaseProofAccountScopeRoutes(app, config, resolvedCaseProofAccountStore);
     registerCaseProofLabDirectoryRoutes(app, config, resolvedCaseProofAccountStore, resolvedCaseProofLabDirectoryStore);

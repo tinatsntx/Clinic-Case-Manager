@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DEFAULT_CDL_TURNAROUND_WORKDAYS, normalizedCaseTypeKey } from "../reporting/cdlTurnaround";
+import { DEFAULT_CDL_TURNAROUND_WORKDAYS, MAX_TURNAROUND_WORKDAYS, normalizedCaseTypeKey, turnaroundOverrideComparisonKey } from "../reporting/cdlTurnaround";
 
 export const clinicSettingsSectionSchema = z.enum(["turnaround_rules", "labs", "pan_colors"]);
 
@@ -9,7 +9,7 @@ const withoutPrototypeKey = z.unknown().refine(
   "Invalid settings key."
 );
 
-const workdays = z.number().int().min(1).max(90);
+const workdays = z.number().int().min(1).max(MAX_TURNAROUND_WORKDAYS);
 const caseTypeOverrides = withoutPrototypeKey
   .pipe(z.record(z.string(), workdays))
   .refine((overrides) => Object.keys(overrides).length <= 200, "At most 200 case type overrides are allowed.")
@@ -27,7 +27,7 @@ const caseTypeOverrides = withoutPrototypeKey
         context.issues.push({ code: "custom", input: overrides, message: "Normalized case type exceeds 80 characters." });
         return z.NEVER;
       }
-      const comparisonKey = key.replaceAll(" ", "");
+      const comparisonKey = turnaroundOverrideComparisonKey(key);
       if (comparisonKeys.has(comparisonKey)) {
         context.issues.push({ code: "custom", input: overrides, message: "Duplicate normalized case type." });
         return z.NEVER;

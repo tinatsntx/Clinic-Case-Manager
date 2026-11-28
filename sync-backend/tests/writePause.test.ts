@@ -49,6 +49,7 @@ function buildPausedApp() {
   const app = buildApp({
     config: testConfig({
       writesPaused: true,
+      clinicSettingsSyncEnabled: true,
       supportFailureDrillEnabled: true,
       syntheticOidcIdpEnabled: true,
       iphoneBidirectionalSyncEnabled: true,

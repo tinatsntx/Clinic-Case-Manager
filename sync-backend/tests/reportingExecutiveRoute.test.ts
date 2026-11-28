@@ -126,6 +126,31 @@ describe("executive report API route", () => {
     expect(response.json().report.period).toBe("week");
   });
 
+  it.each([
+    { enabled: false, stored: true, overdue: "0" },
+    { enabled: true, stored: false, overdue: "0" },
+    { enabled: true, stored: true, overdue: "1" }
+  ])("returns $overdue overdue with clinic settings enabled=$enabled and stored=$stored", async ({ enabled, stored, overdue }) => {
+    const store = new MemoryCaseStore();
+    const row = syntheticCase();
+    row.record.caseType = "Night Guard";
+    await store.saveCase(row);
+    if (stored) {
+      await store.saveClinicSettings({
+        section: "turnaround_rules",
+        value: { defaultWorkdays: 11, caseTypeOverrides: { nightguard: 2 } }
+      }, 0, { id: "synthetic-admin", role: "admin" });
+    }
+    const app = buildApp({ config: testConfig({ executiveReportApiEnabled: true, clinicSettingsSyncEnabled: enabled }), store });
+    try {
+      const response = await app.inject({ url: "/v1/reports/executive?asOf=2026-05-26", headers: adminHeaders });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().report.metrics).toContainEqual(expect.objectContaining({ label: "Overdue Work", value: overdue }));
+    } finally {
+      await app.close();
+    }
+  });
+
   it("rejects malformed queries", async () => {
     const app = await appWithCase({ executiveReportApiEnabled: true });
     for (const url of [

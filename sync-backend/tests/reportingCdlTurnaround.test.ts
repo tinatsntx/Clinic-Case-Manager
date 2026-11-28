@@ -91,10 +91,10 @@ describe("backend CDL turnaround - normalization and sanitization", () => {
     expect(turnaroundCaseTypeForRecord({ caseType: "partial", product: null })).toBe("RPD");
   });
 
-  it("clamps workdays into 1..60 and rounds", () => {
+  it("clamps workdays into 1..90 and rounds", () => {
     expect(DEFAULT_CDL_TURNAROUND_WORKDAYS).toBe(11);
     expect(sanitizeTurnaroundWorkdays(0)).toBe(1);
-    expect(sanitizeTurnaroundWorkdays(100)).toBe(60);
+    expect(sanitizeTurnaroundWorkdays(100)).toBe(90);
     expect(sanitizeTurnaroundWorkdays(7.6)).toBe(8);
     expect(sanitizeTurnaroundWorkdays("13")).toBe(13);
     expect(sanitizeTurnaroundWorkdays("junk")).toBe(11);
@@ -105,7 +105,7 @@ describe("backend CDL turnaround - normalization and sanitization", () => {
       defaultWorkdays: 200,
       caseTypeOverrides: { "Full Arch!!": 0, Implant: "x" }
     });
-    expect(sanitized.defaultWorkdays).toBe(60);
+    expect(sanitized.defaultWorkdays).toBe(90);
     expect(sanitized.caseTypeOverrides["full arch"]).toBe(1);
     expect(sanitized.caseTypeOverrides.implant).toBe(11);
     expect(sanitizeCdlTurnaroundRuleSettings(null)).toEqual({ defaultWorkdays: 11, caseTypeOverrides: {} });

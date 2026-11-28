@@ -6,10 +6,10 @@ BE-05 adds storage in migration `049_clinic_settings.sql`. BE-06 adds the routes
 
 ## Reads and writes
 
-- `GET /v1/settings/clinic` is available to any signed-in role and returns `{ sections: [...] }` with all three section entries. `GET /v1/settings/clinic/:section` returns one entry and its strong `ETag` (for example, `"0"`).
+- `GET /v1/settings/clinic` is available to any signed-in role and returns `{ sections: [...] }` with all three independently versioned entries. Only `GET /v1/settings/clinic/:section` returns a strong `ETag` (for example, `"0"`).
 - Each entry contains `section`, `value`, integer `version`, `updatedAt` (UTC ISO timestamp or null) and `updatedBy` (authenticated actor ID or null). A missing row returns defaults at version 0 with both update fields null.
-- `PUT /v1/settings/clinic/:section` requires an admin, `If-Match` with a quoted current version, and a strict `{ value }` body. The write replaces the section, increments its version and returns the saved entry and its new `ETag`. Use `If-Match: "0"` for a first write. A missing precondition returns 428 and an invalid one returns 400.
-- A stale version returns 409 `sync_conflict`. The client keeps the attempted edit and may fetch the latest section before retrying. A conflict changes neither the stored row nor audit history.
+- `PUT /v1/settings/clinic/:section` requires an admin, `If-Match` with a quoted current version, and a strict `{ value }` body. The write replaces the section, increments its version and returns the saved entry and its new `ETag`. Use `If-Match: "0"` for a first write. A missing precondition returns 428 `precondition_required`. A malformed precondition returns 400 `invalid_if_match`. An invalid body returns 400 `invalid_body` with a `fields` array of safe field paths. Paths for map entries stop at the map field.
+- A stale version returns 409 `sync_conflict` with `currentVersion`. The client keeps the attempted edit and may fetch the latest section before retrying. A conflict changes neither the stored row nor audit history.
 - With writes paused, PUT returns 503 `writes_paused`. Reads remain available. A successful PUT commits the setting and its `clinic_settings_update` audit event together. Audit contains the section's stable identifier, actor, timestamp, source and the field name `value`.
 
 ## Sections

@@ -17,7 +17,7 @@ import { DEFAULT_CLINIC_TIME_ZONE, clinicDayKeyFromIso, elapsedBusinessDays } fr
 
 export const DEFAULT_CDL_TURNAROUND_WORKDAYS = 11;
 const MIN_TURNAROUND_WORKDAYS = 1;
-const MAX_TURNAROUND_WORKDAYS = 60;
+export const MAX_TURNAROUND_WORKDAYS = 90;
 
 export interface CdlTurnaroundRuleSettings {
   defaultWorkdays: number;
@@ -79,6 +79,10 @@ export function normalizedCaseTypeKey(value: string | null | undefined): string 
     .replace(/\s+/g, " ")
     .trim();
   return cleaned || "unspecified";
+}
+
+export function turnaroundOverrideComparisonKey(value: string | null | undefined): string {
+  return normalizedCaseTypeKey(value).replaceAll(" ", "");
 }
 
 export function caseTypeDisplayLabel(value: string | null | undefined): string {
@@ -174,7 +178,10 @@ export function configuredWorkdaysForCaseType(
   caseType: string | null | undefined,
   settings: CdlTurnaroundRuleSettings
 ): number {
-  return settings.caseTypeOverrides[normalizedCaseTypeKey(caseType)] ?? settings.defaultWorkdays;
+  const comparisonKey = turnaroundOverrideComparisonKey(caseType);
+  const override = Object.entries(settings.caseTypeOverrides)
+    .find(([key]) => turnaroundOverrideComparisonKey(key) === comparisonKey);
+  return override?.[1] ?? settings.defaultWorkdays;
 }
 
 function normalizedStatus(item: CDLCaseSyncEnvelope): string {
@@ -218,6 +225,9 @@ export function buildTurnaroundContext(
   const sanitized = sanitizeCdlTurnaroundRuleSettings(settings);
   const sums = new Map<string, { total: number; count: number }>();
   const keysSeen = new Set<string>(Object.keys(sanitized.caseTypeOverrides));
+  const overridesByComparisonKey = new Map(
+    Object.entries(sanitized.caseTypeOverrides).map(([key, workdays]) => [turnaroundOverrideComparisonKey(key), workdays])
+  );
 
   for (const item of rows) {
     if (item.sync.deletedAt !== null) continue;
@@ -236,7 +246,7 @@ export function buildTurnaroundContext(
   const averageWorkdaysByCaseType: Record<string, number> = {};
   const completedSamplesByCaseType: Record<string, number> = {};
   for (const key of keysSeen) {
-    const configured = sanitized.caseTypeOverrides[key] ?? sanitized.defaultWorkdays;
+    const configured = overridesByComparisonKey.get(turnaroundOverrideComparisonKey(key)) ?? sanitized.defaultWorkdays;
     const aggregate = sums.get(key);
     if (aggregate && aggregate.count > 0) {
       const average = aggregate.total / aggregate.count;
@@ -261,10 +271,9 @@ export function effectiveWorkdaysForCaseType(
   caseType: string | null | undefined,
   context: TurnaroundEvaluationContext
 ): number {
-  return (
-    context.effectiveWorkdaysByCaseType[normalizedCaseTypeKey(caseType)] ??
-    configuredWorkdaysForCaseType(caseType, context.settings)
-  );
+  const key = normalizedCaseTypeKey(caseType);
+  if (Object.hasOwn(context.effectiveWorkdaysByCaseType, key)) return context.effectiveWorkdaysByCaseType[key];
+  return configuredWorkdaysForCaseType(caseType, context.settings);
 }
 
 function isAwaitingCdlReturn(

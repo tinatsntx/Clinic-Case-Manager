@@ -3,6 +3,19 @@ import { describe, expect, it } from "vitest";
 import { loadConfig, testConfig } from "../src/config";
 import { caseProofSyntheticVisionAssetManifestSha256 } from "../src/platform/caseProofSyntheticDentalEvidenceRegistry";
 
+describe("clinic settings sync flag", () => {
+  it.each([
+    [undefined, false], ["", false], ["   ", false], [" TrUe ", true],
+    [" FaLsE ", false], [" 1 ", true], [" 0 ", false]
+  ] as const)("parses %j as %s", (flag, expected) => {
+    expect(loadConfig({ CLINIC_SETTINGS_SYNC_ENABLED: flag }).clinicSettingsSyncEnabled).toBe(expected);
+  });
+
+  it.each(["off", "enabled", "yes", "2"])("rejects %j", (flag) => {
+    expect(() => loadConfig({ CLINIC_SETTINGS_SYNC_ENABLED: flag })).toThrow("CLINIC_SETTINGS_SYNC_ENABLED");
+  });
+});
+
 function syntheticStagingEnv(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   return {
     NODE_ENV: "staging",

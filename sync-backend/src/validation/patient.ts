@@ -91,9 +91,13 @@ export const patientEnvelopeSchema = z
 
 // Cross-cutting rule: min(1).max(50) for all four record types in this contract
 // (smaller than labWorkLog's 100, per the contract's batch-limits note).
+const patientPushEnvelopeSchema = patientEnvelopeSchema.safeExtend({
+  sync: patientSyncSchema.extend({ conflict: patientSyncSchema.shape.conflict.unwrap().strict().nullable() })
+});
+
 export const patientBatchSchema = z
   .object({
-    patients: z.array(patientEnvelopeSchema).min(1).max(50)
+    patients: z.array(patientPushEnvelopeSchema).min(1).max(50)
   })
   .strict();
 

@@ -5,6 +5,7 @@ import { requireRole } from "../auth/auth";
 import type { AppConfig } from "../config";
 import type { CaseStore, DoctorContactStore, OperationalAssetStore, PatientStore, PendingReviewStore, TaskItemStore } from "../db/types";
 import type { AuditEvent, CDLCaseSyncEnvelope } from "../types";
+import { DeviceRecordPushService, type DeviceRecordPushWriter } from "../services/deviceRecordPushService";
 import { PatientService, NotFoundError as PatientNotFoundError, SyncConflictError as PatientSyncConflictError } from "../services/patientService";
 import { TaskItemService, NotFoundError as TaskItemNotFoundError, SyncConflictError as TaskItemSyncConflictError } from "../services/taskItemService";
 import { doctorContactBatchSchema } from "../validation/doctorContact";
@@ -30,6 +31,10 @@ export interface AuditWriter {
 }
 
 type CaseProjectionReader = Pick<CaseStore, "listCases">;
+
+function supportsVersionCheckedPush(store: Partial<DeviceRecordPushWriter>): store is DeviceRecordPushWriter {
+  return typeof store.applyDeviceRecordPushWrite === "function" && typeof store.setDeviceRecordConflict === "function";
+}
 
 function stableUuidFromText(value: string): string {
   const hex = createHash("sha256").update(value).digest("hex");
@@ -104,11 +109,20 @@ function derivePatientsFromCases(items: CDLCaseSyncEnvelope[]): PatientEnvelope[
 export function registerDeviceRecordRoutes(
   app: FastifyInstance,
   config: AppConfig,
-  store: DoctorContactStore & PendingReviewStore & PatientStore & TaskItemStore & OperationalAssetStore & AuditWriter,
+  store: DoctorContactStore & PendingReviewStore & PatientStore & TaskItemStore & OperationalAssetStore & AuditWriter &
+    Partial<DeviceRecordPushWriter>,
   auditWriter?: AuditWriter & Partial<CaseProjectionReader>
 ): void {
   const patientService = new PatientService(store);
   const taskItemService = new TaskItemService(store);
+  const pushService = supportsVersionCheckedPush(store) ? new DeviceRecordPushService(store) : null;
+
+  function pushErrorHandler(error: { code?: string }, request: FastifyRequest, reply: FastifyReply) {
+    if (error.code === "FST_ERR_CTP_INVALID_JSON_BODY" || error.code === "FST_ERR_CTP_EMPTY_JSON_BODY") {
+      return reply.code(400).send({ error: "invalid_body" });
+    }
+    return app.errorHandler(error, request, reply);
+  }
   // ─── Doctor-Contact routes ──────────────────────────────────────────────
 
   app.post(
@@ -267,6 +281,7 @@ export function registerDeviceRecordRoutes(
   app.post(
     "/v1/sync/patients/push",
     {
+      errorHandler: pushErrorHandler,
       onRequest: async (request, reply) => {
         if (!config.patientSyncEnabled) {
           return disabled(request, reply);
@@ -276,13 +291,11 @@ export function registerDeviceRecordRoutes(
     },
     async (request, reply) => {
       const parsed = patientBatchSchema.safeParse(request.body);
-      if (!parsed.success) {
+      if (!parsed.success || parsed.data.patients.some(({ sync }) => sync.updateSource !== "iphone")) {
         return reply.code(400).send({ error: "invalid_body" });
       }
-      const results = await Promise.all(
-        parsed.data.patients.map((envelope) => store.upsertPatient(envelope))
-      );
-      return reply.code(200).send({ upserted: results.length });
+      if (!pushService) throw new Error("Version-checked device-record push store is unavailable.");
+      return reply.send(await pushService.push(parsed.data.patients, request.actor!, (id) => store.getPatient(id)));
     }
   );
 
@@ -411,6 +424,7 @@ export function registerDeviceRecordRoutes(
   app.post(
     "/v1/sync/task-items/push",
     {
+      errorHandler: pushErrorHandler,
       onRequest: async (request, reply) => {
         if (!config.taskItemSyncEnabled) {
           return disabled(request, reply);
@@ -420,13 +434,11 @@ export function registerDeviceRecordRoutes(
     },
     async (request, reply) => {
       const parsed = taskItemBatchSchema.safeParse(request.body);
-      if (!parsed.success) {
+      if (!parsed.success || parsed.data.taskItems.some(({ sync }) => sync.updateSource !== "iphone")) {
         return reply.code(400).send({ error: "invalid_body" });
       }
-      const results = await Promise.all(
-        parsed.data.taskItems.map((envelope) => store.upsertTaskItem(envelope))
-      );
-      return reply.code(200).send({ upserted: results.length });
+      if (!pushService) throw new Error("Version-checked device-record push store is unavailable.");
+      return reply.send(await pushService.push(parsed.data.taskItems, request.actor!, (id) => store.getTaskItem(id)));
     }
   );
 

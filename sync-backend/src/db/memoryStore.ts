@@ -527,7 +527,7 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
     const base = sync.baseSyncVersion ?? 0;
     if (current?.sync.deletedAt) return { status: "backend_deleted" };
     if (!current && base !== 0) return { status: "unknown_base_version" };
-    if (current && base !== current.sync.syncVersion) return { status: "sync_conflict" };
+    if (current && (base === 0 || base !== current.sync.syncVersion)) return { status: "sync_conflict" };
 
     const changedFields = deviceRecordProjection[recordType].fields
       .filter((field) => !current || deviceRecordFieldValue(current.record, field) !== deviceRecordFieldValue(envelope.record, field))

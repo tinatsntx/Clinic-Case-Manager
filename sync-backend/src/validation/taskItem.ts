@@ -76,10 +76,14 @@ export const taskItemEnvelopeSchema = z
     }
   });
 
+const taskItemPushEnvelopeSchema = taskItemEnvelopeSchema.safeExtend({
+  sync: taskItemSyncSchema.extend({ conflict: taskItemSyncSchema.shape.conflict.unwrap().strict().nullable() })
+});
+
 // Cross-cutting batch rule: min(1).max(50) per the contract's batch-limits note.
 export const taskItemBatchSchema = z
   .object({
-    taskItems: z.array(taskItemEnvelopeSchema).min(1).max(50)
+    taskItems: z.array(taskItemPushEnvelopeSchema).min(1).max(50)
   })
   .strict();
 

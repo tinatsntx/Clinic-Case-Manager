@@ -580,16 +580,32 @@ describe("patient sync routes (enabled)", () => {
       payload: syntheticPatientBatch()
     });
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ upserted: 1 });
+    expect(response.json()).toEqual({
+      upserted: 1,
+      accepted: [{ stableId: syntheticPatientEnvelope().sync.stableId, syncVersion: 1, status: "upserted" }],
+      conflicts: [],
+      rejected: []
+    });
   });
 
-  it("idempotent: pushing the same patient batch twice yields the same state", async () => {
+  it("accepts identical patient content at the current base as unchanged", async () => {
     const store = new MemoryCaseStore();
     const app = buildApp({ config: testConfig({ patientSyncEnabled: true }), store });
     const batch = syntheticPatientBatch();
 
     await app.inject({ method: "POST", url: "/v1/sync/patients/push", headers: operatorHeaders, payload: batch });
-    await app.inject({ method: "POST", url: "/v1/sync/patients/push", headers: operatorHeaders, payload: batch });
+    const [patient] = batch.patients;
+    const repeat = await app.inject({
+      method: "POST", url: "/v1/sync/patients/push", headers: operatorHeaders,
+      payload: { patients: [{ ...patient, sync: { ...patient.sync, baseSyncVersion: 1 } }] }
+    });
+    expect(repeat.statusCode).toBe(200);
+    expect(repeat.json()).toEqual({
+      upserted: 0,
+      accepted: [{ stableId: patient.sync.stableId, syncVersion: 1, status: "unchanged" }],
+      conflicts: [],
+      rejected: []
+    });
 
     const listResponse = await app.inject({ method: "GET", url: "/v1/sync/patients", headers: viewerHeaders });
     expect(listResponse.statusCode).toBe(200);
@@ -774,16 +790,32 @@ describe("task-item sync routes (enabled)", () => {
       payload: syntheticTaskItemBatch()
     });
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual({ upserted: 1 });
+    expect(response.json()).toEqual({
+      upserted: 1,
+      accepted: [{ stableId: syntheticTaskItemEnvelope().sync.stableId, syncVersion: 1, status: "upserted" }],
+      conflicts: [],
+      rejected: []
+    });
   });
 
-  it("idempotent: pushing the same task-item batch twice yields the same state", async () => {
+  it("accepts identical task-item content at the current base as unchanged", async () => {
     const store = new MemoryCaseStore();
     const app = buildApp({ config: testConfig({ taskItemSyncEnabled: true }), store });
     const batch = syntheticTaskItemBatch();
 
     await app.inject({ method: "POST", url: "/v1/sync/task-items/push", headers: operatorHeaders, payload: batch });
-    await app.inject({ method: "POST", url: "/v1/sync/task-items/push", headers: operatorHeaders, payload: batch });
+    const [taskItem] = batch.taskItems;
+    const repeat = await app.inject({
+      method: "POST", url: "/v1/sync/task-items/push", headers: operatorHeaders,
+      payload: { taskItems: [{ ...taskItem, sync: { ...taskItem.sync, baseSyncVersion: 1 } }] }
+    });
+    expect(repeat.statusCode).toBe(200);
+    expect(repeat.json()).toEqual({
+      upserted: 0,
+      accepted: [{ stableId: taskItem.sync.stableId, syncVersion: 1, status: "unchanged" }],
+      conflicts: [],
+      rejected: []
+    });
 
     const listResponse = await app.inject({ method: "GET", url: "/v1/sync/task-items", headers: viewerHeaders });
     expect(listResponse.statusCode).toBe(200);

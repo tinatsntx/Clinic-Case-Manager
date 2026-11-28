@@ -224,6 +224,122 @@ jobs:
           CLINIC_MATRIX_CANDIDATE_SHA: ${{ github.sha }}
         run: node ../scripts/web-sync-ci-version-matrix.cjs "$RUNNER_TEMP/clinic-version-matrix-release/sync-backend"
 
+  clinic-legacy-web-compat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      LEGACY_WEB_ORIGIN: http://127.0.0.1:14173
+      LEGACY_WEB_API_ORIGIN: http://127.0.0.1:18789
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777
+        env:
+          POSTGRES_USER: synthetic_bootstrap
+          POSTGRES_DB: ccm_clinic_legacy_web
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U synthetic_bootstrap -d ccm_clinic_legacy_web"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: sync-backend/package-lock.json
+
+      - name: Build the candidate API
+        working-directory: sync-backend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Build archived rollback web
+        shell: bash
+        run: |
+          # D1/D3 rollback web 63862417, stamped into the built assets.
+          release_web=638624175752f22841b2eb3b94245828acc5fb54
+          release_dir="$RUNNER_TEMP/clinic-legacy-web"
+          git fetch --depth=1 origin "$release_web"
+          mkdir "$release_dir"
+          git archive "$release_web" web | tar -x -C "$release_dir"
+          cp web/scripts/legacy-web-compat-smoke.mjs "$release_dir/web/scripts/"
+          cd "$release_dir/web"
+          npm ci
+          VITE_API_BASE_URL="$LEGACY_WEB_API_ORIGIN" VITE_DEV_AUTH_ENABLED=false \
+            VITE_AUTH_MODE=token VITE_CDL_LIVE_REFRESH_INTERVAL_MS=0 VITE_BUILD_COMMIT="$release_web" npm run build
+
+      - name: Install Chrome stable for rollback web
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP/clinic-legacy-web/web"
+          if [ ! -x /opt/google/chrome/chrome ]; then
+            npx playwright install --with-deps chrome
+          fi
+          /opt/google/chrome/chrome --version
+
+      - name: Exercise rollback web against the candidate API
+        shell: bash
+        env:
+          LEGACY_WEB_DATABASE_PORT: ${{ job.services.postgres.ports[5432] }}
+          LEGACY_WEB_BROWSER_CHANNEL: chrome
+          BUILD_COMMIT: ${{ github.sha }}
+        run: |
+          export DATABASE_URL="postgresql://synthetic_bootstrap@127.0.0.1:${LEGACY_WEB_DATABASE_PORT}/ccm_clinic_legacy_web"
+          export NODE_ENV=production DOTENV_CONFIG_PATH=/dev/null PGCONNECT_TIMEOUT=5 PORT=18789
+          export AUTH_MODE=token DEV_AUTH_ENABLED=false SYNC_API_ROLE=admin SYNC_API_ACTOR_ID=synthetic-web-compat
+          export CORS_ORIGIN="$LEGACY_WEB_ORIGIN" LOG_LEVEL=info IPHONE_BIDIRECTIONAL_SYNC_ENABLED=true
+          export DOCTOR_CONTACT_SYNC_ENABLED=false AI_EXTRACT_ENABLED=false
+          export RUN_MIGRATIONS_ON_START=false SEED_SYNTHETIC_DATA=false
+          SYNC_API_TOKEN=$(node -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("hex"))')
+          export SYNC_API_TOKEN
+
+          cd sync-backend
+          node dist/db/migrate.js
+          node dist/db/seed.js
+          node dist/server.js > "$RUNNER_TEMP/clinic-legacy-web-api.log" 2>&1 &
+          api_pid=$!
+          web_pid=
+          cleanup() {
+            local status=$?
+            # Give the API time to flush before requesting its graceful shutdown.
+            sleep 1
+            if [ -n "$web_pid" ]; then
+              kill -TERM "$web_pid" 2>/dev/null || :
+              wait "$web_pid" 2>/dev/null || :
+            fi
+            kill -TERM "$api_pid" 2>/dev/null || :
+            if ! wait "$api_pid" && [ "$status" -eq 0 ]; then
+              echo "FAIL WEB-10 candidate API did not shut down cleanly"
+              status=1
+            fi
+            return "$status"
+          }
+          trap cleanup EXIT
+
+          cd "$RUNNER_TEMP/clinic-legacy-web/web"
+          node node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 14173 --strictPort \
+            > "$RUNNER_TEMP/clinic-legacy-web-preview.log" 2>&1 &
+          web_pid=$!
+          wait_for_http() {
+            for attempt in $(seq 1 60); do
+              if curl --fail --silent --max-time 2 "$1" > /dev/null; then
+                return 0
+              fi
+              sleep 1
+            done
+            echo "FAIL WEB-10 $2 readiness"
+            return 1
+          }
+          wait_for_http "$LEGACY_WEB_API_ORIGIN/health" "candidate API"
+          wait_for_http "$LEGACY_WEB_ORIGIN/version.json" "rollback web"
+          node scripts/legacy-web-compat-smoke.mjs
+
   web:
     runs-on: ubuntu-latest
     defaults:

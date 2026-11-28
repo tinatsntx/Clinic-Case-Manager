@@ -30,6 +30,54 @@ final class AppLockConfigurationTests: XCTestCase {
         }
     }
 
+    func testInactiveShieldsAnUnlockedSceneUntilItReturnsToActive() {
+        var state = AppLockState()
+        state.transition(to: .active)
+        XCTAssertTrue(state.takeAutomaticAttempt())
+        state.didAuthenticate()
+
+        state.transition(to: .inactive)
+        XCTAssertTrue(state.showsPrivacyShield)
+        XCTAssertTrue(state.isUnlocked)
+        XCTAssertFalse(state.canAuthenticate)
+
+        state.transition(to: .active)
+        XCTAssertFalse(state.showsPrivacyShield)
+        XCTAssertTrue(state.isUnlocked)
+        XCTAssertFalse(state.takeAutomaticAttempt())
+    }
+
+    func testFirstBackgroundRelocksAndAllowsOneAttemptOnReturn() {
+        var state = AppLockState()
+        XCTAssertFalse(state.isUnlocked)
+        state.transition(to: .active)
+        state.didAuthenticate()
+
+        state.transition(to: .background)
+        state.didAuthenticate()
+        XCTAssertFalse(state.isUnlocked)
+        XCTAssertTrue(state.showsPrivacyShield)
+        XCTAssertFalse(state.takeAutomaticAttempt())
+
+        state.transition(to: .active)
+        XCTAssertTrue(state.canAuthenticate)
+        XCTAssertTrue(state.takeAutomaticAttempt())
+        XCTAssertFalse(state.takeAutomaticAttempt())
+    }
+
+    func testAuthenticationInterruptionDoesNotScheduleAnotherAttempt() {
+        var state = AppLockState()
+        state.transition(to: .active)
+        XCTAssertTrue(state.takeAutomaticAttempt())
+
+        state.transition(to: .inactive)
+        XCTAssertTrue(state.showsPrivacyShield)
+        state.transition(to: .active)
+        XCTAssertFalse(state.isUnlocked)
+        XCTAssertTrue(state.canAuthenticate)
+        XCTAssertFalse(state.takeAutomaticAttempt())
+    }
+
     @MainActor
     func testNoDevicePasscodeProvidesSettingsInstructions() {
         let error = NSError(domain: LAError.errorDomain, code: LAError.Code.passcodeNotSet.rawValue)

@@ -135,9 +135,6 @@ struct RootView: View {
                 SeedBanner(show: $showSeedBanner)
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-            isUnlocked = false
-        }
         .onChange(of: isUnlocked) { _, newValue in
             if newValue {
                 startForegroundWebSyncLoop(reason: "app_unlock", initialDelay: 5)
@@ -152,7 +149,6 @@ struct RootView: View {
                 cancelDeferredForegroundWork()
                 cancelForegroundWebSyncTasks()
                 if newValue == .background {
-                    isUnlocked = false
                     WebCDLSyncBackgroundRefreshScheduler.shared.scheduleIfEligible()
                 }
             }
@@ -194,8 +190,10 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .webCDLSyncBackgroundUploadRetryDisabled)) { _ in
             WebCDLSyncBackgroundRefreshScheduler.shared.scheduleIfEligible()
         }
-        .fullScreenCover(isPresented: Binding(get: { lockIsActive }, set: { _ in })) {
-            AppLockView(isUnlocked: $isUnlocked)
+        .background {
+            if AppLockConfiguration.isRequired && !AppUITestConfiguration.isEnabled {
+                AppLockWindow(isUnlocked: $isUnlocked)
+            }
         }
     }
 

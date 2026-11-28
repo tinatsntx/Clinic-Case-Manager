@@ -49,14 +49,14 @@ struct AppBackupRestoreOperations {
     var writeImage: (Data, String) -> Bool
     var deleteImage: (String) -> Void
     var save: (ModelContext) throws -> Void
-    var invalidateDeviceRecordBaselines: () throws -> Void = {}
+    var invalidateDeviceRecordBaselines: ([WebCDLDeviceRecordType: Set<UUID>]) throws -> Void = { _ in }
 
     static let live = AppBackupRestoreOperations(
         writeImage: { ImageStorageService.shared.write(data: $0, filename: $1) },
         deleteImage: { ImageStorageService.shared.delete(filename: $0) },
         save: { try $0.save() },
-        invalidateDeviceRecordBaselines: {
-            try WebCDLSyncStateStore.currentClinicStore().invalidateRestoredDeviceRecordBaselines()
+        invalidateDeviceRecordBaselines: { restoredIDs in
+            try WebCDLSyncStateStore.currentClinicStore().invalidateRestoredDeviceRecordBaselines(restoredIDs: restoredIDs)
         }
     )
 }
@@ -404,11 +404,17 @@ enum AppBackupService {
                 }
                 payload.labWorkLogs = labRows
             }
+            let restoredIDs: [WebCDLDeviceRecordType: Set<UUID>] = [
+                .patient: Set(payload.patients.map(\.id)),
+                .taskItem: Set(payload.tasks.map(\.id)),
+                .doctorContact: Set((payload.doctorContacts ?? []).map(\.id)),
+                .operationalAsset: Set((payload.operationalAssets ?? []).map(\.id))
+            ]
             do {
-                try replaceRecords(with: payload, in: context)
+                try replaceRecords(with: payload, restoredIDs: restoredIDs, in: context)
                 // Persist the hold first. If the database write fails or is interrupted,
                 // an extra reconciliation is safe, while retaining an old base is not.
-                try operations.invalidateDeviceRecordBaselines()
+                try operations.invalidateDeviceRecordBaselines(restoredIDs)
                 try operations.save(context)
             } catch {
                 context.rollback()
@@ -453,7 +459,16 @@ enum AppBackupService {
         }
     }
 
-    private static func replaceRecords(with payload: BackupPayload, in context: ModelContext) throws {
+    private static func replaceRecords(
+        with payload: BackupPayload, restoredIDs: [WebCDLDeviceRecordType: Set<UUID>], in context: ModelContext
+    ) throws {
+        for deletion in try context.fetch(FetchDescriptor<DeviceRecordLocalDeletion>()) {
+            if let id = deletion.stableID, let rawType = deletion.recordType,
+               let type = WebCDLDeviceRecordType(rawValue: rawType), restoredIDs[type]?.contains(id) == true {
+                context.delete(deletion)
+            }
+        }
+
         let existingPatients = try context.fetch(FetchDescriptor<Patient>())
         for row in existingPatients { context.delete(row) }
 
@@ -677,11 +692,18 @@ private struct BackupPayload: Codable {
         }
 
         func model() -> Patient {
+            let asciiLast4 = last4.unicodeScalars.map { scalar -> String in
+                if scalar.properties.numericType == .decimal,
+                   let digit = Character(String(scalar)).wholeNumberValue {
+                    return String(digit)
+                }
+                return String(scalar)
+            }.joined()
             let restored = Patient(
                 id: id,
                 firstName: firstName,
                 lastName: lastName,
-                last4: last4,
+                last4: Patient.isValidLast4(asciiLast4) ? asciiLast4 : last4,
                 dateOfBirth: dateOfBirth,
                 phone: phone,
                 email: email,
@@ -1276,9 +1298,13 @@ private struct BackupPayload: Codable {
 struct DeviceRecordRemovalRevision: Equatable {
     let modelID: PersistentIdentifier
     let values: Data
+    let hasLinkedCaseRecords: Bool
 
-    fileprivate init<Value: Encodable>(_ modelID: PersistentIdentifier, values: Value) throws {
+    fileprivate init<Value: Encodable>(
+        _ modelID: PersistentIdentifier, values: Value, hasLinkedCaseRecords: Bool = false
+    ) throws {
         self.modelID = modelID
+        self.hasLinkedCaseRecords = hasLinkedCaseRecords
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         self.values = try encoder.encode(values)
@@ -1292,7 +1318,7 @@ extension Patient {
         let notes: [BackupPayload.NoteRecord]
         let appointments: [BackupPayload.AppointmentRecord]
         let labIDs: [UUID]
-        let caseIDs: [UUID]
+        let cases: [BackupPayload.CaseRecordRecord]
     }
 
     func removalRevision(in context: ModelContext) throws -> DeviceRecordRemovalRevision {
@@ -1300,15 +1326,17 @@ extension Patient {
         let notes = try context.fetch(FetchDescriptor<CaseNote>()).sorted { $0.id.uuidString < $1.id.uuidString }
         let appointments = try context.fetch(FetchDescriptor<Appointment>()).sorted { $0.id.uuidString < $1.id.uuidString }
         let lab = try context.fetch(FetchDescriptor<LabWorkLog>())
-        let cases = try context.fetch(FetchDescriptor<CaseRecord>())
+        let patientID = id
+        let cases = try context.fetch(FetchDescriptor<CaseRecord>(predicate: #Predicate { $0.patientID == patientID }))
+            .sorted { $0.id.uuidString < $1.id.uuidString }
         return try DeviceRecordRemovalRevision(persistentModelID, values: RemovalValues(
             patient: .init(self),
             tasks: tasks.filter { $0.patientID == id }.map(BackupPayload.TaskRecord.init),
             notes: notes.filter { $0.patientID == id }.map(BackupPayload.NoteRecord.init),
             appointments: appointments.filter { $0.patientID == id }.map(BackupPayload.AppointmentRecord.init),
             labIDs: lab.filter { $0.patientRecordID == id }.map(\.id).sorted { $0.uuidString < $1.uuidString },
-            caseIDs: cases.filter { $0.patientID == id }.map(\.id).sorted { $0.uuidString < $1.uuidString }
-        ))
+            cases: cases.map(BackupPayload.CaseRecordRecord.init)
+        ), hasLinkedCaseRecords: !cases.isEmpty)
     }
 }
 

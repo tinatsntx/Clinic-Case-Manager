@@ -214,6 +214,41 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         XCTAssertEqual(queries(http), [nil, "since=0", "since=snapshot"])
     }
 
+    func testRestoredPhoneOnlyContactsStayAtBaseZeroAfterClinicAbsence() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        fixture.context.insert(DoctorContact(id: alpha, name: "Synthetic Zero", emailTo: ""))
+        fixture.context.insert(DoctorContact(id: beta, name: "Synthetic Unknown", emailTo: ""))
+        fixture.context.insert(DoctorContact(id: gamma, name: "Synthetic Previously Synced", emailTo: ""))
+        try fixture.context.save()
+
+        let sidecar = fixture.store.deviceRecordStore
+        var prior = WebCDLDeviceRecordSyncState()
+        prior[.doctorContact, alpha.uuidString] = .init(serverSyncVersion: 0)
+        prior[.doctorContact, beta.uuidString] = .init(needsFullPull: .unknownBaseVersion)
+        prior[.doctorContact, gamma.uuidString] = .init(serverSyncVersion: 3)
+        try sidecar.save(prior)
+        try fixture.store.invalidateRestoredDeviceRecordBaselines(restoredIDs: [:])
+
+        let http = FakeWebCDLSyncHTTPClient(responses: [
+            (404, "{}"), page("snapshot"), page("history"), page("delta")
+        ])
+        await fixture.refresh(http)
+
+        let state = try sidecar.load()
+        for id in [alpha, beta] {
+            let entry = try XCTUnwrap(state[.doctorContact, id.uuidString])
+            XCTAssertNil(entry.wasRestored)
+            XCTAssertNil(entry.needsReview)
+            XCTAssertEqual(state.pushBase(for: .doctorContact, stableId: id.uuidString, fingerprint: "synthetic"), 0)
+        }
+        let known = try XCTUnwrap(state[.doctorContact, gamma.uuidString]?.needsReview)
+        XCTAssertEqual(known.clientBaseSyncVersion, 3)
+        XCTAssertEqual(known.conflictingFields, ["deletedAt"])
+        XCTAssertEqual(try fixture.contacts().count, 3)
+        XCTAssertEqual(queries(http), [nil, "since=0", "since=snapshot"])
+    }
+
     func testUpgradedPhoneReadsHistoryOnceBeforeLinking() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }

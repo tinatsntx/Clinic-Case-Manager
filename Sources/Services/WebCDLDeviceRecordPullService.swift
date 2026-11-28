@@ -173,7 +173,10 @@ enum WebCDLDeviceRecordPullService {
                 let baseline = WebCDLDeviceRecordSyncState.Entry.Baseline(syncVersion: version, fingerprint: fingerprint)
                 var entry = WebCDLDeviceRecordSyncState.Entry(serverSyncVersion: version, acceptedBaseline: baseline)
                 let local = locals.removeValue(forKey: stableId)
-                if removedIDs.contains(id) || prior.localDeletionBaseSyncVersion != nil || (local == nil && tracked != nil) {
+                // A backup can omit a tracked row without the user having removed it.
+                let missingAfterRestore = local == nil && prior.wasRestored == true
+                let trackedDeletion = prior.localDeletionBaseSyncVersion != nil || (local == nil && tracked != nil)
+                if removedIDs.contains(id) || (trackedDeletion && !missingAfterRestore) {
                     var deleted = prior
                     deleted.localDeletionBaseSyncVersion = prior.localDeletionBaseSyncVersion ?? prior.serverSyncVersion ??
                         prior.acceptedBaseline?.syncVersion ?? 0
@@ -227,13 +230,14 @@ enum WebCDLDeviceRecordPullService {
         _ prior: WebCDLDeviceRecordSyncState.Entry?
     ) -> WebCDLDeviceRecordSyncState.Entry {
         var entry = prior ?? .init()
+        let serverVersion = entry.serverSyncVersion ?? 0
+        let acceptedVersion = entry.acceptedBaseline?.syncVersion ?? 0
+        let knownVersion = entry.needsFullPull == .unconfirmedBatch && serverVersion <= 0
+            ? acceptedVersion : serverVersion
+        if knownVersion <= 0 { entry.wasRestored = nil }
         // The list omits soft-deleted rows. Preserve reviews and hold unexplained
         // disappearances. A base-zero create still cannot replace a tombstone.
         if entry.needsReview?.code != .backendDeleted {
-            let serverVersion = entry.serverSyncVersion ?? 0
-            let acceptedVersion = entry.acceptedBaseline?.syncVersion ?? 0
-            let knownVersion = entry.needsFullPull == .unconfirmedBatch && serverVersion <= 0
-                ? acceptedVersion : serverVersion
             if let review = entry.needsReview {
                 entry.needsReview = .init(
                     code: review.code,

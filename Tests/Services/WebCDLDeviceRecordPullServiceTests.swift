@@ -390,7 +390,7 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         let reviewed = try XCTUnwrap(sidecar.load()[.patient, patientID.uuidString])
         let revision = try local.removalRevision(in: fixture.context)
         let client = try WebCDLSyncClient(
-            httpClient: FakeWebCDLSyncHTTPClient(responses: [missing, missing, missing]), authTokenProvider: { "synthetic-token" }
+            httpClient: FakeWebCDLSyncHTTPClient(responses: [missing, missing]), authTokenProvider: { "synthetic-token" }
         )
 
         let stale = try await WebCDLDeviceRecordPullService.resolveDeleted(
@@ -404,31 +404,22 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         XCTAssertFalse(stale)
         XCTAssertEqual(try fixture.context.fetchCount(FetchDescriptor<CaseNote>()), 2)
 
-        let requiredLink = CaseRecord(patientID: patientID, title: "Synthetic linked case")
-        fixture.context.insert(requiredLink)
+        fixture.context.insert(CaseRecord(patientID: patientID, title: "Synthetic linked case"))
+        fixture.context.insert(CaseRecord(patientID: patientID, title: "Second synthetic linked case"))
         try fixture.context.save()
-        do {
-            _ = try await WebCDLDeviceRecordPullService.resolveDeleted(
-                .removeFromPhone, stableId: patientID, reviewed: reviewed,
-                reviewedLocalRevision: try local.removalRevision(in: fixture.context),
-                fetch: client.fetchPatients, store: fixture.store, in: fixture.context
-            )
-            XCTFail("Removal must refuse a required case link")
-        } catch Patient.RemovalError.linkedCases {}
-        XCTAssertEqual(try fixture.context.fetchCount(FetchDescriptor<Patient>()), 1)
-        XCTAssertEqual(requiredLink.patientID, patientID)
-        fixture.context.delete(requiredLink)
-        try fixture.context.save()
+        let confirmedRevision = try local.removalRevision(in: fixture.context)
+        XCTAssertTrue(confirmedRevision.hasLinkedCaseRecords)
 
         let removed = try await WebCDLDeviceRecordPullService.resolveDeleted(
             .removeFromPhone, stableId: patientID, reviewed: reviewed,
-            reviewedLocalRevision: try local.removalRevision(in: fixture.context),
+            reviewedLocalRevision: confirmedRevision,
             fetch: client.fetchPatients, store: fixture.store, in: fixture.context
         )
 
         XCTAssertTrue(removed)
         XCTAssertNil(try sidecar.load()[.patient, patientID.uuidString])
         XCTAssertTrue(try fixture.context.fetch(FetchDescriptor<Patient>()).isEmpty)
+        XCTAssertTrue(try fixture.context.fetch(FetchDescriptor<CaseRecord>()).isEmpty)
         XCTAssertTrue(try fixture.context.fetch(FetchDescriptor<TaskItem>()).isEmpty)
         XCTAssertTrue(try fixture.context.fetch(FetchDescriptor<CaseNote>()).isEmpty)
         XCTAssertTrue(try fixture.context.fetch(FetchDescriptor<Appointment>()).isEmpty)
@@ -607,7 +598,6 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         XCTAssertFalse(local.updateDisplayIdentity(last4: "1234567890"))
         XCTAssertFalse(local.updateDisplayIdentity(last4: unicodeDigits))
         XCTAssertEqual(local.last4, "0101")
-        XCTAssertEqual(Patient(firstName: "S", lastName: "Synthetic", last4: "1234567890").last4, "")
     }
 
     func testTrackedBaseZeroDeletionAndAccountSwitchDoNotReinsert() async throws {
@@ -646,6 +636,92 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         XCTAssertEqual(try fixture.context.fetch(FetchDescriptor<TaskItem>()).map(\.id), [taskID])
     }
 
+    func testOlderBackupReinsertsMissingClinicTaskAndStillHonorsExplicitRemoval() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let audit = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: audit, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: audit) }
+        let backup = try AppBackupService.exportBackup(in: fixture.context, auditDirectory: audit)
+        defer { AppBackupService.cleanupPreparedBackup(at: backup) }
+
+        let removedID = UUID()
+        let live = try list("taskItems", [
+            task(version: 1, status: .pending),
+            task(version: 1, status: .completed, id: removedID)
+        ])
+        try await fixture.refresh([(404, "{}"), live, (404, "{}")])
+        let rows = try fixture.context.fetch(FetchDescriptor<TaskItem>())
+        XCTAssertEqual(rows.count, 2)
+        let explicitlyRemoved = try XCTUnwrap(rows.first { $0.id == removedID })
+        explicitlyRemoved.deleteFromPhone(in: fixture.context, backendScope: fixture.store.deviceRecordBackendScope)
+        try fixture.context.save()
+
+        var operations = AppBackupRestoreOperations.live
+        operations.invalidateDeviceRecordBaselines = { try fixture.store.invalidateRestoredDeviceRecordBaselines(restoredIDs: $0) }
+        try AppBackupService.restoreBackup(
+            from: backup, in: fixture.context, operations: operations, restoreLabSettings: false, auditDirectory: audit
+        )
+        XCTAssertTrue(try fixture.context.fetch(FetchDescriptor<TaskItem>()).isEmpty)
+        let sidecar = fixture.store.deviceRecordStore
+        XCTAssertEqual(try sidecar.load()[.taskItem, taskID.uuidString]?.wasRestored, true)
+
+        try await fixture.refresh([(404, "{}"), live, (404, "{}")])
+        XCTAssertEqual(try fixture.context.fetch(FetchDescriptor<TaskItem>()).map(\.id), [taskID])
+        let state = try sidecar.load()
+        XCTAssertNil(state[.taskItem, taskID.uuidString]?.wasRestored)
+        XCTAssertEqual(state[.taskItem, taskID.uuidString]?.acceptedBaseline?.syncVersion, 1)
+        XCTAssertEqual(state[.taskItem, removedID.uuidString]?.localDeletionBaseSyncVersion, 1)
+        let deletedIDs = try DeviceRecordLocalDeletion.removedIDs(
+            for: .taskItem, backendScope: fixture.store.deviceRecordBackendScope, in: fixture.context
+        )
+        XCTAssertEqual(deletedIDs, Set([removedID]))
+    }
+
+    func testRestoringPreviouslyRemovedTaskClearsItsTombstoneAndDeletionBase() async throws {
+        struct SyntheticSaveFailure: Error {}
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let local = try await seedTask(in: fixture)
+        let audit = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: audit, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: audit) }
+        let backup = try AppBackupService.exportBackup(in: fixture.context, auditDirectory: audit)
+        defer { AppBackupService.cleanupPreparedBackup(at: backup) }
+
+        local.deleteFromPhone(in: fixture.context, backendScope: fixture.store.deviceRecordBackendScope)
+        try fixture.context.save()
+        let current = try list("taskItems", [task(version: 2, status: .completed)])
+        try await fixture.refresh([(404, "{}"), current, (404, "{}")])
+        let sidecar = fixture.store.deviceRecordStore
+        XCTAssertEqual(try sidecar.load()[.taskItem, taskID.uuidString]?.localDeletionBaseSyncVersion, 1)
+
+        var operations = AppBackupRestoreOperations.live
+        operations.invalidateDeviceRecordBaselines = { try fixture.store.invalidateRestoredDeviceRecordBaselines(restoredIDs: $0) }
+        var failingOperations = operations
+        failingOperations.save = { _ in throw SyntheticSaveFailure() }
+        XCTAssertThrowsError(try AppBackupService.restoreBackup(
+            from: backup, in: fixture.context, operations: failingOperations, restoreLabSettings: false, auditDirectory: audit
+        )) { error in
+            XCTAssertTrue(error is SyntheticSaveFailure)
+        }
+        XCTAssertTrue(try fixture.context.fetch(FetchDescriptor<TaskItem>()).isEmpty)
+        XCTAssertEqual(try fixture.context.fetchCount(FetchDescriptor<DeviceRecordLocalDeletion>()), 1)
+
+        try AppBackupService.restoreBackup(
+            from: backup, in: fixture.context, operations: operations, restoreLabSettings: false, auditDirectory: audit
+        )
+        XCTAssertEqual(try fixture.context.fetchCount(FetchDescriptor<DeviceRecordLocalDeletion>()), 0)
+        XCTAssertNil(try sidecar.load()[.taskItem, taskID.uuidString]?.localDeletionBaseSyncVersion)
+
+        try await fixture.refresh([(404, "{}"), current, (404, "{}")])
+        let restored = try XCTUnwrap(fixture.context.fetch(FetchDescriptor<TaskItem>()).first)
+        let entry = try XCTUnwrap(sidecar.load()[.taskItem, taskID.uuidString])
+        XCTAssertEqual(restored.taskStatus, .pending)
+        XCTAssertEqual(entry.serverSyncVersion, 2)
+        XCTAssertEqual(entry.needsReview?.conflictingFields, ["status"])
+    }
+
     func testRestoredOlderBackupCannotPushOverAcceptedClinicVersion() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
@@ -667,7 +743,7 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         try other.deviceRecordStore.save(otherState)
 
         var operations = AppBackupRestoreOperations.live
-        operations.invalidateDeviceRecordBaselines = { try fixture.store.invalidateRestoredDeviceRecordBaselines() }
+        operations.invalidateDeviceRecordBaselines = { try fixture.store.invalidateRestoredDeviceRecordBaselines(restoredIDs: $0) }
         _ = try AppBackupService.restoreBackup(
             from: backup, in: fixture.context, operations: operations, restoreLabSettings: false, auditDirectory: audit
         )

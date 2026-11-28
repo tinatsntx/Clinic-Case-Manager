@@ -118,7 +118,7 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         try context.save()
 
         var operations = AppBackupRestoreOperations.live
-        operations.invalidateDeviceRecordBaselines = { try store.invalidateRestoredDeviceRecordBaselines() }
+        operations.invalidateDeviceRecordBaselines = { try store.invalidateRestoredDeviceRecordBaselines(restoredIDs: $0) }
         try AppBackupService.restoreBackup(
             from: package, in: context, operations: operations, restoreLabSettings: false, auditDirectory: auditDirectory
         )
@@ -344,7 +344,7 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         try ModelContainer(for: Patient.self, CaseRecord.self, TaskItem.self,
                            CaseNote.self, Appointment.self, CDLCaseLog.self,
                            LabWorkLog.self, DoctorContact.self, DoctorDailyReportLog.self,
-                           OperationalAsset.self,
+                           OperationalAsset.self, DeviceRecordLocalDeletion.self,
                            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
     }
 }

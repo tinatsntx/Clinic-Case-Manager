@@ -49,7 +49,7 @@ final class Patient: Identifiable {
         self.id = id
         self.firstName = firstName
         self.lastName = lastName
-        self.last4 = Self.isValidLast4(last4) ? last4 : ""
+        self.last4 = last4
         self.dateOfBirth = dateOfBirth
         self.phone = phone
         self.email = email
@@ -101,12 +101,10 @@ final class Patient: Identifiable {
     }
 
     enum RemovalError: LocalizedError {
-        case linkedCases
         case changedSinceConfirmation
 
         var errorDescription: String? {
             switch self {
-            case .linkedCases: return "This patient is linked to a case. Keep the patient on the phone to preserve the case link."
             case .changedSinceConfirmation: return "This patient or their linked work changed. Review it before confirming again."
             }
         }
@@ -114,9 +112,7 @@ final class Patient: Identifiable {
 
     func deleteFromPhone(in context: ModelContext, backendScope: String, removeLinkedWork: Bool = true) throws {
         let patientID = id
-        var cases = FetchDescriptor<CaseRecord>(predicate: #Predicate { $0.patientID == patientID })
-        cases.fetchLimit = 1
-        guard try context.fetch(cases).isEmpty else { throw RemovalError.linkedCases }
+        let cases = try context.fetch(FetchDescriptor<CaseRecord>(predicate: #Predicate { $0.patientID == patientID }))
         if removeLinkedWork {
             let tasks = try context.fetch(FetchDescriptor<TaskItem>()).filter { $0.patientID == id }
             let notes = try context.fetch(FetchDescriptor<CaseNote>()).filter { $0.patientID == id }
@@ -127,6 +123,7 @@ final class Patient: Identifiable {
             for appointment in appointments { context.delete(appointment) }
             for row in labRows { row.patientRecordID = nil }
         }
+        for row in cases { context.delete(row) }
         DeviceRecordLocalDeletion.record(.patient, id: id, backendScope: backendScope, in: context)
         if let identity = PatientCaseLinker.removalIdentity(for: self) {
             context.insert(DeviceRecordLocalDeletion(caseIdentity: identity))

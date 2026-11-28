@@ -260,7 +260,7 @@ final class WebCDLSyncStateStore {
         }
     }
 
-    func invalidateRestoredDeviceRecordBaselines() throws {
+    func invalidateRestoredDeviceRecordBaselines(restoredIDs: [WebCDLDeviceRecordType: Set<UUID>]) throws {
         let suffix = ".deviceRecords.v1"
         let savedKeys = defaults.dictionaryRepresentation().keys.filter {
             $0.hasPrefix("WebCDLSyncState.v1.") && $0.hasSuffix(suffix)
@@ -278,6 +278,9 @@ final class WebCDLSyncStateStore {
                     }
                     entry.acceptedBaseline = nil
                     entry.wasRestored = true
+                    if let stableID = UUID(uuidString: id), restoredIDs[type]?.contains(stableID) == true {
+                        entry.localDeletionBaseSyncVersion = nil
+                    }
                     entry.reviewedServerFingerprint = nil
                     entry.reviewedLocalFingerprint = nil
                     state[type, id] = entry

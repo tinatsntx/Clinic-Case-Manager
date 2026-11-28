@@ -4,6 +4,33 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class AppBackupServiceTests: XCTestCase {
+    func testRestoreNormalizesOnlyFourDecimalDigitsInLegacyPatientSuffixes() throws {
+        let source = ModelContext(try makeContainer())
+        let suffixes = [("١２३4", "1234"), ("98-76", "98-76"), ("１２３４５", "１２３４５"), ("①②③④", "①②③④")]
+        var expected: [UUID: String] = [:]
+        for (stored, restored) in suffixes {
+            let patient = Patient(firstName: "S", lastName: "Synthetic", last4: stored)
+            XCTAssertEqual(patient.last4, stored)
+            expected[patient.id] = restored
+            source.insert(patient)
+        }
+        try source.save()
+
+        let auditDirectory = try makeBackupTestDirectory()
+        defer { try? FileManager.default.removeItem(at: auditDirectory) }
+        let backup = try AppBackupService.exportBackup(in: source, auditDirectory: auditDirectory)
+        defer { AppBackupService.cleanupPreparedBackup(at: backup) }
+        let destination = ModelContext(try makeContainer())
+        var operations = AppBackupRestoreOperations.live
+        operations.invalidateDeviceRecordBaselines = { _ in }
+        try AppBackupService.restoreBackup(
+            from: backup, in: destination, operations: operations, restoreLabSettings: false, auditDirectory: auditDirectory
+        )
+
+        let restored = try destination.fetch(FetchDescriptor<Patient>())
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: restored.map { ($0.id, $0.last4) }), expected)
+    }
+
     func testBackupRoundTripsLabWorkLogs() throws {
         let sourceContainer = try makeContainer()
         let sourceContext = ModelContext(sourceContainer)
@@ -946,6 +973,7 @@ final class AppBackupServiceTests: XCTestCase {
             DoctorContact.self,
             DoctorDailyReportLog.self,
             OperationalAsset.self,
+            DeviceRecordLocalDeletion.self,
             configurations: ModelConfiguration(isStoredInMemoryOnly: true)
         )
     }

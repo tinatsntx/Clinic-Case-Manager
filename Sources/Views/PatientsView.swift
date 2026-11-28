@@ -167,6 +167,10 @@ struct PatientsView: View {
             .confirmationDialog("Remove selected patients from this phone?", isPresented: $showRemovalConfirmation) {
                 Button("Remove", role: .destructive) { removeSelectedPatients() }
                 Button("Cancel", role: .cancel) { removalSelection = [] }
+            } message: {
+                if removalSelection.contains(where: { $0.1.hasLinkedCaseRecords }) {
+                    Text("Their linked case records are removed too.")
+                }
             }
             .alert("Patients", isPresented: Binding(
                 get: { listAlertMessage != nil },

@@ -226,6 +226,10 @@ struct PatientDetailView: View {
                 deletePatient()
             }
             Button("Cancel", role: .cancel) { removalRevision = nil }
+        } message: {
+            if removalRevision?.hasLinkedCaseRecords == true {
+                Text("Its linked case records are removed too.")
+            }
         }
         .alert("Patient update failed", isPresented: Binding(
             get: { detailAlertMessage != nil },

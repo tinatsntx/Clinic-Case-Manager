@@ -15,6 +15,8 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
             (500, #"{"failureCode":"cdl_sync_pull_failed"}"#),
             (200, emptyPull),
             (200, emptyPull),
+            // Sync Now always pushes, even with no local changes.
+            (200, #"{"serverTime":"2026-01-01T00:00:00Z","accepted":[],"conflicts":[],"rejected":[]}"#),
             (200, "{}"),
             (500, "{}")
         ])

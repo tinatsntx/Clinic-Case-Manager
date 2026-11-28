@@ -341,117 +341,72 @@ private struct OperationalAssetEditorSheet: View {
     let asset: OperationalAsset?
     let onSaved: () -> Void
 
-    @State private var name: String
-    @State private var category: OperationalAssetCategory
-    @State private var status: OperationalAssetStatus
-    @State private var manufacturer: String
-    @State private var modelName: String
-    @State private var serialNumber: String
-    @State private var assetTag: String
-    @State private var location: String
-    @State private var systemURL: String
-    @State private var vendorName: String
-    @State private var serviceContact: String
-    @State private var internalOwner: String
-    @State private var billingOwner: String
-    @State private var backupOwner: String
-    @State private var installedAt: Date?
-    @State private var calibrationDueAt: Date?
-    @State private var preventiveMaintenanceDueAt: Date?
-    @State private var serviceFollowUpAt: Date?
-    @State private var warrantyExpiresAt: Date?
-    @State private var licenseRenewsAt: Date?
-    @State private var recordReviewDueAt: Date?
-    @State private var serviceTicketReference: String
-    @State private var repeatedIssueSummary: String
-    @State private var repeatedIssueCount: Int
-    @State private var notes: String
+    @State private var original: OperationalAssetEditorDraft
+    @State private var draft: OperationalAssetEditorDraft
     @State private var errorMessage: String?
 
     init(asset: OperationalAsset?, onSaved: @escaping () -> Void) {
         self.asset = asset
         self.onSaved = onSaved
-        _name = State(initialValue: asset?.name ?? "")
-        _category = State(initialValue: asset?.category ?? .scanner)
-        _status = State(initialValue: asset?.status ?? .active)
-        _manufacturer = State(initialValue: asset?.manufacturer ?? "")
-        _modelName = State(initialValue: asset?.modelName ?? "")
-        _serialNumber = State(initialValue: asset?.serialNumber ?? "")
-        _assetTag = State(initialValue: asset?.assetTag ?? "")
-        _location = State(initialValue: asset?.location ?? "")
-        _systemURL = State(initialValue: asset?.systemURL ?? "")
-        _vendorName = State(initialValue: asset?.vendorName ?? "")
-        _serviceContact = State(initialValue: asset?.serviceContact ?? "")
-        _internalOwner = State(initialValue: asset?.internalOwner ?? "")
-        _billingOwner = State(initialValue: asset?.billingOwner ?? "")
-        _backupOwner = State(initialValue: asset?.backupOwner ?? "")
-        _installedAt = State(initialValue: asset?.installedAt)
-        _calibrationDueAt = State(initialValue: asset?.calibrationDueAt)
-        _preventiveMaintenanceDueAt = State(initialValue: asset?.preventiveMaintenanceDueAt)
-        _serviceFollowUpAt = State(initialValue: asset?.serviceFollowUpAt)
-        _warrantyExpiresAt = State(initialValue: asset?.warrantyExpiresAt)
-        _licenseRenewsAt = State(initialValue: asset?.licenseRenewsAt)
-        _recordReviewDueAt = State(initialValue: asset?.recordReviewDueAt)
-        _serviceTicketReference = State(initialValue: asset?.serviceTicketReference ?? "")
-        _repeatedIssueSummary = State(initialValue: asset?.repeatedIssueSummary ?? "")
-        _repeatedIssueCount = State(initialValue: asset?.repeatedIssueCount ?? 0)
-        _notes = State(initialValue: asset?.notes ?? "")
+        let opening = OperationalAssetEditorDraft(asset)
+        _original = State(initialValue: opening)
+        _draft = State(initialValue: opening)
     }
 
     var body: some View {
         Form {
             Section("Identity") {
-                TextField("Name", text: $name)
-                Picker("Category", selection: $category) {
+                TextField("Name", text: $draft.name)
+                Picker("Category", selection: $draft.category) {
                     ForEach(OperationalAssetCategory.allCases) { category in
                         Label(category.displayName, systemImage: category.systemImage)
                             .tag(category)
                     }
                 }
-                Picker("Status", selection: $status) {
+                Picker("Status", selection: $draft.status) {
                     ForEach(OperationalAssetStatus.allCases) { status in
                         Text(status.displayName).tag(status)
                     }
                 }
-                TextField("Location", text: $location)
-                TextField("System URL or domain", text: $systemURL)
+                TextField("Location", text: $draft.location)
+                TextField("System URL or domain", text: $draft.systemURL)
                     .textInputAutocapitalization(.never)
                     .keyboardType(.URL)
             }
 
             Section("Asset Metadata") {
-                TextField("Manufacturer", text: $manufacturer)
-                TextField("Model", text: $modelName)
-                TextField("Serial number", text: $serialNumber)
+                TextField("Manufacturer", text: $draft.manufacturer)
+                TextField("Model", text: $draft.modelName)
+                TextField("Serial number", text: $draft.serialNumber)
                     .textInputAutocapitalization(.never)
-                TextField("Asset tag", text: $assetTag)
+                TextField("Asset tag", text: $draft.assetTag)
                     .textInputAutocapitalization(.never)
-                TextField("Vendor", text: $vendorName)
-                TextField("Service contact", text: $serviceContact)
-                TextField("Internal owner", text: $internalOwner)
-                TextField("Billing owner", text: $billingOwner)
-                TextField("Backup/export owner", text: $backupOwner)
+                TextField("Vendor", text: $draft.vendorName)
+                TextField("Service contact", text: $draft.serviceContact)
+                TextField("Internal owner", text: $draft.internalOwner)
+                TextField("Billing owner", text: $draft.billingOwner)
+                TextField("Backup/export owner", text: $draft.backupOwner)
             }
 
             Section("Dates") {
-                OperationalOptionalDateField(title: "Install date", date: $installedAt)
-                OperationalOptionalDateField(title: "Calibration due", date: $calibrationDueAt)
-                OperationalOptionalDateField(title: "Preventive maintenance due", date: $preventiveMaintenanceDueAt)
-                OperationalOptionalDateField(title: "Service follow-up due", date: $serviceFollowUpAt)
-                OperationalOptionalDateField(title: "Warranty expires", date: $warrantyExpiresAt)
-                OperationalOptionalDateField(title: "License renews", date: $licenseRenewsAt)
-                OperationalOptionalDateField(title: "Record review due", date: $recordReviewDueAt)
+                OperationalOptionalDateField(title: "Install date", date: $draft.installedAt)
+                OperationalOptionalDateField(title: "Calibration due", date: $draft.calibrationDueAt)
+                OperationalOptionalDateField(title: "Preventive maintenance due", date: $draft.preventiveMaintenanceDueAt)
+                OperationalOptionalDateField(title: "Service follow-up due", date: $draft.serviceFollowUpAt)
+                OperationalOptionalDateField(title: "Warranty expires", date: $draft.warrantyExpiresAt)
+                OperationalOptionalDateField(title: "License renews", date: $draft.licenseRenewsAt)
+                OperationalOptionalDateField(title: "Record review due", date: $draft.recordReviewDueAt)
             }
 
             Section("Issues & Notes") {
-                TextField("Service ticket reference", text: $serviceTicketReference)
+                TextField("Service ticket reference", text: $draft.serviceTicketReference)
                     .textInputAutocapitalization(.never)
-                Stepper(value: $repeatedIssueCount, in: 0...99) {
-                    Text("Repeated issue mentions: \(repeatedIssueCount)")
+                Stepper(value: $draft.repeatedIssueCount, in: 0...99) {
+                    Text("Repeated issue mentions: \(draft.repeatedIssueCount)")
                 }
-                TextField("Repeated issue summary", text: $repeatedIssueSummary, axis: .vertical)
+                TextField("Repeated issue summary", text: $draft.repeatedIssueSummary, axis: .vertical)
                     .lineLimit(2...4)
-                TextField("Notes", text: $notes, axis: .vertical)
+                TextField("Notes", text: $draft.notes, axis: .vertical)
                     .lineLimit(3...6)
             }
 
@@ -475,82 +430,179 @@ private struct OperationalAssetEditorSheet: View {
         }
     }
 
+    @MainActor
     private func save() {
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty else {
+        guard OperationalAsset.trimmedValue(draft.name) != nil else {
             errorMessage = "Name is required."
             AppHaptics.error()
             return
         }
 
-        if let asset {
-            asset.update(
-                name: trimmedName,
-                category: category,
-                status: status,
-                manufacturer: manufacturer,
-                modelName: modelName,
-                serialNumber: serialNumber,
-                assetTag: assetTag,
-                location: location,
-                systemURL: systemURL,
-                vendorName: vendorName,
-                serviceContact: serviceContact,
-                internalOwner: internalOwner,
-                billingOwner: billingOwner,
-                backupOwner: backupOwner,
-                installedAt: installedAt,
-                calibrationDueAt: calibrationDueAt,
-                preventiveMaintenanceDueAt: preventiveMaintenanceDueAt,
-                serviceFollowUpAt: serviceFollowUpAt,
-                warrantyExpiresAt: warrantyExpiresAt,
-                licenseRenewsAt: licenseRenewsAt,
-                recordReviewDueAt: recordReviewDueAt,
-                serviceTicketReference: serviceTicketReference,
-                repeatedIssueSummary: repeatedIssueSummary,
-                repeatedIssueCount: repeatedIssueCount,
-                notes: notes
-            )
-        } else {
-            modelContext.insert(
-                OperationalAsset(
-                    name: trimmedName,
-                    category: category,
-                    status: status,
-                    manufacturer: manufacturer,
-                    modelName: modelName,
-                    serialNumber: serialNumber,
-                    assetTag: assetTag,
-                    location: location,
-                    systemURL: systemURL,
-                    vendorName: vendorName,
-                    serviceContact: serviceContact,
-                    internalOwner: internalOwner,
-                    billingOwner: billingOwner,
-                    backupOwner: backupOwner,
-                    installedAt: installedAt,
-                    calibrationDueAt: calibrationDueAt,
-                    preventiveMaintenanceDueAt: preventiveMaintenanceDueAt,
-                    serviceFollowUpAt: serviceFollowUpAt,
-                    warrantyExpiresAt: warrantyExpiresAt,
-                    licenseRenewsAt: licenseRenewsAt,
-                    recordReviewDueAt: recordReviewDueAt,
-                    serviceTicketReference: serviceTicketReference,
-                    repeatedIssueSummary: repeatedIssueSummary,
-                    repeatedIssueCount: repeatedIssueCount,
-                    notes: notes
-                )
-            )
-        }
-
         do {
-            try modelContext.save()
+            if let asset {
+                guard !asset.isDeleted, asset.modelContext != nil, asset.id == original.revision?.id else {
+                    errorMessage = "This item was removed while you were editing."
+                    return
+                }
+                if modelContext.hasChanges { try modelContext.save() }
+                let conflicts = draft.apply(to: asset, opened: original)
+                do {
+                    try DeviceRecordEditorMerge.recordReview(conflicts, for: asset, type: .operationalAsset)
+                    try modelContext.save()
+                } catch {
+                    modelContext.rollback()
+                    throw error
+                }
+            } else {
+                let newAsset = draft.makeAsset()
+                modelContext.insert(newAsset)
+                do {
+                    try modelContext.save()
+                } catch {
+                    modelContext.delete(newAsset)
+                    throw error
+                }
+            }
             onSaved()
             dismiss()
         } catch {
             errorMessage = "Could not save item: \(error.localizedDescription)"
             AppHaptics.error()
         }
+    }
+}
+
+struct OperationalAssetEditorDraft: Equatable {
+    let revision: DeviceRecordEditorRevision?
+    var name: String
+    var category: OperationalAssetCategory
+    var status: OperationalAssetStatus
+    var manufacturer: String
+    var modelName: String
+    var serialNumber: String
+    var assetTag: String
+    var location: String
+    var systemURL: String
+    var vendorName: String
+    var serviceContact: String
+    var internalOwner: String
+    var billingOwner: String
+    var backupOwner: String
+    var installedAt: Date?
+    var calibrationDueAt: Date?
+    var preventiveMaintenanceDueAt: Date?
+    var serviceFollowUpAt: Date?
+    var warrantyExpiresAt: Date?
+    var licenseRenewsAt: Date?
+    var recordReviewDueAt: Date?
+    var serviceTicketReference: String
+    var repeatedIssueSummary: String
+    var repeatedIssueCount: Int
+    var notes: String
+
+    init(_ asset: OperationalAsset?) {
+        revision = asset.map {
+            DeviceRecordEditorRevision($0, projection: WebCDLDeviceRecordPushService.projection(
+                of: $0, formatter: WebCDLDeviceRecordPushService.isoFormatter()
+            ))
+        }
+        name = asset?.name ?? ""
+        category = asset?.category ?? .scanner
+        status = asset?.status ?? .active
+        manufacturer = asset?.manufacturer ?? ""
+        modelName = asset?.modelName ?? ""
+        serialNumber = asset?.serialNumber ?? ""
+        assetTag = asset?.assetTag ?? ""
+        location = asset?.location ?? ""
+        systemURL = asset?.systemURL ?? ""
+        vendorName = asset?.vendorName ?? ""
+        serviceContact = asset?.serviceContact ?? ""
+        internalOwner = asset?.internalOwner ?? ""
+        billingOwner = asset?.billingOwner ?? ""
+        backupOwner = asset?.backupOwner ?? ""
+        installedAt = asset?.installedAt
+        calibrationDueAt = asset?.calibrationDueAt
+        preventiveMaintenanceDueAt = asset?.preventiveMaintenanceDueAt
+        serviceFollowUpAt = asset?.serviceFollowUpAt
+        warrantyExpiresAt = asset?.warrantyExpiresAt
+        licenseRenewsAt = asset?.licenseRenewsAt
+        recordReviewDueAt = asset?.recordReviewDueAt
+        serviceTicketReference = asset?.serviceTicketReference ?? ""
+        repeatedIssueSummary = asset?.repeatedIssueSummary ?? ""
+        repeatedIssueCount = asset?.repeatedIssueCount ?? 0
+        notes = asset?.notes ?? ""
+    }
+
+    func makeAsset() -> OperationalAsset {
+        OperationalAsset(
+            name: name,
+            category: category,
+            status: status,
+            manufacturer: manufacturer,
+            modelName: modelName,
+            serialNumber: serialNumber,
+            assetTag: assetTag,
+            location: location,
+            systemURL: systemURL,
+            vendorName: vendorName,
+            serviceContact: serviceContact,
+            internalOwner: internalOwner,
+            billingOwner: billingOwner,
+            backupOwner: backupOwner,
+            installedAt: installedAt,
+            calibrationDueAt: calibrationDueAt,
+            preventiveMaintenanceDueAt: preventiveMaintenanceDueAt,
+            serviceFollowUpAt: serviceFollowUpAt,
+            warrantyExpiresAt: warrantyExpiresAt,
+            licenseRenewsAt: licenseRenewsAt,
+            recordReviewDueAt: recordReviewDueAt,
+            serviceTicketReference: serviceTicketReference,
+            repeatedIssueSummary: repeatedIssueSummary,
+            repeatedIssueCount: repeatedIssueCount,
+            notes: notes
+        )
+    }
+
+    func apply(to asset: OperationalAsset, opened: Self, at date: Date = .now) -> [String] {
+        var merge = DeviceRecordEditorMerge(hasConcurrentChanges: Self(asset) != opened)
+        var changed = false
+        func apply<Value: Equatable>(
+            _ path: ReferenceWritableKeyPath<OperationalAsset, Value>, _ original: Value, _ draft: Value, _ field: String
+        ) {
+            let current = asset[keyPath: path]
+            let merged = merge.value(opened: original, current: current, draft: draft, field: field)
+            if merged != current {
+                asset[keyPath: path] = merged
+                changed = true
+            }
+        }
+        apply(\.name, opened.name, OperationalAsset.trimmedValue(name) ?? opened.name, "name")
+        apply(\.category, opened.category, category, "categoryKey")
+        apply(\.status, opened.status, status, "statusKey")
+        apply(\.manufacturer, OperationalAsset.trimmedValue(opened.manufacturer), OperationalAsset.trimmedValue(manufacturer), "manufacturer")
+        apply(\.modelName, OperationalAsset.trimmedValue(opened.modelName), OperationalAsset.trimmedValue(modelName), "modelName")
+        apply(\.serialNumber, OperationalAsset.trimmedValue(opened.serialNumber), OperationalAsset.trimmedValue(serialNumber), "serialNumber")
+        apply(\.assetTag, OperationalAsset.trimmedValue(opened.assetTag), OperationalAsset.trimmedValue(assetTag), "assetTag")
+        apply(\.location, OperationalAsset.trimmedValue(opened.location), OperationalAsset.trimmedValue(location), "location")
+        apply(\.systemURL, OperationalAsset.trimmedValue(opened.systemURL), OperationalAsset.trimmedValue(systemURL), "systemURL")
+        apply(\.vendorName, OperationalAsset.trimmedValue(opened.vendorName), OperationalAsset.trimmedValue(vendorName), "vendorName")
+        apply(\.serviceContact, OperationalAsset.trimmedValue(opened.serviceContact), OperationalAsset.trimmedValue(serviceContact), "serviceContact")
+        apply(\.internalOwner, OperationalAsset.trimmedValue(opened.internalOwner), OperationalAsset.trimmedValue(internalOwner), "internalOwner")
+        apply(\.billingOwner, OperationalAsset.trimmedValue(opened.billingOwner), OperationalAsset.trimmedValue(billingOwner), "billingOwner")
+        apply(\.backupOwner, OperationalAsset.trimmedValue(opened.backupOwner), OperationalAsset.trimmedValue(backupOwner), "backupOwner")
+        apply(\.installedAt, opened.installedAt, installedAt, "installedAt")
+        apply(\.calibrationDueAt, opened.calibrationDueAt, calibrationDueAt, "calibrationDueAt")
+        apply(\.preventiveMaintenanceDueAt, opened.preventiveMaintenanceDueAt, preventiveMaintenanceDueAt, "preventiveMaintenanceDueAt")
+        apply(\.serviceFollowUpAt, opened.serviceFollowUpAt, serviceFollowUpAt, "serviceFollowUpAt")
+        apply(\.warrantyExpiresAt, opened.warrantyExpiresAt, warrantyExpiresAt, "warrantyExpiresAt")
+        apply(\.licenseRenewsAt, opened.licenseRenewsAt, licenseRenewsAt, "licenseRenewsAt")
+        apply(\.recordReviewDueAt, opened.recordReviewDueAt, recordReviewDueAt, "recordReviewDueAt")
+        apply(\.serviceTicketReference, OperationalAsset.trimmedValue(opened.serviceTicketReference), OperationalAsset.trimmedValue(serviceTicketReference), "serviceTicketReference")
+        apply(\.repeatedIssueSummary, OperationalAsset.trimmedValue(opened.repeatedIssueSummary), OperationalAsset.trimmedValue(repeatedIssueSummary), "repeatedIssueSummary")
+        apply(\.repeatedIssueCount, opened.repeatedIssueCount, max(0, repeatedIssueCount), "repeatedIssueCount")
+        apply(\.notes, OperationalAsset.trimmedValue(opened.notes), OperationalAsset.trimmedValue(notes), "notes")
+        if changed { asset.updatedAt = date }
+        return merge.conflictFields
     }
 }
 

@@ -197,13 +197,15 @@ enum WebCDLDeviceRecordPullService {
                 if let local {
                     let projection = Record.projection(of: local, formatter: formatter)
                     guard let localFingerprint = projection.projectionFingerprint() else { throw WebCDLSyncError.invalidResponse }
-                    let editedWhilePulling = revisions[id].map { local.updatedAt > $0 } ?? true
+                    let editedWhilePulling = revisions[id].map { local.updatedAt != $0 } ?? true
                     let unknownSubmission = prior.needsFullPull == .unconfirmedBatch && prior.submission == nil
-                    let preserveLocalEdit = prior.preserveLocalEdit == true ||
+                    let matchedReviewedRevision = prior.preserveLocalEdit == true &&
+                        localFingerprint == fingerprint && local.updatedAt == prior.reviewedLocalUpdatedAt &&
+                        !editedWhilePulling
+                    let preserveLocalEdit = (prior.preserveLocalEdit == true && !matchedReviewedRevision) ||
                         prior.editedAfterSubmission(fingerprint: localFingerprint, updatedAt: local.updatedAt) ||
                         (localFingerprint != fingerprint &&
                             (unknownSubmission || (editedWhilePulling && prior.acceptedBaseline != baseline)))
-                    entry.preserveLocalEdit = preserveLocalEdit ? true : nil
                     let confirmedSubmission = prior.wasRestored != true && fingerprint == prior.submission?.fingerprint
                     if !preserveLocalEdit, localFingerprint == fingerprint || confirmedSubmission {
                         // Adopt the clinic baseline without replacing a live phone record.
@@ -214,6 +216,10 @@ enum WebCDLDeviceRecordPullService {
                     } else if preserveLocalEdit || prior.wasRestored == true ||
                                 prior.needsReview != nil || prior.acceptedBaseline != baseline {
                         entry.acceptedBaseline = prior.acceptedBaseline
+                        if preserveLocalEdit || prior.submission != nil || prior.needsFullPull == .unconfirmedBatch {
+                            entry.preserveLocalEdit = true
+                        }
+                        entry.editorConflictFields = prior.editorConflictFields
                         entry.reviewedServerFingerprint = fingerprint
                         entry.reviewedLocalFingerprint = localFingerprint
                         entry.reviewedLocalUpdatedAt = local.updatedAt
@@ -222,6 +228,7 @@ enum WebCDLDeviceRecordPullService {
                             clientBaseSyncVersion: prior.needsReview?.clientBaseSyncVersion ??
                                 prior.acceptedBaseline?.syncVersion ?? prior.serverSyncVersion ?? 0,
                             conflictingFields: try record.differingFields(from: projection, allowed: Record.type.conflictFields)
+                                .mergingConflictFields(prior.editorConflictFields)
                         )
                     }
                     // A dirty record against this exact baseline keeps its edit and can use this base.
@@ -282,6 +289,8 @@ enum WebCDLDeviceRecordPullService {
         if entry.needsReview == nil {
             entry.serverSyncVersion = 0
             entry.acceptedBaseline = nil
+            entry.preserveLocalEdit = nil
+            entry.editorConflictFields = nil
         }
         return entry
     }

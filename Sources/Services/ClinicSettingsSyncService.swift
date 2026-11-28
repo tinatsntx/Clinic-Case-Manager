@@ -189,6 +189,8 @@ struct ClinicDoctorContactPage: Decodable {
 }
 
 struct ClinicDoctorContactItem: Codable {
+    typealias LegacyField = WebCDLDeviceRecordSyncState.Entry.LegacyContactField
+
     let id: UUID
     let name: String
     let practice: String?
@@ -201,16 +203,20 @@ struct ClinicDoctorContactItem: Codable {
     let createdAt: Date
     let updatedAt: Date
 
-    func apply(to doctor: DoctorContact) {
+    func apply(to doctor: DoctorContact, preservingLegacyFields fields: [LegacyField] = []) {
         doctor.name = name
-        doctor.practice = practice
-        doctor.phone = phone
+        if !fields.contains(.practice) || Self.nonBlank(practice) { doctor.practice = practice }
+        if !fields.contains(.phone) || Self.nonBlank(phone) { doctor.phone = phone }
         doctor.emailTo = email ?? ""
         doctor.emailCC = emailCc.flatMap { $0.isEmpty ? nil : $0.joined(separator: ",") }
         doctor.sendDailyReport = sendDailyReport ?? true
         doctor.preferredTimezone = preferredTimezone
         doctor.createdAt = createdAt
         doctor.updatedAt = updatedAt
+    }
+
+    static func nonBlank(_ value: String?) -> Bool {
+        value?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
     }
 
     func matchesLegacyPush(from doctor: DoctorContact) -> Bool {
@@ -226,9 +232,14 @@ struct ClinicDoctorContactItem: Codable {
             trimmed(doctor.preferredTimezone) == trimmed(preferredTimezone)
     }
 
-    func makeContact() -> DoctorContact {
-        let contact = DoctorContact(id: id, name: name, emailTo: email ?? "")
-        apply(to: contact)
+    func value(for field: LegacyField) -> String? {
+        field == .phone ? phone : practice
+    }
+
+    func makeContact(preserving fields: [LegacyField] = [], from local: DoctorContact? = nil) -> DoctorContact {
+        let contact = DoctorContact(id: id, name: name, emailTo: email ?? "", phone: local?.phone)
+        contact.practice = local?.practice
+        apply(to: contact, preservingLegacyFields: fields)
         return contact
     }
 }
@@ -267,15 +278,20 @@ enum ClinicSettingsSyncService {
             let formatter = WebCDLDeviceRecordPushService.isoFormatter()
             guard let fingerprint = WebCDLDeviceRecordPushService.projection(of: item.makeContact(), formatter: formatter)
                 .projectionFingerprint() else { throw WebCDLSyncError.invalidResponse }
+            let prior = try sidecar?.load()[.doctorContact, stableId]
+            let stillOmitted = (prior?.legacyContactOmittedFields ?? []).filter {
+                !ClinicDoctorContactItem.nonBlank(item.value(for: $0))
+            }
             resolvedEntry = .init(
                 serverSyncVersion: item.syncVersion,
-                acceptedBaseline: .init(syncVersion: item.syncVersion, fingerprint: fingerprint)
+                acceptedBaseline: .init(syncVersion: item.syncVersion, fingerprint: fingerprint),
+                legacyContactOmittedFields: stillOmitted.isEmpty ? nil : stillOmitted
             )
             if item.name != doctor.name {
                 let others = try context.fetch(FetchDescriptor<DoctorContact>()).filter { $0.id != doctor.id }
                 panColorRename = (doctor.name, others)
             }
-            item.apply(to: doctor)
+            item.apply(to: doctor, preservingLegacyFields: stillOmitted)
             doctor.clinicReviewReason = nil
         case .removeFromPhone:
             guard doctor.isPendingClinicRemoval else { return }
@@ -545,7 +561,7 @@ private struct ClinicDoctorContactReconciler {
             return prior.editedAfterSubmission(fingerprint: fingerprint, updatedAt: doctor.updatedAt) ? doctor.id : nil
         })
         let editedWhilePulling = Set(existing.compactMap { doctor -> UUID? in
-            guard let previous = revisions[doctor.id], doctor.updatedAt <= previous else { return doctor.id }
+            guard let previous = revisions[doctor.id], doctor.updatedAt == previous else { return doctor.id }
             return nil
         })
         func mustPreserve(_ id: UUID) -> Bool {
@@ -586,8 +602,11 @@ private struct ClinicDoctorContactReconciler {
             }
             for doctor in contacts.values where doctor.clinicAuthorityScope == scope &&
                 doctor.clinicReviewReason != nil && !doctor.isPendingClinicRemoval {
-                if deviceRecords[.doctorContact, doctor.id.uuidString]?.preserveLocalEdit != true,
-                   fingerprint(doctor) == doctor.clinicAuthorityFingerprint {
+                let prior = deviceRecords[.doctorContact, doctor.id.uuidString]
+                let sameRevision = prior?.reviewedLocalUpdatedAt == doctor.updatedAt &&
+                    !editedWhilePulling.contains(doctor.id) && !editedAfterSubmission.contains(doctor.id)
+                if prior?.preserveLocalEdit != true || sameRevision,
+                   fingerprint(doctor) == (try authorityFingerprint(for: doctor, prior: prior)) {
                     doctor.clinicReviewReason = nil
                 }
             }
@@ -635,8 +654,14 @@ private struct ClinicDoctorContactReconciler {
                     serverSyncVersion: version,
                     acceptedBaseline: .init(syncVersion: version, fingerprint: fingerprint)
                 )
+                entry.legacyContactOmittedFields = prior?.legacyContactOmittedFields
                 if doctor.clinicReviewReason != nil {
-                    entry.preserveLocalEdit = prior?.preserveLocalEdit
+                    if prior?.preserveLocalEdit == true || prior?.submission != nil ||
+                        prior?.needsFullPull == .unconfirmedBatch {
+                        entry.preserveLocalEdit = true
+                    }
+                    entry.editorConflictFields = prior?.editorConflictFields
+                    entry.reviewedLocalUpdatedAt = doctor.updatedAt
                     let local = WebCDLDeviceRecordPushService.projection(of: doctor, formatter: formatter)
                     entry.acceptedBaseline = prior?.acceptedBaseline
                     entry.needsReview = .init(
@@ -644,22 +669,30 @@ private struct ClinicDoctorContactReconciler {
                         clientBaseSyncVersion: prior?.needsReview?.clientBaseSyncVersion ??
                             prior?.acceptedBaseline?.syncVersion ?? prior?.serverSyncVersion ?? 0,
                         conflictingFields: try server.differingFields(from: local, allowed: type.conflictFields)
+                            .mergingConflictFields(prior?.editorConflictFields)
+                            .mergingConflictFields(omittedConflicts(item, local: doctor, fields: entry.legacyContactOmittedFields ?? []))
                     )
                 }
                 state[type, stableId] = entry
             } else if doctor.clinicAuthorityScope == scope, doctor.isPendingClinicRemoval {
-                let version = tombstoneVersions[id] ?? (prior?.needsReview?.code == .backendDeleted ? prior?.serverSyncVersion : nil)
-                state[type, stableId] = .init(
-                    serverSyncVersion: version,
-                    acceptedBaseline: prior?.acceptedBaseline,
+                let priorTombstone = prior?.needsReview?.code == .backendDeleted ? prior?.serverSyncVersion : nil
+                let version = tombstoneVersions[id] ?? priorTombstone
+                let base = prior?.needsReview?.clientBaseSyncVersion ??
+                    prior?.acceptedBaseline?.syncVersion ?? prior?.serverSyncVersion ?? 0
+                let outstandingSubmission = prior?.submission != nil || prior?.needsFullPull == .unconfirmedBatch
+                var entry = WebCDLDeviceRecordSyncState.Entry(
+                    serverSyncVersion: version, acceptedBaseline: prior?.acceptedBaseline,
                     needsReview: .init(
                         code: version == nil ? .syncConflict : .backendDeleted,
-                        clientBaseSyncVersion: prior?.needsReview?.clientBaseSyncVersion ??
-                            prior?.acceptedBaseline?.syncVersion ?? prior?.serverSyncVersion ?? 0,
-                        conflictingFields: ["deletedAt"]
-                    ),
-                    preserveLocalEdit: preserveRemovedEdits.contains(id) ? true : prior?.preserveLocalEdit
+                        clientBaseSyncVersion: base, conflictingFields: ["deletedAt"]
+                    )
                 )
+                if preserveRemovedEdits.contains(id) || outstandingSubmission || prior?.preserveLocalEdit == true {
+                    entry.preserveLocalEdit = true
+                }
+                entry.editorConflictFields = prior?.editorConflictFields
+                entry.legacyContactOmittedFields = prior?.legacyContactOmittedFields
+                state[type, stableId] = entry
             } else if doctor.clinicAuthorityScope == nil, doctor.clinicKeptOnPhoneScope == nil,
                       doctor.clinicReviewReason == nil, !completedSnapshot {
                 // Linking runs on the delta after the snapshot. Provision phone-only
@@ -698,26 +731,47 @@ private struct ClinicDoctorContactReconciler {
         }
         let incomingFingerprint = fingerprint(incoming)
         let localFingerprint = fingerprint(doctor)
-        let hasChanges = doctor.clinicAuthorityFingerprint == nil && doctor.clinicKeptOnPhoneScope == nil
-            ? !item.matchesLegacyPush(from: doctor)
-            : hasLocalEdits(doctor)
+        let matchesLegacy = item.matchesLegacyPush(from: doctor)
+        let firstAdoption = existing != nil && doctor.clinicAuthorityScope == nil &&
+            doctor.clinicKeptOnPhoneScope == nil
+        // A positive pre-adoption base or submission came from the legacy projection.
+        // Matching legacy rows also cover contacts pushed by builds predating the sidecar.
+        let usedLegacyPush = firstAdoption && (matchesLegacy || prior?.submission != nil ||
+            (prior?.acceptedBaseline?.syncVersion ?? 0) > 0)
+        var omitted = prior?.legacyContactOmittedFields ?? []
+        if usedLegacyPush {
+            omitted = [.phone, .practice]
+        }
+        omitted = omitted.filter { field in
+            let local = field == .phone ? doctor.phone : doctor.practice
+            let remote = item.value(for: field)
+            return ClinicDoctorContactItem.nonBlank(local) && local != remote
+        }
+        let effectiveFingerprint = omitted.isEmpty ? incomingFingerprint :
+            fingerprint(item.makeContact(preserving: omitted, from: doctor))
+        let hasChanges = firstAdoption
+            ? !matchesLegacy
+            : localFingerprint != (try authorityFingerprint(for: doctor, prior: prior))
         let unknownSubmission = prior?.needsFullPull == .unconfirmedBatch && prior?.submission == nil
         let protectedEdit = existing != nil && (
             prior?.preserveLocalEdit == true || editedAfterSubmission ||
-                (localFingerprint != incomingFingerprint && (preserve || unknownSubmission))
+                (localFingerprint != effectiveFingerprint && (preserve || unknownSubmission))
         )
-        if protectedEdit || (existing != nil && localFingerprint != incomingFingerprint &&
-                             (hasChanges || prior?.wasRestored == true)) {
+        var entry = prior ?? .init()
+        entry.legacyContactOmittedFields = omitted.isEmpty ? nil : omitted
+        if protectedEdit || !omittedConflicts(item, local: doctor, fields: omitted).isEmpty ||
+            (existing != nil && localFingerprint != effectiveFingerprint &&
+                (hasChanges || prior?.wasRestored == true)) {
+            // Cleanup can accept a held matching revision without applying server fields.
             doctor.clinicReviewReason = "Local changes need review"
-            if protectedEdit {
-                var entry = prior ?? .init()
-                entry.preserveLocalEdit = true
-                state[.doctorContact, item.id.uuidString] = entry
-            }
+            if protectedEdit { entry.preserveLocalEdit = true }
         } else {
-            item.apply(to: doctor)
+            if existing != nil && localFingerprint != effectiveFingerprint {
+                item.apply(to: doctor, preservingLegacyFields: omitted)
+            }
             doctor.clinicReviewReason = nil
         }
+        state[.doctorContact, item.id.uuidString] = entry
         doctor.clinicAuthorityFingerprint = incomingFingerprint
         doctor.clinicAuthorityScope = scope
         doctor.clinicAuthorityVersion = item.syncVersion
@@ -725,6 +779,26 @@ private struct ClinicDoctorContactReconciler {
         doctor.clinicAuthorityValues = try JSONEncoder().encode(item)
         doctor.clinicKeptOnPhoneScope = nil
         tombstones.removeValue(forKey: item.id)
+    }
+
+    private func authorityFingerprint(
+        for doctor: DoctorContact, prior: WebCDLDeviceRecordSyncState.Entry?
+    ) throws -> String? {
+        guard let fields = prior?.legacyContactOmittedFields, let values = doctor.clinicAuthorityValues else {
+            return doctor.clinicAuthorityFingerprint
+        }
+        let item = try JSONDecoder().decode(ClinicDoctorContactItem.self, from: values)
+        return fingerprint(item.makeContact(preserving: fields, from: doctor))
+    }
+
+    private func omittedConflicts(
+        _ item: ClinicDoctorContactItem, local: DoctorContact, fields: [ClinicDoctorContactItem.LegacyField]
+    ) -> [String] {
+        fields.filter { field in
+            let remote = item.value(for: field)
+            let value = field == .phone ? local.phone : local.practice
+            return ClinicDoctorContactItem.nonBlank(value) && ClinicDoctorContactItem.nonBlank(remote) && value != remote
+        }.map(\.rawValue)
     }
 
     private func remove(_ doctor: DoctorContact, contacts: inout [UUID: DoctorContact], preserve: Bool) {

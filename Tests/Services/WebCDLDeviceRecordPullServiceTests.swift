@@ -308,6 +308,193 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         }
     }
 
+    func testLostReplyHoldsBeforeTaskReopensToOldBaseline() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let local = try await seedTask(in: fixture)
+        local.taskStatus = .completed
+        local.updatedAt = local.updatedAt.addingTimeInterval(1)
+        try fixture.context.save()
+        let submitted = try await loseTaskPushReply(in: fixture)
+        let clinic = try list("taskItems", [task(version: 3, status: .canceled)])
+
+        try await fixture.refresh([(404, "{}"), clinic, (404, "{}")])
+        let store = fixture.store.deviceRecordStore
+        let firstHold = try XCTUnwrap(store.load()[.taskItem, taskID.uuidString])
+        XCTAssertTrue(firstHold.preserveLocalEdit == true)
+        XCTAssertNil(firstHold.submission)
+        XCTAssertEqual(firstHold.acceptedBaseline, submitted.acceptedBaseline)
+
+        local.taskStatus = .pending
+        local.updatedAt = local.updatedAt.addingTimeInterval(1)
+        try fixture.context.save()
+        try await fixture.refresh([(404, "{}"), clinic, (404, "{}")])
+
+        XCTAssertEqual(local.taskStatus, .pending)
+        let held = try store.load()
+        XCTAssertEqual(held[.taskItem, taskID.uuidString]?.needsReview?.conflictingFields, ["status"])
+        XCTAssertEqual(held[.taskItem, taskID.uuidString]?.serverSyncVersion, 3)
+        XCTAssertNil(pushBase(for: local, state: held))
+    }
+
+    func testProtectedPatientsTasksAndAssetsSettleOnlyAfterMatchingReviewedRevision() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let initial = try [
+            list("patients", [patient(version: 1)]),
+            list("taskItems", [task(version: 1, status: .pending)]),
+            list("operationalAssets", [asset(version: 1, name: "Clinic scanner")])
+        ]
+        try await fixture.refresh(initial)
+        let localPatient = try XCTUnwrap(fixture.context.fetch(FetchDescriptor<Patient>()).first)
+        let localTask = try XCTUnwrap(fixture.context.fetch(FetchDescriptor<TaskItem>()).first)
+        let localAsset = try XCTUnwrap(fixture.context.fetch(FetchDescriptor<OperationalAsset>()).first)
+        let ids: [(WebCDLDeviceRecordType, UUID)] = [(.patient, patientID), (.taskItem, taskID), (.operationalAsset, assetID)]
+        let store = fixture.store.deviceRecordStore
+        var state = try store.load()
+        for (type, id) in ids { state[type, id.uuidString]?.needsFullPull = .unconfirmedBatch }
+        try store.save(state)
+        localPatient.riskLevel = .low
+        localTask.taskStatus = .completed
+        localAsset.name = "Phone scanner"
+        try fixture.context.save()
+
+        try await fixture.refresh(initial)
+        for (type, id) in ids {
+            XCTAssertTrue(try store.load()[type, id.uuidString]?.preserveLocalEdit == true)
+        }
+        // A timestamp-only edit, including a backward clock step, invalidates the held revision.
+        localTask.updatedAt = localTask.updatedAt.addingTimeInterval(-5)
+        try fixture.context.save()
+        let matching = try [
+            list("patients", [patient(version: 2, risk: "low")]),
+            list("taskItems", [task(version: 2, status: .completed)]),
+            list("operationalAssets", [asset(version: 2, name: "Phone scanner")])
+        ]
+        try await fixture.refresh(matching)
+        let afterFirstMatch = try store.load()
+        XCTAssertNotNil(afterFirstMatch[.taskItem, taskID.uuidString]?.needsReview)
+        XCTAssertNil(afterFirstMatch[.patient, patientID.uuidString]?.needsReview)
+        XCTAssertNil(afterFirstMatch[.operationalAsset, assetID.uuidString]?.needsReview)
+        let localTaskEdit = localTask.updatedAt
+        try await fixture.refresh(matching)
+        for (type, id) in ids {
+            let entry = try XCTUnwrap(store.load()[type, id.uuidString])
+            XCTAssertNil(entry.preserveLocalEdit)
+            XCTAssertNil(entry.needsReview)
+            XCTAssertNil(entry.reviewedLocalUpdatedAt)
+            XCTAssertEqual(entry.acceptedBaseline?.syncVersion, 2)
+        }
+        XCTAssertEqual(localTask.updatedAt, localTaskEdit)
+    }
+
+    func testRestoreClearsSubmissionAndSettlesMatchingTask() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let local = try await seedTask(in: fixture)
+        local.taskStatus = .completed
+        local.updatedAt = local.updatedAt.addingTimeInterval(1)
+        try fixture.context.save()
+        var submitted = try await loseTaskPushReply(in: fixture)
+        submitted.preserveLocalEdit = true
+        var state = try fixture.store.deviceRecordStore.load()
+        state[.taskItem, taskID.uuidString] = submitted
+        try fixture.store.deviceRecordStore.save(state)
+
+        local.taskStatus = .pending
+        local.updatedAt = local.updatedAt.addingTimeInterval(-15)
+        try fixture.context.save()
+        try fixture.store.invalidateRestoredDeviceRecordBaselines(restoredIDs: [.taskItem: [taskID]])
+        let invalidated = try XCTUnwrap(fixture.store.deviceRecordStore.load()[.taskItem, taskID.uuidString])
+        XCTAssertNil(invalidated.submission)
+        XCTAssertNil(invalidated.preserveLocalEdit)
+        XCTAssertTrue(invalidated.wasRestored == true)
+
+        let clinic = try list("taskItems", [task(version: 1, status: .pending)])
+        try await fixture.refresh([(404, "{}"), clinic, (404, "{}")])
+        let settled = try XCTUnwrap(fixture.store.deviceRecordStore.load()[.taskItem, taskID.uuidString])
+        XCTAssertNil(settled.needsReview)
+        XCTAssertNil(settled.wasRestored)
+        XCTAssertEqual(settled.acceptedBaseline?.syncVersion, 1)
+    }
+
+    func testAssetEditorPreservesClinicRenameAndHoldsOverlappingNameEdit() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let before = try list("operationalAssets", [asset(version: 1, name: "First scanner name")])
+        try await fixture.refresh([(404, "{}"), (404, "{}"), before])
+        let local = try XCTUnwrap(fixture.context.fetch(FetchDescriptor<OperationalAsset>()).first)
+        let opened = OperationalAssetEditorDraft(local)
+        var draft = opened
+        draft.location = "Room 2"
+        let after = try list("operationalAssets", [asset(version: 2, name: "Clinic scanner name")])
+        // Same server timestamp as v1. The projection fingerprint still changed.
+        try await fixture.refresh([(404, "{}"), (404, "{}"), after])
+
+        XCTAssertEqual(draft.apply(to: local, opened: opened), [])
+        XCTAssertEqual(local.name, "Clinic scanner name")
+        XCTAssertEqual(local.location, "Room 2")
+
+        draft.name = "Phone scanner name"
+        let conflicts = draft.apply(to: local, opened: opened)
+        let store = fixture.store.deviceRecordStore
+        try DeviceRecordEditorMerge.recordReview(conflicts, for: local, type: .operationalAsset, in: store)
+        try fixture.context.save()
+        XCTAssertEqual(local.name, "Phone scanner name")
+        XCTAssertEqual(conflicts, ["name"])
+        XCTAssertEqual(try store.load()[.operationalAsset, assetID.uuidString]?.needsReview?.conflictingFields, ["name"])
+        try await fixture.refresh([(404, "{}"), (404, "{}"), after])
+        let held = try store.load()
+        XCTAssertEqual(local.name, "Phone scanner name")
+        XCTAssertEqual(held[.operationalAsset, assetID.uuidString]?.editorConflictFields, ["name"])
+        XCTAssertNil(held.pushBase(for: .operationalAsset, stableId: assetID.uuidString, fingerprint: "changed"))
+    }
+
+    func testPatientEditorMergesD7FieldsAndHoldsOverlappingRisk() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let before = try list("patients", [patient(version: 1, risk: "low")])
+        try await fixture.refresh([before, (404, "{}"), (404, "{}")])
+        let local = try XCTUnwrap(fixture.context.fetch(FetchDescriptor<Patient>()).first)
+        let opened = PatientEditorDraft(local)
+        var draft = opened
+        draft.firstName = "T"
+        draft.risk = .medium
+        let after = try list("patients", [patient(version: 2, risk: "high", displayKey: "UPDATED S 0202", last4: "0202")])
+        try await fixture.refresh([after, (404, "{}"), (404, "{}")])
+
+        let conflicts = try XCTUnwrap(draft.apply(to: local, opened: opened))
+        XCTAssertEqual(local.displayLabel, "UPDATED T 0202")
+        XCTAssertEqual(local.riskLevel, .medium)
+        XCTAssertEqual(conflicts, ["riskLevel"])
+        let store = fixture.store.deviceRecordStore
+        try DeviceRecordEditorMerge.recordReview(conflicts, for: local, type: .patient, in: store)
+        let held = try store.load()
+        XCTAssertEqual(held[.patient, patientID.uuidString]?.needsReview?.conflictingFields, ["riskLevel"])
+        XCTAssertNil(held.pushBase(for: .patient, stableId: patientID.uuidString, fingerprint: "changed"))
+    }
+
+    func testPatientEditorProtectsNewerOpaqueDisplayKeyUntilIdentityIsComplete() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let before = try list("patients", [patient(version: 1)])
+        try await fixture.refresh([before, (404, "{}"), (404, "{}")])
+        let local = try XCTUnwrap(fixture.context.fetch(FetchDescriptor<Patient>()).first)
+        let opened = PatientEditorDraft(local)
+        var draft = opened
+        draft.last4 = "0303"
+        let after = try list("patients", [patient(version: 2, displayKey: "Imported identity label")])
+        try await fixture.refresh([after, (404, "{}"), (404, "{}")])
+
+        XCTAssertNil(draft.apply(to: local, opened: opened))
+        XCTAssertEqual(local.displayLabel, "Imported identity label")
+        XCTAssertEqual(local.last4, "0101")
+        draft.firstName = "T"
+        draft.lastName = "SYNTHETICEDIT"
+        XCTAssertEqual(draft.apply(to: local, opened: opened), ["displayKey"])
+        XCTAssertEqual(local.displayLabel, "SYNTHETICEDIT T 0303")
+    }
+
     func testLostReplyAdoptsSubmittedClinicVersionWithoutALaterEdit() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
@@ -356,7 +543,7 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         XCTAssertEqual(try sidecar.load()[.taskItem, taskID.uuidString]?.needsReview?.conflictingFields, ["status"])
     }
 
-    func testEditReturningToBaselineWhilePullIsInFlightSurvives() async throws {
+    func testEditReturningToBaselineWhilePullIsInFlightSurvivesBackwardClock() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
         let local = try await seedTask(in: fixture)
@@ -366,7 +553,7 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         let clinic = try list("taskItems", [task(version: 2, status: .inProgress)])
         let http = ClearOnRequestHTTPClient(body: clinic.1, targetPath: "/v1/sync/task-items") {
             local.taskStatus = .pending
-            local.updatedAt = local.updatedAt.addingTimeInterval(1)
+            local.updatedAt = local.updatedAt.addingTimeInterval(-1)
         }
         let client = try WebCDLSyncClient(httpClient: http, authTokenProvider: { "synthetic-token" })
         await WebCDLDeviceRecordPullService.refresh(

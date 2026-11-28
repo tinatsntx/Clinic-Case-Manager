@@ -11,25 +11,23 @@ struct DoctorContactEditorSheet: View {
     let doctor: DoctorContact?
     let onSaved: (() -> Void)?
 
-    @State private var name: String
-    @State private var emailTo: String
-    @State private var emailCC: String
-    @State private var phone: String
+    @State private var original: DoctorContactEditorDraft
+    @State private var draft: DoctorContactEditorDraft
+    @State private var originalPanColor: String
     @State private var casePanColor: String
-    @State private var sendDailyReport: Bool
-    @State private var preferredTimezone: String
+    @State private var openedAsClinicContact: Bool
     @State private var validationMessage: String?
 
     init(doctor: DoctorContact?, initialName: String = "", onSaved: (() -> Void)? = nil) {
         self.doctor = doctor
         self.onSaved = onSaved
-        _name = State(initialValue: doctor?.name ?? initialName)
-        _emailTo = State(initialValue: doctor?.emailTo ?? "")
-        _emailCC = State(initialValue: doctor?.emailCC ?? "")
-        _phone = State(initialValue: doctor?.phone ?? "")
-        _casePanColor = State(initialValue: doctor.flatMap { LabSettingsService.shared.panColor(for: $0) } ?? "")
-        _sendDailyReport = State(initialValue: doctor?.sendDailyReport ?? true)
-        _preferredTimezone = State(initialValue: doctor?.preferredTimezone ?? "America/Chicago")
+        let opening = DoctorContactEditorDraft(doctor, initialName: initialName)
+        _original = State(initialValue: opening)
+        _draft = State(initialValue: opening)
+        let color = doctor.flatMap { LabSettingsService.shared.panColor(for: $0) } ?? ""
+        _originalPanColor = State(initialValue: color)
+        _casePanColor = State(initialValue: color)
+        _openedAsClinicContact = State(initialValue: doctor.map(ClinicSettingsCache.shared.manages) ?? false)
     }
 
     private var isClinicContact: Bool {
@@ -41,7 +39,9 @@ struct DoctorContactEditorSheet: View {
     }
 
     private var canSave: Bool {
-        doctor.map(clinicSettings.canEditContact) ?? true
+        guard let doctor else { return true }
+        return !doctor.isDeleted && doctor.modelContext != nil && !doctor.isPendingClinicRemoval &&
+            (!openedAsClinicContact || clinicSettings.canEditContact(doctor))
     }
 
     private var title: String {
@@ -52,23 +52,23 @@ struct DoctorContactEditorSheet: View {
         NavigationStack {
             Form {
                 Section("Doctor") {
-                    TextField("Name", text: $name)
-                    TextField("Email To (comma separated)", text: $emailTo)
+                    TextField("Name", text: $draft.name)
+                    TextField("Email To (comma separated)", text: $draft.emailTo)
                         .textInputAutocapitalization(.never)
                         .keyboardType(.emailAddress)
-                    TextField("Email CC (optional)", text: $emailCC)
+                    TextField("Email CC (optional)", text: $draft.emailCC)
                         .textInputAutocapitalization(.never)
                         .keyboardType(.emailAddress)
-                    TextField("Phone (optional)", text: $phone)
+                    TextField("Phone (optional)", text: $draft.phone)
                         .keyboardType(.phonePad)
-                    TextField("Timezone", text: $preferredTimezone)
+                    TextField("Timezone", text: $draft.preferredTimezone)
                         .textInputAutocapitalization(.never)
-                    Toggle("Send daily report", isOn: $sendDailyReport)
+                    Toggle("Send daily report", isOn: $draft.sendDailyReport)
                     if isClinicContact {
                         Text("Set by clinic admin").foregroundStyle(.secondary)
                     }
                 }
-                .disabled(isClinicContact)
+                .disabled(isClinicContact || openedAsClinicContact)
 
                 Section {
                     TextField("Case pan color", text: $casePanColor)
@@ -107,12 +107,18 @@ struct DoctorContactEditorSheet: View {
     @MainActor
     private func save() {
         guard canSave else { return }
-        if isClinicContact, let doctor {
+        if let doctor, doctor.id != original.revision?.id {
+            validationMessage = "This contact changed identity while you were editing."
+            return
+        }
+        if openedAsClinicContact, let doctor {
             do {
-                guard try labSettings.setLocalPanColor(
-                    casePanColor, for: doctor, clinic: clinicSettings, in: modelContext
-                ) else { return }
-                labSettings.saveSettings()
+                if casePanColor != originalPanColor {
+                    guard try labSettings.setLocalPanColor(
+                        casePanColor, for: doctor, clinic: clinicSettings, in: modelContext
+                    ) else { return }
+                    labSettings.saveSettings()
+                }
                 onSaved?()
                 dismiss()
             } catch {
@@ -121,62 +127,147 @@ struct DoctorContactEditorSheet: View {
             return
         }
 
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedName = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else {
             validationMessage = "Doctor name is required."
             return
         }
-        let trimmedTo = emailTo.trimmingCharacters(in: .whitespacesAndNewlines)
-        let toList = DoctorDailyReportService.parseEmailList(emailTo)
-        if !trimmedTo.isEmpty, toList.isEmpty {
+        let trimmedTo = draft.emailTo.trimmingCharacters(in: .whitespacesAndNewlines)
+        if (doctor == nil || draft.emailTo != original.emailTo), !trimmedTo.isEmpty,
+           DoctorDailyReportService.parseEmailList(draft.emailTo).isEmpty {
             validationMessage = "Email To must contain valid email addresses separated by commas."
             return
         }
 
-        let normalizedCC = DoctorDailyReportService.parseEmailList(emailCC).joined(separator: ",")
-        let tz = preferredTimezone.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !tz.isEmpty, TimeZone(identifier: tz) == nil {
+        let tz = draft.preferredTimezone.trimmingCharacters(in: .whitespacesAndNewlines)
+        if (doctor == nil || draft.preferredTimezone != original.preferredTimezone),
+           !tz.isEmpty, TimeZone(identifier: tz) == nil {
             validationMessage = "Timezone must be a valid identifier (for example America/Chicago)."
             return
         }
 
-        let originalDoctorName = doctor?.name
-        let savedDoctor: DoctorContact
-        if let doctor {
-            savedDoctor = doctor
-            doctor.name = trimmedName
-            doctor.emailTo = trimmedTo.isEmpty ? "" : toList.joined(separator: ",")
-            doctor.emailCC = normalizedCC.isEmpty ? nil : normalizedCC
-            doctor.phone = phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : phone.trimmingCharacters(in: .whitespacesAndNewlines)
-            doctor.sendDailyReport = sendDailyReport
-            doctor.preferredTimezone = tz.isEmpty ? "America/Chicago" : tz
-            doctor.updatedAt = .now
-        } else {
-            savedDoctor = DoctorContact(
-                name: trimmedName,
-                emailTo: trimmedTo.isEmpty ? "" : toList.joined(separator: ","),
-                emailCC: normalizedCC.isEmpty ? nil : normalizedCC,
-                phone: phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : phone.trimmingCharacters(in: .whitespacesAndNewlines),
-                sendDailyReport: sendDailyReport,
-                preferredTimezone: tz.isEmpty ? "America/Chicago" : tz
-            )
-            modelContext.insert(savedDoctor)
-        }
-
         do {
-            if isClinicPanColor {
-                try modelContext.save()
+            if modelContext.hasChanges { try modelContext.save() }
+            let originalDoctorName = doctor?.name
+            let currentPanColor = doctor.flatMap { labSettings.panColor(for: $0) } ?? ""
+            let savedDoctor: DoctorContact
+            var conflicts: [String] = []
+            if let doctor {
+                savedDoctor = doctor
+                conflicts = draft.apply(to: doctor, opened: original)
             } else {
-                guard try labSettings.setLocalPanColor(
-                    casePanColor, for: savedDoctor, previousDoctorName: originalDoctorName,
-                    clinic: clinicSettings, in: modelContext
-                ) else { return }
+                savedDoctor = draft.makeContact()
+                modelContext.insert(savedDoctor)
             }
-            labSettings.saveSettings()
+            if !conflicts.isEmpty, savedDoctor.clinicReviewReason == nil {
+                savedDoctor.clinicReviewReason = "Local changes need review"
+            }
+            do {
+                let sidecar = clinicSettings.currentDeviceRecordStore() ??
+                    WebCDLSyncStateStore.currentClinicStore().deviceRecordStore
+                try DeviceRecordEditorMerge.recordReview(conflicts, for: savedDoctor, type: .doctorContact, in: sidecar)
+                if !isClinicPanColor, doctor == nil || casePanColor != originalPanColor ||
+                    savedDoctor.name != originalDoctorName {
+                    let color = casePanColor == originalPanColor ? currentPanColor : casePanColor
+                    guard try labSettings.setLocalPanColor(
+                        color, for: savedDoctor, previousDoctorName: originalDoctorName,
+                        clinic: clinicSettings, in: modelContext
+                    ) else { return }
+                    labSettings.saveSettings()
+                } else {
+                    try modelContext.save()
+                }
+            } catch {
+                modelContext.rollback()
+                throw error
+            }
             onSaved?()
             dismiss()
         } catch {
             validationMessage = "Could not save doctor contact: \(error.localizedDescription)"
         }
+    }
+}
+
+struct DoctorContactEditorDraft: Equatable {
+    let revision: DeviceRecordEditorRevision?
+    var name: String
+    var emailTo: String
+    var emailCC: String
+    var phone: String
+    var sendDailyReport: Bool
+    var preferredTimezone: String
+
+    init(_ doctor: DoctorContact?, initialName: String = "") {
+        revision = doctor.map {
+            DeviceRecordEditorRevision($0, projection: WebCDLDeviceRecordPushService.projection(
+                of: $0, formatter: WebCDLDeviceRecordPushService.isoFormatter()
+            ))
+        }
+        name = doctor?.name ?? initialName
+        emailTo = doctor?.emailTo ?? ""
+        emailCC = doctor?.emailCC ?? ""
+        phone = doctor?.phone ?? ""
+        sendDailyReport = doctor?.sendDailyReport ?? true
+        preferredTimezone = doctor?.preferredTimezone ?? "America/Chicago"
+    }
+
+    func makeContact() -> DoctorContact {
+        DoctorContact(
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            emailTo: DoctorDailyReportService.parseEmailList(emailTo).joined(separator: ","),
+            emailCC: Self.nonBlank(DoctorDailyReportService.parseEmailList(emailCC).joined(separator: ",")),
+            phone: Self.nonBlank(phone),
+            sendDailyReport: sendDailyReport,
+            preferredTimezone: Self.nonBlank(preferredTimezone) ?? "America/Chicago"
+        )
+    }
+
+    func apply(to doctor: DoctorContact, opened: Self, at date: Date = .now) -> [String] {
+        var merge = DeviceRecordEditorMerge(hasConcurrentChanges: Self(doctor) != opened)
+        var changed = false
+
+        func apply<Value: Equatable>(
+            _ path: ReferenceWritableKeyPath<DoctorContact, Value>, _ original: Value, _ draft: Value, _ field: String
+        ) {
+            let current = doctor[keyPath: path]
+            let merged = merge.value(opened: original, current: current, draft: draft, field: field)
+            if merged != current {
+                doctor[keyPath: path] = merged
+                changed = true
+            }
+        }
+
+        if name != opened.name {
+            apply(\.name, opened.name, name.trimmingCharacters(in: .whitespacesAndNewlines), "doctorDisplayName")
+        }
+        if emailTo != opened.emailTo {
+            apply(\.emailTo, opened.emailTo, DoctorDailyReportService.parseEmailList(emailTo).joined(separator: ","), "emailTo")
+        }
+        if emailCC != opened.emailCC {
+            let cleaned = Self.nonBlank(DoctorDailyReportService.parseEmailList(emailCC).joined(separator: ","))
+            apply(\.emailCC, Self.nonBlank(opened.emailCC), cleaned, "emailCC")
+        }
+        if phone != opened.phone {
+            apply(\.phone, Self.nonBlank(opened.phone), Self.nonBlank(phone), "phone")
+        }
+        apply(\.sendDailyReport, opened.sendDailyReport, sendDailyReport, "sendDailyReport")
+        if preferredTimezone != opened.preferredTimezone {
+            let current = doctor.preferredTimezone ?? "America/Chicago"
+            let cleaned = Self.nonBlank(preferredTimezone) ?? "America/Chicago"
+            let merged = merge.value(opened: opened.preferredTimezone, current: current, draft: cleaned,
+                                     field: "preferredTimezone")
+            if merged != current {
+                doctor.preferredTimezone = merged
+                changed = true
+            }
+        }
+        if changed { doctor.updatedAt = date }
+        return merge.conflictFields
+    }
+
+    private static func nonBlank(_ value: String) -> String? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 }

@@ -35,6 +35,10 @@ extension DoctorContact: WebCDLDeviceRecordLocal {}
 
 struct WebCDLDeviceRecordSyncState: Codable, Equatable {
     struct Entry: Codable, Equatable {
+        enum LegacyContactField: String, Codable {
+            case phone, practice
+        }
+
         struct Baseline: Codable, Equatable {
             let syncVersion: Int
             let fingerprint: String
@@ -64,6 +68,9 @@ struct WebCDLDeviceRecordSyncState: Codable, Equatable {
         var submission: Submission?
         var preserveLocalEdit: Bool?
         var reviewedLocalUpdatedAt: Date?
+        var editorConflictFields: [String]?
+        // Phone fields a legacy contact push could not carry, retained while the clinic has no matching value.
+        var legacyContactOmittedFields: [LegacyContactField]?
 
         struct Submission: Codable, Equatable {
             let fingerprint: String
@@ -72,7 +79,7 @@ struct WebCDLDeviceRecordSyncState: Codable, Equatable {
 
         func editedAfterSubmission(fingerprint: String, updatedAt: Date) -> Bool {
             guard let submission else { return false }
-            return updatedAt > submission.updatedAt ||
+            return updatedAt != submission.updatedAt ||
                 (fingerprint != acceptedBaseline?.fingerprint && fingerprint != submission.fingerprint)
         }
     }

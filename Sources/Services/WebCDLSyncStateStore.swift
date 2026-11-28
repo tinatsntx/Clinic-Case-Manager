@@ -280,6 +280,10 @@ final class WebCDLSyncStateStore {
                     entry.wasRestored = true
                     if let stableID = UUID(uuidString: id), restoredIDs[type]?.contains(stableID) == true {
                         entry.localDeletionBaseSyncVersion = nil
+                        entry.submission = nil
+                        entry.preserveLocalEdit = nil
+                        entry.editorConflictFields = nil
+                        if entry.needsFullPull == .unconfirmedBatch { entry.needsFullPull = nil }
                     }
                     entry.reviewedServerFingerprint = nil
                     entry.reviewedLocalFingerprint = nil

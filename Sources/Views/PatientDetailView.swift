@@ -451,13 +451,13 @@ struct EditPatientView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     let patient: Patient
-    @State private var original: Fields
-    @State private var draft: Fields
+    @State private var original: PatientEditorDraft
+    @State private var draft: PatientEditorDraft
     @State private var editSaveErrorMessage: String?
 
     init(patient: Patient) {
         self.patient = patient
-        let fields = Fields(patient)
+        let fields = PatientEditorDraft(patient)
         _original = State(initialValue: fields)
         _draft = State(initialValue: fields)
     }
@@ -496,9 +496,23 @@ struct EditPatientView: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
                     do {
-                        if try patient.saveEdits(save: { try modelContext.save() }, apply: applyEdits) {
-                            dismiss()
+                        guard !patient.isDeleted, patient.modelContext != nil, patient.id == original.revision.id else {
+                            editSaveErrorMessage = "This patient was removed while you were editing."
+                            return
                         }
+                        var conflicts: [String] = []
+                        let saved = try patient.saveEdits(save: {
+                            try DeviceRecordEditorMerge.recordReview(conflicts, for: patient, type: .patient)
+                            try modelContext.save()
+                        }) {
+                            guard let fields = draft.apply(to: patient, opened: original) else {
+                                editSaveErrorMessage = "Enter the last name and first initial before changing this clinic identity."
+                                return false
+                            }
+                            conflicts = fields
+                            return true
+                        }
+                        if saved { dismiss() }
                     } catch {
                         editSaveErrorMessage = error.localizedDescription
                     }
@@ -523,50 +537,57 @@ struct EditPatientView: View {
         return hasFirstName && hasLastName && Patient.isValidLast4(draft.last4)
     }
 
-    private func applyEdits() -> Bool {
-        let firstName = draft.firstName == original.firstName ? nil : draft.firstName
-        let lastName = draft.lastName == original.lastName ? nil :
-            draft.lastName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        let last4 = draft.last4 == original.last4 ? nil : draft.last4
-        let risk = draft.risk == original.risk ? nil : draft.risk
-        let current = Fields(patient)
-        let editingIdentity = firstName != nil || lastName != nil || last4 != nil
+}
 
-        guard !editingIdentity || current.clinicDisplayKey == original.clinicDisplayKey || current.clinicDisplayKey == nil,
-              firstName == nil || current.firstName == original.firstName || current.firstName == firstName,
-              lastName == nil || current.lastName == original.lastName || current.lastName == lastName,
-              last4 == nil || current.last4 == original.last4 || current.last4 == last4,
-              risk == nil || current.risk == original.risk || current.risk == risk else {
-            editSaveErrorMessage = "The patient changed while you were editing. Reopen the editor to review the current values."
-            return false
-        }
+struct PatientEditorDraft: Equatable {
+    let revision: DeviceRecordEditorRevision
+    let clinicDisplayKey: String?
+    var firstName: String
+    var lastName: String
+    var last4: String
+    var risk: RiskLevel
 
-        guard patient.updateDisplayIdentity(firstName: firstName, lastName: lastName, last4: last4) else {
-            editSaveErrorMessage = "Enter the last name and first initial before changing this clinic identity."
-            return false
-        }
-        if let risk { patient.riskLevel = risk }
-        patient.updatedAt = .now
-        patient.phone = nil
-        patient.email = nil
-        patient.insurance = nil
-        patient.dateOfBirth = Date(timeIntervalSince1970: 0)
-        return true
+    init(_ patient: Patient) {
+        revision = DeviceRecordEditorRevision(patient, projection: WebCDLDeviceRecordPushService.projection(
+            of: patient, formatter: WebCDLDeviceRecordPushService.isoFormatter()
+        ))
+        clinicDisplayKey = patient.clinicDisplayKey
+        let identity = PatientCaseLinker.components(fromClinicDisplayKey: clinicDisplayKey)
+        firstName = identity?.firstInitial ?? patient.firstName
+        lastName = identity?.lastName ?? patient.lastName
+        last4 = patient.last4
+        risk = patient.riskLevel
     }
 
-    private struct Fields {
-        var firstName: String
-        var lastName: String
-        var last4: String
-        var risk: RiskLevel
-        let clinicDisplayKey: String?
-
-        init(_ patient: Patient) {
-            firstName = patient.firstName
-            lastName = patient.lastName
-            last4 = patient.last4
-            risk = patient.riskLevel
-            clinicDisplayKey = patient.clinicDisplayKey
+    func apply(to patient: Patient, opened: Self, at date: Date = .now) -> [String]? {
+        let current = Self(patient)
+        var merge = DeviceRecordEditorMerge(hasConcurrentChanges: current != opened)
+        let first = merge.value(opened: opened.firstName, current: current.firstName,
+                                draft: firstName, field: "displayKey")
+        let last = merge.value(opened: opened.lastName, current: current.lastName,
+                               draft: lastName == opened.lastName ? opened.lastName :
+                                   lastName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),
+                               field: "displayKey")
+        let suffix = merge.value(opened: opened.last4, current: current.last4, draft: last4, field: "last4")
+        let risk = merge.value(opened: opened.risk, current: current.risk, draft: risk, field: "riskLevel")
+        let identityChanged = first != current.firstName || last != current.lastName || suffix != current.last4
+        var conflicts = merge.conflictFields
+        if identityChanged {
+            // A clinic display key may be opaque. Partial edits cannot replace an identity
+            // whose unchanged components cannot be recovered.
+            if let key = current.clinicDisplayKey, PatientCaseLinker.components(fromClinicDisplayKey: key) == nil {
+                guard firstName != opened.firstName, lastName != opened.lastName else { return nil }
+                if key != opened.clinicDisplayKey { conflicts.append("displayKey") }
+            }
+            guard Patient.isValidLast4(suffix) else { return nil }
+            if patient.clinicDisplayKey != nil && (first.isEmpty || last.isEmpty) { return nil }
+            patient.firstName = first
+            patient.lastName = last
+            patient.last4 = suffix
+            patient.clinicDisplayKey = nil
         }
+        if risk != current.risk { patient.riskLevel = risk }
+        if identityChanged || risk != current.risk { patient.updatedAt = date }
+        return conflicts.mergingConflictFields(nil)
     }
 }

@@ -273,7 +273,6 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
         let legacy = DoctorContact(id: alpha, name: " Synthetic Alpha ", emailTo: "clinic@example.test", emailCC: "one@example.test", phone: "555-0101")
-        legacy.practice = "Former practice"
         fixture.context.insert(legacy)
         let server = item(alpha, name: "Synthetic Alpha", version: 1, email: "clinic@example.test")
         let http = FakeWebCDLSyncHTTPClient(responses: [
@@ -285,7 +284,7 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         XCTAssertNil(legacy.clinicReviewReason)
         XCTAssertEqual(legacy.name, "Synthetic Alpha")
         XCTAssertEqual(legacy.practice, "Synthetic Practice")
-        XCTAssertNil(legacy.phone)
+        XCTAssertEqual(legacy.phone, "555-0101")
         XCTAssertEqual(legacy.emailCC, "one@example.test,two@example.test")
         XCTAssertNotNil(legacy.clinicAuthorityFingerprint)
         XCTAssertEqual(legacy.clinicAuthorityVersion, 1)
@@ -408,7 +407,7 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         )
         try sidecar.save(state)
         local.emailTo = "original@example.test"
-        local.updatedAt = submittedAt.addingTimeInterval(1)
+        local.updatedAt = submittedAt.addingTimeInterval(-1)
         try fixture.context.save()
         let clinic = item(alpha, name: "Synthetic Alpha", version: 2, email: "submitted@example.test", emailCCJSON: "[]")
         let http = FakeWebCDLSyncHTTPClient(responses: [
@@ -425,6 +424,158 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         XCTAssertEqual(held.needsReview?.conflictingFields, ["emailTo"])
         XCTAssertTrue(held.preserveLocalEdit == true)
         XCTAssertNil(held.submission)
+    }
+
+    func testProtectedContactSettlesOnEmptyDeltaOnlyAfterMatchingReviewedRevision() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let clinic = item(alpha, name: "Synthetic Alpha", version: 1, email: "clinic@example.test")
+        let http = FakeWebCDLSyncHTTPClient(responses: [
+            (404, "{}"), page("initial", items: [clinic]), page("seeded"),
+            (404, "{}"), page("same-projection"), (404, "{}"), page("settled")
+        ])
+        await fixture.refresh(http)
+        let local = try XCTUnwrap(fixture.contacts().first)
+        local.clinicReviewReason = "Local changes need review"
+        let store = fixture.store.deviceRecordStore
+        try DeviceRecordEditorMerge.recordReview(["emailTo"], for: local, type: .doctorContact, in: store)
+        local.updatedAt = local.updatedAt.addingTimeInterval(-5)
+        try fixture.context.save()
+
+        await fixture.refresh(http)
+        XCTAssertNotNil(local.clinicReviewReason)
+        XCTAssertTrue(try store.load()[.doctorContact, alpha.uuidString]?.preserveLocalEdit == true)
+
+        let editedAt = local.updatedAt
+        await fixture.refresh(http)
+        XCTAssertNil(local.clinicReviewReason)
+        XCTAssertEqual(local.updatedAt, editedAt)
+        let entry = try XCTUnwrap(store.load()[.doctorContact, alpha.uuidString])
+        XCTAssertNil(entry.preserveLocalEdit)
+        XCTAssertNil(entry.needsReview)
+        XCTAssertNil(entry.reviewedLocalUpdatedAt)
+        XCTAssertEqual(entry.acceptedBaseline?.syncVersion, 1)
+        XCTAssertEqual(queries(http), [nil, "since=initial", "since=seeded", "since=same-projection"])
+    }
+
+    func testContactEditDuringPullSurvivesBackwardClockAndSettlesOnMatchingLiveRow() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let clinic = item(alpha, name: "Synthetic Alpha", version: 1, email: "first@example.test")
+        await fixture.refresh(FakeWebCDLSyncHTTPClient(responses: [
+            (404, "{}"), page("initial", items: [clinic]), page("seeded")
+        ]))
+        let local = try XCTUnwrap(fixture.contacts().first)
+        let changed = item(alpha, name: "Synthetic Alpha", version: 2, email: "second@example.test")
+        let duringPull = EditContactOnRequestHTTPClient(responses: [
+            (404, "{}"), page("changed", items: [changed])
+        ]) {
+            local.updatedAt = local.updatedAt.addingTimeInterval(-1)
+        }
+        await fixture.refresh(duringPull)
+
+        XCTAssertEqual(local.emailTo, "first@example.test")
+        let entry = try XCTUnwrap(fixture.store.deviceRecordStore.load()[.doctorContact, alpha.uuidString])
+        XCTAssertTrue(entry.preserveLocalEdit == true)
+        XCTAssertEqual(entry.reviewedLocalUpdatedAt, local.updatedAt)
+        let matching = item(alpha, name: "Synthetic Alpha", version: 3, email: "first@example.test")
+        let matched = FakeWebCDLSyncHTTPClient(responses: [(404, "{}"), page("matched", items: [matching])])
+        let preservedAt = local.updatedAt
+        await fixture.refresh(matched)
+        let settled = try XCTUnwrap(fixture.store.deviceRecordStore.load()[.doctorContact, alpha.uuidString])
+        XCTAssertNil(local.clinicReviewReason)
+        XCTAssertEqual(local.updatedAt, preservedAt)
+        XCTAssertNil(settled.preserveLocalEdit)
+        XCTAssertNil(settled.needsReview)
+        XCTAssertEqual(settled.acceptedBaseline?.syncVersion, 3)
+        XCTAssertEqual(queries(matched), ["since=changed"])
+    }
+
+    func testLegacyPushAdoptionRetainsOmittedPhoneAndPracticeThenHoldsDifferentClinicPhone() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let local = DoctorContact(id: alpha, name: "Synthetic Alpha", emailTo: "phone@example.test", phone: "555-0102")
+        local.practice = "Phone practice"
+        fixture.context.insert(local)
+        let store = fixture.store.deviceRecordStore
+        let absent = FakeWebCDLSyncHTTPClient(responses: [
+            (404, "{}"), page("empty"), page("history"), page("ready")
+        ])
+        await fixture.refresh(absent)
+        XCTAssertEqual(try store.load()[.doctorContact, alpha.uuidString]?.serverSyncVersion, 0)
+        XCTAssertEqual(queries(absent), [nil, "since=0", "since=empty"])
+
+        let ack = """
+        {"upserted":1,"accepted":[{"stableId":"\(alpha.uuidString)","syncVersion":1,"status":"upserted"}]}
+        """
+        let pushHTTP = FakeWebCDLSyncHTTPClient(responses: [(200, ack)])
+        let pushClient = try WebCDLSyncClient(httpClient: pushHTTP, authTokenProvider: { "synthetic-token" })
+        try await WebCDLDeviceRecordPushService.push(
+            in: fixture.context, client: pushClient, store: store,
+            sourceDeviceId: "synthetic-phone", canContinue: { true }
+        )
+        XCTAssertEqual(pushHTTP.requests.map { $0.url?.path }, ["/v1/sync/doctor-contacts/push"])
+        let body = try XCTUnwrap(pushHTTP.requests.first?.httpBody)
+        let json = String(decoding: body, as: UTF8.self)
+        XCTAssertFalse(json.contains("555-0102"))
+        XCTAssertFalse(json.contains("Phone practice"))
+        XCTAssertEqual(try store.load()[.doctorContact, alpha.uuidString]?.acceptedBaseline?.syncVersion, 1)
+
+        let blank = item(alpha, name: "Synthetic Alpha", version: 1, email: "phone@example.test",
+                         emailCCJSON: "[]", practiceJSON: "null")
+        let rename = item(alpha, name: "Clinic Alpha", version: 2, email: "phone@example.test",
+                          emailCCJSON: "[]", practiceJSON: "null", phoneJSON: #""""#)
+        let different = item(alpha, name: "Clinic Alpha", version: 3, email: "phone@example.test",
+                             emailCCJSON: "[]", practiceJSON: "null", phoneJSON: #""555-0199""#)
+        let clinic = FakeWebCDLSyncHTTPClient(responses: [
+            (404, "{}"), page("adopted", items: [blank]),
+            (404, "{}"), page("renamed", items: [rename]),
+            (404, "{}"), page("different", items: [different])
+        ])
+
+        await fixture.refresh(clinic)
+        XCTAssertEqual(local.phone, "555-0102")
+        XCTAssertEqual(local.practice, "Phone practice")
+        XCTAssertNil(local.clinicReviewReason)
+        await fixture.refresh(clinic)
+        XCTAssertEqual(local.name, "Clinic Alpha")
+        XCTAssertEqual(local.phone, "555-0102")
+        XCTAssertEqual(local.practice, "Phone practice")
+        XCTAssertNil(local.clinicReviewReason)
+        await fixture.refresh(clinic)
+        XCTAssertEqual(local.phone, "555-0102")
+        XCTAssertNotNil(local.clinicReviewReason)
+        XCTAssertEqual(try store.load()[.doctorContact, alpha.uuidString]?.needsReview?.conflictingFields, ["phone"])
+        XCTAssertEqual(queries(clinic), ["since=ready", "since=adopted", "since=renamed"])
+    }
+
+    func testContactEditorMergesOpenDraftAfterClinicAdoption() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let local = DoctorContact(id: alpha, name: "Synthetic Alpha", emailTo: "initial@example.test", phone: "555-0101")
+        fixture.context.insert(local)
+        let opened = DoctorContactEditorDraft(local)
+        var draft = opened
+        draft.phone = "555-0111"
+        draft.emailTo = "staff@example.test"
+        let initial = item(alpha, name: "Synthetic Alpha", version: 1, email: "initial@example.test", emailCCJSON: "[]")
+        let update = item(alpha, name: "Clinic Alpha", version: 2, email: "clinic@example.test", emailCCJSON: "[]")
+        let http = FakeWebCDLSyncHTTPClient(responses: [
+            (404, "{}"), page("initial", items: [initial]), page("history", items: [initial]),
+            page("updated", items: [update])
+        ])
+        await fixture.refresh(http)
+
+        let conflicts = draft.apply(to: local, opened: opened)
+        XCTAssertEqual(local.clinicAuthorityVersion, 2)
+        XCTAssertEqual(local.name, "Clinic Alpha")
+        XCTAssertEqual(local.emailTo, "staff@example.test")
+        XCTAssertEqual(local.phone, "555-0111")
+        XCTAssertEqual(conflicts, ["emailTo"])
+        let store = fixture.store.deviceRecordStore
+        try DeviceRecordEditorMerge.recordReview(conflicts, for: local, type: .doctorContact, in: store)
+        XCTAssertEqual(try store.load()[.doctorContact, alpha.uuidString]?.needsReview?.conflictingFields, ["emailTo"])
+        XCTAssertEqual(queries(http), [nil, "since=0", "since=initial"])
     }
 
     func testRemovedContactsCannotDispatchOrMapColorAndCanBeResolved() async throws {
@@ -782,11 +933,12 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
 
     private func item(
         _ id: UUID, name: String, version: Int, email: String? = nil,
-        emailCCJSON: String = #"["one@example.test","two@example.test"]"#
+        emailCCJSON: String = #"["one@example.test","two@example.test"]"#,
+        practiceJSON: String = #""Synthetic Practice""#, phoneJSON: String = "null"
     ) -> String {
         let emailJSON = email.map { "\"\($0)\"" } ?? "null"
         return """
-        {"id":"\(id.uuidString)","name":"\(name)","practice":"Synthetic Practice","email":\(emailJSON),"emailCc":\(emailCCJSON),"preferredTimezone":"America/Chicago","syncVersion":\(version),"createdAt":"\(time)","updatedAt":"\(time)"}
+        {"id":"\(id.uuidString)","name":"\(name)","practice":\(practiceJSON),"phone":\(phoneJSON),"email":\(emailJSON),"emailCc":\(emailCCJSON),"preferredTimezone":"America/Chicago","syncVersion":\(version),"createdAt":"\(time)","updatedAt":"\(time)"}
         """
     }
 
@@ -798,6 +950,21 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
 
     private func queries(_ http: FakeWebCDLSyncHTTPClient) -> [String?] {
         http.requests.filter { $0.url?.path == "/v1/doctor-contacts" }.map { $0.url?.query }
+    }
+
+    private final class EditContactOnRequestHTTPClient: WebCDLSyncHTTPClient {
+        let base: FakeWebCDLSyncHTTPClient
+        let edit: @MainActor () -> Void
+
+        init(responses: [(Int, String)], edit: @escaping @MainActor () -> Void) {
+            base = FakeWebCDLSyncHTTPClient(responses: responses)
+            self.edit = edit
+        }
+
+        func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            if request.url?.path == "/v1/doctor-contacts" { await edit() }
+            return try await base.data(for: request)
+        }
     }
 
     @MainActor
@@ -826,7 +993,7 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
             try context.fetch(FetchDescriptor<DoctorContact>())
         }
 
-        func refresh(_ http: FakeWebCDLSyncHTTPClient) async {
+        func refresh(_ http: WebCDLSyncHTTPClient) async {
             let client = try! WebCDLSyncClient(httpClient: http, authTokenProvider: { "synthetic-token" })
             await ClinicSettingsSyncService.refresh(client: client, store: store, in: context, at: Date())
         }

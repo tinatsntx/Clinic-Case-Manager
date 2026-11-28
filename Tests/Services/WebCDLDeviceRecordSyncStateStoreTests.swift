@@ -67,6 +67,8 @@ final class WebCDLDeviceRecordSyncStateStoreTests: XCTestCase {
         XCTAssertNil(entry.submission)
         XCTAssertNil(entry.preserveLocalEdit)
         XCTAssertNil(entry.reviewedLocalUpdatedAt)
+        XCTAssertNil(entry.editorConflictFields)
+        XCTAssertNil(entry.legacyContactOmittedFields)
     }
 
     func testPostSubmissionEditsUseTimeAndBothFingerprints() {
@@ -79,6 +81,7 @@ final class WebCDLDeviceRecordSyncStateStoreTests: XCTestCase {
         XCTAssertFalse(entry.editedAfterSubmission(fingerprint: "submitted", updatedAt: submittedAt))
         XCTAssertTrue(entry.editedAfterSubmission(fingerprint: "third", updatedAt: submittedAt))
         XCTAssertTrue(entry.editedAfterSubmission(fingerprint: "baseline", updatedAt: submittedAt.addingTimeInterval(1)))
+        XCTAssertTrue(entry.editedAfterSubmission(fingerprint: "baseline", updatedAt: submittedAt.addingTimeInterval(-1)))
     }
 
     func testSuppressionRequiresMatchingFingerprintAtTheSameBase() {

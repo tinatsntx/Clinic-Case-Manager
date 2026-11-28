@@ -30,15 +30,19 @@ export function SupportReference({ details }: { details?: SupportDetails }) {
 
 function CopyableReference({ details: { requestId, failureCode } }: { details: SupportDetails }) {
   const [copyStatus, setCopyStatus] = useState("");
+  const [showFullDetails, setShowFullDetails] = useState(false);
+  const detailsText = ["Request ID: " + requestId, failureCode ? "Failure code: " + failureCode : null]
+    .filter(Boolean).join("\n");
 
   async function copyDetails() {
-    const text = ["Request ID: " + requestId, failureCode ? "Failure code: " + failureCode : null]
-      .filter(Boolean).join("\n");
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(detailsText);
       setCopyStatus("Support details copied.");
     } catch {
-      setCopyStatus("Could not copy support details.");
+      // Insecure (http) desk contexts and denied permissions have no clipboard: show the
+      // bounded details so staff can read or select them instead.
+      setCopyStatus("Could not copy support details. Read them out instead:");
+      setShowFullDetails(true);
     }
   }
 
@@ -47,6 +51,7 @@ function CopyableReference({ details: { requestId, failureCode } }: { details: S
       <span>Support reference: {requestId.slice(0, 8)}</span>
       <button type="button" onClick={() => void copyDetails()}>Copy support details</button>
       <span role="status">{copyStatus}</span>
+      {showFullDetails && <code className="support-reference-details">{detailsText}</code>}
     </span>
   );
 }

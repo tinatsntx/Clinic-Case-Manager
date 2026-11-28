@@ -34,7 +34,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | `.github/workflows/web-sync-ci.yml` (desk-loop and Chrome steps run `if: ${{ !cancelled() }}`) | Integration owner (claude-opus-5-5), so the intermittent CaseProof browser failure no longer skips the required clinic desk loop | 2026-11-27T23:20:00Z | 2026-11-27 (pushed) |
 | `sync-backend/src/app.ts` | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-18 (request context and bounded failure codes), then BE-19 | 2026-11-28T00:00:00Z | 2026-11-28 (pushed with the BE-18/BE-19 series) |
 | `docs/web-sync/data-contract-v1.md`, `docs/web-sync/database-backup-restore-drill.md` (BE-21 paging and 045 recovery) and CaseProof-lane files `sync-backend/src/rehearsal/caseProofSyntheticStagingRehearsal.ts`, `sync-backend/tests/caseproofControlledPilotRehearsal.test.ts`, `scripts/web-sync-caseproof-synthetic-migration-upgrade.mjs` (only the additive `nextCursor` field and the 045 replay entry; checks made stricter, not weaker; Eddie informed through Tina) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-21 | 2026-11-28T01:40:00Z | 2026-11-28 (pushed with the BE-21 series) |
-| `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-13 (support reference on failures) | 2026-11-28T01:40:00Z | |
+| `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-13 (support reference on failures) | 2026-11-28T01:40:00Z | 2026-11-28 (pushed with WEB-13) |
 
 ## Migration numbers
 

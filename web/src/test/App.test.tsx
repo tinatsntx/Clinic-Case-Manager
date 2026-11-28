@@ -615,6 +615,27 @@ describe("Clinic Case Manager web app", () => {
     expect(await screen.findByText("Support details copied.")).toBeInTheDocument();
   });
 
+  it("shows the full bounded support details when the clipboard is unavailable", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("clipboard denied"));
+    const requestId = "abcdef12-3456-4789-abcd-ef1234567890";
+    const fictionalPatient = "Fictional Patient, F1234";
+    const client = createApiClient({ baseUrl: "https://synthetic.example", getSession: () => operatorSession, devAuthEnabled: true, authMode: "token" });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      failureCode: "unexpected_error",
+      error: fictionalPatient
+    }), { status: 500, headers: { "X-Request-Id": requestId } })));
+
+    render(<App apiClient={makeApi({ health: client.health })} initialSession={operatorSession} />);
+
+    await screen.findByText("Support reference: abcdef12");
+    await user.click(screen.getByRole("button", { name: "Copy support details" }));
+    expect(await screen.findByText("Could not copy support details. Read them out instead:")).toBeInTheDocument();
+    const details = document.querySelector(".support-reference-details");
+    expect(details?.textContent).toBe("Request ID: " + requestId + "\nFailure code: unexpected_error");
+    expect(document.body.textContent).not.toContain(fictionalPatient);
+  });
+
   it("keeps the desk refresh failure wording without a reference when no response arrives", async () => {
     const client = createApiClient({ baseUrl: "https://synthetic.example", getSession: () => operatorSession, devAuthEnabled: true, authMode: "token" });
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));

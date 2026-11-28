@@ -1871,14 +1871,16 @@ describe("App offline outbox", () => {
     await screen.findByText("CDL Dashboard");
     const { openOutbox } = await import("../offline/caseOutbox");
     const outbox = vi.mocked(openOutbox).mock.results.at(-1)!.value;
-    vi.mocked(outbox.listQueued).mockResolvedValueOnce([{ id: 1, envelope: queued, queuedAt: "2026-06-01T10:00:00.000Z" }]);
+    // Queue it in the mock store, not as a one-time listQueued reply: since WEB-09b the dashboard
+    // also lists the queue (rejected creates), and a slower runner let that read take the reply.
+    const queuedId = await outbox.enqueue(queued);
     await waitFor(() => expect(api.listCases).toHaveBeenCalled());
     const listCallsBefore = vi.mocked(api.listCases).mock.calls.length;
 
     await act(async () => { window.dispatchEvent(new Event("online")); });
 
     await screen.findByText(/^1 already on the server$/);
-    expect(outbox.remove).toHaveBeenCalledWith(1);
+    expect(outbox.remove).toHaveBeenCalledWith(queuedId);
     expect(screen.queryByText(/re-enter|queued case sent/)).not.toBeInTheDocument();
     await waitFor(() => expect(vi.mocked(api.listCases).mock.calls.length).toBeGreaterThan(listCallsBefore));
   });

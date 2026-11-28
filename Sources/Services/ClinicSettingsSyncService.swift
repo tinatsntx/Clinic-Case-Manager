@@ -139,6 +139,11 @@ final class ClinicSettingsCache: ObservableObject {
         if changed { state = next }
     }
 
+    func currentDeviceRecordStore() -> WebCDLDeviceRecordSyncStateStore? {
+        let store = currentStore()
+        return store.isCurrentClinicScope && store.clinicScope == scope ? store.deviceRecordStore : nil
+    }
+
     func manages(_ doctor: DoctorContact) -> Bool {
         state.hasContactAuthority && doctor.clinicAuthorityScope == scope && !doctor.isPendingClinicRemoval
     }
@@ -237,6 +242,9 @@ enum ClinicSettingsSyncService {
         clinic: ClinicSettingsCache = .shared, in context: ModelContext
     ) throws {
         if context.hasChanges { try context.save() }
+        let sidecar = doctor.clinicAuthorityScope == clinic.scope ? clinic.currentDeviceRecordStore() : nil
+        let stableId = doctor.id.uuidString.lowercased()
+        var resolvedEntry: WebCDLDeviceRecordSyncState.Entry?
         var orphanedPanColorName: String? = nil
         switch choice {
         case .useClinicValues:
@@ -244,6 +252,13 @@ enum ClinicSettingsSyncService {
             let item = try JSONDecoder().decode(ClinicDoctorContactItem.self, from: data)
             guard item.id == doctor.id, item.syncVersion == doctor.clinicAuthorityVersion,
                   doctor.clinicAuthorityFingerprint != nil else { throw WebCDLSyncError.invalidResponse }
+            let formatter = WebCDLDeviceRecordPushService.isoFormatter()
+            guard let fingerprint = WebCDLDeviceRecordPushService.projection(of: item.makeContact(), formatter: formatter)
+                .projectionFingerprint() else { throw WebCDLSyncError.invalidResponse }
+            resolvedEntry = .init(
+                serverSyncVersion: item.syncVersion,
+                acceptedBaseline: .init(syncVersion: item.syncVersion, fingerprint: fingerprint)
+            )
             item.apply(to: doctor)
             doctor.clinicReviewReason = nil
         case .removeFromPhone:
@@ -274,6 +289,12 @@ enum ClinicSettingsSyncService {
             throw error
         }
 
+        if let sidecar {
+            var state = try sidecar.load()
+            state[.doctorContact, stableId] = resolvedEntry
+            try sidecar.save(state)
+        }
+
         let lab = LabSettingsService.shared
         if let orphanedPanColorName, lab.panColor(forDoctorName: orphanedPanColorName) != nil {
             lab.setPanColor("", forDoctorName: orphanedPanColorName)
@@ -287,6 +308,9 @@ enum ClinicSettingsSyncService {
     ) async -> Bool {
         guard store.isCurrentClinicScope, runningScopes.insert(store.clinicScope).inserted else { return false }
         defer { runningScopes.remove(store.clinicScope) }
+        let sidecar = store.deviceRecordStore
+        guard WebCDLDeviceRecordSyncStateStore.beginOperation(scope: sidecar.sessionScope) else { return false }
+        defer { WebCDLDeviceRecordSyncStateStore.endOperation(scope: sidecar.sessionScope) }
         let generation = store.clinicGeneration
         try? store.updateClinicState { $0.lastAttemptAt = date }
 
@@ -312,11 +336,17 @@ enum ClinicSettingsSyncService {
 
         do {
             try checkScope(store, generation: generation)
-            let reconcile = ClinicDoctorContactReconciler(scope: store.clinicScope, in: context)
+            let reconcile = ClinicDoctorContactReconciler(scope: store.clinicScope, sidecar: sidecar, in: context)
             var progress = store.loadClinicState().contacts ?? ClinicContactProgress()
             // Early IP-06 holds did not retain the clinic values needed for offline review.
-            if progress.checkpoint != nil, try reconcile.hasHoldWithoutClinicValues() {
-                progress.checkpoint = nil
+            if progress.checkpoint != nil {
+                let requiresFullPull = try sidecar.load().entries(for: .doctorContact).values.contains {
+                    $0.needsFullPull != nil
+                }
+                let missingHeldValues = try reconcile.hasHoldWithoutClinicValues()
+                if requiresFullPull || missingHeldValues {
+                    progress.checkpoint = nil
+                }
             }
             // Continuation cursors depend on the earlier pages staged in memory.
             // After an interruption, restart from the last applied checkpoint.
@@ -429,10 +459,12 @@ enum ClinicSettingsSyncService {
 @MainActor
 private struct ClinicDoctorContactReconciler {
     let scope: String
+    let sidecar: WebCDLDeviceRecordSyncStateStore
     let context: ModelContext
 
-    init(scope: String, in context: ModelContext) {
+    init(scope: String, sidecar: WebCDLDeviceRecordSyncStateStore, in context: ModelContext) {
         self.scope = scope
+        self.sidecar = sidecar
         self.context = context
     }
 
@@ -465,6 +497,7 @@ private struct ClinicDoctorContactReconciler {
         if context.hasChanges { try context.save() }
         let existing = try context.fetch(FetchDescriptor<DoctorContact>())
         var contacts = Dictionary(existing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var deviceRecords = try sidecar.load()
         do {
             if let snapshot {
                 let seen = Set(snapshot.map(\.id))
@@ -499,12 +532,74 @@ private struct ClinicDoctorContactReconciler {
                 }
             }
             if snapshot == nil {
-                try linkPhoneContacts(contacts: contacts, settings: settings)
+                try linkPhoneContacts(contacts: &contacts, settings: settings)
             }
+            try setDeviceRecordBases(
+                contacts: contacts, completedSnapshot: snapshot != nil,
+                tombstoneVersions: progress.tombstoneVersions, state: &deviceRecords
+            )
             try context.save()
         } catch {
             context.rollback()
             throw error
+        }
+        try sidecar.save(deviceRecords)
+    }
+
+    private func setDeviceRecordBases(
+        contacts: [UUID: DoctorContact],
+        completedSnapshot: Bool,
+        tombstoneVersions: [UUID: Int],
+        state: inout WebCDLDeviceRecordSyncState
+    ) throws {
+        let formatter = WebCDLDeviceRecordPushService.isoFormatter()
+        let type = WebCDLDeviceRecordType.doctorContact
+        for (id, doctor) in contacts {
+            let stableId = id.uuidString.lowercased()
+            let prior = state[type, stableId]
+            if doctor.clinicAuthorityScope == scope, let values = doctor.clinicAuthorityValues,
+               let version = doctor.clinicAuthorityVersion, version > 0 {
+                let item = try JSONDecoder().decode(ClinicDoctorContactItem.self, from: values)
+                guard item.id == id, item.syncVersion == version else { throw WebCDLSyncError.invalidResponse }
+                let server = WebCDLDeviceRecordPushService.projection(of: item.makeContact(), formatter: formatter)
+                guard let fingerprint = server.projectionFingerprint() else { throw WebCDLSyncError.invalidResponse }
+                var entry = WebCDLDeviceRecordSyncState.Entry(
+                    serverSyncVersion: version,
+                    acceptedBaseline: .init(syncVersion: version, fingerprint: fingerprint)
+                )
+                if doctor.clinicReviewReason != nil {
+                    let local = WebCDLDeviceRecordPushService.projection(of: doctor, formatter: formatter)
+                    entry.acceptedBaseline = prior?.acceptedBaseline
+                    entry.needsReview = .init(
+                        code: .syncConflict,
+                        clientBaseSyncVersion: prior?.needsReview?.clientBaseSyncVersion ??
+                            prior?.acceptedBaseline?.syncVersion ?? prior?.serverSyncVersion ?? 0,
+                        conflictingFields: try server.differingFields(from: local, allowed: type.conflictFields)
+                    )
+                }
+                state[type, stableId] = entry
+            } else if doctor.clinicAuthorityScope == scope, doctor.isPendingClinicRemoval {
+                let version = tombstoneVersions[id] ?? (prior?.needsReview?.code == .backendDeleted ? prior?.serverSyncVersion : nil)
+                state[type, stableId] = .init(
+                    serverSyncVersion: version,
+                    acceptedBaseline: prior?.acceptedBaseline,
+                    needsReview: .init(
+                        code: version == nil ? .syncConflict : .backendDeleted,
+                        clientBaseSyncVersion: prior?.needsReview?.clientBaseSyncVersion ??
+                            prior?.acceptedBaseline?.syncVersion ?? prior?.serverSyncVersion ?? 0,
+                        conflictingFields: ["deletedAt"]
+                    )
+                )
+            } else if doctor.clinicAuthorityScope == nil, doctor.clinicKeptOnPhoneScope == nil,
+                      doctor.clinicReviewReason == nil, !completedSnapshot {
+                // Linking runs on the delta after the snapshot. Provision phone-only
+                // IDs only after that pass has considered clinic matches.
+                state[type, stableId] = WebCDLDeviceRecordPullService.absentEntry(prior)
+            }
+        }
+        // Retire old IDs after clean removals and automatic name links.
+        for key in state.entries(for: type).keys {
+            if let id = UUID(uuidString: key), contacts[id] == nil { state[type, key] = nil }
         }
     }
 
@@ -514,6 +609,7 @@ private struct ClinicDoctorContactReconciler {
         contacts: inout [UUID: DoctorContact],
         tombstones: inout [UUID: Int]
     ) throws {
+        guard item.syncVersion > 0 else { throw WebCDLSyncError.invalidResponse }
         let existing = contacts[item.id]
         if !authoritative {
             let knownVersion = existing?.clinicAuthorityScope == scope ? existing?.clinicAuthorityVersion : nil
@@ -564,7 +660,7 @@ private struct ClinicDoctorContactReconciler {
         return fingerprint(doctor) != baseline
     }
 
-    private func linkPhoneContacts(contacts: [UUID: DoctorContact], settings: ClinicSettingsValues?) throws {
+    private func linkPhoneContacts(contacts: inout [UUID: DoctorContact], settings: ClinicSettingsValues?) throws {
         let phone = Dictionary(grouping: contacts.values.filter {
             $0.clinicAuthorityScope == nil && $0.clinicKeptOnPhoneScope != scope
         }) {
@@ -611,6 +707,7 @@ private struct ClinicDoctorContactReconciler {
                 log.doctorID = remote.id
                 log.doctorName = remote.name
             }
+            contacts.removeValue(forKey: oldID)
             context.delete(local)
         }
     }

@@ -270,6 +270,7 @@ final class WebCDLSyncStateStore {
 
     func clear() {
         defaults.set(UUID().uuidString, forKey: "\(clinicScope).generation")
+        deviceRecordStore.clear()
         defaults.removeObject(forKey: clinicScope)
         setClinicCursor(nil)
         if defaults === UserDefaults.standard { ClinicSettingsCache.shared.reload() }

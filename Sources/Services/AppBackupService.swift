@@ -649,6 +649,7 @@ private struct BackupPayload: Codable {
         var id: UUID
         var firstName: String
         var lastName: String
+        var clinicDisplayKey: String?
         var last4: String
         var dateOfBirth: Date
         var phone: String?
@@ -662,6 +663,7 @@ private struct BackupPayload: Codable {
             id = model.id
             firstName = model.firstName
             lastName = model.lastName
+            clinicDisplayKey = model.clinicDisplayKey
             last4 = model.last4
             dateOfBirth = model.dateOfBirth
             phone = model.phone
@@ -686,6 +688,7 @@ private struct BackupPayload: Codable {
                 createdAt: createdAt,
                 updatedAt: updatedAt
             )
+            restored.clinicDisplayKey = clinicDisplayKey
             restored.risk = risk
             return restored
         }

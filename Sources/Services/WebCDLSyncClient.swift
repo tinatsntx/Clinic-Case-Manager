@@ -614,3 +614,41 @@ struct WebCDLSyncClient {
         }
     }
 }
+
+extension WebCDLSyncClient: WebCDLDeviceRecordPullClienting {
+    private struct PatientList: Decodable {
+        let patients: [WebCDLDeviceRecordPullRow<WebCDLPatientRecord>]
+    }
+
+    private struct TaskItemList: Decodable {
+        let taskItems: [WebCDLDeviceRecordPullRow<WebCDLTaskItemRecord>]
+    }
+
+    private struct OperationalAssetList: Decodable {
+        let operationalAssets: [WebCDLDeviceRecordPullRow<WebCDLOperationalAssetRecord>]
+    }
+
+    func fetchPatients() async throws -> [WebCDLDeviceRecordPullRow<WebCDLPatientRecord>]? {
+        try await fetchDeviceRecords("/v1/sync/patients", as: PatientList.self)?.patients
+    }
+
+    func fetchTaskItems() async throws -> [WebCDLDeviceRecordPullRow<WebCDLTaskItemRecord>]? {
+        try await fetchDeviceRecords("/v1/sync/task-items", as: TaskItemList.self)?.taskItems
+    }
+
+    func fetchOperationalAssets() async throws -> [WebCDLDeviceRecordPullRow<WebCDLOperationalAssetRecord>]? {
+        try await fetchDeviceRecords("/v1/sync/operational-assets", as: OperationalAssetList.self)?.operationalAssets
+    }
+
+    private func fetchDeviceRecords<List: Decodable>(_ path: String, as type: List.Type) async throws -> List? {
+        let request = try await buildAuthorizedRequest(path: path, method: "GET")
+        let (data, response) = try await data(for: request)
+        if response.statusCode == 404 { return nil }
+        try validateSuccess(response)
+        do {
+            return try WebCDLSyncCoding.makeDecoder().decode(type, from: data)
+        } catch {
+            throw WebCDLSyncError.invalidResponse
+        }
+    }
+}

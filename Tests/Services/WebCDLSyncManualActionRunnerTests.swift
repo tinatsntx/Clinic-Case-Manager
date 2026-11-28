@@ -19,6 +19,9 @@ final class WebCDLSyncManualActionRunnerTests: XCTestCase {
             (200, #"{"serverTime":"2026-01-01T00:00:00Z","accepted":[],"conflicts":[],"rejected":[]}"#),
             (404, "{}"), // Clinic settings are disabled.
             (404, "{}"), // Authoritative contacts are disabled.
+            (404, "{}"), // Patients are disabled.
+            (404, "{}"), // Tasks are disabled.
+            (404, "{}"), // Assets are disabled.
             (200, "{}"),
             (500, "{}")
         ])

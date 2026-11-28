@@ -167,9 +167,7 @@ struct WebCDLSyncManualActionRunner {
                     in: context,
                     localCasesAreCompleteSnapshot: true
                 )
-                if stateStore.clinicGeneration == clinicGeneration, let clinicClient = client as? WebCDLSyncClient {
-                    await ClinicSettingsSyncService.refresh(client: clinicClient, store: stateStore, in: context, at: now())
-                }
+                await refreshDeviceAndClinicRecords(client: client, store: stateStore, in: context, generation: clinicGeneration)
                 if summary.replayedFeed { return summary }
                 try await uploadDashboardSnapshotAfterSyncIfSupported(
                     in: context,
@@ -355,9 +353,7 @@ struct WebCDLSyncManualActionRunner {
                 now: now
             )
             let summary = try await workflow.applyPulledChanges(in: context)
-            if stateStore.clinicGeneration == clinicGeneration, let clinicClient = client as? WebCDLSyncClient {
-                await ClinicSettingsSyncService.refresh(client: clinicClient, store: stateStore, in: context, at: now())
-            }
+            await refreshDeviceAndClinicRecords(client: client, store: stateStore, in: context, generation: clinicGeneration)
             if summary.replayedFeed { return summary }
             try await uploadDashboardSnapshotAfterSyncIfSupported(
                 in: context,
@@ -368,6 +364,20 @@ struct WebCDLSyncManualActionRunner {
                 capturedAt: now()
             )
             return summary
+        }
+    }
+
+    private func refreshDeviceAndClinicRecords(
+        client: WebCDLSyncClienting,
+        store: WebCDLSyncStateStore,
+        in context: ModelContext,
+        generation: String?
+    ) async {
+        if store.clinicGeneration == generation, let clinicClient = client as? WebCDLSyncClient {
+            await ClinicSettingsSyncService.refresh(client: clinicClient, store: store, in: context, at: now())
+        }
+        if let pullClient = client as? WebCDLDeviceRecordPullClienting {
+            await WebCDLDeviceRecordPullService.refresh(client: pullClient, store: store, in: context, generation: generation)
         }
     }
 

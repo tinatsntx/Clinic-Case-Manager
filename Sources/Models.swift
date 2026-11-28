@@ -26,6 +26,7 @@ final class Patient: Identifiable {
     var firstName: String
     var lastName: String
     var last4: String = ""
+    var clinicDisplayKey: String?
     var dateOfBirth: Date
     var phone: String?
     var email: String?
@@ -64,6 +65,7 @@ final class Patient: Identifiable {
     }
 
     var displayLabel: String {
+        if let clinicDisplayKey { return clinicDisplayKey }
         let last = lastName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
         let initial = firstName.trimmingCharacters(in: .whitespacesAndNewlines).first.map { String($0).uppercased() } ?? ""
         let suffix = last4.trimmingCharacters(in: .whitespacesAndNewlines)

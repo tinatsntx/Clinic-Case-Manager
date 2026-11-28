@@ -1800,6 +1800,11 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertNil(anotherAccount.loadClinicState().contacts)
         XCTAssertNil(anotherBackend.loadClinicState().contacts)
         try anotherAccount.updateClinicState { $0.contacts = ClinicContactProgress(checkpoint: "other-checkpoint") }
+        var deviceRecords = WebCDLDeviceRecordSyncState()
+        deviceRecords[.taskItem, "00000000-0000-4000-8000-000000000001"] = .init(serverSyncVersion: 7)
+        for store in [stateStore, anotherAccount, anotherBackend] {
+            try store.deviceRecordStore.save(deviceRecords)
+        }
 
         defaults.set(Date(timeIntervalSince1970: 3), forKey: WebCDLSyncForegroundAutoRunner.lastEvaluationDefaultsKey)
         defaults.set(
@@ -1818,6 +1823,9 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertFalse(settings.backgroundUploadRetryEnabled)
         XCTAssertEqual(stateStore.load(), .empty)
         XCTAssertNil(stateStore.loadClinicState().contacts)
+        XCTAssertNil(defaults.data(forKey: stateStore.deviceRecordStore.sessionScope))
+        XCTAssertEqual(try anotherAccount.deviceRecordStore.load(), deviceRecords)
+        XCTAssertEqual(try anotherBackend.deviceRecordStore.load(), deviceRecords)
         XCTAssertNil(defaults.string(forKey: "\(stateStore.clinicScope).cursor"))
         XCTAssertEqual(anotherAccount.loadClinicState().contacts?.checkpoint, "other-checkpoint")
         XCTAssertEqual(WebCDLSyncForegroundAutoRunner.statusSnapshot(defaults: defaults).outcome, .none)

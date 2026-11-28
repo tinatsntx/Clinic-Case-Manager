@@ -1144,12 +1144,16 @@ enum WebCDLSyncCoding {
         return encoder
     }
 
+    static func parseDate(_ value: String) -> Date? {
+        fractionalFormatter.date(from: value) ?? standardFormatter.date(from: value)
+    }
+
     static func makeDecoder() -> JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
             let container = try decoder.singleValueContainer()
             let value = try container.decode(String.self)
-            if let date = fractionalFormatter.date(from: value) ?? standardFormatter.date(from: value) {
+            if let date = parseDate(value) {
                 return date
             }
             throw DecodingError.dataCorruptedError(

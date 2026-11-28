@@ -296,7 +296,7 @@ struct WebCDLPendingReviewBatchResponse: Decodable, Equatable {
 
 // MARK: - Patient batch models
 
-struct WebCDLPatientRecord: WebCDLDeviceRecordProjection, Equatable {
+struct WebCDLPatientRecord: WebCDLDeviceRecordProjection, Decodable, Equatable {
     var id: String
     var last4: String
     var riskLevel: String
@@ -383,7 +383,7 @@ typealias WebCDLPatientBatchResponse = WebCDLDeviceRecordBatchResponse
 
 // MARK: - TaskItem batch models
 
-struct WebCDLTaskItemRecord: WebCDLDeviceRecordProjection, Equatable {
+struct WebCDLTaskItemRecord: WebCDLDeviceRecordProjection, Decodable, Equatable {
     var id: String
     var patientId: String?
     var dueDate: String?
@@ -478,7 +478,7 @@ typealias WebCDLTaskItemBatchResponse = WebCDLDeviceRecordBatchResponse
 
 // MARK: - OperationalAsset batch models
 
-struct WebCDLOperationalAssetRecord: WebCDLDeviceRecordProjection, Equatable {
+struct WebCDLOperationalAssetRecord: WebCDLDeviceRecordProjection, Decodable, Equatable {
     var id: String
     var templateKey: String?
     var name: String
@@ -685,6 +685,30 @@ enum WebCDLDeviceRecordPushService {
 
     // MARK: Batch builders
 
+    static func projection(of contact: DoctorContact, formatter: ISO8601DateFormatter) -> WebCDLDoctorContactRecord {
+        let trimmedName = contact.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedEmail = contact.emailTo.trimmingCharacters(in: .whitespacesAndNewlines)
+        let idString = contact.id.uuidString.lowercased()
+        let trimmedEmailCC: String? = contact.emailCC.flatMap { raw in
+            let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.isEmpty ? nil : t
+        }
+        let trimmedTimezone: String? = contact.preferredTimezone.flatMap { raw in
+            let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.isEmpty ? nil : t
+        }
+        return WebCDLDoctorContactRecord(
+            id: idString,
+            doctorDisplayName: trimmedName,
+            emailTo: trimmedEmail,
+            emailCC: trimmedEmailCC,
+            sendDailyReport: contact.sendDailyReport,
+            preferredTimezone: trimmedTimezone,
+            createdAt: formatter.string(from: contact.createdAt),
+            updatedAt: formatter.string(from: contact.updatedAt)
+        )
+    }
+
     static func buildDoctorContactBatches(
         contacts: [DoctorContact],
         sourceDeviceId: String,
@@ -694,30 +718,9 @@ enum WebCDLDeviceRecordPushService {
         var seen: Set<String> = []
         let envelopes: [WebCDLDoctorContactEnvelope] = contacts.compactMap { contact in
             guard canPushContact(contact) else { return nil }
-            let trimmedName = contact.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            let trimmedEmail = contact.emailTo.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmedName.isEmpty, !trimmedEmail.isEmpty else {
-                return nil
-            }
-            let idString = contact.id.uuidString.lowercased()
-            let trimmedEmailCC: String? = contact.emailCC.flatMap { raw in
-                let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                return t.isEmpty ? nil : t
-            }
-            let trimmedTimezone: String? = contact.preferredTimezone.flatMap { raw in
-                let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                return t.isEmpty ? nil : t
-            }
-            let record = WebCDLDoctorContactRecord(
-                id: idString,
-                doctorDisplayName: trimmedName,
-                emailTo: trimmedEmail,
-                emailCC: trimmedEmailCC,
-                sendDailyReport: contact.sendDailyReport,
-                preferredTimezone: trimmedTimezone,
-                createdAt: formatter.string(from: contact.createdAt),
-                updatedAt: formatter.string(from: contact.updatedAt)
-            )
+            let record = projection(of: contact, formatter: formatter)
+            guard !record.doctorDisplayName.isEmpty, !record.emailTo.isEmpty else { return nil }
+            let idString = record.id
             guard seen.insert(idString).inserted,
                   let fingerprint = record.projectionFingerprint(),
                   let base = state.pushBase(for: .doctorContact, stableId: idString, fingerprint: fingerprint) else {
@@ -779,6 +782,21 @@ enum WebCDLDeviceRecordPushService {
         )
     }
 
+    static func projection(of patient: Patient, formatter: ISO8601DateFormatter) -> WebCDLPatientRecord {
+        let trimmedLast4 = patient.last4.trimmingCharacters(in: .whitespacesAndNewlines)
+        let idString = patient.id.uuidString.lowercased()
+        let displayKey = String(patient.displayLabel.prefix(120))
+        let trimmedDisplayKey = displayKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        return WebCDLPatientRecord(
+            id: idString,
+            last4: trimmedLast4,
+            riskLevel: patient.riskLevel.rawValue,
+            displayKey: trimmedDisplayKey,
+            createdAt: formatter.string(from: patient.createdAt),
+            updatedAt: formatter.string(from: patient.updatedAt)
+        )
+    }
+
     static func buildPatientBatches(
         patients: [Patient],
         sourceDeviceId: String,
@@ -787,24 +805,9 @@ enum WebCDLDeviceRecordPushService {
         let formatter = WebCDLDeviceRecordPushService.isoFormatter()
         var seen: Set<String> = []
         let envelopes: [WebCDLPatientEnvelope] = patients.compactMap { patient in
-            let trimmedLast4 = patient.last4.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmedLast4.isEmpty else {
-                return nil
-            }
-            let idString = patient.id.uuidString.lowercased()
-            let displayKey = String(patient.displayLabel.prefix(120))
-            let trimmedDisplayKey = displayKey.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmedDisplayKey.isEmpty else {
-                return nil
-            }
-            let record = WebCDLPatientRecord(
-                id: idString,
-                last4: trimmedLast4,
-                riskLevel: patient.riskLevel.rawValue,
-                displayKey: trimmedDisplayKey,
-                createdAt: formatter.string(from: patient.createdAt),
-                updatedAt: formatter.string(from: patient.updatedAt)
-            )
+            let record = projection(of: patient, formatter: formatter)
+            guard !record.last4.isEmpty, !record.displayKey.isEmpty else { return nil }
+            let idString = record.id
             guard seen.insert(idString).inserted,
                   let fingerprint = record.projectionFingerprint(),
                   let base = state.pushBase(for: .patient, stableId: idString, fingerprint: fingerprint) else {
@@ -840,6 +843,20 @@ enum WebCDLDeviceRecordPushService {
         return batches
     }
 
+    static func projection(of item: TaskItem, formatter: ISO8601DateFormatter) -> WebCDLTaskItemRecord {
+        let idString = item.id.uuidString.lowercased()
+        let patientIdString: String? = item.patientID.map { $0.uuidString.lowercased() }
+        let dueDateString: String? = item.dueDate.map { formatter.string(from: $0) }
+        return WebCDLTaskItemRecord(
+            id: idString,
+            patientId: patientIdString,
+            dueDate: dueDateString,
+            status: item.taskStatus.rawValue,
+            createdAt: formatter.string(from: item.createdAt),
+            updatedAt: formatter.string(from: item.updatedAt)
+        )
+    }
+
     static func buildTaskItemBatches(
         taskItems: [TaskItem],
         sourceDeviceId: String,
@@ -848,17 +865,8 @@ enum WebCDLDeviceRecordPushService {
         let formatter = WebCDLDeviceRecordPushService.isoFormatter()
         var seen: Set<String> = []
         let envelopes: [WebCDLTaskItemEnvelope] = taskItems.compactMap { item in
-            let idString = item.id.uuidString.lowercased()
-            let patientIdString: String? = item.patientID.map { $0.uuidString.lowercased() }
-            let dueDateString: String? = item.dueDate.map { formatter.string(from: $0) }
-            let record = WebCDLTaskItemRecord(
-                id: idString,
-                patientId: patientIdString,
-                dueDate: dueDateString,
-                status: item.taskStatus.rawValue,
-                createdAt: formatter.string(from: item.createdAt),
-                updatedAt: formatter.string(from: item.updatedAt)
-            )
+            let record = projection(of: item, formatter: formatter)
+            let idString = record.id
             guard seen.insert(idString).inserted,
                   let fingerprint = record.projectionFingerprint(),
                   let base = state.pushBase(for: .taskItem, stableId: idString, fingerprint: fingerprint) else {
@@ -894,6 +902,40 @@ enum WebCDLDeviceRecordPushService {
         return batches
     }
 
+    static func projection(of asset: OperationalAsset, formatter: ISO8601DateFormatter) -> WebCDLOperationalAssetRecord {
+        let trimmedName = asset.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let idString = asset.id.uuidString.lowercased()
+        let trimmedTemplateKey: String? = asset.templateKey.flatMap { raw in
+            let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            return t.isEmpty ? nil : t
+        }
+        return WebCDLOperationalAssetRecord(
+            id: idString,
+            templateKey: trimmedTemplateKey,
+            name: trimmedName,
+            categoryKey: asset.categoryKey,
+            statusKey: asset.statusKey,
+            manufacturer: asset.manufacturer,
+            modelName: asset.modelName,
+            serialNumber: asset.serialNumber,
+            assetTag: asset.assetTag,
+            location: asset.location,
+            systemURL: asset.systemURL,
+            vendorName: asset.vendorName,
+            installedAt: asset.installedAt.map { formatter.string(from: $0) },
+            calibrationDueAt: asset.calibrationDueAt.map { formatter.string(from: $0) },
+            preventiveMaintenanceDueAt: asset.preventiveMaintenanceDueAt.map { formatter.string(from: $0) },
+            serviceFollowUpAt: asset.serviceFollowUpAt.map { formatter.string(from: $0) },
+            warrantyExpiresAt: asset.warrantyExpiresAt.map { formatter.string(from: $0) },
+            licenseRenewsAt: asset.licenseRenewsAt.map { formatter.string(from: $0) },
+            recordReviewDueAt: asset.recordReviewDueAt.map { formatter.string(from: $0) },
+            serviceTicketReference: asset.serviceTicketReference,
+            repeatedIssueCount: asset.repeatedIssueCount,
+            createdAt: formatter.string(from: asset.createdAt),
+            updatedAt: formatter.string(from: asset.updatedAt)
+        )
+    }
+
     static func buildOperationalAssetBatches(
         assets: [OperationalAsset],
         sourceDeviceId: String,
@@ -902,40 +944,9 @@ enum WebCDLDeviceRecordPushService {
         let formatter = WebCDLDeviceRecordPushService.isoFormatter()
         var seen: Set<String> = []
         let envelopes: [WebCDLOperationalAssetEnvelope] = assets.compactMap { asset in
-            let trimmedName = asset.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmedName.isEmpty else {
-                return nil
-            }
-            let idString = asset.id.uuidString.lowercased()
-            let trimmedTemplateKey: String? = asset.templateKey.flatMap { raw in
-                let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                return t.isEmpty ? nil : t
-            }
-            let record = WebCDLOperationalAssetRecord(
-                id: idString,
-                templateKey: trimmedTemplateKey,
-                name: trimmedName,
-                categoryKey: asset.categoryKey,
-                statusKey: asset.statusKey,
-                manufacturer: asset.manufacturer,
-                modelName: asset.modelName,
-                serialNumber: asset.serialNumber,
-                assetTag: asset.assetTag,
-                location: asset.location,
-                systemURL: asset.systemURL,
-                vendorName: asset.vendorName,
-                installedAt: asset.installedAt.map { formatter.string(from: $0) },
-                calibrationDueAt: asset.calibrationDueAt.map { formatter.string(from: $0) },
-                preventiveMaintenanceDueAt: asset.preventiveMaintenanceDueAt.map { formatter.string(from: $0) },
-                serviceFollowUpAt: asset.serviceFollowUpAt.map { formatter.string(from: $0) },
-                warrantyExpiresAt: asset.warrantyExpiresAt.map { formatter.string(from: $0) },
-                licenseRenewsAt: asset.licenseRenewsAt.map { formatter.string(from: $0) },
-                recordReviewDueAt: asset.recordReviewDueAt.map { formatter.string(from: $0) },
-                serviceTicketReference: asset.serviceTicketReference,
-                repeatedIssueCount: asset.repeatedIssueCount,
-                createdAt: formatter.string(from: asset.createdAt),
-                updatedAt: formatter.string(from: asset.updatedAt)
-            )
+            let record = projection(of: asset, formatter: formatter)
+            guard !record.name.isEmpty else { return nil }
+            let idString = record.id
             guard seen.insert(idString).inserted,
                   let fingerprint = record.projectionFingerprint(),
                   let base = state.pushBase(for: .operationalAsset, stableId: idString, fingerprint: fingerprint) else {
@@ -973,7 +984,6 @@ enum WebCDLDeviceRecordPushService {
 
     // The runner can be recreated between syncs. Keep these guards for the app session.
     @MainActor private static var legacyScopes: Set<String> = []
-    @MainActor private static var activeScopes: Set<String> = []
 
     @MainActor
     static func push(
@@ -985,8 +995,8 @@ enum WebCDLDeviceRecordPushService {
     ) async throws {
         let scope = store.sessionScope
         guard canContinue(), !legacyScopes.contains(scope),
-              activeScopes.insert(scope).inserted else { return }
-        defer { activeScopes.remove(scope) }
+              WebCDLDeviceRecordSyncStateStore.beginOperation(scope: scope) else { return }
+        defer { WebCDLDeviceRecordSyncStateStore.endOperation(scope: scope) }
 
         let contacts = (try? context.fetch(FetchDescriptor<DoctorContact>())) ?? []
         let contactBatches = buildDoctorContactBatches(
@@ -1043,6 +1053,7 @@ enum WebCDLDeviceRecordPushService {
             do {
                 response = try await post(batch)
             } catch {
+                guard canContinue() else { return false }
                 // A partial batch may have committed before the 5xx or before the reply was lost.
                 switch error as? WebCDLSyncError {
                 case .serverUnavailable?, .invalidResponse?, .networkUnavailable?, nil:
@@ -1052,6 +1063,7 @@ enum WebCDLDeviceRecordPushService {
                     return true
                 }
             }
+            guard canContinue() else { return false }
             if response.routeUnavailable { return true }
             guard let accepted = response.accepted else {
                 legacyScopes.insert(store.sessionScope)
@@ -1158,7 +1170,7 @@ enum WebCDLDeviceRecordPushService {
         return "network error"
     }
 
-    private static func isoFormatter() -> ISO8601DateFormatter {
+    static func isoFormatter() -> ISO8601DateFormatter {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter

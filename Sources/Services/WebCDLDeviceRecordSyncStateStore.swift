@@ -46,6 +46,8 @@ struct WebCDLDeviceRecordSyncState: Codable, Equatable {
         var acceptedBaseline: Baseline?
         var needsReview: Conflict?
         var needsFullPull: PullReason?
+        var reviewedServerFingerprint: String?
+        var reviewedLocalFingerprint: String?
     }
 
     private var records: [String: [String: Entry]] = [:]
@@ -71,6 +73,14 @@ struct WebCDLDeviceRecordSyncState: Codable, Equatable {
 }
 
 final class WebCDLDeviceRecordSyncStateStore {
+    @MainActor private static var activeScopes: Set<String> = []
+
+    @MainActor
+    static func beginOperation(scope: String) -> Bool { activeScopes.insert(scope).inserted }
+
+    @MainActor
+    static func endOperation(scope: String) { activeScopes.remove(scope) }
+
     private let defaults: UserDefaults
     private let key: String
 
@@ -94,6 +104,8 @@ final class WebCDLDeviceRecordSyncStateStore {
         self.defaults = defaults
         key = "\(caseStateKey).deviceRecords.v1"
     }
+
+    func clear() { defaults.removeObject(forKey: key) }
 
     func load() throws -> WebCDLDeviceRecordSyncState {
         guard let data = defaults.data(forKey: key) else { return WebCDLDeviceRecordSyncState() }

@@ -277,6 +277,13 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         XCTAssertEqual(held.clinicReviewReason, "Local changes need review")
         XCTAssertTrue(clinic.canUseClinicValues(held))
 
+        let sidecar = fixture.store.deviceRecordStore
+        let entry = try XCTUnwrap(sidecar.load()[.doctorContact, alpha.uuidString])
+        XCTAssertEqual(entry.serverSyncVersion, 2)
+        XCTAssertNil(entry.acceptedBaseline)
+        XCTAssertEqual(entry.needsReview?.conflictingFields, ["doctorDisplayName", "emailCC", "emailTo"])
+        XCTAssertEqual(queries(http), [nil, "since=0", "since=snapshot"])
+
         try ClinicSettingsSyncService.resolveContactReview(.useClinicValues, for: held, clinic: clinic, in: offlineContext)
 
         XCTAssertEqual(held.name, "Synthetic Alpha Updated")
@@ -286,6 +293,12 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         XCTAssertEqual(held.clinicAuthorityFingerprint, fingerprint)
         XCTAssertNil(held.clinicReviewReason)
         XCTAssertFalse(clinic.canUseClinicValues(held))
+        let resolved = try XCTUnwrap(sidecar.load()[.doctorContact, alpha.uuidString])
+        XCTAssertNil(resolved.needsReview)
+        XCTAssertEqual(resolved.acceptedBaseline?.syncVersion, 2)
+        XCTAssertTrue(WebCDLDeviceRecordPushService.buildDoctorContactBatches(
+            contacts: [held], sourceDeviceId: "synthetic-phone", state: try sidecar.load()
+        ).isEmpty)
     }
 
     func testHeldContactConvergesOnEmptyDeltaAfterLocalValuesMatch() async throws {
@@ -310,6 +323,33 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         XCTAssertNil(legacy.clinicReviewReason)
         XCTAssertEqual(legacy.clinicAuthorityVersion, 1)
         XCTAssertEqual(queries(http), [nil, "since=0", "since=snapshot", "since=delta"])
+    }
+
+    func testContactFullPullUsesExistingFeedAnd404PreservesHold() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let sidecar = fixture.store.deviceRecordStore
+        let server = item(alpha, name: "Synthetic Alpha", version: 3)
+        let http = FakeWebCDLSyncHTTPClient(responses: [
+            (404, "{}"), page("snapshot", items: [server]), page("delta"),
+            (404, "{}"), (404, "{}"),
+            (404, "{}"), page("snapshot-after-hold", items: [server]), page("delta-after-hold")
+        ])
+        await fixture.refresh(http)
+        var state = try sidecar.load()
+        var entry = try XCTUnwrap(state[.doctorContact, alpha.uuidString])
+        XCTAssertEqual(entry.acceptedBaseline?.syncVersion, 3)
+        entry.needsFullPull = .unconfirmedBatch
+        state[.doctorContact, alpha.uuidString] = entry
+        try sidecar.save(state)
+
+        await fixture.refresh(http)
+        XCTAssertEqual(try sidecar.load(), state)
+
+        await fixture.refresh(http)
+        XCTAssertNil(try sidecar.load()[.doctorContact, alpha.uuidString]?.needsFullPull)
+        XCTAssertEqual(try sidecar.load()[.doctorContact, alpha.uuidString]?.acceptedBaseline?.syncVersion, 3)
+        XCTAssertEqual(queries(http), [nil, "since=snapshot", nil, nil, "since=snapshot-after-hold"])
     }
 
     func testRemovedContactsCannotDispatchOrMapColorAndCanBeResolved() async throws {

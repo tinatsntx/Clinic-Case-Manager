@@ -42,6 +42,7 @@ final class AppBackupServiceTests: XCTestCase {
         let sourceContainer = try makeContainer()
         let sourceContext = ModelContext(sourceContainer)
         let patient = Patient(firstName: "A", lastName: "BAKER", last4: "5678")
+        patient.clinicDisplayKey = "FIXTURE F 5678"
         sourceContext.insert(patient)
         try sourceContext.save()
 
@@ -58,6 +59,7 @@ final class AppBackupServiceTests: XCTestCase {
         let restoredPatients = try restoreContext.fetch(FetchDescriptor<Patient>())
         XCTAssertEqual(restoredPatients.count, 1)
         XCTAssertEqual(restoredPatients.first?.lastName, "BAKER")
+        XCTAssertEqual(restoredPatients.first?.displayLabel, "FIXTURE F 5678")
     }
 
     func testRestoreBackupRejectsPackageWithoutMetadata() throws {

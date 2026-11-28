@@ -591,7 +591,14 @@ export function PatientsPage({
       await onRefreshPatients();
     } catch (err) {
       if (!ownsScope()) return;
-      setErrorMsg(staffFailure("Delete failed. Check your role and backend connection.", err));
+      const conflict = deviceWriteConflict(err);
+      if (err instanceof ApiError && err.status === 404 && conflict?.deleted) {
+        setDeleteTarget(null);
+        if (editBase?.sync.stableId === deleteTarget.sync.stableId) setEditConflict(conflict);
+        else setErrorMsg("This patient was already deleted elsewhere.");
+      } else {
+        setErrorMsg(staffFailure("Delete failed. Check your role and backend connection.", err));
+      }
     } finally {
       if (ownsScope()) setSaving(false);
     }
@@ -791,7 +798,7 @@ export function PatientsPage({
                 setErrorMsg(null);
               }}
             >
-              Cancel
+              {editConflict?.deleted ? "Discard edit" : "Cancel"}
             </button>
             <button
               className="primary-button"

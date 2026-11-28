@@ -8,7 +8,7 @@
  *     from queue, count as already sent (an earlier replay, another tab or a
  *     create that committed after its timeout already delivered it)
  *   - Any other create 409 → remove from queue, count as conflict (user must re-enter)
- *   - Non-retryable update 4xx → keep the edit for the operator to resolve and continue
+ *   - Other non-retryable 4xx → keep the entry for the operator to resolve and continue
  *   - Network/fetch error, or no response within the create timeout → stop and
  *     keep remainder in queue
  *   - Removal or final count failure → throw OutboxReplayStorageError with the
@@ -25,6 +25,7 @@ export interface ReplayCounts {
   updateConflicts?: number;
   deletedUpdates?: number;
   rejectedUpdates?: number;
+  rejectedCreates?: number;
 }
 
 export interface ReplayResult extends ReplayCounts {
@@ -52,12 +53,13 @@ export class OutboxReplayStorageError extends Error {
 }
 
 /** Banner text for a finished replay; empty when nothing was processed. */
-export function replaySummary({ sent, alreadySent, conflicts, rejectedUpdates = 0 }: ReplayCounts): string {
+export function replaySummary({ sent, alreadySent, conflicts, rejectedUpdates = 0, rejectedCreates = 0 }: ReplayCounts): string {
   const parts: string[] = [];
   if (sent > 0) parts.push(`${sent} queued case${sent === 1 ? "" : "s"} sent`);
   if (alreadySent > 0) parts.push(`${alreadySent} already on the server`);
   if (conflicts > 0) parts.push(`${conflicts} conflict${conflicts === 1 ? "" : "s"} (re-enter)`);
   if (rejectedUpdates > 0) parts.push(`Server did not accept ${rejectedUpdates} queued edit${rejectedUpdates === 1 ? "" : "s"}`);
+  if (rejectedCreates > 0) parts.push(`Server did not accept ${rejectedCreates} queued new case${rejectedCreates === 1 ? "" : "s"}`);
   return parts.join("; ");
 }
 
@@ -172,19 +174,18 @@ async function replayOnce(
 
   for (const item of items) {
     if (!isCurrent()) return stopped();
-    if (item.id === undefined || (item.kind === "update" && item.status !== "pending")) continue;
+    if (item.id === undefined || (item.kind === "update" ? item.status !== "pending" : item.status === "rejected")) continue;
     let outcome: keyof ReplayCounts = "sent";
     try {
       await writeWithTimeout(apiClient, item, ownerSignal);
     } catch (err) {
       if (item.kind === "update" && err instanceof ApiError && (err.status === 409 || err.status === 404)) {
         outcome = err.status === 409 ? "updateConflicts" : "deletedUpdates";
-      } else if (item.kind === "update" && err instanceof ApiError && err.status >= 400 && err.status < 500 &&
-        err.status !== 401 && err.status !== 408 && err.status !== 429) {
-        // 401 (a replaced or expired credential) and 408 are not the server judging the edit.
-        outcome = "rejectedUpdates";
       } else if (item.kind !== "update" && err instanceof ApiError && err.status === 409) {
         outcome = serverHoldsCase(err, item.envelope.sync.stableId) ? "alreadySent" : "conflicts";
+      } else if (err instanceof ApiError && err.status >= 400 && err.status < 500 &&
+        err.status !== 401 && err.status !== 408 && err.status !== 429) {
+        outcome = item.kind === "update" ? "rejectedUpdates" : "rejectedCreates";
       } else {
         // Keep the remainder. Only transient failures schedule a timed retry.
         retryableFailure = !(err instanceof ApiError) || err.status === 408 || err.status === 429 || err.status >= 500;
@@ -202,6 +203,8 @@ async function replayOnce(
           counts.sent++;
           if (await outbox.changeUpdate(item, "remove")) leftQueued--;
         }
+      } else if (outcome === "rejectedCreates") {
+        if (await outbox.changeCreate(item.id, "rejected")) counts.rejectedCreates = (counts.rejectedCreates ?? 0) + 1;
       } else {
         counts[outcome] = (counts[outcome] ?? 0) + 1;
         await outbox.remove(item.id);
@@ -210,7 +213,8 @@ async function replayOnce(
     } catch (error) {
       throw new OutboxReplayStorageError(
         { ...counts }, { cause: error },
-        item.kind === "update" ? "A queued edit could not be updated in offline storage." : undefined
+        item.kind === "update" ? "A queued edit could not be updated in offline storage."
+          : outcome === "rejectedCreates" ? "A queued new case could not be updated in offline storage." : undefined
       );
     }
   }

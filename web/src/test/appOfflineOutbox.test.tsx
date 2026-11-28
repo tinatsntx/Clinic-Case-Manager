@@ -33,6 +33,7 @@ vi.mock("../offline/caseOutbox", () => {
     enqueueUpdate: vi.fn(),
     listUpdates: vi.fn().mockResolvedValue([]),
     changeUpdate: vi.fn(),
+    changeCreate: vi.fn(),
     enqueue: vi.fn().mockImplementation(async (envelope: CDLCaseSyncEnvelope) => {
       const id = nextId++;
       queuedItems.push({ id, envelope, queuedAt: new Date().toISOString() });
@@ -269,6 +270,7 @@ async function routeSecondOperatorOutbox(count: () => Promise<number> = async ()
     enqueueUpdate: vi.fn(),
     listUpdates: vi.fn().mockResolvedValue([]),
     changeUpdate: vi.fn(),
+    changeCreate: vi.fn(),
     enqueue: vi.fn().mockResolvedValue(1),
     listQueued: vi.fn().mockResolvedValue([]),
     remove: vi.fn().mockResolvedValue(undefined),
@@ -1291,7 +1293,7 @@ describe("App offline outbox", () => {
     expect(api.createCase).toHaveBeenCalledTimes(1);
   });
 
-  describe("queued edits to existing cases", () => {
+  describe("durable case outbox", () => {
     const id = syntheticCase.record.id;
     const editPath = `/cases/${id}/edit`;
     const detailPath = `/cases/${id}`;
@@ -1323,6 +1325,46 @@ describe("App offline outbox", () => {
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await screen.findByText("Saved on this computer, will sync when online");
     }
+
+    it("continues replay after a rejected create and keeps it counted after reload until discarded", async () => {
+      const queued = separateCase("00000000-0000-4000-8000-00000000a506");
+      await outbox.enqueue(queued);
+      await outbox.enqueue(separateCase("00000000-0000-4000-8000-00000000a507"));
+      const createCase = vi.fn().mockRejectedValueOnce(new ApiError(422, null)).mockResolvedValue(syntheticCase);
+      const api = makeApi({ createCase });
+      const first = render(<App apiClient={api} initialSession={operatorSession} />);
+      await screen.findByText(/1 queued case sent; Server did not accept 1 queued new case/);
+      expect(await screen.findByRole("region", { name: "Rejected new case" })).toHaveTextContent(queued.record.patientIdentifier);
+      expect(await outbox.listQueued()).toMatchObject([{ status: "rejected", envelope: queued }]);
+      first.unmount();
+
+      render(<App apiClient={api} initialSession={operatorSession} />);
+      const notice = await screen.findByRole("region", { name: "Rejected new case" });
+      expect(await screen.findByText("1 queued offline")).toBeInTheDocument();
+      expect(within(notice).queryByRole("button", { name: "Reload latest" })).toBeNull();
+      await userEvent.click(within(notice).getByRole("button", { name: "Discard" }));
+      await waitFor(() => expect(notice).not.toBeInTheDocument());
+      expect(await outbox.count()).toBe(0);
+      expect(createCase).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([401, 408, 429])("keeps a %s create pending and sends it when replay resumes", async (status) => {
+      await outbox.enqueue(syntheticCase);
+      const pending = await outbox.listQueued();
+      const createCase = vi.fn().mockRejectedValueOnce(new ApiError(status, null)).mockResolvedValue(syntheticCase);
+      render(<App apiClient={makeApi({ createCase })} initialSession={operatorSession} />);
+      await waitFor(() => expect(createCase).toHaveBeenCalledOnce());
+      expect(await outbox.listQueued()).toEqual(pending);
+      expect(screen.queryByRole("region", { name: "Rejected new case" })).toBeNull();
+      if (status === 401) {
+        await screen.findByText("Your session is no longer authorized. Sign in again.");
+        await userEvent.click(screen.getByRole("button", { name: "Enter dashboard" }));
+      } else {
+        await act(async () => { window.dispatchEvent(new Event("online")); });
+      }
+      await screen.findByText("1 queued case sent");
+      expect(await outbox.count()).toBe(0);
+    });
 
     it("clears the draft, restores the saved values after an offline reload, and replays the original base", async () => {
       vi.stubGlobal("navigator", { ...navigator, onLine: false });

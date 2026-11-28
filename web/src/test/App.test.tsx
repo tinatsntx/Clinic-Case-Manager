@@ -13733,13 +13733,17 @@ describe("Clinic Case Manager web app", () => {
     expect(updatePatient.mock.calls[1][1].sync.baseSyncVersion).toBe(3);
   });
 
-  it("reports a deleted patient conflict and retains the non-admin's attempted fields", async () => {
+  it.each([409, 404, "not_found"] as const)("handles a deleted or unavailable patient write (%s)", async (outcome) => {
     const original = syntheticPatientsForTests[0];
     const deleted = { ...original, sync: { ...original.sync, syncVersion: 3, deletedAt: original.sync.updatedAt } };
     const listPatients = vi.fn().mockResolvedValue([original]);
-    const updatePatient = vi.fn().mockRejectedValue(new ApiError(409, {
+    const client = createApiClient({
+      baseUrl: "https://synthetic.example", getSession: () => operatorSession, devAuthEnabled: true, authMode: "token"
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(outcome === 409 ? {
       code: "sync_conflict", serverSyncVersion: 3, serverRecord: deleted
-    }));
+    } : { error: outcome === 404 ? "record_deleted" : outcome }, { status: outcome === 409 ? 409 : 404 })));
+    const { updatePatient } = client;
     render(<App apiClient={makeApi({ listPatients, updatePatient })} initialSession={operatorSession} />);
     await screen.findByText("CDL Dashboard");
     await userEvent.click(within(screen.getByRole("navigation", { name: "Primary" })).getByRole("button", { name: "Patients" }));
@@ -13748,6 +13752,12 @@ describe("Clinic Case Manager web app", () => {
     const risk = within(form).getByLabelText("Risk Level");
     await userEvent.selectOptions(risk, "high");
     await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    if (outcome === "not_found") {
+      expect(await screen.findByText("Patient sync is not enabled on this backend.")).toBeInTheDocument();
+      expect(risk).toHaveValue("high");
+      expect(within(form).queryByRole("button", { name: "Discard edit" })).toBeNull();
+      return;
+    }
     expect(await within(form).findByText(/patient was deleted/)).toBeInTheDocument();
     expect(risk).toHaveValue("high");
     expect(within(form).queryByRole("button", { name: /Restore/ })).toBeNull();
@@ -13755,6 +13765,8 @@ describe("Clinic Case Manager web app", () => {
     await userEvent.click(within(form).getByRole("button", { name: "Reload latest" }));
     await waitFor(() => expect(within(form).getByRole("button", { name: "Reload latest" })).toBeEnabled());
     expect(risk).toHaveValue("high");
+    await userEvent.click(within(form).getByRole("button", { name: "Discard edit" }));
+    expect(form).not.toBeInTheDocument();
   });
 
   it("shows not-enabled hint when createPatient returns null", async () => {
@@ -13908,10 +13920,13 @@ describe("Clinic Case Manager web app", () => {
     expect(updateTaskItem.mock.calls[1][1].sync.baseSyncVersion).toBe(4);
   });
 
-  it("keeps the attempted task status when the record is deleted", async () => {
-    const updateTaskItem = vi.fn().mockRejectedValue(new ApiError(409, {
-      code: "backend_deleted", serverSyncVersion: 4
-    }));
+  it.each([409, 404, "not_found"] as const)("handles a deleted or unavailable task write (%s)", async (outcome) => {
+    const { updateTaskItem } = createApiClient({
+      baseUrl: "https://synthetic.example", getSession: () => operatorSession, devAuthEnabled: true, authMode: "token"
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(outcome === 409
+      ? { code: "backend_deleted", serverSyncVersion: 4 }
+      : { error: outcome === 404 ? "record_deleted" : outcome }, { status: outcome === 409 ? 409 : 404 })));
     const listTaskItems = vi.fn().mockResolvedValue(syntheticTasksForTests);
     window.history.replaceState({}, "", "/tasks");
     render(<App apiClient={makeApi({
@@ -13919,12 +13934,40 @@ describe("Clinic Case Manager web app", () => {
     })} initialSession={operatorSession} />);
     const status = await screen.findByLabelText(/Status for SYNTHETIC, P5001 task/i);
     await userEvent.selectOptions(status, "completed");
+    if (outcome === "not_found") {
+      expect(await screen.findByText("Task sync is not enabled on this backend.")).toBeInTheDocument();
+      expect(status).toHaveValue(syntheticTasksForTests[0].record.status);
+      expect(screen.queryByText(/task was deleted/)).toBeNull();
+      return;
+    }
     expect(await screen.findByText(/task was deleted/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Restore/ })).toBeNull();
     listTaskItems.mockResolvedValue([]);
     await userEvent.click(screen.getByRole("button", { name: "Reload latest" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Reload latest" })).toBeEnabled());
     expect(status).toHaveValue("completed");
+    await userEvent.click(screen.getByRole("button", { name: "Discard edit" }));
+    expect(status).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["patient", "Patients", "Delete SYNTHETIC, P5001"],
+    ["task", "Tasks", "Delete task for SYNTHETIC, P5001"]
+  ] as const)("recognizes a %s already deleted elsewhere when confirming a delete", async (record, page, button) => {
+    const { deletePatient, deleteTaskItem } = createApiClient({
+      baseUrl: "https://synthetic.example", getSession: () => adminSession, devAuthEnabled: true, authMode: "token"
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "record_deleted" }, { status: 404 })));
+    render(<App apiClient={makeApi({
+      listPatients: vi.fn().mockResolvedValue(syntheticPatientsForTests),
+      listTaskItems: vi.fn().mockResolvedValue(syntheticTasksForTests),
+      deletePatient, deleteTaskItem
+    })} initialSession={adminSession} />);
+    await userEvent.click(within(await screen.findByRole("navigation", { name: "Primary" })).getByRole("button", { name: page }));
+    await userEvent.click(await screen.findByRole("button", { name: button }));
+    await userEvent.click(screen.getByRole("button", { name: "Confirm Delete" }));
+    expect(await screen.findByText(`This ${record} was already deleted elsewhere.`)).toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
   describe("staff doctor links", () => {

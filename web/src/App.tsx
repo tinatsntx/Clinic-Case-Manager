@@ -16,7 +16,7 @@ import type {
   DoctorCaseTransferResult
 } from "./components/DoctorCaseTransferDialog";
 import { webConfig } from "./config";
-import { openLegacyOutbox, openOutbox, type QueuedUpdate } from "./offline/caseOutbox";
+import { openLegacyOutbox, openOutbox, type QueuedCreate, type QueuedUpdate } from "./offline/caseOutbox";
 import { createCaseQueueChanges } from "./offline/caseQueueChanges";
 import { inspectLegacyOutbox, moveLegacyCases, readCaseQueue, withCaseQueueLock } from "./offline/legacyCaseOutbox";
 import { outboxScopeKey } from "./offline/outboxScope";
@@ -470,6 +470,7 @@ function ClinicAppContent({
   }, [apiClient, ownsScope, readHealth, writesPaused]);
   const [loadedCase, setSelectedCase] = useState<CDLCaseSyncEnvelope | null>(null);
   const [queuedUpdates, setQueuedUpdates] = useState<QueuedUpdate[]>([]);
+  const [rejectedCreates, setRejectedCreates] = useState<Array<QueuedCreate & { id: number }>>([]);
   const wakeCaseQueue = useRef<(immediate: boolean) => void>(() => {});
   const caseRouteId = route.name === "detail" || route.name === "edit" ? route.id : null;
   const queuedEdit = canEdit ? queuedUpdates.find((item) => item.caseId === caseRouteId) : undefined;
@@ -943,9 +944,11 @@ function ClinicAppContent({
         else setOutboxMessage((message) => message ?? "Offline saving is unavailable in this browser.");
       });
       if (canEdit) {
-        void outbox.listUpdates().then((items) => {
+        void outbox.listQueued().then((items) => {
           if (!isCurrent()) return;
-          setQueuedUpdates(items);
+          setQueuedUpdates(items.filter((item): item is QueuedUpdate => item.kind === "update"));
+          setRejectedCreates(items.filter((item): item is QueuedCreate & { id: number } =>
+            item.kind !== "update" && item.id !== undefined && item.status === "rejected"));
         }).catch(() => {});
       }
     };
@@ -1005,11 +1008,10 @@ function ClinicAppContent({
           retryableFailure = result.retryableFailure === true;
           pausedRetry = result.writesPaused === true;
           if (!retryableFailure) retryAttempt = 0;
-          if (result.sent || result.alreadySent || result.conflicts || result.updateConflicts || result.deletedUpdates || result.rejectedUpdates) {
-            const message = replaySummary(result);
-            if (message) setOutboxMessage(message);
-            shouldRefresh = true;
-          }
+          const message = replaySummary(result);
+          if (message) setOutboxMessage(message);
+          shouldRefresh = Boolean(result.sent || result.alreadySent || result.conflicts ||
+            result.updateConflicts || result.deletedUpdates || result.rejectedUpdates);
         });
         if (owns()) setQueueLockUnavailable(!locked);
       } catch (err) {
@@ -1350,14 +1352,14 @@ function ClinicAppContent({
     void draftStore.discard(caseDraftKey(route.name === "edit" ? payload.record.id : undefined), payload.record.id);
   }
 
-  function canChangeQueuedEdit() {
+  function canChangeCaseQueue() {
     const current = getSession();
     return ownsScope() && current?.backendVerified === true && clinicScopeKey(current, authMode) === scopeKey &&
       roleAllows(current.role, "operator") && !isSessionExpired(current);
   }
 
   async function queueEdit(payload: CDLCaseSyncEnvelope, expectedRevision: string | null, immediate: boolean) {
-    if (!canChangeQueuedEdit()) {
+    if (!canChangeCaseQueue()) {
       if (ownsScope()) setError("Offline editing requires case capture permission.");
       return false;
     }
@@ -1382,7 +1384,7 @@ function ClinicAppContent({
   }
 
   async function changeQueuedEdit(item: QueuedUpdate, action: "remove" | "deleted" | "restore" | number) {
-    if (!canChangeQueuedEdit()) return false;
+    if (!canChangeCaseQueue()) return false;
     const changed = await outbox.changeUpdate(item, action);
     outboxChanges.publish(scopeKey);
     if (!ownsScope()) return changed;
@@ -1393,6 +1395,16 @@ function ClinicAppContent({
       else if (routeRef.current.name === "detail") void refresh();
     }
     return changed;
+  }
+
+  async function discardRejectedCreate(id: number) {
+    if (!canChangeCaseQueue()) return;
+    try {
+      await outbox.changeCreate(id, "discard");
+      outboxChanges.publish(scopeKey);
+    } catch {
+      if (ownsScope()) setError("The queued new case could not be discarded. It is still saved on this computer.");
+    }
   }
 
   async function saveCase(payload: CDLCaseSyncEnvelope, expectedRevision: string | null = null) {
@@ -2084,6 +2096,15 @@ function ClinicAppContent({
         </div>
       ) : null}
       <ClinicSessionOwnership.Provider value={ownsScope}>
+        {canEdit && (route.name === "dashboard" || route.name === "cases") ? rejectedCreates.map((item) => (
+          <section key={item.id} className="queued-case-edit" aria-label="Rejected new case">
+            <p role="status">
+              <strong>{item.envelope.record.patientIdentifier}</strong>{" "}
+              The server did not accept this queued new case. It is still saved on this computer.
+            </p>
+            <button type="button" onClick={() => void discardRejectedCreate(item.id)}>Discard</button>
+          </section>
+        )) : null}
         {canEdit && (route.name === "dashboard" || route.name === "cases" || caseRouteId) ? queuedUpdates
           .filter((item) => !caseRouteId || item.caseId === caseRouteId)
           .map((item) => (

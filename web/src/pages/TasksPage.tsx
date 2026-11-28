@@ -249,7 +249,12 @@ export function TasksPage({
       await onRefreshTaskItems();
     } catch (err) {
       if (!ownsScope()) return;
-      setErrorMsg(staffFailure("Delete failed. Check your role and backend connection.", err));
+      if (err instanceof ApiError && err.status === 404 && deviceWriteConflict(err)?.deleted) {
+        setDeleteTarget(null);
+        setErrorMsg("This task was already deleted elsewhere.");
+      } else {
+        setErrorMsg(staffFailure("Delete failed. Check your role and backend connection.", err));
+      }
     } finally {
       if (ownsScope()) setSaving(false);
     }
@@ -460,6 +465,7 @@ export function TasksPage({
                                   record="task" conflict={draft.conflict} busy={saving}
                                   onReload={() => void reloadTask(id, draft)}
                                   onKeepEditing={() => document.getElementById("task-status-" + id)?.focus()}
+                                  onDiscard={() => clearStatusDraft(id)}
                                 />
                               ) : null}
                             </td>

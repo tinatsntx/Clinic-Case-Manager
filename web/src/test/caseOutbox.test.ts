@@ -251,6 +251,41 @@ describe("caseOutbox – in-memory shim path", () => {
     expect(updateCase).toHaveBeenCalledOnce();
   });
 
+  it.each([400, 403, 404, 422])("retains a rejected create after %s, sends later work and discards only the rejected create", async (status) => {
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = openOutbox("create-held");
+    const id = await outbox.enqueue(syntheticEnvelope);
+    const later = await outbox.enqueue(syntheticEnvelope);
+    expect(await outbox.changeCreate(later, "discard")).toBe(false);
+    const createCase = vi.fn().mockRejectedValueOnce(new ApiError(status, null)).mockResolvedValue(syntheticEnvelope);
+    const api = { createCase } as unknown as ApiClient;
+
+    expect(await replayQueued(api, outbox)).toEqual({ sent: 1, alreadySent: 0, conflicts: 0, rejectedCreates: 1, remaining: 1 });
+    const reopened = openOutbox("create-held");
+    expect(await reopened.listQueued()).toMatchObject([{ id, status: "rejected", envelope: syntheticEnvelope }]);
+    expect(await replayQueued(api, reopened)).toMatchObject({ sent: 0, remaining: 1 });
+    expect(createCase).toHaveBeenCalledTimes(2);
+    expect(await reopened.changeCreate(id, "discard")).toBe(true);
+    expect(await reopened.count()).toBe(0);
+  });
+
+  it.each([401, 408, 429])("keeps a %s create pending for a later retry", async (status) => {
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = openOutbox("create-unjudged");
+    await outbox.enqueue(syntheticEnvelope);
+    const pending = await outbox.listQueued();
+    const createCase = vi.fn().mockRejectedValueOnce(new ApiError(status, null)).mockResolvedValue(syntheticEnvelope);
+    const api = { createCase } as unknown as ApiClient;
+
+    const first = await replayQueued(api, outbox);
+    expect(first).toMatchObject({ sent: 0, remaining: 1 });
+    expect(first.rejectedCreates).toBeUndefined();
+    expect(first.retryableFailure ?? false).toBe(status !== 401);
+    expect(await outbox.listQueued()).toEqual(pending);
+    expect(await replayQueued(api, outbox)).toMatchObject({ sent: 1, remaining: 0 });
+    expect(createCase.mock.calls[1]?.[0]).toEqual(createCase.mock.calls[0]?.[0]);
+  });
+
   it("sends a corrected edit of a rejected change once more", async () => {
     const { openOutbox } = await import("../offline/caseOutbox");
     const outbox = openOutbox("edit-rejected-corrected");

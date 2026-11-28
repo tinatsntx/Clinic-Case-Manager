@@ -24,6 +24,8 @@ interface QueuedCase {
 export interface QueuedCreate extends QueuedCase {
   /** Older callers and version 1 rows have an implicit create kind. */
   kind?: "create";
+  /** Existing rows without a status are pending. */
+  status?: "rejected";
 }
 
 export type QueuedUpdateStatus = "pending" | "conflicted" | "deleted" | "rejected";
@@ -58,6 +60,7 @@ export interface CaseQueue {
 }
 
 export interface CaseOutbox extends CaseQueue {
+  changeCreate(id: number, change: "rejected" | "discard"): Promise<boolean>;
   listUpdates(): Promise<QueuedUpdate[]>;
   enqueueUpdate(envelope: CDLCaseSyncEnvelope, expectedRevision: string | null): Promise<EnqueueUpdateResult>;
   /** Apply the change only if the exact queued revision is still current.
@@ -190,6 +193,20 @@ function makeOutbox(scopeKey: string, createIfMissing: boolean): CaseOutbox {
         queuedAt: new Date().toISOString()
       } satisfies QueuedCreate)));
       return id as number;
+    },
+
+    async changeCreate(id, change) {
+      const result = await withDb((db) => modifyQueue<QueuedEnvelope | undefined, IDBValidKey>(
+        db, (store) => store.get(id), (store, current) => {
+          if (!current || current.kind === "update") return;
+          if (change === "discard") {
+            if (current.status === "rejected") return store.delete(id);
+          } else if (current.status !== "rejected") {
+            return store.put({ ...current, status: "rejected" } satisfies QueuedCreate);
+          }
+        }
+      ));
+      return result !== undefined;
     },
 
     async enqueueUpdate(envelope, expectedRevision) {

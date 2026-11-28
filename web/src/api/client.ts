@@ -406,7 +406,12 @@ export interface DeviceWriteConflict {
   currentVersion: number | null;
 }
 
+function isDeviceRecordDeleted(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404 && objectRecord(error.body)?.error === "record_deleted";
+}
+
 export function deviceWriteConflict(error: unknown): DeviceWriteConflict | null {
+  if (isDeviceRecordDeleted(error)) return { deleted: true, currentVersion: null };
   if (!(error instanceof ApiError) || error.status !== 409) return null;
   const body = objectRecord(error.body);
   const sync = objectRecord(objectRecord(body?.serverRecord)?.sync);
@@ -2602,6 +2607,7 @@ export function createApiClient({
           body: JSON.stringify(payload)
         });
       } catch (error) {
+        if (isDeviceRecordDeleted(error)) throw error;
         if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
           return null;
         }
@@ -2612,6 +2618,7 @@ export function createApiClient({
       try {
         return await request<PatientEnvelope>(`/v1/sync/patients/${stableId}`, { method: "DELETE" });
       } catch (error) {
+        if (isDeviceRecordDeleted(error)) throw error;
         if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
           return null;
         }
@@ -2649,6 +2656,7 @@ export function createApiClient({
           body: JSON.stringify(payload)
         });
       } catch (error) {
+        if (isDeviceRecordDeleted(error)) throw error;
         if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
           return null;
         }
@@ -2659,6 +2667,7 @@ export function createApiClient({
       try {
         return await request<TaskItemEnvelope>(`/v1/sync/task-items/${stableId}`, { method: "DELETE" });
       } catch (error) {
+        if (isDeviceRecordDeleted(error)) throw error;
         if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
           return null;
         }

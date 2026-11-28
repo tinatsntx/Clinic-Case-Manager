@@ -97,7 +97,8 @@ const patientPushEnvelopeSchema = patientEnvelopeSchema.safeExtend({
 
 export const patientBatchSchema = z
   .object({
-    patients: z.array(patientPushEnvelopeSchema).min(1).max(50)
+    patients: z.array(patientPushEnvelopeSchema).min(1).max(50),
+    pushContract: z.literal("version-checked-v1").optional()
   })
   .strict();
 

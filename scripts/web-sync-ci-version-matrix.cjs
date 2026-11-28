@@ -129,6 +129,7 @@ function childEnv(databaseUrl, sha, token) {
     CORS_ORIGIN: "https://clinic-ci.invalid",
     LOG_LEVEL: "info",
     IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "true",
+    PATIENT_SYNC_ENABLED: "true",
     RUN_MIGRATIONS_ON_START: "false",
     SEED_SYNTHETIC_DATA: "false"
   };
@@ -348,6 +349,49 @@ async function rollbackApi(call, checkpoint) {
   return version;
 }
 
+async function checkRollbackPatientPush(call, pool) {
+  const route = "/v1/sync/patients/push";
+  const stableId = "00000000-0000-4000-8000-00000c1c0138";
+  const createdAt = "2026-11-28T00:00:00.000Z";
+  const updatedAt = "2026-11-28T00:01:00.000Z";
+  const patient = {
+    contractVersion: 1,
+    recordType: "patient",
+    record: { id: stableId, last4: "0137", riskLevel: "low", displayKey: FIXTURE.patientIdentifier, createdAt, updatedAt: createdAt },
+    sync: {
+      stableId, syncVersion: 1, baseSyncVersion: 0, createdAt, updatedAt: createdAt,
+      updateSource: "iphone", sourceDeviceId: null, deletedAt: null, lastSyncedAt: null,
+      updatedByUserId: null, conflict: null
+    }
+  };
+  const seeded = await call("POST", route, 200, "ROLLBACK_PATIENT_SEED", { patients: [patient] });
+  check(seeded?.upserted === 1, "ROLLBACK_PATIENT_SEED");
+
+  const readState = async () => {
+    const { rows: [state] } = await pool.query(`
+      SELECT (SELECT count(*)::int FROM public.patients) AS row_count, sync_version, risk_level
+      FROM public.patients WHERE stable_id = $1
+    `, [stableId]);
+    return state;
+  };
+  const before = await readState();
+  check(before?.row_count > 0 && before.sync_version === 1 && before.risk_level === "low",
+    "ROLLBACK_PATIENT_INITIAL_STATE");
+
+  const rejected = await call("POST", route, 400, "ROLLBACK_PATIENT_PUSH_REJECTION", {
+    pushContract: "version-checked-v1",
+    patients: [{
+      ...patient,
+      record: { ...patient.record, riskLevel: "high", updatedAt },
+      sync: { ...patient.sync, updatedAt }
+    }]
+  });
+  check(rejected?.error === "invalid_body", "ROLLBACK_PATIENT_INVALID_BODY");
+  const after = await readState();
+  check(after?.row_count === before.row_count && after.sync_version === before.sync_version &&
+    after.risk_level === before.risk_level, "ROLLBACK_PATIENT_STATE_UNCHANGED");
+}
+
 async function run(candidate, release, pool) {
   let phase = "DATABASE";
   try {
@@ -380,12 +424,17 @@ async function run(candidate, release, pool) {
     migrate(release, true);
     const afterRejection = await readReceipts(pool);
     check(sameReceipts(upgraded, afterRejection), "ROLLBACK_REJECTED_LEDGER");
-    const rollbackVersion = await withApi(release, (call) => rollbackApi(call, checkpoint));
+    const rollbackVersion = await withApi(release, async (call) => {
+      const version = await rollbackApi(call, checkpoint);
+      await checkRollbackPatientPush(call, pool);
+      return version;
+    });
     check(await caseXid(pool) > beforeRollbackXid, "ROLLBACK_UPDATE_XID");
     const rolledBack = await readReceipts(pool);
     check(sameReceipts(upgraded, rolledBack), "ROLLBACK_API_LEDGER");
     console.log("PASS MISSING_FROM_RELEASE");
     console.log("PASS ROLLBACK_INVALID_CURSOR_RECOVERED");
+    console.log("PASS ROLLBACK_PATIENT_PUSH_REJECTED_NO_WRITE");
     console.log(`PASS ${phase} ledger=${rolledBack.length}`);
 
     phase = "PHASE_4_ROLL_FORWARD";

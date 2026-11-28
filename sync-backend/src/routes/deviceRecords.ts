@@ -303,7 +303,8 @@ export function registerDeviceRecordRoutes(
     },
     async (request, reply) => {
       const parsed = patientBatchSchema.safeParse(request.body);
-      if (!parsed.success || parsed.data.patients.some(({ sync }) => sync.updateSource !== "iphone")) {
+      if (!parsed.success || parsed.data.patients.some(({ sync }) => sync.updateSource !== "iphone") ||
+          (parsed.data.pushContract !== undefined && !pushService)) {
         return reply.code(400).send({ error: "invalid_body" });
       }
       if (!pushService) throw new Error("Version-checked device-record push store is unavailable.");
@@ -450,7 +451,8 @@ export function registerDeviceRecordRoutes(
     },
     async (request, reply) => {
       const parsed = taskItemBatchSchema.safeParse(request.body);
-      if (!parsed.success || parsed.data.taskItems.some(({ sync }) => sync.updateSource !== "iphone")) {
+      if (!parsed.success || parsed.data.taskItems.some(({ sync }) => sync.updateSource !== "iphone") ||
+          (parsed.data.pushContract !== undefined && !pushService)) {
         return reply.code(400).send({ error: "invalid_body" });
       }
       if (!pushService) throw new Error("Version-checked device-record push store is unavailable.");
@@ -594,7 +596,8 @@ export function registerDeviceRecordRoutes(
     },
     async (request, reply) => {
       const parsed = operationalAssetBatchSchema.safeParse(request.body);
-      if (!parsed.success || parsed.data.operationalAssets.some(({ sync }) => sync.updateSource !== "iphone")) {
+      if (!parsed.success || parsed.data.operationalAssets.some(({ sync }) => sync.updateSource !== "iphone") ||
+          (parsed.data.pushContract !== undefined && (!pushService || !store.getOperationalAsset))) {
         return reply.code(400).send({ error: "invalid_body" });
       }
       if (!pushService || !store.getOperationalAsset) throw new Error("Version-checked device-record push store is unavailable.");

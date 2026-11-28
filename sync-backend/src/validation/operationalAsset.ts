@@ -134,7 +134,8 @@ export const operationalAssetEnvelopeSchema = z
 // Cross-cutting rule: min(1).max(50) for all four record types in this contract.
 export const operationalAssetBatchSchema = z
   .object({
-    operationalAssets: z.array(operationalAssetEnvelopeSchema).min(1).max(50)
+    operationalAssets: z.array(operationalAssetEnvelopeSchema).min(1).max(50),
+    pushContract: z.literal("version-checked-v1").optional()
   })
   .strict();
 

@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { buildApp } from "../src/app";
 import { loadConfig, testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
 import { syntheticSeedCases } from "../src/db/seedData";
+import { operationalAssetEnvelopeSchema } from "../src/validation/operationalAsset";
+import { patientEnvelopeSchema } from "../src/validation/patient";
+import { taskItemEnvelopeSchema } from "../src/validation/taskItem";
 
 // ─── Synthetic actors ─────────────────────────────────────────────────────────
 
@@ -1057,6 +1061,96 @@ describe("operational-asset sync routes (enabled)", () => {
     });
     expect(response.statusCode).toBe(400);
     expect(response.json()).toEqual({ error: "invalid_body" });
+  });
+});
+
+describe.each([
+  {
+    resource: "patients", key: "patients", flag: "patientSyncEnabled", list: "listPatients",
+    makeBatch: syntheticPatientBatch, envelopeSchema: patientEnvelopeSchema
+  },
+  {
+    resource: "task-items", key: "taskItems", flag: "taskItemSyncEnabled", list: "listTaskItems",
+    makeBatch: syntheticTaskItemBatch, envelopeSchema: taskItemEnvelopeSchema
+  },
+  {
+    resource: "operational-assets", key: "operationalAssets", flag: "operationalAssetSyncEnabled", list: "listOperationalAssets",
+    makeBatch: syntheticOperationalAssetBatch, envelopeSchema: operationalAssetEnvelopeSchema
+  }
+] as const)("$resource push contract marker", ({ resource, key, flag, list, makeBatch, envelopeSchema }) => {
+  const listUrl = `/v1/sync/${resource}`;
+  const pushUrl = `${listUrl}/push`;
+
+  it.each([
+    ["marked", { pushContract: "version-checked-v1" }],
+    ["unmarked", {}]
+  ])("writes a valid %s batch", async (_kind, fields) => {
+    const store = new MemoryCaseStore();
+    const app = buildApp({ config: testConfig({ [flag]: true }), store });
+    try {
+      const response = await app.inject({
+        method: "POST", url: pushUrl, headers: operatorHeaders, payload: { ...makeBatch(), ...fields }
+      });
+      expect(response.statusCode).toBe(200);
+      const [row] = await store[list](true);
+      expect(row.sync.syncVersion).toBe(1);
+      expect(response.json()).toEqual({
+        upserted: 1,
+        accepted: [{ stableId: row.sync.stableId, syncVersion: 1, status: "upserted" }],
+        conflicts: [],
+        rejected: []
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("rejects an unrecognized marker before writing", async () => {
+    const store = new MemoryCaseStore();
+    const app = buildApp({ config: testConfig({ [flag]: true }), store });
+    try {
+      const response = await app.inject({
+        method: "POST", url: pushUrl, headers: operatorHeaders,
+        payload: { ...makeBatch(), pushContract: "version-checked-v2" }
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "invalid_body" });
+      expect(await store[list](true)).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("rejects a marked batch before writing when the store lacks the version-checked writer", async () => {
+    const store = new MemoryCaseStore();
+    Object.defineProperty(store, "applyDeviceRecordPushWrite", { value: undefined });
+    const app = buildApp({ config: testConfig({ [flag]: true }), store });
+    try {
+      const listResponse = await app.inject({ method: "GET", url: listUrl, headers: viewerHeaders });
+      expect(listResponse.statusCode).toBe(200);
+      expect(listResponse.json()).not.toHaveProperty("pushContract");
+
+      const response = await app.inject({
+        method: "POST", url: pushUrl, headers: operatorHeaders,
+        payload: { ...makeBatch(), pushContract: "version-checked-v1" }
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "invalid_body" });
+      expect(await store[list](true)).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("is rejected as an unknown key by the 7ce4d0bd batch schema", () => {
+    // The archived schemas used the shared envelopes and only the strict array field.
+    const rollbackSchema = z.object({ [key]: z.array(envelopeSchema).min(1).max(50) }).strict();
+    const batch = makeBatch();
+    expect(rollbackSchema.safeParse(batch).success).toBe(true);
+    const result = rollbackSchema.safeParse({ ...batch, pushContract: "version-checked-v1" });
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({ code: "unrecognized_keys", keys: ["pushContract"], path: [] })
+    ]);
   });
 });
 

@@ -83,7 +83,8 @@ const taskItemPushEnvelopeSchema = taskItemEnvelopeSchema.safeExtend({
 // Cross-cutting batch rule: min(1).max(50) per the contract's batch-limits note.
 export const taskItemBatchSchema = z
   .object({
-    taskItems: z.array(taskItemPushEnvelopeSchema).min(1).max(50)
+    taskItems: z.array(taskItemPushEnvelopeSchema).min(1).max(50),
+    pushContract: z.literal("version-checked-v1").optional()
   })
   .strict();
 

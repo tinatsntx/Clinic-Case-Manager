@@ -40,6 +40,10 @@ struct DoctorContactEditorSheet: View {
         doctor.map(clinicSettings.managesPanColor) ?? false
     }
 
+    private var canSave: Bool {
+        doctor.map(clinicSettings.canEditContact) ?? true
+    }
+
     private var title: String {
         doctor == nil ? "Add Doctor" : "Edit Doctor"
     }
@@ -57,20 +61,27 @@ struct DoctorContactEditorSheet: View {
                         .keyboardType(.emailAddress)
                     TextField("Phone (optional)", text: $phone)
                         .keyboardType(.phonePad)
-                    TextField("Case pan color", text: $casePanColor)
-                        .textInputAutocapitalization(.words)
-                        .disabled(isClinicPanColor)
-                    if isClinicContact || isClinicPanColor {
-                        Text("Set by clinic admin").foregroundStyle(.secondary)
-                    }
                     TextField("Timezone", text: $preferredTimezone)
                         .textInputAutocapitalization(.never)
                     Toggle("Send daily report", isOn: $sendDailyReport)
-                    Text("Use clear labels like Metal, Red, Pink, Purple, Blue, Yellow, Black, White, or Green so Quick Log can match the photo.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    if isClinicContact {
+                        Text("Set by clinic admin").foregroundStyle(.secondary)
+                    }
                 }
                 .disabled(isClinicContact)
+
+                Section {
+                    TextField("Case pan color", text: $casePanColor)
+                        .textInputAutocapitalization(.words)
+                        .disabled(isClinicPanColor)
+                    if isClinicPanColor {
+                        Text("Set by clinic admin").foregroundStyle(.secondary)
+                    } else {
+                        Text("Use clear labels like Metal, Red, Pink, Purple, Blue, Yellow, Black, White, or Green so Quick Log can match the photo.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
 
                 if let validationMessage {
                     Section {
@@ -87,14 +98,22 @@ struct DoctorContactEditorSheet: View {
                     Button("Cancel") { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { save() }.disabled(isClinicContact)
+                    Button("Save") { save() }.disabled(!canSave)
                 }
             }
         }
     }
 
     private func save() {
-        guard !isClinicContact else { return }
+        guard canSave else { return }
+        if isClinicContact, let doctor {
+            guard labSettings.setLocalPanColor(casePanColor, for: doctor, clinic: clinicSettings) else { return }
+            labSettings.saveSettings()
+            onSaved?()
+            dismiss()
+            return
+        }
+
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else {
             validationMessage = "Doctor name is required."

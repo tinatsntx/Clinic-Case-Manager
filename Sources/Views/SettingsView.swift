@@ -229,7 +229,8 @@ struct SettingsView: View {
 
     private var duplicateDoctorSuggestions: [DoctorDuplicateSuggestion] {
         DoctorContactDedupeService.suggestions(from: doctorContacts).filter {
-            !clinicSettings.manages($0.primary) && !clinicSettings.manages($0.duplicate)
+            !clinicSettings.manages($0.primary) && !$0.primary.isPendingClinicRemoval &&
+                !clinicSettings.manages($0.duplicate) && !$0.duplicate.isPendingClinicRemoval
         }
     }
 
@@ -873,7 +874,7 @@ struct SettingsView: View {
                         HStack {
                             Text(doctor.name).bold()
                             Spacer()
-                            if !doctor.sendDailyReport {
+                            if !doctor.dailyReportEnabled {
                                 Text("Paused")
                                     .font(.caption2.weight(.semibold))
                                     .padding(.horizontal, 8)
@@ -895,27 +896,17 @@ struct SettingsView: View {
                         if let practice = doctor.practice {
                             Text(practice).font(.caption2).foregroundStyle(.secondary)
                         }
-                        if clinicSettings.state.hasContactAuthority, let reviewReason = doctor.clinicReviewReason {
+                        if doctor.isPendingClinicRemoval {
+                            Text(DoctorContact.removedByClinicReason).font(.caption2).foregroundStyle(ClinicVAColor.statusDueSoon)
+                        } else if clinicSettings.state.hasContactAuthority, let reviewReason = doctor.clinicReviewReason {
                             Text(reviewReason).font(.caption2).foregroundStyle(ClinicVAColor.statusDueSoon)
                         }
                         if clinicSettings.manages(doctor) || clinicSettings.managesPanColor(doctor) {
                             Text("Set by clinic admin").font(.caption2).foregroundStyle(.secondary)
                         }
-                        HStack(spacing: 10) {
-                            Button("Edit") {
-                                selectedDoctorForEdit = doctor
-                                showDoctorEditor = true
-                            }
+                        doctorContactActions(for: doctor)
                             .buttonStyle(.bordered)
                             .controlSize(.small)
-
-                            Button("Delete", role: .destructive) {
-                                deleteDoctorContact(doctor)
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                        }
-                        .disabled(clinicSettings.manages(doctor))
                     }
                     .padding(.vertical, 4)
                 }
@@ -1354,8 +1345,51 @@ struct SettingsView: View {
         self.preparedPhotoStorageTemplateURL = nil
     }
 
+    @ViewBuilder
+    private func doctorContactActions(for doctor: DoctorContact) -> some View {
+        if doctor.isPendingClinicRemoval {
+            Button("Keep as phone-only") {
+                resolveDoctorContact(.keepOnPhone, for: doctor)
+            }
+            Button("Remove from this phone", role: .destructive) {
+                resolveDoctorContact(.removeFromPhone, for: doctor)
+            }
+        } else {
+            HStack(spacing: 10) {
+                if clinicSettings.canUseClinicValues(doctor) {
+                    Button("Use clinic values") {
+                        resolveDoctorContact(.useClinicValues, for: doctor)
+                    }
+                }
+                Button("Edit") {
+                    selectedDoctorForEdit = doctor
+                    showDoctorEditor = true
+                }
+                .disabled(!clinicSettings.canEditContact(doctor))
+
+                Button("Delete", role: .destructive) {
+                    deleteDoctorContact(doctor)
+                }
+                .disabled(clinicSettings.manages(doctor))
+            }
+        }
+    }
+
+    private func resolveDoctorContact(_ choice: ClinicSettingsSyncService.ContactReviewChoice, for doctor: DoctorContact) {
+        do {
+            try ClinicSettingsSyncService.resolveContactReview(choice, for: doctor, in: modelContext)
+            doctorContactMessageIsError = false
+            doctorContactMessage = "Doctor contact review resolved."
+            AppHaptics.success()
+        } catch {
+            doctorContactMessageIsError = true
+            doctorContactMessage = "Could not resolve doctor contact: \(error.localizedDescription)"
+            AppHaptics.error()
+        }
+    }
+
     private func deleteDoctorContact(_ doctor: DoctorContact) {
-        guard !clinicSettings.manages(doctor) else { return }
+        guard !clinicSettings.manages(doctor), !doctor.isPendingClinicRemoval else { return }
         let deletedDoctorName = doctor.name
         modelContext.delete(doctor)
         do {
@@ -1373,7 +1407,8 @@ struct SettingsView: View {
     }
 
     private func mergeDoctorContacts(primary: DoctorContact, duplicate: DoctorContact) {
-        guard !clinicSettings.manages(primary), !clinicSettings.manages(duplicate) else { return }
+        guard !clinicSettings.manages(primary), !primary.isPendingClinicRemoval,
+              !clinicSettings.manages(duplicate), !duplicate.isPendingClinicRemoval else { return }
         let primaryPanColor = labSettings.panColor(forDoctorName: primary.name)
         let duplicatePanColor = labSettings.panColor(forDoctorName: duplicate.name)
         let duplicateDoctorName = duplicate.name

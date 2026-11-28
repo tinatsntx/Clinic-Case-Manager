@@ -239,6 +239,20 @@ final class WebCDLSyncStateStore {
         }
     }
 
+    func resetClinicContactProgress() {
+        guard defaults.object(forKey: clinicScope) != nil ||
+            defaults.object(forKey: "\(clinicScope).cursor") != nil else { return }
+        defaults.set(UUID().uuidString, forKey: "\(clinicScope).generation")
+        setClinicCursor(nil)
+        // Record replacement invalidates contact history and any in-flight pages.
+        // Keep the previous endpoint authority and clinic settings until refreshed.
+        try? updateClinicState {
+            $0.contactFeedEnabled = $0.hasContactAuthority
+            $0.contacts = nil
+            $0.lastAttemptAt = nil
+        }
+    }
+
     func clear() {
         defaults.set(UUID().uuidString, forKey: "\(clinicScope).generation")
         defaults.removeObject(forKey: clinicScope)

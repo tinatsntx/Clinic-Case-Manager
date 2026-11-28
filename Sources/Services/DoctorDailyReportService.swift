@@ -393,7 +393,7 @@ enum DoctorDailyReportService {
         logs: [DoctorDailyReportLog],
         resendOverride: Bool
     ) -> Bool {
-        guard doctor.sendDailyReport else { return false }
+        guard doctor.dailyReportEnabled else { return false }
         guard !parseEmailList(doctor.emailTo).isEmpty else { return false }
         guard resendOverride || !alreadySent(doctor: doctor, reportDate: reportDate, logs: logs) else { return false }
         return true

@@ -49,6 +49,9 @@ struct AppBackupRestoreOperations {
     var writeImage: (Data, String) -> Bool
     var deleteImage: (String) -> Void
     var save: (ModelContext) throws -> Void
+    var resetClinicContactProgress: () -> Void = {
+        WebCDLSyncStateStore.currentClinicStore().resetClinicContactProgress()
+    }
 
     static let live = AppBackupRestoreOperations(
         writeImage: { ImageStorageService.shared.write(data: $0, filename: $1) },
@@ -407,6 +410,8 @@ enum AppBackupService {
                 context.rollback()
                 throw error
             }
+
+            operations.resetClinicContactProgress()
 
             if let auditActor, auditActor.id != nil {
                 let restoredCaseIDs = Set(payload.cdlCases.map(\.id))

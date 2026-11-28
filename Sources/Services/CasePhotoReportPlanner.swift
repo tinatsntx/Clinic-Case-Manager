@@ -283,7 +283,7 @@ enum CasePhotoReportPlanner {
         }
         let contacts = doctors.filter { DoctorDailyReportService.doctorIdentityKey($0.name) == doctorKey }
         let displayName = contacts.first?.name ?? providerName
-        guard contacts.contains(where: \.sendDailyReport) else {
+        guard contacts.contains(where: \.dailyReportEnabled) else {
             return .doctorReportsOff(doctorName: displayName)
         }
         guard contacts.contains(where: { !DoctorDailyReportService.parseEmailList($0.emailTo).isEmpty }) else {

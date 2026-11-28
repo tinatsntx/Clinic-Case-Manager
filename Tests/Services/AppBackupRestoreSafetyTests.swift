@@ -86,6 +86,70 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         XCTAssertEqual(rows.first?.docCaseId, "BACKED-UP")
     }
 
+    @MainActor
+    func testRestoreResetsCurrentContactProgressAndReclassifiesRestoredClinicDeletion() async throws {
+        let suite = "AppBackupClinicRestore-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = WebCDLSyncStateStore(defaults: defaults, backendIdentifier: "https://example.test", accountIdentifier: "current")
+        let other = WebCDLSyncStateStore(defaults: defaults, backendIdentifier: "https://example.test", accountIdentifier: "other")
+        let progress = ClinicContactProgress(checkpoint: "old", didReadHistory: true)
+        let settings = ClinicSettingsValues(turnaround: .init(defaultWorkdays: 11, caseTypeOverrides: [:]), labs: [], panColors: [:])
+        try store.updateClinicState {
+            $0.contacts = progress
+            $0.settings = settings
+        }
+        try other.updateClinicState { $0.contacts = progress }
+        store.setClinicCursor("unfinished-page")
+        let generationBeforeRestore = store.clinicGeneration
+
+        let container = try makeContainer()
+        let context = container.mainContext
+        let contact = DoctorContact(name: "Synthetic Archived Doctor", emailTo: "former@example.test")
+        let id = contact.id
+        context.insert(contact)
+        try context.save()
+        let auditDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: auditDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: auditDirectory) }
+        let package = try AppBackupService.exportBackup(in: context, auditDirectory: auditDirectory)
+        defer { AppBackupService.cleanupPreparedBackup(at: package) }
+        context.delete(contact)
+        try context.save()
+
+        var operations = AppBackupRestoreOperations.live
+        operations.resetClinicContactProgress = { store.resetClinicContactProgress() }
+        try AppBackupService.restoreBackup(
+            from: package, in: context, operations: operations, restoreLabSettings: false, auditDirectory: auditDirectory
+        )
+
+        XCTAssertNil(store.loadClinicState().contacts)
+        XCTAssertNil(defaults.string(forKey: "\(store.clinicScope).cursor"))
+        XCTAssertNotEqual(store.clinicGeneration, generationBeforeRestore)
+        XCTAssertEqual(store.loadClinicState().settings, settings)
+        XCTAssertEqual(other.loadClinicState().contacts, progress)
+        XCTAssertNil(try context.fetch(FetchDescriptor<DoctorContact>()).first?.clinicAuthorityScope)
+
+        let http = FakeWebCDLSyncHTTPClient(responses: [
+            (404, "{}"),
+            (200, #"{"doctorContacts":[],"tombstones":[],"hasMore":false,"nextCursor":"snapshot"}"#),
+            (200, """
+            {"doctorContacts":[],"tombstones":[{"stableId":"\(id.uuidString)","syncVersion":2,"deletedAt":"2026-01-01T00:00:00Z"}],"hasMore":false,"nextCursor":"history"}
+            """),
+            (200, #"{"doctorContacts":[],"tombstones":[],"hasMore":false,"nextCursor":"delta"}"#)
+        ])
+        let client = try WebCDLSyncClient(httpClient: http, authTokenProvider: { "synthetic-token" })
+        await ClinicSettingsSyncService.refresh(client: client, store: store, in: context, at: .now)
+
+        let restored = try XCTUnwrap(context.fetch(FetchDescriptor<DoctorContact>()).first)
+        XCTAssertEqual(restored.id, id)
+        XCTAssertTrue(restored.isPendingClinicRemoval)
+        XCTAssertFalse(restored.dailyReportEnabled)
+        XCTAssertEqual(store.loadClinicState().contacts?.checkpoint, "delta")
+        XCTAssertEqual(store.loadClinicState().contacts?.didReadHistory, true)
+        XCTAssertEqual(http.requests.dropFirst().map { $0.url?.query }, [nil, "since=0", "since=snapshot"])
+    }
+
     func testBackupRoundTripsLongMultilineNotesAndDoctorNumberByteForByte() throws {
         let container = try makeContainer()
         let context = ModelContext(container)

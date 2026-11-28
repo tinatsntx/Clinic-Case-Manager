@@ -25,11 +25,12 @@ enum DoctorContactDedupeService {
     /// emailed doctor's section. A contact counts as stray when, without it,
     /// its own name would route to exactly one doctor who has an email.
     static func strayContacts(in contacts: [DoctorContact]) -> [StrayDoctorContact] {
-        contacts.compactMap { candidate in
+        let activeContacts = contacts.filter { !$0.isPendingClinicRemoval }
+        return activeContacts.compactMap { candidate in
             guard !ClinicSettingsCache.shared.manages(candidate),
                   DoctorDailyReportService.parseEmailList(candidate.emailTo).isEmpty,
                   DoctorDailyReportService.parseEmailList(candidate.emailCC).isEmpty else { return nil }
-            let others = contacts.filter { $0.id != candidate.id }
+            let others = activeContacts.filter { $0.id != candidate.id }
             guard let doctor = others.first(where: {
                 DoctorDailyReportService.caseMatchesDoctor(providerName: candidate.name, doctor: $0, allDoctors: others)
             }), !ClinicSettingsCache.shared.manages(doctor),

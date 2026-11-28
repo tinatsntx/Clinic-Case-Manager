@@ -138,13 +138,22 @@ final class ClinicSettingsCache: ObservableObject {
     }
 
     func manages(_ doctor: DoctorContact) -> Bool {
-        state.hasContactAuthority && doctor.clinicAuthorityScope == scope
+        state.hasContactAuthority && doctor.clinicAuthorityScope == scope && !doctor.isPendingClinicRemoval
     }
 
     func managesPanColor(_ doctor: DoctorContact) -> Bool {
-        guard let settings = state.settings else { return false }
+        guard !doctor.isPendingClinicRemoval, doctor.clinicKeptOnPhoneScope != scope,
+              let settings = state.settings else { return false }
         return doctor.clinicAuthorityScope == scope || settings.panColors[doctor.id] != nil ||
             state.panColorAssignedIDs?.contains(doctor.id) == true
+    }
+
+    func canEditContact(_ doctor: DoctorContact) -> Bool {
+        !doctor.isPendingClinicRemoval && (!manages(doctor) || !managesPanColor(doctor))
+    }
+
+    func canUseClinicValues(_ doctor: DoctorContact) -> Bool {
+        manages(doctor) && doctor.clinicReviewReason != nil && doctor.clinicAuthorityValues != nil
     }
 }
 
@@ -161,7 +170,7 @@ struct ClinicDoctorContactPage: Decodable {
     }
 }
 
-struct ClinicDoctorContactItem: Decodable {
+struct ClinicDoctorContactItem: Codable {
     let id: UUID
     let name: String
     let practice: String?
@@ -186,6 +195,19 @@ struct ClinicDoctorContactItem: Decodable {
         doctor.updatedAt = updatedAt
     }
 
+    func matchesLegacyPush(from doctor: DoctorContact) -> Bool {
+        func trimmed(_ value: String?) -> String? {
+            guard let result = value?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !result.isEmpty else { return nil }
+            return result
+        }
+        return trimmed(doctor.name) == trimmed(name) &&
+            trimmed(doctor.emailTo) == trimmed(email) &&
+            trimmed(doctor.emailCC) == trimmed(emailCc?.first) &&
+            doctor.sendDailyReport == (sendDailyReport ?? true) &&
+            trimmed(doctor.preferredTimezone) == trimmed(preferredTimezone)
+    }
+
     func makeContact() -> DoctorContact {
         let contact = DoctorContact(id: id, name: name, emailTo: email ?? "")
         apply(to: contact)
@@ -201,6 +223,61 @@ enum ClinicContactFeedError: Error {
 @MainActor
 enum ClinicSettingsSyncService {
     private static var runningScopes: Set<String> = []
+
+    enum ContactReviewChoice {
+        case useClinicValues
+        case removeFromPhone
+        case keepOnPhone
+    }
+
+    static func resolveContactReview(
+        _ choice: ContactReviewChoice, for doctor: DoctorContact,
+        clinic: ClinicSettingsCache = .shared, in context: ModelContext
+    ) throws {
+        if context.hasChanges { try context.save() }
+        var orphanedPanColorName: String? = nil
+        switch choice {
+        case .useClinicValues:
+            guard clinic.canUseClinicValues(doctor), let data = doctor.clinicAuthorityValues else { return }
+            let item = try JSONDecoder().decode(ClinicDoctorContactItem.self, from: data)
+            guard item.id == doctor.id, item.syncVersion == doctor.clinicAuthorityVersion,
+                  doctor.clinicAuthorityFingerprint != nil else { throw WebCDLSyncError.invalidResponse }
+            item.apply(to: doctor)
+            doctor.clinicReviewReason = nil
+        case .removeFromPhone:
+            guard doctor.isPendingClinicRemoval else { return }
+            let key = DoctorDailyReportService.doctorIdentityKey(doctor.name)
+            let others = try context.fetch(FetchDescriptor<DoctorContact>())
+            if !others.contains(where: {
+                $0.id != doctor.id && DoctorDailyReportService.doctorIdentityKey($0.name) == key
+            }) {
+                orphanedPanColorName = doctor.name
+            }
+            context.delete(doctor)
+        case .keepOnPhone:
+            guard doctor.isPendingClinicRemoval else { return }
+            doctor.clinicKeptOnPhoneScope = doctor.clinicAuthorityScope
+            doctor.clinicAuthorityScope = nil
+            doctor.clinicAuthorityVersion = nil
+            doctor.clinicAuthorityFingerprint = nil
+            doctor.clinicAuthorityName = nil
+            doctor.clinicAuthorityValues = nil
+            doctor.linkedLocalPanColor = nil
+            doctor.clinicReviewReason = nil
+        }
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+
+        let lab = LabSettingsService.shared
+        if let orphanedPanColorName, lab.panColor(forDoctorName: orphanedPanColorName) != nil {
+            lab.setPanColor("", forDoctorName: orphanedPanColorName)
+            lab.saveSettings()
+        }
+    }
 
     static func refresh(
         client: WebCDLSyncClient, store: WebCDLSyncStateStore, in context: ModelContext, at date: Date
@@ -226,6 +303,10 @@ enum ClinicSettingsSyncService {
             try checkScope(store, generation: generation)
             let reconcile = ClinicDoctorContactReconciler(scope: store.clinicScope, in: context)
             var progress = store.loadClinicState().contacts ?? ClinicContactProgress()
+            // Early IP-06 holds did not retain the clinic values needed for offline review.
+            if progress.checkpoint != nil, try reconcile.hasHoldWithoutClinicValues() {
+                progress.checkpoint = nil
+            }
             // Continuation cursors depend on the earlier pages staged in memory.
             // After an interruption, restart from the last applied checkpoint.
             store.setClinicCursor(nil)
@@ -340,6 +421,17 @@ private struct ClinicDoctorContactReconciler {
         return try context.fetchCount(descriptor) > 0
     }
 
+    func hasHoldWithoutClinicValues() throws -> Bool {
+        let currentScope = scope
+        let descriptor = FetchDescriptor<DoctorContact>(
+            predicate: #Predicate {
+                $0.clinicAuthorityScope == currentScope && $0.clinicAuthorityName != nil &&
+                    $0.clinicReviewReason != nil && $0.clinicAuthorityValues == nil
+            }
+        )
+        return try context.fetchCount(descriptor) > 0
+    }
+
     func apply(
         snapshot: [ClinicDoctorContactItem]?,
         batch: ClinicSettingsSyncService.Batch?,
@@ -358,12 +450,12 @@ private struct ClinicDoctorContactReconciler {
                     if contacts[doctor.id] != nil { doctor.clinicAuthorityVersion = nil }
                 }
                 for item in snapshot {
-                    upsert(item, authoritative: true, contacts: &contacts, tombstones: &progress.tombstoneVersions)
+                    try upsert(item, authoritative: true, contacts: &contacts, tombstones: &progress.tombstoneVersions)
                 }
             }
             if let batch {
                 for item in batch.items {
-                    upsert(item, authoritative: false, contacts: &contacts, tombstones: &progress.tombstoneVersions)
+                    try upsert(item, authoritative: false, contacts: &contacts, tombstones: &progress.tombstoneVersions)
                 }
                 for tombstone in batch.tombstones {
                     let id = tombstone.stableId
@@ -371,10 +463,16 @@ private struct ClinicDoctorContactReconciler {
                     let knownVersion = doctor?.clinicAuthorityScope == scope ? doctor?.clinicAuthorityVersion : nil
                     guard tombstone.syncVersion > (progress.tombstoneVersions[id] ?? 0),
                           tombstone.syncVersion >= (knownVersion ?? 0) else { continue }
-                    if let doctor {
+                    if let doctor, doctor.clinicKeptOnPhoneScope != scope {
                         progress.tombstoneVersions[id] = tombstone.syncVersion
                         remove(doctor, contacts: &contacts)
                     }
+                }
+            }
+            for doctor in contacts.values where doctor.clinicAuthorityScope == scope &&
+                doctor.clinicReviewReason != nil && !doctor.isPendingClinicRemoval {
+                if fingerprint(doctor) == doctor.clinicAuthorityFingerprint {
+                    doctor.clinicReviewReason = nil
                 }
             }
             if snapshot == nil {
@@ -392,7 +490,7 @@ private struct ClinicDoctorContactReconciler {
         authoritative: Bool,
         contacts: inout [UUID: DoctorContact],
         tombstones: inout [UUID: Int]
-    ) {
+    ) throws {
         let existing = contacts[item.id]
         if !authoritative {
             let knownVersion = existing?.clinicAuthorityScope == scope ? existing?.clinicAuthorityVersion : nil
@@ -407,8 +505,10 @@ private struct ClinicDoctorContactReconciler {
         }
         let incomingFingerprint = fingerprint(incoming)
         let localFingerprint = fingerprint(doctor)
-        if existing != nil, localFingerprint != incomingFingerprint,
-           hasLocalEdits(doctor) {
+        let hasChanges = doctor.clinicAuthorityFingerprint == nil
+            ? !item.matchesLegacyPush(from: doctor)
+            : hasLocalEdits(doctor)
+        if existing != nil, localFingerprint != incomingFingerprint, hasChanges {
             doctor.clinicReviewReason = "Local changes need review"
         } else {
             item.apply(to: doctor)
@@ -418,14 +518,17 @@ private struct ClinicDoctorContactReconciler {
         doctor.clinicAuthorityScope = scope
         doctor.clinicAuthorityVersion = item.syncVersion
         doctor.clinicAuthorityName = item.name
+        doctor.clinicAuthorityValues = try JSONEncoder().encode(item)
+        doctor.clinicKeptOnPhoneScope = nil
         tombstones.removeValue(forKey: item.id)
     }
 
     private func remove(_ doctor: DoctorContact, contacts: inout [UUID: DoctorContact]) {
-        if hasLocalEdits(doctor) {
+        if doctor.isPendingClinicRemoval || hasLocalEdits(doctor) {
             doctor.clinicAuthorityScope = scope
             doctor.clinicAuthorityName = nil
-            doctor.clinicReviewReason = "Clinic contact removed. Local changes need review"
+            doctor.clinicAuthorityValues = nil
+            doctor.clinicReviewReason = DoctorContact.removedByClinicReason
         } else {
             contacts.removeValue(forKey: doctor.id)
             context.delete(doctor)
@@ -439,7 +542,9 @@ private struct ClinicDoctorContactReconciler {
     }
 
     private func linkPhoneContacts(contacts: [UUID: DoctorContact], settings: ClinicSettingsValues?) throws {
-        let phone = Dictionary(grouping: contacts.values.filter { $0.clinicAuthorityScope == nil }) {
+        let phone = Dictionary(grouping: contacts.values.filter {
+            $0.clinicAuthorityScope == nil && $0.clinicKeptOnPhoneScope != scope
+        }) {
             ClinicSettingsValues.comparisonKey($0.name)
         }
         let server = Dictionary(grouping: contacts.values.filter {

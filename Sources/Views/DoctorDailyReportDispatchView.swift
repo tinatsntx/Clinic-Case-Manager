@@ -169,6 +169,9 @@ struct DoctorDailyReportDispatchView: View {
         hasher.combine(newestTimestamp(rows) { $0.updatedAt })
         hasher.combine(newestTimestamp(labRows) { $0.updatedAt })
         hasher.combine(newestTimestamp(doctors) { $0.updatedAt })
+        for doctor in doctors where doctor.isPendingClinicRemoval {
+            hasher.combine(doctor.id)
+        }
         hasher.combine(newestTimestamp(logs) { $0.sentAt })
         return hasher.finalize()
     }
@@ -188,7 +191,7 @@ struct DoctorDailyReportDispatchView: View {
         let allSnapshots = DoctorDailyReportService
             .dedupedSnapshots(
                 doctors
-                    .filter { $0.sendDailyReport }
+                    .filter(\.dailyReportEnabled)
                     .compactMap { doctor in
                         let snapshot = DoctorDailyReportService.buildSnapshot(
                             doctor: doctor,
@@ -719,6 +722,11 @@ struct DoctorDailyReportDispatchView: View {
         recipients: ConsolidatedRecipients,
         photoAttachment: CasePhotoReportAttachment?
     ) {
+        guard !report.snapshots.contains(where: { $0.doctor.isPendingClinicRemoval }) else {
+            dispatchMessageIsError = true
+            dispatchMessage = "A doctor contact was removed by the clinic. Review the remaining recipients and try again."
+            return
+        }
         let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor
         let photosWithheldForSignIn = auditActor == nil && !(photoAttachment?.items.isEmpty ?? true)
         let attachedPhotos = photosWithheldForSignIn ? nil : photoAttachment
@@ -883,13 +891,14 @@ struct DoctorDailyReportDispatchView: View {
             return
         }
 
-        guard !drafts.isEmpty else {
+        let eligibleDrafts = drafts.filter { !$0.snapshot.doctor.isPendingClinicRemoval }
+        guard !eligibleDrafts.isEmpty else {
             dispatchMessageIsError = true
-            dispatchMessage = emptyMessage
+            dispatchMessage = drafts.isEmpty ? emptyMessage : "Doctor contact was removed by the clinic."
             return
         }
 
-        pendingQueue = drafts
+        pendingQueue = eligibleDrafts
         activeDraft = pendingQueue.removeFirst()
     }
 
@@ -1035,7 +1044,9 @@ struct DoctorDailyReportDispatchView: View {
         }
 
         let completedDoctorKey = dispatchDoctorKey(for: draft)
-        pendingQueue.removeAll { dispatchDoctorKey(for: $0) == completedDoctorKey }
+        pendingQueue.removeAll {
+            $0.snapshot.doctor.isPendingClinicRemoval || dispatchDoctorKey(for: $0) == completedDoctorKey
+        }
 
         if pendingQueue.isEmpty {
             switch dispatchMode {
@@ -1069,6 +1080,7 @@ struct DoctorDailyReportDispatchView: View {
         activeDraft = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
             guard activeDraft == nil else { return }
+            pendingQueue.removeAll { $0.snapshot.doctor.isPendingClinicRemoval }
             guard !pendingQueue.isEmpty else { return }
             activeDraft = pendingQueue.removeFirst()
         }

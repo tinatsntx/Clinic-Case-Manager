@@ -173,7 +173,7 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         XCTAssertEqual(contacts.first { $0.id == alpha }?.name, "Synthetic Alpha Restored")
         XCTAssertEqual(contacts.first { $0.id == alpha }?.clinicAuthorityVersion, 1)
         XCTAssertEqual(contacts.first { $0.id == beta }?.emailTo, "local-edits@example.test")
-        XCTAssertEqual(contacts.first { $0.id == beta }?.clinicReviewReason, "Clinic contact removed. Local changes need review")
+        XCTAssertEqual(contacts.first { $0.id == beta }?.clinicReviewReason, DoctorContact.removedByClinicReason)
         XCTAssertEqual(contacts.first { $0.id == gamma }?.emailTo, "local-edits@example.test")
         XCTAssertEqual(contacts.first { $0.id == gamma }?.clinicReviewReason, "Local changes need review")
         XCTAssertEqual(fixture.store.loadClinicState().contacts?.checkpoint, "new")
@@ -228,10 +228,198 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         await fixture.refresh(http)
         await fixture.refresh(http)
         XCTAssertEqual(legacy.clinicAuthorityScope, fixture.store.clinicScope)
-        XCTAssertEqual(legacy.clinicReviewReason, "Clinic contact removed. Local changes need review")
+        XCTAssertEqual(legacy.clinicReviewReason, DoctorContact.removedByClinicReason)
         XCTAssertEqual(legacy.emailTo, "old@example.test")
         XCTAssertEqual(try fixture.contacts().count, 2)
         XCTAssertEqual(queries(http), [nil, "since=0", "since=snapshot", "since=delta"])
+    }
+
+    func testMatchingLegacyPushAdoptsClinicFieldsAndFullCCList() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let legacy = DoctorContact(id: alpha, name: " Synthetic Alpha ", emailTo: "clinic@example.test", emailCC: "one@example.test", phone: "555-0101")
+        legacy.practice = "Former practice"
+        fixture.context.insert(legacy)
+        let server = item(alpha, name: "Synthetic Alpha", version: 1, email: "clinic@example.test")
+        let http = FakeWebCDLSyncHTTPClient(responses: [
+            (404, "{}"), page("snapshot", items: [server]), page("history", items: [server]), page("delta")
+        ])
+
+        await fixture.refresh(http)
+
+        XCTAssertNil(legacy.clinicReviewReason)
+        XCTAssertEqual(legacy.name, "Synthetic Alpha")
+        XCTAssertEqual(legacy.practice, "Synthetic Practice")
+        XCTAssertNil(legacy.phone)
+        XCTAssertEqual(legacy.emailCC, "one@example.test,two@example.test")
+        XCTAssertNotNil(legacy.clinicAuthorityFingerprint)
+        XCTAssertEqual(legacy.clinicAuthorityVersion, 1)
+    }
+
+    func testLegacyPushedFieldMismatchCanUseLatestClinicValuesOffline() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let legacy = DoctorContact(id: alpha, name: "Synthetic Alpha", emailTo: "legacy@example.test", emailCC: "one@example.test")
+        fixture.context.insert(legacy)
+        let server = item(alpha, name: "Synthetic Alpha", version: 1)
+        let updated = item(alpha, name: "Synthetic Alpha Updated", version: 2)
+        let http = FakeWebCDLSyncHTTPClient(responses: [
+            (404, "{}"), page("snapshot", items: [server]), page("history", items: [server]),
+            page("delta", items: [updated])
+        ])
+        await fixture.refresh(http)
+
+        let clinic = ClinicSettingsCache(currentStore: { fixture.store })
+        let offlineContext = ModelContext(fixture.container)
+        let held = try XCTUnwrap(offlineContext.fetch(FetchDescriptor<DoctorContact>()).first)
+        let fingerprint = try XCTUnwrap(held.clinicAuthorityFingerprint)
+        XCTAssertEqual(held.emailTo, "legacy@example.test")
+        XCTAssertEqual(held.clinicReviewReason, "Local changes need review")
+        XCTAssertTrue(clinic.canUseClinicValues(held))
+
+        try ClinicSettingsSyncService.resolveContactReview(.useClinicValues, for: held, clinic: clinic, in: offlineContext)
+
+        XCTAssertEqual(held.name, "Synthetic Alpha Updated")
+        XCTAssertEqual(held.emailTo, "")
+        XCTAssertEqual(held.practice, "Synthetic Practice")
+        XCTAssertEqual(held.clinicAuthorityVersion, 2)
+        XCTAssertEqual(held.clinicAuthorityFingerprint, fingerprint)
+        XCTAssertNil(held.clinicReviewReason)
+        XCTAssertFalse(clinic.canUseClinicValues(held))
+    }
+
+    func testHeldContactConvergesOnEmptyDeltaAfterLocalValuesMatch() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let legacy = DoctorContact(id: alpha, name: "Synthetic Alpha", emailTo: "legacy@example.test", emailCC: "one@example.test")
+        fixture.context.insert(legacy)
+        let server = item(alpha, name: "Synthetic Alpha", version: 1)
+        let http = FakeWebCDLSyncHTTPClient(responses: [
+            (404, "{}"), page("snapshot", items: [server]), page("history", items: [server]), page("delta"),
+            (404, "{}"), page("next")
+        ])
+        await fixture.refresh(http)
+        XCTAssertNotNil(legacy.clinicReviewReason)
+        legacy.emailTo = ""
+        legacy.emailCC = "one@example.test,two@example.test"
+        legacy.practice = "Synthetic Practice"
+        try fixture.context.save()
+
+        await fixture.refresh(http)
+
+        XCTAssertNil(legacy.clinicReviewReason)
+        XCTAssertEqual(legacy.clinicAuthorityVersion, 1)
+        XCTAssertEqual(queries(http), [nil, "since=0", "since=snapshot", "since=delta"])
+    }
+
+    func testRemovedContactsCannotDispatchOrMapColorAndCanBeResolved() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let a = item(alpha, name: "Synthetic Alpha", version: 1)
+        let b = item(beta, name: "Synthetic Beta", version: 1)
+        let removals = [tombstone(alpha, 2), tombstone(beta, 2)]
+        let http = FakeWebCDLSyncHTTPClient(responses: [
+            (404, "{}"), page("snapshot", items: [a, b]), page("delta"),
+            (404, "{}"), page("removed", tombstones: removals),
+            (404, "{}"), (410, #"{"error":"cursor_reset"}"#), page("reset"), page("replay", tombstones: removals)
+        ])
+        await fixture.refresh(http)
+        let removing = try XCTUnwrap(fixture.contacts().first { $0.id == alpha })
+        let keeping = try XCTUnwrap(fixture.contacts().first { $0.id == beta })
+        removing.emailTo = "alpha@example.test"
+        keeping.emailTo = "beta@example.test"
+
+        let lab = LabSettingsService.shared
+        let originalMappings = lab.doctorPanColorMappings
+        defer {
+            lab.doctorPanColorMappings = originalMappings
+            lab.saveSettings()
+        }
+        lab.doctorPanColorMappings = [
+            LabDoctorPanColorMapping(doctorName: removing.name, panColorName: "Green"),
+            LabDoctorPanColorMapping(doctorName: keeping.name, panColorName: "Purple")
+        ]
+        await fixture.refresh(http)
+        let clinic = ClinicSettingsCache(currentStore: { fixture.store })
+
+        for held in [removing, keeping] {
+            XCTAssertEqual(held.clinicReviewReason, DoctorContact.removedByClinicReason)
+            XCTAssertFalse(clinic.manages(held))
+            XCTAssertFalse(clinic.canUseClinicValues(held))
+            XCTAssertTrue(held.sendDailyReport)
+            XCTAssertFalse(DoctorDailyReportService.shouldSend(doctor: held, reportDate: .now, logs: [], resendOverride: true))
+            XCTAssertNil(lab.panColor(for: held, clinic: clinic))
+        }
+        XCTAssertTrue(lab.effectivePanColors(for: [removing, keeping], clinic: clinic).isEmpty)
+
+        try ClinicSettingsSyncService.resolveContactReview(.removeFromPhone, for: removing, clinic: clinic, in: fixture.context)
+        try ClinicSettingsSyncService.resolveContactReview(.keepOnPhone, for: keeping, clinic: clinic, in: fixture.context)
+        await fixture.refresh(http)
+
+        XCTAssertEqual(try fixture.contacts().map(\.id), [beta])
+        XCTAssertNil(keeping.clinicAuthorityScope)
+        XCTAssertNil(keeping.clinicAuthorityVersion)
+        XCTAssertNil(keeping.clinicAuthorityFingerprint)
+        XCTAssertNil(keeping.clinicReviewReason)
+        XCTAssertTrue(clinic.canEditContact(keeping))
+        XCTAssertTrue(DoctorDailyReportService.shouldSend(doctor: keeping, reportDate: .now, logs: [], resendOverride: true))
+        XCTAssertEqual(lab.panColor(for: keeping, clinic: clinic), "Purple")
+        XCTAssertEqual(lab.effectivePanColors(for: [keeping], clinic: clinic).map(\.panColorName), ["Purple"])
+    }
+
+    func testContactsOnlyAuthorityAllowsSavingLocalPanColor() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let server = item(alpha, name: "Synthetic Alpha", version: 1)
+        let http = FakeWebCDLSyncHTTPClient(responses: [
+            (404, "{}"), page("snapshot", items: [server]), page("delta"),
+            (200, settingsJSON(colors: "{}")), page("next")
+        ])
+        await fixture.refresh(http)
+        let doctor = try XCTUnwrap(fixture.contacts().first)
+        let clinic = ClinicSettingsCache(currentStore: { fixture.store })
+        let lab = LabSettingsService.shared
+        let originalMappings = lab.doctorPanColorMappings
+        defer { lab.doctorPanColorMappings = originalMappings }
+
+        XCTAssertTrue(clinic.manages(doctor))
+        XCTAssertFalse(clinic.managesPanColor(doctor))
+        XCTAssertTrue(clinic.canEditContact(doctor))
+        XCTAssertTrue(lab.setLocalPanColor("Blue Pearl", for: doctor, clinic: clinic))
+        XCTAssertEqual(lab.panColor(for: doctor, clinic: clinic), "Blue Pearl")
+        XCTAssertFalse(fixture.context.hasChanges)
+
+        await fixture.refresh(http)
+        clinic.reload()
+        XCTAssertTrue(clinic.managesPanColor(doctor))
+        XCTAssertFalse(clinic.canEditContact(doctor))
+        XCTAssertFalse(lab.setLocalPanColor("Red", for: doctor, clinic: clinic))
+        XCTAssertEqual(lab.panColor(forDoctorName: doctor.name), "Blue Pearl")
+    }
+
+    func testPhoneOnlySmithKeepsColorAlongsideManagedDrSmith() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let managed = DoctorContact(id: alpha, name: "Dr Smith", emailTo: "")
+        managed.clinicAuthorityScope = fixture.store.clinicScope
+        let phone = DoctorContact(name: "Smith", emailTo: "")
+        let lab = LabSettingsService.shared
+        let originalMappings = lab.doctorPanColorMappings
+        defer { lab.doctorPanColorMappings = originalMappings }
+        lab.doctorPanColorMappings = [
+            LabDoctorPanColorMapping(doctorName: phone.name, panColorName: "Red")
+        ]
+
+        try fixture.store.updateClinicState {
+            $0.settings = .init(turnaround: .init(defaultWorkdays: 11, caseTypeOverrides: [:]), labs: [], panColors: [:])
+            $0.contactFeedEnabled = true
+        }
+        let clinic = ClinicSettingsCache(currentStore: { fixture.store })
+        XCTAssertEqual(lab.effectivePanColors(for: [managed, phone], clinic: clinic).map(\.panColorName), ["Red"])
+
+        managed.linkedLocalPanColor = "Blue"
+        XCTAssertEqual(lab.effectivePanColors(for: [managed, phone], clinic: clinic).map(\.panColorName), ["Red", "Blue"])
+        XCTAssertEqual(lab.effectivePanColors(for: [managed], clinic: clinic).map(\.panColorName), ["Blue"])
     }
 
     func testLegacyDecodeAndScopedSettingsPersistence() throws {
@@ -265,9 +453,10 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         """)
     }
 
-    private func item(_ id: UUID, name: String, version: Int) -> String {
-        """
-        {"id":"\(id.uuidString)","name":"\(name)","practice":"Synthetic Practice","emailCc":["one@example.test","two@example.test"],"preferredTimezone":"America/Chicago","syncVersion":\(version),"createdAt":"\(time)","updatedAt":"\(time)"}
+    private func item(_ id: UUID, name: String, version: Int, email: String? = nil) -> String {
+        let emailJSON = email.map { "\"\($0)\"" } ?? "null"
+        return """
+        {"id":"\(id.uuidString)","name":"\(name)","practice":"Synthetic Practice","email":\(emailJSON),"emailCc":["one@example.test","two@example.test"],"preferredTimezone":"America/Chicago","syncVersion":\(version),"createdAt":"\(time)","updatedAt":"\(time)"}
         """
     }
 

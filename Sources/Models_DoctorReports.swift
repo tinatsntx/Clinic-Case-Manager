@@ -17,8 +17,21 @@ final class DoctorContact: Identifiable {
     var clinicAuthorityVersion: Int?
     var clinicAuthorityFingerprint: String?
     var clinicAuthorityName: String?
+    var clinicAuthorityValues: Data?
     var clinicReviewReason: String?
+    var clinicKeptOnPhoneScope: String?
     var linkedLocalPanColor: String?
+
+    static let removedByClinicReason: String = "Removed by the clinic — review"
+
+    var isPendingClinicRemoval: Bool {
+        clinicReviewReason == Self.removedByClinicReason ||
+            clinicReviewReason == "Clinic contact removed. Local changes need review"
+    }
+
+    var dailyReportEnabled: Bool {
+        sendDailyReport && !isPendingClinicRemoval
+    }
 
     init(
         id: UUID = UUID(),

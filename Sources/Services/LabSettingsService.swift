@@ -359,6 +359,7 @@ final class LabSettingsService: ObservableObject {
     }
 
     func panColor(for doctor: DoctorContact, clinic: ClinicSettingsCache = .shared) -> String? {
+        guard !doctor.isPendingClinicRemoval else { return nil }
         if clinic.managesPanColor(doctor) {
             if let color = clinic.state.settings?.panColors[doctor.id] { return color }
             // A removed clinic assignment clears the color, including any linked fallback.
@@ -368,15 +369,28 @@ final class LabSettingsService: ObservableObject {
     }
 
     func effectivePanColors(for doctors: [DoctorContact], clinic: ClinicSettingsCache = .shared) -> [LabDoctorPanColorMapping] {
-        guard clinic.state.settings != nil else { return doctorPanColorMappings }
-        let managed = doctors.filter(clinic.managesPanColor)
-        let managedKeys = Set(managed.map { DoctorDailyReportService.doctorIdentityKey($0.name) })
-        let local = doctorPanColorMappings.filter { !managedKeys.contains($0.doctorKey) }
-        let clinicMappings = managed.compactMap { doctor -> LabDoctorPanColorMapping? in
+        let active = doctors.filter { !$0.isPendingClinicRemoval }
+        let activeKeys = Set(active.map { DoctorDailyReportService.doctorIdentityKey($0.name) })
+        let removedKeys = Set(doctors.filter(\.isPendingClinicRemoval).map {
+            DoctorDailyReportService.doctorIdentityKey($0.name)
+        })
+        let clinicMappings = active.filter(clinic.managesPanColor).compactMap { doctor -> LabDoctorPanColorMapping? in
             guard let color = panColor(for: doctor, clinic: clinic) else { return nil }
             return LabDoctorPanColorMapping(id: doctor.id, doctorName: doctor.name, panColorName: color, contactID: doctor.id)
         }
-        return local + clinicMappings
+        let localKeys = Set(active.filter { !clinic.managesPanColor($0) }.map {
+            DoctorDailyReportService.doctorIdentityKey($0.name)
+        })
+        let suppressedKeys = Set(clinicMappings.map(\.doctorKey)).subtracting(localKeys)
+            .union(removedKeys.subtracting(activeKeys))
+        return doctorPanColorMappings.filter { !suppressedKeys.contains($0.doctorKey) } + clinicMappings
+    }
+
+    @discardableResult
+    func setLocalPanColor(_ color: String, for doctor: DoctorContact, clinic: ClinicSettingsCache = .shared) -> Bool {
+        guard !doctor.isPendingClinicRemoval, !clinic.managesPanColor(doctor) else { return false }
+        setPanColor(color, forDoctorName: doctor.name)
+        return true
     }
 
     func panColor(forDoctorName doctorName: String) -> String? {

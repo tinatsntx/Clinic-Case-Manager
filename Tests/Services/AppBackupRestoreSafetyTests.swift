@@ -118,7 +118,7 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         try context.save()
 
         var operations = AppBackupRestoreOperations.live
-        operations.resetClinicContactProgress = { store.resetClinicContactProgress() }
+        operations.invalidateDeviceRecordBaselines = { try store.invalidateRestoredDeviceRecordBaselines() }
         try AppBackupService.restoreBackup(
             from: package, in: context, operations: operations, restoreLabSettings: false, auditDirectory: auditDirectory
         )

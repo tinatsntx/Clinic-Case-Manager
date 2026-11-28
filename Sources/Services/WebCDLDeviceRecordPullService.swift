@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import SwiftData
 
 struct WebCDLDeviceRecordPullRow<Record: Decodable>: Decodable {
@@ -25,7 +26,8 @@ protocol WebCDLPullableRecord: WebCDLDeviceRecordProjection, Decodable {
     static var type: WebCDLDeviceRecordType { get }
     static func projection(of local: Local, formatter: ISO8601DateFormatter) -> Self
     static func makeLocal(id: UUID) -> Local
-    static func removeLocal(_ local: Local, in context: ModelContext) throws
+    static func removalRevision(of local: Local, in context: ModelContext) throws -> DeviceRecordRemovalRevision
+    static func removeLocal(_ local: Local, backendScope: String, in context: ModelContext) throws
     static func renewLocalID(_ local: Local, in context: ModelContext) throws
     func acceptMatching(local: Local)
     mutating func normalize(formatter: ISO8601DateFormatter) throws
@@ -34,10 +36,6 @@ protocol WebCDLPullableRecord: WebCDLDeviceRecordProjection, Decodable {
 
 extension WebCDLPullableRecord {
     func acceptMatching(local: Local) {}
-
-    static func removeLocal(_ local: Local, in context: ModelContext) throws {
-        context.delete(local)
-    }
 
     static func date(_ value: String) throws -> Date {
         guard let date = WebCDLSyncCoding.parseDate(value) else { throw WebCDLSyncError.invalidResponse }
@@ -97,7 +95,7 @@ enum WebCDLDeviceRecordPullService {
         guard canApply(store, generation: generation) else { return }
         do {
             guard let rows = try await fetch(), canApply(store, generation: generation) else { return }
-            try apply(rows, store: store.deviceRecordStore, in: context)
+            try apply(rows, store: store.deviceRecordStore, backendScope: store.deviceRecordBackendScope, in: context)
         } catch {
             // Optional endpoints have independent feature gates and failures.
         }
@@ -110,9 +108,10 @@ enum WebCDLDeviceRecordPullService {
     private static func realRows<Record: WebCDLPullableRecord>(
         _ rows: [WebCDLDeviceRecordPullRow<Record>],
         formatter: ISO8601DateFormatter
-    ) throws -> (live: [UUID: WebCDLDeviceRecordPullRow<Record>], fallbackIDs: Set<UUID>) {
+    ) throws -> (live: [UUID: WebCDLDeviceRecordPullRow<Record>], unavailableIDs: Set<UUID>) {
         var live: [UUID: WebCDLDeviceRecordPullRow<Record>] = [:]
-        var fallbackIDs: Set<UUID> = []
+        var unavailableIDs: Set<UUID> = []
+        var invalidLast4Count = 0
         for var row in rows {
             let id = row.sync.stableId
             guard row.contractVersion == 1, row.recordType == Record.type.rawValue,
@@ -120,25 +119,36 @@ enum WebCDLDeviceRecordPullService {
                 throw WebCDLSyncError.invalidResponse
             }
             if Record.type == .patient, row.sync.syncVersion == 0 {
-                fallbackIDs.insert(id)
+                unavailableIDs.insert(id)
                 continue
             }
-            guard row.sync.syncVersion > 0, live[id] == nil else { throw WebCDLSyncError.invalidResponse }
+            guard row.sync.syncVersion > 0 else { throw WebCDLSyncError.invalidResponse }
+            if let patient = row.record as? WebCDLPatientRecord, !Patient.isValidLast4(patient.last4) {
+                unavailableIDs.insert(id)
+                invalidLast4Count = min(invalidLast4Count + 1, 1_000)
+                continue
+            }
+            guard live[id] == nil else { throw WebCDLSyncError.invalidResponse }
             _ = try Record.date(row.record.createdAt)
             _ = try Record.date(row.record.updatedAt)
             try row.record.normalize(formatter: formatter)
             live[id] = row
         }
-        return (live, fallbackIDs)
+        if invalidLast4Count > 0 {
+            Logger(subsystem: "ClinicCaseManagerAgent", category: "DeviceRecordPull")
+                .notice("Skipped clinic patient rows with invalid last4 (count capped at 1000): \(invalidLast4Count, privacy: .public)")
+        }
+        return (live, unavailableIDs)
     }
 
     private static func apply<Record: WebCDLPullableRecord>(
         _ rows: [WebCDLDeviceRecordPullRow<Record>],
         store: WebCDLDeviceRecordSyncStateStore,
+        backendScope: String,
         in context: ModelContext
     ) throws {
         let formatter = WebCDLDeviceRecordPushService.isoFormatter()
-        let (live, fallbackIDs) = try realRows(rows, formatter: formatter)
+        let (live, unavailableIDs) = try realRows(rows, formatter: formatter)
         let localRows = try context.fetch(FetchDescriptor<Record.Local>())
         var locals: [String: Record.Local] = [:]
         for local in localRows {
@@ -147,24 +157,40 @@ enum WebCDLDeviceRecordPullService {
         }
 
         var state = try store.load()
+        var removedIDs: Set<UUID> = []
+        if !live.isEmpty || !locals.isEmpty {
+            removedIDs = try DeviceRecordLocalDeletion.removedIDs(for: Record.type, backendScope: backendScope, in: context)
+        }
         if context.hasChanges { try context.save() }
         do {
             for (id, row) in live {
                 let record = row.record
                 let stableId = id.uuidString.lowercased()
-                let prior = state[Record.type, stableId] ?? .init()
+                let tracked = state[Record.type, stableId]
+                let prior = tracked ?? .init()
                 guard let fingerprint = record.projectionFingerprint() else { throw WebCDLSyncError.invalidResponse }
                 let version = row.sync.syncVersion
                 let baseline = WebCDLDeviceRecordSyncState.Entry.Baseline(syncVersion: version, fingerprint: fingerprint)
                 var entry = WebCDLDeviceRecordSyncState.Entry(serverSyncVersion: version, acceptedBaseline: baseline)
-                if let local = locals.removeValue(forKey: stableId) {
+                let local = locals.removeValue(forKey: stableId)
+                if removedIDs.contains(id) || prior.localDeletionBaseSyncVersion != nil || (local == nil && tracked != nil) {
+                    var deleted = prior
+                    deleted.localDeletionBaseSyncVersion = prior.localDeletionBaseSyncVersion ?? prior.serverSyncVersion ??
+                        prior.acceptedBaseline?.syncVersion ?? 0
+                    state[Record.type, stableId] = deleted
+                    if !removedIDs.contains(id) {
+                        DeviceRecordLocalDeletion.record(Record.type, id: id, backendScope: backendScope, in: context)
+                    }
+                    continue
+                }
+                if let local {
                     let projection = Record.projection(of: local, formatter: formatter)
                     guard let localFingerprint = projection.projectionFingerprint() else { throw WebCDLSyncError.invalidResponse }
                     if localFingerprint == fingerprint {
                         record.acceptMatching(local: local)
-                    } else if localFingerprint == prior.acceptedBaseline?.fingerprint {
+                    } else if prior.wasRestored != true, localFingerprint == prior.acceptedBaseline?.fingerprint {
                         try record.apply(to: local)
-                    } else if prior.needsReview != nil || prior.acceptedBaseline != baseline {
+                    } else if prior.wasRestored == true || prior.needsReview != nil || prior.acceptedBaseline != baseline {
                         entry.acceptedBaseline = prior.acceptedBaseline
                         entry.reviewedServerFingerprint = fingerprint
                         entry.reviewedLocalFingerprint = localFingerprint
@@ -176,13 +202,6 @@ enum WebCDLDeviceRecordPullService {
                         )
                     }
                     // A dirty record against this exact baseline keeps its edit and can use this base.
-                } else if let deletionBase = prior.localDeletionBaseSyncVersion ??
-                            prior.serverSyncVersion.flatMap({ $0 > 0 ? $0 : nil }) ??
-                            prior.acceptedBaseline?.syncVersion {
-                    var deleted = prior
-                    deleted.localDeletionBaseSyncVersion = deletionBase
-                    state[Record.type, stableId] = deleted
-                    continue
                 } else {
                     let local = Record.makeLocal(id: id)
                     try record.apply(to: local)
@@ -191,8 +210,10 @@ enum WebCDLDeviceRecordPullService {
                 state[Record.type, stableId] = entry
             }
             for id in locals.keys {
-                guard let uuid = UUID(uuidString: id), !fallbackIDs.contains(uuid) else { continue }
-                state[Record.type, id] = absentEntry(state[Record.type, id])
+                guard let uuid = UUID(uuidString: id), !unavailableIDs.contains(uuid) else { continue }
+                var entry = absentEntry(state[Record.type, id])
+                if removedIDs.contains(uuid) { entry.localDeletionBaseSyncVersion = entry.localDeletionBaseSyncVersion ?? 0 }
+                state[Record.type, id] = entry
             }
             if context.hasChanges { try context.save() }
         } catch {
@@ -209,14 +230,18 @@ enum WebCDLDeviceRecordPullService {
         // The list omits soft-deleted rows. Preserve reviews and hold unexplained
         // disappearances. A base-zero create still cannot replace a tombstone.
         if entry.needsReview?.code != .backendDeleted {
-            let knownVersion = entry.serverSyncVersion ?? 0
+            let serverVersion = entry.serverSyncVersion ?? 0
+            let acceptedVersion = entry.acceptedBaseline?.syncVersion ?? 0
+            let knownVersion = entry.needsFullPull == .unconfirmedBatch && serverVersion <= 0
+                ? acceptedVersion : serverVersion
             if let review = entry.needsReview {
                 entry.needsReview = .init(
                     code: review.code,
                     clientBaseSyncVersion: review.clientBaseSyncVersion,
                     conflictingFields: ["deletedAt"]
                 )
-            } else if entry.needsFullPull != .unknownBaseVersion, knownVersion > 0 {
+            } else if entry.wasRestored == true || entry.needsFullPull == .unconfirmedBatch ||
+                        (entry.needsFullPull != .unknownBaseVersion && knownVersion > 0) {
                 entry.needsReview = .init(
                     code: .syncConflict, clientBaseSyncVersion: knownVersion, conflictingFields: ["deletedAt"]
                 )
@@ -288,14 +313,14 @@ enum WebCDLDeviceRecordPullService {
         return true
     }
 
-    /// The caller supplies the D7 fingerprint of the phone copy shown for confirmation.
+    /// The caller captures the complete local revision when showing confirmation.
     /// A successful, current clinic list must still omit the selected versioned record.
     @discardableResult
     static func resolveDeleted<Record: WebCDLPullableRecord>(
         _ resolution: DeletedResolution,
         stableId: UUID,
         reviewed: WebCDLDeviceRecordSyncState.Entry,
-        reviewedLocalFingerprint: String,
+        reviewedLocalRevision: DeviceRecordRemovalRevision,
         fetch: () async throws -> [WebCDLDeviceRecordPullRow<Record>]?,
         store: WebCDLSyncStateStore,
         in context: ModelContext
@@ -312,28 +337,27 @@ enum WebCDLDeviceRecordPullService {
 
         let formatter = WebCDLDeviceRecordPushService.isoFormatter()
         func currentLocal() throws -> Record.Local? {
-            try context.fetch(FetchDescriptor<Record.Local>()).first {
-                let projection = Record.projection(of: $0, formatter: formatter)
-                return projection.id == id && projection.projectionFingerprint() == reviewedLocalFingerprint
-            }
+            guard let local = try context.fetch(FetchDescriptor<Record.Local>()).first(where: {
+                Record.projection(of: $0, formatter: formatter).id == id
+            }), try Record.removalRevision(of: local, in: context) == reviewedLocalRevision else { return nil }
+            return local
         }
 
         let initialState = try sidecar.load()
-        guard initialState[Record.type, id] == reviewed, let before = try currentLocal() else { return false }
-        let beforeUpdatedAt = Record.projection(of: before, formatter: formatter).updatedAt
+        guard initialState[Record.type, id] == reviewed, try currentLocal() != nil else { return false }
         guard let rows = try await fetch(), canApply(store, generation: generation) else { return false }
-        let (live, fallbackIDs) = try realRows(rows, formatter: formatter)
+        let (live, unavailableIDs) = try realRows(rows, formatter: formatter)
         var state = try sidecar.load()
-        guard live[stableId] == nil, !fallbackIDs.contains(stableId), state[Record.type, id] == reviewed,
-              let local = try currentLocal(), local.persistentModelID == before.persistentModelID,
-              Record.projection(of: local, formatter: formatter).updatedAt == beforeUpdatedAt else { return false }
+        guard live[stableId] == nil, !unavailableIDs.contains(stableId), state[Record.type, id] == reviewed,
+              let local = try currentLocal() else { return false }
 
         if context.hasChanges { try context.save() }
         do {
             switch resolution {
             case .removeFromPhone:
-                try Record.removeLocal(local, in: context)
+                try Record.removeLocal(local, backendScope: store.deviceRecordBackendScope, in: context)
             case .keepOnPhoneAsNew:
+                DeviceRecordLocalDeletion.record(Record.type, id: stableId, backendScope: store.deviceRecordBackendScope, in: context)
                 try Record.renewLocalID(local, in: context)
             }
             try context.save()
@@ -357,8 +381,12 @@ extension WebCDLPatientRecord: WebCDLPullableRecord {
 
     static func makeLocal(id: UUID) -> Patient { Patient(id: id, firstName: "", lastName: "") }
 
-    static func removeLocal(_ local: Patient, in context: ModelContext) throws {
-        try local.deleteFromPhone(in: context)
+    static func removalRevision(of local: Patient, in context: ModelContext) throws -> DeviceRecordRemovalRevision {
+        try local.removalRevision(in: context)
+    }
+
+    static func removeLocal(_ local: Patient, backendScope: String, in context: ModelContext) throws {
+        try local.deleteFromPhone(in: context, backendScope: backendScope)
     }
 
     static func renewLocalID(_ local: Patient, in context: ModelContext) throws {
@@ -386,7 +414,7 @@ extension WebCDLPatientRecord: WebCDLPullableRecord {
     mutating func normalize(formatter: ISO8601DateFormatter) throws {
         id = id.lowercased()
         guard RiskLevel(rawValue: riskLevel) != nil,
-              !displayKey.isEmpty, displayKey.count <= 120, !last4.isEmpty else { throw WebCDLSyncError.invalidResponse }
+              !displayKey.isEmpty, displayKey.count <= 120, Patient.isValidLast4(last4) else { throw WebCDLSyncError.invalidResponse }
     }
 
     func acceptMatching(local: Patient) {
@@ -396,6 +424,7 @@ extension WebCDLPatientRecord: WebCDLPullableRecord {
     }
 
     func apply(to local: Patient) throws {
+        guard Patient.isValidLast4(last4) else { throw WebCDLSyncError.invalidResponse }
         local.clinicDisplayKey = displayKey
         local.last4 = last4
         local.risk = riskLevel
@@ -412,6 +441,14 @@ extension WebCDLTaskItemRecord: WebCDLPullableRecord {
     }
 
     static func makeLocal(id: UUID) -> TaskItem { TaskItem(id: id, title: "Clinic task") }
+
+    static func removalRevision(of local: TaskItem, in context: ModelContext) throws -> DeviceRecordRemovalRevision {
+        try local.removalRevision()
+    }
+
+    static func removeLocal(_ local: TaskItem, backendScope: String, in context: ModelContext) throws {
+        local.deleteFromPhone(in: context, backendScope: backendScope)
+    }
 
     static func renewLocalID(_ local: TaskItem, in context: ModelContext) throws {
         local.id = UUID()
@@ -442,6 +479,14 @@ extension WebCDLOperationalAssetRecord: WebCDLPullableRecord {
     }
 
     static func makeLocal(id: UUID) -> OperationalAsset { OperationalAsset(id: id, name: "Clinic asset", category: .other) }
+
+    static func removalRevision(of local: OperationalAsset, in context: ModelContext) throws -> DeviceRecordRemovalRevision {
+        try local.removalRevision()
+    }
+
+    static func removeLocal(_ local: OperationalAsset, backendScope: String, in context: ModelContext) throws {
+        local.deleteFromPhone(in: context, backendScope: backendScope)
+    }
 
     static func renewLocalID(_ local: OperationalAsset, in context: ModelContext) throws {
         local.id = UUID()

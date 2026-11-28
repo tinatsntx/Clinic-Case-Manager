@@ -25,6 +25,10 @@ enum PatientCaseLinker {
 
     static func matches(_ row: CDLCaseLog, patient: Patient) -> Bool {
         guard let c = components(from: row) else { return false }
+        if let key = components(fromClinicDisplayKey: patient.clinicDisplayKey) {
+            return key.lastName == normalized(c.lastName) && key.firstInitial == normalized(c.firstInitial)
+                && key.last4 == c.last4
+        }
         let patientInitial = String(patient.firstName.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1))
         return normalized(patient.lastName) == normalized(c.lastName)
             && normalized(patientInitial) == normalized(c.firstInitial)
@@ -34,6 +38,7 @@ enum PatientCaseLinker {
     @discardableResult
     static func backfillPatientsFromCases(in context: ModelContext) -> Int {
         var patients = (try? context.fetch(FetchDescriptor<Patient>())) ?? []
+        guard let suppressed = try? suppressedIdentities(in: context) else { return 0 }
         var touched = 0
         var offset = 0
 
@@ -48,7 +53,7 @@ enum PatientCaseLinker {
             guard !rows.isEmpty else { break }
 
             for row in rows {
-                if linkPatient(for: row, in: context, patients: &patients) != nil {
+                if linkPatient(for: row, in: context, patients: &patients, suppressed: suppressed) != nil {
                     touched += 1
                 }
             }
@@ -66,7 +71,8 @@ enum PatientCaseLinker {
     @discardableResult
     static func ensurePatientExists(for row: CDLCaseLog, firstNameHint: String? = nil, in context: ModelContext) -> Patient? {
         var patients = (try? context.fetch(FetchDescriptor<Patient>())) ?? []
-        return linkPatient(for: row, firstNameHint: firstNameHint, in: context, patients: &patients)?.patient
+        guard let suppressed = try? suppressedIdentities(in: context) else { return nil }
+        return linkPatient(for: row, firstNameHint: firstNameHint, in: context, patients: &patients, suppressed: suppressed)?.patient
     }
 
     static func savePatientLink(
@@ -74,7 +80,8 @@ enum PatientCaseLinker {
         savePendingChanges: Bool = false, save: (ModelContext) throws -> Void
     ) throws {
         var patients = try context.fetch(FetchDescriptor<Patient>())
-        let undo = linkPatient(for: row, firstNameHint: firstNameHint, in: context, patients: &patients)?.undo
+        let suppressed = try suppressedIdentities(in: context)
+        let undo = linkPatient(for: row, firstNameHint: firstNameHint, in: context, patients: &patients, suppressed: suppressed)?.undo
         guard savePendingChanges || undo != nil else { return }
         do {
             try save(context)
@@ -88,12 +95,17 @@ enum PatientCaseLinker {
         for row: CDLCaseLog,
         firstNameHint: String? = nil,
         in context: ModelContext,
-        patients: inout [Patient]
+        patients: inout [Patient],
+        suppressed: Set<String>
     ) -> (patient: Patient, undo: (() -> Void)?)? {
-        guard let c = components(from: row) else { return nil }
+        guard let c = components(from: row), Patient.isValidLast4(c.last4) else { return nil }
 
         let matches = patients.filter { patient in
-            normalized(patient.lastName) == normalized(c.lastName)
+            if let key = components(fromClinicDisplayKey: patient.clinicDisplayKey) {
+                return key.lastName == normalized(c.lastName) && key.firstInitial == normalized(c.firstInitial)
+                    && key.last4 == c.last4
+            }
+            return normalized(patient.lastName) == normalized(c.lastName)
                 && normalizedDigits(patient.last4) == normalizedDigits(c.last4)
         }
 
@@ -103,6 +115,7 @@ enum PatientCaseLinker {
         }
 
         if let existing = matches.first {
+            if existing.clinicDisplayKey != nil { return (existing, nil) }
             let before = (
                 firstName: existing.firstName, lastName: existing.lastName,
                 last4: existing.last4, clinicDisplayKey: existing.clinicDisplayKey, updatedAt: existing.updatedAt
@@ -125,6 +138,7 @@ enum PatientCaseLinker {
             })
         }
 
+        guard !suppressed.contains(removalIdentity(lastName: c.lastName, last4: c.last4)) else { return nil }
         let newPatient = Patient(
             firstName: resolvedFirstName(firstNameHint, expectedInitial: c.firstInitial.prefix(1).uppercased()) ?? c.firstInitial.prefix(1).uppercased(),
             lastName: c.lastName,
@@ -148,9 +162,36 @@ enum PatientCaseLinker {
         return trimmed
     }
 
+    private static func suppressedIdentities(in context: ModelContext) throws -> Set<String> {
+        // Some feature-specific in-memory contexts include only the models under test.
+        let entityName = String(describing: DeviceRecordLocalDeletion.self)
+        guard context.container.schema.entities.contains(where: { $0.name == entityName }) else { return [] }
+        return Set(try context.fetch(FetchDescriptor<DeviceRecordLocalDeletion>()).compactMap(\.caseIdentity))
+    }
+
+    static func removalIdentity(for patient: Patient) -> String? {
+        if let key = components(fromClinicDisplayKey: patient.clinicDisplayKey) {
+            return removalIdentity(lastName: key.lastName, last4: key.last4)
+        }
+        guard !normalized(patient.lastName).isEmpty, Patient.isValidLast4(patient.last4) else { return nil }
+        return removalIdentity(lastName: patient.lastName, last4: patient.last4)
+    }
+
+    private static func removalIdentity(lastName: String, last4: String) -> String {
+        // Backfill also uses surname and suffix when the case has no first initial.
+        "\(normalized(lastName))|\(last4)"
+    }
+
+    static func components(fromClinicDisplayKey key: String?) -> Components? {
+        if let components = components(fromLabel: key) { return components }
+        guard let key, let m = capture(key, pattern: #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s*,\s*([A-Z])\s*([0-9]{4})\s*$"#),
+              m.count == 3, isMeaningfulLastName(m[0]) else { return nil }
+        return Components(lastName: normalized(m[0]), firstInitial: normalized(m[1]), last4: m[2])
+    }
+
     private static func components(fromLabel label: String?) -> Components? {
         guard let label, !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        let pattern = #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s+([A-Z])\s+(\d{4})\s*$"#
+        let pattern = #"(?i)^\s*([A-Z][A-Z'\-]{1,})\s+([A-Z])\s+([0-9]{4})\s*$"#
         guard let m = capture(label, pattern: pattern), m.count >= 3 else { return nil }
         let lastName = m[0].uppercased()
         guard isMeaningfulLastName(lastName) else { return nil }
@@ -235,7 +276,7 @@ enum PatientCaseLinker {
     }
 
     private static func normalizedDigits(_ value: String) -> String {
-        String(value.filter(\.isNumber).prefix(4))
+        Patient.last4Input(value)
     }
 
     // Cases search runs this for every case on each keystroke; compiling the

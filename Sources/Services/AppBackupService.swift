@@ -49,14 +49,15 @@ struct AppBackupRestoreOperations {
     var writeImage: (Data, String) -> Bool
     var deleteImage: (String) -> Void
     var save: (ModelContext) throws -> Void
-    var resetClinicContactProgress: () -> Void = {
-        WebCDLSyncStateStore.currentClinicStore().resetClinicContactProgress()
-    }
+    var invalidateDeviceRecordBaselines: () throws -> Void = {}
 
     static let live = AppBackupRestoreOperations(
         writeImage: { ImageStorageService.shared.write(data: $0, filename: $1) },
         deleteImage: { ImageStorageService.shared.delete(filename: $0) },
-        save: { try $0.save() }
+        save: { try $0.save() },
+        invalidateDeviceRecordBaselines: {
+            try WebCDLSyncStateStore.currentClinicStore().invalidateRestoredDeviceRecordBaselines()
+        }
     )
 }
 
@@ -405,13 +406,14 @@ enum AppBackupService {
             }
             do {
                 try replaceRecords(with: payload, in: context)
+                // Persist the hold first. If the database write fails or is interrupted,
+                // an extra reconciliation is safe, while retaining an old base is not.
+                try operations.invalidateDeviceRecordBaselines()
                 try operations.save(context)
             } catch {
                 context.rollback()
                 throw error
             }
-
-            operations.resetClinicContactProgress()
 
             if let auditActor, auditActor.id != nil {
                 let restoredCaseIDs = Set(payload.cdlCases.map(\.id))
@@ -1268,4 +1270,56 @@ private struct BackupPayload: Codable {
     var images: [ImageBlob]?
     var settings: BackupSettings?
     var history: BackupHistory?
+}
+
+/// In-memory comparison only. Never persisted or sent to the clinic.
+struct DeviceRecordRemovalRevision: Equatable {
+    let modelID: PersistentIdentifier
+    let values: Data
+
+    fileprivate init<Value: Encodable>(_ modelID: PersistentIdentifier, values: Value) throws {
+        self.modelID = modelID
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        self.values = try encoder.encode(values)
+    }
+}
+
+extension Patient {
+    private struct RemovalValues: Encodable {
+        let patient: BackupPayload.PatientRecord
+        let tasks: [BackupPayload.TaskRecord]
+        let notes: [BackupPayload.NoteRecord]
+        let appointments: [BackupPayload.AppointmentRecord]
+        let labIDs: [UUID]
+        let caseIDs: [UUID]
+    }
+
+    func removalRevision(in context: ModelContext) throws -> DeviceRecordRemovalRevision {
+        let tasks = try context.fetch(FetchDescriptor<TaskItem>()).sorted { $0.id.uuidString < $1.id.uuidString }
+        let notes = try context.fetch(FetchDescriptor<CaseNote>()).sorted { $0.id.uuidString < $1.id.uuidString }
+        let appointments = try context.fetch(FetchDescriptor<Appointment>()).sorted { $0.id.uuidString < $1.id.uuidString }
+        let lab = try context.fetch(FetchDescriptor<LabWorkLog>())
+        let cases = try context.fetch(FetchDescriptor<CaseRecord>())
+        return try DeviceRecordRemovalRevision(persistentModelID, values: RemovalValues(
+            patient: .init(self),
+            tasks: tasks.filter { $0.patientID == id }.map(BackupPayload.TaskRecord.init),
+            notes: notes.filter { $0.patientID == id }.map(BackupPayload.NoteRecord.init),
+            appointments: appointments.filter { $0.patientID == id }.map(BackupPayload.AppointmentRecord.init),
+            labIDs: lab.filter { $0.patientRecordID == id }.map(\.id).sorted { $0.uuidString < $1.uuidString },
+            caseIDs: cases.filter { $0.patientID == id }.map(\.id).sorted { $0.uuidString < $1.uuidString }
+        ))
+    }
+}
+
+extension TaskItem {
+    func removalRevision() throws -> DeviceRecordRemovalRevision {
+        try DeviceRecordRemovalRevision(persistentModelID, values: BackupPayload.TaskRecord(self))
+    }
+}
+
+extension OperationalAsset {
+    func removalRevision() throws -> DeviceRecordRemovalRevision {
+        try DeviceRecordRemovalRevision(persistentModelID, values: BackupPayload.OperationalAssetRecord(self))
+    }
 }

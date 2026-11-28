@@ -62,6 +62,78 @@ final class PatientCaseLinkerTests: XCTestCase {
         XCTAssertEqual(patients.first?.displayLabel, "DOE J 1234")
     }
 
+    func testCaseBackfillMatchesThenSuppressesRemovedClinicIdentity() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let patient = Patient(firstName: "", lastName: "", last4: "1234")
+        patient.clinicDisplayKey = "SYNTHETIC, J1234"
+        let row = makeCase(patientId: "SYNTHETIC, J1234")
+        context.insert(patient)
+        context.insert(row)
+        try context.save()
+
+        XCTAssertTrue(PatientCaseLinker.matches(row, patient: patient))
+        XCTAssertEqual(PatientCaseLinker.backfillPatientsFromCases(in: context), 1)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<Patient>()).map(\.id), [patient.id])
+        XCTAssertEqual(patient.clinicDisplayKey, "SYNTHETIC, J1234")
+        XCTAssertEqual(patient.firstName, "")
+
+        try patient.deleteFromPhone(in: context, backendScope: "synthetic")
+        try context.save()
+
+        XCTAssertEqual(PatientCaseLinker.backfillPatientsFromCases(in: context), 0)
+        XCTAssertNil(PatientCaseLinker.ensurePatientExists(for: row, in: context))
+        XCTAssertTrue(try context.fetch(FetchDescriptor<Patient>()).isEmpty)
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<CDLCaseLog>()), 1)
+    }
+
+    func testLast4OnlyEditKeepsClinicIdentityComponents() {
+        for key in ["SYNTHETIC J 1234", "SYNTHETIC, J1234"] {
+            let patient = Patient(firstName: "", lastName: "", last4: "1234")
+            patient.clinicDisplayKey = key
+            XCTAssertTrue(patient.updateDisplayIdentity(last4: "4321"))
+            XCTAssertNil(patient.clinicDisplayKey)
+            XCTAssertEqual(patient.displayLabel, "SYNTHETIC J 4321")
+        }
+        let unknown = Patient(firstName: "", lastName: "", last4: "1234")
+        unknown.clinicDisplayKey = "Synthetic clinic alias"
+        XCTAssertFalse(unknown.updateDisplayIdentity(last4: "4321"))
+        XCTAssertEqual(unknown.displayLabel, "Synthetic clinic alias")
+        XCTAssertEqual(unknown.last4, "1234")
+    }
+
+    func testFailedEditSaveRestoresExistingPatientFields() {
+        struct SyntheticSaveFailure: Error {}
+        let dob = Date(timeIntervalSince1970: 1_000)
+        let timestamp = Date(timeIntervalSince1970: 2_000)
+        let patient = Patient(firstName: "", lastName: "", last4: "1234", dateOfBirth: dob,
+                              phone: "synthetic", email: "synthetic@example.test", insurance: "synthetic",
+                              risk: .high, updatedAt: timestamp)
+        patient.clinicDisplayKey = "SYNTHETIC J 1234"
+
+        XCTAssertThrowsError(try patient.saveEdits(save: { throw SyntheticSaveFailure() }, apply: {
+            _ = patient.updateDisplayIdentity(last4: "4321")
+            patient.updatedAt = .now
+            patient.riskLevel = .low
+            patient.dateOfBirth = .distantPast
+            patient.phone = nil
+            patient.email = nil
+            patient.insurance = nil
+            return true
+        }))
+
+        XCTAssertEqual(patient.displayLabel, "SYNTHETIC J 1234")
+        XCTAssertEqual(patient.firstName, "")
+        XCTAssertEqual(patient.lastName, "")
+        XCTAssertEqual(patient.last4, "1234")
+        XCTAssertEqual(patient.riskLevel, .high)
+        XCTAssertEqual(patient.updatedAt, timestamp)
+        XCTAssertEqual(patient.dateOfBirth, dob)
+        XCTAssertEqual(patient.phone, "synthetic")
+        XCTAssertEqual(patient.email, "synthetic@example.test")
+        XCTAssertEqual(patient.insurance, "synthetic")
+    }
+
     private func makeCase(
         patientId: String = "",
         label: String? = nil,
@@ -85,7 +157,8 @@ final class PatientCaseLinkerTests: XCTestCase {
     private func makeContainer() throws -> ModelContainer {
         try ModelContainer(
             for: Patient.self,
-            CDLCaseLog.self,
+            CDLCaseLog.self, CaseRecord.self, TaskItem.self, CaseNote.self, Appointment.self,
+            LabWorkLog.self, DeviceRecordLocalDeletion.self,
             configurations: ModelConfiguration(isStoredInMemoryOnly: true)
         )
     }

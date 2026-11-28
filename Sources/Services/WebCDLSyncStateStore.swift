@@ -207,6 +207,12 @@ final class WebCDLSyncStateStore {
         WebCDLDeviceRecordSyncStateStore(defaults: defaults, caseStateKey: key)
     }
 
+    var deviceRecordBackendScope: String {
+        let components = key.split(separator: ".")
+        guard components.count == 4, components[0] == "WebCDLSyncState", components[1] == "v1" else { return key }
+        return String(components[2])
+    }
+
     var clinicScope: String { "\(key).clinic" }
     var clinicGeneration: String? { defaults.string(forKey: "\(clinicScope).generation") }
     var isCurrentClinicScope: Bool {
@@ -254,10 +260,38 @@ final class WebCDLSyncStateStore {
         }
     }
 
+    func invalidateRestoredDeviceRecordBaselines() throws {
+        let suffix = ".deviceRecords.v1"
+        let savedKeys = defaults.dictionaryRepresentation().keys.filter {
+            $0.hasPrefix("WebCDLSyncState.v1.") && $0.hasSuffix(suffix)
+        }.map { String($0.dropLast(suffix.count)) }
+        for accountKey in Set(savedKeys + [key]) {
+            let account = WebCDLSyncStateStore(defaults: defaults, key: accountKey)
+            let sidecar = account.deviceRecordStore
+            var state = try sidecar.load()
+            for type in WebCDLDeviceRecordType.allCases {
+                for (id, prior) in state.entries(for: type) {
+                    var entry = prior
+                    // Preserve the last positive base as evidence if the server omits the row.
+                    if (entry.serverSyncVersion ?? 0) <= 0, let version = entry.acceptedBaseline?.syncVersion, version > 0 {
+                        entry.serverSyncVersion = version
+                    }
+                    entry.acceptedBaseline = nil
+                    entry.wasRestored = true
+                    entry.reviewedServerFingerprint = nil
+                    entry.reviewedLocalFingerprint = nil
+                    state[type, id] = entry
+                }
+            }
+            if state != WebCDLDeviceRecordSyncState() { try sidecar.save(state) }
+            account.resetClinicContactProgress()
+        }
+    }
+
     func resetClinicContactProgress() {
+        defaults.set(UUID().uuidString, forKey: "\(clinicScope).generation")
         guard defaults.object(forKey: clinicScope) != nil ||
             defaults.object(forKey: "\(clinicScope).cursor") != nil else { return }
-        defaults.set(UUID().uuidString, forKey: "\(clinicScope).generation")
         setClinicCursor(nil)
         // Record replacement invalidates contact history and any in-flight pages.
         // Keep the previous endpoint authority and clinic settings until refreshed.

@@ -806,7 +806,7 @@ enum WebCDLDeviceRecordPushService {
         var seen: Set<String> = []
         let envelopes: [WebCDLPatientEnvelope] = patients.compactMap { patient in
             let record = projection(of: patient, formatter: formatter)
-            guard !record.last4.isEmpty, !record.displayKey.isEmpty else { return nil }
+            guard Patient.isValidLast4(record.last4), !record.displayKey.isEmpty else { return nil }
             let idString = record.id
             guard seen.insert(idString).inserted,
                   let fingerprint = record.projectionFingerprint(),

@@ -506,12 +506,14 @@ private struct ClinicDoctorContactReconciler {
                     if contacts[doctor.id] != nil { doctor.clinicAuthorityVersion = nil }
                 }
                 for item in snapshot {
-                    try upsert(item, authoritative: true, contacts: &contacts, tombstones: &progress.tombstoneVersions)
+                    try upsert(item, authoritative: true, contacts: &contacts, tombstones: &progress.tombstoneVersions,
+                               prior: deviceRecords[.doctorContact, item.id.uuidString])
                 }
             }
             if let batch {
                 for item in batch.items {
-                    try upsert(item, authoritative: false, contacts: &contacts, tombstones: &progress.tombstoneVersions)
+                    try upsert(item, authoritative: false, contacts: &contacts, tombstones: &progress.tombstoneVersions,
+                               prior: deviceRecords[.doctorContact, item.id.uuidString])
                 }
                 for tombstone in batch.tombstones {
                     let id = tombstone.stableId
@@ -607,7 +609,8 @@ private struct ClinicDoctorContactReconciler {
         _ item: ClinicDoctorContactItem,
         authoritative: Bool,
         contacts: inout [UUID: DoctorContact],
-        tombstones: inout [UUID: Int]
+        tombstones: inout [UUID: Int],
+        prior: WebCDLDeviceRecordSyncState.Entry?
     ) throws {
         guard item.syncVersion > 0 else { throw WebCDLSyncError.invalidResponse }
         let existing = contacts[item.id]
@@ -627,7 +630,7 @@ private struct ClinicDoctorContactReconciler {
         let hasChanges = doctor.clinicAuthorityFingerprint == nil && doctor.clinicKeptOnPhoneScope == nil
             ? !item.matchesLegacyPush(from: doctor)
             : hasLocalEdits(doctor)
-        if existing != nil, localFingerprint != incomingFingerprint, hasChanges {
+        if existing != nil, localFingerprint != incomingFingerprint, hasChanges || prior?.wasRestored == true {
             doctor.clinicReviewReason = "Local changes need review"
         } else {
             item.apply(to: doctor)

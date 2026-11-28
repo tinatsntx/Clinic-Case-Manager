@@ -1,6 +1,7 @@
 import Foundation
+import SwiftData
 
-enum WebCDLDeviceRecordType: String {
+enum WebCDLDeviceRecordType: String, CaseIterable {
     case doctorContact, patient, taskItem, operationalAsset
 
     var conflictFields: Set<String> {
@@ -44,6 +45,7 @@ struct WebCDLDeviceRecordSyncState: Codable, Equatable {
         // nil means the base is unknown. Zero requires a pull that confirmed absence.
         var serverSyncVersion: Int?
         var acceptedBaseline: Baseline?
+        var wasRestored: Bool?
         var needsReview: Conflict?
         var needsFullPull: PullReason?
         var reviewedServerFingerprint: String?
@@ -65,7 +67,7 @@ struct WebCDLDeviceRecordSyncState: Codable, Equatable {
 
     func pushBase(for type: WebCDLDeviceRecordType, stableId: String, fingerprint: String) -> Int? {
         guard let entry = self[type, stableId],
-              entry.needsReview == nil, entry.needsFullPull == nil, entry.localDeletionBaseSyncVersion == nil,
+              entry.wasRestored != true, entry.needsReview == nil, entry.needsFullPull == nil, entry.localDeletionBaseSyncVersion == nil,
               let version = entry.serverSyncVersion, version >= 0 else { return nil }
         if entry.acceptedBaseline == Entry.Baseline(syncVersion: version, fingerprint: fingerprint) {
             return nil
@@ -119,5 +121,51 @@ final class WebCDLDeviceRecordSyncStateStore {
 
     func save(_ state: WebCDLDeviceRecordSyncState) throws {
         defaults.set(try JSONEncoder().encode(state), forKey: key)
+    }
+}
+
+/// Stored with the local data so account changes and disconnect cannot erase a phone removal.
+@Model
+final class DeviceRecordLocalDeletion {
+    var recordType: String?
+    var stableID: UUID?
+    var backendScope: String?
+    var caseIdentity: String?
+
+    init(recordType: String? = nil, stableID: UUID? = nil, backendScope: String? = nil, caseIdentity: String? = nil) {
+        self.recordType = recordType
+        self.stableID = stableID
+        self.backendScope = backendScope
+        self.caseIdentity = caseIdentity
+    }
+
+    static func record(_ type: WebCDLDeviceRecordType, id: UUID, backendScope: String, in context: ModelContext) {
+        context.insert(DeviceRecordLocalDeletion(recordType: type.rawValue, stableID: id, backendScope: backendScope))
+    }
+
+    static func removedIDs(
+        for type: WebCDLDeviceRecordType, backendScope: String, in context: ModelContext
+    ) throws -> Set<UUID> {
+        let recordType = type.rawValue
+        let scope: String? = backendScope
+        let kind: String? = recordType
+        let descriptor = FetchDescriptor<DeviceRecordLocalDeletion>(predicate: #Predicate {
+            $0.backendScope == scope && $0.recordType == kind
+        })
+        return Set(try context.fetch(descriptor).compactMap(\.stableID))
+    }
+}
+
+extension TaskItem {
+    func deleteFromPhone(in context: ModelContext, backendScope: String) {
+        DeviceRecordLocalDeletion.record(.taskItem, id: id, backendScope: backendScope, in: context)
+        context.delete(self)
+    }
+}
+
+extension OperationalAsset {
+    func deleteFromPhone(in context: ModelContext, backendScope: String) {
+        DeviceRecordLocalDeletion.record(.operationalAsset, id: id, backendScope: backendScope, in: context)
+        context.delete(self)
     }
 }

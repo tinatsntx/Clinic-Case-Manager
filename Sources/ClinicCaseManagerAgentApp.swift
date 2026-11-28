@@ -32,7 +32,7 @@ private enum AppContainerBootstrap {
                     for: Patient.self, CaseRecord.self, TaskItem.self,
                     CaseNote.self, Appointment.self, CDLCaseLog.self,
                     LabWorkLog.self, DoctorContact.self, DoctorDailyReportLog.self,
-                    OperationalAsset.self,
+                    OperationalAsset.self, DeviceRecordLocalDeletion.self,
                     configurations: ModelConfiguration(isStoredInMemoryOnly: true)
                 )
                 #if DEBUG && targetEnvironment(simulator)
@@ -66,7 +66,8 @@ private enum AppContainerBootstrap {
                 LabWorkLog.self,
                 DoctorContact.self,
                 DoctorDailyReportLog.self,
-                OperationalAsset.self
+                OperationalAsset.self,
+                DeviceRecordLocalDeletion.self
             )
             CDLPrivacyService.migrateCaseNotesIfNeeded(in: container)
             let showsSetup = FirstRunSetupGate.shouldShow(
@@ -87,7 +88,7 @@ private enum AppContainerBootstrap {
                     LabWorkLog.self,
                     DoctorContact.self,
                     DoctorDailyReportLog.self,
-                    OperationalAsset.self,
+                    OperationalAsset.self, DeviceRecordLocalDeletion.self,
                     configurations: ModelConfiguration(isStoredInMemoryOnly: true)
                 )
                 let warning = "The saved data store could not be opened. This launch is in temporary memory mode only."

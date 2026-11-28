@@ -45,6 +45,7 @@ struct PatientDetailView: View {
     @State private var newNote: String = ""
     @State private var newTaskTitle: String = ""
     @State private var newTaskDate: Date = .now
+    @State private var removalRevision: DeviceRecordRemovalRevision?
     @State private var showDeleteConfirm: Bool = false
     @State private var detailAlertMessage: String?
 
@@ -120,8 +121,7 @@ struct PatientDetailView: View {
                                         updateTask(task, status: .completed)
                                     }
                                     Button("Delete", role: .destructive) {
-                                        modelContext.delete(task)
-                                        _ = persist("Failed to delete task")
+                                        deleteTask(task)
                                     }
                                 }
                             Divider()
@@ -210,7 +210,12 @@ struct PatientDetailView: View {
             }
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button(role: .destructive) {
-                    showDeleteConfirm = true
+                    do {
+                        removalRevision = try patient.removalRevision(in: modelContext)
+                        showDeleteConfirm = true
+                    } catch {
+                        detailAlertMessage = error.localizedDescription
+                    }
                 } label: {
                     Image(systemName: "trash")
                 }
@@ -220,7 +225,7 @@ struct PatientDetailView: View {
             Button("Delete Patient", role: .destructive) {
                 deletePatient()
             }
-            Button("Cancel", role: .cancel) {}
+            Button("Cancel", role: .cancel) { removalRevision = nil }
         }
         .alert("Patient update failed", isPresented: Binding(
             get: { detailAlertMessage != nil },
@@ -256,14 +261,35 @@ struct PatientDetailView: View {
     }
 
     private func deletePatient() {
+        defer { removalRevision = nil }
         do {
-            try patient.deleteFromPhone(in: modelContext)
+            guard let removalRevision, !patient.isDeleted,
+                  try patient.removalRevision(in: modelContext) == removalRevision else {
+                throw Patient.RemovalError.changedSinceConfirmation
+            }
+            if modelContext.hasChanges { try modelContext.save() }
+            do {
+                let scope = WebCDLSyncStateStore.currentClinicStore().deviceRecordBackendScope
+                try patient.deleteFromPhone(in: modelContext, backendScope: scope)
+                try modelContext.save()
+            } catch {
+                modelContext.rollback()
+                throw error
+            }
+            dismiss()
         } catch {
             detailAlertMessage = "Failed to delete patient: \(error.localizedDescription)"
-            return
         }
-        if persist("Failed to delete patient") {
-            dismiss()
+    }
+
+    private func deleteTask(_ task: TaskItem) {
+        do {
+            if modelContext.hasChanges { try modelContext.save() }
+            let scope = WebCDLSyncStateStore.currentClinicStore().deviceRecordBackendScope
+            task.deleteFromPhone(in: modelContext, backendScope: scope)
+            if !persist("Failed to delete task") { modelContext.rollback() }
+        } catch {
+            detailAlertMessage = error.localizedDescription
         }
     }
 
@@ -448,7 +474,7 @@ struct EditPatientView: View {
                 TextField("DoD ID last4", text: $draft.last4)
                     .keyboardType(.numberPad)
                     .onChange(of: draft.last4) { _, value in
-                        draft.last4 = String(value.filter(\.isNumber).prefix(4))
+                        draft.last4 = Patient.last4Input(value)
                     }
             }
             Section("Risk") {
@@ -465,10 +491,10 @@ struct EditPatientView: View {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
-                    guard applyEdits() else { return }
                     do {
-                        try modelContext.save()
-                        dismiss()
+                        if try patient.saveEdits(save: { try modelContext.save() }, apply: applyEdits) {
+                            dismiss()
+                        }
                     } catch {
                         editSaveErrorMessage = error.localizedDescription
                     }
@@ -490,7 +516,7 @@ struct EditPatientView: View {
         // A clinic pull supplies a display key and last4 without separate name fields.
         let hasFirstName = !draft.firstName.isEmpty || original.firstName.isEmpty
         let hasLastName = !draft.lastName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || original.lastName.isEmpty
-        return hasFirstName && hasLastName && draft.last4.count == 4
+        return hasFirstName && hasLastName && Patient.isValidLast4(draft.last4)
     }
 
     private func applyEdits() -> Bool {
@@ -511,7 +537,10 @@ struct EditPatientView: View {
             return false
         }
 
-        patient.updateDisplayIdentity(firstName: firstName, lastName: lastName, last4: last4)
+        guard patient.updateDisplayIdentity(firstName: firstName, lastName: lastName, last4: last4) else {
+            editSaveErrorMessage = "Enter the last name and first initial before changing this clinic identity."
+            return false
+        }
         if let risk { patient.riskLevel = risk }
         patient.updatedAt = .now
         patient.phone = nil

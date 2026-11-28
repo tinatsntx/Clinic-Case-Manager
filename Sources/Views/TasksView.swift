@@ -215,10 +215,15 @@ struct TasksView: View {
     }
 
     private func delete(at offsets: IndexSet) {
-        for index in offsets {
-            modelContext.delete(filtered[index])
+        do {
+            let selection = offsets.map { filtered[$0] }
+            if modelContext.hasChanges { try modelContext.save() }
+            let scope = WebCDLSyncStateStore.currentClinicStore().deviceRecordBackendScope
+            for task in selection { task.deleteFromPhone(in: modelContext, backendScope: scope) }
+            if !persist("Failed to delete task") { modelContext.rollback() }
+        } catch {
+            taskAlertMessage = error.localizedDescription
         }
-        _ = persist("Failed to delete task")
     }
 
     @discardableResult

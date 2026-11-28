@@ -23,6 +23,8 @@ struct PatientsView: View {
     @State private var selectedRiskFilter: PatientRiskFilter = .all
     @State private var showAdd: Bool = false
     @State private var listAlertMessage: String?
+    @State private var removalSelection: [(Patient, DeviceRecordRemovalRevision)] = []
+    @State private var showRemovalConfirmation = false
 
     private var filtered: [Patient] {
         patients.filter { patient in
@@ -136,13 +138,13 @@ struct PatientsView: View {
                             }
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 Button(role: .destructive) {
-                                    delete(patient)
+                                    confirmRemoval([patient])
                                 } label: {
                                     Label("Delete", systemImage: "trash")
                                 }
                             }
                         }
-                        .onDelete(perform: delete)
+                        .onDelete { offsets in confirmRemoval(offsets.map { filtered[$0] }) }
                     }
                 }
             }
@@ -162,6 +164,10 @@ struct PatientsView: View {
                 AddPatientSheet()
                     .presentationDetents([.medium, .large])
             }
+            .confirmationDialog("Remove selected patients from this phone?", isPresented: $showRemovalConfirmation) {
+                Button("Remove", role: .destructive) { removeSelectedPatients() }
+                Button("Cancel", role: .cancel) { removalSelection = [] }
+            }
             .alert("Patients", isPresented: Binding(
                 get: { listAlertMessage != nil },
                 set: { if !$0 { listAlertMessage = nil } }
@@ -176,16 +182,37 @@ struct PatientsView: View {
         }
     }
 
-    private func delete(at offsets: IndexSet) {
-        for index in offsets {
-            modelContext.delete(filtered[index])
+    private func confirmRemoval(_ patients: [Patient]) {
+        do {
+            removalSelection = try patients.map { ($0, try $0.removalRevision(in: modelContext)) }
+            showRemovalConfirmation = true
+        } catch {
+            listAlertMessage = error.localizedDescription
         }
-        guard persist("Failed to delete patient") else { return }
     }
 
-    private func delete(_ patient: Patient) {
-        modelContext.delete(patient)
-        guard persist("Failed to delete patient") else { return }
+    private func removeSelectedPatients() {
+        defer { removalSelection = [] }
+        do {
+            for (patient, revision) in removalSelection {
+                guard !patient.isDeleted, try patient.removalRevision(in: modelContext) == revision else {
+                    throw Patient.RemovalError.changedSinceConfirmation
+                }
+            }
+            if modelContext.hasChanges { try modelContext.save() }
+            do {
+                let scope = WebCDLSyncStateStore.currentClinicStore().deviceRecordBackendScope
+                for (patient, _) in removalSelection {
+                    try patient.deleteFromPhone(in: modelContext, backendScope: scope, removeLinkedWork: false)
+                }
+                try modelContext.save()
+            } catch {
+                modelContext.rollback()
+                throw error
+            }
+        } catch {
+            listAlertMessage = error.localizedDescription
+        }
     }
 
     private func openTaskCount(for patient: Patient) -> Int {
@@ -222,16 +249,7 @@ struct PatientsView: View {
         .buttonStyle(.plain)
     }
 
-    @discardableResult
-    private func persist(_ failurePrefix: String) -> Bool {
-        do {
-            try modelContext.save()
-            return true
-        } catch {
-            listAlertMessage = "\(failurePrefix): \(error.localizedDescription)"
-            return false
-        }
-    }
+
 }
 
 struct AddPatientSheet: View {
@@ -299,8 +317,7 @@ struct AddPatientSheet: View {
                     TextField("DoD ID last4", text: $last4)
                         .keyboardType(.numberPad)
                         .onChange(of: last4) { _, newValue in
-                            let digitsOnly = newValue.filter(\.isNumber)
-                            last4 = String(digitsOnly.prefix(4))
+                            last4 = Patient.last4Input(newValue)
                         }
                 }
                 Section("Risk") {
@@ -319,7 +336,7 @@ struct AddPatientSheet: View {
                     Button("Save") {
                         savePatient()
                     }
-                    .disabled(firstInitial.isEmpty || lastName.isEmpty || last4.count != 4)
+                    .disabled(firstInitial.isEmpty || lastName.isEmpty || !Patient.isValidLast4(last4))
                 }
             }
             .onChange(of: ticketPhotoItem) { _, _ in
@@ -364,6 +381,7 @@ struct AddPatientSheet: View {
     }
 
     private func savePatient() {
+        guard Patient.isValidLast4(last4) else { return }
         let patient = Patient(
             firstName: firstInitial,
             lastName: lastName.trimmingCharacters(in: .whitespacesAndNewlines).uppercased(),

@@ -160,11 +160,16 @@ struct OperationalAssetsView: View {
     }
 
     private func deleteAssets(_ offsets: IndexSet) {
-        for index in offsets {
-            modelContext.delete(assets[index])
-        }
         do {
-            try modelContext.save()
+            if modelContext.hasChanges { try modelContext.save() }
+            let scope = WebCDLSyncStateStore.currentClinicStore().deviceRecordBackendScope
+            for index in offsets {
+                assets[index].deleteFromPhone(in: modelContext, backendScope: scope)
+            }
+            do { try modelContext.save() } catch {
+                modelContext.rollback()
+                throw error
+            }
             statusMessageIsError = false
             statusMessage = "Equipment record deleted."
             AppHaptics.success()

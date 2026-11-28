@@ -2,7 +2,7 @@
 
 Ownership: see "Parallel lanes" in `AGENTS.md`. One writer at a time. Replace the line below when you claim or release; keep history in git.
 
-Writer: Codex T3 implementation subagent | model: gpt-6.2-sol | task: lost-reply edit preservation and IP-08b | UTC: 2026-11-28T14:18:46Z | state: claimed
+Writer: Codex T3 implementation subagent | model: gpt-6.2-sol | task: none active. Lost-reply fix committed locally. IP-08b blocked by stale asset drafts and contact adoption. Mac validation pending | UTC: 2026-11-28T14:27:36Z | state: open
 
 Prior lane status: Claude Code T3 conductor (claude-opus-5-5), assigned by Tina; runs at most one delegated writer in this lane at a time and records it here | model: per task | task: none active. Last local: admin-only iPhone archive controls and confirmed-review fixes for role revalidation, shared OIDC refresh, denial migration, deterministic swipe tests, and admin-only synthetic smoke (gpt-6.2-sol, Mac XCTest pending). Last pushed: batch 5 (50efe49a..716e4097) and batch 6 without the scan port (1d4d89db reports hang mitigation, a9861065 pan-choice protection, a374f558 UI test fixes); UI test fixes 147cb308; iOS Tests 45947559684 green on 147cb308 (1,242 unit, 26 UI, 0 failures). PARKED: PR 154 scan identity port (3 commits, local recovery ref refs/ccm-recovery/2026-11-27/iphone-pr154-port at 0f09d133). Reason: the readiness plan says to run the card-photo checks before proposing matching changes, the card-photo fixtures do not exist yet, and review keeps finding evidence-loss paths (two IDs on one OCR line; reversed comma names with one saved match; SSN + DoD ID false abstention). Resume after fictional card photos are added to Tests/Fixtures/LabCards. Other follow-ups: iPhone improvement events fall back to an 'unknown' version the backend rejects if bundle metadata is missing | UTC-updated: 2026-11-27T17:25:13Z | prior UTC: 2026-11-27T17:18:31Z | state: open
 
@@ -140,6 +140,9 @@ Claimed by Codex T3 implementation subagent (gpt-6.2-sol) for IP-06 pan-color pe
 - Re-adoption after Keep as phone-only holds fingerprint differences, including phone and practice, for review.
 - Local iOS readiness and Git whitespace checks passed. Native compilation, XCTest execution, and independent exact-diff review are pending.
 
-## Stage 2 IP-08b blocker
+## Stage 2 IP-08b status
 
-A version-checked push can commit a task completion and lose its reply. If staff reopen the task on the phone before the next pull, the local projection again matches the old accepted baseline. The pull applies the clinic completion and clears the unconfirmed batch without holding the newer phone edit. Keep push enablement pending until reconciliation preserves that later edit or holds it for review. The real two-simulator run is pending on a Mac.
+- The lost-reply task reopen is covered by local commit e9c7e0d9. The phone records the submitted projection fingerprint and the record's exact local edit time before sending. A later edit is held for review, including after a lost Keep mine reply or a repeat pull. A matching clinic copy settles an unconfirmed submission when the phone has no later edit.
+- Push enablement is blocked by the operational asset editor. The editor captures the asset fields when it opens. A foreground pull can adopt a newer clinic version while that draft stays open. Saving an unrelated field writes the entire draft over the freshly pulled record. The next push can pass the clinic version check and restore stale values.
+- Phone contact adoption also needs a decision before enablement. A phone contact can have a saved phone number before its first push. The legacy push omits the number and can create a clinic row without it. The IP-06 adopter compares the legacy projected fields, sees a match, and replaces the local number with the clinic row's empty value.
+- Readiness, Swift syntax parsing and Git whitespace checks passed. Native Xcode compilation, XCTest and the real two-simulator run remain pending on a Mac.

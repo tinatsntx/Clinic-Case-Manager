@@ -29,6 +29,7 @@ Some items cannot be decided here because they need Tina's accounts, money, devi
 - Tag a candidate when it is deployed to the practice copy: `ccm-candidate-YYYYMMDD-<sha8>`.
 - Tag the promoted build `ccm-release-YYYYMMDD-<sha8>`.
 - Tags are pushed with the deploy and never moved.
+- The current rollback target is tagged `ccm-rollback-target-7ce4d0bd` (annotated, pushed 2026-11-28, never moved). It keeps API `7ce4d0bd` reachable for the BE-14/BE-15 version-matrix job, which otherwise depended on a lane branch.
 
 **D5. Ledger reads.**
 - Approved: run the read-only `npm run migrate:verify` against the practice copy and production using a read-only database role (`default_transaction_read_only=on`, SELECT-only).

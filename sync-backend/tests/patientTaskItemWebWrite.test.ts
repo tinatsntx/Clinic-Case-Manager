@@ -120,7 +120,7 @@ describe("patient web write routes — flag-off (404 for all)", () => {
   });
 
   it("PUT /v1/sync/patients/:id returns 404 while flag is off", async () => {
-    const app = buildApp({ config: testConfig() });
+    const app = buildApp({ config: testConfig({ taskItemSyncEnabled: true }) });
     const id = patientId("1");
     for (const headers of [viewerHeaders, operatorHeaders, adminHeaders, {}]) {
       const res = await app.inject({
@@ -135,7 +135,7 @@ describe("patient web write routes — flag-off (404 for all)", () => {
   });
 
   it("DELETE /v1/sync/patients/:id returns 404 while flag is off", async () => {
-    const app = buildApp({ config: testConfig() });
+    const app = buildApp({ config: testConfig({ taskItemSyncEnabled: true }) });
     const id = patientId("1");
     for (const headers of [viewerHeaders, operatorHeaders, adminHeaders, {}]) {
       const res = await app.inject({
@@ -365,17 +365,46 @@ describe("patient web write routes — create/update/delete round-trip", () => {
     });
     expect(listRes.statusCode).toBe(200);
     expect(listRes.json().patients).toHaveLength(0);
+
+    const updateDeleted = await app.inject({
+      method: "PUT",
+      url: `/v1/sync/patients/${id}`,
+      headers: operatorHeaders,
+      payload: syntheticPatientEnvelope(id)
+    });
+    const deleteAgain = await app.inject({
+      method: "DELETE",
+      url: `/v1/sync/patients/${id}`,
+      headers: adminHeaders
+    });
+    for (const res of [updateDeleted, deleteAgain]) {
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toEqual({ error: "record_deleted" });
+    }
   });
 
-  it("DELETE on non-existent patient returns 404", async () => {
+  it.each(["PUT", "DELETE"] as const)("%s on an absent patient returns record_deleted", async (method) => {
     const store = new MemoryCaseStore();
     const app = buildApp({ config: testConfig({ patientSyncEnabled: true }), store });
     const id = patientId("50");
 
     const res = await app.inject({
-      method: "DELETE",
+      method,
       url: `/v1/sync/patients/${id}`,
-      headers: adminHeaders
+      headers: method === "PUT" ? operatorHeaders : adminHeaders,
+      payload: method === "PUT" ? syntheticPatientEnvelope(id) : undefined
+    });
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toEqual({ error: "record_deleted" });
+  });
+
+  it("PUT with a mismatched patient ID returns not_found", async () => {
+    const app = buildApp({ config: testConfig({ patientSyncEnabled: true }) });
+    const res = await app.inject({
+      method: "PUT",
+      url: `/v1/sync/patients/${patientId("50")}`,
+      headers: operatorHeaders,
+      payload: syntheticPatientEnvelope(patientId("51"))
     });
     expect(res.statusCode).toBe(404);
     expect(res.json()).toEqual({ error: "not_found" });
@@ -503,7 +532,7 @@ describe("task-item web write routes — flag-off (404 for all)", () => {
   });
 
   it("PUT /v1/sync/task-items/:id returns 404 while flag is off", async () => {
-    const app = buildApp({ config: testConfig() });
+    const app = buildApp({ config: testConfig({ patientSyncEnabled: true }) });
     const id = taskId("1");
     for (const headers of [viewerHeaders, operatorHeaders, adminHeaders, {}]) {
       const res = await app.inject({
@@ -518,7 +547,7 @@ describe("task-item web write routes — flag-off (404 for all)", () => {
   });
 
   it("DELETE /v1/sync/task-items/:id returns 404 while flag is off", async () => {
-    const app = buildApp({ config: testConfig() });
+    const app = buildApp({ config: testConfig({ patientSyncEnabled: true }) });
     const id = taskId("1");
     for (const headers of [viewerHeaders, operatorHeaders, adminHeaders, {}]) {
       const res = await app.inject({
@@ -745,17 +774,46 @@ describe("task-item web write routes — create/update/delete round-trip", () =>
     });
     expect(listRes.statusCode).toBe(200);
     expect(listRes.json().taskItems).toHaveLength(0);
+
+    const updateDeleted = await app.inject({
+      method: "PUT",
+      url: `/v1/sync/task-items/${id}`,
+      headers: operatorHeaders,
+      payload: syntheticTaskItemEnvelope(id)
+    });
+    const deleteAgain = await app.inject({
+      method: "DELETE",
+      url: `/v1/sync/task-items/${id}`,
+      headers: adminHeaders
+    });
+    for (const res of [updateDeleted, deleteAgain]) {
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toEqual({ error: "record_deleted" });
+    }
   });
 
-  it("DELETE on non-existent task-item returns 404", async () => {
+  it.each(["PUT", "DELETE"] as const)("%s on an absent task-item returns record_deleted", async (method) => {
     const store = new MemoryCaseStore();
     const app = buildApp({ config: testConfig({ taskItemSyncEnabled: true }), store });
     const id = taskId("50");
 
     const res = await app.inject({
-      method: "DELETE",
+      method,
       url: `/v1/sync/task-items/${id}`,
-      headers: adminHeaders
+      headers: method === "PUT" ? operatorHeaders : adminHeaders,
+      payload: method === "PUT" ? syntheticTaskItemEnvelope(id) : undefined
+    });
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toEqual({ error: "record_deleted" });
+  });
+
+  it("PUT with a mismatched task-item ID returns not_found", async () => {
+    const app = buildApp({ config: testConfig({ taskItemSyncEnabled: true }) });
+    const res = await app.inject({
+      method: "PUT",
+      url: `/v1/sync/task-items/${taskId("50")}`,
+      headers: operatorHeaders,
+      payload: syntheticTaskItemEnvelope(taskId("51"))
     });
     expect(res.statusCode).toBe(404);
     expect(res.json()).toEqual({ error: "not_found" });

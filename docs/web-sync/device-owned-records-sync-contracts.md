@@ -86,6 +86,14 @@ The presence of the `accepted` key signals version-checked push capability. If i
 
 The record update and its audit event commit atomically. Audit events carry metadata only (action, stable ID, actor ID and role, source, timestamp and changed-field names). Conflict audit and responses carry redacted metadata and field names only. They never echo record values, contact details or patient data.
 
+### Patient and task-item web PUT/DELETE status
+
+| Route | Method | Condition | Status | Response |
+|---|---|---|---|---|
+| `/v1/sync/patients/:stableId` or `/v1/sync/task-items/:stableId` | PUT or DELETE | The route's sync flag is off | 404 | `{ "error": "not_found" }` |
+| `/v1/sync/patients/:stableId` or `/v1/sync/task-items/:stableId` | PUT or DELETE | The route's sync flag is on and the target row is absent or soft-deleted | 404 | `{ "error": "record_deleted" }` |
+| `/v1/sync/patients/:stableId` or `/v1/sync/task-items/:stableId` | PUT | The route's sync flag is on and the path ID differs from the envelope's stable ID | 404 | `{ "error": "not_found" }` |
+
 ## 1. Patient
 
 ### Why It Matters For Fallback

@@ -89,6 +89,14 @@ describe("Stage 2 clinic settings and device-record contracts", () => {
     }
   });
 
+  it("pins patient and task-item web edit 404 responses", () => {
+    const records = contract("device-owned-records-sync-contracts.md");
+    const routes = '`/v1/sync/patients/:stableId` or `/v1/sync/task-items/:stableId`';
+    expect(records).toContain(`| ${routes} | PUT or DELETE | The route's sync flag is off | 404 | \`{ "error": "not_found" }\` |`);
+    expect(records).toContain(`| ${routes} | PUT or DELETE | The route's sync flag is on and the target row is absent or soft-deleted | 404 | \`{ "error": "record_deleted" }\` |`);
+    expect(records).toContain(`| ${routes} | PUT | The route's sync flag is on and the path ID differs from the envelope's stable ID | 404 | \`{ "error": "not_found" }\` |`);
+  });
+
   it("pins the legacy path, authoritative fields and admin write preconditions", () => {
     const records = contract("device-owned-records-sync-contracts.md");
     for (const statement of [

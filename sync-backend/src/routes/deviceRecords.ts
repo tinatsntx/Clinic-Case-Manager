@@ -381,12 +381,16 @@ export function registerDeviceRecordRoutes(
       if (parsed.data.sync.updateSource !== "web") {
         return reply.code(400).send({ error: "invalid_body" });
       }
+      const { stableId } = paramsParsed.data;
+      if (stableId !== parsed.data.sync.stableId) {
+        return reply.code(404).send({ error: "not_found" });
+      }
       try {
-        const saved = await patientService.updatePatient(paramsParsed.data.stableId, parsed.data, request.actor!);
+        const saved = await patientService.updatePatient(stableId, parsed.data, request.actor!);
         return reply.send(saved);
       } catch (error) {
         if (error instanceof PatientNotFoundError) {
-          return reply.code(404).send({ error: "not_found" });
+          return reply.code(404).send({ error: "record_deleted" });
         }
         if (error instanceof PatientSyncConflictError) {
           return reply.code(409).send(error.response);
@@ -416,7 +420,7 @@ export function registerDeviceRecordRoutes(
         return reply.send(saved);
       } catch (error) {
         if (error instanceof PatientNotFoundError) {
-          return reply.code(404).send({ error: "not_found" });
+          return reply.code(404).send({ error: "record_deleted" });
         }
         if (error instanceof PatientSyncConflictError) {
           return reply.code(409).send(error.response);
@@ -520,12 +524,16 @@ export function registerDeviceRecordRoutes(
       if (parsed.data.sync.updateSource !== "web") {
         return reply.code(400).send({ error: "invalid_body" });
       }
+      const { stableId } = paramsParsed.data;
+      if (stableId !== parsed.data.sync.stableId) {
+        return reply.code(404).send({ error: "not_found" });
+      }
       try {
-        const saved = await taskItemService.updateTaskItem(paramsParsed.data.stableId, parsed.data, request.actor!);
+        const saved = await taskItemService.updateTaskItem(stableId, parsed.data, request.actor!);
         return reply.send(saved);
       } catch (error) {
         if (error instanceof TaskItemNotFoundError) {
-          return reply.code(404).send({ error: "not_found" });
+          return reply.code(404).send({ error: "record_deleted" });
         }
         if (error instanceof TaskItemSyncConflictError) {
           return reply.code(409).send(error.response);
@@ -555,7 +563,7 @@ export function registerDeviceRecordRoutes(
         return reply.send(saved);
       } catch (error) {
         if (error instanceof TaskItemNotFoundError) {
-          return reply.code(404).send({ error: "not_found" });
+          return reply.code(404).send({ error: "record_deleted" });
         }
         if (error instanceof TaskItemSyncConflictError) {
           return reply.code(409).send(error.response);

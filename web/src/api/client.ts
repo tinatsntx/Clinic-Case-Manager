@@ -368,11 +368,16 @@ export class SessionExpiredError extends Error {
   }
 }
 
+export function isWritesPaused(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 503 && objectRecord(error.body)?.error === "writes_paused";
+}
+
 export interface CreateApiClientOptions {
   baseUrl: string;
   getSession: () => Session | null;
   onSessionExpired?: (session: Session) => void;
   onUnauthorized?: (session: Session, optionalEndpoint: boolean) => void;
+  onWritesPaused?: () => void;
   devAuthEnabled: boolean;
   authMode: WebAuthMode;
 }
@@ -2274,6 +2279,7 @@ export function createApiClient({
   getSession,
   onSessionExpired,
   onUnauthorized,
+  onWritesPaused,
   devAuthEnabled,
   authMode
 }: CreateApiClientOptions): ApiClient {
@@ -2318,7 +2324,9 @@ export function createApiClient({
       if (response.ok) throw error;
     }
     if (!response.ok) {
-      throw new ApiError(response.status, body, response.headers?.get("X-Request-Id"));
+      const error = new ApiError(response.status, body, response.headers?.get("X-Request-Id"));
+      if (isWritesPaused(error)) onWritesPaused?.();
+      throw error;
     }
     return body as T;
   }

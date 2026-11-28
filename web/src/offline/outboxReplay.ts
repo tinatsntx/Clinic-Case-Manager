@@ -14,7 +14,7 @@
  *     counts confirmed so far
  */
 
-import { ApiError, type ApiClient } from "../api/client";
+import { ApiError, isWritesPaused, type ApiClient } from "../api/client";
 import type { CaseOutbox, QueuedEnvelope } from "./caseOutbox";
 
 export interface ReplayCounts {
@@ -26,6 +26,7 @@ export interface ReplayCounts {
 export interface ReplayResult extends ReplayCounts {
   remaining: number;
   retryableFailure?: true;
+  writesPaused?: true;
 }
 
 /**
@@ -151,6 +152,7 @@ async function replayOnce(
 ): Promise<ReplayResult> {
   const items = await outbox.listQueued();
   let retryableFailure = false;
+  let writesPaused = false;
   const counts: ReplayCounts = { sent: 0, alreadySent: 0, conflicts: 0 };
   // A stopped replay reports the items it left queued without touching storage.
   const stopped = (processed: number): ReplayResult => ({ ...counts, remaining: items.length - processed });
@@ -166,6 +168,7 @@ async function replayOnce(
       if (!(err instanceof ApiError && err.status === 409)) {
         // Keep the remainder. Only transient failures schedule a timed retry.
         retryableFailure = !(err instanceof ApiError) || err.status === 429 || err.status >= 500;
+        writesPaused = isWritesPaused(err);
         break;
       }
       outcome = serverHoldsCase(err, item.envelope.sync.stableId) ? "alreadySent" : "conflicts";
@@ -197,5 +200,9 @@ async function replayOnce(
       "Queued cases were processed but the remaining offline queue could not be counted."
     );
   }
-  return retryableFailure ? { ...counts, remaining, retryableFailure: true } : { ...counts, remaining };
+  return {
+    ...counts, remaining,
+    ...(retryableFailure && { retryableFailure: true }),
+    ...(writesPaused && { writesPaused: true })
+  };
 }

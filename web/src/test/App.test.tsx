@@ -1772,7 +1772,11 @@ describe("Clinic Case Manager web app", () => {
       };
     }
 
-    it.each([401, 503])("handles HTTP %i from a clinic write", async (status) => {
+    it.each([
+      [401, "authentication_required"],
+      [503, "identity_provider_unavailable"],
+      [503, "writes_paused"]
+    ])("handles HTTP %i %s from a clinic write", async (status, error) => {
       const silent = vi.spyOn(UserManager.prototype, "signinSilent").mockResolvedValue(null);
       const startRenewal = vi.spyOn(UserManager.prototype, "startSilentRenew");
       const clinic = await startClinicWrite("/cases/new", "POST", [], {
@@ -1784,12 +1788,17 @@ describe("Clinic Case Manager web app", () => {
         fireEvent.change(screen.getByLabelText("Patient identifier"), { target: { value: "FICTION, F1234" } });
         fireEvent.change(screen.getByLabelText("Case type"), { target: { value: "Crown" } });
         fireEvent.click(screen.getByRole("button", { name: "Save" }));
-        await clinic.finish(Response.json({
-          error: status === 401 ? "authentication_required" : "identity_provider_unavailable"
-        }, { status }));
+        await clinic.finish(Response.json({ error }, { status }));
         if (status === 503) {
           expect(screen.getByLabelText("Patient identifier")).toHaveValue("FICTION, F1234");
           expect(screen.queryByText("Session locked")).not.toBeInTheDocument();
+          const banner = screen.queryByText("Saving is paused by the clinic admin.");
+          if (error === "writes_paused") {
+            expect(banner).toBeInTheDocument();
+            expect(screen.getByText(/paper downtime slip.*already typed is kept/)).toBeInTheDocument();
+          } else {
+            expect(banner).not.toBeInTheDocument();
+          }
           return;
         }
         expect(screen.getByText("Session locked")).toBeInTheDocument();

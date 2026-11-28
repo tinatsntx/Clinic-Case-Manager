@@ -1511,15 +1511,48 @@ describe("App offline outbox", () => {
     expect(await outbox.count()).toBe(0);
   });
 
-  it("backs off failed online replay and cancels the retry on unmount", async () => {
+  it("checks health for a write pause on load, while paused, and when visible", async () => {
+    vi.useFakeTimers();
+    const health = vi.fn().mockResolvedValue({ ok: true, writesPaused: true });
+    render(<App apiClient={makeApi({ health })} initialSession={operatorSession} />);
+    await flushReact();
+    expect(screen.getByText("Saving is paused by the clinic admin.")).toBeInTheDocument();
+
+    const previousChecks = health.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(health.mock.calls.length).toBeGreaterThan(previousChecks);
+
+    health.mockResolvedValue({ ok: true });
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    try {
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      expect(screen.queryByText("Saving is paused by the clinic admin.")).not.toBeInTheDocument();
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
+  it.each([
+    new TypeError("Synthetic network failure"),
+    new ApiError(503, { error: "writes_paused" })
+  ])("backs off failed online replay and cancels the retry on unmount (%s)", async (failure) => {
     vi.useFakeTimers();
     const { openOutbox } = await import("../offline/caseOutbox");
     const outbox = openOutbox("synthetic-backoff");
     await outbox.enqueue(syntheticCase);
-    const createCase = vi.fn().mockRejectedValue(new TypeError("Synthetic network failure"));
+    const createCase = vi.fn().mockRejectedValue(failure);
     const { unmount } = render(<App apiClient={makeApi({ createCase })} initialSession={operatorSession} />);
     await flushReact();
     expect(createCase).toHaveBeenCalledTimes(1);
+    if (failure instanceof ApiError) {
+      expect(screen.getByText("Saving is paused by the clinic admin.")).toBeInTheDocument();
+      await act(async () => {
+        window.dispatchEvent(new Event("online"));
+        window.dispatchEvent(new Event("online"));
+      });
+      expect(createCase).toHaveBeenCalledTimes(1);
+      expect(outbox.remove).not.toHaveBeenCalled();
+    }
     for (const [index, delay] of [5_000, 15_000, 60_000, 60_000].entries()) {
       await act(() => vi.advanceTimersByTimeAsync(delay - 1));
       expect(createCase).toHaveBeenCalledTimes(index + 1);

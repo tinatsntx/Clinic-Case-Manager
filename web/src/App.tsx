@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ShieldCheck } from "lucide-react";
-import { ApiError, SessionExpiredError, createApiClient, type ApiClient } from "./api/client";
+import { ApiError, SessionExpiredError, createApiClient, isWritesPaused, type ApiClient } from "./api/client";
 import { AUTH_RETURN_PATH_KEY, AuthProvider, roleAllows, useAuth, type SessionLockReason } from "./auth/AuthContext";
 import { ClinicSessionOwnership, useMountedOwnership } from "./auth/clinicSessionOwnership";
 import { confirmSignOut } from "./auth/confirmSignOut";
@@ -294,6 +294,8 @@ function useDirtyFormReloadGuard(formDirty: boolean) {
 
 function ClinicAppContent({
   apiClient,
+  readHealth,
+  writesPaused,
   session,
   scopeKey,
   authMode,
@@ -304,6 +306,8 @@ function ClinicAppContent({
   caseProofSyntheticVisionDemoEnabled
 }: Pick<AppContentProps, "caseProofBrowserDemoEnabled" | "caseProofSyntheticVisionDemoEnabled"> & {
   apiClient: ApiClient;
+  readHealth: (api: ApiClient) => Promise<HealthResponse>;
+  writesPaused: boolean;
   session: Session;
   scopeKey: string;
   authMode: WebAuthMode;
@@ -413,6 +417,26 @@ function ClinicAppContent({
     }));
   const caseProofReadinessGenerationRef = useRef(0);
   const [health, setHealth] = useState<HealthResponse | null>(null);
+  useEffect(() => {
+    let checking = false;
+    async function checkStatus() {
+      if (checking || !ownsScope() || document.visibilityState === "hidden") return;
+      checking = true;
+      try {
+        await readHealth(apiClient);
+      } catch {
+        // Keep the last known write status if the check fails.
+      } finally {
+        checking = false;
+      }
+    }
+    const timer = writesPaused ? window.setInterval(() => void checkStatus(), 30_000) : undefined;
+    document.addEventListener("visibilitychange", checkStatus);
+    return () => {
+      document.removeEventListener("visibilitychange", checkStatus);
+      window.clearInterval(timer);
+    };
+  }, [apiClient, ownsScope, readHealth, writesPaused]);
   const [loadedCase, setSelectedCase] = useState<CDLCaseSyncEnvelope | null>(null);
   const selectedCase = (route.name === "detail" || route.name === "edit") && loadedCase?.record.id === route.id
     ? loadedCase
@@ -747,7 +771,7 @@ function ClinicAppContent({
     setRefreshState("refreshing");
     try {
       const [healthResult, caseResult, dashboardSnapshotResult, doctorContactsResult] = await Promise.all([
-        apiClient.health(),
+        readHealth(apiClient),
         apiClient.listCases(),
         apiClient.getIphoneDashboardSnapshot(),
         apiClient.listDoctorContacts()
@@ -830,7 +854,7 @@ function ClinicAppContent({
       setError(staffFailure(failureMessage?.() ?? "Backend unavailable. Showing the last loaded view if one exists.", err));
       return "failed";
     }
-  }, [apiClient, loadAudit, loadPatientsForSyncView, ownsScope, setRoute]);
+  }, [apiClient, loadAudit, loadPatientsForSyncView, ownsScope, readHealth, setRoute]);
 
   const refresh = useCallback(async (): Promise<void> => {
     await refreshWithOutcome();
@@ -874,6 +898,7 @@ function ClinicAppContent({
     let pendingOnline = false;
     let retryAttempt = 0;
     let retryTimer: number | undefined;
+    let pausedRetry = false;
     const retryDelays = [5_000, 15_000, 60_000];
     const owns = () => {
       const current = getSession();
@@ -885,6 +910,7 @@ function ClinicAppContent({
     async function processQueue() {
       if (!owns() || running) return;
       window.clearTimeout(retryTimer);
+      retryTimer = undefined;
       const reconnected = pendingOnline;
       pendingOnline = false;
       running = true;
@@ -910,6 +936,7 @@ function ClinicAppContent({
           const result = await replayQueued(apiClient, outbox, owns, owner.signal);
           if (!owns()) return;
           retryableFailure = result.retryableFailure === true;
+          pausedRetry = result.writesPaused === true;
           if (!retryableFailure) retryAttempt = 0;
           if (result.sent > 0 || result.alreadySent > 0 || result.conflicts > 0) {
             setOutboxMessage(replaySummary(result));
@@ -933,7 +960,7 @@ function ClinicAppContent({
         // Committed storage changes also belong to peers if this session ended mid-replay.
         if (processed) outboxChanges.publish(scopeKey);
         if (owns() && navigator.onLine) {
-          if (pendingOnline) {
+          if (pendingOnline && !(retryableFailure && pausedRetry)) {
             void processQueue();
           } else if (retryableFailure) {
             const delay = retryDelays[retryAttempt];
@@ -951,6 +978,7 @@ function ClinicAppContent({
 
     const handleOnline = () => {
       pendingOnline = true;
+      if (pausedRetry && retryTimer !== undefined) return;
       void processQueue();
     };
     window.addEventListener("online", handleOnline);
@@ -1868,6 +1896,11 @@ function ClinicAppContent({
         </div>
       ) : null}
       {error ? <div className="error-banner"><FailureMessage failure={error} /></div> : null}
+      {writesPaused ? (
+        <div className="update-banner" role="status">
+          <span><strong>Saving is paused by the clinic admin.</strong> Record cases on the paper downtime slip and enter them when saving reopens. Work you already typed is kept.</span>
+        </div>
+      ) : null}
       <LegacyQueueNotice needsReview={legacyReviewCount} drainFailed={legacyDrainFailed} />
       {!canEdit && outboxCount > 0 ? <div className="outbox-status-banner" role="status">{QUEUE_PERMISSION_REQUIRED}</div> : null}
       {canEdit && queueLockUnavailable && outboxCount > 0 ? (
@@ -2401,6 +2434,20 @@ const optionalSessionEndpoints = new Set<keyof ApiClient>([
 
 function AppContent(props: AppContentProps) {
   const { session, status, getSession, lockSession, signOut, updateSession } = useAuth();
+  const [writesPaused, setWritesPaused] = useState(false);
+  const writeStatusRevision = useRef(0);
+  const reportWritesPaused = useCallback(() => {
+    writeStatusRevision.current += 1;
+    setWritesPaused(true);
+  }, []);
+  const readHealth = useCallback(async (api: ApiClient) => {
+    const revision = ++writeStatusRevision.current;
+    const result = await api.health();
+    if (writeStatusRevision.current === revision && getSession() && result?.ok === true) {
+      setWritesPaused(result.writesPaused === true);
+    }
+    return result;
+  }, [getSession]);
   const [authError, setAuthError] = useState<string | null>(null);
   const [, setLocationVersion] = useState(0);
   const [outboxChanges] = useState(createCaseQueueChanges);
@@ -2430,10 +2477,11 @@ function AppContent(props: AppContentProps) {
           ? (expiredSession) => loseActiveSession.current?.(expiredSession, "deadline")
           : undefined,
         onUnauthorized,
+        onWritesPaused: onUnauthorized ? reportWritesPaused : undefined,
         devAuthEnabled,
         authMode
       }),
-    [authMode, devAuthEnabled, providedApiClient]
+    [authMode, devAuthEnabled, providedApiClient, reportWritesPaused]
   );
   const verifySession = useCallback(async (nextSession: Session) => {
     const controller = new AbortController();
@@ -2495,12 +2543,13 @@ function AppContent(props: AppContentProps) {
             return await Reflect.apply(method, target, args);
           } catch (error) {
             if (error instanceof ApiError && error.status === 401) handleUnauthorized(current, optionalSessionEndpoints.has(key));
+            if (isWritesPaused(error)) reportWritesPaused();
             throw error;
           }
         };
       }
     });
-  }, [clientFor, getSession, handleUnauthorized, providedApiClient, status]);
+  }, [clientFor, getSession, handleUnauthorized, providedApiClient, reportWritesPaused, status]);
 
   useLayoutEffect(() => {
     if (!session || status === "locked" || isCallback) return;
@@ -2671,6 +2720,8 @@ function AppContent(props: AppContentProps) {
       authMode={authMode}
       session={session}
       apiClient={apiClient}
+      readHealth={readHealth}
+      writesPaused={writesPaused}
       outboxChanges={outboxChanges}
       heldDraft={heldDraft}
       onParkResumedDraft={parkResumedDraft}

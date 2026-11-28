@@ -22,7 +22,7 @@ protocol WebCDLDeviceRecordPullClienting {
 }
 
 protocol WebCDLPullableRecord: WebCDLDeviceRecordProjection, Decodable {
-    associatedtype Local: PersistentModel
+    associatedtype Local: WebCDLDeviceRecordLocal
     static var type: WebCDLDeviceRecordType { get }
     static func projection(of local: Local, formatter: ISO8601DateFormatter) -> Self
     static func makeLocal(id: UUID) -> Local
@@ -94,8 +94,15 @@ enum WebCDLDeviceRecordPullService {
     ) async {
         guard canApply(store, generation: generation) else { return }
         do {
+            let revisions = Dictionary(
+                try context.fetch(FetchDescriptor<Record.Local>()).map { ($0.id, $0.updatedAt) },
+                uniquingKeysWith: { first, _ in first }
+            )
             guard let rows = try await fetch(), canApply(store, generation: generation) else { return }
-            try apply(rows, store: store.deviceRecordStore, backendScope: store.deviceRecordBackendScope, in: context)
+            try apply(
+                rows, store: store.deviceRecordStore, backendScope: store.deviceRecordBackendScope,
+                revisions: revisions, in: context
+            )
         } catch {
             // Optional endpoints have independent feature gates and failures.
         }
@@ -145,6 +152,7 @@ enum WebCDLDeviceRecordPullService {
         _ rows: [WebCDLDeviceRecordPullRow<Record>],
         store: WebCDLDeviceRecordSyncStateStore,
         backendScope: String,
+        revisions: [UUID: Date],
         in context: ModelContext
     ) throws {
         let formatter = WebCDLDeviceRecordPushService.isoFormatter()
@@ -189,14 +197,26 @@ enum WebCDLDeviceRecordPullService {
                 if let local {
                     let projection = Record.projection(of: local, formatter: formatter)
                     guard let localFingerprint = projection.projectionFingerprint() else { throw WebCDLSyncError.invalidResponse }
-                    if localFingerprint == fingerprint {
-                        record.acceptMatching(local: local)
-                    } else if prior.wasRestored != true, localFingerprint == prior.acceptedBaseline?.fingerprint {
+                    let editedWhilePulling = revisions[id].map { local.updatedAt > $0 } ?? true
+                    let unknownSubmission = prior.needsFullPull == .unconfirmedBatch && prior.submission == nil
+                    let preserveLocalEdit = prior.preserveLocalEdit == true ||
+                        prior.editedAfterSubmission(fingerprint: localFingerprint, updatedAt: local.updatedAt) ||
+                        (localFingerprint != fingerprint &&
+                            (unknownSubmission || (editedWhilePulling && prior.acceptedBaseline != baseline)))
+                    entry.preserveLocalEdit = preserveLocalEdit ? true : nil
+                    let confirmedSubmission = prior.wasRestored != true && fingerprint == prior.submission?.fingerprint
+                    if !preserveLocalEdit, localFingerprint == fingerprint || confirmedSubmission {
+                        // Adopt the clinic baseline without replacing a live phone record.
+                        if localFingerprint == fingerprint { record.acceptMatching(local: local) }
+                    } else if !preserveLocalEdit, prior.wasRestored != true,
+                              localFingerprint == prior.acceptedBaseline?.fingerprint {
                         try record.apply(to: local)
-                    } else if prior.wasRestored == true || prior.needsReview != nil || prior.acceptedBaseline != baseline {
+                    } else if preserveLocalEdit || prior.wasRestored == true ||
+                                prior.needsReview != nil || prior.acceptedBaseline != baseline {
                         entry.acceptedBaseline = prior.acceptedBaseline
                         entry.reviewedServerFingerprint = fingerprint
                         entry.reviewedLocalFingerprint = localFingerprint
+                        entry.reviewedLocalUpdatedAt = local.updatedAt
                         entry.needsReview = .init(
                             code: .syncConflict,
                             clientBaseSyncVersion: prior.needsReview?.clientBaseSyncVersion ??
@@ -251,9 +271,14 @@ enum WebCDLDeviceRecordPullService {
                 )
             }
         }
+        if entry.needsReview != nil, entry.needsFullPull == .unconfirmedBatch || entry.submission != nil {
+            entry.preserveLocalEdit = true
+        }
+        entry.submission = nil
         entry.needsFullPull = nil
         entry.reviewedServerFingerprint = nil
         entry.reviewedLocalFingerprint = nil
+        entry.reviewedLocalUpdatedAt = nil
         if entry.needsReview == nil {
             entry.serverSyncVersion = 0
             entry.acceptedBaseline = nil
@@ -286,7 +311,9 @@ enum WebCDLDeviceRecordPullService {
         guard let before = try context.fetch(FetchDescriptor<Record.Local>()).first(where: {
             Record.projection(of: $0, formatter: formatter).id == id
         }), Record.projection(of: before, formatter: formatter).projectionFingerprint() == localFingerprint,
-           let rows = try await fetch(), canApply(store, generation: generation) else { return false }
+           reviewed.reviewedLocalUpdatedAt.map({ $0 == before.updatedAt }) ?? true else { return false }
+        let localUpdatedAt = before.updatedAt
+        guard let rows = try await fetch(), canApply(store, generation: generation) else { return false }
 
         var state = try sidecar.load()
         guard state[Record.type, id] == reviewed,
@@ -296,6 +323,7 @@ enum WebCDLDeviceRecordPullService {
               let local = try context.fetch(FetchDescriptor<Record.Local>()).first(where: {
                   Record.projection(of: $0, formatter: formatter).id == id
               }),
+              local.updatedAt == localUpdatedAt,
               Record.projection(of: local, formatter: formatter).projectionFingerprint() == localFingerprint else {
             return false
         }
@@ -399,6 +427,7 @@ extension WebCDLPatientRecord: WebCDLPullableRecord {
         // These links use the app UUID, so they must follow the retained phone copy.
         for task in try context.fetch(FetchDescriptor<TaskItem>()) where task.patientID == oldID {
             task.patientID = newID
+            task.updatedAt = .now
         }
         for note in try context.fetch(FetchDescriptor<CaseNote>()) where note.patientID == oldID {
             note.patientID = newID

@@ -387,6 +387,46 @@ final class ClinicSettingsSyncServiceTests: XCTestCase {
         XCTAssertEqual(queries(http), [nil, "since=snapshot", nil, nil, "since=snapshot-after-hold"])
     }
 
+    func testLaterContactEditReturningToBaselineSurvivesLostReplyAndNextDelta() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let local = DoctorContact(id: alpha, name: "Synthetic Alpha", emailTo: "original@example.test", preferredTimezone: "America/Chicago")
+        fixture.context.insert(local)
+        let formatter = WebCDLDeviceRecordPushService.isoFormatter()
+        let original = try XCTUnwrap(WebCDLDeviceRecordPushService.projection(of: local, formatter: formatter)
+            .projectionFingerprint())
+        local.emailTo = "submitted@example.test"
+        local.updatedAt = local.updatedAt.addingTimeInterval(1)
+        let submitted = try XCTUnwrap(WebCDLDeviceRecordPushService.projection(of: local, formatter: formatter)
+            .projectionFingerprint())
+        let submittedAt = local.updatedAt
+        var state = WebCDLDeviceRecordSyncState()
+        let sidecar = fixture.store.deviceRecordStore
+        state[.doctorContact, alpha.uuidString] = .init(
+            serverSyncVersion: 1, acceptedBaseline: .init(syncVersion: 1, fingerprint: original),
+            needsFullPull: .unconfirmedBatch, submission: .init(fingerprint: submitted, updatedAt: submittedAt)
+        )
+        try sidecar.save(state)
+        local.emailTo = "original@example.test"
+        local.updatedAt = submittedAt.addingTimeInterval(1)
+        try fixture.context.save()
+        let clinic = item(alpha, name: "Synthetic Alpha", version: 2, email: "submitted@example.test", emailCCJSON: "[]")
+        let http = FakeWebCDLSyncHTTPClient(responses: [
+            (404, "{}"), page("snapshot", items: [clinic]), page("history", items: [clinic]), page("delta"),
+            (404, "{}"), page("next")
+        ])
+        await fixture.refresh(http)
+        await fixture.refresh(http)
+
+        XCTAssertEqual(local.emailTo, "original@example.test")
+        XCTAssertNotNil(local.clinicReviewReason)
+        let held = try XCTUnwrap(sidecar.load()[.doctorContact, alpha.uuidString])
+        XCTAssertEqual(held.serverSyncVersion, 2)
+        XCTAssertEqual(held.needsReview?.conflictingFields, ["emailTo"])
+        XCTAssertTrue(held.preserveLocalEdit == true)
+        XCTAssertNil(held.submission)
+    }
+
     func testRemovedContactsCannotDispatchOrMapColorAndCanBeResolved() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }

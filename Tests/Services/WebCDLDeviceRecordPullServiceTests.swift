@@ -280,6 +280,132 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         XCTAssertNil(pushBase(for: local, state: settled))
     }
 
+    func testLostReplyDoesNotDiscardTaskReopenedToTheAcceptedBaseline() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let local = try await seedTask(in: fixture)
+        local.taskStatus = .completed
+        local.updatedAt = local.updatedAt.addingTimeInterval(1.0001)
+        try fixture.context.save()
+        let submittedAt = local.updatedAt
+        let submitted = try await loseTaskPushReply(in: fixture)
+        XCTAssertEqual(submitted.submission?.updatedAt, submittedAt)
+        XCTAssertEqual(submitted.needsFullPull, .unconfirmedBatch)
+        XCTAssertNotEqual(submitted.submission?.fingerprint, submitted.acceptedBaseline?.fingerprint)
+
+        local.taskStatus = .pending
+        local.updatedAt = submittedAt.addingTimeInterval(0.0001)
+        try fixture.context.save()
+        let clinic = try list("taskItems", [task(version: 2, status: .completed)])
+
+        for _ in 0..<2 {
+            try await fixture.refresh([(404, "{}"), clinic, (404, "{}")])
+            let state = try fixture.store.deviceRecordStore.load()
+            XCTAssertEqual(local.taskStatus, .pending)
+            XCTAssertEqual(state[.taskItem, taskID.uuidString]?.needsReview?.conflictingFields, ["status"])
+            XCTAssertEqual(state[.taskItem, taskID.uuidString]?.serverSyncVersion, 2)
+            XCTAssertNil(pushBase(for: local, state: state))
+        }
+    }
+
+    func testLostReplyAdoptsSubmittedClinicVersionWithoutALaterEdit() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let local = try await seedTask(in: fixture)
+        local.taskStatus = .completed
+        local.updatedAt = local.updatedAt.addingTimeInterval(1.0001)
+        try fixture.context.save()
+        let submitted = try await loseTaskPushReply(in: fixture)
+
+        let clinic = try list("taskItems", [task(version: 2, status: .completed)])
+        try await fixture.refresh([(404, "{}"), clinic, (404, "{}")])
+        let state = try fixture.store.deviceRecordStore.load()
+        let settled = try XCTUnwrap(state[.taskItem, taskID.uuidString])
+        XCTAssertEqual(local.taskStatus, .completed)
+        XCTAssertEqual(settled.acceptedBaseline?.syncVersion, 2)
+        XCTAssertEqual(settled.acceptedBaseline?.fingerprint, submitted.submission?.fingerprint)
+        XCTAssertNil(settled.needsReview)
+        XCTAssertNil(settled.needsFullPull)
+        XCTAssertNil(settled.submission)
+        XCTAssertNil(pushBase(for: local, state: state))
+    }
+
+    func testLostKeepMineReplyPreservesEditBackToReviewedClinicValue() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let local = try await seedTask(in: fixture)
+        local.taskStatus = .completed
+        local.updatedAt = local.updatedAt.addingTimeInterval(1)
+        try fixture.context.save()
+        let clinic = try list("taskItems", [task(version: 2, status: .inProgress)])
+        try await fixture.refresh([(404, "{}"), clinic, (404, "{}")])
+        let sidecar = fixture.store.deviceRecordStore
+        let reviewed = try XCTUnwrap(sidecar.load()[.taskItem, taskID.uuidString])
+        let kept = try await resolve(.keepMine, reviewed: reviewed, reply: clinic, in: fixture)
+        XCTAssertTrue(kept)
+        let submitted = try await loseTaskPushReply(in: fixture)
+        XCTAssertEqual(submitted.acceptedBaseline?.syncVersion, 2)
+
+        local.taskStatus = .inProgress
+        local.updatedAt = local.updatedAt.addingTimeInterval(1)
+        try fixture.context.save()
+        let resubmitted = try list("taskItems", [task(version: 3, status: .completed)])
+        try await fixture.refresh([(404, "{}"), resubmitted, (404, "{}")])
+
+        XCTAssertEqual(local.taskStatus, .inProgress)
+        XCTAssertEqual(try sidecar.load()[.taskItem, taskID.uuidString]?.needsReview?.conflictingFields, ["status"])
+    }
+
+    func testEditReturningToBaselineWhilePullIsInFlightSurvives() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let local = try await seedTask(in: fixture)
+        local.taskStatus = .completed
+        local.updatedAt = local.updatedAt.addingTimeInterval(1)
+        try fixture.context.save()
+        let clinic = try list("taskItems", [task(version: 2, status: .inProgress)])
+        let http = ClearOnRequestHTTPClient(body: clinic.1, targetPath: "/v1/sync/task-items") {
+            local.taskStatus = .pending
+            local.updatedAt = local.updatedAt.addingTimeInterval(1)
+        }
+        let client = try WebCDLSyncClient(httpClient: http, authTokenProvider: { "synthetic-token" })
+        await WebCDLDeviceRecordPullService.refresh(
+            client: client, store: fixture.store, in: fixture.context, generation: fixture.store.clinicGeneration
+        )
+
+        XCTAssertEqual(local.taskStatus, .pending)
+        let entry = try fixture.store.deviceRecordStore.load()[.taskItem, taskID.uuidString]
+        XCTAssertEqual(entry?.needsReview?.conflictingFields, ["status"])
+        XCTAssertEqual(http.requestCount, 3)
+    }
+
+    func testUseClinicCopyRejectsEditReturningToReviewedFingerprintWhileReading() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanup() }
+        let local = try await seedTask(in: fixture)
+        local.taskStatus = .completed
+        local.updatedAt = local.updatedAt.addingTimeInterval(1)
+        try fixture.context.save()
+        let clinic = try list("taskItems", [task(version: 2, status: .inProgress)])
+        try await fixture.refresh([(404, "{}"), clinic, (404, "{}")])
+        let sidecar = fixture.store.deviceRecordStore
+        let reviewed = try XCTUnwrap(sidecar.load()[.taskItem, taskID.uuidString])
+
+        let http = ClearOnRequestHTTPClient(body: clinic.1) {
+            local.taskStatus = .pending
+            local.taskStatus = .completed
+            local.updatedAt = local.updatedAt.addingTimeInterval(1)
+        }
+        let client = try WebCDLSyncClient(httpClient: http, authTokenProvider: { "synthetic-token" })
+        let resolved = try await WebCDLDeviceRecordPullService.resolve(
+            .useClinicCopy, stableId: taskID, reviewed: reviewed, fetch: client.fetchTaskItems,
+            store: fixture.store, in: fixture.context
+        )
+        XCTAssertFalse(resolved)
+        XCTAssertEqual(local.taskStatus, .completed)
+        XCTAssertEqual(try sidecar.load()[.taskItem, taskID.uuidString], reviewed)
+    }
+
     func testRevertingLocalEditLetsPullSettleReview() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanup() }
@@ -764,6 +890,19 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         XCTAssertNil(pushBase(for: restored, state: reviewed))
     }
 
+    private func loseTaskPushReply(in fixture: Fixture) async throws -> WebCDLDeviceRecordSyncState.Entry {
+        let http = FakeWebCDLSyncHTTPClient(responses: [])
+        http.transportError = URLError(.networkConnectionLost)
+        let client = try WebCDLSyncClient(httpClient: http, authTokenProvider: { "synthetic-token" })
+        let sidecar = fixture.store.deviceRecordStore
+        try await WebCDLDeviceRecordPushService.push(
+            in: fixture.context, client: client, store: sidecar,
+            sourceDeviceId: "synthetic-device", canContinue: { true }
+        )
+        XCTAssertEqual(http.requests.map { $0.url?.path }, ["/v1/sync/task-items/push"])
+        return try XCTUnwrap(sidecar.load()[.taskItem, taskID.uuidString])
+    }
+
     private func seedTask(in fixture: Fixture) async throws -> TaskItem {
         try await fixture.refresh([(404, "{}"), list("taskItems", [task(version: 1, status: .pending)]), (404, "{}")])
         return try XCTUnwrap(fixture.context.fetch(FetchDescriptor<TaskItem>()).first)
@@ -873,18 +1012,24 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
 
     private final class ClearOnRequestHTTPClient: WebCDLSyncHTTPClient {
         let body: String
+        let targetPath: String?
         let onRequest: @MainActor () -> Void
         private(set) var requestCount = 0
 
-        init(body: String, onRequest: @escaping @MainActor () -> Void) {
+        init(body: String, targetPath: String? = nil, onRequest: @escaping @MainActor () -> Void) {
             self.body = body
+            self.targetPath = targetPath
             self.onRequest = onRequest
         }
 
         func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
             requestCount += 1
-            await onRequest()
-            return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            let matches = targetPath == nil || request.url?.path == targetPath
+            if matches { await onRequest() }
+            let reply = matches ? body : "{}"
+            return (Data(reply.utf8), HTTPURLResponse(
+                url: request.url!, statusCode: matches ? 200 : 404, httpVersion: nil, headerFields: nil
+            )!)
         }
     }
 }

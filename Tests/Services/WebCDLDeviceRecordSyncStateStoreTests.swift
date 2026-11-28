@@ -55,6 +55,32 @@ final class WebCDLDeviceRecordSyncStateStoreTests: XCTestCase {
         XCTAssertEqual(try otherBackend.load(), WebCDLDeviceRecordSyncState())
     }
 
+    func testSidecarWrittenBeforeSubmissionTrackingDecodes() throws {
+        let old = Data("""
+        {"records":{"taskItem":{"synthetic-id":{"serverSyncVersion":1,
+        "acceptedBaseline":{"syncVersion":1,"fingerprint":"synthetic"},"needsFullPull":"unconfirmedBatch"}}}}
+        """.utf8)
+        let state = try JSONDecoder().decode(WebCDLDeviceRecordSyncState.self, from: old)
+        let entry = try XCTUnwrap(state[.taskItem, "synthetic-id"])
+        XCTAssertEqual(entry.needsFullPull, .unconfirmedBatch)
+        XCTAssertEqual(entry.acceptedBaseline?.syncVersion, 1)
+        XCTAssertNil(entry.submission)
+        XCTAssertNil(entry.preserveLocalEdit)
+        XCTAssertNil(entry.reviewedLocalUpdatedAt)
+    }
+
+    func testPostSubmissionEditsUseTimeAndBothFingerprints() {
+        let submittedAt = Date(timeIntervalSince1970: 1)
+        let entry = WebCDLDeviceRecordSyncState.Entry(
+            acceptedBaseline: .init(syncVersion: 1, fingerprint: "baseline"),
+            submission: .init(fingerprint: "submitted", updatedAt: submittedAt)
+        )
+        XCTAssertFalse(entry.editedAfterSubmission(fingerprint: "baseline", updatedAt: submittedAt))
+        XCTAssertFalse(entry.editedAfterSubmission(fingerprint: "submitted", updatedAt: submittedAt))
+        XCTAssertTrue(entry.editedAfterSubmission(fingerprint: "third", updatedAt: submittedAt))
+        XCTAssertTrue(entry.editedAfterSubmission(fingerprint: "baseline", updatedAt: submittedAt.addingTimeInterval(1)))
+    }
+
     func testSuppressionRequiresMatchingFingerprintAtTheSameBase() {
         let id = "00000000-0000-0000-0000-0000000000ab"
         var state = WebCDLDeviceRecordSyncState()

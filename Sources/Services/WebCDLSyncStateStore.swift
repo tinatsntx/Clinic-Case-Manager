@@ -283,6 +283,7 @@ final class WebCDLSyncStateStore {
                     }
                     entry.reviewedServerFingerprint = nil
                     entry.reviewedLocalFingerprint = nil
+                    entry.reviewedLocalUpdatedAt = nil
                     state[type, id] = entry
                 }
             }

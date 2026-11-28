@@ -1098,7 +1098,8 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
     func testManualRunnerStopsDevicePushForScopeAfterLegacyResponse() async throws {
         let context = ModelContext(try makePushTestContainer())
-        context.insert(makeDoctorContact(id: 1, name: "Synthetic", emailTo: "local@example.test"))
+        let contact = makeDoctorContact(id: 1, name: "Synthetic", emailTo: "local@example.test")
+        context.insert(contact)
         context.insert(makePatient(id: 1, firstName: "A", lastName: "B", last4: "0001"))
         try context.save()
         let store = makePushTestStateStore()
@@ -1117,7 +1118,12 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
 
         XCTAssertEqual(fake.doctorContactBatchRequests.count, 1)
         XCTAssertTrue(fake.patientBatchRequests.isEmpty)
-        XCTAssertEqual(try store.deviceRecordStore.load(), baseline)
+        let held = try store.deviceRecordStore.load()
+        let contactID = contact.id.uuidString
+        XCTAssertEqual(held[.doctorContact, contactID]?.acceptedBaseline, baseline[.doctorContact, contactID]?.acceptedBaseline)
+        XCTAssertEqual(held[.doctorContact, contactID]?.needsFullPull, .unconfirmedBatch)
+        XCTAssertNotNil(held[.doctorContact, contactID]?.submission)
+        XCTAssertEqual(held.entries(for: .patient), baseline.entries(for: .patient))
     }
 
     func testManualRunnerContinuesOtherRecordTypesAfterRoute404() async throws {

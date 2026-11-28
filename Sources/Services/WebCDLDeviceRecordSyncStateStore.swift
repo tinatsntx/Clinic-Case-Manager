@@ -24,6 +24,15 @@ enum WebCDLDeviceRecordType: String, CaseIterable {
     }
 }
 
+protocol WebCDLDeviceRecordLocal: PersistentModel where ID == UUID {
+    var updatedAt: Date { get }
+}
+
+extension Patient: WebCDLDeviceRecordLocal {}
+extension TaskItem: WebCDLDeviceRecordLocal {}
+extension OperationalAsset: WebCDLDeviceRecordLocal {}
+extension DoctorContact: WebCDLDeviceRecordLocal {}
+
 struct WebCDLDeviceRecordSyncState: Codable, Equatable {
     struct Entry: Codable, Equatable {
         struct Baseline: Codable, Equatable {
@@ -52,6 +61,20 @@ struct WebCDLDeviceRecordSyncState: Codable, Equatable {
         var reviewedLocalFingerprint: String?
         // The known clinic version when a previously tracked record disappeared from the phone.
         var localDeletionBaseSyncVersion: Int?
+        var submission: Submission?
+        var preserveLocalEdit: Bool?
+        var reviewedLocalUpdatedAt: Date?
+
+        struct Submission: Codable, Equatable {
+            let fingerprint: String
+            let updatedAt: Date
+        }
+
+        func editedAfterSubmission(fingerprint: String, updatedAt: Date) -> Bool {
+            guard let submission else { return false }
+            return updatedAt > submission.updatedAt ||
+                (fingerprint != acceptedBaseline?.fingerprint && fingerprint != submission.fingerprint)
+        }
     }
 
     private var records: [String: [String: Entry]] = [:]

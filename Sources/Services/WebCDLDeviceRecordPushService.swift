@@ -1005,7 +1005,7 @@ enum WebCDLDeviceRecordPushService {
         let contactsByID = Dictionary(grouping: contacts) { $0.id.uuidString.lowercased() }
         guard try await pushBatches(
             contactBatches, items: \.doctorContacts, type: .doctorContact, store: store,
-            canContinue: canContinue,
+            canContinue: canContinue, localRecords: contacts,
             canSend: { id in
                 contactsByID[id]?.allSatisfy { !$0.isDeleted && canPushContact($0) } == true
             },
@@ -1016,39 +1016,71 @@ enum WebCDLDeviceRecordPushService {
         guard try await pushBatches(
             buildPatientBatches(patients: patients, sourceDeviceId: sourceDeviceId, state: try store.load()),
             items: \.patients, type: .patient, store: store, canContinue: canContinue,
-            post: client.postPatientBatch
+            localRecords: patients, post: client.postPatientBatch
         ) else { return }
 
         let tasks = (try? context.fetch(FetchDescriptor<TaskItem>())) ?? []
         guard try await pushBatches(
             buildTaskItemBatches(taskItems: tasks, sourceDeviceId: sourceDeviceId, state: try store.load()),
             items: \.taskItems, type: .taskItem, store: store, canContinue: canContinue,
-            post: client.postTaskItemBatch
+            localRecords: tasks, post: client.postTaskItemBatch
         ) else { return }
 
         let assets = (try? context.fetch(FetchDescriptor<OperationalAsset>())) ?? []
         _ = try await pushBatches(
             buildOperationalAssetBatches(assets: assets, sourceDeviceId: sourceDeviceId, state: try store.load()),
             items: \.operationalAssets, type: .operationalAsset, store: store, canContinue: canContinue,
-            post: client.postOperationalAssetBatch
+            localRecords: assets, post: client.postOperationalAssetBatch
         )
     }
 
     @MainActor
-    private static func pushBatches<Request, Envelope: WebCDLDeviceRecordEnvelope>(
+    private static func pushBatches<Request, Envelope: WebCDLDeviceRecordEnvelope, Local: WebCDLDeviceRecordLocal>(
         _ batches: [Request],
         items: WritableKeyPath<Request, [Envelope]>,
         type: WebCDLDeviceRecordType,
         store: WebCDLDeviceRecordSyncStateStore,
         canContinue: () -> Bool,
+        localRecords: [Local],
         canSend: (String) -> Bool = { _ in true },
         post: (Request) async throws -> WebCDLDeviceRecordBatchResponse
     ) async throws -> Bool {
+        let records = Dictionary(grouping: localRecords) { $0.id.uuidString.lowercased() }
+        let revisions = records.compactMapValues { $0.count == 1 ? $0.first?.updatedAt : nil }
         for var batch in batches {
             guard canContinue() else { return false }
-            batch[keyPath: items] = batch[keyPath: items].filter { canSend($0.record.id) }
+            batch[keyPath: items] = batch[keyPath: items].filter { item in
+                let id = item.record.id
+                guard let local = records[id]?.first, let revision = revisions[id] else { return false }
+                return !local.isDeleted && local.id.uuidString.lowercased() == id &&
+                    local.updatedAt == revision && canSend(id)
+            }
             let submitted = batch[keyPath: items]
             guard !submitted.isEmpty else { continue }
+            let before = try store.load()
+            var inFlight = before
+            for item in submitted {
+                let id = item.record.id
+                guard var entry = before[type, id], let updatedAt = revisions[id],
+                      let fingerprint = item.record.projectionFingerprint() else {
+                    throw WebCDLSyncError.invalidResponse
+                }
+                entry.needsFullPull = .unconfirmedBatch
+                entry.submission = .init(fingerprint: fingerprint, updatedAt: updatedAt)
+                inFlight[type, id] = entry
+            }
+            // Persist before awaiting transport so an interruption or lost reply still fences reconciliation.
+            try store.save(inFlight)
+
+            func clearUnsent() throws {
+                var current = try store.load()
+                for item in submitted {
+                    let id = item.record.id
+                    if current[type, id] == inFlight[type, id] { current[type, id] = before[type, id] }
+                }
+                try store.save(current)
+            }
+
             let response: WebCDLDeviceRecordBatchResponse
             do {
                 response = try await post(batch)
@@ -1057,14 +1089,17 @@ enum WebCDLDeviceRecordPushService {
                 // A partial batch may have committed before the 5xx or before the reply was lost.
                 switch error as? WebCDLSyncError {
                 case .serverUnavailable?, .invalidResponse?, .networkUnavailable?, nil:
-                    try holdUnconfirmed(submitted, type: type, store: store)
                     return false
                 default:
+                    try clearUnsent()
                     return true
                 }
             }
             guard canContinue() else { return false }
-            if response.routeUnavailable { return true }
+            if response.routeUnavailable {
+                try clearUnsent()
+                return true
+            }
             guard let accepted = response.accepted else {
                 legacyScopes.insert(store.sessionScope)
                 return false
@@ -1075,20 +1110,6 @@ enum WebCDLDeviceRecordPushService {
             )
         }
         return true
-    }
-
-    private static func holdUnconfirmed<Envelope: WebCDLDeviceRecordEnvelope>(
-        _ submitted: [Envelope],
-        type: WebCDLDeviceRecordType,
-        store: WebCDLDeviceRecordSyncStateStore
-    ) throws {
-        var state = try store.load()
-        for item in submitted {
-            var entry = state[type, item.record.id] ?? .init()
-            entry.needsFullPull = .unconfirmedBatch
-            state[type, item.record.id] = entry
-        }
-        try store.save(state)
     }
 
     private static func apply<Envelope: WebCDLDeviceRecordEnvelope>(
@@ -1121,6 +1142,7 @@ enum WebCDLDeviceRecordPushService {
             } else if let conflict = conflictItems.first, conflict.serverSyncVersion > 0,
                       conflict.clientBaseSyncVersion == item.baseSyncVersion {
                 entry.serverSyncVersion = conflict.serverSyncVersion
+                entry.needsFullPull = nil
                 entry.needsReview = .init(
                     code: conflict.code,
                     clientBaseSyncVersion: conflict.clientBaseSyncVersion,

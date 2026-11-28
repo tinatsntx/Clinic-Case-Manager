@@ -362,7 +362,7 @@ enum ClinicSettingsSyncService {
             // Early IP-06 holds did not retain the clinic values needed for offline review.
             if progress.checkpoint != nil {
                 let requiresFullPull = try sidecar.load().entries(for: .doctorContact).values.contains {
-                    $0.needsFullPull != nil
+                    $0.needsFullPull != nil || $0.submission != nil
                 }
                 let missingHeldValues = try reconcile.hasHoldWithoutClinicValues()
                 if requiresFullPull || missingHeldValues {
@@ -375,6 +375,7 @@ enum ClinicSettingsSyncService {
             for attempt in 0...1 {
                 do {
                     if progress.checkpoint == nil {
+                        let revisions = try reconcile.localRevisions()
                         guard let snapshot = try await read(client, query: nil, store: store, generation: generation) else {
                             contactsUpdated = true
                             return settingsUpdated
@@ -391,7 +392,10 @@ enum ClinicSettingsSyncService {
                             }
                         }
                         progress.tombstoneVersions = [:]
-                        try reconcile.apply(snapshot: snapshot.items, batch: history, progress: &progress, settings: store.loadClinicState().settings)
+                        try reconcile.apply(
+                            snapshot: snapshot.items, batch: history, progress: &progress,
+                            settings: store.loadClinicState().settings, revisions: revisions
+                        )
                         progress.didReadHistory = true
                         progress.checkpoint = snapshot.checkpoint
                         try store.updateClinicState {
@@ -400,6 +404,7 @@ enum ClinicSettingsSyncService {
                         }
                     }
                     guard let checkpoint = progress.checkpoint else { return false }
+                    let revisions = try reconcile.localRevisions()
                     guard let delta = try await read(
                         client, query: URLQueryItem(name: "since", value: checkpoint),
                         store: store, generation: generation
@@ -407,7 +412,10 @@ enum ClinicSettingsSyncService {
                         contactsUpdated = true
                         return settingsUpdated
                     }
-                    try reconcile.apply(snapshot: nil, batch: delta, progress: &progress, settings: store.loadClinicState().settings)
+                    try reconcile.apply(
+                        snapshot: nil, batch: delta, progress: &progress,
+                        settings: store.loadClinicState().settings, revisions: revisions
+                    )
                     progress.checkpoint = delta.checkpoint
                     try store.updateClinicState { $0.contacts = progress }
                     contactsUpdated = true
@@ -508,11 +516,19 @@ private struct ClinicDoctorContactReconciler {
         }
     }
 
+    func localRevisions() throws -> [UUID: Date] {
+        Dictionary(
+            try context.fetch(FetchDescriptor<DoctorContact>()).map { ($0.id, $0.updatedAt) },
+            uniquingKeysWith: { first, _ in first }
+        )
+    }
+
     func apply(
         snapshot: [ClinicDoctorContactItem]?,
         batch: ClinicSettingsSyncService.Batch?,
         progress: inout ClinicContactProgress,
-        settings: ClinicSettingsValues?
+        settings: ClinicSettingsValues?,
+        revisions: [UUID: Date]
     ) throws {
         // Persist any unrelated pending work before the reconciliation transaction.
         if context.hasChanges { try context.save() }
@@ -520,22 +536,41 @@ private struct ClinicDoctorContactReconciler {
         let previousNames = existing.filter { $0.clinicAuthorityScope == scope }.map { ($0.id, $0.name) }
         var contacts = Dictionary(existing.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var deviceRecords = try sidecar.load()
+        let formatter = WebCDLDeviceRecordPushService.isoFormatter()
+        let editedAfterSubmission = Set(existing.compactMap { doctor -> UUID? in
+            let prior = deviceRecords[.doctorContact, doctor.id.uuidString]
+            guard let prior, prior.submission != nil else { return nil }
+            let projection = WebCDLDeviceRecordPushService.projection(of: doctor, formatter: formatter)
+            guard let fingerprint = projection.projectionFingerprint() else { return doctor.id }
+            return prior.editedAfterSubmission(fingerprint: fingerprint, updatedAt: doctor.updatedAt) ? doctor.id : nil
+        })
+        let editedWhilePulling = Set(existing.compactMap { doctor -> UUID? in
+            guard let previous = revisions[doctor.id], doctor.updatedAt <= previous else { return doctor.id }
+            return nil
+        })
+        func mustPreserve(_ id: UUID) -> Bool {
+            editedAfterSubmission.contains(id) || editedWhilePulling.contains(id) ||
+                deviceRecords[.doctorContact, id.uuidString]?.preserveLocalEdit == true
+        }
+
         do {
             if let snapshot {
                 let seen = Set(snapshot.map(\.id))
                 for doctor in existing where doctor.clinicAuthorityScope == scope && !seen.contains(doctor.id) {
-                    remove(doctor, contacts: &contacts)
+                    remove(doctor, contacts: &contacts, preserve: mustPreserve(doctor.id))
                     if contacts[doctor.id] != nil { doctor.clinicAuthorityVersion = nil }
                 }
                 for item in snapshot {
+                    let preserve = mustPreserve(item.id)
                     try upsert(item, authoritative: true, contacts: &contacts, tombstones: &progress.tombstoneVersions,
-                               prior: deviceRecords[.doctorContact, item.id.uuidString])
+                               state: &deviceRecords, preserve: preserve, editedAfterSubmission: editedAfterSubmission.contains(item.id))
                 }
             }
             if let batch {
                 for item in batch.items {
+                    let preserve = mustPreserve(item.id)
                     try upsert(item, authoritative: false, contacts: &contacts, tombstones: &progress.tombstoneVersions,
-                               prior: deviceRecords[.doctorContact, item.id.uuidString])
+                               state: &deviceRecords, preserve: preserve, editedAfterSubmission: editedAfterSubmission.contains(item.id))
                 }
                 for tombstone in batch.tombstones {
                     let id = tombstone.stableId
@@ -545,22 +580,25 @@ private struct ClinicDoctorContactReconciler {
                           tombstone.syncVersion >= (knownVersion ?? 0) else { continue }
                     if let doctor, doctor.clinicKeptOnPhoneScope != scope {
                         progress.tombstoneVersions[id] = tombstone.syncVersion
-                        remove(doctor, contacts: &contacts)
+                        remove(doctor, contacts: &contacts, preserve: mustPreserve(id))
                     }
                 }
             }
             for doctor in contacts.values where doctor.clinicAuthorityScope == scope &&
                 doctor.clinicReviewReason != nil && !doctor.isPendingClinicRemoval {
-                if fingerprint(doctor) == doctor.clinicAuthorityFingerprint {
+                if deviceRecords[.doctorContact, doctor.id.uuidString]?.preserveLocalEdit != true,
+                   fingerprint(doctor) == doctor.clinicAuthorityFingerprint {
                     doctor.clinicReviewReason = nil
                 }
             }
             if snapshot == nil {
-                try linkPhoneContacts(contacts: &contacts, settings: settings)
+                let protectedIDs = Set(contacts.keys.filter { mustPreserve($0) })
+                try linkPhoneContacts(contacts: &contacts, settings: settings, protectedIDs: protectedIDs)
             }
             try setDeviceRecordBases(
                 contacts: contacts, completedSnapshot: snapshot != nil,
-                tombstoneVersions: progress.tombstoneVersions, state: &deviceRecords
+                tombstoneVersions: progress.tombstoneVersions,
+                preserveRemovedEdits: editedAfterSubmission.union(editedWhilePulling), state: &deviceRecords
             )
             try context.save()
         } catch {
@@ -579,6 +617,7 @@ private struct ClinicDoctorContactReconciler {
         contacts: [UUID: DoctorContact],
         completedSnapshot: Bool,
         tombstoneVersions: [UUID: Int],
+        preserveRemovedEdits: Set<UUID>,
         state: inout WebCDLDeviceRecordSyncState
     ) throws {
         let formatter = WebCDLDeviceRecordPushService.isoFormatter()
@@ -597,6 +636,7 @@ private struct ClinicDoctorContactReconciler {
                     acceptedBaseline: .init(syncVersion: version, fingerprint: fingerprint)
                 )
                 if doctor.clinicReviewReason != nil {
+                    entry.preserveLocalEdit = prior?.preserveLocalEdit
                     let local = WebCDLDeviceRecordPushService.projection(of: doctor, formatter: formatter)
                     entry.acceptedBaseline = prior?.acceptedBaseline
                     entry.needsReview = .init(
@@ -617,7 +657,8 @@ private struct ClinicDoctorContactReconciler {
                         clientBaseSyncVersion: prior?.needsReview?.clientBaseSyncVersion ??
                             prior?.acceptedBaseline?.syncVersion ?? prior?.serverSyncVersion ?? 0,
                         conflictingFields: ["deletedAt"]
-                    )
+                    ),
+                    preserveLocalEdit: preserveRemovedEdits.contains(id) ? true : prior?.preserveLocalEdit
                 )
             } else if doctor.clinicAuthorityScope == nil, doctor.clinicKeptOnPhoneScope == nil,
                       doctor.clinicReviewReason == nil, !completedSnapshot {
@@ -637,8 +678,11 @@ private struct ClinicDoctorContactReconciler {
         authoritative: Bool,
         contacts: inout [UUID: DoctorContact],
         tombstones: inout [UUID: Int],
-        prior: WebCDLDeviceRecordSyncState.Entry?
+        state: inout WebCDLDeviceRecordSyncState,
+        preserve: Bool,
+        editedAfterSubmission: Bool
     ) throws {
+        let prior = state[.doctorContact, item.id.uuidString]
         guard item.syncVersion > 0 else { throw WebCDLSyncError.invalidResponse }
         let existing = contacts[item.id]
         if !authoritative {
@@ -657,8 +701,19 @@ private struct ClinicDoctorContactReconciler {
         let hasChanges = doctor.clinicAuthorityFingerprint == nil && doctor.clinicKeptOnPhoneScope == nil
             ? !item.matchesLegacyPush(from: doctor)
             : hasLocalEdits(doctor)
-        if existing != nil, localFingerprint != incomingFingerprint, hasChanges || prior?.wasRestored == true {
+        let unknownSubmission = prior?.needsFullPull == .unconfirmedBatch && prior?.submission == nil
+        let protectedEdit = existing != nil && (
+            prior?.preserveLocalEdit == true || editedAfterSubmission ||
+                (localFingerprint != incomingFingerprint && (preserve || unknownSubmission))
+        )
+        if protectedEdit || (existing != nil && localFingerprint != incomingFingerprint &&
+                             (hasChanges || prior?.wasRestored == true)) {
             doctor.clinicReviewReason = "Local changes need review"
+            if protectedEdit {
+                var entry = prior ?? .init()
+                entry.preserveLocalEdit = true
+                state[.doctorContact, item.id.uuidString] = entry
+            }
         } else {
             item.apply(to: doctor)
             doctor.clinicReviewReason = nil
@@ -672,8 +727,8 @@ private struct ClinicDoctorContactReconciler {
         tombstones.removeValue(forKey: item.id)
     }
 
-    private func remove(_ doctor: DoctorContact, contacts: inout [UUID: DoctorContact]) {
-        if doctor.isPendingClinicRemoval || hasLocalEdits(doctor) {
+    private func remove(_ doctor: DoctorContact, contacts: inout [UUID: DoctorContact], preserve: Bool) {
+        if preserve || doctor.isPendingClinicRemoval || hasLocalEdits(doctor) {
             doctor.clinicAuthorityScope = scope
             doctor.clinicAuthorityName = nil
             doctor.clinicAuthorityValues = nil
@@ -690,9 +745,11 @@ private struct ClinicDoctorContactReconciler {
         return fingerprint(doctor) != baseline
     }
 
-    private func linkPhoneContacts(contacts: inout [UUID: DoctorContact], settings: ClinicSettingsValues?) throws {
+    private func linkPhoneContacts(
+        contacts: inout [UUID: DoctorContact], settings: ClinicSettingsValues?, protectedIDs: Set<UUID>
+    ) throws {
         let phone = Dictionary(grouping: contacts.values.filter {
-            $0.clinicAuthorityScope == nil && $0.clinicKeptOnPhoneScope != scope
+            $0.clinicAuthorityScope == nil && $0.clinicKeptOnPhoneScope != scope && !protectedIDs.contains($0.id)
         }) {
             ClinicSettingsValues.comparisonKey($0.name)
         }

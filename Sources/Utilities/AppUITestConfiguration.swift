@@ -36,7 +36,7 @@ enum AppUITestConfiguration {
         // Process-only overrides: never overwrite a user's saved settings.
         // Combined with the in-memory model container, UI tests use synthetic
         // data and cannot send it to configured integrations.
-        UserDefaults.standard.setVolatileDomain([
+        var overrides: [String: Any] = [
             "SheetsAutoPost": false,
             "SheetsEndpointURL": "",
             "AIImportProxyEndpointURL": "",
@@ -59,8 +59,27 @@ enum AppUITestConfiguration {
                 LabDoctorPanColorMapping(doctorName: "Dr Synthetic Beta", panColorName: "Pink")
             ])) ?? Data() : Data(),
             "LabQueueAgingReminderEnabled": false
-        ], forName: UserDefaults.argumentDomain)
+        ]
+        if usesFirstRunSetup {
+            // The argument domain is searched before every suite, so these
+            // values would hide what setup saves in `firstRunDefaults`. That
+            // launch is already isolated by its cleared suite, in-memory
+            // credentials and stub HTTP client.
+            for key in firstRunConnectionKeys {
+                overrides.removeValue(forKey: key)
+            }
+        }
+        UserDefaults.standard.setVolatileDomain(overrides, forName: UserDefaults.argumentDomain)
     }
+
+    static let firstRunConnectionKeys: [String] = [
+        "WebCDLSyncBackendURL",
+        "WebCDLSyncAccountIdentifier",
+        "WebCDLSyncPaused",
+        "WebCDLSyncForegroundAutoSyncEnabled",
+        "WebCDLSyncBackgroundPullRefreshEnabled",
+        "WebCDLSyncBackgroundUploadRetryEnabled"
+    ]
 
     static var usesLabDoctorPickerData: Bool {
         isEnabled && ProcessInfo.processInfo.arguments.contains("--lab-doctor-picker-ui-tests")

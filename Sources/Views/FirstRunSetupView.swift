@@ -49,8 +49,8 @@ struct FirstRunSetupView: View {
                                 .font(.headline.monospaced())
                                 .accessibilityIdentifier("firstRun.code")
                             Text("Open Microsoft sign-in, enter this code, then come back here.")
+                            // Stays available while waiting: opening the page is what ends the wait.
                             Button("Open Microsoft sign-in", action: openSignInPage)
-                                .disabled(setup.isWorking)
                             if setup.failure == nil {
                                 Button("Complete sign-in", action: advance)
                                     .disabled(setup.isWorking)

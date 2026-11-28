@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRe
 import { flushSync } from "react-dom";
 import { webConfig } from "../config";
 import { outboxScopeKey } from "../offline/outboxScope";
+import { clearSignedOutCaseDrafts, invalidateCaseDraftStores } from "../offline/caseDraftStore";
 import { clearPostLogoutRedirect, POST_LOGOUT_REDIRECT_KEY, POST_LOGOUT_REDIRECT_MAX_AGE_MS } from "./postLogoutRedirect";
 import { createSignOutChannel, recordSignOut, restoreWindowElapsed, signOutGeneration } from "./signOutChannel";
 import type { OidcSignOutRequest } from "./oidc";
@@ -197,6 +198,7 @@ export function AuthProvider({
   const finishSignOut = useCallback((previous: Session, initiatedHere = false) => {
     const attempt = ++signOutAttempt.current;
     const scope = sessionScope(previous, authMode);
+    invalidateCaseDraftStores(scope);
     const clear = () => {
       clearDeskSession(previous, true);
       clearReturnPath();
@@ -208,6 +210,7 @@ export function AuthProvider({
     void (async () => {
       const saved = !initiatedHere || await recordSignOut(scope);
       if (initiatedHere) channel.current?.publish(scope);
+      if (initiatedHere) await clearSignedOutCaseDrafts(scope, saved ? signOutGeneration(scope) : undefined);
       if (initiatedHere && signOutAttempt.current === attempt) removeStoredSession(previous, true);
       let finalStatus: SignOutStatus = "signed-out";
       if (authMode === "oidc" && signOutAttempt.current === attempt) {

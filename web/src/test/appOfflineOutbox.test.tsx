@@ -12,6 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { webConfig } from "../config";
 import { outboxScopeKey } from "../offline/outboxScope";
+import { CASE_DRAFT_LIFETIME_MS, caseDraftKey, openCaseDraftStore } from "../offline/caseDraftStore";
+import { makeFakeIndexedDB } from "./fakeIndexedDB";
 import { ApiError, type ApiClient } from "../api/client";
 import type { AuthenticatedActor, CDLCaseSyncEnvelope, Session } from "../types";
 
@@ -362,6 +364,143 @@ describe("App offline outbox", () => {
       expect(await outbox.listQueued()).toEqual([expect.objectContaining({ envelope: syntheticCase })]);
       expect(outbox.remove).not.toHaveBeenCalled();
     }
+  });
+
+  describe("durable case drafts", () => {
+    const scope = outboxScopeKey(webConfig.apiBaseUrl, "dev", operatorSession.userId);
+    const newCase = caseDraftKey();
+    const exampleDraft = { record: syntheticCase.record, baseVersion: 0 };
+
+    beforeEach(() => {
+      vi.stubGlobal("indexedDB", makeFakeIndexedDB());
+    });
+
+    it("debounces a new case, hides it from a second account, then restores and discards it for its owner", async () => {
+      vi.useFakeTimers();
+      window.history.replaceState({}, "", "/cases/new");
+      const first = render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+      await flushReact();
+      fireEvent.change(screen.getByLabelText("Patient identifier"), { target: { value: "FICTION, F1234" } });
+      expect(await openCaseDraftStore(scope).load(newCase)).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(350));
+      expect(await openCaseDraftStore(scope).load(newCase)).toMatchObject({ record: { patientIdentifier: "FICTION, F1234" } });
+      first.unmount();
+
+      const second = render(<App apiClient={makeApi()} initialSession={{ ...operatorSession, userId: secondOperatorId }} />);
+      await flushReact();
+      expect(screen.getByLabelText("Patient identifier")).toHaveValue("");
+      expect(screen.queryByRole("button", { name: "Restore saved draft" })).not.toBeInTheDocument();
+      second.unmount();
+
+      const returned = render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+      await flushReact();
+      fireEvent.click(screen.getByRole("button", { name: "Restore saved draft" }));
+      expect(screen.getByLabelText("Patient identifier")).toHaveValue("FICTION, F1234");
+      returned.unmount();
+
+      render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+      await flushReact();
+      fireEvent.click(screen.getByRole("button", { name: "Discard saved draft" }));
+      expect(await openCaseDraftStore(scope).load(newCase)).toBeNull();
+      expect(screen.getByLabelText("Patient identifier")).toHaveValue("");
+    });
+
+    it("preserves an existing-case draft's base version across a reload and removes it after saving", async () => {
+      const key = caseDraftKey(syntheticCase.record.id);
+      await openCaseDraftStore(scope).save(key, {
+        record: { ...syntheticCase.record, caseType: "Fictional bridge" }, baseVersion: 1
+      });
+      const newer = { ...syntheticCase, sync: { ...syntheticCase.sync, syncVersion: 2 } };
+      const updateCase = vi.fn().mockResolvedValue(newer);
+      window.history.replaceState({}, "", `/cases/${newer.record.id}/edit`);
+      render(<App apiClient={makeApi({
+        updateCase, listCases: vi.fn().mockResolvedValue([newer]), getCase: vi.fn().mockResolvedValue(newer)
+      })} initialSession={operatorSession} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Restore saved draft" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(updateCase).toHaveBeenCalledWith(newer.record.id, expect.objectContaining({
+        record: expect.objectContaining({ caseType: "Fictional bridge" }),
+        sync: expect.objectContaining({ baseSyncVersion: 1 })
+      })));
+      expect(await openCaseDraftStore(scope).load(key)).toBeNull();
+    });
+
+    it("keeps a pending draft on lock and clears it after explicit sign-out", async () => {
+      vi.useFakeTimers();
+      const createCase = vi.fn().mockRejectedValue(new ApiError(401, { error: "authentication_required" }));
+      window.history.replaceState({}, "", "/cases/new");
+      render(<App apiClient={makeApi({ createCase })} initialSession={operatorSession} />);
+      await flushReact();
+      fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "Synthetic Provider" } });
+      fireEvent.change(screen.getByLabelText("Patient identifier"), { target: { value: "FICTION, F1234" } });
+      fireEvent.change(screen.getByLabelText("Case type"), { target: { value: "Crown" } });
+      expect(await openCaseDraftStore(scope).load(newCase)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await flushReact();
+      expect(screen.getByText("Your session is no longer authorized. Sign in again.")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Patient identifier")).not.toBeInTheDocument();
+      expect(await openCaseDraftStore(scope).load(newCase)).toMatchObject({ record: { patientIdentifier: "FICTION, F1234" } });
+
+      fireEvent.click(screen.getByRole("button", { name: /discard draft and sign out/i }));
+      await flushReact();
+      expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("Your saved case drafts will be removed."));
+      expect(screen.getByRole("heading", { name: "You are signed out" })).toBeInTheDocument();
+      // Clearing the marker here proves that the draft was physically deleted.
+      localStorage.clear();
+      expect(await openCaseDraftStore(scope).load(newCase)).toBeNull();
+    });
+
+    it("warns about saved drafts even when the active form is clean", async () => {
+      await openCaseDraftStore(scope).save(newCase, exampleDraft);
+      render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+      await screen.findByText("CDL Dashboard");
+      vi.mocked(window.confirm).mockReturnValueOnce(false);
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      await waitFor(() => expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("Your saved case drafts will be removed.")));
+      expect(await openCaseDraftStore(scope).load(newCase)).toMatchObject(exampleDraft);
+    });
+
+    it("expires the latest committed write at twelve hours", async () => {
+      vi.useFakeTimers();
+      const desk = openCaseDraftStore(scope);
+      const otherTab = openCaseDraftStore(scope);
+      const changed = { ...exampleDraft, record: { ...exampleDraft.record, caseType: "Fictional bridge" } };
+      await desk.save(newCase, exampleDraft);
+      await otherTab.save(newCase, changed);
+      await vi.advanceTimersByTimeAsync(CASE_DRAFT_LIFETIME_MS - 1);
+      expect(await desk.load(newCase)).toMatchObject(changed);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await desk.load(newCase)).toBeNull();
+    });
+
+    it.each([true, false])("acknowledges a draft write after the transaction settles (commits: %s)", async (commits) => {
+      const indexedDB = makeFakeIndexedDB("manual");
+      vi.stubGlobal("indexedDB", indexedDB);
+      let settled = false;
+      const save = openCaseDraftStore(scope).save(newCase, exampleDraft).then((saved) => {
+        settled = true;
+        return saved;
+      });
+      await flushReact();
+      const [transaction] = indexedDB.transactions;
+      expect(transaction.requestSucceeded).toBe(true);
+      expect(settled).toBe(false);
+      if (commits) transaction.complete();
+      else transaction.abort();
+      await expect(save).resolves.toBe(commits);
+    });
+
+    it("keeps the in-memory form usable when IndexedDB throws", async () => {
+      vi.stubGlobal("indexedDB", { open() { throw new DOMException("Synthetic unavailable storage", "SecurityError"); } });
+      vi.useFakeTimers();
+      window.history.replaceState({}, "", "/cases/new");
+      render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+      await flushReact();
+      fireEvent.change(screen.getByLabelText("Patient identifier"), { target: { value: "FICTION, F1234" } });
+      await act(() => vi.advanceTimersByTimeAsync(350));
+      expect(screen.getByLabelText("Patient identifier")).toHaveValue("FICTION, F1234");
+      expect(await openCaseDraftStore(scope).load(newCase)).toBeNull();
+    });
   });
 
   describe("reload with stored credentials", () => {

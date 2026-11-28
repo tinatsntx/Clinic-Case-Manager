@@ -18,6 +18,7 @@ import { openLegacyOutbox, openOutbox } from "./offline/caseOutbox";
 import { createCaseQueueChanges } from "./offline/caseQueueChanges";
 import { inspectLegacyOutbox, moveLegacyCases, readCaseQueue, withCaseQueueLock } from "./offline/legacyCaseOutbox";
 import { outboxScopeKey } from "./offline/outboxScope";
+import { caseDraftKey, openCaseDraftStore } from "./offline/caseDraftStore";
 import { OutboxReplayStorageError, replayQueued, replaySummary } from "./offline/outboxReplay";
 import {
   createImprovementWorkflowRunId,
@@ -124,6 +125,7 @@ interface HeldCaseDraft {
   scopeKey: string;
   path: string;
   record: CDLCaseRecord;
+  baseVersion: number;
   existing?: CDLCaseSyncEnvelope;
 }
 
@@ -512,11 +514,14 @@ function ClinicAppContent({
   }, []);
   const casesRef = useRef(cases);
   const editBaseline = resumedDraft?.existing ?? selectedCase;
-  const trackDraft = useCallback((record: CDLCaseRecord | null) => {
+  const draftStore = useMemo(() => openCaseDraftStore(scopeKey), [scopeKey]);
+  const canFlushDraft = useCallback((record: CDLCaseRecord) => heldDraft.current?.record === record, [heldDraft]);
+  const trackDraft = useCallback((record: CDLCaseRecord | null, baseVersion: number) => {
     heldDraft.current = record ? {
       scopeKey,
       path: pathForRoute(routeRef.current),
       record,
+      baseVersion,
       // Keep the original edit version so a post-unlock save still detects a conflict.
       existing: heldDraft.current?.existing ?? editBaseline ?? undefined
     } : null;
@@ -1267,6 +1272,7 @@ function ClinicAppContent({
     if (heldDraft.current?.scopeKey === scopeKey && heldDraft.current.record.id === payload.record.id) {
       heldDraft.current = null;
     }
+    void draftStore.discard(caseDraftKey(selectedCase?.record.id), payload.record.id);
   }
 
   async function saveCase(payload: CDLCaseSyncEnvelope) {
@@ -1623,17 +1629,20 @@ function ClinicAppContent({
   } else if (route.name === "new") {
     page = (
       <CaseFormPage
+        key="new"
         cases={cases}
         turnaroundSettings={turnaroundSettings}
         conflict={conflict}
         onSubmit={saveCase}
         onCancel={() => {
-          trackDraft(null);
+          trackDraft(null, 0);
           setRoute({ name: "cases" });
         }}
         externalUpdateAvailable={pendingFormUpdate}
         onDirtyChange={setFormDirty}
         initialDraft={resumedDraft?.record}
+        draftStore={canEdit ? draftStore : undefined}
+        canFlushDraft={canFlushDraft}
         onDraftChange={trackDraft}
         extractAvailable={extractAvailable}
         apiClient={apiClient}
@@ -1642,15 +1651,19 @@ function ClinicAppContent({
   } else if (route.name === "edit") {
     page = selectedCase ? (
       <CaseFormPage
+        key={selectedCase.record.id}
         existing={editBaseline ?? selectedCase}
         initialDraft={resumedDraft?.record}
+        initialDraftBaseVersion={resumedDraft?.baseVersion}
+        draftStore={canEdit ? draftStore : undefined}
+        canFlushDraft={canFlushDraft}
         onDraftChange={trackDraft}
         cases={cases}
         turnaroundSettings={turnaroundSettings}
         conflict={conflict}
         onSubmit={saveCase}
         onCancel={() => {
-          trackDraft(null);
+          trackDraft(null, 0);
           setRoute({ name: "detail", id: selectedCase.record.id });
         }}
         externalUpdateAvailable={pendingFormUpdate}
@@ -1879,7 +1892,7 @@ function ClinicAppContent({
       outboxCount={outboxCount}
       onSignOut={() => void confirmSignOut(
         (formDirty || Boolean(resumedDraft)) && (route.name === "edit" || route.name === "new"),
-        outbox, outboxCount, ownsScope, signOut
+        outbox, outboxCount, ownsScope, signOut, scopeKey
       )}
       caseProofEnabled={caseProofEntryEnabled}
       onOpenPrivacy={() => setRoute({ name: "privacy" })}
@@ -1995,7 +2008,7 @@ function CaseProofTesterContent({
         void confirmSignOut(false, openOutbox(scope), 0, () => {
           const current = getSession();
           return isMounted() && current !== null && clinicScopeKey(current, authMode) === scope;
-        }, signOut);
+        }, signOut, scope);
       }}
       onOpenPrivacy={() => openPolicy("privacy")}
       onOpenTerms={() => openPolicy("terms")}
@@ -2091,7 +2104,7 @@ function ClinicAccess({
         signInAttempt.current += 1;
         setAuthError(null);
         signOut();
-      });
+      }, scopeKey);
   };
   const signOutLabel = hasDraft ? "Discard draft and sign out" : "Sign out";
   const canReauthenticate = authMode === "oidc" && Boolean(oidcHandlers.reauthenticate);
@@ -2697,11 +2710,14 @@ function AppContent(props: AppContentProps) {
             setDraftChoicePending(false);
           }}>Resume your unsaved edit</button>
         ) : <p>Editing requires case capture permission.</p>}
-        <button type="button" onClick={discardDeskDraft}>Discard</button>
+        <button type="button" onClick={() => {
+          void openCaseDraftStore(scopeKey).discard(caseDraftKey(deskDraft.existing?.record.id));
+          discardDeskDraft();
+        }}>Discard</button>
         <button type="button" onClick={() => void confirmSignOut(true, openOutbox(scopeKey), 0, () => {
           const current = getSession();
           return current !== null && clinicScopeKey(current, authMode) === scopeKey;
-        }, signOut)}>Sign out</button>
+        }, signOut, scopeKey)}>Sign out</button>
       </AuthStatusPanel>
     );
   }

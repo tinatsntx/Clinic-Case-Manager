@@ -6,9 +6,11 @@ import { CaseSlipPhotoAid, EXTRACTABLE_FIELDS } from "../components/CaseSlipPhot
 import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import { requestedReturnFeasibility, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { ApiClient } from "../api/client";
+import { caseDraftKey, type CaseDraftStore } from "../offline/caseDraftStore";
 import type { CDLCaseRecord, CDLCaseSyncEnvelope, ConflictResponse, ExtractCasePayload, ExtractResponse, ExtractableField } from "../types";
 
 const patientPattern = /^[A-Z0-9 .'-]+, [A-Z][0-9]{4}$/u;
+const DRAFT_DEBOUNCE_MS = 350;
 
 function emptyRecord(): CDLCaseRecord {
   return {
@@ -101,7 +103,10 @@ export function CaseFormPage({
   externalUpdateAvailable = false,
   onDirtyChange,
   initialDraft,
+  initialDraftBaseVersion,
   onDraftChange,
+  draftStore,
+  canFlushDraft,
   extractAvailable = false,
   apiClient
 }: {
@@ -114,7 +119,10 @@ export function CaseFormPage({
   externalUpdateAvailable?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
   initialDraft?: CDLCaseRecord;
-  onDraftChange?: (draft: CDLCaseRecord | null) => void;
+  initialDraftBaseVersion?: number;
+  onDraftChange?: (draft: CDLCaseRecord | null, baseVersion: number) => void;
+  draftStore?: CaseDraftStore;
+  canFlushDraft?: (record: CDLCaseRecord) => boolean;
   /** Set to true when the AI extract endpoint is available for this session. */
   extractAvailable?: boolean;
   /** API client used for the extract call (only needed when extractAvailable is true). */
@@ -124,6 +132,15 @@ export function CaseFormPage({
   const { session } = useAuth();
   const [baselineRecord, setBaselineRecord] = useState<CDLCaseRecord>(() => existing?.record ?? emptyRecord());
   const [record, setRecord] = useState<CDLCaseRecord>(() => initialDraft ?? baselineRecord);
+  const [restoredBaseVersion, setRestoredBaseVersion] = useState(initialDraftBaseVersion);
+  const baseVersion = restoredBaseVersion ?? existing?.sync.syncVersion ?? 0;
+  const draftKey = caseDraftKey(existing?.record.id);
+  const resumeInMemory = useRef(Boolean(initialDraft));
+  const [storedDraft, setStoredDraft] = useState<Awaited<ReturnType<CaseDraftStore["load"]>> | undefined>(
+    initialDraft || !draftStore ? null : undefined
+  );
+  const pendingDraftWrite = useRef<(() => void) | null>(null);
+  const lastWrittenRecord = useRef<CDLCaseRecord | null>(null);
   // Fields the operator edited since the current scan started, including
   // fields cleared back to blank; a scan result never fills them.
   const editedDuringScanRef = useRef<Set<keyof CDLCaseRecord> | null>(null);
@@ -141,8 +158,47 @@ export function CaseFormPage({
   const [aiConfidenceMap, setAiConfidenceMap] = useState<Partial<Record<keyof CDLCaseRecord, number>>>({});
 
   useLayoutEffect(() => {
-    onDraftChange?.(dirty ? record : null);
-  }, [dirty, onDraftChange, record]);
+    onDraftChange?.(dirty ? record : null, baseVersion);
+  }, [baseVersion, dirty, onDraftChange, record]);
+
+  useEffect(() => {
+    if (!draftStore || resumeInMemory.current) return;
+    let current = true;
+    void draftStore.load(draftKey).then((draft) => {
+      if (current && ownsScope()) setStoredDraft(draft);
+    });
+    return () => { current = false; };
+  }, [draftKey, draftStore, ownsScope]);
+
+  useLayoutEffect(() => {
+    pendingDraftWrite.current = null;
+    if (!draftStore || storedDraft !== null) return;
+    if (!dirty) {
+      if (lastWrittenRecord.current) void draftStore.discard(draftKey);
+      lastWrittenRecord.current = null;
+      return;
+    }
+    if (lastWrittenRecord.current === record) return;
+    const write = () => {
+      pendingDraftWrite.current = null;
+      if (canFlushDraft && !canFlushDraft(record)) return;
+      lastWrittenRecord.current = record;
+      void draftStore.save(draftKey, { record, baseVersion });
+    };
+    pendingDraftWrite.current = write;
+    const timer = window.setTimeout(() => pendingDraftWrite.current?.(), DRAFT_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [baseVersion, canFlushDraft, dirty, draftKey, draftStore, record, storedDraft]);
+
+  useLayoutEffect(() => {
+    if (!draftStore) return;
+    const flush = () => pendingDraftWrite.current?.();
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, [draftKey, draftStore]);
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -277,7 +333,7 @@ export function CaseFormPage({
   }
 
   async function submit() {
-    if (validation || saving) return;
+    if (validation || saving || storedDraft) return;
     setSaving(true);
     setSaveError(null);
     const timestamp = new Date().toISOString();
@@ -311,12 +367,12 @@ export function CaseFormPage({
       },
       sync: {
         stableId: record.id,
-        syncVersion: existing?.sync.syncVersion ?? 1,
+        syncVersion: existing ? baseVersion : 1,
         createdAt: existing?.sync.createdAt ?? timestamp,
         updatedAt: timestamp,
         deletedAt: existing?.sync.deletedAt ?? null,
         lastSyncedAt: existing?.sync.lastSyncedAt ?? null,
-        baseSyncVersion: existing?.sync.syncVersion ?? 0,
+        baseSyncVersion: baseVersion,
         updateSource: "web",
         sourceDeviceId: "chrome-web-app",
         updatedByUserId: session?.userId ?? null,
@@ -365,6 +421,27 @@ export function CaseFormPage({
           <p>{existing ? `Base version ${existing.sync.syncVersion}` : "Enter CDL case details."}</p>
         </div>
       </header>
+
+      {draftStore && storedDraft ? (
+        <section className="update-available-panel" aria-label="Saved case draft">
+          <p>A saved draft is available for this case.</p>
+          <button type="button" onClick={() => {
+            if (storedDraft.expiresAt > Date.now()) {
+              lastWrittenRecord.current = storedDraft.record;
+              setRestoredBaseVersion(storedDraft.baseVersion);
+              setRecord(storedDraft.record);
+              setDiscardScanKey((key) => key + 1);
+              setAiFillMap({});
+              setAiConfidenceMap({});
+            }
+            setStoredDraft(null);
+          }}>Restore saved draft</button>
+          <button type="button" onClick={() => {
+            void draftStore?.discard(draftKey);
+            setStoredDraft(null);
+          }}>Discard saved draft</button>
+        </section>
+      ) : null}
 
       {externalUpdateAvailable ? (
         <section className="update-available-panel" role="status">
@@ -598,8 +675,13 @@ export function CaseFormPage({
       {showValidation ? <div className="form-error">{validation}</div> : null}
       {saveError ? <div className="form-error" role="alert">{saveError}</div> : null}
       <div className="form-actions">
-        <button onClick={() => { setPhotoResetKey((k) => k + 1); onCancel(); }}>Cancel</button>
-        <button className="primary-button" disabled={Boolean(validation) || saving} onClick={submit}>
+        <button onClick={() => {
+          pendingDraftWrite.current = null;
+          void draftStore?.discard(draftKey);
+          setPhotoResetKey((k) => k + 1);
+          onCancel();
+        }}>Cancel</button>
+        <button className="primary-button" disabled={Boolean(validation) || saving || Boolean(storedDraft)} onClick={submit}>
           <Save size={18} /> {saving ? "Saving" : "Save"}
         </button>
       </div>

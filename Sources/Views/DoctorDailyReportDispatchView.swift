@@ -910,8 +910,8 @@ struct DoctorDailyReportDispatchView: View {
             errorMessage = "Unknown mail composer result."
         }
 
-        for snapshot in report.snapshots {
-            let log = DoctorDailyReportLog(
+        let logs = report.snapshots.map { snapshot in
+            DoctorDailyReportLog(
                 doctorID: snapshot.doctor.id,
                 doctorName: snapshot.doctor.name,
                 reportDate: snapshot.reportDate,
@@ -920,21 +920,37 @@ struct DoctorDailyReportDispatchView: View {
                 status: status,
                 errorMessage: errorMessage
             )
-            modelContext.insert(log)
         }
-        // Only a sent message marks its photos, in the same save as the logs.
-        // Cancel, draft and failure leave every photo waiting.
-        if result == .sent, let photoAttachment = dispatch.photoAttachment {
-            CasePhotoReportPlanner.stampReported(photoAttachment.items, in: rows, at: .now)
+        for log in logs { modelContext.insert(log) }
+
+        let photoItems = dispatch.photoAttachment?.items ?? []
+        let auditActor = result == .sent && !photoItems.isEmpty
+            ? WebCDLSyncConnectionSettings.shared.caseAndLabEditor
+            : nil
+        var stampedCaseIDs: [UUID] = []
+        var originalPhotoRecords: [(row: CDLCaseLog, records: [String]?)] = []
+        if auditActor != nil {
+            let caseIDs = Set(photoItems.map(\.caseID))
+            let candidateRows = rows.filter { caseIDs.contains($0.id) }
+            originalPhotoRecords = candidateRows.map { ($0, $0.photoRecords) }
+            stampedCaseIDs = CasePhotoReportPlanner.stampReported(photoItems, in: candidateRows, at: .now)
         }
 
         do {
             try modelContext.save()
         } catch {
+            for original in originalPhotoRecords { original.row.photoRecords = original.records }
+            for log in logs { modelContext.delete(log) }
             dispatchMessageIsError = true
             dispatchMessage = "Could not save combined report logs: \(error.localizedDescription)"
             activeConsolidatedDispatch = nil
             return
+        }
+        if let auditActor, !stampedCaseIDs.isEmpty {
+            CDLCaseAuditService.log(
+                caseIDs: Set(stampedCaseIDs), action: "photos-reported",
+                details: "Marked case photos as sent in a combined doctor report.", actor: auditActor
+            )
         }
         refreshPhotoPlanSummary()
 
@@ -944,7 +960,10 @@ struct DoctorDailyReportDispatchView: View {
             let photoNote = photoCount > 0 ? ", with \(photoCount) case photo\(photoCount == 1 ? "" : "s") attached" : ""
             dispatchMessageIsError = false
             dispatchMessage = "Combined doctor report sent to \(report.snapshots.count) doctor section\(report.snapshots.count == 1 ? "" : "s") in one Bcc email\(photoNote)."
-            if dismissWhenFinished {
+            if !photoItems.isEmpty && auditActor == nil {
+                dispatchMessageIsError = true
+                dispatchMessage = "Combined report sent. This iPhone needs sign-in to update case photo history."
+            } else if dismissWhenFinished {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     dismiss()
                 }

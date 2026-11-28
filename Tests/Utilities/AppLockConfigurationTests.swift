@@ -65,6 +65,25 @@ final class AppLockConfigurationTests: XCTestCase {
         XCTAssertFalse(state.takeAutomaticAttempt())
     }
 
+    func testDuplicateActivationKeepsTheSceneLockedUntilAuthenticationCompletes() {
+        var state = AppLockState()
+        state.transition(to: .active)
+        XCTAssertTrue(state.takeAutomaticAttempt())
+        state.didAuthenticate()
+
+        state.transition(to: .inactive)
+        state.transition(to: .background)
+        state.transition(to: .active)
+        XCTAssertTrue(state.takeAutomaticAttempt())
+
+        state.transition(to: .active)
+        XCTAssertFalse(state.isUnlocked)
+        XCTAssertTrue(state.canAuthenticate)
+        XCTAssertFalse(state.takeAutomaticAttempt())
+        state.didAuthenticate()
+        XCTAssertTrue(state.isUnlocked)
+    }
+
     func testAuthenticationInterruptionDoesNotScheduleAnotherAttempt() {
         var state = AppLockState()
         state.transition(to: .active)

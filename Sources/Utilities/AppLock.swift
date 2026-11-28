@@ -78,9 +78,8 @@ struct AppLockView: View {
     }
 }
 
-/// The view attaches to the root's own window, which identifies the exact scene
-/// even if another scene is also active. The overlay has no SwiftUI presentations
-/// in common with the app's content window.
+/// The anchor identifies the content's scene. That scene retains its lock
+/// through full-screen presentations and any replacement of the root view.
 @MainActor
 struct AppLockWindow: UIViewRepresentable {
     @Binding var isUnlocked: Bool
@@ -89,19 +88,14 @@ struct AppLockWindow: UIViewRepresentable {
         Anchor(isUnlocked: $isUnlocked)
     }
 
-    func updateUIView(_ uiView: Anchor, context: Context) {}
-
-    static func dismantleUIView(_ uiView: Anchor, coordinator: ()) {
-        uiView.detach()
+    func updateUIView(_ uiView: Anchor, context: Context) {
+        uiView.isUnlocked = $isUnlocked
     }
 
+    @MainActor
     final class Anchor: UIView {
-        private let isUnlocked: Binding<Bool>
-        private var state = AppLockState()
-        private var overlay: UIWindow?
-        private weak var previousKeyWindow: UIWindow?
-        private var authenticationContext: LAContext?
-        private var errorText: String?
+        var isUnlocked: Binding<Bool>
+        private(set) weak var boundScene: UIWindowScene?
 
         init(isUnlocked: Binding<Bool>) {
             self.isUnlocked = isUnlocked
@@ -113,23 +107,55 @@ struct AppLockWindow: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            guard let scene = window?.windowScene else {
-                detach()
-                return
-            }
-            guard overlay?.windowScene !== scene else { return }
-            detach()
+            guard let window, let scene = window.windowScene else { return }
+            boundScene = scene
+            SceneLock.attach(to: scene, contentWindow: window, anchor: self)
+        }
+    }
 
-            let overlay = UIWindow(windowScene: scene)
+    @MainActor
+    private final class SceneLock: NSObject {
+        private static var locks: [ObjectIdentifier: SceneLock] = [:]
+
+        static func attach(to scene: UIWindowScene, contentWindow: UIWindow, anchor: Anchor) {
+            let key = ObjectIdentifier(scene)
+            let lock: SceneLock
+            if let existing = locks[key] {
+                lock = existing
+            } else {
+                lock = SceneLock(scene: scene)
+                locks[key] = lock
+            }
+            lock.contentWindow = contentWindow
+            lock.anchor = anchor
+            lock.updateOverlay()
+            // The bridge may be attaching during a SwiftUI update.
+            DispatchQueue.main.async { [weak lock, weak anchor] in
+                guard let lock, let anchor, lock.anchor === anchor else { return }
+                lock.publishUnlockState()
+            }
+        }
+
+        private var state = AppLockState()
+        private let overlay: UIWindow
+        private weak var contentWindow: UIWindow?
+        private weak var anchor: Anchor?
+        private weak var previousKeyWindow: UIWindow?
+        private var authenticationContext: LAContext?
+        private var errorText: String?
+
+        private init(scene: UIWindowScene) {
+            overlay = UIWindow(windowScene: scene)
+            super.init()
             overlay.windowLevel = UIWindow.Level(rawValue: UIWindow.Level.alert.rawValue + 1)
             overlay.backgroundColor = .black
-            self.overlay = overlay
             updateLockView()
 
             let center = NotificationCenter.default
             center.addObserver(self, selector: #selector(sceneDeactivated(_:)), name: UIScene.willDeactivateNotification, object: scene)
             center.addObserver(self, selector: #selector(sceneBackgrounded(_:)), name: UIScene.didEnterBackgroundNotification, object: scene)
             center.addObserver(self, selector: #selector(sceneActivated(_:)), name: UIScene.didActivateNotification, object: scene)
+            center.addObserver(self, selector: #selector(sceneDisconnected(_:)), name: UIScene.didDisconnectNotification, object: scene)
 
             switch scene.activationState {
             case .foregroundActive: sceneActivated(nil)
@@ -138,11 +164,14 @@ struct AppLockWindow: UIViewRepresentable {
             }
         }
 
-        func detach() {
+        @objc private func sceneDisconnected(_ notification: Notification) {
+            guard let scene = notification.object as? UIWindowScene else { return }
             NotificationCenter.default.removeObserver(self)
             cancelAuthentication()
             hideOverlay()
-            overlay = nil
+            anchor = nil
+            overlay.windowScene = nil
+            Self.locks.removeValue(forKey: ObjectIdentifier(scene))
         }
 
         @objc private func sceneDeactivated(_ notification: Notification?) {
@@ -153,7 +182,7 @@ struct AppLockWindow: UIViewRepresentable {
         @objc private func sceneBackgrounded(_ notification: Notification?) {
             state.transition(to: .background)
             cancelAuthentication()
-            isUnlocked.wrappedValue = false
+            publishUnlockState()
             updateOverlay()
         }
 
@@ -162,13 +191,17 @@ struct AppLockWindow: UIViewRepresentable {
             updateOverlay()
             // Let the scene and the hosting controller become visible first.
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.overlay != nil, self.state.takeAutomaticAttempt() else { return }
+                guard let self, self.overlay.windowScene != nil, self.state.takeAutomaticAttempt() else { return }
                 self.authenticate()
             }
         }
 
+        private func publishUnlockState() {
+            guard let anchor, let scene = overlay.windowScene, anchor.boundScene === scene else { return }
+            anchor.isUnlocked.wrappedValue = state.isUnlocked
+        }
+
         private func updateOverlay() {
-            guard let overlay else { return }
             if state.showsPrivacyShield {
                 overlay.rootViewController?.view.isHidden = true
                 overlay.isHidden = false
@@ -177,24 +210,22 @@ struct AppLockWindow: UIViewRepresentable {
             } else {
                 overlay.rootViewController?.view.isHidden = false
                 if !overlay.isKeyWindow {
-                    previousKeyWindow = overlay.windowScene?.windows.first(where: \.isKeyWindow) ?? window
+                    previousKeyWindow = overlay.windowScene?.windows.first(where: \.isKeyWindow) ?? contentWindow
                     overlay.makeKeyAndVisible()
                 }
             }
         }
 
         private func hideOverlay() {
-            guard let overlay else { return }
             let wasKey = overlay.isKeyWindow
             overlay.isHidden = true
             if wasKey {
-                (previousKeyWindow ?? window)?.makeKey()
+                (previousKeyWindow ?? contentWindow)?.makeKey()
             }
             previousKeyWindow = nil
         }
 
         private func updateLockView() {
-            guard let overlay else { return }
             let content = AppLockView(errorText: errorText, isAuthenticating: authenticationContext != nil) { [weak self] in
                 self?.authenticate()
             }
@@ -228,7 +259,7 @@ struct AppLockWindow: UIViewRepresentable {
                     self.authenticationContext = nil
                     if success {
                         self.state.didAuthenticate()
-                        self.isUnlocked.wrappedValue = self.state.isUnlocked
+                        self.publishUnlockState()
                         self.updateOverlay()
                     } else if let laError = authError as? LAError,
                               laError.code == .userCancel || laError.code == .systemCancel {

@@ -9,6 +9,7 @@ final class LabCaseDoctorEmailPresenter: ObservableObject {
         let draft: LabCaseDoctorEmailDraft
         let row: LabWorkLog
         let completionAt: Date?
+        let auditActor: CaseLabAuditActor
     }
     struct ContactEditor: Identifiable {
         let id = UUID()
@@ -39,8 +40,8 @@ final class LabCaseDoctorEmailPresenter: ObservableObject {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(50))
             guard row.status == .completed else { finish(); return }
-            if let message = WebCDLSyncConnectionSettings.shared.caseAndLabEditingDeniedMessage {
-                problem = Problem(message: message)
+            guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
+                problem = Problem(message: SignedInIdentityStore.editingDeniedMessage)
                 return
             }
             guard MFMailComposeViewController.canSendMail() else {
@@ -50,7 +51,7 @@ final class LabCaseDoctorEmailPresenter: ObservableObject {
             switch LabCaseDoctorEmailService.recipientResolution(for: row, contacts: contacts) {
             case let .ready(contact, to, cc):
                 let draft = LabCaseDoctorEmailService.draft(for: row, to: to, cc: cc, taskLabel: taskLabel, technicianName: technicianName, timeZone: contact.preferredTimeZoneValue)
-                composer = Composer(draft: draft, row: row, completionAt: row.completedAt)
+                composer = Composer(draft: draft, row: row, completionAt: row.completedAt, auditActor: auditActor)
             case let .noContact(doctorName):
                 problem = Problem(message: "No doctor contact matches \(doctorName). Add a contact, then tap Email doctor again.", initialName: doctorName)
             case let .noEmail(contact):
@@ -64,11 +65,6 @@ final class LabCaseDoctorEmailPresenter: ObservableObject {
     func mailFinished(_ result: MFMailComposeResult, error: Error?, composer item: Composer, context: ModelContext) {
         switch result {
         case .sent:
-            guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
-                pendingProblem = Problem(message: "Mail was sent. " + SignedInIdentityStore.editingDeniedMessage)
-                composer = nil
-                return
-            }
             // If another screen reopened the row during composition, this email
             // cannot mark a later completion as notified.
             if item.row.status == .completed, item.row.completedAt == item.completionAt {
@@ -77,7 +73,7 @@ final class LabCaseDoctorEmailPresenter: ObservableObject {
                 LabCaseDoctorEmailService.markNotified(item.row, recipients: recipients)
                 do {
                     try context.save()
-                    LabWorkAuditService.log(action: "doctor-emailed", row: item.row, details: recipients.joined(separator: ", "), actor: auditActor)
+                    LabWorkAuditService.log(action: "doctor-emailed", row: item.row, details: recipients.joined(separator: ", "), actor: item.auditActor)
                     onSent?()
                     AppHaptics.success()
                 } catch {

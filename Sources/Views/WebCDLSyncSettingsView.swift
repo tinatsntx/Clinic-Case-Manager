@@ -597,6 +597,7 @@ struct WebCDLSyncSettingsView: View {
     private func saveSettings() {
         do {
             try settings.saveSettings()
+            Task { await settings.refreshArchiveRole(force: true) }
             statusIsError = false
             statusMessage = settings.syncFeatureEnabled
                 ? "Web sync connection settings saved."
@@ -1473,6 +1474,32 @@ private struct PendingConflictResolution: Identifiable {
 
     var id: String {
         "\(item.id)-\(choice.rawValue)"
+    }
+}
+
+extension View {
+    func caseLabSignInPrompt(isPresented: Binding<Bool>) -> some View {
+        modifier(CaseLabSignInPrompt(isPresented: isPresented))
+    }
+}
+
+private struct CaseLabSignInPrompt: ViewModifier {
+    @Binding var isPresented: Bool
+    @State private var showWebSync = false
+
+    func body(content: Content) -> some View {
+        content
+            .alert("Sign in required", isPresented: $isPresented) {
+                Button("Sign in") { showWebSync = true }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Sign in to Web Sync to save case and lab changes. Your draft stays open.")
+            }
+            .sheet(isPresented: $showWebSync) {
+                NavigationStack {
+                    WebCDLSyncSettingsView()
+                }
+            }
     }
 }
 

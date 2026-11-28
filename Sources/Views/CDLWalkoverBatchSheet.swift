@@ -22,6 +22,7 @@ struct CDLWalkoverBatchSheet: View {
     @State private var showCamera: Bool = false
     @State private var cameraAlertMessage: String?
     @State private var saveAlertMessage: String?
+    @State private var showEditorSignInPrompt = false
 
     private var eligibleRows: [CDLCaseLog] {
         candidateRows.filter(CDLWalkoverBatchService.isEligibleForBatchSelection)
@@ -176,6 +177,7 @@ struct CDLWalkoverBatchSheet: View {
         } message: {
             Text(saveAlertMessage ?? "")
         }
+        .caseLabSignInPrompt(isPresented: $showEditorSignInPrompt)
         .onChange(of: pickedProofPhoto) { _, _ in
             Task { await loadProofPhoto() }
         }
@@ -367,7 +369,7 @@ struct CDLWalkoverBatchSheet: View {
 
     private func saveBatch() {
         guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
-            saveAlertMessage = SignedInIdentityStore.editingDeniedMessage
+            showEditorSignInPrompt = true
             return
         }
         do {

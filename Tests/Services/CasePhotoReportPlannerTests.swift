@@ -258,7 +258,8 @@ final class CasePhotoReportPlannerTests: XCTestCase {
 
         let stamped = CasePhotoReportPlanner.stampReported(plannedWithDeleted, in: [row], at: sentAt)
 
-        XCTAssertEqual(stamped, 1)
+        XCTAssertEqual(stamped, [row.id])
+        XCTAssertTrue(CasePhotoReportPlanner.stampReported(plannedWithDeleted, in: [row], at: sentAt).isEmpty)
         XCTAssertEqual(CDLCasePhotoRecordService.record(forFilename: "sent.jpg", on: row)?.reportedAt, sentAt)
         XCTAssertNil(CDLCasePhotoRecordService.record(forFilename: "added-after-preparing.jpg", on: row)?.reportedAt)
         XCTAssertNil(CDLCasePhotoRecordService.record(forFilename: "deleted.jpg", on: deletedCase)?.reportedAt)

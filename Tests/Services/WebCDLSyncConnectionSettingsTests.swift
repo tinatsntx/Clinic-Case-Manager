@@ -70,24 +70,166 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertEqual(settings.caseAndLabEditingDeniedMessage, SignedInIdentityStore.editingDeniedMessage)
     }
 
-    func testSavedConnectionRefusesEditsWithoutSessionWhileLocalOnlyKeepsFreeText() {
+    func testApprovedConnectionRefusesEditsUntilDisconnectThenKeepsFreeText() throws {
         let defaults = makeDefaults()
-        let local = WebCDLSyncConnectionSettings(
-            defaults: defaults, tokenStore: MemoryWebCDLSyncTokenStore(),
-            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(), syncFeatureEnabled: true
-        )
-        XCTAssertFalse(local.requiresSignInForCaseAndLabEditing)
-        XCTAssertEqual(local.caseAndLabEditor, CaseLabAuditActor(id: nil, name: CDLCaseAuditService.actorName))
-        XCTAssertNil(local.caseAndLabEditingDeniedMessage)
+        let tokenStore = MemoryWebCDLSyncTokenStore(initialToken: "synthetic-token")
+        let sessionStore = MemoryWebCDLSyncOIDCSessionStore()
+        func loadSettings() -> WebCDLSyncConnectionSettings {
+            WebCDLSyncConnectionSettings(
+                defaults: defaults, tokenStore: tokenStore, oidcSessionStore: sessionStore,
+                syncFeatureEnabled: true
+            )
+        }
 
-        defaults.set("sample-staff", forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey)
-        let connected = WebCDLSyncConnectionSettings(
-            defaults: defaults, tokenStore: MemoryWebCDLSyncTokenStore(),
-            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(), syncFeatureEnabled: true
-        )
+        let setup = loadSettings()
+        setup.accountIdentifier = "sample-staff"
+        try setup.saveSettings()
+        setup.setCompleteSnapshotSyncApproved(true)
+        XCTAssertTrue(setup.completeSnapshotSyncApproved)
+        try tokenStore.deleteToken()
+
+        let connected = loadSettings()
         XCTAssertTrue(connected.requiresSignInForCaseAndLabEditing)
         XCTAssertNil(connected.caseAndLabEditor)
         XCTAssertEqual(connected.caseAndLabEditingDeniedMessage, SignedInIdentityStore.editingDeniedMessage)
+
+        try connected.disconnectAndClearLocalState()
+        let local = loadSettings()
+        XCTAssertEqual(local.accountIdentifier, "sample-staff")
+        XCTAssertFalse(local.requiresSignInForCaseAndLabEditing)
+        XCTAssertEqual(local.caseAndLabEditor, CaseLabAuditActor(id: nil, name: CDLCaseAuditService.actorName))
+        XCTAssertNil(local.caseAndLabEditingDeniedMessage)
+    }
+
+    func testColdStartOfflineRetainsAttributionFromRefreshableOIDCSession() async throws {
+        let defaults = makeDefaults()
+        var now = Date(timeIntervalSince1970: 1_000)
+        let session = WebCDLSyncOIDCTokenSession(
+            accessToken: "fictional-access", refreshToken: "fictional-refresh",
+            expiresAt: now.addingTimeInterval(900), tokenType: "Bearer", scope: nil
+        )
+        let tokenStore = MemoryWebCDLSyncTokenStore(initialToken: session.accessToken)
+        let sessionStore = MemoryWebCDLSyncOIDCSessionStore(initialSession: session)
+        let authenticator = FakeWebCDLSyncOIDCAuthenticator()
+        let online = MemoryWebCDLSyncHTTPClient(
+            statusCode: 200,
+            body: #"{"id":"sample-staff","role":"admin","email":"staff@example.invalid","authMode":"oidc"}"#
+        )
+        func loadSettings(httpClient: MemoryWebCDLSyncHTTPClient) -> WebCDLSyncConnectionSettings {
+            WebCDLSyncConnectionSettings(
+                defaults: defaults, tokenStore: tokenStore, oidcSessionStore: sessionStore,
+                oidcAuthenticator: authenticator, syncHTTPClient: httpClient,
+                now: { now }, syncFeatureEnabled: true
+            )
+        }
+
+        let initial = loadSettings(httpClient: online)
+        _ = try await initial.verifyOIDCSessionWithBackend()
+        let expected = CaseLabAuditActor(id: "sample-staff", name: "staff@example.invalid")
+        XCTAssertEqual(initial.caseAndLabEditor, expected)
+        XCTAssertTrue(initial.canDeleteCDLCase)
+        initial.setCompleteSnapshotSyncApproved(false)
+
+        now = session.expiresAt.addingTimeInterval(1)
+        authenticator.refreshError = WebCDLSyncOIDCDeviceCodeAuthError.networkUnavailable
+        let offline = MemoryWebCDLSyncHTTPClient(statusCode: 503, body: "{}")
+        let relaunched = loadSettings(httpClient: offline)
+        XCTAssertEqual(relaunched.caseAndLabEditor, expected)
+        XCTAssertFalse(relaunched.canDeleteCDLCase)
+        await relaunched.refreshArchiveRole(force: true)
+        XCTAssertEqual(relaunched.caseAndLabEditor, expected)
+        XCTAssertEqual(authenticator.refreshTokens, ["fictional-refresh"])
+        XCTAssertTrue(offline.requests.isEmpty)
+
+        authenticator.refreshError = WebCDLSyncOIDCDeviceCodeAuthError.sessionExpiredRequiresSignIn
+        await relaunched.refreshArchiveRole(force: true)
+        XCTAssertNil(relaunched.caseAndLabEditor)
+        XCTAssertFalse(relaunched.completeSnapshotSyncApproved)
+        XCTAssertTrue(relaunched.requiresSignInForCaseAndLabEditing)
+        XCTAssertNil(loadSettings(httpClient: offline).caseAndLabEditor)
+        XCTAssertNil(sessionStore.session)
+        try sessionStore.saveSession(session)
+        try tokenStore.saveToken(session.accessToken)
+        XCTAssertNil(loadSettings(httpClient: offline).caseAndLabEditor)
+    }
+
+    func testTokenIdentityWithoutEmailSurvivesBackendFailureAndClearsOnDefinitiveDenial() async throws {
+        for denial in [(401, "{}"), (403, "{}"), (200, #"{"id":"staff-3f9a2c","role":"viewer","authMode":"token"}"#)] {
+            let defaults = makeDefaults()
+            let tokenStore = MemoryWebCDLSyncTokenStore(initialToken: "fictional-token")
+            let sessionStore = MemoryWebCDLSyncOIDCSessionStore()
+            var now = Date(timeIntervalSince1970: 1_000)
+            let responses = MemoryWebCDLSyncHTTPClient(responses: [
+                (200, #"{"id":"staff-3f9a2c","role":"operator","authMode":"token"}"#),
+                (503, "{}"),
+                denial
+            ])
+            func loadSettings() -> WebCDLSyncConnectionSettings {
+                WebCDLSyncConnectionSettings(
+                    defaults: defaults, tokenStore: tokenStore, oidcSessionStore: sessionStore,
+                    syncHTTPClient: responses, now: { now }, syncFeatureEnabled: true
+                )
+            }
+            let initial = loadSettings()
+            initial.accountIdentifier = "synthetic token account"
+            try initial.saveSettings()
+            await initial.refreshArchiveRole()
+            let expected = CaseLabAuditActor(id: "staff-3f9a2c", name: "operator · 3f9a2c")
+            XCTAssertEqual(initial.caseAndLabEditor, expected)
+
+            now.addTimeInterval(601)
+            let relaunched = loadSettings()
+            XCTAssertEqual(relaunched.caseAndLabEditor, expected)
+            await relaunched.refreshArchiveRole(force: true)
+            XCTAssertEqual(relaunched.caseAndLabEditor, expected)
+
+            await relaunched.refreshArchiveRole(force: true)
+            XCTAssertNil(relaunched.caseAndLabEditor)
+            XCTAssertNil(initial.caseAndLabEditor)
+            XCTAssertNil(loadSettings().caseAndLabEditor)
+            XCTAssertTrue(relaunched.requiresSignInForCaseAndLabEditing)
+        }
+    }
+
+    func testSavedTokenIdentityIsBoundToAccountAndUnchangedCredential() async throws {
+        let defaults = makeDefaults()
+        let tokenStore = MemoryWebCDLSyncTokenStore(initialToken: "fictional-token")
+        let sessionStore = MemoryWebCDLSyncOIDCSessionStore()
+        let responses = MemoryWebCDLSyncHTTPClient(
+            statusCode: 200, body: #"{"id":"sample-staff","role":"operator","authMode":"token"}"#
+        )
+        func loadSettings() -> WebCDLSyncConnectionSettings {
+            WebCDLSyncConnectionSettings(
+                defaults: defaults, tokenStore: tokenStore, oidcSessionStore: sessionStore,
+                syncHTTPClient: responses, syncFeatureEnabled: true
+            )
+        }
+        let settings = loadSettings()
+        settings.accountIdentifier = "synthetic token account"
+        try settings.saveSettings()
+        await settings.refreshArchiveRole()
+        XCTAssertEqual(settings.caseAndLabEditor?.id, "sample-staff")
+
+        settings.bearerToken = ""
+        XCTAssertFalse(settings.completeSnapshotSyncApproved)
+        XCTAssertTrue(settings.requiresSignInForCaseAndLabEditing)
+        XCTAssertNil(settings.caseAndLabEditor)
+        XCTAssertFalse(settings.canDeleteCDLCase)
+        settings.bearerToken = "fictional-token"
+        XCTAssertEqual(settings.caseAndLabEditor?.id, "sample-staff")
+
+        try tokenStore.saveToken("replacement-fictional-token")
+        XCTAssertNil(settings.caseAndLabEditor)
+        XCTAssertNil(loadSettings().caseAndLabEditor)
+        try tokenStore.saveToken("fictional-token")
+
+        settings.accountIdentifier = "different synthetic account"
+        XCTAssertNil(settings.caseAndLabEditor)
+        try settings.saveSettings()
+        XCTAssertNil(loadSettings().caseAndLabEditor)
+        settings.accountIdentifier = "synthetic token account"
+        try settings.saveSettings()
+        XCTAssertNil(loadSettings().caseAndLabEditor)
     }
 
     func testLegacyCaseAndLabEventsDecodeWithoutActorIDs() throws {

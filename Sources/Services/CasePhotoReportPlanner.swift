@@ -256,18 +256,15 @@ enum CasePhotoReportPlanner {
         return items.filter { keep.contains($0.filename) }
     }
 
-    /// Marks the photos a sent report carried. Cases deleted since the report
-    /// was prepared are skipped. Deliberately leaves `updatedAt` and the sync
-    /// change ledger alone: this is local report bookkeeping, not a case edit.
-    @discardableResult
-    static func stampReported(_ items: [CasePhotoReportItem], in rows: [CDLCaseLog], at date: Date) -> Int {
+    /// Returns the IDs of cases whose photos were marked by this report.
+    /// Leaves their sync timestamps and change ledger alone.
+    static func stampReported(_ items: [CasePhotoReportItem], in rows: [CDLCaseLog], at date: Date) -> [UUID] {
         let filenamesByCase = Dictionary(grouping: items, by: \.caseID).mapValues { Set($0.map(\.filename)) }
-        var stamped = 0
-        for row in rows {
-            guard let filenames = filenamesByCase[row.id] else { continue }
-            stamped += CDLCasePhotoRecordService.stampReported(filenames: filenames, at: date, on: row)
+        return rows.compactMap { row in
+            guard let filenames = filenamesByCase[row.id],
+                  CDLCasePhotoRecordService.stampReported(filenames: filenames, at: date, on: row) > 0 else { return nil }
+            return row.id
         }
-        return stamped
     }
 
     private static func matchedDoctorKey(for providerName: String, among doctors: [DoctorContact]) -> String? {

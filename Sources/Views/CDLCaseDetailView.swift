@@ -24,6 +24,9 @@ struct CDLCaseDetailView: View {
     @State private var draft: CDLCaseDetailFields
 
     @State private var selectedItem: PhotosPickerItem?
+    @State private var showPhotoPicker = false
+    @State private var pendingPhoto: UIImage?
+    @State private var showEditorSignInPrompt = false
     @State private var showCamera: Bool = false
     @State private var cameraAlertMessage: String?
     @State private var showDeleteConfirm: Bool = false
@@ -195,6 +198,8 @@ struct CDLCaseDetailView: View {
             }
             .ignoresSafeArea()
         }
+        .photosPicker(isPresented: $showPhotoPicker, selection: $selectedItem, matching: .images)
+        .caseLabSignInPrompt(isPresented: $showEditorSignInPrompt)
         .alert("Camera unavailable", isPresented: Binding(
             get: { cameraAlertMessage != nil },
             set: { if !$0 { cameraAlertMessage = nil } }
@@ -580,8 +585,17 @@ struct CDLCaseDetailView: View {
             } label: {
                 Label("Take photo", systemImage: "camera")
             }
-            PhotosPicker(selection: $selectedItem, matching: .images) {
+            Button {
+                guard syncSettings.caseAndLabEditor != nil else {
+                    showEditorSignInPrompt = true
+                    return
+                }
+                showPhotoPicker = true
+            } label: {
                 Label("Choose photo", systemImage: "photo.on.rectangle")
+            }
+            if let pendingPhoto {
+                Button("Save captured photo") { addImageAttachment(pendingPhoto) }
             }
             if AppUITestConfiguration.isEnabled,
                ProcessInfo.processInfo.arguments.contains("--cdl-detail-photo-ui-tests") {
@@ -732,6 +746,10 @@ struct CDLCaseDetailView: View {
     }
 
     private func presentCamera() {
+        guard syncSettings.caseAndLabEditor != nil else {
+            showEditorSignInPrompt = true
+            return
+        }
         guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
             cameraAlertMessage = "This device does not have an available camera."
             return
@@ -741,6 +759,7 @@ struct CDLCaseDetailView: View {
 
     private func addPickedPhoto() async {
         guard let selectedItem else { return }
+        self.selectedItem = nil
         if let data = try? await selectedItem.loadTransferable(type: Data.self),
            let image = UIImage(data: data) {
             addImageAttachment(image)
@@ -749,7 +768,8 @@ struct CDLCaseDetailView: View {
 
     private func addImageAttachment(_ image: UIImage) {
         guard let auditActor = syncSettings.caseAndLabEditor else {
-            photoErrorMessage = SignedInIdentityStore.editingDeniedMessage
+            pendingPhoto = image
+            showEditorSignInPrompt = true
             return
         }
         guard let filename = ImageStorageService.shared.save(image: image, for: row.id) else {
@@ -758,6 +778,7 @@ struct CDLCaseDetailView: View {
         }
         do {
             let saved = try savePhotoChange(.add(filename))
+            pendingPhoto = nil
             savedCase = saved
             CDLCaseAuditService.log(action: "attachment", row: saved.row, details: "Added case photo \(filename)", actor: auditActor)
             refreshAuditEvents()

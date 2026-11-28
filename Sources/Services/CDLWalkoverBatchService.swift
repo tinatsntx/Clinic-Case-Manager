@@ -13,7 +13,7 @@ struct CDLWalkoverBatchOperations {
     var save: (ModelContext) throws -> Void
     var didSave: (CDLCaseLog, Int) -> Void
 
-    static let live = live(auditActor: nil)
+    static let live: CDLWalkoverBatchOperations = .live(auditActor: nil)
 
     static func live(auditActor: CaseLabAuditActor?) -> CDLWalkoverBatchOperations {
         CDLWalkoverBatchOperations(

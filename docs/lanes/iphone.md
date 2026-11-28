@@ -2,7 +2,7 @@
 
 Ownership: see "Parallel lanes" in `AGENTS.md`. One writer at a time. Replace the line below when you claim or release; keep history in git.
 
-Writer: Codex T3 implementation subagent | model: gpt-6.2-sol | task: none active. Last local: IP-04b App Lock and IP-03 signed-in case and lab attribution | UTC: 2026-11-28T05:14:30Z | state: open
+Writer: Codex T3 implementation subagent | model: gpt-6.2-sol | task: none active. Last local: IP-03 and IP-04b confirmed review fixes | UTC: 2026-11-28T05:36:00Z | state: open
 
 Prior lane status: Claude Code T3 conductor (claude-opus-5-5), assigned by Tina; runs at most one delegated writer in this lane at a time and records it here | model: per task | task: none active. Last local: admin-only iPhone archive controls and confirmed-review fixes for role revalidation, shared OIDC refresh, denial migration, deterministic swipe tests, and admin-only synthetic smoke (gpt-6.2-sol, Mac XCTest pending). Last pushed: batch 5 (50efe49a..716e4097) and batch 6 without the scan port (1d4d89db reports hang mitigation, a9861065 pan-choice protection, a374f558 UI test fixes); UI test fixes 147cb308; iOS Tests 45947559684 green on 147cb308 (1,242 unit, 26 UI, 0 failures). PARKED: PR 154 scan identity port (3 commits, local recovery ref refs/ccm-recovery/2026-11-27/iphone-pr154-port at 0f09d133). Reason: the readiness plan says to run the card-photo checks before proposing matching changes, the card-photo fixtures do not exist yet, and review keeps finding evidence-loss paths (two IDs on one OCR line; reversed comma names with one saved match; SSN + DoD ID false abstention). Resume after fictional card photos are added to Tests/Fixtures/LabCards. Other follow-ups: iPhone improvement events fall back to an 'unknown' version the backend rejects if bundle metadata is missing | UTC-updated: 2026-11-27T17:25:13Z | prior UTC: 2026-11-27T17:18:31Z | state: open
 
@@ -79,3 +79,14 @@ Claimed at 2026-11-28T05:02:38Z. Released at 2026-11-28T05:14:30Z.
 - IP-04b. App Lock uses a window attached to the content scene. It shields all app presentations on deactivation and requires authentication after background. Open editors keep their drafts. Three state tests cover temporary interruptions, first background, and the authentication prompt lifecycle.
 - IP-03. Case and lab history stores the person verified by the backend. Connected phones require a signed-in session to save changes. Local-only phones retain free-text attribution. Lab technician fields still use the bench technician setting. Three tests cover both audit logs, name and email fallback, session denial, legacy decoding, and technician separation.
 - Local Swift syntax parsing, iOS readiness checks, and Git whitespace checks passed. Native compilation, XCTest, the 26 UI tests, device validation, and independent exact-diff review remain pending.
+
+
+## Stage 2 IP-03 and IP-04b confirmed review fixes
+
+Claimed at 2026-11-28T05:27:04Z. Released at 2026-11-28T05:36:00Z.
+
+- App Lock is owned by the window scene through full-screen presentations. The scene retains its lock state and overlay until disconnect.
+- Local case and lab edits retain verified attribution across restarts with a saved refreshable session or the same stored token. Archive authorization still requires recent verification. A previously connected phone requires sign-in until explicit disconnect. Token actors without a name or email use their role and a short ID suffix.
+- Add Case, Import Paperwork, Receive, and Walkover Batch open Web Sync sign-in over the draft. Case Detail gates capture and retains a photo in the editor if sign-in lapses during capture.
+- Combined reports audit each case with a newly reported photo after saving. Lab completion emails record the actor captured when the composer opened. The walkover operations factory has an explicit type.
+- Local verification passed for the iOS readiness script and Git whitespace checks. Independent review caught the connected-state fallback and the fix includes regressions for blank token edits and expired OIDC with snapshot approval off. Native compilation, XCTest, and device QA are pending.

@@ -991,6 +991,7 @@ struct AddCDLCaseSheet: View {
     @State private var showCamera: Bool = false
     @State private var cameraAlertMessage: String?
     @State private var saveAlertMessage: String?
+    @State private var showEditorSignInPrompt = false
 
     private var patientId: String { "\(lastName.uppercased()), \(firstName.prefix(1).uppercased())\(last4)" }
     private var requiresPhotoBeforeSave: Bool { direction == "Incoming" || (direction == "Outgoing" && !digital) }
@@ -1028,6 +1029,7 @@ struct AddCDLCaseSheet: View {
                 )
             )
         )
+        .caseLabSignInPrompt(isPresented: $showEditorSignInPrompt)
     }
 
     private var addCaseBaseView: some View {
@@ -1300,7 +1302,7 @@ struct AddCDLCaseSheet: View {
 
     private func saveCase() {
         guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
-            saveAlertMessage = SignedInIdentityStore.editingDeniedMessage
+            showEditorSignInPrompt = true
             return
         }
         let trimmedProvider = provider.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1473,6 +1475,7 @@ struct ImportPaperworkSheet: View {
     @State private var cameraTarget: ImportCameraTarget = .paperwork
     @State private var cameraAlertMessage: String?
     @State private var saveAlertMessage: String?
+    @State private var showEditorSignInPrompt = false
     @State private var paperworkReview: CDLCaseReceiveService.PaperworkReview?
     @State private var saveSuccessMessage: String?
 
@@ -1528,6 +1531,7 @@ struct ImportPaperworkSheet: View {
                 )
             )
         )
+        .caseLabSignInPrompt(isPresented: $showEditorSignInPrompt)
     }
 
     private var baseImporterView: some View {
@@ -1982,7 +1986,7 @@ struct ImportPaperworkSheet: View {
 
     private func saveParsedCase(result: CDLParseResult, choice: CDLCaseReceiveService.PaperworkChoice? = nil) {
         guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
-            saveAlertMessage = SignedInIdentityStore.editingDeniedMessage
+            showEditorSignInPrompt = true
             return
         }
         var nextPaperworkReview: CDLCaseReceiveService.PaperworkReview? = nil
@@ -3100,6 +3104,7 @@ struct ReceiveCDLCaseSheet: View {
     @State private var showBarcodeScanner: Bool = false
     @State private var cameraAlertMessage: String?
     @State private var receiveAlertMessage: String?
+    @State private var showEditorSignInPrompt = false
     @State private var scanDebugLine: String?
     @State private var selectedReceiveRowID: UUID?
     @State private var didApplyInitialLookup = false
@@ -3147,6 +3152,7 @@ struct ReceiveCDLCaseSheet: View {
                 )
             )
         )
+        .caseLabSignInPrompt(isPresented: $showEditorSignInPrompt)
     }
 
     private var receiveBaseView: some View {
@@ -3659,7 +3665,7 @@ struct ReceiveCDLCaseSheet: View {
 
     private func persistReceiveUpdate(row displayedRow: CDLCaseLog, returned: CDLCaseReceiveService.Return) {
         guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
-            receiveAlertMessage = SignedInIdentityStore.editingDeniedMessage
+            showEditorSignInPrompt = true
             restoreScannerFocus()
             return
         }

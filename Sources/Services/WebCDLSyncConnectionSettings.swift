@@ -1,4 +1,5 @@
 import Combine
+import CryptoKit
 import Foundation
 import Security
 
@@ -85,6 +86,8 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     static let shared = WebCDLSyncConnectionSettings(observesSavedOIDCCredentials: true)
 
     private static let oidcCredentialsChanged = Notification.Name("WebCDLSyncOIDCCredentialsChanged")
+    private static let editingSignInRequiredDefaultsKey = "WebCDLSyncEditingSignInRequired"
+    private static let editingIdentityDefaultsKey = "WebCDLSyncVerifiedEditingIdentity"
     private static let archiveRoleLifetime: TimeInterval = 10 * 60
     private static let archiveRoleRefreshInterval: TimeInterval = 5 * 60
     private static let archiveRoleRetryInterval: TimeInterval = 30
@@ -142,6 +145,12 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         let accountIdentifier: String
     }
 
+    private struct SavedEditingIdentity: Codable {
+        let credentialScope: Data
+        let actorID: String
+        let name: String
+    }
+
     private let defaults: UserDefaults
     private let tokenStore: WebCDLSyncSecureTokenStoring
     private let oidcSessionStore: WebCDLSyncOIDCSessionStoring
@@ -174,6 +183,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         let initialBackendURL = Self.migratedBackendURLString(from: savedBackendURL)
         backendURL = initialBackendURL
         if let savedBackendURL, savedBackendURL != initialBackendURL {
+            defaults.removeObject(forKey: Self.editingIdentityDefaultsKey)
             defaults.set(initialBackendURL, forKey: Self.backendURLDefaultsKey)
             defaults.set(false, forKey: Self.completeSnapshotApprovalDefaultsKey)
             defaults.removeObject(forKey: Self.completeSnapshotApprovalBackendDefaultsKey)
@@ -224,6 +234,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             bearerToken = loadedSession?.accessToken ?? ""
             tokenStorageMessage = "Saved web sync token could not be read. Re-enter it before any future sync pilot."
         }
+        if hasStoredToken || completeSnapshotSyncApproved { rememberEditingConnection() }
         if observesSavedOIDCCredentials {
             oidcCredentialsObservation = NotificationCenter.default.publisher(for: Self.oidcCredentialsChanged, object: defaults)
                 .sink { [weak self] notification in
@@ -249,24 +260,55 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     }
 
     var requiresSignInForCaseAndLabEditing: Bool {
-        guard syncFeatureEnabled else { return false }
-        let savedAccount = defaults.string(forKey: Self.accountIdentifierDefaultsKey) ?? ""
-        return hasStoredToken || completeSnapshotSyncApproved ||
-            !savedAccount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        syncFeatureEnabled && (hasStoredToken || completeSnapshotSyncApproved ||
+            defaults.bool(forKey: Self.editingSignInRequiredDefaultsKey))
+    }
+
+    private func rememberEditingConnection() {
+        // An expired session or an unsaved credential edit leaves the phone connected.
+        guard syncFeatureEnabled, !defaults.bool(forKey: Self.editingSignInRequiredDefaultsKey) else { return }
+        defaults.set(true, forKey: Self.editingSignInRequiredDefaultsKey)
     }
 
     var signedInIdentity: CaseLabAuditActor? {
-        guard let verification = verifiedArchiveRole, verification.scope == archiveRoleScope,
-              let identity = verification.identity else { return nil }
-        if identity.usesOIDC {
-            // A brief network outage can expire the cached role while the verified
-            // person's session is still valid for local work.
-            guard let session = try? oidcSessionStore.loadSession(),
-                  session.usableAccessToken(now: now(), refreshLeeway: 0) == bearerToken else { return nil }
-        } else if verification.expiresAt <= now() {
-            return nil
+        guard let scope = archiveRoleScope else { return nil }
+        if let credentialScope = savedEditingCredentialScope(for: scope),
+           let saved = savedEditingIdentity,
+           saved.credentialScope == credentialScope {
+            return CaseLabAuditActor(id: saved.actorID, name: saved.name)
         }
-        return identity.actor
+        // Legacy OIDC sessions without a refresh token can edit after verification
+        // while their access token remains valid. They cannot resume offline.
+        guard let verification = verifiedArchiveRole, verification.scope == scope,
+              let session = try? oidcSessionStore.loadSession(), !hasRefreshableOIDCSession,
+              session.usableAccessToken(now: now(), refreshLeeway: 0) == bearerToken else { return nil }
+        return verification.identity?.actor
+    }
+
+    private var savedEditingIdentity: SavedEditingIdentity? {
+        guard let data = defaults.data(forKey: Self.editingIdentityDefaultsKey) else { return nil }
+        return try? JSONDecoder().decode(SavedEditingIdentity.self, from: data)
+    }
+
+    private func savedEditingCredentialScope(for scope: ArchiveRoleScope) -> Data? {
+        let savedBackend = defaults.string(forKey: Self.backendURLDefaultsKey) ?? WebCDLSyncClient.defaultBackendURLString
+        guard scope.backendURL == savedBackend,
+              scope.accountIdentifier == defaults.string(forKey: Self.accountIdentifierDefaultsKey) else { return nil }
+
+        let credential: [String]
+        if let session = try? oidcSessionStore.loadSession(), session.accessToken == bearerToken {
+            guard let refreshToken = session.refreshToken,
+                  !refreshToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            // Validated against the verified OIDC actor when the identity is cached.
+            // Access and refresh tokens can rotate without changing this account.
+            credential = ["oidc"]
+        } else {
+            guard (try? tokenStore.loadToken()) == bearerToken else { return nil }
+            credential = ["token", bearerToken]
+        }
+
+        guard let encoded = try? JSONEncoder().encode([scope.backendURL, scope.accountIdentifier] + credential) else { return nil }
+        return Data(SHA256.hash(data: encoded))
     }
 
     var caseAndLabEditor: CaseLabAuditActor? {
@@ -281,7 +323,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     }
 
     var canDeleteCDLCase: Bool {
-        guard syncFeatureEnabled, hasStoredToken || completeSnapshotSyncApproved else { return true }
+        guard requiresSignInForCaseAndLabEditing else { return true }
         return currentArchiveRole == "admin"
     }
 
@@ -336,27 +378,47 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             guard archiveRoleScope == scope, archiveRoleCredentialGeneration == credentialGeneration,
                   bearerToken == token, !Task.isCancelled else { return }
             if let session = try oidcSessionStore.loadSession(), session.accessToken == token,
-               actor.id != scope.accountIdentifier {
-                verifiedArchiveRole = nil
+               (actor.authMode != "oidc" || actor.id != scope.accountIdentifier) {
+                clearEditingIdentity(for: scope)
+                invalidateArchiveRole()
                 return
             }
             cacheArchiveRole(actor, for: scope)
         } catch let error as WebCDLSyncError where error == .unauthorized || error == .insufficientRole {
             if let attemptedCredential, archiveRoleScope == scope,
                archiveRoleCredentialGeneration == attemptedCredential.generation,
-               bearerToken == attemptedCredential.token, !Task.isCancelled {
-                verifiedArchiveRole = nil
+               bearerToken == attemptedCredential.token {
+                clearEditingIdentity(for: scope)
+                invalidateArchiveRole()
             }
         } catch {
-            // Keep a recent verification until its deadline and retry on the next tick.
+            // Retain local attribution through transient failures and retry on the next tick.
         }
     }
 
     private func cacheArchiveRole(_ actor: WebCDLSyncAuthenticatedActor, for scope: ArchiveRoleScope) {
-        verifiedArchiveRole = (
-            scope, actor.role, SignedInIdentityStore(actor), now().addingTimeInterval(Self.archiveRoleLifetime)
-        )
+        let identity = SignedInIdentityStore(actor)
+        if let identity, let actorID = identity.actor.id,
+           let credentialScope = savedEditingCredentialScope(for: scope) {
+            let saved = SavedEditingIdentity(credentialScope: credentialScope, actorID: actorID, name: identity.actor.name)
+            if let data = try? JSONEncoder().encode(saved) {
+                defaults.set(data, forKey: Self.editingIdentityDefaultsKey)
+            }
+        } else if identity == nil {
+            clearEditingIdentity(for: scope)
+            // Ignore responses still in flight from before this denial.
+            archiveRoleCredentialGeneration = UUID()
+        }
+        verifiedArchiveRole = (scope, actor.role, identity, now().addingTimeInterval(Self.archiveRoleLifetime))
         archiveRoleRefreshAfter = now().addingTimeInterval(Self.archiveRoleRefreshInterval)
+    }
+
+    private func clearEditingIdentity(for scope: ArchiveRoleScope? = nil) {
+        if let scope {
+            guard let credentialScope = savedEditingCredentialScope(for: scope),
+                  savedEditingIdentity?.credentialScope == credentialScope else { return }
+        }
+        defaults.removeObject(forKey: Self.editingIdentityDefaultsKey)
     }
 
     private func invalidateArchiveRole() {
@@ -485,7 +547,15 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             normalizedAccount: normalizedAccount
         )
 
+        // Clear before replacing durable credentials so a partial save cannot
+        // make attribution from a previous account available to a new session.
+        if normalizedBackendURL != defaults.string(forKey: Self.backendURLDefaultsKey) ||
+            normalizedAccount != defaults.string(forKey: Self.accountIdentifierDefaultsKey) ||
+            normalizedToken != (try? tokenStore.loadToken()) {
+            clearEditingIdentity()
+        }
         try tokenStore.saveToken(normalizedToken)
+        if !normalizedToken.isEmpty { rememberEditingConnection() }
         if let existingOIDCSession = try oidcSessionStore.loadSession(),
            existingOIDCSession.accessToken != normalizedToken {
             try oidcSessionStore.deleteSession()
@@ -515,6 +585,9 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     func prepareOIDCSignIn() throws {
         let normalizedBackendURL = try normalizedBackendURL(from: backendURL)
         resetCompleteSnapshotApprovalIfScopeChanged(normalizedBackendURL: normalizedBackendURL)
+        if normalizedBackendURL != defaults.string(forKey: Self.backendURLDefaultsKey) {
+            clearEditingIdentity()
+        }
         backendURL = normalizedBackendURL
         defaults.set(normalizedBackendURL, forKey: Self.backendURLDefaultsKey)
         defaults.set(isPaused, forKey: Self.pausedDefaultsKey)
@@ -539,8 +612,9 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             throw WebCDLSyncOIDCDeviceCodeAuthError.invalidProviderConfiguration
         }
         let session = try await oidcAuthenticator.pollForToken(challenge: challenge)
-        try saveOIDCSession(session)
+        clearEditingIdentity()
         invalidateArchiveRole()
+        try saveOIDCSession(session)
         return session
     }
 
@@ -563,7 +637,17 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             httpClient: syncHTTPClient,
             authTokenProvider: { token }
         )
-        let actor = try await client.me()
+        let actor: WebCDLSyncAuthenticatedActor
+        do {
+            actor = try await client.me()
+        } catch let error as WebCDLSyncError where error == .unauthorized || error == .insufficientRole {
+            if backendURL == originalBackendURL, accountIdentifier == originalAccount,
+               archiveRoleCredentialGeneration == credentialGeneration, bearerToken == token {
+                if let scope = archiveRoleScope { clearEditingIdentity(for: scope) }
+                invalidateArchiveRole()
+            }
+            throw error
+        }
         guard backendURL == originalBackendURL, accountIdentifier == originalAccount,
               archiveRoleCredentialGeneration == credentialGeneration, bearerToken == token,
               actor.authMode == "oidc",
@@ -693,6 +777,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
                     return stored
                 } catch WebCDLSyncOIDCDeviceCodeAuthError.sessionExpiredRequiresSignIn {
                     guard durableStateIsCurrent() else { throw WebCDLSyncConnectionError.backendIdentityVerificationFailed }
+                    clearEditingIdentity()
                     try? oidcSessionStore.deleteSession()
                     try? tokenStore.deleteToken()
                     if creatorMayAdopt() {
@@ -789,6 +874,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
             return
         }
         completeSnapshotSyncApproved = true
+        rememberEditingConnection()
         persistCompleteSnapshotApproval(
             backendURL: savedBackendURL,
             accountIdentifier: savedAccount
@@ -797,8 +883,10 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     }
 
     func disconnectAndClearLocalState() throws {
+        clearEditingIdentity()
         try tokenStore.deleteToken()
         try oidcSessionStore.deleteSession()
+        defaults.removeObject(forKey: Self.editingSignInRequiredDefaultsKey)
         for scope in stateScopesForDisconnect() {
             WebCDLSyncStateStore(
                 defaults: defaults,
@@ -851,6 +939,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         }
         try oidcSessionStore.saveSession(session)
         try tokenStore.saveToken(normalizedToken)
+        rememberEditingConnection()
         if let previousSession, bearerToken == previousSession.accessToken {
             adoptRotatedOIDCToken(normalizedToken)
         } else {

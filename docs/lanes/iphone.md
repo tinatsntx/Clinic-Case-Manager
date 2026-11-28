@@ -2,7 +2,7 @@
 
 Ownership: see "Parallel lanes" in `AGENTS.md`. One writer at a time. Replace the line below when you claim or release; keep history in git.
 
-Writer: Codex T3 implementation subagent | model: gpt-6.2-sol | task: IP-08b capability gate, device-record push and review | UTC: 2026-11-28T14:15:27Z | state: claimed
+Writer: Codex T3 implementation subagent | model: gpt-6.2-sol | task: none active. IP-08b stopped on a phone edit loss after an unconfirmed push. Push enablement and the Mac two-simulator run remain pending | UTC: 2026-11-28T14:17:18Z | state: open
 
 Prior lane status: Claude Code T3 conductor (claude-opus-5-5), assigned by Tina; runs at most one delegated writer in this lane at a time and records it here | model: per task | task: none active. Last local: admin-only iPhone archive controls and confirmed-review fixes for role revalidation, shared OIDC refresh, denial migration, deterministic swipe tests, and admin-only synthetic smoke (gpt-6.2-sol, Mac XCTest pending). Last pushed: batch 5 (50efe49a..716e4097) and batch 6 without the scan port (1d4d89db reports hang mitigation, a9861065 pan-choice protection, a374f558 UI test fixes); UI test fixes 147cb308; iOS Tests 45947559684 green on 147cb308 (1,242 unit, 26 UI, 0 failures). PARKED: PR 154 scan identity port (3 commits, local recovery ref refs/ccm-recovery/2026-11-27/iphone-pr154-port at 0f09d133). Reason: the readiness plan says to run the card-photo checks before proposing matching changes, the card-photo fixtures do not exist yet, and review keeps finding evidence-loss paths (two IDs on one OCR line; reversed comma names with one saved match; SSN + DoD ID false abstention). Resume after fictional card photos are added to Tests/Fixtures/LabCards. Other follow-ups: iPhone improvement events fall back to an 'unknown' version the backend rejects if bundle metadata is missing | UTC-updated: 2026-11-27T17:25:13Z | prior UTC: 2026-11-27T17:18:31Z | state: open
 
@@ -139,3 +139,7 @@ Claimed by Codex T3 implementation subagent (gpt-6.2-sol) for IP-06 pan-color pe
 - Quick Log and Lab hide stale mappings for managed contacts without a color and retain mappings shared with active phone-only contacts.
 - Re-adoption after Keep as phone-only holds fingerprint differences, including phone and practice, for review.
 - Local iOS readiness and Git whitespace checks passed. Native compilation, XCTest execution, and independent exact-diff review are pending.
+
+## Stage 2 IP-08b blocker
+
+A version-checked push can commit a task completion and lose its reply. If staff reopen the task on the phone before the next pull, the local projection again matches the old accepted baseline. The pull applies the clinic completion and clears the unconfirmed batch without holding the newer phone edit. Keep push enablement pending until reconciliation preserves that later edit or holds it for review. The real two-simulator run is pending on a Mac.

@@ -42,6 +42,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | `sync-backend/src/config.ts` (only if BE-07 sets the token lifetime by env) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-07 (synthetic OIDC end-session and token lifetime) | 2026-11-28T04:15:00Z | 2026-11-28 (pushed with the BE-07 series) |
 | `docs/web-sync/data-contract-v1.md`, `docs/web-sync/database-backup-restore-drill.md` (BE-13 trigger note and 048 recovery only) and CaseProof-lane files `scripts/web-sync-caseproof-synthetic-migration-upgrade.mjs`, `sync-backend/tests/caseproofControlledPilotRehearsal.test.ts` (only the additive 048 replay entry; Eddie informed through Tina) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-13 | 2026-11-28T05:10:00Z | 2026-11-28 (pushed with the BE-13 series) |
 | `web/src/App.tsx` (only the sign-out guard wiring: unsaved form and queued outbox warning) | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-06 (complete sign-out) | 2026-11-28T05:30:00Z | |
+| `docs/web-sync/device-owned-records-sync-contracts.md`, new `docs/web-sync/clinic-settings-sync-contract.md`, `docs/web-sync/README.md` (BE-04 contract), and for BE-05 the CaseProof-lane files `scripts/web-sync-caseproof-synthetic-migration-upgrade.mjs`, `sync-backend/tests/caseproofControlledPilotRehearsal.test.ts` (only the additive 049 replay entry; Eddie informed through Tina) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-04 then BE-05 | 2026-11-28T06:30:00Z | |
 
 ## Migration numbers
 
@@ -53,7 +54,8 @@ The integration owner records each shared-file claim here before a lane edits it
 | 045 | Backend lane: Stage 2 BE-21 audit history paging index (`045_audit_events_action_timestamp_index.sql`, concurrent; the plan's provisional 048) | Used; on `main` with the BE-21 series |
 | 046, 047 | Backend lane: Stage 2 BE-22 partial concurrent indexes, archived page (`046_cdl_cases_archived_page_index.sql`) and active page (`047_cdl_cases_active_page_index.sql`), the plan's provisional 049 and 050 | Used; on `main` with the BE-22 series |
 | 048 | Backend lane: Stage 2 BE-13 `sync_xid` UPDATE trigger (`048_cdl_case_sync_xid_update_trigger.sql`; the plan's provisional 047). Checked: no `eddie/*` branch uses 048+ | Used; on `main` with the BE-13 series. Replay-safe |
-| 049+ | Allocated by the integration owner after checking the release branch, `main` and this table | Open |
+| 049 | Backend lane: Stage 2 BE-05 clinic settings table and settings audit action (`049_clinic_settings.sql`; the plan's provisional 044). Checked: no `eddie/*` branch uses 049+ | Allocated 2026-11-28 |
+| 050+ | Allocated by the integration owner after checking the release branch, `main` and this table | Open |
 
 ## Combined candidate
 

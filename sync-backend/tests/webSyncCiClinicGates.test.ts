@@ -13,6 +13,7 @@ const repoRoot = resolve(process.cwd(), "..");
 const workflowPath = resolve(repoRoot, ".github", "workflows", "web-sync-ci.yml");
 const ledgerScriptPath = resolve(repoRoot, "scripts", "web-sync-ci-migration-ledger.cjs");
 const runtimeLogsScriptPath = resolve(repoRoot, "scripts", "web-sync-ci-runtime-logs.cjs");
+const versionMatrixScriptPath = resolve(repoRoot, "scripts", "web-sync-ci-version-matrix.cjs");
 const migrationsDir = resolve(process.cwd(), "src", "db", "migrations");
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -55,6 +56,67 @@ const GATE_STEPS = [
   "Exercise clinic API and scan runtime logs"
 ];
 const TEARDOWN_STEP = "Tear down disposable clinic PostgreSQL";
+
+describe("web sync CI clinic-version-matrix job", () => {
+  const releaseApi = "7ce4d0bd0cce769a9e9a1c8a70820f542e54b477";
+
+  it("requires the independent matrix against one disposable PostgreSQL 16 service", () => {
+    const job = readWorkflow().jobs["clinic-version-matrix"];
+    expect(job["runs-on"]).toBe("ubuntu-latest");
+    expect(job["timeout-minutes"]).toBe(20);
+    expect(job.defaults).toEqual({ run: { "working-directory": "sync-backend" } });
+    for (const key of ["needs", "if", "permissions", "continue-on-error"]) {
+      expect(job[key]).toBeUndefined();
+    }
+    expect(Object.keys(job.services)).toEqual(["postgres"]);
+    const postgres = job.services.postgres;
+    expect(postgres.image).toMatch(/^postgres:16-alpine@sha256:[0-9a-f]{64}$/u);
+    expect(postgres.env).toEqual({
+      POSTGRES_USER: "synthetic_bootstrap",
+      POSTGRES_DB: "ccm_clinic_version_matrix",
+      POSTGRES_HOST_AUTH_METHOD: "trust"
+    });
+    expect(postgres.ports).toEqual(["5432/tcp"]);
+    expect(postgres.options).toContain("pg_isready -h 127.0.0.1 -U synthetic_bootstrap -d ccm_clinic_version_matrix");
+  });
+
+  it("builds the exact archived release separately and runs the full matrix as a hard gate", () => {
+    const steps = readWorkflow().jobs["clinic-version-matrix"].steps as WorkflowStep[];
+    expect(steps).toHaveLength(6);
+    expect(steps[0].uses).toBe("actions/checkout@v4");
+    expect(steps[1]).toEqual({
+      uses: "actions/setup-node@v4",
+      with: { "node-version": "20", cache: "npm", "cache-dependency-path": "sync-backend/package-lock.json" }
+    });
+    expect(steps.slice(2, 4).map((step) => step.run)).toEqual(["npm ci", "npm run build"]);
+    const [archive, matrix] = steps.slice(4);
+    expect(archive.shell).toBe("bash");
+    expect(archive["working-directory"]).toBe(".");
+    expect(archive.run?.split("\n").slice(1, -1)).toEqual([
+      `release_api=${releaseApi}`,
+      'release_dir="$RUNNER_TEMP/clinic-version-matrix-release"',
+      'git fetch --depth=1 origin "$release_api"',
+      'mkdir "$release_dir"',
+      'git archive "$release_api" sync-backend | tar -x -C "$release_dir"',
+      'cd "$release_dir/sync-backend"',
+      "npm ci --no-audit",
+      "npm run build"
+    ]);
+    expect(matrix.env).toEqual({
+      CLINIC_MATRIX_DATABASE_PORT: "${{ job.services.postgres.ports[5432] }}",
+      CLINIC_MATRIX_CANDIDATE_SHA: "${{ github.sha }}"
+    });
+    expect(matrix.run).toBe(
+      'node ../scripts/web-sync-ci-version-matrix.cjs "$RUNNER_TEMP/clinic-version-matrix-release/sync-backend"'
+    );
+    expect(readText(versionMatrixScriptPath)).toContain(`const RELEASE_API = "${releaseApi}"`);
+    for (const step of steps) {
+      expect(step.if).toBeUndefined();
+      expect(step["continue-on-error"]).toBeUndefined();
+      expect(step.run ?? "").not.toMatch(/\|\|\s*true\b|set \+e|\bnpm audit\b/u);
+    }
+  });
+});
 
 describe("web sync CI clinic-postgres job", () => {
   it("is a standalone clinic job that does not depend on the CaseProof compose stack", () => {

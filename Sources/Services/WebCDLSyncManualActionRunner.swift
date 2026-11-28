@@ -35,12 +35,15 @@ protocol WebCDLSyncManualClientMaking {
 }
 
 struct WebCDLSyncManualClientFactory: WebCDLSyncManualClientMaking {
+    var stateStore: WebCDLSyncStateStore? = nil
+
     func makeClient(
         baseURLString: String,
         authTokenProvider: @escaping () async throws -> String?
     ) throws -> WebCDLSyncClienting & WebCDLSyncDashboardSnapshotClienting {
         try WebCDLSyncClient(
             baseURLString: baseURLString,
+            recordFailure: { stateStore?.recordSupportReference($0) },
             authTokenProvider: authTokenProvider
         )
     }
@@ -93,7 +96,7 @@ struct WebCDLSyncManualActionRunner {
         completeSnapshotSyncApproved: Bool = false,
         deviceRecordPushEnabled: Bool = false,
         sourceDeviceId: String = WebCDLSyncDeviceIdentifierStore().loadOrCreate(),
-        clientFactory: WebCDLSyncManualClientMaking = WebCDLSyncManualClientFactory(),
+        clientFactory: WebCDLSyncManualClientMaking? = nil,
         stateStoreFactory: @escaping (String, String) -> WebCDLSyncStateStore = { backendIdentifier, accountIdentifier in
             WebCDLSyncStateStore(
                 backendIdentifier: backendIdentifier,
@@ -112,7 +115,9 @@ struct WebCDLSyncManualActionRunner {
         self.completeSnapshotSyncApproved = completeSnapshotSyncApproved
         self.deviceRecordPushEnabled = deviceRecordPushEnabled
         self.sourceDeviceId = sourceDeviceId
-        self.clientFactory = clientFactory
+        self.clientFactory = clientFactory ?? WebCDLSyncManualClientFactory(
+            stateStore: stateStoreFactory(backendURLString, accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines))
+        )
         self.stateStoreFactory = stateStoreFactory
         self.now = now
         self.honorRetryBackoff = honorRetryBackoff

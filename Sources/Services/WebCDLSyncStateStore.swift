@@ -174,8 +174,30 @@ final class WebCDLSyncStateStore {
         defaults.set(data, forKey: key)
     }
 
+    // Last-failure status is separate from the sync state and per-case ledger.
+    private var supportReferenceKey: String { "\(key).lastFailureSupportReference" }
+
+    func recordSupportReference(_ reference: WebCDLSyncSupportReference?) {
+        guard let reference else {
+            defaults.removeObject(forKey: supportReferenceKey)
+            return
+        }
+        var values = ["requestId": reference.requestId]
+        values["failureCode"] = reference.failureCode
+        defaults.set(values, forKey: supportReferenceKey)
+    }
+
+    func supportReference() -> WebCDLSyncSupportReference? {
+        let values = defaults.dictionary(forKey: supportReferenceKey)
+        return WebCDLSyncSupportReference(
+            requestId: values?["requestId"] as? String,
+            failureCode: values?["failureCode"] as? String
+        )
+    }
+
     func clear() {
         defaults.removeObject(forKey: key)
+        recordSupportReference(nil)
     }
 
     static func storageKey(backendIdentifier: String, accountIdentifier: String) -> String {

@@ -1,4 +1,6 @@
+import Combine
 import SwiftUI
+import UIKit
 
 struct WebCDLSyncSettingsView: View {
     @Environment(\.dismiss) private var dismiss
@@ -6,6 +8,7 @@ struct WebCDLSyncSettingsView: View {
     @Environment(\.openURL) private var openURL
     @StateObject private var settings: WebCDLSyncConnectionSettings
     @State private var statusMessage: String?
+    @State private var supportReference: WebCDLSyncSupportReference?
     @State private var statusIsError = false
     @State private var isRunningManualSync = false
     @State private var isRunningSyntheticSmoke = false
@@ -150,6 +153,15 @@ struct WebCDLSyncSettingsView: View {
                 Text(liveReadinessHint)
                     .font(.caption2)
                     .foregroundStyle(settings.completeSnapshotSyncApproved && !settings.isPaused ? ClinicVAColor.statusCompleted : ClinicVAColor.statusDueSoon)
+
+                if let supportReference {
+                    Button {
+                        UIPasteboard.general.string = supportReference.copyText
+                    } label: {
+                        Label(supportReference.label, systemImage: "doc.on.doc")
+                    }
+                    .accessibilityHint("Copies the full support reference and any failure code.")
+                }
 
                 if let tokenStorageMessage = settings.tokenStorageMessage {
                     Text(tokenStorageMessage)
@@ -529,6 +541,9 @@ struct WebCDLSyncSettingsView: View {
         }
         .clinicScreenSurface()
         .navigationTitle("Web Sync")
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in
+            refreshSupportReference()
+        }
         .onAppear {
             refreshStoredPendingItems()
             refreshSyncStatus()
@@ -1188,7 +1203,16 @@ struct WebCDLSyncSettingsView: View {
         }
     }
 
+    private func refreshSupportReference() {
+        let account = settings.accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        supportReference = account.isEmpty ? nil : WebCDLSyncStateStore(
+            backendIdentifier: settings.backendURL,
+            accountIdentifier: account
+        ).supportReference()
+    }
+
     private func refreshSyncStatus() {
+        refreshSupportReference()
         foregroundAutoRunStatus = WebCDLSyncForegroundAutoRunner.statusSnapshot()
         foregroundRefreshStatus = WebCDLSyncForegroundRefreshScheduler.statusSnapshot()
         backgroundRefreshStatus = WebCDLSyncBackgroundRefreshScheduler.statusSnapshot()

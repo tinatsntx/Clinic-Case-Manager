@@ -3,6 +3,86 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class WebCDLSyncClientTests: XCTestCase {
+    func testSupportReferenceValidatesBackendUUIDPattern() {
+        for requestId in [
+            "ABCDEF12-0000-8000-B000-000000000001",
+            "00000000-0000-0000-0000-000000000000",
+            "ffffffff-ffff-ffff-ffff-ffffffffffff"
+        ] {
+            XCTAssertNotNil(WebCDLSyncSupportReference(requestId: requestId, failureCode: nil))
+        }
+        for requestId in [
+            "abcdef12-0000-9000-b000-000000000001",
+            "abcdef12-0000-4000-7000-000000000001",
+            "abcdef12-0000-4000-b000-000000000001\n",
+            "fictional patient text"
+        ] {
+            XCTAssertNil(WebCDLSyncSupportReference(requestId: requestId, failureCode: "cdl_sync_pull_failed"))
+        }
+    }
+
+    func testPullFailureUsesHeaderAndOnlyDisplaysBoundedSupportText() async throws {
+        let requestId = "abcdef12-0000-4000-b000-000000000001"
+        let http = FakeWebCDLSyncHTTPClient(responses: [
+            (500, #"{"error":"fictional patient text","requestId":"ffffffff-ffff-ffff-ffff-ffffffffffff","failureCode":"cdl_sync_pull_failed"}"#),
+            (500, #"{"error":"unexpected_error","failureCode":"fictional patient text"}"#),
+            (503, #"{"failureCode":"cdl_sync_pull_failed"}"#)
+        ])
+        http.headers = ["x-request-id": requestId]
+        var reference: WebCDLSyncSupportReference?
+        let client = try WebCDLSyncClient(
+            httpClient: http,
+            recordFailure: { reference = $0 },
+            authTokenProvider: { "synthetic-token" }
+        )
+        let request = WebCDLSyncPullRequest(clientId: "synthetic-phone", sinceCursor: nil, limit: nil)
+
+        let expectedCodes: [String?] = ["cdl_sync_pull_failed", nil, nil]
+        for expectedCode in expectedCodes {
+            do {
+                _ = try await client.pull(request)
+                XCTFail("Expected pull failure")
+            } catch {
+                XCTAssertEqual(error as? WebCDLSyncError, .serverUnavailable)
+            }
+            XCTAssertEqual(reference?.label, "Support reference: abcdef12")
+            XCTAssertEqual(reference?.failureCode, expectedCode)
+            XCTAssertEqual(reference?.copyText, expectedCode.map { "\(requestId)\n\($0)" } ?? requestId)
+        }
+    }
+
+    func testOfflineFailureClearsPreviousSupportReferenceFromStatus() async throws {
+        let key = "WebCDLSyncClientTests.\(UUID())"
+        let store = WebCDLSyncStateStore(key: key)
+        defer { store.clear() }
+        let http = FakeWebCDLSyncHTTPClient(statusCode: 500, body: #"{"failureCode":"cdl_sync_pull_failed"}"#)
+        http.headers = ["X-Request-Id": "abcdef12-0000-4000-b000-000000000001"]
+        let client = try WebCDLSyncClient(
+            httpClient: http,
+            recordFailure: { store.recordSupportReference($0) },
+            authTokenProvider: { "synthetic-token" }
+        )
+        let request = WebCDLSyncPullRequest(clientId: "synthetic-phone", sinceCursor: nil, limit: nil)
+
+        do {
+            _ = try await client.pull(request)
+            XCTFail("Expected server failure")
+        } catch {
+            XCTAssertEqual(error as? WebCDLSyncError, .serverUnavailable)
+        }
+        XCTAssertEqual(store.supportReference()?.failureCode, "cdl_sync_pull_failed")
+        XCTAssertEqual(store.load(), .empty)
+
+        http.transportError = URLError(.notConnectedToInternet)
+        do {
+            _ = try await client.pull(request)
+            XCTFail("Expected offline failure")
+        } catch {
+            XCTAssertEqual(error as? WebCDLSyncError, .networkUnavailable)
+        }
+        XCTAssertNil(store.supportReference())
+    }
+
     func testRejectsInvalidBackendURLs() throws {
         XCTAssertThrowsError(try WebCDLSyncClient(
             baseURLString: "http://api.cliniccasemanager.app",
@@ -432,6 +512,8 @@ final class WebCDLSyncClientTests: XCTestCase {
 private final class FakeWebCDLSyncHTTPClient: WebCDLSyncHTTPClient {
     private(set) var requests: [URLRequest] = []
     private var responses: [(Int, String)]
+    var headers: [String: String]?
+    var transportError: URLError?
 
     init(statusCode: Int, body: String) {
         responses = [(statusCode, body)]
@@ -443,12 +525,13 @@ private final class FakeWebCDLSyncHTTPClient: WebCDLSyncHTTPClient {
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         requests.append(request)
+        if let transportError { throw transportError }
         let responsePair = responses.isEmpty ? (500, "{}") : responses.removeFirst()
         let response = HTTPURLResponse(
             url: request.url ?? URL(string: "https://api.cliniccasemanager.app")!,
             statusCode: responsePair.0,
             httpVersion: nil,
-            headerFields: nil
+            headerFields: headers
         )!
         return (Data(responsePair.1.utf8), response)
     }

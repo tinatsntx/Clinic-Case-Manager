@@ -103,6 +103,7 @@ struct SettingsView: View {
     @StateObject private var cdlLateCaseDelivery = CDLLateCaseRequestDeliveryService.shared
     @StateObject private var doctorReportDelivery = DoctorReportDeliverySettingsService.shared
     @StateObject private var cdlTurnaroundPolicy = CDLTurnaroundPolicyService.shared
+    @ObservedObject private var syncSettings = WebCDLSyncConnectionSettings.shared
     @State private var actorName: String = CDLCaseAuditService.actorName
     @State private var casePhotoStorageLocation: CasePhotoStorageLocation = ImageStorageService.shared.storageLocation
     @State private var casePhotoStorageUsageLine: String = ""
@@ -543,11 +544,18 @@ struct SettingsView: View {
 
     private var auditSection: some View {
         Section("Audit") {
-            TextField("Your name/initials", text: $actorName)
-                .onChange(of: actorName) { _, newValue in
-                    CDLCaseAuditService.setActorName(newValue)
-                }
-            Text("Used for case change history entries.")
+            if let identity = syncSettings.signedInIdentity {
+                LabeledContent("Signed in as", value: identity.name)
+            } else if syncSettings.requiresSignInForCaseAndLabEditing {
+                Text(SignedInIdentityStore.editingDeniedMessage)
+            } else {
+                TextField("Your name/initials", text: $actorName)
+                    .onChange(of: actorName) { _, newValue in
+                        guard !syncSettings.requiresSignInForCaseAndLabEditing else { return }
+                        CDLCaseAuditService.setActorName(newValue)
+                    }
+            }
+            Text("Used for case and lab change history entries.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -1086,6 +1094,12 @@ struct SettingsView: View {
 
     private func restoreBackup() {
         guard let selectedRestoreURL else { return }
+        guard let auditActor = syncSettings.caseAndLabEditor else {
+            self.selectedRestoreURL = nil
+            backupMessageIsError = true
+            backupMessage = SignedInIdentityStore.editingDeniedMessage
+            return
+        }
         backupHistoryWarning = nil
         let accessed = selectedRestoreURL.startAccessingSecurityScopedResource()
         defer {
@@ -1096,7 +1110,9 @@ struct SettingsView: View {
         }
 
         do {
-            let summary = try AppBackupService.restoreBackup(from: selectedRestoreURL, in: modelContext)
+            let summary = try AppBackupService.restoreBackup(
+                from: selectedRestoreURL, in: modelContext, auditActor: auditActor
+            )
             backupMessageIsError = false
             backupMessage = "Restore complete: \(summary.cdlCases) CDL cases, \(summary.labWorkLogs) lab logs, \(summary.operationalAssets) equipment records, \(summary.patients) patients, \(summary.images) photos."
             AppHaptics.success()

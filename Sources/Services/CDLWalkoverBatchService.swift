@@ -13,17 +13,21 @@ struct CDLWalkoverBatchOperations {
     var save: (ModelContext) throws -> Void
     var didSave: (CDLCaseLog, Int) -> Void
 
-    static let live = CDLWalkoverBatchOperations(
-        writeImage: { ImageStorageService.shared.write(data: $0, filename: $1) },
-        deleteImage: { ImageStorageService.shared.delete(filename: $0) },
-        save: { try $0.save() },
-        didSave: { row, caseCount in
-            var details = CDLWalkoverBatchService.proofSummary(for: row) ?? "Walkover proof captured."
-            details += " Cases in batch: \(caseCount)."
-            CDLCaseAuditService.log(action: "walkover-proof", row: row, details: details)
-            SheetsService.shared.autoPostIfEnabled(row: row)
-        }
-    )
+    static let live = live(auditActor: nil)
+
+    static func live(auditActor: CaseLabAuditActor?) -> CDLWalkoverBatchOperations {
+        CDLWalkoverBatchOperations(
+            writeImage: { ImageStorageService.shared.write(data: $0, filename: $1) },
+            deleteImage: { ImageStorageService.shared.delete(filename: $0) },
+            save: { try $0.save() },
+            didSave: { row, caseCount in
+                var details = CDLWalkoverBatchService.proofSummary(for: row) ?? "Walkover proof captured."
+                details += " Cases in batch: \(caseCount)."
+                CDLCaseAuditService.log(action: "walkover-proof", row: row, details: details, actor: auditActor)
+                SheetsService.shared.autoPostIfEnabled(row: row)
+            }
+        )
+    }
 }
 
 enum CDLWalkoverBatchError: LocalizedError {

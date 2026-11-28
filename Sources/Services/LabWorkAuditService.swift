@@ -5,14 +5,16 @@ struct LabWorkAuditEvent: Codable, Identifiable {
     let workID: UUID
     @BackupAuditTimestamp private(set) var timestamp: Date
     let actor: String
+    let actorID: String?
     let action: String
     let details: String
 
-    init(workID: UUID, actor: String, action: String, details: String, timestamp: Date = .now) {
+    init(workID: UUID, actor: String, actorID: String? = nil, action: String, details: String, timestamp: Date = .now) {
         self.id = UUID()
         self.workID = workID
         self._timestamp = BackupAuditTimestamp(wrappedValue: timestamp)
         self.actor = actor
+        self.actorID = actorID
         self.action = action
         self.details = details
     }
@@ -65,24 +67,39 @@ enum LabWorkAuditService {
         }
     }
 
-    static func log(action: String, row: LabWorkLog, details: String) {
-        log(workID: row.id, action: action, details: details)
+    static func log(action: String, row: LabWorkLog, details: String, actor: CaseLabAuditActor? = nil) {
+        log(workID: row.id, action: action, details: details, actor: actor)
     }
 
-    static func log(workID: UUID, action: String, details: String) {
+    static func log(
+        workID: UUID,
+        action: String,
+        details: String,
+        actor: CaseLabAuditActor? = nil,
+        in directory: URL = .documentsDirectory
+    ) {
+        log(workIDs: [workID], action: action, details: details, actor: actor, in: directory)
+    }
+
+    static func log(
+        workIDs: Set<UUID>,
+        action: String,
+        details: String,
+        actor: CaseLabAuditActor?,
+        in directory: URL = .documentsDirectory
+    ) {
         let trimmedDetails = details.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedDetails.isEmpty else { return }
+        guard !workIDs.isEmpty, !trimmedDetails.isEmpty,
+              let actor = actor ?? WebCDLSyncConnectionSettings.shared.caseAndLabEditor else { return }
         queue.sync {
-            guard var items = try? readEvents(in: .documentsDirectory, quarantineUnreadable: true) else { return }
-            items.append(
+            guard var items = try? readEvents(in: directory, quarantineUnreadable: true) else { return }
+            items += workIDs.map {
                 LabWorkAuditEvent(
-                    workID: workID,
-                    actor: CDLCaseAuditService.actorName,
-                    action: action,
-                    details: trimmedDetails
+                    workID: $0, actor: actor.name, actorID: actor.id,
+                    action: action, details: trimmedDetails
                 )
-            )
-            saveEvents(items)
+            }
+            try? writeEvents(items, in: directory)
         }
     }
 
@@ -173,7 +190,4 @@ enum LabWorkAuditService {
         (try? readEvents(in: .documentsDirectory)) ?? []
     }
 
-    private static func saveEvents(_ events: [LabWorkAuditEvent]) {
-        try? writeEvents(events, in: .documentsDirectory)
-    }
 }

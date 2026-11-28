@@ -1114,9 +1114,23 @@ No case activity recorded this week.
 
     @MainActor
     private func exportExecutiveReport(period: ExecutiveReportPeriod, anchorDate: Date) async throws -> URL {
-        let caseTypeRepairSummary = await CDLCaseTypeRepairService.repairInvalidCaseTypesUsingStoredEvidence(in: rows)
-        if caseTypeRepairSummary.changedRows > 0 {
-            try modelContext.save()
+        let settings = WebCDLSyncConnectionSettings.shared
+        if let auditActor = settings.caseAndLabEditor {
+            var changedIDs: Set<UUID> = []
+            _ = await CDLCaseTypeRepairService.repairInvalidCaseTypesUsingStoredEvidence(
+                in: rows,
+                canEdit: { settings.caseAndLabEditor == auditActor },
+                didChange: { row in changedIDs.insert(row.id) }
+            )
+            if !changedIDs.isEmpty {
+                try modelContext.save()
+                if auditActor.id != nil {
+                    CDLCaseAuditService.log(
+                        caseIDs: changedIDs, action: "case-maintenance",
+                        details: "Refreshed case classification for the executive report", actor: auditActor
+                    )
+                }
+            }
         }
         return try ExecutiveReportPDFService.export(
             rows: rows,
@@ -1236,6 +1250,10 @@ No case activity recorded this week.
     }
 
     private func presentLateCaseRequestEmailComposer() {
+        if let message = WebCDLSyncConnectionSettings.shared.caseAndLabEditingDeniedMessage {
+            reportErrorMessage = message
+            return
+        }
         let toRecipients = cdlLateCaseDelivery.resolvedToRecipients()
         let ccRecipients = cdlLateCaseDelivery.resolvedCCRecipients()
         if toRecipients.isEmpty || ccRecipients.isEmpty {
@@ -1257,20 +1275,24 @@ No case activity recorded this week.
     }
 
     private func markLateCaseRequestSent(_ draft: CDLLateCaseMailDraft) {
+        guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
+            reportErrorMessage = "Email sent. " + SignedInIdentityStore.editingDeniedMessage
+            return
+        }
         let sentAt = Date()
-        let caseIds = Set(draft.items.map(\.id))
-        for row in rows where caseIds.contains(row.id) {
+        let caseIDs = Set(draft.items.map(\.id))
+        let matchingRows = rows.filter { caseIDs.contains($0.id) }
+        for row in matchingRows {
             row.cdlLastStatusRequestSentAt = sentAt
             row.updatedAt = sentAt
-            CDLCaseAuditService.log(
-                action: "cdl-request-sent",
-                row: row,
-                details: "Included in CDL late-case status request"
-            )
         }
 
         do {
             try modelContext.save()
+            CDLCaseAuditService.log(
+                caseIDs: Set(matchingRows.map(\.id)), action: "cdl-request-sent",
+                details: "Included in CDL late-case status request", actor: auditActor
+            )
             AppHaptics.success()
         } catch {
             reportErrorMessage = "Sent email, but could not stamp CDL request date: \(error.localizedDescription)"
@@ -1284,6 +1306,10 @@ No case activity recorded this week.
         promisedReturnDate: Date?,
         followUpAfterDate: Date?
     ) {
+        guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
+            reportErrorMessage = SignedInIdentityStore.editingDeniedMessage
+            return
+        }
         let before = CDLCaseSnapshot(row: row)
         let recordedAt = Date()
         CDLLateCaseFollowUpService.recordResponse(
@@ -1303,7 +1329,8 @@ No case activity recorded this week.
             CDLCaseAuditService.log(
                 action: summary.isEmpty ? "cdl-follow-up-reviewed" : "cdl-follow-up-updated",
                 row: row,
-                details: summary.isEmpty ? "Reviewed CDL follow-up response without field changes" : summary
+                details: summary.isEmpty ? "Reviewed CDL follow-up response without field changes" : summary,
+                actor: auditActor
             )
             lateFollowUpEditorRow = nil
             AppHaptics.success()

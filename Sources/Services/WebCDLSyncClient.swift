@@ -127,6 +127,7 @@ struct WebCDLSyncAuthenticatedActor: Decodable, Equatable {
     var role: String
     var email: String?
     var authMode: String
+    var displayName: String? = nil
 }
 
 struct WebCDLPendingReviewResolutionRequest: Decodable, Equatable {

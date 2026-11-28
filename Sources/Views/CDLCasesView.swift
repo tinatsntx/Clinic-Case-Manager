@@ -433,6 +433,9 @@ struct CDLCasesView: View {
                 syncStatusRefreshToken += 1
                 refreshSyncState()
             }
+            .onChange(of: syncSettings.signedInIdentity) { _, identity in
+                if identity != nil { scheduleCaseMaintenanceIfNeeded() }
+            }
             .onChange(of: syncSettings.backendURL) { _, _ in
                 refreshSyncState()
             }
@@ -465,7 +468,7 @@ struct CDLCasesView: View {
 
     @MainActor
     private func scheduleCaseMaintenanceIfNeeded() {
-        guard !didScheduleCaseMaintenance else { return }
+        guard !didScheduleCaseMaintenance, syncSettings.caseAndLabEditor != nil else { return }
         didScheduleCaseMaintenance = true
 
         Task { @MainActor in
@@ -479,27 +482,38 @@ struct CDLCasesView: View {
     @MainActor
     private func runCaseMaintenance() async {
         _ = PatientCaseLinker.backfillPatientsFromCases(in: modelContext)
-        var changed = false
-        let caseTypeRepairSummary = CDLCaseTypeRepairService.repairInvalidCaseTypes(in: rows)
-        if caseTypeRepairSummary.changedRows > 0 {
-            changed = true
+        guard let auditActor = syncSettings.caseAndLabEditor else {
+            didScheduleCaseMaintenance = false
+            return
+        }
+        var changedIDs: Set<UUID> = []
+        _ = CDLCaseTypeRepairService.repairInvalidCaseTypes(in: rows) { row in
+            changedIDs.insert(row.id)
         }
         for (index, row) in rows.enumerated() {
-            if CDLCaseWorkflowService.normalizeOperationalState(on: row) {
-                changed = true
+            guard syncSettings.caseAndLabEditor == auditActor else {
+                didScheduleCaseMaintenance = false
+                break
             }
+            let normalized = CDLCaseWorkflowService.normalizeOperationalState(on: row)
             let prior = row.needsReview
             CDLCaseQualityService.applyReviewFlag(to: row)
-            if row.needsReview != prior {
-                changed = true
+            if normalized || row.needsReview != prior {
+                changedIDs.insert(row.id)
             }
             if index.isMultiple(of: 25) {
                 await Task.yield()
             }
         }
-        if changed {
+        if !changedIDs.isEmpty {
             do {
                 try modelContext.save()
+                if auditActor.id != nil {
+                    CDLCaseAuditService.log(
+                        caseIDs: changedIDs, action: "case-maintenance",
+                        details: "Refreshed case workflow, classification, or review flags", actor: auditActor
+                    )
+                }
             } catch {
                 listAlertMessage = "Failed to refresh case quality flags: \(error.localizedDescription)"
             }
@@ -514,7 +528,7 @@ struct CDLCasesView: View {
     }
 
     private func requestCaseDeletion(ids: Set<UUID>) {
-        if let message = syncSettings.caseDeletionDeniedMessage {
+        if let message = syncSettings.caseAndLabEditingDeniedMessage ?? syncSettings.caseDeletionDeniedMessage {
             listAlertMessage = message
             return
         }
@@ -522,6 +536,11 @@ struct CDLCasesView: View {
     }
 
     private func deleteCases(ids: Set<UUID>) {
+        guard let auditActor = syncSettings.caseAndLabEditor else {
+            pendingDeleteCaseIDs = []
+            listAlertMessage = SignedInIdentityStore.editingDeniedMessage
+            return
+        }
         pendingDeleteCaseIDs = []
         if let message = syncSettings.caseDeletionDeniedMessage {
             listAlertMessage = message
@@ -535,11 +554,14 @@ struct CDLCasesView: View {
         for row in rowsToDelete {
             archivedStableIds.append(row.id)
             photoFiles += CasePhotoFileCleanupService.photoFilenames(of: row)
-            CDLCaseAuditService.log(action: "deleted", row: row, details: "Deleted case from list")
             modelContext.delete(row)
         }
         do {
             try modelContext.save()
+            CDLCaseAuditService.log(
+                caseIDs: Set(archivedStableIds), action: "deleted",
+                details: "Deleted case from list", actor: auditActor
+            )
             for stableId in archivedStableIds {
                 WebCDLSyncChangeTracker.recordArchive(stableId: stableId)
             }
@@ -855,6 +877,10 @@ struct CDLCasesView: View {
     }
 
     private func quickMarkReceived(rowID: UUID) {
+        guard let auditActor = syncSettings.caseAndLabEditor else {
+            listAlertMessage = SignedInIdentityStore.editingDeniedMessage
+            return
+        }
         do {
             let receipt = try CDLCaseReceiveService.quickReceive(rowID: rowID, rows: rows, in: modelContext)
             let row = receipt.row
@@ -865,7 +891,8 @@ struct CDLCasesView: View {
             CDLCaseAuditService.log(
                 action: "quick-received",
                 row: row,
-                details: summary.isEmpty ? CDLReceiveDisposition.completed.auditSummary : summary
+                details: summary.isEmpty ? CDLReceiveDisposition.completed.auditSummary : summary,
+                actor: auditActor
             )
             SheetsService.shared.autoPostIfEnabled(row: row)
         } catch CDLCaseReceiveService.ReceiveError.caseUnavailable {
@@ -1272,6 +1299,10 @@ struct AddCDLCaseSheet: View {
     }
 
     private func saveCase() {
+        guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
+            saveAlertMessage = SignedInIdentityStore.editingDeniedMessage
+            return
+        }
         let trimmedProvider = provider.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedCaseType = caseType.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedLabName = CDLCaseLog.normalizedLabName(labName) ?? CDLCaseLog.defaultLabName
@@ -1355,14 +1386,15 @@ struct AddCDLCaseSheet: View {
 
         let photoAuditLabel = photoKind == .received ? "receive" : "send"
         for filename in attachmentFilenames {
-            CDLCaseAuditService.log(action: "attachment", row: row, details: "Added \(photoAuditLabel) photo \(filename)")
+            CDLCaseAuditService.log(action: "attachment", row: row, details: "Added \(photoAuditLabel) photo \(filename)", actor: auditActor)
         }
         CDLCaseAuditService.log(
             action: "created",
             row: row,
             details: manualQueuedWalkoverDate == nil
                 ? "Created case manually"
-                : "Created case manually and queued it for walkover"
+                : "Created case manually and queued it for walkover",
+            actor: auditActor
         )
         SheetsService.shared.autoPostIfEnabled(row: row)
         dismiss()
@@ -1949,6 +1981,10 @@ struct ImportPaperworkSheet: View {
     }
 
     private func saveParsedCase(result: CDLParseResult, choice: CDLCaseReceiveService.PaperworkChoice? = nil) {
+        guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
+            saveAlertMessage = SignedInIdentityStore.editingDeniedMessage
+            return
+        }
         var nextPaperworkReview: CDLCaseReceiveService.PaperworkReview? = nil
         defer { paperworkReview = nextPaperworkReview }
         if let blockingIssue = importSaveBlockedReason(for: result) {
@@ -2072,10 +2108,10 @@ struct ImportPaperworkSheet: View {
                 recordPersistedAIHumanReview()
                 WebCDLSyncChangeTracker.recordUpsert(row: received)
                 if let savedCasePhoto = receipt.photo {
-                    CDLCaseAuditService.log(action: "attachment", row: received, details: "Added receive photo \(savedCasePhoto)")
+                    CDLCaseAuditService.log(action: "attachment", row: received, details: "Added receive photo \(savedCasePhoto)", actor: auditActor)
                 }
                 let summary = CDLCaseAuditService.changeSummary(from: before, to: received)
-                CDLCaseAuditService.log(action: "import-updated", row: received, details: summary.isEmpty ? "Incoming scan applied to existing case" : summary)
+                CDLCaseAuditService.log(action: "import-updated", row: received, details: summary.isEmpty ? "Incoming scan applied to existing case" : summary, actor: auditActor)
                 SheetsService.shared.autoPostIfEnabled(row: received)
                 showSaveSuccess(
                     incomingDisposition == .completed
@@ -2169,7 +2205,7 @@ struct ImportPaperworkSheet: View {
         WebCDLSyncChangeTracker.recordUpsert(row: row)
         if let savedCasePhoto {
             let attachmentLabel = isOutgoing ? "Added send photo \(savedCasePhoto)" : "Added receive photo \(savedCasePhoto)"
-            CDLCaseAuditService.log(action: "attachment", row: row, details: attachmentLabel)
+            CDLCaseAuditService.log(action: "attachment", row: row, details: attachmentLabel, actor: auditActor)
         }
         var auditDetails = qualityIssues.isEmpty
             ? "Imported new case from paperwork"
@@ -2184,7 +2220,7 @@ struct ImportPaperworkSheet: View {
         if isOutgoing && !draftDigitalCase {
             auditDetails += " | Queued for walkover"
         }
-        CDLCaseAuditService.log(action: "import-created", row: row, details: auditDetails)
+        CDLCaseAuditService.log(action: "import-created", row: row, details: auditDetails, actor: auditActor)
         SheetsService.shared.autoPostIfEnabled(row: row)
         if isOutgoing && !draftDigitalCase {
             showSaveSuccess(
@@ -3622,6 +3658,11 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     private func persistReceiveUpdate(row displayedRow: CDLCaseLog, returned: CDLCaseReceiveService.Return) {
+        guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
+            receiveAlertMessage = SignedInIdentityStore.editingDeniedMessage
+            restoreScannerFocus()
+            return
+        }
         let receipt: CDLCaseReceiveService.SavedReturn
         do {
             receipt = try CDLCaseReceiveService.saveReturn(
@@ -3641,7 +3682,7 @@ struct ReceiveCDLCaseSheet: View {
         let before = receipt.before
         sessionReceipts[row.id] = receipt
         if let savedPhoto = receipt.photo {
-            CDLCaseAuditService.log(action: "attachment", row: row, details: "Added receive photo \(savedPhoto)")
+            CDLCaseAuditService.log(action: "attachment", row: row, details: "Added receive photo \(savedPhoto)", actor: auditActor)
         }
         let auditAction: String
         let auditFallbackDetails: String
@@ -3667,7 +3708,8 @@ struct ReceiveCDLCaseSheet: View {
         CDLCaseAuditService.log(
             action: auditAction,
             row: row,
-            details: summary.isEmpty ? auditFallbackDetails : summary
+            details: summary.isEmpty ? auditFallbackDetails : summary,
+            actor: auditActor
         )
         SheetsService.shared.autoPostIfEnabled(row: row)
         AppHaptics.success()

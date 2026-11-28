@@ -153,6 +153,9 @@ struct RootView: View {
                 }
             }
         }
+        .onChange(of: webSyncSettings.signedInIdentity) { _, _ in
+            scheduleAutomaticBenchPauseRefresh(delay: 1)
+        }
         .onChange(of: selectedTab) { _, _ in
             AppHaptics.selection()
             startForegroundWebSyncLoop(reason: "tab_change", initialDelay: 8)
@@ -399,7 +402,8 @@ struct RootView: View {
     private func scheduleAutomaticBenchPause() {
         autoPauseTask?.cancel()
         autoPauseTask = nil
-        guard launchWarning == nil, labSettings.autoPauseEnabled else { return }
+        guard launchWarning == nil, labSettings.autoPauseEnabled,
+              webSyncSettings.caseAndLabEditor != nil else { return }
 
         let nextEventDate = nextAutomaticBenchTimerEventDate()
         let delaySeconds = max(1, nextEventDate.timeIntervalSinceNow)
@@ -437,7 +441,8 @@ struct RootView: View {
     }
 
     private func runAutomaticBenchPauseIfNeeded(referenceDate: Date = Date()) {
-        guard launchWarning == nil, labSettings.autoPauseEnabled else { return }
+        guard launchWarning == nil, labSettings.autoPauseEnabled,
+              let auditActor = webSyncSettings.caseAndLabEditor else { return }
         do {
             let rows = try modelContext.fetch(FetchDescriptor<LabWorkLog>())
             let actorName = labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName)
@@ -467,7 +472,8 @@ struct RootView: View {
                 LabWorkAuditService.log(
                     action: "timer-repaired",
                     row: entry.row,
-                    details: "Adjusted completed lab timer off-hours pause from \(previousLabel) min to \(repairedLabel) min"
+                    details: "Adjusted completed lab timer off-hours pause from \(previousLabel) min to \(repairedLabel) min",
+                    actor: auditActor
                 )
             }
             for entry in result.resumedEntries {
@@ -475,7 +481,8 @@ struct RootView: View {
                 LabWorkAuditService.log(
                     action: "auto-resumed",
                     row: entry.row,
-                    details: "Auto-resumed lab timer at \(resumeLabel)"
+                    details: "Auto-resumed lab timer at \(resumeLabel)",
+                    actor: auditActor
                 )
             }
             for entry in result.pausedEntries {
@@ -483,7 +490,8 @@ struct RootView: View {
                 LabWorkAuditService.log(
                     action: "auto-paused",
                     row: entry.row,
-                    details: "Auto-paused lab timer at \(cutoffLabel)"
+                    details: "Auto-paused lab timer at \(cutoffLabel)",
+                    actor: auditActor
                 )
             }
         } catch {

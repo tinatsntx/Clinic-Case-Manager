@@ -841,6 +841,14 @@ struct WebCDLSyncSettingsView: View {
         Task { @MainActor in
             do {
                 try await recoverAndSaveSettingsForSyncAction()
+                let auditActor = settings.caseAndLabEditor
+                if pending.choice != .leaveUnresolved && auditActor == nil {
+                    statusIsError = true
+                    statusMessage = SignedInIdentityStore.editingDeniedMessage
+                    isResolvingSyncConflict = false
+                    resolvingConflictResolution = nil
+                    return
+                }
                 statusMessage = "\(pending.choice.actionTitle) is being applied..."
                 let runner = WebCDLSyncManualActionRunner(
                     isEnabled: settings.syncFeatureEnabled,
@@ -857,6 +865,13 @@ struct WebCDLSyncSettingsView: View {
                     try await runner.resolveConflict(
                         pending.choice, stableId: pending.item.stableId, in: modelContext,
                         confirmedMissingCaseArchive: pending.confirmsMissingCaseArchive
+                    )
+                }
+                if let auditActor, auditActor.id != nil,
+                   result.outcome == .resolvedUsingIPhone || result.outcome == .resolvedUsingWeb {
+                    CDLCaseAuditService.log(
+                        caseID: pending.item.stableId, action: "sync-conflict-resolved",
+                        details: pending.choice.actionTitle, actor: auditActor
                     )
                 }
                 statusIsError = isConflictResolutionError(result)

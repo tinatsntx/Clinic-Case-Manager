@@ -333,6 +333,11 @@ struct LabView: View {
     }
 
     private func completeReminderStep(_ reminder: LabQueueAgingReminder) {
+        guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
+            activeQueueReminder = nil
+            handleQuickLogSaved(message: SignedInIdentityStore.editingDeniedMessage, isError: true)
+            return
+        }
         guard let row = labRows.first(where: { $0.id == reminder.rowID }) else {
             activeQueueReminder = nil
             handleQuickLogSaved(message: "That lab case is no longer in the queue.", isError: true)
@@ -376,7 +381,8 @@ struct LabView: View {
             LabWorkAuditService.log(
                 action: "step-completed",
                 row: row,
-                details: summary.isEmpty ? stepLabel : summary
+                details: summary.isEmpty ? stepLabel : summary,
+                actor: auditActor
             )
             SheetsService.shared.autoPostLabIfEnabled(row: row, exportEnabled: labSettings.labExportEnabled)
             queueReminderSnoozedUntil.removeValue(forKey: reminder.rowID)
@@ -411,6 +417,11 @@ struct LabView: View {
         to newStatus: LabWorkStatus,
         successMessage: String
     ) {
+        guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
+            activeQueueReminder = nil
+            handleQuickLogSaved(message: SignedInIdentityStore.editingDeniedMessage, isError: true)
+            return
+        }
         guard let row = labRows.first(where: { $0.id == reminder.rowID }) else {
             activeQueueReminder = nil
             handleQuickLogSaved(message: "That lab case is no longer in the queue.", isError: true)
@@ -445,7 +456,7 @@ struct LabView: View {
                 ImprovementInstrumentationService.recordLabTaskAction(.labTaskStarted)
             }
             let summary = LabWorkAuditService.changeSummary(from: before, to: row)
-            LabWorkAuditService.log(action: "status-changed", row: row, details: summary.isEmpty ? newStatus.displayName : summary)
+            LabWorkAuditService.log(action: "status-changed", row: row, details: summary.isEmpty ? newStatus.displayName : summary, actor: auditActor)
             SheetsService.shared.autoPostLabIfEnabled(row: row, exportEnabled: labSettings.labExportEnabled)
             queueReminderSnoozedUntil.removeValue(forKey: reminder.rowID)
             activeQueueReminder = nil
@@ -457,6 +468,10 @@ struct LabView: View {
     }
 
     private func pauseRunningBenchTimers() {
+        guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
+            handleQuickLogSaved(message: SignedInIdentityStore.editingDeniedMessage, isError: true)
+            return
+        }
         let rows = runningBenchRows
         guard !rows.isEmpty else {
             toastMessage = "No running lab timers to pause."
@@ -472,7 +487,7 @@ struct LabView: View {
         do {
             try modelContext.save()
             for row in rows {
-                LabWorkAuditService.log(action: "paused", row: row, details: "Paused lab timer")
+                LabWorkAuditService.log(action: "paused", row: row, details: "Paused lab timer", actor: auditActor)
             }
             handleQuickLogSaved(
                 message: "Paused \(rows.count) running lab timer\(rows.count == 1 ? "" : "s").",
@@ -834,6 +849,10 @@ private struct QuickLogSection: View {
     }
 
     private func saveQuickLog() {
+        guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
+            onSaved(SignedInIdentityStore.editingDeniedMessage, true)
+            return
+        }
         let trimmedDoctor = doctorName.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedPatient = patientDisplayKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedNote = instructionNote.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -899,9 +918,9 @@ private struct QuickLogSection: View {
 
         do {
             try modelContext.save()
-            LabWorkAuditService.log(action: "created", row: row, details: "Created lab quick log")
+            LabWorkAuditService.log(action: "created", row: row, details: "Created lab quick log", actor: auditActor)
             if let photoFilename {
-                LabWorkAuditService.log(action: "photo-attached", row: row, details: "Attached card photo \(photoFilename)")
+                LabWorkAuditService.log(action: "photo-attached", row: row, details: "Attached card photo \(photoFilename)", actor: auditActor)
             }
             SheetsService.shared.autoPostLabIfEnabled(row: row, exportEnabled: labSettings.labExportEnabled)
             resetAfterSave(keepDoctor: trimmedDoctor)
@@ -1284,6 +1303,10 @@ private struct QueueSection: View {
     }
 
     private func update(row: LabWorkLog, to newStatus: LabWorkStatus, successMessage: String) {
+        guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
+            onUpdated(SignedInIdentityStore.editingDeniedMessage, true)
+            return
+        }
         let before = LabWorkSnapshot(row: row)
         let settings = LabSettingsService.shared
         let actorName = settings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName)
@@ -1310,7 +1333,7 @@ private struct QueueSection: View {
                 ImprovementInstrumentationService.recordLabTaskAction(.labTaskStarted)
             }
             let summary = LabWorkAuditService.changeSummary(from: before, to: row)
-            LabWorkAuditService.log(action: "status-changed", row: row, details: summary.isEmpty ? newStatus.displayName : summary)
+            LabWorkAuditService.log(action: "status-changed", row: row, details: summary.isEmpty ? newStatus.displayName : summary, actor: auditActor)
             SheetsService.shared.autoPostLabIfEnabled(row: row, exportEnabled: LabSettingsService.shared.labExportEnabled)
             onUpdated(successMessage, false)
         } catch {
@@ -2298,6 +2321,10 @@ private struct LabWorkDetailView: View {
     }
 
     private func saveChanges(statusOverride: LabWorkStatus? = nil, successMessage: String? = nil) {
+        guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
+            onUpdated(SignedInIdentityStore.editingDeniedMessage, true)
+            return
+        }
         let trimmedDoctor = doctorName.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedPatient = patientDisplayKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedLinkedCDLCaseNumber = linkedCDLCaseNumber.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2363,17 +2390,17 @@ private struct LabWorkDetailView: View {
             try modelContext.save()
             if markPhotoForRemoval, let previousPhoto {
                 ImageStorageService.shared.delete(filename: previousPhoto)
-                LabWorkAuditService.log(action: "photo-removed", row: row, details: "Removed card photo")
+                LabWorkAuditService.log(action: "photo-removed", row: row, details: "Removed card photo", actor: auditActor)
             } else if let previousPhoto,
                       let replacementFilename,
                       previousPhoto != replacementFilename {
                 ImageStorageService.shared.delete(filename: previousPhoto)
-                LabWorkAuditService.log(action: "photo-attached", row: row, details: "Replaced card photo \(replacementFilename)")
+                LabWorkAuditService.log(action: "photo-attached", row: row, details: "Replaced card photo \(replacementFilename)", actor: auditActor)
             } else if let replacementFilename {
-                LabWorkAuditService.log(action: "photo-attached", row: row, details: "Attached card photo \(replacementFilename)")
+                LabWorkAuditService.log(action: "photo-attached", row: row, details: "Attached card photo \(replacementFilename)", actor: auditActor)
             }
             let summary = LabWorkAuditService.changeSummary(from: before, to: row)
-            LabWorkAuditService.log(action: "updated", row: row, details: summary.isEmpty ? "Updated lab work entry" : summary)
+            LabWorkAuditService.log(action: "updated", row: row, details: summary.isEmpty ? "Updated lab work entry" : summary, actor: auditActor)
             SheetsService.shared.autoPostLabIfEnabled(row: row, exportEnabled: labSettings.labExportEnabled)
             if row.panColorName != nil { panSelectionIsProtected = true }
             markPhotoForRemoval = false
@@ -2419,6 +2446,10 @@ private struct LabWorkDetailView: View {
     }
 
     private func toggleArchive() {
+        guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
+            onUpdated(SignedInIdentityStore.editingDeniedMessage, true)
+            return
+        }
         row.isArchived.toggle()
         row.updatedAt = .now
         do {
@@ -2426,7 +2457,8 @@ private struct LabWorkDetailView: View {
             LabWorkAuditService.log(
                 action: row.isArchived ? "archived" : "unarchived",
                 row: row,
-                details: row.isArchived ? "Archived lab work entry" : "Restored lab work entry"
+                details: row.isArchived ? "Archived lab work entry" : "Restored lab work entry",
+                actor: auditActor
             )
             refreshAuditEvents()
             onUpdated(row.isArchived ? "Lab work archived." : "Lab work restored.", false)
@@ -2437,6 +2469,10 @@ private struct LabWorkDetailView: View {
     }
 
     private func startTaskStep(_ taskKey: String) {
+        guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
+            onUpdated(SignedInIdentityStore.editingDeniedMessage, true)
+            return
+        }
         let before = LabWorkSnapshot(row: row)
         let actorName = labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName)
         let timestamp = Date()
@@ -2449,7 +2485,8 @@ private struct LabWorkDetailView: View {
             LabWorkAuditService.log(
                 action: "step-started",
                 row: row,
-                details: summary.isEmpty ? labSettings.displayName(forTaskKey: taskKey) : summary
+                details: summary.isEmpty ? labSettings.displayName(forTaskKey: taskKey) : summary,
+                actor: auditActor
             )
             refreshAuditEvents()
             AppHaptics.success()
@@ -2461,6 +2498,10 @@ private struct LabWorkDetailView: View {
     }
 
     private func completeTaskStep(_ taskKey: String) {
+        guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
+            onUpdated(SignedInIdentityStore.editingDeniedMessage, true)
+            return
+        }
         let before = LabWorkSnapshot(row: row)
         let actorName = labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName)
         let timestamp = Date()
@@ -2482,7 +2523,8 @@ private struct LabWorkDetailView: View {
             LabWorkAuditService.log(
                 action: "step-completed",
                 row: row,
-                details: summary.isEmpty ? labSettings.displayName(forTaskKey: taskKey) : summary
+                details: summary.isEmpty ? labSettings.displayName(forTaskKey: taskKey) : summary,
+                actor: auditActor
             )
             refreshAuditEvents()
             AppHaptics.success()
@@ -2497,6 +2539,10 @@ private struct LabWorkDetailView: View {
     }
 
     private func reopenTaskStep(_ taskKey: String) {
+        guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
+            onUpdated(SignedInIdentityStore.editingDeniedMessage, true)
+            return
+        }
         let before = LabWorkSnapshot(row: row)
         row.reopenTaskStep(taskKey)
 
@@ -2506,7 +2552,8 @@ private struct LabWorkDetailView: View {
             LabWorkAuditService.log(
                 action: "step-reopened",
                 row: row,
-                details: summary.isEmpty ? labSettings.displayName(forTaskKey: taskKey) : summary
+                details: summary.isEmpty ? labSettings.displayName(forTaskKey: taskKey) : summary,
+                actor: auditActor
             )
             refreshAuditEvents()
             AppHaptics.success()
@@ -2517,6 +2564,10 @@ private struct LabWorkDetailView: View {
     }
 
     private func pauseCaseAfterStep() {
+        guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
+            onUpdated(SignedInIdentityStore.editingDeniedMessage, true)
+            return
+        }
         let before = LabWorkSnapshot(row: row)
         let actorName = labSettings.resolvedTechnicianName(fallback: CDLCaseAuditService.actorName)
         row.updateStatus(.onHold, actorName: actorName, timestamp: Date())
@@ -2527,7 +2578,8 @@ private struct LabWorkDetailView: View {
             LabWorkAuditService.log(
                 action: "step-idle",
                 row: row,
-                details: summary.isEmpty ? "Paused after completed service step" : summary
+                details: summary.isEmpty ? "Paused after completed service step" : summary,
+                actor: auditActor
             )
             refreshAuditEvents()
             selectedStatus = row.status

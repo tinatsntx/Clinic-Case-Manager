@@ -366,6 +366,10 @@ struct CDLWalkoverBatchSheet: View {
     }
 
     private func saveBatch() {
+        guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
+            saveAlertMessage = SignedInIdentityStore.editingDeniedMessage
+            return
+        }
         do {
             let result = try CDLWalkoverBatchService.applyBatch(
                 batchCode: batchCode,
@@ -374,7 +378,8 @@ struct CDLWalkoverBatchSheet: View {
                 handoffAt: handoffAt,
                 note: note,
                 proofImage: proofImage,
-                in: modelContext
+                in: modelContext,
+                operations: .live(auditActor: auditActor)
             )
             onSaved(result.batchCode, result.caseCount)
             dismiss()

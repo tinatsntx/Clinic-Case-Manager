@@ -4,6 +4,112 @@ import XCTest
 
 @MainActor
 final class WebCDLSyncConnectionSettingsTests: XCTestCase {
+    func testVerifiedPersonIsRecordedInCaseAndLabHistorySeparatelyFromTechnician() async throws {
+        let now = Date(timeIntervalSince1970: 1_000)
+        let session = WebCDLSyncOIDCTokenSession(
+            accessToken: "synthetic-access", refreshToken: nil,
+            expiresAt: now.addingTimeInterval(3_600), tokenType: "Bearer", scope: nil
+        )
+        let settings = WebCDLSyncConnectionSettings(
+            defaults: makeDefaults(),
+            tokenStore: MemoryWebCDLSyncTokenStore(),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(initialSession: session),
+            syncHTTPClient: MemoryWebCDLSyncHTTPClient(
+                responses: [
+                    (200, """
+                    {"id":"sample-staff","role":"operator","email":"staff@example.invalid","displayName":" Sample Staff ","authMode":"oidc"}
+                    """),
+                    (200, """
+                    {"id":"sample-staff","role":"operator","email":"staff@example.invalid","authMode":"oidc"}
+                    """),
+                    (401, "{}")
+                ]
+            ),
+            now: { now },
+            syncFeatureEnabled: true
+        )
+        settings.accountIdentifier = "sample-staff"
+        XCTAssertNil(settings.caseAndLabEditor)
+        await settings.refreshArchiveRole()
+        let editor = try XCTUnwrap(settings.caseAndLabEditor)
+        XCTAssertEqual(editor, CaseLabAuditActor(id: "sample-staff", name: "Sample Staff"))
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fictionalCaseID = UUID()
+        CDLCaseAuditService.log(
+            caseID: fictionalCaseID, action: "received", details: "Fictional case received",
+            actor: editor, in: directory
+        )
+        let row = LabWorkLog(
+            doctorName: "Sample Doctor", patientDisplayKey: "FICTIONAL, A0001",
+            taskTypeKeys: ["customTray"], createdByTech: "Bench Technician"
+        )
+        row.updateStatus(.completed, actorName: "Bench Technician", timestamp: now)
+        LabWorkAuditService.log(
+            workID: row.id, action: "completed", details: "Fictional lab work completed",
+            actor: editor, in: directory
+        )
+
+        let caseEvent = try XCTUnwrap(CDLCaseAuditService.backupEvents(in: directory).first)
+        let labEvent = try XCTUnwrap(LabWorkAuditService.backupEvents(in: directory).first)
+        XCTAssertEqual(caseEvent.caseID, fictionalCaseID)
+        XCTAssertEqual(caseEvent.actorID, "sample-staff")
+        XCTAssertEqual(caseEvent.actor, "Sample Staff")
+        XCTAssertEqual(labEvent.workID, row.id)
+        XCTAssertEqual(labEvent.actorID, "sample-staff")
+        XCTAssertEqual(labEvent.actor, "Sample Staff")
+        XCTAssertEqual(row.createdByTech, "Bench Technician")
+        XCTAssertEqual(row.completedByTech, "Bench Technician")
+
+        await settings.refreshArchiveRole(force: true)
+        XCTAssertEqual(settings.caseAndLabEditor?.name, "staff@example.invalid")
+        await settings.refreshArchiveRole(force: true)
+        XCTAssertNil(settings.caseAndLabEditor)
+        XCTAssertEqual(settings.caseAndLabEditingDeniedMessage, SignedInIdentityStore.editingDeniedMessage)
+    }
+
+    func testSavedConnectionRefusesEditsWithoutSessionWhileLocalOnlyKeepsFreeText() {
+        let defaults = makeDefaults()
+        let local = WebCDLSyncConnectionSettings(
+            defaults: defaults, tokenStore: MemoryWebCDLSyncTokenStore(),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(), syncFeatureEnabled: true
+        )
+        XCTAssertFalse(local.requiresSignInForCaseAndLabEditing)
+        XCTAssertEqual(local.caseAndLabEditor, CaseLabAuditActor(id: nil, name: CDLCaseAuditService.actorName))
+        XCTAssertNil(local.caseAndLabEditingDeniedMessage)
+
+        defaults.set("sample-staff", forKey: WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey)
+        let connected = WebCDLSyncConnectionSettings(
+            defaults: defaults, tokenStore: MemoryWebCDLSyncTokenStore(),
+            oidcSessionStore: MemoryWebCDLSyncOIDCSessionStore(), syncFeatureEnabled: true
+        )
+        XCTAssertTrue(connected.requiresSignInForCaseAndLabEditing)
+        XCTAssertNil(connected.caseAndLabEditor)
+        XCTAssertEqual(connected.caseAndLabEditingDeniedMessage, SignedInIdentityStore.editingDeniedMessage)
+    }
+
+    func testLegacyCaseAndLabEventsDecodeWithoutActorIDs() throws {
+        let recordID = UUID()
+        let eventID = UUID()
+        func legacyEvent(recordKey: String) -> Data {
+            Data("""
+                {"id":"\(eventID)","\(recordKey)":"\(recordID)","timestamp":0,"actor":"Sample Initials","action":"saved","details":"Legacy event"}
+                """.utf8)
+        }
+
+        let decoder = JSONDecoder()
+        let caseEvent = try decoder.decode(CDLCaseAuditEvent.self, from: legacyEvent(recordKey: "caseID"))
+        let labEvent = try decoder.decode(LabWorkAuditEvent.self, from: legacyEvent(recordKey: "workID"))
+        XCTAssertEqual(caseEvent.caseID, recordID)
+        XCTAssertEqual(labEvent.workID, recordID)
+        XCTAssertEqual(caseEvent.actor, "Sample Initials")
+        XCTAssertEqual(labEvent.actor, "Sample Initials")
+        XCTAssertNil(caseEvent.actorID)
+        XCTAssertNil(labEvent.actorID)
+    }
+
     @MainActor
     func testCaseDeletionRequiresVerifiedAdminForConnectedPhonesEvenWhilePaused() async {
         for role in ["admin", "operator", "viewer", "unknown"] {

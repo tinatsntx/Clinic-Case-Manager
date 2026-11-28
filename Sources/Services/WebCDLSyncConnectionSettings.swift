@@ -129,7 +129,9 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     @Published var completeSnapshotSyncApproved: Bool
     @Published var deviceRecordPushEnabled: Bool
     @Published private(set) var tokenStorageMessage: String?
-    @Published private var verifiedArchiveRole: (scope: ArchiveRoleScope, role: String, expiresAt: Date)?
+    @Published private var verifiedArchiveRole: (
+        scope: ArchiveRoleScope, role: String?, identity: SignedInIdentityStore?, expiresAt: Date
+    )?
     private var archiveRoleRefreshAfter: Date?
     private var archiveRoleCredentialGeneration = UUID()
     private var isAdoptingRotatedToken = false
@@ -246,6 +248,38 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         return ArchiveRoleScope(backendURL: backendURL, accountIdentifier: account)
     }
 
+    var requiresSignInForCaseAndLabEditing: Bool {
+        guard syncFeatureEnabled else { return false }
+        let savedAccount = defaults.string(forKey: Self.accountIdentifierDefaultsKey) ?? ""
+        return hasStoredToken || completeSnapshotSyncApproved ||
+            !savedAccount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var signedInIdentity: CaseLabAuditActor? {
+        guard let verification = verifiedArchiveRole, verification.scope == archiveRoleScope,
+              let identity = verification.identity else { return nil }
+        if identity.usesOIDC {
+            // A brief network outage can expire the cached role while the verified
+            // person's session is still valid for local work.
+            guard let session = try? oidcSessionStore.loadSession(),
+                  session.usableAccessToken(now: now(), refreshLeeway: 0) == bearerToken else { return nil }
+        } else if verification.expiresAt <= now() {
+            return nil
+        }
+        return identity.actor
+    }
+
+    var caseAndLabEditor: CaseLabAuditActor? {
+        guard requiresSignInForCaseAndLabEditing else {
+            return CaseLabAuditActor(id: nil, name: CDLCaseAuditService.actorName)
+        }
+        return signedInIdentity
+    }
+
+    var caseAndLabEditingDeniedMessage: String? {
+        caseAndLabEditor == nil ? SignedInIdentityStore.editingDeniedMessage : nil
+    }
+
     var canDeleteCDLCase: Bool {
         guard syncFeatureEnabled, hasStoredToken || completeSnapshotSyncApproved else { return true }
         return currentArchiveRole == "admin"
@@ -282,15 +316,17 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
     @MainActor
     func refreshArchiveRole(force: Bool = false) async {
         guard let scope = archiveRoleScope, !Task.isCancelled else { return }
-        if let verifiedArchiveRole, verifiedArchiveRole.expiresAt <= now() {
-            self.verifiedArchiveRole = nil
+        if let verification = verifiedArchiveRole, verification.role != nil, verification.expiresAt <= now() {
+            verifiedArchiveRole?.role = nil
         }
         if !force, let archiveRoleRefreshAfter, archiveRoleRefreshAfter > now() { return }
         archiveRoleRefreshAfter = now().addingTimeInterval(Self.archiveRoleRetryInterval)
+        var attemptedCredential: (token: String, generation: UUID)?
         do {
             guard let token = try await validAccessTokenForSync(),
                   archiveRoleScope == scope, bearerToken == token, !Task.isCancelled else { return }
             let credentialGeneration = archiveRoleCredentialGeneration
+            attemptedCredential = (token, credentialGeneration)
             let client = try WebCDLSyncClient(
                 baseURLString: scope.backendURL,
                 httpClient: syncHTTPClient,
@@ -304,14 +340,22 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
                 verifiedArchiveRole = nil
                 return
             }
-            cacheArchiveRole(actor.role, for: scope)
+            cacheArchiveRole(actor, for: scope)
+        } catch let error as WebCDLSyncError where error == .unauthorized || error == .insufficientRole {
+            if let attemptedCredential, archiveRoleScope == scope,
+               archiveRoleCredentialGeneration == attemptedCredential.generation,
+               bearerToken == attemptedCredential.token, !Task.isCancelled {
+                verifiedArchiveRole = nil
+            }
         } catch {
             // Keep a recent verification until its deadline and retry on the next tick.
         }
     }
 
-    private func cacheArchiveRole(_ role: String, for scope: ArchiveRoleScope) {
-        verifiedArchiveRole = (scope, role, now().addingTimeInterval(Self.archiveRoleLifetime))
+    private func cacheArchiveRole(_ actor: WebCDLSyncAuthenticatedActor, for scope: ArchiveRoleScope) {
+        verifiedArchiveRole = (
+            scope, actor.role, SignedInIdentityStore(actor), now().addingTimeInterval(Self.archiveRoleLifetime)
+        )
         archiveRoleRefreshAfter = now().addingTimeInterval(Self.archiveRoleRefreshInterval)
     }
 
@@ -529,7 +573,7 @@ final class WebCDLSyncConnectionSettings: ObservableObject {
         accountIdentifier = actor.id.trimmingCharacters(in: .whitespacesAndNewlines)
         try saveSettings()
         if let verifiedScope = archiveRoleScope {
-            cacheArchiveRole(actor.role, for: verifiedScope)
+            cacheArchiveRole(actor, for: verifiedScope)
         }
         setCompleteSnapshotSyncApproved(true)
         resume()

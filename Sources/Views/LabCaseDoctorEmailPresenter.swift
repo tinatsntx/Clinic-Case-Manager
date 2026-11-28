@@ -39,6 +39,10 @@ final class LabCaseDoctorEmailPresenter: ObservableObject {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(50))
             guard row.status == .completed else { finish(); return }
+            if let message = WebCDLSyncConnectionSettings.shared.caseAndLabEditingDeniedMessage {
+                problem = Problem(message: message)
+                return
+            }
             guard MFMailComposeViewController.canSendMail() else {
                 problem = Problem(message: "Mail is not configured on this device.")
                 return
@@ -60,6 +64,11 @@ final class LabCaseDoctorEmailPresenter: ObservableObject {
     func mailFinished(_ result: MFMailComposeResult, error: Error?, composer item: Composer, context: ModelContext) {
         switch result {
         case .sent:
+            guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
+                pendingProblem = Problem(message: "Mail was sent. " + SignedInIdentityStore.editingDeniedMessage)
+                composer = nil
+                return
+            }
             // If another screen reopened the row during composition, this email
             // cannot mark a later completion as notified.
             if item.row.status == .completed, item.row.completedAt == item.completionAt {
@@ -68,7 +77,7 @@ final class LabCaseDoctorEmailPresenter: ObservableObject {
                 LabCaseDoctorEmailService.markNotified(item.row, recipients: recipients)
                 do {
                     try context.save()
-                    LabWorkAuditService.log(action: "doctor-emailed", row: item.row, details: recipients.joined(separator: ", "))
+                    LabWorkAuditService.log(action: "doctor-emailed", row: item.row, details: recipients.joined(separator: ", "), actor: auditActor)
                     onSent?()
                     AppHaptics.success()
                 } catch {

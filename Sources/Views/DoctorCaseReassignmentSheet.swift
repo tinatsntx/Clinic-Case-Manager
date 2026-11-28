@@ -436,6 +436,10 @@ struct DoctorCaseReassignmentSheet: View {
     }
 
     private func performReassignment() {
+        guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
+            presentedError = DoctorCaseReassignmentSheetError(message: SignedInIdentityStore.editingDeniedMessage)
+            return
+        }
         guard canReviewAssignment else {
             presentedError = DoctorCaseReassignmentSheetError(
                 message: "Choose a target doctor for every active case before continuing."
@@ -481,7 +485,13 @@ struct DoctorCaseReassignmentSheet: View {
             result = try DoctorCaseReassignmentService.reassign(
                 sourceDoctorName: sourceDoctorName,
                 plan: plan,
-                in: modelContext
+                in: modelContext,
+                auditLogger: { row, oldDoctor, newDoctor in
+                    CDLCaseAuditService.log(
+                        action: "case-reassigned", row: row,
+                        details: "\(oldDoctor) -> \(newDoctor)", actor: auditActor
+                    )
+                }
             )
             AppHaptics.success()
         } catch {

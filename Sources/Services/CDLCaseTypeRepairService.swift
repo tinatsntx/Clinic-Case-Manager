@@ -12,7 +12,10 @@ struct CDLCaseTypeRepairSummary: Equatable {
 }
 
 enum CDLCaseTypeRepairService {
-    static func repairInvalidCaseTypes(in rows: [CDLCaseLog]) -> CDLCaseTypeRepairSummary {
+    static func repairInvalidCaseTypes(
+        in rows: [CDLCaseLog],
+        didChange: (CDLCaseLog) -> Void = { _ in }
+    ) -> CDLCaseTypeRepairSummary {
         var checkedRows = 0
         var repairedRows = 0
         var flaggedRows = 0
@@ -34,6 +37,7 @@ enum CDLCaseTypeRepairService {
                     row.needsReview = true
                     row.updatedAt = Date()
                     flaggedRows += 1
+                    didChange(row)
                 }
                 continue
             }
@@ -45,6 +49,7 @@ enum CDLCaseTypeRepairService {
             CDLCaseQualityService.applyReviewFlag(to: row)
             row.updatedAt = Date()
             repairedRows += 1
+            didChange(row)
         }
 
         return CDLCaseTypeRepairSummary(
@@ -55,12 +60,20 @@ enum CDLCaseTypeRepairService {
     }
 
     @MainActor
-    static func repairInvalidCaseTypesUsingStoredEvidence(in rows: [CDLCaseLog]) async -> CDLCaseTypeRepairSummary {
-        var summary = repairInvalidCaseTypes(in: rows)
+    static func repairInvalidCaseTypesUsingStoredEvidence(
+        in rows: [CDLCaseLog],
+        canEdit: () -> Bool = { true },
+        didChange: (CDLCaseLog) -> Void = { _ in }
+    ) async -> CDLCaseTypeRepairSummary {
+        guard canEdit() else { return CDLCaseTypeRepairSummary(checkedRows: 0, repairedRows: 0, flaggedRows: 0) }
+        var summary = repairInvalidCaseTypes(in: rows, didChange: didChange)
         let remainingRows = rows.filter { CDLCaseClassificationService.normalizedCaseType($0.caseType) == nil }
 
         for row in remainingRows {
-            guard let parsed = await parsedStoredCasePhotos(for: row) else { continue }
+            guard canEdit() else { break }
+            let parsed = await parsedStoredCasePhotos(for: row)
+            guard canEdit() else { break }
+            guard let parsed, CDLCaseClassificationService.normalizedCaseType(row.caseType) == nil else { continue }
             let parsedProduct = CDLCaseClassificationService.normalizedProduct(parsed.product)
             let currentProduct = CDLCaseClassificationService.normalizedProduct(row.product)
             let repairedCaseType =
@@ -75,6 +88,7 @@ enum CDLCaseTypeRepairService {
             }
             CDLCaseQualityService.applyReviewFlag(to: row)
             row.updatedAt = Date()
+            didChange(row)
             summary = CDLCaseTypeRepairSummary(
                 checkedRows: summary.checkedRows,
                 repairedRows: summary.repairedRows + 1,

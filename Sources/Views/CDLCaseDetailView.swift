@@ -104,7 +104,7 @@ struct CDLCaseDetailView: View {
             ToolbarItem(placement: .navigationBarLeading) {
                 if syncSettings.canDeleteCDLCase {
                     Button(role: .destructive) {
-                        if let message = syncSettings.caseDeletionDeniedMessage {
+                        if let message = syncSettings.caseAndLabEditingDeniedMessage ?? syncSettings.caseDeletionDeniedMessage {
                             deleteAlertMessage = message
                         } else {
                             showDeleteConfirm = true
@@ -116,15 +116,19 @@ struct CDLCaseDetailView: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
+                    guard let auditActor = syncSettings.caseAndLabEditor else {
+                        persistErrorMessage = SignedInIdentityStore.editingDeniedMessage
+                        return
+                    }
                     guard let (row, before) = saveCaseEdits() else { return }
                     CDLCaseWorkflowService.recordPersistedStatusChange(from: before.status, to: row.status)
                     WebCDLSyncChangeTracker.recordUpsert(row: row)
                     let summary = CDLCaseAuditService.changeSummary(from: before, to: row)
                     if summary.isEmpty {
-                        CDLCaseAuditService.log(action: "saved", row: row, details: "Saved case with no field changes")
+                        CDLCaseAuditService.log(action: "saved", row: row, details: "Saved case with no field changes", actor: auditActor)
                         showSaveToast("Saved")
                     } else {
-                        CDLCaseAuditService.log(action: "updated", row: row, details: summary)
+                        CDLCaseAuditService.log(action: "updated", row: row, details: summary, actor: auditActor)
                         showSaveToast("Saved changes")
                     }
                     refreshAuditEvents()
@@ -143,15 +147,21 @@ struct CDLCaseDetailView: View {
         }
         .confirmationDialog("Delete this case?", isPresented: $showDeleteConfirm) {
             Button("Delete Case", role: .destructive) {
+                guard let auditActor = syncSettings.caseAndLabEditor else {
+                    deleteAlertMessage = SignedInIdentityStore.editingDeniedMessage
+                    return
+                }
                 if let message = syncSettings.caseDeletionDeniedMessage {
                     deleteAlertMessage = message
                     return
                 }
                 let stableId = row.id
                 let photoFiles = CasePhotoFileCleanupService.photoFilenames(of: row)
-                CDLCaseAuditService.log(action: "deleted", row: row, details: "Deleted case from detail screen")
                 modelContext.delete(row)
                 if persistContext("Failed to delete case") {
+                    CDLCaseAuditService.log(
+                        caseID: stableId, action: "deleted", details: "Deleted case from detail screen", actor: auditActor
+                    )
                     WebCDLSyncChangeTracker.recordArchive(stableId: stableId)
                     CasePhotoFileCleanupService.deleteFilesNoLongerReferenced(photoFiles, in: modelContext)
                     dismiss()
@@ -415,6 +425,10 @@ struct CDLCaseDetailView: View {
     private func markReceived(
         rowID: UUID, displayedPatientID: String, displayedCaseNumber: String?, disposition: CDLReceiveDisposition
     ) {
+        guard let auditActor = syncSettings.caseAndLabEditor else {
+            persistErrorMessage = SignedInIdentityStore.editingDeniedMessage
+            return
+        }
         guard !hasDraftEdits else { return }
         do {
             let receipt = try CDLCaseReceiveService.receiveFromDetail(
@@ -429,7 +443,8 @@ struct CDLCaseDetailView: View {
             let summary = CDLCaseAuditService.changeSummary(from: before, to: received)
             CDLCaseAuditService.log(
                 action: "received", row: received,
-                details: summary.isEmpty ? disposition.auditSummary : summary
+                details: summary.isEmpty ? disposition.auditSummary : summary,
+                actor: auditActor
             )
             refreshAuditEvents()
             SheetsService.shared.autoPostIfEnabled(row: received)
@@ -733,6 +748,10 @@ struct CDLCaseDetailView: View {
     }
 
     private func addImageAttachment(_ image: UIImage) {
+        guard let auditActor = syncSettings.caseAndLabEditor else {
+            photoErrorMessage = SignedInIdentityStore.editingDeniedMessage
+            return
+        }
         guard let filename = ImageStorageService.shared.save(image: image, for: row.id) else {
             photoErrorMessage = "Image could not be stored. Please try another photo."
             return
@@ -740,7 +759,7 @@ struct CDLCaseDetailView: View {
         do {
             let saved = try savePhotoChange(.add(filename))
             savedCase = saved
-            CDLCaseAuditService.log(action: "attachment", row: saved.row, details: "Added case photo \(filename)")
+            CDLCaseAuditService.log(action: "attachment", row: saved.row, details: "Added case photo \(filename)", actor: auditActor)
             refreshAuditEvents()
         } catch {
             ImageStorageService.shared.delete(filename: filename)
@@ -773,11 +792,15 @@ struct CDLCaseDetailView: View {
     }
 
     private func deletePhotoAttachment(filename: String) {
+        guard let auditActor = syncSettings.caseAndLabEditor else {
+            photoErrorMessage = SignedInIdentityStore.editingDeniedMessage
+            return
+        }
         do {
             let saved = try savePhotoChange(.remove(filename))
             savedCase = saved
             CasePhotoFileCleanupService.deleteFilesNoLongerReferenced([filename], in: saved.context)
-            CDLCaseAuditService.log(action: "attachment-deleted", row: saved.row, details: "Deleted case photo \(filename)")
+            CDLCaseAuditService.log(action: "attachment-deleted", row: saved.row, details: "Deleted case photo \(filename)", actor: auditActor)
             refreshAuditEvents()
         } catch {
             photoErrorMessage = "Failed to delete photo attachment: \(error.localizedDescription)"

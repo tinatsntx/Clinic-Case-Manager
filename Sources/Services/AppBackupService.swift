@@ -142,18 +142,19 @@ enum AppBackupService {
         in context: ModelContext,
         operations: AppBackupRestoreOperations = .live,
         restoreLabSettings: Bool = true,
-        auditDirectory: URL = .documentsDirectory
+        auditDirectory: URL = .documentsDirectory,
+        auditActor: CaseLabAuditActor? = nil
     ) throws -> AppBackupSummary {
         let values = try fileURL.resourceValues(forKeys: [.isDirectoryKey])
         if values.isDirectory == true {
             return try restoreBackupPackage(
                 from: fileURL, in: context, operations: operations,
-                restoreLabSettings: restoreLabSettings, auditDirectory: auditDirectory
+                restoreLabSettings: restoreLabSettings, auditDirectory: auditDirectory, auditActor: auditActor
             )
         }
         return try restoreLegacyBackup(
             from: fileURL, in: context, operations: operations,
-            restoreLabSettings: restoreLabSettings, auditDirectory: auditDirectory
+            restoreLabSettings: restoreLabSettings, auditDirectory: auditDirectory, auditActor: auditActor
         )
     }
 
@@ -260,14 +261,15 @@ enum AppBackupService {
         in context: ModelContext,
         operations: AppBackupRestoreOperations,
         restoreLabSettings: Bool,
-        auditDirectory: URL
+        auditDirectory: URL,
+        auditActor: CaseLabAuditActor?
     ) throws -> AppBackupSummary {
         let data = try Data(contentsOf: fileURL)
         let payload = try decodedPayload(from: data)
         if supportedPackageVersions.contains(payload.schemaVersion), fileURL.lastPathComponent == metadataFilename {
             return try restoreBackupPackage(
                 from: fileURL.deletingLastPathComponent(), in: context, operations: operations,
-                restoreLabSettings: restoreLabSettings, auditDirectory: auditDirectory
+                restoreLabSettings: restoreLabSettings, auditDirectory: auditDirectory, auditActor: auditActor
             )
         }
         guard payload.schemaVersion == legacySchemaVersion else {
@@ -276,7 +278,10 @@ enum AppBackupService {
 
         let legacyImages = try validatedLegacyImages(payload.images ?? [])
 
-        return try replaceLocalData(with: payload, in: context, operations: operations, restoreLabSettings: restoreLabSettings) { filename in
+        return try replaceLocalData(
+            with: payload, in: context, operations: operations, restoreLabSettings: restoreLabSettings,
+            auditDirectory: auditDirectory, auditActor: auditActor
+        ) { filename in
             legacyImages[filename]
         }
     }
@@ -296,7 +301,8 @@ enum AppBackupService {
         in context: ModelContext,
         operations: AppBackupRestoreOperations,
         restoreLabSettings: Bool,
-        auditDirectory: URL
+        auditDirectory: URL,
+        auditActor: CaseLabAuditActor?
     ) throws -> AppBackupSummary {
         let metadataURL = packageURL.appendingPathComponent(metadataFilename, isDirectory: false)
         guard FileManager.default.fileExists(atPath: metadataURL.path) else {
@@ -310,7 +316,8 @@ enum AppBackupService {
 
         let imagesDirectory = packageURL.appendingPathComponent(imagesDirectoryName, isDirectory: true)
         let summary = try replaceLocalData(
-            with: payload, in: context, operations: operations, restoreLabSettings: restoreLabSettings
+            with: payload, in: context, operations: operations, restoreLabSettings: restoreLabSettings,
+            auditDirectory: auditDirectory, auditActor: auditActor
         ) { filename in
             let imageURL = imagesDirectory.appendingPathComponent(filename, isDirectory: false)
             return try? Data(contentsOf: imageURL)
@@ -334,6 +341,8 @@ enum AppBackupService {
         in context: ModelContext,
         operations: AppBackupRestoreOperations,
         restoreLabSettings: Bool,
+        auditDirectory: URL,
+        auditActor: CaseLabAuditActor?,
         imageDataProvider: (String) -> Data?
     ) throws -> AppBackupSummary {
         // Rollback must never discard unrelated edits, and autosave must not
@@ -345,6 +354,8 @@ enum AppBackupService {
 
         let existingCDLCases = try context.fetch(FetchDescriptor<CDLCaseLog>())
         let existingLabRows = try context.fetch(FetchDescriptor<LabWorkLog>())
+        let replacedCaseIDs = existingCDLCases.map(\.id)
+        let replacedLabIDs = existingLabRows.map(\.id)
         let existingImages = Set(
             existingCDLCases.flatMap { ($0.attachments ?? []) + ($0.handoffProofAttachments ?? []) }
             + existingLabRows.compactMap(\.cardPhotoRelativePath)
@@ -393,6 +404,19 @@ enum AppBackupService {
             } catch {
                 context.rollback()
                 throw error
+            }
+
+            if let auditActor, auditActor.id != nil {
+                let restoredCaseIDs = Set(payload.cdlCases.map(\.id))
+                let restoredLabIDs = Set((payload.labWorkLogs ?? []).map(\.id))
+                CDLCaseAuditService.log(
+                    caseIDs: restoredCaseIDs.union(replacedCaseIDs), action: "backup-restored",
+                    details: "Replaced local case data from backup", actor: auditActor, in: auditDirectory
+                )
+                LabWorkAuditService.log(
+                    workIDs: restoredLabIDs.union(replacedLabIDs), action: "backup-restored",
+                    details: "Replaced local lab data from backup", actor: auditActor, in: auditDirectory
+                )
             }
 
             // Only a successful durable save makes the originals obsolete.

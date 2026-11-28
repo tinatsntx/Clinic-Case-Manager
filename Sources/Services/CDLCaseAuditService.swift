@@ -5,14 +5,16 @@ struct CDLCaseAuditEvent: Codable, Identifiable {
     let caseID: UUID
     @BackupAuditTimestamp private(set) var timestamp: Date
     let actor: String
+    let actorID: String?
     let action: String
     let details: String
 
-    init(caseID: UUID, actor: String, action: String, details: String, timestamp: Date = .now) {
+    init(caseID: UUID, actor: String, actorID: String? = nil, action: String, details: String, timestamp: Date = .now) {
         self.id = UUID()
         self.caseID = caseID
         self._timestamp = BackupAuditTimestamp(wrappedValue: timestamp)
         self.actor = actor
+        self.actorID = actorID
         self.action = action
         self.details = details
     }
@@ -106,24 +108,39 @@ enum CDLCaseAuditService {
         }
     }
 
-    static func log(action: String, row: CDLCaseLog, details: String) {
-        log(caseID: row.id, action: action, details: details)
+    static func log(action: String, row: CDLCaseLog, details: String, actor: CaseLabAuditActor? = nil) {
+        log(caseID: row.id, action: action, details: details, actor: actor)
     }
 
-    static func log(caseID: UUID, action: String, details: String) {
+    static func log(
+        caseID: UUID,
+        action: String,
+        details: String,
+        actor: CaseLabAuditActor? = nil,
+        in directory: URL = .documentsDirectory
+    ) {
+        log(caseIDs: [caseID], action: action, details: details, actor: actor, in: directory)
+    }
+
+    static func log(
+        caseIDs: Set<UUID>,
+        action: String,
+        details: String,
+        actor: CaseLabAuditActor?,
+        in directory: URL = .documentsDirectory
+    ) {
         let trimmedDetails = details.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedDetails.isEmpty else { return }
+        guard !caseIDs.isEmpty, !trimmedDetails.isEmpty,
+              let actor = actor ?? WebCDLSyncConnectionSettings.shared.caseAndLabEditor else { return }
         queue.sync {
-            guard var items = try? readEvents(in: .documentsDirectory, quarantineUnreadable: true) else { return }
-            items.append(
+            guard var items = try? readEvents(in: directory, quarantineUnreadable: true) else { return }
+            items += caseIDs.map {
                 CDLCaseAuditEvent(
-                    caseID: caseID,
-                    actor: actorName,
-                    action: action,
-                    details: trimmedDetails
+                    caseID: $0, actor: actor.name, actorID: actor.id,
+                    action: action, details: trimmedDetails
                 )
-            )
-            saveEvents(items)
+            }
+            try? writeEvents(items, in: directory)
         }
     }
 
@@ -232,7 +249,4 @@ enum CDLCaseAuditService {
         (try? readEvents(in: .documentsDirectory)) ?? []
     }
 
-    private static func saveEvents(_ events: [CDLCaseAuditEvent]) {
-        try? writeEvents(events, in: .documentsDirectory)
-    }
 }

@@ -66,11 +66,35 @@ export function readClinicSettingsCache(baseUrl: string): ClinicSettings | null 
   }
 }
 
-export function cacheClinicSettings(baseUrl: string, settings: ClinicSettings | null): void {
-  try {
-    const key = cacheKey(baseUrl);
+export function mergeClinicSettings(current: ClinicSettings, incoming: Partial<ClinicSettings>): ClinicSettings {
+  function latest<S extends ClinicSettingsSection>(section: S): ClinicSettings[S] {
+    const entry = incoming[section];
+    return entry && entry.version >= current[section].version ? entry : current[section];
+  }
+  return { turnaround_rules: latest("turnaround_rules"), labs: latest("labs"), pan_colors: latest("pan_colors") };
+}
+
+export async function cacheClinicSettings(
+  baseUrl: string,
+  update: ClinicSettings | ClinicSetting | null,
+  ownsScope: () => boolean
+): Promise<void> {
+  const key = cacheKey(baseUrl);
+  const write = () => {
+    if (!ownsScope()) return;
+    if (!update) {
+      window.localStorage.removeItem(key);
+      return;
+    }
+    const previous = readClinicSettingsCache(baseUrl);
+    const settings = "section" in update
+      ? previous && mergeClinicSettings(previous, { [update.section]: update })
+      : previous ? mergeClinicSettings(previous, update) : update;
     if (settings) window.localStorage.setItem(key, JSON.stringify({ sections: Object.values(settings) }));
-    else window.localStorage.removeItem(key);
+  };
+  try {
+    if (navigator.locks) await navigator.locks.request(key, write);
+    else write();
   } catch {
     // The server response remains usable for this desk session.
   }

@@ -59,4 +59,38 @@ describe("clinic desk idle lock", () => {
       stop();
     }
   });
+
+  it("extends the deadline for wheel activity", () => {
+    vi.useFakeTimers();
+    const onLock = vi.fn();
+    const stop = watchIdleLock("fictional-scope", Date.now(), 600_000, onLock);
+    try {
+      vi.advanceTimersByTime(300_000);
+      window.dispatchEvent(new WheelEvent("wheel"));
+      vi.advanceTimersByTime(599_999);
+      expect(onLock).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(onLock).toHaveBeenCalledOnce();
+    } finally {
+      stop();
+    }
+  });
+
+  it("does not refresh shared activity when a legacy session returns to the desk", () => {
+    vi.useFakeTimers();
+    const key = "ccm.auth.idle:fictional-scope";
+    const prior = JSON.stringify({ activityAt: Date.now() - 500_000, lockedAt: 0 });
+    localStorage.setItem(key, prior);
+    const onLock = vi.fn();
+    const stop = watchIdleLock("fictional-scope", undefined, 600_000, onLock, true);
+    try {
+      window.dispatchEvent(new Event("pageshow"));
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(localStorage.getItem(key)).toBe(prior);
+      vi.advanceTimersByTime(100_000);
+      expect(onLock).toHaveBeenCalledOnce();
+    } finally {
+      stop();
+    }
+  });
 });

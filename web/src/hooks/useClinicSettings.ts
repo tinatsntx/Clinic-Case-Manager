@@ -3,6 +3,7 @@ import { ApiError, type ApiClient } from "../api/client";
 import { webConfig } from "../config";
 import {
   cacheClinicSettings,
+  mergeClinicSettings,
   readClinicSettingsCache,
   type ClinicSetting,
   type ClinicSettingInput,
@@ -27,18 +28,21 @@ export function useClinicSettings(api: ApiClient, canManage: () => boolean, owns
     try {
       const settings = await api.listClinicSettings();
       if (!isCurrent()) return;
+      void cacheClinicSettings(webConfig.apiBaseUrl, settings, ownsScope);
       if (!settings) setState({ source: "local", settings: null });
       else setState({ source: "server", settings });
     } catch (error) {
       if (!isCurrent()) return;
       if (error instanceof ApiError && error.status === 404) {
+        void cacheClinicSettings(webConfig.apiBaseUrl, null, ownsScope);
         setState({ source: "local", settings: null });
         return;
       }
       const mayUseCache = !(error instanceof ApiError) || error.status >= 500;
       const cached = mayUseCache ? readClinicSettingsCache(webConfig.apiBaseUrl) : null;
       setState((current) => {
-        const settings = (mayUseCache ? current.settings : null) ?? cached;
+        const previous = mayUseCache ? current.settings : null;
+        const settings = previous && cached ? mergeClinicSettings(previous, cached) : previous ?? cached;
         return settings ? { source: "offline", settings } : { source: "unavailable", settings: null };
       });
     }
@@ -54,16 +58,10 @@ export function useClinicSettings(api: ApiClient, canManage: () => boolean, owns
     };
   }, [refresh]);
 
-  useEffect(() => {
-    if (!ownsScope() || !api.listClinicSettings) return;
-    if (state.source === "server" || state.source === "local") {
-      cacheClinicSettings(webConfig.apiBaseUrl, state.settings);
-    }
-  }, [api, ownsScope, state]);
-
   const acceptSection = (entry: ClinicSetting) => {
     if (!ownsScope()) throw new Error("The clinic session changed.");
     latestRead.current += 1;
+    void cacheClinicSettings(webConfig.apiBaseUrl, entry, ownsScope);
     setState((current) => {
       if (!current.settings || current.settings[entry.section].version > entry.version) return current;
       return { ...current, settings: { ...current.settings, [entry.section]: entry } };

@@ -6,6 +6,7 @@ import { ClinicSessionOwnership, useMountedOwnership } from "./auth/clinicSessio
 import { confirmSignOut } from "./auth/confirmSignOut";
 import { defaultOidcHandlers, type OidcHandlers, type OidcLoginResult } from "./auth/oidc";
 import { watchIdleLock } from "./auth/idleLock";
+import { completeReauthentication, pendingReauthentication } from "./auth/reauthentication";
 import { isSessionExpired } from "./auth/sessionExpiry";
 import { Shell } from "./components/Shell";
 import { FailureMessage, staffFailure, supportDetailsFrom, type StaffFailure, type SupportDetails } from "./components/SupportReference";
@@ -477,7 +478,8 @@ function ClinicAppContent({
     return useLocalTurnaround ? localTurnaroundSettings : defaultCdlTurnaroundRuleSettings();
   }, [localTurnaroundSettings, serverTurnaround, useLocalTurnaround]);
   const serverLabs = clinicSettings.settings?.labs.value;
-  const labOptions = useMemo(() => serverLabs ? caseFormLabs(serverLabs) : undefined, [serverLabs]);
+  const labOptions = useMemo(() => serverLabs ? caseFormLabs(serverLabs) : useLocalTurnaround ? undefined : null,
+    [serverLabs, useLocalTurnaround]);
   const [outboxCount, setOutboxCount] = useState(0);
   const [queueLockUnavailable, setQueueLockUnavailable] = useState(false);
   const [legacyReviewCount, setLegacyReviewCount] = useState<number | null>(0);
@@ -2184,7 +2186,9 @@ function ClinicAccess({
     }
 
     retryVerification.current = checkSession;
-    void checkSession();
+    // The parent layout effect can revoke a restored session on its first idle check.
+    if (restoringSession) void Promise.resolve().then(checkSession);
+    else void checkSession();
     window.addEventListener("online", checkSession);
     const timer = window.setInterval(checkSession, SESSION_VERIFICATION_RETRY_MS);
     return () => {
@@ -2228,6 +2232,7 @@ function ClinicAccess({
     matchesPreviousIdentity?: boolean;
   } | null>) {
     if (!session || !locked || reauthenticating) return;
+    const reauthentication = authMode === "oidc" ? pendingReauthentication() : undefined;
     const attempt = ++signInAttempt.current;
     const owns = () => isMounted() && signInAttempt.current === attempt;
     setReauthenticating(true);
@@ -2250,6 +2255,7 @@ function ClinicAccess({
       if (lockReason === "deadline" && offlineRecoveryEligible.current && sameOidcIdentity) {
         if (window.location.pathname === "/auth/callback") window.history.replaceState({}, "", "/");
         login({ ...candidate, userId: session.userId, role: session.role, email: session.email }, true);
+        if (reauthentication) completeReauthentication(reauthentication);
         return;
       }
       const confirmed = await verifySession(candidate);
@@ -2258,6 +2264,7 @@ function ClinicAccess({
         setAuthError("Sign-in returned an expired session. Try again.");
         return;
       }
+      if (reauthentication) completeReauthentication(reauthentication);
       if (window.location.pathname === "/auth/callback") window.history.replaceState({}, "", "/");
       const differentOidcIdentity = authMode === "oidc" && Boolean(
         session.oidcIdentity || candidate.oidcIdentity || result?.matchesPreviousIdentity !== undefined
@@ -2303,10 +2310,13 @@ function ClinicAccess({
     const attempt = ++signInAttempt.current;
     try {
       setAuthError(null);
-      if (!signOutStatus) {
+      const freshLogin = locked || Boolean(pendingReauthentication());
+      if (freshLogin) {
+        window.sessionStorage.removeItem(AUTH_RETURN_PATH_KEY);
+      } else if (!signOutStatus) {
         window.sessionStorage.setItem(AUTH_RETURN_PATH_KEY, window.location.pathname + window.location.search);
       }
-      if (locked) await oidcHandlers.signIn({ prompt: "login" });
+      if (freshLogin) await oidcHandlers.signIn({ prompt: "login" });
       else await oidcHandlers.signIn();
     } catch {
       if (isMounted() && signInAttempt.current === attempt) {
@@ -2401,7 +2411,7 @@ function ClinicAccess({
               turnaroundSettings={cachedSettings
                 ? clinicTurnaroundSettings(cachedSettings.turnaround_rules.value)
                 : defaultCdlTurnaroundRuleSettings()}
-              labOptions={cachedSettings ? caseFormLabs(cachedSettings.labs.value) : undefined}
+              labOptions={cachedSettings ? caseFormLabs(cachedSettings.labs.value) : null}
               conflict={null}
               initialDraft={captureDraft ?? undefined}
               onDraftChange={setCaptureDraft}
@@ -2478,7 +2488,7 @@ const optionalSessionEndpoints = new Set<keyof ApiClient>([
 ]);
 
 function AppContent(props: AppContentProps) {
-  const { session, status, signedInAt, getSession, lockSession, signOut, updateSession } = useAuth();
+  const { session, status, signedInAt, restoredFromStorage, getSession, lockSession, signOut, updateSession } = useAuth();
   const [writesPaused, setWritesPaused] = useState(false);
   const writeStatusRevision = useRef(0);
   const reportWritesPaused = useCallback(() => {
@@ -2706,8 +2716,8 @@ function AppContent(props: AppContentProps) {
     return watchIdleLock(scopeKey, signedInAt, webConfig.idleLockMinutes * 60_000, () => {
       const current = getSession();
       if (current) loseActiveSession.current?.(current, "idle");
-    });
-  }, [getSession, scopeKey, signedInAt, trackDeskIdle]);
+    }, restoredFromStorage);
+  }, [getSession, restoredFromStorage, scopeKey, signedInAt, trackDeskIdle]);
 
   useEffect(() => {
     const handlePopState = () => setLocationVersion((value) => value + 1);
@@ -2803,15 +2813,18 @@ function OidcCallbackPage({
   onReturnToSignIn: (message: string) => void;
 }) {
   const [status, setStatus] = useState<"pending" | "failed" | "forwarded">("pending");
-  const completionPromise = useRef<Promise<Session | undefined> | null>(null);
+  const completionPromise = useRef<Promise<{
+    session: Session;
+    reauthentication: OidcLoginResult["reauthentication"];
+  } | undefined> | null>(null);
 
   useLayoutEffect(() => {
     let active = true;
     if (!completionPromise.current) {
       const callback = oidcHandlers.completeCallback?.() ?? oidcHandlers.completeSignIn();
-      completionPromise.current = callback.then((result) => {
+      completionPromise.current = callback.then(async (result) => {
         if (!result) return;
-        return verifySession({
+        const session = await verifySession({
           userId: result.userId,
           role: "viewer",
           authMode: "oidc",
@@ -2821,22 +2834,29 @@ function OidcCallbackPage({
           oidcIdentity: result.identity,
           backendVerified: false
         });
+        return { session, reauthentication: result.reauthentication };
       });
     }
 
     void completionPromise.current
-      .then((session) => {
+      .then((result) => {
         if (!active) {
           return;
         }
-        if (!session) {
+        if (!result) {
           setStatus("forwarded");
           return;
         }
-        const returnPath = window.sessionStorage.getItem(AUTH_RETURN_PATH_KEY) || "/";
+        const { session, reauthentication } = result;
+        if (isSessionExpired(session) || (!reauthentication && pendingReauthentication())) {
+          setStatus("failed");
+          return;
+        }
+        const returnPath = reauthentication ? "/" : window.sessionStorage.getItem(AUTH_RETURN_PATH_KEY) || "/";
         window.sessionStorage.removeItem(AUTH_RETURN_PATH_KEY);
         window.history.replaceState({}, "", returnPath);
         login(session);
+        if (reauthentication) completeReauthentication(reauthentication);
         window.dispatchEvent(new PopStateEvent("popstate"));
       })
       .catch(() => {

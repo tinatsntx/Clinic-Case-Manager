@@ -6,6 +6,8 @@ import App from "../App";
 import { ApiError, createApiClient, type ApiClient, type AuditPage } from "../api/client";
 import * as apiModule from "../api/client";
 import { defaultOidcHandlers, type OidcHandlers } from "../auth/oidc";
+import { AUTH_RETURN_PATH_KEY } from "../auth/AuthContext";
+import { pendingReauthentication } from "../auth/reauthentication";
 import { webConfig } from "../config";
 import { openOutbox } from "../offline/caseOutbox";
 import { caseDraftKey, openCaseDraftStore } from "../offline/caseDraftStore";
@@ -671,7 +673,7 @@ describe("Clinic Case Manager web app", () => {
         authOptions={{ authMode: "oidc", oidcHandlers }} />);
       await act(async () => { await vi.advanceTimersByTimeAsync(600_000); });
       fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-      expect(redirect).toHaveBeenCalledWith({ prompt: "login" });
+      expect(redirect).toHaveBeenCalledWith(expect.objectContaining({ prompt: "login" }));
     } finally {
       redirect.mockRestore();
     }
@@ -693,6 +695,76 @@ describe("Clinic Case Manager web app", () => {
     } finally {
       clearUser.mockRestore();
     }
+  });
+
+  it.each(["tab", "scope"])("requires interactive OIDC login after reload with the %s marker", async (marker) => {
+    vi.useFakeTimers();
+    const active: Session = { ...operatorSession, authMode: "oidc", accessToken: "fictional-old-token" };
+    const props = {
+      apiClient: makeApi({ me: vi.fn().mockResolvedValue({ id: active.userId, role: "operator", authMode: "oidc" }) }),
+      authOptions: { authMode: "oidc" as const }
+    };
+    const redirect = vi.spyOn(UserManager.prototype, "signinRedirect").mockResolvedValue();
+    const callback = vi.spyOn(UserManager.prototype, "signinRedirectCallback");
+    try {
+      window.history.replaceState({}, "", "/cases/new");
+      sessionStorage.setItem(AUTH_RETURN_PATH_KEY, "/cases/new");
+      const first = render(<App {...props} initialSession={active} />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(600_000); });
+      expect(sessionStorage.getItem(AUTH_RETURN_PATH_KEY)).toBeNull();
+      expect(pendingReauthentication()).toMatchObject({ tab: expect.any(String), scopes: expect.any(Object) });
+      first.unmount();
+      if (marker === "tab") localStorage.clear();
+      else sessionStorage.clear();
+
+      window.history.replaceState({}, "", "/cases/new");
+      const reloaded = render(<App {...props} />);
+      fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+      const request = redirect.mock.calls[0]?.[0];
+      expect(request).toMatchObject({ prompt: "login", state: { reauthentication: pendingReauthentication() } });
+      expect(sessionStorage.getItem(AUTH_RETURN_PATH_KEY)).toBeNull();
+      reloaded.unmount();
+
+      const expiresAt = Math.floor(Date.now() / 1000) + 1800;
+      const user = new User({ access_token: "fictional-new-token", token_type: "Bearer", expires_at: expiresAt,
+        profile: { sub: active.userId, iss: "https://synthetic.example.invalid", aud: "synthetic-web", exp: expiresAt, iat: expiresAt - 1800 }
+      });
+      callback.mockResolvedValue(user);
+      await openOidcCallback("si:r");
+      const unprompted = render(<App {...props} />);
+      await flushReact();
+      expect(screen.getByText("Sign-in callback could not be verified.")).toBeInTheDocument();
+      expect(pendingReauthentication()).toBeDefined();
+      unprompted.unmount();
+
+      callback.mockResolvedValue(new User({ ...user, userState: request?.state }));
+      sessionStorage.setItem(AUTH_RETURN_PATH_KEY, "/cases/new");
+      await openOidcCallback("si:r");
+      render(<App {...props} />);
+      await flushReact();
+      expect(screen.getByText("CDL Dashboard")).toBeInTheDocument();
+      expect(window.location.pathname).toBe("/");
+      expect(pendingReauthentication()).toBeUndefined();
+    } finally {
+      redirect.mockRestore();
+      callback.mockRestore();
+    }
+  });
+
+  it.each(["expired activity", "prior lock"])("starts a legacy restored session locked with %s", async (reason) => {
+    const now = Date.now();
+    const active: Session = { ...operatorSession, authMode: "oidc", accessToken: "fictional-old-token" };
+    const scope = outboxScopeKey(webConfig.apiBaseUrl, "oidc", active.userId);
+    const activityAt = reason === "prior lock" ? now - 1_000 : now - 610_000;
+    const lockedAt = reason === "prior lock" ? now - 2_000 : 0;
+    const key = `ccm.auth.idle:${scope}`;
+    localStorage.setItem(key, JSON.stringify({ activityAt, lockedAt }));
+    sessionStorage.setItem("clinic-case-manager-web-oidc-session", JSON.stringify(active));
+    const me = vi.fn();
+    render(<App apiClient={makeApi({ me })} authOptions={{ authMode: "oidc" }} />);
+    expect(screen.getByText("Locked after 10 minutes without activity. Sign in again to continue.")).toBeInTheDocument();
+    expect(me).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ activityAt });
   });
 
   describe("server clinic settings", () => {
@@ -751,6 +823,7 @@ describe("Clinic Case Manager web app", () => {
       window.history.replaceState({}, "", "/cases/new");
       const first = render(<App apiClient={settingsApi(operatorSession)} initialSession={operatorSession} />);
       const lab = await screen.findByRole("combobox", { name: "Lab" });
+      await waitFor(() => expect(lab).toBeEnabled());
       expect(within(lab).getAllByRole("option").map((option) => option.textContent)).toEqual(["CDL", "Fictional Lab"]);
       first.unmount();
 
@@ -762,6 +835,7 @@ describe("Clinic Case Manager web app", () => {
         listCases: vi.fn().mockResolvedValue([existing]), getCase: vi.fn().mockResolvedValue(existing), updateCase
       })} initialSession={operatorSession} />);
       const cachedLab = await screen.findByRole("combobox", { name: "Lab" });
+      await waitFor(() => expect(cachedLab).toBeEnabled());
       expect(within(cachedLab).getAllByRole("option").map((option) => option.textContent))
         .toEqual(["CDL", "Fictional Lab", "Fictional Legacy Lab"]);
       expect(cachedLab).toHaveValue("Fictional Legacy Lab");
@@ -777,7 +851,38 @@ describe("Clinic Case Manager web app", () => {
       window.history.replaceState({}, "", "/cases/new");
       render(<App apiClient={settingsApi(operatorSession)} initialSession={operatorSession} />);
       const lab = await screen.findByRole("combobox", { name: "Lab" });
+      await waitFor(() => expect(lab).toBeEnabled());
       expect(within(lab).getAllByRole("option").map((option) => option.textContent)).toEqual(["CDL"]);
+    });
+
+    it("keeps the lab picker disabled while loading and rejects an unlisted lab in a new-case draft", async () => {
+      vi.stubGlobal("indexedDB", makeFakeIndexedDB());
+      const scope = outboxScopeKey(webConfig.apiBaseUrl, "dev", operatorSession.userId);
+      await openCaseDraftStore(scope).save(caseDraftKey(), {
+        record: { ...cases[0].record, labName: "Fictional Draft Lab" }, baseVersion: 0
+      });
+      let resolveSettings!: (response: Response) => void;
+      const pending = new Promise<Response>((resolve) => { resolveSettings = resolve; });
+      routeSettingsFetch(() => pending);
+      const createCase = vi.fn().mockResolvedValue(cases[0]);
+      window.history.replaceState({}, "", "/cases/new");
+      render(<App apiClient={settingsApi(operatorSession, { createCase })} initialSession={operatorSession} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Restore saved draft" }));
+      const lab = screen.getByRole("combobox", { name: "Lab" });
+      expect(lab).toBeDisabled();
+      expect(screen.queryByRole("textbox", { name: "Lab" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+
+      resolveSettings(Response.json({ sections }));
+      await waitFor(() => expect(lab).toBeEnabled());
+      expect(within(lab).queryByRole("option", { name: "Fictional Draft Lab" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+      expect(createCase).not.toHaveBeenCalled();
+      fireEvent.change(lab, { target: { value: "CDL" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(createCase).toHaveBeenCalledWith(expect.objectContaining({
+        record: expect.objectContaining({ labName: "CDL" })
+      })));
     });
 
     it("sends If-Match and retains an admin's edit across conflict, reload and write pause", async () => {
@@ -1233,6 +1338,7 @@ describe("Clinic Case Manager web app", () => {
       expect(screen.getByText("Verifying staff session...")).toBeInTheDocument();
       expect(screen.queryByLabelText("Delivery mode")).toBeNull();
       expect(screen.queryByRole("navigation", { name: "Primary" })).toBeNull();
+      await flushReact();
       expect(me).toHaveBeenCalledOnce();
       expect(api.listCases).not.toHaveBeenCalled();
       expect(api.getCase).not.toHaveBeenCalled();

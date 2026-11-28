@@ -1,5 +1,5 @@
 const IDLE_TOPIC = "ccm.auth.idle";
-const ACTIVITY_EVENTS = ["pointerdown", "pointermove", "keydown", "touchstart"] as const;
+const ACTIVITY_EVENTS = ["pointerdown", "pointermove", "keydown", "touchstart", "wheel"] as const;
 
 interface IdleState {
   activityAt: number;
@@ -12,7 +12,7 @@ function parseState(value: unknown): IdleState | undefined {
   if (Number.isFinite(state.activityAt) && Number.isFinite(state.lockedAt)) return state;
 }
 
-export function watchIdleLock(scope: string, signedInAt: number, timeoutMs: number, onLock: () => void) {
+export function watchIdleLock(scope: string, signedInAt: number | undefined, timeoutMs: number, onLock: () => void, restored = false) {
   const key = IDLE_TOPIC + ":" + scope;
   let state: IdleState = { activityAt: 0, lockedAt: 0 };
   let timer: number | undefined;
@@ -20,6 +20,10 @@ export function watchIdleLock(scope: string, signedInAt: number, timeoutMs: numb
   let locked = false;
   let lastPointerMove = -Infinity;
   let channel: BroadcastChannel | undefined;
+  const signIn = signedInAt ?? 0;
+  // An undated legacy session may have no shared activity yet. Its local grace
+  // period must never advance the shared deadline or supersede a recorded lock.
+  const fallbackActivity = signedInAt ?? Date.now();
   try {
     channel = new window.BroadcastChannel(IDLE_TOPIC);
   } catch {
@@ -59,8 +63,9 @@ export function watchIdleLock(scope: string, signedInAt: number, timeoutMs: numb
     window.clearTimeout(timer);
     if (stopped || locked) return false;
     readSharedState();
-    const deadline = Math.max(state.activityAt, signedInAt) + timeoutMs;
-    if (state.lockedAt > signedInAt || Date.now() >= deadline) {
+    const activityAt = restored ? state.activityAt || fallbackActivity : Math.max(state.activityAt, fallbackActivity);
+    const deadline = activityAt + timeoutMs;
+    if (state.lockedAt > signIn || Date.now() >= deadline) {
       locked = true;
       if (state.lockedAt < deadline && Date.now() >= deadline) {
         state.lockedAt = deadline;
@@ -106,16 +111,16 @@ export function watchIdleLock(scope: string, signedInAt: number, timeoutMs: numb
   channel?.addEventListener("message", receive);
   window.addEventListener("storage", onStorage);
   for (const event of ACTIVITY_EVENTS) window.addEventListener(event, recordActivity, true);
-  document.addEventListener("visibilitychange", recordActivity);
-  window.addEventListener("pageshow", recordActivity);
+  document.addEventListener("visibilitychange", checkDeadline);
+  window.addEventListener("pageshow", checkDeadline);
 
   readSharedState();
-  if (state.activityAt < signedInAt && state.activityAt > 0 && state.activityAt + timeoutMs <= signedInAt) {
+  if (!restored && state.activityAt > 0 && state.activityAt + timeoutMs <= signIn) {
     // A new sign-in can start after an idle deadline while another tab is still asleep.
     state.lockedAt = Math.max(state.lockedAt, state.activityAt + timeoutMs);
   }
-  if (checkDeadline() && state.activityAt < signedInAt) {
-    state.activityAt = signedInAt;
+  if (checkDeadline() && !restored && state.activityAt < signIn) {
+    state.activityAt = signIn;
     publish();
   }
 
@@ -125,7 +130,7 @@ export function watchIdleLock(scope: string, signedInAt: number, timeoutMs: numb
     channel?.close();
     window.removeEventListener("storage", onStorage);
     for (const event of ACTIVITY_EVENTS) window.removeEventListener(event, recordActivity, true);
-    document.removeEventListener("visibilitychange", recordActivity);
-    window.removeEventListener("pageshow", recordActivity);
+    document.removeEventListener("visibilitychange", checkDeadline);
+    window.removeEventListener("pageshow", checkDeadline);
   };
 }

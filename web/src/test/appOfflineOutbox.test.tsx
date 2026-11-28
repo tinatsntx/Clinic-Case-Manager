@@ -760,6 +760,7 @@ describe("App offline outbox", () => {
       reload(api);
       expect(screen.getByText("Verifying staff session...")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+      await flushReact();
       expect(signal?.aborted).toBe(false);
       await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
       expect(signal?.aborted).toBe(true);

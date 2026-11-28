@@ -114,7 +114,8 @@ export function CaseFormPage({
   existing?: CDLCaseSyncEnvelope;
   cases: CDLCaseSyncEnvelope[];
   turnaroundSettings: CdlTurnaroundRuleSettings;
-  labOptions?: string[];
+  /** Undefined allows the legacy free-text field. Null limits entry to the default and existing lab. */
+  labOptions?: string[] | null;
   conflict: ConflictResponse | null;
   onSubmit: (payload: CDLCaseSyncEnvelope) => Promise<boolean | void>;
   onCancel: () => void;
@@ -221,12 +222,16 @@ export function CaseFormPage({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [photoResetKey, setPhotoResetKey] = useState(0);
   const [discardScanKey, setDiscardScanKey] = useState(0);
+  const selectableLabs = labOptions === undefined ? undefined : (labOptions ?? ["CDL"]);
+  const existingLab = existing ? baselineRecord.labName : undefined;
+  const labAllowed = !selectableLabs || selectableLabs.includes(record.labName) || record.labName === existingLab;
   const validation = useMemo(() => {
     if (!record.providerName.trim()) return "Provider is required.";
     if (!patientPattern.test(record.patientIdentifier)) return "Patient identifier must match LAST, I####.";
     if (!record.caseType.trim()) return "Case type is required.";
+    if (!labAllowed) return "Choose a lab from the list.";
     return null;
-  }, [record]);
+  }, [labAllowed, record]);
   const showValidation = Boolean(validation && dirty);
 
   function update<K extends keyof CDLCaseRecord>(key: K, value: CDLCaseRecord[K]) {
@@ -505,10 +510,13 @@ export function CaseFormPage({
         </label>
         <label>
           Lab
-          {labOptions ? (
-            <select value={record.labName} onChange={(event) => update("labName", event.target.value)}>
-              {labOptions.map((lab) => <option key={lab} value={lab}>{lab}</option>)}
-              {labOptions.includes(record.labName) ? null : <option value={record.labName}>{record.labName}</option>}
+          {selectableLabs ? (
+            <select disabled={labOptions === null} value={labAllowed ? record.labName : ""}
+              onChange={(event) => update("labName", event.target.value)}>
+              {!labAllowed && <option value="" disabled>Choose a lab</option>}
+              {selectableLabs.map((lab) => <option key={lab} value={lab}>{lab}</option>)}
+              {existingLab !== undefined && !selectableLabs.includes(existingLab) &&
+                <option value={existingLab}>{existingLab}</option>}
             </select>
           ) : <input value={record.labName} onChange={(event) => update("labName", event.target.value)} />}
         </label>

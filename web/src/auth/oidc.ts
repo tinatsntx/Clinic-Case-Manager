@@ -1,6 +1,7 @@
 import { UserManager, WebStorageStateStore, type User } from "oidc-client-ts";
 import type { SessionLockReason } from "./AuthContext";
 import { clearPostLogoutRedirect, POST_LOGOUT_REDIRECT_KEY } from "./postLogoutRedirect";
+import { pendingReauthentication, type ReauthenticationState } from "./reauthentication";
 import { webConfig } from "../config";
 import type { OidcIdentity, Session } from "../types";
 
@@ -11,6 +12,7 @@ export interface OidcLoginResult {
   expiresAt?: number;
   identity?: OidcIdentity;
   matchesPreviousIdentity?: boolean;
+  reauthentication?: ReauthenticationState;
 }
 
 export interface OidcSignOutRequest {
@@ -60,19 +62,24 @@ function identityFromUser(user: User): OidcIdentity | undefined {
 }
 
 function resultFromUser(user: User): OidcLoginResult {
+  const state = user.state as { reauthentication?: ReauthenticationState } | undefined;
   return {
     accessToken: user.access_token,
     userId: typeof user.profile.sub === "string" ? user.profile.sub : "oidc-user",
     email: typeof user.profile.email === "string" ? user.profile.email : undefined,
     expiresAt: user.expires_at,
-    identity: identityFromUser(user)
+    identity: identityFromUser(user),
+    reauthentication: state?.reauthentication
   };
 }
 
 export const defaultOidcHandlers: OidcHandlers = {
   async signIn(options) {
     clearPostLogoutRedirect();
-    await getUserManager().signinRedirect(options);
+    const reauthentication = pendingReauthentication();
+    await getUserManager().signinRedirect(reauthentication
+      ? { prompt: "login", state: { reauthentication } }
+      : options);
   },
   async clearStoredUser() {
     await defaultOidcHandlers.signOut();

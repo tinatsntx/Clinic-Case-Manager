@@ -4,6 +4,7 @@ import { webConfig } from "../config";
 import { outboxScopeKey } from "../offline/outboxScope";
 import { clearSignedOutCaseDrafts, invalidateCaseDraftStores } from "../offline/caseDraftStore";
 import { clearPostLogoutRedirect, POST_LOGOUT_REDIRECT_KEY, POST_LOGOUT_REDIRECT_MAX_AGE_MS } from "./postLogoutRedirect";
+import { requireReauthentication } from "./reauthentication";
 import { createSignOutChannel, recordSignOut, restoreWindowElapsed, signOutGeneration } from "./signOutChannel";
 import type { OidcSignOutRequest } from "./oidc";
 import type { Role, Session, WebAuthMode } from "../types";
@@ -20,7 +21,8 @@ export const AUTH_RETURN_PATH_KEY = "ccm.auth.return-path";
 interface AuthContextValue {
   session: Session | null;
   status: SessionStatus | "signed-out";
-  signedInAt: number;
+  signedInAt: number | undefined;
+  restoredFromStorage: boolean;
   getSession(): Session | null;
   login(next: Session, restoringSession?: boolean): void;
   lockReason: SessionLockReason | null;
@@ -157,7 +159,7 @@ export function AuthProvider({
   // A lock revokes request credentials while retaining the account for sign-out.
   const account = useRef(session);
   const stamp = useRef(initialStamp);
-  const mountedAt = useRef(Date.now());
+  const restoredFromStorage = useRef(Boolean(restored.stored));
   // A fresh sign-in may carry a placeholder account (token mode) until the backend names the actor.
   const awaitingFirstVerification = useRef(false);
   const signOutAttempt = useRef(0);
@@ -291,9 +293,11 @@ export function AuthProvider({
       session,
       status,
       getSession,
-      signedInAt: stamp.current.signedInAt ?? mountedAt.current,
+      signedInAt: stamp.current.signedInAt,
+      restoredFromStorage: restoredFromStorage.current,
       login(next, restore = false) {
         revokeCredentials();
+        restoredFromStorage.current = false;
         const nextSignIn = startSession(next, restore);
         activeCredentials.current = nextSignIn.credentials;
         account.current = next;
@@ -312,6 +316,10 @@ export function AuthProvider({
       lockReason: signedIn?.lockReason ?? null,
       lockSession(expected, reason) {
         if (activeCredentials.current?.current !== expected || !signedIn) return;
+        if (authMode === "oidc") {
+          requireReauthentication(sessionScope(expected, authMode));
+          clearReturnPath();
+        }
         revokeCredentials();
         setSignedIn({ ...signedIn, status: "locked", lockReason: reason });
         removeStoredSession(expected);

@@ -196,6 +196,22 @@ Migration 040 builds `public.cdl_cases_sync_feed_idx` concurrently. A canceled o
 2. If 040 is pending, the index is invalid, and the failed build has ended, use the approved migration role to run `DROP INDEX CONCURRENTLY public.cdl_cases_sync_feed_idx;` as a standalone statement outside a transaction. If the query returns no row, there is no invalid index to drop. If the index is valid with 040 pending, or the ledger and catalog otherwise disagree, stop and reconcile before changing either. Leave receipts intact.
 3. Correct the cause of the failed build, rerun `npm run migrate` from the approved release, and run `npm run migrate:verify`. Confirm the expected receipts match with zero pending and the index reports `indisvalid=true` and `indisready=true`. Record the scenario label and counts in the drill evidence.
 
+### Recover a failed migration 045 index build
+
+Migration 045 builds `public.audit_events_action_timestamp_id_idx` concurrently. A canceled build can leave an invalid index. The runner verifies the index definition and validity before recording the receipt, including when `IF NOT EXISTS` skips the build.
+
+1. Stop migration retries, confirm the database and release, and verify that migration 044 matches and 045 is pending. Use the approved read-only connection to inspect the index.
+
+   ```sql
+   SELECT i.indisvalid, i.indisready, pg_catalog.pg_get_indexdef(i.indexrelid)
+   FROM pg_catalog.pg_index AS i
+   WHERE i.indexrelid = to_regclass('public.audit_events_action_timestamp_id_idx')
+     AND i.indrelid = 'public.audit_events'::regclass;
+   ```
+
+2. After the failed build has ended, drop the invalid index with the approved migration role. Run `DROP INDEX CONCURRENTLY public.audit_events_action_timestamp_id_idx;` as a standalone statement outside a transaction. If there is no row, proceed without dropping an index. If the ledger records 045 with an invalid or missing index, or the catalog shows an unexpected definition, stop and reconcile. Preserve the ledger receipts.
+3. Correct the cause of the failed build, rerun `npm run migrate`, and run `npm run migrate:verify`. Confirm zero pending receipts and a valid, ready index on `audit_events (action, timestamp DESC, id DESC)`, then record the result in the drill evidence.
+
 Before any production migration:
 
 1. Confirm Web Sync CI is green.

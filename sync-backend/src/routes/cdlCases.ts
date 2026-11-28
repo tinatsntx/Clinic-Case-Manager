@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireRole } from "../auth/auth";
 import type { AppConfig } from "../config";
 import { CDLCaseService, ForbiddenError, NotFoundError, SyncConflictError } from "../services/cdlCaseService";
+import { caseAuditQuerySchema, conflictAuditQuerySchema, InvalidAuditCursorError } from "../validation/auditPaging";
 import { batchSyncSchema, cdlCaseEnvelopeSchema, sinceQuerySchema } from "../validation/cdlCase";
 
 const idParamsSchema = z.object({ id: z.string().guid() }).strict();
@@ -11,13 +12,16 @@ const unarchiveBodySchema = z
   .object({ baseSyncVersion: z.number().int().min(0) })
   .strict();
 
-const conflictAuditQuerySchema = z
-  .object({ limit: z.coerce.number().int().min(1).max(100).default(50) })
-  .strict();
+const caseAuditParamsSchema = idParamsSchema.extend({
+  id: z.string().guid().refine((id) => id !== "00000000-0000-0000-0000-000000000000")
+});
 
 function handleRouteError(error: unknown, reply: FastifyReply) {
   if (error instanceof z.ZodError) {
     return reply.code(400).send({ error: "validation_failed", issues: error.issues.map((issue) => issue.message) });
+  }
+  if (error instanceof InvalidAuditCursorError) {
+    return reply.code(400).send({ error: "validation_failed", issues: ["Invalid audit cursor"] });
   }
   if (error instanceof ForbiddenError) {
     return reply.code(403).send({ error: "insufficient_role" });
@@ -127,8 +131,9 @@ export function registerCDLCaseRoutes(
   app.get("/v1/audit/cdl-cases/:id", { preHandler: requireRole(config, "viewer") }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
     try {
-      const { id } = idParamsSchema.parse(request.params);
-      return reply.send({ data: await service.auditForCase(id, request.actor!) });
+      const { id } = caseAuditParamsSchema.parse(request.params);
+      const query = caseAuditQuerySchema.parse(request.query ?? {});
+      return reply.send(await service.auditHistory(id, request.actor!, query));
     } catch (error) {
       return handleRouteError(error, reply);
     }
@@ -137,8 +142,8 @@ export function registerCDLCaseRoutes(
   app.get("/v1/audit/cdl-cases", { preHandler: requireRole(config, "viewer") }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
     try {
-      const { limit } = conflictAuditQuerySchema.parse(request.query ?? {});
-      return reply.send({ data: await service.recentSyncConflictAudit(limit, request.actor!) });
+      const query = conflictAuditQuerySchema.parse(request.query ?? {});
+      return reply.send(await service.auditHistory(undefined, request.actor!, query));
     } catch (error) {
       return handleRouteError(error, reply);
     }

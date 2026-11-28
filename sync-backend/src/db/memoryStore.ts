@@ -11,6 +11,9 @@ import {
   assertCaseArchiveTransitionAudit,
   SYNC_FEED_COUNT_LIMIT,
   type AuditEventListOptions,
+  type AuditEventPageOptions,
+  type AuditEventPosition,
+  type PositionedAuditEvent,
   type CaseArchiveTransition,
   type CaseAuditEventMatch,
   type CaseStore,
@@ -44,6 +47,12 @@ interface SyncFeedItemTransaction {
   caseWrite?: CDLCaseSyncEnvelope;
   audits: AuditEvent[];
   finished: Promise<void>;
+}
+
+function compareAuditPositions(a: AuditEventPosition, b: AuditEventPosition): number {
+  if (a.timestamp !== b.timestamp) return a.timestamp > b.timestamp ? -1 : 1;
+  if (a.id === b.id) return 0;
+  return a.id > b.id ? -1 : 1;
 }
 
 export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore {
@@ -276,16 +285,38 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
   }
 
   async listAuditEvents(recordId?: string, options: AuditEventListOptions = {}): Promise<AuditEvent[]> {
+    return this.matchingAuditEvents(recordId, options)
+      .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+      .slice(0, options.limit)
+      .map(clone);
+  }
+
+  async listAuditEventPage(
+    recordId: string | undefined,
+    options: AuditEventPageOptions
+  ): Promise<PositionedAuditEvent[]> {
+    return this.matchingAuditEvents(recordId, options)
+      .map((event) => {
+        // The cursor uses UTC with six fractional digits to match PostgreSQL timestamptz.
+        const fraction = /\.(\d+)/u.exec(event.timestamp)?.[1] ?? "";
+        const micros = fraction.padEnd(6, "0").slice(3, 6);
+        const timestamp = new Date(event.timestamp).toISOString().replace(/Z$/u, micros + "Z");
+        return { event, position: { timestamp, id: event.id.toLowerCase() } };
+      })
+      .filter(({ position }) => !options.after || compareAuditPositions(position, options.after) > 0)
+      .sort((a, b) => compareAuditPositions(a.position, b.position))
+      .slice(0, options.limit)
+      .map(clone);
+  }
+
+  private matchingAuditEvents(recordId: string | undefined, options: AuditEventListOptions): AuditEvent[] {
     return this.auditEvents
       .filter((event) => !recordId || event.recordId === recordId)
       .filter((event) => !options.action || event.action === options.action)
       .filter((event) => {
         const sync = this.cases.get(event.recordId)?.sync;
         return !options.activeCasesOnly || sync?.deletedAt === null;
-      })
-      .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
-      .slice(0, options.limit)
-      .map(clone);
+      });
   }
 
   async findCaseAuditEvent(recordId: string, match: CaseAuditEventMatch): Promise<AuditEvent | null> {

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { buildApp } from "../src/app";
+import { testConfig } from "../src/config";
 import {
   PostgresCaseStore,
   rowToDoctorContactEnvelope,
@@ -1313,5 +1315,90 @@ describe("case audit event exact-match read", () => {
     await store.addAuditEvent(event("00000000-0000-4000-8000-0000000000e2", { timestamp: iso(13) }));
     await store.addAuditEvent(event("00000000-0000-4000-8000-0000000000e3", { timestamp: iso(13) }));
     expect((await store.findCaseAuditEvent(recordId, match))!.id).toBe("00000000-0000-4000-8000-0000000000e3");
+  });
+});
+
+describe("PostgreSQL audit page query", () => {
+  it("binds the scope, tuple and row limit while retaining the legacy response timestamp", async () => {
+    const recordId = uuid(7);
+    const after = { timestamp: "2026-06-08T13:05:00.000999Z", id: uuid(20) };
+    const pool = new ScriptedPool([[
+      {
+        id: uuid(19), actor_id: "synthetic-operator", role: "operator",
+        action: "iphone_sync_conflict", record_id: recordId, source_client: "synthetic-phone",
+        timestamp: iso(5), changed_fields: ["status"], paging_timestamp: "2026-06-08T13:05:00.000123Z"
+      }
+    ]]);
+    const store = new PostgresCaseStore("postgresql://synthetic.invalid/synthetic", pool);
+    expect(await store.listAuditEventPage(recordId, {
+      action: "iphone_sync_conflict", activeCasesOnly: true, limit: 2, after
+    })).toEqual([{
+      event: {
+        id: uuid(19), actorId: "synthetic-operator", role: "operator", action: "iphone_sync_conflict",
+        recordId, sourceClient: "synthetic-phone", timestamp: iso(5), changedFields: ["status"]
+      },
+      position: { timestamp: "2026-06-08T13:05:00.000123Z", id: uuid(19) }
+    }]);
+
+    expect(pool.queries).toHaveLength(1);
+    const [query] = pool.queries;
+    expect(query.values).toEqual([recordId, "iphone_sync_conflict", after.timestamp, after.id, 2]);
+    expect(query.text).toContain("a.record_id = $1::uuid AND a.action = $2::text");
+    expect(query.text).toContain("c.stable_id = a.record_id AND c.deleted_at IS NULL");
+    expect(query.text).toContain("(a.timestamp, a.id) < ($3::timestamptz, $4::uuid)");
+    expect(query.text).toContain("ORDER BY a.timestamp DESC, a.id DESC");
+    expect(query.text).toContain("LIMIT $5::integer");
+  });
+});
+
+describe("audit routes with the PostgreSQL store", () => {
+  it("keeps the legacy path unbounded and binds scoped continuations and limits", async () => {
+    const recordId = uuid(40);
+    const rows = [uuid(42), uuid(41)].map((id) => ({
+      id, actor_id: "synthetic-operator", role: "operator", action: "update", record_id: recordId,
+      source_client: "synthetic-phone", timestamp: iso(5), changed_fields: ["status"],
+      paging_timestamp: "2026-06-08T13:05:00.000000Z"
+    }));
+    const pool = new ScriptedPool([rows, rows, rows.slice(1), []]);
+    const store = new PostgresCaseStore("postgresql://synthetic.invalid/synthetic", pool);
+    const app = buildApp({ config: testConfig(), store });
+    const url = `/v1/audit/cdl-cases/${recordId}`;
+    const headers = { "x-dev-user": "synthetic-audit-viewer", "x-dev-role": "viewer" };
+
+    try {
+      const legacy = await app.inject({ url, headers });
+      expect(legacy.statusCode).toBe(200);
+      const first = await app.inject({ url: `${url}?limit=1`, headers });
+      expect(first.statusCode).toBe(200);
+      expect(first.json().nextCursor).toEqual(expect.any(String));
+      const second = await app.inject({ url: `${url}?limit=1&cursor=${first.json().nextCursor}`, headers });
+      expect(second.statusCode).toBe(200);
+      expect(legacy.json()).toEqual({ data: [...first.json().data, ...second.json().data], nextCursor: null });
+      expect(legacy.json().data.map(({ id }: AuditEvent) => id)).toEqual([uuid(42), uuid(41)]);
+      expect(second.json().nextCursor).toBeNull();
+
+      expect(pool.queries[0].text).not.toContain("LIMIT");
+      expect(pool.queries[1].text).toContain("ORDER BY a.timestamp DESC, a.id DESC");
+      expect(pool.queries[1].text).toContain("c.deleted_at IS NULL");
+      expect(pool.queries[1].values).toEqual([recordId, 2]);
+      expect(pool.queries[2].values).toEqual([recordId, rows[0].paging_timestamp, rows[0].id, 2]);
+
+      const admin = await app.inject({
+        url: `${url}?limit=500`,
+        headers: { ...headers, "x-dev-role": "admin" }
+      });
+      expect(admin.statusCode).toBe(200);
+      expect(pool.queries[3].text).not.toContain("c.deleted_at IS NULL");
+      expect(pool.queries[3].values).toEqual([recordId, 501]);
+
+      for (const invalidUrl of [`${url}?limit=0`, `${url}?limit=501`, `${url}?cursor=YQ`, `/v1/audit/cdl-cases/${uuid(0)}`]) {
+        const result = await app.inject({ url: invalidUrl, headers });
+        expect(result.statusCode).toBe(400);
+        expect(result.json().error).toBe("validation_failed");
+      }
+      expect(pool.queries).toHaveLength(4);
+    } finally {
+      await app.close();
+    }
   });
 });

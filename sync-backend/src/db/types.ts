@@ -52,6 +52,21 @@ export interface AuditEventListOptions {
   limit?: number;
 }
 
+export interface AuditEventPosition {
+  timestamp: string;
+  id: string;
+}
+
+export interface AuditEventPageOptions extends AuditEventListOptions {
+  limit: number;
+  after?: AuditEventPosition;
+}
+
+export interface PositionedAuditEvent {
+  event: AuditEvent;
+  position: AuditEventPosition;
+}
+
 export interface CaseSyncPosition {
   xid: string;
   stableId: string;
@@ -116,6 +131,7 @@ export interface CaseStore {
   withSyncFeedItemTransaction<T>(stableId: string | null, write: () => Promise<T>): Promise<T>;
   addAuditEvent(event: AuditEvent): Promise<void>;
   listAuditEvents(recordId?: string, options?: AuditEventListOptions): Promise<AuditEvent[]>;
+  listAuditEventPage(recordId: string | undefined, options: AuditEventPageOptions): Promise<PositionedAuditEvent[]>;
   /**
    * The audit event for one record with this `action` and `actorId` whose `changedFields` contain
    * every entry of `changedFields`, or null. The match does not depend on audit timestamp order

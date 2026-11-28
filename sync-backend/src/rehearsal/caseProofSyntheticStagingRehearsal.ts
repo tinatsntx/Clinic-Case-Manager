@@ -828,9 +828,11 @@ function clonedCase(): CDLCaseSyncEnvelope {
 }
 
 function assertMetadataOnlyAudit(checkpoint: string, body: unknown, cloned: CDLCaseSyncEnvelope): void {
-  if (typeof body !== "object" || body === null || !jsonEqual(Object.keys(body), ["data"])) throw new RehearsalFailure(checkpoint);
-  const data = (body as { data?: unknown }).data;
-  if (!Array.isArray(data) || data.length !== 1) throw new RehearsalFailure(checkpoint);
+  if (typeof body !== "object" || body === null || !jsonEqual(Object.keys(body).sort(), ["data", "nextCursor"])) {
+    throw new RehearsalFailure(checkpoint);
+  }
+  const { data, nextCursor } = body as { data?: unknown; nextCursor?: unknown };
+  if (!Array.isArray(data) || data.length !== 1 || nextCursor !== null) throw new RehearsalFailure(checkpoint);
   const event = data[0] as AuditEvent;
   const expectedKeys = ["id", "actorId", "role", "action", "recordId", "sourceClient", "timestamp", "changedFields"].sort();
   if (

@@ -70,6 +70,16 @@ interface MigrationLedgerVerification {
   mismatch?: LedgerMismatchLabel | "invalid_release" | "verification_failed";
 }
 
+const AUDIT_PAGING_INDEX_MIGRATION = "045_audit_events_action_timestamp_index.sql";
+const VERIFY_AUDIT_PAGING_INDEX_SQL = `
+SELECT EXISTS (
+  SELECT 1 FROM pg_catalog.pg_index
+  WHERE indexrelid = to_regclass('public.audit_events_action_timestamp_id_idx')
+    AND indrelid = 'public.audit_events'::regclass
+    AND indisvalid AND indisready
+    AND pg_catalog.pg_get_indexdef(indexrelid) =
+      'CREATE INDEX audit_events_action_timestamp_id_idx ON public.audit_events USING btree (action, "timestamp" DESC, id DESC)'
+) AS verified`;
 const MIGRATION_FILENAME = /^(\d{3})_[a-z0-9_]+\.sql$/u;
 const MIGRATION_LOCK_SQL =
   "SELECT pg_advisory_lock(hashtext('clinic-case-manager'), hashtext('schema-migrations'))";
@@ -378,6 +388,13 @@ export async function runMigrations(
       try {
         if (!migration.noTransaction) await client.query("BEGIN");
         await client.query(migration.sql);
+        if (migration.filename === AUDIT_PAGING_INDEX_MIGRATION) {
+          // IF NOT EXISTS also skips a leftover invalid index. Verify before recording a receipt.
+          const { rows } = await client.query(VERIFY_AUDIT_PAGING_INDEX_SQL);
+          if ((rows?.[0] as { verified?: boolean } | undefined)?.verified !== true) {
+            throw new Error("Audit paging index did not verify. Follow the migration 045 recovery drill.");
+          }
+        }
         await client.query(INSERT_MIGRATION_LEDGER_SQL, [
           migration.version,
           migration.filename,

@@ -379,21 +379,36 @@ function hasSingleStatement(sql) {
   return statements + Number(hasContent) === 1;
 }
 
+const concurrentIndexReplayChecks = {
+  "040_cdl_case_sync_feed_index.sql": {
+    statement: "CREATE INDEX CONCURRENTLY cdl_cases_sync_feed_idx ON cdl_cases ((COALESCE(sync_xid, '0'::xid8)), stable_id);",
+    table: "cdl_cases",
+    index: "cdl_cases_sync_feed_idx",
+    definition: "CREATE INDEX cdl_cases_sync_feed_idx ON public.cdl_cases USING btree (COALESCE(sync_xid, ''0''::xid8), stable_id)",
+    alias: "sync_feed_index_verified"
+  },
+  "045_audit_events_action_timestamp_index.sql": {
+    statement: "CREATE INDEX CONCURRENTLY IF NOT EXISTS audit_events_action_timestamp_id_idx ON audit_events (action, timestamp DESC, id DESC);",
+    table: "audit_events",
+    index: "audit_events_action_timestamp_id_idx",
+    definition: 'CREATE INDEX audit_events_action_timestamp_id_idx ON public.audit_events USING btree (action, "timestamp" DESC, id DESC)',
+    alias: "audit_paging_index_verified"
+  }
+};
+
 function concurrentIndexReplaySql(fileName, sql) {
-  const statement = "CREATE INDEX CONCURRENTLY cdl_cases_sync_feed_idx ON cdl_cases ((COALESCE(sync_xid, '0'::xid8)), stable_id);";
-  // Unknown or changed marked migrations need an explicit postcondition before
-  // replay can skip them. Never use IF NOT EXISTS to accept a leftover index.
-  if (fileName !== "040_cdl_case_sync_feed_index.sql" || sql.split("\n").slice(1).join("\n").trim() !== statement) {
+  const check = concurrentIndexReplayChecks[fileName];
+  // A named index must be valid and match the original definition before replay can skip it.
+  if (!check || sql.split("\n").slice(1).join("\n").trim() !== check.statement) {
     throw new Error(`synthetic_migration_replay_unsupported:${fileName}`);
   }
   return `SELECT EXISTS (
     SELECT 1 FROM pg_catalog.pg_index
-    WHERE indexrelid = to_regclass('public.cdl_cases_sync_feed_idx')
-      AND indrelid = to_regclass('public.cdl_cases')
+    WHERE indexrelid = to_regclass('public.${check.index}')
+      AND indrelid = to_regclass('public.${check.table}')
       AND indisvalid AND indisready
-      AND pg_catalog.pg_get_indexdef(indexrelid) =
-        'CREATE INDEX cdl_cases_sync_feed_idx ON public.cdl_cases USING btree (COALESCE(sync_xid, ''0''::xid8), stable_id)'
-  ) AS sync_feed_index_verified;`;
+      AND pg_catalog.pg_get_indexdef(indexrelid) = '${check.definition}'
+  ) AS ${check.alias};`;
 }
 
 export async function executeMigrationFiles(executor, containerId, database, fileNames, options = {}) {

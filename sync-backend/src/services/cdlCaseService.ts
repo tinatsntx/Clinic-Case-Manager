@@ -9,6 +9,14 @@ import type {
   UpdateSource
 } from "../types";
 import type { CaseArchiveTransitionKind, CaseStore } from "../db/types";
+import {
+  auditCursorScope,
+  caseAuditPageSize,
+  conflictAuditPageSize,
+  decodeAuditCursor,
+  encodeAuditCursor,
+  type AuditPagingQuery
+} from "../validation/auditPaging";
 import { archivedCaseMarker } from "./archivedCaseMarker";
 
 export class NotFoundError extends Error {}
@@ -365,12 +373,29 @@ export class CDLCaseService {
     return this.store.listAuditEvents(recordId, { activeCasesOnly: actor.role !== "admin" });
   }
 
-  async recentSyncConflictAudit(limit: number, actor: Actor): Promise<AuditEvent[]> {
-    return this.store.listAuditEvents(undefined, {
-      action: "iphone_sync_conflict",
+  async auditHistory(
+    recordId: string | undefined,
+    actor: Actor,
+    query: AuditPagingQuery
+  ): Promise<{ data: AuditEvent[]; nextCursor: string | null }> {
+    if (recordId && query.limit === undefined && query.cursor === undefined) {
+      return { data: await this.auditForCase(recordId, actor), nextCursor: null };
+    }
+
+    const limit = query.limit ?? (recordId ? caseAuditPageSize : conflictAuditPageSize);
+    const scope = auditCursorScope(recordId, actor);
+    const after = query.cursor === undefined ? undefined : decodeAuditCursor(query.cursor, scope);
+    const rows = await this.store.listAuditEventPage(recordId, {
+      action: recordId ? undefined : "iphone_sync_conflict",
       activeCasesOnly: actor.role !== "admin",
-      limit
+      limit: limit + 1,
+      after
     });
+
+    return {
+      data: rows.slice(0, limit).map(({ event }) => event),
+      nextCursor: rows.length > limit ? encodeAuditCursor(scope, rows[limit - 1].position) : null
+    };
   }
 
   private async applyArchiveTransition(

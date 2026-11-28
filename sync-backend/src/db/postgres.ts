@@ -17,6 +17,9 @@ import {
   assertCaseArchiveTransitionAudit,
   SYNC_FEED_COUNT_LIMIT,
   type AuditEventListOptions,
+  type AuditEventPageOptions,
+  type AuditEventPosition,
+  type PositionedAuditEvent,
   type CaseArchiveTransition,
   type CaseAuditEventMatch,
   type CaseStore,
@@ -1140,18 +1143,55 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
   }
 
   async listAuditEvents(recordId?: string, options: AuditEventListOptions = {}): Promise<AuditEvent[]> {
+    const rows = await this.queryAuditEvents(recordId, options);
+    return rows.map(rowToAuditEvent);
+  }
+
+  async listAuditEventPage(
+    recordId: string | undefined,
+    options: AuditEventPageOptions
+  ): Promise<PositionedAuditEvent[]> {
+    const rows = await this.queryAuditEvents(recordId, options, true, options.after);
+    return rows.map((row) => ({
+      event: rowToAuditEvent(row),
+      position: { timestamp: String(row.paging_timestamp), id: String(row.id) }
+    }));
+  }
+
+  private async queryAuditEvents(
+    recordId: string | undefined,
+    options: AuditEventListOptions,
+    paged = false,
+    after?: AuditEventPosition
+  ): Promise<CaseRow[]> {
+    const values: unknown[] = [];
+    const bind = (value: unknown): string => `$${values.push(value)}`;
+    const filters: string[] = [];
+    if (recordId) filters.push(`a.record_id = ${bind(recordId)}::uuid`);
+    if (options.action) filters.push(`a.action = ${bind(options.action)}::text`);
+    if (options.activeCasesOnly) {
+      filters.push(`EXISTS (
+        SELECT 1 FROM cdl_cases c WHERE c.stable_id = a.record_id AND c.deleted_at IS NULL
+      )`);
+    }
+    if (after) {
+      filters.push(`(a.timestamp, a.id) < (${bind(after.timestamp)}::timestamptz, ${bind(after.id)}::uuid)`);
+    }
+
+    // Keep microseconds for the page boundary and retain the legacy JSON timestamp.
+    const pagingTimestamp = paged
+      ? `, to_char(a.timestamp AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS paging_timestamp`
+      : "";
+    const where = filters.length ? `WHERE ${filters.join(" AND ")}` : "";
+    const limit = options.limit === undefined ? "" : `LIMIT ${bind(options.limit)}::integer`;
     const result = await this.pool.query(
-      `SELECT a.* FROM audit_events a
-       WHERE ($1::uuid IS NULL OR a.record_id = $1)
-         AND ($2::text IS NULL OR a.action = $2)
-         AND (NOT $3::boolean OR EXISTS (
-           SELECT 1 FROM cdl_cases c WHERE c.stable_id = a.record_id AND c.deleted_at IS NULL
-         ))
-       ORDER BY a.timestamp DESC
-       LIMIT $4::integer`,
-      [recordId ?? null, options.action ?? null, options.activeCasesOnly ?? false, options.limit ?? null]
+      `SELECT a.*${pagingTimestamp} FROM audit_events a
+       ${where}
+       ORDER BY a.timestamp DESC${paged ? ", a.id DESC" : ""}
+       ${limit}`,
+      values
     );
-    return result.rows.map(rowToAuditEvent);
+    return result.rows;
   }
 
   async findCaseAuditEvent(recordId: string, match: CaseAuditEventMatch): Promise<AuditEvent | null> {

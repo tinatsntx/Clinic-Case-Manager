@@ -218,5 +218,10 @@
     "version": 44,
     "filename": "044_sync_feed_epoch.sql",
     "checksum_sha256": "1a2c6f7717a071b918fc6dddcbc4667ef6864964fd7cfc2d7ed0242c5efa4a3c"
+  },
+  {
+    "version": 45,
+    "filename": "045_audit_events_action_timestamp_index.sql",
+    "checksum_sha256": "ef4cb855f275468e43366d084a253d643da594203852eb572e8931637a0e9216"
   }
 ]

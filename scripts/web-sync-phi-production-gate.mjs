@@ -499,7 +499,7 @@ export function validateSupportSafetyFlags(env, failures) {
   pushIf(failures, drill !== undefined && !isExplicitFalse(drill),
     "SUPPORT_FAILURE_DRILL_ENABLED", "Set SUPPORT_FAILURE_DRILL_ENABLED=false for production.");
 
-  const pause = env.WRITES_PAUSED === undefined ? "false" : normalized(env.WRITES_PAUSED);
+  const pause = env.WRITES_PAUSED === undefined || env.WRITES_PAUSED.trim() === "" ? "false" : normalized(env.WRITES_PAUSED);
   if (pause === "false" || pause === "0") return "off";
   if (pause === "true" || pause === "1") {
     failures.push({ name: "WRITES_PAUSED", action: "Writes are paused. Set WRITES_PAUSED=false before returning to normal service." });

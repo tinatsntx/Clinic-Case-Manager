@@ -83,6 +83,8 @@ function buildPausedApp() {
 
 it.each([
   [undefined, false],
+  ["", false],
+  [" ", false],
   [" TrUe ", true],
   [" FaLsE ", false],
   [" 1 ", true],
@@ -91,7 +93,7 @@ it.each([
   expect(loadConfig({ WRITES_PAUSED: flag }).writesPaused).toBe(expected);
 });
 
-it.each(["", " ", "paused", "enabled", "yes", "no"])("rejects write pause setting %j", (flag) => {
+it.each(["paused", "enabled", "yes", "no"])("rejects write pause setting %j", (flag) => {
   expect(() => loadConfig({ WRITES_PAUSED: flag })).toThrow("writes_pause_invalid");
 });
 

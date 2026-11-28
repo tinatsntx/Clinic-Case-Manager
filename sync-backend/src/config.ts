@@ -546,7 +546,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (supportFailureDrillEnabled && !supportDrillAllowed(env, nodeEnv, corsOrigin)) {
     throw new OperationalFailure("support_drill_forbidden");
   }
-  const writePauseFlag = env.WRITES_PAUSED?.trim().toLowerCase() ?? "false";
+  // A blank value means unset (false), like every other boolean flag; unknown words fail closed.
+  const writePauseFlag = env.WRITES_PAUSED?.trim().toLowerCase() || "false";
   if (!["true", "false", "1", "0"].includes(writePauseFlag)) {
     throw new OperationalFailure("writes_pause_invalid");
   }

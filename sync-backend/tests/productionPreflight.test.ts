@@ -2855,7 +2855,7 @@ it.each([
   ["FaLsE", "0", "off", []],
   [undefined, undefined, "off", []],
   ["fictional-invalid-value", "fictional-invalid-value", "invalid", ["SUPPORT_FAILURE_DRILL_ENABLED", "WRITES_PAUSED"]],
-  ["false", "", "invalid", ["WRITES_PAUSED"]]
+  ["false", "", "off", []]
 ] as const)("checks production support drill %j and write pause %j", async (drill, pause, status, failedFlags) => {
   const { formatReport, runPreflight } = await loadPreflight();
   const result = runPreflight(validEnv({ SUPPORT_FAILURE_DRILL_ENABLED: drill, WRITES_PAUSED: pause }));

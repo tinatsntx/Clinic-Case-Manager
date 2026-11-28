@@ -644,6 +644,9 @@ function ClinicAppContent({
     const handlePopState = () => {
       if (!ownsScope()) return;
       const nextRoute = routeFromLocation(window.location.pathname, window.location.search);
+      // A same-path popstate (a "#main-content" skip link, or Back/Forward across it) is not a
+      // navigation. Keeping the route object keeps the dirty-form guard and the edit baseline.
+      if (pathForRoute(nextRoute) === pathForRoute(routeRef.current)) return;
       changeRoute(nextRoute);
     };
     window.addEventListener("popstate", handlePopState);

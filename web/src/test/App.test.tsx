@@ -5292,6 +5292,40 @@ describe("Clinic Case Manager web app", () => {
     expect(api.deleteCase).not.toHaveBeenCalled();
   });
 
+  it("keeps a dirty edit guarded through a same-path popstate such as the skip link", async () => {
+    const user = userEvent.setup();
+    const updatedCase = withCaseUpdate(cases[0], { providerName: "Synthetic Provider Server" });
+    const getCase = vi.fn().mockResolvedValueOnce(cases[0]).mockResolvedValue(updatedCase);
+    const api = makeApi({
+      listCases: vi.fn().mockResolvedValueOnce(cases).mockResolvedValue([updatedCase, cases[1]]),
+      getCase
+    });
+    render(<App apiClient={api} initialSession={operatorSession} />);
+    await screen.findByText("CDL Dashboard");
+    await user.click(screen.getByRole("button", { name: /CDL Cases/i }));
+    await user.click(screen.getByRole("button", { name: "All" }));
+    await user.click(screen.getByRole("button", { name: "SYNTHETIC, S0000" }));
+    await screen.findByText("Sync / Activity");
+    await user.click(screen.getByRole("button", { name: /Edit/i }));
+    const providerInput = screen.getByLabelText("Provider");
+    await user.clear(providerInput);
+    await user.type(providerInput, "Synthetic Provider Draft");
+    const getCaseCalls = getCase.mock.calls.length;
+
+    // A fragment navigation keeps the same path and fires popstate.
+    await act(async () => {
+      window.history.pushState({}, "", window.location.pathname + window.location.search + "#main-content");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(getCase.mock.calls.length).toBe(getCaseCalls);
+
+    await user.click(screen.getByRole("button", { name: /Refresh web data/i }));
+    expect((await screen.findAllByText("New web updates available")).length).toBeGreaterThan(0);
+    expect(screen.getByText("Finish or discard your changes before refreshing this form.")).toBeInTheDocument();
+    expect(providerInput).toHaveValue("Synthetic Provider Draft");
+    expect(api.updateCase).not.toHaveBeenCalled();
+  });
+
   it("marks an at-CDL case received and closed from detail", async () => {
     const updateCase = vi.fn().mockImplementation((_id: string, payload: CDLCaseSyncEnvelope) =>
       Promise.resolve({ ...payload, sync: { ...payload.sync, syncVersion: payload.sync.syncVersion + 1 } })

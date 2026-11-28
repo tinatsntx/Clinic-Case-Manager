@@ -14,7 +14,7 @@ const CLINIC_CAPTURE_SQL = {
   ArchivedCaseCount: "SELECT count(*) FROM public.cdl_cases WHERE deleted_at IS NOT NULL;",
   ContactCount: "SELECT count(*) FROM public.doctor_contacts;",
   // Hash each row in SQL before aggregation, with a fixed timezone for timestamp serialization.
-  CaseFingerprint: contentFingerprintSql("cdl_cases", "ARRAY['sync_xid', 'last_synced_at']"),
+  CaseFingerprint: contentFingerprintSql("cdl_cases", "ARRAY['sync_xid']"),
   ContactFingerprint: contentFingerprintSql("doctor_contacts", "ARRAY['sync_xid']")
 };
 

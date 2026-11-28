@@ -1023,7 +1023,8 @@ describe("web sync database restore drill", () => {
     }
     const caseSql = commands.find(({ captureKey }) => captureKey === "sourceCaseFingerprint").args.at(-1);
     const contactSql = commands.find(({ captureKey }) => captureKey === "sourceContactFingerprint").args.at(-1);
-    expect(caseSql).toContain("ARRAY['sync_xid', 'last_synced_at']");
+    expect(caseSql).toContain("ARRAY['sync_xid']");
+    expect(caseSql).not.toContain("last_synced_at");
     expect(contactSql).toContain("ARRAY['sync_xid']");
     expect(caseSql).toContain("ORDER BY row.stable_id");
     expect(contactSql).toContain("ORDER BY row.stable_id");

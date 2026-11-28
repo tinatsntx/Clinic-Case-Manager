@@ -1480,6 +1480,156 @@ final class WebCDLSyncTwoWayWorkflowTests: XCTestCase {
         try await assertNormalSyncAfterRecovery(in: context, store: store, client: client, workflow: workflow)
     }
 
+    func testRestoredVersionWithLocalEditsCanResolveUsingIPhoneAndResumeSync() async throws {
+        try await exerciseRestoredVersionWithLocalEdits(.useIPhoneVersion)
+    }
+
+    func testRestoredVersionWithLocalEditsCanResolveUsingWebAndResumeSync() async throws {
+        try await exerciseRestoredVersionWithLocalEdits(.useWebVersion)
+    }
+
+    private func exerciseRestoredVersionWithLocalEdits(_ choice: WebCDLSyncConflictResolutionChoice) async throws {
+        let container = try makeTwoWayContainer()
+        let context = ModelContext(container)
+        let row = makeTwoWayCase(id: 209)
+        let key = row.id.uuidString.lowercased()
+        let baseline = WebCDLCaseSyncEnvelope(
+            row: row, sourceDeviceId: nil, syncVersion: 6, baseSyncVersion: 5
+        )
+        context.insert(row)
+        try context.save()
+
+        let store = makeTwoWayStateStore()
+        var state = WebCDLSyncState.empty
+        state.lastPullCursor = "synthetic-old"
+        state.feedEpoch = "synthetic-old"
+        state.perCaseServerSyncVersion[key] = 6
+        state.perCaseProjectionFingerprint[key] = WebCDLSyncProjection.fingerprint(for: baseline.record)
+        state.beginRebaseline(epoch: "synthetic-restored")
+        try store.save(state)
+
+        row.status = "completed"
+        row.shade = "B2"
+        row.notes = "Fictional phone-only note"
+        row.updatedAt = makeTwoWayDate(19)
+        try context.save()
+
+        let serverRow = makeTwoWayCase(id: 209, status: "intake")
+        let restored = WebCDLCaseSyncEnvelope(
+            row: serverRow, sourceDeviceId: nil, syncVersion: 2, baseSyncVersion: 1
+        )
+        let page = WebCDLSyncPullResponse(
+            serverTime: makeTwoWayDate(20), nextCursor: "synthetic-replayed", hasMore: false,
+            cases: [restored], tombstones: [], feedEpoch: "synthetic-restored"
+        )
+        let client = TwoWayFakeWebCDLSyncClient()
+        client.pullResponses = [page]
+        client.targetedPullHandler = { ids in
+            XCTAssertEqual(ids, [row.id])
+            return page
+        }
+        let workflow = WebCDLSyncTwoWayWorkflow(clientId: "synthetic", client: client, stateStore: store)
+
+        _ = try await workflow.sync(in: context)
+        let held = store.load()
+        XCTAssertFalse(held.rebaselinePending)
+        XCTAssertEqual(held.rebaselineReviewStableIds, [row.id])
+        XCTAssertEqual(held.pendingItems.first?.reason, "server_restored")
+        XCTAssertEqual(held.pendingItems.first?.serverSyncVersion, 2)
+        XCTAssertEqual(held.perCaseServerSyncVersion[key], 6)
+        XCTAssertEqual(row.status, "completed")
+        XCTAssertEqual(row.shade, "B2")
+        XCTAssertTrue(client.pushRequests.isEmpty)
+
+        _ = try await workflow.sync(in: context)
+        XCTAssertEqual(store.load().pendingItems, held.pendingItems)
+        XCTAssertTrue(client.pushRequests.isEmpty)
+
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: makeTwoWayDate(21), accepted: [recoveryAcceptance(for: row, version: 3, base: 2)],
+            conflicts: [], rejected: [], nextCursor: "synthetic-push", feedEpoch: "synthetic-restored"
+        )
+        let resolver = WebCDLSyncConflictResolutionService(clientId: "synthetic", client: client, stateStore: store)
+        let resolution = try await resolver.resolve(choice, stableId: row.id, in: context)
+        let resolved = store.load()
+        if choice == .useIPhoneVersion {
+            XCTAssertEqual(resolution.outcome, .resolvedUsingIPhone)
+            XCTAssertEqual(client.pushRequests.first?.baseFeedEpoch, "synthetic-restored")
+            XCTAssertEqual(client.pushRequests.first?.changes.first?.baseSyncVersion, 2)
+            XCTAssertEqual(client.pushRequests.first?.changes.first?.caseRecord?.record.status, "completed")
+            XCTAssertEqual(client.pushRequests.first?.changes.first?.caseRecord?.record.shade, "B2")
+            XCTAssertEqual(row.status, "completed")
+            XCTAssertEqual(resolved.perCaseServerSyncVersion[key], 3)
+            XCTAssertEqual(resolved.changeLedger[key]?.lastKnownServerSyncVersion, 3)
+        } else {
+            XCTAssertEqual(resolution.outcome, .resolvedUsingWeb)
+            XCTAssertTrue(client.pushRequests.isEmpty)
+            XCTAssertEqual(row.status, "intake")
+            XCTAssertEqual(row.shade, "A2")
+            XCTAssertEqual(resolved.perCaseServerSyncVersion[key], 2)
+            XCTAssertEqual(resolved.changeLedger[key]?.lastKnownServerSyncVersion, 2)
+        }
+        XCTAssertEqual(row.notes, "Fictional phone-only note")
+        XCTAssertEqual(resolved.lastPullCursor, "synthetic-replayed")
+        XCTAssertTrue(resolved.rebaselineReviewStableIds.isEmpty)
+        XCTAssertTrue(resolved.pendingItems.isEmpty)
+        try await assertNormalSyncAfterRecovery(in: context, store: store, client: client, workflow: workflow)
+    }
+
+    func testRestoredActiveCaseCanResolveUsingQueuedIPhoneArchive() async throws {
+        let container = try makeTwoWayContainer()
+        let context = ModelContext(container)
+        let serverRow = makeTwoWayCase(id: 210, status: "intake")
+        let stableId = serverRow.id
+        let key = stableId.uuidString.lowercased()
+        let store = makeTwoWayStateStore()
+        var state = WebCDLSyncState.empty
+        state.feedEpoch = "synthetic-old"
+        state.perCaseServerSyncVersion[key] = 6
+        state.changeLedger[key] = WebCDLSyncChangeLedgerEntry(
+            stableId: stableId, lastKnownServerSyncVersion: 6, pendingOperation: .archive
+        )
+        state.beginRebaseline(epoch: "synthetic-restored")
+        try store.save(state)
+
+        let restored = WebCDLCaseSyncEnvelope(
+            row: serverRow, sourceDeviceId: nil, syncVersion: 2, baseSyncVersion: 1
+        )
+        let page = WebCDLSyncPullResponse(
+            serverTime: makeTwoWayDate(20), nextCursor: "synthetic-replayed", hasMore: false,
+            cases: [restored], tombstones: [], feedEpoch: "synthetic-restored"
+        )
+        let client = TwoWayFakeWebCDLSyncClient()
+        client.pullResponses = [page]
+        client.targetedPullHandler = { _ in page }
+        let workflow = WebCDLSyncTwoWayWorkflow(clientId: "synthetic", client: client, stateStore: store)
+        _ = try await workflow.sync(in: context)
+        XCTAssertEqual(store.load().pendingItems.first?.reason, "server_restored")
+        XCTAssertTrue(client.pushRequests.isEmpty)
+
+        let archiveTime = makeTwoWayDate(21)
+        client.pushResponse = WebCDLSyncPushResponse(
+            serverTime: archiveTime, accepted: [
+                WebCDLSyncAcceptedChange(
+                    stableId: stableId, operation: .archive, status: "archived", syncVersion: 3,
+                    caseRecord: nil, tombstone: WebCDLSyncTombstone(
+                        stableId: stableId, syncVersion: 3, updatedAt: archiveTime, deletedAt: archiveTime
+                    )
+                )
+            ],
+            conflicts: [], rejected: [], nextCursor: "synthetic-archive", feedEpoch: "synthetic-restored"
+        )
+        let resolver = WebCDLSyncConflictResolutionService(clientId: "synthetic", client: client, stateStore: store)
+        let result = try await resolver.resolve(.useIPhoneVersion, stableId: stableId, in: context)
+
+        XCTAssertEqual(result.outcome, .resolvedUsingIPhone)
+        XCTAssertEqual(client.pushRequests.first?.changes.first?.operation, .archive)
+        XCTAssertEqual(client.pushRequests.first?.changes.first?.baseSyncVersion, 2)
+        XCTAssertNil(store.load().perCaseServerSyncVersion[key])
+        XCTAssertTrue(store.load().pendingItems.isEmpty)
+        XCTAssertTrue(store.load().rebaselineReviewStableIds.isEmpty)
+    }
+
     func testUseIPhoneResolvesHeldConflictDuringReplayAndNormalSyncResumes() async throws {
         let container = try makeTwoWayContainer()
         let context = ModelContext(container)

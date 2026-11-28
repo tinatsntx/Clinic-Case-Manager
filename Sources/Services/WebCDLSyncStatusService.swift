@@ -69,7 +69,7 @@ enum WebCDLSyncStatusService {
         let serverSyncVersion = state.perCaseServerSyncVersion[key] ?? entry?.lastKnownServerSyncVersion
         let lastSyncedAt = state.perCaseLastSyncedAt[key] ?? state.lastSuccessfulSyncAt
 
-        if let entry {
+        if let entry, pendingItem?.reason != "server_restored" {
             switch entry.conflictState {
             case .conflicted:
                 return makeStatus(
@@ -129,9 +129,9 @@ enum WebCDLSyncStatusService {
         }
 
         if let pendingItem {
-            let kind: WebCDLSyncCaseStatusKind = pendingItem.reason.localizedCaseInsensitiveContains("conflict")
-                ? .conflict
-                : .webUpdatePending
+            let isConflict = pendingItem.reason == "server_restored" ||
+                pendingItem.reason.localizedCaseInsensitiveContains("conflict")
+            let kind: WebCDLSyncCaseStatusKind = isConflict ? .conflict : .webUpdatePending
             return WebCDLSyncCaseStatus(
                 kind: kind,
                 title: kind == .conflict ? "Needs review" : "Web update pending",

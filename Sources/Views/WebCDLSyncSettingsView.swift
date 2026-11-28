@@ -1407,6 +1407,8 @@ struct WebCDLSyncSettingsView: View {
         switch reason {
         case "additional_pull_page_pending":
             return "more server pull pages remain"
+        case "server_restored":
+            return "a restored web version needs review"
         case "local_changes_pending", "local_changes_pending_before_apply":
             return "local iPhone edits need review"
         case "local_record_already_exists_before_apply":
@@ -1444,6 +1446,9 @@ private struct PendingConflictResolution: Identifiable {
     var confirmationMessage: String? {
         if confirmsMissingCaseArchive {
             return "The web feed did not return this case. Remove the case and its local attachments from this iPhone? The audit history is kept."
+        }
+        if choice == .useWebVersion && item.isRestoredArchive {
+            return "The restored web copy is archived. Remove this case and its local attachments from this iPhone?"
         }
         if choice == .useIPhoneVersion && item.rawReason == "server_missing_after_rebaseline" {
             return "Send the iPhone copy back to the web?"

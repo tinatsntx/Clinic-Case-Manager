@@ -39,6 +39,7 @@ struct WebCDLSyncConflictReviewItem: Identifiable, Equatable {
     var localKnownSyncVersion: Int?
     var detectedAt: Date?
     var availableActions: [WebCDLSyncConflictResolutionChoice]
+    var isRestoredArchive = false
 
     var id: String {
         stableId.uuidString.lowercased()
@@ -138,7 +139,8 @@ struct WebCDLSyncConflictResolutionService {
                 serverSyncVersion: pending.serverSyncVersion,
                 localKnownSyncVersion: pending.localBaseSyncVersion ?? state.perCaseServerSyncVersion[key],
                 detectedAt: entry?.lastAttemptedAt ?? state.lastSyncSummary?.completedAt,
-                availableActions: [.useIPhoneVersion, .useWebVersion, .leaveUnresolved]
+                availableActions: [.useIPhoneVersion, .useWebVersion, .leaveUnresolved],
+                isRestoredArchive: pending.reason == "server_restored" && pending.operation == .archive
             )
         }
         .sorted {
@@ -522,7 +524,7 @@ struct WebCDLSyncConflictResolutionService {
                 if pending.operation == .archive, tombstone.syncVersion == reviewedVersion {
                     return WebCDLSyncConflictResolutionResult(
                         outcome: .archivedOnWeb,
-                        message: "This case was archived on the web. Choose Use Web Version to resolve the conflict.",
+                        message: "This case was archived on the web. Use Web Version to accept the archive, or ask a web admin to restore the case before sending the iPhone version.",
                         pendingItemsRemaining: state.pendingItems.count,
                         accepted: 0,
                         conflicts: 0,
@@ -587,7 +589,9 @@ struct WebCDLSyncConflictResolutionService {
                 operation: .upsert,
                 caseRecord: caseRecord
             )
-        } else if pending.operation == .archive && !missingAfterReplay {
+        } else if !missingAfterReplay,
+                  pending.operation == .archive ||
+                  (needsTargetedPull && state.changeLedger[key]?.pendingOperation == .archive) {
             change = WebCDLSyncPushChange(
                 stableId: stableId,
                 baseSyncVersion: baseSyncVersion,
@@ -1267,7 +1271,7 @@ struct WebCDLSyncConflictResolutionService {
 
     private static func friendlyReason(_ reason: String) -> String {
         switch reason {
-        case "rebaseline_version_needs_review":
+        case "server_restored", "rebaseline_version_needs_review":
             return "The restored web version needs review"
         case "server_missing_after_rebaseline":
             return "The case is missing from the restored web feed"

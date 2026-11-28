@@ -567,6 +567,8 @@ final class WebCDLSyncPullApplyWorkflowTests: XCTestCase {
         var state = trackedPullApplyState(for: row, syncVersion: 6, cursor: "synthetic-old-cursor")
         state.feedEpoch = "synthetic-old"
         try store.save(state)
+        row.status = "completed"
+        try context.save()
         let client = PullApplyFakeWebCDLSyncClient()
         var unsafe = recoveryPage(cursor: "synthetic-next", epoch: "synthetic-new", hasMore: true)
         unsafe.cases = [WebCDLCaseSyncEnvelope(
@@ -590,9 +592,118 @@ final class WebCDLSyncPullApplyWorkflowTests: XCTestCase {
         XCTAssertEqual(store.load().feedEpoch, "synthetic-new")
         XCTAssertFalse(store.load().rebaselinePending)
         XCTAssertEqual(store.load().rebaselineReviewStableIds, [row.id])
-        XCTAssertEqual(store.load().pendingItems.first?.reason, "rebaseline_version_needs_review")
+        XCTAssertEqual(store.load().pendingItems.first?.reason, "server_restored")
         XCTAssertEqual(store.load().perCaseServerSyncVersion, state.perCaseServerSyncVersion)
-        XCTAssertEqual(row.status, "at-CDL")
+        XCTAssertEqual(row.status, "completed")
+    }
+
+    func testReplayAppliesLowerServerVersionAndPreservesPhoneOnlyEdits() async throws {
+        let container = try makePullApplyContainer()
+        let context = ModelContext(container)
+        let row = makePullApplyCase(id: 104)
+        context.insert(row)
+        try context.save()
+        let store = makePullApplyStateStore()
+        let key = row.id.uuidString.lowercased()
+        var state = trackedPullApplyState(for: row, syncVersion: 6, cursor: "synthetic-old")
+        state.changeLedger[key] = WebCDLSyncChangeLedgerEntry(
+            stableId: row.id, lastKnownServerSyncVersion: 6, pendingOperation: .upsert
+        )
+        state.beginRebaseline(epoch: "synthetic-restored")
+        try store.save(state)
+        row.notes = "Fictional note added on the phone"
+        try context.save()
+
+        let client = PullApplyFakeWebCDLSyncClient()
+        var page = recoveryPage(cursor: "synthetic-restored", epoch: "synthetic-restored")
+        page.cases = [WebCDLCaseSyncEnvelope(
+            row: makePullApplyCase(id: 104, status: "intake"),
+            sourceDeviceId: nil, syncVersion: 2, baseSyncVersion: 1
+        )]
+        client.pullResponses = [page]
+        let workflow = WebCDLSyncPullApplyWorkflow(clientId: "synthetic", client: client, stateStore: store)
+
+        let summary = try await workflow.applyPulledChanges(in: context)
+
+        let replayed = store.load()
+        XCTAssertEqual(summary.accepted, 1)
+        XCTAssertEqual(summary.conflicts, 0)
+        XCTAssertEqual(row.status, "intake")
+        XCTAssertEqual(row.notes, "Fictional note added on the phone")
+        XCTAssertEqual(replayed.perCaseServerSyncVersion[key], 2)
+        XCTAssertEqual(replayed.changeLedger[key]?.lastKnownServerSyncVersion, 2)
+        XCTAssertNil(replayed.changeLedger[key]?.pendingOperation)
+        XCTAssertEqual(replayed.feedEpoch, "synthetic-restored")
+        XCTAssertFalse(replayed.rebaselinePending)
+        XCTAssertTrue(replayed.pendingItems.isEmpty)
+
+        page.nextCursor = "synthetic-followup"
+        page.cases = [WebCDLCaseSyncEnvelope(
+            row: makePullApplyCase(id: 104, status: "completed"),
+            sourceDeviceId: nil, syncVersion: 3, baseSyncVersion: 2
+        )]
+        client.pullResponses = [page]
+        let followup = try await workflow.applyPulledChanges(in: context)
+        XCTAssertEqual(followup.accepted, 1)
+        XCTAssertEqual(row.status, "completed")
+        XCTAssertEqual(row.notes, "Fictional note added on the phone")
+        XCTAssertEqual(store.load().perCaseServerSyncVersion[key], 3)
+    }
+
+    func testReplayAppliesLowerTombstoneOnlyWhenItIsSafeToArchive() async throws {
+        let container = try makePullApplyContainer()
+        let context = ModelContext(container)
+        let clean = makePullApplyCase(id: 105)
+        let withNote = makePullApplyCase(id: 106, notes: "Fictional phone-only note")
+        for row in [clean, withNote] { context.insert(row) }
+        try context.save()
+        let store = makePullApplyStateStore()
+        var state = trackedPullApplyState(for: clean, syncVersion: 6, cursor: "synthetic-old")
+        let noteState = trackedPullApplyState(for: withNote, syncVersion: 7, cursor: "synthetic-old")
+        let cleanKey = clean.id.uuidString.lowercased()
+        let noteKey = withNote.id.uuidString.lowercased()
+        state.perCaseServerSyncVersion[noteKey] = noteState.perCaseServerSyncVersion[noteKey]
+        state.perCaseProjectionFingerprint[noteKey] = noteState.perCaseProjectionFingerprint[noteKey]
+        state.perCaseLocalOnlyFingerprint[noteKey] = noteState.perCaseLocalOnlyFingerprint[noteKey]
+        state.beginRebaseline(epoch: "synthetic-restored")
+        try store.save(state)
+
+        let client = PullApplyFakeWebCDLSyncClient()
+        var page = recoveryPage(cursor: "synthetic-restored", epoch: "synthetic-restored")
+        page.tombstones = [clean.id, withNote.id].map {
+            WebCDLSyncTombstone(
+                stableId: $0, syncVersion: 2,
+                updatedAt: makePullApplyDate(10), deletedAt: makePullApplyDate(10)
+            )
+        }
+        client.pullResponses = [page]
+        let workflow = WebCDLSyncPullApplyWorkflow(clientId: "synthetic", client: client, stateStore: store)
+
+        let summary = try await workflow.applyPulledChanges(in: context)
+
+        XCTAssertEqual(summary.accepted, 1)
+        XCTAssertEqual(summary.conflicts, 1)
+        XCTAssertEqual(try context.fetch(FetchDescriptor<CDLCaseLog>()).map(\.id), [withNote.id])
+        XCTAssertEqual(withNote.notes, "Fictional phone-only note")
+        let replayed = store.load()
+        XCTAssertNil(replayed.perCaseServerSyncVersion[cleanKey])
+        XCTAssertEqual(replayed.perCaseServerSyncVersion[noteKey], 7)
+        XCTAssertEqual(replayed.pendingItems.first?.reason, "server_restored")
+        XCTAssertEqual(replayed.pendingItems.first?.stableId, withNote.id)
+        XCTAssertEqual(replayed.pendingItems.first?.operation, .archive)
+        XCTAssertFalse(replayed.rebaselinePending)
+        let reviewItems = try WebCDLSyncConflictResolutionService.reviewItems(in: context, stateStore: store)
+        XCTAssertEqual(reviewItems.first?.isRestoredArchive, true)
+
+        let noteId = withNote.id
+        page.tombstones.removeAll { $0.stableId != noteId }
+        client.pullResponses = [page]
+        let resolver = WebCDLSyncConflictResolutionService(clientId: "synthetic", client: client, stateStore: store)
+        let resolution = try await resolver.resolve(.useWebVersion, stableId: noteId, in: context)
+        XCTAssertEqual(resolution.outcome, .resolvedUsingWeb)
+        XCTAssertTrue(try context.fetch(FetchDescriptor<CDLCaseLog>()).isEmpty)
+        XCTAssertTrue(store.load().pendingItems.isEmpty)
+        XCTAssertTrue(store.load().rebaselineReviewStableIds.isEmpty)
     }
 
     func testCaseMissingFromFullReplayStaysLocalAndRequiresReview() async throws {

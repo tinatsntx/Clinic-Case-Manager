@@ -156,10 +156,12 @@ struct WebCDLSyncPullApplyWorkflow {
                 var staged = stateStore.load()
                 let pageReviewIds = Set(applyResult.pendingItems.compactMap(\.stableId))
                 let returnedIds = Set(pullResponse.cases.map { $0.sync.stableId } + pullResponse.tombstones.map(\.stableId))
-                staged.rebaselineReviewStableIds.subtract(returnedIds.subtracting(pageReviewIds))
+                let settledReviewIds = staged.rebaselineReviewStableIds.intersection(returnedIds).subtracting(pageReviewIds)
+                staged.rebaselineReviewStableIds.subtract(settledReviewIds)
                 staged.rebaselineReviewStableIds.formUnion(pageReviewIds)
+                let replacedReviewIds = pageReviewIds.union(settledReviewIds)
                 staged.pendingItems = staged.pendingItems.filter { item in
-                    item.stableId.map { !pageReviewIds.contains($0) } ?? false
+                    item.stableId.map { !replacedReviewIds.contains($0) } ?? false
                 } + applyResult.pendingItems
                 // Case-specific reviews hold the row and its upload while the replay moves on.
                 pageBlocksPaging = pagePendingSummary.issueCount != applyResult.pendingItems.count ||

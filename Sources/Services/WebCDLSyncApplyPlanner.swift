@@ -87,7 +87,25 @@ struct WebCDLSyncApplyPlanner {
         let key = stableId.uuidString.lowercased()
         let serverSyncVersion = caseRecord.sync.syncVersion
         let localBaseSyncVersion = state.perCaseServerSyncVersion[key]
-        if state.rebaselinePending || state.rebaselineReviewStableIds.contains(stableId) {
+        let localRow = localByStableId[key]
+        let isRestoredVersion = isLowerRebaselineVersion(serverSyncVersion, stableId: stableId, state: state)
+        if isRestoredVersion {
+            let safeToUpdate = localRow.map { !hasLocalChanges($0, key: key, state: state) }
+                ?? state.pendingArchiveRestores.contains(stableId)
+            if !safeToUpdate || hasPendingRebaselineReview(stableId, state: state) {
+                plan.conflicts.append(WebCDLSyncApplyConflict(
+                    stableId: stableId,
+                    operation: .upsert,
+                    reason: "server_restored",
+                    serverSyncVersion: serverSyncVersion,
+                    localBaseSyncVersion: localBaseSyncVersion,
+                    fieldNamesChanged: localRow.map {
+                        changedFieldNames(localRow: $0, serverRecord: caseRecord.record)
+                    } ?? []
+                ))
+                return
+            }
+        } else if state.rebaselinePending || state.rebaselineReviewStableIds.contains(stableId) {
             let matchesBaseline = serverSyncVersion == localBaseSyncVersion &&
                 WebCDLSyncProjection.fingerprint(for: caseRecord.record) == state.perCaseProjectionFingerprint[key]
             if !matchesBaseline, let reason = rebaselineReviewReason(
@@ -104,7 +122,7 @@ struct WebCDLSyncApplyPlanner {
             }
         }
 
-        if localByStableId[key] == nil, state.pendingArchiveRestores.contains(stableId) {
+        if localRow == nil, state.pendingArchiveRestores.contains(stableId) {
             plan.inserts.append(WebCDLSyncPulledCaseChange(
                 stableId: stableId,
                 serverSyncVersion: serverSyncVersion,
@@ -113,7 +131,7 @@ struct WebCDLSyncApplyPlanner {
             return
         }
 
-        if let localBaseSyncVersion, serverSyncVersion <= localBaseSyncVersion {
+        if !isRestoredVersion, let localBaseSyncVersion, serverSyncVersion <= localBaseSyncVersion {
             plan.noops.append(WebCDLSyncApplyNoop(
                 stableId: stableId,
                 operation: .upsert,
@@ -123,7 +141,7 @@ struct WebCDLSyncApplyPlanner {
             return
         }
 
-        guard let localRow = localByStableId[key] else {
+        guard let localRow else {
             if localBaseSyncVersion == nil {
                 plan.inserts.append(WebCDLSyncPulledCaseChange(
                     stableId: stableId,
@@ -184,8 +202,26 @@ struct WebCDLSyncApplyPlanner {
         let serverSyncVersion = tombstone.syncVersion
         let localBaseSyncVersion = state.perCaseServerSyncVersion[key]
 
-        if state.rebaselinePending || state.rebaselineReviewStableIds.contains(stableId),
-           let reason = rebaselineReviewReason(
+        let localRow = localByStableId[key]
+        let isRestoredVersion = isLowerRebaselineVersion(serverSyncVersion, stableId: stableId, state: state)
+        if isRestoredVersion {
+            let safeToArchive = localRow.map {
+                !hasLocalChanges($0, key: key, state: state) && !WebCDLSyncLocalOnlyProjection.hasValues(for: $0)
+            } ?? (state.changeLedger[key]?.pendingOperation != .upsert)
+            let requiresReview = !safeToArchive || (localRow != nil && hasPendingRebaselineReview(stableId, state: state))
+            if requiresReview {
+                plan.conflicts.append(WebCDLSyncApplyConflict(
+                    stableId: stableId,
+                    operation: .archive,
+                    reason: "server_restored",
+                    serverSyncVersion: serverSyncVersion,
+                    localBaseSyncVersion: localBaseSyncVersion,
+                    fieldNamesChanged: ["deletedAt"]
+                ))
+                return
+            }
+        } else if state.rebaselinePending || state.rebaselineReviewStableIds.contains(stableId),
+                  let reason = rebaselineReviewReason(
             key: key, serverSyncVersion: serverSyncVersion, state: state
         ) {
             plan.conflicts.append(WebCDLSyncApplyConflict(
@@ -198,7 +234,7 @@ struct WebCDLSyncApplyPlanner {
             return
         }
 
-        if let localBaseSyncVersion, serverSyncVersion <= localBaseSyncVersion {
+        if !isRestoredVersion, let localBaseSyncVersion, serverSyncVersion <= localBaseSyncVersion {
             plan.noops.append(WebCDLSyncApplyNoop(
                 stableId: stableId,
                 operation: .archive,
@@ -208,7 +244,7 @@ struct WebCDLSyncApplyPlanner {
             return
         }
 
-        guard let localRow = localByStableId[key] else {
+        guard let localRow else {
             if localBaseSyncVersion != nil {
                 plan.archives.append(WebCDLSyncPulledTombstoneChange(
                     stableId: stableId,
@@ -255,6 +291,21 @@ struct WebCDLSyncApplyPlanner {
         ))
     }
 
+    private func isLowerRebaselineVersion(_ version: Int, stableId: UUID, state: WebCDLSyncState) -> Bool {
+        let key = stableId.uuidString.lowercased()
+        guard state.rebaselinePending || state.rebaselineReviewStableIds.contains(stableId),
+              let previous = state.perCaseServerSyncVersion[key] else { return false }
+        return version < previous
+    }
+
+    private func hasPendingRebaselineReview(_ stableId: UUID, state: WebCDLSyncState) -> Bool {
+        // A queued upsert can come from a phone-only edit. The projection check
+        // determines whether it needs review. A queued archive is a distinct intent.
+        state.rebaselineReviewStableIds.contains(stableId) ||
+            state.changeLedger[stableId.uuidString.lowercased()]?.pendingOperation == .archive ||
+            state.pendingItems.contains { $0.stableId == stableId }
+    }
+
     private func rebaselineReviewReason(
         key: String,
         serverSyncVersion: Int,
@@ -264,7 +315,7 @@ struct WebCDLSyncApplyPlanner {
             state.pendingItems.contains(where: { $0.stableId?.uuidString.lowercased() == key }) {
             return "local_changes_pending"
         }
-        // Restored versions need IP-09 reconciliation. They cannot be treated as already seen.
+        // An equal version can identify different content after a restore.
         if let version = state.perCaseServerSyncVersion[key], serverSyncVersion <= version {
             return "rebaseline_version_needs_review"
         }

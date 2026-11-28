@@ -4,13 +4,19 @@ import XCTest
 
 final class WebCDLSyncStateStoreTests: XCTestCase {
     func testLegacyStateWithoutEpochOrReplayFieldsStillDecodes() throws {
-        let data = Data(#"{"lastPullCursor":"synthetic-old","perCaseServerSyncVersion":{}}"#.utf8)
+        let key = "00000000-0000-0000-0000-000000000109"
+        let data = Data(#"{"lastPullCursor":"synthetic-old","perCaseServerSyncVersion":{"\#(key)":6}}"#.utf8)
         let state = try WebCDLSyncCoding.makeDecoder().decode(WebCDLSyncState.self, from: data)
 
         XCTAssertEqual(state.lastPullCursor, "synthetic-old")
         XCTAssertNil(state.feedEpoch)
         XCTAssertFalse(state.rebaselinePending)
         XCTAssertFalse(state.cursorResetAttempted)
+        XCTAssertTrue(state.rebaselineReviewStableIds.isEmpty)
+        XCTAssertEqual(state.perCaseServerSyncVersion[key], 6)
+        var replay = state
+        replay.beginRebaseline(epoch: "synthetic-restored")
+        XCTAssertEqual(replay.rebaselineUnseenStableIds, [key])
     }
 
     func testSaveLoadAndClearState() throws {

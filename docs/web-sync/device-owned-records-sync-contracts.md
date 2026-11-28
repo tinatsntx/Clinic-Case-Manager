@@ -1,14 +1,12 @@
 # Device-Owned Records Sync Contracts
 
-Generated: 2026-06-10
+Created 2026-06-10. Updated for Stage 2 on 2026-11-28.
 
-This contract defines future web/backend projections for four iPhone-owned record types: Patient, TaskItem (case management tasks), OperationalAsset (equipment register), and DoctorContact. It is documentation only. It does not add backend tables, web routes, iPhone sync behavior, or production gates.
-
-The envelope shape, sync-metadata conventions, and sequencing rules mirror the established `labWorkLog` and `cdlCaseLog` contracts. See `sync-backend/src/validation/labWorkLog.ts` for the reference validation pattern.
+This contract describes four v1 projections and the Stage 2 server-authoritative write protocol. Rollout is gated per record type.
 
 ## Current Boundary
 
-The iPhone app is the source of truth for all four record types. The web app currently has no read or write paths for Patient, TaskItem, or OperationalAsset records. DoctorContact email addresses are used today by iOS report-delivery features but are not available on the web — the web Email buttons for doctor report delivery have an empty `To:` field because the web backend has no copy of those addresses. This contract describes the minimum sync projection to close that gap for each record type, while keeping PHI out of the backend until the full PHI GO gate is cleared.
+Patient, task and equipment retain their limited device-record projections. Doctor contacts are clinic-wide and server-owned under D6. Under D7, the patient projection is limited to displayKey, last 4 digits and risk only, plus envelope identity and timestamps. Production PHI use still requires the existing approval gate.
 
 For CDL case sync sequencing and the existing import/sync gate pattern, see `docs/web-sync/implementation-plan.md` and the CDL data contract.
 
@@ -45,7 +43,7 @@ The `sync` envelope definition is identical to the `labWorkLog` contract. See `s
 |---|---|---:|---|---|
 | `contractVersion` | integer | yes | DTO constant | Starts at `1`; increment only for breaking changes. |
 | `recordType` | string | yes | DTO constant | One of `patient`, `taskItem`, `operationalAsset`, `doctorContact`. |
-| `stableId` | UUID string | yes | Record `.id` | Must match `record.id`. Primary idempotent-upsert key. |
+| `stableId` | UUID string | yes | Record `.id` | Must match `record.id`. Identity for version-checked upserts. |
 | `syncVersion` | integer | yes | backend metadata | Monotonic backend version for conflict checks. |
 | `baseSyncVersion` | integer/null | yes for writes | sidecar metadata | Client version edited from. |
 | `createdAt` | ISO string | yes | record `.createdAt` | Preserve original creation time. |
@@ -57,9 +55,33 @@ The `sync` envelope definition is identical to the `labWorkLog` contract. See `s
 | `updatedByUserId` | string/null | no | backend auth | Required before web editing. |
 | `conflict` | object/null | no | backend metadata | Safe changed-field names only. No raw values, no PHI. |
 
-Batch envelopes follow the same `{ "<recordTypePlural>": [...] }` pattern with `min(1).max(100)` bounds per record type.
+Batch envelopes follow the same `{ "<recordTypePlural>": [...] }` pattern with `min(1).max(50)` bounds per record type.
 
 ---
+
+## Stage 2 Version-Checked Pushes
+
+The integration owner decided D6 and D7 on 2026-11-28 under Tina's delegation. See the [Stage 2 decisions](../lanes/stage2-decisions-2026-11-28.md) and the [clinic settings contract](clinic-settings-sync-contract.md).
+
+The existing `.strict()` v1 batch and item schemas remain the push request. No new request fields are accepted. Each batch contains 1–50 items. The server processes items in order, rejects repeated `stableId` items and requires `updateSource: "iphone"`.
+
+- `baseSyncVersion` is the compare-and-set base. Use 0 to create a missing row and the last observed server version to edit an existing row. A legacy null base is treated as 0.
+- The server ignores client `syncVersion`, `updatedByUserId` and `deletedAt`. It assigns the next version, records the authenticated actor and preserves server deletion state. A push against a tombstone conflicts with `backend_deleted`.
+- Identical projected content at the current base returns `unchanged` without a version increment. Compare projected business fields independently of timestamps and sync metadata.
+- A stale base conflicts, including legacy base 0 against an existing row. A legacy doctor-contact push compares the fields in its existing projection and preserves server-owned fields absent from that projection.
+
+A successful batch response includes `{upserted, accepted[], conflicts[], rejected[]}`.
+
+| Field | Meaning |
+|---|---|
+| `upserted` | Count of applied inserts and updates, retained for older clients. |
+| `accepted` | Items with `stableId`, server `syncVersion` and `status` of `upserted` or `unchanged`. An empty array is valid. |
+| `conflicts` | Items with `stableId`, bounded `code` (`sync_conflict` or `backend_deleted`), `serverSyncVersion`, `clientBaseSyncVersion` and `conflictingFields` (field names only). |
+| `rejected` | Items with `stableId` and a bounded reason `code`. Malformed request bodies still return 400. |
+
+The presence of the `accepted` key signals version-checked push capability. If it is missing, the phone treats the server as legacy, retains queued edits and stops pushing device records. Device-record push stays off until IP-08. New clients surface per-item conflicts for resolution.
+
+The record update and its audit event commit atomically. Audit events carry metadata only (action, stable ID, actor ID and role, source, timestamp and changed-field names). Conflict audit and responses carry redacted metadata and field names only. They never echo record values, contact details or patient data.
 
 ## 1. Patient
 
@@ -360,6 +382,14 @@ Note: the recon agent classified `serviceContact`, `internalOwner`, `billingOwne
 
 ## 4. DoctorContact
 
+### Stage 2 Authority and Pull
+
+Doctor contacts are clinic-wide and server-authoritative under D6. Web admins edit name, practice, phone and email. Viewers and phones read them. Name and primary email retain their existing `doctorDisplayName` and `emailTo` wire names. The strict legacy push projection below remains valid. Stage 2 adds practice and phone to the authoritative read and admin edit representation.
+
+- `GET /v1/sync/doctor-contacts` returns the full feed. `GET /v1/sync/doctor-contacts?since=<cursor>` returns changes after an opaque server cursor. The response retains `doctorContacts` and adds `tombstones` and `nextCursor`. Tombstones carry `stableId`, server `syncVersion` and `deletedAt` and omit contact details. Save the returned cursor after applying the contacts and tombstones. On an invalidated cursor, re-pull the full feed.
+- `PUT /v1/doctor-contacts/:id` requires an admin and `If-Match` with the last observed version. A stale version returns 409. A successful write increments the server version and audits field names only.
+- The legacy push endpoint remains gated and applies the version checks above when enabled. Its results surface conflicts. The phone normally applies server changes through GET.
+
 ### Why It Matters For Fallback
 
 DoctorContact email addresses (`emailTo`, `emailCC`) are the `To:` and `CC:` values for doctor daily report emails. Today the web Email buttons for doctor report delivery have an empty `To:` field because those addresses live only on the iPhone. Syncing the DoctorContact projection closes that gap: the web can pre-fill the `To:` field from the synced email, eliminating manual re-entry. This is the highest-value record type for an immediate first web-sync slice because the gap is visible to every user who clicks Email on the web app.
@@ -385,7 +415,7 @@ DoctorContact email addresses (`emailTo`, `emailCC`) are the `To:` and `CC:` val
 
 | Field | Reason |
 |---|---|
-| `phone` | Optional staff contact phone number. Not needed for web report-delivery prefill. Excluded. |
+| `phone` | Excluded from legacy push. Stage 2 exposes phone in the authoritative contact and admin edit. |
 
 Note on recon correction and 2026-06-10 amendment: the recon agent classified `name` as `phi-or-sensitive` and the first draft excluded it. Integration review reversed that for the projection AS `doctorDisplayName` because the identical data (provider display names) already syncs on every CDL case row and renders on the web Doctors page; excluding it here would not reduce exposure but would make contact-to-provider joining impossible. Patient-linked free text remains excluded.
 
@@ -429,7 +459,7 @@ Note on recon correction and 2026-06-10 amendment: the recon agent classified `n
 - `preferredTimezone` when non-null must be a valid IANA timezone identifier string; max 80 chars.
 - `sendDailyReport` must be a boolean.
 - `stableId` must match `record.id`.
-- Unknown fields must be rejected (strict schema). `name` and `phone` are rejected if present.
+- Unknown fields must be rejected by the strict legacy push schema, including `name`, `practice` and `phone`.
 
 ### Gate Flag
 
@@ -442,7 +472,7 @@ Note on recon correction and 2026-06-10 amendment: the recon agent classified `n
 3. Schema-only migration — a `doctor_contacts` table with only projected columns.
 4. Disabled-by-default read route behind the gate flag.
 5. Read-only web use: pre-fill `To:` and `CC:` email fields in web doctor report delivery; show `sendDailyReport` active/paused status.
-6. Gated writes: editing email or timezone on the web requires changed-field audit and conflict handling. `name` inclusion requires a separate owner-approved slice.
+6. Stage 2 admin edits use the server-authoritative PUT contract above.
 
 ---
 
@@ -450,9 +480,9 @@ Note on recon correction and 2026-06-10 amendment: the recon agent classified `n
 
 - All routes must be disabled by default behind their respective gate flags.
 - Routes must require the same approved auth posture as CDL sync/import routes.
-- The first web UI per record type must be read-only.
-- Idempotent upsert keyed by `sync.stableId` (= `record.id`).
-- Import commit and sync push must write metadata-only audit events: action name, record ID, actor role, timestamp, safe changed-field names only. No raw old/new values, no PHI, no free-text field values in audit logs.
+- The first web UI per record type is read-only. Stage 2 enables version-checked admin doctor-contact edits on the web.
+- Version-checked upsert keyed by `sync.stableId` (= `record.id`).
+- Import commit and sync push write metadata-only audit events with the action, record ID, actor ID and role, source, timestamp and safe changed-field names. Audit excludes raw values, PHI and free text.
 - Conflict responses must use field names, versions, timestamps, and source labels only. They must not include excluded fields, free text, or raw payload values.
 - Dry-run summaries are count-only. They may report how many records were accepted, skipped, conflicted, or excluded, but must not echo raw record payloads.
 - Production PHI use still requires the existing owner/business GO gates and production preflight evidence.
@@ -460,7 +490,7 @@ Note on recon correction and 2026-06-10 amendment: the recon agent classified `n
 
 ## Acceptance Tests For The Next Slice
 
-Each next slice should add shared validation for the projection without enabling routes or storage. Tests should prove:
+Projection and Stage 2 rollout tests should prove:
 
 - `recordType` and `contractVersion: 1` are accepted for a synthetic row for each type.
 - All valid enum values validate; unknown enum values fail.

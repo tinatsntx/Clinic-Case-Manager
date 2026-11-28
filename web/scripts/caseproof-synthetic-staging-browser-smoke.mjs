@@ -632,6 +632,26 @@ function isExpectedBrowserClientResponse(response) {
   return isExpectedBrowserClientResponseStatus(response.status(), response.url());
 }
 
+// The desk idle lock (WEB-05) records activity timestamps on input. They carry no CaseProof data,
+// so storage checks ignore that key after confirming it holds only the two timestamps.
+const DESK_IDLE_STORAGE_PREFIX = "ccm.auth.idle:";
+
+function withoutDeskIdleActivity(storage) {
+  return Object.fromEntries(
+    Object.entries(storage).filter(([key, value]) => {
+      if (!key.startsWith(DESK_IDLE_STORAGE_PREFIX)) return true;
+      const record = JSON.parse(value);
+      assert.ok(
+        record && typeof record === "object" &&
+          Object.keys(record).sort().join(",") === "activityAt,lockedAt" &&
+          Number.isFinite(record.activityAt) && Number.isFinite(record.lockedAt),
+        "Desk idle activity record carried more than its two timestamps."
+      );
+      return false;
+    })
+  );
+}
+
 function classifyBrowserFailure(error) {
   const message = error instanceof Error ? error.message.toLowerCase() : "";
   if (message.includes("strict mode violation")) return "browser locator was ambiguous";
@@ -799,7 +819,11 @@ async function runNavigationOnlyAction(
     assert.equal(after.url, before.url, `${assertionLabel} changed URL.`);
     assert.deepEqual(after.historyState, before.historyState, `${assertionLabel} changed browser history.`);
   }
-  assert.deepEqual(after.localStorage, before.localStorage, `${assertionLabel} changed local storage.`);
+  assert.deepEqual(
+    withoutDeskIdleActivity(after.localStorage),
+    withoutDeskIdleActivity(before.localStorage),
+    `${assertionLabel} changed local storage.`
+  );
   if (allowedSessionStorageKey === null) {
     assert.deepEqual(after.sessionStorage, before.sessionStorage, `${assertionLabel} changed session storage.`);
   } else {
@@ -1582,10 +1606,10 @@ async function runSelfGuidedEvaluation(
   );
   assert.ok(checkpointStorageKey, "Self-guided evaluation did not create a scoped browser checkpoint.");
   assert.deepEqual(
-    Object.fromEntries(
+    withoutDeskIdleActivity(Object.fromEntries(
       Object.entries(storageAfterRun.localStorage).filter(([key]) => key !== checkpointStorageKey)
-    ),
-    storageBeforeRun.localStorage,
+    )),
+    withoutDeskIdleActivity(storageBeforeRun.localStorage),
     "Self-guided evaluation changed browser storage outside its scoped checkpoint."
   );
 }

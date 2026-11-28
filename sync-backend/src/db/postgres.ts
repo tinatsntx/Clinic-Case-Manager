@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createPostgresPool } from "./pool";
 import type {
+  Actor,
   AuditEvent,
   CDLCaseSyncEnvelope,
   IPhoneDashboardCounts,
@@ -8,6 +9,7 @@ import type {
   StoredIPhoneDashboardSnapshot
 } from "../types";
 import type { LabPauseInterval, LabTaskStepTiming, LabWorkLogEnvelope } from "../validation/labWorkLog";
+import { clinicSettingsSchema, type ClinicSettingsSection, type ClinicSettingsValue } from "../validation/clinicSettings";
 import type { DoctorContactEnvelope } from "../validation/doctorContact";
 import type { PendingReviewBatch, PendingReviewItem, PendingReviewResolutionRequest } from "../validation/pendingReview";
 import type { PatientEnvelope } from "../validation/patient";
@@ -15,6 +17,10 @@ import type { TaskItemEnvelope } from "../validation/taskItem";
 import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
 import {
   assertCaseArchiveTransitionAudit,
+  clinicSettingsAuditEvent,
+  clinicSettingsWithDefaults,
+  type ClinicSettingsRecord,
+  type ClinicSettingsStore,
   SYNC_FEED_COUNT_LIMIT,
   type AuditEventListOptions,
   type AuditEventPageOptions,
@@ -246,6 +252,15 @@ export function rowToLabWorkLogEnvelope(row: CaseRow): LabWorkLogEnvelope {
       updatedByUserId: (row.updated_by_user_id as string | null) ?? null,
       conflict: jsonValue<LabWorkLogEnvelope["sync"]["conflict"]>(row.conflict_metadata, null)
     }
+  };
+}
+
+function rowToClinicSettings(row: CaseRow): ClinicSettingsRecord {
+  return {
+    ...clinicSettingsSchema.parse({ section: row.section, value: row.value }),
+    version: Number(row.version),
+    updatedAt: nullableIso(row.updated_at),
+    updatedBy: row.updated_by as string
   };
 }
 
@@ -619,7 +634,7 @@ export function caseArchiveTransitionSql(kind: CaseArchiveTransition["kind"]): s
     FROM transitioned`;
 }
 
-export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore {
+export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore, ClinicSettingsStore {
   private readonly connectionPool: QueryablePool;
   private readonly feedWriteConnection = new AsyncLocalStorage<QueryableConnection>();
 
@@ -1360,6 +1375,49 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
   }
 
   // ─── DoctorContactStore ─────────────────────────────────────────────────────
+
+  getClinicSettings(): Promise<ClinicSettingsRecord[]>;
+  getClinicSettings(section: ClinicSettingsSection): Promise<ClinicSettingsRecord>;
+  async getClinicSettings(section?: ClinicSettingsSection): Promise<ClinicSettingsRecord[] | ClinicSettingsRecord> {
+    const result = section === undefined
+      ? await this.pool.query("SELECT * FROM clinic_settings")
+      : await this.pool.query("SELECT * FROM clinic_settings WHERE section = $1", [section]);
+    const settings = clinicSettingsWithDefaults(result.rows.map(rowToClinicSettings), section);
+    return section === undefined ? settings : settings[0];
+  }
+
+  async saveClinicSettings(
+    settings: ClinicSettingsValue,
+    expectedVersion: number,
+    actor: Pick<Actor, "id" | "role">
+  ): Promise<ClinicSettingsRecord | null> {
+    const parsed = clinicSettingsSchema.parse(settings);
+    const audit = clinicSettingsAuditEvent(parsed.section, actor);
+    // The insert and update are mutually exclusive. The audit consumes only
+    // RETURNING rows, so a lost race writes nothing and an audit error rolls back the save.
+    const result = await this.pool.query(
+      `WITH updated AS (
+         UPDATE clinic_settings
+         SET value = $2::jsonb, version = version + 1, updated_at = $4, updated_by = $5
+         WHERE section = $1 AND version = $3 AND $3 > 0
+         RETURNING *
+       ), inserted AS (
+         INSERT INTO clinic_settings (section, value, version, updated_at, updated_by)
+         SELECT $1, $2::jsonb, 1, $4, $5 WHERE $3 = 0
+         ON CONFLICT (section) DO NOTHING
+         RETURNING *
+       ), saved AS (
+         SELECT * FROM updated UNION ALL SELECT * FROM inserted
+       ), audited AS (
+         INSERT INTO audit_events (id, actor_id, role, action, record_id, source_client, timestamp, changed_fields)
+         SELECT $6, updated_by, $7, $8, $9, $10, updated_at, $11 FROM saved
+       )
+       SELECT * FROM saved`,
+      [parsed.section, JSON.stringify(parsed.value), expectedVersion, audit.timestamp, audit.actorId,
+        audit.id, audit.role, audit.action, audit.recordId, audit.sourceClient, audit.changedFields]
+    );
+    return result.rows[0] ? rowToClinicSettings(result.rows[0]) : null;
+  }
 
   async upsertDoctorContact(envelope: DoctorContactEnvelope): Promise<DoctorContactEnvelope> {
     const record = envelope.record;

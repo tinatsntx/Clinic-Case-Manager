@@ -1,4 +1,6 @@
-import type { AuditAction, AuditEvent, CDLCaseSyncEnvelope, StoredIPhoneDashboardSnapshot, UpdateSource } from "../types";
+import { randomUUID } from "node:crypto";
+import { clinicSettingsSectionSchema, defaultClinicSettings, type ClinicSettingsSection, type ClinicSettingsValue } from "../validation/clinicSettings";
+import type { Actor, AuditAction, AuditEvent, CDLCaseSyncEnvelope, StoredIPhoneDashboardSnapshot, UpdateSource } from "../types";
 import type { LabWorkLogEnvelope } from "../validation/labWorkLog";
 import type { IPhoneBackupImportSummary } from "../services/iphoneBackupImportService";
 
@@ -208,6 +210,55 @@ export interface LabWorkLogStore {
   saveLabWorkLog(envelope: LabWorkLogEnvelope, options?: SaveLabWorkLogOptions): Promise<LabWorkLogEnvelope | null>;
   labWorkLogsSince(since?: string): Promise<LabWorkLogEnvelope[]>;
   addAuditEvent(event: AuditEvent): Promise<void>;
+}
+
+export type ClinicSettingsRecord = ClinicSettingsValue & {
+  version: number;
+  updatedAt: string | null;
+  updatedBy: string | null;
+};
+
+export interface ClinicSettingsStore {
+  getClinicSettings(): Promise<ClinicSettingsRecord[]>;
+  getClinicSettings(section: ClinicSettingsSection): Promise<ClinicSettingsRecord>;
+  saveClinicSettings(
+    settings: ClinicSettingsValue,
+    expectedVersion: number,
+    actor: Pick<Actor, "id" | "role">
+  ): Promise<ClinicSettingsRecord | null>;
+}
+
+export function clinicSettingsWithDefaults(
+  records: ClinicSettingsRecord[],
+  section?: ClinicSettingsSection
+): ClinicSettingsRecord[] {
+  const sections = section === undefined ? clinicSettingsSectionSchema.options : [section];
+  return sections.map((name) => records.find((record) => record.section === name) ?? {
+    ...defaultClinicSettings(name),
+    version: 0,
+    updatedAt: null,
+    updatedBy: null
+  });
+}
+
+// One stable audit record ID per section. Keep these IDs across storage and API changes.
+const clinicSettingsAuditIds: Record<ClinicSettingsSection, string> = {
+  turnaround_rules: "12bdb162-b3a1-4715-a335-43a5af1db39e",
+  labs: "ff97513d-1436-4e8e-871e-106ed6ab8960",
+  pan_colors: "fb220961-be19-4d14-88aa-63426168b362"
+};
+
+export function clinicSettingsAuditEvent(section: ClinicSettingsSection, actor: Pick<Actor, "id" | "role">): AuditEvent {
+  return {
+    id: randomUUID(),
+    actorId: actor.id,
+    role: actor.role,
+    action: "clinic_settings_update",
+    recordId: clinicSettingsAuditIds[section],
+    sourceClient: "web",
+    timestamp: new Date().toISOString(),
+    changedFields: ["value"]
+  };
 }
 
 // ─── Doctor-Contact sync storage seam ────────────────────────────────────────

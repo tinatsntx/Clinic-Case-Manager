@@ -238,5 +238,10 @@
     "version": 48,
     "filename": "048_cdl_case_sync_xid_update_trigger.sql",
     "checksum_sha256": "5644b26b55e617f1ef3ce4b3a42f8c8493b64e700bccf3ba974ef081a07d6c00"
+  },
+  {
+    "version": 49,
+    "filename": "049_clinic_settings.sql",
+    "checksum_sha256": "78da95a558599cc547507f9b577b3ca37afbe1cc2404afc676019626514f8050"
   }
 ]

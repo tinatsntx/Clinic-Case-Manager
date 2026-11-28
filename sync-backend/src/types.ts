@@ -47,7 +47,8 @@ export const auditActions = [
   "patient_web_soft_delete",
   "task_item_web_create",
   "task_item_web_update",
-  "task_item_web_soft_delete"
+  "task_item_web_soft_delete",
+  "clinic_settings_update"
 ] as const;
 export type AuditAction = (typeof auditActions)[number];
 

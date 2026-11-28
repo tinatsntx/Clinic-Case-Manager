@@ -505,6 +505,9 @@ describe("CaseProof synthetic controlled-pilot rehearsal", () => {
     const triggerSql = readFileSync(resolve(process.cwd(),
       "src/db/migrations/048_cdl_case_sync_xid_update_trigger.sql"), "utf8").replace(/\r\n?/gu, "\n").trim();
     expect(calls.filter((call) => call.input === `BEGIN;\n${triggerSql}\nCOMMIT;\n`)).toHaveLength(2);
+    const clinicSettingsSql = readFileSync(resolve(process.cwd(),
+      "src/db/migrations/049_clinic_settings.sql"), "utf8").replace(/\r\n?/gu, "\n").trim();
+    expect(calls.filter((call) => call.input === `BEGIN;\n${clinicSettingsSql}\nCOMMIT;\n`)).toHaveLength(2);
   });
 
   it("fails closed for a wrong container identity before creating a rehearsal database", async () => {

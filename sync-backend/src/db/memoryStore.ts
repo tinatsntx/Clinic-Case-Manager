@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { auditActions, type AuditEvent, type CDLCaseSyncEnvelope, type StoredIPhoneDashboardSnapshot } from "../types";
+import { auditActions, type Actor, type AuditEvent, type CDLCaseSyncEnvelope, type StoredIPhoneDashboardSnapshot } from "../types";
+import { clinicSettingsSchema, type ClinicSettingsSection, type ClinicSettingsValue } from "../validation/clinicSettings";
 import type { DoctorContactEnvelope } from "../validation/doctorContact";
 import type { LabWorkLogEnvelope } from "../validation/labWorkLog";
 import type { OperationalAssetEnvelope } from "../validation/operationalAsset";
@@ -9,6 +10,10 @@ import type { PendingReviewBatch, PendingReviewResolutionRequest } from "../vali
 import type { TaskItemEnvelope } from "../validation/taskItem";
 import {
   assertCaseArchiveTransitionAudit,
+  clinicSettingsAuditEvent,
+  clinicSettingsWithDefaults,
+  type ClinicSettingsRecord,
+  type ClinicSettingsStore,
   SYNC_FEED_COUNT_LIMIT,
   type AuditEventListOptions,
   type AuditEventPageOptions,
@@ -64,7 +69,7 @@ function compareAuditPositions(a: AuditEventPosition, b: AuditEventPosition): nu
   return a.id > b.id ? -1 : 1;
 }
 
-export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore {
+export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore, ClinicSettingsStore {
   private readonly cases = new Map<string, CDLCaseSyncEnvelope>();
   private readonly auditEvents: AuditEvent[] = [];
   private readonly syncFeedItem = new AsyncLocalStorage<SyncFeedItemTransaction>();
@@ -72,6 +77,7 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
   private readonly importSessions = new Map<string, IPhoneImportSessionRecord>();
   private iphoneDashboardSnapshot: StoredIPhoneDashboardSnapshot | null = null;
   private readonly labWorkLogs = new Map<string, LabWorkLogEnvelope>();
+  private readonly clinicSettings = new Map<ClinicSettingsSection, ClinicSettingsRecord>();
   private readonly doctorContacts = new Map<string, DoctorContactEnvelope>();
   private readonly pendingReviewProjections = new Map<string, PendingReviewProjection>();
   private readonly resolutionRequests = new Map<string, StoredResolutionRequest>();
@@ -459,6 +465,40 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
   }
 
   // ─── DoctorContactStore ───────────────────────────────────────────────────
+
+  getClinicSettings(): Promise<ClinicSettingsRecord[]>;
+  getClinicSettings(section: ClinicSettingsSection): Promise<ClinicSettingsRecord>;
+  async getClinicSettings(section?: ClinicSettingsSection): Promise<ClinicSettingsRecord[] | ClinicSettingsRecord> {
+    const settings = clinicSettingsWithDefaults([...this.clinicSettings.values()], section);
+    return clone(section === undefined ? settings : settings[0]);
+  }
+
+  async saveClinicSettings(
+    settings: ClinicSettingsValue,
+    expectedVersion: number,
+    actor: Pick<Actor, "id" | "role">
+  ): Promise<ClinicSettingsRecord | null> {
+    const parsed = clinicSettingsSchema.parse(settings);
+    const currentVersion = this.clinicSettings.get(parsed.section)?.version ?? 0;
+    if (currentVersion !== expectedVersion) {
+      return null;
+    }
+
+    const audit = clinicSettingsAuditEvent(parsed.section, actor);
+    const saved: ClinicSettingsRecord = {
+      ...parsed,
+      version: currentVersion + 1,
+      updatedAt: audit.timestamp,
+      updatedBy: audit.actorId
+    };
+    const result = clone(saved);
+
+    // There is no await between the version check, audit and write. These are
+    // clinic settings, so their audit is independent from case feed transactions.
+    this.auditEvents.push(audit);
+    this.clinicSettings.set(parsed.section, saved);
+    return result;
+  }
 
   async upsertDoctorContact(envelope: DoctorContactEnvelope): Promise<DoctorContactEnvelope> {
     const copy = clone(envelope);

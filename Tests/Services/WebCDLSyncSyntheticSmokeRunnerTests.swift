@@ -97,11 +97,13 @@ final class WebCDLSyncSyntheticSmokeRunnerTests: XCTestCase {
     }
 
     func testInvalidBackendURLReturnsBeforeTokenOrNetwork() async throws {
+        // Plain http to a non-loopback host is invalid in every build (IP-08c allows http only to
+        // loopback, in Debug simulator builds, which is where CI runs).
         let client = SyntheticSmokeFakeClient()
         let factory = SyntheticSmokeFakeClientFactory(client: client)
         let tokenProbe = SyntheticSmokeTokenProbe(token: "synthetic-token")
         let runner = makeSyntheticSmokeRunner(
-            backendURLString: "http://localhost:8788",
+            backendURLString: "http://sync.example.invalid:8788",
             client: client,
             factory: factory,
             authTokenProvider: tokenProbe.token

@@ -31,6 +31,19 @@ final class StoreRecoveryService {
         case abandoned
     }
 
+    private enum StoreIntegrity {
+        case damaged
+        case passesQuickCheck
+        case unavailable
+
+        init(sqliteResult: Int32) {
+            switch sqliteResult & 0xff {
+            case SQLITE_CORRUPT, SQLITE_NOTADB: self = .damaged
+            default: self = .unavailable
+            }
+        }
+    }
+
     private struct QuarantineNote: Codable {
         let supportCode: String
         let createdAt: Date
@@ -140,6 +153,17 @@ final class StoreRecoveryService {
     /// Retry the original store or prepare an unpublished replacement for restore.
     @discardableResult
     func quarantineAndOpenFresh() throws -> StoreRecoveryOutcome {
+        try retryAndQuarantine(requiresCorruptionEvidence: true)
+    }
+
+    /// For a support action after admin confirmation. Skips the corruption check.
+    /// Moves the original store and its companions to quarantine without deleting them.
+    @discardableResult
+    func quarantineAnywayForSupport() throws -> StoreRecoveryOutcome {
+        try retryAndQuarantine(requiresCorruptionEvidence: false)
+    }
+
+    private func retryAndQuarantine(requiresCorruptionEvidence: Bool) throws -> StoreRecoveryOutcome {
         guard openFailed else { throw StoreRecoveryError.storeOpenHasNotFailed }
         guard preparedStore == nil else { return .freshStoreAwaitingRestore }
 
@@ -173,11 +197,27 @@ final class StoreRecoveryService {
                 return .storeOpenedOnRetry(container)
             case .failure(let error):
                 try checkQuarantineConditions(in: storeDirectory, openError: error)
+                if requiresCorruptionEvidence {
+                    switch inspectStoreIntegrity() {
+                    case .damaged:
+                        break
+                    case .passesQuickCheck:
+                        throw StoreRecoveryError.retryable(
+                            "Your records are intact but the app could not open them. Try again, or update the app."
+                        )
+                    case .unavailable:
+                        throw StoreRecoveryError.retryable("The saved data store could not be checked. Try again.")
+                    }
+                }
             }
-        } else {
+        } else if let interruptedMove {
             // The database is already out of the way. Opening here would create an
             // empty store before the rest of the original set has been moved.
             try checkQuarantineConditions(in: storeDirectory, openError: nil)
+            let savedStore = interruptedMove.directory.appendingPathComponent(storeURL.lastPathComponent)
+            guard fileManager.fileExists(atPath: savedStore.path) else {
+                throw StoreRecoveryError.retryable("The saved data store could not be checked. Try again.")
+            }
         }
 
         var quarantine: QuarantineSet
@@ -212,6 +252,55 @@ final class StoreRecoveryService {
         try writeNote(quarantine)
         preparedStore = (try openPersistentContainer(), quarantine)
         return .freshStoreAwaitingRestore
+    }
+
+    private func inspectStoreIntegrity() -> StoreIntegrity {
+        // Use ordinary SQLite locking so the check includes committed WAL pages.
+        var connection: OpaquePointer?
+        let openResult = sqlite3_open_v2(storeURL.path, &connection, SQLITE_OPEN_READONLY, nil)
+        defer { if let connection { sqlite3_close_v2(connection) } }
+        guard openResult == SQLITE_OK, let connection else { return StoreIntegrity(sqliteResult: openResult) }
+        if let failure = inspectSQLiteHeader(on: connection) { return failure }
+
+        var statement: OpaquePointer?
+        let prepareResult = sqlite3_prepare_v2(connection, "PRAGMA quick_check", -1, &statement, nil)
+        defer { if let statement { sqlite3_finalize(statement) } }
+        guard prepareResult == SQLITE_OK, let statement else { return StoreIntegrity(sqliteResult: prepareResult) }
+
+        var result = sqlite3_step(statement)
+        guard result == SQLITE_ROW else { return StoreIntegrity(sqliteResult: result) }
+        guard let text = sqlite3_column_text(statement, 0) else { return .unavailable }
+        var singleOK = String(cString: text) == "ok"
+        result = sqlite3_step(statement)
+        while result == SQLITE_ROW {
+            singleOK = false
+            result = sqlite3_step(statement)
+        }
+        guard result == SQLITE_DONE else { return StoreIntegrity(sqliteResult: result) }
+        return singleOK ? .passesQuickCheck : .damaged
+    }
+
+    private func inspectSQLiteHeader(on connection: OpaquePointer) -> StoreIntegrity? {
+        // Use SQLite's descriptor. Closing a separate descriptor on the same file
+        // can clear SQLite's POSIX locks held elsewhere in this process.
+        var file: UnsafeMutablePointer<sqlite3_file>?
+        let result = sqlite3_file_control(connection, "main", SQLITE_FCNTL_FILE_POINTER, &file)
+        guard result == SQLITE_OK, let file, let methods = file.pointee.pMethods?.pointee,
+              let read = methods.xRead else { return .unavailable }
+
+        let magic = Array("SQLite format 3\0".utf8)
+        var header = [UInt8](repeating: 0, count: magic.count)
+        let readResult = header.withUnsafeMutableBytes { bytes in
+            read(file, bytes.baseAddress, Int32(bytes.count), 0)
+        }
+        if readResult == SQLITE_OK { return header == magic ? nil : .damaged }
+
+        // SQLITE_IOERR_SHORT_READ proves damage only when the file is actually too short.
+        let shortRead = SQLITE_IOERR | (2 << 8)
+        var size: sqlite3_int64 = 0
+        guard readResult == shortRead, let fileSize = methods.xFileSize,
+              fileSize(file, &size) == SQLITE_OK, size < Int64(magic.count) else { return .unavailable }
+        return .damaged
     }
 
     private func checkQuarantineConditions(in directory: URL, openError: Error?) throws {
@@ -271,8 +360,8 @@ final class StoreRecoveryService {
                 pending.append(contentsOf: details)
             }
         }
-        // Explicit corruption can surface inside a migration error. Opaque errors
-        // also permit quarantine after the original failed twice and the checks passed.
+        // Explicit corruption can surface inside a migration error. Returning false
+        // only removes this refusal signal. It does not establish database damage.
         return migrationFailed && !corrupt
     }
 

@@ -7,6 +7,9 @@ import XCTest
 
 final class StoreRecoveryServiceTests: XCTestCase {
     private enum InjectedFailure: Error { case open, save }
+    private struct OpaqueOpenFailure: Error {}
+    private struct SQLiteFixtureFailure: Error { let result: Int32 }
+    private static let sqlitePageSize = 512
 
     @MainActor
     func testExplicitURLMatchesSwiftDataDefaultForAppSchema() {
@@ -100,15 +103,116 @@ final class StoreRecoveryServiceTests: XCTestCase {
     }
 
     @MainActor
+    func testOpaqueSwiftErrorLeavesHealthySQLiteStoreInPlace() throws {
+        try assertHealthySQLiteStoreRefusesQuarantine(after: OpaqueOpenFailure())
+    }
+
+    @MainActor
+    func testSQLiteQuickCheckOKOverridesCorruptionInOpenError() throws {
+        let sqliteError = NSError(domain: NSSQLiteErrorDomain, code: Int(SQLITE_CORRUPT))
+        let openError = NSError(
+            domain: NSCocoaErrorDomain, code: NSPersistentStoreOpenError, userInfo: [NSUnderlyingErrorKey: sqliteError]
+        )
+        try assertHealthySQLiteStoreRefusesQuarantine(after: openError)
+    }
+
+    @MainActor
+    func testLockedSQLiteStoreRefusesQuarantine() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (_, stateStore) = try makeStateStore()
+        let storeURL = directory.appendingPathComponent("default.store")
+        try writeSQLiteStore(at: storeURL)
+        let original = try Data(contentsOf: storeURL)
+        let service = makeService(storeURL: storeURL, stateStore: stateStore) { _, _ in
+            throw OpaqueOpenFailure()
+        }
+
+        try withWritableSQLite(at: storeURL) { connection in
+            try executeSQLite("BEGIN EXCLUSIVE", on: connection)
+            XCTAssertThrowsError(try service.attemptOpen())
+            assertRetryable(try service.quarantineAndOpenFresh(), message: "The saved data store could not be checked. Try again.")
+        }
+        XCTAssertEqual(try Data(contentsOf: storeURL), original)
+        XCTAssertTrue(try quarantines(in: directory).isEmpty)
+    }
+
+    @MainActor
+    func testQuickCheckQuarantinesSQLiteStoreWithDamagedSecondPage() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (_, stateStore) = try makeStateStore()
+        let storeURL = directory.appendingPathComponent("default.store")
+        try writeSQLiteStore(at: storeURL)
+        do {
+            let file = try FileHandle(forWritingTo: storeURL)
+            defer { try? file.close() }
+            // Point page two's first freeblock into its own B-tree header.
+            try file.seek(toOffset: UInt64(Self.sqlitePageSize + 1))
+            try file.write(contentsOf: Data([0x00, 0x01]))
+        }
+        let damaged = try Data(contentsOf: storeURL)
+        XCTAssertEqual(Data(damaged.prefix(16)), Data("SQLite format 3\0".utf8))
+        let service = makeService(storeURL: storeURL, stateStore: stateStore) { schema, configuration in
+            if FileManager.default.fileExists(atPath: storeURL.path) { throw OpaqueOpenFailure() }
+            return try ModelContainer(for: schema, configurations: [configuration])
+        }
+
+        XCTAssertThrowsError(try service.attemptOpen())
+        guard case .freshStoreAwaitingRestore = try service.quarantineAndOpenFresh() else {
+            return XCTFail("Expected the damaged store to be quarantined")
+        }
+        let quarantine = try XCTUnwrap(quarantines(in: directory).first)
+        XCTAssertEqual(try Data(contentsOf: quarantine.appendingPathComponent(storeURL.lastPathComponent)), damaged)
+    }
+
+    @MainActor
+    func testSupportQuarantineKeepsHealthyStoreAfterFailedRetry() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (_, stateStore) = try makeStateStore()
+        let storeURL = directory.appendingPathComponent("default.store")
+        try writeSQLiteStore(at: storeURL)
+        let original = try Data(contentsOf: storeURL)
+        let companion = directory.appendingPathComponent("default.store.metadata")
+        let companionData = Data("synthetic companion".utf8)
+        try companionData.write(to: companion)
+        var opens = 0
+        let service = makeService(storeURL: storeURL, stateStore: stateStore) { schema, configuration in
+            opens += 1
+            if FileManager.default.fileExists(atPath: storeURL.path) { throw OpaqueOpenFailure() }
+            return try ModelContainer(for: schema, configurations: [configuration])
+        }
+
+        XCTAssertThrowsError(try service.quarantineAnywayForSupport()) { error in
+            guard case StoreRecoveryError.storeOpenHasNotFailed = error else {
+                return XCTFail("Expected a previous open failure to be required, got \(error)")
+            }
+        }
+        XCTAssertEqual(opens, 0)
+        XCTAssertThrowsError(try service.attemptOpen())
+        guard case .freshStoreAwaitingRestore = try service.quarantineAnywayForSupport() else {
+            return XCTFail("Expected a replacement after the supported move")
+        }
+        XCTAssertEqual(opens, 3)
+        let quarantine = try XCTUnwrap(quarantines(in: directory).first)
+        XCTAssertEqual(try Data(contentsOf: quarantine.appendingPathComponent(storeURL.lastPathComponent)), original)
+        XCTAssertEqual(try Data(contentsOf: quarantine.appendingPathComponent(companion.lastPathComponent)), companionData)
+        XCTAssertEqual(try readNote(in: quarantine)["status"] as? String, "awaitingRestore")
+    }
+
+    @MainActor
     func testCorruptStoreAndCompanionsAreQuarantinedAndFreshStoreOpens() throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let (_, stateStore) = try makeStateStore()
-        let service = makeService(storeURL: directory.appendingPathComponent("default.store"), stateStore: stateStore)
+        let storeURL = directory.appendingPathComponent("default.store")
+        let service = makeService(storeURL: storeURL, stateStore: stateStore) { schema, configuration in
+            if FileManager.default.fileExists(atPath: storeURL.path) { throw OpaqueOpenFailure() }
+            return try ModelContainer(for: schema, configurations: [configuration])
+        }
         let corrupt = try failOpen(service)
-        // SQLite can change its own WAL and SHM files during the retry. Check
-        // app-side companions here and an interrupted move of the WAL below.
-        let names = ["default.store-extra", "default.store.metadata"]
+        let names = ["default.store-wal", "default.store-shm", "default.store.metadata"]
         for name in names {
             try Data(name.utf8).write(to: directory.appendingPathComponent(name))
         }
@@ -232,6 +336,30 @@ final class StoreRecoveryServiceTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: pending.appendingPathComponent("default.store-wal")), originalWAL)
         XCTAssertTrue(FileManager.default.fileExists(atPath: service.storeURL.path))
         XCTAssertEqual(try quarantines(in: directory).map(\.lastPathComponent), [pending.lastPathComponent])
+    }
+
+    @MainActor
+    func testInterruptedMoveWithNoSavedDatabaseLeavesRemainingWALInPlace() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (_, stateStore) = try makeStateStore()
+        let pending = quarantineRoot(in: directory).appendingPathComponent("interrupted", isDirectory: true)
+        try FileManager.default.createDirectory(at: pending, withIntermediateDirectories: true)
+        let note: [String: Any] = ["supportCode": "STORE-00000001", "createdAt": 0, "status": "moving"]
+        try JSONSerialization.data(withJSONObject: note).write(to: pending.appendingPathComponent("quarantine.json"))
+        let walURL = directory.appendingPathComponent("default.store-wal")
+        let wal = Data("synthetic WAL".utf8)
+        try wal.write(to: walURL)
+        let storeURL = directory.appendingPathComponent("default.store")
+        let service = makeService(storeURL: storeURL, stateStore: stateStore) { _, _ in
+            XCTFail("Opening a missing database could create a replacement before the WAL is safe")
+            throw OpaqueOpenFailure()
+        }
+
+        XCTAssertThrowsError(try service.attemptOpen())
+        assertRetryable(try service.quarantineAndOpenFresh(), message: "The saved data store could not be checked. Try again.")
+        XCTAssertEqual(try Data(contentsOf: walURL), wal)
+        XCTAssertEqual(try readNote(in: pending)["status"] as? String, "moving")
     }
 
     @MainActor
@@ -498,16 +626,75 @@ final class StoreRecoveryServiceTests: XCTestCase {
             }
         )
         XCTAssertThrowsError(try service.attemptOpen(), file: file, line: line)
-        XCTAssertThrowsError(try service.quarantineAndOpenFresh(), file: file, line: line) { error in
+        assertRetryable(try service.quarantineAndOpenFresh(), message: message, file: file, line: line)
+        assertRetryable(try service.quarantineAnywayForSupport(), message: message, file: file, line: line)
+        XCTAssertEqual(opens, 3, file: file, line: line)
+        XCTAssertEqual(try Data(contentsOf: storeURL), original, file: file, line: line)
+        XCTAssertEqual(try Data(contentsOf: walURL), wal, file: file, line: line)
+        XCTAssertTrue(try quarantines(in: directory).isEmpty, file: file, line: line)
+    }
+
+    @MainActor
+    private func assertHealthySQLiteStoreRefusesQuarantine(after openError: Error) throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (_, stateStore) = try makeStateStore()
+        let storeURL = directory.appendingPathComponent("default.store")
+        try writeSQLiteStore(at: storeURL)
+        let original = try Data(contentsOf: storeURL)
+        var opens = 0
+        let service = makeService(storeURL: storeURL, stateStore: stateStore) { _, _ in
+            opens += 1
+            throw openError
+        }
+
+        XCTAssertThrowsError(try service.attemptOpen())
+        assertRetryable(
+            try service.quarantineAndOpenFresh(),
+            message: "Your records are intact but the app could not open them. Try again, or update the app."
+        )
+        XCTAssertEqual(opens, 2)
+        XCTAssertEqual(try Data(contentsOf: storeURL), original)
+        XCTAssertTrue(try quarantines(in: directory).isEmpty)
+    }
+
+    @MainActor
+    private func assertRetryable(
+        _ recover: @autoclosure () throws -> StoreRecoveryOutcome,
+        message: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertThrowsError(try recover(), file: file, line: line) { error in
             guard case StoreRecoveryError.retryable = error else {
                 return XCTFail("Expected a retryable refusal, got \(error)", file: file, line: line)
             }
             XCTAssertEqual(error.localizedDescription, message, file: file, line: line)
         }
-        XCTAssertEqual(opens, 2, file: file, line: line)
-        XCTAssertEqual(try Data(contentsOf: storeURL), original, file: file, line: line)
-        XCTAssertEqual(try Data(contentsOf: walURL), wal, file: file, line: line)
-        XCTAssertTrue(try quarantines(in: directory).isEmpty, file: file, line: line)
+    }
+
+    private func writeSQLiteStore(at url: URL) throws {
+        try withWritableSQLite(at: url) { connection in
+            try executeSQLite("""
+                PRAGMA page_size = \(Self.sqlitePageSize);
+                PRAGMA journal_mode = DELETE;
+                CREATE TABLE fixture (label TEXT);
+                INSERT INTO fixture VALUES ('Fictional recovery record');
+                """, on: connection)
+        }
+    }
+
+    private func withWritableSQLite(at url: URL, _ work: (OpaquePointer) throws -> Void) throws {
+        var connection: OpaquePointer?
+        let result = sqlite3_open_v2(url.path, &connection, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil)
+        defer { if let connection { sqlite3_close_v2(connection) } }
+        guard result == SQLITE_OK, let connection else { throw SQLiteFixtureFailure(result: result) }
+        try work(connection)
+    }
+
+    private func executeSQLite(_ sql: String, on connection: OpaquePointer) throws {
+        let result = sqlite3_exec(connection, sql, nil, nil, nil)
+        guard result == SQLITE_OK else { throw SQLiteFixtureFailure(result: result) }
     }
 
     @MainActor

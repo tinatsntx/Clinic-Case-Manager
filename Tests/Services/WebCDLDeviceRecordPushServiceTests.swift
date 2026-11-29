@@ -959,7 +959,7 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
         XCTAssertEqual(draft.validationMessage, "Serial number must be 120 characters or fewer.")
     }
 
-    func testPatientValidationHoldsOversizedAndControlCharacterLabelsButAllowsLegacySuffix() async throws {
+    func testPatientValidationHoldsOversizedLabelsControlCharactersAndLegacySuffixes() async throws {
         let context = ModelContext(try makePushTestContainer())
         let longLabel = makePatient(id: 1, firstName: "A", lastName: String(repeating: "S", count: 121), last4: "0001")
         let control = makePatient(id: 2, firstName: "A", lastName: "Synthetic\nControl", last4: "12345678901")
@@ -978,8 +978,10 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
         XCTAssertEqual(state[.patient, longLabel.id.uuidString]?.invalidPushFields, ["displayKey"])
         XCTAssertEqual(state[.patient, control.id.uuidString]?.invalidPushFields, ["last4", "displayKey"])
         XCTAssertNil(state[.patient, longLabel.id.uuidString]?.submission)
-        XCTAssertEqual(state[.patient, legacy.id.uuidString]?.acceptedBaseline?.syncVersion, 1)
-        XCTAssertEqual(fake.patientBatchRequests.flatMap { $0.patients.map { $0.record.last4 } }, ["ABC123"])
+        // D7: a legacy suffix that is not exactly four digits is held, never sent.
+        XCTAssertEqual(state[.patient, legacy.id.uuidString]?.invalidPushFields, ["last4"])
+        XCTAssertNil(state[.patient, legacy.id.uuidString]?.submission)
+        XCTAssertTrue(fake.patientBatchRequests.isEmpty)
     }
 
     func testHTTP400RestoresSidecarAndStopsOnlyThatTypeForTheRun() async throws {

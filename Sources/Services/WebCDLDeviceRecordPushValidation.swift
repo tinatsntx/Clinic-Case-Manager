@@ -123,8 +123,9 @@ extension WebCDLPatientRecord {
     var invalidPushFields: [String] {
         typealias Rules = WebCDLDeviceRecordPushValidation
         var fields: [String] = []
-        // The phone batch accepts the legacy bounded string.
-        if !(1...10).contains(Rules.textLength(last4)) { fields.append("last4") }
+        // D7: the server's phone route still accepts a legacy 10-character string for older
+        // phones, but this build sends only an exact four-digit suffix and holds anything else.
+        if !Patient.isValidLast4(Rules.trimmed(last4)) { fields.append("last4") }
         let label = Rules.trimmed(displayKey)
         if !(1...120).contains(label.utf16.count) ||
             label.utf16.contains(where: { $0 <= 0x1F || $0 == 0x7F }) {

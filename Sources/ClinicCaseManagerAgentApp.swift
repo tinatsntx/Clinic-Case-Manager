@@ -1,40 +1,90 @@
+import Observation
 import SwiftUI
 import SwiftData
 
 @main
+@MainActor
 struct ClinicCaseManagerAgentApp: App {
-    private let bootstrap = AppContainerBootstrap.make()
-    private let backgroundRefreshScheduler = WebCDLSyncBackgroundRefreshScheduler.shared
+    @State private var bootstrap = AppContainerBootstrap()
 
     var body: some Scene {
         WindowGroup {
             RootView(launchWarning: bootstrap.warning, showsFirstRunSetup: bootstrap.showsFirstRunSetup)
                 .modelContainer(bootstrap.container)
+                .id(ObjectIdentifier(bootstrap.container))
+                .environment(bootstrap)
         }
         .backgroundTask(.appRefresh(WebCDLSyncBackgroundRefreshScheduler.taskIdentifier)) {
-            if bootstrap.warning == nil, !AppUITestConfiguration.usesFirstRunSetup {
-                await backgroundRefreshScheduler.runRefresh(container: bootstrap.container)
-            }
+            await bootstrap.runBackgroundRefresh()
         }
     }
 }
 
-private enum AppContainerBootstrap {
-    @MainActor
-    static func make() -> (container: ModelContainer, warning: String?, showsFirstRunSetup: Bool) {
+@MainActor
+@Observable
+final class AppContainerBootstrap {
+    private struct Session {
+        let container: ModelContainer
+        let warning: String?
+        let showsFirstRunSetup: Bool
+    }
+
+    private let recovery: StoreRecoveryService
+    private var session: Session
+    private(set) var supportCode: String?
+
+    var container: ModelContainer { session.container }
+    var warning: String? { session.warning }
+    var showsFirstRunSetup: Bool { session.showsFirstRunSetup }
+
+    init() {
         AppUITestConfiguration.prepare()
         if !AppUITestConfiguration.isEnabled {
             AppLockConfiguration.enforceLegacyPreference()
         }
+        let recovery = StoreRecoveryService()
+        self.recovery = recovery
+        session = Self.openInitialSession(using: recovery)
+        supportCode = recovery.supportCode
+    }
+
+    func attemptOpen() throws {
+        guard warning != nil else { return }
+        defer { supportCode = recovery.supportCode }
+        session = Self.session(for: try recovery.attemptOpen())
+    }
+
+    func quarantineAndOpenFresh() throws {
+        defer { supportCode = recovery.supportCode }
+        try recovery.quarantineAndOpenFresh()
+    }
+
+    @discardableResult
+    func restoreIntoFresh(from url: URL, passphrase: String? = nil) throws -> AppBackupSummary {
+        let restored = try recovery.restoreIntoFresh(from: url, passphrase: passphrase)
+        session = Session(container: restored.container, warning: nil, showsFirstRunSetup: false)
+        return restored.summary
+    }
+
+    func runBackgroundRefresh() async {
+        if warning == nil, !AppUITestConfiguration.usesFirstRunSetup {
+            await WebCDLSyncBackgroundRefreshScheduler.shared.runRefresh(container: container)
+        }
+    }
+
+    private static func session(for container: ModelContainer) -> Session {
+        CDLPrivacyService.migrateCaseNotesIfNeeded(in: container)
+        let showsSetup = FirstRunSetupGate.shouldShow(
+            in: container.mainContext,
+            hasConnection: WebCDLSyncConnectionSettings.shared.hasConfiguredConnection
+        )
+        return Session(container: container, warning: nil, showsFirstRunSetup: showsSetup)
+    }
+
+    private static func openInitialSession(using recovery: StoreRecoveryService) -> Session {
         do {
             if AppUITestConfiguration.isEnabled {
-                let testContainer = try ModelContainer(
-                    for: Patient.self, CaseRecord.self, TaskItem.self,
-                    CaseNote.self, Appointment.self, CDLCaseLog.self,
-                    LabWorkLog.self, DoctorContact.self, DoctorDailyReportLog.self,
-                    OperationalAsset.self, DeviceRecordLocalDeletion.self,
-                    configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-                )
+                let testContainer = try StoreRecoveryService.makeMemoryContainer()
                 #if DEBUG && targetEnvironment(simulator)
                 if AppUITestConfiguration.usesLabDoctorPickerData {
                     testContainer.mainContext.insert(DoctorContact(name: "Dr Synthetic Alpha", emailTo: ""))
@@ -54,45 +104,14 @@ private enum AppContainerBootstrap {
                     defaults: AppUITestConfiguration.firstRunDefaults,
                     hasOtherLocalRecords: { false }
                 )
-                return (testContainer, nil, showsSetup)
+                return Session(container: testContainer, warning: nil, showsFirstRunSetup: showsSetup)
             }
-            let container = try ModelContainer(
-                for: Patient.self,
-                CaseRecord.self,
-                TaskItem.self,
-                CaseNote.self,
-                Appointment.self,
-                CDLCaseLog.self,
-                LabWorkLog.self,
-                DoctorContact.self,
-                DoctorDailyReportLog.self,
-                OperationalAsset.self,
-                DeviceRecordLocalDeletion.self
-            )
-            CDLPrivacyService.migrateCaseNotesIfNeeded(in: container)
-            let showsSetup = FirstRunSetupGate.shouldShow(
-                in: container.mainContext,
-                hasConnection: WebCDLSyncConnectionSettings.shared.hasConfiguredConnection
-            )
-            return (container, nil, showsSetup)
+            return session(for: try recovery.attemptOpen())
         } catch {
-            // Keep the app launchable even if the on-disk store is temporarily unreadable.
             do {
-                let fallback = try ModelContainer(
-                    for: Patient.self,
-                    CaseRecord.self,
-                    TaskItem.self,
-                    CaseNote.self,
-                    Appointment.self,
-                    CDLCaseLog.self,
-                    LabWorkLog.self,
-                    DoctorContact.self,
-                    DoctorDailyReportLog.self,
-                    OperationalAsset.self, DeviceRecordLocalDeletion.self,
-                    configurations: ModelConfiguration(isStoredInMemoryOnly: true)
-                )
+                let fallback = try StoreRecoveryService.makeMemoryContainer()
                 let warning = "The saved data store could not be opened. This launch is in temporary memory mode only."
-                return (fallback, warning, false)
+                return Session(container: fallback, warning: warning, showsFirstRunSetup: false)
             } catch {
                 fatalError("Failed to create ModelContainer. Persistent + fallback init both failed: \(error)")
             }

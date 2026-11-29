@@ -296,6 +296,22 @@ final class WebCDLSyncStateStore {
         }
     }
 
+    func rebaselineCasesAfterStoreRecovery() throws {
+        let prefix = "WebCDLSyncState.v1."
+        let accountKeys = defaults.dictionaryRepresentation().keys.filter {
+            $0.hasPrefix(prefix) && $0.split(separator: ".", omittingEmptySubsequences: false).count == 4
+        }
+        for accountKey in Set(accountKeys + [key]) {
+            let account = WebCDLSyncStateStore(defaults: defaults, key: accountKey)
+            // An old ledger can turn an absent local row into a clinic archive.
+            // Replay from the beginning without old database versions or queued actions.
+            var state = WebCDLSyncState.empty
+            state.beginRebaseline(epoch: nil)
+            try account.save(state)
+            account.recordSupportReference(nil)
+        }
+    }
+
     func resetClinicContactProgress() {
         defaults.set(UUID().uuidString, forKey: "\(clinicScope).generation")
         guard defaults.object(forKey: clinicScope) != nil ||

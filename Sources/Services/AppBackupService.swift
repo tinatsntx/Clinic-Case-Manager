@@ -61,6 +61,7 @@ struct AppBackupRestoreOperations {
     var writeImage: (Data, String) -> Bool
     var deleteImage: (String) -> Void
     var save: (ModelContext) throws -> Void
+    var restoresAuditHistory = true
     var invalidateDeviceRecordBaselines: ([WebCDLDeviceRecordType: Set<UUID>]) throws -> Void = { _ in }
 
     static let live = AppBackupRestoreOperations(
@@ -464,6 +465,8 @@ enum AppBackupService {
 
         if payload.schemaVersion >= 6 {
             payload.settings?.restore(restoreLabSettings: restoreLabSettings)
+        }
+        if payload.schemaVersion >= 6, operations.restoresAuditHistory {
             do {
                 try CDLCaseAuditService.mergeBackupEvents(payload.history?.caseEvents ?? [], in: auditDirectory)
                 try LabWorkAuditService.mergeBackupEvents(payload.history?.labEvents ?? [], in: auditDirectory)
@@ -558,7 +561,7 @@ enum AppBackupService {
                 throw error
             }
 
-            if let auditActor, auditActor.id != nil {
+            if operations.restoresAuditHistory, let auditActor, auditActor.id != nil {
                 let restoredCaseIDs = Set(payload.cdlCases.map(\.id))
                 let restoredLabIDs = Set((payload.labWorkLogs ?? []).map(\.id))
                 CDLCaseAuditService.log(

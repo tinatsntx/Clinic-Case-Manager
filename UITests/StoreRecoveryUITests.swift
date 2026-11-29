@@ -58,7 +58,11 @@ final class StoreRecoveryUITests: XCTestCase {
         passphrase.typeText("Fictional recovery phrase")
         app.buttons["Restore"].tap()
         XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 10))
-        app.tabBars.buttons["Patients"].tap()
+        let patients = app.buttons["dashboard.metric.patients"]
+        for _ in 0..<10 where !patients.isHittable { app.swipeUp() }
+        XCTAssertTrue(patients.waitForExistence(timeout: 5))
+        XCTAssertTrue(patients.isHittable)
+        patients.tap()
 
         XCTAssertTrue(app.navigationBars["Patients"].waitForExistence(timeout: 10))
         let patient = app.descendants(matching: .any).matching(

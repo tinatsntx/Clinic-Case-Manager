@@ -23,6 +23,7 @@ struct StoreRecoveryUITestFixture {
         recovery = StoreRecoveryService(
             storeURL: store,
             syncStateStore: WebCDLSyncStateStore(defaults: defaults, key: suiteName),
+            managedPhotoFilenames: { [] },
             isProtectedDataAvailable: { true },
             availableCapacity: { _ in 64 * 1024 * 1024 },
             openContainer: { _, _ in

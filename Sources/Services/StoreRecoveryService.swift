@@ -49,6 +49,7 @@ final class StoreRecoveryService {
         let supportCode: String
         let createdAt: Date
         var status: QuarantineStatus
+        var protectedPhotoFilenames: [String]?
     }
 
     private struct QuarantineSet {
@@ -85,6 +86,7 @@ final class StoreRecoveryService {
     private let fileManager: FileManager
     private let now: () -> Date
     private let syncStateStore: WebCDLSyncStateStore
+    private let managedPhotoFilenames: () throws -> Set<String>
     private let isProtectedDataAvailable: @MainActor () -> Bool
     private let availableCapacity: (URL) -> Int64?
     private let openContainer: @MainActor (Schema, ModelConfiguration) throws -> ModelContainer
@@ -102,6 +104,9 @@ final class StoreRecoveryService {
         fileManager: FileManager = .default,
         now: @escaping () -> Date = Date.init,
         syncStateStore: WebCDLSyncStateStore? = nil,
+        managedPhotoFilenames: @escaping () throws -> Set<String> = {
+            try ImageStorageService.shared.managedPhotoFilenames()
+        },
         isProtectedDataAvailable: (@MainActor () -> Bool)? = nil,
         availableCapacity: ((URL) -> Int64?)? = nil,
         openContainer: (@MainActor (Schema, ModelConfiguration) throws -> ModelContainer)? = nil
@@ -110,6 +115,7 @@ final class StoreRecoveryService {
         self.fileManager = fileManager
         self.now = now
         self.syncStateStore = syncStateStore ?? .currentClinicStore()
+        self.managedPhotoFilenames = managedPhotoFilenames
         self.isProtectedDataAvailable = isProtectedDataAvailable ?? { UIApplication.shared.isProtectedDataAvailable }
         self.availableCapacity = availableCapacity ?? { directory in
             let values = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
@@ -230,8 +236,14 @@ final class StoreRecoveryService {
         var quarantine: QuarantineSet
         if let interruptedMove {
             quarantine = interruptedMove
+            if quarantine.note.protectedPhotoFilenames == nil {
+                // A move begun by an older build may already have separated the database from its WAL.
+                quarantine.note.protectedPhotoFilenames = try photoFilenamesOnDisk()
+                try writeNote(quarantine)
+            }
         } else {
-            quarantine = try makeQuarantine(after: sets.first?.note.createdAt)
+            let protectedPhotos = try readReferencedPhotoFilenames() ?? photoFilenamesOnDisk()
+            quarantine = try makeQuarantine(after: sets.first?.note.createdAt, protectedPhotos: protectedPhotos)
         }
         supportCode = quarantine.note.supportCode
         let items = try fileManager.contentsOfDirectory(at: storeDirectory, includingPropertiesForKeys: nil)
@@ -326,6 +338,10 @@ final class StoreRecoveryService {
         let openResult = sqlite3_open_v2(storeURL.path, &connection, SQLITE_OPEN_READONLY, nil)
         defer { if let connection { sqlite3_close_v2(connection) } }
         guard openResult == SQLITE_OK, let connection else { return StoreIntegrity(sqliteResult: openResult) }
+        return inspectStoreIntegrity(on: connection)
+    }
+
+    private func inspectStoreIntegrity(on connection: OpaquePointer) -> StoreIntegrity {
         if let failure = inspectSQLiteHeader(on: connection) { return failure }
 
         var statement: OpaquePointer?
@@ -344,6 +360,67 @@ final class StoreRecoveryService {
         }
         guard result == SQLITE_DONE else { return StoreIntegrity(sqliteResult: result) }
         return singleOK ? .passesQuickCheck : .damaged
+    }
+
+    private func readReferencedPhotoFilenames() -> [String]? {
+        // Use an ordinary read-only connection and a single snapshot, including committed WAL pages.
+        var connection: OpaquePointer?
+        let openResult = sqlite3_open_v2(storeURL.path, &connection, SQLITE_OPEN_READONLY, nil)
+        defer { if let connection { sqlite3_close_v2(connection) } }
+        guard openResult == SQLITE_OK, let connection,
+              sqlite3_exec(connection, "BEGIN", nil, nil, nil) == SQLITE_OK,
+              case .passesQuickCheck = inspectStoreIntegrity(on: connection) else { return nil }
+
+        // Match the photo fields used by Settings. A missing table or column falls back to disk inventory.
+        let sql = """
+            SELECT ZATTACHMENTS, ZHANDOFFPROOFATTACHMENTS, NULL FROM ZCDLCASELOG
+            UNION ALL
+            SELECT NULL, NULL, ZCARDPHOTORELATIVEPATH FROM ZLABWORKLOG
+            """
+        var query: OpaquePointer?
+        let prepareResult = sqlite3_prepare_v2(connection, sql, -1, &query, nil)
+        defer { if let query { sqlite3_finalize(query) } }
+        guard prepareResult == SQLITE_OK, let query else { return nil }
+
+        var filenames: Set<String> = []
+        var result = sqlite3_step(query)
+        while result == SQLITE_ROW {
+            for column in Int32(0)...1 where sqlite3_column_type(query, column) != SQLITE_NULL {
+                guard let attachments = Self.readAttachmentArray(from: query, column: column) else { return nil }
+                filenames.formUnion(attachments.compactMap(ImageStorageService.sanitizedFilename))
+            }
+            if sqlite3_column_type(query, 2) != SQLITE_NULL {
+                guard sqlite3_column_type(query, 2) == SQLITE_TEXT,
+                      let value = sqlite3_column_text(query, 2) else { return nil }
+                let bytes = UnsafeBufferPointer(start: value, count: Int(sqlite3_column_bytes(query, 2)))
+                guard let path = String(bytes: bytes, encoding: .utf8) else { return nil }
+                if let filename = ImageStorageService.sanitizedFilename(path) {
+                    filenames.insert(filename)
+                }
+            }
+            result = sqlite3_step(query)
+        }
+        return result == SQLITE_DONE ? filenames.sorted() : nil
+    }
+
+    private static func readAttachmentArray(from query: OpaquePointer, column: Int32) -> [String]? {
+        let type = sqlite3_column_type(query, column)
+        guard type == SQLITE_BLOB || type == SQLITE_TEXT,
+              let bytes = sqlite3_column_blob(query, column) else { return nil }
+        let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(query, column)))
+        if let values = try? JSONDecoder().decode([String].self, from: data) { return values }
+        if let values = try? PropertyListDecoder().decode([String].self, from: data) { return values }
+
+        // Accept only string arrays from keyed archives. Any unrecognized encoding protects all files.
+        return (try? NSKeyedUnarchiver.unarchivedArrayOfObjects(ofClass: NSString.self, from: data))?.map { $0 as String }
+    }
+
+    private func photoFilenamesOnDisk() throws -> [String] {
+        do {
+            return try managedPhotoFilenames().sorted()
+        } catch {
+            throw StoreRecoveryError.retryable("The photo files could not be checked. Make sure any selected Files folder is available and try again.")
+        }
     }
 
     private func inspectSQLiteHeader(on connection: OpaquePointer) -> StoreIntegrity? {
@@ -488,37 +565,58 @@ final class StoreRecoveryService {
         return try openContainer(schema, configuration)
     }
 
-    private var quarantineRoot: URL {
-        storeURL.deletingLastPathComponent().appendingPathComponent("StoreQuarantine", isDirectory: true)
+    static func protectedPhotoFilenames(for storeURL: URL? = nil) throws -> Set<String> {
+        let sets = try quarantineSets(for: storeURL ?? defaultStoreURL, fileManager: .default)
+        return Set(sets.flatMap { $0.note.protectedPhotoFilenames ?? [] })
     }
 
     private func quarantineSets() throws -> [QuarantineSet] {
-        guard fileManager.fileExists(atPath: quarantineRoot.path) else { return [] }
-        let directories = try fileManager.contentsOfDirectory(
-            at: quarantineRoot, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]
-        )
+        try Self.quarantineSets(for: storeURL, fileManager: fileManager)
+    }
+
+    private static func quarantineRoot(for storeURL: URL) -> URL {
+        storeURL.deletingLastPathComponent().appendingPathComponent("StoreQuarantine", isDirectory: true)
+    }
+
+    private static func quarantineSets(for storeURL: URL, fileManager: FileManager) throws -> [QuarantineSet] {
+        let directories: [URL]
+        do {
+            directories = try fileManager.contentsOfDirectory(
+                at: quarantineRoot(for: storeURL), includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]
+            )
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return []
+        }
         return try directories.compactMap { directory -> QuarantineSet? in
             let values = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
             guard values.isDirectory == true, values.isSymbolicLink != true else { return nil }
             let noteURL = directory.appendingPathComponent("quarantine.json")
-            guard fileManager.fileExists(atPath: noteURL.path) else { return nil }
-            let note = try JSONDecoder().decode(QuarantineNote.self, from: Data(contentsOf: noteURL))
+            let data: Data
+            do {
+                data = try Data(contentsOf: noteURL)
+            } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+                return nil
+            }
+            let note = try JSONDecoder().decode(QuarantineNote.self, from: data)
             return QuarantineSet(directory: directory, note: note)
         }.sorted { $0.note.createdAt > $1.note.createdAt }
     }
 
-    private func makeQuarantine(after newest: Date?) throws -> QuarantineSet {
+    private func makeQuarantine(after newest: Date?, protectedPhotos: [String]) throws -> QuarantineSet {
         // Preserve creation order even if the device clock was set backward.
         let date = max(now(), newest?.addingTimeInterval(0.01) ?? .distantPast)
         let stamp = ISO8601DateFormatter()
         stamp.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let reference = supportCode ?? Self.makeSupportCode()
-        let directory = quarantineRoot.appendingPathComponent(
+        let directory = Self.quarantineRoot(for: storeURL).appendingPathComponent(
             "\(stamp.string(from: date))-\(UUID().uuidString)", isDirectory: true
         )
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         let quarantine = QuarantineSet(
-            directory: directory, note: QuarantineNote(supportCode: reference, createdAt: date, status: .moving)
+            directory: directory,
+            note: QuarantineNote(
+                supportCode: reference, createdAt: date, status: .moving, protectedPhotoFilenames: protectedPhotos
+            )
         )
         try writeNote(quarantine)
         return quarantine

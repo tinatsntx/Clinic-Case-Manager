@@ -78,6 +78,9 @@ final class ImageStorageService {
     // this point cost upload time on the clinic's connection without reaching the
     // model. Archived case photos keep the larger dimension above.
     private let logger = Logger(subsystem: "com.tinatsntx.cliniccasemanageragent", category: "ImageStorageService")
+    private let defaults: UserDefaults
+    private let documentsDirectory: URL?
+    private let cachesDirectory: URL?
     private var activeExternalFolderURL: URL?
     // Decoded photos from on-device storage only, which just this app writes;
     // while an external folder is set up, nothing is cached (see `load`).
@@ -91,15 +94,23 @@ final class ImageStorageService {
     private let decodedImageCacheLock = NSLock()
     private var decodedImageCacheGeneration = 0
 
-    private init() {}
+    init(
+        defaults: UserDefaults = .standard,
+        documentsDirectory: URL? = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+        cachesDirectory: URL? = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+    ) {
+        self.defaults = defaults
+        self.documentsDirectory = documentsDirectory
+        self.cachesDirectory = cachesDirectory
+    }
 
     var storageLocation: CasePhotoStorageLocation {
         get {
-            let raw = UserDefaults.standard.string(forKey: Self.storageLocationKey) ?? CasePhotoStorageLocation.documents.rawValue
+            let raw = defaults.string(forKey: Self.storageLocationKey) ?? CasePhotoStorageLocation.documents.rawValue
             return CasePhotoStorageLocation(rawValue: raw) ?? .documents
         }
         set {
-            UserDefaults.standard.set(newValue.rawValue, forKey: Self.storageLocationKey)
+            defaults.set(newValue.rawValue, forKey: Self.storageLocationKey)
             invalidateDecodedImages()
         }
     }
@@ -108,7 +119,7 @@ final class ImageStorageService {
         decodedImageCacheLock.lock()
         decodedImageCacheGeneration += 1
         if let filename {
-            if let key = sanitizedFilename(filename) {
+            if let key = Self.sanitizedFilename(filename) {
                 decodedImageCache.removeObject(forKey: key as NSString)
             }
         } else {
@@ -124,11 +135,11 @@ final class ImageStorageService {
     }
 
     var hasExternalStorageFolder: Bool {
-        UserDefaults.standard.data(forKey: Self.externalFolderBookmarkKey) != nil
+        defaults.data(forKey: Self.externalFolderBookmarkKey) != nil
     }
 
     var externalStorageFolderDisplayPath: String? {
-        let value = UserDefaults.standard.string(forKey: Self.externalFolderDisplayPathKey)?
+        let value = defaults.string(forKey: Self.externalFolderDisplayPathKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return value?.isEmpty == false ? value : nil
     }
@@ -161,16 +172,16 @@ final class ImageStorageService {
             throw ExternalPhotoStorageFolderError.writeAccessFailed
         }
 
-        UserDefaults.standard.set(bookmarkData, forKey: Self.externalFolderBookmarkKey)
-        UserDefaults.standard.set(url.path, forKey: Self.externalFolderDisplayPathKey)
+        defaults.set(bookmarkData, forKey: Self.externalFolderBookmarkKey)
+        defaults.set(url.path, forKey: Self.externalFolderDisplayPathKey)
         activeExternalFolderURL = url
         invalidateDecodedImages()
     }
 
     func clearExternalStorageFolder() {
         activeExternalFolderURL = nil
-        UserDefaults.standard.removeObject(forKey: Self.externalFolderBookmarkKey)
-        UserDefaults.standard.removeObject(forKey: Self.externalFolderDisplayPathKey)
+        defaults.removeObject(forKey: Self.externalFolderBookmarkKey)
+        defaults.removeObject(forKey: Self.externalFolderDisplayPathKey)
         invalidateDecodedImages()
         if storageLocation == .externalFolder {
             storageLocation = .documents
@@ -181,14 +192,6 @@ final class ImageStorageService {
         withResolvedDirectory(for: .externalFolder, createIfNeeded: true) { directory in
             verifyWritableExternalFolder(directory)
         } ?? false
-    }
-
-    private var documentsDirectory: URL? {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-    }
-
-    private var cachesDirectory: URL? {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
     }
 
     private var localStorageLocations: [CasePhotoStorageLocation] {
@@ -227,7 +230,7 @@ final class ImageStorageService {
         if let activeExternalFolderURL {
             return activeExternalFolderURL
         }
-        guard let bookmarkData = UserDefaults.standard.data(forKey: Self.externalFolderBookmarkKey) else { return nil }
+        guard let bookmarkData = defaults.data(forKey: Self.externalFolderBookmarkKey) else { return nil }
         var isStale = false
         do {
             let resolvedURL = try URL(
@@ -378,7 +381,7 @@ final class ImageStorageService {
         }
     }
 
-    private func sanitizedFilename(_ filename: String) -> String? {
+    static func sanitizedFilename(_ filename: String) -> String? {
         let trimmed = filename.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
 
@@ -395,7 +398,7 @@ final class ImageStorageService {
     }
 
     private func fileURL(for filename: String, in directory: URL) -> URL? {
-        guard let safeName = sanitizedFilename(filename) else { return nil }
+        guard let safeName = Self.sanitizedFilename(filename) else { return nil }
         return directory.appendingPathComponent(safeName, isDirectory: false)
     }
 
@@ -505,7 +508,7 @@ final class ImageStorageService {
     }
 
     private func firstExistingLocation(for filename: String) -> CasePhotoStorageLocation? {
-        guard sanitizedFilename(filename) != nil else { return nil }
+        guard Self.sanitizedFilename(filename) != nil else { return nil }
         for location in allConfiguredLocations {
             let exists = withResolvedDirectory(for: location) { directory -> Bool? in
                 guard let fileURL = fileURL(for: filename, in: directory) else { return nil }
@@ -554,7 +557,7 @@ final class ImageStorageService {
         // reading and decoding the photo each time made typing stall.
         // Keyed by the name disk access resolves to, so every spelling of a
         // filename shares one entry and one eviction.
-        guard let cacheKey = sanitizedFilename(filename) else { return nil }
+        guard let cacheKey = Self.sanitizedFilename(filename) else { return nil }
         let generation = currentDecodedImageGeneration()
         if let cached = decodedImageCache.object(forKey: cacheKey as NSString) {
             return cached
@@ -578,7 +581,7 @@ final class ImageStorageService {
     }
 
     private func readDataAndLocation(filename: String) -> (data: Data, location: CasePhotoStorageLocation)? {
-        guard sanitizedFilename(filename) != nil else { return nil }
+        guard Self.sanitizedFilename(filename) != nil else { return nil }
         for location in allConfiguredLocations {
             let data: Data? = withResolvedDirectory(for: location) { directory -> Data? in
                 guard let fileURL = fileURL(for: filename, in: directory) else {
@@ -617,7 +620,7 @@ final class ImageStorageService {
     private func write(data: Data, filename: String, to location: CasePhotoStorageLocation) -> Bool {
         return withResolvedDirectory(for: location, createIfNeeded: true) { directory in
             if location == .externalFolder {
-                guard let safeName = sanitizedFilename(filename) else { return false }
+                guard let safeName = Self.sanitizedFilename(filename) else { return false }
                 return coordinatedWrite(data: data, filename: safeName, in: directory)
             }
             guard let fileURL = fileURL(for: filename, in: directory) else { return false }
@@ -634,7 +637,7 @@ final class ImageStorageService {
     func delete(filename: String) {
         invalidateDecodedImages(filename: filename)
         defer { invalidateDecodedImages(filename: filename) }
-        guard sanitizedFilename(filename) != nil else { return }
+        guard Self.sanitizedFilename(filename) != nil else { return }
         for location in allConfiguredLocations {
             deleteFromLocation(location, filename: filename)
         }
@@ -680,27 +683,60 @@ final class ImageStorageService {
         return total
     }
 
+    private func managedPhotoFiles(in directory: URL) throws -> [URL]? {
+        let files: [URL]
+        do {
+            files = try FileManager.default.contentsOfDirectory(
+                at: directory, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles]
+            )
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return nil
+        }
+        return try files.filter { file in
+            guard isManagedImageFilename(file.lastPathComponent) else { return false }
+            do {
+                return try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+            } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+                return false
+            }
+        }
+    }
+
+    func managedPhotoFilenames() throws -> Set<String> {
+        var filenames: Set<String> = []
+        for location in allConfiguredLocations {
+            let checked = try forEachResolvedDirectory(for: location) { directory in
+                guard let files = try managedPhotoFiles(in: directory) else { return false }
+                filenames.formUnion(files.map(\.lastPathComponent))
+                return true
+            }
+            if location == .externalFolder && !checked {
+                throw ExternalPhotoStorageFolderError.folderUnavailable
+            }
+        }
+        return filenames
+    }
+
+    @MainActor
     @discardableResult
-    func cleanupUnreferencedFiles(referencedFilenames: Set<String>) -> Int {
+    func cleanupUnreferencedFiles(referencedFilenames: Set<String>, storeURL: URL? = nil) throws -> Int {
+        let protected = try StoreRecoveryService.protectedPhotoFilenames(for: storeURL)
+        let references = Set(referencedFilenames.compactMap {
+            Self.sanitizedFilename($0)?.lowercased()
+        }).union(protected.map { $0.lowercased() })
         defer { invalidateDecodedImages() }
-        let references = Set(referencedFilenames.compactMap(sanitizedFilename))
         var deletedCount = 0
 
         for location in allConfiguredLocations {
             _ = forEachResolvedDirectory(for: location) { directory in
-                guard let files = try? FileManager.default.contentsOfDirectory(
-                    at: directory,
-                    includingPropertiesForKeys: [.isRegularFileKey],
-                    options: [.skipsHiddenFiles]
-                ) else {
+                guard let files = try? managedPhotoFiles(in: directory) else {
                     return false
                 }
 
                 var localDeletedCount = 0
                 for fileURL in files {
                     let filename = fileURL.lastPathComponent
-                    guard isManagedImageFilename(filename) else { continue }
-                    guard !references.contains(filename) else { continue }
+                    guard !references.contains(filename.lowercased()) else { continue }
                     if location == .externalFolder {
                         if coordinatedDeleteItem(named: filename, in: directory) {
                             localDeletedCount += 1
@@ -728,7 +764,7 @@ final class ImageStorageService {
             return (0, referencedFilenames.count)
         }
 
-        let references = Set(referencedFilenames.compactMap(sanitizedFilename))
+        let references = Set(referencedFilenames.compactMap(Self.sanitizedFilename))
         guard !references.isEmpty else { return (0, 0) }
 
         var movedCount = 0
@@ -751,10 +787,10 @@ final class ImageStorageService {
     }
 
     private func deleteFromLocation(_ location: CasePhotoStorageLocation, filename: String) {
-        guard sanitizedFilename(filename) != nil else { return }
+        guard Self.sanitizedFilename(filename) != nil else { return }
         _ = forEachResolvedDirectory(for: location) { directory in
             if location == .externalFolder {
-                guard let safeName = sanitizedFilename(filename) else { return false }
+                guard let safeName = Self.sanitizedFilename(filename) else { return false }
                 return coordinatedDeleteItem(named: safeName, in: directory)
             }
             guard let fileURL = fileURL(for: filename, in: directory),

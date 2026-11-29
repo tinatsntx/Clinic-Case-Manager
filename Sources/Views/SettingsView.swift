@@ -1337,7 +1337,10 @@ struct SettingsView: View {
             AppHaptics.error()
             return
         }
-        let referenced = referencedCasePhotoFilenames()
+        guard let referenced = referencedCasePhotoFilenames() else {
+            AppHaptics.error()
+            return
+        }
         let result = ImageStorageService.shared.migrateReferencedFiles(referenced, to: casePhotoStorageLocation)
         if result.failed > 0 {
             casePhotoStorageMessageIsError = true
@@ -1351,16 +1354,29 @@ struct SettingsView: View {
         refreshCasePhotoStorageUsage()
     }
 
+    @MainActor
     private func cleanupUnreferencedCasePhotos() {
-        let referenced = referencedCasePhotoFilenames()
-        let deleted = ImageStorageService.shared.cleanupUnreferencedFiles(referencedFilenames: referenced)
-        casePhotoStorageMessageIsError = false
-        casePhotoStorageMessage = "Deleted \(deleted) unreferenced photo file\(deleted == 1 ? "" : "s")."
-        refreshCasePhotoStorageUsage()
-        AppHaptics.success()
+        guard let referenced = referencedCasePhotoFilenames() else {
+            AppHaptics.error()
+            return
+        }
+        do {
+            let deleted = try ImageStorageService.shared.cleanupUnreferencedFiles(
+                referencedFilenames: referenced,
+                storeURL: modelContext.container.configurations.first?.url
+            )
+            casePhotoStorageMessageIsError = false
+            casePhotoStorageMessage = "Deleted \(deleted) unreferenced photo file\(deleted == 1 ? "" : "s")."
+            refreshCasePhotoStorageUsage()
+            AppHaptics.success()
+        } catch {
+            casePhotoStorageMessageIsError = true
+            casePhotoStorageMessage = "Could not check the photos protected by store recovery. Try again."
+            AppHaptics.error()
+        }
     }
 
-    private func referencedCasePhotoFilenames() -> Set<String> {
+    private func referencedCasePhotoFilenames() -> Set<String>? {
         do {
             let cases = try modelContext.fetch(FetchDescriptor<CDLCaseLog>())
             let labRows = try modelContext.fetch(FetchDescriptor<LabWorkLog>())
@@ -1373,7 +1389,7 @@ struct SettingsView: View {
         } catch {
             casePhotoStorageMessageIsError = true
             casePhotoStorageMessage = "Could not read case list for photo cleanup: \(error.localizedDescription)"
-            return []
+            return nil
         }
     }
 

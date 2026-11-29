@@ -347,6 +347,112 @@ final class StoreRecoveryServiceTests: XCTestCase {
     }
 
     @MainActor
+    func testCleanupKeepsPhotosFromSetAsideStoreAfterRestoringOlderBackup() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (defaults, stateStore) = try makeStateStore()
+        let photos = makePhotoStorage(in: directory, defaults: defaults)
+        let storeURL = directory.appendingPathComponent("default.store")
+        let olderPatient = UUID()
+        let backup = try writeFixture(version: 2, patientID: olderPatient, in: directory)
+        let currentPhotos: Set<String> = ["case-photo.jpg", "handoff-proof.jpg", "lab-card.jpg"]
+        let earlierPhoto = "earlier-recovery.jpg"
+        let orphan = "unreferenced.jpg"
+        let photoData = Data("fictional photo".utf8)
+        for filename in currentPhotos.union([earlierPhoto, orphan]) {
+            XCTAssertTrue(photos.write(data: photoData, filename: filename))
+        }
+        try writeRetainedNote(in: directory, protectedPhotos: [earlierPhoto])
+
+        try seedPhotoReferences(at: storeURL, stateStore: stateStore)
+        let recovery = makeService(
+            storeURL: storeURL, stateStore: stateStore, managedPhotoFilenames: photos.managedPhotoFilenames
+        ) { schema, configuration in
+            if FileManager.default.fileExists(atPath: storeURL.path) { throw InjectedFailure.open }
+            return try ModelContainer(for: schema, configurations: [configuration])
+        }
+        XCTAssertThrowsError(try recovery.attemptOpen())
+        try recovery.quarantineAnywayForSupport()
+        let sets = try quarantines(in: directory)
+        let newest = try XCTUnwrap(sets.first { $0.lastPathComponent != "older-set" })
+        let note = try readNote(in: newest)
+        XCTAssertEqual(Set(try XCTUnwrap(note["protectedPhotoFilenames"] as? [String])), currentPhotos)
+
+        let operations = AppBackupRestoreOperations(
+            writeImage: { photos.write(data: $0, filename: $1) },
+            deleteImage: { photos.delete(filename: $0) },
+            save: { try $0.save() }
+        )
+        let (restored, _) = try recovery.restoreIntoFresh(from: backup, operations: operations, restoreLabSettings: false)
+        XCTAssertEqual(try restored.mainContext.fetch(FetchDescriptor<Patient>()).map(\.id), [olderPatient])
+        XCTAssertTrue(try restored.mainContext.fetch(FetchDescriptor<CDLCaseLog>()).isEmpty)
+        XCTAssertTrue(try restored.mainContext.fetch(FetchDescriptor<LabWorkLog>()).isEmpty)
+
+        try photos.cleanupUnreferencedFiles(referencedFilenames: [], storeURL: storeURL)
+        for filename in currentPhotos.union([earlierPhoto]) {
+            XCTAssertEqual(photos.readData(filename: filename), photoData)
+        }
+        XCTAssertNil(photos.readData(filename: orphan))
+    }
+
+    @MainActor
+    func testUnreadableStoreProtectsEveryPhotoPresentAtSetAside() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (defaults, stateStore) = try makeStateStore()
+        let photos = makePhotoStorage(in: directory, defaults: defaults)
+        let storeURL = directory.appendingPathComponent("default.store")
+        let recovery = makeService(
+            storeURL: storeURL, stateStore: stateStore, managedPhotoFilenames: photos.managedPhotoFilenames
+        )
+        let photoData = Data("fictional photo".utf8)
+        XCTAssertTrue(photos.write(data: photoData, filename: "document-photo.JPG"))
+        photos.storageLocation = .caches
+        XCTAssertTrue(photos.write(data: photoData, filename: "cached-photo.png"))
+        let external = directory.appendingPathComponent("Files", isDirectory: true)
+        let legacyExternal = external.appendingPathComponent("Clinic Case Manager Photos", isDirectory: true)
+        try FileManager.default.createDirectory(at: legacyExternal, withIntermediateDirectories: true)
+        try photos.setExternalStorageFolder(url: external)
+        try photoData.write(to: external.appendingPathComponent("cloud-photo.jpg"))
+        let unnormalizedPhoto = external.appendingPathComponent(" unnormalized-photo.jpg")
+        try photoData.write(to: unnormalizedPhoto)
+        try photoData.write(to: legacyExternal.appendingPathComponent("legacy-cloud-photo.jpg"))
+
+        _ = try failOpen(recovery)
+        try recovery.quarantineAndOpenFresh()
+        let saved = try XCTUnwrap(quarantines(in: directory).first)
+        let protected = try XCTUnwrap(readNote(in: saved)["protectedPhotoFilenames"] as? [String])
+        XCTAssertEqual(Set(protected), [
+            "document-photo.JPG", "cached-photo.png", "cloud-photo.jpg", "legacy-cloud-photo.jpg", " unnormalized-photo.jpg"
+        ])
+
+        XCTAssertTrue(photos.write(data: photoData, filename: "later-orphan.jpg"))
+        XCTAssertEqual(try photos.cleanupUnreferencedFiles(referencedFilenames: [], storeURL: storeURL), 1)
+        for filename in protected where filename != unnormalizedPhoto.lastPathComponent {
+            XCTAssertEqual(photos.readData(filename: filename), photoData)
+        }
+        XCTAssertEqual(try Data(contentsOf: unnormalizedPhoto), photoData)
+        XCTAssertNil(photos.readData(filename: "later-orphan.jpg"))
+    }
+
+    @MainActor
+    func testLegacyQuarantineNoteDoesNotProtectExtraPhotos() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (defaults, _) = try makeStateStore()
+        let photos = makePhotoStorage(in: directory, defaults: defaults)
+        let storeURL = directory.appendingPathComponent("default.store")
+        try writeRetainedNote(in: directory, protectedPhotos: nil)
+        let photoData = Data("fictional photo".utf8)
+        XCTAssertTrue(photos.write(data: photoData, filename: "legacy-orphan.jpg"))
+        XCTAssertTrue(photos.write(data: photoData, filename: "live-photo.jpg"))
+
+        XCTAssertEqual(try photos.cleanupUnreferencedFiles(referencedFilenames: ["live-photo.jpg"], storeURL: storeURL), 1)
+        XCTAssertNil(photos.readData(filename: "legacy-orphan.jpg"))
+        XCTAssertEqual(photos.readData(filename: "live-photo.jpg"), photoData)
+    }
+
+    @MainActor
     func testLaterRecoveriesPreserveEverySetAsideStore() throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -834,16 +940,48 @@ final class StoreRecoveryServiceTests: XCTestCase {
     }
 
     @MainActor
+    private func seedPhotoReferences(at storeURL: URL, stateStore: WebCDLSyncStateStore) throws {
+        let container = try makeService(storeURL: storeURL, stateStore: stateStore).attemptOpen()
+        container.mainContext.insert(CDLCaseLog(
+            direction: "Incoming", status: "Received", provider: "Fictional Provider", patientId: "RECOVERY F 0001",
+            caseType: "Crown", attachments: ["case-photo.jpg"], handoffProofAttachments: ["handoff-proof.jpg"]
+        ))
+        container.mainContext.insert(LabWorkLog(
+            doctorName: "Fictional Provider", patientDisplayKey: "RECOVERY F 0001", taskTypeKeys: [],
+            cardPhotoRelativePath: "lab-card.jpg"
+        ))
+        try container.mainContext.save()
+    }
+
+    private func makePhotoStorage(in directory: URL, defaults: UserDefaults) -> ImageStorageService {
+        ImageStorageService(
+            defaults: defaults,
+            documentsDirectory: directory.appendingPathComponent("Documents", isDirectory: true),
+            cachesDirectory: directory.appendingPathComponent("Caches", isDirectory: true)
+        )
+    }
+
+    private func writeRetainedNote(in directory: URL, protectedPhotos: [String]?) throws {
+        let older = quarantineRoot(in: directory).appendingPathComponent("older-set", isDirectory: true)
+        try FileManager.default.createDirectory(at: older, withIntermediateDirectories: true)
+        var note: [String: Any] = ["supportCode": "STORE-00000001", "createdAt": 0, "status": "abandoned"]
+        if let protectedPhotos { note["protectedPhotoFilenames"] = protectedPhotos }
+        try JSONSerialization.data(withJSONObject: note).write(to: older.appendingPathComponent("quarantine.json"))
+    }
+
+    @MainActor
     private func makeService(
         storeURL: URL,
         stateStore: WebCDLSyncStateStore,
         now: @escaping () -> Date = Date.init,
+        managedPhotoFilenames: @escaping () throws -> Set<String> = { [] },
         openContainer: (@MainActor (Schema, ModelConfiguration) throws -> ModelContainer)? = nil
     ) -> StoreRecoveryService {
         StoreRecoveryService(
             storeURL: storeURL,
             now: now,
             syncStateStore: stateStore,
+            managedPhotoFilenames: managedPhotoFilenames,
             isProtectedDataAvailable: { true },
             availableCapacity: { _ in 64 * 1024 * 1024 },
             openContainer: openContainer

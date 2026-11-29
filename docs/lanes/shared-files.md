@@ -60,7 +60,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-09b | 2026-11-28T10:41:22Z | 2026-11-28 (pushed with the WEB-09b series) |
 | `docs/web-sync/device-owned-records-sync-contracts.md` (Stage 2 Version-Checked Pushes capability preflight) | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-27 | 2026-11-28T13:34:59Z | 2026-11-28T13:43:16Z (completed locally in f15f9697) |
 | `docs/web-sync/device-owned-records-sync-contracts.md` | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-28 | 2026-11-28T16:24:11Z | 2026-11-28T16:34:14Z (completed locally in 9c45cc30) |
-| `web/src/App.tsx` (resumed draft route callback only) | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-17 | 2026-11-29T05:41:46Z | |
+| `web/src/App.tsx` (resumed draft route callback only) | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-17 | 2026-11-29T05:41:46Z | 2026-11-29T05:46:57Z (completed locally in 0035ba45) |
 
 ## Migration numbers
 

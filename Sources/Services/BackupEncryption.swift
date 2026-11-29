@@ -102,10 +102,11 @@ struct BackupEncryption {
     }
 
     private static func deriveKey(passphrase: String, header: Header) throws -> SymmetricKey {
-        // PBKDF2 uses the exact UTF-8 bytes, including any embedded NUL.
-        // Wipe these local buffers. Swift strings and framework-owned copies
-        // do not offer guaranteed erasure.
-        var password = Array(passphrase.utf8CString)
+        // PBKDF2 uses the UTF-8 bytes of the NFC form, so a passphrase that looks the same
+        // derives the same key whether a keyboard, paste or password manager supplied it
+        // precomposed or decomposed. Wipe these local buffers. Swift strings and
+        // framework-owned copies do not offer guaranteed erasure.
+        var password = Array(passphrase.precomposedStringWithCanonicalMapping.utf8CString)
         var derivedKey = Data(count: keyLength)
         defer {
             _ = password.withUnsafeMutableBytes { $0.initializeMemory(as: UInt8.self, repeating: 0) }

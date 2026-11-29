@@ -29,6 +29,21 @@ final class AppBackupEncryptionTests: XCTestCase {
         add(derivation)
     }
 
+    func testDecomposedAndPrecomposedPassphrasesDeriveTheSameKey() throws {
+        let precomposed = "Cl\u{00ED}nica-Ros\u{00E9}-fictional"
+        let decomposed = "Cli\u{0301}nica-Rose\u{0301}-fictional"
+        XCTAssertNotEqual(Array(precomposed.utf8), Array(decomposed.utf8))
+        let exporter = try BackupEncryption.forExport(passphrase: precomposed, workFactor: BackupTestFixture.workFactor)
+        let sealed = try exporter.seal(Data("synthetic".utf8), entry: BackupEncryption.metadataEntry, path: "metadata.json")
+        let restorer = try BackupEncryption.forRestore(
+            headerData: exporter.headerData, passphrase: decomposed, workFactor: BackupTestFixture.workFactor
+        )
+        XCTAssertEqual(
+            try restorer.open(sealed, entry: BackupEncryption.metadataEntry, path: "metadata.json"),
+            Data("synthetic".utf8)
+        )
+    }
+
     func testEncryptedRoundTripAndRejectionBeforeAnyRestoreWrites() throws {
         let auditDirectory = try makeDirectory()
         defer { AppBackupService.cleanupPreparedBackup(at: auditDirectory) }
@@ -124,6 +139,16 @@ final class AppBackupEncryptionTests: XCTestCase {
         try FileManager.default.moveItem(at: firstURL, to: renamed)
         try reject()
         try FileManager.default.moveItem(at: renamed, to: firstURL)
+
+        let extraSealed = package.appendingPathComponent("extra.sealed")
+        try firstSealed.write(to: extraSealed, options: .atomic)
+        try reject()
+        try FileManager.default.removeItem(at: extraSealed)
+
+        // Finder, Files providers and network shares add metadata files; they must not block a restore.
+        for name in [".DS_Store", "._\(first)", "desktop.ini"] {
+            try Data("synthetic os metadata".utf8).write(to: package.appendingPathComponent(name))
+        }
 
         let summary = try BackupTestFixture.restore(
             from: package, in: destination, operations: operations, restoreLabSettings: false, auditDirectory: auditDirectory

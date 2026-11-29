@@ -385,8 +385,14 @@ enum AppBackupService {
             attachments = Dictionary(uniqueKeysWithValues: manifest.enumerated().map {
                 ($0.element, (entry: BackupEncryption.attachmentEntry($0.offset), path: imagePath($0.element)))
             })
-            let entries = try FileManager.default.contentsOfDirectory(atPath: packageURL.path)
-            guard Set(entries) == Set(attachments.values.map { $0.entry }).union([headerEntry, metadataEntry]) else {
+            // Every entry this format owns must be present, and no unexpected sealed entry may
+            // appear. Other files that Finder, Files providers or network shares add inside the
+            // package (.DS_Store, AppleDouble "._" files, desktop.ini) are never read, so they
+            // must not block a restore.
+            let expected = Set(attachments.values.map { $0.entry }).union([headerEntry, metadataEntry])
+            let entries = Set(try FileManager.default.contentsOfDirectory(atPath: packageURL.path))
+            let unexpectedSealed = entries.subtracting(expected).filter { $0.hasSuffix(".sealed") && !$0.hasPrefix("._") }
+            guard expected.isSubset(of: entries), unexpectedSealed.isEmpty else {
                 throw AppBackupError.encryptedBackupUnreadable
             }
         } catch {

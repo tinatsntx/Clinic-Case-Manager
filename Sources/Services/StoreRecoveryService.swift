@@ -9,6 +9,7 @@ enum StoreRecoveryError: LocalizedError {
     case quarantineIncomplete
     case freshStoreUnavailable
     case freshStoreAwaitingRestore
+    case incompleteSQLiteStoreWithWAL
     case retryable(String)
 
     var errorDescription: String? {
@@ -87,10 +88,14 @@ final class StoreRecoveryService {
     private let isProtectedDataAvailable: @MainActor () -> Bool
     private let availableCapacity: (URL) -> Int64?
     private let openContainer: @MainActor (Schema, ModelConfiguration) throws -> ModelContainer
-    private var openFailed = false
+    private static let sqliteMagic = Array("SQLite format 3\0".utf8)
+    private static let couldNotCheck = "The records on this phone could not be checked. Try again."
+    private var lastOpenError: Error?
+    private var openFailed: Bool { lastOpenError != nil }
     private var preparedStore: (container: ModelContainer, quarantine: QuarantineSet)?
 
     private(set) var supportCode: String?
+    var canRestore: Bool { preparedStore != nil }
 
     init(
         storeURL: URL? = nil,
@@ -116,18 +121,30 @@ final class StoreRecoveryService {
     }
 
     func attemptOpen() throws -> ModelContainer {
+        try openStore(resumingInterruptedMove: false)
+    }
+
+    func retryOpen() throws -> ModelContainer {
+        try openStore(resumingInterruptedMove: true)
+    }
+
+    private func openStore(resumingInterruptedMove: Bool) throws -> ModelContainer {
         guard preparedStore == nil else { throw StoreRecoveryError.freshStoreAwaitingRestore }
         do {
             let quarantine = try quarantineSets().first
             if let quarantine, quarantine.note.status == .moving || quarantine.note.status == .awaitingRestore {
                 supportCode = quarantine.note.supportCode
             }
-            // An interrupted move must go through recovery before opening the store.
-            guard quarantine?.note.status != .moving else {
-                throw StoreRecoveryError.quarantineIncomplete
+            if quarantine?.note.status == .moving {
+                // Reopening a missing store would create an empty database beside its WAL.
+                guard resumingInterruptedMove, fileManager.fileExists(atPath: storeURL.path) else {
+                    throw StoreRecoveryError.quarantineIncomplete
+                }
             }
             let container = try openPersistentContainer()
-            if var pending = quarantine, pending.note.status == .awaitingRestore {
+            if let quarantine, quarantine.note.status == .moving {
+                try abandonInterruptedMove(quarantine)
+            } else if var pending = quarantine, pending.note.status == .awaitingRestore {
                 let populated = try Self.modelTypes.contains {
                     try hasRecords(of: $0, in: container.mainContext)
                 }
@@ -140,13 +157,24 @@ final class StoreRecoveryService {
                 pending.note.status = .restored
                 try? writeNote(pending)
             }
-            openFailed = false
+            lastOpenError = nil
             supportCode = nil
             return container
         } catch {
-            openFailed = true
+            lastOpenError = error
             if supportCode == nil { supportCode = Self.makeSupportCode() }
             throw error
+        }
+    }
+
+    /// Explain why the staff action is unavailable, using the same checks as the move.
+    func staffQuarantineRefusal() -> String? {
+        guard let lastOpenError, !canRestore else { return nil }
+        do {
+            try requireStaffQuarantineEvidence(for: try quarantineSets().first, openError: lastOpenError)
+            return nil
+        } catch {
+            return (error as? StoreRecoveryError)?.errorDescription ?? Self.couldNotCheck
         }
     }
 
@@ -182,41 +210,20 @@ final class StoreRecoveryService {
         if interruptedMove == nil || fileManager.fileExists(atPath: storeURL.path) {
             switch Result(catching: { try openPersistentContainer() }) {
             case .success(let container):
-                if var interruptedMove {
-                    // SQLite may already have recreated companions. Preserve the detached
-                    // files together without overwriting anything beside the reopened database.
-                    interruptedMove.note.status = .abandoned
-                    do {
-                        try writeNote(interruptedMove)
-                    } catch {
-                        throw StoreRecoveryError.retryable("The interrupted recovery could not be updated. Try again.")
-                    }
-                }
-                openFailed = false
+                if let interruptedMove { try abandonInterruptedMove(interruptedMove) }
+                lastOpenError = nil
                 supportCode = nil
                 return .storeOpenedOnRetry(container)
             case .failure(let error):
+                lastOpenError = error
                 try checkQuarantineConditions(in: storeDirectory, openError: error)
-                if requiresCorruptionEvidence {
-                    switch inspectStoreIntegrity() {
-                    case .damaged:
-                        break
-                    case .passesQuickCheck:
-                        throw StoreRecoveryError.retryable(
-                            "Your records are intact but the app could not open them. Try again, or update the app."
-                        )
-                    case .unavailable:
-                        throw StoreRecoveryError.retryable("The saved data store could not be checked. Try again.")
-                    }
-                }
+                if requiresCorruptionEvidence { try requireCorruptionEvidence() }
             }
-        } else if let interruptedMove {
-            // The database is already out of the way. Opening here would create an
-            // empty store before the rest of the original set has been moved.
+        } else {
+            // Opening a missing database before moving its WAL can discard the WAL.
             try checkQuarantineConditions(in: storeDirectory, openError: nil)
-            let savedStore = interruptedMove.directory.appendingPathComponent(storeURL.lastPathComponent)
-            guard fileManager.fileExists(atPath: savedStore.path) else {
-                throw StoreRecoveryError.retryable("The saved data store could not be checked. Try again.")
+            if requiresCorruptionEvidence, let interruptedMove {
+                try requireSavedDatabase(in: interruptedMove)
             }
         }
 
@@ -234,7 +241,13 @@ final class StoreRecoveryService {
         let storeName = storeURL.lastPathComponent
         for item in companions.filter({ $0.lastPathComponent == storeName }) +
             companions.filter({ $0.lastPathComponent != storeName }) {
-            let destination = quarantine.directory.appendingPathComponent(item.lastPathComponent)
+            var destination = quarantine.directory.appendingPathComponent(item.lastPathComponent)
+            if interruptedMove != nil, fileManager.fileExists(atPath: destination.path) {
+                // A prior attempt already preserved a file with this name.
+                let duplicates = quarantine.directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+                try fileManager.createDirectory(at: duplicates, withIntermediateDirectories: false)
+                destination = duplicates.appendingPathComponent(item.lastPathComponent)
+            }
             try fileManager.moveItem(at: item, to: destination)
         }
 
@@ -243,15 +256,68 @@ final class StoreRecoveryService {
         try syncStateStore.invalidateRestoredDeviceRecordBaselines(restoredIDs: [:])
         try syncStateStore.rebaselineCasesAfterStoreRecovery()
 
-        // An abandoned set may contain the only copy of a detached companion.
-        let older = sets.filter { $0.directory != quarantine.directory && $0.note.status != .abandoned }
-        for expired in older.dropFirst(2) {
-            try fileManager.removeItem(at: expired.directory)
-        }
+        // A set-aside store may still hold records missing from every available backup.
         quarantine.note.status = .awaitingRestore
         try writeNote(quarantine)
         preparedStore = (try openPersistentContainer(), quarantine)
         return .freshStoreAwaitingRestore
+    }
+
+    private func abandonInterruptedMove(_ original: QuarantineSet) throws {
+        // SQLite may already have recreated companions. Keep the detached files together.
+        var quarantine = original
+        quarantine.note.status = .abandoned
+        do {
+            try writeNote(quarantine)
+        } catch {
+            throw StoreRecoveryError.retryable("The interrupted recovery could not be updated. Try again.")
+        }
+    }
+
+    private func requireStaffQuarantineEvidence(for latest: QuarantineSet?, openError: Error) throws {
+        if latest?.note.status == .awaitingRestore {
+            throw StoreRecoveryError.retryable("The records have been set aside. Try again to get ready for a backup restore.")
+        }
+        let storeDirectory = storeURL.deletingLastPathComponent()
+        if let latest, latest.note.status == .moving, !fileManager.fileExists(atPath: storeURL.path) {
+            try checkQuarantineConditions(in: storeDirectory, openError: nil)
+            try requireSavedDatabase(in: latest)
+        } else {
+            try checkQuarantineConditions(in: storeDirectory, openError: openError)
+            try requireCorruptionEvidence()
+        }
+    }
+
+    private func requireSavedDatabase(in quarantine: QuarantineSet) throws {
+        let savedStore = quarantine.directory.appendingPathComponent(storeURL.lastPathComponent)
+        guard fileManager.fileExists(atPath: savedStore.path) else {
+            throw StoreRecoveryError.retryable(Self.couldNotCheck)
+        }
+    }
+
+    private func requireCorruptionEvidence() throws {
+        switch inspectStoreIntegrity() {
+        case .damaged:
+            return
+        case .passesQuickCheck:
+            throw StoreRecoveryError.retryable(
+                "Your records are intact but the app could not open them. Try again, or update the app."
+            )
+        case .unavailable:
+            throw StoreRecoveryError.retryable(Self.couldNotCheck)
+        }
+    }
+
+    private var walURL: URL { URL(fileURLWithPath: storeURL.path + "-wal") }
+
+    private func fileSizeIfPresent(at url: URL) throws -> Int64? {
+        do {
+            let attributes = try fileManager.attributesOfItem(atPath: url.path)
+            guard let size = attributes[.size] as? NSNumber else { throw CocoaError(.fileReadUnknown) }
+            return size.int64Value
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return nil
+        }
     }
 
     private func inspectStoreIntegrity() -> StoreIntegrity {
@@ -288,12 +354,21 @@ final class StoreRecoveryService {
         guard result == SQLITE_OK, let file, let methods = file.pointee.pMethods?.pointee,
               let read = methods.xRead else { return .unavailable }
 
-        let magic = Array("SQLite format 3\0".utf8)
+        let magic = Self.sqliteMagic
         var header = [UInt8](repeating: 0, count: magic.count)
         let readResult = header.withUnsafeMutableBytes { bytes in
             read(file, bytes.baseAddress, Int32(bytes.count), 0)
         }
-        if readResult == SQLITE_OK { return header == magic ? nil : .damaged }
+        if readResult == SQLITE_OK {
+            guard header != magic else { return nil }
+            // A committed WAL page 1 can supersede the main file header.
+            do {
+                let walSize = try fileSizeIfPresent(at: walURL) ?? 0
+                return walSize > 0 ? nil : .damaged
+            } catch {
+                return .unavailable
+            }
+        }
 
         // SQLITE_IOERR_SHORT_READ proves damage only when the file is actually too short.
         let shortRead = SQLITE_IOERR | (2 << 8)
@@ -314,7 +389,7 @@ final class StoreRecoveryService {
             throw StoreRecoveryError.retryable("Free up at least 64 MiB of iPhone storage and try again.")
         }
         if let openError, Self.isRetryableOpenError(openError) {
-            throw StoreRecoveryError.retryable("The saved data store is temporarily unavailable. Try again.")
+            throw StoreRecoveryError.retryable("The records on this phone are temporarily unavailable. Try again.")
         }
     }
 
@@ -391,7 +466,7 @@ final class StoreRecoveryService {
         prepared.quarantine.note.status = .restored
         try? writeNote(prepared.quarantine)
         preparedStore = nil
-        openFailed = false
+        lastOpenError = nil
         return (prepared.container, summary)
     }
 
@@ -401,6 +476,13 @@ final class StoreRecoveryService {
 
     private func openPersistentContainer() throws -> ModelContainer {
         try fileManager.createDirectory(at: storeURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if try (fileSizeIfPresent(at: walURL) ?? 0) > 0 {
+            // Prevent a writable open from discarding a WAL beside a zero-page database.
+            let mainSize = try fileSizeIfPresent(at: storeURL) ?? 0
+            guard mainSize >= Int64(Self.sqliteMagic.count) else {
+                throw StoreRecoveryError.incompleteSQLiteStoreWithWAL
+            }
+        }
         let schema = Self.schema
         let configuration = ModelConfiguration(schema: schema, url: storeURL)
         return try openContainer(schema, configuration)

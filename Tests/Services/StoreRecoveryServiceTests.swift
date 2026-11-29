@@ -97,7 +97,7 @@ final class StoreRecoveryServiceTests: XCTestCase {
             let wrapper = NSError(domain: "SyntheticStoreError", code: 1, userInfo: [NSUnderlyingErrorKey: coreData])
             try assertRefusesQuarantine(
                 after: wrapper,
-                message: "The saved data store is temporarily unavailable. Try again."
+                message: "The records on this phone are temporarily unavailable. Try again."
             )
         }
     }
@@ -117,7 +117,7 @@ final class StoreRecoveryServiceTests: XCTestCase {
     }
 
     @MainActor
-    func testLockedSQLiteStoreRefusesQuarantine() throws {
+    func testHeaderProbePreservesAnInProcessSQLiteLock() throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let (_, stateStore) = try makeStateStore()
@@ -130,11 +130,97 @@ final class StoreRecoveryServiceTests: XCTestCase {
 
         try withWritableSQLite(at: storeURL) { connection in
             try executeSQLite("BEGIN EXCLUSIVE", on: connection)
-            XCTAssertThrowsError(try service.attemptOpen())
-            assertRetryable(try service.quarantineAndOpenFresh(), message: "The saved data store could not be checked. Try again.")
+            try withWritableSQLite(at: storeURL) { contender in
+                let read = "SELECT label FROM fixture"
+                XCTAssertEqual(sqlite3_exec(contender, read, nil, nil, nil), SQLITE_BUSY)
+                XCTAssertThrowsError(try service.attemptOpen())
+                XCTAssertEqual(service.staffQuarantineRefusal(), "The records on this phone could not be checked. Try again.")
+                assertRetryable(try service.quarantineAndOpenFresh(), message: "The records on this phone could not be checked. Try again.")
+                XCTAssertEqual(sqlite3_exec(contender, read, nil, nil, nil), SQLITE_BUSY)
+                try executeSQLite("ROLLBACK", on: connection)
+                try executeSQLite(read, on: contender)
+            }
         }
         XCTAssertEqual(try Data(contentsOf: storeURL), original)
         XCTAssertTrue(try quarantines(in: directory).isEmpty)
+    }
+
+    @MainActor
+    func testCommittedWALPageOneOverridesDamagedMainHeader() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (_, stateStore) = try makeStateStore()
+        let storeURL = directory.appendingPathComponent("default.store")
+        let store = try writeUncheckpointedStore(at: storeURL, damageInWAL: false)
+        var damagedHeader = store.main
+        damagedHeader.replaceSubrange(0..<16, with: Data(repeating: 0x5a, count: 16))
+        try damagedHeader.write(to: storeURL)
+        let service = makeService(storeURL: storeURL, stateStore: stateStore) { _, _ in
+            throw OpaqueOpenFailure()
+        }
+
+        XCTAssertThrowsError(try service.attemptOpen())
+        let healthyRefusal = "Your records are intact but the app could not open them. Try again, or update the app."
+        XCTAssertEqual(service.staffQuarantineRefusal(), healthyRefusal)
+        assertRetryable(try service.quarantineAndOpenFresh(), message: healthyRefusal)
+        XCTAssertTrue(try quarantines(in: directory).isEmpty)
+        XCTAssertEqual(try Data(contentsOf: storeURL), damagedHeader)
+        XCTAssertEqual(try Data(contentsOf: store.walURL), store.wal)
+    }
+
+    @MainActor
+    func testQuickCheckQuarantinesCorruptionCommittedOnlyInWAL() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (_, stateStore) = try makeStateStore()
+        let storeURL = directory.appendingPathComponent("default.store")
+        let store = try writeUncheckpointedStore(at: storeURL, damageInWAL: true)
+        XCTAssertEqual(Data(store.main.prefix(16)), Data("SQLite format 3\0".utf8))
+        let service = makeService(storeURL: storeURL, stateStore: stateStore) { schema, configuration in
+            if FileManager.default.fileExists(atPath: storeURL.path) { throw OpaqueOpenFailure() }
+            return try ModelContainer(for: schema, configurations: [configuration])
+        }
+
+        XCTAssertThrowsError(try service.attemptOpen())
+        XCTAssertNil(service.staffQuarantineRefusal())
+        guard case .freshStoreAwaitingRestore = try service.quarantineAndOpenFresh() else {
+            return XCTFail("Expected corruption in the live WAL to allow quarantine")
+        }
+        let quarantine = try XCTUnwrap(quarantines(in: directory).first)
+        XCTAssertEqual(try Data(contentsOf: quarantine.appendingPathComponent(storeURL.lastPathComponent)), store.main)
+        XCTAssertEqual(try Data(contentsOf: quarantine.appendingPathComponent(store.walURL.lastPathComponent)), store.wal)
+    }
+
+    @MainActor
+    func testZeroAndTenByteStoresPreserveWALUntilSetAside() throws {
+        for size in [0, 10] {
+            let directory = try makeDirectory()
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let (_, stateStore) = try makeStateStore()
+            let storeURL = directory.appendingPathComponent("default.store")
+            let store = try writeUncheckpointedStore(at: storeURL, damageInWAL: false)
+            let truncated = Data(store.main.prefix(size))
+            try truncated.write(to: storeURL)
+            var opens = 0
+            let service = makeService(storeURL: storeURL, stateStore: stateStore) { _, _ in
+                opens += 1
+                XCTAssertFalse(FileManager.default.fileExists(atPath: storeURL.path))
+                XCTAssertFalse(FileManager.default.fileExists(atPath: store.walURL.path))
+                return try StoreRecoveryService.makeMemoryContainer()
+            }
+
+            XCTAssertThrowsError(try service.attemptOpen())
+            XCTAssertNil(service.staffQuarantineRefusal())
+            XCTAssertEqual(opens, 0)
+            XCTAssertEqual(try Data(contentsOf: store.walURL), store.wal)
+            guard case .freshStoreAwaitingRestore = try service.quarantineAndOpenFresh() else {
+                return XCTFail("Expected a truncated store to be set aside")
+            }
+            XCTAssertEqual(opens, 1)
+            let quarantine = try XCTUnwrap(quarantines(in: directory).first)
+            XCTAssertEqual(try Data(contentsOf: quarantine.appendingPathComponent(storeURL.lastPathComponent)), truncated)
+            XCTAssertEqual(try Data(contentsOf: quarantine.appendingPathComponent(store.walURL.lastPathComponent)), store.wal)
+        }
     }
 
     @MainActor
@@ -214,7 +300,7 @@ final class StoreRecoveryServiceTests: XCTestCase {
         let corrupt = try failOpen(service)
         let names = ["default.store-wal", "default.store-shm", "default.store.metadata"]
         for name in names {
-            try Data(name.utf8).write(to: directory.appendingPathComponent(name))
+            try (name == "default.store-wal" ? Data() : Data(name.utf8)).write(to: directory.appendingPathComponent(name))
         }
         let support = directory.appendingPathComponent(".default.store_SUPPORT", isDirectory: true)
         try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
@@ -233,7 +319,7 @@ final class StoreRecoveryServiceTests: XCTestCase {
         let quarantine = try XCTUnwrap(sets.first)
         XCTAssertEqual(try Data(contentsOf: quarantine.appendingPathComponent("default.store")), corrupt)
         for name in names {
-            XCTAssertEqual(try Data(contentsOf: quarantine.appendingPathComponent(name)), Data(name.utf8))
+            XCTAssertEqual(try Data(contentsOf: quarantine.appendingPathComponent(name)), name == "default.store-wal" ? Data() : Data(name.utf8))
         }
         XCTAssertEqual(
             try Data(contentsOf: quarantine.appendingPathComponent(".default.store_SUPPORT/attachment")),
@@ -261,7 +347,7 @@ final class StoreRecoveryServiceTests: XCTestCase {
     }
 
     @MainActor
-    func testRotationKeepsNewestThreeQuarantinesAndPreservesAbandonedSet() throws {
+    func testLaterRecoveriesPreserveEverySetAsideStore() throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let (_, stateStore) = try makeStateStore()
@@ -294,7 +380,7 @@ final class StoreRecoveryServiceTests: XCTestCase {
             try service.restoreIntoFresh(from: fixture, operations: operations, restoreLabSettings: false)
             codes.append(try XCTUnwrap(service.supportCode))
             let sets = try quarantines(in: cycleDirectory)
-            XCTAssertEqual(sets.count, min(3, index) + 1)
+            XCTAssertEqual(sets.count, index + 1)
             for set in sets {
                 try FileManager.default.moveItem(
                     at: set, to: quarantineRoot(in: directory).appendingPathComponent(set.lastPathComponent)
@@ -303,7 +389,7 @@ final class StoreRecoveryServiceTests: XCTestCase {
         }
         XCTAssertEqual(try Data(contentsOf: detachedWAL), detachedData)
         let kept = try quarantines(in: directory).filter { $0.lastPathComponent != abandoned.lastPathComponent }
-        XCTAssertEqual(try kept.map { try XCTUnwrap(readNote(in: $0)["supportCode"] as? String) }, Array(codes.suffix(3).reversed()))
+        XCTAssertEqual(try kept.map { try XCTUnwrap(readNote(in: $0)["supportCode"] as? String) }, Array(codes.reversed()))
         XCTAssertTrue(kept.allSatisfy { FileManager.default.fileExists(atPath: $0.appendingPathComponent("default.store").path) })
     }
 
@@ -339,7 +425,7 @@ final class StoreRecoveryServiceTests: XCTestCase {
     }
 
     @MainActor
-    func testInterruptedMoveWithNoSavedDatabaseLeavesRemainingWALInPlace() throws {
+    func testOnlySupportCanFinishInterruptedMoveWithNoSavedDatabase() throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let (_, stateStore) = try makeStateStore()
@@ -351,19 +437,29 @@ final class StoreRecoveryServiceTests: XCTestCase {
         let wal = Data("synthetic WAL".utf8)
         try wal.write(to: walURL)
         let storeURL = directory.appendingPathComponent("default.store")
-        let service = makeService(storeURL: storeURL, stateStore: stateStore) { _, _ in
-            XCTFail("Opening a missing database could create a replacement before the WAL is safe")
-            throw OpaqueOpenFailure()
+        let service = makeService(storeURL: storeURL, stateStore: stateStore) { schema, configuration in
+            XCTAssertFalse(FileManager.default.fileExists(atPath: walURL.path))
+            XCTAssertEqual(try Data(contentsOf: pending.appendingPathComponent(walURL.lastPathComponent)), wal)
+            return try ModelContainer(for: schema, configurations: [configuration])
         }
 
         XCTAssertThrowsError(try service.attemptOpen())
-        assertRetryable(try service.quarantineAndOpenFresh(), message: "The saved data store could not be checked. Try again.")
+        XCTAssertThrowsError(try service.retryOpen())
+        XCTAssertNotNil(service.staffQuarantineRefusal())
+        assertRetryable(try service.quarantineAndOpenFresh(), message: "The records on this phone could not be checked. Try again.")
         XCTAssertEqual(try Data(contentsOf: walURL), wal)
         XCTAssertEqual(try readNote(in: pending)["status"] as? String, "moving")
+
+        guard case .freshStoreAwaitingRestore = try service.quarantineAnywayForSupport() else {
+            return XCTFail("Expected support to finish moving the detached files")
+        }
+        XCTAssertTrue(service.canRestore)
+        XCTAssertEqual(try readNote(in: pending)["status"] as? String, "awaitingRestore")
+        XCTAssertEqual(try quarantines(in: directory).map(\.lastPathComponent), [pending.lastPathComponent])
     }
 
     @MainActor
-    func testInterruptedMoveWithOpenableDatabaseKeepsItAndAbandonsSet() throws {
+    func testRetryReopensOriginalAfterInterruptedMoveAndKeepsDetachedFiles() throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let (_, stateStore) = try makeStateStore()
@@ -379,9 +475,8 @@ final class StoreRecoveryServiceTests: XCTestCase {
 
         let service = makeService(storeURL: storeURL, stateStore: stateStore)
         XCTAssertThrowsError(try service.attemptOpen())
-        guard case let .storeOpenedOnRetry(container) = try service.quarantineAndOpenFresh() else {
-            return XCTFail("Expected the original store to reopen")
-        }
+        XCTAssertNotNil(service.staffQuarantineRefusal())
+        let container = try service.retryOpen()
         XCTAssertEqual(try container.mainContext.fetch(FetchDescriptor<Patient>()).map(\.id), [patientID])
         XCTAssertEqual(try readNote(in: pending)["status"] as? String, "abandoned")
         XCTAssertEqual(try Data(contentsOf: detachedWAL), detachedData)
@@ -682,6 +777,37 @@ final class StoreRecoveryServiceTests: XCTestCase {
                 INSERT INTO fixture VALUES ('Fictional recovery record');
                 """, on: connection)
         }
+    }
+
+    private func writeUncheckpointedStore(
+        at url: URL, damageInWAL: Bool
+    ) throws -> (main: Data, walURL: URL, wal: Data) {
+        let source = url.deletingLastPathComponent().appendingPathComponent("source.sqlite")
+        let sourceWAL = URL(fileURLWithPath: source.path + "-wal")
+        let walURL = URL(fileURLWithPath: url.path + "-wal")
+        var main = Data()
+        var wal = Data()
+        try withWritableSQLite(at: source) { connection in
+            try executeSQLite("""
+                PRAGMA page_size = \(Self.sqlitePageSize);
+                PRAGMA journal_mode = WAL;
+                PRAGMA wal_autocheckpoint = 0;
+                CREATE TABLE fixture (label TEXT);
+                INSERT INTO fixture VALUES ('Fictional WAL-only record');
+                """, on: connection)
+            main = try Data(contentsOf: source)
+            XCTAssertEqual(main.count, Self.sqlitePageSize)
+            if damageInWAL {
+                // Free neither the B-tree page nor its contents when removing its catalog entry.
+                try executeSQLite("PRAGMA writable_schema = ON; DELETE FROM sqlite_schema WHERE name = 'fixture';", on: connection)
+                XCTAssertEqual(try Data(contentsOf: source), main)
+            }
+            wal = try Data(contentsOf: sourceWAL)
+            XCTAssertGreaterThan(wal.count, 32)
+        }
+        try main.write(to: url)
+        try wal.write(to: walURL)
+        return (main, walURL, wal)
     }
 
     private func withWritableSQLite(at url: URL, _ work: (OpaquePointer) throws -> Void) throws {

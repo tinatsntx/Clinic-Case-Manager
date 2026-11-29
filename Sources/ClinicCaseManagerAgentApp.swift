@@ -9,10 +9,13 @@ struct ClinicCaseManagerAgentApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(launchWarning: bootstrap.warning, showsFirstRunSetup: bootstrap.showsFirstRunSetup)
-                .modelContainer(bootstrap.container)
-                .id(ObjectIdentifier(bootstrap.container))
-                .environment(bootstrap)
+            if let container = bootstrap.container {
+                RootView(showsFirstRunSetup: bootstrap.showsFirstRunSetup)
+                    .modelContainer(container)
+                    .id(ObjectIdentifier(container))
+            } else {
+                StoreRecoveryView(bootstrap: bootstrap)
+            }
         }
         .backgroundTask(.appRefresh(WebCDLSyncBackgroundRefreshScheduler.taskIdentifier)) {
             await bootstrap.runBackgroundRefresh()
@@ -25,57 +28,114 @@ struct ClinicCaseManagerAgentApp: App {
 final class AppContainerBootstrap {
     private struct Session {
         let container: ModelContainer
-        let warning: String?
         let showsFirstRunSetup: Bool
     }
 
     private let recovery: StoreRecoveryService
-    private var session: Session
+    private var session: Session?
     private(set) var supportCode: String?
+    private(set) var canRestore = false
+    private(set) var staffQuarantineRefusal: String?
+    #if DEBUG && targetEnvironment(simulator)
+    private var storeRecoveryUITest: StoreRecoveryUITestFixture?
+    #endif
 
-    var container: ModelContainer { session.container }
-    var warning: String? { session.warning }
-    var showsFirstRunSetup: Bool { session.showsFirstRunSetup }
+    var container: ModelContainer? { session?.container }
+    var showsFirstRunSetup: Bool { session?.showsFirstRunSetup ?? false }
 
     init() {
         AppUITestConfiguration.prepare()
         if !AppUITestConfiguration.isEnabled {
             AppLockConfiguration.enforceLegacyPreference()
         }
-        let recovery = StoreRecoveryService()
-        self.recovery = recovery
-        session = Self.openInitialSession(using: recovery)
-        supportCode = recovery.supportCode
-    }
-
-    func attemptOpen() throws {
-        guard warning != nil else { return }
-        defer { supportCode = recovery.supportCode }
-        session = Self.session(for: try recovery.attemptOpen())
-    }
-
-    @discardableResult
-    func quarantineAndOpenFresh() throws -> StoreRecoveryOutcome {
-        defer { supportCode = recovery.supportCode }
-        let outcome = try recovery.quarantineAndOpenFresh()
-        if case let .storeOpenedOnRetry(container) = outcome {
-            session = Self.session(for: container)
+        #if DEBUG && targetEnvironment(simulator)
+        if AppUITestConfiguration.usesStoreRecovery {
+            do {
+                let fixture = try StoreRecoveryUITestFixture()
+                recovery = fixture.recovery
+                storeRecoveryUITest = fixture
+                openInitialStore()
+                return
+            } catch {
+                preconditionFailure("Could not prepare the store recovery UI test: \(error)")
+            }
         }
-        return outcome
+        #endif
+        recovery = StoreRecoveryService()
+        if AppUITestConfiguration.isEnabled {
+            do {
+                session = try Self.openUITestSession()
+            } catch {
+                preconditionFailure("Could not open the UI test data: \(error)")
+            }
+        } else {
+            openInitialStore()
+        }
     }
 
-    @discardableResult
-    func restoreIntoFresh(from url: URL, passphrase: String? = nil) throws -> AppBackupSummary {
-        let restored = try recovery.restoreIntoFresh(from: url, passphrase: passphrase)
-        session = Session(container: restored.container, warning: nil, showsFirstRunSetup: false)
-        return restored.summary
+    private func openInitialStore() {
+        defer { updateRecoveryState() }
+        if let container = try? recovery.attemptOpen() { publish(container) }
+    }
+
+    func retryOpen() throws {
+        guard session == nil else { return }
+        defer { updateRecoveryState() }
+        publish(try recovery.retryOpen())
+    }
+
+    func quarantineAndOpenFresh() throws {
+        defer { updateRecoveryState() }
+        publishIfReopened(try recovery.quarantineAndOpenFresh())
+    }
+
+    func quarantineAnywayForSupport() throws {
+        defer { updateRecoveryState() }
+        publishIfReopened(try recovery.quarantineAnywayForSupport())
+    }
+
+    func restoreIntoFresh(from url: URL, passphrase: String?) throws {
+        let restored: (container: ModelContainer, summary: AppBackupSummary)
+        #if DEBUG && targetEnvironment(simulator)
+        if storeRecoveryUITest != nil {
+            restored = try recovery.restoreIntoFresh(
+                from: url, passphrase: passphrase, workFactor: .testing, restoreLabSettings: false
+            )
+        } else {
+            restored = try recovery.restoreIntoFresh(from: url, passphrase: passphrase)
+        }
+        #else
+        restored = try recovery.restoreIntoFresh(from: url, passphrase: passphrase)
+        #endif
+        session = Session(container: restored.container, showsFirstRunSetup: false)
     }
 
     func runBackgroundRefresh() async {
-        if warning == nil, !AppUITestConfiguration.usesFirstRunSetup {
+        if let container, !AppUITestConfiguration.usesFirstRunSetup {
             await WebCDLSyncBackgroundRefreshScheduler.shared.runRefresh(container: container)
         }
     }
+
+    private func updateRecoveryState() {
+        guard session == nil else { return }
+        supportCode = recovery.supportCode
+        canRestore = recovery.canRestore
+        staffQuarantineRefusal = recovery.staffQuarantineRefusal()
+    }
+
+    private func publishIfReopened(_ outcome: StoreRecoveryOutcome) {
+        if case let .storeOpenedOnRetry(container) = outcome { publish(container) }
+    }
+
+    private func publish(_ container: ModelContainer) {
+        session = AppUITestConfiguration.isEnabled
+            ? Session(container: container, showsFirstRunSetup: false)
+            : Self.session(for: container)
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    var syntheticRecoveryBackup: URL? { storeRecoveryUITest?.backup }
+    #endif
 
     private static func session(for container: ModelContainer) -> Session {
         CDLPrivacyService.migrateCaseNotesIfNeeded(in: container)
@@ -83,43 +143,30 @@ final class AppContainerBootstrap {
             in: container.mainContext,
             hasConnection: WebCDLSyncConnectionSettings.shared.hasConfiguredConnection
         )
-        return Session(container: container, warning: nil, showsFirstRunSetup: showsSetup)
+        return Session(container: container, showsFirstRunSetup: showsSetup)
     }
 
-    private static func openInitialSession(using recovery: StoreRecoveryService) -> Session {
-        do {
-            if AppUITestConfiguration.isEnabled {
-                let testContainer = try StoreRecoveryService.makeMemoryContainer()
-                #if DEBUG && targetEnvironment(simulator)
-                if AppUITestConfiguration.usesLabDoctorPickerData {
-                    testContainer.mainContext.insert(DoctorContact(name: "Dr Synthetic Alpha", emailTo: ""))
-                    // Exercise a restored mapping whose doctor has no contact or case yet.
-                    if !AppUITestConfiguration.usesLabDoctorPanData {
-                        testContainer.mainContext.insert(DoctorContact(name: "Dr Synthetic Beta", emailTo: "", sendDailyReport: false))
-                    }
-                    try testContainer.mainContext.save()
-                }
-                if AppUITestConfiguration.usesPopulatedSyntheticData {
-                    try AppUITestSyntheticFixtures.populate(in: testContainer.mainContext)
-                }
-                #endif
-                let showsSetup = AppUITestConfiguration.usesFirstRunSetup && FirstRunSetupGate.shouldShow(
-                    in: testContainer.mainContext,
-                    hasConnection: WebCDLSyncConnectionSettings.shared.hasConfiguredConnection,
-                    defaults: AppUITestConfiguration.firstRunDefaults,
-                    hasOtherLocalRecords: { false }
-                )
-                return Session(container: testContainer, warning: nil, showsFirstRunSetup: showsSetup)
+    private static func openUITestSession() throws -> Session {
+        let testContainer = try StoreRecoveryService.makeMemoryContainer()
+        #if DEBUG && targetEnvironment(simulator)
+        if AppUITestConfiguration.usesLabDoctorPickerData {
+            testContainer.mainContext.insert(DoctorContact(name: "Dr Synthetic Alpha", emailTo: ""))
+            // Exercise a restored mapping whose doctor has no contact or case yet.
+            if !AppUITestConfiguration.usesLabDoctorPanData {
+                testContainer.mainContext.insert(DoctorContact(name: "Dr Synthetic Beta", emailTo: "", sendDailyReport: false))
             }
-            return session(for: try recovery.attemptOpen())
-        } catch {
-            do {
-                let fallback = try StoreRecoveryService.makeMemoryContainer()
-                let warning = "The saved data store could not be opened. This launch is in temporary memory mode only."
-                return Session(container: fallback, warning: warning, showsFirstRunSetup: false)
-            } catch {
-                fatalError("Failed to create ModelContainer. Persistent + fallback init both failed: \(error)")
-            }
+            try testContainer.mainContext.save()
         }
+        if AppUITestConfiguration.usesPopulatedSyntheticData {
+            try AppUITestSyntheticFixtures.populate(in: testContainer.mainContext)
+        }
+        #endif
+        let showsSetup = AppUITestConfiguration.usesFirstRunSetup && FirstRunSetupGate.shouldShow(
+            in: testContainer.mainContext,
+            hasConnection: WebCDLSyncConnectionSettings.shared.hasConfiguredConnection,
+            defaults: AppUITestConfiguration.firstRunDefaults,
+            hasOtherLocalRecords: { false }
+        )
+        return Session(container: testContainer, showsFirstRunSetup: showsSetup)
     }
 }

@@ -20,11 +20,9 @@ enum RootTab: Hashable {
 struct RootView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
-    let launchWarning: String?
     @State private var showsFirstRunSetup: Bool
     @State private var isUnlocked = false
     @State private var showSeedBanner: Bool = true
-    @State private var showLaunchWarning: Bool = true
     @StateObject private var agent = RuleBasedAgentService()
     @StateObject private var labSettings = LabSettingsService.shared
     @ObservedObject private var webSyncSettings = WebCDLSyncConnectionSettings.shared
@@ -38,8 +36,7 @@ struct RootView: View {
     @State private var foregroundWebSyncTask: Task<Void, Never>?
     @State private var foregroundWebSyncLoopTask: Task<Void, Never>?
 
-    init(launchWarning: String? = nil, showsFirstRunSetup: Bool = false) {
-        self.launchWarning = launchWarning
+    init(showsFirstRunSetup: Bool = false) {
         _showsFirstRunSetup = State(initialValue: showsFirstRunSetup)
         _selectedTab = State(initialValue: Self.initialTab())
         Self.configureAppAppearance()
@@ -65,9 +62,7 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            if let launchWarning {
-                DataStoreUnavailableView(message: launchWarning)
-            } else if showsFirstRunSetup {
+            if showsFirstRunSetup {
                 FirstRunSetupView(settings: webSyncSettings, context: modelContext, onFinish: finishFirstRunSetup)
                     .allowsHitTesting(!lockIsActive)
                     .accessibilityHidden(lockIsActive)
@@ -118,24 +113,17 @@ struct RootView: View {
                     .ignoresSafeArea()
             }
         }
-        .task(id: scenePhase == .active && launchWarning == nil ? webSyncSettings.archiveRoleScope : nil) {
-            guard scenePhase == .active, launchWarning == nil,
+        .task(id: scenePhase == .active ? webSyncSettings.archiveRoleScope : nil) {
+            guard scenePhase == .active,
                   webSyncSettings.archiveRoleScope != nil else { return }
             await webSyncSettings.monitorArchiveRole()
         }
         .onAppear {
             Self.configureAppAppearance()
-            if launchWarning == nil {
-                scheduleStartupMaintenanceIfNeeded()
-                scheduleAutomaticBenchPauseRefresh(delay: 1.5)
-                startForegroundWebSyncLoop(reason: "app_launch", initialDelay: 8)
-            }
+            scheduleStartupMaintenanceIfNeeded()
+            scheduleAutomaticBenchPauseRefresh(delay: 1.5)
+            startForegroundWebSyncLoop(reason: "app_launch", initialDelay: 8)
             FileProtection.apply()
-        }
-        .overlay(alignment: .top) {
-            if !lockIsActive, showLaunchWarning, let launchWarning {
-                LaunchWarningBanner(message: launchWarning, show: $showLaunchWarning)
-            }
         }
         .overlay(alignment: .top) {
             if !lockIsActive, !showsFirstRunSetup, showSeedBanner && Seed.shouldShowSeedBanner(in: modelContext) {
@@ -152,7 +140,7 @@ struct RootView: View {
                 scheduleStartupMaintenanceIfNeeded(delay: 2)
                 scheduleAutomaticBenchPauseRefresh(delay: 1.5)
                 startForegroundWebSyncLoop(reason: "scene_active", initialDelay: 8)
-            } else if launchWarning == nil {
+            } else {
                 cancelDeferredForegroundWork()
                 cancelForegroundWebSyncTasks()
                 if newValue == .background, !showsFirstRunSetup, !AppUITestConfiguration.usesFirstRunSetup {
@@ -302,7 +290,7 @@ struct RootView: View {
     }
 
     private func scheduleStartupMaintenanceIfNeeded(delay: TimeInterval = 1.5) {
-        guard launchWarning == nil, !showsFirstRunSetup, !AppUITestConfiguration.isEnabled else { return }
+        guard !showsFirstRunSetup, !AppUITestConfiguration.isEnabled else { return }
         startupMaintenanceTask?.cancel()
         startupMaintenanceTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
@@ -331,7 +319,7 @@ struct RootView: View {
     }
 
     private func scheduleAutomaticBenchPauseRefresh(delay: TimeInterval) {
-        guard launchWarning == nil, !showsFirstRunSetup else { return }
+        guard !showsFirstRunSetup else { return }
         autoPauseRefreshTask?.cancel()
         autoPauseRefreshTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
@@ -341,7 +329,7 @@ struct RootView: View {
     }
 
     private func runForegroundWebSyncIfNeeded(reason: String, force: Bool = false) {
-        guard launchWarning == nil, !showsFirstRunSetup, !lockIsActive, scenePhase == .active,
+        guard !showsFirstRunSetup, !lockIsActive, scenePhase == .active,
               !AppUITestConfiguration.usesFirstRunSetup else { return }
         Task { @MainActor in
             await runForegroundWebSyncIfDue(reason: reason, force: force)
@@ -353,7 +341,7 @@ struct RootView: View {
         forceInitialRun: Bool = false,
         initialDelay: TimeInterval = 0
     ) {
-        guard launchWarning == nil, !showsFirstRunSetup, !lockIsActive, scenePhase == .active,
+        guard !showsFirstRunSetup, !lockIsActive, scenePhase == .active,
               !AppUITestConfiguration.usesFirstRunSetup else { return }
         guard webSyncSettings.foregroundAutoSyncEnabled else {
             foregroundWebSyncLoopTask?.cancel()
@@ -378,7 +366,7 @@ struct RootView: View {
 
     @MainActor
     private func runForegroundWebSyncIfDue(reason: String, force: Bool = false) async {
-        guard launchWarning == nil, !showsFirstRunSetup, !lockIsActive, scenePhase == .active,
+        guard !showsFirstRunSetup, !lockIsActive, scenePhase == .active,
               !AppUITestConfiguration.usesFirstRunSetup else { return }
         let retryResult = await webSyncRetryScheduler.runIfDue(
             in: modelContext,
@@ -399,7 +387,7 @@ struct RootView: View {
     }
 
     private func scheduleForegroundWebSyncAfterLocalChange() {
-        guard launchWarning == nil, !showsFirstRunSetup, !lockIsActive, !AppUITestConfiguration.usesFirstRunSetup else { return }
+        guard !showsFirstRunSetup, !lockIsActive, !AppUITestConfiguration.usesFirstRunSetup else { return }
         guard webSyncSettings.foregroundAutoSyncEnabled else { return }
 
         foregroundWebSyncTask?.cancel()
@@ -429,7 +417,7 @@ struct RootView: View {
     private func scheduleAutomaticBenchPause() {
         autoPauseTask?.cancel()
         autoPauseTask = nil
-        guard launchWarning == nil, labSettings.autoPauseEnabled,
+        guard labSettings.autoPauseEnabled,
               webSyncSettings.caseAndLabEditor != nil else { return }
 
         let nextEventDate = nextAutomaticBenchTimerEventDate()
@@ -468,7 +456,7 @@ struct RootView: View {
     }
 
     private func runAutomaticBenchPauseIfNeeded(referenceDate: Date = Date()) {
-        guard launchWarning == nil, labSettings.autoPauseEnabled,
+        guard labSettings.autoPauseEnabled,
               let auditActor = webSyncSettings.caseAndLabEditor else { return }
         do {
             let rows = try modelContext.fetch(FetchDescriptor<LabWorkLog>())
@@ -524,50 +512,6 @@ struct RootView: View {
         } catch {
             rootLogger.error("Automatic lab timer pause failed: \(error.localizedDescription, privacy: .public)")
         }
-    }
-}
-
-struct LaunchWarningBanner: View {
-    let message: String
-    @Binding var show: Bool
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "exclamationmark.triangle.fill")
-            Text(message)
-                .font(.footnote)
-            Spacer()
-            Button("Dismiss") { withAnimation { show = false } }
-        }
-        .padding(10)
-        .background(.ultraThickMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .padding()
-    }
-}
-
-struct DataStoreUnavailableView: View {
-    let message: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Image(systemName: "externaldrive.badge.exclamationmark")
-                .font(.system(size: 40))
-                .foregroundStyle(.orange)
-
-            Text("Saved data is unavailable in this session.")
-                .font(.title3.weight(.semibold))
-
-            Text(message)
-                .font(.body)
-
-            Text("For safety, sample data and editing are disabled until the persistent store loads normally again.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-
-            Spacer()
-        }
-        .padding(24)
     }
 }
 

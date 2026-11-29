@@ -3,11 +3,21 @@ import Foundation
 enum AppUITestConfiguration {
     static var isEnabled: Bool {
         #if DEBUG && targetEnvironment(simulator)
-        return ProcessInfo.processInfo.arguments.contains("--caseproof-ui-tests")
+        return ProcessInfo.processInfo.arguments.contains("--caseproof-ui-tests") || usesStoreRecovery
         #else
         return false
         #endif
     }
+
+    #if DEBUG && targetEnvironment(simulator)
+    static var usesStoreRecovery: Bool {
+        ProcessInfo.processInfo.arguments.contains("--store-recovery-ui-tests")
+    }
+
+    static var usesStoreRecoveryBackup: Bool {
+        usesStoreRecovery && ProcessInfo.processInfo.arguments.contains("--store-recovery-ui-test-backup")
+    }
+    #endif
 
     // This suite is only accessed by the opt-in, in-memory setup UI-test launch.
     static let firstRunDefaults: UserDefaults = {

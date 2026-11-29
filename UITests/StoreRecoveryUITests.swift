@@ -1,0 +1,78 @@
+import XCTest
+
+@MainActor
+final class StoreRecoveryUITests: XCTestCase {
+    func testLaunchShowsRecoveryAndCopyableSupportCode() {
+        let app = launch()
+        defer { app.terminate() }
+
+        let code = app.staticTexts["storeRecovery.supportCode"]
+        XCTAssertTrue(code.waitForExistence(timeout: 10))
+        XCTAssertTrue(code.label.hasPrefix("STORE-"))
+        XCTAssertTrue(app.staticTexts[
+            "Clinic Case Manager could not open the records on this phone. Nothing has been deleted."
+        ].exists)
+        XCTAssertFalse(app.buttons["Restore from backup"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Home"].exists)
+
+        app.buttons["Copy support code"].tap()
+        XCTAssertTrue(app.buttons["Support code copied"].exists)
+    }
+
+    func testTryAgainOpensHomeAfterFailureClears() {
+        let app = launch()
+        defer { app.terminate() }
+
+        let retry = app.buttons["Try again"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 10))
+        retry.tap()
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["storeRecovery.supportCode"].exists)
+    }
+
+    func testRestoreAuthenticatesEncryptedBackupBeforeOpeningApp() {
+        let app = launch(additionalArguments: ["--store-recovery-ui-test-backup"])
+        defer { app.terminate() }
+
+        let move = app.buttons["Set aside and start fresh"]
+        XCTAssertTrue(move.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Restore from backup"].exists)
+        move.tap()
+
+        let restoreBackup = app.buttons["Restore from backup"]
+        XCTAssertTrue(restoreBackup.waitForExistence(timeout: 10))
+        // Files is bypassed. The app still decrypts and restores the encrypted fixture.
+        restoreBackup.tap()
+        let passphrase = app.secureTextFields["Backup passphrase"]
+        XCTAssertTrue(passphrase.waitForExistence(timeout: 10))
+        passphrase.tap()
+        passphrase.typeText("Fictional wrong phrase")
+        app.buttons["Restore"].tap()
+
+        let error = app.staticTexts["storeRecovery.backupError"]
+        XCTAssertTrue(error.waitForExistence(timeout: 10))
+        XCTAssertTrue(error.label.contains("incorrect or the backup is damaged"))
+        XCTAssertFalse(app.tabBars.buttons["Home"].exists)
+
+        passphrase.tap()
+        passphrase.typeText("Fictional recovery phrase")
+        app.buttons["Restore"].tap()
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 10))
+        app.tabBars.buttons["Patients"].tap()
+
+        XCTAssertTrue(app.navigationBars["Patients"].waitForExistence(timeout: 10))
+        let patient = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "RECOVERY F 0001")
+        ).firstMatch
+        for _ in 0..<3 where !patient.exists { app.swipeUp() }
+        XCTAssertTrue(patient.waitForExistence(timeout: 5))
+    }
+
+    private func launch(additionalArguments: [String] = []) -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--store-recovery-ui-tests"] + additionalArguments
+        app.launch()
+        return app
+    }
+}

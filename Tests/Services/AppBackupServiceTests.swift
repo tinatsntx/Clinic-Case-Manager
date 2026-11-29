@@ -785,6 +785,8 @@ final class AppBackupServiceTests: XCTestCase {
         }
 
         for version in 2...6 {
+            // The v5 restore adds `backedUp` to the shared lab settings; start each version clean.
+            lab.doctorPanColorMappings = [current]
             let directory = try makeBackupTestDirectory()
             defer { AppBackupService.cleanupPreparedBackup(at: directory) }
             let metadata = AppBackupService.metadataURL(in: directory)

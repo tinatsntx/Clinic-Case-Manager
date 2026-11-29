@@ -331,7 +331,9 @@ final class StoreRecoveryServiceTests: XCTestCase {
         }
         let note = try readNote(in: quarantine)
         XCTAssertEqual(note["supportCode"] as? String, try XCTUnwrap(service.supportCode))
-        XCTAssertEqual(Set(note.keys), ["supportCode", "createdAt", "status"])
+        XCTAssertEqual(Set(note.keys), ["supportCode", "createdAt", "status", "protectedPhotoFilenames"])
+        // The default test inventory has no managed photos, so nothing extra is protected.
+        XCTAssertEqual(note["protectedPhotoFilenames"] as? [String], [])
         XCTAssertEqual(note["status"] as? String, "awaitingRestore")
 
         XCTAssertThrowsError(try service.attemptOpen())
@@ -1022,17 +1024,73 @@ final class StoreRecoveryServiceTests: XCTestCase {
                 """, on: connection)
             main = try Data(contentsOf: source)
             XCTAssertEqual(main.count, Self.sqlitePageSize)
-            if damageInWAL {
-                // Free neither the B-tree page nor its contents when removing its catalog entry.
-                try executeSQLite("PRAGMA writable_schema = ON; DELETE FROM sqlite_schema WHERE name = 'fixture';", on: connection)
-                XCTAssertEqual(try Data(contentsOf: source), main)
-            }
             wal = try Data(contentsOf: sourceWAL)
             XCTAssertGreaterThan(wal.count, 32)
+            if damageInWAL {
+                // iOS builds SQLite in defensive mode, so writable_schema edits fail. Damage the
+                // table's page inside its committed WAL frame instead; the main file is unchanged.
+                try corruptFixtureTablePageInWAL(&wal)
+            }
         }
         try main.write(to: url)
         try wal.write(to: walURL)
         return (main, walURL, wal)
+    }
+
+    /// Overstates the cell count of the fixture table's b-tree leaf page (page 2) inside its WAL
+    /// frame, then recomputes every frame checksum as the WAL format specifies
+    /// (https://www.sqlite.org/fileformat2.html#walformat), so SQLite still accepts the frames and
+    /// `PRAGMA quick_check` reports the damage. A wrong checksum would make SQLite ignore the
+    /// frames, the table would vanish, quick_check would pass and the test would fail loudly.
+    private func corruptFixtureTablePageInWAL(_ wal: inout Data) throws {
+        var bytes = [UInt8](wal)
+        func bigEndian32(_ offset: Int) -> UInt32 {
+            (UInt32(bytes[offset]) << 24) | (UInt32(bytes[offset + 1]) << 16) |
+                (UInt32(bytes[offset + 2]) << 8) | UInt32(bytes[offset + 3])
+        }
+        func writeBigEndian32(_ value: UInt32, at offset: Int) {
+            bytes[offset] = UInt8(truncatingIfNeeded: value >> 24)
+            bytes[offset + 1] = UInt8(truncatingIfNeeded: value >> 16)
+            bytes[offset + 2] = UInt8(truncatingIfNeeded: value >> 8)
+            bytes[offset + 3] = UInt8(truncatingIfNeeded: value)
+        }
+        let magic = bigEndian32(0)
+        guard magic == 0x377f0682 || magic == 0x377f0683 else { throw SQLiteFixtureFailure(result: -1) }
+        let checksumsAreBigEndian = magic == 0x377f0683
+        let pageSize = Int(bigEndian32(8))
+        let frameSize = 24 + pageSize
+        let frameCount = (bytes.count - 32) / frameSize
+        guard frameCount > 0 else { throw SQLiteFixtureFailure(result: -2) }
+        guard let target = (0..<frameCount).last(where: { bigEndian32(32 + $0 * frameSize) == 2 }) else {
+            throw SQLiteFixtureFailure(result: -3)
+        }
+        let page = 32 + target * frameSize + 24
+        guard bytes[page] == 0x0d else { throw SQLiteFixtureFailure(result: -4) } // table b-tree leaf
+        bytes[page + 3] = 0
+        bytes[page + 4] = 200 // claim 200 cells on a page that holds one
+
+        var s0 = bigEndian32(24)
+        var s1 = bigEndian32(28)
+        for frame in 0..<frameCount {
+            let start = 32 + frame * frameSize
+            let input = Array(bytes[start..<(start + 8)]) + Array(bytes[(start + 24)..<(start + frameSize)])
+            var index = 0
+            while index < input.count {
+                func word(_ at: Int) -> UInt32 {
+                    let b0 = UInt32(input[at]), b1 = UInt32(input[at + 1])
+                    let b2 = UInt32(input[at + 2]), b3 = UInt32(input[at + 3])
+                    return checksumsAreBigEndian
+                        ? (b0 << 24) | (b1 << 16) | (b2 << 8) | b3
+                        : (b3 << 24) | (b2 << 16) | (b1 << 8) | b0
+                }
+                s0 = s0 &+ word(index) &+ s1
+                s1 = s1 &+ word(index + 4) &+ s0
+                index += 8
+            }
+            writeBigEndian32(s0, at: start + 16)
+            writeBigEndian32(s1, at: start + 20)
+        }
+        wal = Data(bytes)
     }
 
     private func withWritableSQLite(at url: URL, _ work: (OpaquePointer) throws -> Void) throws {

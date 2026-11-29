@@ -6,6 +6,15 @@
   <false/>
   <key>NSPrivacyAccessedAPITypes</key>
   <array>
+    <!-- StoreRecoveryService checks capacity before preparing a replacement store. -->
+    <dict>
+      <key>NSPrivacyAccessedAPIType</key>
+      <string>NSPrivacyAccessedAPICategoryDiskSpace</string>
+      <key>NSPrivacyAccessedAPITypeReasons</key>
+      <array>
+        <string>E174.1</string>
+      </array>
+    </dict>
     <!-- ImprovementEventOutbox reads metadata for quarantine files under Application Support. -->
     <dict>
       <key>NSPrivacyAccessedAPIType</key>

@@ -54,9 +54,14 @@ final class AppContainerBootstrap {
         session = Self.session(for: try recovery.attemptOpen())
     }
 
-    func quarantineAndOpenFresh() throws {
+    @discardableResult
+    func quarantineAndOpenFresh() throws -> StoreRecoveryOutcome {
         defer { supportCode = recovery.supportCode }
-        try recovery.quarantineAndOpenFresh()
+        let outcome = try recovery.quarantineAndOpenFresh()
+        if case let .storeOpenedOnRetry(container) = outcome {
+            session = Self.session(for: container)
+        }
+        return outcome
     }
 
     @discardableResult

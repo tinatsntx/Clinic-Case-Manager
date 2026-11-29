@@ -1,10 +1,12 @@
+import CoreData
 import Foundation
+import SQLite3
 import SwiftData
 import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class StoreRecoveryServiceTests: XCTestCase {
-    private enum InjectedFailure: Error { case save }
+    private enum InjectedFailure: Error { case open, save }
 
     @MainActor
     func testExplicitURLMatchesSwiftDataDefaultForAppSchema() {
@@ -13,14 +15,100 @@ final class StoreRecoveryServiceTests: XCTestCase {
     }
 
     @MainActor
+    func testSuccessfulRetryReturnsOriginalStoreWithoutQuarantine() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (_, stateStore) = try makeStateStore()
+        let storeURL = directory.appendingPathComponent("default.store")
+        let patientID = try seedStore(at: storeURL, stateStore: stateStore)
+        var previousState = WebCDLSyncState.empty
+        previousState.lastPullCursor = "existing-cursor"
+        try stateStore.save(previousState)
+
+        var opens = 0
+        let service = makeService(storeURL: storeURL, stateStore: stateStore) { schema, configuration in
+            opens += 1
+            if opens == 1 { throw InjectedFailure.open }
+            return try ModelContainer(for: schema, configurations: [configuration])
+        }
+        XCTAssertThrowsError(try service.attemptOpen())
+
+        guard case let .storeOpenedOnRetry(container) = try service.quarantineAndOpenFresh() else {
+            return XCTFail("Expected the original store to reopen")
+        }
+        XCTAssertEqual(opens, 2)
+        XCTAssertEqual(try container.mainContext.fetch(FetchDescriptor<Patient>()).map(\.id), [patientID])
+        XCTAssertTrue(try quarantines(in: directory).isEmpty)
+        XCTAssertNil(service.supportCode)
+        XCTAssertEqual(stateStore.load().lastPullCursor, "existing-cursor")
+        XCTAssertThrowsError(try service.quarantineAndOpenFresh()) { error in
+            guard case StoreRecoveryError.storeOpenHasNotFailed = error else {
+                return XCTFail("Expected the failure flag to clear, got \(error)")
+            }
+        }
+    }
+
+    @MainActor
+    func testUnavailableProtectedDataRefusesQuarantine() throws {
+        try assertRefusesQuarantine(
+            after: InjectedFailure.open,
+            protectedDataAvailable: false,
+            message: "Unlock your iPhone and try again."
+        )
+    }
+
+    @MainActor
+    func testLowCapacityRefusesQuarantine() throws {
+        try assertRefusesQuarantine(
+            after: InjectedFailure.open,
+            freeBytes: 64 * 1024 * 1024 - 1,
+            message: "Free up at least 64 MiB of iPhone storage and try again."
+        )
+    }
+
+    @MainActor
+    func testUnavailableCapacityRefusesQuarantine() throws {
+        try assertRefusesQuarantine(
+            after: InjectedFailure.open,
+            freeBytes: nil,
+            message: "Available iPhone storage could not be checked. Try again."
+        )
+    }
+
+    @MainActor
+    func testWrappedTransientErrorsRefuseQuarantine() throws {
+        let sqliteErrors = [SQLITE_BUSY, SQLITE_LOCKED, SQLITE_FULL, SQLITE_CANTOPEN, SQLITE_IOERR, SQLITE_IOERR | (1 << 8)]
+            .map { NSError(domain: NSSQLiteErrorDomain, code: Int($0)) }
+        let cocoaErrors = [
+            CocoaError.fileWriteOutOfSpace.rawValue, CocoaError.fileReadNoPermission.rawValue,
+            NSPersistentStoreCoordinatorLockingError, NSPersistentStoreTimeoutError
+        ].map { NSError(domain: NSCocoaErrorDomain, code: $0) }
+        let coreDataSQLiteError = NSError(
+            domain: NSCocoaErrorDomain, code: NSPersistentStoreOpenError, userInfo: [NSSQLiteErrorDomain: Int(SQLITE_FULL)]
+        )
+        let migrationError = NSError(domain: NSCocoaErrorDomain, code: NSMigrationMissingMappingModelError)
+        for underlying in sqliteErrors + cocoaErrors + [coreDataSQLiteError, migrationError] {
+            let coreData = NSError(
+                domain: NSCocoaErrorDomain, code: NSPersistentStoreOpenError, userInfo: [NSUnderlyingErrorKey: underlying]
+            )
+            let wrapper = NSError(domain: "SyntheticStoreError", code: 1, userInfo: [NSUnderlyingErrorKey: coreData])
+            try assertRefusesQuarantine(
+                after: wrapper,
+                message: "The saved data store is temporarily unavailable. Try again."
+            )
+        }
+    }
+
+    @MainActor
     func testCorruptStoreAndCompanionsAreQuarantinedAndFreshStoreOpens() throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let (defaults, stateStore) = try makeStateStore()
-        defer { defaults.removePersistentDomain(forName: stateStore.clinicScope) }
-        let service = StoreRecoveryService(storeURL: directory.appendingPathComponent("default.store"), syncStateStore: stateStore)
+        let (_, stateStore) = try makeStateStore()
+        let service = makeService(storeURL: directory.appendingPathComponent("default.store"), stateStore: stateStore)
         let corrupt = try failOpen(service)
-        let names = ["default.store-wal", "default.store-shm", "default.store-journal", "default.store-extra"]
+        // SQLite can change its own WAL and SHM files during the retry. Check
+        // app-side companions here and an interrupted move of the WAL below.
+        let names = ["default.store-extra", "default.store.metadata"]
         for name in names {
             try Data(name.utf8).write(to: directory.appendingPathComponent(name))
         }
@@ -32,7 +120,9 @@ final class StoreRecoveryServiceTests: XCTestCase {
             try Data(name.utf8).write(to: directory.appendingPathComponent(name))
         }
 
-        try service.quarantineAndOpenFresh()
+        guard case .freshStoreAwaitingRestore = try service.quarantineAndOpenFresh() else {
+            return XCTFail("Expected a fresh store to wait for restore")
+        }
         try service.quarantineAndOpenFresh()
         let sets = try quarantines(in: directory)
         XCTAssertEqual(sets.count, 1)
@@ -55,7 +145,7 @@ final class StoreRecoveryServiceTests: XCTestCase {
         XCTAssertEqual(note["status"] as? String, "awaitingRestore")
 
         XCTAssertThrowsError(try service.attemptOpen())
-        let reopened = StoreRecoveryService(storeURL: service.storeURL, syncStateStore: stateStore)
+        let reopened = makeService(storeURL: service.storeURL, stateStore: stateStore)
         XCTAssertThrowsError(try reopened.attemptOpen()) { error in
             guard case StoreRecoveryError.freshStoreAwaitingRestore = error else {
                 return XCTFail("Expected the replacement to stay unpublished, got \(error)")
@@ -67,19 +157,25 @@ final class StoreRecoveryServiceTests: XCTestCase {
     }
 
     @MainActor
-    func testRotationKeepsNewestThreeQuarantines() throws {
+    func testRotationKeepsNewestThreeQuarantinesAndPreservesAbandonedSet() throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let (defaults, stateStore) = try makeStateStore()
-        defer { defaults.removePersistentDomain(forName: stateStore.clinicScope) }
+        let (_, stateStore) = try makeStateStore()
+        let abandoned = quarantineRoot(in: directory).appendingPathComponent("abandoned", isDirectory: true)
+        try FileManager.default.createDirectory(at: abandoned, withIntermediateDirectories: true)
+        let note: [String: Any] = ["supportCode": "STORE-00000001", "createdAt": 0, "status": "abandoned"]
+        try JSONSerialization.data(withJSONObject: note).write(to: abandoned.appendingPathComponent("quarantine.json"))
+        let detachedWAL = abandoned.appendingPathComponent("default.store-wal")
+        let detachedData = Data("synthetic detached WAL".utf8)
+        try detachedData.write(to: detachedWAL)
         var codes: [String] = []
         for index in 1...5 {
             let cycleDirectory = directory.appendingPathComponent("store-\(index)", isDirectory: true)
             try FileManager.default.createDirectory(at: cycleDirectory, withIntermediateDirectories: true)
-            let service = StoreRecoveryService(
+            let service = makeService(
                 storeURL: cycleDirectory.appendingPathComponent("default.store"),
-                now: { Date(timeIntervalSince1970: 1_790_000_000 + Double(index)) },
-                syncStateStore: stateStore
+                stateStore: stateStore,
+                now: { Date(timeIntervalSince1970: 1_790_000_000 + Double(index)) }
             )
             _ = try failOpen(service)
             let priorSets = try quarantines(in: directory)
@@ -94,14 +190,15 @@ final class StoreRecoveryServiceTests: XCTestCase {
             try service.restoreIntoFresh(from: fixture, operations: operations, restoreLabSettings: false)
             codes.append(try XCTUnwrap(service.supportCode))
             let sets = try quarantines(in: cycleDirectory)
-            XCTAssertEqual(sets.count, min(3, index))
+            XCTAssertEqual(sets.count, min(3, index) + 1)
             for set in sets {
                 try FileManager.default.moveItem(
                     at: set, to: quarantineRoot(in: directory).appendingPathComponent(set.lastPathComponent)
                 )
             }
         }
-        let kept = try quarantines(in: directory)
+        XCTAssertEqual(try Data(contentsOf: detachedWAL), detachedData)
+        let kept = try quarantines(in: directory).filter { $0.lastPathComponent != abandoned.lastPathComponent }
         XCTAssertEqual(try kept.map { try XCTUnwrap(readNote(in: $0)["supportCode"] as? String) }, Array(codes.suffix(3).reversed()))
         XCTAssertTrue(kept.allSatisfy { FileManager.default.fileExists(atPath: $0.appendingPathComponent("default.store").path) })
     }
@@ -110,8 +207,7 @@ final class StoreRecoveryServiceTests: XCTestCase {
     func testInterruptedQuarantineResumesBeforeOpeningReplacement() throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let (defaults, stateStore) = try makeStateStore()
-        defer { defaults.removePersistentDomain(forName: stateStore.clinicScope) }
+        let (_, stateStore) = try makeStateStore()
         let root = quarantineRoot(in: directory)
         let pending = root.appendingPathComponent("2026-11-28T12:00:00.000Z-fixture", isDirectory: true)
         try FileManager.default.createDirectory(at: pending, withIntermediateDirectories: true)
@@ -123,7 +219,7 @@ final class StoreRecoveryServiceTests: XCTestCase {
         try originalStore.write(to: pending.appendingPathComponent("default.store"))
         try originalWAL.write(to: directory.appendingPathComponent("default.store-wal"))
 
-        let service = StoreRecoveryService(storeURL: directory.appendingPathComponent("default.store"), syncStateStore: stateStore)
+        let service = makeService(storeURL: directory.appendingPathComponent("default.store"), stateStore: stateStore)
         XCTAssertThrowsError(try service.attemptOpen()) { error in
             guard case StoreRecoveryError.quarantineIncomplete = error else {
                 return XCTFail("Expected interrupted quarantine, got \(error)")
@@ -139,11 +235,42 @@ final class StoreRecoveryServiceTests: XCTestCase {
     }
 
     @MainActor
+    func testInterruptedMoveWithOpenableDatabaseKeepsItAndAbandonsSet() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (_, stateStore) = try makeStateStore()
+        let storeURL = directory.appendingPathComponent("default.store")
+        let patientID = try seedStore(at: storeURL, stateStore: stateStore)
+        let pending = quarantineRoot(in: directory).appendingPathComponent("interrupted", isDirectory: true)
+        try FileManager.default.createDirectory(at: pending, withIntermediateDirectories: true)
+        let note: [String: Any] = ["supportCode": "STORE-00000001", "createdAt": 0, "status": "moving"]
+        try JSONSerialization.data(withJSONObject: note).write(to: pending.appendingPathComponent("quarantine.json"))
+        let detachedWAL = pending.appendingPathComponent("default.store-wal")
+        let detachedData = Data("synthetic detached WAL".utf8)
+        try detachedData.write(to: detachedWAL)
+
+        let service = makeService(storeURL: storeURL, stateStore: stateStore)
+        XCTAssertThrowsError(try service.attemptOpen())
+        guard case let .storeOpenedOnRetry(container) = try service.quarantineAndOpenFresh() else {
+            return XCTFail("Expected the original store to reopen")
+        }
+        XCTAssertEqual(try container.mainContext.fetch(FetchDescriptor<Patient>()).map(\.id), [patientID])
+        XCTAssertEqual(try readNote(in: pending)["status"] as? String, "abandoned")
+        XCTAssertEqual(try Data(contentsOf: detachedWAL), detachedData)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pending.appendingPathComponent("default.store").path))
+        XCTAssertEqual(try quarantines(in: directory).count, 1)
+
+        let restarted = makeService(storeURL: storeURL, stateStore: stateStore)
+        let reopened = try restarted.attemptOpen()
+        XCTAssertEqual(try reopened.mainContext.fetch(FetchDescriptor<Patient>()).map(\.id), [patientID])
+        XCTAssertNil(restarted.supportCode)
+    }
+
+    @MainActor
     func testRepeatedReplacementOpenFailurePreservesOriginalQuarantine() throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let (defaults, stateStore) = try makeStateStore()
-        defer { defaults.removePersistentDomain(forName: stateStore.clinicScope) }
+        let (_, stateStore) = try makeStateStore()
         let pending = quarantineRoot(in: directory).appendingPathComponent("2026-11-28T12:00:00.000Z-fixture", isDirectory: true)
         try FileManager.default.createDirectory(at: pending, withIntermediateDirectories: true)
         let code = "STORE-00000001"
@@ -153,7 +280,7 @@ final class StoreRecoveryServiceTests: XCTestCase {
         let preservedStore = pending.appendingPathComponent("default.store")
         try originalStore.write(to: preservedStore)
 
-        let service = StoreRecoveryService(storeURL: directory.appendingPathComponent("default.store"), syncStateStore: stateStore)
+        let service = makeService(storeURL: directory.appendingPathComponent("default.store"), stateStore: stateStore)
         _ = try failOpen(service)
         for _ in 0..<5 {
             XCTAssertThrowsError(try service.quarantineAndOpenFresh())
@@ -171,10 +298,9 @@ final class StoreRecoveryServiceTests: XCTestCase {
         for version in 2...BackupEncryption.version {
             let location = directory.appendingPathComponent("version-\(version)", isDirectory: true)
             try FileManager.default.createDirectory(at: location, withIntermediateDirectories: true)
-            let (defaults, stateStore) = try makeStateStore()
-            defer { defaults.removePersistentDomain(forName: stateStore.clinicScope) }
-            let service = StoreRecoveryService(
-                storeURL: location.appendingPathComponent("default.store"), syncStateStore: stateStore
+            let (_, stateStore) = try makeStateStore()
+            let service = makeService(
+                storeURL: location.appendingPathComponent("default.store"), stateStore: stateStore
             )
             var deviceRecords = WebCDLDeviceRecordSyncState()
             let patientKey = patientID.uuidString.lowercased()
@@ -245,7 +371,7 @@ final class StoreRecoveryServiceTests: XCTestCase {
                 var pending = try readNote(in: quarantine)
                 pending["status"] = "awaitingRestore"
                 try JSONSerialization.data(withJSONObject: pending).write(to: quarantine.appendingPathComponent("quarantine.json"))
-                let restarted = StoreRecoveryService(storeURL: service.storeURL, syncStateStore: stateStore)
+                let restarted = makeService(storeURL: service.storeURL, stateStore: stateStore)
                 let persisted = try restarted.attemptOpen()
                 XCTAssertEqual(try persisted.mainContext.fetch(FetchDescriptor<Patient>()).map(\.id), [patientID])
                 XCTAssertEqual(try readNote(in: quarantine)["status"] as? String, "restored")
@@ -260,7 +386,6 @@ final class StoreRecoveryServiceTests: XCTestCase {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let (defaults, current) = try makeStateStore()
-        defer { defaults.removePersistentDomain(forName: current.clinicScope) }
         let other = WebCDLSyncStateStore(
             defaults: defaults, backendIdentifier: "https://other.example.test", accountIdentifier: "another"
         )
@@ -279,7 +404,7 @@ final class StoreRecoveryServiceTests: XCTestCase {
             account.setClinicCursor("stale-contact-cursor")
         }
 
-        let service = StoreRecoveryService(storeURL: directory.appendingPathComponent("default.store"), syncStateStore: current)
+        let service = makeService(storeURL: directory.appendingPathComponent("default.store"), stateStore: current)
         _ = try failOpen(service)
         try service.quarantineAndOpenFresh()
         for account in [current, other] {
@@ -344,6 +469,75 @@ final class StoreRecoveryServiceTests: XCTestCase {
     }
 
     @MainActor
+    private func assertRefusesQuarantine(
+        after openError: Error,
+        protectedDataAvailable: Bool = true,
+        freeBytes: Int64? = 64 * 1024 * 1024,
+        message: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (_, stateStore) = try makeStateStore()
+        let storeURL = directory.appendingPathComponent("default.store")
+        let walURL = directory.appendingPathComponent("default.store-wal")
+        let original = Data("synthetic database".utf8)
+        let wal = Data("synthetic WAL".utf8)
+        try original.write(to: storeURL)
+        try wal.write(to: walURL)
+        var opens = 0
+        let service = StoreRecoveryService(
+            storeURL: storeURL,
+            syncStateStore: stateStore,
+            isProtectedDataAvailable: { protectedDataAvailable },
+            availableCapacity: { _ in freeBytes },
+            openContainer: { _, _ in
+                opens += 1
+                throw openError
+            }
+        )
+        XCTAssertThrowsError(try service.attemptOpen(), file: file, line: line)
+        XCTAssertThrowsError(try service.quarantineAndOpenFresh(), file: file, line: line) { error in
+            guard case StoreRecoveryError.retryable = error else {
+                return XCTFail("Expected a retryable refusal, got \(error)", file: file, line: line)
+            }
+            XCTAssertEqual(error.localizedDescription, message, file: file, line: line)
+        }
+        XCTAssertEqual(opens, 2, file: file, line: line)
+        XCTAssertEqual(try Data(contentsOf: storeURL), original, file: file, line: line)
+        XCTAssertEqual(try Data(contentsOf: walURL), wal, file: file, line: line)
+        XCTAssertTrue(try quarantines(in: directory).isEmpty, file: file, line: line)
+    }
+
+    @MainActor
+    private func seedStore(at url: URL, stateStore: WebCDLSyncStateStore) throws -> UUID {
+        let service = makeService(storeURL: url, stateStore: stateStore)
+        let container = try service.attemptOpen()
+        let patient = Patient(firstName: "Fictional", lastName: "Recovery")
+        container.mainContext.insert(patient)
+        try container.mainContext.save()
+        return patient.id
+    }
+
+    @MainActor
+    private func makeService(
+        storeURL: URL,
+        stateStore: WebCDLSyncStateStore,
+        now: @escaping () -> Date = Date.init,
+        openContainer: (@MainActor (Schema, ModelConfiguration) throws -> ModelContainer)? = nil
+    ) -> StoreRecoveryService {
+        StoreRecoveryService(
+            storeURL: storeURL,
+            now: now,
+            syncStateStore: stateStore,
+            isProtectedDataAvailable: { true },
+            availableCapacity: { _ in 64 * 1024 * 1024 },
+            openContainer: openContainer
+        )
+    }
+
+    @MainActor
     private func failOpen(_ service: StoreRecoveryService) throws -> Data {
         let data = Data(repeating: 0x5a, count: 4096)
         try data.write(to: service.storeURL)
@@ -360,6 +554,9 @@ final class StoreRecoveryServiceTests: XCTestCase {
     private func makeStateStore() throws -> (UserDefaults, WebCDLSyncStateStore) {
         let suite = "StoreRecoveryTests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { () throws -> Void in
+            UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+        }
         return (defaults, WebCDLSyncStateStore(defaults: defaults, key: suite))
     }
 

@@ -10,11 +10,21 @@ enum StoreRecoveryError: LocalizedError {
     case freshStoreUnavailable
     case freshStoreAwaitingRestore
     case incompleteSQLiteStoreWithWAL
+    case externalPhotoFolderUnavailable
+    case photoCleanupPaused
     case retryable(String)
 
     var errorDescription: String? {
-        if case let .retryable(message) = self { return message }
-        return nil
+        switch self {
+        case .externalPhotoFolderUnavailable:
+            return "The photo folder in Files is not available. Ask an admin to continue recovery."
+        case .photoCleanupPaused:
+            return "Photo cleanup is paused because records set aside earlier may use photos in a Files folder that could not be checked."
+        case .retryable(let message):
+            return message
+        default:
+            return nil
+        }
     }
 }
 
@@ -50,6 +60,7 @@ final class StoreRecoveryService {
         let createdAt: Date
         var status: QuarantineStatus
         var protectedPhotoFilenames: [String]?
+        var externalPhotoFolderUnverified: Bool?
     }
 
     private struct QuarantineSet {
@@ -86,7 +97,7 @@ final class StoreRecoveryService {
     private let fileManager: FileManager
     private let now: () -> Date
     private let syncStateStore: WebCDLSyncStateStore
-    private let managedPhotoFilenames: () throws -> Set<String>
+    private let managedPhotoInventory: () throws -> ManagedPhotoInventory
     private let isProtectedDataAvailable: @MainActor () -> Bool
     private let availableCapacity: (URL) -> Int64?
     private let openContainer: @MainActor (Schema, ModelConfiguration) throws -> ModelContainer
@@ -104,8 +115,8 @@ final class StoreRecoveryService {
         fileManager: FileManager = .default,
         now: @escaping () -> Date = Date.init,
         syncStateStore: WebCDLSyncStateStore? = nil,
-        managedPhotoFilenames: @escaping () throws -> Set<String> = {
-            try ImageStorageService.shared.managedPhotoFilenames()
+        managedPhotoInventory: @escaping () throws -> ManagedPhotoInventory = {
+            try ImageStorageService.shared.managedPhotoInventory()
         },
         isProtectedDataAvailable: (@MainActor () -> Bool)? = nil,
         availableCapacity: ((URL) -> Int64?)? = nil,
@@ -115,7 +126,7 @@ final class StoreRecoveryService {
         self.fileManager = fileManager
         self.now = now
         self.syncStateStore = syncStateStore ?? .currentClinicStore()
-        self.managedPhotoFilenames = managedPhotoFilenames
+        self.managedPhotoInventory = managedPhotoInventory
         self.isProtectedDataAvailable = isProtectedDataAvailable ?? { UIApplication.shared.isProtectedDataAvailable }
         self.availableCapacity = availableCapacity ?? { directory in
             let values = try? directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
@@ -177,7 +188,10 @@ final class StoreRecoveryService {
     func staffQuarantineRefusal() -> String? {
         guard let lastOpenError, !canRestore else { return nil }
         do {
-            try requireStaffQuarantineEvidence(for: try quarantineSets().first, openError: lastOpenError)
+            let latest = try quarantineSets().first
+            try requireStaffQuarantineEvidence(for: latest, openError: lastOpenError)
+            let interruptedMove = latest.flatMap { $0.note.status == .moving ? $0 : nil }
+            _ = try photoProtection(for: interruptedMove, allowUnverifiedExternalPhotoFolder: false)
             return nil
         } catch {
             return (error as? StoreRecoveryError)?.errorDescription ?? Self.couldNotCheck
@@ -187,17 +201,23 @@ final class StoreRecoveryService {
     /// Retry the original store or prepare an unpublished replacement for restore.
     @discardableResult
     func quarantineAndOpenFresh() throws -> StoreRecoveryOutcome {
-        try retryAndQuarantine(requiresCorruptionEvidence: true)
+        try retryAndQuarantine(requiresCorruptionEvidence: true, allowUnverifiedExternalPhotoFolder: false)
     }
 
     /// For a support action after admin confirmation. Skips the corruption check.
     /// Moves the original store and its companions to quarantine without deleting them.
+    /// An incomplete Files inventory requires separate confirmation.
     @discardableResult
-    func quarantineAnywayForSupport() throws -> StoreRecoveryOutcome {
-        try retryAndQuarantine(requiresCorruptionEvidence: false)
+    func quarantineAnywayForSupport(allowUnverifiedExternalPhotoFolder: Bool = false) throws -> StoreRecoveryOutcome {
+        try retryAndQuarantine(
+            requiresCorruptionEvidence: false,
+            allowUnverifiedExternalPhotoFolder: allowUnverifiedExternalPhotoFolder
+        )
     }
 
-    private func retryAndQuarantine(requiresCorruptionEvidence: Bool) throws -> StoreRecoveryOutcome {
+    private func retryAndQuarantine(
+        requiresCorruptionEvidence: Bool, allowUnverifiedExternalPhotoFolder: Bool
+    ) throws -> StoreRecoveryOutcome {
         guard openFailed else { throw StoreRecoveryError.storeOpenHasNotFailed }
         guard preparedStore == nil else { return .freshStoreAwaitingRestore }
 
@@ -233,17 +253,19 @@ final class StoreRecoveryService {
             }
         }
 
+        let photos = try photoProtection(
+            for: interruptedMove, allowUnverifiedExternalPhotoFolder: allowUnverifiedExternalPhotoFolder
+        )
         var quarantine: QuarantineSet
         if let interruptedMove {
             quarantine = interruptedMove
             if quarantine.note.protectedPhotoFilenames == nil {
-                // A move begun by an older build may already have separated the database from its WAL.
-                quarantine.note.protectedPhotoFilenames = try photoFilenamesOnDisk()
+                quarantine.note.protectedPhotoFilenames = photos.filenames.sorted()
+                quarantine.note.externalPhotoFolderUnverified = photos.externalPhotoFolderUnverified ? true : nil
                 try writeNote(quarantine)
             }
         } else {
-            let protectedPhotos = try readReferencedPhotoFilenames() ?? photoFilenamesOnDisk()
-            quarantine = try makeQuarantine(after: sets.first?.note.createdAt, protectedPhotos: protectedPhotos)
+            quarantine = try makeQuarantine(after: sets.first?.note.createdAt, protectedPhotos: photos)
         }
         supportCode = quarantine.note.supportCode
         let items = try fileManager.contentsOfDirectory(at: storeDirectory, includingPropertiesForKeys: nil)
@@ -362,7 +384,7 @@ final class StoreRecoveryService {
         return singleOK ? .passesQuickCheck : .damaged
     }
 
-    private func readReferencedPhotoFilenames() -> [String]? {
+    private func readReferencedPhotoFilenames() -> Set<String>? {
         // Use an ordinary read-only connection and a single snapshot, including committed WAL pages.
         var connection: OpaquePointer?
         let openResult = sqlite3_open_v2(storeURL.path, &connection, SQLITE_OPEN_READONLY, nil)
@@ -400,7 +422,7 @@ final class StoreRecoveryService {
             }
             result = sqlite3_step(query)
         }
-        return result == SQLITE_DONE ? filenames.sorted() : nil
+        return result == SQLITE_DONE ? filenames : nil
     }
 
     private static func readAttachmentArray(from query: OpaquePointer, column: Int32) -> [String]? {
@@ -415,12 +437,29 @@ final class StoreRecoveryService {
         return (try? NSKeyedUnarchiver.unarchivedArrayOfObjects(ofClass: NSString.self, from: data))?.map { $0 as String }
     }
 
-    private func photoFilenamesOnDisk() throws -> [String] {
-        do {
-            return try managedPhotoFilenames().sorted()
-        } catch {
-            throw StoreRecoveryError.retryable("The photo files could not be checked. Make sure any selected Files folder is available and try again.")
+    private func photoProtection(
+        for interruptedMove: QuarantineSet?, allowUnverifiedExternalPhotoFolder: Bool
+    ) throws -> ManagedPhotoInventory {
+        var inventory: ManagedPhotoInventory
+        if let note = interruptedMove?.note, let filenames = note.protectedPhotoFilenames {
+            inventory = ManagedPhotoInventory(filenames: Set(filenames))
+        } else if interruptedMove == nil, let references = readReferencedPhotoFilenames() {
+            inventory = ManagedPhotoInventory(filenames: references)
+        } else {
+            // A move begun by an older build may have already separated the database from its WAL.
+            do {
+                inventory = try managedPhotoInventory()
+            } catch {
+                throw StoreRecoveryError.retryable("The photo files could not be checked. Try again.")
+            }
         }
+        if interruptedMove?.note.externalPhotoFolderUnverified == true {
+            inventory.externalPhotoFolderUnverified = true
+        }
+        if inventory.externalPhotoFolderUnverified && !allowUnverifiedExternalPhotoFolder {
+            throw StoreRecoveryError.externalPhotoFolderUnavailable
+        }
+        return inventory
     }
 
     private func inspectSQLiteHeader(on connection: OpaquePointer) -> StoreIntegrity? {
@@ -567,6 +606,9 @@ final class StoreRecoveryService {
 
     static func protectedPhotoFilenames(for storeURL: URL? = nil) throws -> Set<String> {
         let sets = try quarantineSets(for: storeURL ?? defaultStoreURL, fileManager: .default)
+        guard !sets.contains(where: { $0.note.externalPhotoFolderUnverified == true }) else {
+            throw StoreRecoveryError.photoCleanupPaused
+        }
         return Set(sets.flatMap { $0.note.protectedPhotoFilenames ?? [] })
     }
 
@@ -602,7 +644,7 @@ final class StoreRecoveryService {
         }.sorted { $0.note.createdAt > $1.note.createdAt }
     }
 
-    private func makeQuarantine(after newest: Date?, protectedPhotos: [String]) throws -> QuarantineSet {
+    private func makeQuarantine(after newest: Date?, protectedPhotos: ManagedPhotoInventory) throws -> QuarantineSet {
         // Preserve creation order even if the device clock was set backward.
         let date = max(now(), newest?.addingTimeInterval(0.01) ?? .distantPast)
         let stamp = ISO8601DateFormatter()
@@ -615,7 +657,9 @@ final class StoreRecoveryService {
         let quarantine = QuarantineSet(
             directory: directory,
             note: QuarantineNote(
-                supportCode: reference, createdAt: date, status: .moving, protectedPhotoFilenames: protectedPhotos
+                supportCode: reference, createdAt: date, status: .moving,
+                protectedPhotoFilenames: protectedPhotos.filenames.sorted(),
+                externalPhotoFolderUnverified: protectedPhotos.externalPhotoFolderUnverified ? true : nil
             )
         )
         try writeNote(quarantine)

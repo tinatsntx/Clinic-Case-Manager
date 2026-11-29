@@ -10,6 +10,12 @@ struct StoreRecoveryView: View {
         var id: URL { url }
     }
 
+    private enum AdminRecoveryStep {
+        case introduction
+        case confirmMove
+        case confirmUnavailablePhotoFolder
+    }
+
     let bootstrap: AppContainerBootstrap
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var syncSettings = WebCDLSyncConnectionSettings.shared
@@ -22,7 +28,7 @@ struct StoreRecoveryView: View {
     @State private var passphrase = ""
     @State private var backupError: String?
     @State private var showsAdminConfirmation = false
-    @State private var adminFinalStep = false
+    @State private var adminRecoveryStep = AdminRecoveryStep.introduction
 
     private var requiresAppLock: Bool {
         AppLockConfiguration.isRequired && !AppUITestConfiguration.isEnabled
@@ -72,7 +78,7 @@ struct StoreRecoveryView: View {
 
                         if showsEngineering {
                             Button("Admin: move aside anyway") {
-                                adminFinalStep = false
+                                adminRecoveryStep = .introduction
                                 showsAdminConfirmation = true
                             }
                             .buttonStyle(.bordered)
@@ -211,20 +217,42 @@ struct StoreRecoveryView: View {
         backupError = nil
     }
 
+    private func moveRecordsAsAdmin(allowUnverifiedExternalPhotoFolder: Bool = false) {
+        guard showsEngineering, !isLocked else { return }
+        message = nil
+        do {
+            try bootstrap.quarantineAnywayForSupport(
+                allowUnverifiedExternalPhotoFolder: allowUnverifiedExternalPhotoFolder
+            )
+        } catch StoreRecoveryError.externalPhotoFolderUnavailable {
+            adminRecoveryStep = .confirmUnavailablePhotoFolder
+            return
+        } catch {
+            if !bootstrap.canRestore {
+                message = (error as? StoreRecoveryError)?.errorDescription ?? bootstrap.staffQuarantineRefusal ??
+                    "The records could not be opened. Try again or share the support code with support."
+            }
+        }
+        showsAdminConfirmation = false
+    }
+
     private var adminConfirmation: some View {
         NavigationStack {
             Form {
-                if adminFinalStep {
-                    Text("Confirm that you want to move the records aside. The current records will be kept on this phone. You will need a backup to continue.")
-                    Button("Move records aside") {
-                        showsAdminConfirmation = false
-                        guard showsEngineering, !isLocked else { return }
-                        perform { try bootstrap.quarantineAnywayForSupport() }
-                    }
-                    .disabled(!showsEngineering)
-                } else {
+                switch adminRecoveryStep {
+                case .introduction:
                     Text("This action moves the current records aside and keeps them on this phone. You will need to restore from a backup to use the app again.")
-                    Button("Continue") { adminFinalStep = true }
+                    Button("Continue") { adminRecoveryStep = .confirmMove }
+                case .confirmMove:
+                    Text("Confirm that you want to move the records aside. The current records will be kept on this phone. You will need a backup to continue.")
+                    Button("Move records aside") { moveRecordsAsAdmin() }
+                        .disabled(!showsEngineering || isLocked)
+                case .confirmUnavailablePhotoFolder:
+                    Text("The photo folder in Files is unavailable, so the app cannot list the photos in it. If you continue, photo cleanup will be paused to protect photos that the records may use.")
+                    Button("Continue with Files folder unavailable") {
+                        moveRecordsAsAdmin(allowUnverifiedExternalPhotoFolder: true)
+                    }
+                    .disabled(!showsEngineering || isLocked)
                 }
             }
             .navigationTitle("Admin recovery")

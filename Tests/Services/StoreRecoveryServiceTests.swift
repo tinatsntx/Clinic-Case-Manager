@@ -366,7 +366,7 @@ final class StoreRecoveryServiceTests: XCTestCase {
 
         try seedPhotoReferences(at: storeURL, stateStore: stateStore)
         let recovery = makeService(
-            storeURL: storeURL, stateStore: stateStore, managedPhotoFilenames: photos.managedPhotoFilenames
+            storeURL: storeURL, stateStore: stateStore, managedPhotoInventory: photos.managedPhotoInventory
         ) { schema, configuration in
             if FileManager.default.fileExists(atPath: storeURL.path) { throw InjectedFailure.open }
             return try ModelContainer(for: schema, configurations: [configuration])
@@ -403,7 +403,7 @@ final class StoreRecoveryServiceTests: XCTestCase {
         let photos = makePhotoStorage(in: directory, defaults: defaults)
         let storeURL = directory.appendingPathComponent("default.store")
         let recovery = makeService(
-            storeURL: storeURL, stateStore: stateStore, managedPhotoFilenames: photos.managedPhotoFilenames
+            storeURL: storeURL, stateStore: stateStore, managedPhotoInventory: photos.managedPhotoInventory
         )
         let photoData = Data("fictional photo".utf8)
         XCTAssertTrue(photos.write(data: photoData, filename: "document-photo.JPG"))
@@ -421,7 +421,9 @@ final class StoreRecoveryServiceTests: XCTestCase {
         _ = try failOpen(recovery)
         try recovery.quarantineAndOpenFresh()
         let saved = try XCTUnwrap(quarantines(in: directory).first)
-        let protected = try XCTUnwrap(readNote(in: saved)["protectedPhotoFilenames"] as? [String])
+        let note = try readNote(in: saved)
+        XCTAssertNil(note["externalPhotoFolderUnverified"])
+        let protected = try XCTUnwrap(note["protectedPhotoFilenames"] as? [String])
         XCTAssertEqual(Set(protected), [
             "document-photo.JPG", "cached-photo.png", "cloud-photo.jpg", "legacy-cloud-photo.jpg", " unnormalized-photo.jpg"
         ])
@@ -436,7 +438,124 @@ final class StoreRecoveryServiceTests: XCTestCase {
     }
 
     @MainActor
-    func testLegacyQuarantineNoteDoesNotProtectExtraPhotos() throws {
+    func testUnavailableFilesFolderRequiresAdminConfirmationAndPausesCleanup() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (defaults, stateStore) = try makeStateStore()
+        let photos = makePhotoStorage(in: directory, defaults: defaults)
+        defaults.set(Data("invalid fictional bookmark".utf8), forKey: "CasePhotoExternalFolderBookmark")
+        let storeURL = directory.appendingPathComponent("default.store")
+        let recovery = makeService(
+            storeURL: storeURL, stateStore: stateStore, managedPhotoInventory: photos.managedPhotoInventory
+        )
+        let photoData = Data("fictional photo".utf8)
+        XCTAssertTrue(photos.write(data: photoData, filename: "document-photo.jpg"))
+        photos.storageLocation = .caches
+        XCTAssertTrue(photos.write(data: photoData, filename: "cached-photo.png"))
+        let original = try failOpen(recovery)
+
+        let refusal = "The photo folder in Files is not available. Ask an admin to continue recovery."
+        XCTAssertEqual(recovery.staffQuarantineRefusal(), refusal)
+        XCTAssertThrowsError(try recovery.quarantineAndOpenFresh()) { error in
+            XCTAssertEqual(error.localizedDescription, refusal)
+        }
+        XCTAssertThrowsError(try recovery.quarantineAnywayForSupport()) { error in
+            guard case StoreRecoveryError.externalPhotoFolderUnavailable = error else {
+                return XCTFail("Expected the extra confirmation, got \(error)")
+            }
+        }
+        XCTAssertTrue(try quarantines(in: directory).isEmpty)
+        XCTAssertEqual(try Data(contentsOf: storeURL), original)
+
+        guard case .freshStoreAwaitingRestore = try recovery.quarantineAnywayForSupport(
+            allowUnverifiedExternalPhotoFolder: true
+        ) else { return XCTFail("Expected a fresh store for restore") }
+        XCTAssertTrue(recovery.canRestore)
+        let saved = try XCTUnwrap(quarantines(in: directory).first)
+        let note = try readNote(in: saved)
+        XCTAssertEqual(note["externalPhotoFolderUnverified"] as? Bool, true)
+        XCTAssertEqual(Set(try XCTUnwrap(note["protectedPhotoFilenames"] as? [String])), [
+            "document-photo.jpg", "cached-photo.png"
+        ])
+        XCTAssertEqual(try Data(contentsOf: saved.appendingPathComponent("default.store")), original)
+
+        // A later unflagged set and an available Files folder do not lift the pause.
+        try writeRetainedNote(in: directory, protectedPhotos: [], createdAt: Date().timeIntervalSinceReferenceDate + 60)
+        let external = directory.appendingPathComponent("Files", isDirectory: true)
+        try FileManager.default.createDirectory(at: external, withIntermediateDirectories: true)
+        try photos.setExternalStorageFolder(url: external)
+        let externalOrphan = external.appendingPathComponent("files-orphan.jpg")
+        try photoData.write(to: externalOrphan)
+        photos.storageLocation = .documents
+        XCTAssertTrue(photos.write(data: photoData, filename: "local-orphan.jpg"))
+
+        XCTAssertThrowsError(try photos.cleanupUnreferencedFiles(referencedFilenames: [], storeURL: storeURL)) { error in
+            XCTAssertEqual(
+                error.localizedDescription,
+                "Photo cleanup is paused because records set aside earlier may use photos in a Files folder that could not be checked."
+            )
+        }
+        for filename in ["document-photo.jpg", "cached-photo.png", "local-orphan.jpg"] {
+            XCTAssertEqual(photos.readData(filename: filename), photoData)
+        }
+        XCTAssertEqual(try Data(contentsOf: externalOrphan), photoData)
+    }
+
+    @MainActor
+    func testUnavailableFilesFolderRequiresAdminConfirmationToResumeLegacyMove() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (defaults, stateStore) = try makeStateStore()
+        let photos = makePhotoStorage(in: directory, defaults: defaults)
+        let external = directory.appendingPathComponent("Files", isDirectory: true)
+        try FileManager.default.createDirectory(at: external, withIntermediateDirectories: true)
+        try photos.setExternalStorageFolder(url: external)
+        try FileManager.default.removeItem(at: external)
+        photos.storageLocation = .caches
+        XCTAssertTrue(photos.write(data: Data("fictional photo".utf8), filename: "local-photo.jpg"))
+
+        let pending = quarantineRoot(in: directory).appendingPathComponent("interrupted", isDirectory: true)
+        try FileManager.default.createDirectory(at: pending, withIntermediateDirectories: true)
+        let note: [String: Any] = ["supportCode": "STORE-00000001", "createdAt": 0, "status": "moving"]
+        try JSONSerialization.data(withJSONObject: note).write(to: pending.appendingPathComponent("quarantine.json"))
+        let original = Data("already moved store".utf8)
+        let wal = Data("not yet moved WAL".utf8)
+        try original.write(to: pending.appendingPathComponent("default.store"))
+        let walURL = directory.appendingPathComponent("default.store-wal")
+        try wal.write(to: walURL)
+        let recovery = makeService(
+            storeURL: directory.appendingPathComponent("default.store"),
+            stateStore: stateStore, managedPhotoInventory: photos.managedPhotoInventory
+        )
+
+        XCTAssertThrowsError(try recovery.attemptOpen())
+        let refusal = "The photo folder in Files is not available. Ask an admin to continue recovery."
+        XCTAssertEqual(recovery.staffQuarantineRefusal(), refusal)
+        XCTAssertThrowsError(try recovery.quarantineAndOpenFresh()) { error in
+            XCTAssertEqual(error.localizedDescription, refusal)
+        }
+        XCTAssertThrowsError(try recovery.quarantineAnywayForSupport()) { error in
+            guard case StoreRecoveryError.externalPhotoFolderUnavailable = error else {
+                return XCTFail("Expected the extra confirmation, got \(error)")
+            }
+        }
+        XCTAssertEqual(try Data(contentsOf: walURL), wal)
+        XCTAssertNil(try readNote(in: pending)["externalPhotoFolderUnverified"])
+
+        guard case .freshStoreAwaitingRestore = try recovery.quarantineAnywayForSupport(
+            allowUnverifiedExternalPhotoFolder: true
+        ) else { return XCTFail("Expected the interrupted move to finish") }
+        let updated = try readNote(in: pending)
+        XCTAssertEqual(updated["status"] as? String, "awaitingRestore")
+        XCTAssertEqual(updated["externalPhotoFolderUnverified"] as? Bool, true)
+        XCTAssertEqual(updated["protectedPhotoFilenames"] as? [String], ["local-photo.jpg"])
+        XCTAssertEqual(try Data(contentsOf: pending.appendingPathComponent("default.store")), original)
+        XCTAssertEqual(try Data(contentsOf: pending.appendingPathComponent("default.store-wal")), wal)
+        XCTAssertEqual(try quarantines(in: directory).count, 1)
+    }
+
+    @MainActor
+    func testLegacyQuarantineNoteDoesNotProtectExtraPhotosOrPauseCleanup() throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let (defaults, _) = try makeStateStore()
@@ -961,10 +1080,12 @@ final class StoreRecoveryServiceTests: XCTestCase {
         )
     }
 
-    private func writeRetainedNote(in directory: URL, protectedPhotos: [String]?) throws {
+    private func writeRetainedNote(
+        in directory: URL, protectedPhotos: [String]?, createdAt: TimeInterval = 0
+    ) throws {
         let older = quarantineRoot(in: directory).appendingPathComponent("older-set", isDirectory: true)
         try FileManager.default.createDirectory(at: older, withIntermediateDirectories: true)
-        var note: [String: Any] = ["supportCode": "STORE-00000001", "createdAt": 0, "status": "abandoned"]
+        var note: [String: Any] = ["supportCode": "STORE-00000001", "createdAt": createdAt, "status": "abandoned"]
         if let protectedPhotos { note["protectedPhotoFilenames"] = protectedPhotos }
         try JSONSerialization.data(withJSONObject: note).write(to: older.appendingPathComponent("quarantine.json"))
     }
@@ -974,14 +1095,14 @@ final class StoreRecoveryServiceTests: XCTestCase {
         storeURL: URL,
         stateStore: WebCDLSyncStateStore,
         now: @escaping () -> Date = Date.init,
-        managedPhotoFilenames: @escaping () throws -> Set<String> = { [] },
+        managedPhotoInventory: @escaping () throws -> ManagedPhotoInventory = { ManagedPhotoInventory() },
         openContainer: (@MainActor (Schema, ModelConfiguration) throws -> ModelContainer)? = nil
     ) -> StoreRecoveryService {
         StoreRecoveryService(
             storeURL: storeURL,
             now: now,
             syncStateStore: stateStore,
-            managedPhotoFilenames: managedPhotoFilenames,
+            managedPhotoInventory: managedPhotoInventory,
             isProtectedDataAvailable: { true },
             availableCapacity: { _ in 64 * 1024 * 1024 },
             openContainer: openContainer

@@ -30,6 +30,16 @@ final class StoreRecoveryUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["storeRecovery.supportCode"].exists)
     }
 
+    func testUnavailableFilesFolderShowsStaffRefusalWithoutOfferingStaffMove() {
+        let app = launch(additionalArguments: ["--store-recovery-ui-test-unavailable-files"])
+        defer { app.terminate() }
+
+        let refusal = app.staticTexts["The photo folder in Files is not available. Ask an admin to continue recovery."]
+        XCTAssertTrue(refusal.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Set aside and start fresh"].exists)
+        XCTAssertTrue(app.buttons["Try again"].exists)
+    }
+
     func testRestoreAuthenticatesEncryptedBackupBeforeOpeningApp() {
         let app = launch(additionalArguments: ["--store-recovery-ui-test-backup"])
         defer { app.terminate() }

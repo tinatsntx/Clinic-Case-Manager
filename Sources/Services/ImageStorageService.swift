@@ -35,7 +35,6 @@ enum CasePhotoStorageLocation: String, CaseIterable, Identifiable {
 enum ExternalPhotoStorageFolderError: LocalizedError {
     case invalidFolder
     case bookmarkCreationFailed
-    case folderUnavailable
     case writeAccessFailed
 
     var errorDescription: String? {
@@ -44,8 +43,6 @@ enum ExternalPhotoStorageFolderError: LocalizedError {
             return "Choose a folder from Files to store case photos."
         case .bookmarkCreationFailed:
             return "The selected folder could not be saved for future use."
-        case .folderUnavailable:
-            return "The selected Files folder is no longer available. Choose it again."
         case .writeAccessFailed:
             return "The selected Files folder could not be written to. Choose it again."
         }
@@ -58,6 +55,11 @@ enum AIPayloadImagePolicy {
     static let pixelDimensionStep: CGFloat = 200
     static let maxBytes = 1_000_000
     static let compressionQualities: [CGFloat] = [0.60, 0.50, 0.42, 0.34]
+}
+
+struct ManagedPhotoInventory {
+    var filenames: Set<String> = []
+    var externalPhotoFolderUnverified = false
 }
 
 final class ImageStorageService {
@@ -702,19 +704,34 @@ final class ImageStorageService {
         }
     }
 
-    func managedPhotoFilenames() throws -> Set<String> {
-        var filenames: Set<String> = []
+    func managedPhotoInventory() throws -> ManagedPhotoInventory {
+        var inventory = ManagedPhotoInventory()
+        var localInventoryError: Error?
         for location in allConfiguredLocations {
-            let checked = try forEachResolvedDirectory(for: location) { directory in
-                guard let files = try managedPhotoFiles(in: directory) else { return false }
-                filenames.formUnion(files.map(\.lastPathComponent))
-                return true
+            let checked = forEachResolvedDirectory(for: location) { directory in
+                do {
+                    guard let files = try managedPhotoFiles(in: directory) else { return false }
+                    inventory.filenames.formUnion(files.map(\.lastPathComponent))
+                    return true
+                } catch {
+                    if location == .externalFolder {
+                        inventory.externalPhotoFolderUnverified = true
+                    } else {
+                        localInventoryError = error
+                    }
+                    return false
+                }
             }
             if location == .externalFolder && !checked {
-                throw ExternalPhotoStorageFolderError.folderUnavailable
+                inventory.externalPhotoFolderUnverified = true
             }
         }
-        return filenames
+        // A partial Files inventory requires admin confirmation and pauses cleanup.
+        // Otherwise, retain the existing refusal for unexpected local read errors.
+        if let localInventoryError, !inventory.externalPhotoFolderUnverified {
+            throw localInventoryError
+        }
+        return inventory
     }
 
     @MainActor

@@ -1371,7 +1371,8 @@ struct SettingsView: View {
             AppHaptics.success()
         } catch {
             casePhotoStorageMessageIsError = true
-            casePhotoStorageMessage = "Could not check the photos protected by store recovery. Try again."
+            casePhotoStorageMessage = (error as? StoreRecoveryError)?.errorDescription ??
+                "Could not check the photos protected by store recovery. Try again."
             AppHaptics.error()
         }
     }

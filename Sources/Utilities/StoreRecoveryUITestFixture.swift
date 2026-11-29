@@ -19,15 +19,17 @@ struct StoreRecoveryUITestFixture {
         guard let defaults = UserDefaults(suiteName: suiteName) else { throw SimulatedOpenFailure() }
 
         let waitsForBackup = AppUITestConfiguration.usesStoreRecoveryBackup
+        let unavailablePhotoFolder = ProcessInfo.processInfo.arguments.contains("--store-recovery-ui-test-unavailable-files")
+        let originalStoreStaysDamaged = waitsForBackup || unavailablePhotoFolder
         var firstOpen = true
         recovery = StoreRecoveryService(
             storeURL: store,
             syncStateStore: WebCDLSyncStateStore(defaults: defaults, key: suiteName),
-            managedPhotoFilenames: { [] },
+            managedPhotoInventory: { ManagedPhotoInventory(externalPhotoFolderUnverified: unavailablePhotoFolder) },
             isProtectedDataAvailable: { true },
             availableCapacity: { _ in 64 * 1024 * 1024 },
             openContainer: { _, _ in
-                if firstOpen || (waitsForBackup && FileManager.default.fileExists(atPath: store.path)) {
+                if firstOpen || (originalStoreStaysDamaged && FileManager.default.fileExists(atPath: store.path)) {
                     firstOpen = false
                     throw SimulatedOpenFailure()
                 }

@@ -89,9 +89,11 @@ final class AppContainerBootstrap {
         publishIfReopened(try recovery.quarantineAndOpenFresh())
     }
 
-    func quarantineAnywayForSupport() throws {
+    func quarantineAnywayForSupport(allowUnverifiedExternalPhotoFolder: Bool = false) throws {
         defer { updateRecoveryState() }
-        publishIfReopened(try recovery.quarantineAnywayForSupport())
+        publishIfReopened(try recovery.quarantineAnywayForSupport(
+            allowUnverifiedExternalPhotoFolder: allowUnverifiedExternalPhotoFolder
+        ))
     }
 
     func restoreIntoFresh(from url: URL, passphrase: String?) throws {

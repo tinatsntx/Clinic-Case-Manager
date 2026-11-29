@@ -127,6 +127,61 @@ final class WebCDLSyncClientTests: XCTestCase {
         }
     }
 
+    func testLoopbackHTTPIsRejectedOnHTTPSOnlyPathEvenWithTestHosts() {
+        for address in ["http://localhost:8788", "http://127.0.0.1:49152", "http://[::1]"] {
+            XCTAssertThrowsError(try WebCDLSyncClient.validatedBaseURL(
+                address, allowTestHosts: true, allowSimulatorLoopbackHTTP: false
+            )) { error in
+                XCTAssertEqual(error as? WebCDLSyncError, .invalidBackendURL)
+            }
+        }
+    }
+
+    func testOnlyDebugSimulatorAcceptsExactLoopbackHTTP() throws {
+        for address in ["http://localhost:8788", "http://127.0.0.1:49152", "http://[::1]"] {
+            #if DEBUG && targetEnvironment(simulator)
+            XCTAssertEqual(try WebCDLSyncClient.validatedBaseURL(address).absoluteString, address)
+            #else
+            XCTAssertThrowsError(try WebCDLSyncClient.validatedBaseURL(address))
+            #endif
+        }
+
+        for address in [
+            "http://127.0.0.2", "http://127.1", "http://phone.localhost", "http://192.168.1.1",
+            "http://localhost.example.com", "http://user@localhost", "https://localhost"
+        ] {
+            XCTAssertThrowsError(try WebCDLSyncClient.validatedBaseURL(address, allowTestHosts: true))
+        }
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    func testSimulatorDevIdentityBuildsHeadersForLoopback() async throws {
+        for suffix in ["alice", "bob"] {
+            let actorID = "synthetic-ip08-\(suffix)"
+            let client = try WebCDLSyncClient(
+                baseURLString: "http://localhost:8788",
+                authTokenProvider: { "simulator-dev:\(actorID)" }
+            )
+            let request = try await client.buildMeURLRequest()
+
+            XCTAssertEqual(request.url?.absoluteString, "http://localhost:8788/v1/me")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Dev-User"), actorID)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "X-Dev-Role"), "admin")
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+        }
+    }
+
+    func testSimulatorDevIdentityCannotBeSentToHTTPSBackend() async throws {
+        let client = try WebCDLSyncClient(authTokenProvider: { "simulator-dev:synthetic-ip08-alice" })
+        do {
+            _ = try await client.buildMeURLRequest()
+            XCTFail("Expected simulator dev identity to be rejected for the clinic backend")
+        } catch {
+            XCTAssertEqual(error as? WebCDLSyncError, .unauthorized)
+        }
+    }
+    #endif
+
     func testBuildsPullRequestWithTrimmedBaseURLAndAuthorizationHeader() async throws {
         let client = try WebCDLSyncClient(
             baseURLString: "https://api.cliniccasemanager.app/base/",

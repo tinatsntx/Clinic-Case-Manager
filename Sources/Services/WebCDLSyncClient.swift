@@ -472,7 +472,22 @@ struct WebCDLSyncClient {
         try await buildAuthorizedRequest(path: "/v1/me", method: "GET")
     }
 
-    static func validatedBaseURL(_ rawValue: String, allowTestHosts: Bool = false) throws -> URL {
+    static func validatedBaseURL(
+        _ rawValue: String,
+        allowTestHosts: Bool = false,
+        allowSimulatorLoopbackHTTP: Bool = true
+    ) throws -> URL {
+        #if DEBUG && targetEnvironment(simulator)
+        if allowSimulatorLoopbackHTTP,
+           let components = URLComponents(string: rawValue.trimmingCharacters(in: .whitespacesAndNewlines)),
+           components.scheme?.lowercased() == "http",
+           components.user == nil, components.password == nil,
+           let host = components.percentEncodedHost?.lowercased(),
+           ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host),
+           let url = components.url {
+            return url
+        }
+        #endif
         guard let url = OutboundURLValidator.validatedURL(from: rawValue, policy: .productionHTTPS),
               let host = url.host?.lowercased(),
               allowTestHosts || approvedBackendHosts.contains(host) else {
@@ -497,6 +512,20 @@ struct WebCDLSyncClient {
         var request = URLRequest(url: try endpointURL(path: path, query: query))
         request.httpMethod = method
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        #if DEBUG && targetEnvironment(simulator)
+        // A reserved synthetic value in the existing token field opts into local dev auth.
+        let simulatorDevPrefix = "simulator-dev:"
+        if !AppUITestConfiguration.isEnabled, token.hasPrefix(simulatorDevPrefix) {
+            let actorID = String(token.dropFirst(simulatorDevPrefix.count))
+            guard baseURL.scheme?.lowercased() == "http",
+                  actorID.range(of: #"\Asynthetic-[a-z0-9-]{1,48}\z"#, options: .regularExpression) != nil else {
+                throw WebCDLSyncError.unauthorized
+            }
+            request.setValue(actorID, forHTTPHeaderField: "X-Dev-User")
+            request.setValue("admin", forHTTPHeaderField: "X-Dev-Role")
+            return request
+        }
+        #endif
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         return request
     }

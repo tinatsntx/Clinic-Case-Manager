@@ -23,6 +23,11 @@
   <false/>
   <key>LSSupportsOpeningDocumentsInPlace</key>
   <true/>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+  </dict>
   <key>BGTaskSchedulerPermittedIdentifiers</key>
   <array>
     <string>com.tinatsntx.cliniccasemanageragent.web-cdl-sync-refresh</string>

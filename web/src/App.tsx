@@ -372,9 +372,14 @@ function ClinicAppContent({
     const draft = heldDraft.current;
     return draft?.scopeKey === scopeKey && draft.path === pathForRoute(route) ? draft : null;
   });
+  const resumedDraftRef = useRef(resumedDraft);
+  useLayoutEffect(() => {
+    resumedDraftRef.current = resumedDraft;
+  }, [resumedDraft]);
+
   const changeRoute = useCallback((nextRoute: AppRoute) => {
     if (pathForRoute(routeRef.current) !== pathForRoute(nextRoute)) {
-      if (resumedDraft && heldDraft.current) {
+      if (resumedDraftRef.current && heldDraft.current) {
         onParkResumedDraft();
       } else {
         heldDraft.current = null;
@@ -384,7 +389,7 @@ function ClinicAppContent({
     }
     routeRef.current = nextRoute;
     setRouteState(nextRoute);
-  }, [heldDraft, onParkResumedDraft, resumedDraft]);
+  }, [heldDraft, onParkResumedDraft]);
   const setRoute = useCallback((nextRoute: AppRoute, options?: { replace?: boolean }) => {
     if (!ownsScope()) return;
     const nextPath = pathForRoute(nextRoute);

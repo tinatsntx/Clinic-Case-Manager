@@ -1537,6 +1537,49 @@ describe("Clinic Case Manager web app", () => {
       expect(screen.queryByDisplayValue(sentinel)).not.toBeInTheDocument();
     });
 
+    it("keeps refresh and replay stable when a resumed edit returns to its original values", async () => {
+      vi.stubGlobal("indexedDB", makeFakeIndexedDB());
+      const requestLock = vi.fn(async (_name: string, process: () => Promise<void>) => process());
+      vi.stubGlobal("navigator", Object.create(navigator, { onLine: { value: false }, locks: { value: { request: requestLock } } }));
+      const identity = { issuer: "https://synthetic.example.invalid", subject: session.userId };
+      const oidcHandlers = {
+        signIn: vi.fn(),
+        signOut: vi.fn(),
+        completeSignIn: vi.fn(),
+        reauthenticate: vi.fn().mockResolvedValue({
+          userId: session.userId,
+          identity,
+          accessToken: "synthetic-popup-token",
+          expiresAt: startTime / 1000 + 120
+        })
+      };
+      const api = makeApi({
+        me: vi.fn().mockResolvedValue({ id: session.userId, role: session.role, authMode: "oidc" })
+      });
+      window.history.replaceState({}, "", "/cases/" + cases[0].record.id + "/edit");
+      render(<App apiClient={api} initialSession={{ ...session, oidcIdentity: identity }}
+        authOptions={{ authMode: "oidc", oidcHandlers }} />);
+      await flushReact();
+      fireEvent.change(screen.getByLabelText("Delivery mode"), { target: { value: "Synthetic courier" } });
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
+      await flushReact();
+      fireEvent.click(screen.getByRole("button", { name: "Resume your unsaved edit" }));
+      await flushReact();
+      const delivery = screen.getByLabelText("Delivery mode");
+      expect(delivery).toHaveValue("Synthetic courier");
+      expect(api.listCases).toHaveBeenCalled();
+      expect(requestLock).toHaveBeenCalled();
+      vi.mocked(api.listCases).mockClear();
+      requestLock.mockClear();
+
+      fireEvent.change(delivery, { target: { value: cases[0].record.deliveryMode } });
+      await flushReact();
+
+      expect(api.listCases).not.toHaveBeenCalled();
+      expect(requestLock).not.toHaveBeenCalled();
+    });
+
     it("does not offer a save that committed during a lock as an unsaved edit", async () => {
       const sentinel = "SYNTHETIC committed sentinel F8913";
       const editPath = "/cases/" + cases[0].record.id + "/edit";

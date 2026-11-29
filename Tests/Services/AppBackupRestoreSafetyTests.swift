@@ -73,12 +73,12 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         let id = original.id
         context.insert(original)
         try context.save()
-        let package = try AppBackupService.exportBackup(in: context)
+        let package = try BackupTestFixture.export(in: context)
         defer { AppBackupService.cleanupPreparedBackup(at: package) }
         original.docCaseId = "EDITED-AFTER-BACKUP"
         try context.save()
 
-        _ = try AppBackupService.restoreBackup(from: package, in: context, restoreLabSettings: false)
+        _ = try BackupTestFixture.restore(from: package, in: context, restoreLabSettings: false)
 
         let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
         XCTAssertEqual(rows.count, 1)
@@ -112,14 +112,14 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         let auditDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: auditDirectory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: auditDirectory) }
-        let package = try AppBackupService.exportBackup(in: context, auditDirectory: auditDirectory)
+        let package = try BackupTestFixture.export(in: context, auditDirectory: auditDirectory)
         defer { AppBackupService.cleanupPreparedBackup(at: package) }
         context.delete(contact)
         try context.save()
 
         var operations = AppBackupRestoreOperations.live
         operations.invalidateDeviceRecordBaselines = { try store.invalidateRestoredDeviceRecordBaselines(restoredIDs: $0) }
-        try AppBackupService.restoreBackup(
+        try BackupTestFixture.restore(
             from: package, in: context, operations: operations, restoreLabSettings: false, auditDirectory: auditDirectory
         )
 
@@ -161,13 +161,13 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         context.insert(original)
         try context.save()
 
-        let package = try AppBackupService.exportBackup(in: context)
+        let package = try BackupTestFixture.export(in: context)
         defer { AppBackupService.cleanupPreparedBackup(at: package) }
         original.notes = "Edited after backup"
         original.doctorNumber = nil
         try context.save()
 
-        _ = try AppBackupService.restoreBackup(from: package, in: context, restoreLabSettings: false)
+        _ = try BackupTestFixture.restore(from: package, in: context, restoreLabSettings: false)
         let rows = try context.fetch(FetchDescriptor<CDLCaseLog>())
         XCTAssertEqual(rows.count, 1)
         XCTAssertEqual(rows.first?.notes.map { Array($0.utf8) }, Array(notes.utf8))
@@ -183,18 +183,18 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         original.doctorNumber = "DOC00987"
         context.insert(original)
         try context.save()
-        let package = try AppBackupService.exportBackup(in: context)
+        let package = try BackupTestFixture.export(in: context)
         defer { AppBackupService.cleanupPreparedBackup(at: package) }
-        let metadataURL = AppBackupService.metadataURL(in: package)
-        var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: metadataURL)) as? [String: Any])
+        var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: BackupTestFixture.metadata(in: package)) as? [String: Any])
         var cases = try XCTUnwrap(payload["cdlCases"] as? [[String: Any]])
         cases[0].removeValue(forKey: "notesFormat")
         cases[0].removeValue(forKey: "notesText")
         cases[0].removeValue(forKey: "doctorNumber")
         payload["cdlCases"] = cases
-        try JSONSerialization.data(withJSONObject: payload).write(to: metadataURL)
+        let fixture = try BackupTestFixture.plaintextV6(metadata: payload)
+        defer { AppBackupService.cleanupPreparedBackup(at: fixture) }
 
-        _ = try AppBackupService.restoreBackup(from: package, in: context, restoreLabSettings: false)
+        _ = try AppBackupService.restoreBackup(from: fixture, in: context, restoreLabSettings: false)
         let restored = try XCTUnwrap(ModelContext(container).fetch(FetchDescriptor<CDLCaseLog>()).first)
         XCTAssertEqual(restored.notes.map { Array($0.utf8) }, Array(note.utf8))
         XCTAssertEqual(restored.doctorNumber, "DOC00987")
@@ -211,10 +211,10 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         context.insert(original)
         context.insert(docOnly)
         try context.save()
-        let package = try AppBackupService.exportBackup(in: context)
+        let package = try BackupTestFixture.export(in: context)
         defer { AppBackupService.cleanupPreparedBackup(at: package) }
 
-        _ = try AppBackupService.restoreBackup(from: package, in: context, restoreLabSettings: false)
+        _ = try BackupTestFixture.restore(from: package, in: context, restoreLabSettings: false)
         let rows = try ModelContext(container).fetch(FetchDescriptor<CDLCaseLog>())
         let restored = try XCTUnwrap(rows.first { $0.docCaseId == "NOTE-LINE-TEST" })
         XCTAssertEqual(restored.notes.map { Array($0.utf8) }, Array(note.utf8))
@@ -229,7 +229,7 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         let context = ModelContext(container)
         context.insert(makeCase(number: "OLD", photo: "missing-\(UUID().uuidString).jpg"))
         try context.save()
-        XCTAssertThrowsError(try AppBackupService.exportBackup(in: context)) { error in
+        XCTAssertThrowsError(try BackupTestFixture.export(in: context)) { error in
             guard case AppBackupError.exportImageUnavailable = error else {
                 return XCTFail("Expected exportImageUnavailable, got \(error)")
             }
@@ -251,7 +251,7 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         let context = ModelContext(container)
         context.insert(makeCase(number: "EMPTY", photo: filename))
         try context.save()
-        XCTAssertThrowsError(try AppBackupService.exportBackup(in: context)) { error in
+        XCTAssertThrowsError(try BackupTestFixture.export(in: context)) { error in
             guard case AppBackupError.exportImageUnavailable = error else {
                 return XCTFail("Expected exportImageUnavailable, got \(error)")
             }
@@ -294,9 +294,9 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         context.insert(makeCase(number: "NEW", photo: nil))
         context.insert(LabWorkLog(doctorName: "Synthetic Doctor", patientDisplayKey: "SYNTHETIC, A9999", taskTypeKeys: [LabWorkTaskType.other.rawValue]))
         try context.save()
-        let package = try AppBackupService.exportBackup(in: context)
-        let metadataURL = AppBackupService.metadataURL(in: package)
-        var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: metadataURL)) as? [String: Any])
+        let package = try BackupTestFixture.export(in: context)
+        defer { AppBackupService.cleanupPreparedBackup(at: package) }
+        var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: BackupTestFixture.metadata(in: package)) as? [String: Any])
         var cases = try XCTUnwrap(payload["cdlCases"] as? [[String: Any]])
         cases[0]["attachments"] = ["shared.jpg"]
         cases[0]["handoffProofAttachments"] = ["shared.jpg"]
@@ -317,11 +317,8 @@ final class AppBackupRestoreSafetyTests: XCTestCase {
         payload["labWorkLogs"] = labRows
         // Also exercise references omitted from an incomplete image manifest.
         payload["imageFilenames"] = []
-        try JSONSerialization.data(withJSONObject: payload).write(to: metadataURL)
-        if includeImage {
-            try Data("replacement".utf8).write(to: package.appendingPathComponent("images/shared.jpg"))
-        }
-        return package
+        let images = includeImage ? ["shared.jpg": Data("replacement".utf8)] : [:]
+        return try BackupTestFixture.plaintextV6(metadata: payload, images: images)
     }
 
     private func makeCase(number: String, photo: String?) -> CDLCaseLog {

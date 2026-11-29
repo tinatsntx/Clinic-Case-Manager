@@ -640,23 +640,6 @@ final class ImageStorageService {
         }
     }
 
-    @discardableResult
-    func copyManagedFile(filename: String, to destinationDirectory: URL) -> Bool {
-        guard let data = readData(filename: filename),
-              !data.isEmpty,
-              let safeName = sanitizedFilename(filename) else { return false }
-        do {
-            try FileManager.default.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
-            let destinationURL = destinationDirectory.appendingPathComponent(safeName, isDirectory: false)
-            try data.write(to: destinationURL, options: writeOptions(for: .externalFolder))
-            applyExternalFileProtection(to: destinationURL)
-            return true
-        } catch {
-            logger.error("Error copying managed image \(filename, privacy: .public): \(error, privacy: .public)")
-            return false
-        }
-    }
-
     func localStorageUsageBytesAsync() async -> Int64 {
         await withCheckedContinuation { (continuation: CheckedContinuation<Int64, Never>) in
             DispatchQueue.global(qos: .utility).async {

@@ -21,6 +21,27 @@
   <!-- Uses Apple-provided HTTPS/TLS and Keychain. SHA-256 is used for hashing. Pending Tina confirmation before distribution (plan D14). -->
   <key>ITSAppUsesNonExemptEncryption</key>
   <false/>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>com.tinatsntx.cliniccasemanageragent.encrypted-backup</string>
+      <key>UTTypeDescription</key>
+      <string>Clinic Case Manager Encrypted Backup</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>com.apple.package</string>
+        <string>public.content</string>
+      </array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>ccmbackup7</string>
+        </array>
+      </dict>
+    </dict>
+  </array>
   <key>LSSupportsOpeningDocumentsInPlace</key>
   <true/>
   <key>NSAppTransportSecurity</key>

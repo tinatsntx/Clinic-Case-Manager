@@ -47,4 +47,25 @@ enum Seed {
             logger.error("Patient scrub failed: \(error, privacy: .public)")
         }
     }
+
+    static func scrubLegacyPatientFieldsIfNeeded(in context: ModelContext, defaults: UserDefaults = .standard) {
+        let key = "Seed.didScrubPatientsPII.v2"
+        guard !defaults.bool(forKey: key), !context.hasChanges else { return }
+        do {
+            let patients = try context.fetch(FetchDescriptor<Patient>())
+            let sentinel = Date(timeIntervalSince1970: 0)
+            for patient in patients where patient.phone != nil || patient.email != nil ||
+                patient.insurance != nil || patient.dateOfBirth != sentinel {
+                patient.phone = nil
+                patient.email = nil
+                patient.insurance = nil
+                patient.dateOfBirth = sentinel
+            }
+            if context.hasChanges { try context.save() }
+            defaults.set(true, forKey: key)
+        } catch {
+            context.rollback()
+            logger.error("Legacy patient fields could not be cleared.")
+        }
+    }
 }

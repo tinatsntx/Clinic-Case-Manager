@@ -18,12 +18,12 @@ final class AppBackupServiceTests: XCTestCase {
 
         let auditDirectory = try makeBackupTestDirectory()
         defer { try? FileManager.default.removeItem(at: auditDirectory) }
-        let backup = try AppBackupService.exportBackup(in: source, auditDirectory: auditDirectory)
+        let backup = try BackupTestFixture.export(in: source, auditDirectory: auditDirectory)
         defer { AppBackupService.cleanupPreparedBackup(at: backup) }
         let destination = ModelContext(try makeContainer())
         var operations = AppBackupRestoreOperations.live
         operations.invalidateDeviceRecordBaselines = { _ in }
-        try AppBackupService.restoreBackup(
+        try BackupTestFixture.restore(
             from: backup, in: destination, operations: operations, restoreLabSettings: false, auditDirectory: auditDirectory
         )
 
@@ -49,12 +49,12 @@ final class AppBackupServiceTests: XCTestCase {
         )
         try sourceContext.save()
 
-        let backupURL = try AppBackupService.exportBackup(in: sourceContext)
+        let backupURL = try BackupTestFixture.export(in: sourceContext)
         defer { AppBackupService.cleanupPreparedBackup(at: backupURL) }
 
         let restoreContainer = try makeContainer()
         let restoreContext = ModelContext(restoreContainer)
-        let summary = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext, restoreLabSettings: false)
+        let summary = try BackupTestFixture.restore(from: backupURL, in: restoreContext, restoreLabSettings: false)
 
         XCTAssertEqual(summary.labWorkLogs, 1)
         let restoredRows = try restoreContext.fetch(FetchDescriptor<LabWorkLog>())
@@ -73,10 +73,13 @@ final class AppBackupServiceTests: XCTestCase {
         sourceContext.insert(patient)
         try sourceContext.save()
 
-        let backupURL = try AppBackupService.exportBackup(in: sourceContext)
+        let backupURL = try BackupTestFixture.export(in: sourceContext)
         defer { AppBackupService.cleanupPreparedBackup(at: backupURL) }
 
-        let metadataURL = backupURL.appendingPathComponent("metadata.json", isDirectory: false)
+        let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: BackupTestFixture.metadata(in: backupURL)) as? [String: Any])
+        let fixture = try BackupTestFixture.plaintextV6(metadata: payload)
+        defer { AppBackupService.cleanupPreparedBackup(at: fixture) }
+        let metadataURL = AppBackupService.metadataURL(in: fixture)
         let restoreContainer = try makeContainer()
         let restoreContext = ModelContext(restoreContainer)
 
@@ -156,9 +159,9 @@ final class AppBackupServiceTests: XCTestCase {
         context.insert(row)
         try context.save()
 
-        let package = try AppBackupService.exportBackup(in: context)
+        let package = try BackupTestFixture.export(in: context)
         defer { AppBackupService.cleanupPreparedBackup(at: package) }
-        let metadata = try Data(contentsOf: AppBackupService.metadataURL(in: package))
+        let metadata = try BackupTestFixture.metadata(in: package)
         let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: metadata) as? [String: Any])
         let cases = try XCTUnwrap(payload["cdlCases"] as? [[String: Any]])
         let record = try XCTUnwrap(cases.first)
@@ -333,12 +336,12 @@ final class AppBackupServiceTests: XCTestCase {
         sourceContext.insert(row)
         try sourceContext.save()
 
-        let backupURL = try AppBackupService.exportBackup(in: sourceContext)
+        let backupURL = try BackupTestFixture.export(in: sourceContext)
         defer { AppBackupService.cleanupPreparedBackup(at: backupURL) }
 
         let restoreContainer = try makeContainer()
         let restoreContext = ModelContext(restoreContainer)
-        _ = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext, restoreLabSettings: false)
+        _ = try BackupTestFixture.restore(from: backupURL, in: restoreContext, restoreLabSettings: false)
         let restoredRows = try restoreContext.fetch(FetchDescriptor<CDLCaseLog>())
         let restored = try XCTUnwrap(restoredRows.first)
 
@@ -366,12 +369,12 @@ final class AppBackupServiceTests: XCTestCase {
         sourceContext.insert(row)
         try sourceContext.save()
 
-        let backupURL = try AppBackupService.exportBackup(in: sourceContext)
+        let backupURL = try BackupTestFixture.export(in: sourceContext)
         defer { AppBackupService.cleanupPreparedBackup(at: backupURL) }
 
         let restoreContainer = try makeContainer()
         let restoreContext = ModelContext(restoreContainer)
-        _ = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext, restoreLabSettings: false)
+        _ = try BackupTestFixture.restore(from: backupURL, in: restoreContext, restoreLabSettings: false)
         let restoredRows = try restoreContext.fetch(FetchDescriptor<LabWorkLog>())
 
         XCTAssertEqual(restoredRows.count, 1)
@@ -396,12 +399,12 @@ final class AppBackupServiceTests: XCTestCase {
         sourceContext.insert(row)
         try sourceContext.save()
 
-        let backupURL = try AppBackupService.exportBackup(in: sourceContext)
+        let backupURL = try BackupTestFixture.export(in: sourceContext)
         defer { AppBackupService.cleanupPreparedBackup(at: backupURL) }
 
         let restoreContainer = try makeContainer()
         let restoreContext = ModelContext(restoreContainer)
-        _ = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext, restoreLabSettings: false)
+        _ = try BackupTestFixture.restore(from: backupURL, in: restoreContext, restoreLabSettings: false)
         let restoredRows = try restoreContext.fetch(FetchDescriptor<LabWorkLog>())
 
         XCTAssertEqual(restoredRows.count, 1)
@@ -431,12 +434,12 @@ final class AppBackupServiceTests: XCTestCase {
         sourceContext.insert(asset)
         try sourceContext.save()
 
-        let backupURL = try AppBackupService.exportBackup(in: sourceContext)
+        let backupURL = try BackupTestFixture.export(in: sourceContext)
         defer { AppBackupService.cleanupPreparedBackup(at: backupURL) }
 
         let restoreContainer = try makeContainer()
         let restoreContext = ModelContext(restoreContainer)
-        let summary = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext, restoreLabSettings: false)
+        let summary = try BackupTestFixture.restore(from: backupURL, in: restoreContext, restoreLabSettings: false)
         let restoredAssets = try restoreContext.fetch(FetchDescriptor<OperationalAsset>())
 
         XCTAssertEqual(summary.operationalAssets, 1)
@@ -480,12 +483,12 @@ final class AppBackupServiceTests: XCTestCase {
         sourceContext.insert(row)
         try sourceContext.save()
 
-        let backupURL = try AppBackupService.exportBackup(in: sourceContext)
+        let backupURL = try BackupTestFixture.export(in: sourceContext)
         defer { AppBackupService.cleanupPreparedBackup(at: backupURL) }
 
         let restoreContainer = try makeContainer()
         let restoreContext = ModelContext(restoreContainer)
-        _ = try AppBackupService.restoreBackup(from: backupURL, in: restoreContext, restoreLabSettings: false)
+        _ = try BackupTestFixture.restore(from: backupURL, in: restoreContext, restoreLabSettings: false)
         let restoredRows = try restoreContext.fetch(FetchDescriptor<LabWorkLog>())
 
         XCTAssertEqual(restoredRows.first?.resolvedBatchWorkCount, 2)
@@ -495,7 +498,7 @@ final class AppBackupServiceTests: XCTestCase {
         XCTAssertNil(restoredRows.first?.activeTaskStepKeyForTiming)
     }
 
-    func testV6RoundTripsSettingsAndMergesHistoryOnce() throws {
+    func testV7RoundTripsSettingsAndMergesHistoryOnce() throws {
         let directory = try makeBackupTestDirectory()
         defer { AppBackupService.cleanupPreparedBackup(at: directory) }
         let sourceAudit = directory.appendingPathComponent("source-audit", isDirectory: true)
@@ -568,9 +571,9 @@ final class AppBackupServiceTests: XCTestCase {
         let source = ModelContext(try makeContainer())
         source.insert(row)
         try source.save()
-        let package = try AppBackupService.exportBackup(in: source, auditDirectory: sourceAudit)
+        let package = try BackupTestFixture.export(in: source, auditDirectory: sourceAudit)
         defer { AppBackupService.cleanupPreparedBackup(at: package) }
-        let bytes = try Data(contentsOf: AppBackupService.metadataURL(in: package))
+        let bytes = try BackupTestFixture.metadata(in: package)
         let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
         XCTAssertEqual(payload["schemaVersion"] as? Int, 6)
         XCTAssertNotNil(payload["settings"])
@@ -587,7 +590,7 @@ final class AppBackupServiceTests: XCTestCase {
 
         let destination = ModelContext(try makeContainer())
         for _ in 0..<2 {
-            let summary = try AppBackupService.restoreBackup(from: package, in: destination, auditDirectory: destinationAudit)
+            let summary = try BackupTestFixture.restore(from: package, in: destination, auditDirectory: destinationAudit)
             XCTAssertEqual(summary.labWorkLogs, 1)
             XCTAssertEqual(try destination.fetch(FetchDescriptor<LabWorkLog>()).first?.id, row.id)
             XCTAssertEqual(lab.doctorPanColorMappings, [mapping])
@@ -618,7 +621,7 @@ final class AppBackupServiceTests: XCTestCase {
         }
     }
 
-    func testV6ExportWarnsAndKeepsRecordsAndReadableHistoryWhenEitherLogIsCorrupt() throws {
+    func testV7ExportWarnsAndKeepsRecordsAndReadableHistoryWhenEitherLogIsCorrupt() throws {
         let source = ModelContext(try makeContainer())
         source.insert(Patient(firstName: "Fictional", lastName: "Backup", last4: "0001"))
         try source.save()
@@ -639,14 +642,14 @@ final class AppBackupServiceTests: XCTestCase {
             }
 
             var warnings: [String] = []
-            let package = try AppBackupService.exportBackup(in: source, auditDirectory: auditDirectory) {
+            let package = try BackupTestFixture.export(in: source, auditDirectory: auditDirectory) {
                 warnings.append($0)
             }
             defer { AppBackupService.cleanupPreparedBackup(at: package) }
             XCTAssertEqual(warnings, ["Some audit history could not be included in the backup."])
             XCTAssertEqual(try Data(contentsOf: corruptURL), corrupt)
 
-            let data = try Data(contentsOf: AppBackupService.metadataURL(in: package))
+            let data = try BackupTestFixture.metadata(in: package)
             let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
             let patients = try XCTUnwrap(payload["patients"] as? [[String: Any]])
             XCTAssertEqual(patients.first?["lastName"] as? String, "Backup")
@@ -660,12 +663,12 @@ final class AppBackupServiceTests: XCTestCase {
                 try LabWorkAuditService.mergeBackupEvents([labEvent], in: auditDirectory)
             }
             warnings.removeAll()
-            let recoveredPackage = try AppBackupService.exportBackup(in: source, auditDirectory: auditDirectory) {
+            let recoveredPackage = try BackupTestFixture.export(in: source, auditDirectory: auditDirectory) {
                 warnings.append($0)
             }
             defer { AppBackupService.cleanupPreparedBackup(at: recoveredPackage) }
             XCTAssertEqual(warnings, ["Some audit history could not be included in the backup."])
-            let recoveredBytes = try Data(contentsOf: AppBackupService.metadataURL(in: recoveredPackage))
+            let recoveredBytes = try BackupTestFixture.metadata(in: recoveredPackage)
             XCTAssertNil(recoveredBytes.range(of: corrupt))
             let recoveredPayload = try XCTUnwrap(JSONSerialization.jsonObject(with: recoveredBytes) as? [String: Any])
             let recoveredHistory = try XCTUnwrap(recoveredPayload["history"] as? [String: [[String: Any]]])
@@ -674,7 +677,7 @@ final class AppBackupServiceTests: XCTestCase {
         }
     }
 
-    func testV6RestoreQuarantinesBothCorruptLogsAndCanBeRetried() throws {
+    func testV7RestoreQuarantinesBothCorruptLogsAndCanBeRetried() throws {
         let sourceAudit = try makeBackupTestDirectory()
         defer { AppBackupService.cleanupPreparedBackup(at: sourceAudit) }
         let destinationAudit = try makeBackupTestDirectory()
@@ -693,11 +696,11 @@ final class AppBackupServiceTests: XCTestCase {
         }
 
         let source = ModelContext(try makeContainer())
-        let package = try AppBackupService.exportBackup(in: source, auditDirectory: sourceAudit)
+        let package = try BackupTestFixture.export(in: source, auditDirectory: sourceAudit)
         defer { AppBackupService.cleanupPreparedBackup(at: package) }
         let destination = ModelContext(try makeContainer())
         for _ in 0..<2 {
-            try AppBackupService.restoreBackup(from: package, in: destination, auditDirectory: destinationAudit)
+            try BackupTestFixture.restore(from: package, in: destination, auditDirectory: destinationAudit)
             XCTAssertEqual(try CDLCaseAuditService.backupEvents(in: destinationAudit).map(\.id), [caseEvent.id])
             XCTAssertEqual(try LabWorkAuditService.backupEvents(in: destinationAudit).map(\.id), [labEvent.id])
 
@@ -711,7 +714,7 @@ final class AppBackupServiceTests: XCTestCase {
         }
     }
 
-    func testV6RoundTripPreservesSameSecondOrderAndReadsEarlierV6Timestamps() throws {
+    func testV7RoundTripPreservesSameSecondOrderAndReadsEarlierV6Timestamps() throws {
         let sourceAudit = try makeBackupTestDirectory()
         defer { AppBackupService.cleanupPreparedBackup(at: sourceAudit) }
         let timestamp = Date(timeIntervalSince1970: 1_700_000_000)
@@ -729,10 +732,9 @@ final class AppBackupServiceTests: XCTestCase {
         try CDLCaseAuditService.mergeBackupEvents(caseEvents, in: sourceAudit)
         try LabWorkAuditService.mergeBackupEvents(labEvents, in: sourceAudit)
         let source = ModelContext(try makeContainer())
-        let package = try AppBackupService.exportBackup(in: source, auditDirectory: sourceAudit)
+        let package = try BackupTestFixture.export(in: source, auditDirectory: sourceAudit)
         defer { AppBackupService.cleanupPreparedBackup(at: package) }
-        let metadata = AppBackupService.metadataURL(in: package)
-        let data = try Data(contentsOf: metadata)
+        let data = try BackupTestFixture.metadata(in: package)
         var payload = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         var history = try XCTUnwrap(payload["history"] as? [String: [[String: Any]]])
         let exportedAt = try XCTUnwrap(payload["exportedAt"] as? String)
@@ -747,7 +749,7 @@ final class AppBackupServiceTests: XCTestCase {
         let destinationAudit = try makeBackupTestDirectory()
         defer { AppBackupService.cleanupPreparedBackup(at: destinationAudit) }
         let destination = ModelContext(try makeContainer())
-        try AppBackupService.restoreBackup(from: package, in: destination, auditDirectory: destinationAudit)
+        try BackupTestFixture.restore(from: package, in: destination, auditDirectory: destinationAudit)
         let restoredCases = try CDLCaseAuditService.backupEvents(in: destinationAudit)
         let restoredLab = try LabWorkAuditService.backupEvents(in: destinationAudit)
         XCTAssertEqual(restoredCases.map(\.timestamp), caseEvents.map(\.timestamp))
@@ -761,16 +763,17 @@ final class AppBackupServiceTests: XCTestCase {
             history[stream] = events
         }
         payload["history"] = history
-        try JSONSerialization.data(withJSONObject: payload).write(to: metadata, options: .atomic)
+        let legacyPackage = try BackupTestFixture.plaintextV6(metadata: payload)
+        defer { AppBackupService.cleanupPreparedBackup(at: legacyPackage) }
 
         let olderBackupAudit = try makeBackupTestDirectory()
         defer { AppBackupService.cleanupPreparedBackup(at: olderBackupAudit) }
-        try AppBackupService.restoreBackup(from: package, in: destination, auditDirectory: olderBackupAudit)
+        try AppBackupService.restoreBackup(from: legacyPackage, in: destination, auditDirectory: olderBackupAudit)
         XCTAssertEqual(try CDLCaseAuditService.backupEvents(in: olderBackupAudit).map(\.timestamp), [timestamp, timestamp])
         XCTAssertEqual(try LabWorkAuditService.backupEvents(in: olderBackupAudit).map(\.timestamp), [timestamp, timestamp])
     }
 
-    func testPackageFixturesFromV2ThroughV5StillRestore() throws {
+    func testPackageFixturesFromV2ThroughV6StillRestore() throws {
         let lab = LabSettingsService.shared
         let originalMappings = lab.doctorPanColorMappings
         let current = LabDoctorPanColorMapping(doctorName: "Fictional Current", panColorName: "Blue")
@@ -781,7 +784,7 @@ final class AppBackupServiceTests: XCTestCase {
             lab.saveSettings()
         }
 
-        for version in 2...5 {
+        for version in 2...6 {
             let directory = try makeBackupTestDirectory()
             defer { AppBackupService.cleanupPreparedBackup(at: directory) }
             let metadata = AppBackupService.metadataURL(in: directory)
@@ -838,7 +841,7 @@ final class AppBackupServiceTests: XCTestCase {
         }
     }
 
-    func testV6BackupExcludesSyntheticSecretsAndPreservesSyncConfigurationOnRestore() throws {
+    func testV7BackupExcludesSyntheticSecretsAndPreservesSyncConfigurationOnRestore() throws {
         let defaults = UserDefaults.standard
         let backendKey = WebCDLSyncConnectionSettings.backendURLDefaultsKey
         let accountKey = WebCDLSyncConnectionSettings.accountIdentifierDefaultsKey
@@ -869,10 +872,9 @@ final class AppBackupServiceTests: XCTestCase {
         let directory = try makeBackupTestDirectory()
         defer { AppBackupService.cleanupPreparedBackup(at: directory) }
         let source = ModelContext(try makeContainer())
-        let package = try AppBackupService.exportBackup(in: source, auditDirectory: directory)
+        let package = try BackupTestFixture.export(in: source, auditDirectory: directory)
         defer { AppBackupService.cleanupPreparedBackup(at: package) }
-        let metadata = AppBackupService.metadataURL(in: package)
-        let bytes = try Data(contentsOf: metadata)
+        let bytes = try BackupTestFixture.metadata(in: package)
         for marker in Array(markers.values) + [cursor] {
             let raw = Data(marker.utf8)
             XCTAssertNil(bytes.range(of: raw))
@@ -891,15 +893,16 @@ final class AppBackupServiceTests: XCTestCase {
             "oidcSession": ["accessToken": "SYNTHETIC-REPLACEMENT-OIDC"],
             "lastPullCursor": "SYNTHETIC-REPLACEMENT-CURSOR"
         ] as [String: Any]
-        try JSONSerialization.data(withJSONObject: payload).write(to: metadata)
+        let legacyPackage = try BackupTestFixture.plaintextV6(metadata: payload)
+        defer { AppBackupService.cleanupPreparedBackup(at: legacyPackage) }
         let destination = ModelContext(try makeContainer())
-        _ = try AppBackupService.restoreBackup(from: package, in: destination, auditDirectory: directory)
+        _ = try AppBackupService.restoreBackup(from: legacyPackage, in: destination, auditDirectory: directory)
         for (key, value) in markers { XCTAssertEqual(defaults.string(forKey: key), value) }
         XCTAssertEqual(stateStore.load(), state)
     }
 
     #if targetEnvironment(simulator)
-    func testV6PackageExcludesFictionalKeychainCredentials() throws {
+    func testV7PackageExcludesFictionalKeychainCredentials() throws {
         let bearer = "SYNTHETIC-KEYCHAIN-BEARER-\(UUID())"
         let password = "SYNTHETIC-KEYCHAIN-PASSWORD-\(UUID())"
         let access = "SYNTHETIC-OIDC-ACCESS-\(UUID())"
@@ -944,14 +947,14 @@ final class AppBackupServiceTests: XCTestCase {
         let auditDirectory = try makeBackupTestDirectory()
         defer { AppBackupService.cleanupPreparedBackup(at: auditDirectory) }
         let source = ModelContext(try makeContainer())
-        let package = try AppBackupService.exportBackup(in: source, auditDirectory: auditDirectory)
+        let package = try BackupTestFixture.export(in: source, auditDirectory: auditDirectory)
         defer { AppBackupService.cleanupPreparedBackup(at: package) }
         let files = try XCTUnwrap(FileManager.default.enumerator(at: package, includingPropertiesForKeys: [.isRegularFileKey]))
         let markers = [bearer, password, access, refresh].map { Data($0.utf8) } + [sessionBytes]
         var scannedMetadata = false
         for case let url as URL in files {
             guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { continue }
-            scannedMetadata = scannedMetadata || url == AppBackupService.metadataURL(in: package)
+            scannedMetadata = scannedMetadata || url.lastPathComponent == BackupEncryption.metadataEntry
             let bytes = try Data(contentsOf: url)
             for marker in markers {
                 XCTAssertNil(bytes.range(of: marker))
@@ -959,6 +962,11 @@ final class AppBackupServiceTests: XCTestCase {
             }
         }
         XCTAssertTrue(scannedMetadata)
+        let metadata = try BackupTestFixture.metadata(in: package)
+        for marker in markers {
+            XCTAssertNil(metadata.range(of: marker))
+            XCTAssertNil(metadata.range(of: Data(marker.base64EncodedString().utf8)))
+        }
     }
     #endif
 
@@ -999,10 +1007,10 @@ extension AppBackupServiceTests {
         let source = ModelContext(try makeContainer())
         source.insert(LabWorkLog(doctorName: "Sample Alpha", patientDisplayKey: "SYNTHETIC S 0000", taskTypeKeys: [LabWorkTaskType.customTray.rawValue], panColorName: "Green"))
         try source.save()
-        let url = try AppBackupService.exportBackup(in: source)
+        let url = try BackupTestFixture.export(in: source)
         defer { AppBackupService.cleanupPreparedBackup(at: url) }
         let destination = ModelContext(try makeContainer())
-        _ = try AppBackupService.restoreBackup(from: url, in: destination, restoreLabSettings: false)
+        _ = try BackupTestFixture.restore(from: url, in: destination, restoreLabSettings: false)
         XCTAssertEqual(try destination.fetch(FetchDescriptor<LabWorkLog>()).first?.panColorName, "Green")
     }
 }
@@ -1016,10 +1024,10 @@ extension AppBackupServiceTests {
         LabCaseDoctorEmailService.markNotified(row, recipients: ["alpha@example.test"], sentAt: completion.addingTimeInterval(60))
         source.insert(row)
         try source.save()
-        let url = try AppBackupService.exportBackup(in: source)
+        let url = try BackupTestFixture.export(in: source)
         defer { AppBackupService.cleanupPreparedBackup(at: url) }
         let destination = ModelContext(try makeContainer())
-        _ = try AppBackupService.restoreBackup(from: url, in: destination, restoreLabSettings: false)
+        _ = try BackupTestFixture.restore(from: url, in: destination, restoreLabSettings: false)
         let restored = try XCTUnwrap(destination.fetch(FetchDescriptor<LabWorkLog>()).first)
         XCTAssertEqual(restored.doctorNotifiedAt, completion.addingTimeInterval(60))
         XCTAssertEqual(restored.doctorNotifiedRecipients, "alpha@example.test")

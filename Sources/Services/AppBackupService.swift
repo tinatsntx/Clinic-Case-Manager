@@ -22,6 +22,10 @@ enum AppBackupError: LocalizedError {
     case exportImageUnavailable
     case unsavedChanges
     case historyRestoreFailed
+    case passphraseTooShort
+    case passphraseRequired
+    case encryptionFailed
+    case encryptedBackupUnreadable
 
     var errorDescription: String? {
         switch self {
@@ -39,6 +43,14 @@ enum AppBackupError: LocalizedError {
             return "A case photo could not be copied. No incomplete backup was created. Check photo storage and try again."
         case .unsavedChanges:
             return "Save or cancel pending changes before restoring a backup."
+        case .passphraseTooShort:
+            return "Use a clinic backup passphrase with at least 12 characters."
+        case .passphraseRequired:
+            return "Enter the clinic backup passphrase to restore this backup."
+        case .encryptionFailed:
+            return "The backup could not be encrypted."
+        case .encryptedBackupUnreadable:
+            return "The passphrase is incorrect or the backup is damaged. Your existing data was kept."
         case .historyRestoreFailed:
             return "Records and settings were restored, but some history could not be saved. Retry this backup to finish restoring history."
         }
@@ -66,15 +78,18 @@ enum AppBackupService {
     private static let packageSchemaVersion = 6
     private static let supportedPackageVersions = 2...packageSchemaVersion
     private static let webImportSchemaVersion = 5
-    private static let packageExtension = "ccmbackup"
     private static let metadataFilename = "metadata.json"
     private static let imagesDirectoryName = "images"
 
     static func exportBackup(
         in context: ModelContext,
+        passphrase: String,
+        workFactor: BackupEncryption.WorkFactor = .production,
         auditDirectory: URL = .documentsDirectory,
         onHistoryWarning: (String) -> Void = { _ in }
     ) throws -> URL {
+        guard passphrase.count >= 12 else { throw AppBackupError.passphraseTooShort }
+        let encryption = try BackupEncryption.forExport(passphrase: passphrase, workFactor: workFactor)
         let cdlImageFilenames = try context.fetch(FetchDescriptor<CDLCaseLog>()).flatMap { row in
             (row.attachments ?? []) + (row.handoffProofAttachments ?? [])
         }
@@ -85,32 +100,36 @@ enum AppBackupService {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd-HHmmss"
-        let filename = "ClinicCaseManager-backup-\(formatter.string(from: .now))-\(UUID().uuidString).\(packageExtension)"
+        let filename = "ClinicCaseManager-backup-\(formatter.string(from: .now))-\(UUID().uuidString).\(BackupEncryption.fileExtension)"
         let packageURL = FileManager.default.temporaryDirectory.appendingPathComponent(filename, isDirectory: true)
-        let imagesDirectory = packageURL.appendingPathComponent(imagesDirectoryName, isDirectory: true)
-
-        cleanupPreparedBackup(at: packageURL)
         var completed = false
         defer { if !completed { cleanupPreparedBackup(at: packageURL) } }
-        try FileManager.default.createDirectory(at: imagesDirectory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: packageURL, withIntermediateDirectories: true)
 
-        let copiedImageFilenames = imageFilenames.sorted()
-        for filename in copiedImageFilenames {
-            guard ImageStorageService.shared.copyManagedFile(filename: filename, to: imagesDirectory) else {
+        let sortedImageFilenames = imageFilenames.sorted()
+        for (index, filename) in sortedImageFilenames.enumerated() {
+            guard let data = ImageStorageService.shared.readData(filename: filename), !data.isEmpty else {
                 throw AppBackupError.exportImageUnavailable
             }
+            let entry = BackupEncryption.attachmentEntry(index)
+            let sealed = try encryption.seal(data, entry: entry, path: imagePath(filename))
+            try sealed.write(to: packageURL.appendingPathComponent(entry), options: .atomic)
         }
 
         let caseEvents = try? CDLCaseAuditService.backupEvents(in: auditDirectory)
         let labEvents = try? LabWorkAuditService.backupEvents(in: auditDirectory)
         let payload = try makePayload(
             in: context,
-            imageFilenames: copiedImageFilenames,
+            imageFilenames: sortedImageFilenames,
             history: BackupHistory(caseEvents: caseEvents ?? [], labEvents: labEvents ?? [])
         )
         let data = try encodedPayloadData(for: payload, includesAuditHistory: true)
-        let metadataURL = packageURL.appendingPathComponent(metadataFilename, isDirectory: false)
-        try data.write(to: metadataURL, options: .atomic)
+        let entry = BackupEncryption.metadataEntry
+        let sealed = try encryption.seal(data, entry: entry, path: metadataFilename)
+        try sealed.write(to: packageURL.appendingPathComponent(entry), options: .atomic)
+        try encryption.headerData.write(
+            to: packageURL.appendingPathComponent(BackupEncryption.headerFilename), options: .atomic
+        )
         completed = true
         if caseEvents == nil || labEvents == nil ||
             CDLCaseAuditService.hasQuarantinedHistory(in: auditDirectory) ||
@@ -146,11 +165,20 @@ enum AppBackupService {
     static func restoreBackup(
         from fileURL: URL,
         in context: ModelContext,
+        passphrase: String? = nil,
+        workFactor: BackupEncryption.WorkFactor = .production,
         operations: AppBackupRestoreOperations = .live,
         restoreLabSettings: Bool = true,
         auditDirectory: URL = .documentsDirectory,
         auditActor: CaseLabAuditActor? = nil
     ) throws -> AppBackupSummary {
+        if isEncryptedBackup(at: fileURL) {
+            guard let passphrase, !passphrase.isEmpty else { throw AppBackupError.passphraseRequired }
+            return try restoreEncryptedPackage(
+                from: fileURL, passphrase: passphrase, workFactor: workFactor, in: context, operations: operations,
+                restoreLabSettings: restoreLabSettings, auditDirectory: auditDirectory, auditActor: auditActor
+            )
+        }
         let values = try fileURL.resourceValues(forKeys: [.isDirectoryKey])
         if values.isDirectory == true {
             return try restoreBackupPackage(
@@ -162,6 +190,11 @@ enum AppBackupService {
             from: fileURL, in: context, operations: operations,
             restoreLabSettings: restoreLabSettings, auditDirectory: auditDirectory, auditActor: auditActor
         )
+    }
+
+    static func isEncryptedBackup(at url: URL) -> Bool {
+        url.pathExtension.lowercased() == BackupEncryption.fileExtension ||
+            FileManager.default.fileExists(atPath: url.appendingPathComponent(BackupEncryption.headerFilename).path)
     }
 
     static func savePreparedBackup(from preparedBackupURL: URL, to directoryURL: URL) throws -> URL {
@@ -244,7 +277,7 @@ enum AppBackupService {
         return BackupPayload(
             schemaVersion: packageSchemaVersion,
             exportedAt: .now,
-            patients: patients.map(BackupPayload.PatientRecord.init),
+            patients: patients.map { BackupPayload.PatientRecord($0, includeLegacyFields: false) },
             caseRecords: caseRecords.map(BackupPayload.CaseRecordRecord.init),
             tasks: tasks.map(BackupPayload.TaskRecord.init),
             notes: notes.map(BackupPayload.NoteRecord.init),
@@ -302,6 +335,85 @@ enum AppBackupService {
         return lookup
     }
 
+    private static func imagePath(_ filename: String) -> String {
+        "\(imagesDirectoryName)/\(filename)"
+    }
+
+    private static func readEncryptedEntry(_ entry: String, in packageURL: URL, maximumBytes: Int? = nil) throws -> Data {
+        let url = packageURL.appendingPathComponent(entry, isDirectory: false)
+        do {
+            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+            guard values.isRegularFile == true, values.isSymbolicLink != true else {
+                throw AppBackupError.encryptedBackupUnreadable
+            }
+            if let maximumBytes, (values.fileSize ?? Int.max) > maximumBytes {
+                throw AppBackupError.encryptedBackupUnreadable
+            }
+            return try Data(contentsOf: url)
+        } catch {
+            throw AppBackupError.encryptedBackupUnreadable
+        }
+    }
+
+    private static func restoreEncryptedPackage(
+        from packageURL: URL,
+        passphrase: String,
+        workFactor: BackupEncryption.WorkFactor,
+        in context: ModelContext,
+        operations: AppBackupRestoreOperations,
+        restoreLabSettings: Bool,
+        auditDirectory: URL,
+        auditActor: CaseLabAuditActor?
+    ) throws -> AppBackupSummary {
+        let metadataEntry = BackupEncryption.metadataEntry
+        let headerEntry = BackupEncryption.headerFilename
+        let encryption: BackupEncryption
+        let payload: BackupPayload
+        let attachments: [String: (entry: String, path: String)]
+        do {
+            let header = try readEncryptedEntry(headerEntry, in: packageURL, maximumBytes: 1_024)
+            encryption = try BackupEncryption.forRestore(headerData: header, passphrase: passphrase, workFactor: workFactor)
+            let sealed = try readEncryptedEntry(metadataEntry, in: packageURL)
+            payload = try decodedPayload(from: encryption.open(sealed, entry: metadataEntry, path: metadataFilename))
+            guard payload.schemaVersion == packageSchemaVersion,
+                  let manifest = payload.imageFilenames,
+                  payload.images == nil,
+                  Set(manifest).count == manifest.count,
+                  Set(referencedImageFilenames(in: payload)).isSubset(of: manifest) else {
+                throw AppBackupError.encryptedBackupUnreadable
+            }
+            attachments = Dictionary(uniqueKeysWithValues: manifest.enumerated().map {
+                ($0.element, (entry: BackupEncryption.attachmentEntry($0.offset), path: imagePath($0.element)))
+            })
+            let entries = try FileManager.default.contentsOfDirectory(atPath: packageURL.path)
+            guard Set(entries) == Set(attachments.values.map { $0.entry }).union([headerEntry, metadataEntry]) else {
+                throw AppBackupError.encryptedBackupUnreadable
+            }
+        } catch {
+            throw AppBackupError.encryptedBackupUnreadable
+        }
+
+        func openAttachment(_ filename: String) throws -> Data {
+            guard let attachment = attachments[filename] else { throw AppBackupError.encryptedBackupUnreadable }
+            let sealed = try readEncryptedEntry(attachment.entry, in: packageURL)
+            let data = try encryption.open(sealed, entry: attachment.entry, path: attachment.path)
+            guard !data.isEmpty else { throw AppBackupError.encryptedBackupUnreadable }
+            return data
+        }
+
+        // Authenticate every file before touching phone storage. Read and
+        // authenticate again during staging to keep memory bounded and reject
+        // changes from a Files provider between verification and staging.
+        for filename in attachments.keys {
+            _ = try openAttachment(filename)
+        }
+
+        return try applyPackage(
+            payload, in: context, operations: operations, restoreLabSettings: restoreLabSettings,
+            auditDirectory: auditDirectory, auditActor: auditActor
+        ) { try openAttachment($0) }
+    }
+
     private static func restoreBackupPackage(
         from packageURL: URL,
         in context: ModelContext,
@@ -321,13 +433,28 @@ enum AppBackupService {
         }
 
         let imagesDirectory = packageURL.appendingPathComponent(imagesDirectoryName, isDirectory: true)
-        let summary = try replaceLocalData(
-            with: payload, in: context, operations: operations, restoreLabSettings: restoreLabSettings,
+        return try applyPackage(
+            payload, in: context, operations: operations, restoreLabSettings: restoreLabSettings,
             auditDirectory: auditDirectory, auditActor: auditActor
         ) { filename in
             let imageURL = imagesDirectory.appendingPathComponent(filename, isDirectory: false)
             return try? Data(contentsOf: imageURL)
         }
+    }
+
+    private static func applyPackage(
+        _ payload: BackupPayload,
+        in context: ModelContext,
+        operations: AppBackupRestoreOperations,
+        restoreLabSettings: Bool,
+        auditDirectory: URL,
+        auditActor: CaseLabAuditActor?,
+        imageDataProvider: (String) throws -> Data?
+    ) throws -> AppBackupSummary {
+        let summary = try replaceLocalData(
+            with: payload, in: context, operations: operations, restoreLabSettings: restoreLabSettings,
+            auditDirectory: auditDirectory, auditActor: auditActor, imageDataProvider: imageDataProvider
+        )
 
         if payload.schemaVersion >= 6 {
             payload.settings?.restore(restoreLabSettings: restoreLabSettings)
@@ -342,6 +469,11 @@ enum AppBackupService {
         return summary
     }
 
+    private static func referencedImageFilenames(in payload: BackupPayload) -> [String] {
+        payload.cdlCases.flatMap { ($0.attachments ?? []) + ($0.handoffProofAttachments ?? []) }
+            + (payload.labWorkLogs ?? []).compactMap(\.cardPhotoRelativePath)
+    }
+
     private static func replaceLocalData(
         with originalPayload: BackupPayload,
         in context: ModelContext,
@@ -349,7 +481,7 @@ enum AppBackupService {
         restoreLabSettings: Bool,
         auditDirectory: URL,
         auditActor: CaseLabAuditActor?,
-        imageDataProvider: (String) -> Data?
+        imageDataProvider: (String) throws -> Data?
     ) throws -> AppBackupSummary {
         // Rollback must never discard unrelated edits, and autosave must not
         // commit a partly replaced store while restoration is in progress.
@@ -370,14 +502,13 @@ enum AppBackupService {
         // incomplete exports can contain references absent from the manifest.
         let imageFilenames = (originalPayload.imageFilenames ?? [])
             + (originalPayload.images ?? []).map(\.filename)
-            + originalPayload.cdlCases.flatMap { ($0.attachments ?? []) + ($0.handoffProofAttachments ?? []) }
-            + (originalPayload.labWorkLogs ?? []).compactMap(\.cardPhotoRelativePath)
+            + referencedImageFilenames(in: originalPayload)
 
         return try BackupRestoreImageStager.withStagedImages(
             filenames: imageFilenames,
             makeFilename: { _ in "restore-\(UUID().uuidString).jpg" },
             read: { filename in
-                guard let data = imageDataProvider(filename), !data.isEmpty else {
+                guard let data = try imageDataProvider(filename), !data.isEmpty else {
                     throw AppBackupError.imageUnavailable
                 }
                 return data
@@ -676,16 +807,16 @@ private struct BackupPayload: Codable {
         var createdAt: Date
         var updatedAt: Date
 
-        init(_ model: Patient) {
+        init(_ model: Patient, includeLegacyFields: Bool = true) {
             id = model.id
             firstName = model.firstName
             lastName = model.lastName
             clinicDisplayKey = model.clinicDisplayKey
             last4 = model.last4
-            dateOfBirth = model.dateOfBirth
-            phone = model.phone
-            email = model.email
-            insurance = model.insurance
+            dateOfBirth = includeLegacyFields ? model.dateOfBirth : Date(timeIntervalSince1970: 0)
+            phone = includeLegacyFields ? model.phone : nil
+            email = includeLegacyFields ? model.email : nil
+            insurance = includeLegacyFields ? model.insurance : nil
             risk = model.risk
             createdAt = model.createdAt
             updatedAt = model.updatedAt

@@ -27,6 +27,17 @@ final class SettingsBackupUploadUITests: XCTestCase {
         XCTAssertTrue(storage.isHittable)
         storage.tap()
 
+        let create = app.buttons["Create backup and choose destination"]
+        for _ in 0..<6 where !create.isHittable { app.swipeUp() }
+        XCTAssertTrue(create.isHittable)
+        create.tap()
+        let passphrase = app.alerts["Encrypt backup"]
+        XCTAssertTrue(passphrase.waitForExistence(timeout: 5))
+        XCTAssertTrue(passphrase.secureTextFields["Clinic backup passphrase"].exists)
+        XCTAssertTrue(passphrase.secureTextFields["Confirm passphrase"].exists)
+        passphrase.buttons["Cancel"].tap()
+        XCTAssertFalse(passphrase.exists)
+
         let upload = app.buttons["One-time backup upload (not live sync)"]
         for _ in 0..<6 where !upload.isHittable { app.swipeUp() }
         XCTAssertTrue(upload.isHittable)

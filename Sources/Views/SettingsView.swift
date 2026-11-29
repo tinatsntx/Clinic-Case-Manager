@@ -99,6 +99,7 @@ struct SettingsView: View {
 
     @ObservedObject private var clinicSettings = ClinicSettingsCache.shared
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var cdlRows: [CDLCaseLog]
     @Query(sort: [SortDescriptor(\OperationalAsset.updatedAt, order: .reverse)]) private var operationalAssets: [OperationalAsset]
@@ -126,6 +127,10 @@ struct SettingsView: View {
     @State private var lastExportedBackupName: String?
     @State private var selectedRestoreURL: URL?
     @State private var showRestoreConfirm: Bool = false
+    @State private var showExportPassphrase = false
+    @State private var showRestorePassphrase = false
+    @State private var backupPassphrase = ""
+    @State private var confirmBackupPassphrase = ""
     @State private var showWebUpload: Bool = false
     @State private var backupMessage: String?
     @State private var backupHistoryWarning: String?
@@ -301,12 +306,21 @@ struct SettingsView: View {
         .onChange(of: syncSettings.staffVisibility.showsEngineering) { _, visible in
             if !visible { showWebUpload = false }
         }
-        .sheet(item: $activeDocumentSheet) { sheet in
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background && (showExportPassphrase || showRestorePassphrase) {
+                clearBackupPassphrases()
+                showExportPassphrase = false
+                showRestorePassphrase = false
+                selectedRestoreURL = nil
+            }
+        }
+        .sheet(item: $activeDocumentSheet, onDismiss: promptForSelectedBackup) { sheet in
             switch sheet {
             case .restoreBackup:
-                DocumentOpenPicker(contentTypes: [.folder, .json]) { urls in
+                DocumentOpenPicker(contentTypes: [
+                    UTType(exportedAs: BackupEncryption.typeIdentifier, conformingTo: .package), .folder, .json
+                ]) { urls in
                     selectedRestoreURL = urls.first
-                    showRestoreConfirm = selectedRestoreURL != nil
                     activeDocumentSheet = nil
                 } onCancel: {
                     activeDocumentSheet = nil
@@ -358,6 +372,28 @@ struct SettingsView: View {
             }
         } message: {
             Text("This will replace all local data and case photos on this device.")
+        }
+        .alert("Encrypt backup", isPresented: $showExportPassphrase) {
+            SecureField("Clinic backup passphrase", text: $backupPassphrase)
+            SecureField("Confirm passphrase", text: $confirmBackupPassphrase)
+            Button("Continue") { submitBackupExport() }
+            Button("Cancel", role: .cancel) { clearBackupPassphrases() }
+        } message: {
+            Text("Use at least 12 characters. Keep the passphrase in the clinic password manager. You will need it to restore this backup.")
+        }
+        .alert("Unlock backup", isPresented: $showRestorePassphrase) {
+            SecureField("Clinic backup passphrase", text: $backupPassphrase)
+            Button("Restore", role: .destructive) {
+                let passphrase = backupPassphrase
+                clearBackupPassphrases()
+                restoreBackup(passphrase: passphrase)
+            }
+            Button("Cancel", role: .cancel) {
+                clearBackupPassphrases()
+                selectedRestoreURL = nil
+            }
+        } message: {
+            Text("Enter the passphrase used to create this backup. Restoring will replace all local data and case photos on this device.")
         }
     }
 
@@ -1060,13 +1096,18 @@ struct SettingsView: View {
     private var dataBackupSection: some View {
         Section("Data backup") {
             Button(isCreatingBackup ? "Creating backup..." : "Create backup and choose destination") {
-                Task { await createBackup() }
+                clearBackupPassphrases()
+                backupHistoryWarning = nil
+                showExportPassphrase = true
             }
             .disabled(isCreatingBackup)
 
             Button("Restore from backup bundle or JSON file") {
+                selectedRestoreURL = nil
+                clearBackupPassphrases()
                 activeDocumentSheet = .restoreBackup
             }
+            .disabled(isCreatingBackup)
             .foregroundStyle(ClinicVAColor.statusDueSoon)
 
             if syncSettings.staffVisibility.showsEngineering {
@@ -1075,7 +1116,7 @@ struct SettingsView: View {
                 }
             }
 
-            Text("Backup export uses a Files picker so you can save directly to iCloud Drive, SMB servers, or another cloud provider.")
+            Text("Encrypted backups use a Files picker so you can save directly to iCloud Drive, SMB servers, or another cloud provider.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
 
@@ -1118,12 +1159,34 @@ struct SettingsView: View {
         }
     }
 
-    private func createBackup() async {
+    private func clearBackupPassphrases() {
+        backupPassphrase = ""
+        confirmBackupPassphrase = ""
+    }
+
+    private func submitBackupExport() {
+        let passphrase = backupPassphrase
+        let matches = passphrase.utf8.elementsEqual(confirmBackupPassphrase.utf8)
+        clearBackupPassphrases()
+        guard passphrase.count >= 12 else {
+            backupMessageIsError = true
+            backupMessage = AppBackupError.passphraseTooShort.localizedDescription
+            return
+        }
+        guard matches else {
+            backupMessageIsError = true
+            backupMessage = "The passphrases do not match. Try again."
+            return
+        }
+        Task { createBackup(passphrase: passphrase) }
+    }
+
+    private func createBackup(passphrase: String) {
         isCreatingBackup = true
         defer { isCreatingBackup = false }
         backupHistoryWarning = nil
         do {
-            let url = try AppBackupService.exportBackup(in: modelContext) { warning in
+            let url = try AppBackupService.exportBackup(in: modelContext, passphrase: passphrase) { warning in
                 backupHistoryWarning = warning
             }
             preparedBackupURL = url
@@ -1138,7 +1201,18 @@ struct SettingsView: View {
         }
     }
 
-    private func restoreBackup() {
+    private func promptForSelectedBackup() {
+        guard let url = selectedRestoreURL else { return }
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+        if AppBackupService.isEncryptedBackup(at: url) {
+            showRestorePassphrase = true
+        } else {
+            showRestoreConfirm = true
+        }
+    }
+
+    private func restoreBackup(passphrase: String? = nil) {
         guard let selectedRestoreURL else { return }
         guard let auditActor = syncSettings.caseAndLabEditor else {
             self.selectedRestoreURL = nil
@@ -1157,7 +1231,7 @@ struct SettingsView: View {
 
         do {
             let summary = try AppBackupService.restoreBackup(
-                from: selectedRestoreURL, in: modelContext, auditActor: auditActor
+                from: selectedRestoreURL, in: modelContext, passphrase: passphrase, auditActor: auditActor
             )
             backupMessageIsError = false
             backupMessage = "Restore complete: \(summary.cdlCases) CDL cases, \(summary.labWorkLogs) lab logs, \(summary.operationalAssets) equipment records, \(summary.patients) patients, \(summary.images) photos."

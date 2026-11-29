@@ -317,6 +317,7 @@ struct RootView: View {
         defaults: UserDefaults = .standard,
         referenceDate: Date = Date()
     ) {
+        Seed.scrubLegacyPatientFieldsIfNeeded(in: modelContext, defaults: defaults)
         if let lastRun = defaults.object(forKey: FirstRunSetupGate.startupMaintenanceKey) as? Date,
            referenceDate.timeIntervalSince(lastRun) < rootStartupMaintenanceMinimumInterval {
             return

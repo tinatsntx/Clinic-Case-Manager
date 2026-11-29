@@ -1051,7 +1051,7 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         let audit = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: audit, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: audit) }
-        let backup = try AppBackupService.exportBackup(in: fixture.context, auditDirectory: audit)
+        let backup = try BackupTestFixture.export(in: fixture.context, auditDirectory: audit)
         defer { AppBackupService.cleanupPreparedBackup(at: backup) }
 
         let removedID = UUID()
@@ -1068,7 +1068,7 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
 
         var operations = AppBackupRestoreOperations.live
         operations.invalidateDeviceRecordBaselines = { try fixture.store.invalidateRestoredDeviceRecordBaselines(restoredIDs: $0) }
-        try AppBackupService.restoreBackup(
+        try BackupTestFixture.restore(
             from: backup, in: fixture.context, operations: operations, restoreLabSettings: false, auditDirectory: audit
         )
         XCTAssertTrue(try fixture.context.fetch(FetchDescriptor<TaskItem>()).isEmpty)
@@ -1095,7 +1095,7 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         let audit = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: audit, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: audit) }
-        let backup = try AppBackupService.exportBackup(in: fixture.context, auditDirectory: audit)
+        let backup = try BackupTestFixture.export(in: fixture.context, auditDirectory: audit)
         defer { AppBackupService.cleanupPreparedBackup(at: backup) }
 
         local.deleteFromPhone(in: fixture.context, backendScope: fixture.store.deviceRecordBackendScope)
@@ -1109,7 +1109,7 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         operations.invalidateDeviceRecordBaselines = { try fixture.store.invalidateRestoredDeviceRecordBaselines(restoredIDs: $0) }
         var failingOperations = operations
         failingOperations.save = { _ in throw SyntheticSaveFailure() }
-        XCTAssertThrowsError(try AppBackupService.restoreBackup(
+        XCTAssertThrowsError(try BackupTestFixture.restore(
             from: backup, in: fixture.context, operations: failingOperations, restoreLabSettings: false, auditDirectory: audit
         )) { error in
             XCTAssertTrue(error is SyntheticSaveFailure)
@@ -1117,7 +1117,7 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         XCTAssertTrue(try fixture.context.fetch(FetchDescriptor<TaskItem>()).isEmpty)
         XCTAssertEqual(try fixture.context.fetchCount(FetchDescriptor<DeviceRecordLocalDeletion>()), 1)
 
-        try AppBackupService.restoreBackup(
+        try BackupTestFixture.restore(
             from: backup, in: fixture.context, operations: operations, restoreLabSettings: false, auditDirectory: audit
         )
         XCTAssertEqual(try fixture.context.fetchCount(FetchDescriptor<DeviceRecordLocalDeletion>()), 0)
@@ -1138,7 +1138,7 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
         let audit = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: audit, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: audit) }
-        let backup = try AppBackupService.exportBackup(in: fixture.context, auditDirectory: audit)
+        let backup = try BackupTestFixture.export(in: fixture.context, auditDirectory: audit)
         defer { AppBackupService.cleanupPreparedBackup(at: backup) }
         let current = try list("taskItems", [task(version: 2, status: .completed)])
         try await fixture.refresh([(404, "{}"), current, (404, "{}")])
@@ -1153,7 +1153,7 @@ final class WebCDLDeviceRecordPullServiceTests: XCTestCase {
 
         var operations = AppBackupRestoreOperations.live
         operations.invalidateDeviceRecordBaselines = { try fixture.store.invalidateRestoredDeviceRecordBaselines(restoredIDs: $0) }
-        _ = try AppBackupService.restoreBackup(
+        _ = try BackupTestFixture.restore(
             from: backup, in: fixture.context, operations: operations, restoreLabSettings: false, auditDirectory: audit
         )
         let restored = try XCTUnwrap(fixture.context.fetch(FetchDescriptor<TaskItem>()).first)

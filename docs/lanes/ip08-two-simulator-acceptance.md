@@ -91,7 +91,7 @@ open -a Simulator
 xcodegen generate --spec project.yml
 xcodebuild -project ClinicCaseManagerAgent.xcodeproj -scheme ClinicCaseManagerAgent \
   -configuration Debug -sdk iphonesimulator -destination "id=$A" \
-  -derivedDataPath "$IP08_DIR/build" CODE_SIGNING_ALLOWED=NO build
+  -derivedDataPath "$IP08_DIR/build" build
 APP="$IP08_DIR/build/Build/Products/Debug-iphonesimulator/ClinicCaseManagerAgent.app"
 BUNDLE=com.tinatsntx.cliniccasemanageragent
 xcrun simctl install "$A" "$APP"
@@ -99,6 +99,9 @@ xcrun simctl install "$B" "$APP"
 xcrun simctl launch "$A" "$BUNDLE"
 xcrun simctl launch "$B" "$BUNDLE"
 ```
+
+Build with Xcode's default local simulator signing ("Sign to Run Locally"; no Apple ID or team is needed). Do not pass `CODE_SIGNING_ALLOWED=NO`: an unsigned simulator app has no Keychain access, so it cannot save the session token ("Secure token storage failed"), and the unreadable Keychain also hides the first-run page (found on the Mac verification run at `b586ed4a`, 2026-11-29).
+
 
 If App Lock prompts for Face ID, select that device’s Simulator window, enable **Features > Face ID > Enrolled**, then choose **Matching Face** when the prompt appears. Use the Simulator authentication prompt if the runtime presents a simulated passcode. Repeat for each simulator.
 

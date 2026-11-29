@@ -52,6 +52,17 @@ struct DeviceRecordReviewSnapshot {
         var fields: [String] {
             entry.needsReview?.conflictingFields.filter { type.conflictFields.contains($0) } ?? []
         }
+
+        var validationReason: String? {
+            let labels = entry.invalidPushFields?.compactMap(WebCDLDeviceRecordPushValidation.fieldLabel) ?? []
+            guard !labels.isEmpty else { return nil }
+            return "This record has a value the clinic cannot accept: \(labels.joined(separator: ", "))."
+        }
+
+        var canIdentifyPhoneRecord: Bool {
+            let fields = entry.invalidPushFields ?? []
+            return !fields.contains("name") && !fields.contains("displayKey") && !fields.contains("last4")
+        }
     }
 
     var items: [Item] = []
@@ -69,7 +80,8 @@ struct DeviceRecordReviewSnapshot {
             _ records: [Record], type: WebCDLDeviceRecordType, label: (Record) -> String
         ) -> [Item] {
             records.compactMap { record -> Item? in
-                guard let entry = state[type, record.id.uuidString], entry.needsReview != nil,
+                guard let entry = state[type, record.id.uuidString],
+                      entry.needsReview != nil || entry.invalidPushFields != nil,
                       entry.localDeletionBaseSyncVersion == nil else { return nil }
                 return Item(stableID: record.id, type: type, entry: entry, phoneRecordLabel: label(record))
             }
@@ -126,18 +138,25 @@ struct DeviceRecordReviewView: View {
             }
             ForEach(snapshot.items) { item in
                 Section {
-                    NavigationLink("Identify phone record") {
-                        Form {
-                            Text(item.phoneRecordLabel)
-                            LabeledContent("Record reference", value: item.reference)
+                    if item.canIdentifyPhoneRecord {
+                        NavigationLink("Identify phone record") {
+                            Form {
+                                Text(item.phoneRecordLabel)
+                                LabeledContent("Record reference", value: item.reference)
+                            }
+                            .navigationTitle(item.title)
                         }
-                        .navigationTitle(item.title)
+                    }
+                    if let reason = item.validationReason {
+                        Text(reason)
+                        Text("Edit the record on this phone, then sync again.")
+                            .foregroundStyle(.secondary)
                     }
                     if item.isMissingAtClinic {
                         Text("The clinic list no longer shows this record.")
                     } else if !item.fields.isEmpty {
                         Text(item.fields.joined(separator: ", "))
-                    } else {
+                    } else if item.validationReason == nil {
                         Text("A phone edit needs review.")
                     }
                     if settings.canResolveSyncConflicts {
@@ -145,9 +164,9 @@ struct DeviceRecordReviewView: View {
                             reviewButton(.removeFromPhone, for: item)
                             reviewButton(.keepAsNew, for: item)
                         } else if item.canChooseCopy {
-                            reviewButton(.keepMine, for: item)
+                            if item.validationReason == nil { reviewButton(.keepMine, for: item) }
                             reviewButton(.useClinicCopy, for: item)
-                        } else {
+                        } else if item.validationReason == nil {
                             Text("Refresh review to check the latest clinic copy.")
                                 .foregroundStyle(.secondary)
                         }

@@ -390,6 +390,13 @@ private struct OperationalAssetEditorSheet: View {
 
     var body: some View {
         Form {
+            if let errorMessage {
+                Section {
+                    Text(errorMessage)
+                        .font(.caption)
+                        .foregroundStyle(ClinicVAColor.statusLate)
+                }
+            }
             Section("Identity") {
                 TextField("Name", text: $draft.name)
                 Picker("Category", selection: $draft.category) {
@@ -404,7 +411,7 @@ private struct OperationalAssetEditorSheet: View {
                     }
                 }
                 TextField("Location", text: $draft.location)
-                TextField("System URL or domain", text: $draft.systemURL)
+                TextField("System URL (https://)", text: $draft.systemURL)
                     .textInputAutocapitalization(.never)
                     .keyboardType(.URL)
             }
@@ -444,14 +451,6 @@ private struct OperationalAssetEditorSheet: View {
                 TextField("Notes", text: $draft.notes, axis: .vertical)
                     .lineLimit(3...6)
             }
-
-            if let errorMessage {
-                Section {
-                    Text(errorMessage)
-                        .font(.caption)
-                        .foregroundStyle(ClinicVAColor.statusLate)
-                }
-            }
         }
         .clinicScreenSurface()
         .navigationTitle(asset == nil ? "Add Item" : "Edit Item")
@@ -467,8 +466,8 @@ private struct OperationalAssetEditorSheet: View {
 
     @MainActor
     private func save() {
-        guard OperationalAsset.trimmedValue(draft.name) != nil else {
-            errorMessage = "Name is required."
+        if let message = draft.validationMessage {
+            errorMessage = message
             AppHaptics.error()
             return
         }
@@ -566,6 +565,18 @@ struct OperationalAssetEditorDraft: Equatable {
         repeatedIssueSummary = asset?.repeatedIssueSummary ?? ""
         repeatedIssueCount = asset?.repeatedIssueCount ?? 0
         notes = asset?.notes ?? ""
+    }
+
+    var validationMessage: String? {
+        guard let name = OperationalAsset.trimmedValue(name),
+              !WebCDLDeviceRecordPushValidation.trimmed(name).isEmpty else { return "Name is required." }
+        let record = WebCDLDeviceRecordPushService.projection(
+            of: makeAsset(), formatter: WebCDLDeviceRecordPushService.isoFormatter()
+        )
+        if let issue = record.editablePushValidationIssues(requireExplicitHTTPS: true).first { return issue.message }
+        guard let field = record.invalidPushDateFields.first,
+              let label = WebCDLDeviceRecordPushValidation.fieldLabel(field) else { return nil }
+        return "Enter an accepted value for \(label)."
     }
 
     func makeAsset() -> OperationalAsset {

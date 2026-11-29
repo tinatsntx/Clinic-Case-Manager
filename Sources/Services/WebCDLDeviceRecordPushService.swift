@@ -686,10 +686,9 @@ enum WebCDLDeviceRecordPushService {
     }
 
     static func projection(of patient: Patient, formatter: ISO8601DateFormatter) -> WebCDLPatientRecord {
-        let trimmedLast4 = patient.last4.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedLast4 = WebCDLDeviceRecordPushValidation.trimmed(patient.last4)
         let idString = patient.id.uuidString.lowercased()
-        let displayKey = String(patient.displayLabel.prefix(120))
-        let trimmedDisplayKey = displayKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedDisplayKey = WebCDLDeviceRecordPushValidation.trimmed(patient.displayLabel)
         return WebCDLPatientRecord(
             id: idString,
             last4: trimmedLast4,
@@ -703,17 +702,19 @@ enum WebCDLDeviceRecordPushService {
     static func buildPatientBatches(
         patients: [Patient],
         sourceDeviceId: String,
-        state: WebCDLDeviceRecordSyncState
+        state: WebCDLDeviceRecordSyncState,
+        reportValidation: (String, [String]) -> Void = { _, _ in }
     ) -> [WebCDLPatientBatchRequest] {
         let formatter = WebCDLDeviceRecordPushService.isoFormatter()
         var seen: Set<String> = []
         let envelopes: [WebCDLPatientEnvelope] = patients.compactMap { patient in
             let record = projection(of: patient, formatter: formatter)
-            guard Patient.isValidLast4(record.last4), !record.displayKey.isEmpty else { return nil }
             let idString = record.id
             guard seen.insert(idString).inserted,
-                  let fingerprint = record.projectionFingerprint(),
-                  let base = state.pushBase(for: .patient, stableId: idString, fingerprint: fingerprint) else {
+                  let base = validatedBase(
+                      for: .patient, record: record, invalidFields: record.invalidPushFields,
+                      state: state, sourceDeviceId: sourceDeviceId, reportValidation: reportValidation
+                  ) else {
                 return nil
             }
             let sync = WebCDLPatientSyncMeta(
@@ -763,7 +764,8 @@ enum WebCDLDeviceRecordPushService {
     static func buildTaskItemBatches(
         taskItems: [TaskItem],
         sourceDeviceId: String,
-        state: WebCDLDeviceRecordSyncState
+        state: WebCDLDeviceRecordSyncState,
+        reportValidation: (String, [String]) -> Void = { _, _ in }
     ) -> [WebCDLTaskItemBatchRequest] {
         let formatter = WebCDLDeviceRecordPushService.isoFormatter()
         var seen: Set<String> = []
@@ -771,8 +773,10 @@ enum WebCDLDeviceRecordPushService {
             let record = projection(of: item, formatter: formatter)
             let idString = record.id
             guard seen.insert(idString).inserted,
-                  let fingerprint = record.projectionFingerprint(),
-                  let base = state.pushBase(for: .taskItem, stableId: idString, fingerprint: fingerprint) else {
+                  let base = validatedBase(
+                      for: .taskItem, record: record, invalidFields: record.invalidPushFields,
+                      state: state, sourceDeviceId: sourceDeviceId, reportValidation: reportValidation
+                  ) else {
                 return nil
             }
             let sync = WebCDLTaskItemSyncMeta(
@@ -806,10 +810,10 @@ enum WebCDLDeviceRecordPushService {
     }
 
     static func projection(of asset: OperationalAsset, formatter: ISO8601DateFormatter) -> WebCDLOperationalAssetRecord {
-        let trimmedName = asset.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedName = WebCDLDeviceRecordPushValidation.trimmed(asset.name)
         let idString = asset.id.uuidString.lowercased()
         let trimmedTemplateKey: String? = asset.templateKey.flatMap { raw in
-            let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let t = WebCDLDeviceRecordPushValidation.trimmed(raw)
             return t.isEmpty ? nil : t
         }
         return WebCDLOperationalAssetRecord(
@@ -842,17 +846,19 @@ enum WebCDLDeviceRecordPushService {
     static func buildOperationalAssetBatches(
         assets: [OperationalAsset],
         sourceDeviceId: String,
-        state: WebCDLDeviceRecordSyncState
+        state: WebCDLDeviceRecordSyncState,
+        reportValidation: (String, [String]) -> Void = { _, _ in }
     ) -> [WebCDLOperationalAssetBatchRequest] {
         let formatter = WebCDLDeviceRecordPushService.isoFormatter()
         var seen: Set<String> = []
         let envelopes: [WebCDLOperationalAssetEnvelope] = assets.compactMap { asset in
             let record = projection(of: asset, formatter: formatter)
-            guard !record.name.isEmpty else { return nil }
             let idString = record.id
             guard seen.insert(idString).inserted,
-                  let fingerprint = record.projectionFingerprint(),
-                  let base = state.pushBase(for: .operationalAsset, stableId: idString, fingerprint: fingerprint) else {
+                  let base = validatedBase(
+                      for: .operationalAsset, record: record, invalidFields: record.invalidPushFields,
+                      state: state, sourceDeviceId: sourceDeviceId, reportValidation: reportValidation
+                  ) else {
                 return nil
             }
             let sync = WebCDLOperationalAssetSyncMeta(
@@ -885,6 +891,41 @@ enum WebCDLDeviceRecordPushService {
         return batches
     }
 
+    private static func validatedBase<Record: WebCDLDeviceRecordProjection>(
+        for type: WebCDLDeviceRecordType,
+        record: Record,
+        invalidFields: @autoclosure () -> [String],
+        state: WebCDLDeviceRecordSyncState,
+        sourceDeviceId: String,
+        reportValidation: (String, [String]) -> Void
+    ) -> Int? {
+        guard state[type, record.id] != nil, let fingerprint = record.projectionFingerprint() else { return nil }
+        let base = state.pushBase(for: type, stableId: record.id, fingerprint: fingerprint)
+        var fields = invalidFields()
+        if let base {
+            if base > WebCDLDeviceRecordPushValidation.maxInt { fields.append("baseSyncVersion") }
+            if sourceDeviceId.utf16.count > 160 { fields.append("sourceDeviceId") }
+        }
+        reportValidation(record.id, fields)
+        return fields.isEmpty ? base : nil
+    }
+
+    private static func prepareBatches<Request>(
+        for type: WebCDLDeviceRecordType,
+        store: WebCDLDeviceRecordSyncStateStore,
+        build: (WebCDLDeviceRecordSyncState, (String, [String]) -> Void) -> [Request]
+    ) throws -> [Request] {
+        let prior = try store.load()
+        var updated = prior
+        let batches = build(prior) { id, fields in
+            guard var entry = prior[type, id] else { return }
+            entry.invalidPushFields = fields.isEmpty ? nil : fields
+            updated[type, id] = entry
+        }
+        if updated != prior { try store.save(updated) }
+        return batches
+    }
+
     // The runner can be recreated between syncs. Keep these guards for the app session.
     @MainActor private static var legacyScopes: Set<String> = []
 
@@ -905,24 +946,33 @@ enum WebCDLDeviceRecordPushService {
         // Doctor contacts are clinic-managed through the IP-06 feed.
         if supportedTypes.contains(.patient) {
             let patients = (try? context.fetch(FetchDescriptor<Patient>())) ?? []
+            let batches = try prepareBatches(for: .patient, store: store) { state, report in
+                buildPatientBatches(patients: patients, sourceDeviceId: sourceDeviceId, state: state, reportValidation: report)
+            }
             guard try await pushBatches(
-                buildPatientBatches(patients: patients, sourceDeviceId: sourceDeviceId, state: try store.load()),
+                batches,
                 items: \.patients, type: .patient, store: store, canContinue: canContinue,
                 localRecords: patients, post: client.postPatientBatch
             ) else { return }
         }
-        if supportedTypes.contains(.taskItem) {
+        if canContinue(), supportedTypes.contains(.taskItem) {
             let tasks = (try? context.fetch(FetchDescriptor<TaskItem>())) ?? []
+            let batches = try prepareBatches(for: .taskItem, store: store) { state, report in
+                buildTaskItemBatches(taskItems: tasks, sourceDeviceId: sourceDeviceId, state: state, reportValidation: report)
+            }
             guard try await pushBatches(
-                buildTaskItemBatches(taskItems: tasks, sourceDeviceId: sourceDeviceId, state: try store.load()),
+                batches,
                 items: \.taskItems, type: .taskItem, store: store, canContinue: canContinue,
                 localRecords: tasks, post: client.postTaskItemBatch
             ) else { return }
         }
-        if supportedTypes.contains(.operationalAsset) {
+        if canContinue(), supportedTypes.contains(.operationalAsset) {
             let assets = (try? context.fetch(FetchDescriptor<OperationalAsset>())) ?? []
+            let batches = try prepareBatches(for: .operationalAsset, store: store) { state, report in
+                buildOperationalAssetBatches(assets: assets, sourceDeviceId: sourceDeviceId, state: state, reportValidation: report)
+            }
             _ = try await pushBatches(
-                buildOperationalAssetBatches(assets: assets, sourceDeviceId: sourceDeviceId, state: try store.load()),
+                batches,
                 items: \.operationalAssets, type: .operationalAsset, store: store, canContinue: canContinue,
                 localRecords: assets, post: client.postOperationalAssetBatch
             )
@@ -983,6 +1033,7 @@ enum WebCDLDeviceRecordPushService {
                 // The marked request was rejected before any records were processed.
                 // A new sync must read the list marker again before trying this type.
                 try clearUnsent()
+                if canContinue() { store.recordPushRejection(for: type, rejected: true) }
                 return true
             } catch {
                 guard canContinue() else { return false }
@@ -1008,6 +1059,7 @@ enum WebCDLDeviceRecordPushService {
                 accepted: accepted, conflicts: response.conflicts, rejected: response.rejected,
                 submitted: submitted, type: type, store: store
             )
+            store.recordPushRejection(for: type, rejected: false)
         }
         return true
     }

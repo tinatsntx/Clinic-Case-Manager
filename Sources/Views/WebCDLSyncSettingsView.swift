@@ -15,6 +15,7 @@ struct WebCDLSyncSettingsView: View {
     @State private var accountEdit: String?
     @State private var tokenEdit: String?
     @State private var supportReference: WebCDLSyncSupportReference?
+    @State private var devicePushRejections: [String] = []
     @State private var statusIsError = false
     @State private var isRunningManualSync = false
     @State private var isRunningSyntheticSmoke = false
@@ -193,6 +194,11 @@ struct WebCDLSyncSettingsView: View {
                         Label(supportReference.label, systemImage: "doc.on.doc")
                     }
                     .accessibilityHint("Copies the full support reference and any failure code.")
+                }
+
+                ForEach(devicePushRejections, id: \.self) { rejection in
+                    Text(rejection)
+                        .foregroundStyle(ClinicVAColor.statusDueSoon)
                 }
 
                 if let tokenStorageMessage = settings.tokenStorageMessage {
@@ -1319,10 +1325,12 @@ struct WebCDLSyncSettingsView: View {
 
     private func refreshSupportReference() {
         let account = settings.accountIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
-        supportReference = account.isEmpty ? nil : WebCDLSyncStateStore(
+        let store = account.isEmpty ? nil : WebCDLSyncStateStore(
             backendIdentifier: settings.backendURL,
             accountIdentifier: account
-        ).supportReference()
+        )
+        supportReference = store?.supportReference()
+        devicePushRejections = store?.deviceRecordStore.pushRejectionMessages() ?? []
     }
 
     private func refreshSyncStatus() {

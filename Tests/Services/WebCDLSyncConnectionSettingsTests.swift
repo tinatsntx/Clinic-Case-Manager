@@ -1281,6 +1281,7 @@ final class WebCDLSyncConnectionSettingsTests: XCTestCase {
         XCTAssertFalse(settings.deviceRecordPushAuthorization()())
 
         settings.setCompleteSnapshotSyncApproved(true)
+        settings.isPaused = false
         XCTAssertTrue(settings.deviceRecordPushAuthorization()())
         let authorize = settings.deviceRecordPushAuthorization()
         settings.isPaused = true

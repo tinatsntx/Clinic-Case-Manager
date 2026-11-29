@@ -213,6 +213,7 @@ enum WebCDLDeviceRecordPullService {
                     continue
                 }
                 if let local {
+                    entry.invalidPushFields = prior.invalidPushFields
                     let projection = Record.projection(of: local, formatter: formatter)
                     guard let localFingerprint = projection.projectionFingerprint() else { throw WebCDLSyncError.invalidResponse }
                     let editedWhilePulling = revisions[id].map { local.updatedAt != $0 } ?? true
@@ -228,9 +229,11 @@ enum WebCDLDeviceRecordPullService {
                     if !preserveLocalEdit, localFingerprint == fingerprint || confirmedSubmission {
                         // Adopt the clinic baseline without replacing a live phone record.
                         if localFingerprint == fingerprint { record.acceptMatching(local: local) }
+                        entry.invalidPushFields = nil
                     } else if !preserveLocalEdit, prior.wasRestored != true,
                               localFingerprint == prior.acceptedBaseline?.fingerprint {
                         try record.apply(to: local)
+                        entry.invalidPushFields = nil
                     } else if preserveLocalEdit || prior.wasRestored == true ||
                                 prior.needsReview != nil || prior.acceptedBaseline != baseline {
                         entry.acceptedBaseline = prior.acceptedBaseline

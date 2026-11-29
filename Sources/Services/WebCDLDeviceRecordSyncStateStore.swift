@@ -60,6 +60,8 @@ struct WebCDLDeviceRecordSyncState: Codable, Equatable {
         var acceptedBaseline: Baseline?
         var wasRestored: Bool?
         var needsReview: Conflict?
+        // Local schema failures can coexist with a clinic conflict.
+        var invalidPushFields: [String]?
         var needsFullPull: PullReason?
         var reviewedServerFingerprint: String?
         var reviewedLocalFingerprint: String?
@@ -126,6 +128,30 @@ final class WebCDLDeviceRecordSyncStateStore {
 
     var sessionScope: String { key }
 
+    private var pushRejectionsKey: String { "\(key).pushRejections" }
+
+    func recordPushRejection(for type: WebCDLDeviceRecordType, rejected: Bool) {
+        var types = Set(defaults.stringArray(forKey: pushRejectionsKey) ?? [])
+        if rejected {
+            guard types.insert(type.rawValue).inserted else { return }
+        } else {
+            guard types.remove(type.rawValue) != nil else { return }
+        }
+        defaults.set(types.sorted(), forKey: pushRejectionsKey)
+    }
+
+    func pushRejectionMessages() -> [String] {
+        let types = Set(defaults.stringArray(forKey: pushRejectionsKey) ?? [])
+        return WebCDLDeviceRecordType.allCases.filter { types.contains($0.rawValue) }.compactMap { type in
+            switch type {
+            case .patient: return "The clinic rejected a patient push."
+            case .taskItem: return "The clinic rejected a task push."
+            case .operationalAsset: return "The clinic rejected an equipment push."
+            case .doctorContact: return nil
+            }
+        }
+    }
+
     convenience init(
         defaults: UserDefaults = .standard,
         backendIdentifier: String,
@@ -145,7 +171,10 @@ final class WebCDLDeviceRecordSyncStateStore {
         key = "\(caseStateKey).deviceRecords.v1"
     }
 
-    func clear() { defaults.removeObject(forKey: key) }
+    func clear() {
+        defaults.removeObject(forKey: key)
+        defaults.removeObject(forKey: pushRejectionsKey)
+    }
 
     func load() throws -> WebCDLDeviceRecordSyncState {
         guard let data = defaults.data(forKey: key) else { return WebCDLDeviceRecordSyncState() }

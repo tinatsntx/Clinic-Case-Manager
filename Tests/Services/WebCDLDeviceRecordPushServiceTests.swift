@@ -870,6 +870,118 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
     }
 
 
+    func testInvalidEquipmentIsHeldWhileValidEquipmentPushesAndCorrectedEquipmentCanRetry() async throws {
+        let context = ModelContext(try makePushTestContainer())
+        let badURL = makeOperationalAsset(id: 1, name: "Synthetic scanner")
+        badURL.systemURL = "scanner.example.test"
+        let longName = makeOperationalAsset(id: 2, name: String(repeating: "🔧", count: 101))
+        let ready = makeOperationalAsset(id: 3, name: "Synthetic mill")
+        for asset in [badURL, longName, ready] { context.insert(asset) }
+        try context.save()
+        let store = makePushTestStateStore().deviceRecordStore
+        try seedConfirmedMissing(in: context, store: store)
+        let readyID = ready.id.uuidString.lowercased()
+        let repairedID = badURL.id.uuidString.lowercased()
+        let http = FakeWebCDLSyncHTTPClient(responses: [
+            (200, """
+            {"upserted":1,"accepted":[{"stableId":"\(readyID)","syncVersion":1,"status":"upserted"}],
+             "conflicts":[],"rejected":[]}
+            """),
+            (200, """
+            {"upserted":1,"accepted":[{"stableId":"\(repairedID)","syncVersion":1,"status":"upserted"}],
+             "conflicts":[],"rejected":[]}
+            """)
+        ])
+        let client = try WebCDLSyncClient(httpClient: http, authTokenProvider: { "synthetic-token" })
+
+        try await WebCDLDeviceRecordPushService.push(
+            in: context, client: client, store: store, sourceDeviceId: "synthetic-device",
+            supportedTypes: [.operationalAsset], canContinue: { true }
+        )
+        let held = try store.load()
+        let urlEntry = try XCTUnwrap(held[.operationalAsset, repairedID])
+        XCTAssertEqual(urlEntry.invalidPushFields, ["systemURL"])
+        XCTAssertEqual(urlEntry.serverSyncVersion, 0)
+        XCTAssertNil(urlEntry.submission)
+        XCTAssertEqual(held[.operationalAsset, longName.id.uuidString]?.invalidPushFields, ["name"])
+        XCTAssertEqual(held[.operationalAsset, readyID]?.acceptedBaseline?.syncVersion, 1)
+        let review = DeviceRecordReviewSnapshot.Item(
+            stableID: badURL.id, type: .operationalAsset, entry: urlEntry, phoneRecordLabel: badURL.name
+        )
+        XCTAssertEqual(review.validationReason, "This record has a value the clinic cannot accept: System URL.")
+        XCTAssertEqual(badURL.systemURL, "scanner.example.test")
+
+        badURL.systemURL = "https://scanner.example.test"
+        try context.save()
+        try await WebCDLDeviceRecordPushService.push(
+            in: context, client: client, store: store, sourceDeviceId: "synthetic-device",
+            supportedTypes: [.operationalAsset], canContinue: { true }
+        )
+        let repaired = try store.load()
+        XCTAssertNil(repaired[.operationalAsset, repairedID]?.invalidPushFields)
+        XCTAssertEqual(repaired[.operationalAsset, repairedID]?.acceptedBaseline?.syncVersion, 1)
+        XCTAssertEqual(repaired[.operationalAsset, longName.id.uuidString]?.invalidPushFields, ["name"])
+        let postedIDs = try http.requests.map { request in
+            let body = try XCTUnwrap(request.httpBody)
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            let envelopes = try XCTUnwrap(json["operationalAssets"] as? [[String: Any]])
+            return try envelopes.map { envelope in
+                let record = try XCTUnwrap(envelope["record"] as? [String: Any])
+                return try XCTUnwrap(record["id"] as? String)
+            }
+        }
+        XCTAssertEqual(postedIDs, [[readyID], [repairedID]])
+    }
+
+    func testAssetEditorValidatesSystemURLAndTextLimits() {
+        var draft = OperationalAssetEditorDraft(nil)
+        XCTAssertEqual(draft.validationMessage, "Name is required.")
+        draft.name = "Synthetic scanner"
+        for url in ["scanner.example.test", "http://scanner.example.test", "https:", "https:scanner.example.test",
+                    "https://", "https://256.0.0.1", "https://[abc]",
+                    "https://scanner.example.test:65536", "https://example.test/" + String(repeating: "x", count: 481)] {
+            draft.systemURL = url
+            XCTAssertEqual(
+                draft.validationMessage,
+                "Enter a valid System URL starting with https:// and up to 500 characters, or leave it blank."
+            )
+        }
+        draft.systemURL = " https://scanner.example.test/path "
+        XCTAssertNil(draft.validationMessage)
+        XCTAssertTrue(WebCDLDeviceRecordPushValidation.isHTTPSURL("https:scanner.example.test"))
+        XCTAssertTrue(WebCDLDeviceRecordPushValidation.isHTTPSURL("https://[::1]"))
+        draft.systemURL = "   "
+        XCTAssertNil(draft.validationMessage)
+        draft.name = String(repeating: "🔧", count: 100)
+        draft.serialNumber = " " + String(repeating: "S", count: 120) + " "
+        XCTAssertNil(draft.validationMessage)
+        draft.serialNumber += "S"
+        XCTAssertEqual(draft.validationMessage, "Serial number must be 120 characters or fewer.")
+    }
+
+    func testPatientValidationHoldsOversizedAndControlCharacterLabelsButAllowsLegacySuffix() async throws {
+        let context = ModelContext(try makePushTestContainer())
+        let longLabel = makePatient(id: 1, firstName: "A", lastName: String(repeating: "S", count: 121), last4: "0001")
+        let control = makePatient(id: 2, firstName: "A", lastName: "Synthetic\nControl", last4: "12345678901")
+        let legacy = makePatient(id: 3, firstName: "A", lastName: "Synthetic", last4: " ABC123 ")
+        for patient in [longLabel, control, legacy] { context.insert(patient) }
+        try context.save()
+        let store = makePushTestStateStore().deviceRecordStore
+        try seedConfirmedMissing(in: context, store: store)
+        let fake = ManualRunnerFakeForPushTests()
+        try await WebCDLDeviceRecordPushService.push(
+            in: context, client: fake, store: store, sourceDeviceId: "synthetic-device",
+            supportedTypes: [.patient], canContinue: { true }
+        )
+
+        let state = try store.load()
+        XCTAssertEqual(state[.patient, longLabel.id.uuidString]?.invalidPushFields, ["displayKey"])
+        XCTAssertEqual(state[.patient, control.id.uuidString]?.invalidPushFields, ["last4", "displayKey"])
+        XCTAssertNil(state[.patient, longLabel.id.uuidString]?.submission)
+        XCTAssertEqual(state[.patient, legacy.id.uuidString]?.acceptedBaseline?.syncVersion, 1)
+        XCTAssertEqual(fake.patientBatchRequests.flatMap { $0.patients.map { $0.record.last4 } }, ["ABC123"])
+    }
+
     func testHTTP400RestoresSidecarAndStopsOnlyThatTypeForTheRun() async throws {
         let context = ModelContext(try makePushTestContainer())
         let patient = makePatient(id: 1, firstName: "Synthetic", lastName: "Example", last4: "0001")
@@ -898,6 +1010,11 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
         )
 
         XCTAssertEqual(try store.load(), before)
+        XCTAssertEqual(store.pushRejectionMessages(), [
+            "The clinic rejected a patient push.",
+            "The clinic rejected a task push.",
+            "The clinic rejected an equipment push."
+        ])
         XCTAssertTrue(tasks.allSatisfy { $0.taskStatus == .completed })
         XCTAssertEqual(patient.last4, "0001")
         XCTAssertEqual(asset.name, "Synthetic scanner")
@@ -945,8 +1062,10 @@ final class WebCDLDeviceRecordPushServiceTests: XCTestCase {
                 let entry = try store.deviceRecordStore.load()[.taskItem, id]
                 XCTAssertEqual(entry, .init(serverSyncVersion: 0))
                 XCTAssertEqual(task.taskStatus, .completed)
+                XCTAssertEqual(store.deviceRecordStore.pushRejectionMessages(), ["The clinic rejected a task push."])
             }
         }
+        XCTAssertTrue(store.deviceRecordStore.pushRejectionMessages().isEmpty)
 
         let fingerprint = try XCTUnwrap(WebCDLDeviceRecordPushService.projection(
             of: task, formatter: WebCDLDeviceRecordPushService.isoFormatter()

@@ -271,12 +271,12 @@ final class OperationalAsset: Identifiable {
             if isBlank(vendorName) && isBlank(serviceContact) {
                 missing.append("vendor or support contact")
             }
-            appendMissing("system URL or domain", systemURL, to: &missing)
+            appendMissing("system URL", systemURL, to: &missing)
             appendMissing("internal owner", internalOwner, to: &missing)
             appendMissing("billing owner", billingOwner, to: &missing)
             if licenseRenewsAt == nil { missing.append("license renewal date") }
         case .operationalSystem:
-            appendMissing("system URL or domain", systemURL, to: &missing)
+            appendMissing("system URL", systemURL, to: &missing)
             appendMissing("internal owner", internalOwner, to: &missing)
             appendMissing("backup/export owner", backupOwner, to: &missing)
             if isBlank(vendorName) && isBlank(serviceContact) {

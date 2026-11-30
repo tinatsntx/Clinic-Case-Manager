@@ -78,6 +78,8 @@ The integration owner records each shared-file claim here before a lane edits it
 | Backend store, push services/routes, config, app wiring, migration 053, restore script, and tests under `sync-backend/`; `docs/web-sync/data-contract-v1.md`, `docs/web-sync/device-owned-records-sync-contracts.md`, `docs/web-sync/incident-bulk-archive-restore.md`, `docs/web-sync/release-compatibility-and-rollback.md` (053 ledger), `docs/lanes/backend.md`; additive 053 rehearsal assertion in `sync-backend/tests/caseproofControlledPilotRehearsal.test.ts` | Backend lane: gpt-6.2-astra writer, BE-29 | 2026-11-30T19:12:35Z | 2026-11-30T19:40:21Z (completed locally in a455909b) |
 | `sync-backend/src/admin/restoreBulkArchive.ts`, `sync-backend/src/db/{bulkArchive,types,postgres,memoryStore}.ts`, `sync-backend/src/services/deviceRecordPushService.ts`, `sync-backend/src/{app,routes/deviceRecords}.ts` (device-record store wiring), `sync-backend/tests/bulkArchive*.test.ts`, `docs/web-sync/{incident-bulk-archive-restore,data-contract-v1,device-owned-records-sync-contracts}.md`, `docs/lanes/backend.md` | Backend lane: Codex (gpt-6.2-astra), BE-29 round 1 review fixes | 2026-11-30T19:51:22Z | 2026-11-30T20:16:13Z (completed locally in 157ee7f0) |
 
+| `sync-backend/src/admin/restoreBulkArchive.ts`, `sync-backend/scripts/restore-bulk-archive.cjs`, `sync-backend/tests/{bulkArchive.test,bulkArchivePostgres.live.test}.ts`, `docs/web-sync/incident-bulk-archive-restore.md`, `docs/lanes/backend.md` | Backend lane: Codex (gpt-6.2-astra), BE-29 round 2 reviewed restore CLI | 2026-11-30T20:22:29Z | active |
+
 ## Migration numbers
 
 | Number | Holder | Status |

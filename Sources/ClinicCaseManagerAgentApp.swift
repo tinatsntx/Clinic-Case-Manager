@@ -12,6 +12,7 @@ struct ClinicCaseManagerAgentApp: App {
             if let container = bootstrap.container {
                 RootView(showsFirstRunSetup: bootstrap.showsFirstRunSetup)
                     .modelContainer(container)
+                    .environment(\.clinicStoreRecovery, bootstrap.recoveryForSettings)
                     .id(ObjectIdentifier(container))
             } else {
                 StoreRecoveryView(bootstrap: bootstrap)
@@ -39,6 +40,14 @@ final class AppContainerBootstrap {
     #if DEBUG && targetEnvironment(simulator)
     private var storeRecoveryUITest: StoreRecoveryUITestFixture?
     #endif
+
+    var recoveryForSettings: StoreRecoveryService? {
+        #if DEBUG && targetEnvironment(simulator)
+        // Ordinary UI tests run in memory. Only the recovery fixture owns a set-aside directory.
+        if AppUITestConfiguration.isEnabled { return storeRecoveryUITest?.recovery }
+        #endif
+        return recovery
+    }
 
     var container: ModelContainer? { session?.container }
     var showsFirstRunSetup: Bool { session?.showsFirstRunSetup ?? false }

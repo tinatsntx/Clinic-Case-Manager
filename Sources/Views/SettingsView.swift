@@ -510,6 +510,9 @@ struct SettingsView: View {
         case .storageBackup:
             casePhotoStorageSection
             dataBackupSection
+            if syncSettings.staffVisibility.showsEngineering {
+                RetainedStoreSettingsSection(canManage: { syncSettings.staffVisibility.showsEngineering })
+            }
         case .improvement:
             EmptyView()
         case .about:

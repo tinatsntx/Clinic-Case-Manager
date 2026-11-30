@@ -80,6 +80,28 @@ final class StoreRecoveryUITests: XCTestCase {
         ).firstMatch
         for _ in 0..<3 where !patient.exists { app.swipeUp() }
         XCTAssertTrue(patient.waitForExistence(timeout: 5))
+
+        app.tabBars.buttons["Home"].tap()
+        let settings = app.buttons["dashboard.metric.equipment"]
+        for _ in 0..<8 where !settings.isHittable { app.swipeUp() }
+        XCTAssertTrue(settings.isHittable)
+        settings.tap()
+        let storage = app.descendants(matching: .any)["settings.storageBackup"].firstMatch
+        for _ in 0..<6 where !storage.isHittable { app.swipeUp() }
+        XCTAssertTrue(storage.isHittable)
+        storage.tap()
+        let cleanup = app.buttons["Delete completed sets"]
+        for _ in 0..<10 where !cleanup.isHittable { app.swipeUp() }
+        XCTAssertTrue(cleanup.isHittable)
+        cleanup.tap()
+        let confirm = app.alerts["Delete completed sets?"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(confirm.staticTexts["Permanently delete 1 restored and 0 abandoned sets? 0 sets will be kept. Sets that protect photos or have an unverified photo folder are kept."].exists)
+        confirm.buttons["Cancel"].tap()
+        XCTAssertTrue(cleanup.isHittable)
+        cleanup.tap()
+        confirm.buttons["Delete sets"].tap()
+        XCTAssertFalse(cleanup.exists)
     }
 
     private func launch(additionalArguments: [String] = []) -> XCUIApplication {

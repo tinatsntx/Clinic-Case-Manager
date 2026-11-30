@@ -674,6 +674,104 @@ final class StoreRecoveryService {
         }.sorted { $0.note.createdAt > $1.note.createdAt }
     }
 
+    private static func quarantineDirectories(for storeURL: URL, fileManager: FileManager) throws -> [URL] {
+        let root = quarantineRoot(for: storeURL)
+        do {
+            guard try root.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
+                throw StoreRecoveryError.quarantineIncomplete
+            }
+            let directories = try fileManager.contentsOfDirectory(
+                at: root, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]
+            )
+            return try directories.filter {
+                let values = try $0.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+                return values.isDirectory == true && values.isSymbolicLink != true
+            }
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return []
+        }
+    }
+
+    private static func quarantineNote(in directory: URL) throws -> QuarantineNote? {
+        let url = directory.appendingPathComponent("quarantine.json")
+        do {
+            guard try url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
+                throw StoreRecoveryError.quarantineIncomplete
+            }
+            return try JSONDecoder().decode(QuarantineNote.self, from: Data(contentsOf: url))
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return nil
+        }
+    }
+
+    struct RetainedSets: Equatable {
+        fileprivate struct Candidate: Equatable {
+            let directory: URL
+            let createdAt: Date
+            let restored: Bool
+        }
+        fileprivate var candidates: [Candidate] = []
+        var count = 0
+        var bytes: Int64 = 0
+        var restoredCount: Int { candidates.filter(\.restored).count }
+        var abandonedCount: Int { candidates.count - restoredCount }
+        var keptCount: Int { count - candidates.count }
+    }
+
+    func retainedSets() throws -> RetainedSets {
+        let directories = try Self.quarantineDirectories(for: storeURL, fileManager: fileManager)
+        var notes: [URL: QuarantineNote] = [:]
+        for directory in directories {
+            notes[directory] = try Self.quarantineNote(in: directory)
+        }
+        let protectedNames = Set(notes.values.flatMap { $0.protectedPhotoFilenames ?? [] }.map { $0.lowercased() })
+        var inventory = RetainedSets()
+        for directory in directories.sorted(by: { $0.path < $1.path }) {
+            inventory.count += 1
+            let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey]
+            var scanError: Error?
+            guard let files = fileManager.enumerator(
+                at: directory, includingPropertiesForKeys: Array(keys), errorHandler: { _, error in
+                    scanError = error
+                    return false
+                }
+            ) else { throw StoreRecoveryError.quarantineIncomplete }
+            var containsProtectedPhoto = false
+            for case let file as URL in files {
+                let values = try file.resourceValues(forKeys: keys)
+                if values.isSymbolicLink == true {
+                    files.skipDescendants()
+                    continue
+                }
+                if values.isRegularFile == true {
+                    guard let size = values.fileSize else { throw StoreRecoveryError.quarantineIncomplete }
+                    inventory.bytes += Int64(size)
+                    if protectedNames.contains(file.lastPathComponent.lowercased()) { containsProtectedPhoto = true }
+                }
+            }
+            if let scanError { throw scanError }
+            if let note = notes[directory], note.status == .restored || note.status == .abandoned,
+               !containsProtectedPhoto, note.protectedPhotoFilenames?.isEmpty == true,
+               note.externalPhotoFolderUnverified != true {
+                inventory.candidates.append(.init(
+                    directory: directory, createdAt: note.createdAt, restored: note.status == .restored
+                ))
+            }
+        }
+        return inventory
+    }
+
+    func deleteRetainedSets(confirmed: RetainedSets) throws {
+        let current = try retainedSets()
+        guard current == confirmed else {
+            throw StoreRecoveryError.retryable("The set-aside records changed. Review the counts again.")
+        }
+        // Only service-discovered direct children enter this list. Never traverse a managed photo folder.
+        for candidate in current.candidates {
+            try fileManager.removeItem(at: candidate.directory)
+        }
+    }
+
     private func makeQuarantine(after newest: Date?, protectedPhotos: ManagedPhotoInventory) throws -> QuarantineSet {
         // Preserve creation order even if the device clock was set backward.
         let date = max(now(), newest?.addingTimeInterval(0.01) ?? .distantPast)

@@ -18,6 +18,54 @@ final class StoreRecoveryServiceTests: XCTestCase {
     }
 
     @MainActor
+    func testRetainedCleanupRechecksConfirmationAndPreservesActiveSetsAndPhotos() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (_, store) = try makeStateStore()
+        let url = directory.appendingPathComponent("default.store")
+        let recovery = makeService(storeURL: url, stateStore: store)
+        let root = quarantineRoot(in: directory)
+        func fixture(_ name: String, _ status: String, photos: [String] = []) throws -> URL {
+            let set = root.appendingPathComponent(name, isDirectory: true)
+            try FileManager.default.createDirectory(at: set, withIntermediateDirectories: true)
+            let note: [String: Any] = ["supportCode": "STORE-SYNTHETIC", "createdAt": 1,
+                                       "status": status, "protectedPhotoFilenames": photos]
+            try JSONSerialization.data(withJSONObject: note).write(to: set.appendingPathComponent("quarantine.json"))
+            try Data(repeating: 1, count: 32).write(to: set.appendingPathComponent("default.store"))
+            return set
+        }
+        _ = try fixture("restored", "restored")
+        _ = try fixture("abandoned", "abandoned")
+        let external = try fixture("external", "abandoned")
+        var externalNote = try readNote(in: external)
+        externalNote["externalPhotoFolderUnverified"] = true
+        try JSONSerialization.data(withJSONObject: externalNote).write(to: external.appendingPathComponent("quarantine.json"))
+        _ = try fixture("awaiting", "awaitingRestore", photos: ["shared.jpg"])
+        let protected = try fixture("contains-photo", "abandoned")
+        let photo = protected.appendingPathComponent("shared.jpg")
+        try Data([9]).write(to: photo)
+        let legacy = try fixture("legacy", "restored")
+        var legacyNote = try readNote(in: legacy)
+        legacyNote.removeValue(forKey: "protectedPhotoFilenames")
+        try JSONSerialization.data(withJSONObject: legacyNote).write(to: legacy.appendingPathComponent("quarantine.json"))
+        let confirmation = try recovery.retainedSets()
+        XCTAssertEqual(confirmation.count, 6)
+        XCTAssertGreaterThan(confirmation.bytes, 4 * 32)
+        XCTAssertEqual(confirmation.restoredCount, 1)
+        XCTAssertEqual(confirmation.abandonedCount, 1)
+        _ = try fixture("restored", "moving")
+        XCTAssertThrowsError(try recovery.deleteRetainedSets(confirmed: confirmation))
+        let updated = try recovery.retainedSets()
+        XCTAssertEqual(updated.count, 6)
+        XCTAssertEqual(updated.keptCount, 5)
+        try recovery.deleteRetainedSets(confirmed: updated)
+        XCTAssertEqual(Set(try quarantines(in: directory).map(\.lastPathComponent)), ["restored", "awaiting", "contains-photo", "external", "legacy"])
+        XCTAssertEqual(try Data(contentsOf: photo), Data([9]))
+        XCTAssertEqual(try readNote(in: external)["externalPhotoFolderUnverified"] as? Bool, true)
+        XCTAssertThrowsError(try StoreRecoveryService.protectedPhotoFilenames(for: url))
+    }
+
+    @MainActor
     func testSuccessfulRetryReturnsOriginalStoreWithoutQuarantine() throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -389,6 +437,17 @@ final class StoreRecoveryServiceTests: XCTestCase {
         XCTAssertEqual(try restored.mainContext.fetch(FetchDescriptor<Patient>()).map(\.id), [olderPatient])
         XCTAssertTrue(try restored.mainContext.fetch(FetchDescriptor<CDLCaseLog>()).isEmpty)
         XCTAssertTrue(try restored.mainContext.fetch(FetchDescriptor<LabWorkLog>()).isEmpty)
+
+        let completed = quarantineRoot(in: directory).appendingPathComponent("completed", isDirectory: true)
+        try FileManager.default.createDirectory(at: completed, withIntermediateDirectories: true)
+        let emptyNote: [String: Any] = ["status": "restored", "supportCode": "STORE-SYNTHETIC",
+                                        "createdAt": 1, "protectedPhotoFilenames": []]
+        try JSONSerialization.data(withJSONObject: emptyNote).write(to: completed.appendingPathComponent("quarantine.json"))
+        let inventory = try recovery.retainedSets()
+        XCTAssertEqual(inventory.restoredCount, 1)
+        XCTAssertEqual(inventory.keptCount, 2)
+        try recovery.deleteRetainedSets(confirmed: inventory)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: completed.path))
 
         try photos.cleanupUnreferencedFiles(referencedFilenames: [], storeURL: storeURL)
         for filename in currentPhotos.union([earlierPhoto]) {

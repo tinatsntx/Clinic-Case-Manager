@@ -586,19 +586,28 @@ final class StoreRecoveryService {
         return (prepared.container, summary)
     }
 
-    /// Replays CDL cases from the clinic when the database opened without any cases while a
-    /// sync ledger still expects them (incident 2026-11-30: an empty phone archived 600 cases).
-    /// The replay follows the set-aside path: old ledgers and device-record baselines are dropped,
-    /// so absent local rows can never become clinic archives. Returns true when a replay was set up.
+    /// Replays CDL cases from the clinic when the database opened without the cases a sync ledger
+    /// still expects (incident 2026-11-30: an empty phone archived 600 cases). That is no local
+    /// cases, or many missing and fewer than half present. The replay follows the set-aside path:
+    /// old ledgers, queued archives and device-record baselines are dropped, and phone-side
+    /// deletion records left by the lost store are removed, so absent local rows can never
+    /// become clinic archives or deletions. Returns true when a replay was set up.
     @discardableResult
     static func rebaselineIfCasesMissing(
         in context: ModelContext,
         syncStateStore: WebCDLSyncStateStore = .currentClinicStore()
     ) -> Bool {
-        guard let localCases = try? context.fetchCount(FetchDescriptor<CDLCaseLog>()), localCases == 0,
-              syncStateStore.hasCaseLedgerNeedingReplay() else { return false }
+        guard let localCases = try? context.fetchCount(FetchDescriptor<CDLCaseLog>()) else { return false }
+        let knownCases = syncStateStore.knownServerCaseCount()
+        let missing = knownCases - localCases
+        guard knownCases > 0, missing > 0,
+              localCases == 0 ||
+                (missing > WebCDLSyncChangeLedger.maxSnapshotArchivesPerPlan && localCases * 2 < knownCases)
+        else { return false }
         do {
-            try syncStateStore.invalidateRestoredDeviceRecordBaselines(restoredIDs: [:])
+            try syncStateStore.invalidateRestoredDeviceRecordBaselines(restoredIDs: [:], clearAllLocalDeletions: true)
+            try context.delete(model: DeviceRecordLocalDeletion.self)
+            try context.save()
             try syncStateStore.rebaselineCasesAfterStoreRecovery()
             return true
         } catch {

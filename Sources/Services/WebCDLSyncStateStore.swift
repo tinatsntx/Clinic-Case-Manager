@@ -260,7 +260,10 @@ final class WebCDLSyncStateStore {
         }
     }
 
-    func invalidateRestoredDeviceRecordBaselines(restoredIDs: [WebCDLDeviceRecordType: Set<UUID>]) throws {
+    func invalidateRestoredDeviceRecordBaselines(
+        restoredIDs: [WebCDLDeviceRecordType: Set<UUID>],
+        clearAllLocalDeletions: Bool = false
+    ) throws {
         let suffix = ".deviceRecords.v1"
         let savedKeys = defaults.dictionaryRepresentation().keys.filter {
             $0.hasPrefix("WebCDLSyncState.v1.") && $0.hasSuffix(suffix)
@@ -278,7 +281,8 @@ final class WebCDLSyncStateStore {
                     }
                     entry.acceptedBaseline = nil
                     entry.wasRestored = true
-                    if let stableID = UUID(uuidString: id), restoredIDs[type]?.contains(stableID) == true {
+                    if clearAllLocalDeletions ||
+                        UUID(uuidString: id).map({ restoredIDs[type]?.contains($0) == true }) == true {
                         entry.localDeletionBaseSyncVersion = nil
                         entry.submission = nil
                         entry.preserveLocalEdit = nil
@@ -304,13 +308,10 @@ final class WebCDLSyncStateStore {
         return Set(accountKeys + [key])
     }
 
-    /// True when a saved account ledger expects server cases that the local database should hold,
-    /// and no replay from the beginning is already under way.
-    func hasCaseLedgerNeedingReplay() -> Bool {
-        allAccountKeys.contains { accountKey in
-            let state = WebCDLSyncStateStore(defaults: defaults, key: accountKey).load()
-            return !state.perCaseServerSyncVersion.isEmpty && !state.rebaselinePending
-        }
+    /// Largest number of server cases any saved account ledger expects the local database to hold.
+    func knownServerCaseCount() -> Int {
+        allAccountKeys.map { WebCDLSyncStateStore(defaults: defaults, key: $0).load().perCaseServerSyncVersion.count }
+            .max() ?? 0
     }
 
     func rebaselineCasesAfterStoreRecovery() throws {

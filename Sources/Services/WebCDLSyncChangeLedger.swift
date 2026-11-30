@@ -399,10 +399,14 @@ enum WebCDLSyncChangeLedger {
         var localOnlyFingerprints: [String: String] = [:]
         var unchangedNotSent = 0
         let referenceDate = now()
+        // Incident 2026-11-30: queued archives left by an empty-store scan must not be retried in bulk.
+        let blocksBulkArchiveRetry = state.changeLedger.values.filter { $0.pendingOperation == .archive }.count >
+            maxSnapshotArchivesPerPlan
 
         for stableId in state.changeLedger.keys.sorted() {
             guard var entry = ledger[stableId],
                   let operation = entry.pendingOperation,
+                  !(operation == .archive && blocksBulkArchiveRetry),
                   entry.conflictState == .none,
                   !state.pendingArchiveRestores.contains(entry.stableId),
                   !state.rebaselineReviewStableIds.contains(entry.stableId) else {

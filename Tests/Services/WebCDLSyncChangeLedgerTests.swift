@@ -931,7 +931,7 @@ final class WebCDLSyncChangeLedgerTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let store = WebCDLSyncStateStore(defaults: defaults, key: "WebCDLSyncState.v1.synthetic.account")
         try store.save(makeKnownServerCasesState(ids: 401...403))
-        XCTAssertTrue(store.hasCaseLedgerNeedingReplay())
+        XCTAssertEqual(store.knownServerCaseCount(), 3)
 
         let populated = try StoreRecoveryService.makeMemoryContainer()
         populated.mainContext.insert(makeLedgerCase(id: 401))
@@ -945,8 +945,63 @@ final class WebCDLSyncChangeLedgerTests: XCTestCase {
         XCTAssertTrue(replay.perCaseServerSyncVersion.isEmpty)
         XCTAssertTrue(replay.rebaselinePending)
         XCTAssertNil(replay.lastPullCursor)
-        XCTAssertFalse(store.hasCaseLedgerNeedingReplay())
+        XCTAssertEqual(store.knownServerCaseCount(), 0)
         XCTAssertFalse(StoreRecoveryService.rebaselineIfCasesMissing(in: empty.mainContext, syncStateStore: store))
+    }
+
+    @MainActor
+    func testFewLocalCasesWithManyMissingAlsoReplaysFromTheClinic() throws {
+        let suiteName = "WebCDLSyncChangeLedgerTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let store = WebCDLSyncStateStore(defaults: defaults, key: "WebCDLSyncState.v1.synthetic.account")
+        try store.save(makeKnownServerCasesState(ids: 501...560))
+
+        let container = try StoreRecoveryService.makeMemoryContainer()
+        container.mainContext.insert(makeLedgerCase(id: 501))
+        container.mainContext.insert(DeviceRecordLocalDeletion(recordType: "patient", stableID: UUID()))
+        try container.mainContext.save()
+
+        XCTAssertTrue(StoreRecoveryService.rebaselineIfCasesMissing(in: container.mainContext, syncStateStore: store))
+        XCTAssertTrue(store.load().perCaseServerSyncVersion.isEmpty)
+        XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<DeviceRecordLocalDeletion>()), 0)
+        XCTAssertEqual(try container.mainContext.fetchCount(FetchDescriptor<CDLCaseLog>()), 1)
+    }
+
+    func testTrackedRetryDoesNotSendBulkQueuedArchives() {
+        var state = makeKnownServerCasesState(ids: 601...(601 + WebCDLSyncChangeLedger.maxSnapshotArchivesPerPlan))
+        let queued = WebCDLSyncChangeLedger.preparePushChanges(
+            localCases: [makeLedgerCase(id: 999)],
+            state: state,
+            sourceDeviceId: "iphone-device",
+            clientId: "iphone-account",
+            localCasesAreCompleteSnapshot: false,
+            maxChanges: 100,
+            now: { makeLedgerDate(10) },
+            isSyncable: { _ in true }
+        )
+        state.changeLedger = queued.changeLedger
+        for key in state.perCaseServerSyncVersion.keys {
+            var entry = state.changeLedger[key] ?? WebCDLSyncChangeLedgerEntry(stableId: UUID(uuidString: key)!)
+            entry.pendingOperation = .archive
+            entry.lastKnownServerSyncVersion = 6
+            entry.dirtySince = makeLedgerDate(5)
+            state.changeLedger[key] = entry
+        }
+
+        let plan = WebCDLSyncChangeLedger.prepareTrackedPendingPushChanges(
+            localCasesByStableId: [:],
+            state: state,
+            sourceDeviceId: "iphone-device",
+            clientId: "iphone-account",
+            maxChanges: 100,
+            now: { makeLedgerDate(10) },
+            honorRetryBackoff: false,
+            requireRetriableFailure: false,
+            isSyncable: { _ in true }
+        )
+
+        XCTAssertFalse(plan.changes.contains { $0.operation == .archive })
     }
 }
 

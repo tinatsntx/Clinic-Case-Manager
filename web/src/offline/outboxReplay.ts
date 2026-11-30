@@ -4,7 +4,7 @@
  * Sequential replay engine for the offline case outbox.
  * Processes queued envelopes one at a time:
  *   - Success  → remove from queue, count as sent
- *   - 409 whose server record is this stable id with the same content → remove
+ *   - 409 confirming the queued create or exact update revision → remove
  *     from queue, count as already sent (an earlier replay, another tab or a
  *     create that committed after its timeout already delivered it)
  *   - Any other create 409 → remove from queue, count as conflict (user must re-enter)
@@ -16,6 +16,7 @@
  */
 
 import { ApiError, isWritesPaused, type ApiClient } from "../api/client";
+import type { SyncMetadata } from "../types";
 import type { CaseOutbox, QueuedEnvelope, QueuedUpdate } from "./caseOutbox";
 
 export interface ReplayCounts {
@@ -63,12 +64,14 @@ export function replaySummary({ sent, alreadySent, conflicts, rejectedUpdates = 
   return parts.join("; ");
 }
 
-// Both create and stale-base update conflicts list the record fields that
-// differ. An empty list on the same live case confirms the queued content.
+function updateBaseVersion(item: QueuedUpdate): number {
+  return item.reviewedBaseSyncVersion ?? item.baseSyncVersion;
+}
+
 function serverHoldsCase(error: ApiError, item: QueuedEnvelope): boolean {
   const body = error.body as {
     conflictingFields?: unknown;
-    serverRecord?: { record?: Record<string, unknown> | null; sync?: { stableId?: unknown; deletedAt?: unknown } };
+    serverRecord?: { record?: Record<string, unknown> | null; sync?: Partial<SyncMetadata> };
   } | null;
   const record = body?.serverRecord?.record;
   const server = body?.serverRecord?.sync;
@@ -77,8 +80,16 @@ function serverHoldsCase(error: ApiError, item: QueuedEnvelope): boolean {
     !Array.isArray(body?.conflictingFields) || body.conflictingFields.length !== 0) return false;
   if (item.kind !== "update") return true;
 
-  // Compare case fields, since the server assigns new sync metadata on PUT.
-  // Older envelopes can omit the nullable partial-return list.
+  // A stale PUT can have identical case fields even when a peer made the edit.
+  // Save records the session actor. The backend stamps that actor and advances the submitted base once.
+  const sync = item.envelope.sync;
+  const base = updateBaseVersion(item);
+  if (server.baseSyncVersion !== base || server.syncVersion !== base + 1 || server.conflict !== null ||
+    server.updatedAt !== sync.updatedAt || server.lastSyncedAt !== sync.lastSyncedAt ||
+    server.updateSource !== sync.updateSource || server.sourceDeviceId !== sync.sourceDeviceId ||
+    !sync.updatedByUserId || server.updatedByUserId !== sync.updatedByUserId) return false;
+
+  // Save already normalized the queued record. Older envelopes can omit the nullable partial-return list.
   const queued = { ...item.envelope.record, cdlPartialReturnRecords: item.envelope.record.cdlPartialReturnRecords ?? null };
   return Object.entries(queued).every(([field, value]) => {
     const stored = field === "cdlPartialReturnRecords" ? record[field] ?? null : record[field];
@@ -110,7 +121,7 @@ async function writeWithTimeout(
     const { envelope } = item;
     const options = { signal: controller.signal };
     if (item.kind === "update") {
-      const baseSyncVersion = item.reviewedBaseSyncVersion ?? item.baseSyncVersion;
+      const baseSyncVersion = updateBaseVersion(item);
       const write = apiClient.updateCase(item.caseId, {
         ...envelope,
         sync: { ...envelope.sync, syncVersion: baseSyncVersion, baseSyncVersion }

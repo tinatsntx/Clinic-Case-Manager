@@ -254,13 +254,23 @@ describe("caseOutbox – in-memory shim path", () => {
     expect(await peer.listUpdates()).toMatchObject([{ status: "conflicted", envelope: { record: replacement.record } }]);
   });
 
-  it.each([true, false])("reconciles only an identical pending update after reload (identical=%s)", async (identical) => {
+  it.each([
+    { identical: true, base: 1 }, { identical: true, base: 4 }, { identical: false, base: 1 }
+  ])("reconciles only an identical pending update after reload (identical=$identical, base=$base)", async ({ identical, base }) => {
     const { openOutbox } = await import("../offline/caseOutbox");
     const scope = "acknowledged-before-reload";
-    await openOutbox(scope).enqueueUpdate(syntheticEnvelope, null);
+    const payload = { ...syntheticEnvelope, sync: { ...syntheticEnvelope.sync, baseSyncVersion: 1 } };
+    const outbox = openOutbox(scope);
+    await outbox.enqueueUpdate(payload, null);
+    if (base !== payload.sync.baseSyncVersion) {
+      const [pending] = await outbox.listUpdates();
+      await outbox.changeUpdate(pending, "conflicted");
+      const [conflicted] = await outbox.listUpdates();
+      await outbox.changeUpdate(conflicted, base);
+    }
     const reopened = openOutbox(scope);
     const record = identical ? syntheticEnvelope.record : { ...syntheticEnvelope.record, product: "Different product" };
-    const serverRecord = { ...syntheticEnvelope, record, sync: { ...syntheticEnvelope.sync, syncVersion: 2 } };
+    const serverRecord = { ...payload, record, sync: { ...payload.sync, baseSyncVersion: base, syncVersion: base + 1 } };
     const updateCase = vi.fn().mockRejectedValue(new ApiError(409, {
       code: "sync_conflict", serverRecord, conflictingFields: []
     }));
@@ -272,6 +282,34 @@ describe("caseOutbox – in-memory shim path", () => {
       expect(result).toMatchObject({ alreadySent: 0, updateConflicts: 1, remaining: 1 });
       expect(await reopened.listUpdates()).toMatchObject([{ status: "conflicted", envelope: { record: syntheticEnvelope.record } }]);
     }
+  });
+
+  it.each([
+    ["updatedAt", { updatedAt: "2026-06-01T10:01:00.000Z" }],
+    ["lastSyncedAt", { lastSyncedAt: "2026-06-01T10:00:00.000Z" }],
+    ["updateSource", { updateSource: "iphone" }],
+    ["sourceDeviceId", { sourceDeviceId: "other-device" }],
+    ["updatedByUserId", { updatedByUserId: "other-operator" }],
+    ["version", { baseSyncVersion: 2, syncVersion: 3 }]
+  ] as const)("keeps the queued edit conflicted after reload when the matching case differs in %s", async (_field, difference) => {
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const scope = "peer-saved-same-product";
+    const payload = {
+      ...syntheticEnvelope,
+      record: { ...syntheticEnvelope.record, product: "Synthetic crown" },
+      sync: { ...syntheticEnvelope.sync, baseSyncVersion: 1, updatedAt: "2026-06-01T10:02:00.000Z" }
+    };
+    await openOutbox(scope).enqueueUpdate(payload, null);
+    const reopened = openOutbox(scope);
+    const serverRecord = { ...payload, sync: { ...payload.sync, syncVersion: 2, ...difference } };
+    const updateCase = vi.fn().mockRejectedValue(new ApiError(409, {
+      code: "sync_conflict", serverRecord, conflictingFields: []
+    }));
+
+    expect(await replayQueued({ updateCase } as unknown as ApiClient, reopened)).toMatchObject({
+      alreadySent: 0, updateConflicts: 1, remaining: 1
+    });
+    expect(await reopened.listUpdates()).toMatchObject([{ status: "conflicted", envelope: payload }]);
   });
 
   it.each([

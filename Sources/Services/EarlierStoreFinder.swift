@@ -127,11 +127,22 @@ enum EarlierStoreFinder {
 
     private static let scanKeys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
 
-    private static var copiesDirectory: URL {
+    nonisolated private static var copiesDirectory: URL {
         FileManager.default.temporaryDirectory.appendingPathComponent("EarlierStoreCopies", isDirectory: true)
     }
 
+    // Inspection and contact recovery can sweep their short-lived copies while a
+    // history visit in another window still owns its read-only store.
+    nonisolated fileprivate static var historyCopiesDirectory: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("EarlierHistoryCopies", isDirectory: true)
+    }
+
     static func sweepTemporaryCopies() {
+        sweepInspectionCopies()
+        try? FileManager.default.removeItem(at: historyCopiesDirectory)
+    }
+
+    private static func sweepInspectionCopies() {
         try? FileManager.default.removeItem(at: copiesDirectory)
     }
 
@@ -178,7 +189,7 @@ enum EarlierStoreFinder {
     static func find(
         home: URL, profileStatus: ProfileStatus, appGroups: [AppGroup], liveStoreURL: URL
     ) -> SearchResult {
-        sweepTemporaryCopies()
+        sweepInspectionCopies()
         let manager = FileManager.default
         let livePath = canonical(liveStoreURL).path
         var seen = Set([livePath])
@@ -281,7 +292,7 @@ enum EarlierStoreFinder {
     static func recoverContacts(
         from store: Inspection, into container: ModelContainer, liveStoreURL: URL, canRecover: () -> Bool
     ) throws -> EarlierDoctorContactRecovery.Result {
-        sweepTemporaryCopies()
+        sweepInspectionCopies()
         return try readCopy(of: store.url, excluding: liveStoreURL) { source in
             let earlier = try source.fetch(FetchDescriptor<DoctorContact>())
             guard canRecover() else { throw Failure(.recoveryUnavailable, error: RecoveryError.unavailable) }
@@ -304,6 +315,34 @@ enum EarlierStoreFinder {
     private static func readCopy<T>(
         of source: URL, excluding liveStoreURL: URL, read: (ModelContext) throws -> T
     ) throws -> T {
+        let copy = try protectedCopy(of: source, excluding: liveStoreURL, in: copiesDirectory)
+        return try withExtendedLifetime(copy) {
+            let container = try openCopy(at: copy.url, schema: StoreRecoveryService.schema, allowsSave: true)
+            let context = ModelContext(container)
+            context.autosaveEnabled = false
+            do {
+                return try read(context)
+            } catch let failure as Failure {
+                throw failure
+            } catch {
+                throw Failure(.read, error: error)
+            }
+        }
+    }
+
+    static func historyReader(for store: Inspection, live: ModelContainer, liveStoreURL: URL) -> EarlierHistoryReader {
+        EarlierHistoryReader(source: store.url, live: live, liveURL: liveStoreURL)
+    }
+
+    fileprivate final class ProtectedCopy {
+        let url: URL
+        init(url: URL) { self.url = url }
+        deinit { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    }
+
+    nonisolated fileprivate static func protectedCopy(
+        of source: URL, excluding liveStoreURL: URL, in parentDirectory: URL
+    ) throws -> ProtectedCopy {
         let members: [Member]
         do {
             guard canonical(source).path == source.path, source.path != canonical(liveStoreURL).path else {
@@ -314,7 +353,7 @@ enum EarlierStoreFinder {
             throw Failure(.source, error: error)
         }
         let manager = FileManager.default
-        var parent = copiesDirectory
+        var parent = parentDirectory
         let directory = parent.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let protection: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.complete]
         do {
@@ -329,8 +368,7 @@ enum EarlierStoreFinder {
         } catch {
             throw Failure(.copy, error: error)
         }
-        defer { try? manager.removeItem(at: directory) }
-
+        let copy = ProtectedCopy(url: directory.appendingPathComponent(source.lastPathComponent))
         do {
             for member in members {
                 let destination = directory.appendingPathComponent(member.url.lastPathComponent)
@@ -342,10 +380,10 @@ enum EarlierStoreFinder {
         } catch {
             throw Failure(.copy, error: error)
         }
-        return try openCopy(at: directory.appendingPathComponent(source.lastPathComponent), read: read)
+        return copy
     }
 
-    private static func storeMembers(at source: URL) throws -> [Member] {
+    nonisolated private static func storeMembers(at source: URL) throws -> [Member] {
         try ["", "-wal", "-shm"].compactMap { suffix in
             let url = URL(fileURLWithPath: source.path + suffix)
             let metadata: [FileAttributeKey: Any]
@@ -365,32 +403,236 @@ enum EarlierStoreFinder {
         }
     }
 
-    private static func openCopy<T>(at url: URL, read: (ModelContext) throws -> T) throws -> T {
-        let schema = StoreRecoveryService.schema
-        let configuration = ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
-        let container: ModelContainer
+    nonisolated fileprivate static func openCopy(at url: URL, schema: Schema, allowsSave: Bool) throws -> ModelContainer {
+        let configuration = ModelConfiguration(schema: schema, url: url, allowsSave: allowsSave, cloudKitDatabase: .none)
         do {
-            container = try ModelContainer(for: schema, configurations: [configuration])
+            return try ModelContainer(for: schema, configurations: [configuration])
         } catch {
             throw Failure(.open, error: error)
         }
-        let context = ModelContext(container)
-        context.autosaveEnabled = false
-        do {
-            return try read(context)
-        } catch let failure as Failure {
-            throw failure
-        } catch {
-            throw Failure(.read, error: error)
-        }
     }
 
-    private static func canonical(_ url: URL) -> URL {
+    nonisolated private static func canonical(_ url: URL) -> URL {
         url.standardizedFileURL.resolvingSymlinksInPath()
     }
 
     fileprivate static func nonBlank(_ value: String?) -> Bool {
         !(value ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+// Owns one copy per visit. Only value projections leave this actor. Each read
+// creates and uses its ModelContext synchronously on the background actor.
+actor EarlierHistoryReader {
+    private let source: URL
+    private let live: ModelContainer
+    private let liveURL: URL
+    private var copy: EarlierStoreFinder.ProtectedCopy?
+    private var earlier: ModelContainer?
+    private var closed = false
+    private var patients: [UUID: EarlierHistoryPatient]?
+    private var unfinishedCount: Int?
+    static let pageSize = 40
+
+    fileprivate init(source: URL, live: ModelContainer, liveURL: URL) {
+        self.source = source
+        self.live = live
+        self.liveURL = liveURL
+    }
+
+    func close() {
+        closed = true
+        patients = nil
+        earlier = nil
+        copy = nil
+    }
+
+    private func readContext() throws -> ModelContext {
+        try Task.checkCancellation()
+        guard !closed else { throw CancellationError() }
+        if earlier == nil {
+            let newCopy = try EarlierStoreFinder.protectedCopy(
+                of: source, excluding: liveURL, in: EarlierStoreFinder.historyCopiesDirectory
+            )
+            try Task.checkCancellation()
+            earlier = try EarlierStoreFinder.openCopy(at: newCopy.url, schema: live.schema, allowsSave: false)
+            copy = newCopy
+        }
+        guard let earlier else { throw CancellationError() }
+        let context = ModelContext(earlier)
+        context.autosaveEnabled = false
+        return context
+    }
+
+    private func earlierPatients(in context: ModelContext) throws -> [UUID: EarlierHistoryPatient] {
+        if let patients { return patients }
+        var names: [UUID: EarlierHistoryPatient] = [:]
+        for patient in try context.fetch(FetchDescriptor<Patient>(), batchSize: Self.pageSize) {
+            try Task.checkCancellation()
+            names[patient.id] = EarlierHistoryPatient(name: patient.fullName, display: patient.displayLabel)
+        }
+        patients = names
+        return names
+    }
+
+    func read(_ section: EarlierHistorySection, search: String = "", offset: Int = 0) throws -> EarlierHistoryPage {
+        let context = try readContext()
+        func name(_ id: UUID?) throws -> String {
+            guard let id else { return "No patient recorded" }
+            let patients = try earlierPatients(in: context)
+            return patients[id]?.name ?? "Patient missing from earlier data"
+        }
+
+        switch section {
+        case .comparison:
+            let current = ModelContext(live)
+            current.autosaveEnabled = false
+            return EarlierHistoryPage(comparisons: try [
+                compare("Patients", id: \Patient.id, values: Self.patientValues, earlier: context, current: current),
+                compare("Tasks", id: \TaskItem.id, values: Self.taskValues, earlier: context, current: current),
+                compare("CDL cases", id: \CDLCaseLog.id, values: Self.cdlValues, earlier: context, current: current),
+                compare("Operational assets", id: \OperationalAsset.id, values: Self.assetValues, earlier: context, current: current)
+            ])
+        case .reports:
+            return try page(in: context, offset: offset, sortedBy: [
+                SortDescriptor(\DoctorDailyReportLog.reportDate, order: .reverse),
+                SortDescriptor(\.sentAt, order: .reverse), SortDescriptor(\.id)
+            ], project: EarlierHistoryRow.report)
+        case .unfinished, .lab:
+            let patients = try earlierPatients(in: context)
+            let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+            if section == .unfinished, unfinishedCount == nil {
+                var count = 0
+                for job in try context.fetch(FetchDescriptor<LabWorkLog>(), batchSize: Self.pageSize) {
+                    try Task.checkCancellation()
+                    if job.isOpen { count += 1 }
+                }
+                unfinishedCount = count
+            }
+            var result = try page(in: context, offset: offset, sortedBy: [
+                SortDescriptor(\LabWorkLog.receivedAt, order: .reverse), SortDescriptor(\.id)
+            ]) { job in
+                if section == .unfinished && !job.isOpen { return nil }
+                let patient = job.patientRecordID.flatMap { patients[$0] }
+                if section == .lab && !query.isEmpty {
+                    guard job.doctorName.localizedStandardContains(query) ||
+                        job.patientDisplayKey.localizedStandardContains(query) ||
+                        job.linkedCDLCaseNumber?.localizedStandardContains(query) == true ||
+                        patient?.matches(query) == true else { return nil }
+                }
+                return EarlierHistoryRow.lab(job, patient: patient)
+            }
+            if section == .unfinished { result.unfinishedCount = unfinishedCount }
+            return result
+        case .appointments:
+            return try page(in: context, offset: offset, sortedBy: [
+                SortDescriptor(\Appointment.startsAt, order: .reverse), SortDescriptor(\.id)
+            ]) { try EarlierHistoryRow.appointment($0, patient: name($0.patientID)) }
+        case .notes:
+            return try page(in: context, offset: offset, sortedBy: [
+                SortDescriptor(\CaseNote.createdAt, order: .reverse), SortDescriptor(\.id)
+            ]) { try EarlierHistoryRow.note($0, patient: name($0.patientID)) }
+        case .cases:
+            return try page(in: context, offset: offset, sortedBy: [
+                SortDescriptor(\CaseRecord.openedAt, order: .reverse), SortDescriptor(\.id)
+            ]) { try EarlierHistoryRow.generalCase($0, patient: name($0.patientID)) }
+        }
+    }
+
+    private func page<Model: PersistentModel>(
+        in context: ModelContext, offset: Int, sortedBy: [SortDescriptor<Model>],
+        project: (Model) throws -> EarlierHistoryRow?
+    ) throws -> EarlierHistoryPage {
+        var result = EarlierHistoryPage()
+        var descriptor = FetchDescriptor<Model>(sortBy: sortedBy)
+        let limit = Self.pageSize + 1
+        descriptor.fetchLimit = limit
+        var start = offset
+        while true {
+            try Task.checkCancellation()
+            descriptor.fetchOffset = start
+            let batch = try context.fetch(descriptor)
+            for (index, model) in batch.enumerated() {
+                guard let row = try project(model) else { continue }
+                if result.rows.count == Self.pageSize {
+                    result.nextOffset = start + index
+                    return result
+                }
+                result.rows.append(row)
+            }
+            guard batch.count == limit else { return result }
+            start += batch.count
+        }
+    }
+
+    // Both cursors are sorted by the unique stored UUID. Batching bounds the
+    // number of full records needed for exact field-by-field comparison.
+    private func compare<Model: PersistentModel>(
+        _ label: String, id: KeyPath<Model, UUID>, values: (Model) -> [AnyHashable],
+        earlier: ModelContext, current: ModelContext
+    ) throws -> EarlierHistoryComparison {
+        let descriptor = FetchDescriptor<Model>(sortBy: [SortDescriptor(id)])
+        var oldRows = try earlier.fetch(descriptor, batchSize: Self.pageSize).makeIterator()
+        var newRows = try current.fetch(descriptor, batchSize: Self.pageSize).makeIterator()
+        var old = oldRows.next()
+        var new = newRows.next()
+        var counts = EarlierHistoryComparison(id: label)
+        while old != nil || new != nil {
+            try Task.checkCancellation()
+            if let left = old, let right = new, left[keyPath: id] == right[keyPath: id] {
+                counts.shared += 1
+                if values(left) != values(right) { counts.sharedButDifferent += 1 }
+                old = oldRows.next()
+                new = newRows.next()
+            } else if let left = old, new.map({ left[keyPath: id] < $0[keyPath: id] }) ?? true {
+                counts.earlierOnly += 1
+                old = oldRows.next()
+            } else {
+                counts.currentOnly += 1
+                new = newRows.next()
+            }
+        }
+        return counts
+    }
+
+    private static func patientValues(_ row: Patient) -> [AnyHashable] {
+        [
+            row.firstName, row.lastName, row.last4, row.clinicDisplayKey, row.dateOfBirth, row.phone,
+            row.email, row.insurance, row.risk, row.createdAt, row.updatedAt
+        ]
+    }
+
+    private static func taskValues(_ row: TaskItem) -> [AnyHashable] {
+        [
+            row.patientID, row.title, row.dueDate, row.status, row.createdAt, row.updatedAt
+        ]
+    }
+
+    private static func cdlValues(_ row: CDLCaseLog) -> [AnyHashable] {
+        [
+            row.date, row.direction, row.status, row.provider, row.patientId, row.caseType,
+            row.priority, row.sentToCdlAt, row.receivedFromCdlAt, row.completedAt, row.notes,
+            row.caseKey, row.label, row.digitalCase, row.deliveryMode, row.labName, row.docCaseId,
+            row.product, row.tooth, row.shade, row.shipDate, row.estimatedArrivalAtCdl,
+            row.requestedReturnDate, row.nextWalkoverDate, row.cdlLastStatusRequestSentAt,
+            row.cdlFollowUpResponseSummary, row.cdlPromisedReturnDate, row.cdlFollowUpAfterDate,
+            row.cdlFollowUpRecordedAt, row.cdlPartialReturnRecords, row.rxInstructionsRaw,
+            row.chartingNotesRaw, row.needsReview, row.attachments, row.handoffBatchCode,
+            row.handoffDeliveredAt, row.handoffDeliveredTo, row.handoffBoxCount, row.handoffNote,
+            row.handoffProofAttachments, row.photoRecords, row.doctorNumber, row.createdAt,
+            row.updatedAt
+        ]
+    }
+
+    private static func assetValues(_ row: OperationalAsset) -> [AnyHashable] {
+        [
+            row.createdAt, row.updatedAt, row.templateKey, row.name, row.categoryKey, row.statusKey,
+            row.manufacturer, row.modelName, row.serialNumber, row.assetTag, row.location,
+            row.systemURL, row.vendorName, row.serviceContact, row.internalOwner, row.billingOwner,
+            row.backupOwner, row.installedAt, row.calibrationDueAt, row.preventiveMaintenanceDueAt,
+            row.serviceFollowUpAt, row.warrantyExpiresAt, row.licenseRenewsAt, row.recordReviewDueAt,
+            row.serviceTicketReference, row.repeatedIssueSummary, row.repeatedIssueCount, row.notes
+        ]
     }
 }
 

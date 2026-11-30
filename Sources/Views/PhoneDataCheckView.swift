@@ -117,6 +117,9 @@ struct PhoneDataCheckView: View {
                 LabeledContent("Modified", value: modifiedAt.formatted(date: .abbreviated, time: .shortened))
             }
             if let counts = store.counts {
+                NavigationLink("View earlier history") {
+                    EarlierPhoneHistoryView(store: store, liveStoreURL: liveStoreURL)
+                }
                 LabeledContent("Doctor contacts with an email", value: "\(counts.contactsWithEmail) of \(counts.doctorContacts)")
                 if counts.doctorContacts > 0 {
                     Button("Bring back doctor contacts") {

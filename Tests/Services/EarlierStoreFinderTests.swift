@@ -389,6 +389,245 @@ final class EarlierStoreFinderTests: XCTestCase {
         XCTAssertEqual(contacts.map(\.emailTo), ["same-id@example.test"])
     }
 
+
+    @MainActor
+    func testHistoryUsesOpenLabStatusAndExcludesArchivedJobs() async throws {
+        var expectedOpen = Set<UUID>()
+        var allJobs = 0
+        try await withHistoryVisit { earlier, _ in
+            for status in LabWorkStatus.allCases {
+                for archived in [false, true] {
+                    let job = LabWorkLog(
+                        doctorName: "Synthetic doctor", patientDisplayKey: "SYNTHETIC, S0001",
+                        taskTypeKeys: [], statusKey: status.rawValue, isArchived: archived
+                    )
+                    earlier.insert(job)
+                    if [.received, .inProgress, .onHold, .sentOut].contains(status) && !archived {
+                        expectedOpen.insert(job.id)
+                    }
+                    allJobs += 1
+                }
+            }
+        } check: { visit in
+            let unfinished = try await visit.page(.unfinished)
+            XCTAssertEqual(unfinished.unfinishedCount, expectedOpen.count)
+            XCTAssertEqual(Set(unfinished.rows.map(\.id)), expectedOpen)
+            let all = try await visit.page(.lab)
+            XCTAssertEqual(all.rows.count, allJobs)
+        }
+    }
+
+    @MainActor
+    func testHistoryResolvesEarlierPatientsAndSearchesAllLabPages() async throws {
+        let patientID = UUID()
+        let firstJobID = UUID()
+        let secondJobID = UUID()
+        let stamp = Date(timeIntervalSince1970: 100)
+        try await withHistoryVisit { earlier, live in
+            earlier.insert(Patient(id: patientID, firstName: "Fictional", lastName: "Earlier", last4: "0001"))
+            live.insert(Patient(id: patientID, firstName: "Fictional", lastName: "Current", last4: "0001"))
+            for index in 0..<100 {
+                earlier.insert(LabWorkLog(
+                    receivedAt: stamp.addingTimeInterval(Double(index)), doctorName: "Other doctor",
+                    patientDisplayKey: "OTHER, O0002", taskTypeKeys: []
+                ))
+            }
+            for (id, time) in [(firstJobID, 2.0), (secondJobID, 1.0)] {
+                earlier.insert(LabWorkLog(
+                    id: id, receivedAt: stamp.addingTimeInterval(-time), doctorName: "Synthetic doctor",
+                    patientDisplayKey: "HISTORIC, H0003", patientRecordID: patientID, taskTypeKeys: [],
+                    linkedCDLCaseNumber: "SYN-001"
+                ))
+            }
+            earlier.insert(Appointment(patientID: patientID, startsAt: stamp, location: "Room A", purpose: "Trial fitting"))
+            earlier.insert(CaseNote(patientID: patientID, text: "Synthetic note", createdAt: stamp))
+            earlier.insert(CaseRecord(patientID: patientID, title: "Synthetic case", status: .closed, openedAt: stamp, closedAt: stamp))
+            earlier.insert(Appointment(startsAt: stamp.addingTimeInterval(-1)))
+            earlier.insert(CaseNote(patientID: UUID(), text: "Unlinked synthetic note", createdAt: stamp.addingTimeInterval(-1)))
+        } check: { visit in
+            for query in ["synthetic doctor", "historic", "SYN-001", "Fictional Earlier"] {
+                let jobs = try await visit.page(.lab, search: query)
+                XCTAssertEqual(jobs.rows.map(\.id), [secondJobID, firstJobID])
+                XCTAssertEqual(jobs.rows.first?.title, "HISTORIC, H0003")
+            }
+            let noMatch = try await visit.page(.lab, search: "Fictional Current")
+            XCTAssertTrue(noMatch.rows.isEmpty)
+            let appointments = try await visit.page(.appointments)
+            XCTAssertEqual(appointments.rows.map(\.title), ["Fictional Earlier", "No patient recorded"])
+            XCTAssertEqual(appointments.rows.first?.fields.first { $0.label == "Location" }?.value, "Room A")
+            let notes = try await visit.page(.notes)
+            XCTAssertEqual(notes.rows.map(\.title), ["Fictional Earlier", "Patient missing from earlier data"])
+            XCTAssertEqual(notes.rows.first?.fields.first { $0.label == "Note" }?.value, "Synthetic note")
+            let cases = try await visit.page(.cases)
+            XCTAssertEqual(cases.rows.first?.title, "Synthetic case")
+            XCTAssertEqual(cases.rows.first?.fields.first { $0.label == "Patient" }?.value, "Fictional Earlier")
+            XCTAssertEqual(cases.rows.first?.fields.first { $0.label == "Status" }?.value, "closed")
+        }
+    }
+
+    @MainActor
+    func testHistoryCountsAllFourUUIDIntersectionsAndComparesStoredFields() async throws {
+        let stamp = Date(timeIntervalSince1970: 100)
+        let same = UUID(), changed = UUID()
+        try await withHistoryVisit { earlier, live in
+            for (context, isEarlier) in [(earlier, true), (live, false)] {
+                for id in [UUID(), same, changed] {
+                    let different = id == changed && !isEarlier
+                    context.insert(Patient(
+                        id: id, firstName: "Synthetic", lastName: "Patient", phone: different ? "555-0101" : nil,
+                        createdAt: stamp, updatedAt: stamp
+                    ))
+                    context.insert(TaskItem(id: id, title: "Synthetic task", dueDate: different ? stamp : nil, createdAt: stamp, updatedAt: stamp))
+                    context.insert(CDLCaseLog(
+                        id: id, date: stamp, direction: "Outgoing", status: "at-CDL", provider: "Synthetic",
+                        patientId: "SYNTHETIC, S0001", caseType: "Crown", photoRecords: different ? ["synthetic-photo"] : nil,
+                        createdAt: stamp, updatedAt: stamp
+                    ))
+                    context.insert(OperationalAsset(
+                        id: id, createdAt: stamp, updatedAt: stamp, name: "Synthetic asset", category: .other,
+                        repeatedIssueCount: different ? 1 : 0
+                    ))
+                }
+            }
+        } check: { visit in
+            let comparison = try await visit.page(.comparison)
+            XCTAssertTrue(comparison.rows.isEmpty)
+            XCTAssertEqual(comparison.comparisons, ["Patients", "Tasks", "CDL cases", "Operational assets"].map {
+                EarlierHistoryComparison(id: $0, earlierOnly: 1, currentOnly: 1, shared: 2, sharedButDifferent: 1)
+            })
+        }
+    }
+
+    @MainActor
+    func testHistoryPages1566ReportsWithTiedDatesAndReturnsOnlyRecipientCounts() async throws {
+        let stamp = Date(timeIntervalSince1970: 100)
+        let doctorID = UUID()
+        var expected: [(id: UUID, day: Int)] = []
+        try await withHistoryVisit { earlier, live in
+            for index in 0..<1566 {
+                let day = index / 43
+                let reportDate = stamp.addingTimeInterval(Double(day) * 86400)
+                let row = DoctorDailyReportLog(
+                    doctorID: doctorID, doctorName: "Synthetic doctor", reportDate: reportDate, sentAt: reportDate,
+                    sentTo: "a@example.test, ; B@example.test; a@example.test", status: "failed",
+                    errorMessage: "Rejected a@example.test"
+                )
+                expected.append((row.id, day))
+                earlier.insert(row)
+            }
+            live.insert(DoctorDailyReportLog(
+                doctorID: doctorID, doctorName: "Synthetic doctor", reportDate: stamp, sentTo: "", status: "sent"
+            ))
+        } check: { visit in
+            var ids: [UUID] = []
+            var offset = 0
+            repeat {
+                let page = try await visit.page(.reports, offset: offset)
+                XCTAssertLessThanOrEqual(page.rows.count, EarlierHistoryReader.pageSize)
+                let row = try XCTUnwrap(page.rows.first)
+                XCTAssertEqual(row.fields.first { $0.label == "Recipients" }?.value, "2")
+                XCTAssertEqual(row.fields.first { $0.label == "Error" }?.value, "Rejected [address hidden]")
+                XCTAssertFalse(row.fields.contains { $0.value.contains("@") })
+                ids.append(contentsOf: page.rows.map(\.id))
+                guard let next = page.nextOffset else { break }
+                XCTAssertEqual(next, offset + EarlierHistoryReader.pageSize)
+                guard next > offset else { return XCTFail("Paging did not advance") }
+                offset = next
+            } while ids.count <= expected.count
+            let sorted = expected.sorted { $0.day == $1.day ? $0.id < $1.id : $0.day > $1.day }
+            XCTAssertEqual(ids, sorted.map { $0.id })
+        }
+    }
+
+    @MainActor
+    private struct HistoryVisit {
+        let store: EarlierStoreFinder.Inspection
+        let live: ModelContainer
+        let liveURL: URL
+        let model: EarlierPhoneHistoryModel
+
+        func page(_ section: EarlierHistorySection, search: String = "", offset: Int = 0) async throws -> EarlierHistoryPage {
+            await model.load(
+                EarlierHistoryRequest(section: section, search: search, offset: offset),
+                store: store, live: live, liveStoreURL: liveURL
+            )
+            XCTAssertNil(model.errorMessage)
+            return try XCTUnwrap(model.page)
+        }
+    }
+
+    @MainActor
+    private func withHistoryVisit(
+        seed: (ModelContext, ModelContext) throws -> Void,
+        check: (HistoryVisit) async throws -> Void
+    ) async throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let documents = root.appendingPathComponent("Documents", isDirectory: true)
+        try manager.createDirectory(at: documents, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        let sourceURL = documents.appendingPathComponent("synthetic.store")
+        let liveURL = documents.appendingPathComponent("current.store")
+        let source = try makeStore(at: sourceURL, schema: StoreRecoveryService.schema)
+        let live = try makeStore(at: liveURL, schema: StoreRecoveryService.schema)
+        try seed(source.mainContext, live.mainContext)
+        try source.mainContext.save()
+        try live.mainContext.save()
+        let sourceBefore = try snapshotStoreMembers(at: sourceURL)
+        let countsBefore = try EarlierStoreFinder.countRecords(in: ModelContext(live)).models
+
+        let stores = EarlierStoreFinder.find(home: root, profileStatus: .noGroups, appGroups: [], liveStoreURL: liveURL).stores
+        XCTAssertEqual(stores.count, 1)
+        let visit = HistoryVisit(store: try XCTUnwrap(stores.first), live: live, liveURL: liveURL, model: EarlierPhoneHistoryModel())
+        let copies = manager.temporaryDirectory.appendingPathComponent("EarlierHistoryCopies", isDirectory: true)
+        func copyNames() throws -> Set<String> {
+            guard manager.fileExists(atPath: copies.path) else { return [] }
+            return Set(try manager.contentsOfDirectory(atPath: copies.path))
+        }
+        let originalCopies = try copyNames()
+        do {
+            _ = try await visit.page(.unfinished)
+            let opened = try copyNames()
+            XCTAssertEqual(opened.subtracting(originalCopies).count, 1)
+            let directory = try XCTUnwrap(opened.subtracting(originalCopies).first)
+            let copiedURL = copies.appendingPathComponent(directory).appendingPathComponent(sourceURL.lastPathComponent)
+            let copyBefore = try snapshotStoreMembers(at: copiedURL)
+            XCTAssertEqual(try copies.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+            // A concurrent Check phone data scan must leave this visit's copy in place.
+            _ = EarlierStoreFinder.find(home: root, profileStatus: .noGroups, appGroups: [], liveStoreURL: liveURL)
+            try await check(visit)
+            XCTAssertEqual(try copyNames(), opened)
+            let copyAfter = try snapshotStoreMembers(at: copiedURL)
+            for suffix in ["", "-wal"] {
+                XCTAssertEqual(copyBefore[suffix]?.bytes, sourceBefore[suffix]?.bytes)
+                XCTAssertEqual(copyAfter[suffix], copyBefore[suffix])
+            }
+        } catch {
+            await visit.model.endVisit()?.value
+            throw error
+        }
+        await visit.model.endVisit()?.value
+        XCTAssertNil(visit.model.page)
+        XCTAssertEqual(try copyNames(), originalCopies)
+        XCTAssertEqual(try snapshotStoreMembers(at: sourceURL), sourceBefore)
+        let countsAfter = try EarlierStoreFinder.countRecords(in: ModelContext(live)).models
+        XCTAssertEqual(countsAfter.count, StoreRecoveryService.modelTypes.count)
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: countsBefore.map { ($0.id, $0.count) }),
+                       Dictionary(uniqueKeysWithValues: countsAfter.map { ($0.id, $0.count) }))
+        withExtendedLifetime((source, live)) {}
+    }
+
+    @MainActor
+    func testLaunchSweepClearsAnInterruptedHistoryVisit() throws {
+        let manager = FileManager.default
+        let abandoned = manager.temporaryDirectory.appendingPathComponent("EarlierHistoryCopies", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try manager.createDirectory(at: abandoned, withIntermediateDirectories: true)
+        try Data("synthetic".utf8).write(to: abandoned.appendingPathComponent("synthetic.store"))
+        EarlierStoreFinder.sweepTemporaryCopies()
+        XCTAssertFalse(manager.fileExists(atPath: abandoned.path))
+    }
+
     @MainActor
     private func makeStore(at url: URL, schema: Schema) throws -> ModelContainer {
         try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)])

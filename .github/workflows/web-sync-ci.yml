@@ -151,7 +151,8 @@ jobs:
       - name: Run clinic PostgreSQL live suites
         env:
           CLINIC_POSTGRES_TEST_DATABASE_URL: ${{ env.CLINIC_DATABASE_URL }}
-        run: npx vitest run tests/*Postgres.live.test.ts
+        # Serial: concurrent suites can hold back the cluster-wide snapshot that feed assertions read.
+        run: npx vitest run --no-file-parallelism tests/*Postgres.live.test.ts
 
       - name: Prove clinic sync across a long PostgreSQL transaction
         shell: bash

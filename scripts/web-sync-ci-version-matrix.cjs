@@ -343,9 +343,32 @@ function withPhoneWritesPaused(build) {
   } };
 }
 
+const backup = "/v1/imports/iphone-backup";
+const session = `${backup}/sessions/${FIXTURE.caseId}`;
+
+async function checkPausedSessions(call) {
+  for (const [method, path] of [
+    ["POST", `${backup}/sessions`], ["GET", session], ["POST", `${session}/cancel`],
+    ["POST", `${session}/dry-run-upload`], ["POST", `${session}/commit-upload`]
+  ]) {
+    const label = `SESSION_PAUSED ${method} ${path.replace(FIXTURE.caseId, ":id")}`;
+    const refused = await call(method, path, 404, label, method === "POST" ? {} : undefined);
+    check(refused?.error === "not_found", label);
+  }
+}
+
+async function checkIndependentSessionGate(build) {
+  const env = { ...build.env, IPHONE_BACKUP_IMPORT_ENABLED: "true", IPHONE_IMPORT_SESSION_ENABLED: "false" };
+  await withApi({ ...build, env }, async call => {
+    const dryRun = await call("POST", `${backup}/dry-run`, 200, "BACKUP_IMPORT_ENABLED",
+      { schemaVersion: 1, cdlCases: [] });
+    check(dryRun?.source === "iphone_backup" && dryRun.recordsFound === 0 && dryRun.committed === false,
+      "BACKUP_IMPORT_ENABLED");
+    await checkPausedSessions(call);
+  });
+}
+
 async function checkPausedPhoneWrites(call, checkpoint) {
-  const backup = "/v1/imports/iphone-backup";
-  const session = `${backup}/sessions/${FIXTURE.caseId}`;
   const archive = {
     clientId: FIXTURE.clientId,
     changes: [{ stableId: FIXTURE.caseId, operation: "archive", baseSyncVersion: checkpoint.version,
@@ -358,8 +381,7 @@ async function checkPausedPhoneWrites(call, checkpoint) {
     ["POST", "/v1/sync/operational-assets/push"], ["POST", "/v1/sync/doctor-contacts/push"],
     ["POST", "/v1/sync/pending-reviews/push"], ["POST", "/v1/sync/pending-reviews/resolution-requests"],
     ["POST", "/v1/sync/pending-reviews/resolution-requests/acknowledge"],
-    ["POST", `${backup}/dry-run`], ["POST", `${backup}/commit`], ["POST", `${backup}/sessions`],
-    ["POST", `${session}/cancel`], ["POST", `${session}/dry-run-upload`], ["POST", `${session}/commit-upload`],
+    ["POST", `${backup}/dry-run`], ["POST", `${backup}/commit`],
     ["POST", "/v1/improvement/events/batch"], ["POST", "/v1/sync/lab-work-logs/push"],
     ["POST", "/v1/imports/lab-work-logs/sessions"]
   ]) {
@@ -367,6 +389,7 @@ async function checkPausedPhoneWrites(call, checkpoint) {
     const refused = await call(method, path, 404, label, body ?? {});
     check(refused?.error === "not_found", label);
   }
+  await checkPausedSessions(call);
   const preserved = await call("GET", CASE_ROUTE, 200, "ROLLBACK_PAUSED_CASE");
   check(preserved?.sync?.deletedAt === null && preserved.sync.syncVersion === checkpoint.version,
     "ROLLBACK_PAUSED_ARCHIVE_NO_WRITE");
@@ -475,6 +498,9 @@ async function run(candidate, release, pool) {
     await withApi(withPhoneWritesPaused(candidate), call => checkPausedPhoneWrites(call, checkpoint));
     const rollbackVersion = await withApi(withPhoneWritesPaused(release), call => rollbackApi(call, checkpoint));
     console.log("PASS CANDIDATE_AND_ROLLBACK_PHONE_WRITE_GATES");
+    await checkIndependentSessionGate(candidate);
+    await checkIndependentSessionGate(release);
+    console.log("PASS CANDIDATE_AND_ROLLBACK_INDEPENDENT_SESSION_GATE");
     // A separate synthetic process exercises older wire contracts with routes enabled.
     await withApi(release, async (call) => {
       await checkRollbackCursor(call, checkpoint, rollbackVersion);

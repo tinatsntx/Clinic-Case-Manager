@@ -90,9 +90,8 @@ export interface QueryablePool extends Queryable {
 
 const archiveLockTimeout = "SET LOCAL lock_timeout = '3s'";
 const archiveStatementTimeout = "SET LOCAL statement_timeout = '4s'";
-// A held batch can contain many ordinary items. Avoid paying the admission's
-// three-second lock wait for each item or for either metadata audit.
-const heldWriteLockTimeout = "SET LOCAL lock_timeout = '25ms'";
+// Keep hold and held-batch summary audits from delaying a destructive rejection.
+const heldAuditLockTimeout = "SET LOCAL lock_timeout = '25ms'";
 const pruneArchiveAdmissions = `
   DELETE FROM iphone_archive_admissions a USING (
     SELECT scope, item FROM iphone_archive_admissions
@@ -854,26 +853,6 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     this.archiveMaintenanceTimer.unref();
   }
 
-  async withBoundedPushWrite<T>(write: () => Promise<T>): Promise<T | undefined> {
-    const run = async (connection: QueryableConnection) => {
-      await connection.query(heldWriteLockTimeout);
-      await connection.query(archiveStatementTimeout);
-      return this.feedWriteConnection.run(connection, write);
-    };
-    const active = this.feedWriteConnection.getStore();
-    try {
-      if (!active) return await this.withTransaction(run);
-      // The case item already owns a transaction for its epoch check. Roll its
-      // mutation back with its required audit if either statement times out.
-      await active.query("SAVEPOINT ordinary_push_item");
-      return await run(active);
-    } catch (error) {
-      if (!archiveTimedOut(error)) throw error;
-      if (active) await active.query("ROLLBACK TO SAVEPOINT ordinary_push_item");
-      return undefined;
-    }
-  }
-
   async withAdmittedArchive<T>(actorId: string, intent: ArchiveIntent, policy: BulkArchivePolicy, write: () => Promise<T>) {
     const pinAndWrite = async (connection: QueryableConnection) => {
       // A case item shares its transaction with the feed epoch check.
@@ -1425,15 +1404,16 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     return result.rows.map(rowToLabWorkLogEnvelope);
   }
 
-  async addAuditEvent(event: AuditEvent): Promise<void> {
-    if (event.action !== "iphone_sync_archive_held" && event.action !== "iphone_sync_push") {
+  async addAuditEvent(event: AuditEvent, options?: { heldArchiveBatch: boolean }): Promise<void> {
+    const heldSummary = event.action === "iphone_sync_push" && options?.heldArchiveBatch;
+    if (event.action !== "iphone_sync_archive_held" && !heldSummary) {
       return this.insertAudit(this.pool, event);
     }
     // These two batch metadata events are independent of the per-record audit
     // that commits with the mutation. A missing summary cannot undo that commit.
     try {
       await this.withTransaction(async connection => {
-        await connection.query(heldWriteLockTimeout);
+        await connection.query(heldAuditLockTimeout);
         await connection.query(archiveStatementTimeout);
         await this.insertAudit(connection, event);
       });

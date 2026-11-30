@@ -117,10 +117,6 @@ export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContac
     return true;
   }
 
-  async withBoundedPushWrite<T>(write: () => Promise<T>) {
-    return write();
-  }
-
   async withAdmittedArchive<T>(actorId: string, intent: ArchiveIntent, policy: BulkArchivePolicy, write: () => Promise<T>) {
     const cutoff = Date.now() - policy.windowMinutes * 60_000;
     const charges = archiveCharges(actorId, [intent]);

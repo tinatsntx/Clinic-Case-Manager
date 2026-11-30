@@ -149,7 +149,7 @@ export interface CaseStore extends BulkArchiveStore, Partial<DoctorContactAuthor
   syncFeedStatus(): Promise<SyncFeedStatus>;
   /** Runs one push item's epoch check, case write and audit in a single transaction. */
   withSyncFeedItemTransaction<T>(stableId: string | null, write: () => Promise<T>): Promise<T>;
-  addAuditEvent(event: AuditEvent): Promise<void>;
+  addAuditEvent(event: AuditEvent, options?: { heldArchiveBatch: boolean }): Promise<void>;
   listAuditEvents(recordId?: string, options?: AuditEventListOptions): Promise<AuditEvent[]>;
   listAuditEventPage(recordId: string | undefined, options: AuditEventPageOptions): Promise<PositionedAuditEvent[]>;
   /**

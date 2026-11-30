@@ -73,10 +73,33 @@ describe.skipIf(!databaseUrl)("PostgreSQL archive admission and administrative r
     return { ...archive(row), operation: "upsert", baseSyncVersion: 0, case: row };
   }
 
-  it("returns HTTP holds and ordinary outcomes while an exclusive audit lock is still held", async () => {
+  // The restore lock allows the admission read but blocks audit inserts. Release
+  // it only after an ordinary insert has waited longer than the held-audit budget.
+  async function pushUnderBriefAuditLock<T>(push: () => PromiseLike<T>): Promise<T> {
+    const locker = await pool.connect();
+    try {
+      await locker.query("BEGIN");
+      await locker.query("LOCK TABLE audit_events IN SHARE ROW EXCLUSIVE MODE");
+      const unlock = vi.waitFor(async () => {
+        const waiting = await pool.query(`
+          SELECT 1 FROM pg_locks
+          WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())
+            AND relation = 'audit_events'::regclass AND mode = 'RowExclusiveLock' AND NOT granted
+            AND waitstart < clock_timestamp() - interval '100 milliseconds'`);
+        expect(waiting.rowCount).toBe(1);
+      }, { timeout: 2000, interval: 20 }).finally(() => locker.query("ROLLBACK"));
+      const [write, lock] = await Promise.allSettled([Promise.resolve().then(push), unlock]);
+      if (write.status === "rejected") throw write.reason;
+      if (lock.status === "rejected") throw lock.reason;
+      return write.value;
+    } finally {
+      locker.release();
+    }
+  }
+
+  it("returns HTTP holds and an unchanged retry while an exclusive audit lock is still held", async () => {
     const cases = await seed(6);
     const retry = newUpsert();
-    const addition = newUpsert();
     const app = buildApp({ config: testConfig({ databaseUrl: target, iphoneBidirectionalSyncEnabled: true }) });
     const post = (changes: unknown[]) => app.inject({ method: "POST", url: "/v1/sync/cdl-cases/push",
       headers: { "x-dev-user": admin.id, "x-dev-role": "admin" }, payload: { clientId: device, changes } });
@@ -88,7 +111,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL archive admission and administrative r
       await locker.query("BEGIN");
       await locker.query("LOCK TABLE audit_events IN ACCESS EXCLUSIVE MODE");
       const response = await Promise.race([
-        post([...cases.map(archive), addition, retry]),
+        post([...cases.map(archive), retry]),
         new Promise<never>((_, reject) => {
           deadline = setTimeout(() => reject(new Error("Held push exceeded its deadline")), 7000);
         })
@@ -97,11 +120,10 @@ describe.skipIf(!databaseUrl)("PostgreSQL archive admission and administrative r
       const result = response.json();
       expect(result.accepted).toMatchObject([{ stableId: retry.stableId, status: "unchanged" }]);
       expect(result.rejected.map((row: { error: string }) => row.error))
-        .toEqual([...Array(6).fill("bulk_archive_held"), "write_busy"]);
-      expect(await store.getCase(addition.stableId)).toBeNull();
+        .toEqual(Array(6).fill("bulk_archive_held"));
       expect(warn.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
         { operation: "iphone_sync_archive_held", missedAudits: 1, held: 6 },
-        { operation: "iphone_sync_push", missedAudits: 1, accepted: 1, rejected: 7, conflicts: 0 }
+        { operation: "iphone_sync_push", missedAudits: 1, accepted: 1, rejected: 6, conflicts: 0 }
       ]);
     } finally {
       clearTimeout(deadline);
@@ -110,34 +132,56 @@ describe.skipIf(!databaseUrl)("PostgreSQL archive admission and administrative r
       warn.mockRestore();
       await app.close();
     }
-    const service = new CDLCaseSyncService(store, 100, 1048576);
-    expect((await service.push({ clientId: device, changes: [addition] }, admin)).accepted)
-      .toMatchObject([{ stableId: addition.stableId, status: "inserted" }]);
-    expect(await store.listAuditEvents(addition.stableId)).toMatchObject([{ action: "create" }]);
   }, 15000);
 
-  it("returns held deletes and preserves a retryable device edit behind the restore audit lock", async () => {
-    const items = Array.from({ length: 7 }, (_, index) => {
+  it("commits a mixed batch's ordinary case edit when the brief restore lock releases", async () => {
+    const [ordinary, ...destructive] = await seed(7);
+    const changed = structuredClone(ordinary);
+    changed.record.cdlFollowUpResponseSummary = "synthetic updated summary";
+    const edit = { ...archive(ordinary), operation: "upsert", case: changed };
+    const app = buildApp({ config: testConfig({ databaseUrl: target, iphoneBidirectionalSyncEnabled: true }) });
+    try {
+      const response = await pushUnderBriefAuditLock(() => app.inject({ method: "POST", url: "/v1/sync/cdl-cases/push",
+        headers: { "x-dev-user": admin.id, "x-dev-role": "admin" },
+        payload: { clientId: device, changes: [edit, ...destructive.map(archive)] } }));
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({
+        accepted: [{ stableId: edit.stableId, status: "updated", syncVersion: 2 }], conflicts: [],
+        rejected: destructive.map(row => ({ stableId: row.sync.stableId, error: "bulk_archive_held" }))
+      });
+      expect((await store.getCase(edit.stableId))?.record.cdlFollowUpResponseSummary)
+        .toBe(changed.record.cdlFollowUpResponseSummary);
+      expect(await store.listAuditEvents(edit.stableId)).toMatchObject([{ action: "update" }]);
+      expect(await store.listCases()).toHaveLength(7);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("commits an unmarked device write in the same push as held delete markers", async () => {
+    const destructive = Array.from({ length: 6 }, () => {
       const item = structuredClone(deviceRecords.patient);
       item.sync.stableId = item.record.id = randomUUID();
-      if (index === 6) item.sync.deletedAt = null;
       return item;
     });
+    const ordinary = structuredClone(deviceRecords.patient);
+    const unmarked = { ...ordinary, sync: { ...ordinary.sync, deletedAt: null } };
     const service = new DeviceRecordPushService(store);
-    const locker = await pool.connect();
-    try {
-      await locker.query("BEGIN");
-      await locker.query("LOCK TABLE audit_events IN SHARE ROW EXCLUSIVE MODE");
-      const result = await service.push(items, admin, id => store.getPatient(id));
-      expect(result.rejected.map(row => row.error)).toEqual([...Array(6).fill("bulk_archive_held"), "write_busy"]);
-      expect(await store.listPatients(true)).toHaveLength(0);
-    } finally {
-      await locker.query("ROLLBACK");
-      locker.release();
-    }
-    const retried = await service.push([items[6]], admin, id => store.getPatient(id));
-    expect(retried.accepted).toMatchObject([{ stableId: items[6].record.id, status: "upserted" }]);
-    expect(await store.listAuditEvents(items[6].record.id)).toMatchObject([{ action: "patient_iphone_push" }]);
+    const result = await pushUnderBriefAuditLock(() =>
+      service.push([...destructive, unmarked], admin, id => store.getPatient(id)));
+    expect(result).toMatchObject({
+      upserted: 1, accepted: [{ stableId: ordinary.record.id, status: "upserted" }], conflicts: [],
+      rejected: destructive.map(item => ({ stableId: item.record.id, error: "bulk_archive_held" }))
+    });
+    expect(await store.listPatients(true)).toHaveLength(1);
+    expect(await store.listAuditEvents(ordinary.record.id)).toMatchObject([{ action: "patient_iphone_push" }]);
+  });
+
+  it("waits for an ordinary push summary when no destructive items are held", async () => {
+    const service = new CDLCaseSyncService(store, 100, 1048576);
+    const result = await pushUnderBriefAuditLock(() => service.push({ clientId: device, changes: [] }, admin));
+    expect(result).toMatchObject({ accepted: [], conflicts: [], rejected: [] });
+    expect(await store.listAuditEvents()).toMatchObject([{ action: "iphone_sync_push" }]);
   });
 
   it("commits an ordinary edit and its audit when only the hold and summary inserts fail", async () => {

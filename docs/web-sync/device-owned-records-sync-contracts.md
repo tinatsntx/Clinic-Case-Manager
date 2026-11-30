@@ -81,6 +81,7 @@ A successful batch response includes `{upserted, accepted[], conflicts[], reject
 
 - `duplicate_stable_id` rejects the second and later occurrences of the same `stableId` within the batch, regardless of the first item's outcome.
 - `unknown_base_version` rejects a nonzero base for a missing row, following the CDL push precedent in `cdlCaseSyncService.ts`. Under the integration-owner decision from the 2026-11-28 BE-04 round-2 review, reconcile by clearing the record's stored base and doing a full pull. Re-push at base 0 only if the server still has no row and there is nothing to review. Otherwise hold the record for review.
+- `bulk_archive_held` rejects a delete marker held by the archive circuit breaker. The item includes a bounded `message` for administrator review.
 
 A client must see the top-level field `"pushContract": "version-checked-v1"` on a successful list read for that record type in the same sync run before pushing that type. The list endpoints are `GET /v1/sync/patients`, `GET /v1/sync/task-items`, `GET /v1/sync/operational-assets` and `GET /v1/sync/doctor-contacts`. The marker is present when the corresponding push is version-checked, including on the case-derived patient list, which uses the same patient push route. Older servers never send this field and may upsert unconditionally. If the marker is absent or the value is unrecognized, the client must retain queued edits and must not push that type.
 
@@ -93,6 +94,8 @@ The record update and its audit event commit atomically. Audit events carry meta
 ### Bulk delete markers on phone pushes
 
 Patient, task-item and operational-asset pushes carrying a non-null `sync.deletedAt` pass through the shared [archive circuit breaker](data-contract-v1.md#iphone-bulk-archive-and-delete-hold). Under the limit, the server preserves its existing deletion state and applies the ordinary version-checked projection rules. Each marked write pins its reservation inside the transaction. An expired reservation holds that item and the batch records one hold audit with the expired count. On a hold, each marked item returns in `rejected` with `stableId`, `error: "bulk_archive_held"` and a bounded `message`. Unmarked items proceed normally. Duplicate stable IDs retain the existing per-item duplicate rejection.
+
+iPhone builds 656–673 send `sync.deletedAt: null` on device-record pushes, so they never receive `bulk_archive_held` for those records. Before a phone sends delete markers, it must ship a tolerant per-item rejection decoder that preserves the other batch outcomes (IP-14).
 
 ### Patient and task-item web PUT/DELETE status
 

@@ -519,23 +519,18 @@ export class CDLCaseSyncService {
           return { rejected: { stableId: parsed.data.stableId, operation: parsed.data.operation, ...bulkArchiveHeld } };
         }
 
-        const apply = async () => {
-          const result = await this.applyPushItem(parsed.data, input.clientId, rawChange, actor);
-          if ("conflict" in result) {
-            const conflict = result.conflict;
-            await this.store.addAuditEvent(
-              auditEvent(actor, "iphone_sync_conflict", conflict.stableId, [
-                `operation:${conflict.operation}`,
-                `reason:${conflict.reason}`,
-                ...conflict.conflictingFields.sort()
-              ])
-            );
-          }
-          return result;
-        };
-        if (!held) return apply();
-        return await this.store.withBoundedPushWrite(apply) ??
-          { rejected: { stableId: parsed.data.stableId, operation: parsed.data.operation, error: "write_busy" } };
+        const result = await this.applyPushItem(parsed.data, input.clientId, rawChange, actor);
+        if ("conflict" in result) {
+          const conflict = result.conflict;
+          await this.store.addAuditEvent(
+            auditEvent(actor, "iphone_sync_conflict", conflict.stableId, [
+              `operation:${conflict.operation}`,
+              `reason:${conflict.reason}`,
+              ...conflict.conflictingFields.sort()
+            ])
+          );
+        }
+        return result;
       });
 
       if (!held && "rejected" in outcome && outcome.rejected.error === bulkArchiveHeld.error) {
@@ -561,7 +556,8 @@ export class CDLCaseSyncService {
         accepted: accepted.length,
         conflicts: conflicts.length,
         rejected: rejected.length
-      }))
+      })),
+      { heldArchiveBatch: held }
     );
 
     return {

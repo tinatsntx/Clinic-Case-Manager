@@ -296,12 +296,25 @@ final class WebCDLSyncStateStore {
         }
     }
 
-    func rebaselineCasesAfterStoreRecovery() throws {
+    private var allAccountKeys: Set<String> {
         let prefix = "WebCDLSyncState.v1."
         let accountKeys = defaults.dictionaryRepresentation().keys.filter {
             $0.hasPrefix(prefix) && $0.split(separator: ".", omittingEmptySubsequences: false).count == 4
         }
-        for accountKey in Set(accountKeys + [key]) {
+        return Set(accountKeys + [key])
+    }
+
+    /// True when a saved account ledger expects server cases that the local database should hold,
+    /// and no replay from the beginning is already under way.
+    func hasCaseLedgerNeedingReplay() -> Bool {
+        allAccountKeys.contains { accountKey in
+            let state = WebCDLSyncStateStore(defaults: defaults, key: accountKey).load()
+            return !state.perCaseServerSyncVersion.isEmpty && !state.rebaselinePending
+        }
+    }
+
+    func rebaselineCasesAfterStoreRecovery() throws {
+        for accountKey in allAccountKeys {
             let account = WebCDLSyncStateStore(defaults: defaults, key: accountKey)
             // An old ledger can turn an absent local row into a clinic archive.
             // Replay from the beginning without old database versions or queued actions.

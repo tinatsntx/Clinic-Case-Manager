@@ -586,6 +586,27 @@ final class StoreRecoveryService {
         return (prepared.container, summary)
     }
 
+    /// Replays CDL cases from the clinic when the database opened without any cases while a
+    /// sync ledger still expects them (incident 2026-11-30: an empty phone archived 600 cases).
+    /// The replay follows the set-aside path: old ledgers and device-record baselines are dropped,
+    /// so absent local rows can never become clinic archives. Returns true when a replay was set up.
+    @discardableResult
+    static func rebaselineIfCasesMissing(
+        in context: ModelContext,
+        syncStateStore: WebCDLSyncStateStore = .currentClinicStore()
+    ) -> Bool {
+        guard let localCases = try? context.fetchCount(FetchDescriptor<CDLCaseLog>()), localCases == 0,
+              syncStateStore.hasCaseLedgerNeedingReplay() else { return false }
+        do {
+            try syncStateStore.invalidateRestoredDeviceRecordBaselines(restoredIDs: [:])
+            try syncStateStore.rebaselineCasesAfterStoreRecovery()
+            return true
+        } catch {
+            // The push ledger still refuses archives from an empty phone.
+            return false
+        }
+    }
+
     private func hasRecords<Model: PersistentModel>(of type: Model.Type, in context: ModelContext) throws -> Bool {
         try context.fetchCount(FetchDescriptor<Model>()) > 0
     }

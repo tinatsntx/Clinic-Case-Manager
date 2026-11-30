@@ -140,6 +140,7 @@ final class AppContainerBootstrap {
     #endif
 
     private static func session(for container: ModelContainer) -> Session {
+        StoreRecoveryService.rebaselineIfCasesMissing(in: container.mainContext)
         CDLPrivacyService.migrateCaseNotesIfNeeded(in: container)
         let showsSetup = FirstRunSetupGate.shouldShow(
             in: container.mainContext,

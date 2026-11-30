@@ -92,6 +92,9 @@ struct WebCDLSyncChangeLedgerPlan: Equatable {
 }
 
 enum WebCDLSyncChangeLedger {
+    /// Most archives a complete-snapshot scan may infer in one plan. Staff archive cases one at a time.
+    static let maxSnapshotArchivesPerPlan = 25
+
     static func preparePushChanges(
         localCases: [CDLCaseLog],
         state: WebCDLSyncState,
@@ -189,13 +192,17 @@ enum WebCDLSyncChangeLedger {
 
         if localCasesAreCompleteSnapshot {
             let localStableIds = Set(localCasesByStableId.keys)
-            for (stableId, baseSyncVersion) in state.perCaseServerSyncVersion.sorted(by: { $0.key < $1.key }) {
-                guard !localStableIds.contains(stableId),
-                      let uuid = UUID(uuidString: stableId),
-                      !state.pendingArchiveRestores.contains(uuid),
-                      !state.rebaselineReviewStableIds.contains(uuid) else {
-                    continue
-                }
+            let archiveCandidates = state.perCaseServerSyncVersion.sorted(by: { $0.key < $1.key }).filter { stableId, _ in
+                guard !localStableIds.contains(stableId), let uuid = UUID(uuidString: stableId) else { return false }
+                return !state.pendingArchiveRestores.contains(uuid) && !state.rebaselineReviewStableIds.contains(uuid)
+            }
+            // Incident 2026-11-30: a phone that opened with an empty database archived 600 clinic
+            // cases. Missing rows on an empty phone, or many missing at once, mean the local store
+            // was lost or replaced, not that staff archived those cases. Send no archives then.
+            let blocksBulkArchive = archiveCandidates.count > maxSnapshotArchivesPerPlan ||
+                (localCases.isEmpty && archiveCandidates.count > 1)
+            for (stableId, baseSyncVersion) in blocksBulkArchive ? [] : archiveCandidates {
+                guard let uuid = UUID(uuidString: stableId) else { continue }
                 var entry = ledger[stableId] ?? WebCDLSyncChangeLedgerEntry(stableId: uuid)
                 if entry.conflictState == .conflicted || entry.conflictState == .rejected {
                     ledger[stableId] = entry

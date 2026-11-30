@@ -868,6 +868,103 @@ final class WebCDLSyncChangeLedgerTests: XCTestCase {
 
         XCTAssertNil(state.changeLedger[key])
     }
+
+    // Incident 2026-11-30: an iPhone that opened with an empty database archived 600 clinic cases.
+    func testEmptyCompleteSnapshotDoesNotArchiveServerCases() {
+        let state = makeKnownServerCasesState(ids: 101...103)
+
+        let plan = WebCDLSyncChangeLedger.preparePushChanges(
+            localCases: [],
+            state: state,
+            sourceDeviceId: "iphone-device",
+            clientId: "iphone-account",
+            localCasesAreCompleteSnapshot: true,
+            maxChanges: 100,
+            now: { makeLedgerDate(10) },
+            isSyncable: { _ in true }
+        )
+
+        XCTAssertTrue(plan.changes.isEmpty)
+        XCTAssertFalse(plan.changeLedger.values.contains { $0.pendingOperation == .archive })
+    }
+
+    func testBulkMissingCasesAreNotArchivedFromCompleteSnapshot() {
+        let limit = WebCDLSyncChangeLedger.maxSnapshotArchivesPerPlan
+        let state = makeKnownServerCasesState(ids: 201...(201 + limit))
+
+        let plan = WebCDLSyncChangeLedger.preparePushChanges(
+            localCases: [makeLedgerCase(id: 999)],
+            state: state,
+            sourceDeviceId: "iphone-device",
+            clientId: "iphone-account",
+            localCasesAreCompleteSnapshot: true,
+            maxChanges: 100,
+            now: { makeLedgerDate(10) },
+            isSyncable: { _ in true }
+        )
+
+        XCTAssertFalse(plan.changes.contains { $0.operation == .archive })
+        XCTAssertFalse(plan.changeLedger.values.contains { $0.pendingOperation == .archive })
+    }
+
+    func testFewMissingCasesStillArchiveFromCompleteSnapshot() {
+        let state = makeKnownServerCasesState(ids: 301...302)
+
+        let plan = WebCDLSyncChangeLedger.preparePushChanges(
+            localCases: [makeLedgerCase(id: 999)],
+            state: state,
+            sourceDeviceId: "iphone-device",
+            clientId: "iphone-account",
+            localCasesAreCompleteSnapshot: true,
+            maxChanges: 100,
+            now: { makeLedgerDate(10) },
+            isSyncable: { _ in true }
+        )
+
+        XCTAssertEqual(plan.changes.filter { $0.operation == .archive }.count, 2)
+    }
+
+    @MainActor
+    func testEmptyDatabaseWithCaseLedgerReplaysFromTheClinic() throws {
+        let suiteName = "WebCDLSyncChangeLedgerTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let store = WebCDLSyncStateStore(defaults: defaults, key: "WebCDLSyncState.v1.synthetic.account")
+        try store.save(makeKnownServerCasesState(ids: 401...403))
+        XCTAssertTrue(store.hasCaseLedgerNeedingReplay())
+
+        let populated = try StoreRecoveryService.makeMemoryContainer()
+        populated.mainContext.insert(makeLedgerCase(id: 401))
+        try populated.mainContext.save()
+        XCTAssertFalse(StoreRecoveryService.rebaselineIfCasesMissing(in: populated.mainContext, syncStateStore: store))
+        XCTAssertEqual(store.load().perCaseServerSyncVersion.count, 3)
+
+        let empty = try StoreRecoveryService.makeMemoryContainer()
+        XCTAssertTrue(StoreRecoveryService.rebaselineIfCasesMissing(in: empty.mainContext, syncStateStore: store))
+        let replay = store.load()
+        XCTAssertTrue(replay.perCaseServerSyncVersion.isEmpty)
+        XCTAssertTrue(replay.rebaselinePending)
+        XCTAssertNil(replay.lastPullCursor)
+        XCTAssertFalse(store.hasCaseLedgerNeedingReplay())
+        XCTAssertFalse(StoreRecoveryService.rebaselineIfCasesMissing(in: empty.mainContext, syncStateStore: store))
+    }
+}
+
+private func makeKnownServerCasesState(ids: ClosedRange<Int>) -> WebCDLSyncState {
+    var versions: [String: Int] = [:]
+    var syncedAt: [String: Date] = [:]
+    for id in ids {
+        let key = "00000000-0000-0000-0000-\(String(format: "%012d", id))"
+        versions[key] = 6
+        syncedAt[key] = makeLedgerDate(4)
+    }
+    return WebCDLSyncState(
+        lastPullCursor: "synthetic-cursor",
+        lastSuccessfulSyncAt: makeLedgerDate(4),
+        lastSyncSummary: nil,
+        perCaseServerSyncVersion: versions,
+        perCaseLastSyncedAt: syncedAt
+    )
 }
 
 private func makeLedgerCase(id: Int) -> CDLCaseLog {

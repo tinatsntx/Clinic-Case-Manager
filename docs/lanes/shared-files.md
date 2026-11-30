@@ -72,7 +72,7 @@ The integration owner records each shared-file claim here before a lane edits it
 
 | `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: Codex (gpt-6.2-astra), WEB-18 outbox replay and session follow-ups | 2026-11-30T19:11:29Z | 2026-11-30T19:29:58Z (completed locally in 0efb4b2d) |
 
-| `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: Codex (gpt-6.2-astra), WEB-18 round-1 fixes | 2026-11-30T19:42:01Z | Active |
+| `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: Codex (gpt-6.2-astra), WEB-18 round-1 fixes | 2026-11-30T19:42:01Z | 2026-11-30T20:03:34Z (released after local 50bd5eef) |
 
 ## Migration numbers
 

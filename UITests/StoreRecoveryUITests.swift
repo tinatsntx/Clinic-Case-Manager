@@ -89,7 +89,9 @@ final class StoreRecoveryUITests: XCTestCase {
         cleanup.tap()
         let confirm = app.alerts["Delete completed sets?"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
-        XCTAssertTrue(confirm.staticTexts["Permanently delete 1 restored and 0 abandoned sets? 0 sets will be kept. Sets that protect photos or have an unverified photo folder are kept."].exists)
+        // XCUITest rejects string identifiers longer than 128 characters; match the label instead.
+        let message = "Permanently delete 1 restored and 0 abandoned sets? 0 sets will be kept. Sets that protect photos or have an unverified photo folder are kept."
+        XCTAssertTrue(confirm.staticTexts.matching(NSPredicate(format: "label == %@", message)).firstMatch.exists)
         confirm.buttons["Cancel"].tap()
         XCTAssertTrue(cleanup.isHittable)
         cleanup.tap()

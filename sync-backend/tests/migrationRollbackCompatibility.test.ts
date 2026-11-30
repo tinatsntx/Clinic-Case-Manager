@@ -62,7 +62,9 @@ const reviewedExceptions = new Map<string, string>([
   ["051_doctor_contact_authority.sql", "b7496163f4ebf7f5e25a34dfb2717913afb18f385c38365c61a1982053dcb596"],
   // 052 adds a relation with an optional contact FK and expands the audit CHECK.
   // Earlier binaries retain all audit actions and can still edit or delete contacts.
-  ["052_clinic_staff_links.sql", "03cfd571d12cfeb8b934910c17b4516c0a7482f8b5d05a9e57ec0bdfbb4b3f06"]
+  ["052_clinic_staff_links.sql", "03cfd571d12cfeb8b934910c17b4516c0a7482f8b5d05a9e57ec0bdfbb4b3f06"],
+  // 053 adds private admission accounting and retains all prior audit actions.
+  ["053_iphone_archive_admissions.sql", "39bfa138fc334f0d48be95e3c2b37db13dc627460220c80719966ec6c8cbea86"]
 ]);
 
 const name = String.raw`(?:[\p{L}_][\p{L}\p{N}_$]*|<identifier>)`;

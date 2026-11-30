@@ -1,3 +1,5 @@
+import type { BulkArchivePolicy } from "../config";
+import { archiveAllowance, archiveCharges, archiveHoldAudit, chargesForArchiveAudit, exceedsAllowance, type ArchiveIntent } from "./bulkArchive";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createPostgresPool } from "./pool";
 import type {
@@ -708,6 +710,17 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     });
   }
 
+  async restoreIfEligible<T>(stableId: string, restore: (connection: Queryable) => Promise<T>): Promise<T> {
+    return this.withTransaction(async connection => {
+      // Fence audit-only activity too. Bound contention to this one case. NOWAIT
+      // avoids a lock cycle with a writer that already holds the case row.
+      await connection.query("SET LOCAL lock_timeout = '2s'");
+      await connection.query("LOCK TABLE audit_events IN SHARE ROW EXCLUSIVE MODE");
+      await connection.query("SELECT stable_id FROM cdl_cases WHERE stable_id = $1 FOR UPDATE NOWAIT", [stableId]);
+      return this.feedWriteConnection.run(connection, () => restore(connection));
+    });
+  }
+
   private async withTransaction<T>(write: (connection: QueryableConnection) => Promise<T>): Promise<T> {
     if (!this.connectionPool.connect) throw new Error("Write requires a transactional pool.");
     const connection = await this.connectionPool.connect();
@@ -727,6 +740,67 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     } finally {
       connection.release(destroy);
     }
+  }
+
+  async admitArchiveBatch(actor: Pick<Actor, "id" | "role">, intents: ArchiveIntent[], policy: BulkArchivePolicy) {
+    const charges = archiveCharges(actor.id, intents);
+    const scopes = [...new Set(charges.map(row => row.scope))];
+    return this.withTransaction(async connection => {
+      // This short lock covers only the admission decision. All workers see previously
+      // committed admissions before counting, without holding a connection for the push.
+      await connection.query("LOCK TABLE iphone_archive_admissions IN SHARE ROW EXCLUSIVE MODE");
+      await connection.query("DELETE FROM iphone_archive_admissions WHERE admitted_at <= statement_timestamp() - interval '1 day'");
+      const recent = await connection.query(
+        `SELECT scope, item FROM iphone_archive_admissions WHERE scope = ANY($1::text[])
+         AND admitted_at > statement_timestamp() - $2 * interval '1 minute'`, [scopes, policy.windowMinutes]
+      );
+      const deviceTags = [...new Set(intents.flatMap(intent => intent.deviceId ? ["clientId:" + intent.deviceId] : []))];
+      const audits = await connection.query(
+        `SELECT id, actor_id, record_id, changed_fields FROM audit_events
+         WHERE action = 'iphone_sync_archive' AND timestamp > statement_timestamp() - $1 * interval '1 minute'
+         AND (actor_id = $2 OR changed_fields && $3::text[])`, [policy.windowMinutes, actor.id, deviceTags]
+      );
+      const charged = recent.rows.map(row => ({ scope: String(row.scope), item: String(row.item) }));
+      for (const row of audits.rows) {
+        charged.push(...chargesForArchiveAudit(String(row.id), String(row.actor_id), String(row.record_id), row.changed_fields as string[]));
+      }
+      const active = await connection.query("SELECT count(*) FROM cdl_cases WHERE deleted_at IS NULL");
+      const limit = archiveAllowance(Number(active.rows[0].count), policy);
+      if (exceedsAllowance(charged, charges, limit)) {
+        await this.insertAudit(connection, archiveHoldAudit(actor, intents.length, limit));
+        return false;
+      }
+      await connection.query(
+        `INSERT INTO iphone_archive_admissions (scope, item, admitted_at)
+         SELECT scope, item, statement_timestamp() FROM jsonb_to_recordset($1) AS r(scope text, item text)
+         ON CONFLICT (scope, item) DO UPDATE SET admitted_at = EXCLUDED.admitted_at`, [JSON.stringify(charges)]
+      );
+      return true;
+    });
+  }
+
+  async withAdmittedArchive<T>(actorId: string, intent: ArchiveIntent, policy: BulkArchivePolicy, write: () => Promise<T>) {
+    const connection = this.feedWriteConnection.getStore();
+    if (!connection) throw new Error("Archive admission requires a feed item transaction.");
+    const charges = archiveCharges(actorId, [intent]);
+    const scopes = charges.map(row => row.scope);
+    const item = charges[0].item;
+    // Another worker cannot admit a new batch while this write is pending. Other
+    // admitted items can still write concurrently. Check expiry after acquiring the lock.
+    await connection.query("LOCK TABLE iphone_archive_admissions IN ROW EXCLUSIVE MODE");
+    const reserved = await connection.query(
+      `SELECT scope FROM iphone_archive_admissions WHERE scope = ANY($1::text[]) AND item = $2
+       AND admitted_at > statement_timestamp() - $3 * interval '1 minute'`, [scopes, item, policy.windowMinutes]
+    );
+    if (reserved.rows.length !== scopes.length) return undefined;
+    const result = await write();
+    // A slow or blocked mutation keeps its slot through completion, including across
+    // window boundaries. The refresh commits with the case and archive audit.
+    await connection.query(
+      "UPDATE iphone_archive_admissions SET admitted_at = clock_timestamp() WHERE scope = ANY($1::text[]) AND item = $2",
+      [scopes, item]
+    );
+    return result;
   }
 
   async readSyncFeedEpoch(): Promise<SyncFeedEpoch> {

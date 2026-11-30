@@ -225,6 +225,7 @@ function noopDeviceRecordStore(): DoctorContactStore & PendingReviewStore & Pati
   return {
     getDoctorContact: async () => null,
     getOperationalAsset: async () => null,
+    admitArchiveBatch: async () => { throw new Error("Archive admission store unavailable."); },
     applyDeviceRecordPushWrite: async () => ({ status: "unknown_base_version" }),
     setDeviceRecordConflict: async () => false,
     upsertDoctorContact: async (e) => e,
@@ -430,7 +431,9 @@ export function buildApp({
     config.iphoneBidirectionalSyncMaxBatch,
     config.iphoneBidirectionalSyncMaxBytes,
     config.syncPullSettleMs,
-    config.syncFenceLagWarnMs
+    config.syncFenceLagWarnMs,
+    undefined,
+    config.bulkArchivePolicy
   );
   const importService = new IPhoneBackupImportService(caseStore, config.iphoneBackupImportMaxBytes);
   const importSessionService = new IPhoneImportSessionService(

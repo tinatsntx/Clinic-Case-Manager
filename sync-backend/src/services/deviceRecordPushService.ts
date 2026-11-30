@@ -1,8 +1,10 @@
+import { defaultBulkArchivePolicy } from "../config";
+import { bulkArchiveHeld } from "../db/bulkArchive";
 import { deviceRecordFieldValue, deviceRecordProjection } from "../db/deviceRecordPush";
 import type { DeviceRecordEnvelope, DeviceRecordPushStore } from "../db/types";
 import type { Actor } from "../types";
 
-export type DeviceRecordPushWriter = Pick<DeviceRecordPushStore, "applyDeviceRecordPushWrite" | "setDeviceRecordConflict">;
+export type DeviceRecordPushWriter = Pick<DeviceRecordPushStore, "applyDeviceRecordPushWrite" | "setDeviceRecordConflict" | "admitArchiveBatch">;
 type PushActor = Pick<Actor, "id" | "role">;
 
 interface AcceptedItem {
@@ -21,7 +23,8 @@ interface ConflictedItem {
 
 interface RejectedItem {
   stableId: string;
-  error: "duplicate_stable_id" | "unknown_base_version";
+  error: "duplicate_stable_id" | "unknown_base_version" | typeof bulkArchiveHeld.error;
+  message?: string;
 }
 
 interface PushResponse {
@@ -32,7 +35,7 @@ interface PushResponse {
 }
 
 export class DeviceRecordPushService {
-  constructor(private readonly store: DeviceRecordPushWriter) {}
+  constructor(private readonly store: DeviceRecordPushWriter, private readonly bulkArchivePolicy = defaultBulkArchivePolicy) {}
 
   async push<T extends DeviceRecordEnvelope>(
     items: readonly T[],
@@ -41,6 +44,17 @@ export class DeviceRecordPushService {
   ): Promise<PushResponse> {
     const response: PushResponse = { upserted: 0, accepted: [], conflicts: [], rejected: [] };
     const seen = new Set<string>();
+    const deleteMarkers = new Set<T>();
+    for (const item of items) {
+      const key = item.sync.stableId.toLowerCase();
+      if (!seen.has(key) && item.recordType !== "doctorContact" && item.sync.deletedAt !== null) deleteMarkers.add(item);
+      seen.add(key);
+    }
+    const intents = Array.from(deleteMarkers, ({ recordType, sync }) => ({
+      recordType, stableId: sync.stableId, baseVersion: sync.baseSyncVersion ?? 0, deviceId: sync.sourceDeviceId
+    }));
+    const held = intents.length > 0 && !await this.store.admitArchiveBatch(actor, intents, this.bulkArchivePolicy);
+    seen.clear();
     for (const item of items) {
       const { stableId } = item.sync;
       const key = stableId.toLowerCase();
@@ -50,6 +64,10 @@ export class DeviceRecordPushService {
       }
       seen.add(key);
 
+      if (held && deleteMarkers.has(item)) {
+        response.rejected.push({ stableId, ...bulkArchiveHeld });
+        continue;
+      }
       const outcome = await this.applyItem(item, actor, readCurrent);
       if ("accepted" in outcome) {
         response.accepted.push(outcome.accepted);

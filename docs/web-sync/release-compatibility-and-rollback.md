@@ -41,7 +41,7 @@ The minimum supported build contains IP-02 cursor recovery and the admin-only de
 
 Migrations are expand-only. Application rollback leaves the upgraded schema, migration ledger and stored clinic data in place. API `7ce4d0bd` accepts that newer database when started with `RUN_MIGRATIONS_ON_START=false`, as shown in the matrix rollback phase. Keep this setting off and do not run the archived migration command. The [migration guard](../../sync-backend/src/db/migrate.ts#L292-L325) rejects a receipt missing from the release during strict verification. The [readiness scanner](../../sync-backend/src/db/readiness.ts#L27-L40) in the candidate can recognize a valid newer ledger as `schema_ahead` while still rejecting invalid receipts. The old API's ability to start, read and write is checked directly by the matrix.
 
-The [release ledger manifest](../../sync-backend/tests/fixtures/migration-ledger-manifest.json) contains 52 migrations.
+The [release ledger manifest](../../sync-backend/tests/fixtures/migration-ledger-manifest.json) contains 53 migrations.
 
 Before the first promotion, confirm migration 048 is applied and its BE-13 update trigger is enabled.
 
@@ -59,6 +59,9 @@ Before the first promotion, confirm migration 048 is applied and its BE-13 updat
 - `050_device_record_push_audit_actions.sql`
 - `051_doctor_contact_authority.sql`
 - `052_clinic_staff_links.sql`
+- `053_iphone_archive_admissions.sql`
+
+Migration 053 adds rolling iPhone archive admission accounting and expands the audit action check. Earlier binaries retain their existing audit actions. Follow the [bulk archive restore procedure](incident-bulk-archive-restore.md) for an affected clinic.
 
 ## Application rollback
 

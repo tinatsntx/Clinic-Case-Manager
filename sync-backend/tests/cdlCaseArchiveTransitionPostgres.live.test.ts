@@ -3,7 +3,7 @@
  *
  * Skipped unless CLINIC_POSTGRES_TEST_DATABASE_URL or CASE_ARCHIVE_TEST_DATABASE_URL is set. Point it only at a disposable database
  * that holds synthetic data: the test runs every migration, inserts synthetic CDL cases with
- * random UUIDs, and deletes those cases and their audit rows again in afterAll.
+ * random UUIDs, and clears each scenario's cases, audit rows and archive admissions after the test.
  *
  *   CASE_ARCHIVE_TEST_DATABASE_URL=<disposable synthetic database URL> \
  *     npx vitest run tests/cdlCaseArchiveTransitionPostgres.live.test.ts
@@ -21,7 +21,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { runMigrations } from "../src/db/migrate";
 import { PostgresCaseStore } from "../src/db/postgres";
 import { MemoryCaseStore } from "../src/db/memoryStore";
@@ -135,12 +135,16 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
     store = new PostgresCaseStore(databaseUrl!, pool);
   });
 
+  afterEach(async () => {
+    if (!pool || !createdIds.length) return;
+    await pool.query("DELETE FROM iphone_archive_admissions WHERE split_part(item, ':', 2) = ANY($1::text[])", [createdIds]);
+    await pool.query("DELETE FROM audit_events WHERE record_id = ANY($1::uuid[])", [createdIds]);
+    await pool.query("DELETE FROM cdl_cases WHERE stable_id = ANY($1::uuid[])", [createdIds]);
+    createdIds.length = 0;
+  });
+
   afterAll(async () => {
     if (!pool) return;
-    if (createdIds.length > 0) {
-      await pool.query("DELETE FROM audit_events WHERE record_id = ANY($1::uuid[])", [createdIds]);
-      await pool.query("DELETE FROM cdl_cases WHERE stable_id = ANY($1::uuid[])", [createdIds]);
-    }
     await pool.query("DELETE FROM audit_events WHERE record_id = $1::uuid AND actor_id = ANY($2::text[])", [
       syncMetadataRecordId,
       [liveAdminId, "synthetic-archive-access-viewer", "synthetic-archive-access-operator", "synthetic-archive-access-admin"]

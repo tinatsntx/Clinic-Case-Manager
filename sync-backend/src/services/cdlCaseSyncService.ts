@@ -1,3 +1,5 @@
+import { archiveHoldAudit, bulkArchiveHeld } from "../db/bulkArchive";
+import { defaultBulkArchivePolicy } from "../config";
 import { randomUUID } from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
 import { z } from "zod";
@@ -119,6 +121,7 @@ export interface IPhoneSyncRejectedChange {
   stableId: string | null;
   operation: string | null;
   error: string;
+  message?: string;
 }
 
 export interface IPhoneSyncUnprocessedChange {
@@ -344,7 +347,8 @@ export class CDLCaseSyncService {
     _pullSettleMs = 0, // Deprecated compatibility option; XID correctness has no settle delay.
     private readonly fenceLagWarnMs = 300_000,
     private readonly warnFenceLag: (waitMs: number) => void = waitMs =>
-      console.warn(JSON.stringify({ ...failureMetadata("cdl_sync_fence_lag"), waitMs }))
+      console.warn(JSON.stringify({ ...failureMetadata("cdl_sync_fence_lag"), waitMs })),
+    private readonly bulkArchivePolicy = defaultBulkArchivePolicy
   ) {
     this.caseService = new CDLCaseService(store);
   }
@@ -495,15 +499,33 @@ export class CDLCaseSyncService {
     const unprocessed: IPhoneSyncUnprocessedChange[] = [];
     let feedEpoch = initialEpoch.feedEpoch;
 
+    const changes = input.changes.map(raw => pushChangeBaseSchema.safeParse(raw));
+    const archives = iphoneArchiveRoles.includes(actor.role) ? changes.flatMap(parsed =>
+      parsed.success && parsed.data.operation === "archive"
+        ? [{ recordType: "case", stableId: parsed.data.stableId, baseVersion: parsed.data.baseSyncVersion, deviceId: input.clientId }]
+        : []
+    ) : [];
+    let held = archives.length > 0 && !await this.store.admitArchiveBatch(actor, archives, this.bulkArchivePolicy);
+
     for (const [index, rawChange] of input.changes.entries()) {
-      const parsed = pushChangeBaseSchema.safeParse(rawChange);
+      const parsed = changes[index];
       const outcome = await this.store.withSyncFeedItemTransaction(parsed.success ? parsed.data.stableId : null, async () => {
         const epoch = await this.store.readSyncFeedEpoch();
         const reset = this.checkPushEpoch(input, epoch);
         if (reset) return { reset, feedEpoch: epoch.feedEpoch };
         if (!parsed.success) return { rejected: { ...pushItemIdentity(rawChange), error: "invalid_change" } };
 
+        if (held && parsed.data.operation === "archive") {
+          return { rejected: { stableId: parsed.data.stableId, operation: parsed.data.operation, ...bulkArchiveHeld } };
+        }
+
         const result = await this.applyPushItem(parsed.data, input.clientId, rawChange, actor);
+        if ("rejected" in result && result.rejected.error === bulkArchiveHeld.error) {
+          // A slow batch outlived its admission. Hold the remaining archive subset once.
+          held = true;
+          const pending = changes.slice(index).filter(item => item.success && item.data.operation === "archive").length;
+          await this.store.addAuditEvent(archiveHoldAudit(actor, pending));
+        }
         if ("conflict" in result) {
           const conflict = result.conflict;
           await this.store.addAuditEvent(
@@ -652,7 +674,12 @@ export class CDLCaseSyncService {
       return { conflict: conflictFor(current, change, actor, reason) };
     }
     // Archives exactly the base version compared above; a concurrent write makes this miss.
-    const saved = await this.caseService.archiveCaseFromIPhone(change.stableId, change.baseSyncVersion, actor, clientId);
+    const saved = await this.store.withAdmittedArchive(actor.id, {
+      recordType: "case", stableId: change.stableId, baseVersion: change.baseSyncVersion, deviceId: clientId
+    }, this.bulkArchivePolicy, () => this.caseService.archiveCaseFromIPhone(change.stableId, change.baseSyncVersion, actor, clientId));
+    if (saved === undefined) {
+      return { rejected: { stableId: change.stableId, operation: change.operation, ...bulkArchiveHeld } };
+    }
     if (!saved) {
       const latest = (await this.store.getCase(change.stableId)) ?? current;
       if (latest.sync.deletedAt) {

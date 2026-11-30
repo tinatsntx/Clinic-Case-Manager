@@ -285,6 +285,20 @@ The iOS projection still excludes attachments, images, raw OCR, free-text notes,
 - iPhone hard deletes must not be mapped to backend hard deletes. The backend sync API accepts `archive` as a soft-delete/tombstone operation only.
 - Restore from backup should be represented as `updateSource: "backup-restore"` if it ever participates in sync.
 
+### iPhone bulk archive and delete hold
+
+An iPhone push checks distinct archive intents before writing records. A clinic database uses the smaller of the configured maximum and the configured percentage of its active CDL cases, rounded down, with a floor of five. The default is 25 items or 5% in a rolling ten-minute window. The exact limit is allowed. Separate counters cover the authenticated actor across devices and the reported device across actors. Patients, tasks, assets and cases share these counters. A missing device ID uses the actor counter alone.
+
+| Environment variable | Default | Accepted integers |
+|---|---:|---:|
+| `IPHONE_BULK_ARCHIVE_MAX_ITEMS` | 25 | 5–10,000 |
+| `IPHONE_BULK_ARCHIVE_PERCENT` | 5 | 1–100 |
+| `IPHONE_BULK_ARCHIVE_WINDOW_MINUTES` | 10 | 1–1,440 |
+
+Admission counts each record type, stable ID and base version once per identity. It reserves capacity before per-item writes, including for requests that subsequently conflict or fail. A retry of an admitted intent refreshes its reservation. Recently committed case archives also count. Each case mutation rechecks its reservation and keeps its slot through commit. If a batch stalls past its reservation window, the remaining archives are held for review. Database workers share the rolling window across requests and restarts.
+
+If an eligible batch would exceed either counter, all its archive or delete-marker items are held. The HTTP 200 per-item response places each held item in `rejected` with `error: "bulk_archive_held"` and a fixed `message` suitable for display. Case items keep `stableId` and `operation: "archive"`. Device-record items keep `stableId`. Other items use their ordinary outcomes. Unauthorized case archives still receive `insufficient_role`. A hold writes one `iphone_sync_archive_held` audit on the metadata record with the authenticated actor, held count and, on a threshold hold, the limit. The audit contains no case identifiers or field values. See the [admin restore runbook](incident-bulk-archive-restore.md).
+
 ### Archive And Unarchive Authorization
 
 Archive state (`sync.deletedAt`) changes only through the explicit transitions below. Each transition is checked in the backend service layer as well as at the route, so a new caller cannot bypass the role rule.

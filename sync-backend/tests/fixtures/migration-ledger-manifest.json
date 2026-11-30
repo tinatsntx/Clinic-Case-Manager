@@ -258,5 +258,10 @@
     "version": 52,
     "filename": "052_clinic_staff_links.sql",
     "checksum_sha256": "03cfd571d12cfeb8b934910c17b4516c0a7482f8b5d05a9e57ec0bdfbb4b3f06"
+  },
+  {
+    "version": 53,
+    "filename": "053_iphone_archive_admissions.sql",
+    "checksum_sha256": "39bfa138fc334f0d48be95e3c2b37db13dc627460220c80719966ec6c8cbea86"
   }
 ]

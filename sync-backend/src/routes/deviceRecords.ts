@@ -43,7 +43,8 @@ declare module "fastify" {
 }
 
 function supportsVersionCheckedPush(store: Partial<DeviceRecordPushWriter>): store is DeviceRecordPushWriter {
-  return typeof store.applyDeviceRecordPushWrite === "function" && typeof store.setDeviceRecordConflict === "function";
+  return typeof store.applyDeviceRecordPushWrite === "function" && typeof store.setDeviceRecordConflict === "function" &&
+    typeof store.admitArchiveBatch === "function";
 }
 
 function stableUuidFromText(value: string): string {
@@ -125,7 +126,7 @@ export function registerDeviceRecordRoutes(
 ): void {
   const patientService = new PatientService(store);
   const taskItemService = new TaskItemService(store);
-  const pushService = supportsVersionCheckedPush(store) ? new DeviceRecordPushService(store) : null;
+  const pushService = supportsVersionCheckedPush(store) ? new DeviceRecordPushService(store, config.bulkArchivePolicy) : null;
   const pushContract = pushService ? "version-checked-v1" : undefined;
 
   function pushErrorHandler(error: { code?: string }, request: FastifyRequest, reply: FastifyReply) {

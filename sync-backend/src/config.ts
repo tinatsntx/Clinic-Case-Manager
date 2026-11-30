@@ -19,7 +19,25 @@ export interface ImprovementAnalysisDatasetApproval {
 
 const caseProofSyntheticTesterAudience = "ccm-caseproof-synthetic-tester-api";
 
+export interface BulkArchivePolicy {
+  maxItems: number;
+  windowMinutes: number;
+  percent: number;
+}
+
+export const defaultBulkArchivePolicy: BulkArchivePolicy = { maxItems: 25, windowMinutes: 10, percent: 5 };
+
+function archiveSetting(value: string | undefined, fallback: number, min: number, max: number, name: string): number {
+  if (value === undefined) return fallback;
+  const parsed = Number(value);
+  if (!/^\d+$/u.test(value) || !Number.isSafeInteger(parsed) || parsed < min || parsed > max) {
+    throw new Error(`${name} must be an integer between ${min} and ${max}.`);
+  }
+  return parsed;
+}
+
 export interface AppConfig {
+  bulkArchivePolicy: BulkArchivePolicy;
   nodeEnv: string;
   buildCommit?: string;
   port: number;
@@ -1245,6 +1263,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     iphoneImportSessionEnabled,
     iphoneImportSessionTtlMinutes,
     iphoneImportSessionCodeBytes,
+    bulkArchivePolicy: {
+      maxItems: archiveSetting(env.IPHONE_BULK_ARCHIVE_MAX_ITEMS, defaultBulkArchivePolicy.maxItems, 5, 10000, "IPHONE_BULK_ARCHIVE_MAX_ITEMS"),
+      windowMinutes: archiveSetting(env.IPHONE_BULK_ARCHIVE_WINDOW_MINUTES, defaultBulkArchivePolicy.windowMinutes, 1, 1440, "IPHONE_BULK_ARCHIVE_WINDOW_MINUTES"),
+      percent: archiveSetting(env.IPHONE_BULK_ARCHIVE_PERCENT, defaultBulkArchivePolicy.percent, 1, 100, "IPHONE_BULK_ARCHIVE_PERCENT")
+    },
     iphoneBidirectionalSyncEnabled,
     syncPullSettleMs: Math.max(0, intEnv(env.SYNC_PULL_SETTLE_MS, 0)),
     syncFenceLagWarnMs: Math.max(0, intEnv(env.SYNC_FENCE_LAG_WARN_MS, 300_000)),
@@ -1328,6 +1351,7 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     iphoneImportSessionEnabled: false,
     iphoneImportSessionTtlMinutes: 10,
     iphoneImportSessionCodeBytes: 16,
+    bulkArchivePolicy: { ...defaultBulkArchivePolicy },
     iphoneBidirectionalSyncEnabled: false,
     syncPullSettleMs: 0,
     syncFenceLagWarnMs: 300_000,

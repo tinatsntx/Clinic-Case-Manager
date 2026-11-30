@@ -25,6 +25,16 @@ describe("bidirectional CDL sync docs", () => {
     expect(readiness).toContain("web/iPhone feature parity");
   });
 
+  it("documents the bounded hold on both push contracts and its server defaults", () => {
+    const contract = readRepoFile("docs/web-sync/data-contract-v1.md");
+    const device = readRepoFile("docs/web-sync/device-owned-records-sync-contracts.md");
+    for (const text of [contract, device]) {
+      expect(text).toContain('error: "bulk_archive_held"');
+      expect(text).toContain("`rejected`");
+    }
+    for (const name of ["MAX_ITEMS", "PERCENT", "WINDOW_MINUTES"]) expect(contract).toContain("IPHONE_BULK_ARCHIVE_" + name);
+  });
+
   it("documents the v3 xid feed and bounded cursor reset", () => {
     const contract = readRepoFile("docs/web-sync/data-contract-v1.md");
 

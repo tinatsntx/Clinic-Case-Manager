@@ -90,6 +90,10 @@ The presence of the `accepted` key confirms the version-checked response shape a
 
 The record update and its audit event commit atomically. Audit events carry metadata only (action, stable ID, actor ID and role, source, timestamp and changed-field names). Conflict audit and responses carry redacted metadata and field names only. They never echo record values, contact details or patient data.
 
+### Bulk delete markers on phone pushes
+
+Patient, task-item and operational-asset pushes carrying a non-null `sync.deletedAt` pass through the shared [archive circuit breaker](data-contract-v1.md#iphone-bulk-archive-and-delete-hold). Under the limit, the server preserves its existing deletion state and applies the ordinary version-checked projection rules. On a hold, each marked item returns in `rejected` with `stableId`, `error: "bulk_archive_held"` and a bounded `message`. Unmarked items proceed normally. Duplicate stable IDs retain the existing per-item duplicate rejection.
+
 ### Patient and task-item web PUT/DELETE status
 
 | Route | Method | Condition | Status | Response |

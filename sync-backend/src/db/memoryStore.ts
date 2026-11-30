@@ -1,3 +1,5 @@
+import type { BulkArchivePolicy } from "../config";
+import { archiveAllowance, archiveCharges, archiveHoldAudit, chargesForArchiveAudit, exceedsAllowance, type ArchiveIntent, type ArchiveCharge } from "./bulkArchive";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { auditActions, type Actor, type AuditEvent, type CDLCaseSyncEnvelope, type StoredIPhoneDashboardSnapshot } from "../types";
@@ -87,6 +89,48 @@ function compareAuditPositions(a: AuditEventPosition, b: AuditEventPosition): nu
 export class MemoryCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, DoctorContactAuthorityStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore, ClinicSettingsStore, DeviceRecordPushStore {
   private readonly cases = new Map<string, CDLCaseSyncEnvelope>();
   private readonly auditEvents: AuditEvent[] = [];
+  private archiveAdmissions: (ArchiveCharge & { at: number; inFlight: number })[] = [];
+
+  async admitArchiveBatch(actor: Pick<Actor, "id" | "role">, intents: ArchiveIntent[], policy: BulkArchivePolicy) {
+    // No await between checking and publishing the admission.
+    const now = Date.now();
+    const cutoff = now - policy.windowMinutes * 60_000;
+    this.archiveAdmissions = this.archiveAdmissions.filter(row => row.inFlight > 0 || row.at > now - 86_400_000);
+    const recent: ArchiveCharge[] = this.archiveAdmissions.filter(row => row.inFlight > 0 || row.at > cutoff);
+    for (const event of this.auditEvents) {
+      if (event.action === "iphone_sync_archive" && Date.parse(event.timestamp) > cutoff) {
+        recent.push(...chargesForArchiveAudit(event.id, event.actorId, event.recordId, event.changedFields));
+      }
+    }
+    const requested = archiveCharges(actor.id, intents);
+    const active = [...this.cases.values()].filter(row => !row.sync.deletedAt).length;
+    const limit = archiveAllowance(active, policy);
+    if (exceedsAllowance(recent, requested, limit)) {
+      this.writeAudit(archiveHoldAudit(actor, intents.length, limit));
+      return false;
+    }
+    for (const charge of requested) {
+      const existing = this.archiveAdmissions.find(row => row.scope === charge.scope && row.item === charge.item);
+      if (existing) existing.at = now;
+      else this.archiveAdmissions.push({ ...charge, at: now, inFlight: 0 });
+    }
+    return true;
+  }
+
+  async withAdmittedArchive<T>(actorId: string, intent: ArchiveIntent, policy: BulkArchivePolicy, write: () => Promise<T>) {
+    const cutoff = Date.now() - policy.windowMinutes * 60_000;
+    const charges = archiveCharges(actorId, [intent]);
+    const reserved = this.archiveAdmissions.filter(row => (row.inFlight > 0 || row.at > cutoff) &&
+      charges.some(charge => charge.scope === row.scope && charge.item === row.item));
+    if (reserved.length !== charges.length) return undefined;
+    for (const row of reserved) row.inFlight++;
+    try {
+      return await write();
+    } finally {
+      for (const row of reserved) { row.inFlight--; row.at = Date.now(); }
+    }
+  }
+
   private readonly syncFeedItem = new AsyncLocalStorage<SyncFeedItemTransaction>();
   private readonly pendingCaseWrites = new Map<string, SyncFeedItemTransaction>();
   private readonly importSessions = new Map<string, IPhoneImportSessionRecord>();

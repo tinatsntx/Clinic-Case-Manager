@@ -73,7 +73,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL version-checked pushes", () => {
   });
 
   beforeEach(async () => {
-    await pool.query("TRUNCATE patients, task_items, cdl_cases, audit_events CASCADE");
+    await pool.query("TRUNCATE patients, task_items, cdl_cases, audit_events, iphone_archive_admissions CASCADE");
   });
 
   function pushPatient(displayKey: string, baseSyncVersion: number, actor: Pick<Actor, "id" | "role"> = pushActor) {

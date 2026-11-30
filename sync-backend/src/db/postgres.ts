@@ -101,12 +101,15 @@ function archiveLockUnavailable(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "55P03";
 }
 
-async function lockArchiveScopes(connection: Queryable, scopes: string[]): Promise<void> {
+async function lockArchiveScopes(connection: Queryable, scopes: string[], purpose: "admission" | "write"): Promise<void> {
   await connection.query(archiveLockTimeout);
+  // Admissions must see all earlier reservations and in-flight refreshes. Admitted
+  // writes may overlap each other and rely on the record's version check.
+  const lock = purpose === "admission" ? "pg_advisory_xact_lock" : "pg_advisory_xact_lock_shared";
   // Sort the actual lock keys so overlapping multi-device batches always acquire
   // them in the same order, including in the event of a hash collision.
   await connection.query(`
-    SELECT pg_advisory_xact_lock(lock_key) FROM (
+    SELECT ${lock}(lock_key) FROM (
       SELECT DISTINCT hashtextextended('iphone-archive:' || scope, 0) AS lock_key
       FROM unnest($1::text[]) AS scopes(scope) ORDER BY lock_key
     ) ordered_keys`, [scopes]);
@@ -784,7 +787,7 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     const charges = archiveCharges(actor.id, intents);
     const scopes = [...new Set(charges.map(row => row.scope))];
     return this.withTransaction(async connection => {
-      await lockArchiveScopes(connection, scopes);
+      await lockArchiveScopes(connection, scopes, "admission");
       const recent = await connection.query(
         `SELECT scope, item FROM iphone_archive_admissions WHERE scope = ANY($1::text[])
          AND admitted_at > statement_timestamp() - $2 * interval '1 minute'`, [scopes, policy.windowMinutes]
@@ -863,10 +866,11 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     const charges = archiveCharges(actorId, [intent]);
     const scopes = charges.map(row => row.scope);
     const item = charges[0].item;
-    await lockArchiveScopes(connection, scopes);
+    await lockArchiveScopes(connection, scopes, "write");
+    // KEY SHARE excludes pruning but lets overlapping writes refresh admitted_at.
     const reserved = await connection.query(
       `SELECT scope FROM iphone_archive_admissions WHERE scope = ANY($1::text[]) AND item = $2
-       AND admitted_at > statement_timestamp() - $3 * interval '1 minute' FOR UPDATE`, [scopes, item, policy.windowMinutes]
+       AND admitted_at > statement_timestamp() - $3 * interval '1 minute' FOR KEY SHARE`, [scopes, item, policy.windowMinutes]
     );
     if (reserved.rows.length !== scopes.length) return undefined;
     const result = await write();

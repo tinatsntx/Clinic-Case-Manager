@@ -132,6 +132,26 @@ def missing_api_uses(source, categories):
             yield category, code.count("\n", 0, match.start()) + 1
 
 
+def simulator_cleanup_valid(workflow):
+    steps = {step.splitlines()[0]: step for step in re.split(r"(?m)^      - name: ", workflow)[1:]}
+    shutdown = r'^[ ]+xcrun simctl shutdown "\$TEST_SIMULATOR_UDID" \|\| true[ \t]*$'
+    selected = "TEST_SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}"
+    for name in ("Run unit tests", "Run UI smoke tests", "Shut down test simulator"):
+        step = steps.get(name, "")
+        settings, separator, script = step.partition("        run: |\n")
+        if not separator or selected not in [line.strip() for line in settings.splitlines()]:
+            return False
+        if name == "Shut down test simulator":
+            conditions = [line.strip() for line in settings.splitlines() if line.startswith("        if:")]
+            if conditions != ["if: always()"] or not re.search(shutdown, script, re.M):
+                return False
+        else:
+            before, build, _ = script.partition("          xcodebuild ")
+            if not build or not re.search(shutdown + r"\n[ ]+sleep [1-9]\d*[ \t]*$", before, re.M):
+                return False
+    return True
+
+
 class RepositoryReadinessTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -141,6 +161,10 @@ class RepositoryReadinessTests(unittest.TestCase):
             cls.categories = privacy_categories(cls.privacy)
         except ValueError as error:
             raise AssertionError(str(error)) from None
+
+    def test_ios_test_job_shuts_down_its_selected_simulator(self):
+        workflow = (ROOT / ".github/workflows/ios-tests.yml").read_text(encoding="utf-8")
+        self.assertTrue(simulator_cleanup_valid(workflow))
 
     def test_permission_descriptions_are_present(self):
         for key in ["NSCameraUsageDescription", "NSPhotoLibraryUsageDescription", "NSFaceIDUsageDescription"]:
@@ -210,6 +234,18 @@ class GeneratedProjectTests(unittest.TestCase):
 
 
 class ReadinessSelfTests(unittest.TestCase):
+    def test_commented_shutdown_is_rejected_for_each_step(self):
+        workflow = (ROOT / ".github/workflows/ios-tests.yml").read_text(encoding="utf-8")
+        for match in re.finditer(r"(?m)^ +(?=xcrun simctl shutdown )", workflow):
+            with self.subTest(offset=match.end()):
+                self.assertFalse(simulator_cleanup_valid(workflow[:match.end()] + "# " + workflow[match.end():]))
+
+    def test_cleanup_condition_must_be_exact(self):
+        workflow = (ROOT / ".github/workflows/ios-tests.yml").read_text(encoding="utf-8")
+        for condition in ("# if: always()", "if: always() && success()", "if: success()"):
+            with self.subTest(condition=condition):
+                self.assertFalse(simulator_cleanup_valid(workflow.replace("if: always()", condition)))
+
     def test_undeclared_apis_report_source_line(self):
         examples = {
             "UserDefaults": 'UserDefaults.standard.bool(forKey: "SampleFlag")',

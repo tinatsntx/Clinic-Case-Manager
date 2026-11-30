@@ -173,6 +173,8 @@ jobs:
           set -euo pipefail
 
           mkdir -p build/test-logs
+          xcrun simctl shutdown "$TEST_SIMULATOR_UDID" || true
+          sleep 3
           rm -rf build/test-logs/ClinicCaseManagerAgentTests.xcresult
 
           echo "Running tests on: ${TEST_SIMULATOR_NAME} (${TEST_SIMULATOR_UDID})"
@@ -206,6 +208,8 @@ jobs:
           hang_sample=build/test-logs/hang-sample.txt
           : > "$ui_log"
           rm -f "$hang_sample" || true
+          xcrun simctl shutdown "$TEST_SIMULATOR_UDID" || true
+          sleep 3
           rm -rf build/test-logs/ClinicCaseManagerAgentUITests.xcresult
 
           # Capture the first idle timeout without delaying or failing the smoke tests.
@@ -243,3 +247,12 @@ jobs:
           path: build/test-logs
           if-no-files-found: ignore
           retention-days: 14
+
+      - name: Shut down test simulator
+        if: always()
+        env:
+          TEST_SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          if [[ -n "$TEST_SIMULATOR_UDID" ]]; then
+            xcrun simctl shutdown "$TEST_SIMULATOR_UDID" || true
+          fi

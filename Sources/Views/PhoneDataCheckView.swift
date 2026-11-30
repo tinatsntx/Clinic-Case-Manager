@@ -6,6 +6,9 @@ struct PhoneDataCheckView: View {
     @Environment(\.modelContext) private var modelContext
     @ObservedObject private var syncSettings = WebCDLSyncConnectionSettings.shared
 
+    @State private var isScanning = true
+    @State private var scanRequest = 0
+    @State private var currentStoreFailure: EarlierStoreFinder.Failure?
     @State private var search: EarlierStoreFinder.SearchResult?
     @State private var currentCounts: EarlierStoreFinder.Counts?
     @State private var duplicates: EarlierStoreFinder.DuplicateCounts?
@@ -24,10 +27,16 @@ struct PhoneDataCheckView: View {
         Group {
             if syncSettings.staffVisibility.showsEngineering {
                 Form {
+                    if isScanning {
+                        ProgressView("Checking phone data...")
+                    }
                     currentStoreSection
-                    if let search {
+                    if !isScanning, let search {
                         Section("Earlier stores") {
-                            Text("App groups accessible: \(search.accessibleGroups) of \(search.declaredGroups) listed in the signing profile.")
+                            Text(search.profileStatus.message)
+                            ForEach(search.appGroups, id: \.id) { group in
+                                LabeledContent(group.id, value: group.isReachable ? "Reachable" : "Unreachable")
+                            }
                             if search.searchIncomplete {
                                 Text("Some locations could not be fully scanned.")
                                     .foregroundStyle(.secondary)
@@ -44,16 +53,23 @@ struct PhoneDataCheckView: View {
                 }
                 .clinicScreenSurface()
                 .toolbar {
-                    Button("Check again", action: scan)
+                    Button("Check again") {
+                        isScanning = true
+                        scanRequest += 1
+                    }
+                    .disabled(isScanning)
                 }
-                .task {
-                    if search == nil { scan() }
+                .task(id: scanRequest) {
+                    guard isScanning else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled, syncSettings.staffVisibility.showsEngineering else { return }
+                    scan()
                 }
                 .alert("Bring back doctor contacts?", isPresented: confirmRecovery, presenting: pendingRecovery) { store in
                     Button("Bring back doctor contacts") { recoverContacts(from: store) }
                     Button("Cancel", role: .cancel) {}
                 } message: { _ in
-                    Text("Add missing contacts from this store and fill blank email, phone, and practice fields on matching contacts. Existing values are kept.")
+                    Text("Recover eligible phone contacts and fill blank email, phone, and practice fields. Contacts managed by the clinic or needing a manual check are skipped.")
                 }
             }
         }
@@ -62,6 +78,8 @@ struct PhoneDataCheckView: View {
         .onChange(of: syncSettings.staffVisibility.showsEngineering) { _, allowed in
             guard !allowed else { return }
             search = nil
+            isScanning = true
+            currentStoreFailure = nil
             currentCounts = nil
             duplicates = nil
             pendingRecovery = nil
@@ -80,14 +98,18 @@ struct PhoneDataCheckView: View {
                 ForEach(currentCounts.models) { model in
                     LabeledContent(model.id, value: "\(model.count)")
                 }
-            } else if search != nil {
-                Text("Current store counts could not be read.")
+            }
+            if let currentStoreFailure {
+                Text(currentStoreFailure.message)
             }
         }
     }
 
     private func earlierStoreSection(_ store: EarlierStoreFinder.Inspection) -> some View {
         Section(store.location.rawValue) {
+            if let groupID = store.groupID {
+                LabeledContent("App group", value: groupID)
+            }
             if let fileSize = store.fileSize {
                 LabeledContent("Store file size", value: ByteCountFormatter.string(fromByteCount: Int64(fileSize), countStyle: .file))
             }
@@ -110,8 +132,8 @@ struct PhoneDataCheckView: View {
                     let currentCount = current[model.id].map { String($0) } ?? "Unavailable"
                     LabeledContent(model.id, value: "\(model.count) / \(currentCount)")
                 }
-            } else {
-                Text("This store could not be read.")
+            } else if let failure = store.failure {
+                Text(failure.message)
             }
         }
     }
@@ -120,14 +142,20 @@ struct PhoneDataCheckView: View {
         guard syncSettings.staffVisibility.showsEngineering else { return }
         refreshCurrentCounts()
         search = EarlierStoreFinder.find(liveStoreURL: liveStoreURL)
+        isScanning = false
     }
 
     private func refreshCurrentCounts() {
         let context = ModelContext(modelContext.container)
         context.autosaveEnabled = false
-        currentCounts = try? EarlierStoreFinder.countRecords(in: context)
-        duplicates = (try? context.fetch(FetchDescriptor<CDLCaseLog>())).map {
-            EarlierStoreFinder.duplicateCounts(in: $0)
+        currentStoreFailure = nil
+        currentCounts = nil
+        duplicates = nil
+        do {
+            currentCounts = try EarlierStoreFinder.countRecords(in: context)
+            duplicates = EarlierStoreFinder.duplicateCounts(in: try context.fetch(FetchDescriptor<CDLCaseLog>()))
+        } catch {
+            currentStoreFailure = EarlierStoreFinder.Failure(.read, error: error)
         }
     }
 
@@ -139,10 +167,22 @@ struct PhoneDataCheckView: View {
             ) {
                 syncSettings.staffVisibility.showsEngineering
             }
-            recoveryMessage = "Added \(result.added), filled \(result.filled), unchanged \(result.unchanged)."
+            var lines = [
+                "Added \(result.added), filled \(result.filled), unchanged \(result.unchanged).",
+                "Skipped for uncertain matches: \(result.skippedAmbiguous).",
+                "Skipped for clinic contact protection: \(result.skippedClinicManaged)."
+            ]
+            if result.skippedAmbiguous > 0 {
+                lines.append("Check the identity of contacts with uncertain matches before editing them.")
+            }
+            if result.skippedClinicManaged > 0 {
+                lines.append("Check protected contacts with the clinic before making changes.")
+            }
+            recoveryMessage = lines.joined(separator: "\n")
             refreshCurrentCounts()
         } catch {
-            recoveryMessage = "Could not bring back doctor contacts. Check the phone data again and retry."
+            let failure = error as? EarlierStoreFinder.Failure ?? EarlierStoreFinder.Failure(.save, error: error)
+            recoveryMessage = "\(failure.message) Check the phone data again and retry."
         }
     }
 }

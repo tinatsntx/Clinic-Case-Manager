@@ -368,6 +368,72 @@ final class ReceiveKeyboardScanIntegrationTests: XCTestCase {
         }
     }
 
+    func testSelectedSubmitChecksAvailabilityPhotoComponentAndReturnedNote() {
+        let row = receiveRow("CN990084-01")
+        let selection = ReceiveSubmitDecision.Selection(rowID: row.id, source: .explicitRow)
+        func action(
+            rows: [CDLCaseLog] = [], hasPhoto: Bool = true, photoRequired: Bool = true,
+            comboOutstanding: Bool = false, disposition: CDLReceiveDisposition = .completed, note: String = ""
+        ) -> ReceiveSubmitDecision.Action {
+            ReceiveSubmitDecision.action(
+                selection: selection, lookupInput: "", openRows: rows,
+                hasPhoto: hasPhoto, photoRequired: photoRequired, hasOutstandingComponents: comboOutstanding,
+                disposition: disposition, note: note
+            )
+        }
+
+        XCTAssertEqual(action(), .unavailable)
+        XCTAssertEqual(action(rows: [row], hasPhoto: false, comboOutstanding: true), .addPhoto)
+        XCTAssertEqual(action(rows: [row], comboOutstanding: true, disposition: .returned), .chooseComponent)
+        XCTAssertEqual(action(rows: [row], disposition: .returned, note: "  "), .addNote)
+        XCTAssertEqual(action(rows: [row], disposition: .returned, note: "Synthetic fit issue"), .receive(row.id))
+        XCTAssertEqual(action(rows: [row], hasPhoto: false, photoRequired: false), .receive(row.id))
+    }
+
+    func testSubmitRefusesDuplicateCameraChipAndAcceptsUniqueCameraChip() {
+        let row = receiveRow("CN990084-01")
+        let sibling = receiveRow("cn990084-01")
+        let differentSuffix = receiveRow("CN990084-02")
+        let chip = ReceiveSubmitDecision.Selection(rowID: row.id, source: .cameraChip)
+        let explicit = ReceiveSubmitDecision.Selection(rowID: row.id, source: .explicitRow)
+        func action(_ selection: ReceiveSubmitDecision.Selection, rows: [CDLCaseLog]) -> ReceiveSubmitDecision.Action {
+            ReceiveSubmitDecision.action(
+                selection: selection, lookupInput: "", openRows: rows,
+                hasPhoto: true, photoRequired: true, hasOutstandingComponents: false,
+                disposition: .completed, note: ""
+            )
+        }
+
+        XCTAssertEqual(action(chip, rows: [row, sibling, differentSuffix]), .chooseRow)
+        XCTAssertEqual(action(explicit, rows: [row, sibling]), .chooseRow)
+        XCTAssertEqual(action(chip, rows: [row, differentSuffix]), .receive(row.id))
+        XCTAssertEqual(
+            ReceiveKnownCaseIndex.openRowsSharingNumber(with: row, among: [row, sibling, differentSuffix]).map(\.id),
+            [row.id, sibling.id]
+        )
+    }
+
+    func testClearedSelectionSubmitsNewLookupAndRepeatedSubmitDoesNotReceiveAgain() {
+        let row = receiveRow("CN990084-01")
+        let chip = ReceiveSubmitDecision.Selection(rowID: row.id, source: .cameraChip)
+        func action(
+            _ selection: ReceiveSubmitDecision.Selection?, input: String = ""
+        ) -> ReceiveSubmitDecision.Action {
+            ReceiveSubmitDecision.action(
+                selection: selection, lookupInput: input, openRows: [row],
+                hasPhoto: true, photoRequired: true, hasOutstandingComponents: false,
+                disposition: .completed, note: ""
+            )
+        }
+
+        XCTAssertEqual(action(chip), .receive(row.id))
+        XCTAssertEqual(action(nil, input: "CN990085-01"), .submitLookup)
+        row.status = "Completed"
+        row.receivedFromCdlAt = .now
+        XCTAssertEqual(action(nil), .idle)
+        XCTAssertEqual(action(chip), .unavailable)
+    }
+
     func testReceiveScreenStyleClearKeepsConsecutiveScansSeparate() {
         var engine = ReceiveKeyboardScanCapture()
         var fieldText = ""

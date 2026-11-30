@@ -138,13 +138,61 @@ struct ReceiveKnownCaseIndex {
         return trimmed.isEmpty ? nil : trimmed.uppercased()
     }
 
+    static func openRowsSharingNumber(with row: CDLCaseLog, among openRows: [CDLCaseLog]) -> [CDLCaseLog] {
+        guard let key = duplicateNumberKey(row.docCaseId) else { return [] }
+        return openRows.filter { duplicateNumberKey($0.docCaseId) == key }
+    }
+
     static func needsExplicitConfirmation(for row: CDLCaseLog, among openRows: [CDLCaseLog]) -> Bool {
-        guard let key = duplicateNumberKey(row.docCaseId) else { return false }
-        return openRows.contains { $0.id != row.id && duplicateNumberKey($0.docCaseId) == key }
+        openRowsSharingNumber(with: row, among: openRows).contains { $0.id != row.id }
     }
 
     static func explicitMatch(rowID: UUID, rows: [CDLCaseLog]) -> CDLCaseLog? {
         rows.first { $0.id == rowID && CDLCaseWorkflowService.isAwaitingCDLReturn($0) }
+    }
+}
+
+enum ReceiveSubmitDecision {
+    struct Selection {
+        enum Source: Equatable {
+            case explicitRow
+            case cameraChip
+            case uniqueLookup
+        }
+
+        let rowID: UUID
+        let source: Source
+    }
+
+    enum Action: Equatable {
+        case idle
+        case submitLookup
+        case unavailable
+        case chooseRow
+        case addPhoto
+        case chooseComponent
+        case addNote
+        case receive(UUID)
+    }
+
+    static func action(
+        selection: Selection?, lookupInput: String, openRows: [CDLCaseLog],
+        hasPhoto: Bool, photoRequired: Bool, hasOutstandingComponents: Bool,
+        disposition: CDLReceiveDisposition, note: String
+    ) -> Action {
+        guard let selection else {
+            return lookupInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .idle : .submitLookup
+        }
+        guard let row = ReceiveKnownCaseIndex.explicitMatch(rowID: selection.rowID, rows: openRows) else {
+            return .unavailable
+        }
+        if ReceiveKnownCaseIndex.needsExplicitConfirmation(for: row, among: openRows) { return .chooseRow }
+        if photoRequired && !hasPhoto { return .addPhoto }
+        if hasOutstandingComponents { return .chooseComponent }
+        if disposition.requiresNote && note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .addNote
+        }
+        return .receive(selection.rowID)
     }
 }
 

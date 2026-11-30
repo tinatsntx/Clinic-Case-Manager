@@ -3108,7 +3108,7 @@ struct ReceiveCDLCaseSheet: View {
     @State private var receiveAlertMessage: String?
     @State private var showEditorSignInPrompt = false
     @State private var scanDebugLine: String?
-    @State private var selectedReceiveRowID: UUID?
+    @State private var receiveSelection: ReceiveSubmitDecision.Selection?
     @State private var didApplyInitialLookup = false
     @State private var keyboardScanCapture = ReceiveKeyboardScanCapture()
     @State private var pendingKeyboardFinalizeTask: Task<Void, Never>?
@@ -3126,7 +3126,7 @@ struct ReceiveCDLCaseSheet: View {
     private var rows: [CDLCaseLog] {
         // The next scan can arrive before the query refreshes after a component receipt.
         queriedRows.map { row in
-            guard let received = sessionReceipts[row.id]?.row, received.updatedAt > row.updatedAt else { return row }
+            guard let received = sessionReceipts[row.id]?.row, received.updatedAt >= row.updatedAt else { return row }
             return received
         }
     }
@@ -3176,9 +3176,11 @@ struct ReceiveCDLCaseSheet: View {
         Form {
             receiveLookupSection
             receivePhotoSection
-            if selectedReceiveRowID == nil { receiveMatchesSection }
+            if receiveSelection == nil { receiveMatchesSection }
         }
         .clinicScreenSurface()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("receive.sheet")
     }
 
     @ViewBuilder
@@ -3195,9 +3197,12 @@ struct ReceiveCDLCaseSheet: View {
                 onTerminatedInput: handleCaseNumberTerminatedInput
             )
             .frame(minHeight: 36)
-            if let selectedReceiveRowID {
-                if let row = ReceiveKnownCaseIndex.explicitMatch(rowID: selectedReceiveRowID, rows: rows) {
-                    receiveMatchRow(row)
+            if let receiveSelection {
+                if let row = ReceiveKnownCaseIndex.explicitMatch(rowID: receiveSelection.rowID, rows: openRows) {
+                    let siblings = ReceiveKnownCaseIndex.openRowsSharingNumber(with: row, among: openRows)
+                    ForEach(siblings.isEmpty ? [row] : siblings) { match in
+                        receiveMatchRow(match)
+                    }
                 } else {
                     Text("The selected case is no longer open for Receive.")
                         .foregroundStyle(.secondary)
@@ -3295,12 +3300,15 @@ struct ReceiveCDLCaseSheet: View {
         }
     }
 
+    @ViewBuilder
     private func receiveMatchRow(_ row: CDLCaseLog) -> some View {
         let rowID = row.id
         VStack(alignment: .leading, spacing: 8) {
             Text(row.docCaseId ?? row.patientId).bold()
             Text(row.patientId).font(.caption).foregroundStyle(.secondary)
-            Text("Current status: \(row.statusDisplayName)").font(.caption).foregroundStyle(.secondary)
+                .accessibilityIdentifier("receive.patient.\(rowID.uuidString)")
+            Text([row.caseType, row.provider, row.statusDisplayName].filter { !$0.isEmpty }.joined(separator: " · "))
+                .font(.caption).foregroundStyle(.secondary)
             if let componentSummary = CDLCaseComponentService.partialReturnSummary(for: row) {
                 Text(componentSummary)
                     .font(.caption2)
@@ -3325,6 +3333,7 @@ struct ReceiveCDLCaseSheet: View {
                 markReceived(rowID: rowID)
             }
             .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("receive.mark.\(rowID.uuidString)")
             .disabled(receivePhotoRequired(for: row) && !hasReceivePhoto)
         }
         .padding(.vertical, 4)
@@ -3376,7 +3385,7 @@ struct ReceiveCDLCaseSheet: View {
         content.onAppear {
             if !didApplyInitialLookup {
                 didApplyInitialLookup = true
-                selectedReceiveRowID = initialRowID
+                receiveSelection = initialRowID.map { .init(rowID: $0, source: .explicitRow) }
                 caseNumber = initialCaseNumber
             }
             keyboardScanCapture.reset()
@@ -3450,7 +3459,7 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     private func handleCaseNumberTextChange(oldValue: String, newValue: String) {
-        selectedReceiveRowID = nil
+        receiveSelection = nil
         let event = keyboardScanCapture.handleTextChange(previous: oldValue, current: newValue, now: Date().timeIntervalSinceReferenceDate)
         handleKeyboardCaptureEvent(event)
         if case .pending = event {
@@ -3464,18 +3473,12 @@ struct ReceiveCDLCaseSheet: View {
     private func handleCaseNumberSubmit() {
         pendingKeyboardFinalizeTask?.cancel()
         pendingKeyboardFinalizeTask = nil
-        if let selectedReceiveRowID {
-            guard let row = currentOpenReceiveRow(id: selectedReceiveRowID) else { return }
-            receiveIfReady(row: row, label: row.docCaseId ?? row.patientId)
-            return
-        }
-        let event = keyboardScanCapture.handleSubmit(current: caseNumber, now: Date().timeIntervalSinceReferenceDate)
-        handleKeyboardCaptureEvent(event)
+        submitReceive(selection: receiveSelection)
     }
 
     private func handleCaseNumberTerminatedInput(_ rawValue: String) {
-        if selectedReceiveRowID != nil, rawValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
-        selectedReceiveRowID = nil
+        if receiveSelection != nil, rawValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return }
+        receiveSelection = nil
         pendingKeyboardFinalizeTask?.cancel()
         pendingKeyboardFinalizeTask = nil
         let event = keyboardScanCapture.handleTextChange(previous: "", current: rawValue, now: Date().timeIntervalSinceReferenceDate)
@@ -3541,7 +3544,7 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     private func enqueueRecognizedScan(value: String, source: String) {
-        selectedReceiveRowID = nil
+        receiveSelection = nil
         pendingKeyboardFinalizeTask?.cancel()
         pendingKeyboardFinalizeTask = nil
         let normalized = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -3609,30 +3612,56 @@ struct ReceiveCDLCaseSheet: View {
         pendingKeyboardFinalizeTask?.cancel()
         pendingKeyboardFinalizeTask = nil
         keyboardScanCapture.reset()
-        selectedReceiveRowID = rowID
+        let selection = ReceiveSubmitDecision.Selection(rowID: rowID, source: .cameraChip)
+        receiveSelection = selection
         caseNumber = ""
-        restoreScannerFocus()
-        guard let row = currentOpenReceiveRow(id: rowID) else { return }
-        // Identical chip labels need confirmation with the row details visible.
-        guard !ReceiveKnownCaseIndex.needsExplicitConfirmation(for: row, among: openRows) else { return }
-        receiveIfReady(row: row, label: row.docCaseId ?? row.patientId)
+        submitReceive(selection: selection)
     }
 
-    /// Receives a single open match unless it still needs a photo or a combo
-    /// component choice. Shared by camera scans and the keyboard check mark.
+    /// Shares the check-mark gates with unique automatic matches.
     @discardableResult
     private func receiveIfReady(row: CDLCaseLog, label: String) -> Bool {
-        if receivePhotoRequired(for: row), !hasReceivePhoto {
+        submitReceive(selection: .init(rowID: row.id, source: .uniqueLookup), fallbackLabel: label)
+    }
+
+    @discardableResult
+    private func submitReceive(selection: ReceiveSubmitDecision.Selection?, fallbackLabel: String = "") -> Bool {
+        let open = openRows
+        let row = selection.flatMap { ReceiveKnownCaseIndex.explicitMatch(rowID: $0.rowID, rows: open) }
+        let label = row?.docCaseId ?? row?.patientId ?? fallbackLabel
+        let action = ReceiveSubmitDecision.action(
+            selection: selection, lookupInput: caseNumber, openRows: open,
+            hasPhoto: hasReceivePhoto, photoRequired: row.map { receivePhotoRequired(for: $0) } ?? false,
+            hasOutstandingComponents: row.map { !CDLCaseComponentService.outstandingComponents(for: $0).isEmpty } ?? false,
+            disposition: receiveDisposition, note: note
+        )
+        switch action {
+        case .idle:
+            keyboardScanCapture.reset()
+            restoreScannerFocus()
+        case .submitLookup:
+            let event = keyboardScanCapture.handleSubmit(current: caseNumber, now: Date().timeIntervalSinceReferenceDate)
+            handleKeyboardCaptureEvent(event)
+        case .unavailable:
+            receiveAlertMessage = CDLCaseReceiveService.unavailableMessage
+        case .chooseRow:
+            // Keep all siblings visible until staff choose a specific row action.
+            receiveSelection = selection
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            receiveAlertMessage = "Multiple open cases share \(label). Tap \(receiveDisposition.buttonLabel) on the correct patient below."
+        case .addPhoto:
+            if selection?.source == .cameraChip { restoreScannerFocus() }
             receiveAlertMessage = "Case found (\(label)). Add a receive photo, then mark received."
-            return false
-        }
-        if CDLCaseComponentService.isComboCase(row),
-           !CDLCaseComponentService.outstandingComponents(for: row).isEmpty {
+        case .chooseComponent:
+            if selection?.source == .cameraChip { restoreScannerFocus() }
             receiveAlertMessage = "Combo case found (\(label)). Choose which component came back below, or use Receive + close only if both parts returned."
-            return false
+        case .addNote:
+            receiveAlertMessage = "Add a note explaining why the lab returned this case."
+            focusedField = .note
+        case .receive(let rowID):
+            return markReceived(rowID: rowID, requiresComponentChoice: true)
         }
-        markReceived(rowID: row.id)
-        return true
+        return false
     }
 
     private func openResolvedMatches(for value: String) -> [CDLCaseLog] {
@@ -3652,19 +3681,22 @@ struct ReceiveCDLCaseSheet: View {
         return row
     }
 
-    private func markReceived(rowID: UUID) {
-        guard let row = currentOpenReceiveRow(id: rowID) else { return }
+    @discardableResult
+    private func markReceived(rowID: UUID, requiresComponentChoice: Bool = false) -> Bool {
+        guard let row = currentOpenReceiveRow(id: rowID) else { return false }
         if receivePhotoRequired(for: row), proofImage == nil {
             receiveAlertMessage = "Take a case photo before marking this case received."
             restoreScannerFocus()
-            return
+            return false
         }
         if receiveDisposition.requiresNote, note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             receiveAlertMessage = "Add a note explaining why the lab returned this case."
             focusedField = .note
-            return
+            return false
         }
-        persistReceiveUpdate(row: row, returned: .full(receiveDisposition))
+        return persistReceiveUpdate(
+            row: row, returned: .full(receiveDisposition), requiresComponentChoice: requiresComponentChoice
+        )
     }
 
     private func markPartialComponentReceived(rowID: UUID, component: CDLPartialReturnComponent) {
@@ -3677,26 +3709,34 @@ struct ReceiveCDLCaseSheet: View {
         persistReceiveUpdate(row: row, returned: .component(component))
     }
 
-    private func persistReceiveUpdate(row displayedRow: CDLCaseLog, returned: CDLCaseReceiveService.Return) {
+    @discardableResult
+    private func persistReceiveUpdate(
+        row displayedRow: CDLCaseLog, returned: CDLCaseReceiveService.Return, requiresComponentChoice: Bool = false
+    ) -> Bool {
         guard let auditActor = WebCDLSyncConnectionSettings.shared.caseAndLabEditor else {
             showEditorSignInPrompt = true
             restoreScannerFocus()
-            return
+            return false
         }
         let receipt: CDLCaseReceiveService.SavedReturn
         do {
             receipt = try CDLCaseReceiveService.saveReturn(
-                returned, to: displayedRow, receivedAt: receivedAt, note: note, proofImage: proofImage, in: modelContext
+                returned, to: displayedRow, receivedAt: receivedAt, note: note, proofImage: proofImage, in: modelContext,
+                requiresComponentChoice: requiresComponentChoice
             )
+        } catch CDLCaseReceiveService.ReceiveError.componentChoiceRequired {
+            receiveAlertMessage = "Choose which component came back, or use Receive + close only if both parts returned."
+            return false
         } catch CDLCaseReceiveService.ReceiveError.componentUnavailable {
             receiveAlertMessage = "This component is no longer outstanding for Receive."
             restoreScannerFocus()
-            return
+            return false
         } catch {
             AppHaptics.error()
-            receiveAlertMessage = "Failed to mark case received: \(error.localizedDescription)"
+            receiveAlertMessage = (error as? CDLCaseReceiveService.ReceiveError)?.errorDescription
+                ?? "Could not mark the case received. Check the case and try again."
             restoreScannerFocus()
-            return
+            return false
         }
         let row = receipt.row
         let before = receipt.before
@@ -3734,7 +3774,8 @@ struct ReceiveCDLCaseSheet: View {
         SheetsService.shared.autoPostIfEnabled(row: row)
         AppHaptics.success()
         receivedCountInSession += 1
-        selectedReceiveRowID = nil
+        keyboardScanCapture.reset()
+        receiveSelection = nil
         caseNumber = ""
         note = ""
         receiveDisposition = .completed
@@ -3743,6 +3784,7 @@ struct ReceiveCDLCaseSheet: View {
         receivedAt = .now
         receiveAlertMessage = successMessage
         restoreScannerFocus()
+        return true
     }
 
     private func finishReceiving() {

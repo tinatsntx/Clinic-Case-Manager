@@ -24,15 +24,64 @@ enum EarlierStoreFinder {
         let id = UUID()
         fileprivate let url: URL
         let location: Location
+        let groupID: String?
         let fileSize: Int?
         let modifiedAt: Date?
         let counts: Counts?
+        let failure: Failure?
+    }
+
+    enum ProfileStatus: Equatable {
+        case missing
+        case unparseable
+        case noGroups
+        case groups([String])
+
+        var message: String {
+            switch self {
+            case .missing: return "Signing profile missing."
+            case .unparseable: return "Signing profile could not be read or parsed."
+            case .noGroups: return "Signing profile declares no app groups."
+            case .groups(let ids): return "Signing profile declares \(ids.count) app group(s)."
+            }
+        }
+    }
+
+    struct AppGroup {
+        let id: String
+        let directory: URL?
+
+        var isReachable: Bool { directory != nil }
+    }
+
+    struct Failure: Error {
+        enum Category: String {
+            case source = "Source unavailable"
+            case copy = "Copy failed"
+            case open = "Copied store could not be opened"
+            case read = "Records could not be read"
+            case recoveryUnavailable = "Recovery unavailable"
+            case save = "Contact recovery could not be saved"
+        }
+
+        let category: Category
+        let domain: String
+        let code: Int
+
+        init(_ category: Category, error: Error) {
+            let details = error as NSError
+            self.category = category
+            domain = details.domain
+            code = details.code
+        }
+
+        var message: String { "\(category.rawValue) (\(domain) \(code))." }
     }
 
     struct SearchResult {
         let stores: [Inspection]
-        let declaredGroups: Int
-        let accessibleGroups: Int
+        let profileStatus: ProfileStatus
+        let appGroups: [AppGroup]
         let searchIncomplete: Bool
     }
 
@@ -49,42 +98,56 @@ enum EarlierStoreFinder {
 
     private static let scanKeys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
 
-    nonisolated static func appGroupIDs(in profile: Data) -> [String] {
+    nonisolated static func profileStatus(in profile: Data) -> ProfileStatus {
         guard let start = profile.range(of: Data("<?xml".utf8)),
               let end = profile.range(of: Data("</plist>".utf8), in: start.upperBound..<profile.endIndex),
               let plist = try? PropertyListSerialization.propertyList(
                 from: profile.subdata(in: start.lowerBound..<end.upperBound), options: [], format: nil
               ) as? [String: Any],
-              let entitlements = plist["Entitlements"] as? [String: Any],
-              let groups = entitlements["com.apple.security.application-groups"] as? [String]
-        else { return [] }
+              let entitlements = plist["Entitlements"] as? [String: Any]
+        else { return .unparseable }
 
-        return Array(Set(groups.filter { !$0.isEmpty && !$0.contains("*") })).sorted()
+        guard let declaration = entitlements["com.apple.security.application-groups"] else { return .noGroups }
+        guard let groups = declaration as? [String] else { return .unparseable }
+        let ids = Array(Set(groups.filter { !$0.isEmpty })).sorted()
+        return ids.isEmpty ? .noGroups : .groups(ids)
     }
 
     static func find(liveStoreURL: URL) -> SearchResult {
         let manager = FileManager.default
-        let profileURL = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision")
-        let groups = profileURL.flatMap { try? Data(contentsOf: $0) }.map(appGroupIDs(in:)) ?? []
-        let groupDirectories = groups.compactMap { manager.containerURL(forSecurityApplicationGroupIdentifier: $0) }
+        let status: ProfileStatus
+        if let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") {
+            status = (try? Data(contentsOf: url)).map(profileStatus(in:)) ?? .unparseable
+        } else {
+            status = .missing
+        }
+        let groups: [AppGroup]
+        if case .groups(let ids) = status {
+            groups = ids.map { id in
+                let directory = id.contains("*") ? nil : manager.containerURL(forSecurityApplicationGroupIdentifier: id)
+                return AppGroup(id: id, directory: directory.flatMap { manager.isReadableFile(atPath: $0.path) ? $0 : nil })
+            }
+        } else {
+            groups = []
+        }
         return find(
             home: URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true),
-            appGroupDirectories: groupDirectories,
-            declaredGroups: groups.count,
+            profileStatus: status,
+            appGroups: groups,
             liveStoreURL: liveStoreURL
         )
     }
 
     static func find(
-        home: URL, appGroupDirectories: [URL], declaredGroups: Int, liveStoreURL: URL
+        home: URL, profileStatus: ProfileStatus, appGroups: [AppGroup], liveStoreURL: URL
     ) -> SearchResult {
         let manager = FileManager.default
         let livePath = canonical(liveStoreURL).path
         var seen = Set([livePath])
-        var candidates: [(url: URL, location: Location)] = []
+        var candidates: [(url: URL, location: Location, groupID: String?)] = []
         var searchIncomplete = false
 
-        func scan(_ directory: URL, depth: Int, location: Location) {
+        func scan(_ directory: URL, depth: Int, location: Location, groupID: String? = nil) {
             guard manager.fileExists(atPath: directory.path) else { return }
             guard let entries = manager.enumerator(
                 at: canonical(directory), includingPropertiesForKeys: Array(scanKeys),
@@ -118,14 +181,15 @@ enum EarlierStoreFinder {
                 let resolved = canonical(url)
                 guard seen.insert(resolved.path).inserted else { continue }
                 let label: Location = resolved.pathComponents.contains("StoreQuarantine") ? .setAside : location
-                candidates.append((resolved, label))
+                candidates.append((resolved, label, groupID))
             }
         }
 
-        for group in appGroupDirectories {
-            let support = group.appendingPathComponent("Library/Application Support", isDirectory: true)
-            scan(support, depth: 1, location: .appGroup)
-            scan(support.appendingPathComponent("StoreQuarantine", isDirectory: true), depth: 8, location: .setAside)
+        for group in appGroups {
+            guard let directory = group.directory else { continue }
+            let support = directory.appendingPathComponent("Library/Application Support", isDirectory: true)
+            scan(support, depth: 1, location: .appGroup, groupID: group.id)
+            scan(support.appendingPathComponent("StoreQuarantine", isDirectory: true), depth: 8, location: .setAside, groupID: group.id)
         }
         for folder in ["Library", "Documents"] {
             scan(home.appendingPathComponent(folder, isDirectory: true), depth: 8, location: .appContainer)
@@ -133,14 +197,22 @@ enum EarlierStoreFinder {
 
         let stores = candidates.map { candidate in
             let values = try? candidate.url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-            let counts = try? readCopy(of: candidate.url, excluding: liveStoreURL) { try countRecords(in: $0) }
+            let counts: Counts?
+            let failure: Failure?
+            do {
+                counts = try readCopy(of: candidate.url, excluding: liveStoreURL) { try countRecords(in: $0) }
+                failure = nil
+            } catch {
+                counts = nil
+                failure = error as? Failure ?? Failure(.read, error: error)
+            }
             return Inspection(
-                url: candidate.url, location: candidate.location, fileSize: values?.fileSize,
-                modifiedAt: values?.contentModificationDate, counts: counts
+                url: candidate.url, location: candidate.location, groupID: candidate.groupID,
+                fileSize: values?.fileSize, modifiedAt: values?.contentModificationDate, counts: counts, failure: failure
             )
         }
         return SearchResult(
-            stores: stores, declaredGroups: declaredGroups, accessibleGroups: appGroupDirectories.count,
+            stores: stores, profileStatus: profileStatus, appGroups: appGroups,
             searchIncomplete: searchIncomplete
         )
     }
@@ -172,9 +244,17 @@ enum EarlierStoreFinder {
         from store: Inspection, into container: ModelContainer, liveStoreURL: URL, canRecover: () -> Bool
     ) throws -> EarlierDoctorContactRecovery.Result {
         try readCopy(of: store.url, excluding: liveStoreURL) { source in
-            let earlier = try source.fetch(FetchDescriptor<DoctorContact>()).sorted { $0.id.uuidString < $1.id.uuidString }
-            guard canRecover() else { throw RecoveryError.unavailable }
-            return try EarlierDoctorContactRecovery.merge(earlier, into: container)
+            let earlier = try source.fetch(FetchDescriptor<DoctorContact>())
+            guard canRecover() else { throw Failure(.recoveryUnavailable, error: RecoveryError.unavailable) }
+            do {
+                let cache = ClinicSettingsCache.shared
+                return try EarlierDoctorContactRecovery.merge(
+                    earlier, into: container, hasContactAuthority: cache.state.hasContactAuthority,
+                    isClinicManaged: { cache.manages($0) }
+                )
+            } catch {
+                throw Failure(.save, error: error)
+            }
         }
     }
 
@@ -185,23 +265,36 @@ enum EarlierStoreFinder {
     private static func readCopy<T>(
         of source: URL, excluding liveStoreURL: URL, read: (ModelContext) throws -> T
     ) throws -> T {
-        guard canonical(source).path == source.path, source.path != canonical(liveStoreURL).path else {
-            throw RecoveryError.unavailable
+        let members: [Member]
+        do {
+            guard canonical(source).path == source.path, source.path != canonical(liveStoreURL).path else {
+                throw RecoveryError.unavailable
+            }
+            members = try storeMembers(at: source)
+        } catch {
+            throw Failure(.source, error: error)
         }
-        let members = try storeMembers(at: source)
         let manager = FileManager.default
         let directory = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try manager.createDirectory(
-            at: directory, withIntermediateDirectories: false,
-            attributes: [.protectionKey: FileProtectionType.complete]
-        )
+        do {
+            try manager.createDirectory(
+                at: directory, withIntermediateDirectories: false,
+                attributes: [.protectionKey: FileProtectionType.complete]
+            )
+        } catch {
+            throw Failure(.copy, error: error)
+        }
         defer { try? manager.removeItem(at: directory) }
 
-        for member in members {
-            try manager.copyItem(at: member.url, to: directory.appendingPathComponent(member.url.lastPathComponent))
+        do {
+            for member in members {
+                try manager.copyItem(at: member.url, to: directory.appendingPathComponent(member.url.lastPathComponent))
+            }
+            // Avoid reading a mismatched database/WAL pair if a source changes during copying.
+            guard try storeMembers(at: source) == members else { throw RecoveryError.unavailable }
+        } catch {
+            throw Failure(.copy, error: error)
         }
-        // Avoid reading a mismatched database/WAL pair if a source changes during copying.
-        guard try storeMembers(at: source) == members else { throw RecoveryError.unavailable }
         return try openCopy(at: directory.appendingPathComponent(source.lastPathComponent), read: read)
     }
 
@@ -228,10 +321,21 @@ enum EarlierStoreFinder {
     private static func openCopy<T>(at url: URL, read: (ModelContext) throws -> T) throws -> T {
         let schema = StoreRecoveryService.schema
         let configuration = ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
-        let container = try ModelContainer(for: schema, configurations: [configuration])
+        let container: ModelContainer
+        do {
+            container = try ModelContainer(for: schema, configurations: [configuration])
+        } catch {
+            throw Failure(.open, error: error)
+        }
         let context = ModelContext(container)
         context.autosaveEnabled = false
-        return try read(context)
+        do {
+            return try read(context)
+        } catch let failure as Failure {
+            throw failure
+        } catch {
+            throw Failure(.read, error: error)
+        }
     }
 
     private static func canonical(_ url: URL) -> URL {
@@ -249,29 +353,69 @@ enum EarlierDoctorContactRecovery {
         var added = 0
         var filled = 0
         var unchanged = 0
+        var skippedAmbiguous = 0
+        var skippedClinicManaged = 0
     }
 
-    static func merge(_ earlier: [DoctorContact], into container: ModelContainer) throws -> Result {
+    static func merge(
+        _ earlier: [DoctorContact], into container: ModelContainer,
+        hasContactAuthority: Bool, isClinicManaged: (DoctorContact) -> Bool
+    ) throws -> Result {
         // Save only this operation's changes, independently of the Settings context.
         let context = ModelContext(container)
         context.autosaveEnabled = false
-        var current = try context.fetch(FetchDescriptor<DoctorContact>())
+        let current = try context.fetch(FetchDescriptor<DoctorContact>())
+        let currentByID = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0) })
+        let earlierByName = Dictionary(grouping: earlier) { ClinicSettingsValues.comparisonKey($0.name) }
+        let currentByName = Dictionary(grouping: current) { ClinicSettingsValues.comparisonKey($0.name) }
+        let clinicNameKeys = Set(current.compactMap { doctor in
+            doctor.clinicAuthorityName.map { ClinicSettingsValues.comparisonKey($0) }
+        })
         var result = Result()
-        for contact in earlier {
-            let name = nameKey(contact.name)
-            let sameID = current.first { $0.id == contact.id }
-            let sameName = current.filter { nameKey($0.name) == name }
-            // A duplicated name alone cannot identify the recipient of a report.
-            if sameID == nil, sameName.count > 1 {
+        var claimedIDs: Set<UUID> = []
+        var withoutIDMatch: [DoctorContact] = []
+
+        func apply(_ contact: DoctorContact, to match: DoctorContact) {
+            if match.clinicAuthorityScope != nil || isClinicManaged(match) || match.isPendingClinicRemoval {
+                result.skippedClinicManaged += 1
+            } else if fillBlanks(on: match, from: contact) {
+                match.updatedAt = .now
+                result.filled += 1
+            } else {
                 result.unchanged += 1
+            }
+        }
+
+        for contact in earlier {
+            let match = currentByID[contact.id]
+            if let match { claimedIDs.insert(match.id) }
+            guard contact.clinicAuthorityScope == nil, contact.clinicKeptOnPhoneScope == nil,
+                  contact.clinicReviewReason == nil, !contact.isPendingClinicRemoval else {
+                result.skippedClinicManaged += 1
                 continue
             }
-            if let match = sameID ?? sameName.first {
-                if fillBlanks(on: match, from: contact) {
-                    result.filled += 1
-                } else {
-                    result.unchanged += 1
-                }
+            if let match {
+                apply(contact, to: match)
+            } else {
+                withoutIDMatch.append(contact)
+            }
+        }
+
+        for contact in withoutIDMatch {
+            let key = ClinicSettingsValues.comparisonKey(contact.name)
+            let matches = currentByName[key] ?? []
+            guard ClinicSettingsValues.canLinkName(contact.name), earlierByName[key]?.count == 1,
+                  matches.count <= 1, !matches.contains(where: { claimedIDs.contains($0.id) }) else {
+                result.skippedAmbiguous += 1
+                continue
+            }
+            if clinicNameKeys.contains(key) {
+                result.skippedClinicManaged += 1
+            } else if let match = matches.first {
+                apply(contact, to: match)
+            } else if hasContactAuthority {
+                // Like case backfill, absence cannot distinguish a removed clinic contact.
+                result.skippedClinicManaged += 1
             } else {
                 let copy = DoctorContact(
                     id: contact.id, name: contact.name, emailTo: contact.emailTo,
@@ -281,16 +425,11 @@ enum EarlierDoctorContactRecovery {
                 copy.practice = contact.practice
                 copy.linkedLocalPanColor = contact.linkedLocalPanColor
                 context.insert(copy)
-                current.append(copy)
                 result.added += 1
             }
         }
         if context.hasChanges { try context.save() }
         return result
-    }
-
-    private static func nameKey(_ name: String) -> String {
-        name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     private static func fillBlanks(on current: DoctorContact, from earlier: DoctorContact) -> Bool {

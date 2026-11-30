@@ -4,7 +4,7 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class EarlierStoreFinderTests: XCTestCase {
-    func testMobileprovisionParserReadsOnlyConcreteAppGroups() throws {
+    func testMobileprovisionParserDistinguishesGroupDeclarationsAndInvalidProfiles() throws {
         let xml = try PropertyListSerialization.data(
             fromPropertyList: [
                 "Entitlements": [
@@ -21,11 +21,14 @@ final class EarlierStoreFinderTests: XCTestCase {
         profile.append(xml)
         profile.append(contentsOf: [0x00, 0xff, 0x30])
 
-        XCTAssertEqual(EarlierStoreFinder.appGroupIDs(in: profile), ["group.synthetic.alpha", "group.synthetic.zeta"])
-        XCTAssertTrue(EarlierStoreFinder.appGroupIDs(in: Data("<?xml incomplete".utf8)).isEmpty)
-        XCTAssertTrue(EarlierStoreFinder.appGroupIDs(in: Data("<?xml invalid</plist>".utf8)).isEmpty)
+        XCTAssertEqual(
+            EarlierStoreFinder.profileStatus(in: profile),
+            .groups(["*", "group.synthetic.*", "group.synthetic.alpha", "group.synthetic.zeta"])
+        )
+        XCTAssertEqual(EarlierStoreFinder.profileStatus(in: Data("<?xml incomplete".utf8)), .unparseable)
+        XCTAssertEqual(EarlierStoreFinder.profileStatus(in: Data("<?xml invalid</plist>".utf8)), .unparseable)
         let noGroups = try PropertyListSerialization.data(fromPropertyList: ["Entitlements": [:]], format: .xml, options: 0)
-        XCTAssertTrue(EarlierStoreFinder.appGroupIDs(in: noGroups).isEmpty)
+        XCTAssertEqual(EarlierStoreFinder.profileStatus(in: noGroups), .noGroups)
     }
 
     @MainActor
@@ -65,14 +68,17 @@ final class EarlierStoreFinderTests: XCTestCase {
 
         let before = try snapshotStoreMembers(at: earlier)
         let result = EarlierStoreFinder.find(
-            home: home, appGroupDirectories: [appGroup], declaredGroups: 2, liveStoreURL: liveAlias
+            home: home, profileStatus: .groups(["group.synthetic.alpha", "group.synthetic.beta"]),
+            appGroups: [.init(id: "group.synthetic.alpha", directory: appGroup), .init(id: "group.synthetic.beta", directory: nil)],
+            liveStoreURL: liveAlias
         )
-        XCTAssertEqual(result.accessibleGroups, 1)
-        XCTAssertEqual(result.declaredGroups, 2)
+        XCTAssertEqual(result.profileStatus, .groups(["group.synthetic.alpha", "group.synthetic.beta"]))
+        XCTAssertEqual(result.appGroups.map(\.isReachable), [true, false])
         XCTAssertFalse(result.searchIncomplete)
         XCTAssertEqual(result.stores.count, 3)
 
         let group = try XCTUnwrap(result.stores.first { $0.location == .appGroup })
+        XCTAssertEqual(group.groupID, "group.synthetic.alpha")
         let counts = try XCTUnwrap(group.counts)
         XCTAssertGreaterThan(try XCTUnwrap(group.fileSize), 0)
         XCTAssertEqual(group.modifiedAt, before[""]?.modifiedAt)
@@ -81,9 +87,17 @@ final class EarlierStoreFinderTests: XCTestCase {
         XCTAssertEqual(counts.models.count, StoreRecoveryService.modelTypes.count)
         XCTAssertEqual(counts.models.first { $0.id == "CDLCaseLog" }?.count, 1)
         XCTAssertEqual(result.stores.first { $0.location == .setAside }?.counts?.doctorContacts, 0)
-        XCTAssertNil(result.stores.first { $0.location == .appContainer }?.counts)
+        let unreadable = try XCTUnwrap(result.stores.first { $0.location == .appContainer })
+        XCTAssertNil(unreadable.counts)
+        let failure = try XCTUnwrap(unreadable.failure)
+        XCTAssertEqual(failure.category, .source)
+        XCTAssertFalse(failure.domain.isEmpty)
+        XCTAssertFalse(failure.message.contains(invalid.lastPathComponent))
+        XCTAssertFalse(failure.message.contains(documents.path))
 
-        XCTAssertThrowsError(try EarlierStoreFinder.recoverContacts(from: group, into: current, liveStoreURL: live) { false })
+        XCTAssertThrowsError(try EarlierStoreFinder.recoverContacts(from: group, into: current, liveStoreURL: live) { false }) {
+            XCTAssertEqual(($0 as? EarlierStoreFinder.Failure)?.category, .recoveryUnavailable)
+        }
         XCTAssertEqual(try current.mainContext.fetchCount(FetchDescriptor<DoctorContact>()), 0)
         let restored = try EarlierStoreFinder.recoverContacts(from: group, into: current, liveStoreURL: live) { true }
         XCTAssertEqual(restored, .init(added: 2))
@@ -99,8 +113,9 @@ final class EarlierStoreFinderTests: XCTestCase {
         let container = try StoreRecoveryService.makeMemoryContainer()
         let context = container.mainContext
         let existing = DoctorContact(
-            name: "  DR SYNTHETIC ALPHA ", emailTo: " ", emailCC: "keep@example.test",
-            phone: "555-0101", sendDailyReport: false, preferredTimezone: "America/New_York"
+            name: "  DR. SYNTHETIC ALPHA ", emailTo: " ", emailCC: "keep@example.test",
+            phone: "555-0101", sendDailyReport: false, preferredTimezone: "America/New_York",
+            updatedAt: Date(timeIntervalSince1970: 1)
         )
         existing.clinicAuthorityVersion = 4
         let sameID = DoctorContact(name: "Dr Synthetic Renamed", emailTo: "keep-id@example.test")
@@ -120,17 +135,9 @@ final class EarlierStoreFinderTests: XCTestCase {
         )
         beta.practice = "Synthetic Dental Two"
         beta.linkedLocalPanColor = "Blue"
-        beta.clinicAuthorityScope = "synthetic"
-        beta.clinicAuthorityVersion = 2
-        beta.clinicAuthorityFingerprint = "synthetic"
-        beta.clinicAuthorityName = "Dr Synthetic Beta"
-        beta.clinicAuthorityValues = Data([0x01])
-        beta.clinicReviewReason = "synthetic"
-        beta.clinicKeptOnPhoneScope = "synthetic"
-
         let earlier = [alpha, renamed, beta]
-        XCTAssertEqual(try EarlierDoctorContactRecovery.merge(earlier, into: container), .init(added: 1, filled: 2))
-        XCTAssertEqual(try EarlierDoctorContactRecovery.merge(earlier, into: container), .init(unchanged: 3))
+        XCTAssertEqual(try EarlierDoctorContactRecovery.merge(earlier, into: container, hasContactAuthority: false, isClinicManaged: { _ in false }), .init(added: 1, filled: 2))
+        XCTAssertEqual(try EarlierDoctorContactRecovery.merge(earlier, into: container, hasContactAuthority: false, isClinicManaged: { _ in false }), .init(unchanged: 3))
 
         let readback = ModelContext(container)
         defer { withExtendedLifetime(readback) {} }
@@ -142,6 +149,7 @@ final class EarlierStoreFinderTests: XCTestCase {
         XCTAssertEqual(merged.emailCC, "keep@example.test")
         XCTAssertEqual(merged.phone, "555-0101")
         XCTAssertEqual(merged.practice, alpha.practice)
+        XCTAssertGreaterThan(merged.updatedAt, Date(timeIntervalSince1970: 1))
         XCTAssertFalse(merged.sendDailyReport)
         XCTAssertEqual(merged.preferredTimezone, "America/New_York")
         XCTAssertEqual(merged.clinicAuthorityVersion, 4)
@@ -178,12 +186,93 @@ final class EarlierStoreFinderTests: XCTestCase {
         try container.mainContext.save()
 
         let earlier = DoctorContact(name: "Dr Synthetic Alpha", emailTo: "alpha@example.test")
-        XCTAssertEqual(try EarlierDoctorContactRecovery.merge([earlier], into: container), .init(unchanged: 1))
+        XCTAssertEqual(try EarlierDoctorContactRecovery.merge([earlier], into: container, hasContactAuthority: false, isClinicManaged: { _ in false }), .init(skippedAmbiguous: 1))
         let readback = ModelContext(container)
         defer { withExtendedLifetime(readback) {} }
         let contacts = try readback.fetch(FetchDescriptor<DoctorContact>())
         XCTAssertEqual(contacts.count, 2)
         XCTAssertTrue(contacts.allSatisfy { $0.emailTo.isEmpty })
+    }
+
+    @MainActor
+    func testRecoverySkipsEarlierClinicAndRemovalRecords() throws {
+        let container = try StoreRecoveryService.makeMemoryContainer()
+        let managed = DoctorContact(name: "Dr Synthetic Managed", emailTo: "managed@example.test")
+        managed.clinicAuthorityScope = "synthetic"
+        let removed = DoctorContact(name: "Dr Synthetic Removed", emailTo: "removed@example.test")
+        removed.clinicReviewReason = DoctorContact.removedByClinicReason
+        let kept = DoctorContact(name: "Dr Synthetic Kept", emailTo: "kept@example.test")
+        kept.clinicKeptOnPhoneScope = "synthetic"
+        let result = try EarlierDoctorContactRecovery.merge(
+            [managed, removed, kept], into: container, hasContactAuthority: false
+        ) { _ in false }
+        XCTAssertEqual(result, .init(skippedClinicManaged: 3))
+        XCTAssertEqual(try ModelContext(container).fetchCount(FetchDescriptor<DoctorContact>()), 0)
+    }
+
+    @MainActor
+    func testRecoveryProtectsCurrentClinicContactsAndMissingRecordsUnderAuthority() throws {
+        let container = try StoreRecoveryService.makeMemoryContainer()
+        let managed = DoctorContact(name: "Dr. Synthetic Managed", emailTo: "")
+        managed.clinicAuthorityScope = "previous-scope"
+        managed.clinicAuthorityName = "Dr Synthetic Alias"
+        let removed = DoctorContact(name: "Dr Synthetic Pending", emailTo: "")
+        removed.clinicReviewReason = DoctorContact.removedByClinicReason
+        let protectedByCache = DoctorContact(name: "Dr Synthetic Protected", emailTo: "")
+        for doctor in [managed, removed, protectedByCache] { container.mainContext.insert(doctor) }
+        try container.mainContext.save()
+
+        let earlier = [
+            DoctorContact(name: "Dr Synthetic Managed", emailTo: "managed@example.test"),
+            DoctorContact(name: "Dr. Synthetic Alias", emailTo: "alias@example.test"),
+            DoctorContact(id: removed.id, name: "Dr Synthetic Pending", emailTo: "pending@example.test"),
+            DoctorContact(id: protectedByCache.id, name: "Dr Synthetic Protected", emailTo: "protected@example.test"),
+            DoctorContact(name: "Dr Synthetic Missing", emailTo: "missing@example.test")
+        ]
+        let protectedID = protectedByCache.id
+        let result = try EarlierDoctorContactRecovery.merge(earlier, into: container, hasContactAuthority: true) {
+            $0.id == protectedID
+        }
+        XCTAssertEqual(result, .init(skippedClinicManaged: 5))
+        let context = ModelContext(container)
+        let contacts = try context.fetch(FetchDescriptor<DoctorContact>())
+        XCTAssertEqual(contacts.count, 3)
+        XCTAssertTrue(contacts.allSatisfy { $0.emailTo.isEmpty })
+    }
+
+    @MainActor
+    func testRecoverySkipsDuplicateEarlierNamesWithAndWithoutCurrentMatches() throws {
+        let container = try StoreRecoveryService.makeMemoryContainer()
+        container.mainContext.insert(DoctorContact(name: "Dr Synthetic Alpha", emailTo: ""))
+        try container.mainContext.save()
+
+        let earlier = ["Dr. Synthetic Alpha", "Dr Synthetic Alpha", "Dr. Synthetic Beta", "Dr Synthetic Beta"].map {
+            DoctorContact(name: $0, emailTo: "synthetic@example.test")
+        }
+        let result = try EarlierDoctorContactRecovery.merge(earlier, into: container, hasContactAuthority: false) { _ in false }
+        XCTAssertEqual(result, .init(skippedAmbiguous: 4))
+        let context = ModelContext(container)
+        let contacts = try context.fetch(FetchDescriptor<DoctorContact>())
+        XCTAssertEqual(contacts.map(\.emailTo), [""])
+    }
+
+    @MainActor
+    func testRecoveryReservesCurrentIDBeforeEarlierSortedNameMatch() throws {
+        let container = try StoreRecoveryService.makeMemoryContainer()
+        let currentID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000002"))
+        let nameOnlyID = try XCTUnwrap(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
+        container.mainContext.insert(DoctorContact(id: currentID, name: "Dr Synthetic Current", emailTo: ""))
+        try container.mainContext.save()
+
+        let earlier = [
+            DoctorContact(id: nameOnlyID, name: "Dr. Synthetic Current", emailTo: "wrong@example.test"),
+            DoctorContact(id: currentID, name: "Dr Synthetic Former", emailTo: "same-id@example.test")
+        ]
+        let result = try EarlierDoctorContactRecovery.merge(earlier, into: container, hasContactAuthority: false) { _ in false }
+        XCTAssertEqual(result, .init(filled: 1, skippedAmbiguous: 1))
+        let context = ModelContext(container)
+        let contacts = try context.fetch(FetchDescriptor<DoctorContact>())
+        XCTAssertEqual(contacts.map(\.emailTo), ["same-id@example.test"])
     }
 
     @MainActor

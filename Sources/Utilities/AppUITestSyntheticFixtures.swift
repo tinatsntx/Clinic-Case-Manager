@@ -31,6 +31,13 @@ enum AppUITestSyntheticFixtures {
                 patientId: "SYNTHETIC, R0252", caseType: CDLCaseClassificationService.dentureRPDComboCaseType,
                 docCaseId: "CN990084-01"
             ))
+            if ProcessInfo.processInfo.arguments.contains("--receive-checkmark-duplicate-ui-tests") {
+                context.insert(CDLCaseLog(
+                    id: stableID(namespace: 4, index: 253),
+                    direction: "Outgoing", status: "at-CDL", provider: "Dr Synthetic Two",
+                    patientId: "SYNTHETIC, R0253", caseType: "Crown", docCaseId: "CN990084-01"
+                ))
+            }
         }
 
         try context.save()

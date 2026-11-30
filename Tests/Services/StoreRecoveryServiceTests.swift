@@ -66,6 +66,112 @@ final class StoreRecoveryServiceTests: XCTestCase {
     }
 
     @MainActor
+    func testRetainedCleanupKeepsSetContainingSymlinkedLiveStoreOrCompanion() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (_, stateStore) = try makeStateStore()
+        let storeURL = directory.appendingPathComponent("default.store")
+        let recovery = makeService(storeURL: storeURL, stateStore: stateStore)
+        try writeRetainedNote(in: directory, protectedPhotos: [])
+        let set = try XCTUnwrap(quarantines(in: directory).first)
+        let target = set.appendingPathComponent("saved.sqlite")
+        let payload = Data("fictional live record".utf8)
+        try payload.write(to: target)
+        let eligible = try recovery.retainedSets()
+        XCTAssertEqual(eligible.abandonedCount, 1)
+
+        for suffix in ["", "-wal", "-shm"] {
+            let liveFile = URL(fileURLWithPath: storeURL.path + suffix)
+            XCTAssertThrowsError(try recovery.deleteRetainedSets(confirmed: eligible) {
+                try FileManager.default.createSymbolicLink(at: liveFile, withDestinationURL: target)
+            }) { error in
+                guard case StoreRecoveryError.retainedSetsChanged = error else { return XCTFail("Unexpected error: \(error)") }
+            }
+            let protected = try recovery.retainedSets()
+            XCTAssertEqual(protected.keptCount, 1, suffix)
+            try recovery.deleteRetainedSets(confirmed: protected)
+            XCTAssertEqual(try Data(contentsOf: liveFile), payload, suffix)
+            try FileManager.default.removeItem(at: liveFile)
+        }
+    }
+
+    @MainActor
+    func testRetainedCleanupKeepsNestedLinkToLiveDirectoryOrAnotherSet() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (_, stateStore) = try makeStateStore()
+        let storeURL = directory.appendingPathComponent("default.store")
+        let recovery = makeService(storeURL: storeURL, stateStore: stateStore)
+        try writeRetainedNote(in: directory, protectedPhotos: [])
+        let set = try XCTUnwrap(quarantines(in: directory).first)
+        let nested = set.appendingPathComponent("nested", isDirectory: true)
+        let sibling = quarantineRoot(in: directory).appendingPathComponent("older-set-copy", isDirectory: true)
+        let link = nested.appendingPathComponent("link")
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: false)
+        try FileManager.default.createDirectory(at: sibling, withIntermediateDirectories: false)
+        let payload = Data("fictional database".utf8)
+        try payload.write(to: storeURL)
+        let eligible = try recovery.retainedSets()
+        XCTAssertEqual(eligible.abandonedCount, 1)
+        for target in [storeURL, directory, sibling] {
+            XCTAssertThrowsError(try recovery.deleteRetainedSets(confirmed: eligible) {
+                try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+            }) { error in
+                guard case StoreRecoveryError.retainedSetsChanged = error else { return XCTFail("Unexpected error: \(error)") }
+            }
+            let inventory = try recovery.retainedSets()
+            XCTAssertEqual(inventory.keptCount, 2)
+            try recovery.deleteRetainedSets(confirmed: inventory)
+            XCTAssertEqual(try Data(contentsOf: storeURL), payload)
+            XCTAssertNoThrow(try FileManager.default.destinationOfSymbolicLink(atPath: link.path))
+            try FileManager.default.removeItem(at: link)
+        }
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: set.appendingPathComponent("quarantine.json"))
+        XCTAssertEqual(try recovery.retainedSets().abandonedCount, 1)
+    }
+
+    @MainActor
+    func testRetainedCleanupRejectsQuarantineRootReplacedByLinkAfterRescan() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (_, stateStore) = try makeStateStore()
+        let recovery = makeService(storeURL: directory.appendingPathComponent("default.store"), stateStore: stateStore)
+        try writeRetainedNote(in: directory, protectedPhotos: [])
+        let root = quarantineRoot(in: directory)
+        let outside = directory.appendingPathComponent("outside-quarantine", isDirectory: true)
+        let confirmed = try recovery.retainedSets()
+        XCTAssertEqual(confirmed.abandonedCount, 1)
+        XCTAssertThrowsError(try recovery.deleteRetainedSets(confirmed: confirmed) {
+            // Move the original set with the root so even the child inode still matches.
+            try FileManager.default.moveItem(at: root, to: outside)
+            try FileManager.default.createSymbolicLink(at: root, withDestinationURL: outside)
+        }) { error in
+            guard case StoreRecoveryError.retainedSetsChanged = error else { return XCTFail("Unexpected error: \(error)") }
+        }
+        XCTAssertEqual(try readNote(in: outside.appendingPathComponent("older-set"))["status"] as? String, "abandoned")
+    }
+
+    @MainActor
+    func testRetainedCleanupRejectsReplacementWithIdenticalContentsAfterRescan() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (_, stateStore) = try makeStateStore()
+        let recovery = makeService(storeURL: directory.appendingPathComponent("default.store"), stateStore: stateStore)
+        try writeRetainedNote(in: directory, protectedPhotos: [])
+        let set = try XCTUnwrap(quarantines(in: directory).first)
+        let parked = directory.appendingPathComponent("original-set")
+        let confirmed = try recovery.retainedSets()
+        XCTAssertEqual(confirmed.abandonedCount, 1)
+        XCTAssertThrowsError(try recovery.deleteRetainedSets(confirmed: confirmed) {
+            try FileManager.default.moveItem(at: set, to: parked)
+            try FileManager.default.copyItem(at: parked, to: set)
+        }) { error in
+            guard case StoreRecoveryError.retainedSetsChanged = error else { return XCTFail("Unexpected error: \(error)") }
+        }
+        XCTAssertEqual(try readNote(in: set)["status"] as? String, "abandoned")
+    }
+
+    @MainActor
     func testSuccessfulRetryReturnsOriginalStoreWithoutQuarantine() throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

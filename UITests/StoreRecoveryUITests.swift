@@ -82,14 +82,7 @@ final class StoreRecoveryUITests: XCTestCase {
         XCTAssertTrue(patient.waitForExistence(timeout: 5))
 
         app.tabBars.buttons["Home"].tap()
-        let settings = app.buttons["dashboard.metric.equipment"]
-        for _ in 0..<8 where !settings.isHittable { app.swipeUp() }
-        XCTAssertTrue(settings.isHittable)
-        settings.tap()
-        let storage = app.descendants(matching: .any)["settings.storageBackup"].firstMatch
-        for _ in 0..<6 where !storage.isHittable { app.swipeUp() }
-        XCTAssertTrue(storage.isHittable)
-        storage.tap()
+        openStorageSettings(in: app)
         let cleanup = app.buttons["Delete completed sets"]
         for _ in 0..<10 where !cleanup.isHittable { app.swipeUp() }
         XCTAssertTrue(cleanup.isHittable)
@@ -101,7 +94,39 @@ final class StoreRecoveryUITests: XCTestCase {
         XCTAssertTrue(cleanup.isHittable)
         cleanup.tap()
         confirm.buttons["Delete sets"].tap()
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: confirm)
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 5), .completed)
+        let count = app.descendants(matching: .any)["settings.retainedStoreCount"].firstMatch
+        let empty = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND value BEGINSWITH %@", "0 · "), object: count)
+        XCTAssertEqual(XCTWaiter.wait(for: [empty], timeout: 5), .completed)
         XCTAssertFalse(cleanup.exists)
+    }
+
+    func testUnreadableInventoryShowsUnavailableSavedSetCount() {
+        let app = launch(additionalArguments: ["--store-recovery-ui-test-unreadable-inventory"])
+        defer { app.terminate() }
+        let retry = app.buttons["Try again"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 10))
+        retry.tap()
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 10))
+        openStorageSettings(in: app)
+        let count = app.descendants(matching: .any)["settings.retainedStoreCount"].firstMatch
+        for _ in 0..<10 where !count.isHittable { app.swipeUp() }
+        XCTAssertTrue(count.waitForExistence(timeout: 5))
+        XCTAssertEqual(count.value as? String, "Unavailable")
+        XCTAssertTrue(app.staticTexts["The set-aside stores could not be checked."].exists)
+        XCTAssertFalse(app.buttons["Delete completed sets"].exists)
+    }
+
+    private func openStorageSettings(in app: XCUIApplication) {
+        let settings = app.buttons["dashboard.metric.equipment"]
+        for _ in 0..<8 where !settings.isHittable { app.swipeUp() }
+        XCTAssertTrue(settings.isHittable)
+        settings.tap()
+        let storage = app.descendants(matching: .any)["settings.storageBackup"].firstMatch
+        for _ in 0..<6 where !storage.isHittable { app.swipeUp() }
+        XCTAssertTrue(storage.isHittable)
+        storage.tap()
     }
 
     private func launch(additionalArguments: [String] = []) -> XCUIApplication {

@@ -7,6 +7,7 @@ import UIKit
 enum StoreRecoveryError: LocalizedError {
     case storeOpenHasNotFailed
     case quarantineIncomplete
+    case retainedSetsChanged
     case freshStoreUnavailable
     case freshStoreAwaitingRestore
     case incompleteSQLiteStoreWithWAL
@@ -16,6 +17,8 @@ enum StoreRecoveryError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        case .retainedSetsChanged:
+            return "The set-aside records changed. Review the counts again."
         case .externalPhotoFolderUnavailable:
             return "The photo folder in Files is not available. Ask an admin to continue recovery."
         case .photoCleanupPaused:
@@ -674,24 +677,6 @@ final class StoreRecoveryService {
         }.sorted { $0.note.createdAt > $1.note.createdAt }
     }
 
-    private static func quarantineDirectories(for storeURL: URL, fileManager: FileManager) throws -> [URL] {
-        let root = quarantineRoot(for: storeURL)
-        do {
-            guard try root.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
-                throw StoreRecoveryError.quarantineIncomplete
-            }
-            let directories = try fileManager.contentsOfDirectory(
-                at: root, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]
-            )
-            return try directories.filter {
-                let values = try $0.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-                return values.isDirectory == true && values.isSymbolicLink != true
-            }
-        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
-            return []
-        }
-    }
-
     private static func quarantineNote(in directory: URL) throws -> QuarantineNote? {
         let url = directory.appendingPathComponent("quarantine.json")
         do {
@@ -704,13 +689,51 @@ final class StoreRecoveryService {
         }
     }
 
+    fileprivate struct ScannedDirectory: Equatable {
+        let url: URL
+        let device: UInt64
+        let inode: UInt64
+    }
+
+    // attributesOfItem reads the link itself and does not reuse directory-enumerator metadata.
+    private func scannedDirectory(at url: URL) throws -> ScannedDirectory {
+        let path = url.path
+        // A trailing slash would tell the filesystem to follow a final directory symlink.
+        let itemPath = path.hasSuffix("/") ? String(path.dropLast()) : path
+        let attributes = try fileManager.attributesOfItem(atPath: itemPath)
+        guard attributes[.type] as? FileAttributeType == .typeDirectory,
+              let device = attributes[.systemNumber] as? NSNumber,
+              let inode = attributes[.systemFileNumber] as? NSNumber else {
+            throw StoreRecoveryError.retainedSetsChanged
+        }
+        return ScannedDirectory(url: url.resolvingSymlinksInPath().standardizedFileURL,
+                                device: device.uint64Value, inode: inode.uint64Value)
+    }
+
+    private func containsLiveStoreFile(in directory: URL) throws -> Bool {
+        for file in [storeURL, walURL, URL(fileURLWithPath: storeURL.path + "-shm")] {
+            let target = file.resolvingSymlinksInPath().standardizedFileURL
+            var relationship = FileManager.URLRelationship.other
+            do {
+                try fileManager.getRelationship(&relationship, ofDirectoryAt: directory, toItemAt: target)
+            } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+                continue // SQLite companions can be absent.
+            }
+            if relationship != .other { return true }
+        }
+        return false
+    }
+
     struct RetainedSets: Equatable {
         fileprivate struct Candidate: Equatable {
             let directory: URL
+            let identity: ScannedDirectory
             let createdAt: Date
             let restored: Bool
         }
+        fileprivate var root: ScannedDirectory?
         fileprivate var candidates: [Candidate] = []
+        fileprivate var protectedPhotoNames: Set<String> = []
         var count = 0
         var bytes: Int64 = 0
         var restoredCount: Int { candidates.filter(\.restored).count }
@@ -719,56 +742,93 @@ final class StoreRecoveryService {
     }
 
     func retainedSets() throws -> RetainedSets {
-        let directories = try Self.quarantineDirectories(for: storeURL, fileManager: fileManager)
+        let root = Self.quarantineRoot(for: storeURL)
+        var inventory = RetainedSets()
+        do {
+            inventory.root = try scannedDirectory(at: root)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return inventory
+        }
+        let directoryKeys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey]
+        let entries = try fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: Array(directoryKeys))
+        let directories = try entries.filter {
+            let values = try $0.resourceValues(forKeys: directoryKeys)
+            return values.isDirectory == true && values.isSymbolicLink == false
+        }
         var notes: [URL: QuarantineNote] = [:]
         for directory in directories {
             notes[directory] = try Self.quarantineNote(in: directory)
         }
-        let protectedNames = Set(notes.values.flatMap { $0.protectedPhotoFilenames ?? [] }.map { $0.lowercased() })
-        var inventory = RetainedSets()
+        inventory.protectedPhotoNames = Set(notes.values.flatMap { $0.protectedPhotoFilenames ?? [] }.map { $0.lowercased() })
         for directory in directories.sorted(by: { $0.path < $1.path }) {
+            let identity = try scannedDirectory(at: directory)
             inventory.count += 1
-            let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey]
-            var scanError: Error?
-            guard let files = fileManager.enumerator(
-                at: directory, includingPropertiesForKeys: Array(keys), errorHandler: { _, error in
-                    scanError = error
-                    return false
-                }
-            ) else { throw StoreRecoveryError.quarantineIncomplete }
-            var containsProtectedPhoto = false
-            for case let file as URL in files {
-                let values = try file.resourceValues(forKeys: keys)
-                if values.isSymbolicLink == true {
-                    files.skipDescendants()
-                    continue
-                }
-                if values.isRegularFile == true {
-                    guard let size = values.fileSize else { throw StoreRecoveryError.quarantineIncomplete }
-                    inventory.bytes += Int64(size)
-                    if protectedNames.contains(file.lastPathComponent.lowercased()) { containsProtectedPhoto = true }
-                }
-            }
-            if let scanError { throw scanError }
+            let contents = try retainedContents(in: identity.url, protecting: inventory.protectedPhotoNames)
+            inventory.bytes += contents.bytes
             if let note = notes[directory], note.status == .restored || note.status == .abandoned,
-               !containsProtectedPhoto, note.protectedPhotoFilenames?.isEmpty == true,
+               !contents.mustKeep, note.protectedPhotoFilenames?.isEmpty == true,
                note.externalPhotoFolderUnverified != true {
                 inventory.candidates.append(.init(
-                    directory: directory, createdAt: note.createdAt, restored: note.status == .restored
+                    directory: directory, identity: identity, createdAt: note.createdAt, restored: note.status == .restored
                 ))
             }
         }
         return inventory
     }
 
-    func deleteRetainedSets(confirmed: RetainedSets) throws {
+    private func retainedContents(in directory: URL, protecting photoNames: Set<String>) throws -> (bytes: Int64, mustKeep: Bool) {
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey]
+        var scanError: Error?
+        guard let files = fileManager.enumerator(
+            at: directory, includingPropertiesForKeys: Array(keys), errorHandler: { _, error in
+                scanError = error
+                return false
+            }
+        ) else { throw StoreRecoveryError.quarantineIncomplete }
+        var bytes: Int64 = 0
+        var mustKeep = false
+        for case let file as URL in files {
+            let values = try file.resourceValues(forKeys: keys)
+            if values.isSymbolicLink == true {
+                files.skipDescendants()
+                let target = file.resolvingSymlinksInPath().standardizedFileURL
+                if !fileManager.fileExists(atPath: file.path) || !target.pathComponents.starts(with: directory.pathComponents) {
+                    mustKeep = true
+                }
+            } else if values.isRegularFile == true {
+                guard let size = values.fileSize else { throw StoreRecoveryError.quarantineIncomplete }
+                bytes += Int64(size)
+                if photoNames.contains(file.lastPathComponent.lowercased()) { mustKeep = true }
+            }
+        }
+        if let scanError { throw scanError }
+        if try containsLiveStoreFile(in: directory) { mustKeep = true }
+        return (bytes, mustKeep)
+    }
+
+    private func verifiedDirectory(_ candidate: RetainedSets.Candidate, under scannedRoot: ScannedDirectory?) throws -> URL {
+        let root = Self.quarantineRoot(for: storeURL)
+        guard let realRoot = try? scannedDirectory(at: root), realRoot == scannedRoot,
+              let child = try? scannedDirectory(at: candidate.directory), child == candidate.identity,
+              child.url.deletingLastPathComponent().path == realRoot.url.path else {
+            throw StoreRecoveryError.retainedSetsChanged
+        }
+        return child.url
+    }
+
+    func deleteRetainedSets(confirmed: RetainedSets, afterRescan: () throws -> Void = {}) throws {
         let current = try retainedSets()
         guard current == confirmed else {
-            throw StoreRecoveryError.retryable("The set-aside records changed. Review the counts again.")
+            throw StoreRecoveryError.retainedSetsChanged
         }
-        // Only service-discovered direct children enter this list. Never traverse a managed photo folder.
+        try afterRescan()
         for candidate in current.candidates {
-            try fileManager.removeItem(at: candidate.directory)
+            let directory = try verifiedDirectory(candidate, under: current.root)
+            let contents = try retainedContents(in: directory, protecting: current.protectedPhotoNames)
+            guard !contents.mustKeep else {
+                throw StoreRecoveryError.retainedSetsChanged
+            }
+            try fileManager.removeItem(at: verifiedDirectory(candidate, under: current.root))
         }
     }
 

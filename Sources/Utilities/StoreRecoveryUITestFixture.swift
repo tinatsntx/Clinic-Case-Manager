@@ -33,6 +33,11 @@ struct StoreRecoveryUITestFixture {
                     firstOpen = false
                     throw SimulatedOpenFailure()
                 }
+                if ProcessInfo.processInfo.arguments.contains("--store-recovery-ui-test-unreadable-inventory") {
+                    let set = directory.appendingPathComponent("StoreQuarantine/incomplete", isDirectory: true)
+                    try FileManager.default.createDirectory(at: set, withIntermediateDirectories: true)
+                    try Data("invalid synthetic note".utf8).write(to: set.appendingPathComponent("quarantine.json"))
+                }
                 return try StoreRecoveryService.makeMemoryContainer()
             }
         )

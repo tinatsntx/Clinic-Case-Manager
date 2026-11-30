@@ -133,21 +133,36 @@ def missing_api_uses(source, categories):
 
 
 def simulator_cleanup_valid(workflow):
-    steps = {step.splitlines()[0]: step for step in re.split(r"(?m)^      - name: ", workflow)[1:]}
-    shutdown = r'^[ ]+xcrun simctl shutdown "\$TEST_SIMULATOR_UDID" \|\| true[ \t]*$'
-    selected = "TEST_SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}"
-    for name in ("Run unit tests", "Run UI smoke tests", "Shut down test simulator"):
-        step = steps.get(name, "")
-        settings, separator, script = step.partition("        run: |\n")
-        if not separator or selected not in [line.strip() for line in settings.splitlines()]:
+    # Inspect this job's ordered steps, including unnamed ones after cleanup.
+    _, _, job = workflow.partition("\n  test:\n")
+    job = re.split(r"(?m)^(?:[^\s#]|  [^\s#])", job, maxsplit=1)[0]
+    condition_key = r"""(?:if|'if'|"if")[ \t]*:"""
+    if re.search(r"(?m)^    " + condition_key, job):
+        return False
+    steps = re.split(r"(?m)^      - ", job)[1:]
+    cleanup = "name: Shut down test simulator"
+    if not steps or steps[-1].splitlines()[0] != cleanup:
+        return False
+    shutdown = 'xcrun simctl shutdown "$TEST_SIMULATOR_UDID" || true'
+    selected = "          TEST_SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}"
+    for name in ("name: Run unit tests", "name: Run UI smoke tests", cleanup):
+        matches = [step for step in steps if step.splitlines()[0] == name]
+        if len(matches) != 1:
             return False
-        if name == "Shut down test simulator":
-            conditions = [line.strip() for line in settings.splitlines() if line.startswith("        if:")]
-            if conditions != ["if: always()"] or not re.search(shutdown, script, re.M):
+        step = matches[0]
+        settings, separator, script = step.partition("\n        run: |\n")
+        if not separator or selected not in settings.splitlines():
+            return False
+        # YAML permits step-level conditions on either side of the run block.
+        conditions = re.findall(r"(?m)^        (" + condition_key + r".*)$", step)
+        if name == cleanup:
+            guarded = ['          if [[ -n "$TEST_SIMULATOR_UDID" ]]; then', "            " + shutdown, "          fi"]
+            if conditions != ["if: always()"] or script.rstrip().splitlines() != guarded:
                 return False
         else:
-            before, build, _ = script.partition("          xcodebuild ")
-            if not build or not re.search(shutdown + r"\n[ ]+sleep [1-9]\d*[ \t]*$", before, re.M):
+            # The shutdown and wait are the first commands, before any possible shell branch.
+            preflight = ["          set -euo pipefail", "          " + shutdown, "          sleep 3"]
+            if conditions or script.splitlines()[:3] != preflight or "\n          xcodebuild " not in script:
                 return False
     return True
 
@@ -234,6 +249,43 @@ class GeneratedProjectTests(unittest.TestCase):
 
 
 class ReadinessSelfTests(unittest.TestCase):
+    def test_shutdown_wait_must_be_three_seconds_for_each_suite(self):
+        workflow = (ROOT / ".github/workflows/ios-tests.yml").read_text(encoding="utf-8")
+        waits = list(re.finditer(r"(?m)^          sleep 3$", workflow))
+        self.assertEqual(len(waits), 2)
+        for wait in waits:
+            with self.subTest(offset=wait.start()):
+                self.assertFalse(simulator_cleanup_valid(workflow[:wait.start()] + "          sleep 1" + workflow[wait.end():]))
+
+    def test_cleanup_must_follow_the_tests_and_all_other_steps(self):
+        workflow = (ROOT / ".github/workflows/ios-tests.yml").read_text(encoding="utf-8")
+        prefix, marker, cleanup = workflow.partition("      - name: Shut down test simulator")
+        self.assertTrue(marker)
+        before, unit, tests = prefix.partition("      - name: Run unit tests")
+        self.assertTrue(unit)
+        self.assertFalse(simulator_cleanup_valid(before + marker + cleanup + "\n" + unit + tests))
+        self.assertFalse(simulator_cleanup_valid(workflow + "      - run: echo late\n"))
+
+    def test_false_conditional_cannot_hide_any_shutdown(self):
+        workflow = (ROOT / ".github/workflows/ios-tests.yml").read_text(encoding="utf-8")
+        commands = list(re.finditer(r"(?m)^( +)xcrun simctl shutdown .+$", workflow))
+        self.assertEqual(len(commands), 3)
+        for command in commands:
+            with self.subTest(offset=command.start()):
+                indent = command[1]
+                wrapped = indent + "if false; then\n" + command[0] + "\n" + indent + "fi"
+                self.assertFalse(simulator_cleanup_valid(workflow[:command.start()] + wrapped + workflow[command.end():]))
+        for next_step in ("Run UI smoke tests", "Upload test logs"):
+            with self.subTest(before=next_step):
+                marker = "      - name: " + next_step
+                self.assertIn(marker, workflow)
+                self.assertFalse(simulator_cleanup_valid(workflow.replace(marker, "        if: false\n\n" + marker)))
+        self.assertFalse(simulator_cleanup_valid(workflow.replace("\n  test:\n", "\n  test:\n    if: false\n")))
+
+    def test_cleanup_rejects_trailing_failure(self):
+        workflow = (ROOT / ".github/workflows/ios-tests.yml").read_text(encoding="utf-8")
+        self.assertFalse(simulator_cleanup_valid(workflow.rstrip() + "\n          exit 1\n"))
+
     def test_commented_shutdown_is_rejected_for_each_step(self):
         workflow = (ROOT / ".github/workflows/ios-tests.yml").read_text(encoding="utf-8")
         for match in re.finditer(r"(?m)^ +(?=xcrun simctl shutdown )", workflow):

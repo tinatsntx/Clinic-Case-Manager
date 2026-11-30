@@ -1,11 +1,11 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { unlink, writeFile } from "node:fs/promises";
+import { readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { restoreBulkArchive } from "../src/admin/restoreBulkArchive";
+import { applyBulkArchive, discoverBulkArchive } from "../src/admin/restoreBulkArchive";
 import { deviceRecordProjection } from "../src/db/deviceRecordPush";
 import { runMigrations } from "../src/db/migrate";
 import { PostgresCaseStore } from "../src/db/postgres";
@@ -136,68 +136,81 @@ describe.skipIf(!databaseUrl)("PostgreSQL archive admission and administrative r
       [randomUUID(), admin.id, action, id, time, action === "soft_delete" ? ["deletedAt"] : []]);
   }
   async function withIdsFile(ids: string[], run: (path: string) => Promise<void>) {
-    const path = join(process.cwd(), ".be29-" + randomUUID() + ".txt");
-    await writeFile(path, ids.join("\n") + "\n", { flag: "wx" });
+    const path = join(process.cwd(), ".be29-" + randomUUID() + ".json");
+    await writeFile(path, JSON.stringify(ids), { flag: "wx" });
     try { await run(path); } finally { await unlink(path); }
   }
 
-  async function cli(...args: string[]) {
-    const result = await exec(process.execPath, ["--import", "tsx", "src/admin/restoreBulkArchive.ts",
+  function cli(...args: string[]) {
+    return exec(process.execPath, ["--import", "tsx", "src/admin/restoreBulkArchive.ts",
       "--from", start, "--to", end, ...args], { env: { ...process.env, DATABASE_URL: target } });
+  }
+
+  async function cliReport(status: 0 | 1, ...args: string[]) {
+    const result = await cli(...args).then(value => ({ ...value, code: 0 }), error => error);
+    expect(result.code).toBe(status);
     expect(result.stderr).toBe("");
     return JSON.parse(result.stdout);
   }
 
-  it("dry-runs and restores only untouched, matching current and legacy archives with one soft_restore each", async () => {
-    const rows = await seed(8);
-    const [clean, legacy, edited, conflict, otherActor, otherDevice, outside, noAudit] = rows.map(row => row.record.id);
-    for (const id of [clean, edited, conflict]) await archivedAt(id, admin.id, tags);
-    await event(clean, "iphone_sync_pull", "2026-11-30T12:01:00Z");
-    await archivedAt(legacy, admin.id, ["deletedAt"], start, 2);
-    await event(legacy, "soft_delete", "2026-11-30T12:00:01Z");
-    await pool.query("UPDATE cdl_cases SET updated_at = deleted_at + interval '1 second' WHERE stable_id = $1", [edited]);
-    await event(conflict, "iphone_sync_conflict", "2026-11-30T12:11:00Z");
-    await archivedAt(otherActor, "other-actor", tags);
+  const filters = { from: start, to: end, actor: admin.id };
+
+  it("exports only clean UUIDs, restores a reviewed subset, and skips an already restored case on rerun", async () => {
+    const [clean, second, legacy, edited, competing, otherActor, otherDevice, outside, noAudit] =
+      (await seed(9)).map(row => row.record.id);
+    for (const id of [clean, second, edited, competing]) await archivedAt(id, admin.id, tags);
+    await event(clean, "iphone_sync_pull", end);
+    await archivedAt(legacy, admin.id, ["deletedAt"]);
+    await event(competing, "soft_delete", start);
+    await event(edited, "iphone_sync_conflict", "2026-11-30T13:00:00Z");
+    await archivedAt(otherActor, "synthetic-other-actor", tags);
     await archivedAt(otherDevice, admin.id, [...tags.slice(0, 3), "clientId:other-device"]);
     await archivedAt(outside, admin.id, tags, end);
-    await pool.query("UPDATE cdl_cases SET updated_at = $2, deleted_at = $2 WHERE stable_id = $1", [noAudit, start]);
-    const dry = await cli("--actor", admin.id);
-    expect(dry).toMatchObject({ eligible: 3, restored: 0, skipped: 0, conflicts: 0, timedOut: 0 });
-    expect(dry.candidateIds.sort()).toEqual([clean, legacy, otherDevice].sort());
-    expect(dry.unmatchedIds.sort()).toEqual([otherActor, noAudit].sort());
-    expect(dry.excludedIds.sort()).toEqual([edited, conflict].sort());
-    expect(await cli("--actor", admin.id, "--device", device)).toMatchObject({ eligible: 1, candidateIds: [clean] });
-    expect(await store.listCases()).toHaveLength(0);
-    await withIdsFile([clean], async file => {
-      expect(await cli("--actor", admin.id, "--device", device, "--ids-file", file, "--apply")).toMatchObject({ restored: 1 });
-    });
-    await withIdsFile([legacy, otherDevice], async file => {
-      expect(await cli("--actor", admin.id, "--ids-file", file, "--apply")).toMatchObject({ restored: 2 });
-    });
-    expect(await cli("--actor", admin.id, "--apply")).toMatchObject({ eligible: 0, restored: 0, refused: false });
-    const restored = await store.listCases();
-    expect(restored.map(row => row.record.id).sort()).toEqual([clean, legacy, otherDevice].sort());
-    expect(restored.every(row => row.sync.syncVersion === 3 && row.sync.deletedAt === null)).toBe(true);
-    const audits = await pool.query("SELECT actor_id, changed_fields FROM audit_events WHERE action = 'soft_restore'");
-    expect(audits.rows).toEqual(Array(3).fill({ actor_id: "admin-bulk-archive-restore", changed_fields: ["deletedAt"] }));
+    await pool.query("UPDATE cdl_cases SET deleted_at = $2 WHERE stable_id = $1", [noAudit, start]);
+
+    const path = join(process.cwd(), ".be29-" + randomUUID() + ".json");
+    const args = ["--actor", admin.id];
+    try {
+      const output = await cliReport(0, ...args, "--out", path);
+      expect(output).toEqual({
+        counts: { version_evidence_ok: 3, legacy_no_version_evidence: 1, ambiguous: 1, edited_after_archive: 1, unmatched_tombstone: 2 },
+        ids: { version_evidence_ok: [clean, second, otherDevice].sort(), legacy_no_version_evidence: [legacy],
+          ambiguous: [competing], edited_after_archive: [edited], unmatched_tombstone: [otherActor, noAudit].sort() }
+      });
+      expect(JSON.parse(await readFile(path, "utf8"))).toEqual(output.ids.version_evidence_ok);
+      expect((await cliReport(0, ...args, "--device", device)).ids.version_evidence_ok).toEqual([clean, second].sort());
+      expect(await store.listCases()).toHaveLength(0);
+      await writeFile(path, JSON.stringify([clean]));
+      // Repeating discovery must not overwrite the operator's reviewed subset.
+      await expect(cli(...args, "--out", path)).rejects.toMatchObject({ code: 1 });
+      expect(JSON.parse(await readFile(path, "utf8"))).toEqual([clean]);
+      await expect(cli(...args, "--apply")).rejects.toMatchObject({ code: 2 });
+      const apply = [...args, "--ids-file", path, "--apply"];
+      expect(await cliReport(0, ...apply)).toMatchObject({ requested: 1, restored: 1, skipped: 0 });
+      expect(await cliReport(1, ...apply)).toMatchObject({ requested: 1, restored: 0, skipped: 1,
+        skippedIds: [{ id: clean, reason: "not_tombstoned" }] });
+      expect((await store.listCases()).map(row => row.record.id)).toEqual([clean]);
+      expect((await store.getCase(clean))?.sync).toMatchObject({ syncVersion: 3, deletedAt: null });
+      expect((await pool.query("SELECT actor_id, changed_fields FROM audit_events WHERE action = 'soft_restore'")).rows)
+        .toEqual([{ actor_id: "admin-bulk-archive-restore", changed_fields: ["deletedAt"] }]);
+    } finally { await rm(path, { force: true }); }
   }, 30000);
 
-  it("excludes a same-actor edit even before its separate batch audit commits", async () => {
+  it.each([true, false])("skips the tombstone while its same-actor edit audit is delayed (legacy=%s)", async legacy => {
     const [row] = await seed(1);
+    const id = row.record.id;
     const service = new CDLCaseService(store);
-    const tombstone = (await service.archiveCaseFromIPhone(row.record.id, 1, admin, device))!;
+    const tombstone = (await service.archiveCaseFromIPhone(id, 1, admin, device))!;
     const time = Date.parse(tombstone.sync.deletedAt!);
     const options = { from: new Date(time - 1000).toISOString(), to: new Date(time + 1000).toISOString(), actor: admin.id };
-    expect((await restoreBulkArchive(pool, { ...options, apply: false })).candidateIds).toEqual([row.record.id]);
+    if (legacy) await pool.query("UPDATE audit_events SET changed_fields = ARRAY['deletedAt'] WHERE record_id = $1", [id]);
+    else expect((await discoverBulkArchive(pool, options)).ids.version_evidence_ok).toEqual([id]);
     const addAudit = store.addAuditEvent.bind(store);
     const hook = vi.spyOn(store, "addAuditEvent").mockImplementationOnce(async audit => {
-      const edited = (await store.getCase(row.record.id))!;
-      expect(edited.sync).toMatchObject({ syncVersion: 3, updatedAt: edited.sync.deletedAt, updatedByUserId: admin.id });
-      for (const apply of [false, true]) {
-        expect(await restoreBulkArchive(pool, { ...options, apply })).toMatchObject({
-          candidateIds: [], excludedIds: [row.record.id], restored: 0
-        });
-      }
+      expect((await store.getCase(id))?.sync).toMatchObject({ syncVersion: 3, updatedAt: tombstone.sync.deletedAt });
+      const reason = legacy ? "legacy_no_version_evidence" : "edited_after_archive";
+      expect((await discoverBulkArchive(pool, options)).ids[reason]).toEqual([id]);
+      expect(await applyBulkArchive(pool, { ...options, ids: [id] })).toMatchObject({ skipped: 1, restored: 0, skippedIds: [{ id, reason }] });
       await addAudit(audit);
     });
     try {
@@ -205,62 +218,89 @@ describe.skipIf(!databaseUrl)("PostgreSQL archive admission and administrative r
       tombstone.record.labName = "Fictional edited lab";
       expect((await service.batchSync([tombstone], admin)).accepted).toHaveLength(1);
       expect(hook).toHaveBeenCalledOnce();
+      expect((await store.getCase(id))?.sync.deletedAt).toBeTruthy();
+      expect((await store.listAuditEvents(id)).filter(e => e.action === "soft_restore")).toEqual([]);
     } finally { hook.mockRestore(); }
   });
 
-  it("requires reviewed IDs for outliers and overlapping sessions sharing the reported client ID", async () => {
-    const [first, overlap, outlier] = (await seed(3)).map(row => row.record.id);
-    await archivedAt(first, admin.id, tags);
-    await archivedAt(overlap, "synthetic-second-actor", tags);
-    const narrowed = { from: start, to: "2026-11-30T12:00:02Z", actor: admin.id, device, apply: true };
-    expect(await restoreBulkArchive(pool, narrowed)).toMatchObject({
-      candidateIds: [first], ambiguity: ["possibleOverlappingSessions"], refused: true, restored: 0
+  it("skips a later intentional archive even when the delayed phone audit arrives just after it", async () => {
+    const [row] = await seed(1);
+    const id = row.record.id;
+    await event(id, "soft_delete", "2026-11-30T11:59:00Z");
+    await event(id, "soft_restore", "2026-11-30T11:59:30Z");
+    await archivedAt(id, admin.id, ["deletedAt"], start, 1);
+    await pool.query("UPDATE cdl_cases SET base_sync_version = 3, sync_version = 4 WHERE stable_id = $1", [id]);
+    await event(id, "soft_delete", start);
+    expect((await discoverBulkArchive(pool, filters)).ids.ambiguous).toEqual([id]);
+    expect(await applyBulkArchive(pool, { ...filters, ids: [id] })).toMatchObject({
+      restored: 0, skipped: 1, skippedIds: [{ id, reason: "ambiguous" }]
     });
-    await archivedAt(outlier, admin.id, tags, "2026-11-30T12:09:00Z");
-    const args = ["--device", device];
-    const dry = await cli(...args);
-    expect(dry.candidateIds.sort()).toEqual([first, overlap, outlier].sort());
-    expect(dry.ambiguity).toEqual(["possibleOverlappingSessions", "separateBursts"]);
-    await expect(cli(...args, "--apply")).rejects.toMatchObject({ code: 1, stdout: expect.stringContaining('"refused":true') });
-    await withIdsFile([first, randomUUID()], async file => {
-      await expect(cli(...args, "--apply", "--ids-file", file)).rejects.toMatchObject({ code: 1 });
-    });
-    await withIdsFile(["not-a-case-id"], async file => {
-      await expect(cli(...args, "--apply", "--ids-file", file)).rejects.toMatchObject({ code: 2 });
-    });
-    expect(await store.listCases()).toHaveLength(0);
-    await withIdsFile([first], async file => {
-      expect(await cli(...args, "--ids-file", file, "--apply")).toMatchObject({ eligible: 1, restored: 1, refused: false });
+    expect((await store.getCase(id))?.sync).toMatchObject({ syncVersion: 4, deletedAt: new Date(start).toISOString() });
+  });
+
+  it("skips remaining legacy cases after a partial manual restore, even with their reviewed IDs", async () => {
+    const [first, remaining] = (await seed(2)).map(row => row.record.id);
+    for (const id of [first, remaining]) await archivedAt(id, admin.id, ["deletedAt"]);
+    await new CDLCaseService(store).unarchiveCase(first, 2, admin);
+    const args = ["--actor", admin.id, "--apply"];
+    await expect(cli(...args)).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining("--apply requires --ids-file") });
+    await withIdsFile([first, remaining], async file => {
+      expect(await cliReport(1, ...args, "--ids-file", file)).toMatchObject({ restored: 0, skipped: 2, skippedIds: [
+        { id: first, reason: "not_tombstoned" }, { id: remaining, reason: "legacy_no_version_evidence" }
+      ] });
     });
     expect((await store.listCases()).map(row => row.record.id)).toEqual([first]);
-    await new CDLCaseService(store).unarchiveCase(overlap, 2, admin);
-    // After a partial restore, the outlier still shares its identity with the
-    // earlier burst even if it is the only remaining candidate for this actor.
-    expect(await restoreBulkArchive(pool, { from: start, to: end, actor: admin.id, device, apply: true })).toMatchObject({
-      candidateIds: [outlier], ambiguity: ["possibleOverlappingSessions", "separateBursts"], refused: true
-    });
-  }, 30000);
+  }, 20000);
 
-  it("matches a delayed legacy audit past --to and reports missing, late and ambiguous evidence", async () => {
-    const [valid, missing, late, intervening, duplicate, noCompanion, partial] = (await seed(7)).map(row => row.record.id);
-    const stamp = "2026-11-30T12:09:59Z";
-    for (const id of [valid, late, intervening, duplicate, noCompanion]) {
-      await archivedAt(id, admin.id, ["deletedAt"], stamp, id === late ? 181 : 2);
-      if (id !== noCompanion) await event(id, "soft_delete", stamp);
+  it("classifies a competing pre-archive transition committed while apply waits for the audit lock", async () => {
+    const [row] = await seed(1);
+    const id = row.record.id;
+    await archivedAt(id, admin.id, tags);
+    expect((await discoverBulkArchive(pool, filters)).ids.version_evidence_ok).toEqual([id]);
+    const writer = await pool.connect();
+    let applying: ReturnType<typeof applyBulkArchive> | undefined;
+    try {
+      await writer.query("BEGIN");
+      await writer.query("INSERT INTO audit_events VALUES ($1, $2, 'admin', 'soft_restore', $3, 'web', $4, '{}')",
+        [randomUUID(), "different-actor", id, "2026-11-30T11:59:59Z"]);
+      applying = applyBulkArchive(pool, { ...filters, ids: [id] });
+      await vi.waitFor(async () => {
+        const waiting = await pool.query("SELECT 1 FROM pg_locks WHERE relation = 'audit_events'::regclass AND database = " +
+          "(SELECT oid FROM pg_database WHERE datname = current_database()) AND mode = 'ShareRowExclusiveLock' AND NOT granted");
+        expect(waiting.rowCount).toBe(1);
+      }, { timeout: 2000, interval: 20 });
+      await writer.query("COMMIT");
+      expect(await applying).toMatchObject({ restored: 0, skipped: 1, skippedIds: [{ id, reason: "ambiguous" }] });
+      expect((await store.getCase(id))?.sync.syncVersion).toBe(2);
+    } finally {
+      await writer.query("ROLLBACK");
+      writer.release();
+      await applying;
     }
-    await event(intervening, "update", end);
-    await event(duplicate, "soft_delete", end);
-    await archivedAt(partial, admin.id, ["deletedAt", "clientId:" + device], stamp);
-    await pool.query("UPDATE cdl_cases SET updated_at = $2, deleted_at = $2, updated_by_user_id = $3 WHERE stable_id = $1",
-      [missing, stamp, admin.id]);
-    const options = { from: start, to: end, actor: admin.id };
-    expect((await restoreBulkArchive(pool, { from: start, to: end, apply: true })).restored).toBe(0);
-    const dry = await restoreBulkArchive(pool, { ...options, apply: false });
-    expect(dry.candidateIds).toEqual([valid]);
-    expect(dry.unmatchedIds.sort()).toEqual([late, missing].sort());
-    expect(dry.excludedIds.sort()).toEqual([duplicate, intervening, noCompanion, partial].sort());
-    expect(await restoreBulkArchive(pool, { ...options, ids: [valid], apply: true })).toMatchObject({ restored: 1 });
   });
+
+  it("checks each listed ID independently against the window, filters, and tagged evidence", async () => {
+    const [clean, outside, other, malformed, sameTime, lateLegacy] = (await seed(6)).map(row => row.record.id);
+    await archivedAt(clean, admin.id, tags);
+    await archivedAt(outside, admin.id, tags, end);
+    await archivedAt(other, "different-actor", tags);
+    await archivedAt(malformed, admin.id, ["deletedAt", "baseSyncVersion:0", ...tags.slice(2)]);
+    await archivedAt(sameTime, admin.id, tags);
+    await event(sameTime, "update", start);
+    await archivedAt(lateLegacy, admin.id, ["deletedAt"], "2026-11-30T12:09:59Z", 2);
+    const missing = randomUUID();
+    const ids = [missing, outside, other, malformed, sameTime, lateLegacy, clean];
+    await withIdsFile(ids, async file => {
+      expect(await cliReport(1, "--actor", admin.id, "--ids-file", file, "--apply")).toMatchObject({
+        restored: 1, skipped: 6, skippedIds: [
+          { id: missing, reason: "not_found" }, { id: outside, reason: "outside_window" },
+          { id: other, reason: "unmatched_tombstone" }, { id: malformed, reason: "unmatched_tombstone" },
+          { id: sameTime, reason: "edited_after_archive" }, { id: lateLegacy, reason: "legacy_no_version_evidence" }
+        ]
+      });
+    });
+    expect((await store.listCases()).map(row => row.record.id)).toEqual([clean]);
+  }, 20000);
 
   it.each(["patient", "taskItem", "operationalAsset"] as const)(
     "rechecks each %s reservation at write time, audits expired items once, and continues", async kind => {
@@ -314,44 +354,50 @@ describe.skipIf(!databaseUrl)("PostgreSQL archive admission and administrative r
       });
     });
     try {
-      expect(await restoreBulkArchive(pool, { from: start, to: end, actor: admin.id, ids, apply: true }))
-        .toMatchObject({ eligible: 2, restored: 1, timedOut: 1, skipped: 0, conflicts: 0 });
+      expect(await applyBulkArchive(pool, { ...filters, ids }))
+        .toMatchObject({ requested: 2, restored: 1, timedOut: 1, skipped: 1, conflicts: 0,
+          skippedIds: [{ id: ids[0], reason: "timeout" }] });
       expect((await store.listCases()).map(row => row.record.id)).toEqual([ids[1]]);
       expect((await store.listAuditEvents()).filter(a => a.action === "soft_restore").map(a => a.recordId)).toEqual([ids[1]]);
     } finally { hook.mockRestore(); }
   }, 20000);
 
-  it("skips a row locked by another writer and restores it on a later run", async () => {
+  it("skips a locked row and restores it on a later run", async () => {
     const [row] = await seed(1);
-    await archivedAt(row.record.id, admin.id, ["deletedAt"]);
+    const id = row.record.id;
+    await archivedAt(id, admin.id, tags);
     const writer = await pool.connect();
-    const options = { from: start, to: end, actor: admin.id, apply: true };
+    const options = { ...filters, ids: [id] };
     try {
       await writer.query("BEGIN");
-      await writer.query("SELECT stable_id FROM cdl_cases WHERE stable_id = $1 FOR UPDATE", [row.record.id]);
-      expect(await restoreBulkArchive(pool, options)).toMatchObject({ eligible: 1, restored: 0, skipped: 0, conflicts: 1 });
+      await writer.query("SELECT stable_id FROM cdl_cases WHERE stable_id = $1 FOR UPDATE", [id]);
+      expect(await applyBulkArchive(pool, options)).toMatchObject({ restored: 0, skipped: 1, conflicts: 1,
+        skippedIds: [{ id, reason: "conflict" }] });
     } finally {
       await writer.query("ROLLBACK");
       writer.release();
     }
-    expect(await restoreBulkArchive(pool, options)).toMatchObject({ eligible: 1, restored: 1, skipped: 0, conflicts: 0 });
+    expect(await applyBulkArchive(pool, options)).toMatchObject({ restored: 1, skipped: 0, conflicts: 0 });
   });
 
-  it("rechecks the original version and audit-only activity after candidate selection", async () => {
-    const rows = await seed(3);
-    for (const row of rows) await archivedAt(row.record.id, admin.id, tags);
-    const original = PostgresCaseStore.prototype.restoreIfEligible;
-    const hook = vi.spyOn(PostgresCaseStore.prototype, "restoreIfEligible").mockImplementation(async function(id, restore) {
-      if (id === rows[0].record.id) await event(id, "iphone_sync_conflict", end);
-      else if (id === rows[2].record.id) await pool.query(
-        "UPDATE audit_events SET changed_fields = array_replace(changed_fields, 'baseSyncVersion:1', 'baseSyncVersion:0') WHERE record_id = $1", [id]);
-      else await pool.query("UPDATE cdl_cases SET sync_version = sync_version + 1 WHERE stable_id = $1", [id]);
-      return original.call(this, id, restore);
-    });
+  it("exits non-zero when every reviewed ID times out", async () => {
+    const [row] = await seed(1);
+    const id = row.record.id;
+    await archivedAt(id, admin.id, tags);
+    const writer = await pool.connect();
     try {
-      expect(await restoreBulkArchive(pool, { from: start, to: end, actor: admin.id, apply: true, ids: rows.map(r => r.record.id) }))
-        .toMatchObject({ eligible: 3, restored: 0, skipped: 3, conflicts: 0 });
-      expect(await store.listCases()).toHaveLength(0);
-    } finally { hook.mockRestore(); }
-  });
+      await writer.query("BEGIN");
+      await writer.query("LOCK TABLE audit_events IN ROW EXCLUSIVE MODE");
+      await withIdsFile([id], async file => {
+        expect(await cliReport(1, "--actor", admin.id, "--apply", "--ids-file", file)).toMatchObject({
+          requested: 1, restored: 0, skipped: 1, timedOut: 1, skippedIds: [{ id, reason: "timeout" }]
+        });
+      });
+    } finally {
+      await writer.query("ROLLBACK");
+      writer.release();
+    }
+    expect((await store.getCase(id))?.sync.syncVersion).toBe(2);
+    expect((await store.listAuditEvents(id)).filter(e => e.action === "soft_restore")).toEqual([]);
+  }, 20000);
 });

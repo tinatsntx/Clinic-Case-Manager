@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app";
-import { parseRestoreArgs, restoreBulkArchive } from "../src/admin/restoreBulkArchive";
+import { discoverBulkArchive, parseRestoreArgs } from "../src/admin/restoreBulkArchive";
 import { loadConfig, testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
 import { CDLCaseSyncService } from "../src/services/cdlCaseSyncService";
@@ -115,23 +117,47 @@ describe("iPhone bulk archive hold", () => {
 
 describe("admin bulk restore arguments", () => {
   const from = "2026-11-30T12:00:00Z", to = "2026-11-30T12:10:00Z";
-  it("defaults to a read-only inspection with case IDs for review", async () => {
-    const options = parseRestoreArgs(["--from", from, "--to", to, "--device", device]);
+  const filters = ["--from", from, "--to", to, "--device", device];
+
+  it("defaults to one read-only query and reports counts and IDs for every class", async () => {
+    const options = parseRestoreArgs([...filters, "--out", "ids.json"]);
+    expect(options).toMatchObject({ apply: false, out: "ids.json" });
     const id = randomUUID();
-    const pool = { query: vi.fn().mockResolvedValue({ rows: [
-      { stable_id: id, matches_identity: true, untouched_archive: true, incident_identity: true, deleted_at: new Date(from) }
-    ] }) };
-    expect(await restoreBulkArchive(pool as never, options)).toMatchObject({
-      eligible: 1, candidateIds: [id], restored: 0, conflicts: 0, skipped: 0, timedOut: 0, ambiguity: []
+    const pool = { query: vi.fn().mockResolvedValue({ rows: [{ stable_id: id, evidence: "version_evidence_ok" }] }) };
+    expect(await discoverBulkArchive(pool as never, options)).toEqual({
+      counts: { version_evidence_ok: 1, ambiguous: 0, legacy_no_version_evidence: 0, edited_after_archive: 0, unmatched_tombstone: 0 },
+      ids: { version_evidence_ok: [id], ambiguous: [], legacy_no_version_evidence: [], edited_after_archive: [], unmatched_tombstone: [] }
     });
-    expect(pool.query).toHaveBeenCalledTimes(2);
-    expect(pool.query.mock.calls.every(([sql]) => sql.trimStart().startsWith("SELECT"))).toBe(true);
-    expect(parseRestoreArgs(["--from", from, "--to", to, "--actor", admin.id, "--apply"]).apply).toBe(true);
+    expect(pool.query).toHaveBeenCalledTimes(1);
+    expect(pool.query.mock.calls[0][0].trimStart()).toMatch(/^SELECT /u);
   });
+
+  it("reads JSON and existing line-separated reviewed files, and rejects duplicate or malformed IDs", () => {
+    const path = join(process.cwd(), ".be29-" + randomUUID() + ".json");
+    const id = randomUUID();
+    const parse = () => parseRestoreArgs([...filters, "--ids-file", path, "--apply"]);
+    try {
+      for (const text of [JSON.stringify([id]), "\uFEFF" + id.toUpperCase() + "\r\n"]) {
+        writeFileSync(path, text);
+        expect(parse()).toMatchObject({ apply: true, ids: [id] });
+      }
+      writeFileSync(path, "[]");
+      expect(parse()).toMatchObject({ apply: true, ids: [] });
+      for (const text of [JSON.stringify([id, id.toUpperCase()]), '["not-an-id"]', '["' + id + '"', "[null]", "{}"]) {
+        writeFileSync(path, text);
+        expect(parse).toThrow();
+      }
+    } finally { rmSync(path, { force: true }); }
+  });
+
+  it("requires a reviewed IDs file for every apply", () => {
+    expect(() => parseRestoreArgs([...filters, "--apply"])).toThrow("ids_file_required");
+  });
+
   it.each([[], ["--apply"], ["--from", from, "--actor", admin.id], ["--to", to, "--actor", admin.id],
     ["--from", from, "--to", to], ["--from", to, "--to", from, "--actor", admin.id],
     ["--from", "2026-11-30", "--to", to, "--actor", admin.id],
-    ["--from", from, "--to", to, "--actor", admin.id, "--actor", "another"]])("refuses unsafe or ambiguous arguments %#", (...args) => {
+    [...filters, "--out", "ids.json", "--apply"], [...filters, "--device", "another"]])("refuses invalid arguments %#", (...args) => {
     expect(() => parseRestoreArgs(args)).toThrow();
   });
 });

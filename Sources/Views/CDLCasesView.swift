@@ -126,10 +126,9 @@ struct CDLCasesView: View {
     @State private var selectedSortMode: CDLCasesSortMode = .operational
     @State private var showAddSheet: Bool = false
     @State private var showImportSheet: Bool = false
-    @State private var showReceiveSheet: Bool = false
+    // The request carries its prefill, so the sheet never reads a stale row or number.
+    @State private var receiveSheetRequest: ReceiveSheetRequest?
     @State private var showWalkoverSheet: Bool = false
-    @State private var receivePrefillCaseNumber: String = ""
-    @State private var receivePrefillRowID: UUID?
     @State private var receivedCountInSession: Int = 0
     @State private var promptDailyDoctorReports: Bool = false
     @State private var showDoctorReportDispatch: Bool = false
@@ -159,7 +158,7 @@ struct CDLCasesView: View {
                             }
                             .accessibilityLabel("Import paperwork")
                             .accessibilityIdentifier("cases.import")
-                            Button { showReceiveSheet = true } label: {
+                            Button { receiveSheetRequest = ReceiveSheetRequest() } label: {
                                 Label("Receive", systemImage: "tray.and.arrow.down")
                                     .frame(maxWidth: .infinity, minHeight: 32)
                             }
@@ -375,14 +374,12 @@ struct CDLCasesView: View {
                     openReceiveSheet(prefillCaseNumber: duplicateCaseNumber)
                 })
             }
-            .sheet(isPresented: $showReceiveSheet, onDismiss: {
-                receivePrefillCaseNumber = ""
-                receivePrefillRowID = nil
+            .sheet(item: $receiveSheetRequest, onDismiss: {
                 if receivedCountInSession > 0 {
                     promptDailyDoctorReports = true
                 }
-            }) {
-                ReceiveCDLCaseSheet(initialCaseNumber: receivePrefillCaseNumber, initialRowID: receivePrefillRowID) { receivedCount in
+            }) { request in
+                ReceiveCDLCaseSheet(initialCaseNumber: request.caseNumber, initialRowID: request.rowID) { receivedCount in
                     receivedCountInSession = receivedCount
                 }
             }
@@ -904,7 +901,8 @@ struct CDLCasesView: View {
         } catch CDLCaseReceiveService.ReceiveError.caseUnavailable {
             listAlertMessage = CDLCaseReceiveService.unavailableMessage
         } catch CDLCaseReceiveService.ReceiveError.componentChoiceRequired {
-            listAlertMessage = "Combo case matched. Choose which component came back in Receive Case so the case pin stays open when only part of the case returned."
+            // No list alert here: presenting it with the sheet drops both. The
+            // sheet row offers the component choices instead.
             openReceiveSheet(prefillRowID: rowID)
         } catch {
             listAlertMessage = "Failed to mark received: \(error.localizedDescription)"
@@ -914,12 +912,11 @@ struct CDLCasesView: View {
 
     private func openReceiveSheet(prefillCaseNumber: String = "", prefillRowID: UUID? = nil) {
         guard prefillRowID != nil || !prefillCaseNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        receivePrefillCaseNumber = prefillCaseNumber
-        receivePrefillRowID = prefillRowID
+        let request = ReceiveSheetRequest(caseNumber: prefillCaseNumber, rowID: prefillRowID)
         showAddSheet = false
         showImportSheet = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            showReceiveSheet = true
+            receiveSheetRequest = request
         }
     }
 
@@ -3078,6 +3075,12 @@ struct ImportPaperworkSheet: View {
         aiFieldMetadata = [:]
         aiSuggestedFieldValues = [:]
     }
+}
+
+private struct ReceiveSheetRequest: Identifiable {
+    let id = UUID()
+    var caseNumber: String = ""
+    var rowID: UUID?
 }
 
 @MainActor

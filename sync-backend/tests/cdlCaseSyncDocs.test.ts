@@ -35,6 +35,18 @@ describe("bidirectional CDL sync docs", () => {
     for (const name of ["MAX_ITEMS", "PERCENT", "WINDOW_MINUTES"]) expect(contract).toContain("IPHONE_BULK_ARCHIVE_" + name);
   });
 
+  it("keeps the bulk-archive restore runbook on reviewed IDs and away from legacy tombstones", () => {
+    const runbook = readRepoFile("docs/web-sync/incident-bulk-archive-restore.md");
+    const applyLines = runbook.split("\n").filter((line) => line.includes("--apply"));
+    expect(applyLines.length).toBeGreaterThan(0);
+    for (const line of applyLines) expect(line).toContain("--ids-file");
+    expect(runbook).toContain("Every apply requires an explicit reviewed IDs file.");
+    expect(runbook).toContain("`legacy_no_version_evidence`");
+    expect(runbook).toContain("These cases require manual handling.");
+    expect(runbook).toContain("Supplying a reviewed ID cannot make a legacy tombstone eligible for this CLI.");
+    expect(runbook).toContain("Exit 1 means at least one skip, timeout, conflict, or execution failure.");
+  });
+
   it("documents the v3 xid feed and bounded cursor reset", () => {
     const contract = readRepoFile("docs/web-sync/data-contract-v1.md");
 

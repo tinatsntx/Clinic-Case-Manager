@@ -4,7 +4,7 @@ import { deviceRecordFieldValue, deviceRecordProjection } from "../db/deviceReco
 import type { DeviceRecordEnvelope, DeviceRecordPushStore } from "../db/types";
 import type { Actor } from "../types";
 
-export type DeviceRecordPushWriter = Pick<DeviceRecordPushStore, "applyDeviceRecordPushWrite" | "setDeviceRecordConflict" | "admitArchiveBatch" | "withAdmittedArchive" | "addAuditEvent">;
+export type DeviceRecordPushWriter = Pick<DeviceRecordPushStore, "applyDeviceRecordPushWrite" | "setDeviceRecordConflict" | "admitArchiveBatch" | "withAdmittedArchive" | "withBoundedPushWrite" | "addAuditEvent">;
 type PushActor = Pick<Actor, "id" | "role">;
 
 interface AcceptedItem {
@@ -23,7 +23,7 @@ interface ConflictedItem {
 
 interface RejectedItem {
   stableId: string;
-  error: "duplicate_stable_id" | "unknown_base_version" | typeof bulkArchiveHeld.error;
+  error: "duplicate_stable_id" | "unknown_base_version" | "write_busy" | typeof bulkArchiveHeld.error;
   message?: string;
 }
 
@@ -75,10 +75,21 @@ export class DeviceRecordPushService {
           continue;
         }
         const write = () => this.applyItem(item, actor, readCurrent);
-        const outcome = intent ? await this.store.withAdmittedArchive(actor.id, intent, this.bulkArchivePolicy, write) : await write();
+        let outcome;
+        if (intent) {
+          outcome = await this.store.withAdmittedArchive(actor.id, intent, this.bulkArchivePolicy, write);
+        } else if (held || expired) {
+          outcome = await this.store.withBoundedPushWrite(write);
+        } else {
+          outcome = await write();
+        }
         if (!outcome) {
-          expired++;
-          response.rejected.push({ stableId, ...bulkArchiveHeld });
+          if (intent) {
+            expired++;
+            response.rejected.push({ stableId, ...bulkArchiveHeld });
+          } else {
+            response.rejected.push({ stableId, error: "write_busy" });
+          }
           continue;
         }
         if ("accepted" in outcome) {

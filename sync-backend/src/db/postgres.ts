@@ -89,6 +89,10 @@ export interface QueryablePool extends Queryable {
 }
 
 const archiveLockTimeout = "SET LOCAL lock_timeout = '3s'";
+const archiveStatementTimeout = "SET LOCAL statement_timeout = '4s'";
+// A held batch can contain many ordinary items. Avoid paying the admission's
+// three-second lock wait for each item or for either metadata audit.
+const heldWriteLockTimeout = "SET LOCAL lock_timeout = '25ms'";
 const pruneArchiveAdmissions = `
   DELETE FROM iphone_archive_admissions a USING (
     SELECT scope, item FROM iphone_archive_admissions
@@ -99,6 +103,11 @@ const pruneArchiveAdmissions = `
 
 function archiveLockUnavailable(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "55P03";
+}
+
+function archiveTimedOut(error: unknown): boolean {
+  return archiveLockUnavailable(error) ||
+    (typeof error === "object" && error !== null && "code" in error && error.code === "57014");
 }
 
 async function lockArchiveScopes(connection: Queryable, scopes: string[], purpose: "admission" | "write"): Promise<void> {
@@ -786,7 +795,8 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
   async admitArchiveBatch(actor: Pick<Actor, "id" | "role">, intents: ArchiveIntent[], policy: BulkArchivePolicy) {
     const charges = archiveCharges(actor.id, intents);
     const scopes = [...new Set(charges.map(row => row.scope))];
-    return this.withTransaction(async connection => {
+    const decision = await this.withTransaction(async connection => {
+      await connection.query(archiveStatementTimeout);
       await lockArchiveScopes(connection, scopes, "admission");
       const recent = await connection.query(
         `SELECT scope, item FROM iphone_archive_admissions WHERE scope = ANY($1::text[])
@@ -805,9 +815,7 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
       const active = await connection.query("SELECT count(*) FROM cdl_cases WHERE deleted_at IS NULL");
       const limit = archiveAllowance(Number(active.rows[0].count), policy);
       const held = exceedsAllowance(charged, charges, limit);
-      if (held) {
-        await this.insertAudit(connection, archiveHoldAudit(actor, intents.length, limit));
-      } else {
+      if (!held) {
         await connection.query(
           `INSERT INTO iphone_archive_admissions (scope, item, admitted_at)
            SELECT scope, item, statement_timestamp() FROM jsonb_to_recordset($1) AS r(scope text, item text)
@@ -815,12 +823,13 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
         );
       }
       await connection.query(pruneArchiveAdmissions);
-      return !held;
-    }).catch(async error => {
-      if (!archiveLockUnavailable(error)) throw error;
-      await this.addAuditEvent(archiveHoldAudit(actor, intents.length));
-      return false;
+      return { held, limit };
+    }).catch(error => {
+      if (!archiveTimedOut(error)) throw error;
+      return { held: true, limit: undefined };
     });
+    if (decision.held) await this.addAuditEvent(archiveHoldAudit(actor, intents.length, decision.limit));
+    return !decision.held;
   }
 
   startArchiveAdmissionMaintenance(onError: () => void): void {
@@ -832,7 +841,9 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
       try {
         await this.withTransaction(async connection => {
           await connection.query(archiveLockTimeout);
-          await connection.query(pruneArchiveAdmissions);
+          await connection.query(archiveStatementTimeout);
+          const { rows } = await connection.query("SELECT to_regclass('iphone_archive_admissions') IS NOT NULL AS ready");
+          if (rows[0].ready) await connection.query(pruneArchiveAdmissions);
         });
       } catch {
         onError();
@@ -843,9 +854,29 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     this.archiveMaintenanceTimer.unref();
   }
 
+  async withBoundedPushWrite<T>(write: () => Promise<T>): Promise<T | undefined> {
+    const run = async (connection: QueryableConnection) => {
+      await connection.query(heldWriteLockTimeout);
+      await connection.query(archiveStatementTimeout);
+      return this.feedWriteConnection.run(connection, write);
+    };
+    const active = this.feedWriteConnection.getStore();
+    try {
+      if (!active) return await this.withTransaction(run);
+      // The case item already owns a transaction for its epoch check. Roll its
+      // mutation back with its required audit if either statement times out.
+      await active.query("SAVEPOINT ordinary_push_item");
+      return await run(active);
+    } catch (error) {
+      if (!archiveTimedOut(error)) throw error;
+      if (active) await active.query("ROLLBACK TO SAVEPOINT ordinary_push_item");
+      return undefined;
+    }
+  }
+
   async withAdmittedArchive<T>(actorId: string, intent: ArchiveIntent, policy: BulkArchivePolicy, write: () => Promise<T>) {
     const pinAndWrite = async (connection: QueryableConnection) => {
-      // A case item shares its transaction with the feed epoch check and hold audit.
+      // A case item shares its transaction with the feed epoch check.
       // Undo all partial item work and recover the transaction before reporting a hold.
       await connection.query("SAVEPOINT archive_item");
       try {
@@ -1395,7 +1426,25 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
   }
 
   async addAuditEvent(event: AuditEvent): Promise<void> {
-    await this.insertAudit(this.pool, event);
+    if (event.action !== "iphone_sync_archive_held" && event.action !== "iphone_sync_push") {
+      return this.insertAudit(this.pool, event);
+    }
+    // These two batch metadata events are independent of the per-record audit
+    // that commits with the mutation. A missing summary cannot undo that commit.
+    try {
+      await this.withTransaction(async connection => {
+        await connection.query(heldWriteLockTimeout);
+        await connection.query(archiveStatementTimeout);
+        await this.insertAudit(connection, event);
+      });
+    } catch {
+      const counts: Record<string, number> = {};
+      for (const field of event.changedFields.slice(0, 3)) {
+        const count = /^(held|limit|accepted|conflicts|rejected):([0-9]{1,8})$/u.exec(field);
+        if (count) counts[count[1]] = Number(count[2]);
+      }
+      console.warn(JSON.stringify({ operation: event.action, missedAudits: 1, ...counts }));
+    }
   }
 
   private async insertAudit(connection: Queryable, event: AuditEvent): Promise<void> {

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { Client, Pool } from "pg";
+import type { Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyBulkArchive, discoverBulkArchive } from "../src/admin/restoreBulkArchive";
 import { buildApp } from "../src/app";
@@ -15,8 +15,9 @@ import { CDLCaseService } from "../src/services/cdlCaseService";
 import { CDLCaseSyncService } from "../src/services/cdlCaseSyncService";
 import { DeviceRecordPushService } from "../src/services/deviceRecordPushService";
 import { admin, archive, device, syntheticCase } from "./fixtures/bulkArchive";
+import { withMigrationSubsetDirectory } from "./helpers/migrationSubsetDirectory";
 import { deviceRecords } from "./fixtures/deviceRecordPush";
-import { clinicPostgresTestUrl } from "./helpers/clinicPostgresTestUrl";
+import { clinicPostgresTestUrl, clinicTestPool, createClinicTestDatabase } from "./helpers/clinicPostgresTestUrl";
 
 const databaseUrl = process.env.CLINIC_POSTGRES_TEST_DATABASE_URL;
 const exec = promisify(execFile);
@@ -34,47 +35,22 @@ it("requires a loopback CCM test database before creating the archive scenario d
 });
 
 describe.skipIf(!databaseUrl)("PostgreSQL archive admission and administrative restore", () => {
-  const database = "ccm_bulk_archive_" + randomUUID().replaceAll("-", "");
-  let bootstrap: Client | undefined;
-  let created = false;
+  let scenario: Awaited<ReturnType<typeof createClinicTestDatabase>>;
   let target: string;
   let pool: Pool;
   let store: PostgresCaseStore;
 
   beforeAll(async () => {
-    const url = clinicPostgresTestUrl(databaseUrl!);
-    bootstrap = new Client({ connectionString: url.href, connectionTimeoutMillis: 5000 });
-    bootstrap.on("error", () => {});
-    await bootstrap.connect();
-    await bootstrap.query(`CREATE DATABASE ${database} TEMPLATE template0`);
-    created = true;
-    url.pathname = "/" + database;
-    target = url.href;
-    const createPool = (connectionString: string) => {
-      const result = new Pool({ connectionString, connectionTimeoutMillis: 5000, statement_timeout: 30000 });
-      result.on("error", () => {});
-      result.on("connect", client => client.on("error", () => {}));
-      return result;
-    };
-    await runMigrations(target, { createPool: url => createPool(url) as never });
-    pool = createPool(target);
+    scenario = await createClinicTestDatabase(databaseUrl!);
+    target = scenario.url;
+    await runMigrations(target, { createPool: clinicTestPool });
+    pool = clinicTestPool(target);
     store = new PostgresCaseStore(target, pool);
   }, 60000);
 
   afterAll(async () => {
-    try {
-      await pool?.end();
-    } finally {
-      try {
-        if (created) {
-          try { await bootstrap!.query(`DROP DATABASE ${database}`); }
-          catch (error) {
-            if ((error as { code?: string }).code !== "55006") throw error;
-            await bootstrap!.query(`DROP DATABASE ${database} WITH (FORCE)`);
-          }
-        }
-      } finally { await bootstrap?.end(); }
-    }
+    try { await pool?.end(); }
+    finally { await scenario?.drop(); }
   });
 
   beforeEach(async () => {
@@ -96,6 +72,92 @@ describe.skipIf(!databaseUrl)("PostgreSQL archive admission and administrative r
     const row = syntheticCase();
     return { ...archive(row), operation: "upsert", baseSyncVersion: 0, case: row };
   }
+
+  it("returns HTTP holds and ordinary outcomes while an exclusive audit lock is still held", async () => {
+    const cases = await seed(6);
+    const retry = newUpsert();
+    const addition = newUpsert();
+    const app = buildApp({ config: testConfig({ databaseUrl: target, iphoneBidirectionalSyncEnabled: true }) });
+    const post = (changes: unknown[]) => app.inject({ method: "POST", url: "/v1/sync/cdl-cases/push",
+      headers: { "x-dev-user": admin.id, "x-dev-role": "admin" }, payload: { clientId: device, changes } });
+    const locker = await pool.connect();
+    const warn = vi.spyOn(console, "warn");
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    try {
+      expect((await post([retry])).json().accepted).toMatchObject([{ status: "inserted" }]);
+      await locker.query("BEGIN");
+      await locker.query("LOCK TABLE audit_events IN ACCESS EXCLUSIVE MODE");
+      const response = await Promise.race([
+        post([...cases.map(archive), addition, retry]),
+        new Promise<never>((_, reject) => {
+          deadline = setTimeout(() => reject(new Error("Held push exceeded its deadline")), 7000);
+        })
+      ]);
+      expect(response.statusCode).toBe(200);
+      const result = response.json();
+      expect(result.accepted).toMatchObject([{ stableId: retry.stableId, status: "unchanged" }]);
+      expect(result.rejected.map((row: { error: string }) => row.error))
+        .toEqual([...Array(6).fill("bulk_archive_held"), "write_busy"]);
+      expect(await store.getCase(addition.stableId)).toBeNull();
+      expect(warn.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+        { operation: "iphone_sync_archive_held", missedAudits: 1, held: 6 },
+        { operation: "iphone_sync_push", missedAudits: 1, accepted: 1, rejected: 7, conflicts: 0 }
+      ]);
+    } finally {
+      clearTimeout(deadline);
+      await locker.query("ROLLBACK");
+      locker.release();
+      warn.mockRestore();
+      await app.close();
+    }
+    const service = new CDLCaseSyncService(store, 100, 1048576);
+    expect((await service.push({ clientId: device, changes: [addition] }, admin)).accepted)
+      .toMatchObject([{ stableId: addition.stableId, status: "inserted" }]);
+    expect(await store.listAuditEvents(addition.stableId)).toMatchObject([{ action: "create" }]);
+  }, 15000);
+
+  it("returns held deletes and preserves a retryable device edit behind the restore audit lock", async () => {
+    const items = Array.from({ length: 7 }, (_, index) => {
+      const item = structuredClone(deviceRecords.patient);
+      item.sync.stableId = item.record.id = randomUUID();
+      if (index === 6) item.sync.deletedAt = null;
+      return item;
+    });
+    const service = new DeviceRecordPushService(store);
+    const locker = await pool.connect();
+    try {
+      await locker.query("BEGIN");
+      await locker.query("LOCK TABLE audit_events IN SHARE ROW EXCLUSIVE MODE");
+      const result = await service.push(items, admin, id => store.getPatient(id));
+      expect(result.rejected.map(row => row.error)).toEqual([...Array(6).fill("bulk_archive_held"), "write_busy"]);
+      expect(await store.listPatients(true)).toHaveLength(0);
+    } finally {
+      await locker.query("ROLLBACK");
+      locker.release();
+    }
+    const retried = await service.push([items[6]], admin, id => store.getPatient(id));
+    expect(retried.accepted).toMatchObject([{ stableId: items[6].record.id, status: "upserted" }]);
+    expect(await store.listAuditEvents(items[6].record.id)).toMatchObject([{ action: "patient_iphone_push" }]);
+  });
+
+  it("commits an ordinary edit and its audit when only the hold and summary inserts fail", async () => {
+    const cases = await seed(6);
+    const addition = newUpsert();
+    const service = new CDLCaseSyncService(store, 100, 1048576);
+    await pool.query(`ALTER TABLE audit_events ADD CONSTRAINT synthetic_metadata_unavailable
+      CHECK (action NOT IN ('iphone_sync_archive_held', 'iphone_sync_push'))`);
+    const warn = vi.spyOn(console, "warn");
+    try {
+      const result = await service.push({ clientId: device, changes: [...cases.map(archive), addition] }, admin);
+      expect(result.rejected.map(row => row.error)).toEqual(Array(6).fill("bulk_archive_held"));
+      expect(result.accepted).toMatchObject([{ stableId: addition.stableId, status: "inserted" }]);
+      expect(await store.listAuditEvents(addition.stableId)).toMatchObject([{ action: "create" }]);
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
+      await pool.query("ALTER TABLE audit_events DROP CONSTRAINT synthetic_metadata_unavailable");
+    }
+  });
 
   it("keeps unrelated mixed pushes moving while an archive is row-locked and holds only destructive work on timeout", async () => {
     const [blocked, independent] = await seed(2);
@@ -160,6 +222,32 @@ describe.skipIf(!databaseUrl)("PostgreSQL archive admission and administrative r
     expect(results.map(result => result.accepted.length).sort()).toEqual([0, 3]);
     expect(results.flatMap(result => result.rejected.map(item => item.error))).toEqual(Array(3).fill("bulk_archive_held"));
   });
+
+  it("skips repeated maintenance ticks before 053 and resumes on the same timer after migration", async () => {
+    const older = await createClinicTestDatabase(databaseUrl!);
+    const olderPool = clinicTestPool(older.url);
+    const olderStore = new PostgresCaseStore(older.url, olderPool);
+    const interval = vi.spyOn(globalThis, "setInterval");
+    const onError = vi.fn();
+    try {
+      await withMigrationSubsetDirectory(52, migrationsDir =>
+        runMigrations(older.url, { migrationsDir, createPool: clinicTestPool }));
+      olderStore.startArchiveAdmissionMaintenance(onError);
+      const tick = interval.mock.calls.find(([, ms]) => ms === 15 * 60_000)![0] as () => Promise<void>;
+      await tick();
+      await tick();
+      expect(onError).not.toHaveBeenCalled();
+      await runMigrations(older.url, { createPool: clinicTestPool });
+      await olderPool.query("INSERT INTO iphone_archive_admissions VALUES ('actor:old', 'old', now() - interval '2 days')");
+      await tick();
+      expect((await olderPool.query("SELECT item FROM iphone_archive_admissions")).rows).toEqual([]);
+      expect(onError).not.toHaveBeenCalled();
+    } finally {
+      interval.mockRestore();
+      try { await olderStore.close(); }
+      finally { await older.drop(); }
+    }
+  }, 60000);
 
   it("prunes expired admissions on admission and on the maintenance tick with no phone traffic", async () => {
     const expire = () => pool.query(`INSERT INTO iphone_archive_admissions VALUES

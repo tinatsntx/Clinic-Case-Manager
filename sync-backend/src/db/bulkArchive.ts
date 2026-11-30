@@ -10,6 +10,8 @@ export interface ArchiveIntent {
 }
 
 export interface BulkArchiveStore {
+  /** Process an ordinary item in a held batch. Undefined means it must be retried. */
+  withBoundedPushWrite<T>(write: () => Promise<T>): Promise<T | undefined>;
   /** Keep the reservation through the write transaction. Undefined means expired or lock-timed-out. */
   withAdmittedArchive<T>(actorId: string, intent: ArchiveIntent, policy: BulkArchivePolicy, write: () => Promise<T>): Promise<T | undefined>;
   admitArchiveBatch(actor: Pick<Actor, "id" | "role">, intents: ArchiveIntent[], policy: BulkArchivePolicy): Promise<boolean>;

@@ -1,9 +1,8 @@
 /**
  * Live PostgreSQL proof for PostgresCaseStore.applyCaseArchiveTransition (migration 043).
  *
- * Skipped unless CLINIC_POSTGRES_TEST_DATABASE_URL or CASE_ARCHIVE_TEST_DATABASE_URL is set. Point it only at a disposable database
- * that holds synthetic data: the test runs every migration, inserts synthetic CDL cases with
- * random UUIDs, and clears each scenario's cases, audit rows and archive admissions after the test.
+ * CLINIC_POSTGRES_TEST_DATABASE_URL or CASE_ARCHIVE_TEST_DATABASE_URL must point to a loopback
+ * CCM test database. Its role creates and drops a separate database for this suite.
  *
  *   CASE_ARCHIVE_TEST_DATABASE_URL=<disposable synthetic database URL> \
  *     npx vitest run tests/cdlCaseArchiveTransitionPostgres.live.test.ts
@@ -20,8 +19,8 @@
  * archive's timestamp and sorts after it still lets the identical retry report unchanged.
  */
 import { randomUUID } from "node:crypto";
-import { Pool } from "pg";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import type { Pool } from "pg";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { runMigrations } from "../src/db/migrate";
 import { PostgresCaseStore } from "../src/db/postgres";
 import { MemoryCaseStore } from "../src/db/memoryStore";
@@ -32,9 +31,9 @@ import { syntheticSeedCases } from "../src/db/seedData";
 import type { CaseArchiveTransition } from "../src/db/types";
 import type { AuditEvent, CDLCaseSyncEnvelope, StoredIPhoneDashboardSnapshot } from "../src/types";
 import { registerArchivedCaseAccessTests } from "./helpers/archivedCaseAccess";
+import { clinicTestPool, createClinicTestDatabase } from "./helpers/clinicPostgresTestUrl";
 
-const databaseUrl = process.env.CLINIC_POSTGRES_TEST_DATABASE_URL ?? process.env.CASE_ARCHIVE_TEST_DATABASE_URL;
-const syncMetadataRecordId = "00000000-0000-0000-0000-000000000000";
+const bootstrapUrl = process.env.CLINIC_POSTGRES_TEST_DATABASE_URL ?? process.env.CASE_ARCHIVE_TEST_DATABASE_URL;
 const liveAdminId = "synthetic-live-phone-admin";
 const aboveIntegerRange = 2_147_483_648;
 
@@ -119,21 +118,31 @@ class WebAdminArchiveBeforePhonePostgresStore extends PostgresCaseStore {
   }
 }
 
-describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against live PostgreSQL (synthetic data)", () => {
+it("rejects remote and non-test archive rehearsal targets before opening a connection", async () => {
+  for (const invalid of ["postgresql://db.invalid/ccm_archive_test", "postgres://localhost/clinic"]) {
+    await expect(createClinicTestDatabase(invalid)).rejects.toThrow("loopback CCM test database");
+  }
+});
+
+describe.skipIf(!bootstrapUrl)("PostgresCaseStore archive transitions against live PostgreSQL (synthetic data)", () => {
+  let scenario: Awaited<ReturnType<typeof createClinicTestDatabase>>;
+  let databaseUrl: string;
   let pool: Pool;
   let store: PostgresCaseStore;
   const createdIds: string[] = [];
 
   registerArchivedCaseAccessTests((caseIds) => {
     createdIds.push(...caseIds);
-    return new ArchiveAccessPostgresStore(databaseUrl!);
+    return new ArchiveAccessPostgresStore(databaseUrl, clinicTestPool(databaseUrl));
   });
 
   beforeAll(async () => {
-    await runMigrations(databaseUrl!);
-    pool = new Pool({ connectionString: databaseUrl, max: 2 });
-    store = new PostgresCaseStore(databaseUrl!, pool);
-  });
+    scenario = await createClinicTestDatabase(bootstrapUrl!);
+    databaseUrl = scenario.url;
+    await runMigrations(databaseUrl, { createPool: clinicTestPool });
+    pool = clinicTestPool(databaseUrl);
+    store = new PostgresCaseStore(databaseUrl, pool);
+  }, 60000);
 
   afterEach(async () => {
     if (!pool || !createdIds.length) return;
@@ -144,12 +153,8 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
   });
 
   afterAll(async () => {
-    if (!pool) return;
-    await pool.query("DELETE FROM audit_events WHERE record_id = $1::uuid AND actor_id = ANY($2::text[])", [
-      syncMetadataRecordId,
-      [liveAdminId, "synthetic-archive-access-viewer", "synthetic-archive-access-operator", "synthetic-archive-access-admin"]
-    ]);
-    await pool.end();
+    try { await pool?.end(); }
+    finally { await scenario?.drop(); }
   });
 
   async function syntheticCase(): Promise<CDLCaseSyncEnvelope> {
@@ -205,9 +210,12 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
     const events = await store.listAuditEvents(current.sync.stableId);
     expect(events.map((event) => event.action).sort()).toEqual(["soft_delete", "soft_restore"]);
     expect(events.every((event) => event.changedFields.join() === "deletedAt")).toBe(true);
-    const feed = await store.readCaseSyncPage({ stableIds: [current.sync.stableId], limit: 5 });
-    expect(feed.rows.map((row) => row.envelope.sync)).toEqual([expect.objectContaining({ syncVersion: 3, deletedAt: null })]);
-  });
+    // Another suite can hold the cluster-wide snapshot fence in its own database.
+    await vi.waitFor(async () => {
+      const feed = await store.readCaseSyncPage({ stableIds: [current.sync.stableId], limit: 5 });
+      expect(feed.rows.map((row) => row.envelope.sync)).toEqual([expect.objectContaining({ syncVersion: 3, deletedAt: null })]);
+    }, { timeout: 12000, interval: 50 });
+  }, 15000);
 
   it("inserts zero audit rows when the version check or archive state does not match", async () => {
     const current = await syntheticCase();
@@ -282,7 +290,7 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
   });
 
   it("reports overlapping identical iPhone archives as one archived and one unchanged, with no conflict", async () => {
-    const overlapping = new OverlappingReadPostgresStore(databaseUrl!, pool);
+    const overlapping = new OverlappingReadPostgresStore(databaseUrl, pool);
     const current = await syntheticCase();
     overlapping.gatedId = current.sync.stableId;
     const sync = new CDLCaseSyncService(overlapping, 100, 1_048_576);
@@ -301,7 +309,7 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
   });
 
   it("reports a conflict, not unchanged, when a web admin archive commits between the phone's read and its write", async () => {
-    const racing = new WebAdminArchiveBeforePhonePostgresStore(databaseUrl!, pool);
+    const racing = new WebAdminArchiveBeforePhonePostgresStore(databaseUrl, pool);
     racing.webStore = store;
     const current = await syntheticCase();
     const sync = new CDLCaseSyncService(racing, 100, 1_048_576);
@@ -332,7 +340,7 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
   });
 
   it("reports a conflict for a second phone client whose overlapping archive of the same version lost", async () => {
-    const overlapping = new OverlappingReadPostgresStore(databaseUrl!, pool);
+    const overlapping = new OverlappingReadPostgresStore(databaseUrl, pool);
     const current = await syntheticCase();
     overlapping.gatedId = current.sync.stableId;
     const sync = new CDLCaseSyncService(overlapping, 100, 1_048_576);
@@ -406,7 +414,7 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
 
   it("keeps an identical archive retry unchanged when an earlier upsert's audit row ties the archive's timestamp and sorts after it", async () => {
     const current = await syntheticCase();
-    const tiedStore = new TiedAuditClockPostgresStore(databaseUrl!, pool);
+    const tiedStore = new TiedAuditClockPostgresStore(databaseUrl, pool);
     const sync = new CDLCaseSyncService(tiedStore, 100, 1_048_576);
     const admin = { id: liveAdminId, role: "admin" as const, authMode: "dev" as const };
     const edited = { ...current, record: { ...current.record, priority: "urgent" as const } };
@@ -538,7 +546,7 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
     const existing = await pool.query("SELECT count(*)::int AS n FROM cdl_cases WHERE stable_id = ANY($1::uuid[])", [seedIds]);
     expect(existing.rows[0].n, "seed regression needs a database without the fixed seed cases").toBe(0);
     try {
-      await seedSyntheticCases(databaseUrl!);
+      await seedSyntheticCases(databaseUrl);
       const seeded = await store.getCase(seedIds[0]);
       expect(seeded).not.toBeNull();
       const archived = await new CDLCaseService(store).softDeleteCase(seedIds[0], {
@@ -548,7 +556,7 @@ describe.skipIf(!databaseUrl)("PostgresCaseStore archive transitions against liv
       });
       expect(archived.sync.syncVersion).toBe(seeded!.sync.syncVersion + 1);
 
-      await seedSyntheticCases(databaseUrl!);
+      await seedSyntheticCases(databaseUrl);
 
       const row = (await pool.query("SELECT sync_version, deleted_at FROM cdl_cases WHERE stable_id = $1", [seedIds[0]])).rows[0];
       expect(Number(row.sync_version)).toBe(archived.sync.syncVersion);

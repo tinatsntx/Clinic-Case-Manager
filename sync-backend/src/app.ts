@@ -226,6 +226,7 @@ function noopDeviceRecordStore(): DoctorContactStore & PendingReviewStore & Pati
     getDoctorContact: async () => null,
     getOperationalAsset: async () => null,
     admitArchiveBatch: async () => { throw new Error("Archive admission store unavailable."); },
+    withBoundedPushWrite: async write => write(),
     withAdmittedArchive: async () => { throw new Error("Archive admission store unavailable."); },
     applyDeviceRecordPushWrite: async () => ({ status: "unknown_base_version" }),
     setDeviceRecordConflict: async () => false,

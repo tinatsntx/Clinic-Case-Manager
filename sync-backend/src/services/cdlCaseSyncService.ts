@@ -519,26 +519,30 @@ export class CDLCaseSyncService {
           return { rejected: { stableId: parsed.data.stableId, operation: parsed.data.operation, ...bulkArchiveHeld } };
         }
 
-        const result = await this.applyPushItem(parsed.data, input.clientId, rawChange, actor);
-        if ("rejected" in result && result.rejected.error === bulkArchiveHeld.error) {
-          // A slow batch outlived its admission. Hold the remaining archive subset once.
-          held = true;
-          const pending = changes.slice(index).filter(item => item.success && item.data.operation === "archive").length;
-          await this.store.addAuditEvent(archiveHoldAudit(actor, pending));
-        }
-        if ("conflict" in result) {
-          const conflict = result.conflict;
-          await this.store.addAuditEvent(
-            auditEvent(actor, "iphone_sync_conflict", conflict.stableId, [
-              `operation:${conflict.operation}`,
-              `reason:${conflict.reason}`,
-              ...conflict.conflictingFields.sort()
-            ])
-          );
-        }
-        return result;
+        const apply = async () => {
+          const result = await this.applyPushItem(parsed.data, input.clientId, rawChange, actor);
+          if ("conflict" in result) {
+            const conflict = result.conflict;
+            await this.store.addAuditEvent(
+              auditEvent(actor, "iphone_sync_conflict", conflict.stableId, [
+                `operation:${conflict.operation}`,
+                `reason:${conflict.reason}`,
+                ...conflict.conflictingFields.sort()
+              ])
+            );
+          }
+          return result;
+        };
+        if (!held) return apply();
+        return await this.store.withBoundedPushWrite(apply) ??
+          { rejected: { stableId: parsed.data.stableId, operation: parsed.data.operation, error: "write_busy" } };
       });
 
+      if (!held && "rejected" in outcome && outcome.rejected.error === bulkArchiveHeld.error) {
+        held = true;
+        const pending = changes.slice(index).filter(item => item.success && item.data.operation === "archive").length;
+        await this.store.addAuditEvent(archiveHoldAudit(actor, pending));
+      }
       if ("reset" in outcome) {
         if (index === 0) throw outcome.reset;
         feedEpoch = outcome.feedEpoch;

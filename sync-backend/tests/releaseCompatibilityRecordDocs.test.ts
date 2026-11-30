@@ -31,14 +31,25 @@ describe("release compatibility record", () => {
     expect(iphones).not.toMatch(/`1d716a44` or later/u);
   });
 
-  it("requires the four phone route pauses before deploying D1 and through roll-forward", () => {
+  it("requires the phone write gates on the serving and D1 APIs before the traffic switch", () => {
     const rollback = record.split("## Application rollback\n")[1].split("\n## ")[0];
     const [beforeDeploy, afterDeploy] = rollback.split("Redeploy that API and web pair");
-    expect(beforeDeploy).toContain("pause iPhone case archive and device-record delete pushes");
+    expect(beforeDeploy).toContain("Pause phone writes on the serving API before switching traffic");
+    expect(beforeDeploy).toContain("carry the same values into the D1 deploy");
     expect(beforeDeploy).toContain("D1 rollback target `7ce4d0bd` is acceptable only with phone pushes paused");
-    for (const flag of ["IPHONE_BIDIRECTIONAL_SYNC", "PATIENT_SYNC", "TASK_ITEM_SYNC", "OPERATIONAL_ASSET_SYNC"]) {
-      expect(beforeDeploy).toContain(`\`${flag}_ENABLED=false\``);
+    for (const [flag, ...paths] of [
+      ["IPHONE_BIDIRECTIONAL_SYNC", "cdl-cases/push", "cdl-cases/pull", "PUT /v1/sync/iphone-dashboard"],
+      ["PATIENT_SYNC", "patients/push"], ["TASK_ITEM_SYNC", "task-items/push"],
+      ["OPERATIONAL_ASSET_SYNC", "operational-assets/push"], ["DOCTOR_CONTACT_SYNC", "doctor-contacts/push"],
+      ["PENDING_REVIEW_SYNC", "pending-reviews/push", "resolution-requests/acknowledge"],
+      ["IPHONE_BACKUP_IMPORT", "dry-run", "commit"], ["IPHONE_IMPORT_SESSION", "dry-run-upload", "commit-upload"],
+      ["IMPROVEMENT_SYSTEM", "/v1/improvement/events/batch"]
+    ]) {
+      const row = beforeDeploy.split("\n").find(line => line.includes(`\`${flag}_ENABLED=false\``));
+      expect(row).toBeDefined();
+      for (const path of paths) expect(row).toContain(path);
     }
+    expect(beforeDeploy).toContain("legacy `POST /v1/sync/cdl-cases/batch`");
     expect(afterDeploy).toContain("each return HTTP 404 `not_found`");
     expect(afterDeploy).toContain("Tell every clinic phone operator to stop sync");
     expect(afterDeploy).toContain("Keep phone pushes paused throughout the D1 rollback");

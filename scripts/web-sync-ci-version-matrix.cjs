@@ -329,6 +329,49 @@ async function upgradeApi(call, legacy) {
   return { cursor: pushedFeed.nextCursor, version: accepted.syncVersion };
 }
 
+function withPhoneWritesPaused(build) {
+  return { ...build, env: { ...build.env,
+    IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "false",
+    PATIENT_SYNC_ENABLED: "false",
+    TASK_ITEM_SYNC_ENABLED: "false",
+    OPERATIONAL_ASSET_SYNC_ENABLED: "false",
+    DOCTOR_CONTACT_SYNC_ENABLED: "false",
+    PENDING_REVIEW_SYNC_ENABLED: "false",
+    IPHONE_BACKUP_IMPORT_ENABLED: "false",
+    IPHONE_IMPORT_SESSION_ENABLED: "false",
+    IMPROVEMENT_SYSTEM_ENABLED: "false"
+  } };
+}
+
+async function checkPausedPhoneWrites(call, checkpoint) {
+  const backup = "/v1/imports/iphone-backup";
+  const session = `${backup}/sessions/${FIXTURE.caseId}`;
+  const archive = {
+    clientId: FIXTURE.clientId,
+    changes: [{ stableId: FIXTURE.caseId, operation: "archive", baseSyncVersion: checkpoint.version,
+      clientUpdatedAt: new Date().toISOString() }]
+  };
+  for (const [method, path, body] of [
+    ["POST", "/v1/sync/cdl-cases/push", archive],
+    ["POST", PULL], ["PUT", "/v1/sync/iphone-dashboard"],
+    ["POST", "/v1/sync/patients/push"], ["POST", "/v1/sync/task-items/push"],
+    ["POST", "/v1/sync/operational-assets/push"], ["POST", "/v1/sync/doctor-contacts/push"],
+    ["POST", "/v1/sync/pending-reviews/push"], ["POST", "/v1/sync/pending-reviews/resolution-requests"],
+    ["POST", "/v1/sync/pending-reviews/resolution-requests/acknowledge"],
+    ["POST", `${backup}/dry-run`], ["POST", `${backup}/commit`], ["POST", `${backup}/sessions`],
+    ["POST", `${session}/cancel`], ["POST", `${session}/dry-run-upload`], ["POST", `${session}/commit-upload`],
+    ["POST", "/v1/improvement/events/batch"], ["POST", "/v1/sync/lab-work-logs/push"],
+    ["POST", "/v1/imports/lab-work-logs/sessions"]
+  ]) {
+    const label = `PAUSED ${method} ${path.replace(FIXTURE.caseId, ":id")}`;
+    const refused = await call(method, path, 404, label, body ?? {});
+    check(refused?.error === "not_found", label);
+  }
+  const preserved = await call("GET", CASE_ROUTE, 200, "ROLLBACK_PAUSED_CASE");
+  check(preserved?.sync?.deletedAt === null && preserved.sync.syncVersion === checkpoint.version,
+    "ROLLBACK_PAUSED_ARCHIVE_NO_WRITE");
+}
+
 async function rollbackApi(call, checkpoint) {
   const current = await call("GET", CASE_ROUTE, 200, "ROLLBACK_READ");
   check(current?.record?.cdlFollowUpResponseSummary === CANDIDATE_PUSH_EDIT &&
@@ -336,19 +379,7 @@ async function rollbackApi(call, checkpoint) {
   const history = await call("GET", `/v1/audit/cdl-cases/${FIXTURE.caseId}`, 200, "ROLLBACK_AUDIT");
   check(history?.data?.some((event) => event.action === "soft_restore"), "ROLLBACK_SOFT_RESTORE_AUDIT");
 
-  const refused = await call("POST", "/v1/sync/cdl-cases/push", 404, "ROLLBACK_PAUSED_ARCHIVE", {
-    clientId: FIXTURE.clientId,
-    changes: [{ stableId: FIXTURE.caseId, operation: "archive", baseSyncVersion: checkpoint.version,
-      clientUpdatedAt: current.sync.updatedAt }]
-  });
-  check(refused?.error === "not_found", "ROLLBACK_PAUSED_ARCHIVE");
-  const preserved = await call("GET", CASE_ROUTE, 200, "ROLLBACK_PAUSED_CASE");
-  check(preserved?.sync?.deletedAt === null && preserved.sync.syncVersion === checkpoint.version,
-    "ROLLBACK_PAUSED_ARCHIVE_NO_WRITE");
-  for (const resource of ["patients", "task-items", "operational-assets"]) {
-    const disabled = await call("POST", `/v1/sync/${resource}/push`, 404, "ROLLBACK_PAUSED_DEVICE_PUSH", {});
-    check(disabled?.error === "not_found", "ROLLBACK_PAUSED_DEVICE_PUSH");
-  }
+  await checkPausedPhoneWrites(call, checkpoint);
 
   const written = await call("PUT", CASE_ROUTE, 200, "ROLLBACK_EDIT", edit(current, ROLLBACK_EDIT));
   const version = checkpoint.version + 1;
@@ -441,12 +472,9 @@ async function run(candidate, release, pool) {
     migrate(release, true);
     const afterRejection = await readReceipts(pool);
     check(sameReceipts(upgraded, afterRejection), "ROLLBACK_REJECTED_LEDGER");
-    const pausedRelease = { ...release, env: { ...release.env,
-      IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "false", PATIENT_SYNC_ENABLED: "false",
-      TASK_ITEM_SYNC_ENABLED: "false", OPERATIONAL_ASSET_SYNC_ENABLED: "false"
-    } };
-    const rollbackVersion = await withApi(pausedRelease, call => rollbackApi(call, checkpoint));
-    console.log("PASS ROLLBACK_PAUSED_ARCHIVE_NO_WRITE_AND_DEVICE_ROUTES_DISABLED");
+    await withApi(withPhoneWritesPaused(candidate), call => checkPausedPhoneWrites(call, checkpoint));
+    const rollbackVersion = await withApi(withPhoneWritesPaused(release), call => rollbackApi(call, checkpoint));
+    console.log("PASS CANDIDATE_AND_ROLLBACK_PHONE_WRITE_GATES");
     // A separate synthetic process exercises older wire contracts with routes enabled.
     await withApi(release, async (call) => {
       await checkRollbackCursor(call, checkpoint, rollbackVersion);

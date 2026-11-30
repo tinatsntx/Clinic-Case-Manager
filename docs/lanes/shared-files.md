@@ -75,6 +75,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | `web/src/App.tsx`, `web/src/api/client.ts` | Web lane: Codex (gpt-6.2-astra), WEB-18 round-1 fixes | 2026-11-30T19:42:01Z | 2026-11-30T20:03:34Z (released after local 50bd5eef) |
 
 | `web/src/offline/outboxReplay.ts` | Web lane: Codex (gpt-6.2-astra), WEB-18 reload replay revision matching | 2026-11-30T20:09:24Z | 2026-11-30T20:16:04Z (completed locally in cd2ae083) |
+| Backend store, push services/routes, config, app wiring, migration 053, restore script, and tests under `sync-backend/`; `docs/web-sync/data-contract-v1.md`, `docs/web-sync/device-owned-records-sync-contracts.md`, `docs/web-sync/incident-bulk-archive-restore.md`, `docs/web-sync/release-compatibility-and-rollback.md` (053 ledger), `docs/lanes/backend.md`; additive 053 rehearsal assertion in `sync-backend/tests/caseproofControlledPilotRehearsal.test.ts` | Backend lane: gpt-6.2-astra writer, BE-29 | 2026-11-30T19:12:35Z | active |
 
 ## Migration numbers
 
@@ -90,7 +91,8 @@ The integration owner records each shared-file claim here before a lane edits it
 | 050 | Backend lane: Stage 2 BE-08 device-record push and doctor-contact web audit actions (`050_device_record_push_audit_actions.sql`; the plan's provisional 045). Checked: no `eddie/*` branch uses 050+ | Used; on `main` with the BE-08 series. Replay-safe |
 | 051 | Backend lane: Stage 2 BE-10 authoritative doctor contacts (contact fields, feed position and tombstone support; `051_doctor_contact_authority.sql`). Checked: no `eddie/*` branch uses 051+ | Used; on `main` with the BE-10 series. Replay-safe |
 | 052 | Backend lane: Stage 2 BE-23 staff-to-doctor links with an active flag (`052_clinic_staff_links.sql`; the plan's provisional 051). Checked: no `eddie/*` branch uses 052+ | Used; on `main` with the BE-23 series. Replay-safe |
-| 053+ | Allocated by the integration owner after checking the release branch, `main` and this table | Open |
+| 053 | Backend lane: BE-29 bulk archive circuit breaker | Reserved |
+| 054+ | Allocated by the integration owner after checking the release branch, `main` and this table | Open |
 
 ## Combined candidate
 

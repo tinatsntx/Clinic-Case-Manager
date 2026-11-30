@@ -81,6 +81,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | `sync-backend/src/admin/restoreBulkArchive.ts`, `sync-backend/scripts/restore-bulk-archive.cjs`, `sync-backend/tests/{bulkArchive.test,bulkArchivePostgres.live.test}.ts`, `docs/web-sync/incident-bulk-archive-restore.md`, `docs/lanes/backend.md` | Backend lane: Codex (gpt-6.2-astra), BE-29 round 2 reviewed restore CLI | 2026-11-30T20:22:29Z | 2026-11-30T20:31:33Z (completed locally in 4a42b25b) |
 
 | `docs/web-sync/{release-compatibility-and-rollback,data-contract-v1}.md`, `scripts/web-sync-ci-version-matrix.cjs`, `sync-backend/src/{app,db/postgres,db/bulkArchive}.ts`, `sync-backend/tests/{releaseCompatibilityRecordDocs.test,bulkArchivePostgres.live.test,migrationLedgerUpgradePostgres.live.test}.ts`, loopback test URL helper under `sync-backend/tests/helpers/`, `docs/lanes/backend.md` | Backend lane: Codex (gpt-6.2-astra), BE-29 round 3 rollback, scoped locks and retention | 2026-11-30T20:46:00Z | 2026-11-30T21:02:41Z (completed locally in 9d892db0) |
+| `docs/lanes/iphone.md` (iPhone lane), `.github/workflows/ios-tests.yml` | iPhone lane: Codex (gpt-6.2-astra), IP-13a-lite simulator hygiene and retained-set management | 2026-11-30T21:34:17Z | active |
 
 ## Migration numbers
 

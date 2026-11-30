@@ -66,6 +66,8 @@ The integration owner records each shared-file claim here before a lane edits it
 
 | `docs/lanes/iphone.md` (iPhone lane) | iPhone lane: Codex T3 implementation subagent (gpt-6.2-sol), IP-12 review fixes | 2026-11-30T16:10:44Z | 2026-11-30T16:18:23Z (completed locally in ad777c62) |
 
+| `docs/lanes/iphone.md` (iPhone lane) | iPhone lane: Codex T3 implementation subagent (gpt-6.2-sol), IP-12 round 2 | 2026-11-30T16:33:03Z | active |
+
 ## Migration numbers
 
 | Number | Holder | Status |

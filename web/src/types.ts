@@ -17,6 +17,7 @@ export interface Session {
   expiresAt?: number;
   backendVerified?: boolean;
   oidcIdentity?: OidcIdentity;
+  oidcLoginHint?: string;
   linkedDoctor?: AuthenticatedActor["linkedDoctor"];
 }
 

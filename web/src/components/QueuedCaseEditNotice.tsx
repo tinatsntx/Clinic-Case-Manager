@@ -37,10 +37,11 @@ export function CaseEditValues({ saved, draft, source }: {
 }
 
 export function QueuedCaseEditNotice({
-  item, reviewing, onReview, onKeepEditing, loadServer, onChange
+  item, replayAvailable, reviewing, onReview, onKeepEditing, loadServer, onChange
 }: {
   item: QueuedUpdate;
   reviewing: boolean;
+  replayAvailable: boolean;
   onReview: () => void;
   onKeepEditing: () => void;
   loadServer: () => Promise<CDLCaseSyncEnvelope>;
@@ -110,7 +111,8 @@ export function QueuedCaseEditNotice({
     <section className="queued-case-edit" aria-label="Queued case edit">
       <p role="status">
         {!reviewing ? <><strong>{local.patientIdentifier}</strong>{" "}</> : null}
-        {pending ? "Saved on this computer, will sync when online"
+        {pending ? (replayAvailable ? "Saved on this computer, will sync when online"
+          : "Saved in this browser. Sending requires Web Locks in this browser profile.")
           : deleted ? "The case was deleted on the server. Your queued edit is still saved here."
           : rejected ? "The server did not accept your queued edit. Your edit is still saved here."
           : "The case changed on the server. Your queued edit needs review."}

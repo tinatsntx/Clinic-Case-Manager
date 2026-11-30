@@ -681,17 +681,21 @@ describe("Clinic Case Manager web app", () => {
 
   it("clears the leftover OIDC user when a locked tab reloads outside the callback", async () => {
     vi.useFakeTimers();
-    const clearUser = vi.spyOn(UserManager.prototype, "removeUser").mockResolvedValue();
+    const clearUser = vi.spyOn(UserManager.prototype, "removeUser");
+    const userKey = `oidc.user:${webConfig.oidc.authority}:${webConfig.oidc.clientId}`;
+    sessionStorage.setItem(userKey, "synthetic-orphan");
     const active: Session = { ...operatorSession, authMode: "oidc" };
     try {
       const first = render(<App apiClient={makeApi()} initialSession={active} authOptions={{ authMode: "oidc" }} />);
       await act(async () => { await vi.advanceTimersByTimeAsync(600_000); });
       expect(sessionStorage.getItem("clinic-case-manager-web-oidc-session")).toBeNull();
       expect(clearUser).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem(userKey)).toBe("synthetic-orphan");
       first.unmount();
       render(<App apiClient={makeApi()} authOptions={{ authMode: "oidc" }} />);
       await flushReact();
       expect(clearUser).toHaveBeenCalledOnce();
+      expect(sessionStorage.getItem(userKey)).toBeNull();
     } finally {
       clearUser.mockRestore();
     }
@@ -1140,6 +1144,7 @@ describe("Clinic Case Manager web app", () => {
       expires_at: expiresAt,
       profile: {
         sub: "staff-synthetic-operator",
+        preferred_username: "synthetic.clinic.operator",
         iss: "https://synthetic.example.invalid",
         aud: "synthetic-web",
         exp: expiresAt,
@@ -1155,6 +1160,7 @@ describe("Clinic Case Manager web app", () => {
       expect(redirect).toHaveBeenCalledExactlyOnceWith(callbackUrl);
       const stored = sessionStorage.getItem("clinic-case-manager-web-oidc-session");
       expect(stored).toContain("synthetic-oidc-access-token");
+      expect(JSON.parse(stored!).oidcLoginHint).toBe("synthetic.clinic.operator");
       expect(screen.getByText("operator.synthetic@example.invalid")).toBeInTheDocument();
       expect(screen.getByText("operator")).toBeInTheDocument();
       expect(localStorage.getItem("clinic-case-manager-web-oidc-session")).toBeNull();
@@ -1194,8 +1200,11 @@ describe("Clinic Case Manager web app", () => {
         accessToken: "synthetic-recovered-token", matchesPreviousIdentity: true
       });
       expect(popup.mock.calls).toEqual(Array.from({ length: 4 }, () => [{
-        prompt: "login", login_hint: previous.email
+        prompt: "login select_account", login_hint: previous.email
       }]));
+      const withUsername = { ...previous, oidcLoginHint: "synthetic.clinic.operator", oidcIdentity: { issuer, subject } };
+      await defaultOidcHandlers.reauthenticate!(withUsername);
+      expect(popup).toHaveBeenLastCalledWith({ prompt: "login select_account", login_hint: withUsername.oidcLoginHint });
       expect(removeUser).toHaveBeenCalledTimes(2);
     } finally {
       getUser.mockRestore();

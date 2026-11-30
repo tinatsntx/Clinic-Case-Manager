@@ -175,7 +175,9 @@ async function reauthenticate(page, context, config, identityRole) {
   authorized.catch(() => {});
   await page.getByRole("button", { name: "Sign in again", exact: true }).click();
   const [popup, request] = await Promise.all([opened, authorized]);
-  assert.ok(new URL(request.url()).searchParams.get("prompt") === "login", "Lock must require a fresh login.");
+  const prompts = new URL(request.url()).searchParams.get("prompt")?.split(" ") ?? [];
+  assert.ok(prompts.includes("login"), "Lock must require a fresh login.");
+  assert.ok(prompts.includes("select_account"), "Recovery must allow choosing the clinic account.");
   const closed = popup.waitForEvent("close");
   closed.catch(() => {});
   // A callback closes the popup, which can race the navigation promise.

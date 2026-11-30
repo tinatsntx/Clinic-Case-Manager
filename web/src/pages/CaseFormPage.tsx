@@ -7,6 +7,7 @@ import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import { requestedReturnFeasibility, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { ApiClient } from "../api/client";
 import { caseDraftKey, type CaseDraft, type CaseDraftStore } from "../offline/caseDraftStore";
+import type { QueuedUpdate } from "../offline/caseOutbox";
 import { CaseEditValues } from "../components/QueuedCaseEditNotice";
 import type { CDLCaseRecord, CDLCaseSyncEnvelope, ConflictResponse, ExtractCasePayload, ExtractResponse, ExtractableField } from "../types";
 
@@ -108,8 +109,10 @@ export function CaseFormPage({
   initialDraft,
   initialDraftBaseVersion,
   initialDraftQueuedRevision,
+  initialDraftOriginalRecord,
   existingQueuedRevision = null,
   queuedEditMismatch,
+  onRebaseQueuedEdit,
   onDraftChange,
   draftStore,
   canFlushDraft,
@@ -130,9 +133,12 @@ export function CaseFormPage({
   initialDraft?: CDLCaseRecord;
   initialDraftBaseVersion?: number;
   initialDraftQueuedRevision?: string | null;
+  initialDraftOriginalRecord?: CDLCaseRecord;
   existingQueuedRevision?: string | null;
-  queuedEditMismatch?: CDLCaseRecord;
-  onDraftChange?: (draft: CDLCaseRecord | null, baseVersion: number, queuedRevision: string | null, existing?: CDLCaseSyncEnvelope) => void;
+  queuedEditMismatch?: QueuedUpdate;
+  onRebaseQueuedEdit?: () => void;
+  onDraftChange?: (draft: CDLCaseRecord | null, baseVersion: number, queuedRevision: string | null,
+    existing?: CDLCaseSyncEnvelope, originalRecord?: CDLCaseRecord) => void;
   draftStore?: CaseDraftStore;
   canFlushDraft?: (record: CDLCaseRecord) => boolean;
   /** Set to true when the AI extract endpoint is available for this session. */
@@ -147,13 +153,14 @@ export function CaseFormPage({
   }));
   const baselineRecord = baseline.record;
   const [record, setRecord] = useState<CDLCaseRecord>(() => initialDraft ?? baselineRecord);
-  const [restoredDraft, setRestoredDraft] = useState<Pick<CaseDraft, "baseVersion" | "queuedRevision"> | undefined>(
+  const [restoredDraft, setRestoredDraft] = useState<Omit<CaseDraft, "record"> | undefined>(
     initialDraftBaseVersion === undefined ? undefined : {
-      baseVersion: initialDraftBaseVersion, queuedRevision: initialDraftQueuedRevision
+      baseVersion: initialDraftBaseVersion, queuedRevision: initialDraftQueuedRevision, originalRecord: initialDraftOriginalRecord
     }
   );
   const baseVersion = restoredDraft?.baseVersion ?? baseline.existing?.sync.syncVersion ?? 0;
   const queuedRevision = restoredDraft ? restoredDraft.queuedRevision ?? null : baseline.queuedRevision;
+  const originalRecord = restoredDraft ? restoredDraft.originalRecord : baseline.existing?.record;
   const draftKey = caseDraftKey(existing?.record.id);
   const resumeInMemory = useRef(Boolean(initialDraft));
   const [storedDraft, setStoredDraft] = useState<Awaited<ReturnType<CaseDraftStore["load"]>> | undefined>(
@@ -179,8 +186,8 @@ export function CaseFormPage({
   const [aiConfidenceMap, setAiConfidenceMap] = useState<Partial<Record<keyof CDLCaseRecord, number>>>({});
 
   useLayoutEffect(() => {
-    onDraftChange?.(dirty ? record : null, baseVersion, queuedRevision, baseline.existing);
-  }, [baseVersion, baseline.existing, dirty, onDraftChange, queuedRevision, record]);
+    onDraftChange?.(dirty ? record : null, baseVersion, queuedRevision, baseline.existing, originalRecord);
+  }, [baseVersion, baseline.existing, dirty, onDraftChange, originalRecord, queuedRevision, record]);
 
   useEffect(() => {
     if (!draftStore || resumeInMemory.current) return;
@@ -204,12 +211,12 @@ export function CaseFormPage({
       pendingDraftWrite.current = null;
       if (canFlushDraft && !canFlushDraft(record)) return;
       lastWrittenRecord.current = record;
-      void draftStore.save(draftKey, { record, baseVersion, ...(queuedRevision !== null && { queuedRevision }) });
+      void draftStore.save(draftKey, { record, baseVersion, originalRecord, ...(queuedRevision !== null && { queuedRevision }) });
     };
     pendingDraftWrite.current = write;
     const timer = window.setTimeout(() => pendingDraftWrite.current?.(), DRAFT_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [baseVersion, canFlushDraft, dirty, draftKey, draftStore, queuedRevision, record, storedDraft]);
+  }, [baseVersion, canFlushDraft, dirty, draftKey, draftStore, originalRecord, queuedRevision, record, storedDraft]);
 
   useLayoutEffect(() => {
     if (!draftStore) return;
@@ -395,10 +402,10 @@ export function CaseFormPage({
       sync: {
         stableId: record.id,
         syncVersion: existing ? baseVersion : 1,
-        createdAt: existing?.sync.createdAt ?? timestamp,
+        createdAt: baseline.existing?.sync.createdAt ?? timestamp,
         updatedAt: timestamp,
-        deletedAt: existing?.sync.deletedAt ?? null,
-        lastSyncedAt: existing?.sync.lastSyncedAt ?? null,
+        deletedAt: baseline.existing?.sync.deletedAt ?? null,
+        lastSyncedAt: baseline.existing?.sync.lastSyncedAt ?? null,
         baseSyncVersion: baseVersion,
         updateSource: "web",
         sourceDeviceId: "chrome-web-app",
@@ -417,6 +424,20 @@ export function CaseFormPage({
     } finally {
       if (ownsScope()) setSaving(false);
     }
+  }
+
+  function applyToQueuedEdit(peer: QueuedUpdate, original: CDLCaseRecord) {
+    const changedFields = Object.entries(record).filter(([field, value]) =>
+      field !== "id" && JSON.stringify(value) !== JSON.stringify(original[field as keyof CDLCaseRecord])
+    );
+    const queued = peer.envelope;
+    setBaseline({ record: queued.record, existing: queued, queuedRevision: peer.revision });
+    setRestoredDraft(undefined);
+    setRecord({ ...queued.record, ...Object.fromEntries(changedFields) });
+    setDiscardScanKey((key) => key + 1);
+    setAiFillMap({});
+    setAiConfidenceMap({});
+    onRebaseQueuedEdit?.();
   }
 
   /** Return true if a record key currently holds an AI-filled value. */
@@ -446,7 +467,7 @@ export function CaseFormPage({
       <header className="page-header">
         <div>
           <h1>{existing ? "Edit CDL Case" : "New CDL Case"}</h1>
-          <p>{existing ? `Base version ${existing.sync.syncVersion}` : "Enter CDL case details."}</p>
+          <p>{existing ? `Base version ${baseVersion}` : "Enter CDL case details."}</p>
         </div>
       </header>
 
@@ -498,7 +519,17 @@ export function CaseFormPage({
       {queuedEditMismatch ? (
         <>
           <p role="alert">Another tab saved a queued change to this case. Your entries are still here. Review the queued values below.</p>
-          <CaseEditValues saved={queuedEditMismatch} draft={record} source="Queued edit" />
+          <CaseEditValues saved={queuedEditMismatch.envelope.record} draft={record} source="Queued edit" />
+          {originalRecord?.id === record.id ? (
+            <>
+              <p>Your changes will replace any edits to the same fields. Review the combined form before saving.</p>
+              <button type="button" onClick={() => applyToQueuedEdit(queuedEditMismatch, originalRecord)}>
+                Apply my changes on top of the queued edit
+              </button>
+            </>
+          ) : (
+            <p>This draft lacks its original field values. To combine the edits, cancel, reopen the queued case and re-enter your changes.</p>
+          )}
         </>
       ) : null}
 

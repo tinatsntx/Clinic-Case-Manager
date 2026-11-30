@@ -18,7 +18,7 @@ import type {
 import { webConfig } from "./config";
 import { openLegacyOutbox, openOutbox, type QueuedCreate, type QueuedUpdate } from "./offline/caseOutbox";
 import { createCaseQueueChanges } from "./offline/caseQueueChanges";
-import { inspectLegacyOutbox, moveLegacyCases, readCaseQueue, withCaseQueueLock } from "./offline/legacyCaseOutbox";
+import { hasCaseQueueLock, inspectLegacyOutbox, moveLegacyCases, readCaseQueue, withCaseQueueLock } from "./offline/legacyCaseOutbox";
 import { outboxScopeKey } from "./offline/outboxScope";
 import { caseDraftKey, openCaseDraftStore, sweepExpiredCaseDrafts } from "./offline/caseDraftStore";
 import { OutboxReplayStorageError, replayQueued, replaySummary } from "./offline/outboxReplay";
@@ -134,6 +134,7 @@ interface HeldCaseDraft {
   record: CDLCaseRecord;
   baseVersion: number;
   queuedRevision: string | null;
+  originalRecord?: CDLCaseRecord;
   existing?: CDLCaseSyncEnvelope;
 }
 
@@ -486,7 +487,7 @@ function ClinicAppContent({
   const caseProofPacketReadinessGenerationRef = useRef(0);
   const [pendingReviewsError, setPendingReviewsError] = useState<StaffFailure | null>(null);
   const [conflict, setConflict] = useState<ConflictResponse | null>(null);
-  const [queuedEditMismatch, setQueuedEditMismatch] = useState<CDLCaseRecord | null>(null);
+  const [queuedEditMismatch, setQueuedEditMismatch] = useState<QueuedUpdate | null>(null);
   const archive = useArchivedCases(apiClient, route, canArchive, canAccessArchive);
   const [unarchiveConflict, setUnarchiveConflict] = useState<{ caseId: string; conflict: ConflictResponse } | null>(null);
   const [unarchivingId, setUnarchivingId] = useState<string | null>(null);
@@ -517,6 +518,7 @@ function ClinicAppContent({
     [serverLabs, useLocalTurnaround]);
   const [outboxCount, setOutboxCount] = useState(0);
   const [queueLockUnavailable, setQueueLockUnavailable] = useState(false);
+  const replayAvailable = hasCaseQueueLock() && !queueLockUnavailable;
   const [legacyReviewCount, setLegacyReviewCount] = useState<number | null>(0);
   const [legacyDrainFailed, setLegacyDrainFailed] = useState(false);
   const [outboxMessage, setOutboxMessage] = useState<string | null>(null);
@@ -572,7 +574,8 @@ function ClinicAppContent({
   const draftStore = useMemo(() => openCaseDraftStore(scopeKey), [scopeKey]);
   const canFlushDraft = useCallback((record: CDLCaseRecord) => heldDraft.current?.record === record, [heldDraft]);
   const trackDraft = useCallback((
-    record: CDLCaseRecord | null, baseVersion: number, queuedRevision: string | null = null, existing?: CDLCaseSyncEnvelope
+    record: CDLCaseRecord | null, baseVersion: number, queuedRevision: string | null = null,
+    existing?: CDLCaseSyncEnvelope, originalRecord?: CDLCaseRecord
   ) => {
     heldDraft.current = record ? {
       scopeKey,
@@ -580,6 +583,7 @@ function ClinicAppContent({
       record,
       baseVersion,
       queuedRevision,
+      originalRecord,
       existing
     } : null;
     if (!record) setResumedDraft(null);
@@ -974,13 +978,21 @@ function ClinicAppContent({
     let retryAttempt = 0;
     let retryTimer: number | undefined;
     let pausedRetry = false;
-    const retryDelays = [5_000, 15_000, 60_000];
+    const maxRetries = 5;
     const owns = () => {
       const current = getSession();
       return !owner.signal.aborted && ownsScope() && current?.backendVerified === true &&
         clinicScopeKey(current, authMode) === scopeKey &&
         roleAllows(current.role, "operator") && !isSessionExpired(current);
     };
+
+    function scheduleRetry() {
+      const ceiling = Math.min(60_000, 5_000 * 2 ** retryAttempt);
+      // Spread tabs across the upper half of the retry window, even at the cap.
+      const delay = Math.round(ceiling * (1 + Math.random()) / 2);
+      retryAttempt += 1;
+      retryTimer = window.setTimeout(() => void processQueue(), delay);
+    }
 
     async function processQueue() {
       if (!owns() || running) return;
@@ -1021,6 +1033,7 @@ function ClinicAppContent({
         if (owns()) setQueueLockUnavailable(!locked);
       } catch (err) {
         if (!owns()) return;
+        retryableFailure = true;
         if (!reconnected && !(err instanceof OutboxReplayStorageError)) {
           setOutboxMessage("Queued cases could not be checked in offline storage.");
         } else {
@@ -1039,9 +1052,8 @@ function ClinicAppContent({
           if (pendingOnline && !(retryableFailure && pausedRetry)) {
             void processQueue();
           } else if (retryableFailure) {
-            const delay = retryDelays[retryAttempt];
-            retryAttempt = Math.min(retryAttempt + 1, retryDelays.length - 1);
-            retryTimer = window.setTimeout(() => void processQueue(), delay);
+            if (retryAttempt < maxRetries) scheduleRetry();
+            else setOutboxMessage("Automatic retries stopped. Reopen the clinic desk or reconnect to retry any queued cases.");
           }
         }
       }
@@ -1055,14 +1067,15 @@ function ClinicAppContent({
     const handleOnline = () => {
       pendingOnline = true;
       if (pausedRetry && retryTimer !== undefined) return;
+      if (!running) retryAttempt = 0;
       void processQueue();
     };
     wakeCaseQueue.current = (immediate) => {
       if (!owns() || !navigator.onLine) return;
       if (immediate || running) handleOnline();
       else if (retryTimer === undefined) {
-        retryTimer = window.setTimeout(() => void processQueue(), retryDelays[retryAttempt]);
-        retryAttempt = Math.min(retryAttempt + 1, retryDelays.length - 1);
+        retryAttempt = 0;
+        scheduleRetry();
       }
     };
     window.addEventListener("online", handleOnline);
@@ -1372,7 +1385,8 @@ function ClinicAppContent({
       const result = await outbox.enqueueUpdate(payload, expectedRevision);
       if (result.kind === "revision-mismatch") {
         if (ownsScope() && routeRef.current === route) {
-          setQueuedEditMismatch(result.current.envelope.record);
+          setQueuedEditMismatch(result.current);
+          outboxChanges.publish(scopeKey);
         }
         return false;
       }
@@ -1461,9 +1475,9 @@ function ClinicAppContent({
         // Queued durably in the offline outbox: no longer an unsaved draft.
         clearHeldDraftFor(payload);
         if (!ownsScope()) return true;
-        setOutboxMessage(typeof navigator.locks?.request === "function" && !queueLockUnavailable
+        setOutboxMessage(replayAvailable
           ? "Saved to offline outbox – will send when back online"
-          : "Saved to offline outbox. This case stays on this device until you open the clinic desk in a supported browser.");
+          : "Saved to offline outbox. This case stays in this browser. Sending requires Web Locks in this browser profile.");
         // Stay on the form (do not navigate) — the case is not on the backend yet.
         // The form's own setSaving(false) will be called by CaseFormPage after onSubmit resolves.
         return true;
@@ -1822,7 +1836,9 @@ function ClinicAppContent({
         initialDraft={resumedDraft?.record}
         initialDraftBaseVersion={resumedDraft?.baseVersion}
         initialDraftQueuedRevision={resumedDraft?.queuedRevision}
-        queuedEditMismatch={queuedEditMismatch?.id === editBaseline.record.id ? queuedEditMismatch : undefined}
+        initialDraftOriginalRecord={resumedDraft?.originalRecord}
+        queuedEditMismatch={queuedEditMismatch?.caseId === editBaseline.record.id ? queuedEditMismatch : undefined}
+        onRebaseQueuedEdit={() => setQueuedEditMismatch(null)}
         draftStore={canEdit ? draftStore : undefined}
         canFlushDraft={canFlushDraft}
         onDraftChange={trackDraft}
@@ -2068,7 +2084,7 @@ function ClinicAppContent({
       outboxCount={outboxCount}
       onSignOut={() => void confirmSignOut(
         (formDirty || Boolean(resumedDraft)) && (route.name === "edit" || route.name === "new"),
-        outbox, outboxCount, ownsScope, signOut, scopeKey
+        outbox, outboxCount, ownsScope, signOut, scopeKey, replayAvailable
       )}
       caseProofEnabled={caseProofEntryEnabled}
       onOpenPrivacy={() => setRoute({ name: "privacy" })}
@@ -2116,6 +2132,7 @@ function ClinicAppContent({
             <QueuedCaseEditNotice
               key={item.revision}
               item={item}
+              replayAvailable={replayAvailable}
               reviewing={route.name === "detail" && route.id === item.caseId}
               onReview={() => setRoute({ name: "detail", id: item.caseId })}
               onKeepEditing={() => setRoute({ name: "edit", id: item.caseId })}
@@ -2479,6 +2496,7 @@ function ClinicAccess({
       expiresAt: result.expiresAt,
       oidcIdentity: result.identity,
       email: result.email,
+      oidcLoginHint: result.loginHint,
       backendVerified: false
     };
     return { candidate, matchesPreviousIdentity: result.matchesPreviousIdentity };
@@ -2584,7 +2602,7 @@ function ClinicAccess({
                 : "The backend is temporarily unavailable. Verification will retry automatically."}
           </p>
           {verificationBlocksCapture && hasCaptureDraft ? (
-            <p role="status">Your draft is held in this tab. Someone with permission must enter this case.</p>
+            <p role="status">Your draft is held in this tab. Your current role cannot send this case.</p>
           ) : null}
           <p role="status">{queueStatus?.queued == null ? "Queued case count unavailable." : `${queueStatus.queued} queued offline`}</p>
           {queueStatus ? <LegacyQueueNotice needsReview={queueStatus.needsReview} /> : null}
@@ -3039,6 +3057,7 @@ function OidcCallbackPage({
           authMode: "oidc",
           accessToken: result.accessToken,
           email: result.email,
+          oidcLoginHint: result.loginHint,
           expiresAt: result.expiresAt,
           oidcIdentity: result.identity,
           backendVerified: false

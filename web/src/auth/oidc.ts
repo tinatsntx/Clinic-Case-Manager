@@ -9,6 +9,7 @@ export interface OidcLoginResult {
   accessToken: string;
   userId: string;
   email?: string;
+  loginHint?: string;
   expiresAt?: number;
   identity?: OidcIdentity;
   matchesPreviousIdentity?: boolean;
@@ -67,6 +68,7 @@ function resultFromUser(user: User): OidcLoginResult {
     accessToken: user.access_token,
     userId: typeof user.profile.sub === "string" ? user.profile.sub : "oidc-user",
     email: typeof user.profile.email === "string" ? user.profile.email : undefined,
+    loginHint: user.profile.preferred_username || user.profile.email,
     expiresAt: user.expires_at,
     identity: identityFromUser(user),
     reauthentication: state?.reauthentication
@@ -88,8 +90,8 @@ export const defaultOidcHandlers: OidcHandlers = {
     const manager = getUserManager();
     const storedUser = manager.getUser().catch(() => null);
     const popup = manager.signinPopup({
-      prompt: "login",
-      login_hint: previous.email ?? previous.userId
+      prompt: "login select_account",
+      login_hint: previous.oidcLoginHint ?? previous.email ?? previous.userId
     });
     // The backend actor ID can differ from the IdP subject. Older sessions
     // can recover the binding from the IdP user that owns the exact old token.

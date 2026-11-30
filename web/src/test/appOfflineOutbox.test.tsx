@@ -16,7 +16,7 @@ import { outboxScopeKey } from "../offline/outboxScope";
 import { CASE_DRAFT_LIFETIME_MS, caseDraftKey, openCaseDraftStore, sweepExpiredCaseDrafts } from "../offline/caseDraftStore";
 import { CaseFormPage } from "../pages/CaseFormPage";
 import { makeFakeIndexedDB } from "./fakeIndexedDB";
-import { ApiError, type ApiClient } from "../api/client";
+import { ApiError, createApiClient, type ApiClient } from "../api/client";
 import type { AuthenticatedActor, CDLCaseSyncEnvelope, Session } from "../types";
 
 // ── Module mocks (must be at module scope) ────────────────────────────────
@@ -777,6 +777,30 @@ describe("App offline outbox", () => {
       expect(await outbox.count()).toBe(1);
     });
 
+    it("aborts the underlying /v1/me fetch at the verification deadline", async () => {
+      vi.useFakeTimers();
+      const aborted = vi.fn();
+      const fetchMe = vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          aborted();
+          reject(init.signal?.reason);
+        });
+      }));
+      vi.stubGlobal("fetch", fetchMe);
+      const { me } = createApiClient({
+        baseUrl: webConfig.apiBaseUrl, getSession: () => operatorSession, devAuthEnabled: true, authMode: "token"
+      });
+      reload(makeApi({ me }));
+      await flushReact();
+      expect(fetchMe).toHaveBeenCalledWith(expect.stringMatching(/\/v1\/me$/), expect.objectContaining({
+        signal: expect.any(AbortSignal)
+      }));
+      expect(aborted).not.toHaveBeenCalled();
+      await act(() => vi.advanceTimersByTimeAsync(15_000));
+      expect(aborted).toHaveBeenCalledOnce();
+      expect(screen.getByText("Offline, not yet verified")).toBeInTheDocument();
+    });
+
     it("times out a hung verification, can retry, and ignores the late response after sign-out", async () => {
       vi.useFakeTimers();
       let completeHungRequest!: (actor: AuthenticatedActor) => void;
@@ -818,7 +842,7 @@ describe("App offline outbox", () => {
       const user = await openOfflineCapture();
       await user.type(screen.getByLabelText("Provider"), "Synthetic Demoted Provider");
       await act(async () => { window.dispatchEvent(new Event("online")); });
-      expect(await screen.findByText("Your draft is held in this tab. Someone with permission must enter this case.")).toBeInTheDocument();
+      expect(await screen.findByText("Your draft is held in this tab. Your current role cannot send this case.")).toBeInTheDocument();
       expect(await screen.findByText("1 queued offline")).toBeInTheDocument();
       expect(screen.queryByDisplayValue("Synthetic Demoted Provider")).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Discard draft and sign out" })).toBeInTheDocument();
@@ -871,6 +895,12 @@ describe("App offline outbox", () => {
       expect(screen.getByRole("button", { name: "Discard draft and sign out" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /^Sign out$/ })).not.toBeInTheDocument();
       expect(screen.queryByDisplayValue("DRAFT, D0001")).not.toBeInTheDocument();
+      const confirm = vi.fn().mockReturnValue(false);
+      vi.stubGlobal("confirm", confirm);
+      fireEvent.click(screen.getByRole("button", { name: "Discard draft and sign out" }));
+      await flushReact();
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Your unsaved case changes will be discarded."));
+      expect(screen.getByText("Checking access")).toBeInTheDocument();
       await act(async () => failPendingVerification(new ApiError(503, null)));
       expect(screen.getByText("Offline, not yet verified")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Resume draft" })).not.toBeInTheDocument();
@@ -1326,6 +1356,18 @@ describe("App offline outbox", () => {
       await screen.findByText("Saved on this computer, will sync when online");
     }
 
+    it("shows that an offline queued edit cannot replay without Web Locks", async () => {
+      vi.stubGlobal("navigator", { ...navigator, onLine: false, locks: undefined });
+      window.history.replaceState({}, "", editPath);
+      render(<App apiClient={makeApi()} initialSession={operatorSession} />);
+      const field = await screen.findByLabelText("Case type");
+      await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
+      fireEvent.change(field, { target: { value: localEdit } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(await screen.findByText("Saved in this browser. Sending requires Web Locks in this browser profile.")).toBeVisible();
+      expect(await outbox.count()).toBe(1);
+    });
+
     it("continues replay after a rejected create and keeps it counted after reload until discarded", async () => {
       const queued = separateCase("00000000-0000-4000-8000-00000000a506");
       await outbox.enqueue(queued);
@@ -1436,6 +1478,7 @@ describe("App offline outbox", () => {
       expect(await screen.findByText(/another tab saved a queued change to this case/i)).toBeInTheDocument();
       expect(within(screen.getByRole("region", { name: "Queued edit values" })).getByText(peerChange)).toBeInTheDocument();
       expect(field).toHaveValue(localEdit);
+      expect(screen.getByRole("button", { name: "Apply my changes on top of the queued edit" })).toBeEnabled();
       expect(window.location.pathname).toBe(editPath);
       expect(await draftStore.load(key)).toMatchObject({ record: { caseType: localEdit } });
       expect(await outbox.listUpdates()).toEqual([peer]);
@@ -1461,9 +1504,60 @@ describe("App offline outbox", () => {
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
       await screen.findByText(/another tab saved a queued change to this case/i);
+      expect(screen.getByText(/draft lacks its original field values/i)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /apply my changes on top/i })).toBeNull();
       expect(screen.getByLabelText("Case type")).toHaveValue(localEdit);
       expect(await outbox.listUpdates()).toEqual([peer]);
       expect(await draftStore.load(key)).toMatchObject({ record: { caseType: localEdit } });
+    });
+
+    it("rebases a restored draft onto the reviewed queue revision and catches a subsequent peer save", async () => {
+      vi.stubGlobal("navigator", { ...navigator, onLine: false });
+      const original = { ...syntheticCase, sync: { ...syntheticCase.sync, syncVersion: 3, baseSyncVersion: 3 } };
+      await outbox.enqueueUpdate(original, null);
+      const [first] = await outbox.listUpdates();
+      const store = openCaseDraftStore(scope);
+      const key = caseDraftKey(id);
+      window.history.replaceState({}, "", editPath);
+      const api = makeApi();
+      const firstTab = render(<App apiClient={api} initialSession={operatorSession} />);
+      const field = await screen.findByLabelText("Case type");
+      await screen.findByText("Base version 3");
+      await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
+      fireEvent.change(field, { target: { value: localEdit } });
+      await waitFor(async () => expect(await store.load(key)).toMatchObject({
+        queuedRevision: first!.revision, originalRecord: original.record, record: { caseType: localEdit }
+      }));
+      firstTab.unmount();
+
+      const peerRecord = { ...original.record, caseType: "Synthetic peer crown", product: "Synthetic peer product" };
+      await outbox.enqueueUpdate({ ...original, record: peerRecord }, first!.revision);
+      const [peer] = await outbox.listUpdates();
+      render(<App apiClient={api} initialSession={operatorSession} />);
+      fireEvent.click(await screen.findByRole("button", { name: "Restore saved draft" }));
+      const save = screen.getByRole("button", { name: "Save" });
+      fireEvent.click(save);
+      const apply = await screen.findByRole("button", { name: "Apply my changes on top of the queued edit" });
+      fireEvent.click(apply);
+      expect(screen.getByLabelText("Case type")).toHaveValue(localEdit);
+      expect(screen.getByLabelText(/^Product/)).toHaveValue(peerRecord.product);
+      expect(await outbox.listUpdates()).toEqual([peer]);
+      await waitFor(async () => expect(await store.load(key)).toMatchObject({
+        queuedRevision: peer!.revision, originalRecord: peerRecord
+      }));
+
+      const newer = { ...peerRecord, product: "Synthetic newer product", shade: "Synthetic shade" };
+      await outbox.enqueueUpdate({ ...original, record: newer }, peer!.revision);
+      fireEvent.click(save);
+      fireEvent.click(await screen.findByRole("button", { name: /apply my changes on top/i }));
+      expect(screen.getByLabelText(/^Product/)).toHaveValue(newer.product);
+      fireEvent.click(save);
+      await waitFor(() => expect(window.location.pathname).toBe(detailPath));
+      expect(await outbox.listUpdates()).toMatchObject([{
+        baseSyncVersion: 3, envelope: { record: { ...newer, caseType: localEdit }, sync: { baseSyncVersion: 3 } }
+      }]);
+      expect(await store.load(key)).toBeNull();
+      expect(api.updateCase).not.toHaveBeenCalled();
     });
 
     it.each([false, true])("replaces the queued revision the form was built from (restore=%s)", async (restore) => {
@@ -2255,13 +2349,14 @@ describe("App offline outbox", () => {
   it.each([
     new TypeError("Synthetic network failure"),
     new ApiError(503, { error: "writes_paused" })
-  ])("backs off failed online replay and cancels the retry on unmount (%s)", async (failure) => {
+  ])("applies jittered exponential backoff, stops at the budget and retries on reconnect (%s)", async (failure) => {
     vi.useFakeTimers();
     const { openOutbox } = await import("../offline/caseOutbox");
     const outbox = openOutbox("synthetic-backoff");
     await outbox.enqueue(syntheticCase);
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
     const createCase = vi.fn().mockRejectedValue(failure);
-    const { unmount } = render(<App apiClient={makeApi({ createCase })} initialSession={operatorSession} />);
+    render(<App apiClient={makeApi({ createCase })} initialSession={operatorSession} />);
     await flushReact();
     expect(createCase).toHaveBeenCalledTimes(1);
     if (failure instanceof ApiError) {
@@ -2273,15 +2368,46 @@ describe("App offline outbox", () => {
       expect(createCase).toHaveBeenCalledTimes(1);
       expect(outbox.remove).not.toHaveBeenCalled();
     }
-    for (const [index, delay] of [5_000, 15_000, 60_000, 60_000].entries()) {
+    for (const [index, delay] of [3_750, 7_500, 15_000, 30_000, 45_000].entries()) {
       await act(() => vi.advanceTimersByTimeAsync(delay - 1));
       expect(createCase).toHaveBeenCalledTimes(index + 1);
       await act(() => vi.advanceTimersByTimeAsync(1));
       expect(createCase).toHaveBeenCalledTimes(index + 2);
     }
-    unmount();
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+    expect(createCase).toHaveBeenCalledTimes(6);
+    expect(screen.getByText(/automatic retries stopped/i)).toBeInTheDocument();
+    expect(await outbox.count()).toBe(1);
+    createCase.mockResolvedValue(syntheticCase);
+    await act(async () => { window.dispatchEvent(new Event("online")); });
+    expect(createCase).toHaveBeenCalledTimes(7);
+    expect(await outbox.count()).toBe(0);
+    random.mockRestore();
+  });
+
+  it.each(["unmount", "sign-out", "lock"])("cancels a scheduled replay retry on %s", async (end) => {
+    vi.useFakeTimers();
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = openOutbox("synthetic-cancel");
+    await outbox.enqueue(syntheticCase);
+    const createCase = vi.fn().mockRejectedValue(new TypeError("Synthetic network error"));
+    const { unmount } = render(<App apiClient={makeApi({ createCase })} initialSession={{
+      ...operatorSession, expiresAt: Date.now() / 1000 + 1
+    }} />);
+    await flushReact();
+    expect(createCase).toHaveBeenCalledOnce();
+    if (end === "unmount") unmount();
+    if (end === "sign-out") {
+      fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      await flushReact();
+      expect(screen.getByRole("heading", { name: "You are signed out" })).toBeInTheDocument();
+    }
+    if (end === "lock") {
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      expect(screen.getByText("Session expired. Sign in again.")).toBeInTheDocument();
+    }
     await act(() => vi.advanceTimersByTimeAsync(60_000));
-    expect(createCase).toHaveBeenCalledTimes(5);
+    expect(createCase).toHaveBeenCalledOnce();
     expect(await outbox.count()).toBe(1);
   });
 
@@ -2296,8 +2422,12 @@ describe("App offline outbox", () => {
     await user.type(screen.getByLabelText("Patient identifier"), "OFFLINE, O0001");
     await user.type(screen.getByLabelText("Case type"), "Crown");
     await user.click(screen.getByRole("button", { name: /Save/i }));
-    expect(await screen.findByText(/stays on this device until you open the clinic desk in a supported browser/)).toBeInTheDocument();
+    expect(await screen.findByText(/stays in this browser. Sending requires Web Locks in this browser profile/)).toBeInTheDocument();
     expect(screen.queryByText(/will send when back online/)).not.toBeInTheDocument();
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal("confirm", confirm);
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Sending requires Web Locks in this browser profile."));
   });
 
   it("online event triggers replay and shows summary", async () => {

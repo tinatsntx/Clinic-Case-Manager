@@ -10,6 +10,8 @@ export interface CaseDraft {
   record: CDLCaseRecord;
   baseVersion: number;
   queuedRevision?: string | null;
+  // Older drafts only saved the revision, which cannot identify field-level edits.
+  originalRecord?: CDLCaseRecord;
 }
 
 interface StoredDraft extends CaseDraft {

@@ -60,8 +60,12 @@ export async function readCaseQueue(outbox: CaseQueue, legacy: CaseQueue, userId
   return { queued, needsReview: inspected?.needsReview ?? null };
 }
 
+export function hasCaseQueueLock(): boolean {
+  return typeof navigator.locks?.request === "function";
+}
+
 export async function withCaseQueueLock(scopeKey: string, process: () => Promise<void>): Promise<boolean> {
-  if (!navigator.locks?.request) return false;
+  if (!hasCaseQueueLock()) return false;
 
   let acquired = false;
   try {

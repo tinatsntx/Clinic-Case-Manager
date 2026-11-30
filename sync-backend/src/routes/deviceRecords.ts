@@ -44,7 +44,8 @@ declare module "fastify" {
 
 function supportsVersionCheckedPush(store: Partial<DeviceRecordPushWriter>): store is DeviceRecordPushWriter {
   return typeof store.applyDeviceRecordPushWrite === "function" && typeof store.setDeviceRecordConflict === "function" &&
-    typeof store.admitArchiveBatch === "function";
+    typeof store.admitArchiveBatch === "function" && typeof store.withAdmittedArchive === "function" &&
+    typeof store.addAuditEvent === "function";
 }
 
 function stableUuidFromText(value: string): string {

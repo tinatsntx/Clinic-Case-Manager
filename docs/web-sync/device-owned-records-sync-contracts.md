@@ -92,7 +92,7 @@ The record update and its audit event commit atomically. Audit events carry meta
 
 ### Bulk delete markers on phone pushes
 
-Patient, task-item and operational-asset pushes carrying a non-null `sync.deletedAt` pass through the shared [archive circuit breaker](data-contract-v1.md#iphone-bulk-archive-and-delete-hold). Under the limit, the server preserves its existing deletion state and applies the ordinary version-checked projection rules. On a hold, each marked item returns in `rejected` with `stableId`, `error: "bulk_archive_held"` and a bounded `message`. Unmarked items proceed normally. Duplicate stable IDs retain the existing per-item duplicate rejection.
+Patient, task-item and operational-asset pushes carrying a non-null `sync.deletedAt` pass through the shared [archive circuit breaker](data-contract-v1.md#iphone-bulk-archive-and-delete-hold). Under the limit, the server preserves its existing deletion state and applies the ordinary version-checked projection rules. Each marked write pins its reservation inside the transaction. An expired reservation holds that item and the batch records one hold audit with the expired count. On a hold, each marked item returns in `rejected` with `stableId`, `error: "bulk_archive_held"` and a bounded `message`. Unmarked items proceed normally. Duplicate stable IDs retain the existing per-item duplicate rejection.
 
 ### Patient and task-item web PUT/DELETE status
 

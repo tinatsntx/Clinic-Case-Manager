@@ -78,6 +78,8 @@ interface Queryable {
 }
 
 interface QueryableConnection extends Queryable {
+  on?(event: "error", listener: (error: Error) => void): unknown;
+  removeListener?(event: "error", listener: (error: Error) => void): unknown;
   release(destroy?: boolean): void;
 }
 
@@ -712,9 +714,14 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
 
   async restoreIfEligible<T>(stableId: string, restore: (connection: Queryable) => Promise<T>): Promise<T> {
     return this.withTransaction(async connection => {
-      // Fence audit-only activity too. Bound contention to this one case. NOWAIT
-      // avoids a lock cycle with a writer that already holds the case row.
-      await connection.query("SET LOCAL lock_timeout = '2s'");
+      // Historical and audit-only writers do not acquire a per-case advisory lock.
+      // Fence inserts only while rechecking and restoring this candidate. A stalled
+      // client or query must release the fence so other audit writers can proceed.
+      await connection.query("SET LOCAL statement_timeout = '3s'");
+      await connection.query("SET LOCAL idle_in_transaction_session_timeout = '3s'");
+      // Use the statement timeout for lock waits. Only an immediate NOWAIT
+      // row conflict should surface as 55P03.
+      await connection.query("SET LOCAL lock_timeout = 0");
       await connection.query("LOCK TABLE audit_events IN SHARE ROW EXCLUSIVE MODE");
       await connection.query("SELECT stable_id FROM cdl_cases WHERE stable_id = $1 FOR UPDATE NOWAIT", [stableId]);
       return this.feedWriteConnection.run(connection, () => restore(connection));
@@ -725,6 +732,11 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     if (!this.connectionPool.connect) throw new Error("Write requires a transactional pool.");
     const connection = await this.connectionPool.connect();
     let destroy = false;
+    // An idle transaction timeout arrives as an asynchronous FATAL. The next pg
+    // query only reports a closed client, so keep the original SQLSTATE.
+    let connectionError: Error | undefined;
+    const onError = (error: Error) => { connectionError ??= error; };
+    connection.on?.("error", onError);
     try {
       await connection.query("BEGIN");
       const result = await write(connection);
@@ -736,9 +748,10 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
       } catch {
         destroy = true;
       }
-      throw error;
+      throw connectionError ?? error;
     } finally {
-      connection.release(destroy);
+      connection.removeListener?.("error", onError);
+      connection.release(destroy || Boolean(connectionError));
     }
   }
 
@@ -780,8 +793,15 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
   }
 
   async withAdmittedArchive<T>(actorId: string, intent: ArchiveIntent, policy: BulkArchivePolicy, write: () => Promise<T>) {
-    const connection = this.feedWriteConnection.getStore();
-    if (!connection) throw new Error("Archive admission requires a feed item transaction.");
+    const pinAndWrite = (connection: QueryableConnection) =>
+      this.pinArchiveReservation(connection, actorId, intent, policy, () => this.feedWriteConnection.run(connection, write));
+    const active = this.feedWriteConnection.getStore();
+    return active ? pinAndWrite(active) : this.withTransaction(pinAndWrite);
+  }
+
+  private async pinArchiveReservation<T>(
+    connection: QueryableConnection, actorId: string, intent: ArchiveIntent, policy: BulkArchivePolicy, write: () => Promise<T>
+  ) {
     const charges = archiveCharges(actorId, [intent]);
     const scopes = charges.map(row => row.scope);
     const item = charges[0].item;
@@ -795,7 +815,7 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     if (reserved.rows.length !== scopes.length) return undefined;
     const result = await write();
     // A slow or blocked mutation keeps its slot through completion, including across
-    // window boundaries. The refresh commits with the case and archive audit.
+    // window boundaries. The refresh commits with the item write and its audit.
     await connection.query(
       "UPDATE iphone_archive_admissions SET admitted_at = clock_timestamp() WHERE scope = ANY($1::text[]) AND item = $2",
       [scopes, item]

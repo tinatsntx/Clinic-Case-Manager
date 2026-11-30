@@ -287,7 +287,7 @@ The iOS projection still excludes attachments, images, raw OCR, free-text notes,
 
 ### iPhone bulk archive and delete hold
 
-An iPhone push checks distinct archive intents before writing records. A clinic database uses the smaller of the configured maximum and the configured percentage of its active CDL cases, rounded down, with a floor of five. The default is 25 items or 5% in a rolling ten-minute window. The exact limit is allowed. Separate counters cover the authenticated actor across devices and the reported device across actors. Patients, tasks, assets and cases share these counters. A missing device ID uses the actor counter alone.
+An iPhone push checks distinct archive intents before writing records. A clinic database uses the smaller of the configured maximum and the configured percentage of its active CDL cases, rounded down, with a floor of five. The default is 25 items or 5% in a rolling ten-minute window. The exact limit is allowed. Separate counters cover the authenticated actor across devices and the reported client identifier across actors. Case pushes from phones report the account identifier as their client ID. Patients, tasks, assets and cases share these counters. A missing device ID uses the actor counter alone.
 
 | Environment variable | Default | Accepted integers |
 |---|---:|---:|
@@ -295,7 +295,7 @@ An iPhone push checks distinct archive intents before writing records. A clinic 
 | `IPHONE_BULK_ARCHIVE_PERCENT` | 5 | 1–100 |
 | `IPHONE_BULK_ARCHIVE_WINDOW_MINUTES` | 10 | 1–1,440 |
 
-Admission counts each record type, stable ID and base version once per identity. It reserves capacity before per-item writes, including for requests that subsequently conflict or fail. A retry of an admitted intent refreshes its reservation. Recently committed case archives also count. Each case mutation rechecks its reservation and keeps its slot through commit. If a batch stalls past its reservation window, the remaining archives are held for review. Database workers share the rolling window across requests and restarts.
+Admission counts each record type, stable ID and base version once per identity. It reserves capacity before per-item writes, including for requests that subsequently conflict or fail. A retry of an admitted intent refreshes its reservation. Recently committed case archives also count. Each case archive and each marked patient, task or asset rechecks its reservation inside the item write transaction and keeps its slot through commit. If a batch stalls past its reservation window, the remaining archives are held for review. Database workers share the rolling window across requests and restarts.
 
 If an eligible batch would exceed either counter, all its archive or delete-marker items are held. The HTTP 200 per-item response places each held item in `rejected` with `error: "bulk_archive_held"` and a fixed `message` suitable for display. Case items keep `stableId` and `operation: "archive"`. Device-record items keep `stableId`. Other items use their ordinary outcomes. Unauthorized case archives still receive `insufficient_role`. A hold writes one `iphone_sync_archive_held` audit on the metadata record with the authenticated actor, held count and, on a threshold hold, the limit. The audit contains no case identifiers or field values. See the [admin restore runbook](incident-bulk-archive-restore.md).
 

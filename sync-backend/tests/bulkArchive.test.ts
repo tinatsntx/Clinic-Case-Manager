@@ -115,11 +115,17 @@ describe("iPhone bulk archive hold", () => {
 
 describe("admin bulk restore arguments", () => {
   const from = "2026-11-30T12:00:00Z", to = "2026-11-30T12:10:00Z";
-  it("defaults to a count query only", async () => {
+  it("defaults to a read-only inspection with case IDs for review", async () => {
     const options = parseRestoreArgs(["--from", from, "--to", to, "--device", device]);
-    const pool = { query: vi.fn().mockResolvedValue({ rows: [{ count: 7 }] }) };
-    expect(await restoreBulkArchive(pool as never, options)).toEqual({ eligible: 7, skipped: 0, conflicts: 0, restored: 0 });
-    expect(pool.query).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^SELECT count/), [from, to, null, device]);
+    const id = randomUUID();
+    const pool = { query: vi.fn().mockResolvedValue({ rows: [
+      { stable_id: id, matches_identity: true, untouched_archive: true, incident_identity: true, deleted_at: new Date(from) }
+    ] }) };
+    expect(await restoreBulkArchive(pool as never, options)).toMatchObject({
+      eligible: 1, candidateIds: [id], restored: 0, conflicts: 0, skipped: 0, timedOut: 0, ambiguity: []
+    });
+    expect(pool.query).toHaveBeenCalledTimes(2);
+    expect(pool.query.mock.calls.every(([sql]) => sql.trimStart().startsWith("SELECT"))).toBe(true);
     expect(parseRestoreArgs(["--from", from, "--to", to, "--actor", admin.id, "--apply"]).apply).toBe(true);
   });
   it.each([[], ["--apply"], ["--from", from, "--actor", admin.id], ["--to", to, "--actor", admin.id],

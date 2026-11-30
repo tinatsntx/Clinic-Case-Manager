@@ -1,10 +1,10 @@
 import { defaultBulkArchivePolicy } from "../config";
-import { bulkArchiveHeld } from "../db/bulkArchive";
+import { archiveHoldAudit, bulkArchiveHeld, type ArchiveIntent } from "../db/bulkArchive";
 import { deviceRecordFieldValue, deviceRecordProjection } from "../db/deviceRecordPush";
 import type { DeviceRecordEnvelope, DeviceRecordPushStore } from "../db/types";
 import type { Actor } from "../types";
 
-export type DeviceRecordPushWriter = Pick<DeviceRecordPushStore, "applyDeviceRecordPushWrite" | "setDeviceRecordConflict" | "admitArchiveBatch">;
+export type DeviceRecordPushWriter = Pick<DeviceRecordPushStore, "applyDeviceRecordPushWrite" | "setDeviceRecordConflict" | "admitArchiveBatch" | "withAdmittedArchive" | "addAuditEvent">;
 type PushActor = Pick<Actor, "id" | "role">;
 
 interface AcceptedItem {
@@ -44,39 +44,54 @@ export class DeviceRecordPushService {
   ): Promise<PushResponse> {
     const response: PushResponse = { upserted: 0, accepted: [], conflicts: [], rejected: [] };
     const seen = new Set<string>();
-    const deleteMarkers = new Set<T>();
+    const deleteMarkers = new Map<T, ArchiveIntent>();
     for (const item of items) {
       const key = item.sync.stableId.toLowerCase();
-      if (!seen.has(key) && item.recordType !== "doctorContact" && item.sync.deletedAt !== null) deleteMarkers.add(item);
+      if (!seen.has(key) && item.recordType !== "doctorContact" && item.sync.deletedAt !== null) {
+        deleteMarkers.set(item, {
+          recordType: item.recordType, stableId: item.sync.stableId,
+          baseVersion: item.sync.baseSyncVersion ?? 0, deviceId: item.sync.sourceDeviceId
+        });
+      }
       seen.add(key);
     }
-    const intents = Array.from(deleteMarkers, ({ recordType, sync }) => ({
-      recordType, stableId: sync.stableId, baseVersion: sync.baseSyncVersion ?? 0, deviceId: sync.sourceDeviceId
-    }));
+    const intents = [...deleteMarkers.values()];
     const held = intents.length > 0 && !await this.store.admitArchiveBatch(actor, intents, this.bulkArchivePolicy);
     seen.clear();
-    for (const item of items) {
-      const { stableId } = item.sync;
-      const key = stableId.toLowerCase();
-      if (seen.has(key)) {
-        response.rejected.push({ stableId, error: "duplicate_stable_id" });
-        continue;
-      }
-      seen.add(key);
+    let expired = 0;
+    try {
+      for (const item of items) {
+        const { stableId } = item.sync;
+        const key = stableId.toLowerCase();
+        if (seen.has(key)) {
+          response.rejected.push({ stableId, error: "duplicate_stable_id" });
+          continue;
+        }
+        seen.add(key);
 
-      if (held && deleteMarkers.has(item)) {
-        response.rejected.push({ stableId, ...bulkArchiveHeld });
-        continue;
+        const intent = deleteMarkers.get(item);
+        if (held && intent) {
+          response.rejected.push({ stableId, ...bulkArchiveHeld });
+          continue;
+        }
+        const write = () => this.applyItem(item, actor, readCurrent);
+        const outcome = intent ? await this.store.withAdmittedArchive(actor.id, intent, this.bulkArchivePolicy, write) : await write();
+        if (!outcome) {
+          expired++;
+          response.rejected.push({ stableId, ...bulkArchiveHeld });
+          continue;
+        }
+        if ("accepted" in outcome) {
+          response.accepted.push(outcome.accepted);
+          if (outcome.accepted.status === "upserted") response.upserted++;
+        } else if ("conflict" in outcome) {
+          response.conflicts.push(outcome.conflict);
+        } else {
+          response.rejected.push(outcome.rejected);
+        }
       }
-      const outcome = await this.applyItem(item, actor, readCurrent);
-      if ("accepted" in outcome) {
-        response.accepted.push(outcome.accepted);
-        if (outcome.accepted.status === "upserted") response.upserted++;
-      } else if ("conflict" in outcome) {
-        response.conflicts.push(outcome.conflict);
-      } else {
-        response.rejected.push(outcome.rejected);
-      }
+    } finally {
+      if (expired) await this.store.addAuditEvent(archiveHoldAudit(actor, expired));
     }
     return response;
   }

@@ -1,5 +1,4 @@
-import type { BulkArchivePolicy } from "../config";
-import type { ArchiveIntent, BulkArchiveStore } from "./bulkArchive";
+import type { BulkArchiveStore } from "./bulkArchive";
 import { createHash, randomUUID } from "node:crypto";
 import type { StaffLinkStore } from "./staffLinks";
 import type { DoctorContactAuthorityStore } from "./doctorContactAuthority";
@@ -124,8 +123,6 @@ export interface CaseSyncPage {
 }
 
 export interface CaseStore extends BulkArchiveStore, Partial<DoctorContactAuthorityStore>, StaffLinkStore {
-  /** Pin the admission until this feed item commits. Undefined means its rolling window expired. */
-  withAdmittedArchive<T>(actorId: string, intent: ArchiveIntent, policy: BulkArchivePolicy, write: () => Promise<T>): Promise<T | undefined>;
   listCases(includeDeleted?: boolean): Promise<CDLCaseSyncEnvelope[]>;
   listActiveCasePage(limit: number, after?: CaseSyncPosition): Promise<{
     feedEpoch: string;
@@ -361,6 +358,7 @@ export type DeviceRecordPushResult =
   | { status: "sync_conflict" | "backend_deleted" | "unknown_base_version" };
 
 export interface DeviceRecordPushStore extends BulkArchiveStore {
+  addAuditEvent(event: AuditEvent): Promise<void>;
   getPatient(stableId: string): Promise<PatientEnvelope | null>;
   getTaskItem(stableId: string): Promise<TaskItemEnvelope | null>;
   getDoctorContact(stableId: string): Promise<DoctorContactEnvelope | null>;

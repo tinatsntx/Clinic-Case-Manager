@@ -436,6 +436,12 @@ struct SettingsView: View {
             }
             .accessibilityIdentifier("settings.storageBackup")
             if syncSettings.staffVisibility.showsEngineering {
+                NavigationLink {
+                    PhoneDataCheckView()
+                } label: {
+                    Label("Check phone data", systemImage: "internaldrive")
+                }
+
                 NavigationLink(value: SettingsRoute.improvement) {
                     SettingsDirectoryRow(route: .improvement, detail: { () -> String in
                         // Cheap flag read (no queue encoding); an unreadable queue is not reported as "Collection off".

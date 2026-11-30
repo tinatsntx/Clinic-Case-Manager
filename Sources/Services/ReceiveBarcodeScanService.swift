@@ -130,6 +130,19 @@ struct ReceiveKnownCaseIndex {
         return row
     }
 
+    static func duplicateNumberKey(_ value: String?) -> String? {
+        if let key = ReceiveBarcodeNormalizer.strictCaseKey(value) ?? CDLCaseSearchService.receiveCaseNumber(value) {
+            return key
+        }
+        let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed.uppercased()
+    }
+
+    static func needsExplicitConfirmation(for row: CDLCaseLog, among openRows: [CDLCaseLog]) -> Bool {
+        guard let key = duplicateNumberKey(row.docCaseId) else { return false }
+        return openRows.contains { $0.id != row.id && duplicateNumberKey($0.docCaseId) == key }
+    }
+
     static func explicitMatch(rowID: UUID, rows: [CDLCaseLog]) -> CDLCaseLog? {
         rows.first { $0.id == rowID && CDLCaseWorkflowService.isAwaitingCDLReturn($0) }
     }

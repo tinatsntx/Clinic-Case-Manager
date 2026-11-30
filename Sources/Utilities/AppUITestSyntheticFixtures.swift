@@ -24,6 +24,15 @@ enum AppUITestSyntheticFixtures {
             makeInconsistentReceiptCases(referenceDate: referenceDate).forEach { context.insert($0) }
         }
 
+        if ProcessInfo.processInfo.arguments.contains("--receive-checkmark-ui-tests") {
+            context.insert(CDLCaseLog(
+                id: stableID(namespace: 4, index: 252),
+                direction: "Outgoing", status: "at-CDL", provider: "Dr Synthetic",
+                patientId: "SYNTHETIC, R0252", caseType: CDLCaseClassificationService.dentureRPDComboCaseType,
+                docCaseId: "CN990084-01"
+            ))
+        }
+
         try context.save()
     }
 

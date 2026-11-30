@@ -126,6 +126,24 @@ final class ReceiveKeyboardScanIntegrationTests: XCTestCase {
         XCTAssertNil(ReceiveKnownCaseIndex.explicitMatch(rowID: choice.id, rows: [short]))
     }
 
+    @MainActor
+    func testDuplicateCaseNumberDiagnosticsAndCameraConfirmationUseFullNumber() {
+        let selected = receiveRow("CN001234-02")
+        let duplicate = receiveRow("001234–02")
+        let otherSuffix = receiveRow("CN001234-03")
+        let closed = receiveRow("cn001234-03", status: "Completed")
+        let unnumbered = receiveRow(" ")
+        let rows = [selected, duplicate, otherSuffix, closed, unnumbered]
+        let open = rows.filter(CDLCaseWorkflowService.isAwaitingCDLReturn)
+
+        XCTAssertEqual(EarlierStoreFinder.duplicateCounts(in: rows), .init(open: 1, all: 2))
+        XCTAssertTrue(ReceiveKnownCaseIndex.needsExplicitConfirmation(for: selected, among: open))
+        XCTAssertFalse(ReceiveKnownCaseIndex.needsExplicitConfirmation(for: otherSuffix, among: open))
+        XCTAssertNil(ReceiveKnownCaseIndex.automaticMatch(query: "CN001234-02", openMatches: [selected], rows: rows))
+        XCTAssertNil(ReceiveKnownCaseIndex.automaticMatch(query: "CN001234-03", openMatches: [otherSuffix], rows: rows))
+        XCTAssertEqual(ReceiveKnownCaseIndex.explicitMatch(rowID: selected.id, rows: rows)?.id, selected.id)
+    }
+
     func testComboEntryKeepsEnDashRowIdentityAndDoesNotRetarget() {
         let selected = receiveRow("CN001234–02")
         selected.caseType = CDLCaseClassificationService.dentureRPDComboCaseType

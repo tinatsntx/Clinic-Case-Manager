@@ -3136,10 +3136,7 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     private var matches: [CDLCaseLog] {
-        if let selectedReceiveRowID {
-            return ReceiveKnownCaseIndex.explicitMatch(rowID: selectedReceiveRowID, rows: rows).map { [$0] } ?? []
-        }
-        return CDLCaseSearchService.receiveLookupMatches(query: caseNumber, rows: openRows)
+        CDLCaseSearchService.receiveLookupMatches(query: caseNumber, rows: openRows)
     }
 
     var body: some View {
@@ -3179,7 +3176,7 @@ struct ReceiveCDLCaseSheet: View {
         Form {
             receiveLookupSection
             receivePhotoSection
-            receiveMatchesSection
+            if selectedReceiveRowID == nil { receiveMatchesSection }
         }
         .clinicScreenSurface()
     }
@@ -3198,6 +3195,14 @@ struct ReceiveCDLCaseSheet: View {
                 onTerminatedInput: handleCaseNumberTerminatedInput
             )
             .frame(minHeight: 36)
+            if let selectedReceiveRowID {
+                if let row = ReceiveKnownCaseIndex.explicitMatch(rowID: selectedReceiveRowID, rows: rows) {
+                    receiveMatchRow(row)
+                } else {
+                    Text("The selected case is no longer open for Receive.")
+                        .foregroundStyle(.secondary)
+                }
+            }
             Button {
                 presentBarcodeScanner()
             } label: {
@@ -3272,10 +3277,7 @@ struct ReceiveCDLCaseSheet: View {
         Section("Matches") {
             let matchedRows = matches
             if matchedRows.isEmpty {
-                if selectedReceiveRowID != nil {
-                    Text("The selected case is no longer open for Receive.")
-                        .foregroundStyle(.secondary)
-                } else if caseNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if caseNumber.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text("Enter a case number to find and mark received.")
                         .foregroundStyle(.secondary)
                 } else if ReceiveBarcodeNormalizer.observedCaseKeys(in: caseNumber).isEmpty {
@@ -3287,41 +3289,45 @@ struct ReceiveCDLCaseSheet: View {
                 }
             } else {
                 ForEach(matchedRows) { row in
-                    let rowID = row.id
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(row.docCaseId ?? row.patientId).bold()
-                        Text(row.patientId).font(.caption).foregroundStyle(.secondary)
-                        Text("Current status: \(row.statusDisplayName)").font(.caption).foregroundStyle(.secondary)
-                        if let componentSummary = CDLCaseComponentService.partialReturnSummary(for: row) {
-                            Text(componentSummary)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        if receivePhotoRequired(for: row), !hasReceivePhoto {
-                            Text("Photo required before marking this case received.")
-                                .font(.caption2)
-                                .foregroundStyle(ClinicVAColor.statusDueSoon)
-                        }
-                        if CDLCaseComponentService.isComboCase(row),
-                           !CDLCaseComponentService.outstandingComponents(for: row).isEmpty {
-                            ForEach(CDLCaseComponentService.outstandingComponents(for: row)) { component in
-                                Button("Receive \(component.label) only") {
-                                    markPartialComponentReceived(rowID: rowID, component: component)
-                                }
-                                .buttonStyle(.bordered)
-                                .disabled(receivePhotoRequired(for: row) && !hasReceivePhoto)
-                            }
-                        }
-                        Button(receiveDisposition.buttonLabel) {
-                            markReceived(rowID: rowID)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(receivePhotoRequired(for: row) && !hasReceivePhoto)
-                    }
-                    .padding(.vertical, 4)
+                    receiveMatchRow(row)
                 }
             }
         }
+    }
+
+    private func receiveMatchRow(_ row: CDLCaseLog) -> some View {
+        let rowID = row.id
+        VStack(alignment: .leading, spacing: 8) {
+            Text(row.docCaseId ?? row.patientId).bold()
+            Text(row.patientId).font(.caption).foregroundStyle(.secondary)
+            Text("Current status: \(row.statusDisplayName)").font(.caption).foregroundStyle(.secondary)
+            if let componentSummary = CDLCaseComponentService.partialReturnSummary(for: row) {
+                Text(componentSummary)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            if receivePhotoRequired(for: row), !hasReceivePhoto {
+                Text("Photo required before marking this case received.")
+                    .font(.caption2)
+                    .foregroundStyle(ClinicVAColor.statusDueSoon)
+            }
+            if CDLCaseComponentService.isComboCase(row),
+               !CDLCaseComponentService.outstandingComponents(for: row).isEmpty {
+                ForEach(CDLCaseComponentService.outstandingComponents(for: row)) { component in
+                    Button("Receive \(component.label) only") {
+                        markPartialComponentReceived(rowID: rowID, component: component)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(receivePhotoRequired(for: row) && !hasReceivePhoto)
+                }
+            }
+            Button(receiveDisposition.buttonLabel) {
+                markReceived(rowID: rowID)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(receivePhotoRequired(for: row) && !hasReceivePhoto)
+        }
+        .padding(.vertical, 4)
     }
 
     @ToolbarContentBuilder
@@ -3456,9 +3462,13 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     private func handleCaseNumberSubmit() {
-        guard selectedReceiveRowID == nil else { return }
         pendingKeyboardFinalizeTask?.cancel()
         pendingKeyboardFinalizeTask = nil
+        if let selectedReceiveRowID {
+            guard let row = currentOpenReceiveRow(id: selectedReceiveRowID) else { return }
+            receiveIfReady(row: row, label: row.docCaseId ?? row.patientId)
+            return
+        }
         let event = keyboardScanCapture.handleSubmit(current: caseNumber, now: Date().timeIntervalSinceReferenceDate)
         handleKeyboardCaptureEvent(event)
     }
@@ -3604,7 +3614,7 @@ struct ReceiveCDLCaseSheet: View {
         restoreScannerFocus()
         guard let row = currentOpenReceiveRow(id: rowID) else { return }
         // Identical chip labels need confirmation with the row details visible.
-        guard !openRows.contains(where: { $0.id != rowID && $0.docCaseId == row.docCaseId }) else { return }
+        guard !ReceiveKnownCaseIndex.needsExplicitConfirmation(for: row, among: openRows) else { return }
         receiveIfReady(row: row, label: row.docCaseId ?? row.patientId)
     }
 
@@ -3805,6 +3815,7 @@ private struct ReceiveScannerTextField: UIViewRepresentable {
         textField.smartQuotesType = .no
         textField.keyboardType = .asciiCapable
         textField.returnKeyType = .done
+        textField.accessibilityIdentifier = "receive.caseNumber"
         textField.textContentType = nil
         textField.delegate = context.coordinator
         textField.addTarget(context.coordinator, action: #selector(Coordinator.editingChanged(_:)), for: .editingChanged)

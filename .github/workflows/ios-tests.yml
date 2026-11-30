@@ -206,6 +206,7 @@ jobs:
           hang_sample=build/test-logs/hang-sample.txt
           : > "$ui_log"
           rm -f "$hang_sample" || true
+          rm -rf build/test-logs/ClinicCaseManagerAgentUITests.xcresult
 
           # Capture the first idle timeout without delaying or failing the smoke tests.
           (

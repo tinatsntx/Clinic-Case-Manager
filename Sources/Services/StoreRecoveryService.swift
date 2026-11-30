@@ -70,7 +70,7 @@ final class StoreRecoveryService {
         var noteURL: URL { directory.appendingPathComponent("quarantine.json") }
     }
 
-    private static let modelTypes: [any PersistentModel.Type] = [
+    static let modelTypes: [any PersistentModel.Type] = [
         Patient.self, CaseRecord.self, TaskItem.self, CaseNote.self, Appointment.self,
         CDLCaseLog.self, LabWorkLog.self, DoctorContact.self, DoctorDailyReportLog.self,
         OperationalAsset.self, DeviceRecordLocalDeletion.self

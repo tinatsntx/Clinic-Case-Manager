@@ -62,6 +62,8 @@ The integration owner records each shared-file claim here before a lane edits it
 | `docs/web-sync/device-owned-records-sync-contracts.md` | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-28 | 2026-11-28T16:24:11Z | 2026-11-28T16:34:14Z (completed locally in 9c45cc30) |
 | `web/src/App.tsx` (resumed draft route callback only) | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-17 | 2026-11-29T05:41:46Z | 2026-11-29T05:46:57Z (completed locally in 0035ba45) |
 
+| `docs/lanes/iphone.md` (iPhone lane), `.github/workflows/ios-tests.yml` (result bundle cleanup) | iPhone lane: Codex T3 implementation subagent (gpt-6.2-sol), IP-12 | 2026-11-30T15:53:08Z | pending |
+
 ## Migration numbers
 
 | Number | Holder | Status |

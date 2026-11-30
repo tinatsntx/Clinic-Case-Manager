@@ -73,6 +73,18 @@ describe.skipIf(!databaseUrl)("PostgreSQL archive admission and administrative r
     return { ...archive(row), operation: "upsert", baseSyncVersion: 0, case: row };
   }
 
+  async function withAdmissionLock(scope: string, check: () => Promise<void>) {
+    const locker = await pool.connect();
+    try {
+      await locker.query("BEGIN");
+      await locker.query("SELECT pg_advisory_xact_lock(hashtextextended('iphone-archive:' || $1::text, 0))", [scope]);
+      await check();
+    } finally {
+      try { await locker.query("ROLLBACK"); }
+      finally { locker.release(); }
+    }
+  }
+
   // The restore lock allows the admission read but blocks audit inserts. Release
   // it only after an ordinary insert has waited longer than the held-audit budget.
   async function pushUnderBriefAuditLock<T>(push: () => PromiseLike<T>): Promise<T> {
@@ -97,7 +109,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL archive admission and administrative r
     }
   }
 
-  it("returns HTTP holds and an unchanged retry while an exclusive audit lock is still held", async () => {
+  it("returns threshold holds and an unchanged retry while a restore lock blocks audit inserts", async () => {
     const cases = await seed(6);
     const retry = newUpsert();
     const app = buildApp({ config: testConfig({ databaseUrl: target, iphoneBidirectionalSyncEnabled: true }) });
@@ -109,7 +121,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL archive admission and administrative r
     try {
       expect((await post([retry])).json().accepted).toMatchObject([{ status: "inserted" }]);
       await locker.query("BEGIN");
-      await locker.query("LOCK TABLE audit_events IN ACCESS EXCLUSIVE MODE");
+      await locker.query("LOCK TABLE audit_events IN SHARE ROW EXCLUSIVE MODE");
       const response = await Promise.race([
         post([...cases.map(archive), retry]),
         new Promise<never>((_, reject) => {
@@ -122,7 +134,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL archive admission and administrative r
       expect(result.rejected.map((row: { error: string }) => row.error))
         .toEqual(Array(6).fill("bulk_archive_held"));
       expect(warn.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
-        { operation: "iphone_sync_archive_held", missedAudits: 1, held: 6 },
+        { operation: "iphone_sync_archive_held", missedAudits: 1, held: 6, limit: 5 },
         { operation: "iphone_sync_push", missedAudits: 1, accepted: 1, rejected: 6, conflicts: 0 }
       ]);
     } finally {
@@ -214,7 +226,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL archive admission and administrative r
       await locker.query("BEGIN");
       const { rows: [lock] } = await locker.query(
         "SELECT pg_backend_pid() AS pid FROM cdl_cases WHERE stable_id = $1 FOR UPDATE", [blocked.record.id]);
-      pending = service.push({ clientId: device, changes: [archive(blocked), sameBatchEdit] }, admin);
+      pending = service.push({ clientId: device, changes: [sameBatchEdit, archive(blocked)] }, admin);
       const waiters = () => pool.query(
         "SELECT pid FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))", [lock.pid]);
       await vi.waitFor(async () => expect((await waiters()).rowCount).toBe(1), { timeout: 2000, interval: 20 });
@@ -237,24 +249,83 @@ describe.skipIf(!databaseUrl)("PostgreSQL archive admission and administrative r
     }
   }, 12000);
 
-  it.each(["actor:" + admin.id, "device:" + device])("holds a contested admission for %s and commits the ordinary edit", async scope => {
+  it("returns a retryable case push error before writing any item when the actor admission lock times out", async () => {
     const [row] = await seed(1);
     const addition = newUpsert();
-    const locker = await pool.connect();
+    const app = buildApp({ config: testConfig({ databaseUrl: target, iphoneBidirectionalSyncEnabled: true }) });
+    const post = () => app.inject({ method: "POST", url: "/v1/sync/cdl-cases/push",
+      headers: { "x-dev-user": admin.id, "x-dev-role": "admin" },
+      payload: { clientId: device, changes: [addition, archive(row)] } });
     try {
-      await locker.query("BEGIN");
-      await locker.query("SELECT pg_advisory_xact_lock(hashtextextended('iphone-archive:' || $1::text, 0))", [scope]);
-      const service = new CDLCaseSyncService(store, 100, 1048576);
-      const result = await service.push({ clientId: device, changes: [archive(row), addition] }, admin);
-      expect(result.rejected).toMatchObject([{ stableId: row.record.id, error: "bulk_archive_held" }]);
-      expect(result.accepted.map(item => item.stableId)).toEqual([addition.stableId]);
-      expect((await pool.query("SELECT scope FROM iphone_archive_admissions")).rows).toEqual([]);
-      expect((await store.getCase(row.record.id))?.sync.deletedAt).toBeNull();
-      expect((await store.listAuditEvents()).filter(e => e.action === "iphone_sync_archive_held"))
-        .toMatchObject([{ changedFields: ["held:1"] }]);
+      await withAdmissionLock("actor:" + admin.id, async () => {
+        const failed = await post();
+        expect(failed.statusCode).toBe(500);
+        expect(failed.json()).toMatchObject({ error: "internal_server_error", failureCode: "cdl_sync_push_failed" });
+        expect((await store.getCase(row.record.id))?.sync).toMatchObject({ deletedAt: null, syncVersion: 1 });
+        expect(await store.getCase(addition.stableId)).toBeNull();
+        expect((await pool.query("SELECT 1 FROM iphone_archive_admissions")).rowCount).toBe(0);
+        expect(await store.listAuditEvents()).toEqual([]);
+      });
+      const retry = await post();
+      expect(retry.statusCode).toBe(200);
+      expect(retry.json()).toMatchObject({ accepted: [{ status: "inserted" }, { status: "archived" }], rejected: [] });
     } finally {
-      await locker.query("ROLLBACK");
-      locker.release();
+      await app.close();
+    }
+  }, 12000);
+
+  it("retries the whole patient push on device admission lock timeout and still holds over-limit markers", async () => {
+    const markers = Array.from({ length: 6 }, () => {
+      const item = structuredClone(deviceRecords.patient);
+      item.record.id = item.sync.stableId = randomUUID();
+      return item;
+    });
+    const ordinary = { ...deviceRecords.patient, sync: { ...deviceRecords.patient.sync, deletedAt: null } };
+    const app = buildApp({ config: testConfig({ databaseUrl: target, patientSyncEnabled: true }) });
+    const post = (patients: unknown[]) => app.inject({ method: "POST", url: "/v1/sync/patients/push",
+      headers: { "x-dev-user": admin.id, "x-dev-role": "admin" }, payload: { patients } });
+    const batch = [ordinary, markers[0]];
+    try {
+      await withAdmissionLock("device:" + markers[0].sync.sourceDeviceId, async () => {
+        const failed = await post(batch);
+        expect(failed.statusCode).toBe(500);
+        expect(failed.json()).toMatchObject({ error: "internal_server_error", failureCode: "unexpected_error" });
+        expect(await store.listPatients(true)).toEqual([]);
+        expect((await pool.query("SELECT 1 FROM iphone_archive_admissions")).rowCount).toBe(0);
+        expect(await store.listAuditEvents()).toEqual([]);
+      });
+      const retry = await post(batch);
+      expect(retry.statusCode).toBe(200);
+      expect(retry.json()).toMatchObject({ upserted: 2, rejected: [] });
+      const overLimit = await post(markers);
+      expect(overLimit.statusCode).toBe(200);
+      expect(overLimit.json()).toMatchObject({ upserted: 0,
+        rejected: markers.map(item => ({ stableId: item.record.id, error: "bulk_archive_held" })) });
+    } finally {
+      await app.close();
+    }
+  }, 12000);
+
+  it("rolls back a statement timeout while inserting reservations and leaves the case push retryable", async () => {
+    const [row] = await seed(1);
+    const addition = newUpsert();
+    const app = buildApp({ config: testConfig({ databaseUrl: target, iphoneBidirectionalSyncEnabled: true }) });
+    try {
+      await pool.query(`CREATE FUNCTION stall_admission() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN PERFORM pg_sleep(10); RETURN NULL; END $$`);
+      await pool.query("CREATE TRIGGER stall AFTER INSERT ON iphone_archive_admissions FOR EACH STATEMENT EXECUTE FUNCTION stall_admission()");
+      const failed = await app.inject({ method: "POST", url: "/v1/sync/cdl-cases/push",
+        headers: { "x-dev-user": admin.id, "x-dev-role": "admin" },
+        payload: { clientId: device, changes: [addition, archive(row)] } });
+      expect(failed.statusCode).toBe(500);
+      expect(failed.json()).toMatchObject({ error: "internal_server_error", failureCode: "cdl_sync_push_failed" });
+      expect((await pool.query("SELECT 1 FROM iphone_archive_admissions")).rowCount).toBe(0);
+      expect(await store.getCase(addition.stableId)).toBeNull();
+      expect((await store.getCase(row.record.id))?.sync.deletedAt).toBeNull();
+      expect(await store.listAuditEvents()).toEqual([]);
+    } finally {
+      await pool.query("DROP FUNCTION IF EXISTS stall_admission() CASCADE");
+      await app.close();
     }
   }, 12000);
 

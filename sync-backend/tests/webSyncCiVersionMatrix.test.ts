@@ -81,6 +81,11 @@ describe("clinic API version matrix", () => {
     ].map((entry) => JSON.stringify(entry)).join("\n");
     expect(logIsClean(log(casePath), [request], token)).toBe(true);
     expect(logIsClean(log("/v1/cdl-cases/:id"), [request], token)).toBe(true);
+    const session = "/v1/imports/iphone-backup/sessions/81b265d4-9ac7-4b6c-ae6f-95c86c566281";
+    const issuedSession = { ...request, path: session };
+    expect(logIsClean(log(session), [issuedSession], token)).toBe(true);
+    expect(logIsClean(log("/v1/imports/iphone-backup/sessions/:id"), [issuedSession], token)).toBe(true);
+    expect(logIsClean(log(casePath), [issuedSession], token)).toBe(false);
     expect(logIsClean("", [request], token)).toBe(false);
     expect(logIsClean(log(casePath), [request, request], token)).toBe(false);
     expect(logIsClean(log(casePath), [{ ...request, status: 400 }], token)).toBe(false);

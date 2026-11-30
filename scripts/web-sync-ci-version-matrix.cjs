@@ -70,6 +70,10 @@ function cursorVersion(cursor) {
   }
 }
 
+function routeTemplate(path) {
+  return path.replace(FIXTURE.caseId, ":id").replace(/(\/iphone-backup\/sessions\/)[a-f0-9-]{36}(?=\/|$)/u, "$1:id");
+}
+
 // Bounded reasons only: scanner labels and request templates, never log text.
 function logProblems(log, requests, token) {
   if (!scannerSelfTestPasses()) return ["scanner_self_test"];
@@ -78,7 +82,7 @@ function logProblems(log, requests, token) {
   const logged = loggedRequests(log);
   for (const { method, path, status } of requests) {
     // The release logs concrete paths. The candidate logs registered templates.
-    const template = path.replace(FIXTURE.caseId, ":id");
+    const template = routeTemplate(path);
     const pair = logged.findIndex((entry) => entry.method === method && entry.status === status &&
       (entry.path === path || entry.path === template));
     if (pair < 0) {
@@ -130,6 +134,8 @@ function childEnv(databaseUrl, sha, token) {
     LOG_LEVEL: "info",
     IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "true",
     PATIENT_SYNC_ENABLED: "true",
+    IPHONE_BACKUP_IMPORT_ENABLED: "true",
+    IPHONE_IMPORT_SESSION_ENABLED: "true",
     RUN_MIGRATIONS_ON_START: "false",
     SEED_SYNTHETIC_DATA: "false"
   };
@@ -344,31 +350,36 @@ function withPhoneWritesPaused(build) {
 }
 
 const backup = "/v1/imports/iphone-backup";
-const session = `${backup}/sessions/${FIXTURE.caseId}`;
 
-async function checkPausedSessions(call) {
+async function checkPendingSession(call, sessionId) {
+  const result = await call("GET", `${backup}/sessions/${sessionId}`, 200, "SESSION_ENABLED_GET");
+  check(result?.session?.id === sessionId && result.session.status === "pending", "SESSION_STILL_PENDING");
+}
+
+async function checkPausedSessions(call, sessionId) {
+  const session = `${backup}/sessions/${sessionId}`;
   for (const [method, path] of [
     ["POST", `${backup}/sessions`], ["GET", session], ["POST", `${session}/cancel`],
     ["POST", `${session}/dry-run-upload`], ["POST", `${session}/commit-upload`]
   ]) {
-    const label = `SESSION_PAUSED ${method} ${path.replace(FIXTURE.caseId, ":id")}`;
+    const label = `SESSION_PAUSED ${method} ${routeTemplate(path)}`;
     const refused = await call(method, path, 404, label, method === "POST" ? {} : undefined);
     check(refused?.error === "not_found", label);
   }
 }
 
-async function checkIndependentSessionGate(build) {
+async function checkIndependentSessionGate(build, sessionId) {
   const env = { ...build.env, IPHONE_BACKUP_IMPORT_ENABLED: "true", IPHONE_IMPORT_SESSION_ENABLED: "false" };
   await withApi({ ...build, env }, async call => {
     const dryRun = await call("POST", `${backup}/dry-run`, 200, "BACKUP_IMPORT_ENABLED",
       { schemaVersion: 1, cdlCases: [] });
     check(dryRun?.source === "iphone_backup" && dryRun.recordsFound === 0 && dryRun.committed === false,
       "BACKUP_IMPORT_ENABLED");
-    await checkPausedSessions(call);
+    await checkPausedSessions(call, sessionId);
   });
 }
 
-async function checkPausedPhoneWrites(call, checkpoint) {
+async function checkPausedPhoneWrites(call, checkpoint, sessionId) {
   const archive = {
     clientId: FIXTURE.clientId,
     changes: [{ stableId: FIXTURE.caseId, operation: "archive", baseSyncVersion: checkpoint.version,
@@ -389,20 +400,20 @@ async function checkPausedPhoneWrites(call, checkpoint) {
     const refused = await call(method, path, 404, label, body ?? {});
     check(refused?.error === "not_found", label);
   }
-  await checkPausedSessions(call);
+  await checkPausedSessions(call, sessionId);
   const preserved = await call("GET", CASE_ROUTE, 200, "ROLLBACK_PAUSED_CASE");
   check(preserved?.sync?.deletedAt === null && preserved.sync.syncVersion === checkpoint.version,
     "ROLLBACK_PAUSED_ARCHIVE_NO_WRITE");
 }
 
-async function rollbackApi(call, checkpoint) {
+async function rollbackApi(call, checkpoint, sessionId) {
   const current = await call("GET", CASE_ROUTE, 200, "ROLLBACK_READ");
   check(current?.record?.cdlFollowUpResponseSummary === CANDIDATE_PUSH_EDIT &&
     current?.sync?.syncVersion === checkpoint.version, "ROLLBACK_READ");
   const history = await call("GET", `/v1/audit/cdl-cases/${FIXTURE.caseId}`, 200, "ROLLBACK_AUDIT");
   check(history?.data?.some((event) => event.action === "soft_restore"), "ROLLBACK_SOFT_RESTORE_AUDIT");
 
-  await checkPausedPhoneWrites(call, checkpoint);
+  await checkPausedPhoneWrites(call, checkpoint, sessionId);
 
   const written = await call("PUT", CASE_ROUTE, 200, "ROLLBACK_EDIT", edit(current, ROLLBACK_EDIT));
   const version = checkpoint.version + 1;
@@ -479,7 +490,12 @@ async function run(candidate, release, pool) {
       "RELEASE_LEDGER");
     const { syntheticSeedCases } = require(join(release.cwd, "dist/db/seedData.js"));
     const fixture = syntheticCaseEnvelope(syntheticSeedCases[0], FIXTURE.patientIdentifier);
-    const legacy = await withApi(release, (call) => baselinePhone(call, fixture));
+    const { legacy, sessionId } = await withApi(release, async call => {
+      const created = await call("POST", `${backup}/sessions`, 201, "RELEASE_CREATE_SESSION", {});
+      check(typeof created?.id === "string" && created.session?.id === created.id, "RELEASE_CREATE_SESSION");
+      await checkPendingSession(call, created.id);
+      return { legacy: await baselinePhone(call, fixture), sessionId: created.id };
+    });
     console.log(`PASS ${phase} ledger=${before.length}`);
 
     phase = "PHASE_2_UPGRADE";
@@ -487,7 +503,10 @@ async function run(candidate, release, pool) {
     const upgraded = await readReceipts(pool);
     const migrations = readdirSync(join(candidate.cwd, "dist/db/migrations")).filter((name) => name.endsWith(".sql")).sort();
     check(upgradeMatches(before, upgraded, migrations), "UPGRADE_LEDGER");
-    const checkpoint = await withApi(candidate, (call) => upgradeApi(call, legacy));
+    const checkpoint = await withApi(candidate, async call => {
+      await checkPendingSession(call, sessionId);
+      return upgradeApi(call, legacy);
+    });
     const beforeRollbackXid = await caseXid(pool);
     console.log(`PASS ${phase} ledger=${upgraded.length}`);
 
@@ -495,11 +514,11 @@ async function run(candidate, release, pool) {
     migrate(release, true);
     const afterRejection = await readReceipts(pool);
     check(sameReceipts(upgraded, afterRejection), "ROLLBACK_REJECTED_LEDGER");
-    await withApi(withPhoneWritesPaused(candidate), call => checkPausedPhoneWrites(call, checkpoint));
-    const rollbackVersion = await withApi(withPhoneWritesPaused(release), call => rollbackApi(call, checkpoint));
+    await withApi(withPhoneWritesPaused(candidate), call => checkPausedPhoneWrites(call, checkpoint, sessionId));
+    const rollbackVersion = await withApi(withPhoneWritesPaused(release), call => rollbackApi(call, checkpoint, sessionId));
     console.log("PASS CANDIDATE_AND_ROLLBACK_PHONE_WRITE_GATES");
-    await checkIndependentSessionGate(candidate);
-    await checkIndependentSessionGate(release);
+    await checkIndependentSessionGate(candidate, sessionId);
+    await checkIndependentSessionGate(release, sessionId);
     console.log("PASS CANDIDATE_AND_ROLLBACK_INDEPENDENT_SESSION_GATE");
     // A separate synthetic process exercises older wire contracts with routes enabled.
     await withApi(release, async (call) => {
@@ -519,6 +538,7 @@ async function run(candidate, release, pool) {
     const rolledForward = await readReceipts(pool);
     check(sameReceipts(rolledBack, rolledForward), "ROLL_FORWARD_LEDGER");
     await withApi(candidate, async (call) => {
+      await checkPendingSession(call, sessionId);
       // Simulate a different phone that kept its pre-rollback v3 checkpoint.
       const page = await pull(call, checkpoint.cursor, 200, "ROLL_FORWARD_V3_PULL");
       check(cursorVersion(page?.nextCursor) === 3 && page.nextCursor !== checkpoint.cursor &&

@@ -104,11 +104,6 @@ function archiveLockUnavailable(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "55P03";
 }
 
-function archiveTimedOut(error: unknown): boolean {
-  return archiveLockUnavailable(error) ||
-    (typeof error === "object" && error !== null && "code" in error && error.code === "57014");
-}
-
 async function lockArchiveScopes(connection: Queryable, scopes: string[], purpose: "admission" | "write"): Promise<void> {
   await connection.query(archiveLockTimeout);
   // Admissions must see all earlier reservations and in-flight refreshes. Admitted
@@ -823,9 +818,6 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
       }
       await connection.query(pruneArchiveAdmissions);
       return { held, limit };
-    }).catch(error => {
-      if (!archiveTimedOut(error)) throw error;
-      return { held: true, limit: undefined };
     });
     if (decision.held) await this.addAuditEvent(archiveHoldAudit(actor, intents.length, decision.limit));
     return !decision.held;

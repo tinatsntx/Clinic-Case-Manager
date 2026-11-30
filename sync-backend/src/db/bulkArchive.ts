@@ -10,7 +10,7 @@ export interface ArchiveIntent {
 }
 
 export interface BulkArchiveStore {
-  /** Keep the reservation through the write transaction. Undefined means it expired. */
+  /** Keep the reservation through the write transaction. Undefined means expired or lock-timed-out. */
   withAdmittedArchive<T>(actorId: string, intent: ArchiveIntent, policy: BulkArchivePolicy, write: () => Promise<T>): Promise<T | undefined>;
   admitArchiveBatch(actor: Pick<Actor, "id" | "role">, intents: ArchiveIntent[], policy: BulkArchivePolicy): Promise<boolean>;
 }

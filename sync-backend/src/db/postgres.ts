@@ -88,6 +88,30 @@ export interface QueryablePool extends Queryable {
   end(): Promise<void>;
 }
 
+const archiveLockTimeout = "SET LOCAL lock_timeout = '3s'";
+const pruneArchiveAdmissions = `
+  DELETE FROM iphone_archive_admissions a USING (
+    SELECT scope, item FROM iphone_archive_admissions
+    WHERE admitted_at <= statement_timestamp() - interval '1 day'
+    ORDER BY admitted_at LIMIT 1000 FOR UPDATE SKIP LOCKED
+  ) expired WHERE a.scope = expired.scope AND a.item = expired.item
+`;
+
+function archiveLockUnavailable(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "55P03";
+}
+
+async function lockArchiveScopes(connection: Queryable, scopes: string[]): Promise<void> {
+  await connection.query(archiveLockTimeout);
+  // Sort the actual lock keys so overlapping multi-device batches always acquire
+  // them in the same order, including in the event of a hash collision.
+  await connection.query(`
+    SELECT pg_advisory_xact_lock(lock_key) FROM (
+      SELECT DISTINCT hashtextextended('iphone-archive:' || scope, 0) AS lock_key
+      FROM unnest($1::text[]) AS scopes(scope) ORDER BY lock_key
+    ) ordered_keys`, [scopes]);
+}
+
 const currentSyncFeedEpoch = `
   SELECT feed_epoch::text AS feed_epoch, generation::text AS generation_text, reason
   FROM sync_feed_epochs ORDER BY generation DESC LIMIT 1
@@ -691,6 +715,7 @@ function rowToStaffLink(row: Record<string, unknown>): StoredStaffLink {
 export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorContactStore, DoctorContactAuthorityStore, PendingReviewStore, PatientStore, TaskItemStore, OperationalAssetStore, ClinicSettingsStore, DeviceRecordPushStore {
   private readonly connectionPool: QueryablePool;
   private readonly feedWriteConnection = new AsyncLocalStorage<QueryableConnection>();
+  private archiveMaintenanceTimer?: ReturnType<typeof setInterval>;
 
   constructor(databaseUrl: string, pool?: QueryablePool) {
     this.connectionPool = pool ?? createPostgresPool({
@@ -759,10 +784,7 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     const charges = archiveCharges(actor.id, intents);
     const scopes = [...new Set(charges.map(row => row.scope))];
     return this.withTransaction(async connection => {
-      // This short lock covers only the admission decision. All workers see previously
-      // committed admissions before counting, without holding a connection for the push.
-      await connection.query("LOCK TABLE iphone_archive_admissions IN SHARE ROW EXCLUSIVE MODE");
-      await connection.query("DELETE FROM iphone_archive_admissions WHERE admitted_at <= statement_timestamp() - interval '1 day'");
+      await lockArchiveScopes(connection, scopes);
       const recent = await connection.query(
         `SELECT scope, item FROM iphone_archive_admissions WHERE scope = ANY($1::text[])
          AND admitted_at > statement_timestamp() - $2 * interval '1 minute'`, [scopes, policy.windowMinutes]
@@ -779,22 +801,58 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
       }
       const active = await connection.query("SELECT count(*) FROM cdl_cases WHERE deleted_at IS NULL");
       const limit = archiveAllowance(Number(active.rows[0].count), policy);
-      if (exceedsAllowance(charged, charges, limit)) {
+      const held = exceedsAllowance(charged, charges, limit);
+      if (held) {
         await this.insertAudit(connection, archiveHoldAudit(actor, intents.length, limit));
-        return false;
+      } else {
+        await connection.query(
+          `INSERT INTO iphone_archive_admissions (scope, item, admitted_at)
+           SELECT scope, item, statement_timestamp() FROM jsonb_to_recordset($1) AS r(scope text, item text)
+           ON CONFLICT (scope, item) DO UPDATE SET admitted_at = EXCLUDED.admitted_at`, [JSON.stringify(charges)]
+        );
       }
-      await connection.query(
-        `INSERT INTO iphone_archive_admissions (scope, item, admitted_at)
-         SELECT scope, item, statement_timestamp() FROM jsonb_to_recordset($1) AS r(scope text, item text)
-         ON CONFLICT (scope, item) DO UPDATE SET admitted_at = EXCLUDED.admitted_at`, [JSON.stringify(charges)]
-      );
-      return true;
+      await connection.query(pruneArchiveAdmissions);
+      return !held;
+    }).catch(async error => {
+      if (!archiveLockUnavailable(error)) throw error;
+      await this.addAuditEvent(archiveHoldAudit(actor, intents.length));
+      return false;
     });
   }
 
+  startArchiveAdmissionMaintenance(onError: () => void): void {
+    if (this.archiveMaintenanceTimer) return;
+    let running = false;
+    this.archiveMaintenanceTimer = setInterval(async () => {
+      if (running) return;
+      running = true;
+      try {
+        await this.withTransaction(async connection => {
+          await connection.query(archiveLockTimeout);
+          await connection.query(pruneArchiveAdmissions);
+        });
+      } catch {
+        onError();
+      } finally {
+        running = false;
+      }
+    }, 15 * 60_000);
+    this.archiveMaintenanceTimer.unref();
+  }
+
   async withAdmittedArchive<T>(actorId: string, intent: ArchiveIntent, policy: BulkArchivePolicy, write: () => Promise<T>) {
-    const pinAndWrite = (connection: QueryableConnection) =>
-      this.pinArchiveReservation(connection, actorId, intent, policy, () => this.feedWriteConnection.run(connection, write));
+    const pinAndWrite = async (connection: QueryableConnection) => {
+      // A case item shares its transaction with the feed epoch check and hold audit.
+      // Undo all partial item work and recover the transaction before reporting a hold.
+      await connection.query("SAVEPOINT archive_item");
+      try {
+        return await this.pinArchiveReservation(connection, actorId, intent, policy, () => this.feedWriteConnection.run(connection, write));
+      } catch (error) {
+        if (!archiveLockUnavailable(error)) throw error;
+        await connection.query("ROLLBACK TO SAVEPOINT archive_item");
+        return undefined;
+      }
+    };
     const active = this.feedWriteConnection.getStore();
     return active ? pinAndWrite(active) : this.withTransaction(pinAndWrite);
   }
@@ -805,12 +863,10 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
     const charges = archiveCharges(actorId, [intent]);
     const scopes = charges.map(row => row.scope);
     const item = charges[0].item;
-    // Another worker cannot admit a new batch while this write is pending. Other
-    // admitted items can still write concurrently. Check expiry after acquiring the lock.
-    await connection.query("LOCK TABLE iphone_archive_admissions IN ROW EXCLUSIVE MODE");
+    await lockArchiveScopes(connection, scopes);
     const reserved = await connection.query(
       `SELECT scope FROM iphone_archive_admissions WHERE scope = ANY($1::text[]) AND item = $2
-       AND admitted_at > statement_timestamp() - $3 * interval '1 minute'`, [scopes, item, policy.windowMinutes]
+       AND admitted_at > statement_timestamp() - $3 * interval '1 minute' FOR UPDATE`, [scopes, item, policy.windowMinutes]
     );
     if (reserved.rows.length !== scopes.length) return undefined;
     const result = await write();
@@ -2364,6 +2420,7 @@ export class PostgresCaseStore implements CaseStore, LabWorkLogStore, DoctorCont
   }
 
   async close(): Promise<void> {
+    clearInterval(this.archiveMaintenanceTimer);
     await this.connectionPool.end();
   }
 }

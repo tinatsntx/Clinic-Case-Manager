@@ -336,17 +336,34 @@ async function rollbackApi(call, checkpoint) {
   const history = await call("GET", `/v1/audit/cdl-cases/${FIXTURE.caseId}`, 200, "ROLLBACK_AUDIT");
   check(history?.data?.some((event) => event.action === "soft_restore"), "ROLLBACK_SOFT_RESTORE_AUDIT");
 
+  const refused = await call("POST", "/v1/sync/cdl-cases/push", 404, "ROLLBACK_PAUSED_ARCHIVE", {
+    clientId: FIXTURE.clientId,
+    changes: [{ stableId: FIXTURE.caseId, operation: "archive", baseSyncVersion: checkpoint.version,
+      clientUpdatedAt: current.sync.updatedAt }]
+  });
+  check(refused?.error === "not_found", "ROLLBACK_PAUSED_ARCHIVE");
+  const preserved = await call("GET", CASE_ROUTE, 200, "ROLLBACK_PAUSED_CASE");
+  check(preserved?.sync?.deletedAt === null && preserved.sync.syncVersion === checkpoint.version,
+    "ROLLBACK_PAUSED_ARCHIVE_NO_WRITE");
+  for (const resource of ["patients", "task-items", "operational-assets"]) {
+    const disabled = await call("POST", `/v1/sync/${resource}/push`, 404, "ROLLBACK_PAUSED_DEVICE_PUSH", {});
+    check(disabled?.error === "not_found", "ROLLBACK_PAUSED_DEVICE_PUSH");
+  }
+
   const written = await call("PUT", CASE_ROUTE, 200, "ROLLBACK_EDIT", edit(current, ROLLBACK_EDIT));
   const version = checkpoint.version + 1;
   check(written?.record?.cdlFollowUpResponseSummary === ROLLBACK_EDIT &&
     written?.sync?.syncVersion === version, "ROLLBACK_EDIT");
+  return version;
+}
+
+async function checkRollbackCursor(call, checkpoint, version) {
   const rejected = await pull(call, checkpoint.cursor, 400, "ROLLBACK_V3_REJECTION");
   check(rejected?.error === "invalid_cursor", "ROLLBACK_INVALID_CURSOR");
   // Replay the IP-02 wire behavior for a phone that connected during rollback.
   const recovered = await pull(call, null);
   check(cursorVersion(recovered?.nextCursor) === 1 &&
     findsEdit(recovered, ROLLBACK_EDIT, version), "ROLLBACK_FRESH_V1_PULL");
-  return version;
 }
 
 async function checkRollbackPatientPush(call, pool) {
@@ -424,10 +441,16 @@ async function run(candidate, release, pool) {
     migrate(release, true);
     const afterRejection = await readReceipts(pool);
     check(sameReceipts(upgraded, afterRejection), "ROLLBACK_REJECTED_LEDGER");
-    const rollbackVersion = await withApi(release, async (call) => {
-      const version = await rollbackApi(call, checkpoint);
+    const pausedRelease = { ...release, env: { ...release.env,
+      IPHONE_BIDIRECTIONAL_SYNC_ENABLED: "false", PATIENT_SYNC_ENABLED: "false",
+      TASK_ITEM_SYNC_ENABLED: "false", OPERATIONAL_ASSET_SYNC_ENABLED: "false"
+    } };
+    const rollbackVersion = await withApi(pausedRelease, call => rollbackApi(call, checkpoint));
+    console.log("PASS ROLLBACK_PAUSED_ARCHIVE_NO_WRITE_AND_DEVICE_ROUTES_DISABLED");
+    // A separate synthetic process exercises older wire contracts with routes enabled.
+    await withApi(release, async (call) => {
+      await checkRollbackCursor(call, checkpoint, rollbackVersion);
       await checkRollbackPatientPush(call, pool);
-      return version;
     });
     check(await caseXid(pool) > beforeRollbackXid, "ROLLBACK_UPDATE_XID");
     const rolledBack = await readReceipts(pool);

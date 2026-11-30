@@ -6,6 +6,8 @@ import { promisify } from "node:util";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyBulkArchive, discoverBulkArchive } from "../src/admin/restoreBulkArchive";
+import { buildApp } from "../src/app";
+import { testConfig } from "../src/config";
 import { deviceRecordProjection } from "../src/db/deviceRecordPush";
 import { runMigrations } from "../src/db/migrate";
 import { PostgresCaseStore } from "../src/db/postgres";
@@ -14,9 +16,22 @@ import { CDLCaseSyncService } from "../src/services/cdlCaseSyncService";
 import { DeviceRecordPushService } from "../src/services/deviceRecordPushService";
 import { admin, archive, device, syntheticCase } from "./fixtures/bulkArchive";
 import { deviceRecords } from "./fixtures/deviceRecordPush";
+import { clinicPostgresTestUrl } from "./helpers/clinicPostgresTestUrl";
 
 const databaseUrl = process.env.CLINIC_POSTGRES_TEST_DATABASE_URL;
 const exec = promisify(execFile);
+
+it("requires a loopback CCM test database before creating the archive scenario database", () => {
+  const allowed = "postgresql://localhost/ccm_archive_test";
+  expect(clinicPostgresTestUrl(allowed).pathname).toBe("/ccm_archive_test");
+  expect(clinicPostgresTestUrl("postgres://127.0.0.1/ccm_clinic_ci").pathname).toBe("/ccm_clinic_ci");
+  for (const invalid of [
+    allowed.replace("localhost", "db.example.invalid"), allowed.replace("_test", ""),
+    allowed.replace("postgresql:", "https:"), allowed + "?host=example.invalid", allowed + "#fragment"
+  ]) {
+    expect(() => clinicPostgresTestUrl(invalid)).toThrow("loopback CCM test database");
+  }
+});
 
 describe.skipIf(!databaseUrl)("PostgreSQL archive admission and administrative restore", () => {
   const database = "ccm_bulk_archive_" + randomUUID().replaceAll("-", "");
@@ -27,7 +42,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL archive admission and administrative r
   let store: PostgresCaseStore;
 
   beforeAll(async () => {
-    const url = new URL(databaseUrl!);
+    const url = clinicPostgresTestUrl(databaseUrl!);
     bootstrap = new Client({ connectionString: url.href, connectionTimeoutMillis: 5000 });
     bootstrap.on("error", () => {});
     await bootstrap.connect();
@@ -76,6 +91,98 @@ describe.skipIf(!databaseUrl)("PostgreSQL archive admission and administrative r
     const service = new CDLCaseSyncService(new PostgresCaseStore(target, pool), 100, 1048576);
     return service.push({ clientId, changes: rows.map(archive) }, actor);
   }
+
+  function newUpsert() {
+    const row = syntheticCase();
+    return { ...archive(row), operation: "upsert", baseSyncVersion: 0, case: row };
+  }
+
+  it("keeps unrelated mixed pushes moving while an archive is row-locked and holds only destructive work on timeout", async () => {
+    const [blocked, independent] = await seed(2);
+    const locker = await pool.connect();
+    const service = new CDLCaseSyncService(store, 100, 1048576);
+    const sameBatchEdit = newUpsert();
+    const otherEdit = newUpsert();
+    let pending: ReturnType<typeof service.push> | undefined;
+    try {
+      await locker.query("BEGIN");
+      const { rows: [lock] } = await locker.query(
+        "SELECT pg_backend_pid() AS pid FROM cdl_cases WHERE stable_id = $1 FOR UPDATE", [blocked.record.id]);
+      pending = service.push({ clientId: device, changes: [archive(blocked), sameBatchEdit] }, admin);
+      const waiters = () => pool.query(
+        "SELECT pid FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))", [lock.pid]);
+      await vi.waitFor(async () => expect((await waiters()).rowCount).toBe(1), { timeout: 2000, interval: 20 });
+      const other = await service.push({ clientId: "other-phone", changes: [archive(independent), otherEdit] },
+        { ...admin, id: "other-admin" });
+      expect(other.accepted.map(row => row.stableId)).toEqual([independent.record.id, otherEdit.stableId]);
+      expect((await waiters()).rowCount).toBe(1);
+
+      const result = await pending;
+      expect(result.accepted.map(row => row.stableId)).toEqual([sameBatchEdit.stableId]);
+      expect(result.rejected).toMatchObject([{ stableId: blocked.record.id, error: "bulk_archive_held" }]);
+      expect((await store.getCase(blocked.record.id))?.sync).toMatchObject({ syncVersion: 1, deletedAt: null });
+      expect(await store.listAuditEvents(blocked.record.id)).toEqual([]);
+      expect((await store.listAuditEvents()).filter(e => e.action === "iphone_sync_archive_held"))
+        .toMatchObject([{ actorId: admin.id, changedFields: ["held:1"] }]);
+    } finally {
+      await locker.query("ROLLBACK");
+      locker.release();
+      await pending;
+    }
+  }, 12000);
+
+  it.each(["actor:" + admin.id, "device:" + device])("holds a contested admission for %s and commits the ordinary edit", async scope => {
+    const [row] = await seed(1);
+    const addition = newUpsert();
+    const locker = await pool.connect();
+    try {
+      await locker.query("BEGIN");
+      await locker.query("SELECT pg_advisory_xact_lock(hashtextextended('iphone-archive:' || $1::text, 0))", [scope]);
+      const service = new CDLCaseSyncService(store, 100, 1048576);
+      const result = await service.push({ clientId: device, changes: [archive(row), addition] }, admin);
+      expect(result.rejected).toMatchObject([{ stableId: row.record.id, error: "bulk_archive_held" }]);
+      expect(result.accepted.map(item => item.stableId)).toEqual([addition.stableId]);
+      expect((await pool.query("SELECT scope FROM iphone_archive_admissions")).rows).toEqual([]);
+      expect((await store.getCase(row.record.id))?.sync.deletedAt).toBeNull();
+      expect((await store.listAuditEvents()).filter(e => e.action === "iphone_sync_archive_held"))
+        .toMatchObject([{ changedFields: ["held:1"] }]);
+    } finally {
+      await locker.query("ROLLBACK");
+      locker.release();
+    }
+  }, 12000);
+
+  it.each(["actor", "client"])("serializes admissions that share only the %s counter", async shared => {
+    const rows = await seed(6);
+    const other = shared === "actor" ? admin : { ...admin, id: "other-admin" };
+    const otherPhone = shared === "client" ? device : "other-phone";
+    const results = await Promise.all([push(rows.slice(0, 3)), push(rows.slice(3), otherPhone, other)]);
+    expect(results.map(result => result.accepted.length).sort()).toEqual([0, 3]);
+    expect(results.flatMap(result => result.rejected.map(item => item.error))).toEqual(Array(3).fill("bulk_archive_held"));
+  });
+
+  it("prunes expired admissions on admission and on the maintenance tick with no phone traffic", async () => {
+    const expire = () => pool.query(`INSERT INTO iphone_archive_admissions VALUES
+      ('actor:expired', 'old', now() - interval '25 hours')`);
+    const evidence = async () => (await pool.query(
+      "SELECT item FROM iphone_archive_admissions WHERE scope IN ('actor:expired', 'actor:recent') ORDER BY item"
+    )).rows;
+    await expire();
+    await pool.query("INSERT INTO iphone_archive_admissions VALUES ('actor:recent', 'keep', now() - interval '23 hours')");
+    await push(await seed(1));
+    expect(await evidence()).toEqual([{ item: "keep" }]);
+    await expire();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const app = buildApp({ config: testConfig({ databaseUrl: target }) });
+    try {
+      await app.ready();
+      await vi.advanceTimersByTimeAsync(15 * 60_000);
+      await vi.waitFor(async () => expect(await evidence()).toEqual([{ item: "keep" }]));
+    } finally {
+      await app.close();
+      vi.useRealTimers();
+    }
+  });
 
   it("admits only one concurrent batch, holds a device-record push, and expires both counters", async () => {
     const rows = await seed(7);

@@ -659,6 +659,9 @@ export function buildApp({
       resolvedCaseProofSyntheticTrialWorkspaceStore
     );
     if (!config.writesPaused) {
+      if (caseStore instanceof PostgresCaseStore) {
+        caseStore.startArchiveAdmissionMaintenance(() => app.log.error({ component: "cdl_sync", operation: "prune_archive_admissions" }));
+      }
       resolvedImprovementStore?.startMaintenance?.(() => {
         app.log.error(failureMetadata("improvement_retention_maintenance_failure"));
       });

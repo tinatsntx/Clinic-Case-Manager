@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { Client, Pool } from "pg";
 import { describe, expect, it } from "vitest";
 import { runMigrations, verifyMigrationLedgerReadOnly } from "../src/db/migrate";
+import { clinicPostgresTestUrl } from "./helpers/clinicPostgresTestUrl";
 import { releaseMigrationsDir, withMigrationSubsetDirectory } from "./helpers/migrationSubsetDirectory";
 
 const databaseUrl = process.env.CLINIC_POSTGRES_TEST_DATABASE_URL;
@@ -14,12 +15,7 @@ const scenarioTimeout = 60_000;
 async function withScenarioDatabase(run: (url: string, client: Client) => Promise<void>): Promise<void> {
   // CI supplies its disposable loopback database. Local rehearsals must likewise use
   // an explicitly named loopback test database and a role with CREATEDB.
-  const target = new URL(databaseUrl!);
-  if (!["postgres:", "postgresql:"].includes(target.protocol) ||
-      !["127.0.0.1", "localhost"].includes(target.hostname) ||
-      !/^\/ccm_(clinic_ci|[a-z0-9_]+_test)$/u.test(target.pathname) || target.search || target.hash) {
-    throw new Error("Migration rehearsal requires a loopback CCM test database URL.");
-  }
+  const target = clinicPostgresTestUrl(databaseUrl!);
 
   const database = `ccm_upgrade_test_${randomUUID().replace(/-/gu, "")}`;
   const bootstrap = new Client({

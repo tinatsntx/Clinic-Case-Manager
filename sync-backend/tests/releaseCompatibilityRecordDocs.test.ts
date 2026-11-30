@@ -31,6 +31,20 @@ describe("release compatibility record", () => {
     expect(iphones).not.toMatch(/`1d716a44` or later/u);
   });
 
+  it("requires the four phone route pauses before deploying D1 and through roll-forward", () => {
+    const rollback = record.split("## Application rollback\n")[1].split("\n## ")[0];
+    const [beforeDeploy, afterDeploy] = rollback.split("Redeploy that API and web pair");
+    expect(beforeDeploy).toContain("pause iPhone case archive and device-record delete pushes");
+    expect(beforeDeploy).toContain("D1 rollback target `7ce4d0bd` is acceptable only with phone pushes paused");
+    for (const flag of ["IPHONE_BIDIRECTIONAL_SYNC", "PATIENT_SYNC", "TASK_ITEM_SYNC", "OPERATIONAL_ASSET_SYNC"]) {
+      expect(beforeDeploy).toContain(`\`${flag}_ENABLED=false\``);
+    }
+    expect(afterDeploy).toContain("each return HTTP 404 `not_found`");
+    expect(afterDeploy).toContain("Tell every clinic phone operator to stop sync");
+    expect(afterDeploy).toContain("Keep phone pushes paused throughout the D1 rollback");
+    expect(afterDeploy).toContain("After roll-forward, verify the breaker");
+  });
+
   it("keeps the rollback target on the /health check and the sign-off non-authorizing", () => {
     expect(record).toContain("production must keep `healthCheckPath: /health`");
     const signOff = record.split("## Owner sign-off\n")[1] ?? "";

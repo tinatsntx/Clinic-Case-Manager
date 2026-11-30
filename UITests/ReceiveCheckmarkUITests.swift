@@ -177,7 +177,8 @@ final class ReceiveCheckmarkUITests: XCTestCase {
         let search = app.textFields["Search cases..."]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
-        search.typeText("CN990084-01")
+        // Return dismisses the keyboard, which otherwise covers the row.
+        search.typeText("CN990084-01\n")
 
         let row = app.descendants(matching: .any)["cases.row.00000000-0000-0000-0004-000000000252"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))

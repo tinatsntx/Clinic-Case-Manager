@@ -1,8 +1,20 @@
 #if DEBUG && targetEnvironment(simulator)
 import Foundation
 import SwiftData
+import UIKit
 
 enum AppUITestSyntheticFixtures {
+    static var receiveCheckmarkRowID: UUID { stableID(namespace: 4, index: 252) }
+
+    @MainActor
+    static func makeReceivePhoto() -> UIImage? {
+        guard AppUITestConfiguration.usesSyntheticReceivePhoto else { return nil }
+        return UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { context in
+            context.cgContext.setFillColor(UIColor.systemTeal.cgColor)
+            context.cgContext.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        }
+    }
+
     static func populate(in context: ModelContext, referenceDate: Date = .now) throws {
         guard AppUITestConfiguration.usesPopulatedSyntheticData else { return }
 
@@ -26,14 +38,15 @@ enum AppUITestSyntheticFixtures {
 
         if ProcessInfo.processInfo.arguments.contains("--receive-checkmark-ui-tests") {
             context.insert(CDLCaseLog(
-                id: stableID(namespace: 4, index: 252),
+                id: receiveCheckmarkRowID, date: referenceDate,
                 direction: "Outgoing", status: "at-CDL", provider: "Dr Synthetic",
-                patientId: "SYNTHETIC, R0252", caseType: CDLCaseClassificationService.dentureRPDComboCaseType,
+                patientId: "SYNTHETIC, R0252", caseType: AppUITestConfiguration.usesSyntheticReceivePhoto
+                    ? "Crown" : CDLCaseClassificationService.dentureRPDComboCaseType,
                 docCaseId: "CN990084-01"
             ))
             if ProcessInfo.processInfo.arguments.contains("--receive-checkmark-duplicate-ui-tests") {
                 context.insert(CDLCaseLog(
-                    id: stableID(namespace: 4, index: 253),
+                    id: stableID(namespace: 4, index: 253), date: referenceDate.addingTimeInterval(-1),
                     direction: "Outgoing", status: "at-CDL", provider: "Dr Synthetic Two",
                     patientId: "SYNTHETIC, R0253", caseType: "Crown", docCaseId: "CN990084-01"
                 ))

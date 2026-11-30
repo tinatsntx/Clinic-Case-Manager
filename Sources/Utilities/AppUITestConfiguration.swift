@@ -14,6 +14,11 @@ enum AppUITestConfiguration {
         ProcessInfo.processInfo.arguments.contains("--store-recovery-ui-tests")
     }
 
+    static var usesSyntheticReceivePhoto: Bool {
+        usesPopulatedSyntheticData && ProcessInfo.processInfo.arguments.contains("--receive-checkmark-ui-tests") &&
+            ProcessInfo.processInfo.arguments.contains("--receive-photo-ui-tests")
+    }
+
     static var usesStoreRecoveryBackup: Bool {
         usesStoreRecovery && ProcessInfo.processInfo.arguments.contains("--store-recovery-ui-test-backup")
     }

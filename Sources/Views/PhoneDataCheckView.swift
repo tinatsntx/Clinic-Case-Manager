@@ -61,7 +61,7 @@ struct PhoneDataCheckView: View {
                 }
                 .task(id: scanRequest) {
                     guard isScanning else { return }
-                    await Task.yield()
+                    try? await Task.sleep(for: .milliseconds(50))
                     guard !Task.isCancelled, syncSettings.staffVisibility.showsEngineering else { return }
                     scan()
                 }
@@ -170,13 +170,17 @@ struct PhoneDataCheckView: View {
             var lines = [
                 "Added \(result.added), filled \(result.filled), unchanged \(result.unchanged).",
                 "Skipped for uncertain matches: \(result.skippedAmbiguous).",
-                "Skipped for clinic contact protection: \(result.skippedClinicManaged)."
+                "Skipped for clinic contact protection: \(result.skippedClinicManaged).",
+                "Unmatched contacts held because the clinic manages contacts: \(result.notRestoredClinicManagesContacts)."
             ]
             if result.skippedAmbiguous > 0 {
                 lines.append("Check the identity of contacts with uncertain matches before editing them.")
             }
             if result.skippedClinicManaged > 0 {
                 lines.append("Check protected contacts with the clinic before making changes.")
+            }
+            if result.notRestoredClinicManagesContacts > 0 {
+                lines.append("The clinic manages doctor contacts; add these in the web desk")
             }
             recoveryMessage = lines.joined(separator: "\n")
             refreshCurrentCounts()

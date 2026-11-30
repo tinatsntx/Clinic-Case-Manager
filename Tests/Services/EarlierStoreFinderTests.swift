@@ -1,3 +1,4 @@
+import CoreData
 import Foundation
 import SwiftData
 import XCTest
@@ -67,11 +68,15 @@ final class EarlierStoreFinderTests: XCTestCase {
         try source.mainContext.save()
 
         let before = try snapshotStoreMembers(at: earlier)
+        let copies = fileManager.temporaryDirectory.appendingPathComponent("EarlierStoreCopies", isDirectory: true)
+        let stale = copies.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fileManager.createDirectory(at: stale, withIntermediateDirectories: true)
         let result = EarlierStoreFinder.find(
             home: home, profileStatus: .groups(["group.synthetic.alpha", "group.synthetic.beta"]),
             appGroups: [.init(id: "group.synthetic.alpha", directory: appGroup), .init(id: "group.synthetic.beta", directory: nil)],
             liveStoreURL: liveAlias
         )
+        XCTAssertFalse(fileManager.fileExists(atPath: stale.path))
         XCTAssertEqual(result.profileStatus, .groups(["group.synthetic.alpha", "group.synthetic.beta"]))
         XCTAssertEqual(result.appGroups.map(\.isReachable), [true, false])
         XCTAssertFalse(result.searchIncomplete)
@@ -99,7 +104,9 @@ final class EarlierStoreFinderTests: XCTestCase {
             XCTAssertEqual(($0 as? EarlierStoreFinder.Failure)?.category, .recoveryUnavailable)
         }
         XCTAssertEqual(try current.mainContext.fetchCount(FetchDescriptor<DoctorContact>()), 0)
+        try fileManager.createDirectory(at: stale, withIntermediateDirectories: true)
         let restored = try EarlierStoreFinder.recoverContacts(from: group, into: current, liveStoreURL: live) { true }
+        XCTAssertFalse(fileManager.fileExists(atPath: stale.path))
         XCTAssertEqual(restored, .init(added: 2))
         let readback = ModelContext(current)
         XCTAssertEqual(try readback.fetchCount(FetchDescriptor<DoctorContact>()), 2)
@@ -118,7 +125,10 @@ final class EarlierStoreFinderTests: XCTestCase {
             updatedAt: Date(timeIntervalSince1970: 1)
         )
         existing.clinicAuthorityVersion = 4
-        let sameID = DoctorContact(name: "Dr Synthetic Renamed", emailTo: "keep-id@example.test")
+        let sameID = DoctorContact(
+            name: "Dr Synthetic Renamed", emailTo: "keep-id@example.test",
+            sendDailyReport: false, preferredTimezone: "America/New_York"
+        )
         context.insert(existing)
         context.insert(sameID)
         try context.save()
@@ -150,13 +160,15 @@ final class EarlierStoreFinderTests: XCTestCase {
         XCTAssertEqual(merged.phone, "555-0101")
         XCTAssertEqual(merged.practice, alpha.practice)
         XCTAssertGreaterThan(merged.updatedAt, Date(timeIntervalSince1970: 1))
-        XCTAssertFalse(merged.sendDailyReport)
-        XCTAssertEqual(merged.preferredTimezone, "America/New_York")
+        XCTAssertTrue(merged.sendDailyReport)
+        XCTAssertEqual(merged.preferredTimezone, "America/Chicago")
         XCTAssertEqual(merged.clinicAuthorityVersion, 4)
         let matchedByID = try XCTUnwrap(contacts.first { $0.id == sameID.id })
         XCTAssertEqual(matchedByID.name, sameID.name)
         XCTAssertEqual(matchedByID.emailTo, "keep-id@example.test")
         XCTAssertEqual(matchedByID.phone, "555-0103")
+        XCTAssertFalse(matchedByID.sendDailyReport)
+        XCTAssertEqual(matchedByID.preferredTimezone, "America/New_York")
 
         let added = try XCTUnwrap(contacts.first { $0.id == beta.id })
         XCTAssertEqual(added.name, beta.name)
@@ -174,6 +186,74 @@ final class EarlierStoreFinderTests: XCTestCase {
         XCTAssertNil(added.clinicAuthorityValues)
         XCTAssertNil(added.clinicReviewReason)
         XCTAssertNil(added.clinicKeptOnPhoneScope)
+    }
+
+    @MainActor
+    func testOpenFailureReportsUnderlyingCodesWithoutErrorDescriptions() {
+        let detailed = NSError(domain: "SyntheticValidation", code: 17, userInfo: [
+            NSLocalizedDescriptionKey: "Synthetic Name"
+        ])
+        let deeper = NSError(domain: "SyntheticStorage", code: 42)
+        let underlying = NSError(domain: "SyntheticDatabase", code: 9, userInfo: [NSUnderlyingErrorKey: deeper])
+        let top = NSError(domain: "SyntheticSwiftData", code: 1, userInfo: [
+            NSUnderlyingErrorKey: underlying,
+            NSDetailedErrorsKey: [detailed],
+            NSFilePathErrorKey: "/synthetic/private.store"
+        ])
+
+        let failure = EarlierStoreFinder.Failure(.open, error: top)
+        XCTAssertTrue(failure.message.contains("SyntheticSwiftData 1"))
+        XCTAssertTrue(failure.message.contains("SyntheticDatabase 9"))
+        XCTAssertTrue(failure.message.contains("SyntheticStorage 42"))
+        XCTAssertTrue(failure.message.contains("SyntheticValidation 17"))
+        XCTAssertFalse(failure.message.contains("Synthetic Name"))
+        XCTAssertFalse(failure.message.contains("private.store"))
+    }
+
+    @MainActor
+    func testRecoveryFillsTitleVariantPlaceholderAndRestoresDailyReportOptOut() throws {
+        let container = try StoreRecoveryService.makeMemoryContainer()
+        let placeholder = DoctorContact(
+            name: "Dr. Synthetic Alpha", emailTo: "", sendDailyReport: true, preferredTimezone: "America/Chicago"
+        )
+        let earlier = DoctorContact(
+            name: "Synthetic Alpha DDS", emailTo: "alpha@example.test", sendDailyReport: false,
+            preferredTimezone: "America/Denver"
+        )
+        container.mainContext.insert(placeholder)
+        try container.mainContext.save()
+
+        let result = try EarlierDoctorContactRecovery.merge(
+            [earlier], into: container, hasContactAuthority: false
+        ) { _ in false }
+        XCTAssertEqual(result, .init(filled: 1))
+        let readback = ModelContext(container)
+        let contacts = try readback.fetch(FetchDescriptor<DoctorContact>())
+        XCTAssertEqual(contacts.count, 1)
+        let restored = try XCTUnwrap(contacts.first)
+        XCTAssertEqual(restored.id, placeholder.id)
+        XCTAssertEqual(restored.name, placeholder.name)
+        XCTAssertEqual(restored.emailTo, earlier.emailTo)
+        XCTAssertFalse(restored.sendDailyReport)
+        XCTAssertEqual(restored.preferredTimezone, "America/Denver")
+    }
+
+    @MainActor
+    func testRecoveryRefusesWhenNameAndIdentityPointToDifferentContacts() throws {
+        let container = try StoreRecoveryService.makeMemoryContainer()
+        let nameMatch = DoctorContact(name: "D.R. Synthetic Alpha", emailTo: "")
+        let identityMatch = DoctorContact(name: "Synthetic Alpha DDS", emailTo: "")
+        container.mainContext.insert(nameMatch)
+        container.mainContext.insert(identityMatch)
+        try container.mainContext.save()
+
+        let earlier = DoctorContact(name: "Dr. Synthetic Alpha", emailTo: "alpha@example.test")
+        let result = try EarlierDoctorContactRecovery.merge(
+            [earlier], into: container, hasContactAuthority: false
+        ) { _ in false }
+        XCTAssertEqual(result, .init(skippedAmbiguous: 1))
+        let readback = ModelContext(container)
+        XCTAssertEqual(try readback.fetch(FetchDescriptor<DoctorContact>()).map(\.emailTo), ["", ""])
     }
 
     @MainActor
@@ -195,7 +275,7 @@ final class EarlierStoreFinderTests: XCTestCase {
     }
 
     @MainActor
-    func testRecoverySkipsEarlierClinicAndRemovalRecords() throws {
+    func testRecoverySkipsEarlierClinicAndRemovalRecordsAndCopiesPhoneOnlyContacts() throws {
         let container = try StoreRecoveryService.makeMemoryContainer()
         let managed = DoctorContact(name: "Dr Synthetic Managed", emailTo: "managed@example.test")
         managed.clinicAuthorityScope = "synthetic"
@@ -203,11 +283,17 @@ final class EarlierStoreFinderTests: XCTestCase {
         removed.clinicReviewReason = DoctorContact.removedByClinicReason
         let kept = DoctorContact(name: "Dr Synthetic Kept", emailTo: "kept@example.test")
         kept.clinicKeptOnPhoneScope = "synthetic"
+        kept.clinicReviewReason = "Synthetic review"
+        let flagged = DoctorContact(name: "Dr Synthetic Flagged", emailTo: "flagged@example.test")
+        flagged.clinicReviewReason = "Synthetic review"
         let result = try EarlierDoctorContactRecovery.merge(
-            [managed, removed, kept], into: container, hasContactAuthority: false
+            [managed, removed, kept, flagged], into: container, hasContactAuthority: false
         ) { _ in false }
-        XCTAssertEqual(result, .init(skippedClinicManaged: 3))
-        XCTAssertEqual(try ModelContext(container).fetchCount(FetchDescriptor<DoctorContact>()), 0)
+        XCTAssertEqual(result, .init(added: 2, skippedClinicManaged: 2))
+        let readback = ModelContext(container)
+        let contacts = try readback.fetch(FetchDescriptor<DoctorContact>())
+        XCTAssertEqual(Set(contacts.map(\.id)), Set([kept.id, flagged.id]))
+        XCTAssertTrue(contacts.allSatisfy { $0.clinicKeptOnPhoneScope == nil && $0.clinicReviewReason == nil })
     }
 
     @MainActor
@@ -219,12 +305,20 @@ final class EarlierStoreFinderTests: XCTestCase {
         let removed = DoctorContact(name: "Dr Synthetic Pending", emailTo: "")
         removed.clinicReviewReason = DoctorContact.removedByClinicReason
         let protectedByCache = DoctorContact(name: "Dr Synthetic Protected", emailTo: "")
-        for doctor in [managed, removed, protectedByCache] { container.mainContext.insert(doctor) }
+        let protectedByName = DoctorContact(name: "D.R. Synthetic Alias", emailTo: "")
+        let protectedByIdentity = DoctorContact(name: "Synthetic Alias DDS", emailTo: "")
+        let flagged = DoctorContact(name: "Dr Synthetic Flagged", emailTo: "")
+        flagged.clinicReviewReason = "Synthetic review"
+        for doctor in [managed, removed, protectedByCache, protectedByName, protectedByIdentity, flagged] {
+            container.mainContext.insert(doctor)
+        }
         try container.mainContext.save()
 
         let earlier = [
             DoctorContact(name: "Dr Synthetic Managed", emailTo: "managed@example.test"),
-            DoctorContact(name: "Dr. Synthetic Alias", emailTo: "alias@example.test"),
+            DoctorContact(id: protectedByName.id, name: "Dr Synthetic Former 1", emailTo: "alias@example.test"),
+            DoctorContact(id: protectedByIdentity.id, name: "Dr Synthetic Former 2", emailTo: "alias-dds@example.test"),
+            DoctorContact(id: flagged.id, name: "Dr Synthetic Flagged", emailTo: "flagged@example.test"),
             DoctorContact(id: removed.id, name: "Dr Synthetic Pending", emailTo: "pending@example.test"),
             DoctorContact(id: protectedByCache.id, name: "Dr Synthetic Protected", emailTo: "protected@example.test"),
             DoctorContact(name: "Dr Synthetic Missing", emailTo: "missing@example.test")
@@ -233,10 +327,10 @@ final class EarlierStoreFinderTests: XCTestCase {
         let result = try EarlierDoctorContactRecovery.merge(earlier, into: container, hasContactAuthority: true) {
             $0.id == protectedID
         }
-        XCTAssertEqual(result, .init(skippedClinicManaged: 5))
+        XCTAssertEqual(result, .init(skippedClinicManaged: 6, notRestoredClinicManagesContacts: 1))
         let context = ModelContext(container)
         let contacts = try context.fetch(FetchDescriptor<DoctorContact>())
-        XCTAssertEqual(contacts.count, 3)
+        XCTAssertEqual(contacts.count, 6)
         XCTAssertTrue(contacts.allSatisfy { $0.emailTo.isEmpty })
     }
 

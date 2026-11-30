@@ -158,6 +158,7 @@ enum ReceiveSubmitDecision {
             case explicitRow
             case cameraChip
             case uniqueLookup
+            case sharedNumberLookup
         }
 
         let rowID: UUID
@@ -186,7 +187,10 @@ enum ReceiveSubmitDecision {
         guard let row = ReceiveKnownCaseIndex.explicitMatch(rowID: selection.rowID, rows: openRows) else {
             return .unavailable
         }
-        if ReceiveKnownCaseIndex.needsExplicitConfirmation(for: row, among: openRows) { return .chooseRow }
+        if selection.source == .sharedNumberLookup ||
+            ReceiveKnownCaseIndex.needsExplicitConfirmation(for: row, among: openRows) {
+            return .chooseRow
+        }
         if photoRequired && !hasPhoto { return .addPhoto }
         if hasOutstandingComponents { return .chooseComponent }
         if disposition.requiresNote && note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

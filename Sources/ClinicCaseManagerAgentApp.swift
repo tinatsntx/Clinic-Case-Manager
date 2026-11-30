@@ -44,6 +44,7 @@ final class AppContainerBootstrap {
     var showsFirstRunSetup: Bool { session?.showsFirstRunSetup ?? false }
 
     init() {
+        EarlierStoreFinder.sweepTemporaryCopies()
         AppUITestConfiguration.prepare()
         if !AppUITestConfiguration.isEnabled {
             AppLockConfiguration.enforceLegacyPreference()

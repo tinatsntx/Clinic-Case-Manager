@@ -1,3 +1,4 @@
+import CoreData
 import Foundation
 import SwiftData
 
@@ -67,15 +68,43 @@ enum EarlierStoreFinder {
         let category: Category
         let domain: String
         let code: Int
+        private let underlying: [String]
 
         init(_ category: Category, error: Error) {
             let details = error as NSError
             self.category = category
             domain = details.domain
             code = details.code
+            underlying = category == .open ? Self.underlyingDetails(of: details) : []
         }
 
-        var message: String { "\(category.rawValue) (\(domain) \(code))." }
+        var message: String {
+            let top = "\(category.rawValue) (\(domain) \(code))."
+            guard !underlying.isEmpty else { return top }
+            return "\(top) Underlying errors (\(underlying.joined(separator: ", ")))."
+        }
+
+        private static func underlyingDetails(of error: NSError) -> [String] {
+            let rootID = ObjectIdentifier(error)
+            var pending = [error]
+            var visited: [ObjectIdentifier: NSError] = [:]
+            var details: [String] = []
+            while let next = pending.popLast() {
+                let id = ObjectIdentifier(next)
+                guard visited[id] == nil else { continue }
+                visited[id] = next
+                if id != rootID {
+                    details.append("\(next.domain) \(next.code)")
+                }
+                if let children = next.userInfo[NSDetailedErrorsKey] as? [NSError] {
+                    pending.append(contentsOf: children.reversed())
+                }
+                if let underlying = next.userInfo[NSUnderlyingErrorKey] as? Error {
+                    pending.append(underlying as NSError)
+                }
+            }
+            return details
+        }
     }
 
     struct SearchResult {
@@ -97,6 +126,14 @@ enum EarlierStoreFinder {
     }
 
     private static let scanKeys: Set<URLResourceKey> = [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey]
+
+    private static var copiesDirectory: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("EarlierStoreCopies", isDirectory: true)
+    }
+
+    static func sweepTemporaryCopies() {
+        try? FileManager.default.removeItem(at: copiesDirectory)
+    }
 
     nonisolated static func profileStatus(in profile: Data) -> ProfileStatus {
         guard let start = profile.range(of: Data("<?xml".utf8)),
@@ -141,6 +178,7 @@ enum EarlierStoreFinder {
     static func find(
         home: URL, profileStatus: ProfileStatus, appGroups: [AppGroup], liveStoreURL: URL
     ) -> SearchResult {
+        sweepTemporaryCopies()
         let manager = FileManager.default
         let livePath = canonical(liveStoreURL).path
         var seen = Set([livePath])
@@ -243,7 +281,8 @@ enum EarlierStoreFinder {
     static func recoverContacts(
         from store: Inspection, into container: ModelContainer, liveStoreURL: URL, canRecover: () -> Bool
     ) throws -> EarlierDoctorContactRecovery.Result {
-        try readCopy(of: store.url, excluding: liveStoreURL) { source in
+        sweepTemporaryCopies()
+        return try readCopy(of: store.url, excluding: liveStoreURL) { source in
             let earlier = try source.fetch(FetchDescriptor<DoctorContact>())
             guard canRecover() else { throw Failure(.recoveryUnavailable, error: RecoveryError.unavailable) }
             do {
@@ -275,11 +314,17 @@ enum EarlierStoreFinder {
             throw Failure(.source, error: error)
         }
         let manager = FileManager.default
-        let directory = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        var parent = copiesDirectory
+        let directory = parent.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let protection: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.complete]
         do {
+            try manager.createDirectory(at: parent, withIntermediateDirectories: true, attributes: protection)
+            var resourceValues = URLResourceValues()
+            resourceValues.isExcludedFromBackup = true
+            try parent.setResourceValues(resourceValues)
             try manager.createDirectory(
                 at: directory, withIntermediateDirectories: false,
-                attributes: [.protectionKey: FileProtectionType.complete]
+                attributes: protection
             )
         } catch {
             throw Failure(.copy, error: error)
@@ -288,7 +333,9 @@ enum EarlierStoreFinder {
 
         do {
             for member in members {
-                try manager.copyItem(at: member.url, to: directory.appendingPathComponent(member.url.lastPathComponent))
+                let destination = directory.appendingPathComponent(member.url.lastPathComponent)
+                try manager.copyItem(at: member.url, to: destination)
+                try manager.setAttributes(protection, ofItemAtPath: destination.path)
             }
             // Avoid reading a mismatched database/WAL pair if a source changes during copying.
             guard try storeMembers(at: source) == members else { throw RecoveryError.unavailable }
@@ -355,6 +402,7 @@ enum EarlierDoctorContactRecovery {
         var unchanged = 0
         var skippedAmbiguous = 0
         var skippedClinicManaged = 0
+        var notRestoredClinicManagesContacts = 0
     }
 
     static func merge(
@@ -368,15 +416,24 @@ enum EarlierDoctorContactRecovery {
         let currentByID = Dictionary(uniqueKeysWithValues: current.map { ($0.id, $0) })
         let earlierByName = Dictionary(grouping: earlier) { ClinicSettingsValues.comparisonKey($0.name) }
         let currentByName = Dictionary(grouping: current) { ClinicSettingsValues.comparisonKey($0.name) }
-        let clinicNameKeys = Set(current.compactMap { doctor in
-            doctor.clinicAuthorityName.map { ClinicSettingsValues.comparisonKey($0) }
-        })
+        let earlierByIdentity = Dictionary(grouping: earlier) { DoctorDailyReportService.doctorIdentityKey($0.name) }
+        let currentByIdentity = Dictionary(grouping: current) { DoctorDailyReportService.doctorIdentityKey($0.name) }
+        let clinicNames = current.compactMap(\.clinicAuthorityName).filter(ClinicSettingsValues.canLinkName)
+        let clinicNameKeys = Set(clinicNames.map { ClinicSettingsValues.comparisonKey($0) })
+        let clinicIdentityKeys = Set(clinicNames.map(DoctorDailyReportService.doctorIdentityKey).filter { !$0.isEmpty })
         var result = Result()
         var claimedIDs: Set<UUID> = []
         var withoutIDMatch: [DoctorContact] = []
 
+        func hasClinicName(_ name: String) -> Bool {
+            guard ClinicSettingsValues.canLinkName(name) else { return false }
+            return clinicNameKeys.contains(ClinicSettingsValues.comparisonKey(name)) ||
+                clinicIdentityKeys.contains(DoctorDailyReportService.doctorIdentityKey(name))
+        }
+
         func apply(_ contact: DoctorContact, to match: DoctorContact) {
-            if match.clinicAuthorityScope != nil || isClinicManaged(match) || match.isPendingClinicRemoval {
+            if match.clinicAuthorityScope != nil || isClinicManaged(match) ||
+                match.clinicReviewReason != nil || hasClinicName(match.name) {
                 result.skippedClinicManaged += 1
             } else if fillBlanks(on: match, from: contact) {
                 match.updatedAt = .now
@@ -389,8 +446,7 @@ enum EarlierDoctorContactRecovery {
         for contact in earlier {
             let match = currentByID[contact.id]
             if let match { claimedIDs.insert(match.id) }
-            guard contact.clinicAuthorityScope == nil, contact.clinicKeptOnPhoneScope == nil,
-                  contact.clinicReviewReason == nil, !contact.isPendingClinicRemoval else {
+            guard contact.clinicAuthorityScope == nil, !contact.isPendingClinicRemoval else {
                 result.skippedClinicManaged += 1
                 continue
             }
@@ -401,22 +457,34 @@ enum EarlierDoctorContactRecovery {
             }
         }
 
+        var nameMatches: [(earlier: DoctorContact, current: DoctorContact)] = []
         for contact in withoutIDMatch {
-            let key = ClinicSettingsValues.comparisonKey(contact.name)
-            let matches = currentByName[key] ?? []
-            guard ClinicSettingsValues.canLinkName(contact.name), earlierByName[key]?.count == 1,
-                  matches.count <= 1, !matches.contains(where: { claimedIDs.contains($0.id) }) else {
+            let nameKey = ClinicSettingsValues.comparisonKey(contact.name)
+            let identityKey = DoctorDailyReportService.doctorIdentityKey(contact.name)
+            let nameMatchesForContact = currentByName[nameKey] ?? []
+            let identityMatchesForContact = identityKey.isEmpty ? [] : currentByIdentity[identityKey] ?? []
+            let nameMatch = nameMatchesForContact.first
+            let identityMatch = identityMatchesForContact.first
+            let match = nameMatch ?? identityMatch
+            guard ClinicSettingsValues.canLinkName(contact.name),
+                  earlierByName[nameKey]?.count == 1,
+                  identityKey.isEmpty || earlierByIdentity[identityKey]?.count == 1,
+                  nameMatchesForContact.count <= 1, identityMatchesForContact.count <= 1 else {
                 result.skippedAmbiguous += 1
                 continue
             }
-            if clinicNameKeys.contains(key) {
+            if let nameMatch, let identityMatch, nameMatch.id != identityMatch.id {
+                result.skippedAmbiguous += 1
+            } else if let match, claimedIDs.contains(match.id) {
+                result.skippedAmbiguous += 1
+            } else if hasClinicName(contact.name) {
                 result.skippedClinicManaged += 1
-            } else if let match = matches.first {
-                apply(contact, to: match)
+            } else if let match {
+                nameMatches.append((contact, match))
             } else if hasContactAuthority {
                 // Like case backfill, absence cannot distinguish a removed clinic contact.
-                result.skippedClinicManaged += 1
-            } else {
+                result.notRestoredClinicManagesContacts += 1
+            } else if claimedIDs.insert(contact.id).inserted {
                 let copy = DoctorContact(
                     id: contact.id, name: contact.name, emailTo: contact.emailTo,
                     emailCC: contact.emailCC, phone: contact.phone, sendDailyReport: contact.sendDailyReport,
@@ -426,7 +494,18 @@ enum EarlierDoctorContactRecovery {
                 copy.linkedLocalPanColor = contact.linkedLocalPanColor
                 context.insert(copy)
                 result.added += 1
+            } else {
+                result.skippedAmbiguous += 1
             }
+        }
+        let matchesByID = Dictionary(grouping: nameMatches) { $0.current.id }
+        for match in nameMatches {
+            // Different keys can independently point to the same current contact.
+            guard matchesByID[match.current.id]?.count == 1 else {
+                result.skippedAmbiguous += 1
+                continue
+            }
+            apply(match.earlier, to: match.current)
         }
         if context.hasChanges { try context.save() }
         return result
@@ -437,6 +516,8 @@ enum EarlierDoctorContactRecovery {
         var filled = false
         if !nonBlank(current.emailTo), nonBlank(earlier.emailTo) {
             current.emailTo = earlier.emailTo
+            current.sendDailyReport = earlier.sendDailyReport
+            current.preferredTimezone = earlier.preferredTimezone
             filled = true
         }
         if !nonBlank(current.emailCC), nonBlank(earlier.emailCC) {

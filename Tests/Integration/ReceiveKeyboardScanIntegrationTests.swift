@@ -390,10 +390,11 @@ final class ReceiveKeyboardScanIntegrationTests: XCTestCase {
         XCTAssertEqual(action(rows: [row], hasPhoto: false, photoRequired: false), .receive(row.id))
     }
 
-    func testSubmitRefusesDuplicateCameraChipAndAcceptsUniqueCameraChip() {
+    func testSubmitRequiresExplicitChoiceForSharedNumbers() {
         let row = receiveRow("CN990084-01")
         let sibling = receiveRow("cn990084-01")
         let differentSuffix = receiveRow("CN990084-02")
+        let shared = ReceiveSubmitDecision.Selection(rowID: row.id, source: .sharedNumberLookup)
         let chip = ReceiveSubmitDecision.Selection(rowID: row.id, source: .cameraChip)
         let explicit = ReceiveSubmitDecision.Selection(rowID: row.id, source: .explicitRow)
         func action(_ selection: ReceiveSubmitDecision.Selection, rows: [CDLCaseLog]) -> ReceiveSubmitDecision.Action {
@@ -407,6 +408,9 @@ final class ReceiveKeyboardScanIntegrationTests: XCTestCase {
         XCTAssertEqual(action(chip, rows: [row, sibling, differentSuffix]), .chooseRow)
         XCTAssertEqual(action(explicit, rows: [row, sibling]), .chooseRow)
         XCTAssertEqual(action(chip, rows: [row, differentSuffix]), .receive(row.id))
+        XCTAssertEqual(action(shared, rows: [row, sibling, differentSuffix]), .chooseRow)
+        XCTAssertEqual(action(shared, rows: [row, differentSuffix]), .chooseRow)
+        XCTAssertEqual(action(shared, rows: [sibling, differentSuffix]), .unavailable)
         XCTAssertEqual(
             ReceiveKnownCaseIndex.openRowsSharingNumber(with: row, among: [row, sibling, differentSuffix]).map(\.id),
             [row.id, sibling.id]

@@ -69,7 +69,7 @@ struct PhoneDataCheckView: View {
                     Button("Bring back doctor contacts") { recoverContacts(from: store) }
                     Button("Cancel", role: .cancel) {}
                 } message: { _ in
-                    Text("Recover eligible phone contacts and fill blank email, phone, and practice fields. Contacts managed by the clinic or needing a manual check are skipped.")
+                    Text("Recover eligible phone contacts and fill blank email, phone, and practice fields. Contacts managed by the clinic or needing a manual check are skipped. An earlier daily-report opt-out is kept; reports are never switched on.")
                 }
             }
         }

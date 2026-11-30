@@ -417,6 +417,46 @@ final class ReceiveKeyboardScanIntegrationTests: XCTestCase {
         )
     }
 
+    func testSubmitKeepsSingleOpenMatchWithReceivedDuplicateAtRowChoice() {
+        let number = "CN990084-01"
+        let open = receiveRow(number)
+        let received = receiveRow(number, status: "Completed")
+        received.receivedFromCdlAt = .now
+        let rows = [open, received]
+        let openMatches = CDLCaseSearchService.receiveLookupMatches(
+            query: number, rows: rows.filter(CDLCaseWorkflowService.isAwaitingCDLReturn)
+        )
+        XCTAssertEqual(openMatches.map(\.id), [open.id])
+        XCTAssertNil(ReceiveKnownCaseIndex.automaticMatch(query: number, openMatches: openMatches, rows: rows))
+
+        let selection = ReceiveSubmitDecision.Selection(rowID: open.id, source: .confirmLookup)
+        XCTAssertEqual(
+            ReceiveSubmitDecision.action(
+                selection: selection, lookupInput: number, openRows: openMatches,
+                hasPhoto: true, photoRequired: true, hasOutstandingComponents: false,
+                disposition: .completed, note: ""
+            ),
+            .chooseRow
+        )
+    }
+
+    func testSharedNumberRowsUseLookupSuffixInsteadOfAnotherDuplicateInFamily() {
+        let first = receiveRow("CN990084-01")
+        let duplicate = receiveRow("CN990084-01")
+        let differentSuffix = receiveRow("CN990084-02")
+        let query = "CN990084-02"
+        let matches = CDLCaseSearchService.receiveLookupMatches(query: query, rows: [first, duplicate, differentSuffix])
+        XCTAssertEqual(matches.map(\.id), [first.id, duplicate.id, differentSuffix.id])
+        XCTAssertEqual(
+            ReceiveKnownCaseIndex.openRowsSharingNumber(matching: query, among: matches).map(\.id),
+            [differentSuffix.id]
+        )
+        XCTAssertEqual(
+            ReceiveKnownCaseIndex.openRowsSharingNumber(matching: "990084-01", among: matches).map(\.id),
+            [first.id, duplicate.id]
+        )
+    }
+
     func testClearedSelectionSubmitsNewLookupAndRepeatedSubmitDoesNotReceiveAgain() {
         let row = receiveRow("CN990084-01")
         let chip = ReceiveSubmitDecision.Selection(rowID: row.id, source: .cameraChip)

@@ -160,8 +160,8 @@ final class EarlierStoreFinderTests: XCTestCase {
         XCTAssertEqual(merged.phone, "555-0101")
         XCTAssertEqual(merged.practice, alpha.practice)
         XCTAssertGreaterThan(merged.updatedAt, Date(timeIntervalSince1970: 1))
-        XCTAssertTrue(merged.sendDailyReport)
-        XCTAssertEqual(merged.preferredTimezone, "America/Chicago")
+        XCTAssertFalse(merged.sendDailyReport)
+        XCTAssertEqual(merged.preferredTimezone, "America/New_York")
         XCTAssertEqual(merged.clinicAuthorityVersion, 4)
         let matchedByID = try XCTUnwrap(contacts.first { $0.id == sameID.id })
         XCTAssertEqual(matchedByID.name, sameID.name)
@@ -208,6 +208,26 @@ final class EarlierStoreFinderTests: XCTestCase {
         XCTAssertTrue(failure.message.contains("SyntheticValidation 17"))
         XCTAssertFalse(failure.message.contains("Synthetic Name"))
         XCTAssertFalse(failure.message.contains("private.store"))
+    }
+
+    @MainActor
+    func testContactRecoveryKeepsDefaultTimezoneWhenEarlierTimezoneIsBlank() throws {
+        let container = try StoreRecoveryService.makeMemoryContainer()
+        let placeholder = DoctorContact(name: "Dr Synthetic Alpha", emailTo: "")
+        container.mainContext.insert(placeholder)
+        try container.mainContext.save()
+        let earlier = DoctorContact(
+            id: placeholder.id, name: placeholder.name, emailTo: "alpha@example.test", preferredTimezone: " "
+        )
+
+        let result = try EarlierDoctorContactRecovery.merge(
+            [earlier], into: container, hasContactAuthority: false, isClinicManaged: { _ in false }
+        )
+        XCTAssertEqual(result, .init(filled: 1))
+        let readback = ModelContext(container)
+        let restored = try XCTUnwrap(readback.fetch(FetchDescriptor<DoctorContact>()).first)
+        XCTAssertEqual(restored.emailTo, earlier.emailTo)
+        XCTAssertEqual(restored.preferredTimezone, "America/Chicago")
     }
 
     @MainActor

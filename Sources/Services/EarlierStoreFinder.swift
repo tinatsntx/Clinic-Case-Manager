@@ -516,8 +516,11 @@ enum EarlierDoctorContactRecovery {
         var filled = false
         if !nonBlank(current.emailTo), nonBlank(earlier.emailTo) {
             current.emailTo = earlier.emailTo
-            current.sendDailyReport = earlier.sendDailyReport
-            current.preferredTimezone = earlier.preferredTimezone
+            current.sendDailyReport = current.sendDailyReport && earlier.sendDailyReport
+            if (!nonBlank(current.preferredTimezone) || current.preferredTimezone == "America/Chicago"),
+               nonBlank(earlier.preferredTimezone) {
+                current.preferredTimezone = earlier.preferredTimezone
+            }
             filled = true
         }
         if !nonBlank(current.emailCC), nonBlank(earlier.emailCC) {

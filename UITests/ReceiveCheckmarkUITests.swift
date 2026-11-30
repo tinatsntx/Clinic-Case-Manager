@@ -82,11 +82,68 @@ final class ReceiveCheckmarkUITests: XCTestCase {
         assertSharedNumberChoices(in: sheet, app: app)
     }
 
+    func testLookupWithReceivedDuplicateRequiresInlineOpenPatientChoice() async {
+        let app = launchApp(duplicate: false, withPhoto: true, receivedDuplicate: true)
+        defer { app.terminate() }
+
+        openCases(in: app)
+        app.buttons["cases.receive"].tap()
+        let sheet = receiveSheet(in: app)
+        let field = sheet.textFields["receive.caseNumber"]
+        field.tap()
+        await typeCaseNumber("CN990084-01", in: field)
+
+        let alert = app.alerts["Receive update"]
+        let notice = sheet.staticTexts["receive.chooseRow"]
+        let patient = sheet.staticTexts["receive.patient.00000000-0000-0000-0004-000000000252"]
+        let mark = sheet.buttons["receive.mark.00000000-0000-0000-0004-000000000252"]
+        for _ in 0..<2 {
+            submit(in: sheet, app: app)
+            XCTAssertTrue(notice.waitForExistence(timeout: 5))
+            XCTAssertEqual(notice.label, "Confirm the open case for CN990084-01. Tap Receive + close on the matching patient.")
+            let dismissed = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch
+            )
+            XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 5), .completed)
+            XCTAssertEqual(patient.label, "SYNTHETIC, R0252")
+            XCTAssertTrue(patient.isHittable)
+            XCTAssertTrue(mark.isHittable)
+            XCTAssertFalse(alert.exists)
+            XCTAssertFalse(sheet.buttons["receive.mark.00000000-0000-0000-0004-000000000255"].exists)
+            XCTAssertFalse(sheet.staticTexts["Received this session: 1"].exists)
+        }
+
+        mark.tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.staticTexts["Case received and closed. Continue scanning or tap Finish Receiving."].exists)
+        alert.buttons["OK"].tap()
+        XCTAssertTrue(sheet.staticTexts["Received this session: 1"].waitForExistence(timeout: 5))
+    }
+
+    func testLookupForDifferentSuffixShowsGenericMultipleMatchNotice() async {
+        let app = launchApp(duplicate: true, withPhoto: true)
+        defer { app.terminate() }
+
+        openCases(in: app)
+        app.buttons["cases.receive"].tap()
+        let sheet = receiveSheet(in: app)
+        let field = sheet.textFields["receive.caseNumber"]
+        field.tap()
+        await typeCaseNumber("CN990084-02", in: field)
+        submit(in: sheet, app: app)
+
+        let alert = app.alerts["Receive update"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.staticTexts["Multiple open cases matched CN990084-02. Select a row below."].exists)
+        XCTAssertFalse(sheet.staticTexts["receive.chooseRow"].exists)
+    }
+
     private func assertSharedNumberChoices(in sheet: XCUIElement, app: XCUIApplication) {
         let notice = sheet.staticTexts["receive.chooseRow"]
         XCTAssertTrue(notice.waitForExistence(timeout: 5))
         XCTAssertEqual(notice.label, "2 open cases share CN990084-01. Tap Receive + close on the correct patient.")
         XCTAssertFalse(app.alerts["Receive update"].exists)
+        XCTAssertFalse(sheet.buttons["receive.mark.00000000-0000-0000-0004-000000000254"].exists)
         for (suffix, patient) in [("252", "SYNTHETIC, R0252"), ("253", "SYNTHETIC, R0253")] {
             let id = "00000000-0000-0000-0004-000000000" + suffix
             XCTAssertEqual(sheet.staticTexts["receive.patient." + id].label, patient)
@@ -98,11 +155,12 @@ final class ReceiveCheckmarkUITests: XCTestCase {
         }
     }
 
-    private func launchApp(duplicate: Bool, withPhoto: Bool = false) -> XCUIApplication {
+    private func launchApp(duplicate: Bool, withPhoto: Bool = false, receivedDuplicate: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--caseproof-ui-tests", "--caseproof-populated-ui-tests", "--receive-checkmark-ui-tests"]
         if duplicate { app.launchArguments.append("--receive-checkmark-duplicate-ui-tests") }
+        if receivedDuplicate { app.launchArguments.append("--receive-checkmark-received-ui-tests") }
         if withPhoto { app.launchArguments.append("--receive-photo-ui-tests") }
         app.launch()
         return app

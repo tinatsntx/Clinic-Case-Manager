@@ -50,6 +50,19 @@ enum AppUITestSyntheticFixtures {
                     direction: "Outgoing", status: "at-CDL", provider: "Dr Synthetic Two",
                     patientId: "SYNTHETIC, R0253", caseType: "Crown", docCaseId: "CN990084-01"
                 ))
+                context.insert(CDLCaseLog(
+                    id: stableID(namespace: 4, index: 254), date: referenceDate.addingTimeInterval(-2),
+                    direction: "Outgoing", status: "at-CDL", provider: "Dr Synthetic",
+                    patientId: "SYNTHETIC, R0254", caseType: "Crown", docCaseId: "CN990084-02"
+                ))
+            }
+            if ProcessInfo.processInfo.arguments.contains("--receive-checkmark-received-ui-tests") {
+                context.insert(CDLCaseLog(
+                    id: stableID(namespace: 4, index: 255), date: referenceDate.addingTimeInterval(-1),
+                    direction: "Outgoing", status: "Completed", provider: "Dr Synthetic",
+                    patientId: "SYNTHETIC, R0255", caseType: "Crown",
+                    receivedFromCdlAt: referenceDate, docCaseId: "CN990084-01"
+                ))
             }
         }
 

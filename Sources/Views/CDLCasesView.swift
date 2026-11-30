@@ -3208,10 +3208,13 @@ struct ReceiveCDLCaseSheet: View {
             if let receiveSelection {
                 if let row = ReceiveKnownCaseIndex.explicitMatch(rowID: receiveSelection.rowID, rows: openRows) {
                     if receiveSelection.source == .sharedNumberLookup {
-                        let groups = lookupGroups(in: matches)
-                        ForEach(groups.indices, id: \.self) { index in
-                            receiveSiblingRows(groups[index])
-                        }
+                        let siblings = ReceiveKnownCaseIndex.openRowsSharingNumber(matching: caseNumber, among: matches)
+                        receiveSiblingRows(siblings, number: caseNumber)
+                    } else if receiveSelection.source == .confirmLookup {
+                        Text("Confirm the open case for \(caseNumber). Tap \(receiveDisposition.buttonLabel) on the matching patient.")
+                            .font(.callout)
+                            .accessibilityIdentifier("receive.chooseRow")
+                        receiveMatchRow(row)
                     } else {
                         let siblings = ReceiveKnownCaseIndex.openRowsSharingNumber(with: row, among: openRows)
                         receiveSiblingRows(siblings.isEmpty ? [row] : siblings)
@@ -3314,9 +3317,9 @@ struct ReceiveCDLCaseSheet: View {
     }
 
     @ViewBuilder
-    private func receiveSiblingRows(_ siblings: [CDLCaseLog]) -> some View {
+    private func receiveSiblingRows(_ siblings: [CDLCaseLog], number: String? = nil) -> some View {
         if showReceiveRowChoice, siblings.count > 1, let row = siblings.first {
-            Text("\(siblings.count) open cases share \(row.docCaseId ?? row.patientId). Tap \(receiveDisposition.buttonLabel) on the correct patient.")
+            Text("\(siblings.count) open cases share \(number ?? row.docCaseId ?? row.patientId). Tap \(receiveDisposition.buttonLabel) on the correct patient.")
                 .font(.callout)
                 .accessibilityIdentifier("receive.chooseRow")
         }
@@ -3537,15 +3540,16 @@ struct ReceiveCDLCaseSheet: View {
             }
             caseNumber = value
             let found = matches
-            if selectSharedNumber(in: found) { return }
+            if selectSharedNumber(query: value, in: found) { return }
             if let row = ReceiveKnownCaseIndex.automaticMatch(query: value, openMatches: found, rows: rows) {
                 receiveIfReady(row: row, label: row.docCaseId ?? value)
             } else if found.isEmpty {
                 receiveAlertMessage = CDLCaseSearchService.receiveLookupNotice(query: value, rows: rows)
             } else if found.count > 1 {
                 receiveAlertMessage = "Multiple open cases matched \(value). Select a row below."
-            } else {
-                receiveAlertMessage = "Confirm the open case for \(value) by selecting the matching row below."
+            } else if let row = found.first {
+                submitReceive(selection: .init(rowID: row.id, source: .confirmLookup))
+                return
             }
             restoreScannerFocus()
         case let .recognized(value, diagnostics):
@@ -3621,13 +3625,15 @@ struct ReceiveCDLCaseSheet: View {
             return false
         }
         caseNumber = normalized
-        if selectSharedNumber(in: openMatches) { return false }
+        if selectSharedNumber(query: normalized, in: openMatches) { return false }
         if openMatches.count > 1 {
             receiveAlertMessage = "Multiple open cases matched \(normalized). Select a row below."
             return false
         }
         guard let row = ReceiveKnownCaseIndex.automaticMatch(query: normalized, openMatches: openMatches, rows: rows) else {
-            receiveAlertMessage = "Confirm the open case for \(normalized) by selecting the matching row below."
+            if let candidate = openMatches.first {
+                submitReceive(selection: .init(rowID: candidate.id, source: .confirmLookup))
+            }
             return false
         }
         if scanDebugEnabled {
@@ -3636,20 +3642,9 @@ struct ReceiveCDLCaseSheet: View {
         return receiveIfReady(row: row, label: normalized)
     }
 
-    private func lookupGroups(in matches: [CDLCaseLog]) -> [[CDLCaseLog]] {
-        let groups = Dictionary(grouping: matches) { ReceiveKnownCaseIndex.duplicateNumberKey($0.docCaseId) }
-        // Present groups in lookup order, including any matching suffixes with only one row.
-        var seen: Set<String?> = []
-        return matches.compactMap { row in
-            let key = ReceiveKnownCaseIndex.duplicateNumberKey(row.docCaseId)
-            return seen.insert(key).inserted ? groups[key] : nil
-        }
-    }
-
-    private func selectSharedNumber(in matches: [CDLCaseLog]) -> Bool {
-        guard matches.count > 1, let first = lookupGroups(in: matches).first(where: { $0.count > 1 })?.first else {
-            return false
-        }
+    private func selectSharedNumber(query: String, in matches: [CDLCaseLog]) -> Bool {
+        let siblings = ReceiveKnownCaseIndex.openRowsSharingNumber(matching: query, among: matches)
+        guard siblings.count > 1, let first = siblings.first else { return false }
         submitReceive(selection: .init(rowID: first.id, source: .sharedNumberLookup))
         return true
     }

@@ -143,6 +143,11 @@ struct ReceiveKnownCaseIndex {
         return openRows.filter { duplicateNumberKey($0.docCaseId) == key }
     }
 
+    static func openRowsSharingNumber(matching query: String, among openRows: [CDLCaseLog]) -> [CDLCaseLog] {
+        guard let key = ReceiveBarcodeNormalizer.strictCaseKey(query) else { return [] }
+        return openRows.filter { duplicateNumberKey($0.docCaseId) == key }
+    }
+
     static func needsExplicitConfirmation(for row: CDLCaseLog, among openRows: [CDLCaseLog]) -> Bool {
         openRowsSharingNumber(with: row, among: openRows).contains { $0.id != row.id }
     }
@@ -159,6 +164,7 @@ enum ReceiveSubmitDecision {
             case cameraChip
             case uniqueLookup
             case sharedNumberLookup
+            case confirmLookup
         }
 
         let rowID: UUID
@@ -187,7 +193,7 @@ enum ReceiveSubmitDecision {
         guard let row = ReceiveKnownCaseIndex.explicitMatch(rowID: selection.rowID, rows: openRows) else {
             return .unavailable
         }
-        if selection.source == .sharedNumberLookup ||
+        if selection.source == .sharedNumberLookup || selection.source == .confirmLookup ||
             ReceiveKnownCaseIndex.needsExplicitConfirmation(for: row, among: openRows) {
             return .chooseRow
         }

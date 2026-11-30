@@ -62,6 +62,24 @@ function normalizeOptional(value: string): string | null {
   return trimmed ? trimmed : null;
 }
 
+function normalizedFormRecord(record: CDLCaseRecord): CDLCaseRecord {
+  return {
+    ...record,
+    providerName: record.providerName.trim(),
+    patientIdentifier: record.patientIdentifier.trim().toUpperCase(),
+    caseType: record.caseType.trim(),
+    labName: record.labName.trim() || "CDL",
+    doctorCaseId: normalizeOptional(record.doctorCaseId ?? ""),
+    deliveryMode: normalizeOptional(record.deliveryMode ?? ""),
+    product: normalizeOptional(record.product ?? ""),
+    tooth: normalizeOptional(record.tooth ?? ""),
+    shade: normalizeOptional(record.shade ?? ""),
+    cdlFollowUpResponseSummary: normalizeOptional(record.cdlFollowUpResponseSummary ?? ""),
+    cdlPromisedReturnDate: record.cdlPromisedReturnDate ?? null,
+    cdlFollowUpAfterDate: record.cdlFollowUpAfterDate ?? null
+  };
+}
+
 function formatWarningDate(date: Date): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date);
 }
@@ -371,9 +389,8 @@ export function CaseFormPage({
     setSaving(true);
     setSaveError(null);
     const timestamp = new Date().toISOString();
-    const cdlFollowUpResponseSummary = normalizeOptional(record.cdlFollowUpResponseSummary ?? "");
-    const cdlPromisedReturnDate = record.cdlPromisedReturnDate ?? null;
-    const cdlFollowUpAfterDate = record.cdlFollowUpAfterDate ?? null;
+    const normalized = normalizedFormRecord(record);
+    const { cdlFollowUpResponseSummary, cdlPromisedReturnDate, cdlFollowUpAfterDate } = normalized;
     const hasFollowUpHold = Boolean(cdlFollowUpResponseSummary || cdlPromisedReturnDate || cdlFollowUpAfterDate);
     const cdlFollowUpRecordedAt = hasFollowUpHold
       ? followUpFieldsChanged(baselineRecord, cdlFollowUpResponseSummary, cdlPromisedReturnDate, cdlFollowUpAfterDate)
@@ -383,22 +400,7 @@ export function CaseFormPage({
     const payload: CDLCaseSyncEnvelope = {
       contractVersion: 1,
       recordType: "cdlCaseLog",
-      record: {
-        ...record,
-        providerName: record.providerName.trim(),
-        patientIdentifier: record.patientIdentifier.trim().toUpperCase(),
-        caseType: record.caseType.trim(),
-        labName: record.labName.trim() || "CDL",
-        doctorCaseId: normalizeOptional(record.doctorCaseId ?? ""),
-        deliveryMode: normalizeOptional(record.deliveryMode ?? ""),
-        product: normalizeOptional(record.product ?? ""),
-        tooth: normalizeOptional(record.tooth ?? ""),
-        shade: normalizeOptional(record.shade ?? ""),
-        cdlFollowUpResponseSummary,
-        cdlPromisedReturnDate,
-        cdlFollowUpAfterDate,
-        cdlFollowUpRecordedAt
-      },
+      record: { ...normalized, cdlFollowUpRecordedAt },
       sync: {
         stableId: record.id,
         syncVersion: existing ? baseVersion : 1,
@@ -427,8 +429,9 @@ export function CaseFormPage({
   }
 
   function applyToQueuedEdit(peer: QueuedUpdate, original: CDLCaseRecord) {
-    const changedFields = Object.entries(record).filter(([field, value]) =>
-      field !== "id" && JSON.stringify(value) !== JSON.stringify(original[field as keyof CDLCaseRecord])
+    const normalizedOriginal = normalizedFormRecord(original);
+    const changedFields = Object.entries(normalizedFormRecord(record)).filter(([field, value]) =>
+      field !== "id" && JSON.stringify(value) !== JSON.stringify(normalizedOriginal[field as keyof CDLCaseRecord])
     );
     const queued = peer.envelope;
     setBaseline({ record: queued.record, existing: queued, queuedRevision: peer.revision });

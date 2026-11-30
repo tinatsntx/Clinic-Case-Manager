@@ -16,7 +16,7 @@
  */
 
 import { ApiError, isWritesPaused, type ApiClient } from "../api/client";
-import type { CaseOutbox, QueuedEnvelope } from "./caseOutbox";
+import type { CaseOutbox, QueuedEnvelope, QueuedUpdate } from "./caseOutbox";
 
 export interface ReplayCounts {
   sent: number;
@@ -63,30 +63,27 @@ export function replaySummary({ sent, alreadySent, conflicts, rejectedUpdates = 
   return parts.join("; ");
 }
 
-// The backend answers a create with 409 only when it already stores a record
-// under the queued stable id. It returns that envelope as serverRecord and lists
-// the record fields where the queued copy differs as conflictingFields. A live
-// server envelope whose record and sync both carry this stable id, with an
-// explicit null deletedAt and an empty conflictingFields list, is this queued
-// case already delivered; a deleted, missing, malformed or different one (for
-// example a corrected second offline save of the same form) is a conflict the
-// user must check.
-function serverHoldsCase(error: ApiError, stableId: string): boolean {
+// Both create and stale-base update conflicts list the record fields that
+// differ. An empty list on the same live case confirms the queued content.
+function serverHoldsCase(error: ApiError, item: QueuedEnvelope): boolean {
   const body = error.body as {
     conflictingFields?: unknown;
-    serverRecord?: { record?: { id?: unknown } | null; sync?: { stableId?: unknown; deletedAt?: unknown } };
+    serverRecord?: { record?: Record<string, unknown> | null; sync?: { stableId?: unknown; deletedAt?: unknown } };
   } | null;
   const record = body?.serverRecord?.record;
   const server = body?.serverRecord?.sync;
-  return (
-    typeof record === "object" &&
-    record !== null &&
-    record.id === stableId &&
-    server?.stableId === stableId &&
-    server.deletedAt === null &&
-    Array.isArray(body?.conflictingFields) &&
-    body.conflictingFields.length === 0
-  );
+  const stableId = item.envelope.sync.stableId;
+  if (!record || record.id !== stableId || server?.stableId !== stableId || server.deletedAt !== null ||
+    !Array.isArray(body?.conflictingFields) || body.conflictingFields.length !== 0) return false;
+  if (item.kind !== "update") return true;
+
+  // Compare case fields, since the server assigns new sync metadata on PUT.
+  // Older envelopes can omit the nullable partial-return list.
+  const queued = { ...item.envelope.record, cdlPartialReturnRecords: item.envelope.record.cdlPartialReturnRecords ?? null };
+  return Object.entries(queued).every(([field, value]) => {
+    const stored = field === "cdlPartialReturnRecords" ? record[field] ?? null : record[field];
+    return JSON.stringify(stored) === JSON.stringify(value);
+  });
 }
 
 /** How long one replayed create may wait for the server before the replay stops. */
@@ -135,6 +132,9 @@ async function writeWithTimeout(
 // predecessor expired mid-replay) runs its own replay once the running one
 // settles, so items the old owner stopped on are still sent.
 const activeReplays = new Map<string, { owner: () => boolean; replay: Promise<ReplayResult> }>();
+// Replay stops at the first storage failure. Keep only that acknowledged
+// revision per scope so reconnects and fresh owners retry its local removal.
+const pendingUpdateCleanup = new Map<string, string>();
 const alwaysCurrent = () => true;
 
 /**
@@ -172,17 +172,42 @@ async function replayOnce(
   let leftQueued = items.length;
   const stopped = (): ReplayResult => ({ ...counts, remaining: leftQueued });
 
+  async function removeAcknowledgedUpdate(item: QueuedUpdate) {
+    try {
+      if (await outbox.changeUpdate(item, "remove")) leftQueued--;
+    } catch (error) {
+      throw new OutboxReplayStorageError({ ...counts }, { cause: error }, "A queued edit could not be updated in offline storage.");
+    }
+    pendingUpdateCleanup.delete(outbox.scopeKey);
+  }
+
+  const acknowledgedRevision = pendingUpdateCleanup.get(outbox.scopeKey);
+  if (acknowledgedRevision !== undefined) {
+    if (!isCurrent()) return stopped();
+    const item = items.find((row) => row.kind === "update" && row.revision === acknowledgedRevision);
+    if (item?.kind === "update") {
+      await removeAcknowledgedUpdate(item);
+      counts.alreadySent++;
+    } else {
+      // Another tab removed or replaced this revision while cleanup waited.
+      pendingUpdateCleanup.delete(outbox.scopeKey);
+    }
+  }
+
   for (const item of items) {
     if (!isCurrent()) return stopped();
     if (item.id === undefined || (item.kind === "update" ? item.status !== "pending" : item.status === "rejected")) continue;
+    if (item.kind === "update" && item.revision === acknowledgedRevision) continue;
     let outcome: keyof ReplayCounts = "sent";
     try {
       await writeWithTimeout(apiClient, item, ownerSignal);
     } catch (err) {
-      if (item.kind === "update" && err instanceof ApiError && (err.status === 409 || err.status === 404)) {
+      if (err instanceof ApiError && err.status === 409 && serverHoldsCase(err, item)) {
+        outcome = "alreadySent";
+      } else if (item.kind === "update" && err instanceof ApiError && (err.status === 409 || err.status === 404)) {
         outcome = err.status === 409 ? "updateConflicts" : "deletedUpdates";
       } else if (item.kind !== "update" && err instanceof ApiError && err.status === 409) {
-        outcome = serverHoldsCase(err, item.envelope.sync.stableId) ? "alreadySent" : "conflicts";
+        outcome = "conflicts";
       } else if (err instanceof ApiError && err.status >= 400 && err.status < 500 &&
         err.status !== 401 && err.status !== 408 && err.status !== 429) {
         outcome = item.kind === "update" ? "rejectedUpdates" : "rejectedCreates";
@@ -193,16 +218,18 @@ async function replayOnce(
         break;
       }
     }
+    if (item.kind === "update" && (outcome === "sent" || outcome === "alreadySent")) {
+      pendingUpdateCleanup.set(outbox.scopeKey, item.revision);
+      if (!isCurrent()) return stopped();
+      counts[outcome]++;
+      await removeAcknowledgedUpdate(item);
+      continue;
+    }
     if (!isCurrent()) return stopped();
     try {
       if (item.kind === "update") {
-        if (outcome === "updateConflicts" || outcome === "deletedUpdates" || outcome === "rejectedUpdates") {
-          const status = outcome === "updateConflicts" ? "conflicted" : outcome === "deletedUpdates" ? "deleted" : "rejected";
-          if (await outbox.changeUpdate(item, status)) counts[outcome] = (counts[outcome] ?? 0) + 1;
-        } else {
-          counts.sent++;
-          if (await outbox.changeUpdate(item, "remove")) leftQueued--;
-        }
+        const status = outcome === "updateConflicts" ? "conflicted" : outcome === "deletedUpdates" ? "deleted" : "rejected";
+        if (await outbox.changeUpdate(item, status)) counts[outcome] = (counts[outcome] ?? 0) + 1;
       } else if (outcome === "rejectedCreates") {
         if (await outbox.changeCreate(item.id, "rejected")) counts.rejectedCreates = (counts.rejectedCreates ?? 0) + 1;
       } else {

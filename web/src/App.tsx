@@ -329,6 +329,8 @@ function ClinicAppContent({
   onCaseOwnershipFilterChange,
   authMode,
   outboxChanges,
+  queueLockAvailable,
+  onQueueLockChange,
   heldDraft,
   onParkResumedDraft,
   caseProofBrowserDemoEnabled,
@@ -343,6 +345,8 @@ function ClinicAppContent({
   onCaseOwnershipFilterChange: (filter: CaseOwnershipFilter) => void;
   authMode: WebAuthMode;
   outboxChanges: ReturnType<typeof createCaseQueueChanges>;
+  queueLockAvailable: boolean | undefined;
+  onQueueLockChange: (available: boolean) => void;
   heldDraft: { current: HeldCaseDraft | null };
   onParkResumedDraft: () => void;
 }) {
@@ -517,8 +521,7 @@ function ClinicAppContent({
   const labOptions = useMemo(() => serverLabs ? caseFormLabs(serverLabs) : useLocalTurnaround ? undefined : null,
     [serverLabs, useLocalTurnaround]);
   const [outboxCount, setOutboxCount] = useState(0);
-  const [queueLockUnavailable, setQueueLockUnavailable] = useState(false);
-  const replayAvailable = hasCaseQueueLock() && !queueLockUnavailable;
+  const replayAvailable = queueLockAvailable !== false;
   const [legacyReviewCount, setLegacyReviewCount] = useState<number | null>(0);
   const [legacyDrainFailed, setLegacyDrainFailed] = useState(false);
   const [outboxMessage, setOutboxMessage] = useState<string | null>(null);
@@ -1008,6 +1011,7 @@ function ClinicAppContent({
       try {
         const locked = await withCaseQueueLock(scopeKey, async () => {
           if (!owns()) return;
+          onQueueLockChange(true);
           processed = true;
           try {
             const { movable } = await inspectLegacyOutbox(legacyOutbox, userId);
@@ -1030,7 +1034,7 @@ function ClinicAppContent({
           shouldRefresh = Boolean(result.sent || result.alreadySent || result.conflicts ||
             result.updateConflicts || result.deletedUpdates || result.rejectedUpdates);
         });
-        if (owns()) setQueueLockUnavailable(!locked);
+        if (!locked && owns()) onQueueLockChange(false);
       } catch (err) {
         if (!owns()) return;
         retryableFailure = true;
@@ -1086,7 +1090,7 @@ function ClinicAppContent({
       window.clearTimeout(retryTimer);
       window.removeEventListener("online", handleOnline);
     };
-  }, [apiClient, authMode, canEdit, getSession, legacyOutbox, outbox, outboxChanges, ownsScope, refresh, scopeKey, userId]);
+  }, [apiClient, authMode, canEdit, getSession, legacyOutbox, onQueueLockChange, outbox, outboxChanges, ownsScope, refresh, scopeKey, userId]);
 
   useEffect(() => {
     void refresh();
@@ -2084,7 +2088,7 @@ function ClinicAppContent({
       outboxCount={outboxCount}
       onSignOut={() => void confirmSignOut(
         (formDirty || Boolean(resumedDraft)) && (route.name === "edit" || route.name === "new"),
-        outbox, outboxCount, ownsScope, signOut, scopeKey, replayAvailable
+        outbox, outboxCount, ownsScope, signOut, scopeKey, queueLockAvailable
       )}
       caseProofEnabled={caseProofEntryEnabled}
       onOpenPrivacy={() => setRoute({ name: "privacy" })}
@@ -2108,7 +2112,7 @@ function ClinicAppContent({
       ) : null}
       <LegacyQueueNotice needsReview={legacyReviewCount} drainFailed={legacyDrainFailed} />
       {!canEdit && outboxCount > 0 ? <div className="outbox-status-banner" role="status">{QUEUE_PERMISSION_REQUIRED}</div> : null}
-      {canEdit && queueLockUnavailable && outboxCount > 0 ? (
+      {canEdit && queueLockAvailable === false && outboxCount > 0 ? (
         <div className="outbox-status-banner" role="status">Queued cases need a browser that supports coordinating offline replay across tabs.</div>
       ) : null}
       {outboxMessage ? (
@@ -2272,6 +2276,7 @@ function ClinicAccess({
   verifySession,
   hasDeskDraft,
   discardDeskDraft,
+  queueLockAvailable,
   outboxChanges
 }: AppContentProps & {
   isCallback: boolean;
@@ -2280,6 +2285,7 @@ function ClinicAccess({
   verifySession: (session: Session) => Promise<Session>;
   hasDeskDraft: boolean;
   discardDeskDraft: () => void;
+  queueLockAvailable: boolean | undefined;
   outboxChanges: ReturnType<typeof createCaseQueueChanges>;
 }) {
   const { session, status, lockReason, canEdit, getSession, login, lockSession, logout, signOut, signOutStatus, updateSession } = useAuth();
@@ -2319,7 +2325,7 @@ function ClinicAccess({
         signInAttempt.current += 1;
         setAuthError(null);
         signOut();
-      }, scopeKey);
+      }, scopeKey, queueLockAvailable);
   };
   const signOutLabel = hasDraft ? "Discard draft and sign out" : "Sign out";
   const canReauthenticate = authMode === "oidc" && Boolean(oidcHandlers.reauthenticate);
@@ -2722,6 +2728,14 @@ function AppContent(props: AppContentProps) {
     setDraftChoicePending(false);
   }, []);
   const scopeKey = session ? clinicScopeKey(session, props.authMode) : null;
+  const [observedQueueLock, setObservedQueueLock] = useState<{ scope: string; available: boolean }>();
+  const queueLockAvailable = hasCaseQueueLock()
+    ? (observedQueueLock?.scope === scopeKey ? observedQueueLock.available : undefined)
+    : false;
+  const onQueueLockChange = useCallback((available: boolean) => {
+    if (scopeKey) setObservedQueueLock((prior) => prior?.scope === scopeKey && prior.available === available
+      ? prior : { scope: scopeKey, available });
+  }, [scopeKey]);
   const [caseOwnershipChoice, setCaseOwnershipChoice] = useState<{ scope: string; filter: CaseOwnershipFilter } | null>(null);
   const signedInDraftScope = status === "active" ? scopeKey : undefined;
   useEffect(() => {
@@ -2733,6 +2747,7 @@ function AppContent(props: AppContentProps) {
   }, [discardDeskDraft, parkResumedDraft, scopeKey, status]);
   useEffect(() => {
     setCaseOwnershipChoice((choice) => choice?.scope === scopeKey ? choice : null);
+    setObservedQueueLock((prior) => prior?.scope === scopeKey ? prior : undefined);
   }, [scopeKey]);
   const { providedApiClient, authMode, devAuthEnabled, oidcHandlers } = props;
   const isCallback = status !== "locked" && authMode === "oidc" && window.location.pathname === "/auth/callback";
@@ -2966,6 +2981,7 @@ function AppContent(props: AppContentProps) {
         verifySession={verifySession}
         hasDeskDraft={deskDraft !== null}
         discardDeskDraft={discardDeskDraft}
+        queueLockAvailable={queueLockAvailable}
         outboxChanges={outboxChanges}
       />
     );
@@ -2991,7 +3007,7 @@ function AppContent(props: AppContentProps) {
         <button type="button" onClick={() => void confirmSignOut(true, openOutbox(scopeKey), 0, () => {
           const current = getSession();
           return current !== null && clinicScopeKey(current, authMode) === scopeKey;
-        }, signOut, scopeKey)}>Sign out</button>
+        }, signOut, scopeKey, queueLockAvailable)}>Sign out</button>
       </AuthStatusPanel>
     );
   }
@@ -3017,6 +3033,8 @@ function AppContent(props: AppContentProps) {
       readHealth={readHealth}
       writesPaused={writesPaused}
       outboxChanges={outboxChanges}
+      queueLockAvailable={queueLockAvailable}
+      onQueueLockChange={onQueueLockChange}
       heldDraft={heldDraft}
       onParkResumedDraft={parkResumedDraft}
       caseProofBrowserDemoEnabled={props.caseProofBrowserDemoEnabled}

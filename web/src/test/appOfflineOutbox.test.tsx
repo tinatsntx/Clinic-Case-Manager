@@ -1485,6 +1485,31 @@ describe("App offline outbox", () => {
       expect(updateCase).not.toHaveBeenCalled();
     });
 
+    it("merges a reverted blank product and an intentionally cleared shade using saved field values", async () => {
+      vi.stubGlobal("navigator", { ...navigator, onLine: false });
+      const original = { ...syntheticCase, record: { ...syntheticCase.record, shade: "Original shade" } };
+      const getCase = vi.fn().mockResolvedValue(original);
+      window.history.replaceState({}, "", editPath);
+      render(<App apiClient={makeApi({ getCase })} initialSession={operatorSession} />);
+      const product = await screen.findByLabelText(/^Product/);
+      const shade = screen.getByLabelText(/^Shade/);
+      const save = screen.getByRole("button", { name: "Save" });
+      await waitFor(() => expect(save).toBeEnabled());
+      expect(product).toHaveValue("");
+      expect(shade).toHaveValue("Original shade");
+      fireEvent.change(product, { target: { value: "Temporary product" } });
+      fireEvent.change(product, { target: { value: "" } });
+      fireEvent.change(shade, { target: { value: "" } });
+
+      const peer = { ...original, record: { ...original.record, product: "Peer product", shade: "Peer shade" } };
+      await outbox.enqueueUpdate(peer, null);
+      fireEvent.click(save);
+      fireEvent.click(await screen.findByRole("button", { name: /apply my changes on top/i }));
+      fireEvent.click(save);
+      await waitFor(() => expect(window.location.pathname).toBe(detailPath));
+      expect(await outbox.listUpdates()).toMatchObject([{ envelope: { record: { product: "Peer product", shade: null } } }]);
+    });
+
     it.each([undefined, "older-queued-revision"])("keeps a restored draft with baseline %s separate from the current queue", async (queuedRevision) => {
       vi.stubGlobal("navigator", { ...navigator, onLine: false });
       const draftStore = openCaseDraftStore(scope);
@@ -1745,6 +1770,32 @@ describe("App offline outbox", () => {
       expect(await screen.findByText("Offline editing requires case capture permission.")).toBeInTheDocument();
       expect(await outbox.count()).toBe(0);
       expect(updateCase).not.toHaveBeenCalled();
+    });
+
+    it("retries local removal after an acknowledged PUT without sending the edit again", async () => {
+      vi.useFakeTimers();
+      await outbox.enqueueUpdate(syntheticCase, null);
+      const [queued] = await outbox.listUpdates();
+      const { openOutbox } = await import("../offline/caseOutbox");
+      vi.mocked(openOutbox).mockReturnValue(outbox);
+      let storageReady = false;
+      const changeUpdate = outbox.changeUpdate.bind(outbox);
+      const removal = vi.spyOn(outbox, "changeUpdate").mockImplementation((item, change) => {
+        if (!storageReady) throw new Error("Synthetic storage failure");
+        return changeUpdate(item, change);
+      });
+      const updateCase = vi.fn().mockResolvedValue(syntheticCase);
+      render(<App apiClient={makeApi({ updateCase })} initialSession={operatorSession} />);
+      await flushReact();
+      expect(updateCase).toHaveBeenCalledOnce();
+      expect(removal).toHaveBeenCalledWith(queued, "remove");
+      expect(await outbox.count()).toBe(1);
+      storageReady = true;
+      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      expect(await outbox.count()).toBe(0);
+      expect(removal).toHaveBeenCalledTimes(2);
+      expect(removal).toHaveBeenLastCalledWith(queued, "remove");
+      expect(updateCase).toHaveBeenCalledOnce();
     });
 
     it("keeps the edit through lock and sign-out and hides it from a different account", async () => {
@@ -2409,6 +2460,32 @@ describe("App offline outbox", () => {
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(createCase).toHaveBeenCalledOnce();
     expect(await outbox.count()).toBe(1);
+  });
+
+  it.each(["denied", "pending", "granted"] as const)("uses the %s Web Lock outcome when signing out of a locked desk", async (outcome) => {
+    vi.useFakeTimers();
+    const request = vi.fn(async (_name: string, run: () => Promise<void>) => {
+      if (outcome === "denied") throw new DOMException("Synthetic denial", "SecurityError");
+      if (outcome === "pending") return new Promise<void>(() => {});
+      await run();
+    });
+    vi.stubGlobal("navigator", { ...navigator, onLine: false, locks: { request } });
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = openOutbox("synthetic-lock-sign-out");
+    await outbox.enqueue(syntheticCase);
+    render(<App apiClient={makeApi()} initialSession={{ ...operatorSession, expiresAt: Date.now() / 1000 + 2 }} />);
+    await flushReact();
+    expect(request).toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(screen.getByText("Session expired. Sign in again.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await flushReact();
+    const wording = {
+      denied: "Sending requires Web Locks in this browser profile.",
+      pending: "if this browser grants a Web Lock",
+      granted: "will send the next time you sign in with this account"
+    };
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining(wording[outcome]));
   });
 
   it("explains that an offline save stays on this device without Web Locks", async () => {

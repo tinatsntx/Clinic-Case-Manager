@@ -1183,28 +1183,28 @@ describe("Clinic Case Manager web app", () => {
       ...operatorSession, authMode: "oidc", accessToken: "synthetic-previous-token", email: "operator@example.invalid"
     };
     const removeUser = vi.spyOn(UserManager.prototype, "removeUser").mockResolvedValue();
-    const getUser = vi.spyOn(UserManager.prototype, "getUser")
-      .mockResolvedValueOnce(user("synthetic-previous-token"))
-      .mockResolvedValue(user("synthetic-other-account-token"));
+    const getUser = vi.spyOn(UserManager.prototype, "getUser").mockResolvedValue(user("synthetic-previous-token"));
     const popup = vi.spyOn(UserManager.prototype, "signinPopup")
-      .mockResolvedValueOnce(user("synthetic-other-account-token", issuer, "synthetic-other-subject"))
-      .mockResolvedValueOnce(user("synthetic-other-issuer-token", "https://other.example.invalid"))
-      .mockResolvedValue(user("synthetic-recovered-token"));
+      .mockResolvedValue(user("synthetic-other-account-token", issuer, "synthetic-other-subject"));
     try {
       await expect(defaultOidcHandlers.reauthenticate!(previous)).resolves.toBeNull();
+      getUser.mockResolvedValue(user("synthetic-other-account-token"));
+      popup.mockResolvedValue(user("synthetic-other-issuer-token", "https://other.example.invalid"));
       await expect(defaultOidcHandlers.reauthenticate!(previous)).resolves.toBeNull();
+      popup.mockResolvedValue(user("synthetic-recovered-token"));
       await expect(defaultOidcHandlers.reauthenticate!(previous)).resolves.toMatchObject({
         accessToken: "synthetic-recovered-token", identity: { issuer, subject }
       });
-      await expect(defaultOidcHandlers.reauthenticate!(previous, true)).resolves.toMatchObject({
-        accessToken: "synthetic-recovered-token", matchesPreviousIdentity: true
-      });
-      expect(popup.mock.calls).toEqual(Array.from({ length: 4 }, () => [{
-        prompt: "login select_account", login_hint: previous.email
-      }]));
+      expect(popup.mock.lastCall?.[0]?.login_hint).toBe(previous.email);
       const withUsername = { ...previous, oidcLoginHint: "synthetic.clinic.operator", oidcIdentity: { issuer, subject } };
       await defaultOidcHandlers.reauthenticate!(withUsername);
-      expect(popup).toHaveBeenLastCalledWith({ prompt: "login select_account", login_hint: withUsername.oidcLoginHint });
+      expect(popup.mock.lastCall?.[0]?.login_hint).toBe(withUsername.oidcLoginHint);
+      popup.mockResolvedValue(user("synthetic-other-account-token", issuer, "synthetic-other-subject"));
+      await expect(defaultOidcHandlers.reauthenticate!(withUsername, true)).resolves.toMatchObject({
+        accessToken: "synthetic-other-account-token", matchesPreviousIdentity: false
+      });
+      expect(popup.mock.lastCall?.[0]).not.toHaveProperty("login_hint");
+      expect(popup).toHaveBeenLastCalledWith({ prompt: "login select_account" });
       expect(removeUser).toHaveBeenCalledTimes(2);
     } finally {
       getUser.mockRestore();

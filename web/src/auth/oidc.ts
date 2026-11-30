@@ -89,10 +89,9 @@ export const defaultOidcHandlers: OidcHandlers = {
   async reauthenticate(previous, allowAccountSwitch) {
     const manager = getUserManager();
     const storedUser = manager.getUser().catch(() => null);
-    const popup = manager.signinPopup({
-      prompt: "login select_account",
-      login_hint: previous.oidcLoginHint ?? previous.email ?? previous.userId
-    });
+    const popup = manager.signinPopup(allowAccountSwitch
+      ? { prompt: "login select_account" }
+      : { prompt: "login", login_hint: previous.oidcLoginHint ?? previous.email ?? previous.userId });
     // The backend actor ID can differ from the IdP subject. Older sessions
     // can recover the binding from the IdP user that owns the exact old token.
     const [stored, user] = await Promise.all([storedUser, popup]);

@@ -230,6 +230,50 @@ describe("caseOutbox – in-memory shim path", () => {
     expect(updateCase.mock.invocationCallOrder[0]).toBeLessThan(createCase.mock.invocationCallOrder[0]!);
   });
 
+  it("preserves a peer revision that replaces an acknowledged edit before cleanup retries", async () => {
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const scope = "replaced-before-cleanup";
+    const outbox = openOutbox(scope);
+    await outbox.enqueueUpdate(syntheticEnvelope, null);
+    const [first] = await outbox.listUpdates();
+    const failedRemoval = vi.spyOn(outbox, "changeUpdate").mockRejectedValue(new Error("Synthetic storage failure"));
+    const updateCase = vi.fn().mockResolvedValue(syntheticEnvelope);
+    const api = { updateCase } as unknown as ApiClient;
+    await expect(replayQueued(api, outbox)).rejects.toMatchObject({ partial: { sent: 1 } });
+    expect(failedRemoval).toHaveBeenCalledWith(first, "remove");
+
+    const peer = openOutbox(scope);
+    const replacement = { ...syntheticEnvelope, record: { ...syntheticEnvelope.record, product: "Peer product" } };
+    await peer.enqueueUpdate(replacement, first!.revision);
+    const [current] = await peer.listUpdates();
+    expect(current.revision).not.toBe(first.revision);
+    updateCase.mockRejectedValue(new ApiError(409, { serverRecord: syntheticEnvelope, conflictingFields: ["product"] }));
+    expect(await replayQueued(api, peer)).toMatchObject({ sent: 0, updateConflicts: 1, remaining: 1 });
+    expect(updateCase).toHaveBeenCalledTimes(2);
+    expect(updateCase).toHaveBeenLastCalledWith(current.caseId, current.envelope, expect.any(Object));
+    expect(await peer.listUpdates()).toMatchObject([{ status: "conflicted", envelope: { record: replacement.record } }]);
+  });
+
+  it.each([true, false])("reconciles only an identical pending update after reload (identical=%s)", async (identical) => {
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const scope = "acknowledged-before-reload";
+    await openOutbox(scope).enqueueUpdate(syntheticEnvelope, null);
+    const reopened = openOutbox(scope);
+    const record = identical ? syntheticEnvelope.record : { ...syntheticEnvelope.record, product: "Different product" };
+    const serverRecord = { ...syntheticEnvelope, record, sync: { ...syntheticEnvelope.sync, syncVersion: 2 } };
+    const updateCase = vi.fn().mockRejectedValue(new ApiError(409, {
+      code: "sync_conflict", serverRecord, conflictingFields: []
+    }));
+    const result = await replayQueued({ updateCase } as unknown as ApiClient, reopened);
+    if (identical) {
+      expect(result).toEqual({ sent: 0, alreadySent: 1, conflicts: 0, remaining: 0 });
+      expect(await reopened.listUpdates()).toEqual([]);
+    } else {
+      expect(result).toMatchObject({ alreadySent: 0, updateConflicts: 1, remaining: 1 });
+      expect(await reopened.listUpdates()).toMatchObject([{ status: "conflicted", envelope: { record: syntheticEnvelope.record } }]);
+    }
+  });
+
   it.each([
     [409, "conflicted", "updateConflicts"],
     [404, "deleted", "deletedUpdates"],

@@ -175,7 +175,9 @@ async function reauthenticate(page, context, config, identityRole) {
   authorized.catch(() => {});
   await page.getByRole("button", { name: "Sign in again", exact: true }).click();
   const [popup, request] = await Promise.all([opened, authorized]);
-  const prompts = new URL(request.url()).searchParams.get("prompt")?.split(" ") ?? [];
+  const params = new URL(request.url()).searchParams;
+  assert.equal(params.has("login_hint"), false, "Account selection must omit the locked operator's login hint.");
+  const prompts = params.get("prompt")?.split(" ") ?? [];
   assert.ok(prompts.includes("login"), "Lock must require a fresh login.");
   assert.ok(prompts.includes("select_account"), "Recovery must allow choosing the clinic account.");
   const closed = popup.waitForEvent("close");

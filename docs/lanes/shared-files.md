@@ -64,6 +64,8 @@ The integration owner records each shared-file claim here before a lane edits it
 
 | `docs/lanes/iphone.md` (iPhone lane), `.github/workflows/ios-tests.yml` (result bundle cleanup) | iPhone lane: Codex T3 implementation subagent (gpt-6.2-sol), IP-12 | 2026-11-30T15:53:08Z | 2026-11-30T16:00:25Z (completed locally in 184541d8) |
 
+| `docs/lanes/iphone.md` (iPhone lane) | iPhone lane: Codex T3 implementation subagent (gpt-6.2-sol), IP-12 review fixes | 2026-11-30T16:10:44Z | pending |
+
 ## Migration numbers
 
 | Number | Holder | Status |

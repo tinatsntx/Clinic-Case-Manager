@@ -199,7 +199,7 @@ describe("web sync CI clinic-postgres job", () => {
     const [, ledgerStep, liveStep, longTx, runtime] = GATE_STEPS.map((name) => steps.find((step) => step.name === name)!);
     expect(ledgerStep.run).toBe("node ../scripts/web-sync-ci-migration-ledger.cjs");
     expect(ledgerStep.env).toEqual({ DATABASE_URL: "${{ env.CLINIC_DATABASE_URL }}" });
-    expect(liveStep.run).toBe("npx vitest run tests/*Postgres.live.test.ts");
+    expect(liveStep.run).toBe("npx vitest run --no-file-parallelism tests/*Postgres.live.test.ts");
     expect(liveStep.env).toEqual({ CLINIC_POSTGRES_TEST_DATABASE_URL: "${{ env.CLINIC_DATABASE_URL }}" });
     const liveSuites = readdirSync(resolve(process.cwd(), "tests")).filter((name) => name.endsWith("Postgres.live.test.ts"));
     // Required clinic live suites must stay matched by the CI glob; renaming or deleting one fails here.

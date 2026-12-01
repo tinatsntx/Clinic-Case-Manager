@@ -76,6 +76,11 @@ Blank settings use their defaults. Invalid settings prevent startup. Apply the s
 
 Keep `DOCTOR_CONTACT_AUTHORITY_FEED_ENABLED` off. While it is off, `GET`, `PUT` and `DELETE /v1/doctor-contacts` return HTTP 404 `not_found`, as on production `7ce4d0bd`, which has no such route. This holds even with `DOCTOR_CONTACT_SYNC_ENABLED` on. Builds up to 677 read that feed with no marker check, and can remove or replace doctor contacts held only on the phone. Turn it on only after contact reconciliation is explicitly approved.
 
+Also hold `CLINIC_SETTINGS_SYNC_ENABLED=false` for this rollout.
+- Production `7ce4d0bd` has no `GET /v1/settings/clinic`.
+- Builds up to 677 store authoritative clinic settings from it with no marker check. They replace the effective turnaround rules and lab choices, and can override or clear pan colors.
+- Before release, verify the serving environment's values for every feature flag, not only the checked-in Blueprint. Confirm that this flag and `DOCTOR_CONTACT_AUTHORITY_FEED_ENABLED` are off.
+
 With advertisement off, the three device lists omit the marker and the matching push routes return HTTP 404 with `error` set to `not_found`. Build 677 treats this as a disabled route and clears the provisional unsent attempt. A 503 on a device push can leave the submitted revision fenced until a full pull reconciles it.
 
 For active routes, HTTP 503 with `error` set to `client_build_unsupported` means the request lacked a valid build at or above the floor. Builds 656–677 send no build header. Set or raise the floor after the integration owner verifies the replacement build and tells Tina. A 503 on case push preserves the queued changes and advances retry/backoff. A dashboard PUT refusal can report the sync as failed after its case sync succeeded. Review projection and command acknowledgement failures are swallowed on 677.

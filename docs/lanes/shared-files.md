@@ -62,6 +62,7 @@ The integration owner records each shared-file claim here before a lane edits it
 | `docs/web-sync/device-owned-records-sync-contracts.md` | Backend lane: gpt-6.2-sol delegated writer, Stage 2 BE-28 | 2026-11-28T16:24:11Z | 2026-11-28T16:34:14Z (completed locally in 9c45cc30) |
 | `web/src/App.tsx` (resumed draft route callback only) | Web lane: gpt-6.2-sol delegated writer, Stage 2 WEB-17 | 2026-11-29T05:41:46Z | 2026-11-29T05:46:57Z (completed locally in 0035ba45) |
 | `web/src/api/client.ts`, `web/src/pages/ImportPage.tsx`, `web/scripts/caseproof-synthetic-staging-browser-smoke.mjs`, `scripts/web-sync-iphone-import-smoke.mjs` (import preview token only) | Backend lane: gpt-6.2-sol delegated writer, BE-30a (import absent-field preservation, preview-bound commit). Reviewed by gpt-6-astra | 2026-12-01T02:30:00Z | 2026-12-01T03:10:00Z (pushed with BE-30a) |
+| `web/src/App.tsx`, `web/scripts/caseproof-synthetic-staging-browser-smoke.mjs` (IndexedDB inventory around navigation-only checks) | Web lane: gpt-6.2-sol delegated writer, WEB-19a (hold existing offline case edits, fail-closed actions). Reviewed by gpt-6-astra (approve after one test-fix round) | 2026-12-01T03:20:00Z | 2026-12-01T04:30:00Z (pushed with WEB-19a) |
 
 | `docs/lanes/iphone.md` (iPhone lane), `.github/workflows/ios-tests.yml` (result bundle cleanup) | iPhone lane: Codex T3 implementation subagent (gpt-6.2-sol), IP-12 | 2026-11-30T15:53:08Z | 2026-11-30T16:00:25Z (completed locally in 184541d8) |
 

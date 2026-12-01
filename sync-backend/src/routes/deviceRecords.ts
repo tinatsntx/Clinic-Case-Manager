@@ -13,6 +13,7 @@ import { operationalAssetBatchSchema } from "../validation/operationalAsset";
 import { patientBatchSchema, patientEnvelopeSchema, patientRecordSchema, type PatientEnvelope } from "../validation/patient";
 import { pendingReviewBatchSchema, pendingReviewResolutionRequestSchema } from "../validation/pendingReview";
 import { taskItemBatchSchema, taskItemEnvelopeSchema } from "../validation/taskItem";
+import { checkIPhoneBuild, requireIPhoneWriter } from "./iphoneWriteContainment";
 
 const acknowledgeBodySchema = z
   .object({
@@ -128,7 +129,7 @@ export function registerDeviceRecordRoutes(
   const patientService = new PatientService(store);
   const taskItemService = new TaskItemService(store);
   const pushService = supportsVersionCheckedPush(store) ? new DeviceRecordPushService(store, config.bulkArchivePolicy) : null;
-  const pushContract = pushService ? "version-checked-v1" : undefined;
+  const pushContract = config.deviceRecordPushAdvertised && pushService ? "version-checked-v1" : undefined;
 
   function pushErrorHandler(error: { code?: string }, request: FastifyRequest, reply: FastifyReply) {
     if (error.code === "FST_ERR_CTP_INVALID_JSON_BODY" || error.code === "FST_ERR_CTP_EMPTY_JSON_BODY") {
@@ -186,8 +187,9 @@ export function registerDeviceRecordRoutes(
         if (!config.pendingReviewSyncEnabled) {
           return disabled(request, reply);
         }
+        return checkIPhoneBuild(config, request, reply);
       },
-      preHandler: requireRole(config, "operator")
+      preHandler: requireIPhoneWriter(config)
     },
     async (request, reply) => {
       const parsed = pendingReviewBatchSchema.safeParse(request.body);
@@ -276,8 +278,9 @@ export function registerDeviceRecordRoutes(
         if (!config.pendingReviewSyncEnabled) {
           return disabled(request, reply);
         }
+        return checkIPhoneBuild(config, request, reply);
       },
-      preHandler: requireRole(config, "operator")
+      preHandler: requireIPhoneWriter(config)
     },
     async (request, reply) => {
       const parsed = acknowledgeBodySchema.safeParse(request.body);
@@ -297,11 +300,12 @@ export function registerDeviceRecordRoutes(
     {
       errorHandler: pushErrorHandler,
       onRequest: async (request, reply) => {
-        if (!config.patientSyncEnabled) {
+        if (!config.patientSyncEnabled || !config.deviceRecordPushAdvertised) {
           return disabled(request, reply);
         }
+        return checkIPhoneBuild(config, request, reply);
       },
-      preHandler: requireRole(config, "operator")
+      preHandler: requireIPhoneWriter(config)
     },
     async (request, reply) => {
       const parsed = patientBatchSchema.safeParse(request.body);
@@ -445,11 +449,12 @@ export function registerDeviceRecordRoutes(
     {
       errorHandler: pushErrorHandler,
       onRequest: async (request, reply) => {
-        if (!config.taskItemSyncEnabled) {
+        if (!config.taskItemSyncEnabled || !config.deviceRecordPushAdvertised) {
           return disabled(request, reply);
         }
+        return checkIPhoneBuild(config, request, reply);
       },
-      preHandler: requireRole(config, "operator")
+      preHandler: requireIPhoneWriter(config)
     },
     async (request, reply) => {
       const parsed = taskItemBatchSchema.safeParse(request.body);
@@ -590,11 +595,12 @@ export function registerDeviceRecordRoutes(
       config: { deviceRecordPushEnabled: config.operationalAssetSyncEnabled },
       errorHandler: pushErrorHandler,
       onRequest: async (request, reply) => {
-        if (!config.operationalAssetSyncEnabled) {
+        if (!config.operationalAssetSyncEnabled || !config.deviceRecordPushAdvertised) {
           return disabled(request, reply);
         }
+        return checkIPhoneBuild(config, request, reply);
       },
-      preHandler: requireRole(config, "operator")
+      preHandler: requireIPhoneWriter(config)
     },
     async (request, reply) => {
       const parsed = operationalAssetBatchSchema.safeParse(request.body);

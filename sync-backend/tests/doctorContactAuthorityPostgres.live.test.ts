@@ -47,7 +47,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL doctor contact authority", () => {
     await runMigrations(scratchUrl, { createPool: (target) => boundPool(target) as never });
     pool = boundPool(scratchUrl, 4);
     store = new PostgresCaseStore(scratchUrl, pool);
-    app = buildApp({ config: testConfig({ doctorContactSyncEnabled: true, pendingReviewSyncEnabled: true }), store });
+    app = buildApp({ config: testConfig({ doctorContactSyncEnabled: true, deviceRecordPushAdvertised: true, pendingReviewSyncEnabled: true }), store });
   }, 60_000);
 
   afterAll(async () => {

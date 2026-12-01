@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { opaqueActorId, requireRole, staffLoginScope } from "../auth/auth";
+import { opaqueActorId } from "../auth/actorId";
+import { requireRole, staffLoginScope } from "../auth/auth";
 import type { AppConfig } from "../config";
 import type { StaffLinkStore } from "../db/staffLinks";
 import { requestIdHeader } from "../observability/requestContext";

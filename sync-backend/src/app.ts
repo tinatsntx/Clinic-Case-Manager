@@ -443,7 +443,8 @@ export function buildApp({
     caseStore,
     importService,
     config.iphoneImportSessionTtlMinutes,
-    config.iphoneImportSessionCodeBytes
+    config.iphoneImportSessionCodeBytes,
+    config.iphoneFrozenActorIds
   );
   const labWorkLogImportPlanner = new LabWorkLogImportPlanner(resolvedLabWorkLogStore);
   const labWorkLogImportService = new LabWorkLogImportService(resolvedLabWorkLogStore);

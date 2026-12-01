@@ -4,6 +4,20 @@ This document proposes a versioned sync contract for future backend and web app 
 
 This contract does not require immediate SwiftData schema changes. Contract-only fields such as `deletedAt`, `syncVersion`, `lastSyncedAt`, and conflict metadata can live in DTOs, API records, or a future sidecar sync table until a tested migration is approved.
 
+## iPhone write containment
+
+On enabled phone writes, the API can require `X-CCM-Client-Build` as a single positive decimal build number and can freeze writes by authenticated actor ID. The build header is a compatibility signal. Authentication and authorization are still required.
+
+| Phone write route | Whole-request refusal |
+| --- | --- |
+| `POST /v1/sync/cdl-cases/push` | 503 `client_build_unsupported` or `account_writes_frozen` |
+| `POST /v1/sync/patients/push`, `/v1/sync/task-items/push`, `/v1/sync/operational-assets/push` | 404 `not_found` when device-push advertisement is off. When enabled, 503 `client_build_unsupported` or `account_writes_frozen`. |
+| `PUT /v1/sync/iphone-dashboard` | 503 `client_build_unsupported` or `account_writes_frozen` |
+| `POST /v1/sync/pending-reviews/push`, `/v1/sync/pending-reviews/resolution-requests/acknowledge` | 503 `client_build_unsupported` or `account_writes_frozen` |
+| `POST /v1/imports/iphone-backup/sessions/:id/dry-run-upload`, `/v1/imports/iphone-backup/sessions/:id/commit-upload` | 503 `client_build_unsupported` or `account_writes_frozen`. Any active freeze holds both legacy upload routes. |
+
+Each refusal returns a JSON object with the stable string in `error` before store access. On active routes the build floor is checked before the freeze. Upload containment runs before a session is read or claimed. The session service also checks the code-verified session owner's actor ID before it can submit a dry run or claim the session. Reads, pulls and web desk writes are outside these iPhone-specific controls. The resolution command list continues to return the single top-level key `resolutionRequests`. See the [support runbook](support-diagnosis-runbook.md#iphone-write-containment) for settings and installed-client behavior.
+
 ## Goals
 
 - Preserve the iPhone app as local-first and offline-capable.

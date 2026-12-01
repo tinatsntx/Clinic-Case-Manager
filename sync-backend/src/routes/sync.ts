@@ -5,6 +5,7 @@ import type { AppConfig } from "../config";
 import { failureMetadata } from "../observability/failureCodes";
 import { CDLCaseSyncService, SyncApiError } from "../services/cdlCaseSyncService";
 import { offsetDatetimeStringSchema } from "../validation/offsetDatetime";
+import { checkIPhoneBuild, requireIPhoneWriter } from "./iphoneWriteContainment";
 
 function disabled(reply: FastifyReply) {
   return reply.code(404).send({ error: "not_found" });
@@ -31,7 +32,14 @@ export function registerSyncRoutes(
   syncService: CDLCaseSyncService
 ): void {
   const requireViewer = requireRole(config, "viewer");
-  const requireOperator = requireRole(config, "operator");
+  const requireWriter = requireIPhoneWriter(config);
+  const iphoneWriteOptions = {
+    onRequest: async (request: FastifyRequest, reply: FastifyReply) => {
+      if (!config.iphoneBidirectionalSyncEnabled) return disabled(reply);
+      return checkIPhoneBuild(config, request, reply);
+    },
+    preHandler: requireWriter
+  };
   const requireAdmin = requireRole(config, "admin");
 
   if (config.databaseUrl) {
@@ -105,8 +113,8 @@ export function registerSyncRoutes(
       }
     });
 
-  async function authorize(request: FastifyRequest, reply: FastifyReply, minimumRole: "viewer" | "operator"): Promise<boolean> {
-    await (minimumRole === "viewer" ? requireViewer : requireOperator)(request, reply);
+  async function authorize(request: FastifyRequest, reply: FastifyReply): Promise<boolean> {
+    await requireViewer(request, reply);
     return !reply.sent;
   }
 
@@ -114,7 +122,7 @@ export function registerSyncRoutes(
     if (!config.iphoneBidirectionalSyncEnabled) {
       return disabled(reply);
     }
-    if (!(await authorize(request, reply, "viewer"))) {
+    if (!(await authorize(request, reply))) {
       return;
     }
     if (byteLength(request.body) > config.iphoneBidirectionalSyncMaxBytes) {
@@ -127,13 +135,7 @@ export function registerSyncRoutes(
     }
   });
 
-  app.post("/v1/sync/cdl-cases/push", async (request, reply) => {
-    if (!config.iphoneBidirectionalSyncEnabled) {
-      return disabled(reply);
-    }
-    if (!(await authorize(request, reply, "operator"))) {
-      return;
-    }
+  app.post("/v1/sync/cdl-cases/push", iphoneWriteOptions, async (request, reply) => {
     if (byteLength(request.body) > config.iphoneBidirectionalSyncMaxBytes) {
       return reply.code(413).send({ error: "payload_too_large" });
     }
@@ -169,20 +171,14 @@ export function registerSyncRoutes(
     if (!config.iphoneBidirectionalSyncEnabled) {
       return disabled(reply);
     }
-    if (!(await authorize(request, reply, "viewer"))) {
+    if (!(await authorize(request, reply))) {
       return;
     }
     return reply.header("Cache-Control", "private, no-store")
       .send({ snapshot: await syncService.getIPhoneDashboardSnapshot(request.actor!) });
   });
 
-  app.put("/v1/sync/iphone-dashboard", async (request, reply) => {
-    if (!config.iphoneBidirectionalSyncEnabled) {
-      return disabled(reply);
-    }
-    if (!(await authorize(request, reply, "operator"))) {
-      return;
-    }
+  app.put("/v1/sync/iphone-dashboard", iphoneWriteOptions, async (request, reply) => {
     if (byteLength(request.body) > config.iphoneBidirectionalSyncMaxBytes) {
       return reply.code(413).send({ error: "payload_too_large" });
     }

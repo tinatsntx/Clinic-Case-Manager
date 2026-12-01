@@ -183,7 +183,7 @@ describe("doctor contact sync routes (enabled)", () => {
 
   it("viewer can GET /v1/sync/doctor-contacts when enabled", async () => {
     const store = new MemoryCaseStore();
-    const app = buildApp({ config: testConfig({ doctorContactSyncEnabled: true }), store });
+    const app = buildApp({ config: testConfig({ doctorContactSyncEnabled: true, deviceRecordPushAdvertised: true }), store });
 
     await app.inject({
       method: "POST",
@@ -565,7 +565,7 @@ describe("patient sync routes (disabled by default)", () => {
 
 describe("patient sync routes (enabled)", () => {
   it("requires operator or higher for POST push (viewer is rejected with 403)", async () => {
-    const app = buildApp({ config: testConfig({ patientSyncEnabled: true }) });
+    const app = buildApp({ config: testConfig({ patientSyncEnabled: true, deviceRecordPushAdvertised: true }) });
     const response = await app.inject({
       method: "POST",
       url: "/v1/sync/patients/push",
@@ -577,7 +577,7 @@ describe("patient sync routes (enabled)", () => {
 
   it("accepts a legacy non-four-digit last4 in a phone patient batch", async () => {
     const store = new MemoryCaseStore();
-    const app = buildApp({ config: testConfig({ patientSyncEnabled: true }), store });
+    const app = buildApp({ config: testConfig({ patientSyncEnabled: true, deviceRecordPushAdvertised: true }), store });
     const response = await app.inject({
       method: "POST",
       url: "/v1/sync/patients/push",
@@ -596,7 +596,7 @@ describe("patient sync routes (enabled)", () => {
 
   it("accepts identical patient content at the current base as unchanged", async () => {
     const store = new MemoryCaseStore();
-    const app = buildApp({ config: testConfig({ patientSyncEnabled: true }), store });
+    const app = buildApp({ config: testConfig({ patientSyncEnabled: true, deviceRecordPushAdvertised: true }), store });
     const batch = syntheticPatientBatch();
 
     await app.inject({ method: "POST", url: "/v1/sync/patients/push", headers: operatorHeaders, payload: batch });
@@ -622,7 +622,7 @@ describe("patient sync routes (enabled)", () => {
 
   it("viewer can GET /v1/sync/patients when enabled", async () => {
     const store = new MemoryCaseStore();
-    const app = buildApp({ config: testConfig({ patientSyncEnabled: true }), store });
+    const app = buildApp({ config: testConfig({ patientSyncEnabled: true, deviceRecordPushAdvertised: true }), store });
 
     await app.inject({
       method: "POST",
@@ -639,7 +639,7 @@ describe("patient sync routes (enabled)", () => {
 
   it("derives patient rows from synced CDL cases when the patient table is empty", async () => {
     const app = buildApp({
-      config: testConfig({ patientSyncEnabled: true }),
+      config: testConfig({ patientSyncEnabled: true, deviceRecordPushAdvertised: true }),
       store: new MemoryCaseStore(syntheticSeedCases)
     });
 
@@ -666,7 +666,7 @@ describe("patient sync routes (enabled)", () => {
       return copy;
     });
     const app = buildApp({
-      config: testConfig({ patientSyncEnabled: true }),
+      config: testConfig({ patientSyncEnabled: true, deviceRecordPushAdvertised: true }),
       store: new MemoryCaseStore(legacySeedCases)
     });
 
@@ -681,7 +681,7 @@ describe("patient sync routes (enabled)", () => {
   });
 
   it("rejects a patient batch with excluded field fullName with 400", async () => {
-    const app = buildApp({ config: testConfig({ patientSyncEnabled: true }) });
+    const app = buildApp({ config: testConfig({ patientSyncEnabled: true, deviceRecordPushAdvertised: true }) });
     const envelope = syntheticPatientEnvelope();
     (envelope.record as Record<string, unknown>)["fullName"] = "SYNTHETIC PATIENT NAME";
     const response = await app.inject({
@@ -695,7 +695,7 @@ describe("patient sync routes (enabled)", () => {
   });
 
   it("rejects an empty patients array with 400 (min 1)", async () => {
-    const app = buildApp({ config: testConfig({ patientSyncEnabled: true }) });
+    const app = buildApp({ config: testConfig({ patientSyncEnabled: true, deviceRecordPushAdvertised: true }) });
     const response = await app.inject({
       method: "POST",
       url: "/v1/sync/patients/push",
@@ -778,7 +778,7 @@ describe("task-item sync routes (disabled by default)", () => {
 
 describe("task-item sync routes (enabled)", () => {
   it("requires operator or higher for POST push (viewer is rejected with 403)", async () => {
-    const app = buildApp({ config: testConfig({ taskItemSyncEnabled: true }) });
+    const app = buildApp({ config: testConfig({ taskItemSyncEnabled: true, deviceRecordPushAdvertised: true }) });
     const response = await app.inject({
       method: "POST",
       url: "/v1/sync/task-items/push",
@@ -790,7 +790,7 @@ describe("task-item sync routes (enabled)", () => {
 
   it("accepts a valid task-item batch as operator", async () => {
     const store = new MemoryCaseStore();
-    const app = buildApp({ config: testConfig({ taskItemSyncEnabled: true }), store });
+    const app = buildApp({ config: testConfig({ taskItemSyncEnabled: true, deviceRecordPushAdvertised: true }), store });
     const response = await app.inject({
       method: "POST",
       url: "/v1/sync/task-items/push",
@@ -808,7 +808,7 @@ describe("task-item sync routes (enabled)", () => {
 
   it("accepts identical task-item content at the current base as unchanged", async () => {
     const store = new MemoryCaseStore();
-    const app = buildApp({ config: testConfig({ taskItemSyncEnabled: true }), store });
+    const app = buildApp({ config: testConfig({ taskItemSyncEnabled: true, deviceRecordPushAdvertised: true }), store });
     const batch = syntheticTaskItemBatch();
 
     await app.inject({ method: "POST", url: "/v1/sync/task-items/push", headers: operatorHeaders, payload: batch });
@@ -834,7 +834,7 @@ describe("task-item sync routes (enabled)", () => {
 
   it("viewer can GET /v1/sync/task-items when enabled", async () => {
     const store = new MemoryCaseStore();
-    const app = buildApp({ config: testConfig({ taskItemSyncEnabled: true }), store });
+    const app = buildApp({ config: testConfig({ taskItemSyncEnabled: true, deviceRecordPushAdvertised: true }), store });
 
     await app.inject({
       method: "POST",
@@ -850,7 +850,7 @@ describe("task-item sync routes (enabled)", () => {
   });
 
   it("rejects a task-item batch with excluded field title with 400", async () => {
-    const app = buildApp({ config: testConfig({ taskItemSyncEnabled: true }) });
+    const app = buildApp({ config: testConfig({ taskItemSyncEnabled: true, deviceRecordPushAdvertised: true }) });
     const envelope = syntheticTaskItemEnvelope();
     (envelope.record as Record<string, unknown>)["title"] = "Sensitive task title";
     const response = await app.inject({
@@ -864,7 +864,7 @@ describe("task-item sync routes (enabled)", () => {
   });
 
   it("rejects an empty taskItems array with 400 (min 1)", async () => {
-    const app = buildApp({ config: testConfig({ taskItemSyncEnabled: true }) });
+    const app = buildApp({ config: testConfig({ taskItemSyncEnabled: true, deviceRecordPushAdvertised: true }) });
     const response = await app.inject({
       method: "POST",
       url: "/v1/sync/task-items/push",
@@ -964,7 +964,7 @@ describe("operational-asset sync routes (disabled by default)", () => {
 
 describe("operational-asset sync routes (enabled)", () => {
   it("requires operator or higher for POST push (viewer is rejected with 403)", async () => {
-    const app = buildApp({ config: testConfig({ operationalAssetSyncEnabled: true }) });
+    const app = buildApp({ config: testConfig({ operationalAssetSyncEnabled: true, deviceRecordPushAdvertised: true }) });
     const response = await app.inject({
       method: "POST",
       url: "/v1/sync/operational-assets/push",
@@ -976,7 +976,7 @@ describe("operational-asset sync routes (enabled)", () => {
 
   it("accepts a valid operational-asset batch as operator", async () => {
     const store = new MemoryCaseStore();
-    const app = buildApp({ config: testConfig({ operationalAssetSyncEnabled: true }), store });
+    const app = buildApp({ config: testConfig({ operationalAssetSyncEnabled: true, deviceRecordPushAdvertised: true }), store });
     const response = await app.inject({
       method: "POST",
       url: "/v1/sync/operational-assets/push",
@@ -989,7 +989,7 @@ describe("operational-asset sync routes (enabled)", () => {
 
   it("idempotent: pushing the same operational-asset batch twice yields the same state", async () => {
     const store = new MemoryCaseStore();
-    const app = buildApp({ config: testConfig({ operationalAssetSyncEnabled: true }), store });
+    const app = buildApp({ config: testConfig({ operationalAssetSyncEnabled: true, deviceRecordPushAdvertised: true }), store });
     const batch = syntheticOperationalAssetBatch();
 
     await app.inject({
@@ -1018,7 +1018,7 @@ describe("operational-asset sync routes (enabled)", () => {
 
   it("viewer can GET /v1/sync/operational-assets when enabled", async () => {
     const store = new MemoryCaseStore();
-    const app = buildApp({ config: testConfig({ operationalAssetSyncEnabled: true }), store });
+    const app = buildApp({ config: testConfig({ operationalAssetSyncEnabled: true, deviceRecordPushAdvertised: true }), store });
 
     await app.inject({
       method: "POST",
@@ -1038,7 +1038,7 @@ describe("operational-asset sync routes (enabled)", () => {
   });
 
   it("rejects an operational-asset batch with excluded field notes with 400", async () => {
-    const app = buildApp({ config: testConfig({ operationalAssetSyncEnabled: true }) });
+    const app = buildApp({ config: testConfig({ operationalAssetSyncEnabled: true, deviceRecordPushAdvertised: true }) });
     const envelope = syntheticOperationalAssetEnvelope();
     (envelope.record as Record<string, unknown>)["notes"] = "Sensitive internal note";
     const response = await app.inject({
@@ -1052,7 +1052,7 @@ describe("operational-asset sync routes (enabled)", () => {
   });
 
   it("rejects an empty operationalAssets array with 400 (min 1)", async () => {
-    const app = buildApp({ config: testConfig({ operationalAssetSyncEnabled: true }) });
+    const app = buildApp({ config: testConfig({ operationalAssetSyncEnabled: true, deviceRecordPushAdvertised: true }) });
     const response = await app.inject({
       method: "POST",
       url: "/v1/sync/operational-assets/push",
@@ -1086,7 +1086,7 @@ describe.each([
     ["unmarked", {}]
   ])("writes a valid %s batch", async (_kind, fields) => {
     const store = new MemoryCaseStore();
-    const app = buildApp({ config: testConfig({ [flag]: true }), store });
+    const app = buildApp({ config: testConfig({ [flag]: true, deviceRecordPushAdvertised: true }), store });
     try {
       const response = await app.inject({
         method: "POST", url: pushUrl, headers: operatorHeaders, payload: { ...makeBatch(), ...fields }
@@ -1107,7 +1107,7 @@ describe.each([
 
   it("rejects an unrecognized marker before writing", async () => {
     const store = new MemoryCaseStore();
-    const app = buildApp({ config: testConfig({ [flag]: true }), store });
+    const app = buildApp({ config: testConfig({ [flag]: true, deviceRecordPushAdvertised: true }), store });
     try {
       const response = await app.inject({
         method: "POST", url: pushUrl, headers: operatorHeaders,
@@ -1124,7 +1124,7 @@ describe.each([
   it("rejects a marked batch before writing when the store lacks the version-checked writer", async () => {
     const store = new MemoryCaseStore();
     Object.defineProperty(store, "applyDeviceRecordPushWrite", { value: undefined });
-    const app = buildApp({ config: testConfig({ [flag]: true }), store });
+    const app = buildApp({ config: testConfig({ [flag]: true, deviceRecordPushAdvertised: true }), store });
     try {
       const listResponse = await app.inject({ method: "GET", url: listUrl, headers: viewerHeaders });
       expect(listResponse.statusCode).toBe(200);
@@ -1270,6 +1270,7 @@ describe("resolution-request routes (enabled) — round-trip and idempotency", (
       headers: viewerHeaders
     });
     expect(getResponse.statusCode).toBe(200);
+    expect(Object.keys(getResponse.json())).toEqual(["resolutionRequests"]);
     const { resolutionRequests } = getResponse.json();
     expect(resolutionRequests).toHaveLength(1);
     expect(resolutionRequests[0].stableId).toBe(stableId);

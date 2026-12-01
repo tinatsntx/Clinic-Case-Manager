@@ -48,7 +48,7 @@ describe.each(cases)("version-checked $path pushes", ({ path, key, prefix, field
     store = new MemoryCaseStore();
     logs = [];
     app = buildApp({
-      config: testConfig({ patientSyncEnabled: true, taskItemSyncEnabled: true, logLevel: "info" }),
+      config: testConfig({ patientSyncEnabled: true, deviceRecordPushAdvertised: true, taskItemSyncEnabled: true, logLevel: "info" }),
       store,
       logStream: { write: (chunk) => logs.push(chunk) }
     });
@@ -169,7 +169,7 @@ describe.each(cases)("version-checked $path pushes", ({ path, key, prefix, field
   });
 
   it("returns writes_paused before validating the body", async () => {
-    const paused = buildApp({ config: testConfig({ patientSyncEnabled: true, taskItemSyncEnabled: true, writesPaused: true }), store });
+    const paused = buildApp({ config: testConfig({ patientSyncEnabled: true, deviceRecordPushAdvertised: true, taskItemSyncEnabled: true, writesPaused: true }), store });
     try {
       const result = await paused.inject({ method: "POST", url: `${url}/push`, headers: phoneA, payload: {} });
       expect(result.statusCode).toBe(503);
@@ -185,7 +185,7 @@ it("redacts projected values and raw store errors in push responses, audit and r
   const store = new MemoryCaseStore();
   const logs: string[] = [];
   const app = buildApp({
-    config: testConfig({ patientSyncEnabled: true, logLevel: "info" }),
+    config: testConfig({ patientSyncEnabled: true, deviceRecordPushAdvertised: true, logLevel: "info" }),
     store,
     logStream: { write: (chunk) => logs.push(chunk) }
   });
@@ -222,7 +222,7 @@ it("reports the version that actually received conflict metadata after a concurr
     );
     return setConflict(...args);
   });
-  const app = buildApp({ config: testConfig({ patientSyncEnabled: true }), store });
+  const app = buildApp({ config: testConfig({ patientSyncEnabled: true, deviceRecordPushAdvertised: true }), store });
   try {
     const result = await app.inject({
       method: "POST", url: "/v1/sync/patients/push", headers: phoneB, payload: { patients: [patient] }

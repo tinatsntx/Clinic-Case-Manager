@@ -61,6 +61,26 @@ With writes open and an admin identity, send `POST /v1/support/failure-drill`. E
 - To resume, unset the flag or set `WRITES_PAUSED=false`, restart every serving instance, and verify readiness and the absence of the pause marker. The accepted values are `true`, `false`, `1`, and `0`, with whitespace and case ignored. An invalid value blocks startup with `writes_pause_invalid`. Both production checks report the pause status and fail if writes are paused or the value is invalid. Verify a fictional write on the isolated rehearsal instance before reopening the clinic workflow.
 - For a restore, follow the [restore sequence](database-backup-restore-drill.md#case-sync-after-restore). Verify the pause on all instances and drain writers before invoking `node dist/admin/rebaselineSyncFeedAfterRestore.js --confirm-writes-paused`. The command is a separate maintenance writer. The explicit confirmation attests to the operational pause and remains required.
 
+## iPhone write containment
+
+Deploy the case archive breaker and iPhone containment together. Start with device-record push advertisement off, the minimum build unset and the account freeze list empty.
+
+| Environment setting | Default | Accepted values |
+| --- | --- | --- |
+| `DEVICE_RECORD_PUSH_ADVERTISED` | Off | `true`, `false`, `1`, or `0`, ignoring case and surrounding whitespace |
+| `IPHONE_MIN_WRITE_BUILD` | Unset | A positive base-10 integer up to `9007199254740991` |
+| `IPHONE_FROZEN_ACTOR_IDS` | Empty | A JSON array of exact, case-sensitive authenticated actor IDs, for example `["synthetic-operator"]` |
+
+Blank settings use their defaults. Invalid settings prevent startup. Apply the same settings to every API instance, restart and drain instances with the old settings before relying on a hold. The startup log records the configured device-push flag, minimum build and frozen actor count. Keep the actor IDs in the environment and share only the count in support evidence.
+
+With advertisement off, the three device lists omit the marker and the matching push routes return HTTP 404 with `error` set to `not_found`. Build 677 treats this as a disabled route and clears the provisional unsent attempt. A 503 on a device push can leave the submitted revision fenced until a full pull reconciles it.
+
+For active routes, HTTP 503 with `error` set to `client_build_unsupported` means the request lacked a valid build at or above the floor. Builds 656–677 send no build header. Set or raise the floor after the integration owner verifies the replacement build and tells Tina. A 503 on case push preserves the queued changes and advances retry/backoff. A dashboard PUT refusal can report the sync as failed after its case sync succeeded. Review projection and command acknowledgement failures are swallowed on 677.
+
+HTTP 503 with `error` set to `account_writes_frozen` means the authenticated actor is frozen, or that at least one account is frozen and the request is a legacy phone-session upload. A session code authenticates an upload but does not identify the uploader. Held uploads leave the session usable until its normal expiry. Verify the hold and resume with a fictional session on isolated staging. Reads, pulls and web desk writes remain available under the iPhone-specific controls.
+
+Before a backend database restore, freeze the affected phone write accounts. Keep them frozen until the epoch-capable backend is serving and the phone has re-baselined. For a faulty guarded phone build, freeze the account and ship a fixed build forward. Keep device-record advertisement off until the Release C gate. The separate `WRITES_PAUSED` switch still governs emergency API-wide maintenance.
+
 ## Downtime procedure
 
 **pending Tina D10** — document how staff record and hand off cases during downtime, who owns the records, and how staff reconcile them when writes reopen.

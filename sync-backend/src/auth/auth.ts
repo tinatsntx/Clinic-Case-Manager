@@ -4,6 +4,7 @@ import type { AppConfig } from "../config";
 import { defaultDevelopmentActorId, type StaffLinkStore, type StaffLoginScope } from "../db/staffLinks";
 import { failureMetadata } from "../observability/failureCodes";
 import { roleRank, roles, type Actor, type Role } from "../types";
+import { opaqueActorId } from "./actorId";
 import {
   caseProofSyntheticTesterEmailSha256,
   caseProofSyntheticTesterSubjectSha256,
@@ -125,14 +126,6 @@ function displayNameClaim(value: unknown): string | undefined {
   if (typeof value !== "string" || /\p{Cc}/u.test(value)) return undefined;
   const name = stringClaim(value);
   return name && name.length <= 120 ? name : undefined;
-}
-
-const MAX_ACTOR_ID_LENGTH = 160;
-
-export function opaqueActorId(value: unknown): string | null {
-  if (typeof value !== "string" || !value || value.length > MAX_ACTOR_ID_LENGTH) return null;
-  if (value.trim() !== value || /[\u0000-\u001f\u007f]/u.test(value)) return null;
-  return value;
 }
 
 function mfaMatches(value: unknown, requiredValue: string): boolean {
@@ -297,24 +290,24 @@ export class StaffLinkAuthFailure extends Error {
   }
 }
 
-async function authenticateWithStaffLink(request: FastifyRequest, config: AppConfig): Promise<AuthResult> {
-  const result = await authenticateDetailed(request, config);
+async function checkStaffLink(request: FastifyRequest, config: AppConfig, actor: Actor): Promise<void> {
   const store = request.server.staffLinkStore;
-  if (!result.actor || !store) return result;
+  if (!store) return;
 
   let link;
   try {
-    link = await store.findStaffLink(staffLoginScope(result.actor, config), result.actor.id);
+    link = await store.findStaffLink(staffLoginScope(actor, config), actor.id);
   } catch {
     throw new StaffLinkAuthFailure("database_unavailable");
   }
   if (link?.active === false) throw new StaffLinkAuthFailure("staff_link_inactive");
   request.staffDoctorContactId = link?.doctorContactId ?? undefined;
-  return result;
 }
 
 export async function authenticate(request: FastifyRequest, config: AppConfig): Promise<Actor | null> {
-  return (await authenticateWithStaffLink(request, config)).actor;
+  const { actor } = await authenticateDetailed(request, config);
+  if (actor) await checkStaffLink(request, config, actor);
+  return actor;
 }
 
 function rejectAuthentication(request: FastifyRequest, reply: FastifyReply, config: AppConfig, reason?: AuthResult["reason"]) {
@@ -330,24 +323,27 @@ function rejectAuthentication(request: FastifyRequest, reply: FastifyReply, conf
   return reply.code(401).send(responseBody);
 }
 
-function requireStaffRole(config: AppConfig, allows: (role: Role) => boolean) {
+type ActorAdmission = (actor: Actor, reply: FastifyReply) => boolean;
+
+function requireStaffRole(config: AppConfig, allows: (role: Role) => boolean, admit?: ActorAdmission) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
-    let result: AuthResult;
+    const { actor, reason } = await authenticateDetailed(request, config);
+    if (!actor) return rejectAuthentication(request, reply, config, reason);
+    const roleAllowed = allows(actor.role);
+    if (admit && roleAllowed && !admit(actor, reply)) return;
     try {
-      result = await authenticateWithStaffLink(request, config);
+      await checkStaffLink(request, config, actor);
     } catch (error) {
       if (error instanceof StaffLinkAuthFailure) return error.send(request, reply);
       throw error;
     }
-    const { actor, reason } = result;
-    if (!actor) return rejectAuthentication(request, reply, config, reason);
-    if (!allows(actor.role)) return reply.code(403).send({ error: "insufficient_role" });
+    if (!roleAllowed) return reply.code(403).send({ error: "insufficient_role" });
     request.actor = actor;
   };
 }
 
-export function requireRole(config: AppConfig, minimumRole: Role) {
-  return requireStaffRole(config, (role) => roleRank[role] >= roleRank[minimumRole]);
+export function requireRole(config: AppConfig, minimumRole: Role, admit?: ActorAdmission) {
+  return requireStaffRole(config, (role) => roleRank[role] >= roleRank[minimumRole], admit);
 }
 
 export function requireAnyRole(config: AppConfig, allowedRoles: readonly Role[]) {

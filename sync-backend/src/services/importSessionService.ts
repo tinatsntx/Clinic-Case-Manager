@@ -115,7 +115,8 @@ export class IPhoneImportSessionService {
     private readonly store: CaseStore,
     private readonly importService: IPhoneBackupImportService,
     private readonly ttlMinutes: number,
-    private readonly codeBytes: number
+    private readonly codeBytes: number,
+    private readonly frozenActorIds: ReadonlySet<string>
   ) {}
 
   async create(actor: Actor): Promise<CreateIPhoneImportSessionResult> {
@@ -231,6 +232,9 @@ export class IPhoneImportSessionService {
     const session = await this.requireSession(id);
     if (!safeHashEquals(session.codeHash, code)) {
       throw new ImportSessionError("invalid_import_session", "Import session could not be verified.", 401);
+    }
+    if (this.frozenActorIds.has(session.createdByActorId)) {
+      throw new ImportSessionError("account_writes_frozen", "iPhone writes are frozen for this account.", 503);
     }
     if (!isOpenStatus(session.status)) {
       throw new ImportSessionError("session_not_available", "Import session is not available.", 409);

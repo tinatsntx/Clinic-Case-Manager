@@ -1,3 +1,4 @@
+import { opaqueActorId } from "./auth/actorId";
 import { OperationalFailure } from "./observability/failureCodes";
 import { roles, type Role } from "./types";
 
@@ -36,6 +37,27 @@ function archiveSetting(value: string | undefined, fallback: number, min: number
   return parsed;
 }
 
+export function parseIPhoneBuild(value: unknown): number | undefined {
+  if (typeof value !== "string" || !/^\d+$/u.test(value)) return undefined;
+  const build = Number(value);
+  return Number.isSafeInteger(build) && build > 0 ? build : undefined;
+}
+
+function frozenActorIds(value: string | undefined): ReadonlySet<string> {
+  if (!value?.trim()) return new Set();
+  const invalid = "IPHONE_FROZEN_ACTOR_IDS must be a JSON array of valid actor IDs.";
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    throw new Error(invalid);
+  }
+  if (!Array.isArray(parsed) || parsed.some((id) => opaqueActorId(id) === null)) {
+    throw new Error(invalid);
+  }
+  return new Set<string>(parsed);
+}
+
 export interface AppConfig {
   bulkArchivePolicy: BulkArchivePolicy;
   nodeEnv: string;
@@ -61,6 +83,9 @@ export interface AppConfig {
   logLevel: string;
   supportFailureDrillEnabled: boolean;
   writesPaused: boolean;
+  deviceRecordPushAdvertised: boolean;
+  iphoneMinWriteBuild?: number;
+  iphoneFrozenActorIds: ReadonlySet<string>;
   requestBodyLimitBytes: number;
   rateLimitMax: number;
   rateLimitWindow: string;
@@ -574,6 +599,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new OperationalFailure("writes_pause_invalid");
   }
   const writesPaused = writePauseFlag === "true" || writePauseFlag === "1";
+  const devicePushFlag = env.DEVICE_RECORD_PUSH_ADVERTISED?.trim().toLowerCase() || "false";
+  if (!["true", "false", "1", "0"].includes(devicePushFlag)) {
+    throw new Error("DEVICE_RECORD_PUSH_ADVERTISED must be true, false, 1 or 0.");
+  }
+  const deviceRecordPushAdvertised = devicePushFlag === "true" || devicePushFlag === "1";
+  const minBuildSetting = env.IPHONE_MIN_WRITE_BUILD?.trim();
+  const iphoneMinWriteBuild = parseIPhoneBuild(minBuildSetting);
+  if (minBuildSetting && iphoneMinWriteBuild === undefined) {
+    throw new Error("IPHONE_MIN_WRITE_BUILD must be a positive safe integer.");
+  }
+  const iphoneFrozenActorIds = frozenActorIds(env.IPHONE_FROZEN_ACTOR_IDS);
   const runMigrationsOnStart = boolEnv(env.RUN_MIGRATIONS_ON_START, false);
   const seedSyntheticData = boolEnv(env.SEED_SYNTHETIC_DATA, false);
   const syntheticOidcIdpEnabled = boolEnv(env.SYNTHETIC_OIDC_IDP_ENABLED, false);
@@ -1248,6 +1284,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     corsOrigin,
     supportFailureDrillEnabled,
     writesPaused,
+    deviceRecordPushAdvertised,
+    iphoneMinWriteBuild,
+    iphoneFrozenActorIds,
     logLevel: env.LOG_LEVEL || (nodeEnv === "production" ? "info" : "warn"),
     requestBodyLimitBytes: intEnv(env.REQUEST_BODY_LIMIT_BYTES, 1_048_576),
     rateLimitMax: intEnv(env.RATE_LIMIT_MAX, 300),
@@ -1339,6 +1378,8 @@ export function testConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     logLevel: "silent",
     supportFailureDrillEnabled: false,
     writesPaused: false,
+    deviceRecordPushAdvertised: false,
+    iphoneFrozenActorIds: new Set(),
     requestBodyLimitBytes: 1_048_576,
     rateLimitMax: 10_000,
     rateLimitWindow: "1 minute",

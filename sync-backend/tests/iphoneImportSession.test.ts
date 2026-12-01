@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app";
 import { testConfig } from "../src/config";
 import { MemoryCaseStore } from "../src/db/memoryStore";
+import { IPhoneImportSessionService } from "../src/services/importSessionService";
 import { IPhoneBackupImportService } from "../src/services/iphoneBackupImportService";
 
 const adminHeaders = {
@@ -299,5 +300,87 @@ describe("iPhone backup import sessions", () => {
 
     commitSpy.mockRestore();
     await app.close();
+  });
+});
+
+describe("legacy phone import containment", () => {
+  const uploader = "synthetic-uploader-not-session-owner";
+  const uploadPaths = ["dry-run-upload", "commit-upload"] as const;
+
+  it.each(uploadPaths)("checks the build before reading or changing the session on %s", async (path) => {
+    const store = new MemoryCaseStore();
+    const app = appWithStore(store, { iphoneMinWriteBuild: 700 });
+    try {
+      const { session, uploadCode } = await createSession(app);
+      const get = vi.spyOn(store, "getImportSession");
+      const update = vi.spyOn(store, "updateImportSession");
+      const url = `/v1/imports/iphone-backup/sessions/${session.id}/${path}`;
+      const send = (headers: Record<string, string>) => app.inject({
+        method: "POST", url, headers: { "x-import-session-code": uploadCode, ...headers }, payload: backupPayload()
+      });
+      for (const build of [undefined, "699"]) {
+        const response = await send(build ? { "x-ccm-client-build": build } : {});
+        expect(response.statusCode).toBe(503);
+        expect(response.json()).toEqual({ error: "client_build_unsupported" });
+      }
+      expect(get).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+
+      expect((await send({ "x-ccm-client-build": "700" })).statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("holds a different account's session before store access while the uploader is frozen", async () => {
+    const store = new MemoryCaseStore();
+    const heldApp = appWithStore(store, { iphoneFrozenActorIds: new Set([uploader]) });
+    const resumedApp = appWithStore(store);
+    try {
+      // The web creator is allowed. The phone uploader is known to this fixture
+      // but presents only the session code, as installed phones do.
+      const { session, uploadCode } = await createSession(heldApp);
+      const original = await store.getImportSession(session.id);
+      expect(original?.createdByActorId).toBe(adminHeaders["x-dev-user"]);
+      expect(original?.createdByActorId).not.toBe(uploader);
+      const get = vi.spyOn(store, "getImportSession");
+      const update = vi.spyOn(store, "updateImportSession");
+      const upload = (app: typeof heldApp, path: (typeof uploadPaths)[number]) => app.inject({
+        method: "POST", url: `/v1/imports/iphone-backup/sessions/${session.id}/${path}`,
+        headers: { "x-import-session-code": uploadCode }, payload: backupPayload()
+      });
+
+      for (const path of uploadPaths) {
+        const held = await upload(heldApp, path);
+        expect(held.statusCode).toBe(503);
+        expect(held.json()).toEqual({ error: "account_writes_frozen" });
+      }
+      expect(get).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+      expect(await store.getImportSession(session.id)).toEqual(original);
+
+      for (const path of uploadPaths) {
+        expect((await upload(resumedApp, path)).statusCode).toBe(200);
+      }
+      expect((await store.getImportSession(session.id))?.status).toBe("committed");
+    } finally {
+      await heldApp.close();
+      await resumedApp.close();
+    }
+  });
+
+  it("independently refuses a frozen session owner before dry-run or commit can change the session", async () => {
+    const store = new MemoryCaseStore();
+    const importer = new IPhoneBackupImportService(store, 5_242_880);
+    const sessions = new IPhoneImportSessionService(store, importer, 10, 16, new Set([adminHeaders["x-dev-user"]]));
+    const { id, uploadCode } = await sessions.create({ id: adminHeaders["x-dev-user"], role: "admin" });
+    const update = vi.spyOn(store, "updateImportSession");
+    const dryRun = vi.spyOn(importer, "dryRun");
+    await expect(sessions.dryRunUpload(id, uploadCode, backupPayload())).rejects
+      .toMatchObject({ code: "account_writes_frozen", statusCode: 503 });
+    await expect(sessions.commitUpload(id, uploadCode, backupPayload())).rejects
+      .toMatchObject({ code: "account_writes_frozen", statusCode: 503 });
+    expect(update).not.toHaveBeenCalled();
+    expect(dryRun).not.toHaveBeenCalled();
   });
 });

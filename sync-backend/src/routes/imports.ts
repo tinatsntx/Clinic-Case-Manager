@@ -8,6 +8,7 @@ import {
   type IPhoneBackupImportUploadFile
 } from "../services/iphoneBackupImportService";
 import { ImportSessionError, IPhoneImportSessionService } from "../services/importSessionService";
+import { checkIPhoneBuild } from "./iphoneWriteContainment";
 
 function disabled(reply: FastifyReply) {
   return reply.code(404).send({ error: "not_found" });
@@ -212,9 +213,18 @@ export function registerImportRoutes(
     return Array.isArray(value) ? value[0] : value;
   }
 
-  app.post("/v1/imports/iphone-backup/sessions/:id/dry-run-upload", async (request, reply) => {
-    const disabledResponse = sessionsDisabled(reply);
-    if (disabledResponse) return disabledResponse;
+  const phoneUploadOptions = {
+    onRequest: async (request: FastifyRequest, reply: FastifyReply) => {
+      if (sessionsDisabled(reply)) return;
+      if (checkIPhoneBuild(config, request, reply)) return;
+      // A session code authenticates the upload but cannot identify its uploader.
+      if (config.iphoneFrozenActorIds.size > 0) {
+        return reply.code(503).send({ error: "account_writes_frozen" });
+      }
+    }
+  };
+
+  app.post("/v1/imports/iphone-backup/sessions/:id/dry-run-upload", phoneUploadOptions, async (request, reply) => {
     try {
       const { id } = idParamsSchema.parse(request.params);
       const files = await uploadedFiles(request, config.iphoneBackupImportMaxBytes);
@@ -224,9 +234,7 @@ export function registerImportRoutes(
     }
   });
 
-  app.post("/v1/imports/iphone-backup/sessions/:id/commit-upload", async (request, reply) => {
-    const disabledResponse = sessionsDisabled(reply);
-    if (disabledResponse) return disabledResponse;
+  app.post("/v1/imports/iphone-backup/sessions/:id/commit-upload", phoneUploadOptions, async (request, reply) => {
     try {
       const { id } = idParamsSchema.parse(request.params);
       const files = await uploadedFiles(request, config.iphoneBackupImportMaxBytes);

@@ -26,6 +26,11 @@ async function main() {
   }
 
   const app = buildApp({ config });
+  app.log.info({
+    deviceRecordPushAdvertised: config.deviceRecordPushAdvertised,
+    iphoneMinWriteBuild: config.iphoneMinWriteBuild ?? null,
+    iphoneFrozenActorCount: config.iphoneFrozenActorIds.size
+  }, "iPhone write containment settings loaded");
   installShutdownHandlers(app);
   await app.listen({ port: config.port, host: "0.0.0.0" });
 

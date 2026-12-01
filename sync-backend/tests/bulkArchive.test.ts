@@ -89,7 +89,7 @@ describe("iPhone bulk archive hold", () => {
   ] as const)("guards %s pushes using the shared actor window and preserves unmarked edits", async (path, key, fixture) => {
     const { cases, store, push } = setup(6);
     await push(cases.slice(0, 5));
-    const app = buildApp({ config: testConfig({ patientSyncEnabled: true, taskItemSyncEnabled: true, operationalAssetSyncEnabled: true }), store });
+    const app = buildApp({ config: testConfig({ patientSyncEnabled: true, taskItemSyncEnabled: true, operationalAssetSyncEnabled: true, deviceRecordPushAdvertised: true }), store });
     try {
       const id = randomUUID();
       const regular = { ...fixture, record: { ...fixture.record, id }, sync: { ...fixture.sync, stableId: id, deletedAt: null } };

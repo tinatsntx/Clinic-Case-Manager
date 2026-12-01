@@ -199,7 +199,7 @@ describe("doctor contact authority", () => {
     const disabled = setup({ [flag]: false, writesPaused: true });
     expect((await disabled.request({ method: "POST", url, headers: operator, payload: { [key]: [original] } })).statusCode).toBe(404);
     await app!.close();
-    const { request, store } = setup();
+    const { request, store } = setup({ deviceRecordPushAdvertised: true });
     const push = (...envelopes: unknown[]) => request({ method: "POST", url, headers: operator, payload: { [key]: envelopes } });
     const stableId = original.sync.stableId;
     const withBase = (baseSyncVersion: number) => ({ ...original, sync: { ...original.sync, baseSyncVersion } });

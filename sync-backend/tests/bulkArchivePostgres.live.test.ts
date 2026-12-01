@@ -281,7 +281,7 @@ describe.skipIf(!databaseUrl)("PostgreSQL archive admission and administrative r
       return item;
     });
     const ordinary = { ...deviceRecords.patient, sync: { ...deviceRecords.patient.sync, deletedAt: null } };
-    const app = buildApp({ config: testConfig({ databaseUrl: target, patientSyncEnabled: true }) });
+    const app = buildApp({ config: testConfig({ databaseUrl: target, patientSyncEnabled: true, deviceRecordPushAdvertised: true }) });
     const post = (patients: unknown[]) => app.inject({ method: "POST", url: "/v1/sync/patients/push",
       headers: { "x-dev-user": admin.id, "x-dev-role": "admin" }, payload: { patients } });
     const batch = [ordinary, markers[0]];

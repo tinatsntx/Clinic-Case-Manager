@@ -13,6 +13,7 @@ import {
 import { cdlLateRequestMailSubject, doctorReportMailSubject, mailtoHref } from "../domain/reportMailto";
 import { doctorIdentityKey } from "../domain/doctorIdentity";
 import type { CDLCaseSyncEnvelope, DoctorContactEnvelope } from "../types";
+import { clinicDayKey } from "../domain/clinicTime";
 import { formatDisplayDate } from "../utils/dateFormat";
 
 interface DoctorReport {
@@ -134,7 +135,7 @@ function followUpHoldText(item: CDLCaseSyncEnvelope, reportDate: string): string
   const eligibleDate = nextCdlFollowUpEligibleDate(item);
   if (!eligibleDate) return null;
   const label = isCdlFollowUpOnHold(item, endOfLocalDay(reportDate)) ? "follow-up held until" : "ready to recheck since";
-  return `${label} ${formatDate(eligibleDate.toISOString())}`;
+  return `${label} ${formatDate(toDateInputValue(eligibleDate))}`;
 }
 
 function caseLine(item: CDLCaseSyncEnvelope, reportDate?: string): string {
@@ -145,7 +146,7 @@ function caseLine(item: CDLCaseSyncEnvelope, reportDate?: string): string {
     item.record.caseType,
     product,
     caseNumber,
-    `due ${formatDate(item.record.requestedReturnDate)}`,
+    `due ${formatDate(clinicDayKey(item.record.requestedReturnDate))}`,
     `status ${statusDisplayLabel(item.record.status)}`
   ];
   if (reportDate) {
@@ -169,11 +170,11 @@ function cdlRequestLine(item: CDLCaseSyncEnvelope, reportDate: string): string {
     item.record.caseType,
     caseNumber,
     `sent ${formatDate(item.record.sentToCdlAt)}`,
-    `due ${formatDate(item.record.requestedReturnDate)}`
+    `due ${formatDate(clinicDayKey(item.record.requestedReturnDate))}`
   ];
   const eligibleDate = nextCdlFollowUpEligibleDate(item);
   if (eligibleDate && !isCdlFollowUpOnHold(item, endOfLocalDay(reportDate))) {
-    parts.push(`ready to recheck since ${formatDate(eligibleDate.toISOString())}`);
+    parts.push(`ready to recheck since ${formatDate(toDateInputValue(eligibleDate))}`);
   }
   const priorResponse = compactText(item.record.cdlFollowUpResponseSummary);
   if (priorResponse) {

@@ -5,6 +5,7 @@ import { StatusPill } from "../components/StatusPill";
 import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import { fieldLabel, sourceLabel } from "../domain/caseActivityLabels";
 import type { AuditEvent, CDLCaseSyncEnvelope, ConflictResponse } from "../types";
+import { clinicDayKey } from "../domain/clinicTime";
 import { formatDisplayDate } from "../utils/dateFormat";
 import { FailureMessage, SupportReference, type SupportDetails, type StaffFailure } from "../components/SupportReference";
 import type { ArchivedCasesLoadStatus } from "../hooks/useArchivedCases";
@@ -215,7 +216,7 @@ export function ArchivedCaseDetailPage({
           <Field label="Status" value={statusDisplayLabel(item.record.status)} />
           <Field label="Doctor case ID" value={item.record.doctorCaseId} />
           <Field label="Case date" value={formatDate(item.record.caseDate)} />
-          <Field label="Requested return" value={formatDate(item.record.requestedReturnDate)} />
+          <Field label="Requested return" value={formatDate(clinicDayKey(item.record.requestedReturnDate))} />
         </div>
       </section>
 

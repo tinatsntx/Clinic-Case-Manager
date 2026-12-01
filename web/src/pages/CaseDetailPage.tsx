@@ -15,6 +15,7 @@ import { isResolvedOverdueCase, type CurrentOverdueResolution } from "../domain/
 import { requestedReturnFeasibility, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { AuditEvent, CaseProofPacketReadiness, CDLCaseSyncEnvelope } from "../types";
 import type { QueuedUpdateStatus } from "../offline/caseOutbox";
+import { clinicDayKey } from "../domain/clinicTime";
 import { formatDisplayDate } from "../utils/dateFormat";
 import { FailureMessage, type StaffFailure } from "../components/SupportReference";
 
@@ -24,6 +25,8 @@ function formatDate(value: string | null): string {
     dateTime: { dateStyle: "medium", timeStyle: "short" }
   });
 }
+
+const calculatedDayFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 function compactDate(value: string | null): string {
   return formatDisplayDate(value, {
@@ -245,12 +248,12 @@ export function CaseDetailPage({
     ? followUpOnHold
       ? {
           value: "Follow-up hold",
-          note: `Recheck CDL on ${formatDate(followUpEligibleDate.toISOString())}`,
+          note: `Recheck CDL on ${calculatedDayFormat.format(followUpEligibleDate)}`,
           tone: "warn" as const
         }
       : {
           value: "Ready to recheck",
-          note: `Follow-up reopened ${formatDate(followUpEligibleDate.toISOString())}`,
+          note: `Follow-up reopened ${calculatedDayFormat.format(followUpEligibleDate)}`,
           tone: "danger" as const
         }
     : null;
@@ -293,8 +296,8 @@ export function CaseDetailPage({
             tone: "good" as const
           };
   const timelineSteps: Array<{ label: string; value: string | null; state: "done" | "current" | "missing" }> = [
-    { label: "Ship date", value: item.record.shipDate, state: item.record.shipDate ? "done" : "missing" },
-    { label: "Estimated arrival at CDL", value: item.record.estimatedArrivalAtCdl, state: item.record.estimatedArrivalAtCdl ? "done" : "missing" },
+    { label: "Ship date", value: clinicDayKey(item.record.shipDate), state: item.record.shipDate ? "done" : "missing" },
+    { label: "Estimated arrival at CDL", value: clinicDayKey(item.record.estimatedArrivalAtCdl), state: item.record.estimatedArrivalAtCdl ? "done" : "missing" },
     {
       label: "Sent to CDL",
       value: item.record.sentToCdlAt,
@@ -302,7 +305,7 @@ export function CaseDetailPage({
     },
     {
       label: "Requested return",
-      value: item.record.requestedReturnDate,
+      value: clinicDayKey(item.record.requestedReturnDate),
       state: item.record.receivedFromCdlAt ? "done" : item.record.requestedReturnDate ? "current" : "missing"
     },
     {
@@ -362,14 +365,14 @@ export function CaseDetailPage({
         />
         <HeroStat
           label="Requested return"
-          value={formatDate(item.record.requestedReturnDate)}
+          value={formatDate(clinicDayKey(item.record.requestedReturnDate))}
           note={
             overdueByRule
               ? currentOverdue.mode === "iphone_exact"
                 ? "Overdue in the latest iPhone case list"
                 : "Overdue by adaptive web estimate"
               : returnFeasibility && !returnFeasibility.feasible
-                ? `Earliest expected ${formatDate(returnFeasibility.earliestFeasibleDate.toISOString())}`
+                ? `Earliest expected ${calculatedDayFormat.format(returnFeasibility.earliestFeasibleDate)}`
                 : "Target delivery date"
           }
           icon={<CalendarClock size={18} />}
@@ -420,7 +423,7 @@ export function CaseDetailPage({
           ))}
         </div>
         <div className="timeline-band">
-          <Field label="Next walkover" value={formatDate(item.record.nextWalkoverDate)} />
+          <Field label="Next walkover" value={formatDate(clinicDayKey(item.record.nextWalkoverDate))} />
           <Field label="Created" value={formatDate(item.sync.createdAt)} />
           <Field label="Updated" value={formatDate(item.sync.updatedAt)} />
         </div>

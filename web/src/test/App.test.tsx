@@ -5700,6 +5700,116 @@ describe("Clinic Case Manager web app", () => {
     expect(screen.getByText("No sync activity recorded yet.")).toBeInTheDocument();
   });
 
+  describe("clinic dates in the case edit PUT", () => {
+    const dates = {
+      caseDate: "2026-12-04T01:30:42.123Z",
+      shipDate: "2026-12-04T05:30Z",
+      estimatedArrivalAtCdl: "2026-12-05T23:59:59.000Z",
+      requestedReturnDate: "2026-12-10",
+      nextWalkoverDate: "2026-12-11T14:00:00.750Z",
+      sentToCdlAt: "2026-12-04T01:30:42.123Z",
+      receivedFromCdlAt: "2026-12-08T10:00:57.099Z",
+      completedAt: "2026-12-08T11:15:00Z",
+      cdlLastStatusRequestSentAt: "2026-12-07T10:00:00.111Z",
+      cdlPromisedReturnDate: "2026-12-08T18:00:18.987Z",
+      cdlFollowUpAfterDate: "2026-12-07T16:00:00Z",
+      cdlFollowUpRecordedAt: null
+    };
+
+    async function openEdit(overrides: Partial<CDLCaseSyncEnvelope["record"]> = {}) {
+      const existing = withCaseUpdate(cases[0], { ...dates, ...overrides });
+      const path = "/v1/cdl-cases/" + existing.record.id;
+      const putBodies: CDLCaseSyncEnvelope[] = [];
+      vi.stubGlobal("fetch", vi.fn(async (input: string, init: RequestInit) => {
+        if (new URL(input).pathname !== path || init.method !== "PUT") {
+          throw new Error("Unexpected request in synthetic case date test");
+        }
+        const body = JSON.parse(String(init.body)) as CDLCaseSyncEnvelope;
+        putBodies.push(body);
+        return Response.json({ ...body, sync: { ...body.sync, syncVersion: existing.sync.syncVersion + 1 } });
+      }));
+      const client = createApiClient({
+        baseUrl: "http://localhost:8788", getSession: () => operatorSession, devAuthEnabled: true, authMode: "token"
+      });
+      window.history.replaceState({}, "", "/cases/" + existing.record.id + "/edit");
+      render(<App apiClient={makeApi({
+        listCases: vi.fn().mockResolvedValue([existing]),
+        getCase: vi.fn().mockResolvedValue(existing),
+        updateCase: client.updateCase
+      })} initialSession={operatorSession} />);
+      await screen.findByRole("heading", { name: "Edit CDL Case" });
+      await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeEnabled());
+
+      return {
+        putBodies,
+        async save() {
+          fireEvent.click(screen.getByRole("button", { name: "Save" }));
+          await waitFor(() => expect(putBodies).toHaveLength(1));
+          return putBodies[0].record;
+        }
+      };
+    }
+
+    function changeDate(label: string, value: string) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+      expect(screen.getByLabelText(label)).toHaveValue(value);
+    }
+
+    it("keeps every date byte-identical in a shade-only edit, including a legacy bare due date", async () => {
+      const edit = await openEdit();
+      expect(screen.getByLabelText("Requested return")).toHaveValue("2026-12-10");
+      expect(screen.getByLabelText("Sent to CDL")).toHaveValue("2026-12-03T19:30");
+      fireEvent.change(screen.getByLabelText("Shade"), { target: { value: "B2" } });
+      expect(await edit.save()).toMatchObject({ ...dates, shade: "B2" });
+    });
+
+    it("restores both date classes and preserves the second occurrence of a fall-overlap instant", async () => {
+      const original = {
+        cdlPromisedReturnDate: "2026-11-01T07:30:42.123Z",
+        cdlFollowUpRecordedAt: "2026-10-30T18:00:00.125Z"
+      };
+      const edit = await openEdit(original);
+      expect(screen.getByLabelText("CDL promised return")).toHaveValue("2026-11-01T01:30");
+      changeDate("CDL promised return", "2026-11-01T01:45");
+      changeDate("CDL promised return", "2026-11-01T01:30");
+      changeDate("Ship date", "2026-12-05");
+      changeDate("Ship date", "2026-12-03");
+      changeDate("Requested return", "2026-12-12");
+      changeDate("Requested return", "2026-12-10");
+      expect(await edit.save()).toMatchObject({ ...dates, ...original });
+    });
+
+    it("shows the clinic day near midnight and sends noon of the chosen clinic day", async () => {
+      const edit = await openEdit();
+      expect(screen.getByLabelText("Ship date")).toHaveValue("2026-12-03");
+      changeDate("Ship date", "2026-12-05");
+      expect(await edit.save()).toMatchObject({ ...dates, shipDate: "2026-12-05T18:00:00.000Z" });
+    });
+
+    it.each([
+      ["spring", "2026-03-08", "2026-03-08T17:00:00.000Z", "2026-03-08T07:30:00.000Z"],
+      ["fall", "2026-11-01", "2026-11-01T18:00:00.000Z", "2026-11-01T06:30:00.000Z"]
+    ])("uses the correct clinic offsets across the %s DST transition", async (_season, day, noon, instant) => {
+      const edit = await openEdit();
+      changeDate("Requested return", day);
+      changeDate("Sent to CDL", `${day}T01:30`);
+      expect(await edit.save()).toMatchObject({ ...dates, requestedReturnDate: noon, sentToCdlAt: instant });
+    });
+
+    it("blocks saving a time in the spring gap until corrected", async () => {
+      const edit = await openEdit();
+      changeDate("Sent to CDL", "2026-03-08T02:30");
+      expect(screen.getByText(/This time does not occur in Chicago/)).toBeInTheDocument();
+      const saveButton = screen.getByRole("button", { name: "Save" });
+      expect(saveButton).toBeDisabled();
+      fireEvent.click(saveButton);
+      expect(edit.putBodies).toHaveLength(0);
+
+      changeDate("Sent to CDL", "2026-03-08T03:30");
+      expect(await edit.save()).toMatchObject({ ...dates, sentToCdlAt: "2026-03-08T08:30:00.000Z" });
+    });
+  });
+
   it("edits expanded operational sync fields", async () => {
     const user = userEvent.setup();
     const updateCase = vi.fn().mockImplementation((_id: string, payload: CDLCaseSyncEnvelope) =>
@@ -5717,11 +5827,11 @@ describe("Clinic Case Manager web app", () => {
     await user.clear(screen.getByLabelText("Delivery mode"));
     await user.type(screen.getByLabelText("Delivery mode"), "courier");
     await user.clear(screen.getByLabelText("Ship date"));
-    await user.type(screen.getByLabelText("Ship date"), "2026-05-23T09:30");
+    await user.type(screen.getByLabelText("Ship date"), "2026-05-23");
     await user.clear(screen.getByLabelText("Estimated arrival at CDL"));
-    await user.type(screen.getByLabelText("Estimated arrival at CDL"), "2026-05-24T11:00");
+    await user.type(screen.getByLabelText("Estimated arrival at CDL"), "2026-05-24");
     await user.clear(screen.getByLabelText("Next walkover"));
-    await user.type(screen.getByLabelText("Next walkover"), "2026-05-25T08:15");
+    await user.type(screen.getByLabelText("Next walkover"), "2026-05-25");
     await user.clear(screen.getByLabelText("Last CDL status request"));
     await user.type(screen.getByLabelText("Last CDL status request"), "2026-05-26T09:00");
     await user.type(screen.getByLabelText("CDL response summary"), "CDL says remake is in progress.");
@@ -5733,13 +5843,13 @@ describe("Clinic Case Manager web app", () => {
     const payload = updateCase.mock.calls[0][1] as CDLCaseSyncEnvelope;
     expect(payload.record.digitalCase).toBe(true);
     expect(payload.record.deliveryMode).toBe("courier");
-    expect(payload.record.shipDate).toBe(new Date("2026-05-23T09:30").toISOString());
-    expect(payload.record.estimatedArrivalAtCdl).toBe(new Date("2026-05-24T11:00").toISOString());
-    expect(payload.record.nextWalkoverDate).toBe(new Date("2026-05-25T08:15").toISOString());
-    expect(payload.record.cdlLastStatusRequestSentAt).toBe(new Date("2026-05-26T09:00").toISOString());
+    expect(payload.record.shipDate).toBe("2026-05-23T17:00:00.000Z");
+    expect(payload.record.estimatedArrivalAtCdl).toBe("2026-05-24T17:00:00.000Z");
+    expect(payload.record.nextWalkoverDate).toBe("2026-05-25T17:00:00.000Z");
+    expect(payload.record.cdlLastStatusRequestSentAt).toBe("2026-05-26T14:00:00.000Z");
     expect(payload.record.cdlFollowUpResponseSummary).toBe("CDL says remake is in progress.");
-    expect(payload.record.cdlPromisedReturnDate).toBe(new Date("2026-05-30T15:00").toISOString());
-    expect(payload.record.cdlFollowUpAfterDate).toBe(new Date("2026-06-01T08:00").toISOString());
+    expect(payload.record.cdlPromisedReturnDate).toBe("2026-05-30T20:00:00.000Z");
+    expect(payload.record.cdlFollowUpAfterDate).toBe("2026-06-01T13:00:00.000Z");
     expect(payload.record.cdlFollowUpRecordedAt).toEqual(expect.any(String));
   });
 

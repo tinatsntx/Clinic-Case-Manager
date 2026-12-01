@@ -4,6 +4,7 @@ import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
 import { useAuth } from "../auth/AuthContext";
 import { CaseSlipPhotoAid, EXTRACTABLE_FIELDS } from "../components/CaseSlipPhotoAid";
 import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
+import { clinicDateTimeInput, clinicDayKey, instantForClinicDay, instantFromClinicDateTime } from "../domain/clinicTime";
 import { requestedReturnFeasibility, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { ApiClient } from "../api/client";
 import { caseDraftKey, type CaseDraft, type CaseDraftStore } from "../offline/caseDraftStore";
@@ -45,15 +46,17 @@ function emptyRecord(): CDLCaseRecord {
   };
 }
 
-function toInputDate(value: string | null): string {
-  if (!value) return "";
-  return value.slice(0, 16);
-}
-
-function fromInputDate(value: string): string | null {
-  if (!value) return null;
-  return new Date(value).toISOString();
-}
+type CaseDateField =
+  | "shipDate"
+  | "estimatedArrivalAtCdl"
+  | "requestedReturnDate"
+  | "nextWalkoverDate"
+  | "sentToCdlAt"
+  | "receivedFromCdlAt"
+  | "completedAt"
+  | "cdlLastStatusRequestSentAt"
+  | "cdlPromisedReturnDate"
+  | "cdlFollowUpAfterDate";
 
 function normalizeOptional(value: string): string | null {
   const trimmed = value.trim();
@@ -90,8 +93,8 @@ function followUpFieldsChanged(
 ): boolean {
   return (
     normalizeOptional(baseline.cdlFollowUpResponseSummary ?? "") !== cdlFollowUpResponseSummary ||
-    baseline.cdlPromisedReturnDate !== cdlPromisedReturnDate ||
-    baseline.cdlFollowUpAfterDate !== cdlFollowUpAfterDate
+    (baseline.cdlPromisedReturnDate ?? null) !== cdlPromisedReturnDate ||
+    (baseline.cdlFollowUpAfterDate ?? null) !== cdlFollowUpAfterDate
   );
 }
 
@@ -184,6 +187,8 @@ export function CaseFormPage({
   // Fields the operator edited since the current scan started, including
   // fields cleared back to blank; a scan result never fills them.
   const editedDuringScanRef = useRef<Set<keyof CDLCaseRecord> | null>(null);
+  const [invalidDateInputs, setInvalidDateInputs] = useState<Partial<Record<CaseDateField, string>>>({});
+  const hasInvalidDate = Object.keys(invalidDateInputs).length > 0;
   const dirty = useMemo(() => JSON.stringify(record) !== JSON.stringify(baselineRecord), [baselineRecord, record]);
   const returnFeasibility = useMemo(
     () => requestedReturnFeasibility(record, turnaroundSettings, cases),
@@ -241,8 +246,8 @@ export function CaseFormPage({
   }, [draftKey, draftStore]);
 
   useEffect(() => {
-    onDirtyChange?.(dirty);
-  }, [dirty, onDirtyChange]);
+    onDirtyChange?.(dirty || hasInvalidDate);
+  }, [dirty, hasInvalidDate, onDirtyChange]);
 
   useEffect(() => {
     if (!dirty) {
@@ -290,6 +295,51 @@ export function CaseFormPage({
       return prev;
     });
     setRecord((current) => ({ ...current, [key]: value }));
+  }
+
+  function renderDateField(label: string, key: CaseDateField, type: "date" | "datetime-local") {
+    const format = type === "date" ? clinicDayKey : clinicDateTimeInput;
+    const parse = type === "date" ? instantForClinicDay : instantFromClinicDateTime;
+    const invalidValue = invalidDateInputs[key];
+    const errorId = `${key}-clinic-time-error`;
+
+    return (
+      <label>
+        <span id={`${key}-clinic-time-label`}>{label}</span>
+        <input
+          type={type}
+          aria-labelledby={`${key}-clinic-time-label`}
+          value={invalidValue ?? format(record[key])}
+          aria-invalid={invalidValue !== undefined || undefined}
+          aria-describedby={invalidValue === undefined ? undefined : errorId}
+          onChange={(event) => {
+            const value = event.target.value;
+            const original = (originalRecord ?? baselineRecord)[key];
+            let next = null;
+            if (value === format(original)) next = original;
+            else if (value === format(record[key])) next = record[key];
+            else if (value) next = parse(value);
+            if (value && next === null) {
+              setInvalidDateInputs((current) => ({ ...current, [key]: value }));
+              return;
+            }
+            if (invalidValue !== undefined) {
+              setInvalidDateInputs((current) => {
+                const remaining = { ...current };
+                delete remaining[key];
+                return remaining;
+              });
+            }
+            update(key, next);
+          }}
+        />
+        {invalidValue !== undefined ? (
+          <span id={errorId} className="form-error" role="alert">
+            {type === "date" ? "Enter a valid clinic date." : "This time does not occur in Chicago. Choose another time."}
+          </span>
+        ) : null}
+      </label>
+    );
   }
 
   /** Build the draft_fields payload from the current non-empty form values. */
@@ -379,18 +429,16 @@ export function CaseFormPage({
   }
 
   async function submit() {
-    if (validation || saving || draftChoiceRequired) return;
+    if (validation || hasInvalidDate || saving || draftChoiceRequired) return;
     setSaving(true);
     setSaveError(null);
     const timestamp = new Date().toISOString();
     const normalized = normalizedFormRecord(record);
     const { cdlFollowUpResponseSummary, cdlPromisedReturnDate, cdlFollowUpAfterDate } = normalized;
     const hasFollowUpHold = Boolean(cdlFollowUpResponseSummary || cdlPromisedReturnDate || cdlFollowUpAfterDate);
-    const cdlFollowUpRecordedAt = hasFollowUpHold
-      ? followUpFieldsChanged(baselineRecord, cdlFollowUpResponseSummary, cdlPromisedReturnDate, cdlFollowUpAfterDate)
-        ? timestamp
-        : record.cdlFollowUpRecordedAt ?? timestamp
-      : null;
+    const cdlFollowUpRecordedAt = followUpFieldsChanged(
+      baselineRecord, cdlFollowUpResponseSummary, cdlPromisedReturnDate, cdlFollowUpAfterDate
+    ) ? (hasFollowUpHold ? timestamp : null) : record.cdlFollowUpRecordedAt;
     const payload: CDLCaseSyncEnvelope = {
       contractVersion: 1,
       recordType: "cdlCaseLog",
@@ -462,6 +510,7 @@ export function CaseFormPage({
               lastWrittenRecord.current = storedDraft.record;
               setRestoredDraft(storedDraft);
               setRecord(storedDraft.record);
+              setInvalidDateInputs({});
               setDiscardScanKey((key) => key + 1);
               setAiFillMap({});
               setAiConfidenceMap({});
@@ -607,70 +656,14 @@ export function CaseFormPage({
           <AiTag recordKey="shade" />
           <input value={record.shade ?? ""} onChange={(event) => update("shade", event.target.value)} />
         </label>
-        <label>
-          Ship date
-          <input
-            type="datetime-local"
-            value={toInputDate(record.shipDate)}
-            onChange={(event) => update("shipDate", fromInputDate(event.target.value))}
-          />
-        </label>
-        <label>
-          Estimated arrival at CDL
-          <input
-            type="datetime-local"
-            value={toInputDate(record.estimatedArrivalAtCdl)}
-            onChange={(event) => update("estimatedArrivalAtCdl", fromInputDate(event.target.value))}
-          />
-        </label>
-        <label>
-          Requested return
-          <input
-            type="datetime-local"
-            value={toInputDate(record.requestedReturnDate)}
-            onChange={(event) => update("requestedReturnDate", fromInputDate(event.target.value))}
-          />
-        </label>
-        <label>
-          Next walkover
-          <input
-            type="datetime-local"
-            value={toInputDate(record.nextWalkoverDate)}
-            onChange={(event) => update("nextWalkoverDate", fromInputDate(event.target.value))}
-          />
-        </label>
-        <label>
-          Sent to CDL
-          <input
-            type="datetime-local"
-            value={toInputDate(record.sentToCdlAt)}
-            onChange={(event) => update("sentToCdlAt", fromInputDate(event.target.value))}
-          />
-        </label>
-        <label>
-          Received from CDL
-          <input
-            type="datetime-local"
-            value={toInputDate(record.receivedFromCdlAt)}
-            onChange={(event) => update("receivedFromCdlAt", fromInputDate(event.target.value))}
-          />
-        </label>
-        <label>
-          Completed
-          <input
-            type="datetime-local"
-            value={toInputDate(record.completedAt)}
-            onChange={(event) => update("completedAt", fromInputDate(event.target.value))}
-          />
-        </label>
-        <label>
-          Last CDL status request
-          <input
-            type="datetime-local"
-            value={toInputDate(record.cdlLastStatusRequestSentAt)}
-            onChange={(event) => update("cdlLastStatusRequestSentAt", fromInputDate(event.target.value))}
-          />
-        </label>
+        {renderDateField("Ship date", "shipDate", "date")}
+        {renderDateField("Estimated arrival at CDL", "estimatedArrivalAtCdl", "date")}
+        {renderDateField("Requested return", "requestedReturnDate", "date")}
+        {renderDateField("Next walkover", "nextWalkoverDate", "date")}
+        {renderDateField("Sent to CDL", "sentToCdlAt", "datetime-local")}
+        {renderDateField("Received from CDL", "receivedFromCdlAt", "datetime-local")}
+        {renderDateField("Completed", "completedAt", "datetime-local")}
+        {renderDateField("Last CDL status request", "cdlLastStatusRequestSentAt", "datetime-local")}
         <label className="form-span-2">
           CDL response summary
           <textarea
@@ -679,22 +672,8 @@ export function CaseFormPage({
             onChange={(event) => update("cdlFollowUpResponseSummary", event.target.value)}
           />
         </label>
-        <label>
-          CDL promised return
-          <input
-            type="datetime-local"
-            value={toInputDate(record.cdlPromisedReturnDate)}
-            onChange={(event) => update("cdlPromisedReturnDate", fromInputDate(event.target.value))}
-          />
-        </label>
-        <label>
-          Recheck after
-          <input
-            type="datetime-local"
-            value={toInputDate(record.cdlFollowUpAfterDate)}
-            onChange={(event) => update("cdlFollowUpAfterDate", fromInputDate(event.target.value))}
-          />
-        </label>
+        {renderDateField("CDL promised return", "cdlPromisedReturnDate", "datetime-local")}
+        {renderDateField("Recheck after", "cdlFollowUpAfterDate", "datetime-local")}
         <label className="checkbox-row">
           <input type="checkbox" checked={record.needsReview} onChange={(event) => update("needsReview", event.target.checked)} />
           Needs review
@@ -723,7 +702,7 @@ export function CaseFormPage({
           setPhotoResetKey((k) => k + 1);
           onCancel();
         }}>Cancel</button>
-        <button className="primary-button" disabled={Boolean(validation) || saving || draftChoiceRequired} onClick={submit}>
+        <button className="primary-button" disabled={Boolean(validation) || hasInvalidDate || saving || draftChoiceRequired} onClick={submit}>
           <Save size={18} /> {saving ? "Saving" : "Save"}
         </button>
       </div>

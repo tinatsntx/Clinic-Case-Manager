@@ -3,6 +3,8 @@ import { ClinicSessionOwnership } from "../auth/clinicSessionOwnership";
 import type { ApiClient } from "../api/client";
 import { ApiError } from "../api/client";
 import type { CDLCaseSyncEnvelope, Session } from "../types";
+import { clinicDayKey } from "../domain/clinicTime";
+import { formatDisplayDate } from "../utils/dateFormat";
 import { SupportReference, supportDetailsFrom, type SupportDetails } from "./SupportReference";
 
 function isConflict(body: unknown): boolean {
@@ -162,9 +164,8 @@ export function WalkoverBatchPanel({
                     <span className="walkover-batch-case-provider">{item.record.providerName}</span>
                     {item.record.nextWalkoverDate && (
                       <span className="walkover-batch-case-date">
-                        {new Date(item.record.nextWalkoverDate).toLocaleDateString(undefined, {
-                          month: "short",
-                          day: "numeric"
+                        {formatDisplayDate(clinicDayKey(item.record.nextWalkoverDate), {
+                          dateOnly: { month: "short", day: "numeric" }
                         })}
                       </span>
                     )}

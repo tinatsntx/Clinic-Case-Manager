@@ -12,6 +12,13 @@ describe("date formatting", () => {
     ).toBe("Jun 30");
   });
 
+  it("displays stored instants in clinic time across midnight", () => {
+    expect(formatDisplayDate("2026-12-04T05:30:00.000Z", {
+      locale: "en-US",
+      dateTime: { dateStyle: "medium", timeStyle: "short" }
+    })).toBe("Dec 3, 2026, 11:30 PM");
+  });
+
   it("compares date-only due dates at the end of the local day", () => {
     const due = dueComparisonTime("2026-06-30");
 

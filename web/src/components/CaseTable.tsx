@@ -4,6 +4,7 @@ import { hasCdlQualityIssues, isOverdueAtCdl, normalizedStatus, statusDisplayLab
 import { isResolvedOverdueCase, type CurrentOverdueResolution } from "../domain/cdlOverdueSource";
 import { defaultCdlTurnaroundRuleSettings, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { CDLCaseSyncEnvelope } from "../types";
+import { clinicDayKey } from "../domain/clinicTime";
 import { formatDisplayDate } from "../utils/dateFormat";
 
 function formatDate(value: string | null): string {
@@ -83,7 +84,7 @@ export function CaseTable({
                   <small>{workSummary(item) || "No work detail"}</small>
                 </td>
                 <td data-label="Due" className="due-cell">
-                  <span>{formatDate(item.record.requestedReturnDate)}</span>
+                  <span>{formatDate(clinicDayKey(item.record.requestedReturnDate))}</span>
                   {overdue ? <StatusPill tone="danger">{currentOverdue?.mode === "iphone_exact" ? "Late" : "Web late estimate"}</StatusPill> : null}
                 </td>
                 <td data-label="Updated">{formatDate(item.sync.updatedAt)}</td>

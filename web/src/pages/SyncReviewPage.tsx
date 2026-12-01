@@ -1,5 +1,6 @@
 import { GitMerge, Smartphone } from "lucide-react";
 import { StatusPill } from "../components/StatusPill";
+import { CLINIC_TIME_ZONE } from "../domain/clinicTime";
 import type { AuditEvent, CDLCaseSyncEnvelope, PendingReviewProjection } from "../types";
 import { FailureMessage, type StaffFailure } from "../components/SupportReference";
 
@@ -39,7 +40,7 @@ function reasonLabel(reason: string): string {
 
 function timestampLabel(value: string): string {
   const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString(undefined, { timeZone: CLINIC_TIME_ZONE });
 }
 
 export function SyncReviewPage({

@@ -7,7 +7,7 @@
  *   - 409 confirming the queued create or exact update revision → remove
  *     from queue, count as already sent (an earlier replay, another tab or a
  *     create that committed after its timeout already delivered it)
- *   - Any other create 409 → remove from queue, count as conflict (user must re-enter)
+ *   - Any other create 409 → keep for review and continue
  *   - Other non-retryable 4xx → keep the entry for the operator to resolve and continue
  *   - Network/fetch error, or no response within the create timeout → stop and
  *     keep remainder in queue
@@ -58,14 +58,15 @@ export function replaySummary({ sent, alreadySent, conflicts, rejectedUpdates = 
   const parts: string[] = [];
   if (sent > 0) parts.push(`${sent} queued case${sent === 1 ? "" : "s"} sent`);
   if (alreadySent > 0) parts.push(`${alreadySent} already on the server`);
-  if (conflicts > 0) parts.push(`${conflicts} conflict${conflicts === 1 ? "" : "s"} (re-enter)`);
+  if (conflicts > 0) parts.push(`${conflicts} queued new case${conflicts === 1 ? " needs" : "s need"} review`);
   if (rejectedUpdates > 0) parts.push(`Server did not accept ${rejectedUpdates} queued edit${rejectedUpdates === 1 ? "" : "s"}`);
   if (rejectedCreates > 0) parts.push(`Server did not accept ${rejectedCreates} queued new case${rejectedCreates === 1 ? "" : "s"}`);
   return parts.join("; ");
 }
 
-function updateBaseVersion(item: QueuedUpdate): number {
-  return item.reviewedBaseSyncVersion ?? item.baseSyncVersion;
+export function canReplayQueuedUpdate(item: QueuedUpdate, offlineCaseEdits: boolean): boolean {
+  return offlineCaseEdits && item.queuedWithOfflineCaseEdits === true &&
+    item.reviewedBaseSyncVersion === undefined && item.status === "pending";
 }
 
 function serverHoldsCase(error: ApiError, item: QueuedEnvelope): boolean {
@@ -83,7 +84,7 @@ function serverHoldsCase(error: ApiError, item: QueuedEnvelope): boolean {
   // A stale PUT can have identical case fields even when a peer made the edit.
   // Save records the session actor. The backend stamps that actor and advances the submitted base once.
   const sync = item.envelope.sync;
-  const base = updateBaseVersion(item);
+  const base = item.baseSyncVersion;
   if (server.baseSyncVersion !== base || server.syncVersion !== base + 1 || server.conflict !== null ||
     server.updatedAt !== sync.updatedAt || server.lastSyncedAt !== sync.lastSyncedAt ||
     server.updateSource !== sync.updateSource || server.sourceDeviceId !== sync.sourceDeviceId ||
@@ -121,7 +122,7 @@ async function writeWithTimeout(
     const { envelope } = item;
     const options = { signal: controller.signal };
     if (item.kind === "update") {
-      const baseSyncVersion = updateBaseVersion(item);
+      const baseSyncVersion = item.baseSyncVersion;
       const write = apiClient.updateCase(item.caseId, {
         ...envelope,
         sync: { ...envelope.sync, syncVersion: baseSyncVersion, baseSyncVersion }
@@ -158,11 +159,12 @@ export function replayQueued(
   apiClient: ApiClient,
   outbox: CaseOutbox,
   isCurrent: () => boolean = alwaysCurrent,
-  ownerSignal?: AbortSignal
+  ownerSignal?: AbortSignal,
+  offlineCaseEdits = false
 ): Promise<ReplayResult> {
   const running = activeReplays.get(outbox.scopeKey);
   if (running?.owner === isCurrent) return running.replay;
-  const start = () => replayOnce(apiClient, outbox, isCurrent, ownerSignal);
+  const start = () => replayOnce(apiClient, outbox, isCurrent, ownerSignal, offlineCaseEdits);
   const replay: Promise<ReplayResult> = (running ? running.replay.then(start, start) : start()).finally(() => {
     if (activeReplays.get(outbox.scopeKey)?.replay === replay) activeReplays.delete(outbox.scopeKey);
   });
@@ -174,13 +176,16 @@ async function replayOnce(
   apiClient: ApiClient,
   outbox: CaseOutbox,
   isCurrent: () => boolean,
-  ownerSignal?: AbortSignal
+  ownerSignal: AbortSignal | undefined,
+  offlineCaseEdits: boolean
 ): Promise<ReplayResult> {
-  const items = await outbox.listQueued();
+  const queued = await outbox.listQueued();
+  // Held updates are excluded from both sends and acknowledged-write cleanup.
+  const items = queued.filter((item) => item.kind !== "update" || canReplayQueuedUpdate(item, offlineCaseEdits));
   let retryableFailure = false;
   let writesPaused = false;
   const counts: ReplayCounts = { sent: 0, alreadySent: 0, conflicts: 0 };
-  let leftQueued = items.length;
+  let leftQueued = queued.length;
   const stopped = (): ReplayResult => ({ ...counts, remaining: leftQueued });
 
   async function removeAcknowledgedUpdate(item: QueuedUpdate) {
@@ -241,8 +246,8 @@ async function replayOnce(
       if (item.kind === "update") {
         const status = outcome === "updateConflicts" ? "conflicted" : outcome === "deletedUpdates" ? "deleted" : "rejected";
         if (await outbox.changeUpdate(item, status)) counts[outcome] = (counts[outcome] ?? 0) + 1;
-      } else if (outcome === "rejectedCreates") {
-        if (await outbox.changeCreate(item.id, "rejected")) counts.rejectedCreates = (counts.rejectedCreates ?? 0) + 1;
+      } else if (outcome === "rejectedCreates" || outcome === "conflicts") {
+        if (await outbox.changeCreate(item.id, "rejected")) counts[outcome] = (counts[outcome] ?? 0) + 1;
       } else {
         counts[outcome] = (counts[outcome] ?? 0) + 1;
         await outbox.remove(item.id);
@@ -252,7 +257,7 @@ async function replayOnce(
       throw new OutboxReplayStorageError(
         { ...counts }, { cause: error },
         item.kind === "update" ? "A queued edit could not be updated in offline storage."
-          : outcome === "rejectedCreates" ? "A queued new case could not be updated in offline storage." : undefined
+          : outcome === "rejectedCreates" || outcome === "conflicts" ? "A queued new case could not be updated in offline storage." : undefined
       );
     }
   }

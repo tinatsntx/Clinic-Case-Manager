@@ -81,7 +81,12 @@ function makeFakeOutbox(initialItems: QueuedEnvelope[], scopeKey = "synthetic-ba
     enqueueUpdate: vi.fn(),
     listUpdates: vi.fn(),
     changeUpdate: vi.fn(),
-    changeCreate: vi.fn(),
+    changeCreate: vi.fn(async (id, status) => {
+      const item = items.find((candidate) => candidate.id === id);
+      if (!item || item.kind === "update" || status === "discard") return false;
+      item.status = status;
+      return true;
+    }),
     // Return a snapshot copy so loop iterators are not affected by removes.
     listQueued: vi.fn().mockImplementation(async () => [...items]),
     remove: vi.fn().mockImplementation(async (id: number) => {
@@ -176,7 +181,7 @@ describe("replayQueued", () => {
     expect(outbox.remove).toHaveBeenCalledWith(2);
   });
 
-  it("409 conflict path: removes conflicting items and counts them separately", async () => {
+  it("409 conflict path: keeps conflicting items for review and counts them separately", async () => {
     const items = [
       makeQueuedItem(1, "00000000-0000-0000-0000-000000001001"),
       makeQueuedItem(2, "00000000-0000-0000-0000-000000001002")
@@ -190,11 +195,12 @@ describe("replayQueued", () => {
 
     expect(result.sent).toBe(0);
     expect(result.conflicts).toBe(2);
-    expect(result.remaining).toBe(0);
-    expect(outbox.remove).toHaveBeenCalledTimes(2);
+    expect(result.remaining).toBe(2);
+    expect(outbox.remove).not.toHaveBeenCalled();
+    expect(await outbox.listQueued()).toEqual(items.map((item) => ({ ...item, status: "rejected" })));
   });
 
-  it("removes a create blocked by a redacted archived marker and replays the next item", async () => {
+  it("keeps a create blocked by a redacted archived marker and replays the next item", async () => {
     const archived = makeQueuedItem(1, "00000000-0000-0000-0000-000000001001");
     const next = makeQueuedItem(2, "00000000-0000-0000-0000-000000001002");
     const outbox = makeFakeOutbox([archived, next]);
@@ -230,11 +236,11 @@ describe("replayQueued", () => {
       attemptedRecord: marker
     }));
 
-    expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 1, alreadySent: 0, conflicts: 1, remaining: 0 });
+    expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 1, alreadySent: 0, conflicts: 1, remaining: 1 });
     expect(apiClient.createCase).toHaveBeenCalledTimes(2);
     expect(apiClient.createCase).toHaveBeenNthCalledWith(2, next.envelope, { signal: expect.any(AbortSignal) });
-    expect(outbox.remove).toHaveBeenNthCalledWith(1, archived.id);
-    expect(outbox.remove).toHaveBeenNthCalledWith(2, next.id);
+    expect(outbox.remove).toHaveBeenCalledExactlyOnceWith(next.id);
+    expect(await outbox.listQueued()).toEqual([{ ...archived, status: "rejected" }]);
   });
 
   it("network error path: stops replay and keeps remaining items in queue", async () => {
@@ -279,9 +285,9 @@ describe("replayQueued", () => {
 
     expect(result.sent).toBe(1);
     expect(result.conflicts).toBe(1);
-    // Items 1 and 2 removed; item 3 remains (stopped by network error)
-    expect(result.remaining).toBe(1);
-    expect(outbox.remove).toHaveBeenCalledTimes(2);
+    expect(result.remaining).toBe(2);
+    expect(outbox.remove).toHaveBeenCalledExactlyOnceWith(1);
+    expect(await outbox.listQueued()).toEqual([{ ...items[1], status: "rejected" }, items[2]]);
   });
 
   it("surfaces a removal failure after a successful create instead of treating it as a create error", async () => {
@@ -324,8 +330,9 @@ describe("replayQueued", () => {
       .mockRejectedValueOnce(conflictWith(makeSyntheticEnvelope("00000000-0000-0000-0000-000000001199")));
     const apiClient = makeFakeApiClient(createCase);
 
-    expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 0, alreadySent: 1, conflicts: 2, remaining: 0 });
-    expect(outbox.remove).toHaveBeenCalledTimes(3);
+    expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 0, alreadySent: 1, conflicts: 2, remaining: 2 });
+    expect(outbox.remove).toHaveBeenCalledExactlyOnceWith(1);
+    expect(await outbox.listQueued()).toMatchObject([{ id: 2, status: "rejected" }, { id: 3, status: "rejected" }]);
   });
 
   it.each([
@@ -340,7 +347,7 @@ describe("replayQueued", () => {
     const malformed = new ApiError(409, { code: "sync_conflict", stableId, conflictingFields: [], serverRecord });
     const apiClient = makeFakeApiClient(() => Promise.reject(malformed));
 
-    expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 0, alreadySent: 0, conflicts: 1, remaining: 0 });
+    expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 0, alreadySent: 0, conflicts: 1, remaining: 1 });
   });
 
   it.each([
@@ -355,11 +362,11 @@ describe("replayQueued", () => {
     const malformed = new ApiError(409, { code: "sync_conflict", stableId, conflictingFields: [], serverRecord });
     const apiClient = makeFakeApiClient(() => Promise.reject(malformed));
 
-    expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 0, alreadySent: 0, conflicts: 1, remaining: 0 });
-    expect(outbox.remove).toHaveBeenCalledWith(1);
+    expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 0, alreadySent: 0, conflicts: 1, remaining: 1 });
+    expect(outbox.changeCreate).toHaveBeenCalledWith(1, "rejected");
   });
 
-  it("a 409 whose body is truncated JSON is a conflict to re-enter, through the real client", async () => {
+  it("a 409 whose body is truncated JSON is a retained conflict, through the real client", async () => {
     const stableId = "00000000-0000-0000-0000-000000001181";
     const outbox = makeFakeOutbox([makeQueuedItem(1, stableId)]);
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response('{"code":"sync_conflict","serverRec', { status: 409 })));
@@ -374,8 +381,8 @@ describe("replayQueued", () => {
       expect(failure).toBeInstanceOf(ApiError);
       expect(failure).toMatchObject({ status: 409, body: null });
 
-      expect(await replayQueued(client, outbox)).toEqual({ sent: 0, alreadySent: 0, conflicts: 1, remaining: 0 });
-      expect(outbox.remove).toHaveBeenCalledWith(1);
+      expect(await replayQueued(client, outbox)).toEqual({ sent: 0, alreadySent: 0, conflicts: 1, remaining: 1 });
+      expect(outbox.changeCreate).toHaveBeenCalledWith(1, "rejected");
     } finally {
       vi.unstubAllGlobals();
     }
@@ -411,13 +418,13 @@ describe("replayQueued", () => {
       }
     });
 
-    it("is a conflict to re-enter for a replayed 409", async () => {
+    it("is a retained conflict for a replayed 409", async () => {
       const stableId = "00000000-0000-0000-0000-000000001186";
       const outbox = makeFakeOutbox([makeQueuedItem(1, stableId)]);
       vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => failingBodyResponse(409)));
       try {
-        expect(await replayQueued(syntheticClient(), outbox)).toEqual({ sent: 0, alreadySent: 0, conflicts: 1, remaining: 0 });
-        expect(outbox.remove).toHaveBeenCalledWith(1);
+        expect(await replayQueued(syntheticClient(), outbox)).toEqual({ sent: 0, alreadySent: 0, conflicts: 1, remaining: 1 });
+        expect(outbox.changeCreate).toHaveBeenCalledWith(1, "rejected");
       } finally {
         vi.unstubAllGlobals();
       }
@@ -451,7 +458,7 @@ describe("replayQueued", () => {
       .mockRejectedValueOnce(differing);
     const apiClient = makeFakeApiClient(createCase);
 
-    expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 1, alreadySent: 0, conflicts: 1, remaining: 0 });
+    expect(await replayQueued(apiClient, outbox)).toEqual({ sent: 1, alreadySent: 0, conflicts: 1, remaining: 1 });
   });
 
   it("a create accepted before a removal failure is reported once, then as already on the server", async () => {
@@ -485,7 +492,8 @@ describe("replayQueued", () => {
 
     expect(failure).toBeInstanceOf(OutboxReplayStorageError);
     expect((failure as OutboxReplayStorageError).partial).toEqual({ sent: 1, alreadySent: 0, conflicts: 1 });
-    expect(outbox.remove).toHaveBeenCalledTimes(2);
+    expect(outbox.remove).toHaveBeenCalledOnce();
+    expect(outbox.changeCreate).toHaveBeenCalledWith(2, "rejected");
   });
 
   it("joins a replay already running for the same outbox scope", async () => {
@@ -596,7 +604,7 @@ describe("replaySummary", () => {
     expect(replaySummary({ sent: 1, alreadySent: 0, conflicts: 0 })).toBe("1 queued case sent");
     expect(replaySummary({ sent: 2, alreadySent: 1, conflicts: 0 })).toBe("2 queued cases sent; 1 already on the server");
     expect(replaySummary({ sent: 0, alreadySent: 3, conflicts: 0 })).toBe("3 already on the server");
-    expect(replaySummary({ sent: 0, alreadySent: 0, conflicts: 2 })).toBe("2 conflicts (re-enter)");
+    expect(replaySummary({ sent: 0, alreadySent: 0, conflicts: 2 })).toBe("2 queued new cases need review");
     expect(replaySummary({ sent: 0, alreadySent: 0, conflicts: 0 })).toBe("");
   });
 });

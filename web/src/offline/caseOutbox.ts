@@ -37,6 +37,8 @@ export interface QueuedUpdate extends QueuedCase {
   baseSyncVersion: number;
   /** The operator approved replaying this particular revision at this version. */
   reviewedBaseSyncVersion?: number;
+  /** Only new rows created by the opt-in build are eligible for update replay. */
+  queuedWithOfflineCaseEdits?: true;
   status: QueuedUpdateStatus;
   /** An older replay or review must not change a replacement edit. */
   revision: string;
@@ -226,7 +228,7 @@ function makeOutbox(scopeKey: string, createIfMissing: boolean): CaseOutbox {
           }
           const baseSyncVersion = previous?.baseSyncVersion ?? base;
           const update: Omit<QueuedUpdate, "id"> = {
-            kind: "update", caseId, baseSyncVersion, revision,
+            kind: "update", caseId, baseSyncVersion, revision, queuedWithOfflineCaseEdits: true,
             // A corrected edit of a rejected change is sent once more.
             status: previous?.status === "rejected" ? "pending" : previous?.status ?? "pending",
             queuedAt: previous?.queuedAt ?? new Date().toISOString(),

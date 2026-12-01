@@ -9,6 +9,7 @@ export async function inspectLegacyOutbox(legacy: CaseQueue, userId: string) {
       item.kind !== "update" && item.id !== undefined &&
       sync?.updatedByUserId === userId &&
       sync.updateSource === "web" &&
+      sync.baseSyncVersion === 0 &&
       item.envelope.record?.id === sync.stableId &&
       typeof sync.stableId === "string" &&
       sync.stableId !== ""

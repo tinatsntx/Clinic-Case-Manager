@@ -7,8 +7,6 @@ import { statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import { requestedReturnFeasibility, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { ApiClient } from "../api/client";
 import { caseDraftKey, type CaseDraft, type CaseDraftStore } from "../offline/caseDraftStore";
-import type { QueuedUpdate } from "../offline/caseOutbox";
-import { CaseEditValues } from "../components/QueuedCaseEditNotice";
 import type { CDLCaseRecord, CDLCaseSyncEnvelope, ConflictResponse, ExtractCasePayload, ExtractResponse, ExtractableField } from "../types";
 
 const patientPattern = /^[A-Z0-9 .'-]+, [A-Z][0-9]{4}$/u;
@@ -129,8 +127,6 @@ export function CaseFormPage({
   initialDraftQueuedRevision,
   initialDraftOriginalRecord,
   existingQueuedRevision = null,
-  queuedEditMismatch,
-  onRebaseQueuedEdit,
   onDraftChange,
   draftStore,
   canFlushDraft,
@@ -153,8 +149,6 @@ export function CaseFormPage({
   initialDraftQueuedRevision?: string | null;
   initialDraftOriginalRecord?: CDLCaseRecord;
   existingQueuedRevision?: string | null;
-  queuedEditMismatch?: QueuedUpdate;
-  onRebaseQueuedEdit?: () => void;
   onDraftChange?: (draft: CDLCaseRecord | null, baseVersion: number, queuedRevision: string | null,
     existing?: CDLCaseSyncEnvelope, originalRecord?: CDLCaseRecord) => void;
   draftStore?: CaseDraftStore;
@@ -428,21 +422,6 @@ export function CaseFormPage({
     }
   }
 
-  function applyToQueuedEdit(peer: QueuedUpdate, original: CDLCaseRecord) {
-    const normalizedOriginal = normalizedFormRecord(original);
-    const changedFields = Object.entries(normalizedFormRecord(record)).filter(([field, value]) =>
-      field !== "id" && JSON.stringify(value) !== JSON.stringify(normalizedOriginal[field as keyof CDLCaseRecord])
-    );
-    const queued = peer.envelope;
-    setBaseline({ record: queued.record, existing: queued, queuedRevision: peer.revision });
-    setRestoredDraft(undefined);
-    setRecord({ ...queued.record, ...Object.fromEntries(changedFields) });
-    setDiscardScanKey((key) => key + 1);
-    setAiFillMap({});
-    setAiConfidenceMap({});
-    onRebaseQueuedEdit?.();
-  }
-
   /** Return true if a record key currently holds an AI-filled value. */
   function isAiFilled(key: keyof CDLCaseRecord): boolean {
     return key in aiFillMap;
@@ -476,8 +455,9 @@ export function CaseFormPage({
 
       {draftStore && storedDraft ? (
         <section className="update-available-panel" aria-label="Saved case draft">
-          <p>A saved draft is available for this case.</p>
-          <button type="button" onClick={() => {
+          <p>{storedDraft.queuedRevision ? "This draft was based on a queued edit. Discard the draft to edit the current server case." :
+            "A saved draft is available for this case."}</p>
+          <button type="button" disabled={Boolean(storedDraft.queuedRevision)} onClick={() => {
             if (storedDraft.expiresAt > Date.now()) {
               lastWrittenRecord.current = storedDraft.record;
               setRestoredDraft(storedDraft);
@@ -517,23 +497,6 @@ export function CaseFormPage({
             </p>
           </div>
         </section>
-      ) : null}
-
-      {queuedEditMismatch ? (
-        <>
-          <p role="alert">Another tab saved a queued change to this case. Your entries are still here. Review the queued values below.</p>
-          <CaseEditValues saved={queuedEditMismatch.envelope.record} draft={record} source="Queued edit" />
-          {originalRecord?.id === record.id ? (
-            <>
-              <p>Your changes will replace any edits to the same fields. Review the combined form before saving.</p>
-              <button type="button" onClick={() => applyToQueuedEdit(queuedEditMismatch, originalRecord)}>
-                Apply my changes on top of the queued edit
-              </button>
-            </>
-          ) : (
-            <p>This draft lacks its original field values. To combine the edits, cancel, reopen the queued case and re-enter your changes.</p>
-          )}
-        </>
       ) : null}
 
       {!draftChoiceRequired && <CaseSlipPhotoAid

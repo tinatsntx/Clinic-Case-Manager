@@ -329,7 +329,7 @@ export function CaseDetailPage({
           <StatusPill tone={item.record.status === "completed" ? "good" : qualityIssue ? "danger" : "neutral"}>
             {statusDisplayLabel(item.record.status)}
           </StatusPill>
-          {canEdit && queuedEdit !== "deleted" ? (
+          {canEdit && !queuedEdit ? (
             <button onClick={onEdit}>
               <Edit3 size={18} /> Edit
             </button>

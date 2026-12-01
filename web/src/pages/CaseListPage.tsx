@@ -84,6 +84,7 @@ export function CaseListPage({
   apiClient,
   session,
   onRefresh,
+  checkCaseWrite,
   ownershipFilter = "all",
   onOwnershipFilterChange,
 }: {
@@ -94,6 +95,7 @@ export function CaseListPage({
   canEdit?: boolean;
   apiClient?: ApiClient;
   session?: Session | null;
+  checkCaseWrite?: (id: string) => Promise<boolean>;
   onRefresh?: () => void;
   ownershipFilter?: CaseOwnershipFilter;
   onOwnershipFilterChange?: (filter: CaseOwnershipFilter) => void;
@@ -242,6 +244,7 @@ export function CaseListPage({
           queuedCases={queuedWalkoverCases}
           apiClient={apiClient}
           session={session ?? null}
+          checkCaseWrite={checkCaseWrite}
           onBatchComplete={onRefresh ?? (() => undefined)}
         />
       )}

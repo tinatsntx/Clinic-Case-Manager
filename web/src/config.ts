@@ -66,6 +66,8 @@ function postLogoutRedirectUriFromEnv(value: string | undefined): string {
 }
 
 export const webConfig = {
+  // Opt-in for new queued edits only. Previously stored edits stay held.
+  offlineCaseEdits: import.meta.env.VITE_OFFLINE_CASE_EDITS === "true",
   apiBaseUrl: import.meta.env.VITE_API_BASE_URL || "http://localhost:8788",
   devAuthEnabled: import.meta.env.VITE_DEV_AUTH_ENABLED !== "false",
   authMode: authModeFromEnv(import.meta.env.VITE_AUTH_MODE),

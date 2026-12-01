@@ -11,7 +11,7 @@ import type { BackendAuthMode, CDLCaseSyncEnvelope } from "../types";
 import { outboxScopeKey } from "../offline/outboxScope";
 import { inspectLegacyOutbox, moveLegacyCases } from "../offline/legacyCaseOutbox";
 import { replayQueued } from "../offline/outboxReplay";
-import { ApiError, type ApiClient } from "../api/client";
+import { ApiError, createApiClient, type ApiClient } from "../api/client";
 import { makeFakeIndexedDB } from "./fakeIndexedDB";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -204,11 +204,77 @@ describe("caseOutbox – in-memory shim path", () => {
     const [replacement] = await outbox.listUpdates();
     expect(replacement?.reviewedBaseSyncVersion).toBeUndefined();
     const updateCase = vi.fn().mockResolvedValue(payload);
-    await replayQueued({ updateCase } as unknown as ApiClient, outbox);
+    await replayQueued({ updateCase } as unknown as ApiClient, outbox, undefined, undefined, true);
     expect(updateCase).toHaveBeenCalledWith(payload.record.id, expect.objectContaining({
       record: expect.objectContaining({ caseType: "Unreviewed bridge" }),
       sync: expect.objectContaining({ baseSyncVersion: 4 })
     }), expect.any(Object));
+  });
+
+  it.each([false, true])("holds pre-S0 rows and sends the later create (flag on: %s)", async (flag) => {
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const scope = "synthetic-mixed-build";
+    const outbox = openOutbox(scope);
+    const open = window.indexedDB.open(`ccm-case-outbox-${scope}`, 2);
+    await new Promise<void>((resolve, reject) => {
+      open.onupgradeneeded = () => open.result.createObjectStore("queued-creates", { keyPath: "id", autoIncrement: true });
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction("queued-creates", "readwrite");
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+        const store = tx.objectStore("queued-creates");
+        for (const status of ["pending", "reviewed-pending", "conflicted", "rejected", "deleted"]) {
+          const caseId = "synthetic-" + status;
+          store.add({
+            kind: "update", caseId, baseSyncVersion: 3,
+            status: status === "reviewed-pending" ? "pending" : status,
+            ...(status === "reviewed-pending" ? { reviewedBaseSyncVersion: 7 } : {}),
+            revision: caseId,
+            queuedAt: "2026-06-01T10:00:00.000Z",
+            envelope: { ...syntheticEnvelope, record: { ...syntheticEnvelope.record, id: caseId } }
+          });
+        }
+      };
+    });
+    const held = await outbox.listQueued();
+    await outbox.enqueue(syntheticEnvelope);
+    const fetch = vi.fn(async (_url: unknown, _options: RequestInit) =>
+      new Response(JSON.stringify(syntheticEnvelope), { status: 201 }));
+    const client = createApiClient({
+      baseUrl: "https://backend.synthetic.invalid",
+      devAuthEnabled: false,
+      authMode: "token",
+      getSession: () => null
+    });
+    vi.stubGlobal("fetch", fetch);
+    try {
+      expect(await replayQueued(client, outbox, undefined, undefined, flag)).toMatchObject({ sent: 1, remaining: 5 });
+      expect(fetch.mock.calls.map(([, options]) => options.method)).toEqual(["POST"]);
+      expect(await openOutbox(scope).listQueued()).toEqual(held);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("holds an acknowledged revision when cleanup is retried with offline editing off", async () => {
+    const { openOutbox } = await import("../offline/caseOutbox");
+    const outbox = openOutbox("synthetic-held-cleanup");
+    await outbox.enqueueUpdate(syntheticEnvelope, null);
+    const held = await outbox.listUpdates();
+    const change = vi.spyOn(outbox, "changeUpdate").mockRejectedValueOnce(new Error("Synthetic storage failure"));
+    const updateCase = vi.fn().mockResolvedValue(syntheticEnvelope);
+    const createCase = vi.fn().mockResolvedValue(syntheticEnvelope);
+    const api = { updateCase, createCase } as unknown as ApiClient;
+    await expect(replayQueued(api, outbox, undefined, undefined, true)).rejects.toMatchObject({ partial: { sent: 1 } });
+    change.mockClear();
+    updateCase.mockClear();
+    await outbox.enqueue(syntheticEnvelope);
+    expect(await replayQueued(api, outbox)).toMatchObject({ sent: 1, alreadySent: 0, remaining: 1 });
+    expect(change).not.toHaveBeenCalled();
+    expect(updateCase).not.toHaveBeenCalled();
+    expect(await outbox.listQueued()).toEqual(held);
   });
 
   it("replays an update with the original base and preserves order with queued creates", async () => {
@@ -221,7 +287,7 @@ describe("caseOutbox – in-memory shim path", () => {
     await outbox.enqueueUpdate({ ...payload, sync: { ...payload.sync, baseSyncVersion: 8 } }, original!.revision);
     const updateCase = vi.fn().mockResolvedValue(payload);
     const createCase = vi.fn().mockResolvedValue(syntheticEnvelope);
-    expect(await replayQueued({ updateCase, createCase } as unknown as ApiClient, outbox)).toMatchObject({
+    expect(await replayQueued({ updateCase, createCase } as unknown as ApiClient, outbox, undefined, undefined, true)).toMatchObject({
       sent: 2, remaining: 0
     });
     expect(updateCase).toHaveBeenCalledWith(payload.record.id, expect.objectContaining({
@@ -239,7 +305,7 @@ describe("caseOutbox – in-memory shim path", () => {
     const failedRemoval = vi.spyOn(outbox, "changeUpdate").mockRejectedValue(new Error("Synthetic storage failure"));
     const updateCase = vi.fn().mockResolvedValue(syntheticEnvelope);
     const api = { updateCase } as unknown as ApiClient;
-    await expect(replayQueued(api, outbox)).rejects.toMatchObject({ partial: { sent: 1 } });
+    await expect(replayQueued(api, outbox, undefined, undefined, true)).rejects.toMatchObject({ partial: { sent: 1 } });
     expect(failedRemoval).toHaveBeenCalledWith(first, "remove");
 
     const peer = openOutbox(scope);
@@ -248,7 +314,7 @@ describe("caseOutbox – in-memory shim path", () => {
     const [current] = await peer.listUpdates();
     expect(current.revision).not.toBe(first.revision);
     updateCase.mockRejectedValue(new ApiError(409, { serverRecord: syntheticEnvelope, conflictingFields: ["product"] }));
-    expect(await replayQueued(api, peer)).toMatchObject({ sent: 0, updateConflicts: 1, remaining: 1 });
+    expect(await replayQueued(api, peer, undefined, undefined, true)).toMatchObject({ sent: 0, updateConflicts: 1, remaining: 1 });
     expect(updateCase).toHaveBeenCalledTimes(2);
     expect(updateCase).toHaveBeenLastCalledWith(current.caseId, current.envelope, expect.any(Object));
     expect(await peer.listUpdates()).toMatchObject([{ status: "conflicted", envelope: { record: replacement.record } }]);
@@ -274,8 +340,12 @@ describe("caseOutbox – in-memory shim path", () => {
     const updateCase = vi.fn().mockRejectedValue(new ApiError(409, {
       code: "sync_conflict", serverRecord, conflictingFields: []
     }));
-    const result = await replayQueued({ updateCase } as unknown as ApiClient, reopened);
-    if (identical) {
+    const result = await replayQueued({ updateCase } as unknown as ApiClient, reopened, undefined, undefined, true);
+    if (base !== payload.sync.baseSyncVersion) {
+      expect(result).toMatchObject({ sent: 0, alreadySent: 0, remaining: 1 });
+      expect(updateCase).not.toHaveBeenCalled();
+      expect(await reopened.listUpdates()).toMatchObject([{ status: "pending", reviewedBaseSyncVersion: base }]);
+    } else if (identical) {
       expect(result).toEqual({ sent: 0, alreadySent: 1, conflicts: 0, remaining: 0 });
       expect(await reopened.listUpdates()).toEqual([]);
     } else {
@@ -306,7 +376,7 @@ describe("caseOutbox – in-memory shim path", () => {
       code: "sync_conflict", serverRecord, conflictingFields: []
     }));
 
-    expect(await replayQueued({ updateCase } as unknown as ApiClient, reopened)).toMatchObject({
+    expect(await replayQueued({ updateCase } as unknown as ApiClient, reopened, undefined, undefined, true)).toMatchObject({
       alreadySent: 0, updateConflicts: 1, remaining: 1
     });
     expect(await reopened.listUpdates()).toMatchObject([{ status: "conflicted", envelope: payload }]);
@@ -326,10 +396,10 @@ describe("caseOutbox – in-memory shim path", () => {
     const updateCase = vi.fn().mockRejectedValue(new ApiError(status, null));
     const createCase = vi.fn().mockResolvedValue(syntheticEnvelope);
     const api = { updateCase, createCase } as unknown as ApiClient;
-    expect(await replayQueued(api, outbox)).toMatchObject({ sent: 1, remaining: 1, [countKey]: 1 });
+    expect(await replayQueued(api, outbox, undefined, undefined, true)).toMatchObject({ sent: 1, remaining: 1, [countKey]: 1 });
     expect(createCase).toHaveBeenCalledOnce();
     expect(await outbox.listUpdates()).toMatchObject([{ status: state, envelope: { record: syntheticEnvelope.record } }]);
-    expect(await replayQueued(api, outbox)).toMatchObject({ sent: 0, remaining: 1 });
+    expect(await replayQueued(api, outbox, undefined, undefined, true)).toMatchObject({ sent: 0, remaining: 1 });
     expect(updateCase).toHaveBeenCalledOnce();
   });
 
@@ -342,10 +412,10 @@ describe("caseOutbox – in-memory shim path", () => {
     const createCase = vi.fn().mockRejectedValueOnce(new ApiError(status, null)).mockResolvedValue(syntheticEnvelope);
     const api = { createCase } as unknown as ApiClient;
 
-    expect(await replayQueued(api, outbox)).toEqual({ sent: 1, alreadySent: 0, conflicts: 0, rejectedCreates: 1, remaining: 1 });
+    expect(await replayQueued(api, outbox, undefined, undefined, true)).toEqual({ sent: 1, alreadySent: 0, conflicts: 0, rejectedCreates: 1, remaining: 1 });
     const reopened = openOutbox("create-held");
     expect(await reopened.listQueued()).toMatchObject([{ id, status: "rejected", envelope: syntheticEnvelope }]);
-    expect(await replayQueued(api, reopened)).toMatchObject({ sent: 0, remaining: 1 });
+    expect(await replayQueued(api, reopened, undefined, undefined, true)).toMatchObject({ sent: 0, remaining: 1 });
     expect(createCase).toHaveBeenCalledTimes(2);
     expect(await reopened.changeCreate(id, "discard")).toBe(true);
     expect(await reopened.count()).toBe(0);
@@ -359,12 +429,12 @@ describe("caseOutbox – in-memory shim path", () => {
     const createCase = vi.fn().mockRejectedValueOnce(new ApiError(status, null)).mockResolvedValue(syntheticEnvelope);
     const api = { createCase } as unknown as ApiClient;
 
-    const first = await replayQueued(api, outbox);
+    const first = await replayQueued(api, outbox, undefined, undefined, true);
     expect(first).toMatchObject({ sent: 0, remaining: 1 });
     expect(first.rejectedCreates).toBeUndefined();
     expect(first.retryableFailure ?? false).toBe(status !== 401);
     expect(await outbox.listQueued()).toEqual(pending);
-    expect(await replayQueued(api, outbox)).toMatchObject({ sent: 1, remaining: 0 });
+    expect(await replayQueued(api, outbox, undefined, undefined, true)).toMatchObject({ sent: 1, remaining: 0 });
     expect(createCase.mock.calls[1]?.[0]).toEqual(createCase.mock.calls[0]?.[0]);
   });
 
@@ -376,13 +446,13 @@ describe("caseOutbox – in-memory shim path", () => {
       .mockRejectedValueOnce(new ApiError(422, null))
       .mockResolvedValue(syntheticEnvelope);
     const api = { updateCase } as unknown as ApiClient;
-    expect(await replayQueued(api, outbox)).toMatchObject({ rejectedUpdates: 1, remaining: 1 });
+    expect(await replayQueued(api, outbox, undefined, undefined, true)).toMatchObject({ rejectedUpdates: 1, remaining: 1 });
     const [rejected] = await outbox.listUpdates();
     expect(rejected).toMatchObject({ status: "rejected" });
     const corrected = { ...syntheticEnvelope, record: { ...syntheticEnvelope.record, caseType: "Corrected synthetic crown" } };
     expect(await outbox.enqueueUpdate(corrected, rejected!.revision)).toMatchObject({ kind: "saved" });
     expect(await outbox.listUpdates()).toMatchObject([{ status: "pending", envelope: { record: { caseType: "Corrected synthetic crown" } } }]);
-    expect(await replayQueued(api, outbox)).toMatchObject({ sent: 1, remaining: 0 });
+    expect(await replayQueued(api, outbox, undefined, undefined, true)).toMatchObject({ sent: 1, remaining: 0 });
     expect(updateCase).toHaveBeenCalledTimes(2);
   });
 
@@ -392,11 +462,11 @@ describe("caseOutbox – in-memory shim path", () => {
     await outbox.enqueueUpdate(syntheticEnvelope, null);
     const updateCase = vi.fn().mockRejectedValueOnce(new ApiError(status, null)).mockResolvedValue(syntheticEnvelope);
     const api = { updateCase } as unknown as ApiClient;
-    const first = await replayQueued(api, outbox);
+    const first = await replayQueued(api, outbox, undefined, undefined, true);
     expect(first).toMatchObject({ sent: 0, remaining: 1 });
     expect(first.retryableFailure ?? false).toBe(status === 408);
     expect(await outbox.listUpdates()).toMatchObject([{ status: "pending" }]);
-    expect(await replayQueued(api, outbox)).toMatchObject({ sent: 1, remaining: 0 });
+    expect(await replayQueued(api, outbox, undefined, undefined, true)).toMatchObject({ sent: 1, remaining: 0 });
   });
 
   it("keeps paused updates pending and retries them unchanged", async () => {
@@ -407,9 +477,9 @@ describe("caseOutbox – in-memory shim path", () => {
       .mockRejectedValueOnce(new ApiError(503, { error: "writes_paused" }))
       .mockResolvedValue(syntheticEnvelope);
     const api = { updateCase } as unknown as ApiClient;
-    expect(await replayQueued(api, outbox)).toMatchObject({ remaining: 1, retryableFailure: true, writesPaused: true });
+    expect(await replayQueued(api, outbox, undefined, undefined, true)).toMatchObject({ remaining: 1, retryableFailure: true, writesPaused: true });
     expect(await outbox.listUpdates()).toMatchObject([{ status: "pending", baseSyncVersion: 0 }]);
-    expect(await replayQueued(api, outbox)).toMatchObject({ sent: 1, remaining: 0 });
+    expect(await replayQueued(api, outbox, undefined, undefined, true)).toMatchObject({ sent: 1, remaining: 0 });
     expect(updateCase.mock.calls[1]?.slice(0, 2)).toEqual(updateCase.mock.calls[0]?.slice(0, 2));
   });
 
@@ -530,6 +600,17 @@ describe("caseOutbox – in-memory shim path", () => {
       expect(createObjectStore).not.toHaveBeenCalled();
       expect(open).toHaveBeenCalledTimes(2);
       expect(open).toHaveBeenCalledWith("ccm-case-outbox-https---synthetic-invalid-synthetic-operator", 1);
+    });
+
+    it.each([null, 1])("keeps a legacy create with base %s in the legacy queue for review", async (baseSyncVersion) => {
+      const { oldTab, legacy, v2, userId } = await legacyQueues();
+      const envelope = { ...syntheticEnvelope, sync: { ...syntheticEnvelope.sync, baseSyncVersion } };
+      await oldTab.enqueue(envelope);
+      const inspected = await inspectLegacyOutbox(legacy, userId);
+      expect(inspected).toEqual({ movable: [], needsReview: 1 });
+      await moveLegacyCases(legacy, v2, inspected.movable, () => true);
+      expect(await legacy.listQueued()).toMatchObject([{ envelope }]);
+      expect(await v2.listQueued()).toEqual([]);
     });
 
     it("does not enqueue a second v2 copy when legacy deletion fails", async () => {

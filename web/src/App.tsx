@@ -21,7 +21,7 @@ import { createCaseQueueChanges } from "./offline/caseQueueChanges";
 import { hasCaseQueueLock, inspectLegacyOutbox, moveLegacyCases, readCaseQueue, withCaseQueueLock } from "./offline/legacyCaseOutbox";
 import { outboxScopeKey } from "./offline/outboxScope";
 import { caseDraftKey, openCaseDraftStore, sweepExpiredCaseDrafts } from "./offline/caseDraftStore";
-import { OutboxReplayStorageError, replayQueued, replaySummary } from "./offline/outboxReplay";
+import { canReplayQueuedUpdate, OutboxReplayStorageError, replayQueued, replaySummary } from "./offline/outboxReplay";
 import {
   createImprovementWorkflowRunId,
   SessionImprovementOutbox,
@@ -390,7 +390,6 @@ function ClinicAppContent({
         heldDraft.current = null;
       }
       setResumedDraft(null);
-      setQueuedEditMismatch(null);
     }
     routeRef.current = nextRoute;
     setRouteState(nextRoute);
@@ -480,18 +479,23 @@ function ClinicAppContent({
   }, [apiClient, ownsScope, readHealth, writesPaused]);
   const [loadedCase, setSelectedCase] = useState<CDLCaseSyncEnvelope | null>(null);
   const [queuedUpdates, setQueuedUpdates] = useState<QueuedUpdate[]>([]);
+  const [queueReadStatus, setQueueReadStatus] = useState<"loading" | "ready" | "failed">("loading");
+  const [editReload, setEditReload] = useState(0);
   const [rejectedCreates, setRejectedCreates] = useState<Array<QueuedCreate & { id: number }>>([]);
   const wakeCaseQueue = useRef<(immediate: boolean) => void>(() => {});
   const caseRouteId = route.name === "detail" || route.name === "edit" ? route.id : null;
   const queuedEdit = canEdit ? queuedUpdates.find((item) => item.caseId === caseRouteId) : undefined;
   const selectedCase = loadedCase?.record.id === caseRouteId ? loadedCase : null;
-  const displayedCase = queuedEdit?.envelope ?? selectedCase;
+  // A new route, a change of queued revision, or an explicit discard requires a fresh server read.
+  const queuedEditRevision = queuedEdit?.revision;
+  const editLoad = useMemo(() => ({ route, queuedEditRevision, editReload, queueReadStatus }),
+    [route, queuedEditRevision, editReload, queueReadStatus]);
+  const [readyEdit, setReadyEdit] = useState<typeof editLoad | null>(null);
   const [caseProofPacketReadiness, setCaseProofPacketReadiness] =
     useState<CaseProofPacketReadiness | null | undefined>(undefined);
   const caseProofPacketReadinessGenerationRef = useRef(0);
   const [pendingReviewsError, setPendingReviewsError] = useState<StaffFailure | null>(null);
   const [conflict, setConflict] = useState<ConflictResponse | null>(null);
-  const [queuedEditMismatch, setQueuedEditMismatch] = useState<QueuedUpdate | null>(null);
   const archive = useArchivedCases(apiClient, route, canArchive, canAccessArchive);
   const [unarchiveConflict, setUnarchiveConflict] = useState<{ caseId: string; conflict: ConflictResponse } | null>(null);
   const [unarchivingId, setUnarchivingId] = useState<string | null>(null);
@@ -567,13 +571,9 @@ function ClinicAppContent({
     void applyPwaUpdate();
   }, []);
   const casesRef = useRef(cases);
-  const heldEdit = heldDraft.current;
-  const heldEditBaseline = canEdit && route.name === "edit" && heldEdit?.scopeKey === scopeKey &&
-    heldEdit.record.id === route.id ? heldEdit : null;
-  // Another tab may resolve the queued edit while this form has unsaved changes.
-  const retainedBaseline = resumedDraft?.existing ? resumedDraft : heldEditBaseline;
-  const editBaseline = retainedBaseline?.existing ?? displayedCase;
-  const editBaselineRevision = retainedBaseline?.existing ? retainedBaseline.queuedRevision : queuedEdit?.revision ?? null;
+  const resumedServerDraft = resumedDraft?.queuedRevision === null ? resumedDraft : null;
+  const editBaseline = readyEdit === editLoad && !queuedEdit && queueReadStatus === "ready" ?
+    selectedCase ?? (editReload === 0 ? resumedServerDraft?.existing : undefined) : null;
   const draftStore = useMemo(() => openCaseDraftStore(scopeKey), [scopeKey]);
   const canFlushDraft = useCallback((record: CDLCaseRecord) => heldDraft.current?.record === record, [heldDraft]);
   const trackDraft = useCallback((
@@ -879,8 +879,8 @@ function ClinicAppContent({
           } catch (err) {
             if (stillOnRoute()) {
               if (currentRoute.name === "edit") throw err;
-              const queued = (await outbox.listUpdates().catch(() => []))
-                .some((item) => item.caseId === currentRoute.id);
+              const queued = roleAllows(getAuditRole(currentRoute) ?? undefined, "operator") &&
+                (await outbox.listUpdates()).some((item) => item.caseId === currentRoute.id);
               if (!stillOnRoute()) return "superseded";
               setSelectedCase(null);
               if (!queued) {
@@ -928,7 +928,7 @@ function ClinicAppContent({
       setError(staffFailure(failureMessage?.() ?? "Backend unavailable. Showing the last loaded view if one exists.", err));
       return "failed";
     }
-  }, [apiClient, loadAudit, loadPatientsForSyncView, outbox, ownsScope, readHealth, setRoute]);
+  }, [apiClient, getAuditRole, loadAudit, loadPatientsForSyncView, outbox, ownsScope, readHealth, setRoute]);
 
   const refresh = useCallback(async (): Promise<void> => {
     await refreshWithOutcome();
@@ -959,9 +959,12 @@ function ClinicAppContent({
         void outbox.listQueued().then((items) => {
           if (!isCurrent()) return;
           setQueuedUpdates(items.filter((item): item is QueuedUpdate => item.kind === "update"));
+          setQueueReadStatus("ready");
           setRejectedCreates(items.filter((item): item is QueuedCreate & { id: number } =>
             item.kind !== "update" && item.id !== undefined && item.status === "rejected"));
-        }).catch(() => {});
+        }).catch(() => {
+          if (isCurrent()) setQueueReadStatus("failed");
+        });
       }
     };
     const unsubscribe = outboxChanges.subscribe(scopeKey, refreshCount);
@@ -1024,7 +1027,7 @@ function ClinicAppContent({
           if (!navigator.onLine || (!reconnected && await outbox.count() === 0)) return;
           if (!owns()) return;
 
-          const result = await replayQueued(apiClient, outbox, owns, owner.signal);
+          const result = await replayQueued(apiClient, outbox, owns, owner.signal, webConfig.offlineCaseEdits);
           if (!owns()) return;
           retryableFailure = result.retryableFailure === true;
           pausedRetry = result.writesPaused === true;
@@ -1096,6 +1099,28 @@ function ClinicAppContent({
     void refresh();
   }, [refresh]);
 
+  const canChangeCaseQueue = useCallback(() => {
+    const current = getSession();
+    return ownsScope() && current?.backendVerified === true && clinicScopeKey(current, authMode) === scopeKey &&
+      roleAllows(current.role, "operator") && !isSessionExpired(current);
+  }, [authMode, getSession, ownsScope, scopeKey]);
+
+  const checkCaseWrite = useCallback(async (id: string) => {
+    if (!canChangeCaseQueue()) return false;
+    const startedOnRoute = routeRef.current;
+    const stillCurrent = () => canChangeCaseQueue() && routeRef.current === startedOnRoute;
+    try {
+      const updates = await outbox.listUpdates();
+      if (!stillCurrent()) return false;
+      if (!updates.some((item) => item.caseId === id)) return true;
+      outboxChanges.publish(scopeKey);
+      setError("A saved edit is queued for this case. Resolve it before changing the case.");
+    } catch {
+      if (stillCurrent()) setError("Could not check for a saved case edit. Check browser storage and try again.");
+    }
+    return false;
+  }, [canChangeCaseQueue, outbox, outboxChanges, scopeKey]);
+
   useEffect(() => {
     let active = true;
     const isCurrent = () => active && getAuditRole(route) === role;
@@ -1103,17 +1128,23 @@ function ClinicAppContent({
       const { id } = target;
       if (!isCurrent()) return;
       try {
+        if (target.name === "edit" && (!canEdit || editLoad.queueReadStatus !== "ready")) return;
         const item = await apiClient.getCase(id);
         if (!isCurrent()) return;
-        if (target.name === "edit" && formDirtyRef.current) {
-          if (selectedCaseRef.current?.sync.syncVersion !== item.sync.syncVersion) setPendingFormUpdate(true);
-          return;
-        }
         setSelectedCase(item);
+        if (target.name === "edit" && !editLoad.queuedEditRevision && editLoad.queueReadStatus === "ready" && await checkCaseWrite(id)) {
+          if (!isCurrent()) return;
+          setReadyEdit(editLoad);
+        }
         await loadAudit(target);
       } catch (err) {
-        if (!isCurrent()) return;
-        if (canEdit && (await outbox.listUpdates().catch(() => [])).some((item) => item.caseId === id)) return;
+        if (!isCurrent() || editLoad.queuedEditRevision) return;
+        if (target.name === "edit" && editLoad.queueReadStatus === "ready" && editLoad.editReload === 0 && resumedServerDraft?.existing &&
+            await checkCaseWrite(id) && isCurrent()) {
+          setSelectedCase(resumedServerDraft.existing);
+          setReadyEdit(editLoad);
+          return;
+        }
         if (!isCurrent()) return;
         if (selectedCaseRef.current?.record.id === id) {
           setError((current) => current ?? staffFailure("Could not refresh case details. Showing the last loaded case.", err));
@@ -1129,7 +1160,7 @@ function ClinicAppContent({
       setConflict(null);
     }
     return () => { active = false; };
-  }, [apiClient, canEdit, getAuditRole, loadAudit, outbox, role, route]);
+  }, [apiClient, canEdit, checkCaseWrite, editLoad, getAuditRole, loadAudit, resumedServerDraft, role, route]);
 
   useEffect(() => {
     setUnarchiveConflict(null);
@@ -1374,24 +1405,13 @@ function ClinicAppContent({
     void draftStore.discard(caseDraftKey(route.name === "edit" ? payload.record.id : undefined), payload.record.id);
   }
 
-  function canChangeCaseQueue() {
-    const current = getSession();
-    return ownsScope() && current?.backendVerified === true && clinicScopeKey(current, authMode) === scopeKey &&
-      roleAllows(current.role, "operator") && !isSessionExpired(current);
-  }
-
-  async function queueEdit(payload: CDLCaseSyncEnvelope, expectedRevision: string | null, immediate: boolean) {
-    if (!canChangeCaseQueue()) {
-      if (ownsScope()) setError("Offline editing requires case capture permission.");
-      return false;
-    }
+  async function queueEdit(payload: CDLCaseSyncEnvelope) {
+    if (!await checkCaseWrite(payload.record.id)) return false;
     try {
-      const result = await outbox.enqueueUpdate(payload, expectedRevision);
+      const result = await outbox.enqueueUpdate(payload, null);
       if (result.kind === "revision-mismatch") {
-        if (ownsScope() && routeRef.current === route) {
-          setQueuedEditMismatch(result.current);
-          outboxChanges.publish(scopeKey);
-        }
+        if (ownsScope()) setError("Another tab saved an edit for this case. Your entries are still here.");
+        outboxChanges.publish(scopeKey);
         return false;
       }
     } catch {
@@ -1402,21 +1422,23 @@ function ClinicAppContent({
     outboxChanges.publish(scopeKey);
     if (!ownsScope()) return true;
     setRoute({ name: "detail", id: payload.record.id });
-    wakeCaseQueue.current(immediate);
+    wakeCaseQueue.current(false);
     return true;
   }
 
-  async function changeQueuedEdit(item: QueuedUpdate, action: "remove" | "deleted" | "restore" | number) {
+  async function discardQueuedEdit(item: QueuedUpdate) {
     if (!canChangeCaseQueue()) return false;
-    const changed = await outbox.changeUpdate(item, action);
-    outboxChanges.publish(scopeKey);
-    if (!ownsScope()) return changed;
-    if (changed && typeof action === "number") wakeCaseQueue.current(true);
-    if (changed && action === "remove" && (routeRef.current.name === "detail" || routeRef.current.name === "edit") &&
+    const changed = await outbox.changeUpdate(item, "remove");
+    if (changed && ownsScope() && (routeRef.current.name === "detail" || routeRef.current.name === "edit") &&
         routeRef.current.id === item.caseId) {
-      if (item.status === "deleted") setRoute({ name: "cases" });
-      else if (routeRef.current.name === "detail") void refresh();
+      refreshGenerationRef.current += 1;
+      setRefreshState("idle");
+      setReadyEdit(null);
+      setSelectedCase(null);
+      setError(null);
+      setEditReload((n) => n + 1);
     }
+    outboxChanges.publish(scopeKey);
     return changed;
   }
 
@@ -1430,18 +1452,19 @@ function ClinicAppContent({
     }
   }
 
-  async function saveCase(payload: CDLCaseSyncEnvelope, expectedRevision: string | null = null) {
+  async function saveCase(payload: CDLCaseSyncEnvelope) {
     if (!ownsScope()) return false;
     setConflict(null);
     setError(null);
     setOutboxMessage(null);
     const editing = route.name === "edit";
     if (editing) {
-      if (!navigator.onLine || writesPaused) return queueEdit(payload, expectedRevision, false);
-      if (queuedEdit?.caseId === payload.record.id) return queueEdit(payload, expectedRevision, true);
-      const existing = (await outbox.listUpdates().catch(() => [])).some((item) => item.caseId === payload.record.id);
-      if (!ownsScope()) return false;
-      if (existing) return queueEdit(payload, expectedRevision, true);
+      if (!await checkCaseWrite(payload.record.id)) return false;
+      if (!navigator.onLine || writesPaused) {
+        if (webConfig.offlineCaseEdits) return queueEdit(payload);
+        setError("Save failed. Your entries are still here. Keep this page open and retry when saving is available.");
+        return false;
+      }
     }
     try {
       const saved = editing ? await apiClient.updateCase(payload.record.id, payload) : await apiClient.createCase(payload);
@@ -1461,7 +1484,9 @@ function ClinicAppContent({
       }
       if (editing && (err instanceof TypeError || isWritesPaused(err) ||
           (err instanceof ApiError && [502, 503, 504].includes(err.status)))) {
-        return queueEdit(payload, expectedRevision, false);
+        if (webConfig.offlineCaseEdits) return queueEdit(payload);
+        setError(staffFailure("Save failed. Your entries are still here.", err));
+        return false;
       }
       // New cases keep the existing offline-only fallback.
       if (
@@ -1492,7 +1517,7 @@ function ClinicAppContent({
   }
 
   async function archiveCase(id: string) {
-    if (!ownsScope()) return;
+    if (!await checkCaseWrite(id) || !canAccessArchive()) return;
     try {
       await apiClient.deleteCase(id);
       if (!ownsScope()) return;
@@ -1550,7 +1575,7 @@ function ClinicAppContent({
   }
 
   async function receiveCase(item: CDLCaseSyncEnvelope, status: "completed" | "rework") {
-    if (!ownsScope()) return;
+    if (!await checkCaseWrite(item.record.id)) return;
     const startedOnRoute = routeRef.current;
     const stillOnRoute = () => ownsScope() && routeRef.current === startedOnRoute;
     let workflowRunId: string | null = null;
@@ -1651,6 +1676,7 @@ function ClinicAppContent({
       failed: 0,
       refreshStatus: "complete"
     };
+    let queueRefused = false;
     const timestamp = new Date().toISOString();
     for (const assignment of assignments) {
       if (!ownsScope()) break;
@@ -1666,6 +1692,12 @@ function ClinicAppContent({
         continue;
       }
       if (!targetProviderName || doctorIdentityKey(targetProviderName) === sourceKey) {
+        result.failed += 1;
+        continue;
+      }
+
+      if (!await checkCaseWrite(item.record.id)) {
+        queueRefused = true;
         result.failed += 1;
         continue;
       }
@@ -1700,6 +1732,7 @@ function ClinicAppContent({
       }
     }
 
+    if (queueRefused && result.moved === 0) return result;
     const refreshOutcome = await refreshWithOutcome();
     result.refreshStatus =
       refreshOutcome === "applied"
@@ -1751,6 +1784,7 @@ function ClinicAppContent({
         apiClient={apiClient}
         session={session}
         onRefresh={refresh}
+        checkCaseWrite={checkCaseWrite}
         currentOverdue={currentOverdue}
       />
     );
@@ -1830,19 +1864,19 @@ function ClinicAppContent({
       />
     );
   } else if (route.name === "edit") {
-    page = editBaseline ? (
+    page = queuedEdit ? null : !canEdit ? (
+      <div className="empty-state">Editing requires case capture permission.</div>
+    ) : queueReadStatus === "failed" ? (
+      <div className="empty-state">Could not check for a saved case edit. Check browser storage and reopen the case.</div>
+    ) : editBaseline ? (
       <CaseFormPage
         key={editBaseline.record.id}
         labOptions={labOptions}
         labOptionsLoading={clinicSettings.source === "loading"}
         existing={editBaseline}
-        existingQueuedRevision={editBaselineRevision}
-        initialDraft={resumedDraft?.record}
-        initialDraftBaseVersion={resumedDraft?.baseVersion}
-        initialDraftQueuedRevision={resumedDraft?.queuedRevision}
-        initialDraftOriginalRecord={resumedDraft?.originalRecord}
-        queuedEditMismatch={queuedEditMismatch?.caseId === editBaseline.record.id ? queuedEditMismatch : undefined}
-        onRebaseQueuedEdit={() => setQueuedEditMismatch(null)}
+        initialDraft={resumedServerDraft?.record}
+        initialDraftBaseVersion={resumedServerDraft?.baseVersion}
+        initialDraftOriginalRecord={resumedServerDraft?.originalRecord}
         draftStore={canEdit ? draftStore : undefined}
         canFlushDraft={canFlushDraft}
         onDraftChange={trackDraft}
@@ -2043,9 +2077,9 @@ function ClinicAppContent({
       />
     );
   } else {
-    page = displayedCase ? (
+    page = selectedCase ? (
       <CaseDetailPage
-        item={displayedCase}
+        item={selectedCase}
         queuedEdit={queuedEdit?.status}
         cases={cases}
         turnaroundSettings={turnaroundSettings}
@@ -2055,11 +2089,13 @@ function ClinicAppContent({
         loadingOlder={loadingOlder}
         onShowOlder={showOlder}
         packetReadiness={queuedEdit ? undefined : caseProofPacketReadiness}
-        onEdit={() => setRoute({ name: "edit", id: displayedCase.record.id })}
-        onArchive={() => archiveCase(displayedCase.record.id)}
-        onReceive={(status) => receiveCase(displayedCase, status)}
+        onEdit={async () => {
+          if (await checkCaseWrite(selectedCase.record.id)) setRoute({ name: "edit", id: selectedCase.record.id });
+        }}
+        onArchive={() => archiveCase(selectedCase.record.id)}
+        onReceive={(status) => receiveCase(selectedCase, status)}
       />
-    ) : (
+    ) : queuedEdit ? null : (
       <div className="empty-state">Loading case...</div>
     );
   }
@@ -2107,7 +2143,7 @@ function ClinicAppContent({
       {error ? <div className="error-banner"><FailureMessage failure={error} /></div> : null}
       {writesPaused ? (
         <div className="update-banner" role="status">
-          <span><strong>Saving is paused by the clinic admin.</strong> Record cases on the paper downtime slip and enter them when saving reopens. Work you already typed is kept.</span>
+          <span><strong>Saving is paused by the clinic admin.</strong> Record cases on the paper downtime slip and enter them when saving reopens. Keep this page open to preserve your entries.</span>
         </div>
       ) : null}
       <LegacyQueueNotice needsReview={legacyReviewCount} drainFailed={legacyDrainFailed} />
@@ -2125,7 +2161,7 @@ function ClinicAppContent({
           <section key={item.id} className="queued-case-edit" aria-label="Rejected new case">
             <p role="status">
               <strong>{item.envelope.record.patientIdentifier}</strong>{" "}
-              The server did not accept this queued new case. It is still saved on this computer.
+              This queued new case needs review. It is still saved on this computer.
             </p>
             <button type="button" onClick={() => void discardRejectedCreate(item.id)}>Discard</button>
           </section>
@@ -2137,11 +2173,11 @@ function ClinicAppContent({
               key={item.revision}
               item={item}
               replayAvailable={replayAvailable}
-              reviewing={route.name === "detail" && route.id === item.caseId}
+              pendingReplay={canReplayQueuedUpdate(item, webConfig.offlineCaseEdits)}
+              reviewing={caseRouteId === item.caseId}
+              server={caseRouteId === item.caseId ? selectedCase?.record : undefined}
               onReview={() => setRoute({ name: "detail", id: item.caseId })}
-              onKeepEditing={() => setRoute({ name: "edit", id: item.caseId })}
-              loadServer={() => apiClient.getCase(item.caseId)}
-              onChange={(action) => changeQueuedEdit(item, action)}
+              onDiscard={() => discardQueuedEdit(item)}
             />
           )) : null}
         {page}

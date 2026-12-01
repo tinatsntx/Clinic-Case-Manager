@@ -13,12 +13,14 @@ export function WalkoverBatchPanel({
   queuedCases,
   apiClient,
   session,
-  onBatchComplete
+  onBatchComplete,
+  checkCaseWrite
 }: {
   queuedCases: CDLCaseSyncEnvelope[];
   apiClient: ApiClient;
   session: Session | null;
   onBatchComplete: () => void;
+  checkCaseWrite?: (id: string) => Promise<boolean>;
 }) {
   const ownsScope = useContext(ClinicSessionOwnership);
   const [expanded, setExpanded] = useState(false);
@@ -61,6 +63,10 @@ export function WalkoverBatchPanel({
 
     for (const item of selectedCases) {
       if (!ownsScope()) return;
+      if (checkCaseWrite && !await checkCaseWrite(item.record.id)) {
+        failures++;
+        continue;
+      }
       const payload: CDLCaseSyncEnvelope = {
         ...item,
         record: {

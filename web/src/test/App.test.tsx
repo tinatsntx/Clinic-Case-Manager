@@ -589,6 +589,7 @@ describe("Clinic Case Manager web app", () => {
   beforeEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.stubGlobal("indexedDB", makeFakeIndexedDB());
     localStorage.clear();
     sessionStorage.clear();
     window.history.replaceState({}, "", "/");
@@ -1747,7 +1748,7 @@ describe("Clinic Case Manager web app", () => {
       }
     });
 
-    it("keeps a dirty edit on its original base version through renewal and a late route load", async () => {
+    it("keeps a dirty edit on its original base version through renewal and a late server refresh", async () => {
       const manager = await installManager();
       const original = cases[0];
       const newer: CDLCaseSyncEnvelope = {
@@ -1779,11 +1780,12 @@ describe("Clinic Case Manager web app", () => {
       }));
       await flushReact();
 
-      getCase.mockClear().mockImplementationOnce(() => editLoad).mockResolvedValue(newer);
-      fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Edit" })); });
       const delivery = screen.getByLabelText("Delivery mode");
-      fireEvent.change(delivery, { target: { value: "Synthetic local draft" } });
+      getCase.mockClear().mockImplementationOnce(() => editLoad).mockResolvedValue(newer);
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh web data" })); });
       expect(getCase).toHaveBeenCalledOnce();
+      fireEvent.change(delivery, { target: { value: "Synthetic local draft" } });
 
       const renewed = oidcUser({ accessToken: "synthetic-renewed-token", expiresAt: startTime / 1000 + 120 });
       await emitUserLoaded(manager, renewed);
@@ -2196,7 +2198,7 @@ describe("Clinic Case Manager web app", () => {
           const banner = screen.queryByText("Saving is paused by the clinic admin.");
           if (error === "writes_paused") {
             expect(banner).toBeInTheDocument();
-            expect(screen.getByText(/paper downtime slip.*already typed is kept/)).toBeInTheDocument();
+            expect(screen.getByText(/paper downtime slip.*Keep this page open/)).toBeInTheDocument();
           } else {
             expect(banner).not.toBeInTheDocument();
           }
@@ -2254,7 +2256,7 @@ describe("Clinic Case Manager web app", () => {
         rejectedOptionalPath: "/v1/improvement/events/batch",
         verificationStatus
       });
-      fireEvent.click(screen.getByRole("button", { name: /Receive \+ close/i }));
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Receive \+ close/i })); });
       await clinic.finish();
       expect(clinic.writes()).toHaveLength(1);
       expect(clinic.requests).toContainEqual({
@@ -2294,7 +2296,7 @@ describe("Clinic Case Manager web app", () => {
         }
       ]);
       fireEvent.click(screen.getByRole("button", { name: "Walkover queue (2)" }));
-      fireEvent.click(screen.getByRole("button", { name: "Mark 2 sent to CDL" }));
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Mark 2 sent to CDL" })); });
       return { clinic, secondId };
     }
 

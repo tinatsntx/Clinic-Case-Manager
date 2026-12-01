@@ -8,16 +8,10 @@ import {
   type ExecutiveReportPeriod,
   type ExecutiveReportSummaryRow
 } from "../domain/executiveReportMetrics";
+import { clinicDayKey } from "../domain/clinicTime";
 import type { CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { CDLCaseSyncEnvelope, IPhoneDashboardSnapshot } from "../types";
 import { formatDisplayDate } from "../utils/dateFormat";
-
-function toDateInputValue(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
 
 function sourceBadgeLabel(source: ExecutiveReportMetric["source"]): string {
   if (source === "iphone_snapshot") return "iPhone snapshot";
@@ -83,7 +77,7 @@ export function ExecutiveReportPage({
 }) {
   const ownsScope = useContext(ClinicSessionOwnership);
   const [period, setPeriod] = useState<ExecutiveReportPeriod>("week");
-  const [asOfDate, setAsOfDate] = useState(() => toDateInputValue(new Date()));
+  const [asOfDate, setAsOfDate] = useState(() => clinicDayKey(new Date()));
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const report = useMemo(
     () => buildExecutiveReport(cases, iphoneDashboardSnapshot, turnaroundSettings, { period, asOfDate }),

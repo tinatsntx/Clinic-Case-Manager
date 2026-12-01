@@ -1,75 +1,64 @@
-export function parseDate(value: string | null | undefined): Date | null {
-  if (!value) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    const [year, month, day] = value.split("-").map(Number);
-    return new Date(year, month - 1, day);
-  }
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
+// UTC dates represent calendar components here. Convert real instants to clinic day keys before doing calendar math.
+function shiftUtcDate(date: Date, days: number): Date {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() + days));
 }
 
-export function startOfLocalDay(date: Date): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+export function addDays(day: string, days: number): string {
+  return shiftUtcDate(new Date(day), days).toISOString().slice(0, 10);
 }
 
-export function nextBusinessDayOnOrAfter(date: Date): Date {
-  let cursor = startOfLocalDay(date);
+export function nextBusinessDayOnOrAfter(day: string): string {
+  let cursor = day;
   while (!isBusinessDay(cursor)) {
     cursor = addDays(cursor, 1);
   }
   return cursor;
 }
 
-export function nextBusinessDayAfter(date: Date): Date {
-  let cursor = addDays(startOfLocalDay(date), 1);
-  while (!isBusinessDay(cursor)) {
-    cursor = addDays(cursor, 1);
-  }
-  return cursor;
+export function nextBusinessDayAfter(day: string): string {
+  return nextBusinessDayOnOrAfter(addDays(day, 1));
 }
 
-export function addBusinessDays(start: Date, count: number): Date {
+export function addBusinessDays(start: string, count: number): string {
   const targetCount = Math.max(0, Math.floor(count));
   let cursor = nextBusinessDayOnOrAfter(start);
   let added = 0;
   while (added < targetCount) {
     cursor = addDays(cursor, 1);
-    if (isBusinessDay(cursor)) {
-      added += 1;
-    }
+    if (isBusinessDay(cursor)) added += 1;
   }
-  return nextBusinessDayOnOrAfter(cursor);
+  return cursor;
 }
 
-export function elapsedBusinessDays(start: Date, end: Date): number {
-  const startDay = startOfLocalDay(start);
-  const endDay = startOfLocalDay(end);
-  if (endDay.getTime() <= startDay.getTime()) {
-    return 0;
-  }
+export function elapsedBusinessDays(start: string, end: string): number {
+  if (!start || !end || end <= start) return 0;
 
   let count = 0;
-  let cursor = startDay;
-  while (true) {
-    cursor = addDays(cursor, 1);
-    if (cursor.getTime() > endDay.getTime()) break;
+  for (let cursor = addDays(start, 1); cursor <= end; cursor = addDays(cursor, 1)) {
     if (isBusinessDay(cursor)) count += 1;
   }
   return count;
 }
 
-export function addDays(date: Date, days: number): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+function isBusinessDay(day: string): boolean {
+  const date = new Date(day);
+  const weekday = date.getUTCDay();
+  if (weekday === 0 || weekday === 6) return false;
+  return !holidaysAround(date.getUTCFullYear()).has(day);
 }
 
-function isBusinessDay(date: Date): boolean {
-  const day = date.getDay();
-  if (day === 0 || day === 6) return false;
-  return !holidaysAround(date.getFullYear()).has(dayKey(date));
-}
+const holidayCache = new Map<number, Set<string>>();
 
 function holidaysAround(year: number): Set<string> {
-  return new Set([year - 1, year, year + 1].flatMap((candidate) => holidays(candidate).map(dayKey)));
+  const cached = holidayCache.get(year);
+  if (cached) return cached;
+  const keys = new Set(
+    [year - 1, year, year + 1].flatMap((candidate) =>
+      holidays(candidate).map((date) => date.toISOString().slice(0, 10))
+    )
+  );
+  holidayCache.set(year, keys);
+  return keys;
 }
 
 function holidays(year: number): Date[] {
@@ -90,30 +79,24 @@ function holidays(year: number): Date[] {
     nthWeekday(year, 10, 4, 4)
   ];
   const nextNewYearObserved = observedFixedHoliday(year + 1, 0, 1);
-  return [...fixed, ...variable, nextNewYearObserved].filter((date): date is Date => date !== null);
+  return [...fixed, ...variable, nextNewYearObserved];
 }
 
-function observedFixedHoliday(year: number, month: number, day: number): Date | null {
-  const date = new Date(year, month, day);
-  if (date.getDay() === 6) return addDays(date, -1);
-  if (date.getDay() === 0) return addDays(date, 1);
+function observedFixedHoliday(year: number, month: number, day: number): Date {
+  const date = new Date(Date.UTC(year, month, day));
+  if (date.getUTCDay() === 6) return shiftUtcDate(date, -1);
+  if (date.getUTCDay() === 0) return shiftUtcDate(date, 1);
   return date;
 }
 
 function nthWeekday(year: number, month: number, weekday: number, ordinal: number): Date {
-  const first = new Date(year, month, 1);
-  const delta = (weekday - first.getDay() + 7) % 7;
-  return new Date(year, month, 1 + delta + (ordinal - 1) * 7);
+  const first = new Date(Date.UTC(year, month, 1));
+  const delta = (weekday - first.getUTCDay() + 7) % 7;
+  return new Date(Date.UTC(year, month, 1 + delta + (ordinal - 1) * 7));
 }
 
 function lastWeekday(year: number, month: number, weekday: number): Date {
-  const last = new Date(year, month + 1, 0);
-  const delta = (last.getDay() - weekday + 7) % 7;
-  return addDays(last, -delta);
-}
-
-function dayKey(date: Date): string {
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${month}-${day}`;
+  const last = new Date(Date.UTC(year, month + 1, 0));
+  const delta = (last.getUTCDay() - weekday + 7) % 7;
+  return shiftUtcDate(last, -delta);
 }

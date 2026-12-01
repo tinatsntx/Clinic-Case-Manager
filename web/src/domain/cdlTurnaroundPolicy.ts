@@ -1,5 +1,6 @@
 import type { CDLCaseRecord, CDLCaseSyncEnvelope } from "../types";
-import { addBusinessDays, elapsedBusinessDays, parseDate, startOfLocalDay } from "./businessDays";
+import { addBusinessDays, elapsedBusinessDays } from "./businessDays";
+import { clinicDayKey, parseDate, startOfClinicDay } from "./clinicTime";
 
 export const DEFAULT_CDL_TURNAROUND_WORKDAYS = 11;
 export const MAX_CDL_TURNAROUND_WORKDAYS = 90;
@@ -224,7 +225,7 @@ export function observedTurnaroundForCase(item: CDLCaseSyncEnvelope): number | n
   const sent = parseDate(item.record.sentToCdlAt);
   const returned = parseDate(item.record.receivedFromCdlAt ?? item.record.completedAt);
   if (!sent || !returned || returned.getTime() < sent.getTime()) return null;
-  return elapsedBusinessDays(sent, returned);
+  return elapsedBusinessDays(clinicDayKey(sent), clinicDayKey(returned));
 }
 
 export function averageTurnaroundForCaseType(
@@ -267,10 +268,10 @@ export function earliestFeasibleReturnDate(
   settings: CdlTurnaroundRuleSettings,
   cases: CDLCaseSyncEnvelope[]
 ): Date | null {
-  const start = parseDate(record.sentToCdlAt ?? record.caseDate);
-  if (!start) return null;
+  const startDay = clinicDayKey(record.sentToCdlAt ?? record.caseDate);
+  if (!startDay) return null;
   const timing = effectiveTurnaroundWorkdaysForCase(record, settings, cases);
-  return addBusinessDays(start, timing.effectiveWorkdays);
+  return startOfClinicDay(addBusinessDays(startDay, timing.effectiveWorkdays));
 }
 
 export function requestedReturnFeasibility(
@@ -282,9 +283,10 @@ export function requestedReturnFeasibility(
   const startDate = parseDate(record.sentToCdlAt ?? record.caseDate);
   if (!requestedReturnDate || !startDate) return null;
   const timing = effectiveTurnaroundWorkdaysForCase(record, settings, cases);
-  const earliestFeasibleDate = addBusinessDays(startDate, timing.effectiveWorkdays);
+  const earliestFeasibleDay = addBusinessDays(clinicDayKey(startDate), timing.effectiveWorkdays);
+  const earliestFeasibleDate = startOfClinicDay(earliestFeasibleDay);
   return {
-    feasible: startOfLocalDay(requestedReturnDate).getTime() >= startOfLocalDay(earliestFeasibleDate).getTime(),
+    feasible: clinicDayKey(requestedReturnDate) >= earliestFeasibleDay,
     caseType: turnaroundCaseTypeForRecord(record),
     caseTypeKey: normalizedCaseTypeKey(turnaroundCaseTypeForRecord(record)),
     requestedReturnDate,

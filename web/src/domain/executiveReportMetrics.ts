@@ -1,5 +1,7 @@
 import type { CDLCaseSyncEnvelope, IPhoneDashboardSnapshot } from "../types";
-import { elapsedBusinessDays, parseDate, startOfLocalDay } from "./businessDays";
+import { addDays } from "./businessDays";
+import { clinicDayKey, endOfClinicDay } from "./clinicTime";
+import { formatDisplayDate } from "../utils/dateFormat";
 import { hasCdlQualityIssues, isOpenCdlCase, isOverdueAtCdl } from "./cdlCaseMetrics";
 import { observedTurnaroundForCase, type CdlTurnaroundRuleSettings } from "./cdlTurnaroundPolicy";
 
@@ -46,8 +48,8 @@ export interface ExecutiveReport {
 }
 
 interface PeriodRange {
-  start: Date;
-  end: Date;
+  start: string;
+  end: string;
 }
 
 function periodTitle(period: ExecutiveReportPeriod): string {
@@ -60,56 +62,29 @@ function periodTitle(period: ExecutiveReportPeriod): string {
   return labels[period];
 }
 
-function toDateLabel(value: Date): string {
-  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" }).format(value);
-}
-
-function safeAsOfDate(value: string): Date {
-  return parseDate(value) ?? new Date();
+function toDateLabel(day: string): string {
+  return formatDisplayDate(day, { dateOnly: { month: "short", day: "numeric", year: "numeric" } });
 }
 
 function periodRange(period: ExecutiveReportPeriod, asOfDate: string): PeriodRange {
-  const asOf = startOfLocalDay(safeAsOfDate(asOfDate));
+  const end = clinicDayKey(asOfDate) || clinicDayKey(new Date());
   if (period === "week") {
-    const day = asOf.getDay();
-    const mondayOffset = day === 0 ? -6 : 1 - day;
-    return {
-      start: new Date(asOf.getFullYear(), asOf.getMonth(), asOf.getDate() + mondayOffset),
-      end: endOfLocalDay(asOf)
-    };
+    const weekday = new Date(end).getUTCDay();
+    return { start: addDays(end, -((weekday + 6) % 7)), end };
   }
-  if (period === "month") {
-    return {
-      start: new Date(asOf.getFullYear(), asOf.getMonth(), 1),
-      end: endOfLocalDay(asOf)
-    };
-  }
+  if (period === "month") return { start: end.slice(0, 7) + "-01", end };
+  const year = end.slice(0, 4);
   if (period === "quarter") {
-    const quarterStartMonth = Math.floor(asOf.getMonth() / 3) * 3;
-    return {
-      start: new Date(asOf.getFullYear(), quarterStartMonth, 1),
-      end: endOfLocalDay(asOf)
-    };
+    const month = Number(end.slice(5, 7));
+    const quarterStart = ["01", "04", "07", "10"][Math.floor((month - 1) / 3)];
+    return { start: year + "-" + quarterStart + "-01", end };
   }
-  return {
-    start: new Date(asOf.getFullYear(), 0, 1),
-    end: endOfLocalDay(asOf)
-  };
-}
-
-function endOfLocalDay(date: Date): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999);
+  return { start: year + "-01-01", end };
 }
 
 function isInRange(value: string | null | undefined, range: PeriodRange): boolean {
-  const date = parseDate(value);
-  if (!date) return false;
-  return date.getTime() >= range.start.getTime() && date.getTime() <= range.end.getTime();
-}
-
-function isOnOrBefore(value: string | null | undefined, end: Date): boolean {
-  const date = parseDate(value);
-  return Boolean(date && date.getTime() <= end.getTime());
+  const day = clinicDayKey(value);
+  return day >= range.start && day <= range.end;
 }
 
 function returnedAt(item: CDLCaseSyncEnvelope): string | null {
@@ -214,14 +189,16 @@ export function buildExecutiveReport(
   const createdRows = activeRows.filter((item) => isInRange(item.record.caseDate, range));
   const receivedRows = activeRows.filter((item) => isInRange(item.record.receivedFromCdlAt, range));
   const completedRows = activeRows.filter((item) => item.record.status === "completed" && isInRange(returnedAt(item), range));
-  const openRows = activeRows.filter((item) => isOpenCdlCase(item) && isOnOrBefore(item.record.caseDate, range.end));
-  const overdueRows = openRows.filter((item) => isOverdueAtCdl(item, range.end, turnaroundSettings, activeRows));
+  const openRows = activeRows.filter((item) => {
+    const createdDay = clinicDayKey(item.record.caseDate);
+    return isOpenCdlCase(item) && createdDay && createdDay <= range.end;
+  });
+  const asOf = endOfClinicDay(range.end);
+  const overdueRows = openRows.filter((item) => isOverdueAtCdl(item, asOf, turnaroundSettings, activeRows));
   const reviewRows = openRows.filter(hasCdlQualityIssues);
-  const returnSamples = activeRows.filter((item) => isInRange(returnedAt(item), range) && parseDate(item.record.requestedReturnDate));
+  const returnSamples = activeRows.filter((item) => isInRange(returnedAt(item), range) && clinicDayKey(item.record.requestedReturnDate));
   const onTimeRows = returnSamples.filter((item) => {
-    const returned = parseDate(returnedAt(item));
-    const requested = parseDate(item.record.requestedReturnDate);
-    return Boolean(returned && requested && startOfLocalDay(returned).getTime() <= startOfLocalDay(requested).getTime());
+    return clinicDayKey(returnedAt(item)) <= clinicDayKey(item.record.requestedReturnDate);
   });
   const lateRows = returnSamples.filter((item) => !onTimeRows.some((onTime) => onTime.record.id === item.record.id));
   const turnaroundValues = completedRows

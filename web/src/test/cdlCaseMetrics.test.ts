@@ -69,7 +69,7 @@ describe("CDL case metrics", () => {
   });
 
   it("matches the iPhone awaiting-CDL-return rule", () => {
-    const now = new Date(2026, 5, 17, 12);
+    const now = new Date("2026-06-17T12:00:00-05:00");
 
     expect(isOverdueAtCdl(makeCase({ status: "at-CDL", requestedReturnDate: "2026-06-01T20:00:00.000Z" }), now)).toBe(true);
     expect(isOverdueAtCdl(makeCase({ status: "intake", direction: "Outgoing" }), now)).toBe(true);
@@ -79,7 +79,7 @@ describe("CDL case metrics", () => {
   });
 
   it("does not count received cases as overdue", () => {
-    const now = new Date(2026, 5, 3, 12);
+    const now = new Date("2026-06-03T12:00:00-05:00");
 
     expect(
       isOverdueAtCdl(
@@ -95,22 +95,22 @@ describe("CDL case metrics", () => {
   it("keeps a future receipt in historical as-of calculations", () => {
     const item = makeCase({ receivedFromCdlAt: "2026-06-18T14:00:00.000Z" });
 
-    expect(isOverdueAtCdl(item, new Date(2026, 5, 17, 12))).toBe(true);
-    expect(isOverdueAtCdl(item, new Date(2026, 5, 18, 15))).toBe(false);
+    expect(isOverdueAtCdl(item, new Date("2026-06-17T12:00:00-05:00"))).toBe(true);
+    expect(isOverdueAtCdl(item, new Date("2026-06-18T15:00:00-05:00"))).toBe(false);
   });
 
   it("does not use requested return dates as the overdue rule", () => {
     const saturdayDue = makeCase({ requestedReturnDate: "2026-06-06T20:00:00.000Z", sentToCdlAt: "2026-06-01T15:00:00.000Z" });
 
-    expect(isOverdueAtCdl(saturdayDue, new Date(2026, 5, 8, 12))).toBe(false);
-    expect(isOverdueAtCdl(saturdayDue, new Date(2026, 5, 9, 12))).toBe(false);
+    expect(isOverdueAtCdl(saturdayDue, new Date("2026-06-08T12:00:00-05:00"))).toBe(false);
+    expect(isOverdueAtCdl(saturdayDue, new Date("2026-06-09T12:00:00-05:00"))).toBe(false);
   });
 
   it("uses the eleven-business-day sent-to-CDL default", () => {
     const row = makeCase({ requestedReturnDate: null, sentToCdlAt: "2026-06-01T15:00:00.000Z" });
 
-    expect(isOverdueAtCdl(row, new Date(2026, 5, 16, 12))).toBe(false);
-    expect(isOverdueAtCdl(row, new Date(2026, 5, 17, 12))).toBe(true);
+    expect(isOverdueAtCdl(row, new Date("2026-06-16T12:00:00-05:00"))).toBe(false);
+    expect(isOverdueAtCdl(row, new Date("2026-06-17T12:00:00-05:00"))).toBe(true);
   });
 
   it("uses case type overrides for the overdue rule", () => {
@@ -121,12 +121,12 @@ describe("CDL case metrics", () => {
       caseTypeLabels: { crown: "Crown" }
     };
 
-    expect(isOverdueAtCdl(row, new Date(2026, 5, 4, 12), settings)).toBe(false);
-    expect(isOverdueAtCdl(row, new Date(2026, 5, 5, 12), settings)).toBe(true);
+    expect(isOverdueAtCdl(row, new Date("2026-06-04T12:00:00-05:00"), settings)).toBe(false);
+    expect(isOverdueAtCdl(row, new Date("2026-06-05T12:00:00-05:00"), settings)).toBe(true);
   });
 
   it("keeps overdue cases eligible when no CDL follow-up hold is recorded", () => {
-    const now = new Date(2026, 5, 3, 12);
+    const now = new Date("2026-06-03T12:00:00-05:00");
     const item = makeCase({ requestedReturnDate: "2026-06-01T20:00:00.000Z", sentToCdlAt: "2026-05-14T15:00:00.000Z" });
 
     expect(isCdlFollowUpOnHold(item, now)).toBe(false);
@@ -142,11 +142,11 @@ describe("CDL case metrics", () => {
       cdlFollowUpRecordedAt: "2026-06-03T14:00:00.000Z"
     });
 
-    expect(nextCdlFollowUpEligibleDate(item)?.toDateString()).toBe(new Date(2026, 5, 5).toDateString());
-    expect(isCdlFollowUpOnHold(item, new Date(2026, 5, 4, 12))).toBe(true);
-    expect(isLateCdlFollowUpEligible(item, new Date(2026, 5, 4, 12))).toBe(false);
-    expect(isCdlFollowUpOnHold(item, new Date(2026, 5, 5, 9))).toBe(false);
-    expect(isLateCdlFollowUpEligible(item, new Date(2026, 5, 5, 9))).toBe(true);
+    expect(nextCdlFollowUpEligibleDate(item)?.toISOString()).toBe(new Date("2026-06-05T00:00:00-05:00").toISOString());
+    expect(isCdlFollowUpOnHold(item, new Date("2026-06-04T12:00:00-05:00"))).toBe(true);
+    expect(isLateCdlFollowUpEligible(item, new Date("2026-06-04T12:00:00-05:00"))).toBe(false);
+    expect(isCdlFollowUpOnHold(item, new Date("2026-06-05T09:00:00-05:00"))).toBe(false);
+    expect(isLateCdlFollowUpEligible(item, new Date("2026-06-05T09:00:00-05:00"))).toBe(true);
   });
 
   it("holds promised returns through the promise and reopens the next business day", () => {
@@ -158,11 +158,11 @@ describe("CDL case metrics", () => {
       cdlFollowUpRecordedAt: "2026-06-03T14:00:00.000Z"
     });
 
-    expect(nextCdlFollowUpEligibleDate(item)?.toDateString()).toBe(new Date(2026, 5, 8).toDateString());
-    expect(isCdlFollowUpOnHold(item, new Date(2026, 5, 7, 12))).toBe(true);
-    expect(isLateCdlFollowUpEligible(item, new Date(2026, 5, 7, 12))).toBe(false);
-    expect(isCdlFollowUpOnHold(item, new Date(2026, 5, 8, 9))).toBe(false);
-    expect(isLateCdlFollowUpEligible(item, new Date(2026, 5, 8, 9))).toBe(true);
+    expect(nextCdlFollowUpEligibleDate(item)?.toISOString()).toBe(new Date("2026-06-08T00:00:00-05:00").toISOString());
+    expect(isCdlFollowUpOnHold(item, new Date("2026-06-07T12:00:00-05:00"))).toBe(true);
+    expect(isLateCdlFollowUpEligible(item, new Date("2026-06-07T12:00:00-05:00"))).toBe(false);
+    expect(isCdlFollowUpOnHold(item, new Date("2026-06-08T09:00:00-05:00"))).toBe(false);
+    expect(isLateCdlFollowUpEligible(item, new Date("2026-06-08T09:00:00-05:00"))).toBe(true);
   });
 
   it("moves weekend recheck dates to the next business day", () => {
@@ -171,9 +171,9 @@ describe("CDL case metrics", () => {
       cdlFollowUpAfterDate: "2026-06-06T14:00:00.000Z"
     });
 
-    expect(nextCdlFollowUpEligibleDate(item)?.toDateString()).toBe(new Date(2026, 5, 8).toDateString());
-    expect(isCdlFollowUpOnHold(item, new Date(2026, 5, 7, 12))).toBe(true);
-    expect(isCdlFollowUpOnHold(item, new Date(2026, 5, 8, 9))).toBe(false);
+    expect(nextCdlFollowUpEligibleDate(item)?.toISOString()).toBe(new Date("2026-06-08T00:00:00-05:00").toISOString());
+    expect(isCdlFollowUpOnHold(item, new Date("2026-06-07T12:00:00-05:00"))).toBe(true);
+    expect(isCdlFollowUpOnHold(item, new Date("2026-06-08T09:00:00-05:00"))).toBe(false);
   });
 
   it("matches the iPhone explicit review flag", () => {

@@ -1,4 +1,4 @@
-import { CLINIC_TIME_ZONE, isDateOnly } from "../domain/clinicTime";
+import { CLINIC_TIME_ZONE, endOfClinicDay, isDateOnly } from "../domain/clinicTime";
 
 type DisplayDateOptions = {
   fallback?: string;
@@ -29,10 +29,6 @@ export function dueComparisonTime(value: string | null | undefined): number | nu
   if (!value) {
     return null;
   }
-  if (isDateOnly(value)) {
-    const [year, month, day] = value.split("-").map(Number);
-    return new Date(year, month - 1, day, 23, 59, 59, 999).getTime();
-  }
-  const date = new Date(value);
+  const date = isDateOnly(value) ? endOfClinicDay(value) : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date.getTime();
 }

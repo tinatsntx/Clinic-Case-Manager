@@ -122,4 +122,26 @@ describe("executive report metrics", () => {
     expect(report.textBody).toContain("Lab metrics: latest iPhone dashboard snapshot");
     expect(report.textBody).toContain("Provider Workload");
   });
+
+  it("counts late-evening returns on the due clinic day and early next-day returns as late", () => {
+    const completed = { status: "completed", requestedReturnDate: "2026-12-03T18:00:00Z" } as const;
+    const cases = [
+      makeCase("synthetic-on-time", { ...completed, receivedFromCdlAt: "2026-12-04T05:30:00Z" }),
+      makeCase("synthetic-late", { ...completed, receivedFromCdlAt: "2026-12-04T09:00:00Z" })
+    ];
+    const settings = defaultCdlTurnaroundRuleSettings();
+    const report = buildExecutiveReport(cases, null, settings, { period: "month", asOfDate: "2026-12-04" });
+
+    expect(report.metrics.find((metric) => metric.label === "On-Time Returns")).toMatchObject({
+      value: "50%",
+      note: "1 on time, 1 late"
+    });
+    const dueDayReport = buildExecutiveReport(cases, null, settings, { period: "month", asOfDate: "2026-12-04T05:45:00Z" });
+
+    expect(dueDayReport.metrics.find((metric) => metric.label === "On-Time Returns")).toMatchObject({
+      value: "100%",
+      note: "1 on time, 0 late"
+    });
+    expect(dueDayReport.metrics.find((metric) => metric.label === "Completed")?.value).toBe("1");
+  });
 });

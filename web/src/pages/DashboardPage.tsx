@@ -17,12 +17,14 @@ import { StatusPill } from "../components/StatusPill";
 import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import { isResolvedOverdueCase, resolveCurrentOverdueCases, type CurrentOverdueResolution } from "../domain/cdlOverdueSource";
 import { defaultCdlTurnaroundRuleSettings, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
+import { clinicDayKey } from "../domain/clinicTime";
 import type { CaseRouteFilter } from "../routes/routes";
 import type {
   CDLCaseSyncEnvelope,
   HealthResponse,
   IPhoneDashboardSnapshot
 } from "../types";
+import { formatDisplayDate } from "../utils/dateFormat";
 
 function formatDate(value: string | null | undefined): string {
   if (!value) {
@@ -32,21 +34,12 @@ function formatDate(value: string | null | undefined): string {
 }
 
 function formatCompactDate(value: string | null | undefined): string {
-  if (!value) {
-    return "No due date";
-  }
-  return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(new Date(value));
-}
-
-function isSameLocalDay(value: string | null, now: Date = new Date()): boolean {
-  if (!value) return false;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return false;
-  return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+  const format = { month: "short", day: "numeric" } as const;
+  return formatDisplayDate(value, { fallback: "No due date", dateOnly: format, dateTime: format });
 }
 
 function sortByDueThenUpdated(a: CDLCaseSyncEnvelope, b: CDLCaseSyncEnvelope): number {
-  const dueDelta = (a.record.requestedReturnDate ?? "9999").localeCompare(b.record.requestedReturnDate ?? "9999");
+  const dueDelta = (clinicDayKey(a.record.requestedReturnDate) || "9999").localeCompare(clinicDayKey(b.record.requestedReturnDate) || "9999");
   return dueDelta === 0 ? b.sync.updatedAt.localeCompare(a.sync.updatedAt) : dueDelta;
 }
 
@@ -327,8 +320,9 @@ export function DashboardPage({
   const overdue = currentOverdue.rows;
   const needsReview = openCases.filter(hasCdlQualityIssues);
   const attention = openCases.filter((item) => hasCdlQualityIssues(item) || isResolvedOverdueCase(item, currentOverdue));
-  const dueToday = openCases.filter((item) => isSameLocalDay(item.record.requestedReturnDate));
-  const receivedToday = cases.filter((item) => isSameLocalDay(item.record.receivedFromCdlAt));
+  const today = clinicDayKey(new Date());
+  const dueToday = openCases.filter((item) => clinicDayKey(item.record.requestedReturnDate) === today);
+  const receivedToday = cases.filter((item) => clinicDayKey(item.record.receivedFromCdlAt) === today);
   const recent = [...cases].sort((a, b) => b.sync.updatedAt.localeCompare(a.sync.updatedAt)).slice(0, 5);
   const newestCaseUpdate = recent[0]?.sync.updatedAt ?? null;
   const overdueHeadlineCount = currentOverdue.headlineCount;

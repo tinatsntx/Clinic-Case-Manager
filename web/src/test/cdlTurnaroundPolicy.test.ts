@@ -217,7 +217,7 @@ describe("CDL turnaround policy - earliest feasible return date", () => {
       defaultCdlTurnaroundRuleSettings(),
       []
     );
-    expect(earliest?.getTime()).toBe(new Date(2026, 5, 16).getTime());
+    expect(earliest?.getTime()).toBe(new Date("2026-06-16T00:00:00-05:00").getTime());
   });
 
   it("returns null when there is no start date", () => {
@@ -239,7 +239,7 @@ describe("CDL turnaround policy - requested return feasibility warning", () => {
     expect(tooSoon?.completedCases).toBe(0);
     expect(tooSoon?.caseType).toBe("Crown");
     expect(tooSoon?.caseTypeKey).toBe("crown");
-    expect(tooSoon?.earliestFeasibleDate.getTime()).toBe(new Date(2026, 5, 16).getTime());
+    expect(tooSoon?.earliestFeasibleDate.getTime()).toBe(new Date("2026-06-16T00:00:00-05:00").getTime());
 
     const exactBoundary = requestedReturnFeasibility({ ...record, requestedReturnDate: "2026-06-16" }, settings, []);
     expect(exactBoundary?.feasible).toBe(true);
@@ -262,10 +262,22 @@ describe("CDL turnaround policy - requested return feasibility warning", () => {
     const tooSoon = requestedReturnFeasibility({ ...record, requestedReturnDate: "2026-06-04" }, settings, history);
     expect(tooSoon?.feasible).toBe(false);
     expect(tooSoon?.effectiveWorkdays).toBe(4);
-    expect(tooSoon?.earliestFeasibleDate.getTime()).toBe(new Date(2026, 5, 5).getTime());
+    expect(tooSoon?.earliestFeasibleDate.getTime()).toBe(new Date("2026-06-05T00:00:00-05:00").getTime());
 
     const feasible = requestedReturnFeasibility({ ...record, requestedReturnDate: "2026-06-05" }, settings, history);
     expect(feasible?.feasible).toBe(true);
+  });
+
+  it("compares bare and clinic-noon targets equally when sent late on a Chicago Friday", () => {
+    const settings = { ...defaultCdlTurnaroundRuleSettings(), defaultWorkdays: 1 };
+    const record = { caseDate: "2026-03-06", sentToCdlAt: "2026-03-07T05:30:00Z", caseType: "Crown" };
+
+    for (const requestedReturnDate of ["2026-03-09", "2026-03-09T17:00:00Z"]) {
+      const result = requestedReturnFeasibility({ ...record, requestedReturnDate }, settings, []);
+      expect(result?.earliestFeasibleDate.toISOString()).toBe("2026-03-09T05:00:00.000Z");
+      expect(result?.feasible).toBe(true);
+    }
+    expect(requestedReturnFeasibility({ ...record, requestedReturnDate: "2026-03-08" }, settings, [])?.feasible).toBe(false);
   });
 
   it("returns null when the requested or start date is missing", () => {

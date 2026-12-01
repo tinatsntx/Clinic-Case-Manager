@@ -7,6 +7,7 @@ import { StatusPill } from "../components/StatusPill";
 import { WalkoverBatchPanel } from "../components/WalkoverBatchPanel";
 import { hasCdlQualityIssues, isAtCdlCase, isOpenCdlCase, isQueuedWalkover, statusDisplayLabel } from "../domain/cdlCaseMetrics";
 import { isResolvedOverdueCase, type CurrentOverdueResolution, type CurrentOverdueSourceMode } from "../domain/cdlOverdueSource";
+import { clinicDayKey } from "../domain/clinicTime";
 import { doctorIdentityKey } from "../domain/doctorIdentity";
 import type { CaseRouteFilter } from "../routes/routes";
 import type { CDLCaseSyncEnvelope, Session } from "../types";
@@ -16,13 +17,6 @@ type SortMode = "updated" | "due";
 export type CaseOwnershipFilter = "my" | "all";
 
 const quickFilters: QuickFilter[] = ["attention", "open", "overdue", "review", "at-cdl", "due-today", "received-today", "all"];
-
-function isSameLocalDay(value: string | null, now: Date = new Date()): boolean {
-  if (!value) return false;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return false;
-  return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
-}
 
 function quickFilterLabel(filter: QuickFilter, overdueMode: CurrentOverdueSourceMode): string {
   const labels: Record<QuickFilter, string> = {
@@ -38,14 +32,14 @@ function quickFilterLabel(filter: QuickFilter, overdueMode: CurrentOverdueSource
   return labels[filter];
 }
 
-function matchesQuickFilter(item: CDLCaseSyncEnvelope, quickFilter: QuickFilter, currentOverdue: CurrentOverdueResolution): boolean {
+function matchesQuickFilter(item: CDLCaseSyncEnvelope, quickFilter: QuickFilter, currentOverdue: CurrentOverdueResolution, today: string): boolean {
   if (quickFilter === "attention") return hasCdlQualityIssues(item) || isResolvedOverdueCase(item, currentOverdue);
   if (quickFilter === "open") return isOpenCdlCase(item);
   if (quickFilter === "overdue") return isResolvedOverdueCase(item, currentOverdue);
   if (quickFilter === "review") return hasCdlQualityIssues(item);
   if (quickFilter === "at-cdl") return isOpenCdlCase(item) && isAtCdlCase(item);
-  if (quickFilter === "due-today") return isOpenCdlCase(item) && isSameLocalDay(item.record.requestedReturnDate);
-  if (quickFilter === "received-today") return isSameLocalDay(item.record.receivedFromCdlAt);
+  if (quickFilter === "due-today") return isOpenCdlCase(item) && clinicDayKey(item.record.requestedReturnDate) === today;
+  if (quickFilter === "received-today") return clinicDayKey(item.record.receivedFromCdlAt) === today;
   return true;
 }
 
@@ -134,27 +128,28 @@ export function CaseListPage({
         .filter((item) => matchesSearch(item, loweredQuery)),
     [scopedCases, loweredQuery, providerFilter, statusFilter]
   );
+  const today = clinicDayKey(new Date());
   const queueCounts = useMemo(
     () =>
       quickFilters.reduce(
         (counts, filter) => {
-          counts[filter] = refinedCases.filter((item) => matchesQuickFilter(item, filter, currentOverdue)).length;
+          counts[filter] = refinedCases.filter((item) => matchesQuickFilter(item, filter, currentOverdue, today)).length;
           return counts;
         },
         {} as Record<QuickFilter, number>
       ),
-    [currentOverdue, refinedCases]
+    [currentOverdue, refinedCases, today]
   );
   const filteredCases = useMemo(() => {
     return refinedCases
-      .filter((item) => hasSearch || matchesQuickFilter(item, quickFilter, currentOverdue))
+      .filter((item) => hasSearch || matchesQuickFilter(item, quickFilter, currentOverdue, today))
       .sort((a, b) => {
         if (sortMode === "due") {
-          return (a.record.requestedReturnDate ?? "9999").localeCompare(b.record.requestedReturnDate ?? "9999");
+          return (clinicDayKey(a.record.requestedReturnDate) || "9999").localeCompare(clinicDayKey(b.record.requestedReturnDate) || "9999");
         }
         return b.sync.updatedAt.localeCompare(a.sync.updatedAt);
       });
-  }, [currentOverdue, hasSearch, quickFilter, refinedCases, sortMode]);
+  }, [currentOverdue, hasSearch, quickFilter, refinedCases, sortMode, today]);
   const queueSummaryCards = [
     {
       label: "Active",

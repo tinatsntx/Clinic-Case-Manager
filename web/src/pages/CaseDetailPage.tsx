@@ -15,7 +15,7 @@ import { isResolvedOverdueCase, type CurrentOverdueResolution } from "../domain/
 import { requestedReturnFeasibility, type CdlTurnaroundRuleSettings } from "../domain/cdlTurnaroundPolicy";
 import type { AuditEvent, CaseProofPacketReadiness, CDLCaseSyncEnvelope } from "../types";
 import type { QueuedUpdateStatus } from "../offline/caseOutbox";
-import { clinicDayKey } from "../domain/clinicTime";
+import { CLINIC_TIME_ZONE, clinicDayKey } from "../domain/clinicTime";
 import { formatDisplayDate } from "../utils/dateFormat";
 import { FailureMessage, type StaffFailure } from "../components/SupportReference";
 
@@ -26,7 +26,7 @@ function formatDate(value: string | null): string {
   });
 }
 
-const calculatedDayFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const calculatedDayFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: CLINIC_TIME_ZONE });
 
 function compactDate(value: string | null): string {
   return formatDisplayDate(value, {

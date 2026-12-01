@@ -1,11 +1,11 @@
 import type { CDLCaseSyncEnvelope } from "../types";
-import { elapsedBusinessDays, nextBusinessDayAfter, nextBusinessDayOnOrAfter, parseDate, startOfLocalDay } from "./businessDays";
+import { elapsedBusinessDays, nextBusinessDayAfter, nextBusinessDayOnOrAfter } from "./businessDays";
 import {
   defaultCdlTurnaroundRuleSettings,
   effectiveTurnaroundWorkdaysForCase,
   type CdlTurnaroundRuleSettings
 } from "./cdlTurnaroundPolicy";
-import { clinicDayKey } from "./clinicTime";
+import { clinicDayKey, parseDate, startOfClinicDay } from "./clinicTime";
 
 export function normalizedStatus(item: CDLCaseSyncEnvelope): string {
   return item.record.status.trim().toLowerCase();
@@ -59,18 +59,18 @@ export function isOverdueAtCdl(
   }
   const sent = parseDate(item.record.sentToCdlAt);
   const effectiveWorkdays = effectiveTurnaroundWorkdaysForCase(item.record, settings, comparisonCases).effectiveWorkdays;
-  return sent ? elapsedBusinessDays(sent, now) > effectiveWorkdays : false;
+  return sent ? elapsedBusinessDays(clinicDayKey(sent), clinicDayKey(now)) > effectiveWorkdays : false;
 }
 
 export function nextCdlFollowUpEligibleDate(item: CDLCaseSyncEnvelope): Date | null {
   if (item.record.cdlFollowUpAfterDate) {
-    const followUpAfter = parseDate(item.record.cdlFollowUpAfterDate);
-    return followUpAfter ? nextBusinessDayOnOrAfter(followUpAfter) : null;
+    const followUpAfter = clinicDayKey(item.record.cdlFollowUpAfterDate);
+    return followUpAfter ? startOfClinicDay(nextBusinessDayOnOrAfter(followUpAfter)) : null;
   }
 
   if (item.record.cdlPromisedReturnDate) {
-    const promisedReturn = parseDate(item.record.cdlPromisedReturnDate);
-    return promisedReturn ? nextBusinessDayAfter(promisedReturn) : null;
+    const promisedReturn = clinicDayKey(item.record.cdlPromisedReturnDate);
+    return promisedReturn ? startOfClinicDay(nextBusinessDayAfter(promisedReturn)) : null;
   }
 
   return null;
@@ -81,7 +81,8 @@ export function isCdlFollowUpOnHold(item: CDLCaseSyncEnvelope, now: Date = new D
   if (!eligibleDate) {
     return false;
   }
-  return startOfLocalDay(now).getTime() < eligibleDate.getTime();
+  const today = clinicDayKey(now);
+  return Boolean(today && today < clinicDayKey(eligibleDate));
 }
 
 export function isLateCdlFollowUpEligible(
@@ -117,11 +118,11 @@ export function hasCdlQualityIssues(item: CDLCaseSyncEnvelope): boolean {
   if (direction === "incoming" && item.record.receivedFromCdlAt === null) return true;
 
   const sent = item.record.sentToCdlAt ? parseDate(item.record.sentToCdlAt) : null;
-  const requested = item.record.requestedReturnDate ? parseDate(item.record.requestedReturnDate) : null;
+  const requestedDay = clinicDayKey(item.record.requestedReturnDate);
   const received = item.record.receivedFromCdlAt ? parseDate(item.record.receivedFromCdlAt) : null;
 
   // Requested return is a clinic calendar day (stored as clinic noon), so compare days, not instants.
-  if (sent && requested && clinicDayKey(item.record.requestedReturnDate) < clinicDayKey(item.record.sentToCdlAt)) return true;
+  if (sent && requestedDay && requestedDay < clinicDayKey(sent)) return true;
   if (sent && received && received.getTime() < sent.getTime()) return true;
 
   return false;

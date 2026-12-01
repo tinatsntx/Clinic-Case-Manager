@@ -104,7 +104,7 @@ describe("current overdue source", () => {
       [webLate, iphoneLate],
       snapshot,
       defaultCdlTurnaroundRuleSettings(),
-      new Date(2026, 5, 17, 12)
+      new Date("2026-06-17T12:00:00-05:00")
     );
 
     expect(result.mode).toBe("iphone_exact");
@@ -134,7 +134,7 @@ describe("current overdue source", () => {
       [makeCase("00000000-0000-0000-0000-000000000101")],
       snapshot,
       defaultCdlTurnaroundRuleSettings(),
-      new Date(2026, 5, 17, 12)
+      new Date("2026-06-17T12:00:00-05:00")
     );
 
     expect(result.mode).toBe("iphone_exact");
@@ -174,7 +174,7 @@ describe("current overdue source", () => {
       [active, received, completed, deleted],
       snapshot,
       defaultCdlTurnaroundRuleSettings(),
-      new Date(2026, 5, 17, 12)
+      new Date("2026-06-17T12:00:00-05:00")
     );
 
     expect(result.rows).toEqual([active]);
@@ -213,7 +213,7 @@ describe("current overdue source", () => {
       [productClassifiedImplant],
       snapshot,
       settings,
-      new Date(2026, 5, 17, 12)
+      new Date("2026-06-17T12:00:00-05:00")
     );
 
     expect(result.mode).toBe("iphone_count_only");
@@ -236,7 +236,7 @@ describe("current overdue source", () => {
       [candidate, longCompleted],
       null,
       defaultCdlTurnaroundRuleSettings(),
-      new Date(2026, 5, 17, 12)
+      new Date("2026-06-17T12:00:00-05:00")
     );
 
     expect(result.mode).toBe("web_estimate");

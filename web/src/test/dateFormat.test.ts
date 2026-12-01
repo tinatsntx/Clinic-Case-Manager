@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { clinicDateTimeInput } from "../domain/clinicTime";
 import { dueComparisonTime, formatDisplayDate } from "../utils/dateFormat";
 
 describe("date formatting", () => {
@@ -19,11 +20,13 @@ describe("date formatting", () => {
     })).toBe("Dec 3, 2026, 11:30 PM");
   });
 
-  it("compares date-only due dates at the end of the local day", () => {
+  it("compares date-only due dates at the end of the clinic day", () => {
     const due = dueComparisonTime("2026-06-30");
 
     expect(due).not.toBeNull();
-    expect(new Date(due ?? 0).getHours()).toBe(23);
-    expect(new Date(due ?? 0).getMinutes()).toBe(59);
+    const [hour, minute] = clinicDateTimeInput(new Date(due ?? 0).toISOString()).slice(11).split(":").map(Number);
+    expect(hour).toBe(23);
+    expect(minute).toBe(59);
+    expect(new Date(due ?? 0).toISOString()).toBe("2026-07-01T04:59:59.999Z");
   });
 });

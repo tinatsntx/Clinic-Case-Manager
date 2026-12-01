@@ -13,7 +13,7 @@ import {
 import { cdlLateRequestMailSubject, doctorReportMailSubject, mailtoHref } from "../domain/reportMailto";
 import { doctorIdentityKey } from "../domain/doctorIdentity";
 import type { CDLCaseSyncEnvelope, DoctorContactEnvelope } from "../types";
-import { clinicDayKey } from "../domain/clinicTime";
+import { clinicDayKey, endOfClinicDay } from "../domain/clinicTime";
 import { formatDisplayDate } from "../utils/dateFormat";
 
 interface DoctorReport {
@@ -83,23 +83,6 @@ function resolveDoctorReportContact(
   return { contact, warning: null };
 }
 
-function toDateInputValue(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function sameLocalDay(value: string | null, dateValue: string): boolean {
-  if (!value) return false;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value === dateValue;
-  return toDateInputValue(new Date(value)) === dateValue;
-}
-
-function endOfLocalDay(dateValue: string): Date {
-  return new Date(`${dateValue}T23:59:59.999`);
-}
-
 function formatDate(value: string | null): string {
   return formatDisplayDate(value, {
     dateOnly: { dateStyle: "medium" },
@@ -121,12 +104,12 @@ function isCdlLabCase(item: CDLCaseSyncEnvelope): boolean {
 
 function completedOnReportDate(item: CDLCaseSyncEnvelope, reportDate: string): boolean {
   if (item.record.status !== "completed") return false;
-  return sameLocalDay(item.record.completedAt ?? item.record.receivedFromCdlAt, reportDate);
+  return Boolean(reportDate && clinicDayKey(item.record.completedAt ?? item.record.receivedFromCdlAt) === reportDate);
 }
 
 function sortByDueThenUpdated(a: CDLCaseSyncEnvelope, b: CDLCaseSyncEnvelope): number {
-  const dueA = a.record.requestedReturnDate ?? "9999-12-31T00:00:00.000Z";
-  const dueB = b.record.requestedReturnDate ?? "9999-12-31T00:00:00.000Z";
+  const dueA = clinicDayKey(a.record.requestedReturnDate) || "9999";
+  const dueB = clinicDayKey(b.record.requestedReturnDate) || "9999";
   if (dueA !== dueB) return dueA.localeCompare(dueB);
   return b.sync.updatedAt.localeCompare(a.sync.updatedAt);
 }
@@ -134,8 +117,8 @@ function sortByDueThenUpdated(a: CDLCaseSyncEnvelope, b: CDLCaseSyncEnvelope): n
 function followUpHoldText(item: CDLCaseSyncEnvelope, reportDate: string): string | null {
   const eligibleDate = nextCdlFollowUpEligibleDate(item);
   if (!eligibleDate) return null;
-  const label = isCdlFollowUpOnHold(item, endOfLocalDay(reportDate)) ? "follow-up held until" : "ready to recheck since";
-  return `${label} ${formatDate(toDateInputValue(eligibleDate))}`;
+  const label = isCdlFollowUpOnHold(item, endOfClinicDay(reportDate)) ? "follow-up held until" : "ready to recheck since";
+  return `${label} ${formatDate(clinicDayKey(eligibleDate))}`;
 }
 
 function caseLine(item: CDLCaseSyncEnvelope, reportDate?: string): string {
@@ -173,8 +156,8 @@ function cdlRequestLine(item: CDLCaseSyncEnvelope, reportDate: string): string {
     `due ${formatDate(clinicDayKey(item.record.requestedReturnDate))}`
   ];
   const eligibleDate = nextCdlFollowUpEligibleDate(item);
-  if (eligibleDate && !isCdlFollowUpOnHold(item, endOfLocalDay(reportDate))) {
-    parts.push(`ready to recheck since ${formatDate(toDateInputValue(eligibleDate))}`);
+  if (eligibleDate && !isCdlFollowUpOnHold(item, endOfClinicDay(reportDate))) {
+    parts.push(`ready to recheck since ${formatDate(clinicDayKey(eligibleDate))}`);
   }
   const priorResponse = compactText(item.record.cdlFollowUpResponseSummary);
   if (priorResponse) {
@@ -189,13 +172,13 @@ function buildReport(
   reportDate: string,
   turnaroundSettings: CdlTurnaroundRuleSettings
 ): DoctorReport {
-  const asOf = endOfLocalDay(reportDate);
+  const asOf = endOfClinicDay(reportDate);
   const activeDoctorKey = doctorIdentityKey(doctorName);
   const doctorCases = cases.filter(
     (item) => doctorIdentityKey(doctorNameFor(item)) === activeDoctorKey && item.sync.deletedAt === null
   );
   const receivedToday = doctorCases
-    .filter((item) => sameLocalDay(item.record.receivedFromCdlAt, reportDate))
+    .filter((item) => reportDate && clinicDayKey(item.record.receivedFromCdlAt) === reportDate)
     .sort((a, b) => (b.record.receivedFromCdlAt ?? "").localeCompare(a.record.receivedFromCdlAt ?? ""));
   const completedToday = doctorCases.filter((item) => completedOnReportDate(item, reportDate));
   const reworkReceivedToday = receivedToday.filter((item) => item.record.status === "rework" && !completedOnReportDate(item, reportDate));
@@ -253,7 +236,7 @@ function buildCdlLateRequestReport(
   reportDate: string,
   turnaroundSettings: CdlTurnaroundRuleSettings
 ): CdlLateRequestReport {
-  const asOf = endOfLocalDay(reportDate);
+  const asOf = endOfClinicDay(reportDate);
   const lateCandidates = cases
     .filter((item) => item.sync.deletedAt === null && isCdlLabCase(item) && isOverdueAtCdl(item, asOf, turnaroundSettings, cases))
     .sort(sortByDueThenUpdated);
@@ -318,7 +301,7 @@ export function ReportsPage({
   doctorContacts?: DoctorContactEnvelope[] | null;
 }) {
   const ownsScope = useContext(ClinicSessionOwnership);
-  const [reportDate, setReportDate] = useState(() => toDateInputValue(new Date()));
+  const [reportDate, setReportDate] = useState(() => clinicDayKey(new Date()));
   const doctorNames = useMemo(() => {
     const byIdentity = new Map<string, string>();
     for (const item of cases) {

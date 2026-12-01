@@ -27,7 +27,14 @@ export function clinicDateTimeInput(value: string | null | undefined): string {
   return Number.isFinite(instant.getTime()) ? clinicMinute(instant) : "";
 }
 
-export function clinicDayKey(value: string | null | undefined): string {
+export function clinicDayKey(value: Date | string | null | undefined): string {
+  if (typeof value === "string" && isDateOnly(value)) {
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : "";
+  }
+  if (value instanceof Date) {
+    return Number.isFinite(value.getTime()) ? clinicMinute(value).slice(0, 10) : "";
+  }
   return clinicDateTimeInput(value).slice(0, 10);
 }
 
@@ -51,4 +58,19 @@ export function instantFromClinicDateTime(minute: string): string | null {
 
 export function instantForClinicDay(day: string): string | null {
   return instantFromClinicDateTime(`${day}T12:00`);
+}
+
+export function startOfClinicDay(day: string): Date {
+  return new Date(instantFromClinicDateTime(`${day}T00:00`) ?? Number.NaN);
+}
+
+export function endOfClinicDay(day: string): Date {
+  const lastMinute = instantFromClinicDateTime(`${day}T23:59`);
+  return new Date(Date.parse(lastMinute ?? "") + 59_999);
+}
+
+export function parseDate(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const date = isDateOnly(value) ? startOfClinicDay(value) : new Date(value);
+  return Number.isFinite(date.getTime()) ? date : null;
 }

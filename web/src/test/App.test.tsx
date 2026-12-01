@@ -5420,6 +5420,67 @@ describe("Clinic Case Manager web app", () => {
     expect(reportEmailLink.href).toContain("mailto:?subject=CCM%20Daily%20Case%20Status%20Report");
   });
 
+  it("uses the current Chicago day for the dashboard and case-list due-today queues", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-04T05:30:00Z"));
+    try {
+      const queue = [
+        ["SYN-DUE-BARE", "2026-12-03"],
+        ["SYN-DUE-NOON", "2026-12-03T18:00:00Z"],
+        ["SYN-DUE-NEXT", "2026-12-04"]
+      ].map(([doctorCaseId, requestedReturnDate], index) => {
+        const id = `00000000-0000-0000-0000-00000000040${index}`;
+        return {
+          ...cases[0],
+          record: { ...cases[0].record, id, doctorCaseId, requestedReturnDate },
+          sync: { ...cases[0].sync, stableId: id }
+        };
+      });
+      render(<App apiClient={makeApi({ listCases: vi.fn().mockResolvedValue(queue) })} initialSession={operatorSession} />);
+
+      const dueToday = await screen.findByRole("button", { name: "Open due today queue" });
+      await waitFor(() => expect(within(dueToday).getByText("2")).toBeInTheDocument());
+      fireEvent.click(dueToday);
+
+      const results = within(await screen.findByRole("region", { name: "Case results" }));
+      expect(results.getByText(/SYN-DUE-BARE/)).toBeInTheDocument();
+      expect(results.getByText(/SYN-DUE-NOON/)).toBeInTheDocument();
+      expect(results.queryByText(/SYN-DUE-NEXT/)).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("groups late receipts and completions on the Chicago spring transition day", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-03-09T04:45:00Z"));
+    try {
+      const receipts = [
+        ["SYN-TRANSITION-DAY", "2026-03-09T04:30:00Z"],
+        ["SYN-NEXT-DAY", "2026-03-09T05:00:00Z"]
+      ].map(([doctorCaseId, receivedFromCdlAt], index) => {
+        const id = `00000000-0000-0000-0000-00000000041${index}`;
+        return {
+          ...cases[1],
+          record: { ...cases[1].record, id, doctorCaseId, receivedFromCdlAt, completedAt: receivedFromCdlAt },
+          sync: { ...cases[1].sync, stableId: id }
+        };
+      });
+      render(<App apiClient={makeApi({ listCases: vi.fn().mockResolvedValue(receipts) })} initialSession={operatorSession} />);
+      await screen.findByText("CDL Dashboard");
+      fireEvent.click(screen.getByRole("button", { name: "Reports" }));
+
+      expect(await screen.findByLabelText("Report date")).toHaveValue("2026-03-08");
+      const preview = await screen.findByLabelText<HTMLTextAreaElement>("Report preview");
+      await waitFor(() => expect(preview.value).toContain("SYN-TRANSITION-DAY"));
+      expect(preview.value).toContain("- Received from CDL today: 1");
+      expect(preview.value).toContain("- Completed today: 1");
+      expect(preview.value).not.toContain("SYN-NEXT-DAY");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("separates completed receipts from rework receipts in the daily report", async () => {
     const reworkReceipt: CDLCaseSyncEnvelope = {
       ...cases[0],

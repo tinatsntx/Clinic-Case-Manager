@@ -527,7 +527,7 @@ actor EarlierHistoryReader: EarlierHistoryReading {
         if let patients { return patients }
         try Task.checkCancellation()
         var names: [UUID: EarlierHistoryPatient] = [:]
-        for patient in try context.fetch(FetchDescriptor<Patient>(), batchSize: Self.pageSize) {
+        for patient in try context.fetch(Self.batched(FetchDescriptor<Patient>()), batchSize: Self.pageSize) {
             try Task.checkCancellation()
             names[patient.id] = EarlierHistoryPatient(name: patient.fullName, display: patient.displayLabel)
         }
@@ -564,7 +564,7 @@ actor EarlierHistoryReader: EarlierHistoryReading {
             if section == .unfinished, unfinishedCount == nil {
                 try Task.checkCancellation()
                 var count = 0
-                for job in try context.fetch(FetchDescriptor<LabWorkLog>(), batchSize: Self.pageSize) {
+                for job in try context.fetch(Self.batched(FetchDescriptor<LabWorkLog>()), batchSize: Self.pageSize) {
                     try Task.checkCancellation()
                     if job.isOpen { count += 1 }
                 }
@@ -634,7 +634,7 @@ actor EarlierHistoryReader: EarlierHistoryReading {
         earlier: ModelContext, current: ModelContext
     ) throws -> EarlierHistoryComparison {
         try Task.checkCancellation()
-        let descriptor = FetchDescriptor<Model>(sortBy: [SortDescriptor(id)])
+        let descriptor = Self.batched(FetchDescriptor<Model>(sortBy: [SortDescriptor(id)]))
         var oldRows = try earlier.fetch(descriptor, batchSize: Self.pageSize).makeIterator()
         try Task.checkCancellation()
         var newRows = try current.fetch(descriptor, batchSize: Self.pageSize).makeIterator()
@@ -657,6 +657,14 @@ actor EarlierHistoryReader: EarlierHistoryReading {
             }
         }
         return counts
+    }
+
+    // SwiftData rejects fetch(_:batchSize:) unless pending changes are excluded.
+    // These contexts are fresh and never modified, so nothing pending is skipped.
+    private static func batched<Model: PersistentModel>(_ descriptor: FetchDescriptor<Model>) -> FetchDescriptor<Model> {
+        var descriptor = descriptor
+        descriptor.includePendingChanges = false
+        return descriptor
     }
 
     private static func patientValues(_ row: Patient) -> [AnyHashable] {

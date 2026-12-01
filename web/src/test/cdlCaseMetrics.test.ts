@@ -222,6 +222,45 @@ describe("CDL case metrics", () => {
     ).toBe(true);
   });
 
+  it("compares requested return and sent-to-CDL by clinic day", () => {
+    const base = {
+      providerName: "Synthetic Provider",
+      patientIdentifier: "SYNTHETIC, S0000",
+      doctorCaseId: "CN-1",
+      product: "Crown",
+      caseType: "Crown"
+    };
+    // Due December 3 (clinic noon), sent December 3 at 2 p.m. Chicago: same clinic day, not a quality issue.
+    expect(
+      hasCdlQualityIssues(
+        makeCase({ ...base, requestedReturnDate: "2026-12-03T18:00:00.000Z", sentToCdlAt: "2026-12-03T20:00:00.000Z" })
+      )
+    ).toBe(false);
+    // Sent December 3 at 11:30 p.m. Chicago (already December 4 in UTC): still the same clinic day.
+    expect(
+      hasCdlQualityIssues(
+        makeCase({ ...base, requestedReturnDate: "2026-12-03T18:00:00.000Z", sentToCdlAt: "2026-12-04T05:30:00.000Z" })
+      )
+    ).toBe(false);
+    // Due December 2, sent December 3: a genuinely earlier due day.
+    expect(
+      hasCdlQualityIssues(
+        makeCase({ ...base, requestedReturnDate: "2026-12-02T18:00:00.000Z", sentToCdlAt: "2026-12-03T15:00:00.000Z" })
+      )
+    ).toBe(true);
+    // Received before sent stays a chronological check.
+    expect(
+      hasCdlQualityIssues(
+        makeCase({
+          ...base,
+          requestedReturnDate: "2026-12-10T18:00:00.000Z",
+          sentToCdlAt: "2026-12-03T20:00:00.000Z",
+          receivedFromCdlAt: "2026-12-03T19:59:00.000Z"
+        })
+      )
+    ).toBe(true);
+  });
+
   it("does not require sent-to-CDL for queued walkover cases", () => {
     expect(
       hasCdlQualityIssues(

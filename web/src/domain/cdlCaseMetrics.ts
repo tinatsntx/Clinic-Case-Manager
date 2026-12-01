@@ -5,6 +5,7 @@ import {
   effectiveTurnaroundWorkdaysForCase,
   type CdlTurnaroundRuleSettings
 } from "./cdlTurnaroundPolicy";
+import { clinicDayKey } from "./clinicTime";
 
 export function normalizedStatus(item: CDLCaseSyncEnvelope): string {
   return item.record.status.trim().toLowerCase();
@@ -119,7 +120,8 @@ export function hasCdlQualityIssues(item: CDLCaseSyncEnvelope): boolean {
   const requested = item.record.requestedReturnDate ? parseDate(item.record.requestedReturnDate) : null;
   const received = item.record.receivedFromCdlAt ? parseDate(item.record.receivedFromCdlAt) : null;
 
-  if (sent && requested && requested.getTime() < sent.getTime()) return true;
+  // Requested return is a clinic calendar day (stored as clinic noon), so compare days, not instants.
+  if (sent && requested && clinicDayKey(item.record.requestedReturnDate) < clinicDayKey(item.record.sentToCdlAt)) return true;
   if (sent && received && received.getTime() < sent.getTime()) return true;
 
   return false;

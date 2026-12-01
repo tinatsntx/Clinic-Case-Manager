@@ -11,17 +11,12 @@ final class DoctorActivitySettingsUITests: XCTestCase {
         let toggle = app.switches["settings.doctor.active.\(withHistory)"]
         reveal(toggle, in: app)
         XCTAssertEqual(toggle.value as? String, "1")
-        toggle.tap()
+        flip(toggle, in: app)
         confirmInactivation(in: app)
 
-        expandInactiveGroup(in: app)
-        reveal(toggle, in: app)
-        XCTAssertEqual(toggle.value as? String, "0")
+        assertSingleInactiveRow(for: withHistory, in: app)
         reopenDoctorSettings(in: app)
-        if !toggle.exists { expandInactiveGroup(in: app) }
-        reveal(toggle, in: app)
-        XCTAssertEqual(toggle.value as? String, "0")
-        XCTAssertEqual(app.switches.matching(identifier: "settings.doctor.active.\(withHistory)").count, 1)
+        assertSingleInactiveRow(for: withHistory, in: app)
     }
 
     func testHistoryDeleteOffersInactivationAndNoHistoryContactStaysGoneAfterReopeningSettings() {
@@ -30,7 +25,8 @@ final class DoctorActivitySettingsUITests: XCTestCase {
         let historyDelete = app.buttons["settings.doctor.delete.\(withHistory)"]
         reveal(historyDelete, in: app)
         historyDelete.tap()
-        confirmInactivation(in: app)
+        // A doctor with case history cannot be deleted: the only offered action is Mark Inactive.
+        confirmInactivation(in: app, expectingOnlyMarkInactive: true)
 
         let noHistoryDelete = app.buttons["settings.doctor.delete.\(withoutHistory)"]
         reveal(noHistoryDelete, in: app)
@@ -38,22 +34,23 @@ final class DoctorActivitySettingsUITests: XCTestCase {
         let deleted = app.staticTexts["Doctor contact deleted."]
         reveal(deleted, in: app)
         reopenDoctorSettings(in: app)
-        let retainedToggle = app.switches["settings.doctor.active.\(withHistory)"]
-        if !retainedToggle.exists { expandInactiveGroup(in: app) }
-        reveal(retainedToggle, in: app)
-        XCTAssertEqual(retainedToggle.value as? String, "0")
+        assertSingleInactiveRow(for: withHistory, in: app)
         let search = app.textFields["settings.doctor.search"]
         reveal(search, in: app)
         search.tap()
         search.typeText(withoutHistory)
         XCTAssertTrue(app.staticTexts["No doctor contacts match your search."].waitForExistence(timeout: 5))
         XCTAssertFalse(noHistoryDelete.exists)
+        XCTAssertEqual(doctorRows(named: withoutHistory, in: app).count, 0)
     }
 
-    private func confirmInactivation(in app: XCUIApplication) {
+    private func confirmInactivation(in app: XCUIApplication, expectingOnlyMarkInactive: Bool = false) {
         // The action can be presented in a sheet, alert, or popover.
         let action = app.buttons.matching(NSPredicate(format: "label == %@", "Mark Inactive")).firstMatch
         XCTAssertTrue(action.waitForExistence(timeout: 5))
+        if expectingOnlyMarkInactive {
+            XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Mark Inactive")).count, 1)
+        }
         action.tap()
     }
 
@@ -81,11 +78,57 @@ final class DoctorActivitySettingsUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Doctors"].waitForExistence(timeout: 5))
     }
 
-    private func expandInactiveGroup(in app: XCUIApplication) {
-        let group = app.descendants(matching: .any)["settings.doctor.inactiveGroup"].firstMatch
-        reveal(group, in: app)
-        XCTAssertTrue(group.label.contains("Inactive doctors (1)") || app.staticTexts["Inactive doctors (1)"].exists)
-        group.tap()
+    /// A SwiftUI `Toggle` in a Form row is exposed as a row-wide Switch whose centre is the
+    /// "Active" label; tapping it does not flip the value. Tap the nested switch control instead.
+    private func flip(_ toggle: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let control = toggle.switches.firstMatch
+        XCTAssertTrue(control.exists, "No switch control inside \(toggle)", file: file, line: line)
+        reveal(control, in: app, file: file, line: line)
+        control.tap()
+    }
+
+    /// Doctor rows located by their visible name. Rows inside the "Inactive doctors" DisclosureGroup
+    /// inherit the group's accessibility identifier, so per-doctor identifiers cannot be used there.
+    private func doctorRows(named name: String, in app: XCUIApplication) -> XCUIElementQuery {
+        app.cells.containing(NSPredicate(
+            format: "elementType == %d AND label == %@",
+            XCUIElement.ElementType.staticText.rawValue,
+            name
+        ))
+    }
+
+    private func inactiveGroupHeader(in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(
+            format: "identifier == %@ AND label BEGINSWITH %@",
+            "settings.doctor.inactiveGroup",
+            "Inactive doctors"
+        )).firstMatch
+    }
+
+    /// Expands the inactive group only if `name`'s row is not already shown. The expansion state
+    /// survives leaving and reopening Doctor settings, so a blind tap could collapse it again.
+    private func expandInactiveGroup(showing name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let group = inactiveGroupHeader(in: app)
+        reveal(group, in: app, file: file, line: line)
+        XCTAssertEqual(group.label, "Inactive doctors (1)", file: file, line: line)
+        let row = doctorRows(named: name, in: app).firstMatch
+        if !row.exists {
+            group.tap()
+            // If the group was already expanded but its first row was not yet materialized,
+            // that tap collapsed it; tap once more to expand it again.
+            if !row.waitForExistence(timeout: 3) { group.tap() }
+        }
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "Inactive doctors group did not show \(name)", file: file, line: line)
+    }
+
+    private func assertSingleInactiveRow(for name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        expandInactiveGroup(showing: name, in: app, file: file, line: line)
+        let row = doctorRows(named: name, in: app).firstMatch
+        let toggle = row.switches.matching(NSPredicate(format: "label == %@", "Active")).firstMatch
+        reveal(toggle, in: app, file: file, line: line)
+        XCTAssertEqual(toggle.value as? String, "0", file: file, line: line)
+        XCTAssertTrue(row.staticTexts.matching(NSPredicate(format: "label == %@", "Inactive")).firstMatch.exists, file: file, line: line)
+        XCTAssertEqual(doctorRows(named: name, in: app).count, 1, file: file, line: line)
     }
 
     private func reveal(_ element: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {

@@ -84,7 +84,7 @@ struct LabView: View {
                 switch selectedSection {
                 case .quickLog:
                     QuickLogSection(
-                        doctorOptions: doctorOptions,
+                        knownDoctors: doctorOptions,
                         onSaved: handleQuickLogSaved(message:isError:)
                     )
                 case .queue:
@@ -558,7 +558,7 @@ private struct QuickLogSection: View {
     @State private var usesSuggestedDueDate: Bool = true
     @State private var taskPerformanceMemo = LabTaskPerformanceMemo()
 
-    let doctorOptions: [String]
+    let knownDoctors: [String]
     let onSaved: (String, Bool) -> Void
 
     private var doctorName: String { doctorField.value }
@@ -687,7 +687,11 @@ private struct QuickLogSection: View {
             }
             .accessibilityIdentifier("lab.doctor.choose")
             .sheet(isPresented: $showDoctorPicker) {
-                LabDoctorPickerSheet(doctorOptions: doctorOptions, selectedDoctor: doctorName) { option in
+                LabDoctorPickerSheet(
+                    doctorOptions: knownDoctors,
+                    doctorContacts: doctorContacts,
+                    selectedDoctor: doctorName
+                ) { option in
                     doctorField.choose(option)
                     AppHaptics.selection()
                 }
@@ -1119,7 +1123,7 @@ private struct QuickLogSection: View {
             let result = try await LabCaseCardScanService.scanResult(
                 from: image,
                 patients: patients,
-                knownDoctors: doctorOptions,
+                knownDoctors: knownDoctors,
                 progress: { progress in
                     guard activeCaseCardScanID == scanID, selectedPhotoImage === image else { return }
                     caseCardScanMessageIsError = false

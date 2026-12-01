@@ -3,6 +3,38 @@ import SwiftData
 @testable import ClinicCaseManagerAgent
 
 final class LabDoctorRankingServiceTests: XCTestCase {
+    func testQuickLogChoicesExcludeInactiveDoctorAndAliasWhileFullRosterStillMatchesScans() {
+        let inactive = DoctorContact(name: "Dr Aster Quill", emailTo: "")
+        let paused = DoctorContact(name: "Dr Soren Flint", emailTo: "", sendDailyReport: false)
+        let contacts = [inactive, paused]
+        let openWork = LabWorkLog(
+            doctorName: "Quill", patientDisplayKey: "FICTIONAL, F1234",
+            taskTypeKeys: [LabWorkTaskType.customTray.rawValue]
+        )
+        let knownDoctors = LabDoctorRankingService.rankedDoctorNames(
+            doctorContacts: contacts, labRows: [openWork], cdlRows: [], presets: ["Dr Mira Bloom"]
+        )
+        let activity = DoctorActivityResolver(entries: [
+            InactiveDoctorEntry(
+                contactID: inactive.id, identityKey: DoctorActivityResolver.identityKey(inactive.name),
+                displayName: inactive.name, markedInactiveAt: Date(timeIntervalSince1970: 1_000)
+            )
+        ], contacts: contacts)
+
+        XCTAssertEqual(
+            LabDoctorRankingService.quickLogPickerChoices(in: knownDoctors, activity: activity),
+            [paused.name, "Dr Mira Bloom"]
+        )
+        XCTAssertTrue(knownDoctors.contains(openWork.doctorName), "Open work's spelling remains in the filter roster")
+        XCTAssertTrue(knownDoctors.contains(inactive.name))
+        let scan = LabCaseCardScanService.scanResult(
+            from: "CASE CARD\nDoctor: Aster Quill\nPatient: FICTIONAL, F1234",
+            patients: [], knownDoctors: knownDoctors
+        )
+        XCTAssertTrue(scan.matchedKnownDoctor)
+        XCTAssertEqual(scan.doctorName, inactive.name)
+    }
+
     func testMappingOnlyDoctorsRemainSelectableWithoutChangingContactNamesOrOrder() {
         let mappings = [
             LabDoctorPanColorMapping(doctorName: "Synthetic Alpha", panColorName: "Black"),

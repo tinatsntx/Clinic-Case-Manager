@@ -8,12 +8,6 @@ private enum DoctorCaseReassignmentMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-private struct DoctorCaseReassignmentTargetOption: Identifiable, Hashable {
-    let id: String
-    let name: String
-    let isCustom: Bool
-}
-
 private struct DoctorCaseReassignmentSheetError: Identifiable {
     let id = UUID()
     let message: String
@@ -23,6 +17,7 @@ private struct DoctorCaseReassignmentSheetError: Identifiable {
 struct DoctorCaseReassignmentSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @ObservedObject private var doctorActivity = DoctorActivityStore.shared
 
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var cases: [CDLCaseLog]
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
@@ -61,41 +56,14 @@ struct DoctorCaseReassignmentSheet: View {
         )
     }
 
-    private var baseTargetOptions: [DoctorCaseReassignmentTargetOption] {
-        var byKey: [String: DoctorCaseReassignmentTargetOption] = [:]
-
-        for contact in doctorContacts.sorted(by: preferredContactOrder) {
-            let trimmed = contact.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            let key = DoctorDailyReportService.doctorIdentityKey(trimmed)
-            guard !key.isEmpty, key != sourceDoctorKey, byKey[key] == nil else { continue }
-            byKey[key] = DoctorCaseReassignmentTargetOption(id: key, name: trimmed, isCustom: false)
-        }
-
-        for provider in cases
-            .map(\.provider)
-            .map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
-            .filter({ !$0.isEmpty })
-            .sorted(by: { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }) {
-            let key = DoctorDailyReportService.doctorIdentityKey(provider)
-            guard !key.isEmpty, key != sourceDoctorKey, byKey[key] == nil else { continue }
-            byKey[key] = DoctorCaseReassignmentTargetOption(id: key, name: provider, isCustom: false)
-        }
-
-        return byKey.values.sorted {
-            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-        }
-    }
-
     private var targetOptions: [DoctorCaseReassignmentTargetOption] {
-        var byKey = Dictionary(uniqueKeysWithValues: baseTargetOptions.map { ($0.id, $0) })
-        for customName in customTargetNames {
-            let key = DoctorDailyReportService.doctorIdentityKey(customName)
-            guard !key.isEmpty, key != sourceDoctorKey, byKey[key] == nil else { continue }
-            byKey[key] = DoctorCaseReassignmentTargetOption(id: key, name: customName, isCustom: true)
-        }
-        return byKey.values.sorted {
-            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-        }
+        DoctorCaseReassignmentService.targetOptions(
+            sourceKey: sourceDoctorKey,
+            contacts: doctorContacts,
+            providerNames: cases.map(\.provider),
+            customNames: customTargetNames,
+            activity: doctorActivity.resolver(contacts: doctorContacts)
+        )
     }
 
     private var selectedTargetOptions: [DoctorCaseReassignmentTargetOption] {
@@ -111,13 +79,15 @@ struct DoctorCaseReassignmentSheet: View {
 
     private var canReviewAssignment: Bool {
         guard !activeCases.isEmpty, !isSaving else { return false }
+        let targetIDs = Set(targetOptions.map(\.id))
         switch mode {
         case .allToOne:
-            return allToOneTargetID.flatMap { targetOption(id: $0) } != nil
+            guard let allToOneTargetID else { return false }
+            return targetIDs.contains(allToOneTargetID)
         case .perCase:
             return activeCases.allSatisfy { row in
                 guard let targetID = targetIDByCaseID[row.id] else { return false }
-                return targetOption(id: targetID) != nil
+                return targetIDs.contains(targetID)
             }
         }
     }
@@ -273,7 +243,9 @@ struct DoctorCaseReassignmentSheet: View {
     }
 
     private var perCaseSection: some View {
-        Section("Assign every active case") {
+        let options = targetOptions
+        let targetIDs = Set(options.map(\.id))
+        return Section("Assign every active case") {
             ForEach(activeCases) { row in
                 VStack(alignment: .leading, spacing: 8) {
                     Text(DoctorDailyReportService.caseNumber(row))
@@ -289,7 +261,7 @@ struct DoctorCaseReassignmentSheet: View {
                         )
                     ) {
                         Text("Choose a doctor").tag(Optional<String>.none)
-                        ForEach(targetOptions) { option in
+                        ForEach(options) { option in
                             Text(option.name).tag(Optional(option.id))
                         }
                     }
@@ -298,7 +270,7 @@ struct DoctorCaseReassignmentSheet: View {
                 .padding(.vertical, 4)
             }
 
-            let assignedCount = activeCases.filter { targetIDByCaseID[$0.id] != nil }.count
+            let assignedCount = activeCases.compactMap { targetIDByCaseID[$0.id] }.filter(targetIDs.contains).count
             Text("\(assignedCount) of \(activeCases.count) active cases assigned. Every case needs a target before continuing.")
                 .font(.caption2)
                 .foregroundStyle(assignedCount == activeCases.count ? ClinicVAColor.statusCompleted : ClinicVAColor.statusDueSoon)
@@ -399,14 +371,6 @@ struct DoctorCaseReassignmentSheet: View {
         .sorted()
     }
 
-    private func preferredContactOrder(_ lhs: DoctorContact, _ rhs: DoctorContact) -> Bool {
-        let lhsHasEmail = !DoctorDailyReportService.parseEmailList(lhs.emailTo).isEmpty
-        let rhsHasEmail = !DoctorDailyReportService.parseEmailList(rhs.emailTo).isEmpty
-        if lhsHasEmail != rhsHasEmail { return lhsHasEmail }
-        if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt > rhs.updatedAt }
-        return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
-    }
-
     private func targetOption(id: String) -> DoctorCaseReassignmentTargetOption? {
         targetOptions.first { $0.id == id }
     }
@@ -420,6 +384,10 @@ struct DoctorCaseReassignmentSheet: View {
         }
         guard key != sourceDoctorKey else {
             customTargetMessage = "Choose a doctor other than \(sourceDoctorName)."
+            return
+        }
+        guard !doctorActivity.resolver(contacts: doctorContacts).isInactive(providerName: trimmed) else {
+            customTargetMessage = DoctorCaseReassignmentError.inactiveTarget(trimmed).localizedDescription
             return
         }
         if let existing = targetOptions.first(where: { $0.id == key }) {
@@ -448,10 +416,11 @@ struct DoctorCaseReassignmentSheet: View {
         }
 
         let plan: DoctorCaseReassignmentPlan
+        let optionsByID = Dictionary(uniqueKeysWithValues: targetOptions.map { ($0.id, $0) })
         switch mode {
         case .allToOne:
             guard let targetID = allToOneTargetID,
-                  let option = targetOption(id: targetID) else {
+                  let option = optionsByID[targetID] else {
                 presentedError = DoctorCaseReassignmentSheetError(message: "Choose a target doctor.")
                 return
             }
@@ -465,7 +434,7 @@ struct DoctorCaseReassignmentSheet: View {
             var assignments: [UUID: DoctorCaseReassignmentTarget] = [:]
             for row in activeCases {
                 guard let targetID = targetIDByCaseID[row.id],
-                      let option = targetOption(id: targetID) else {
+                      let option = optionsByID[targetID] else {
                     presentedError = DoctorCaseReassignmentSheetError(
                         message: "Choose a target doctor for every active case."
                     )

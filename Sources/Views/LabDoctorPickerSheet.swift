@@ -3,24 +3,29 @@ import SwiftUI
 /// Uses the presenting Lab view's roster; never fetches or caches another store's doctors.
 struct LabDoctorPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var doctorActivity = DoctorActivityStore.shared
     @State private var searchText = ""
 
     let doctorOptions: [String]
+    let doctorContacts: [DoctorContact]
     let selectedDoctor: String
     let onSelect: (String) -> Void
 
-    private var matchingDoctors: [String] {
-        LabDoctorRankingService.matchingDoctorNames(in: doctorOptions, searchText: searchText)
-    }
-
     var body: some View {
+        let choices = LabDoctorRankingService.quickLogPickerChoices(
+            in: doctorOptions,
+            activity: doctorActivity.resolver(contacts: doctorContacts)
+        )
+        let matchingDoctors = LabDoctorRankingService.matchingDoctorNames(in: choices, searchText: searchText)
         NavigationStack {
             List {
-                if doctorOptions.isEmpty {
+                if choices.isEmpty {
                     ContentUnavailableView(
-                        "No saved doctors",
+                        doctorOptions.isEmpty ? "No saved doctors" : "No active doctors",
                         systemImage: "person.crop.circle",
-                        description: Text("Add doctor contacts in Settings > Doctors or presets in Lab settings. You can also cancel and type a doctor in Quick Log.")
+                        description: doctorOptions.isEmpty
+                            ? Text("Add doctor contacts in Settings > Doctors or presets in Lab settings. You can also cancel and type a doctor in Quick Log.")
+                            : Text("Add or reactivate a doctor in Settings > Doctors. You can also cancel and type a doctor in Quick Log.")
                     )
                 } else if matchingDoctors.isEmpty {
                     ContentUnavailableView(

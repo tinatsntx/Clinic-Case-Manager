@@ -57,6 +57,44 @@ final class LabDoctorPickerUITests: XCTestCase {
         }
     }
 
+    func testPickerHidesDoctorMarkedInactiveInSettings() {
+        app.launchArguments = ["--caseproof-ui-tests", "--lab-doctor-picker-ui-tests", "--doctor-activity-ui-tests"]
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 20))
+
+        let doctor = "Dr Aster Quill"
+        let equipment = app.buttons["dashboard.metric.equipment"]
+        revealSettingsControl(equipment)
+        equipment.tap()
+        let doctorSettings = app.descendants(matching: .any)["settings.doctors"].firstMatch
+        revealSettingsControl(doctorSettings)
+        doctorSettings.tap()
+        XCTAssertTrue(app.navigationBars["Doctors"].waitForExistence(timeout: 5))
+        let toggle = app.switches["settings.doctor.active.\(doctor)"]
+        revealSettingsControl(toggle)
+        XCTAssertEqual(toggle.value as? String, "1")
+        let switchControl = toggle.switches.firstMatch
+        revealSettingsControl(switchControl)
+        switchControl.tap()
+
+        let confirm = app.buttons.matching(NSPredicate(format: "label == %@", "Mark Inactive")).firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        let moved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [moved], timeout: 5), .completed)
+
+        app.navigationBars["Doctors"].buttons.firstMatch.tap()
+        app.tabBars.buttons["Lab"].tap()
+        openPicker()
+        XCTAssertTrue(app.buttons["Dr Synthetic Alpha"].exists)
+        XCTAssertFalse(app.buttons[doctor].exists)
+        let search = app.searchFields.firstMatch
+        search.tap()
+        search.typeText("Aster Quill")
+        XCTAssertTrue(app.staticTexts["No matching doctors"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons[doctor].exists)
+    }
+
     func testEmptyRosterPreservesManualEntryOnCancel() {
         launch(populated: false)
         let doctor = app.textFields["lab.doctor.name"]
@@ -249,5 +287,11 @@ final class LabDoctorPickerUITests: XCTestCase {
             start.press(forDuration: 0.05, thenDragTo: end)
         }
         XCTAssertTrue(control.exists && control.isHittable, app.debugDescription)
+    }
+
+    private func revealSettingsControl(_ control: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        for _ in 0..<6 where !control.isHittable { app.swipeUp() }
+        for _ in 0..<6 where !control.isHittable { app.swipeDown() }
+        XCTAssertTrue(control.isHittable, "Could not reach \(control)", file: file, line: line)
     }
 }

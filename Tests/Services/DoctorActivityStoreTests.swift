@@ -3,6 +3,42 @@ import XCTest
 @testable import ClinicCaseManagerAgent
 
 final class DoctorActivityStoreTests: XCTestCase {
+    func testNewCaseBadgeUsesCreationTimeAndUnambiguousRoutingAcrossAllContacts() {
+        let inactive = DoctorContact(name: "Dr Elara Wren", emailTo: "")
+        let active = DoctorContact(name: "Dr Niko Wren", emailTo: "")
+        let markedAt = Date(timeIntervalSince1970: 1_000)
+        let key = DoctorActivityResolver.identityKey(inactive.name)
+        let entry = InactiveDoctorEntry(
+            contactID: inactive.id, identityKey: key, displayName: inactive.name, markedInactiveAt: markedAt
+        )
+        let resolver = DoctorActivityResolver(entries: [entry], contacts: [inactive, active])
+
+        func row(_ provider: String, createdOffset: TimeInterval) -> CDLCaseLog {
+            CDLCaseLog(
+                date: markedAt.addingTimeInterval(-createdOffset),
+                direction: "Outgoing", status: "completed", provider: provider,
+                patientId: "FICTIONAL, F1234", caseType: "Crown",
+                createdAt: markedAt.addingTimeInterval(createdOffset)
+            )
+        }
+
+        let withoutNewCase = [
+            row(inactive.name, createdOffset: -1),
+            row(inactive.name, createdOffset: 0),
+            row("Wren", createdOffset: 1),
+            row(active.name, createdOffset: 1)
+        ]
+        XCTAssertTrue(resolver.contactKeysWithNewCases(in: withoutNewCase).isEmpty)
+        XCTAssertEqual(resolver.contactKeysWithNewCases(in: [row(inactive.name, createdOffset: 1)]), [key])
+        XCTAssertEqual(
+            resolver.contactKeysWithNewCases(in: withoutNewCase + [
+                row("E Wren", createdOffset: 1),
+                row("E Wren", createdOffset: -2)
+            ]),
+            [key]
+        )
+    }
+
     private let inactiveDate = Date(timeIntervalSince1970: 1_790_000_000)
 
     func testRoundTripKeepsSameIdentityGroupInactiveWithoutEditingContacts() throws {

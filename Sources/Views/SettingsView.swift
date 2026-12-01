@@ -959,8 +959,10 @@ struct SettingsView: View {
 
     private var doctorContactsSection: some View {
         let activity = activityResolver
-        let inactive = filteredDoctorContacts.filter { activity.isInactive($0) }
-        let active = filteredDoctorContacts.filter { !activity.isInactive($0) }
+        let contacts = filteredDoctorContacts
+        let inactive = contacts.filter { activity.isInactive($0) }
+        let active = contacts.filter { !activity.isInactive($0) }
+        let newCaseKeys = showInactiveDoctors && !inactive.isEmpty ? activity.contactKeysWithNewCases(in: cdlRows) : []
 
         return Section("Doctor contacts") {
             TextField("Search doctor contacts", text: $doctorContactSearch)
@@ -978,15 +980,21 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
             ForEach(active) { doctor in
-                doctorContactRow(doctor, inactive: false)
+                doctorContactRow(doctor, inactive: false, hasNewCase: false)
             }
             if !inactive.isEmpty {
-                DisclosureGroup("Inactive doctors (\(inactive.count))", isExpanded: $showInactiveDoctors) {
+                DisclosureGroup(isExpanded: $showInactiveDoctors) {
                     ForEach(inactive) { doctor in
-                        doctorContactRow(doctor, inactive: true)
+                        doctorContactRow(
+                            doctor,
+                            inactive: true,
+                            hasNewCase: newCaseKeys.contains(DoctorActivityResolver.identityKey(doctor.name))
+                        )
                     }
+                } label: {
+                    Text("Inactive doctors (\(inactive.count))")
+                        .accessibilityIdentifier("settings.doctor.inactiveGroup")
                 }
-                .accessibilityIdentifier("settings.doctor.inactiveGroup")
             }
 
             let duplicateColors = duplicateCasePanColorNames
@@ -1009,7 +1017,7 @@ struct SettingsView: View {
         }
     }
 
-    private func doctorContactRow(_ doctor: DoctorContact, inactive: Bool) -> some View {
+    private func doctorContactRow(_ doctor: DoctorContact, inactive: Bool, hasNewCase: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(doctor.name).bold()
@@ -1021,6 +1029,13 @@ struct SettingsView: View {
                         .padding(.vertical, 4)
                         .background(ClinicVAColor.divider.opacity(0.85), in: Capsule())
                 }
+            }
+            if hasNewCase {
+                Text("New case since marked inactive")
+                    .font(.caption2.weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(ClinicVAColor.statusDueSoon.opacity(0.18), in: Capsule())
             }
             Text("To: \(doctor.emailTo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Not set" : doctor.emailTo)")
                 .font(.caption2)

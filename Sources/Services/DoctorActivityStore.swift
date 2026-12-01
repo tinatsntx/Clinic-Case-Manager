@@ -77,6 +77,23 @@ struct DoctorActivityResolver {
         return routed.flatMap { inactiveSince[$0] }
     }
 
+    func contactKeysWithNewCases(in rows: [CDLCaseLog]) -> Set<String> {
+        guard let earliestInactivation = inactiveSince.values.min() else { return [] }
+        var latestByProvider: [String: Date] = [:]
+        for row in rows where row.createdAt > earliestInactivation {
+            latestByProvider[row.provider] = max(latestByProvider[row.provider] ?? row.createdAt, row.createdAt)
+        }
+
+        var result: Set<String> = []
+        for (provider, createdAt) in latestByProvider {
+            guard let key = DoctorDailyReportService.routedDoctorIdentityKey(
+                providerName: provider, doctorNames: contactNames
+            ), let markedInactiveAt = inactiveSince[key], createdAt > markedInactiveAt else { continue }
+            result.insert(key)
+        }
+        return result
+    }
+
     static func preservedEntries(
         before: Self, after: ContactSnapshot, entries: [InactiveDoctorEntry], providerNames: [String]
     ) -> [InactiveDoctorEntry] {

@@ -4,6 +4,81 @@ import XCTest
 
 @MainActor
 final class DoctorCaseReassignmentServiceTests: XCTestCase {
+    func testTargetOptionsExcludeInactiveContactsProvidersAndCustomNames() {
+        let source = DoctorContact(name: "Dr Aster Quill", emailTo: "")
+        let inactive = DoctorContact(name: "Dr Elara Wren", emailTo: "")
+        let active = DoctorContact(name: "Dr Mira Bloom", emailTo: "")
+        let contacts = [source, inactive, active]
+        let sourceKey = DoctorActivityResolver.identityKey(source.name)
+        let activity = DoctorActivityResolver(entries: [source, inactive].map {
+            InactiveDoctorEntry(
+                contactID: $0.id, identityKey: DoctorActivityResolver.identityKey($0.name),
+                displayName: $0.name, markedInactiveAt: Date(timeIntervalSince1970: 1_000)
+            )
+        }, contacts: contacts)
+        let options = DoctorCaseReassignmentService.targetOptions(
+            sourceKey: sourceKey,
+            contacts: contacts,
+            providerNames: ["Wren", "Quill", "Dr Niko Frost"],
+            customNames: ["Dr Elara Wren DDS", "E Wren", "Dr Tessa Marsh"],
+            activity: activity
+        )
+
+        XCTAssertEqual(options.map(\.name), [active.name, "Dr Niko Frost", "Dr Tessa Marsh"])
+        XCTAssertEqual(options.map(\.isCustom), [false, false, true])
+    }
+
+    func testInactiveSourceCanReassignButInactiveTargetIsRejectedBeforeSaving() throws {
+        let suiteName = "DoctorCaseReassignmentServiceTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let activityStore = DoctorActivityStore(defaults: defaults)
+        let container = try makeContainer()
+        let context = ModelContext(container)
+        let source = DoctorContact(name: "Dr Aster Quill", emailTo: "")
+        let inactive = DoctorContact(name: "Dr Elara Wren", emailTo: "")
+        let active = DoctorContact(name: "Dr Mira Bloom", emailTo: "")
+        let contacts = [source, inactive, active]
+        for doctor in contacts { context.insert(doctor) }
+        let row = makeCase(
+            id: UUID(), status: "at-CDL", provider: source.name, patientID: "FICTIONAL, F1234"
+        )
+        context.insert(row)
+        try context.save()
+        activityStore.setInactive(true, contact: source, contacts: contacts)
+        activityStore.setInactive(true, contact: inactive, contacts: contacts)
+
+        var syncedIDs: [UUID] = []
+        var auditedIDs: [UUID] = []
+        func reassign(to target: String) throws -> DoctorCaseReassignmentResult {
+            try DoctorCaseReassignmentService.reassign(
+                sourceDoctorName: source.name,
+                plan: .allToOne(DoctorCaseReassignmentTarget(doctorName: target)),
+                in: context,
+                activityStore: activityStore,
+                commitSyncBatch: { rows, commitLocalChanges in
+                    syncedIDs.append(contentsOf: rows.map(\.id))
+                    try commitLocalChanges()
+                    return .recorded(rows.count)
+                },
+                auditLogger: { row, _, _ in auditedIDs.append(row.id) }
+            )
+        }
+
+        XCTAssertThrowsError(try reassign(to: "Wren")) { error in
+            XCTAssertEqual(error as? DoctorCaseReassignmentError, .inactiveTarget("Wren"))
+        }
+        XCTAssertEqual(row.provider, source.name)
+        XCTAssertTrue(syncedIDs.isEmpty)
+        XCTAssertTrue(auditedIDs.isEmpty)
+
+        XCTAssertEqual(try reassign(to: active.name).reassignedCaseCount, 1)
+        XCTAssertEqual(row.provider, active.name)
+        XCTAssertEqual(syncedIDs, [row.id])
+        XCTAssertEqual(auditedIDs, [row.id])
+        XCTAssertTrue(activityStore.resolver(contacts: contacts).isInactive(source))
+    }
+
     func testAllToOneReassignsOnlyActiveCasesAndLeavesLabWorkUntouched() throws {
         let container = try makeContainer()
         let context = ModelContext(container)

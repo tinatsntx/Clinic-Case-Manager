@@ -1,11 +1,27 @@
 import SwiftData
 import SwiftUI
 
-private struct DoctorDirectoryItem: Identifiable {
+struct DoctorDirectoryItem: Identifiable {
     let normalizedName: String
     let displayName: String
 
     var id: String { normalizedName }
+}
+
+struct DoctorDirectoryListing {
+    let visibleDoctors: [DoctorDirectoryItem]
+    let inactiveKeys: Set<String>
+    let activeCount: Int
+
+    init(doctors: [DoctorDirectoryItem], activity: DoctorActivityResolver, showInactive: Bool) {
+        let inactiveKeys = Set(doctors.filter {
+            activity.isInactive(providerName: $0.displayName)
+        }.map(\.normalizedName))
+        let active = doctors.filter { !inactiveKeys.contains($0.normalizedName) }
+        self.inactiveKeys = inactiveKeys
+        activeCount = active.count
+        visibleDoctors = showInactive ? doctors : active
+    }
 }
 
 private struct DoctorCaseReassignmentSheetRequest: Identifiable {
@@ -36,8 +52,10 @@ struct DoctorsView: View {
     @Query(sort: [SortDescriptor(\DoctorContact.name)]) private var doctorContacts: [DoctorContact]
     @Query(sort: [SortDescriptor(\CDLCaseLog.date, order: .reverse)]) private var rows: [CDLCaseLog]
     @StateObject private var turnaroundPolicy = CDLTurnaroundPolicyService.shared
+    @ObservedObject private var doctorActivity = DoctorActivityStore.shared
 
     @State private var search: String = ""
+    @State private var showInactive = false
 
     private var doctorItems: [DoctorDirectoryItem] {
         let caseNames = rows
@@ -70,11 +88,11 @@ struct DoctorsView: View {
         }
     }
 
-    private var filteredDoctors: [DoctorDirectoryItem] {
+    private func filteredDoctors(in doctors: [DoctorDirectoryItem]) -> [DoctorDirectoryItem] {
         let trimmed = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return doctorItems }
+        guard !trimmed.isEmpty else { return doctors }
 
-        return doctorItems.filter { item in
+        return doctors.filter { item in
             if item.displayName.localizedCaseInsensitiveContains(trimmed) {
                 return true
             }
@@ -89,37 +107,41 @@ struct DoctorsView: View {
         }
     }
 
-    private var doctorCount: Int {
-        doctorItems.count
-    }
-
-    private var doctorsWithOpenCasesCount: Int {
-        doctorItems.filter { openCaseCount(for: $0.normalizedName) > 0 }.count
-    }
-
     private var overdueCaseCount: Int {
         let evaluationContext = turnaroundPolicy.evaluationContext(comparisonRows: rows)
         return rows.filter { turnaroundPolicy.isOverdueAtCDL($0, evaluationContext: evaluationContext) }.count
     }
 
     var body: some View {
+        let doctors = doctorItems
+        let listing = DoctorDirectoryListing(
+            doctors: doctors,
+            activity: doctorActivity.resolver(contacts: doctorContacts),
+            showInactive: showInactive
+        )
+        let filtered = filteredDoctors(in: listing.visibleDoctors)
         List {
             Section {
                 TextField("Search doctors...", text: $search)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                Toggle("Show inactive", isOn: $showInactive)
             }
 
             Section("At a glance") {
                 HStack(spacing: 10) {
-                    SummaryStatCard(title: "Doctors", value: doctorCount, tint: ClinicVAColor.primaryBlue)
-                    SummaryStatCard(title: "With Open", value: doctorsWithOpenCasesCount, tint: ClinicVAColor.statusOutsourced)
+                    SummaryStatCard(title: "Doctors", value: listing.activeCount, tint: ClinicVAColor.primaryBlue)
+                    SummaryStatCard(
+                        title: "With Open",
+                        value: doctors.filter { openCaseCount(for: $0.normalizedName) > 0 }.count,
+                        tint: ClinicVAColor.statusOutsourced
+                    )
                     SummaryStatCard(title: "Overdue", value: overdueCaseCount, tint: ClinicVAColor.statusLate)
                 }
                 .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
             }
 
-            if filteredDoctors.isEmpty {
+            if filtered.isEmpty {
                 Section {
                     ContentUnavailableView(
                         "No matching doctors",
@@ -129,7 +151,9 @@ struct DoctorsView: View {
                 }
             } else {
                 Section("Doctors") {
-                    ForEach(filteredDoctors) { doctor in
+                    ForEach(filtered) { doctor in
+                        let isInactive = listing.inactiveKeys.contains(doctor.normalizedName)
+                        let contact = preferredContact(for: doctor.normalizedName)
                         NavigationLink {
                             DoctorCasesView(doctor: doctor)
                         } label: {
@@ -138,9 +162,8 @@ struct DoctorsView: View {
                                     Text(doctor.displayName)
                                         .font(.headline)
                                     Spacer()
-                                    if let contact = preferredContact(for: doctor.normalizedName),
-                                       !contact.sendDailyReport {
-                                        Text("Paused")
+                                    if isInactive || contact?.sendDailyReport == false {
+                                        Text(isInactive ? "Inactive" : "Paused")
                                             .font(.caption2.weight(.semibold))
                                             .padding(.horizontal, 8)
                                             .padding(.vertical, 4)
@@ -148,7 +171,7 @@ struct DoctorsView: View {
                                     }
                                 }
 
-                                if let contact = preferredContact(for: doctor.normalizedName) {
+                                if let contact {
                                     let emailLine = contact.emailTo.trimmingCharacters(in: .whitespacesAndNewlines)
                                     Text(emailLine.isEmpty ? "Doctor contact on file" : "To: \(emailLine)")
                                         .font(.caption)

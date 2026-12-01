@@ -1,6 +1,10 @@
 import Foundation
 
 enum LabDoctorRankingService {
+    static func quickLogPickerChoices(in names: [String], activity: DoctorActivityResolver) -> [String] {
+        names.filter { !activity.isInactive(providerName: $0) }
+    }
+
     /// Preserve the roster's usage order and exact display values while searching.
     static func matchingDoctorNames(in names: [String], searchText: String) -> [String] {
         let terms = searchText.split(whereSeparator: { $0.isWhitespace })

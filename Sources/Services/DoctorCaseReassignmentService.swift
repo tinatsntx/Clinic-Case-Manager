@@ -11,6 +11,12 @@ struct DoctorCaseReassignmentTarget: Hashable {
     }
 }
 
+struct DoctorCaseReassignmentTargetOption: Identifiable {
+    let id: String
+    let name: String
+    let isCustom: Bool
+}
+
 enum DoctorCaseReassignmentPlan: Equatable {
     case allToOne(DoctorCaseReassignmentTarget)
     case perCase([UUID: DoctorCaseReassignmentTarget])
@@ -37,6 +43,7 @@ enum DoctorCaseReassignmentError: LocalizedError, Equatable {
     case noActiveCases
     case targetDoctorRequired
     case targetMatchesSource(String)
+    case inactiveTarget(String)
     case incompletePerCaseAssignments(missingCount: Int, extraCount: Int)
     case syncQueueUnavailable(blockedCount: Int)
     case casesNotSyncable(count: Int)
@@ -51,6 +58,8 @@ enum DoctorCaseReassignmentError: LocalizedError, Equatable {
             return "Choose a target doctor for every active case."
         case .targetMatchesSource(let doctorName):
             return "Choose a doctor other than \(doctorName)."
+        case .inactiveTarget(let doctorName):
+            return "\(doctorName) is inactive. Choose an active doctor."
         case .incompletePerCaseAssignments(let missingCount, let extraCount):
             if missingCount > 0 {
                 return "Choose a target doctor for all \(missingCount) unassigned active case\(missingCount == 1 ? "" : "s")."
@@ -71,6 +80,45 @@ enum DoctorCaseReassignmentService {
         () throws -> Void
     ) throws -> WebCDLSyncChangeTracker.BatchUpsertResult
     typealias AuditLogger = (CDLCaseLog, String, String) -> Void
+
+    static func targetOptions(
+        sourceKey: String,
+        contacts: [DoctorContact],
+        providerNames: [String],
+        customNames: [String],
+        activity: DoctorActivityResolver
+    ) -> [DoctorCaseReassignmentTargetOption] {
+        var seenKeys: Set<String> = [sourceKey]
+        var options: [DoctorCaseReassignmentTargetOption] = []
+
+        func add(_ name: String, isCustom: Bool) {
+            let key = DoctorDailyReportService.doctorIdentityKey(name)
+            guard !key.isEmpty, seenKeys.insert(key).inserted,
+                  !activity.isInactive(providerName: name) else { return }
+            options.append(DoctorCaseReassignmentTargetOption(id: key, name: name, isCustom: isCustom))
+        }
+
+        for contact in contacts.sorted(by: preferredContactOrder) {
+            add(contact.name.trimmingCharacters(in: .whitespacesAndNewlines), isCustom: false)
+        }
+        let sortedProviders = providerNames
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        for name in sortedProviders { add(name, isCustom: false) }
+        for name in customNames { add(name, isCustom: true) }
+
+        return options.sorted {
+            $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+    }
+
+    private static func preferredContactOrder(_ lhs: DoctorContact, _ rhs: DoctorContact) -> Bool {
+        let lhsHasEmail = !DoctorDailyReportService.parseEmailList(lhs.emailTo).isEmpty
+        let rhsHasEmail = !DoctorDailyReportService.parseEmailList(rhs.emailTo).isEmpty
+        if lhsHasEmail != rhsHasEmail { return lhsHasEmail }
+        if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt > rhs.updatedAt }
+        return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+    }
 
     static func preview(
         sourceDoctorName: String,
@@ -105,6 +153,7 @@ enum DoctorCaseReassignmentService {
         plan: DoctorCaseReassignmentPlan,
         in context: ModelContext,
         now: Date = .now,
+        activityStore: DoctorActivityStore = .shared,
         commitSyncBatch: SyncBatchCommitter = { rows, commitLocalChanges in
             try WebCDLSyncChangeTracker.recordUpserts(
                 rows: rows,
@@ -145,6 +194,11 @@ enum DoctorCaseReassignmentService {
             sourceDoctorName: trimmedSource,
             sourceKey: sourceKey
         )
+        let activity = activityStore.resolver(contacts: contacts)
+        let targetNames = Set(targetByCaseID.values.map(\.doctorName))
+        if let inactive = targetNames.sorted().first(where: { activity.isInactive(providerName: $0) }) {
+            throw DoctorCaseReassignmentError.inactiveTarget(inactive)
+        }
 
         var contactsByDoctorKey: [String: [DoctorContact]] = [:]
         for contact in contacts {
@@ -185,7 +239,6 @@ enum DoctorCaseReassignmentService {
             contactsByDoctorKey[key, default: []].append(contact)
         }
 
-        let activityStore = DoctorActivityStore.shared
         let contactMutation = createdContacts.isEmpty ? nil : try activityStore.captureContactMutation(
             contacts: contacts, in: context, cdlRows: allCases
         )

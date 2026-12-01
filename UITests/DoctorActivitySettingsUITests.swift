@@ -87,8 +87,7 @@ final class DoctorActivitySettingsUITests: XCTestCase {
         control.tap()
     }
 
-    /// Doctor rows located by their visible name. Rows inside the "Inactive doctors" DisclosureGroup
-    /// inherit the group's accessibility identifier, so per-doctor identifiers cannot be used there.
+    /// Locate rows by name to count them across both contact groups.
     private func doctorRows(named name: String, in app: XCUIApplication) -> XCUIElementQuery {
         app.cells.containing(NSPredicate(
             format: "elementType == %d AND label == %@",
@@ -98,11 +97,14 @@ final class DoctorActivitySettingsUITests: XCTestCase {
     }
 
     private func inactiveGroupHeader(in app: XCUIApplication) -> XCUIElement {
-        app.buttons.matching(NSPredicate(
+        let predicate = NSPredicate(
             format: "identifier == %@ AND label BEGINSWITH %@",
             "settings.doctor.inactiveGroup",
             "Inactive doctors"
-        )).firstMatch
+        )
+        let button = app.buttons.matching(predicate).firstMatch
+        if button.exists { return button }
+        return app.descendants(matching: .any).matching(predicate).firstMatch
     }
 
     /// Expands the inactive group only if `name`'s row is not already shown. The expansion state
@@ -124,8 +126,9 @@ final class DoctorActivitySettingsUITests: XCTestCase {
     private func assertSingleInactiveRow(for name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         expandInactiveGroup(showing: name, in: app, file: file, line: line)
         let row = doctorRows(named: name, in: app).firstMatch
-        let toggle = row.switches.matching(NSPredicate(format: "label == %@", "Active")).firstMatch
+        let toggle = row.switches["settings.doctor.active.\(name)"]
         reveal(toggle, in: app, file: file, line: line)
+        XCTAssertEqual(toggle.label, "Active", file: file, line: line)
         XCTAssertEqual(toggle.value as? String, "0", file: file, line: line)
         XCTAssertTrue(row.staticTexts.matching(NSPredicate(format: "label == %@", "Inactive")).firstMatch.exists, file: file, line: line)
         XCTAssertEqual(doctorRows(named: name, in: app).count, 1, file: file, line: line)
